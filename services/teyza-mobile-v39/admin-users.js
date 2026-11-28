@@ -16,6 +16,7 @@ function clean(user,registration=null){
   phone:user.phoneNumber||'',disabled:user.disabled===true,
   verified:user.emailVerified===true,
   admin:user.customClaims?.teyzaAdmin===true,
+  acquisitionAdmin:user.customClaims?.teyzaAcquisitionAdmin===true&&user.customClaims?.teyzaAdmin!==true&&user.customClaims?.teyzaSupportAgent!==true,
   providers:(user.providerData||[]).map(p=>p.providerId).filter(Boolean),
   createdAt:user.metadata?.creationTime||'',
   registeredRole:registration?.requestedRole||null,
@@ -30,7 +31,7 @@ function email(value){
 }
 function createAdminUsers({db,clock=Date.now,rate,
   listAuthUsers,getAuthUser,getAuthUserByEmail,createAuthUser,
-  updateAuthUser,revokeAuthTokens,sendPasswordResetEmail}){
+  updateAuthUser,setAuthClaims,revokeAuthTokens,sendPasswordResetEmail}){
  const doc=path=>db.doc(path);
  const requireSupport=fn=>{if(typeof fn!=='function')D.fail(503,'Firebase user administration is not configured.');return fn;};
  async function log(actor,action,target,details={}){
@@ -83,8 +84,10 @@ function createAdminUsers({db,clock=Date.now,rate,
    const address=email(data.email);
    const displayName=D.text(data.displayName,'user display name',120);
    const requestedRole=data.requestedRole;
-   if(!['shopper','seller'].includes(requestedRole))
-     D.fail(422,'Choose Shopper or Seller.');
+   if(!['shopper','seller','acquisition_admin'].includes(requestedRole))
+     D.fail(422,'Choose Shopper, Seller or Admin – Business Acquisition.');
+   const restricted=requestedRole==='acquisition_admin';
+   if(restricted){requireSupport(setAuthClaims);requireSupport(updateAuthUser);}
    if(data.confirmed!==true)
      D.fail(422,'Confirm that this person requested an account.');
    await rate(uid,'admin-user-create',5,86400000);
@@ -98,16 +101,31 @@ function createAdminUsers({db,clock=Date.now,rate,
    }
    // A random, never disclosed password keeps the account inaccessible until
    // the user receives a Firebase password reset email and chooses their own.
-   const user=await requireSupport(createAuthUser)({
+   let user=await requireSupport(createAuthUser)({
      email:address,displayName,emailVerified:false,
      password:crypto.randomBytes(42).toString('base64url'),
-     disabled:false,
+     disabled:restricted,
    });
    const ref=doc('teyzaAdminProvisionedUsers/'+user.uid);
    await ref.set({ownerUid:user.uid,email:address,displayName,
      requestedRole,invitedBy:uid,createdAt:clock(),
      invitationStatus:'pending'});
    await log(actor,action,user.uid,{requestedRole});
+   if(restricted){
+    // Provision only NEW, initially disabled accounts. Do not copy client
+    // claims, elevate existing users, or enable the account before the scope
+    // has been installed. A failure leaves no unscoped administrator session.
+    try{
+     await requireSupport(setAuthClaims)(user.uid,{teyzaAcquisitionAdmin:true});
+     user=await requireSupport(updateAuthUser)(user.uid,{disabled:false});
+     if(user.customClaims?.teyzaAcquisitionAdmin!==true||user.customClaims?.teyzaAdmin===true||user.customClaims?.teyzaSupportAgent===true)
+      throw Error('Unexpected restricted account claims.');
+    }catch(_){
+     await requireSupport(updateAuthUser)(user.uid,{disabled:true}).catch(()=>{});
+     await ref.update({invitationStatus:'provisioning_failed',updatedAt:clock()}).catch(()=>{});
+     D.fail(503,'Account setup was not completed. No invitation sent. Inspect the disabled account with the project owner before retrying.');
+    }
+   }
    let inviteSent=false;
    try{
      await requireSupport(sendPasswordResetEmail)(address);
@@ -126,6 +144,8 @@ function createAdminUsers({db,clock=Date.now,rate,
    const user=await requireSupport(getAuthUser)(target);
    if(user.customClaims?.teyzaAdmin===true)D.fail(403,'Administrator accounts are managed by the project owner.');
    if(!user.email)D.fail(409,'This account has no email address.');
+   const provision=await doc('teyzaAdminProvisionedUsers/'+target).get();
+   if(provision.data()?.requestedRole==='acquisition_admin'&&(!user.customClaims?.teyzaAcquisitionAdmin||user.disabled===true))D.fail(409,'Restricted account setup or activation is incomplete. Review before sending.');
    await rate(uid,'admin-user-invite',10,86400000);
    await requireSupport(sendPasswordResetEmail)(user.email);
    const ref=doc('teyzaAdminProvisionedUsers/'+target);
@@ -143,6 +163,7 @@ function createAdminUsers({db,clock=Date.now,rate,
    const user=await requireSupport(getAuthUser)(target);
    if(user.customClaims?.teyzaAdmin===true)
      D.fail(403,'Administrator access must be managed by the Teyza project owner.');
+   if(!disabled){const provision=await doc('teyzaAdminProvisionedUsers/'+target).get();if(provision.data()?.requestedRole==='acquisition_admin'&&(!user.customClaims?.teyzaAcquisitionAdmin||user.customClaims?.teyzaSupportAgent))D.fail(409,'Restricted account claims are incomplete. Contact the project owner.');}
    if(user.disabled===disabled)return {updated:false,disabled};
    await requireSupport(updateAuthUser)(target,{disabled});
    if(disabled)await requireSupport(revokeAuthTokens)(target);

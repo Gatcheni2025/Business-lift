@@ -1,5 +1,5 @@
 import {createAdminMap} from '/js/teyza-admin-map.mjs';
-import {createAcquisitionAdmin} from '/js/teyza-business-acquisition.js?v=20261128-national-local-v1';
+import {createAcquisitionAdmin} from '/js/teyza-business-acquisition.js?v=20261128-acquisition-role';
 import {createFieldAdmin} from '/js/teyza-field-admin.js?v=20261126-rewards';
 import {photoBlob} from '/js/teyza-app-admin-model.mjs?v=20261127-idle-area';
 import {downloadMandateRequestPdf} from '/js/teyza-mandate-pdf.mjs';
@@ -9,7 +9,9 @@ const titles={acquisition:'Business Acquisition Command Centre',map:'National sh
 export function createOperations({api,onError,getReviewSummary=()=>({loaded:false,count:0,hasMore:false})}){
  const root=document.getElementById('operationsPanel'),approvals=document.getElementById('approvalView');
  const navButtons=[...document.querySelectorAll('[data-admin-view]')];
- const enableNavigation=enabled=>{for(const item of navButtons)item.disabled=!enabled;};
+ let acquisitionOnly=false;
+ const permitted=v=>!acquisitionOnly||v==='acquisition';
+ const enableNavigation=enabled=>{for(const item of navButtons){item.disabled=!enabled||!permitted(item.dataset.adminView);if(!permitted(item.dataset.adminView))item.hidden=true;}};
  let mandatePhotoUrl=null;
  function clearMandatePhoto(){if(mandatePhotoUrl){document.getElementById('largePhoto').removeAttribute('src');URL.revokeObjectURL(mandatePhotoUrl);mandatePhotoUrl=null;}}
  function clearMandateDialogs(){for(const dialog of document.querySelectorAll('.ops-mandate-dialog')){
@@ -23,9 +25,9 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
      supportSelectedId=null,supportMessages=[],supportSearch='',supportFilter='all';
  const message=(t,k='')=>{const box=document.getElementById('notice');box.textContent=t;box.className='notice '+k;box.hidden=false;};
  const fieldAdmin=createFieldAdmin({api:(action,data)=>request(action,data),onError,message});
- const acquisitionAdmin=createAcquisitionAdmin({api:(action,data)=>request(action,data),onError,message,openSupport:name=>safely(async()=>{supportSearch=name;supportFilter='all';supportSelectedId=null;supportMessages=[];await navigate('support');})});
+ const acquisitionAdmin=createAcquisitionAdmin({api:(action,data)=>request(action,data),onError,message,canOpenSupport:()=>!acquisitionOnly,openSupport:name=>safely(async()=>{if(acquisitionOnly)return;supportSearch=name;supportFilter='all';supportSelectedId=null;supportMessages=[];await navigate('support');})});
  const coverageMap=createAdminMap({api:(action,data)=>request(action,data),report:onError});
- function clear(){coverageMap.clear();acquisitionAdmin.clear();fieldAdmin.clear();clearMandatePhoto();clearMandateDialogs();generation++;ready=false;view='map';sellers=[];next=null;selected=null;detail=null;archiveExpanded=false;sellerSnapshotLoaded=false;users=[];usersNext=null;userSelected=null;userDetail=null;tickets=[];finance=[];catalogueQueue=[];catalogueLimited=false;wholesaleAdQueue=[];wholesaleAdError=null;shopperAdQueue=[];shopperAdError=null;shopperAdPreview=null;closures=[];closuresNext=null;mandates=[];mandatesLoaded=false;mandatesLimited=false;mandateError=null;whatsappState=null;moreFinance=null;moreTickets=null;supportSelectedId=null;supportMessages=[];supportSearch='';supportFilter='all';busy=false;enableNavigation(false);root.replaceChildren();}
+ function clear(){coverageMap.clear();acquisitionAdmin.clear();fieldAdmin.clear();clearMandatePhoto();clearMandateDialogs();generation++;ready=false;acquisitionOnly=false;view='map';sellers=[];next=null;selected=null;detail=null;archiveExpanded=false;sellerSnapshotLoaded=false;users=[];usersNext=null;userSelected=null;userDetail=null;tickets=[];finance=[];catalogueQueue=[];catalogueLimited=false;wholesaleAdQueue=[];wholesaleAdError=null;shopperAdQueue=[];shopperAdError=null;shopperAdPreview=null;closures=[];closuresNext=null;mandates=[];mandatesLoaded=false;mandatesLimited=false;mandateError=null;whatsappState=null;moreFinance=null;moreTickets=null;supportSelectedId=null;supportMessages=[];supportSearch='';supportFilter='all';busy=false;enableNavigation(false);root.replaceChildren();}
  async function request(action,data={}){const stamp=generation;const reply=await api(action,data);if(!ready||stamp!==generation)throw Object.assign(Error('Session changed.'),{stale:true});return reply;}
  async function safely(fn){if(!ready||busy)return;busy=true;try{await fn();}catch(e){if(!e.stale)onError(e);}finally{busy=false;}}
  function button(text,fn,kind='quiet'){const b=el('button',text,'button '+kind);b.type='button';b.onclick=()=>safely(fn);return b;}
@@ -41,6 +43,7 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
   return pill;}
  function heading(){root.replaceChildren();const h=el('div',undefined,'workspace-title');const text=el('div');text.append(el('span','TEYZA OPERATIONS','eyebrow'),el('h2',titles[view]));if(view==='overview')text.append(el('p','The people, reviews and requests that keep your marketplace moving.'));h.append(text,button('Refresh',()=>refresh()));root.append(h);}
  function show(){
+  if(!permitted(view))view='acquisition';
   // A periodic chat refresh must not jump an agent back to the newest
   // message while they are reading earlier messages in the scrollable thread.
   const previousMessages=view==='support'?root.querySelector('.ops-chat-messages'):null;
@@ -679,16 +682,17 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
   }
  }
  function userManagement(){
-  root.append(el('p','Create shoppers or sellers using a private Firebase account setup email. Newly invited sellers still must verify their phone, upload documents and pass the normal administrator review. Administrator privileges are granted separately by the project owner.','footnote'));
+  root.append(el('p','Create shoppers, sellers or restricted Business Acquisition administrators using a private Firebase account setup email. Newly invited sellers still must verify their phone, upload documents and pass the normal administrator review. Administrator privileges are granted separately by the project owner.','footnote'));
   const create=card('Add a user','The user chooses their own password from an email link; Teyza never displays or stores it in this admin screen.'),
     form=el('form',undefined,'ops-form');
   field(form,'Full name','displayName','text');
   field(form,'Email address','email','email');
-  choice(form,'User type','requestedRole',[['shopper','Shopper'],['seller','Seller (registration still required)']],'shopper');
+  choice(form,'User type','requestedRole',[['shopper','Shopper'],['seller','Seller (registration still required)'],['acquisition_admin','Admin – Business Acquisition only']],'shopper');
   check(form,'I confirm this person requested a Teyza account and may receive an email invitation.','confirmed');
   submit(form,'Create account and send setup email',async fd=>{
     const address=String(fd.get('email')||'').trim();
-    if(!confirm('Create a Teyza account and send a password-setup email to '+address+'?'))return;
+    const restricted=fd.get('requestedRole')==='acquisition_admin';
+    if(!confirm('Create a Teyza account and send a password-setup email to '+address+'?'+(restricted?' This user can access Business Acquisition only. No full administrator privileges will be granted.':'')))return;
     const reply=await request('ops_user_create',{
       displayName:fd.get('displayName'),email:address,
       requestedRole:fd.get('requestedRole'),confirmed:true
@@ -708,7 +712,7 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
       [u.email,u.displayName,u.uid].join(' ').toLowerCase().includes(q)).map(u=>[
         (u.displayName||'Anonymous shopper')+' · '+(u.email||'No email')+' · '+u.uid,
         tag(u.verified?'Email verified':'Not verified'),
-        tag(u.admin?'Administrator':u.disabled?'Suspended':'Active'),
+        tag(u.admin?'Administrator':u.disabled?'Suspended':u.acquisitionAdmin?'Business Acquisition Admin':'Active'),
         button('View user',()=>chooseUser(u))])));
   }
   search.oninput=draw;directory.append(search,list);draw();
@@ -727,6 +731,7 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
     el('p','Email: '+(user.verified?'verified':'not verified')+
       ' · Account: '+(user.disabled?'suspended':'active')+
       ' · Authentication: '+(user.providers.length?user.providers.join(', '):'email / anonymous')),
+    el('p',user.acquisitionAdmin?'Role: Business Acquisition only':user.admin?'Role: Full administrator':'Role: Standard account'),
     el('p',seller?'Seller: '+seller.shopName+' · '+seller.category+' · Account approval: '+seller.approvalStatus:
       'Shopper / no registered seller profile'),
     el('p',user.invitationStatus?
@@ -1019,7 +1024,7 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
    show();
  }
  async function navigate(v){
-  if(!ready)return;
+  if(!ready||!permitted(v))return;
   coverageMap.clear();acquisitionAdmin.clear();fieldAdmin.hideSensitive();clearMandatePhoto();clearMandateDialogs();
   document.dispatchEvent(new Event('teyza-admin-view-change'));
   if(v!==view){selected=null;detail=null;accountTab='summary';userSelected=null;userDetail=null;}
@@ -1052,5 +1057,5 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
  },20000);
  for(const b of navButtons)b.onclick=()=>safely(()=>navigate(b.dataset.adminView));
  document.getElementById('backToBusinessAccounts').onclick=()=>safely(()=>navigate('sellers'));
- return {clear,currentView:()=>view,canPauseAcquisition:()=>ready&&view==='acquisition'&&!!root.querySelector('[data-acquisition]'),navigate,async load(){ready=true;const stamp=generation;try{await refresh();}catch(e){if(!e.stale){onError(e);if(ready)show();}}finally{if(ready&&generation===stamp)enableNavigation(true);}},hideSensitive(){coverageMap.clear();acquisitionAdmin.clear();fieldAdmin.hideSensitive();clearMandatePhoto();clearMandateDialogs();generation++;selected=null;detail=null;root.replaceChildren();},show};
+ return {clear,setAcquisitionOnly(value){acquisitionOnly=value===true;if(acquisitionOnly)view='acquisition';enableNavigation(false);},currentView:()=>view,canPauseAcquisition:()=>ready&&view==='acquisition'&&!!root.querySelector('[data-acquisition]'),navigate,async load(){ready=true;const stamp=generation;try{await refresh();}catch(e){if(!e.stale){onError(e);if(ready)show();}}finally{if(ready&&generation===stamp)enableNavigation(true);}},hideSensitive(){coverageMap.clear();acquisitionAdmin.clear();fieldAdmin.hideSensitive();clearMandatePhoto();clearMandateDialogs();generation++;selected=null;detail=null;root.replaceChildren();},show};
 }

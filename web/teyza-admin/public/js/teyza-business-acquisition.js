@@ -365,7 +365,7 @@ export function commercialSnapshot(report){
  return {both,sellerOnly:f.paidSellers-both,advertisingOnly:f.activeAdvertisers-both,approvedNotPaying:f.approved-f.payingBusinesses,
   payingShare:pct(f.payingBusinesses,f.approved),approvalShare:pct(f.approved,f.registered),registrationShare:pct(f.registered,f.discovered),contactShare:pct(f.contacted,f.discovered)};
 }
-export function createAcquisitionAdmin({api:request,onError,message,openSupport}){
+export function createAcquisitionAdmin({api:request,onError,message,openSupport,canOpenSupport=()=>true}){
  let active=false,serial=0,records=[],next=null,selected=null,detail=null,city='all',businessTypeFilter='all',query='',statusFilter='all',busy=false,registered=[],registeredNext=null,registeredLoaded=false,modal=null,communications={},lookupQuery='',lookupChannel='contactable',lookupReady=false,lookupSelection=null,focusMessage=null,liveDiscovery=null,discoveryEpoch=0,newArea='';
  let commandEpoch=0,commandPaint=null,commandFilters=normalizedFilters({queue:'new_contact'}),command=null;
  let discoveryScroll=0,discoveryBridge=null;
@@ -892,7 +892,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport}
    help.append(el('p',p.help?'Current request: '+title(p.help.state)+' · '+title(p.help.channel)+' · Updated '+time(p.help.updatedAt):'No onboarding help request logged.'));
    for(const ticket of detail.support||[]){const line=el('div',undefined,'field-area-row');line.append(el('strong',ticket.subject),el('span',title(ticket.status)+' · '+time(ticket.updatedAt)));help.append(line);}
    if(detail.moreSupport)help.append(el('p','Additional linked support cases exist. Open the support inbox.','footnote'));
-   help.append(button('Open seller support inbox',()=>openSupport?.(p.name)));
+   if(canOpenSupport())help.append(button('Open seller support inbox',()=>openSupport?.(p.name)));
    if(p.help?.channel==='email'&&p.help.state!=='resolved'&&p.email){
     const text='Dear '+oneLine(p.name)+' Team,\n\nThank you for contacting Teyza support. Please tell us which step you need help with, without sending passwords or verification codes.\n\nTeyza Business Support Team\nhttps://teyza.co.za/support.html';
     help.append(button('Copy requested support email',copyAsset(text,message)),assetLink('Open Zoho Workplace','https://workplace.zoho.com/'),el('p','Record the actual reply or resolution in the activity form after sending.','footnote'));

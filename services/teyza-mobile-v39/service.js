@@ -5,7 +5,7 @@ const {createShopFront,valid:validShopFront}=require('./shop-front');
 const offers=require('./shop-services');
 const crypto = require('node:crypto');
 const experience=require('./seller-experience');
-const {createAdminSessions,protectedAdminAction,restrictedSupportAction}=require('./admin-session');
+const {createAdminSessions,protectedAdminAction,restrictedSupportAction,workspaceScope,acquisitionAction}=require('./admin-session');
 const catalogue=require('./catalogue');
 const onboarding=require('./onboarding');
 const operations=require('./operations');
@@ -24,7 +24,7 @@ const paystackRollout=require('./paystack-rollout');
 const orderPaystack=require('./order-paystack');
 const businessServices=require('./business-services');
 
-function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getAuthUser=async()=>null,deleteAuthUser,disableAuthUser,revokeAuthTokens,revokeAppleToken,createPhoneToken,listAuthUsers,getAuthUserByEmail,createAuthUser,updateAuthUser,sendPasswordResetEmail,
+function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getAuthUser=async()=>null,deleteAuthUser,disableAuthUser,revokeAuthTokens,revokeAppleToken,createPhoneToken,listAuthUsers,getAuthUserByEmail,createAuthUser,updateAuthUser,setAuthClaims,sendPasswordResetEmail,
   getPlacesKey=()=>'',getAddressSigningKey=()=>'',getPaystackSecret=()=>'',getPaystackWebhookSigningSecret=()=>'',getPaystackPlanCode=()=>'',paystackFetch=fetch,addressFetch=fetch,clock=Date.now}) {
   const doc = path => db.doc(path);
   const read = async path => { const snap = await doc(path).get(); return snap.exists?snap.data():null; };
@@ -202,7 +202,7 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
   const adminOperations=operations.createOperations({db,clock,rate,getAuthUser,getAuthUserByEmail,
     getPaystackMode:()=>getPaystackSecret().startsWith('sk_live_')?'live':'test',
     synchronize:synchronizeCatalogue});
-  const adminUserManagement=adminUsers.createAdminUsers({db,clock,rate,listAuthUsers,getAuthUser,getAuthUserByEmail,createAuthUser,updateAuthUser,revokeAuthTokens,sendPasswordResetEmail});
+  const adminUserManagement=adminUsers.createAdminUsers({db,clock,rate,listAuthUsers,getAuthUser,getAuthUserByEmail,createAuthUser,updateAuthUser,setAuthClaims,revokeAuthTokens,sendPasswordResetEmail});
   const sellerExperience=experience.createSellerExperience({db,clock,rate,getAuthUser,shopAddress});
   const advertising=wholesaleAdvertising.createWholesaleAdvertising({db,clock,rate});
   const shopperAdCampaigns=shopperAds.createShopperAds({db,bucket,sanitizeImage,clock,rate,
@@ -248,6 +248,15 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
     if(action==='admin_session_start')return adminSessions.start(auth);
     if(action==='admin_session_end')return adminSessions.end(auth,adminSession);
     if(action==='admin_session_touch')return adminSessions.touch(auth,adminSession,data);
+    // Restricted staff credentials cannot dispatch any other workspace or
+    // non-acquisition service action, even if the client forges a menu request.
+    // Account-deletion self-service remains available to the account owner.
+    if(auth.teyzaAcquisitionAdmin===true){
+      if(workspaceScope(auth)!=='acquisition')D.fail(403,'Conflicting administrator roles. Contact the project owner.');
+      if(action==='admin_access')return {admin:false};
+      if(!acquisitionAction(action)&&action!=='admin_session_status'&&!deletion.actions.has(action))
+        D.fail(403,'This account has Business Acquisition access only.');
+    }
     // Gate privileged actions BEFORE any dispatch, including legacy account closure,
     // payment, evidence and moderation actions. A missing token is never a fallback.
     if(restrictedSupportAction(auth,action)&&adminSession===undefined){
@@ -259,7 +268,7 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
       // window, action allowlist and active WhatsApp-thread restriction.
     }else if(protectedAdminAction(action)||adminSession!==undefined||action==='admin_session_status'){
       auth=await adminSessions.validate(auth,adminSession);
-      if(action==='admin_session_status')return {active:true};
+      if(action==='admin_session_status')return {active:true,...(workspaceScope(auth)==='acquisition'?{scope:'acquisition'}: {})};
     }
     // Account deletion must be available regardless of an unverified email or
     // shop approval. Pending-closure users cannot create more data or orders.

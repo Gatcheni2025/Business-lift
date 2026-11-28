@@ -16,6 +16,7 @@ window.__setUser=value=>{window.__testIdentity=value;auth.currentUser=user(value
 export function getAuth(){return auth;}
 export function onAuthStateChanged(a,cb){listeners.push(cb);auth.currentUser=user(window.__testIdentity);queueMicrotask(()=>cb(auth.currentUser));}
 export async function setPersistence(){}
+export async function sendEmailVerification(){}
 export class GoogleAuthProvider{setCustomParameters(){}}
 export const EmailAuthProvider={credential:(email,password)=>({email,password})};
 export async function signInWithEmailAndPassword(){window.__setUser({uid:'admin1'});return {user:auth.currentUser};}
@@ -319,6 +320,24 @@ async function main(){
     assert(await test.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await test.page.screenshot({path:path.join(output,'admin-support-phone.png'),fullPage:true});
     await test.context.close();
+  });
+  await check('Acquisition-only Admin opens its workspace without loading other sections or review data',async()=>{
+    const f=await pageFor({identity:{uid:'acq1',claims:{teyzaAdmin:false,teyzaAcquisitionAdmin:true}},api:async(route,body)=>{
+      if(body.action==='admin_session_status'){await route.fulfill({json:{ok:true,active:true,scope:'acquisition'}});return true;}
+      if(body.action==='ops_acquisition_list'){await route.fulfill({json:{ok:true,schema:1,prospects:[],next:null,communications:{}}});return true;}
+      if(body.action==='ops_acquisition_command_page'){await route.fulfill({json:await syntheticCommandPage(body)});return true;}
+      return false;
+    }});
+    await f.page.getByRole('heading',{name:'Business Acquisition Command Centre',exact:true}).waitFor();
+    const nav=f.page.locator('[data-admin-view]');
+    assert.deepEqual(await nav.evaluateAll(ns=>ns.filter(n=>!n.hidden).map(n=>n.dataset.adminView)),['acquisition']);
+    await f.page.locator('#sectionSearch').fill('Users');
+    assert.equal(await f.page.locator('[data-admin-view="users"]').isVisible(),false);
+    await f.page.locator('#sectionSearch').fill('');
+    assert.equal(await f.page.locator('[data-admin-view="acquisition"]').isVisible(),true);
+    assert(f.calls.some(c=>c.action==='ops_acquisition_list'));
+    assert(!f.calls.some(c=>!['admin_session_status','admin_session_touch','ops_acquisition_list','ops_acquisition_command_page'].includes(c.action)));
+    assert.deepEqual(f.errors,[]);await f.context.close();
   });
   await check('User management creates a non-admin account, sends setup email and suspends without changing claims',async()=>{
     const f=await pageFor();

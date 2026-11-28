@@ -1,7 +1,7 @@
-import {createOperations} from '/js/teyza-operations.js?v=20261128-national-local-v1';
+import {createOperations} from '/js/teyza-operations.js?v=20261128-acquisition-role';
 import {auth} from '/js/teyza-app-admin-firebase.mjs?v=R323';
 import {createApi,ReviewState,filteredRows,photoBlob} from '/js/teyza-app-admin-model.mjs?v=20261127-idle-area';
-import {onAuthStateChanged,signInWithEmailAndPassword,signOut,setPersistence,browserSessionPersistence}
+import {onAuthStateChanged,signInWithEmailAndPassword,sendEmailVerification,signOut,setPersistence,browserSessionPersistence}
   from 'https://www.gstatic.com/firebasejs/12.17.1/firebase-auth.js';
 
 const $=id=>document.getElementById(id),state=new ReviewState();
@@ -25,7 +25,7 @@ const api=async(action,data)=>{
 };
 let queueLoaded=false;
 const operations=createOperations({api,onError:failed,getReviewSummary:()=>({loaded:queueLoaded,count:state.rows.length,hasMore:Boolean(state.next)})});
-let activeUser=null,busy=false,objectUrl=null,authorised=false;
+let activeUser=null,busy=false,objectUrl=null,authorised=false,acquisitionOnly=false;
 const controls=['refreshQueue','loadMore','viewIdentity','viewSelfie','approveSeller','rejectSeller','requestPhoto','requestCompliance'];
 function notice(message,kind=''){ $('notice').textContent=message;$('notice').className='notice '+kind;$('notice').hidden=false; }
 function set(id,value){$(id).textContent=value||'Not supplied';}
@@ -48,7 +48,7 @@ function persistSession(){
   try{if(sessionToken&&activeUser)sessionStorage.setItem(STORAGE_KEY,JSON.stringify({uid:activeUser.uid,token:sessionToken,lastActivity}));else sessionStorage.removeItem(STORAGE_KEY);}catch{}
 }
 function clearWorkspace(){
-  visibilityEpoch++;pauseAcquisitionUi(false);operations.clear();state.clear();queueLoaded=false;busy=false;authorised=false;resetDetails();$('sellerList').replaceChildren();
+  visibilityEpoch++;pauseAcquisitionUi(false);operations.clear();acquisitionOnly=false;state.clear();queueLoaded=false;busy=false;authorised=false;resetDetails();$('sellerList').replaceChildren();
   $('sectionSearch').value='';$('search').value='';for(const id of ['sellerTitle','sellerCategory','submittedAt','sellerEmail','sellerPhone','sellerAddress','sellerCompany','sellerStatus','complianceFollowup'])set(id,'—');$('claimMapLink').removeAttribute('href');$('complianceList').replaceChildren();$('sellerComplianceSummary').replaceChildren();filterSections();$('workspace').hidden=true;$('loginPanel').hidden=false;
   $('email').readOnly=false;$('password').value='';$('signOut').hidden=true;
   set('accountEmail','Secure seller review');set('loginTitle','Welcome back');set('loginHint','Use your authorised administrator email and password.');
@@ -197,7 +197,7 @@ function drawQueue(){
   updateControls();
 }
 async function loadQueue(more=false){
-  if(busy||!authorised)return;
+  if(acquisitionOnly||busy||!authorised)return;
   const after=more?state.next:null;
   if(!more){state.clear();queueLoaded=false;resetDetails();}
   const ticket=state.ticket();busy=true;updateControls();
@@ -277,14 +277,25 @@ async function authorise(user,fresh=false){
   clearWorkspace();state.account(user.uid);activeUser=user;const ticket=state.ticket();
   try{
     const token=await user.getIdTokenResult(true);if(!state.current(ticket))return;
-    if(token.claims.teyzaAdmin!==true||token.claims.email_verified!==true){
-      await logout('This account needs administrator access and a verified email. The Teyza project owner can grant access to your Firebase user UID.','error');return;}
+    const scoped=token.claims.teyzaAcquisitionAdmin===true&&token.claims.teyzaAdmin!==true&&token.claims.teyzaSupportAgent!==true;
+    const full=token.claims.teyzaAdmin===true&&token.claims.teyzaAcquisitionAdmin!==true;
+    if(!scoped&&!full){
+      await logout('This account needs authorised administrator access. The Teyza project owner can grant access to your Firebase user UID.','error');return;}
+    if(scoped&&token.claims.email_verified!==true&&fresh&&token.claims.firebase?.sign_in_provider==='password'&&token.claims.teyzaPhoneBootstrap!==true){
+      if(window.confirm('Verify your email before opening Business Acquisition. Send a verification email to your own address?')){
+        await sendEmailVerification(user);
+        await logout('Verification email requested. Open the link in your inbox, then sign in again.','success');
+      }else await logout('Verify your email before signing in to Business Acquisition.','warning');
+      return;
+    }
+    if(token.claims.email_verified!==true){await logout('This account needs a verified email before opening Admin.','warning');return;}
     if(token.claims.firebase?.sign_in_provider!=='password'||token.claims.teyzaPhoneBootstrap===true){
       await logout('Sign in to Admin using your authorised email and password.','warning');return;}
     if(fresh){
       sessionToken=null;persistSession();
       const r=await rawApi('admin_session_start');if(!state.current(ticket))return;
       if(!/^[a-f0-9]{64}$/.test(r.sessionToken)||r.idleMs!==IDLE_MS)throw Error('Admin inactivity-session service is not available.');
+      if((r.scope==='acquisition')!==scoped)throw Error('The server did not confirm your assigned Admin role.');
       sessionToken=r.sessionToken;lastActivity=lastTouch=lastSentActivity=Date.now();persistSession();
     }else{
       const stored=savedSession(user);
@@ -292,11 +303,13 @@ async function authorise(user,fresh=false){
       sessionToken=stored.token;lastActivity=lastSentActivity=stored.lastActivity;lastTouch=0;
       if(idleExpired()){await logout('You were signed out after five minutes of inactivity. Sign in again.');return;}
       const r=await rawApi('admin_session_status');if(!state.current(ticket))return;
-      if(r.active!==true)throw Error('Admin session could not be verified.');
+      if(r.active!==true||(r.scope==='acquisition')!==scoped)throw Error('Admin session or assigned role could not be verified.');
     }
     if(idleExpired()){await logout('You were signed out after five minutes of inactivity. Sign in again.');return;}
-    authorised=true;$('signOut').hidden=false;set('accountEmail',user.email||'Teyza administrator');
-    $('loginPanel').hidden=true;$('workspace').hidden=false;$('notice').hidden=true;await loadQueue();
+    acquisitionOnly=scoped;operations.setAcquisitionOnly(scoped);filterSections();
+    authorised=true;$('signOut').hidden=false;set('accountEmail',(user.email||'Teyza administrator')+(scoped?' · Business Acquisition':''));
+    $('loginPanel').hidden=true;$('workspace').hidden=false;$('notice').hidden=true;
+    if(!scoped)await loadQueue();
     if(authorised)await operations.load();
   }catch(error){if(state.current(ticket))await logout(error.message||'Admin session could not be verified.','error');}
 }
@@ -327,7 +340,7 @@ function filterSections(){
   if(search.value.includes('@'))search.value=''; // Ignore Chrome email autofill in the section finder.
   const term=search.value.trim().toLocaleLowerCase();let shown=0;
   for(const item of document.querySelectorAll('[data-admin-view]')){
-    const match=!term||(item.textContent+' '+(item.dataset.keywords||'')).toLocaleLowerCase().includes(term);
+    const match=(!acquisitionOnly||item.dataset.adminView==='acquisition')&&(!term||(item.textContent+' '+(item.dataset.keywords||'')).toLocaleLowerCase().includes(term));
     item.hidden=!match;if(match)shown++;
   }
   $('sectionResults').hidden=shown!==0;
@@ -356,7 +369,7 @@ document.addEventListener('visibilitychange',()=>{
     try{
       const r=await rawApi('admin_session_status');
       if(stamp!==visibilityEpoch||document.hidden||token!==sessionToken||uid!==activeUser?.uid||!authorised)return;
-      if(r.active!==true||idleExpired()||auth.currentUser?.uid!==uid)throw Error('Admin session expired or access changed.');
+      if(r.active!==true||(r.scope==='acquisition')!==acquisitionOnly||idleExpired()||auth.currentUser?.uid!==uid)throw Error('Admin session expired or access changed.');
       pauseAcquisitionUi(false);
       // No reload, list refresh, or search. Resume the identical controls.
     }catch(error){
