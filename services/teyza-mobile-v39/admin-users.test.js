@@ -15,7 +15,7 @@ class FakeDB{
      db.rows.set(path,{...old,...structuredClone(data)});}
  };}
 }
-function fixture({sendFails=false}={}){
+function fixture({sendFails=false,claimsFail=false}={}){
  const db=new FakeDB(),users=new Map([
   ['admin1',{uid:'admin1',email:'reviewer@teyza.co.za',emailVerified:true,
     disabled:false,customClaims:{teyzaAdmin:true},providerData:[]}],
@@ -42,7 +42,7 @@ function fixture({sendFails=false}={}){
     const user={uid:'created'+(++counter),...values,providerData:[]};
     delete user.password;users.set(user.uid,user);return user;
   },
-  setAuthClaims:async(uid,claims)=>{const old=users.get(uid);assert(old.disabled===true);assert.deepEqual(claims,{teyzaAcquisitionAdmin:true});users.set(uid,{...old,customClaims:claims});},
+  setAuthClaims:async(uid,claims)=>{if(claimsFail)throw Error('Synthetic claim failure');const old=users.get(uid);assert(old.disabled===true);assert.deepEqual(claims,{teyzaAcquisitionAdmin:true});users.set(uid,{...old,customClaims:claims});},
   updateAuthUser:async(uid,fields)=>{const old=users.get(uid);
     assert(old);const updated={...old,...fields};users.set(uid,updated);return updated;},
   revokeAuthTokens:async uid=>revoked.push(uid),
@@ -167,4 +167,14 @@ test('Full Admin can invite only a NEW restricted acquisition administrator, nev
  assert.equal(users.get(u.uid).disabled,true);
  await service.execute(admin,'ops_user_set_disabled',{userUid:u.uid,disabled:false,confirmed:true});
  assert.equal(users.get(u.uid).disabled,false);
+});
+
+test('Failed restricted claim setup stays disabled and sends no email',async()=>{
+ const {service,users,sent,db}=fixture({claimsFail:true});
+ await reject(service.execute(admin,'ops_user_create',{email:'failed@example.test',displayName:'Failed Staff',requestedRole:'acquisition_admin',confirmed:true}),503);
+ const u=[...users.values()].find(x=>x.email==='failed@example.test');
+ assert(u.disabled===true);assert.equal(u.customClaims,undefined);assert.deepEqual(sent,[]);
+ assert.equal(db.rows.get('teyzaAdminProvisionedUsers/'+u.uid).invitationStatus,'provisioning_failed');
+ await reject(service.execute(admin,'ops_user_set_disabled',{userUid:u.uid,disabled:false,confirmed:true}),409);
+ await reject(service.execute(admin,'ops_user_invite',{userUid:u.uid}),409);
 });

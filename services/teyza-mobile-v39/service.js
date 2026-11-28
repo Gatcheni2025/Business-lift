@@ -5,7 +5,7 @@ const {createShopFront,valid:validShopFront}=require('./shop-front');
 const offers=require('./shop-services');
 const crypto = require('node:crypto');
 const experience=require('./seller-experience');
-const {createAdminSessions,protectedAdminAction,restrictedSupportAction,workspaceScope,acquisitionAction}=require('./admin-session');
+const {createAdminSessions,protectedAdminAction,restrictedSupportAction,workspaceScope,acquisitionAction,requireAcquisitionSession}=require('./admin-session');
 const catalogue=require('./catalogue');
 const onboarding=require('./onboarding');
 const operations=require('./operations');
@@ -254,7 +254,7 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
     if(auth.teyzaAcquisitionAdmin===true){
       if(workspaceScope(auth)!=='acquisition')D.fail(403,'Conflicting administrator roles. Contact the project owner.');
       if(action==='admin_access')return {admin:false};
-      if(!acquisitionAction(action)&&action!=='admin_session_status'&&!deletion.actions.has(action))
+      if(!acquisitionAction(action)&&!['admin_session_status','account_deletion_request','account_deletion_status','account_apple_revoke'].includes(action))
         D.fail(403,'This account has Business Acquisition access only.');
     }
     // Gate privileged actions BEFORE any dispatch, including legacy account closure,
@@ -304,7 +304,7 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
       return {saved:true,profile};
     }
     if(fieldAgents.actions.has(action))return agentWorkspace.execute(auth,action,data);
-    if(addresses.adminAreaActions.has(action)){experience.recentAdmin(auth,clock);return shopAddress.execute(uid,action,data);}
+    if(addresses.adminAreaActions.has(action)){if(auth.teyzaAcquisitionAdmin===true)requireAcquisitionSession(auth,action,clock);else experience.recentAdmin(auth,clock);return shopAddress.execute(uid,action,data);}
     if(addresses.actions.has(action))return shopAddress.execute(uid,action,data);
     if(locations.actions.has(action))return shopLocation.execute(auth,action,data);
     if(ratings.actions.has(action))return shopRatings.execute(auth,action,data);

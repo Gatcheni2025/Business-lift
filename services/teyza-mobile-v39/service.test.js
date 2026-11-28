@@ -1485,3 +1485,28 @@ test('Remote Admin area autocomplete is password/session gated and prediction re
  assert.equal(selected.area.area,'Synthetic Remote');assert.equal(selected.area.province,'KwaZulu-Natal');assert.equal(selected.area.radius,10000);
  assert(requests.at(-1).url.includes('sessionToken='+sessionToken));
 });
+
+test('Acquisition-only user cannot call any unrelated privileged endpoint, even with a valid session',async()=>{
+ const actor={uid:'acquisitionSynthetic',email_verified:true,teyzaAcquisitionAdmin:true,auth_time:1000,firebase:{sign_in_provider:'password'}};
+ let now=1000000,claims={teyzaAcquisitionAdmin:true},enabled=true;
+ const {service,db}=fixture({}, {rawAdminFixture:true,clock:()=>now,getAuthUser:async uid=>({uid,disabled:!enabled,emailVerified:true,customClaims:claims}),addressFetch:async url=>({ok:true,json:async()=>url.includes('places:autocomplete')?{suggestions:[{placePrediction:{placeId:'syntheticArea123',text:{text:'Synthetic Durban'}}}]}:{id:'syntheticArea123',formattedAddress:'Durban, KwaZulu-Natal, South Africa',types:['locality'],location:{latitude:-29.85,longitude:31.02},addressComponents:[{types:['locality'],longText:'Durban'},{types:['administrative_area_level_1'],longText:'KwaZulu-Natal'},{types:['country'],shortText:'ZA'}]}})});
+ const {protectedAdminAction,acquisitionAction}=require('./admin-session');
+ const modules=['operations','admin-users','field-agents','mandate','billing-paystack','order-paystack','account-deletion','seller-experience','onboarding','shopper-ads','wholesale-advertising'];
+ const denied=[...new Set([...modules.flatMap(n=>[...require('./'+n).actions].filter(a=>protectedAdminAction(a)&&!acquisitionAction(a))), 'verification_read','catalogue_review','chat_report_queue','chat_report_resolve','ops_acquisition_future','shopper_profile_save','seller_register'])];
+ assert(denied.length>40);
+ await rejects(service.execute(actor,'ops_map_shops'),401);
+ const {sessionToken,scope}=await service.execute(actor,'admin_session_start');assert.equal(scope,'acquisition');
+ assert.deepEqual(await service.execute(actor,'admin_session_status',{},sessionToken),{active:true,scope:'acquisition'});
+ assert.equal((await service.execute(actor,'ops_map_shops',{},sessionToken)).scope,'published_teyza_shops_only');
+ const a=await service.execute(actor,'admin_area_suggest',{query:'Synthetic Durban',sessionToken:'11111111-1111-4111-8111-111111111111'},sessionToken);
+ assert(a.suggestions.length===1);
+ assert((await service.execute(actor,'admin_area_select',{predictionToken:a.suggestions[0].predictionToken},sessionToken)).area);
+ const before=JSON.stringify([...db.records]);
+ for(const action of denied){await rejects(service.execute(actor,action,{},sessionToken),403);await rejects(service.execute(actor,action,{}),403);}
+ assert.equal(JSON.stringify([...db.records]),before);
+ assert.deepEqual(await service.execute(actor,'admin_access'),{admin:false});
+ await rejects(service.execute({...actor,teyzaAdmin:true},'ops_users',{},sessionToken),403);
+ claims={};await rejects(service.execute(actor,'ops_map_shops',{},sessionToken),403);
+ claims={teyzaAcquisitionAdmin:true};enabled=false;await rejects(service.execute(actor,'ops_map_shops',{},sessionToken),403);
+ enabled=true;now+=300000;await rejects(service.execute(actor,'ops_map_shops',{},sessionToken),401);
+});

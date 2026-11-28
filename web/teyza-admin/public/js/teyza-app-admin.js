@@ -280,7 +280,7 @@ async function authorise(user,fresh=false){
     const scoped=token.claims.teyzaAcquisitionAdmin===true&&token.claims.teyzaAdmin!==true&&token.claims.teyzaSupportAgent!==true;
     const full=token.claims.teyzaAdmin===true&&token.claims.teyzaAcquisitionAdmin!==true;
     if(!scoped&&!full){
-      await logout('This account needs authorised administrator access. The Teyza project owner can grant access to your Firebase user UID.','error');return;}
+      await logout('This account needs administrator access. The Teyza project owner can grant access to your Firebase user UID.','error');return;}
     if(scoped&&token.claims.email_verified!==true&&fresh&&token.claims.firebase?.sign_in_provider==='password'&&token.claims.teyzaPhoneBootstrap!==true){
       if(window.confirm('Verify your email before opening Business Acquisition. Send a verification email to your own address?')){
         await sendEmailVerification(user);

@@ -733,7 +733,7 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
       ' · Authentication: '+(user.providers.length?user.providers.join(', '):'email / anonymous')),
     el('p',user.acquisitionAdmin?'Role: Business Acquisition only':user.admin?'Role: Full administrator':'Role: Standard account'),
     el('p',seller?'Seller: '+seller.shopName+' · '+seller.category+' · Account approval: '+seller.approvalStatus:
-      'Shopper / no registered seller profile'),
+      user.acquisitionAdmin?'No seller profile (restricted administrator)':'Shopper / no registered seller profile'),
     el('p',user.invitationStatus?
       'Invitation: '+user.invitationStatus:'Account invitation not created through admin.'));
   if(seller){
