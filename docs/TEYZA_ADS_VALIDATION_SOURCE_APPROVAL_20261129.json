@@ -1,0 +1,27 @@
+{
+  "policyVersion": "teyza-ads-validation-source-approval-v1",
+  "approvalType": "authorised_project_owner_and_operator",
+  "decision": "validation_only",
+  "approvedDate": "2026-11-29",
+  "operatorApprovalPr": 249,
+  "operatorApprovalHeadAtTimeOfApproval": "ad1b8bbbeac6491d359907503488eb641dc62ee5",
+  "approvedSha256Representation": "Canonical Git checkout LF UTF-8",
+  "lineEndingEquivalenceVerified": true,
+  "mirroredRootContentMustMatch": true,
+  "externalAnalystVerdict": "not_received",
+  "waivesExternalThirdPartyMalwareVerdict": false,
+  "approvedFiles": [
+    {
+      "file": "web/app-first/public/ads/index.html",
+      "sha256": "956bfa9e01333da6614b94ab97fb6cf66ad28e0d9c71d26bca84f4c5184d9087",
+      "windowsCrLfSha256": "40a22a80c2f9f771a7f084cc4683e7e91c73572de23bd7b1c987e940641cb26e"
+    },
+    {
+      "file": "web/app-first/public/js/ads-web-billing.mjs",
+      "sha256": "3133c2a19aed634a75524c1bcb5be33de8a6a48831ea470e08ae60788d97e918",
+      "windowsCrLfSha256": "8c392312e6253c7f85d9fcf08b9b931c1961684ca2705bbccd6adc9d677f9806"
+    }
+  ],
+  "basis": "Project owner explicitly approved the updated advertising website source files in PR #249, commit ad1b8bb, for security fingerprint renewal and validation only.",
+  "scope": "Exact source verification, CI and non-production validation only. Not authorisation to publish, enable payments, waive an independent security review or change the approved source bytes."
+}

@@ -62,6 +62,10 @@ function assets(root){
 }
 async function main(){
  const repo=path.resolve(__dirname,'../..');
+ // PR #249's approval is strictly validation only. Do not use this legacy
+ // publication path to bypass the separately approved exact production bytes.
+ if(fs.existsSync(path.join(repo,'docs/TEYZA_ADS_VALIDATION_SOURCE_APPROVAL_20261129.json')))
+  throw Error('PR #249 validation-only candidate: separate production publication approval required');
  const files=assets(repo);
  const client=await connect();
  const domain=await client.hosting('GET','/projects/'+PROJECT+'/sites/'+PROJECT+'/customDomains/teyza.co.za');

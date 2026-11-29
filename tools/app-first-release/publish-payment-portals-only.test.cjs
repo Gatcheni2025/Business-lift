@@ -3,7 +3,8 @@ const test=require('node:test'),assert=require('node:assert/strict'),path=requir
 const {FILES,checkReviewedFiles,verifyExactFileChange}=require('./publish-payment-portals-only.cjs');
 const root=path.resolve(__dirname,'../..');
 test('exact reviewed /pay and /ads HTML and scripts are pinned and mirrored',()=>{
- const reviewed=checkReviewedFiles(root);
+ const reviewed=checkReviewedFiles(root,{validationOnly:true});
+ assert.throws(()=>checkReviewedFiles(root),/Unapproved source bytes/,'Validation-only approval cannot authorise the live publisher');
  assert.equal(reviewed.size,5);
  assert.deepEqual([...reviewed.keys()],FILES);
  for(const [name,data] of reviewed){

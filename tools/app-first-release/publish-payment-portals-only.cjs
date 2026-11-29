@@ -30,12 +30,18 @@ const canonicalSource=(bytes,expectedLf,expectedCrLf,name)=>{
  throw Error('Unapproved source bytes: '+name);
 };
 
-function checkReviewedFiles(root){
+function checkReviewedFiles(root,{validationOnly=false}={}){
  const publicDir=path.join(root,'web/app-first/public');
  const pay=JSON.parse(fs.readFileSync(path.join(root,'docs/TEYZA_PAY_OPERATOR_SOURCE_APPROVAL_20261110.json'),'utf8'));
- const ads=JSON.parse(fs.readFileSync(path.join(root,'docs/TEYZA_ADS_OPERATOR_SOURCE_APPROVAL_20261111.json'),'utf8'));
- if(pay.decision!=='approved'||ads.decision!=='approved'||pay.operatorApprovalPr!==185||ads.operatorApprovalPr!==185)
-   throw Error('PR #185 exact-source operator approval has not been recorded');
+ const ads=JSON.parse(fs.readFileSync(path.join(root,validationOnly?'docs/TEYZA_ADS_VALIDATION_SOURCE_APPROVAL_20261129.json':'docs/TEYZA_ADS_OPERATOR_SOURCE_APPROVAL_20261111.json'),'utf8'));
+ if(pay.decision!=='approved'||pay.operatorApprovalPr!==185)
+   throw Error('PR #185 membership source approval is missing');
+ if(validationOnly){
+  if(ads.policyVersion!=='teyza-ads-validation-source-approval-v1'||ads.decision!=='validation_only'||ads.operatorApprovalPr!==249||
+   ads.operatorApprovalHeadAtTimeOfApproval!=='ad1b8bbbeac6491d359907503488eb641dc62ee5'||ads.waivesExternalThirdPartyMalwareVerdict!==false)
+   throw Error('PR #249 exact-source validation-only approval is missing');
+ }else if(ads.decision!=='approved'||ads.operatorApprovalPr!==185)
+   throw Error('PR #185 exact-source production approval has not been recorded');
  if(pay.approvedHtmlFile!=='web/app-first/public/pay.html'||
    pay.approvedFile!=='web/app-first/public/js/seller-web-billing.mjs')throw Error('Unexpected membership approval files');
  const hashes=new Map([
@@ -155,6 +161,7 @@ async function rollback(backupPath){
 async function main(){
  const mode=process.argv[2],repo=path.resolve(__dirname,'../..');
  if(mode==='--check'){checkReviewedFiles(repo);console.log('PR #185 reviewed portal sources PASS; no Hosting deployment occurred');return;}
+ if(mode==='--check-validation-only'){checkReviewedFiles(repo,{validationOnly:true});console.log('PR #249 exact portal source validation PASS; no publication authority and no Hosting deployment');return;}
  if(mode==='--publish'){await publish({repo});return;}
  if(mode==='--rollback'&&process.argv[3]){await rollback(path.resolve(process.argv[3]));return;}
  throw Error('Use --check, --publish or --rollback <backup-json-file>. No action taken');
