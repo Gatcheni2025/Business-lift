@@ -47,8 +47,8 @@ function createShopperAds({db,bucket,sanitizeImage,clock=Date.now,rate=async()=>
   const [account,setup,verification,shop,billing,location]=await Promise.all(
    ['teyzaSellerAccounts/','teyzaSellerOnboarding/','teyzaMobileVerification/',
     'teyzaPublicShops/','teyzaBilling/','teyzaShopLocations/'].map(p=>read(p+uid)));
-  if(account?.uid!==uid||!['spaza','retail'].includes(account.category)||account.deletionPending===true)
-   D.fail(403,'Shopper ads are available to approved spaza shops and local businesses.');
+  if(account?.uid!==uid||!['spaza','retail','wholesale'].includes(account.category)||account.deletionPending===true)
+   D.fail(403,'Public paid ads are available to approved spaza shops, local businesses and wholesalers.');
   const state=P.state(uid,account,setup||{},verification,shop,billing,clock());
   if(!state.live||shop?.status!=='active'||shop?.sellerUid!==uid)
    D.fail(403,'Complete your shop verification and approval before advertising.');

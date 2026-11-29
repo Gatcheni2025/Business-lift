@@ -135,3 +135,33 @@ test('Paid ads cannot become visible after their seller is suspended',async()=>{
  f.db.items.set('teyzaPublicShops/seller1',{...f.db.items.get('teyzaPublicShops/seller1'),status:'suspended'});
  assert.equal((await f.svc.feed(-29.86,31.02)).ads.length,0);
 });
+
+test('Approved free-listing owners in every business category can buy a public ad without R99 membership', async()=>{
+ const f=fixture();
+ f.db.items.set('teyzaSellerAccounts/wholesale1',{
+  uid:'wholesale1',category:'wholesale',shopName:'Local wholesaler',
+  address:'30 Example Road',approvalStatus:'approved'});
+ f.db.items.set('teyzaPublicShops/wholesale1',{
+  sellerUid:'wholesale1',shopCategory:'wholesale',status:'active',
+  name:'Local wholesaler',address:'30 Example Road',latitude:-29.86,longitude:31.02});
+ const old=process.env.TEYZA_ADS_WEB_PAYSTACK_ENABLED;
+ process.env.TEYZA_ADS_WEB_PAYSTACK_ENABLED='true';
+ try {
+  for(const uid of ['seller1','business1','wholesale1']){
+   assert.equal(f.db.items.has('teyzaBilling/'+uid),false);
+   const actor={uid,email_verified:true,email:uid+'@example.test'};
+   const made=await f.call(actor,'ads_submit',{...campaign,radiusKm:10});
+   assert.equal(made.amountCents,2900);
+   await f.call(f.admin,'ops_ads_review',{advertisementId:made.advertisementId,decision:'approved',confirmed:true});
+   const checkout=await f.call(actor,'ads_checkout',{
+    advertisementId:made.advertisementId,checkoutChannel:'website',confirmedSellerUid:uid});
+   assert.equal(checkout.amountCents,2900);
+   assert.equal((await f.call(actor,'ads_confirm',{reference:checkout.reference})).paid,true);
+   assert.equal(f.db.items.has('teyzaBilling/'+uid),false,'an ad must never create a seller subscription');
+   assert((await f.svc.feed(-29.86,31.02)).ads.some(a=>a.shopId===uid));
+  }
+ } finally {
+  if(old===undefined)delete process.env.TEYZA_ADS_WEB_PAYSTACK_ENABLED;
+  else process.env.TEYZA_ADS_WEB_PAYSTACK_ENABLED=old;
+ }
+});
