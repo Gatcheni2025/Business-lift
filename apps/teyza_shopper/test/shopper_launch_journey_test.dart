@@ -211,7 +211,9 @@ void main() {
     await t.tap(find.byKey(const ValueKey('nav-shop')));
     await t.pumpAndSettle();
     final row = find.byKey(const ValueKey('shop-product-variant-shop-banana-500'));
-    await t.scrollUntilVisible(row,200);
+    await t.scrollUntilVisible(row,200,scrollable:find.descendant(
+      of:find.byKey(const PageStorageKey<String>('teyza-shop-product-catalogue')),
+      matching:find.byType(Scrollable)).first);
     await t.ensureVisible(row);
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('shop-product-variant-shop-banana-2kg')),findsNothing);

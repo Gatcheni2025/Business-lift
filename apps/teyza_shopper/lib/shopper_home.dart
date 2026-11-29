@@ -3332,7 +3332,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                                 onPressed: canChooseProductGroup(entry)
                                     ? () => chooseProductPack(entry)
                                     : () => openShop(entry.shop),
-                                child: Text(canChooseProductGroup(entry) ? 'Select' : 'View')),
+                                child: Text(canChooseProductGroup(entry) ? 'Select' : 'Buy')),
                           ]))));
             }));
   }
