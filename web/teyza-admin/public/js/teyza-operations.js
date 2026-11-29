@@ -22,12 +22,12 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
      users=[],usersNext=null,userSelected=null,userDetail=null,
       tickets=[],finance=[],catalogueQueue=[],catalogueLimited=false,wholesaleAdQueue=[],wholesaleAdError=null,shopperAdQueue=[],shopperAdError=null,shopperAdPreview=null,closures=[],closuresNext=null,mandates=[],mandatesLoaded=false,mandatesLimited=false,
      moreFinance=null,moreTickets=null,busy=false,mandateError=null,whatsappState=null,
-     supportSelectedId=null,supportMessages=[],supportSearch='',supportFilter='all';
+     supportSelectedId=null,supportMessages=[],supportGrowthContact=null,supportSearch='',supportFilter='all';
  const message=(t,k='')=>{const box=document.getElementById('notice');box.textContent=t;box.className='notice '+k;box.hidden=false;};
  const fieldAdmin=createFieldAdmin({api:(action,data)=>request(action,data),onError,message});
- const acquisitionAdmin=createAcquisitionAdmin({api:(action,data)=>request(action,data),onError,message,canOpenSupport:()=>!acquisitionOnly,openSupport:name=>safely(async()=>{if(acquisitionOnly)return;supportSearch=name;supportFilter='all';supportSelectedId=null;supportMessages=[];await navigate('support');})});
+ const acquisitionAdmin=createAcquisitionAdmin({api:(action,data)=>request(action,data),onError,message,canOpenSupport:()=>!acquisitionOnly,openSupport:name=>safely(async()=>{if(acquisitionOnly)return;supportSearch=name;supportFilter='all';supportSelectedId=null;supportMessages=[];supportGrowthContact=null;await navigate('support');})});
  const coverageMap=createAdminMap({api:(action,data)=>request(action,data),report:onError});
- function clear(){coverageMap.clear();acquisitionAdmin.clear();fieldAdmin.clear();clearMandatePhoto();clearMandateDialogs();generation++;ready=false;acquisitionOnly=false;view='map';sellers=[];next=null;selected=null;detail=null;archiveExpanded=false;sellerSnapshotLoaded=false;users=[];usersNext=null;userSelected=null;userDetail=null;tickets=[];finance=[];catalogueQueue=[];catalogueLimited=false;wholesaleAdQueue=[];wholesaleAdError=null;shopperAdQueue=[];shopperAdError=null;shopperAdPreview=null;closures=[];closuresNext=null;mandates=[];mandatesLoaded=false;mandatesLimited=false;mandateError=null;whatsappState=null;moreFinance=null;moreTickets=null;supportSelectedId=null;supportMessages=[];supportSearch='';supportFilter='all';busy=false;enableNavigation(false);root.replaceChildren();}
+ function clear(){coverageMap.clear();acquisitionAdmin.clear();fieldAdmin.clear();clearMandatePhoto();clearMandateDialogs();generation++;ready=false;acquisitionOnly=false;view='map';sellers=[];next=null;selected=null;detail=null;archiveExpanded=false;sellerSnapshotLoaded=false;users=[];usersNext=null;userSelected=null;userDetail=null;tickets=[];finance=[];catalogueQueue=[];catalogueLimited=false;wholesaleAdQueue=[];wholesaleAdError=null;shopperAdQueue=[];shopperAdError=null;shopperAdPreview=null;closures=[];closuresNext=null;mandates=[];mandatesLoaded=false;mandatesLimited=false;mandateError=null;whatsappState=null;moreFinance=null;moreTickets=null;supportSelectedId=null;supportMessages=[];supportGrowthContact=null;supportSearch='';supportFilter='all';busy=false;enableNavigation(false);root.replaceChildren();}
  async function request(action,data={}){const stamp=generation;const reply=await api(action,data);if(!ready||stamp!==generation)throw Object.assign(Error('Session changed.'),{stale:true});return reply;}
  async function safely(fn){if(!ready||busy)return;busy=true;try{await fn();}catch(e){if(!e.stale)onError(e);}finally{busy=false;}}
  function button(text,fn,kind='quiet'){const b=el('button',text,'button '+kind);b.type='button';b.onclick=()=>safely(fn);return b;}
@@ -830,11 +830,12 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
    const threadPanel=el('section',undefined,'ops-chat-thread-panel');
    layout.append(sidebar,threadPanel);workspace.append(layout);root.append(workspace);
    async function openConversation(t){
-     supportSelectedId=t.id;supportMessages=[];show();
+     supportSelectedId=t.id;supportMessages=[];supportGrowthContact=null;show();
      try{
        const response=await request('ops_support_thread',{ticketId:t.id});
        if(supportSelectedId!==t.id)return;
        supportMessages=response.messages||[];
+       supportGrowthContact=response.ticket?.growthContact||null;
        show();
      }catch(e){if(!e.stale)throw e;}
    }
@@ -878,6 +879,14 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
      const meta=el('p',current.whatsAppActive===true?
        'Meta WhatsApp · Approved seller support':'Teyza in-app support','ops-chat-channel');
      info.append(meta);header.append(info,tag(current.status));
+     if(supportGrowthContact&&/^\+[1-9]\d{7,14}$/.test(supportGrowthContact.phone||'')){
+       const callback=el('div',undefined,'ops-chat-channel');
+       callback.append(el('p','Seller requested a WhatsApp callback: '+supportGrowthContact.label));
+       const link=el('a','Open WhatsApp callback','button quiet');
+       link.href='https://wa.me/'+supportGrowthContact.phone.slice(1);
+       link.target='_blank';link.rel='noopener noreferrer';
+       callback.append(link);header.append(callback);
+     }
      const messages=el('div',undefined,'ops-chat-messages');
      messages.setAttribute('role','log');messages.setAttribute('aria-label','Conversation messages');
      messages.setAttribute('tabindex','0');messages.dataset.ticketId=current.id;
@@ -898,7 +907,7 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
      }
      header.append(button('Reload messages',async()=>{
        const reply=await request('ops_support_thread',{ticketId:current.id});
-       supportMessages=reply.messages||[];show();
+       supportMessages=reply.messages||[];supportGrowthContact=reply.ticket?.growthContact||null;show();
      }));
      threadPanel.append(header,messages);
      const windowOpen=current.whatsAppActive!==true||
@@ -919,7 +928,7 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
          messageId:'a'+Date.now().toString()+Math.random().toString(36).slice(2,10)});
        message('Reply saved. WhatsApp delivery is processed separately.','success');
        const response=await request('ops_support_thread',{ticketId:current.id});
-       supportMessages=response.messages||[];input.value='';show();
+       supportMessages=response.messages||[];supportGrowthContact=response.ticket?.growthContact||null;input.value='';show();
      });
      if(!windowOpen){
        input.disabled=true;form.querySelector('button[type=submit]').disabled=true;
@@ -1049,8 +1058,8 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
     const chosen=tickets.find(t=>t.id===supportSelectedId);
     if(chosen){
      const thread=await request('ops_support_thread',{ticketId:supportSelectedId});
-     supportMessages=thread.messages||[];
-    }else{supportSelectedId=null;supportMessages=[];}
+     supportMessages=thread.messages||[];supportGrowthContact=thread.ticket?.growthContact||null;
+    }else{supportSelectedId=null;supportMessages=[];supportGrowthContact=null;}
    }
    show();
   });

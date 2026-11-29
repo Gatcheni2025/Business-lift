@@ -65,6 +65,25 @@ function createOperations({db,clock=Date.now,rate,getPaystackMode=()=> 'test',ge
  function audit(tx,auth,action,target,details){tx.set(doc('teyzaOperationsAudit/'+crypto.randomUUID()),{actorUid:auth.uid,action,target,details,createdAt:clock()});}
  async function ledger(uid){const rows=await db.collection('teyzaBilling/'+uid+'/entries').orderBy('createdAt','desc').limit(501).get();if(rows.docs.length>500)D.fail(422,'This account needs an archived statement export before it can be displayed in full.');return {entries:statement(rows.docs.map(row)),truncated:false};}
  const acquisition=Acquisition.createAcquisition({db,clock});
+ const growthTopics={advertising:'Advertise on Teyza',membership:'Teyza business membership'};
+ const phoneDigest=phone=>crypto.createHash('sha256').update(phone).digest('hex');
+ async function growthContact(ticket){
+  const consent=ticket.growthCallback;
+  if(!consent||!Object.hasOwn(growthTopics,consent.topic)||!Number.isSafeInteger(consent.requestedAt)||
+    consent.requestedAt>clock()||clock()-consent.requestedAt>7*86400000)return null;
+  const target=ticket.ownerUid;
+  try{
+   const [account,shop,user,pref]=await Promise.all([read('teyzaSellerAccounts/'+target),
+    read('teyzaPublicShops/'+target),getAuthUser(target),read('teyzaWhatsAppPreferences/'+target)]);
+   if(account?.uid!==target||account.approvalStatus!=='approved'||account.deletionPending===true||
+    shop?.sellerUid!==target||shop.status!=='active')return null;
+   if(pref?.optedIn===false&&(Number(pref.optedOutAt||0)>=consent.requestedAt||Number(pref.updatedAt||0)>=consent.requestedAt))return null;
+   const phone=require('./onboarding').checkedPhone(user,account.phone);
+   if(phoneDigest(phone)!==consent.phoneDigest)return null;
+   return {topic:consent.topic,label:growthTopics[consent.topic],phone,requestedAt:consent.requestedAt};
+  }catch(_){return null;}
+ }
+
  async function execute(auth,action,data={}){
   const uid=D.id(auth.uid),self=action.startsWith('seller_');
   if(auth.teyzaAcquisitionAdmin===true)requireAcquisitionSession(auth,action,clock);
@@ -530,19 +549,39 @@ function createOperations({db,clock=Date.now,rate,getPaystackMode=()=> 'test',ge
      D.fail(404,'Support conversation not found.');
    const rows=await db.collection('teyzaSupportTickets/'+ticketId+'/messages')
      .orderBy('sequence','desc').limit(60).get();
+   // Only full Admin can obtain a fresh, seller-consented callback number.
+   const callback=!self&&auth.teyzaAdmin===true?await growthContact(ticket):null;
    // Reading never changes seller approval, subscription or billing.
    return {ticket:{id:ticketId,ownerUid:ticket.ownerUid,shopName:ticket.shopName||'',
-     subject:ticket.subject,status:ticket.status,updatedAt:ticket.updatedAt},
+     subject:ticket.subject,status:ticket.status,updatedAt:ticket.updatedAt,
+     ...(callback?{growthContact:callback}:{})},
      messages:rows.docs.map(row).reverse()};
   }
   if(['seller_support_message','ops_support_reply'].includes(action)){
    const ticketId=self?'seller_'+uid:D.id(data.ticketId);
-   const raw=D.text(data.message,'support message',1000).trim();
+   let raw=D.text(data.message,'support message',1000).trim(),growth=null,growthAccount=null;
+   if(data.growthTopic!==undefined){
+    if(!self||!Object.hasOwn(growthTopics,data.growthTopic)||typeof data.whatsappContactRequested!=='boolean')
+     D.fail(422,'Choose a valid seller growth request and contact preference.');
+    const [account,shop]=await Promise.all([owner(uid),read('teyzaPublicShops/'+uid)]);
+    if(account.approvalStatus!=='approved'||account.deletionPending===true||shop?.sellerUid!==uid||shop.status!=='active')
+     D.fail(403,'Your business must be approved and active to request this assistance.');
+    growthAccount=account;
+    growth={topic:data.growthTopic,whatsappContactRequested:data.whatsappContactRequested};
+    raw='I would like assistance with '+growthTopics[growth.topic]+'.';
+    if(growth.whatsappContactRequested){
+     const phone=require('./onboarding').checkedPhone(await getAuthUser(uid),account.phone);
+     growth.phoneDigest=phoneDigest(phone);
+     raw+=' I request a WhatsApp callback on my verified business number about this enquiry.';
+    }else raw+=' Please reply in the Teyza app.';
+   }else if(data.whatsappContactRequested!==undefined){
+    D.fail(422,'Contact preference must belong to a growth enquiry.');
+   }
    if(raw.length<2)D.fail(422,'Write a support message before sending.');
    // An in-app admin conversation cannot become a disguised web-payment CTA.
    if(!self&&(/https?:\/\//i.test(raw)||/www\./i.test(raw)||/paystack\.com/i.test(raw)||/teyza\.co\.za\/pay/i.test(raw)))
      D.fail(422,'Do not send external links through in-app seller support.');
-   const messageId=D.id(data.messageId);
+   const messageId=growth?'growth_'+growth.topic+'_'+(growth.whatsappContactRequested?'wa':'app')+'_'+Math.floor(clock()/86400000):D.id(data.messageId);
    await rate(uid,'seller-support-message',12,60000);
    await db.runTransaction(async tx=>{
     const ref=doc('teyzaSupportTickets/'+ticketId),snap=await tx.get(ref);
@@ -556,10 +595,20 @@ function createOperations({db,clock=Date.now,rate,getPaystackMode=()=> 'test',ge
        D.fail(409,'This message reference is already in use.');
      return;
     }
+    if(growth){
+     const [account,shop]=await Promise.all([tx.get(doc('teyzaSellerAccounts/'+uid)),tx.get(doc('teyzaPublicShops/'+uid))]);
+     if(!account.exists||account.data().uid!==uid||account.data().approvalStatus!=='approved'||
+       account.data().deletionPending===true||account.data().phone!==growthAccount.phone||
+       !shop.exists||shop.data().sellerUid!==uid||shop.data().status!=='active')
+      D.fail(409,'Business details changed. Please reopen your account and try again.');
+    }
     const at=clock();
     tx.set(entry,{senderUid:uid,sender:self?'seller':'admin',
-      text:raw,createdAt:at,sequence:(snap.data().messageCount||0)+1});
+      text:raw,createdAt:at,sequence:(snap.data().messageCount||0)+1,
+      ...(growth?{growthTopic:growth.topic,whatsappContactRequested:growth.whatsappContactRequested}:{})});
     tx.update(ref,{lastMessage:raw.slice(0,180),lastMessageAt:at,updatedAt:at,
+      ...(growth?{growthTopic:growth.topic,growthRequestedAt:at,
+       growthCallback:growth.whatsappContactRequested?{topic:growth.topic,requestedAt:at,phoneDigest:growth.phoneDigest}:null}:{}),
       messageCount:(snap.data().messageCount||0)+1,
       status:self?'open':'waiting_for_seller',revision:(snap.data().revision||0)+1,
       [self?'adminUnread':'sellerUnread']:(snap.data()[self?'adminUnread':'sellerUnread']||0)+1});
