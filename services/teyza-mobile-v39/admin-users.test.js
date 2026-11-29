@@ -15,7 +15,7 @@ class FakeDB{
      db.rows.set(path,{...old,...structuredClone(data)});}
  };}
 }
-function fixture({sendFails=false}={}){
+function fixture({sendFails=false,claimsFail=false}={}){
  const db=new FakeDB(),users=new Map([
   ['admin1',{uid:'admin1',email:'reviewer@teyza.co.za',emailVerified:true,
     disabled:false,customClaims:{teyzaAdmin:true},providerData:[]}],
@@ -37,11 +37,12 @@ function fixture({sendFails=false}={}){
   createAuthUser:async values=>{
     assert(values.password.length>=40);
     assert.equal(values.emailVerified,false);
-    assert.equal(values.disabled,false);
+    assert.equal(typeof values.disabled,'boolean');
     assert(!Object.prototype.hasOwnProperty.call(values,'customClaims'));
     const user={uid:'created'+(++counter),...values,providerData:[]};
     delete user.password;users.set(user.uid,user);return user;
   },
+  setAuthClaims:async(uid,claims)=>{if(claimsFail)throw Error('Synthetic claim failure');const old=users.get(uid);assert(old.disabled===true);assert.deepEqual(claims,{teyzaAcquisitionAdmin:true});users.set(uid,{...old,customClaims:claims});},
   updateAuthUser:async(uid,fields)=>{const old=users.get(uid);
     assert(old);const updated={...old,...fields};users.set(uid,updated);return updated;},
   revokeAuthTokens:async uid=>revoked.push(uid),
@@ -150,4 +151,30 @@ test('Users and access distinguishes approved account, pending verification and 
   assert.equal(result.seller.registrationReady,true);
   assert.equal(result.seller.verifiedOwner,true);
   assert.equal(result.seller.sellingUnlocked,true);
+});
+
+test('Full Admin can invite only a NEW restricted acquisition administrator, never full administrator',async()=>{
+ const {service,users,sent,db}=fixture(),data={email:'acquisition@example.test',displayName:'Acquisition Staff',requestedRole:'acquisition_admin',confirmed:true,teyzaAdmin:true,customClaims:{teyzaAdmin:true},emailVerified:true};
+ await reject(service.execute(regular,'ops_user_create',data),403);
+ await reject(service.execute(admin,'ops_user_create',{...data,requestedRole:'admin'}),422);
+ const r=await service.execute(admin,'ops_user_create',data),u=users.get(r.user.uid);
+ assert.deepEqual(u.customClaims,{teyzaAcquisitionAdmin:true});assert.equal(u.disabled,false);
+ assert.equal(u.emailVerified,false);assert.equal(r.user.admin,false);assert.equal(r.user.acquisitionAdmin,true);
+ assert.equal(db.rows.get('teyzaAdminProvisionedUsers/'+u.uid).requestedRole,'acquisition_admin');
+ assert.deepEqual(sent,['acquisition@example.test']);
+ await reject(service.execute(admin,'ops_user_create',data),409);
+ await service.execute(admin,'ops_user_set_disabled',{userUid:u.uid,disabled:true,confirmed:true});
+ assert.equal(users.get(u.uid).disabled,true);
+ await service.execute(admin,'ops_user_set_disabled',{userUid:u.uid,disabled:false,confirmed:true});
+ assert.equal(users.get(u.uid).disabled,false);
+});
+
+test('Failed restricted claim setup stays disabled and sends no email',async()=>{
+ const {service,users,sent,db}=fixture({claimsFail:true});
+ await reject(service.execute(admin,'ops_user_create',{email:'failed@example.test',displayName:'Failed Staff',requestedRole:'acquisition_admin',confirmed:true}),503);
+ const u=[...users.values()].find(x=>x.email==='failed@example.test');
+ assert(u.disabled===true);assert.equal(u.customClaims,undefined);assert.deepEqual(sent,[]);
+ assert.equal(db.rows.get('teyzaAdminProvisionedUsers/'+u.uid).invitationStatus,'provisioning_failed');
+ await reject(service.execute(admin,'ops_user_set_disabled',{userUid:u.uid,disabled:false,confirmed:true}),409);
+ await reject(service.execute(admin,'ops_user_invite',{userUid:u.uid}),409);
 });

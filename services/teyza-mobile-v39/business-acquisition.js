@@ -336,7 +336,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createGeography(
    const prospect=await view(id,p);
    // Read only cases belonging to this genuinely linked seller. Do not copy message contents.
    let support=[],moreSupport=false;
-   if(prospect.seller&&prospect.seller.status!=='review_required'){
+   if(auth.teyzaAcquisitionAdmin!==true&&prospect.seller&&prospect.seller.status!=='review_required'){
     const cases=await db.collection('teyzaSupportTickets').where('ownerUid','==',p.sellerUid).limit(26).get();
     support=cases.docs.slice(0,25).filter(s=>s.data().ownerUid===p.sellerUid).map(s=>{
      const v=s.data();return {id:s.id,subject:String(v.subject||'Support request').slice(0,140),status:String(v.status||'open').slice(0,40),source:v.source==='seller_admin_chat'?'conversation':'case',updatedAt:v.updatedAt||null};

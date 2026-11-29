@@ -1,6 +1,7 @@
 'use strict';
 const crypto=require('node:crypto'),D=require('./domain'),{recentAdmin}=require('./seller-experience'),P=require('./publication'),BillingOverview=require('./billing-overview'),Directory=require('./business-directory');
 const Acquisition=require('./business-acquisition');
+const {requireAcquisitionSession}=require('./admin-session');
 const actions=new Set([...Acquisition.actions,'ops_sellers','ops_map_shops','ops_whatsapp_status','ops_seller_profile','ops_seller_detail','ops_catalogue_queue','ops_catalogue_publish','ops_complimentary_access','ops_complimentary_revoke','ops_invoice','ops_payment','ops_payment_reverse','ops_finance_queue','ops_finance_decide','ops_whatsapp_support_inbox','ops_support_list','ops_support_create','ops_support_update','ops_support_detail','seller_billing_statement','seller_billing_overview','seller_support_create','seller_support_list','seller_support_open','seller_support_thread','seller_support_message','ops_support_reply','ops_support_thread']);
 const PRICE=9900;
 const WHATSAPP_SAMPLE_LIMIT=100;
@@ -66,7 +67,8 @@ function createOperations({db,clock=Date.now,rate,getPaystackMode=()=> 'test',ge
  const acquisition=Acquisition.createAcquisition({db,clock});
  async function execute(auth,action,data={}){
   const uid=D.id(auth.uid),self=action.startsWith('seller_');
-  if(self){if(!auth.email_verified&&!auth.phone_number)D.fail(403,'Verify your email or phone first.');await owner(uid);}
+  if(auth.teyzaAcquisitionAdmin===true)requireAcquisitionSession(auth,action,clock);
+  else if(self){if(!auth.email_verified&&!auth.phone_number)D.fail(403,'Verify your email or phone first.');await owner(uid);}
   else if(auth.teyzaAdmin===true)recentAdmin(auth,clock);
   else if(SUPPORT_AGENT_ACTIONS.has(action))recentSupportAgent(auth,clock);
   else recentAdmin(auth,clock);
