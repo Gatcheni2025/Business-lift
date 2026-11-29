@@ -223,6 +223,23 @@ exports.teyzaShopperAdReviewInboxReconcile=onSchedule({
   for(const row of pending.docs)
     await adsLifecycle.onAdWrite('reconcile:'+row.id,row.id,null,row.data());
 });
+// Renewal reminders are notifications only; never initiate or authorise payment.
+exports.teyzaAdRenewalReminder=onSchedule({
+ schedule:'every 60 minutes',timeZone:'Africa/Johannesburg',
+ region:'us-central1',maxInstances:1,timeoutSeconds:300
+},async()=>{
+ const now=Date.now();
+ const q=db.collection('teyzaShopperAds').where('endsAt','>',now)
+   .where('endsAt','<=',now+2*86400000).orderBy('endsAt').limit(100);
+ let last=null;
+ for(let page=0;page<20;page++){
+  const result=await (last?q.startAfter(last):q).get();
+  for(const row of result.docs)await adsLifecycle.remindRenewal(row.id);
+  if(result.docs.length<100)return;
+  last=result.docs.at(-1);
+ }
+ console.warn('Ad renewal reminder window exceeded 2000 candidates; review scheduler capacity.');
+});
 // A campaign submission creates an idempotent admin support-queue alert; only
 // the authenticated ops_ads_review action can approve the actual campaign.
 // Approval is unpaid; the server requires verified Paystack before public display.

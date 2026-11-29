@@ -11,7 +11,7 @@ const signature=require('./webhook-signature');
 const DAYS=7,DAY_MS=86400000,BASE_CENTS=2900,LOCAL_KM=10,EXTRA_CENTS_PER_KM=200,MAX_KM=50;
 const ENDPOINT='https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaMobile';
 const actions=new Set(['ads_quote','ads_submit','ads_mine','ads_feed','ads_pause',
-  'ads_checkout','ads_confirm','ops_ads_queue','ops_ads_preview','ops_ads_review']);
+  'ads_renew','ads_checkout','ads_confirm','ops_ads_queue','ops_ads_preview','ops_ads_review']);
 
 function quote(radiusKm){
  if(!Number.isInteger(radiusKm)||radiusKm<1||radiusKm>MAX_KM)
@@ -65,7 +65,8 @@ function createShopperAds({db,bucket,sanitizeImage,clock=Date.now,rate=async()=>
     radiusKm:c.radiusKm,days:DAYS,amountCents:c.amountCents,currency:'ZAR',
     shopName:c.shopName,submittedAt:c.submittedAt,startsAt:c.startsAt||null,
     endsAt:c.endsAt||null,paymentStatus:c.paymentStatus||'unpaid',
-    paymentReference:c.paymentReference||null,category:c.category};
+    paymentReference:c.paymentReference||null,category:c.category,
+    renewalAdId:c.renewalAdId||null,renewedFrom:c.renewedFrom||null};
  }
  async function paystack(path,method='GET',payload){
   const secret=getSecret();
@@ -108,11 +109,11 @@ function createShopperAds({db,bucket,sanitizeImage,clock=Date.now,rate=async()=>
    if(a.exists&&a.data().ownerUid===payment.ownerUid&&
       a.data().status==='approved_unpaid'&&a.data().paymentReference===reference&&
       a.data().amountCents===verified.amount){
-    const now=clock();
-    tx.update(adRef,{status:'active',paymentStatus:'paid',startsAt:now,
-      endsAt:now+DAYS*DAY_MS,updatedAt:now});
+    const now=clock(),startsAt=Math.max(now,Number.isSafeInteger(a.data().renewalNotBefore)?a.data().renewalNotBefore:0);
+    tx.update(adRef,{status:'active',paymentStatus:'paid',startsAt,
+      endsAt:startsAt+DAYS*DAY_MS,updatedAt:now});
     tx.update(pRef,{status:'paid',verifiedAt:now,transactionId:String(verified.id)});
-    return {paid:true,advertisementId:payment.advertisementId,startsAt:now,endsAt:now+DAYS*DAY_MS};
+    return {paid:true,advertisementId:payment.advertisementId,startsAt,endsAt:startsAt+DAYS*DAY_MS};
    }
    tx.update(pRef,{status:'refund_review',verifiedAt:clock(),
      transactionId:String(verified.id),reviewReason:'campaign_no_longer_approved'});
@@ -234,9 +235,60 @@ function createShopperAds({db,bucket,sanitizeImage,clock=Date.now,rate=async()=>
    return {advertisementId:id,status:'pending_review',...radius};
   }
   if(action==='ads_mine'){
-   await verifiedSeller(uid);
+   const seller=await verifiedSeller(uid);
    const rows=await db.collection('teyzaShopperAds').where('ownerUid','==',uid).limit(40).get();
-   return {ads:rows.docs.map(s=>safeRow(s.id,s.data())).sort((a,b)=>b.submittedAt-a.submittedAt)};
+   return {advertiser:{shopName:seller.account.shopName||seller.shop.name||'Business',
+     area:seller.pin.area||seller.shop.area||'',city:seller.pin.city||seller.shop.city||'',
+     address:seller.account.address||seller.pin.address||''},
+     ads:rows.docs.map(s=>safeRow(s.id,s.data())).sort((a,b)=>b.submittedAt-a.submittedAt)};
+  }
+  if(action==='ads_renew'){
+   if(data.confirmed!==true)D.fail(422,'Confirm that you want to submit the same advertisement for review.');
+   const seller=await verifiedSeller(uid),sourceId=D.id(data.advertisementId);
+   const sourceRef=doc('teyzaShopperAds/'+sourceId);
+   const old=ownAd(uid,await read('teyzaShopperAds/'+sourceId));
+   const id=crypto.createHash('sha256').update('teyza-renew:'+sourceId).digest('hex').slice(0,32);
+   const ref=doc('teyzaShopperAds/'+id);
+   function eligible(c,now){
+    return c?.ownerUid===uid&&c.status==='active'&&c.paymentStatus==='paid'&&
+     Number.isSafeInteger(c.startsAt)&&Number.isSafeInteger(c.endsAt)&&
+     c.startsAt<=now&&c.endsAt>c.startsAt&&c.endsAt-now<=2*DAY_MS&&
+     c.category===seller.account.category&&c.locationAddress===seller.account.address&&
+     c.latitude===seller.pin.latitude&&c.longitude===seller.pin.longitude&&
+     c.objectPath==='teyza/shopper-ads/'+uid+'/'+sourceId+'.jpg';
+   }
+   if(old.renewalAdId===id){
+    const existing=await read('teyzaShopperAds/'+id);
+    if(existing?.ownerUid===uid&&existing.renewedFrom===sourceId)
+     return {advertisementId:id,status:existing.status,alreadyRequested:true};
+   }
+   if(!eligible(old,clock()))D.fail(409,'Renew a paid campaign within two days of expiry or afterwards. If your business location changed, submit a new campaign.');
+   const price=quote(old.radiusKm);
+   await rate(uid,'shopper-ad-renew',3,86400000);
+   const [bytes]=await bucket.file(old.objectPath).download();
+   const objectPath='teyza/shopper-ads/'+uid+'/'+id+'.jpg';
+   await saveUpload(bucket,objectPath,bytes,{contentType:'image/jpeg',resumable:false,
+     metadata:{cacheControl:'private,no-store'}});
+   return db.runTransaction(async tx=>{
+    const [source,next]=await Promise.all([tx.get(sourceRef),tx.get(ref)]);
+    const c=source.exists?source.data():null;
+    if(next.exists){
+     if(next.data().ownerUid===uid&&next.data().renewedFrom===sourceId&&c?.renewalAdId===id)
+      return {advertisementId:id,status:next.data().status,alreadyRequested:true};
+     D.fail(409,'This renewal reference is already in use.');
+    }
+    const now=clock();
+    if(!eligible(c,now)||c.renewalAdId||c.endsAt!==old.endsAt||c.radiusKm!==old.radiusKm)
+     D.fail(409,'Campaign changed. Refresh before requesting a renewal.');
+    tx.create(ref,{ownerUid:uid,category:c.category,shopName:seller.account.shopName||seller.shop.name||'Business',
+     title:c.title,message:c.message,objectPath,radiusKm:price.radiusKm,amountCents:price.amountCents,
+     latitude:c.latitude,longitude:c.longitude,locationAddress:c.locationAddress,
+     durationDays:DAYS,status:'pending_review',paymentStatus:'unpaid',
+     publicDisplayConsentAt:now,submittedAt:now,createdAt:now,updatedAt:now,
+     renewedFrom:sourceId,renewalNotBefore:c.endsAt});
+    tx.update(sourceRef,{renewalAdId:id,updatedAt:now});
+    return {advertisementId:id,status:'pending_review',...price};
+   });
   }
   if(action==='ads_pause'){
    await verifiedSeller(uid);const id=D.id(data.advertisementId);

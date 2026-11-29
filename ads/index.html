@@ -129,14 +129,22 @@ button.provider-apple{background:#17212b;color:white;border-color:#17212b}
 </section>
 <section class="create-panel" aria-labelledby="createAdHeading">
 <h3 id="createAdHeading">Create an advertisement</h3>
-<p>Already approved as a Teyza seller? Submit your ad here for independent review. No payment is taken until Teyza approves the campaign.</p>
-<form id="createAdForm">
+<p>Already approved as a Teyza seller? Submit your ad here for independent review. No payment is taken until Teyza approves the campaign. No R99 selling membership is required.</p>
+<div class="account" aria-live="polite"><strong>Your verified business location</strong><p id="adLocation">Checking your business account…</p><p class="status-note" id="adLocationDetail"></p></div>
+<form id="createAdForm" hidden>
+<h4>1. Choose your reach</h4>
+<div style="padding:12px;background:#edf5ec;border-radius:14px;text-align:center">
+<svg viewBox="0 0 320 200" role="img" aria-labelledby="adCoverageTitle" width="100%" style="max-width:360px"><title id="adCoverageTitle">Illustrative distance around the verified business</title><rect x="0" y="0" width="320" height="200" rx="12" fill="#e5efe4"/><g stroke="#c2d5c4" fill="none"><circle cx="160" cy="90" r="80"/><circle cx="160" cy="90" r="48"/><circle cx="160" cy="90" r="16"/></g><circle id="adCoverage" cx="160" cy="90" r="16" stroke="#087561" stroke-width="2" fill="#57bc92" fill-opacity=".28"/><circle cx="160" cy="90" r="8" fill="#00515b"/><text x="160" y="190" text-anchor="middle" fill="#154a42" font-size="11">Distance illustration, not a street map</text></svg>
+</div>
+<label class="entry" for="adRadius">Advertising radius: <output id="adRadiusValue" for="adRadius">10 km</output><input id="adRadius" name="radiusKm" type="range" min="1" max="50" step="1" value="10" style="padding:0;accent-color:#08695d;min-height:42px"></label>
+<div style="display:flex;justify-content:space-between;font-size:12px"><span>1 km</span><span>10 km</span><span>30 km</span><span>50 km</span></div>
+<p id="adPricePreview" class="price-preview" aria-live="polite">Estimated charge: R29.00 for 7 days · 10 km</p>
+<p class="status-note">Reach is measured from your approved business location, not your current device location. The backend verifies the exact price and location.</p>
+<h4>2. Create your advertisement</h4>
 <label class="entry">Campaign headline (5–80 characters)<input id="adTitle" name="title" required minlength="5" maxlength="80" placeholder="Fresh groceries near you"></label>
 <label class="entry">Short description (12–240 characters)<textarea id="adMessage" name="message" required minlength="12" maxlength="240" placeholder="Tell local shoppers what makes your offer worth visiting."></textarea></label>
 <label class="entry">Creative image (JPEG or PNG, under 2 MB)<input id="adImage" name="image" type="file" accept="image/jpeg,image/png" required aria-describedby="adImageHint"></label><p class="status-note" id="adImageHint">Choose a clear single image you own. A preview will appear here before you submit.</p><figure class="preview-frame" id="adCreativePreview" hidden><img id="adCreativePreviewImage" alt="Preview of the advertisement you selected"><figcaption id="adCreativePreviewCaption">Image selected</figcaption></figure>
-<label class="entry">Advertising radius (km)<select id="adRadius" name="radiusKm"><option value="5">5 km</option><option value="10" selected>10 km</option><option value="15">15 km</option><option value="20">20 km</option><option value="25">25 km</option><option value="30">30 km</option><option value="40">40 km</option><option value="50">50 km</option></select></label>
-<p id="adPricePreview" class="price-preview" aria-live="polite">Estimated charge: R29.00 for 7 days · 10 km</p>
-<p class="status-note">The backend confirms the final price from your approved shop's location. The creative is not public until independently approved and paid.</p>
+
 <label class="check"><input id="adPublicConsent" type="checkbox" required><span>I own or have permission to use this image and agree to display the advertisement as Sponsored after approval and verified payment.</span></label>
 <button id="submitAd" type="submit">Submit advertisement for review</button>
 </form>
@@ -154,14 +162,14 @@ button.provider-apple{background:#17212b;color:white;border-color:#17212b}
 <aside class="panel"><span class="auth-eyebrow">Local growth with Teyza</span><h2>Reach the customers around you.</h2>
 <div class="ad-plan-summary"><div><strong>7-day local sponsored campaign</strong><p>Up to 10 km around your verified business</p></div><b>R29</b></div>
 <div class="benefits">
-<div class="benefit-card"><span class="benefit-icon" aria-hidden="true">◎</span><div><strong>Choose your reach</strong><p>Set your campaign radius from 5 to 50 km. Every kilometre beyond 10 km adds R2.</p></div></div>
+<div class="benefit-card"><span class="benefit-icon" aria-hidden="true">◎</span><div><strong>Choose your reach</strong><p>Set your campaign radius from 1 to 50 km. Every kilometre beyond 10 km adds R2.</p></div></div>
 <div class="benefit-card"><span class="benefit-icon" aria-hidden="true">▣</span><div><strong>Show your offer</strong><p>Add a business image, a clear headline and a local promotion.</p></div></div>
 <div class="benefit-card"><span class="benefit-icon" aria-hidden="true">✓</span><div><strong>Reviewed before payment</strong><p>Nothing is charged or displayed before independent approval and verified Paystack payment.</p></div></div>
-<div class="benefit-card"><span class="benefit-icon" aria-hidden="true">↗</span><div><strong>One charge, no renewal</strong><p>Approved campaigns run for seven days; advertising has no automatic monthly renewal.</p></div></div>
+<div class="benefit-card"><span class="benefit-icon" aria-hidden="true">↗</span><div><strong>Keep your campaign going</strong><p>Receive an in-app expiry reminder and request another seven days using your existing artwork. Each renewal requires review and your separate payment approval. Automatic charging is not enabled.</p></div></div>
 </div><h2>Your advertising package</h2>
 <p><strong>R29 for 7 days</strong> up to 10 km. Each additional kilometre costs R2, up to a 50 km radius.</p>
 <ul><li>One-time payment, not a monthly subscription</li><li>Radius measured from the verified shop pin</li><li>Creative reviewed before any charge</li><li>Show only to shoppers within the selected radius</li><li>Starts after verified payment; expires after seven days</li></ul>
-<p>Membership is separate: the R99 seller plan and existing R10 membership arrangements are not changed by buying an advertisement.</p>
+<p>Membership is separate: any approved business can advertise without the R99 monthly selling subscription.</p>
 <p class="note">An approved ad is not guaranteed a specific number of views or purchases. Ads are shown as Sponsored and remain subject to content moderation.</p>
 <p>Need help? <a href="mailto:support@teyza.co.za">support@teyza.co.za</a></p>
 </aside>

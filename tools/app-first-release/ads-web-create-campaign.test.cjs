@@ -47,3 +47,17 @@ test('Submitting a campaign never bypasses separate admin review or verified pay
  assert.match(js,/validAdCheckoutUrl/);
  assert.match(js,/current\(uid,g\)/);
 });
+
+test('Verified location precedes the radius slider and campaign details',async()=>{
+ const {validAdvertiser,renewalDue}=await load();
+ assert.equal(validAdvertiser({shopName:'Test shop',address:'Example road'}),true);
+ assert.equal(validAdvertiser({shopName:'Test shop'}),false);
+ assert(html.indexOf('id="adLocation"')<html.indexOf('id="adRadius"'));
+ assert(html.indexOf('id="adRadius"')<html.indexOf('id="adTitle"'));
+ assert.match(html,/type="range" min="1" max="50"/);
+ const now=1790000000000,ad={status:'active',paymentStatus:'paid',startsAt:now-6*86400000,endsAt:now+86400000};
+ assert.equal(renewalDue(ad,now),true);
+ assert.equal(renewalDue({...ad,renewalAdId:'existing'},now),false);
+ assert.equal(renewalDue({...ad,endsAt:now+3*86400000},now),false);
+ assert.match(js,/api\('ads_renew'/);
+});

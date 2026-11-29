@@ -165,3 +165,35 @@ test('Approved free-listing owners in every business category can buy a public a
   else process.env.TEYZA_ADS_WEB_PAYSTACK_ENABLED=old;
  }
 });
+
+test('Verified advertiser location is scoped to the original owner and a renewal reuses the approved image without charging or overlapping',async()=>{
+ const f=fixture();
+ const mine=await f.call(f.owner,'ads_mine');
+ assert.equal(mine.advertiser.address,'12 Example Road');
+ assert.equal(mine.advertiser.shopName,'Local Spaza');
+ const made=await f.call(f.owner,'ads_submit',campaign);
+ const id=made.advertisementId;
+ await f.call(f.admin,'ops_ads_review',{advertisementId:id,decision:'approved',confirmed:true});
+ const old=process.env.TEYZA_ADS_WEB_PAYSTACK_ENABLED;process.env.TEYZA_ADS_WEB_PAYSTACK_ENABLED='true';
+ try{
+  const buy=async ad=>{
+   const checkout=await f.call(f.owner,'ads_checkout',{advertisementId:ad,checkoutChannel:'website',confirmedSellerUid:f.owner.uid});
+   return f.call(f.owner,'ads_confirm',{reference:checkout.reference});
+  };
+  const first=await buy(id);
+  await rejects(f.call(f.owner,'ads_renew',{advertisementId:id,confirmed:true}),409);
+  f.setTime(first.endsAt-86400000);
+  await rejects(f.call({uid:'business1'},'ads_renew',{advertisementId:id,confirmed:true}),404);
+  const calls=f.calls.length;
+  const renewed=await f.call(f.owner,'ads_renew',{advertisementId:id,confirmed:true});
+  assert.equal(renewed.status,'pending_review');assert.equal(f.calls.length,calls);
+  assert.equal((await f.call(f.owner,'ads_renew',{advertisementId:id,confirmed:true})).advertisementId,renewed.advertisementId);
+  await f.call(f.admin,'ops_ads_review',{advertisementId:renewed.advertisementId,decision:'approved',confirmed:true});
+  const next=await buy(renewed.advertisementId);
+  assert.equal(next.startsAt,first.endsAt);
+  assert.equal(next.endsAt,first.endsAt+7*86400000);
+  assert.deepEqual((await f.svc.feed(-29.86,31.02)).ads.map(a=>a.id),[id]);
+  f.setTime(first.endsAt);
+  assert.deepEqual((await f.svc.feed(-29.86,31.02)).ads.map(a=>a.id),[renewed.advertisementId]);
+ }finally{if(old===undefined)delete process.env.TEYZA_ADS_WEB_PAYSTACK_ENABLED;else process.env.TEYZA_ADS_WEB_PAYSTACK_ENABLED=old;}
+});
