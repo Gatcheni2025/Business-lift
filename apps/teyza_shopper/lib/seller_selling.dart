@@ -592,7 +592,7 @@ class SellerSellingDashboard extends StatelessWidget {
                       outlined: false),
                 if (onAds != null)
                   _actionRow(Icons.campaign_outlined, 'Teyza Ads',
-                      'Review local advertising options', onAds!,
+                      'Separate paid campaigns; no R99 selling membership required', onAds!,
                       outlined: false),
                 _actionRow(Icons.account_balance_outlined, 'Stock finance',
                     'Apply for a funding review', onFinance,

@@ -138,7 +138,7 @@ class _TeyzaAdsState extends State<TeyzaAdsPage>{
   body:ListView(padding:const EdgeInsets.all(18),children:[
    const Text('Reach more local shoppers',style:TextStyle(fontSize:26,fontWeight:FontWeight.w900)),
    const SizedBox(height:6),
-   const Text('For approved spaza shops and local businesses. Add your image and offer, choose the radius and submit for review. Only approved and verified paid ads reach shoppers.'),
+   const Text('For approved spaza shops, local businesses and wholesalers. No R99 selling membership required. Add your image, choose the radius and submit for review. Only approved and independently paid ads reach shoppers.'),
    const SizedBox(height:14),
    Card(color:const Color(0xFFE8F6EB),child:Padding(padding:const EdgeInsets.all(18),
     child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[

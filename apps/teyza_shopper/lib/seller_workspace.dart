@@ -82,8 +82,8 @@ class _SellerWorkspaceState extends State<SellerWorkspacePage>
   bool get sellerApproved => approvalStatus == 'approved';
   bool get hasProductAccess =>
       sellerApproved && (listingPaid || complimentaryAccess || mandateAccess);
-  // A public shop listing is free. Selling/advertising needs a separate
-  // verified entitlement. Temporary admin access is not a paid subscription.
+  // A public shop listing is free. Selling needs a verified entitlement;
+  // paid public ad campaigns are separate. Temporary access is not a paid subscription.
   bool get premiumAccount => sellerApproved && listingPaid;
   bool get needsMembership => sellerApproved && shopLive && !hasProductAccess;
   String get businessAccessLabel => premiumAccount
@@ -1360,11 +1360,11 @@ class _SellerWorkspaceState extends State<SellerWorkspacePage>
                               asOwner: false,
                               wholesaleOnly: true,
                               api: widget.mobileApi))))),
-        if (shop?.category != 'wholesale' && shopperAdsVisible)
+        if (shopperAdsVisible)
           businessTile(
               Icons.campaign_outlined,
               'Teyza Ads · Reach local shoppers',
-              'Upload an image, choose a 1–50 km radius, and request a seven-day sponsored placement.',
+              'No R99 selling membership required. Request a separate seven-day sponsored placement.',
               openShopperAds),
         if (shop?.category == 'wholesale')
           businessTile(
@@ -1548,7 +1548,7 @@ class _SellerWorkspaceState extends State<SellerWorkspacePage>
                 onAreas: openAreas,
                 onBusiness: () => selectSellerTab(4),
                 onVerify: () => openTool(SellerTool.verification),
-                onAds: shop?.category == 'wholesale' || !shopperAdsVisible
+                onAds: !shopperAdsVisible
                     ? null
                     : openShopperAds)),
       };

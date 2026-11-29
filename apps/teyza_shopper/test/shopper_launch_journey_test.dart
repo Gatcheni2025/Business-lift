@@ -145,6 +145,8 @@ Future<void> addGuestBasket(WidgetTester t) async {
       reason: 'A guest may add published stock before sign-in');
   await t.tap(add);
   await t.pumpAndSettle();
+  await t.tap(find.byKey(const ValueKey('confirm-product-pack')));
+  await t.pumpAndSettle();
   await t.tap(find.byKey(const ValueKey('floating-cart')));
   await t.pumpAndSettle();
   expect(find.text('Your basket'), findsOneWidget);
@@ -166,6 +168,72 @@ Future<void> finishJourney(WidgetTester t, JourneySession session) async {
 }
 
 void main() {
+
+  test('Explicit pack variants group by seller and product without losing SKUs', () {
+    const a = Product('banana-500','Bananas · 500 g','Fruit & Veg','',1100,5);
+    const b = Product('banana-2kg','Bananas · 2 kg','Fruit & Veg','',1200,2);
+    const branded = Product('organic','Organic bananas · 500 g','Fruit & Veg','',1500,3);
+    const arbitrary = Product('other','Bananas · Premium','Fruit & Veg','',1300,3);
+    const duplicate = Product('another-500','Bananas · 500 g','Fruit & Veg','',1050,5);
+    final groups = groupShopProducts([
+      ShopProduct(journeyShop,a),ShopProduct(journeyShop,b),
+      ShopProduct(journeyShop,branded),ShopProduct(journeyShop,arbitrary),
+      ShopProduct(journeyShop,a),
+      ShopProduct(const Shop('other-shop','Other shop','','','',true,false,[]),a)
+    ]);
+    expect(groups.length,4);
+    expect(groups.first.title,'Bananas');
+    expect(groups.first.products.map((p)=>p.id),['banana-500','banana-2kg']);
+    expect(groups.first.priceLabel,'From R11.00');
+    expect(groups.first.packLabel(b),'2 kg');
+    expect(groups.first.matches('2 kg'),isTrue);
+    expect(groupShopProducts([
+      ShopProduct(journeyShop,a),ShopProduct(journeyShop,b),
+      ShopProduct(journeyShop,duplicate)
+    ]).length,3);
+  });
+  testWidgets('Shop groups banana variants and adds the selected pack and quantity',
+      (t) async {
+    final session = JourneySession();
+    final shop = Shop.fromJson({
+      'id':'variant-shop','name':'Variant shop','shopCategory':'spaza',
+      'latitude':-29.8587,'longitude':31.0218,'pickupEnabled':true,
+      'identityVerified':true,
+      'products':[
+        {'id':'banana-500','name':'Bananas · 500 g','category':'Fruit & Veg',
+          'priceCents':1100,'stock':5},
+        {'id':'banana-2kg','name':'Bananas · 2 kg','category':'Fruit & Veg',
+          'priceCents':1200,'stock':2}
+      ]
+    });
+    await startJourney(t,session,shops:[shop]);
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('nav-shop')));
+    await t.pumpAndSettle();
+    final row = find.byKey(const ValueKey('shop-product-variant-shop-banana-500'));
+    await t.scrollUntilVisible(row,200);
+    await t.ensureVisible(row);
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('shop-product-variant-shop-banana-2kg')),findsNothing);
+    expect(find.text('From R11.00'),findsOneWidget);
+    await t.tap(find.descendant(of:row,matching:find.byType(FilledButton)));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('pack-variant-banana-500')),findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('pack-variant-banana-2kg')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('pack-quantity-plus')));
+    await t.pumpAndSettle();
+    expect(find.text('Total: R24.00'),findsOneWidget);
+    expect(t.widget<IconButton>(find.byKey(const ValueKey('pack-quantity-plus'))).onPressed,isNull);
+    await t.tap(find.byKey(const ValueKey('confirm-product-pack')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('floating-cart')));
+    await t.pumpAndSettle();
+    expect(find.text('Bananas · 2 kg'),findsOneWidget);
+    expect(find.text('Bananas · 500 g'),findsNothing);
+    expect(session.userId,isNull);
+    await finishJourney(t,session);
+  });
   testWidgets(
       'Home paints before a stalled catalogue and remains navigable on timeout',
       (t) async {

@@ -26,6 +26,7 @@ import 'teyza_merchant_grid.dart';
 import 'teyza_mobile_api.dart';
 import 'shop_orders.dart';
 import 'product_catalogue.dart';
+import 'selling_units.dart';
 import 'discover_catalogue.dart';
 import 'discover_businesses.dart';
 import 'business_categories.dart';
@@ -71,11 +72,12 @@ String teyzaProductCategory(String value) {
 
 class Product {
   final String id, name, category, picture;
+  final String unit;
   final int priceCents, stock;
   final bool inStock;
   const Product(this.id, this.name, this.category, this.picture,
       this.priceCents, this.stock,
-      {this.inStock = true});
+      {this.inStock = true, this.unit = ''});
   factory Product.fromJson(Map<String, dynamic> x) => Product(
       (x['id'] ?? '').toString(),
       (x['name'] ?? '').toString(),
@@ -83,6 +85,7 @@ class Product {
       (x['imageUrl'] ?? '').toString(),
       (x['priceCents'] as num?)?.toInt() ?? 0,
       (x['stock'] as num?)?.toInt() ?? 0,
+      unit: (x['unit'] ?? '').toString(),
       inStock: x.containsKey('inStock')
           ? x['inStock'] == true
           : x.containsKey('stock')
@@ -222,11 +225,98 @@ class ShopProduct {
   const ShopProduct(this.shop, this.product);
 }
 
+/// Group only explicit pack/portion variants of the same named product.
+(String, String)? teyzaProductPack(Product product) {
+  final split = product.name.lastIndexOf(' · ');
+  if (split <= 0) return null;
+  final base = product.name.substring(0, split).trim();
+  final size = product.name.substring(split + 3).trim();
+  if (base.isEmpty || size.isEmpty) return null;
+  final measured = RegExp(
+      r'^\d+(?:[.,]\d+)?\s*(?:kg|g|mg|l|ml|cl|pcs?|pieces?|packs?|tablets?|rolls?)$',
+      caseSensitive: false).hasMatch(size);
+  final explicitUnit = product.unit.trim().isNotEmpty &&
+      product.unit.trim().toLowerCase() == size.toLowerCase();
+  final portion = teyzaSellingUnits
+      .where((u) => u.id != 'original_pack')
+      .any((u) => u.label.toLowerCase() == size.toLowerCase());
+  return measured || explicitUnit || portion ? (base, size) : null;
+}
+
+class ShopProductGroup {
+  final Shop shop;
+  final List<Product> products;
+  ShopProductGroup(this.shop, Iterable<Product> products)
+      : products = List.unmodifiable(products);
+  Product get first => products.first;
+  String get title => products.length == 1
+      ? first.name
+      : (teyzaProductPack(first)?.$1 ?? first.name);
+  String packLabel(Product product) =>
+      teyzaProductPack(product)?.$2 ?? product.name;
+  bool get available => products.any((p) =>
+      p.inStock && (p.priceCents <= 0 || p.stock > 0));
+  int get minimumPrice {
+    final availablePrices = products
+        .where((p) => p.priceCents > 0 && p.stock > 0 && p.inStock)
+        .map((p) => p.priceCents);
+    final prices = availablePrices.isNotEmpty
+        ? availablePrices
+        : products.where((p) => p.priceCents > 0).map((p) => p.priceCents);
+    return prices.isEmpty ? 0 : prices.reduce((a, b) => math.min(a, b));
+  }
+
+  String get priceLabel => minimumPrice <= 0
+      ? 'Ask shop for price'
+      : (products.length > 1 ? 'From ' : '') + rand(minimumPrice);
+  bool matches(String query) =>
+      query.trim().isEmpty ||
+      products.any((p) => (p.name + ' ' + p.category + ' ' + shop.name)
+              .toLowerCase().contains(query.trim().toLowerCase()));
+}
+
+/// Presentation groups only. Original product IDs, prices and stock stay
+/// independent. Never group across shops, categories or ambiguous same-size SKUs.
+List<ShopProductGroup> groupShopProducts(Iterable<ShopProduct> entries) {
+  final families = <(String, String, String, String), List<ShopProduct>>{};
+  final seen = <(String, String)>{};
+  for (final entry in entries) {
+    final p = entry.product;
+    if (!seen.add((entry.shop.id, p.id))) continue;
+    final pack = teyzaProductPack(p);
+    final key = (
+      entry.shop.id,
+      teyzaProductCategory(p.category).toLowerCase(),
+      pack?.$1.toLowerCase() ?? p.name.toLowerCase(),
+      pack == null ? p.id : ''
+    );
+    (families[key] ??= []).add(entry);
+  }
+  final result = <ShopProductGroup>[];
+  for (final family in families.values) {
+    final duplicateSizes = family.length > 1 &&
+        family.map((e) => teyzaProductPack(e.product)!.$2
+            .toLowerCase().replaceAll(RegExp(r'\s+'), '')).toSet().length !=
+            family.length;
+    if (duplicateSizes) {
+      for (final entry in family) {
+        result.add(ShopProductGroup(entry.shop, [entry.product]));
+      }
+    } else {
+      result.add(ShopProductGroup(family.first.shop, family.map((e) => e.product)));
+    }
+  }
+  return result;
+}
+
+List<ShopProductGroup> groupsForShop(Shop shop) =>
+    groupShopProducts(shop.rangeProducts.map((p) => ShopProduct(shop, p)));
+
 List<ShopProduct> discoverShopProducts(Iterable<Shop> shops,
     {String type = 'spaza',
     String category = 'All',
     String query = '',
-    int limit = 18}) {
+    int? limit = 18}) {
   final result = <ShopProduct>[];
   final seen = <String>{};
   for (final shop in shops.where((s) => s.shopCategory == type)) {
@@ -237,7 +327,7 @@ List<ShopProduct> discoverShopProducts(Iterable<Shop> shops,
           (query.trim().isEmpty ||
               p.name.toLowerCase().contains(query.trim().toLowerCase()))) {
         result.add(ShopProduct(shop, p));
-        if (result.length >= limit) return result;
+        if (limit != null && result.length >= limit) return result;
       }
     }
   }
@@ -2042,7 +2132,111 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
       (shop.pickup || shop.delivery) &&
       shop.products.any((p) =>
           p.id == product.id && p.priceCents > 0 && p.stock > 0 && p.inStock);
-  Future<void> quantityForShop(Shop source, Product product, int delta) async {
+  int remainingForShop(Shop shop, Product product) =>
+      canAddFromShop(shop, product)
+          ? math.max(0, product.stock -
+              (basketShop?.id == shop.id ? (cart[product.id] ?? 0) : 0))
+          : 0;
+
+  bool canChooseProductGroup(ShopProductGroup group) =>
+      group.products.any((p) => remainingForShop(group.shop, p) > 0);
+
+  Future<void> chooseProductPack(ShopProductGroup group) async {
+    final source = group.shop;
+    final available = group.products
+        .where((p) => remainingForShop(source, p) > 0).toList()
+      ..sort((a, b) => a.priceCents.compareTo(b.priceCents));
+    if (available.isEmpty) return;
+    var chosen = available.first;
+    var quantity = 1;
+    final choice = await showDialog<(Product, int)>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+            builder: (context, update) {
+          final remaining = remainingForShop(source, chosen);
+          return AlertDialog(
+            scrollable: true,
+            title: Text(group.title),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Sold by ' + source.name,
+                    style: const TextStyle(color: muted)),
+                const SizedBox(height: 12),
+                const Text('Select pack size or portion',
+                    style: TextStyle(fontWeight: FontWeight.w700)),
+                for (final product in group.products)
+                  RadioListTile<String>(
+                    key: ValueKey('pack-variant-' + product.id),
+                    contentPadding: EdgeInsets.zero,
+                    value: product.id,
+                    groupValue: chosen.id,
+                    onChanged: remainingForShop(source, product) > 0
+                        ? (_) => update(() {
+                            chosen = product;
+                            quantity = 1;
+                          })
+                        : null,
+                    title: Text(group.packLabel(product)),
+                    subtitle: Text(product.priceCents <= 0
+                        ? 'Ask shop for price'
+                        : rand(product.priceCents) + ' per selected pack' +
+                            (remainingForShop(source, product) <= 0 ? ' · Unavailable' : '')),
+                  ),
+                const SizedBox(height: 10),
+                const Text('Quantity (number of selected packs)',
+                    style: TextStyle(fontWeight: FontWeight.w700)),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    IconButton(
+                      key: const ValueKey('pack-quantity-minus'),
+                      tooltip: 'Decrease quantity',
+                      onPressed: quantity > 1
+                          ? () => update(() => quantity--)
+                          : null,
+                      icon: const Icon(Icons.remove_circle_outline)),
+                    Text(quantity.toString(),
+                        style: const TextStyle(fontWeight: FontWeight.w800)),
+                    IconButton(
+                      key: const ValueKey('pack-quantity-plus'),
+                      tooltip: 'Increase quantity',
+                      onPressed: quantity < remaining
+                          ? () => update(() => quantity++)
+                          : null,
+                      icon: const Icon(Icons.add_circle_outline)),
+                  ],
+                ),
+                Text(remaining.toString() + ' available',
+                    style: const TextStyle(color: muted, fontSize: 12)),
+                const SizedBox(height: 8),
+                Text('Total: ' + rand(chosen.priceCents * quantity),
+                    key: const ValueKey('pack-total'),
+                    style: const TextStyle(fontSize: 20,
+                        fontWeight: FontWeight.w800)),
+              ],
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Cancel')),
+              FilledButton(
+                  key: const ValueKey('confirm-product-pack'),
+                  onPressed: quantity <= remaining
+                      ? () => Navigator.pop(dialogContext, (chosen, quantity))
+                      : null,
+                  child: const Text('Add to basket')),
+            ],
+          );
+        }));
+    if (!mounted || choice == null) return;
+    await quantityForShop(source, choice.$1, choice.$2,
+        expectedPriceCents: choice.$1.priceCents);
+  }
+
+  Future<void> quantityForShop(Shop source, Product product, int delta,
+      {int? expectedPriceCents}) async {
     if (delta < 0 && basketShop?.id != source.id) return;
     if (delta > 0 && !canAddFromShop(source, product)) return;
     if (delta > 0 && basketShop?.id != source.id && cart.isNotEmpty) {
@@ -2078,6 +2272,13 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
     final products = current.products.where((p) => p.id == product.id).toList();
     if (products.isEmpty) return;
     final currentProduct = products.first;
+    final alreadyAdded = basketShop?.id == current.id ? (cart[currentProduct.id] ?? 0) : 0;
+    if (delta > 0 && (alreadyAdded + delta > currentProduct.stock ||
+        (expectedPriceCents != null && expectedPriceCents != currentProduct.priceCents))) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('The price or available quantity changed. Please select this product again.')));
+      return;
+    }
     setState(() {
       if (delta > 0) {
         if (basketShop?.id != current.id) cart.clear();
@@ -2996,18 +3197,11 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
 
   Widget shopProductsPage() {
     final query = productTabSearch.trim().toLowerCase();
-    final products = allPublishedProducts
-        .where((entry) =>
+    final products = groupShopProducts(allPublishedProducts)
+        .where((group) =>
             (category == 'All' ||
-                teyzaProductCategory(entry.product.category) == category) &&
-            (query.isEmpty ||
-                (entry.product.name +
-                        ' ' +
-                        entry.product.category +
-                        ' ' +
-                        entry.shop.name)
-                    .toLowerCase()
-                    .contains(query)))
+                teyzaProductCategory(group.first.category) == category) &&
+            group.matches(query))
         .toList();
     return RefreshIndicator(
         onRefresh: () => load(),
@@ -3089,13 +3283,13 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                   margin: const EdgeInsets.only(bottom: 10),
                   child: InkWell(
                       key: ValueKey(
-                          'shop-product-${entry.shop.id}-${entry.product.id}'),
+                          'shop-product-${entry.shop.id}-${entry.first.id}'),
                       onTap: () => openShop(entry.shop),
                       borderRadius: BorderRadius.circular(12),
                       child: Padding(
                           padding: const EdgeInsets.all(12),
                           child: Row(children: [
-                            photo(entry.product.picture,
+                            photo(entry.first.picture,
                                 size: 82, icon: Icons.shopping_bag_outlined),
                             const SizedBox(width: 12),
                             Expanded(
@@ -3103,7 +3297,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                  Text(entry.product.name,
+                                  Text(entry.title,
                                       maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
@@ -3119,13 +3313,15 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                                             color: green,
                                             fontSize: 11,
                                             fontWeight: FontWeight.bold)),
-                                  Text(rand(entry.product.priceCents),
+                                  Text(entry.priceLabel,
                                       style: const TextStyle(
                                           color: ink,
                                           fontSize: 17,
                                           fontWeight: FontWeight.w800)),
-                                  if (!entry.product.inStock ||
-                                      entry.product.stock == 0)
+                                  if (entry.products.length > 1)
+                                    Text(entry.products.length.toString() + ' pack options',
+                                        style: const TextStyle(color: muted, fontSize: 11)),
+                                  if (!entry.available)
                                     const Text('Out of stock',
                                         style: TextStyle(
                                             color: Colors.deepOrange,
@@ -3133,8 +3329,10 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                                 ])),
                             const SizedBox(width: 5),
                             FilledButton(
-                                onPressed: () => openShop(entry.shop),
-                                child: const Text('Buy')),
+                                onPressed: canChooseProductGroup(entry)
+                                    ? () => chooseProductPack(entry)
+                                    : () => openShop(entry.shop),
+                                child: Text(canChooseProductGroup(entry) ? 'Select' : 'View')),
                           ]))));
             }));
   }
@@ -3401,7 +3599,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
 
   List<ShopProduct> get homeGroceryProducts => discoverShopProducts(
       nearbyReal.where((shop) => _merchantGroup(shop) == 'spaza'),
-      type: 'spaza', category: 'All', limit: 18);
+      type: 'spaza', category: 'All', limit: null);
 
   // Product cards come only from the server-published merchant catalogue,
   // never from private seller drafts or protected wholesale offers.
@@ -4445,15 +4643,13 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
       return empty(
           'No products to display', 'Choose another category or area.');
     return SizedBox(
-        height: 176 + MediaQuery.textScalerOf(context).scale(104),
+        height: 176 + MediaQuery.textScalerOf(context).scale(124),
         child: ListView(
             key: const PageStorageKey<String>('home-featured-products'),
             scrollDirection: Axis.horizontal,
-            children: items.take(18).map((entry) {
-              final p = entry.product;
-              final added =
-                  basketShop?.id == entry.shop.id ? (cart[p.id] ?? 0) : 0;
-              final canAdd = canAddFromShop(entry.shop, p) && added < p.stock;
+            children: groupShopProducts(items).take(18).map((entry) {
+              final p = entry.first;
+              final canAdd = canChooseProductGroup(entry);
               return Container(
                   width: 166,
                   margin: const EdgeInsets.only(right: 10),
@@ -4475,7 +4671,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                                             size: 104,
                                             icon: Icons.shopping_bag)),
                                     const SizedBox(height: 8),
-                                    Text(p.name,
+                                    Text(entry.title,
                                         maxLines: 2,
                                         overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
@@ -4488,27 +4684,26 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                                             fontSize: 11,
                                             color: muted,
                                             fontWeight: FontWeight.w700)),
+                                    if (entry.products.length > 1)
+                                      Text(entry.products.length.toString() + ' pack options',
+                                          style: const TextStyle(fontSize: 10, color: muted)),
                                     const Spacer(),
                                     Row(children: [
                                       Expanded(
                                           child: Text(
-                                              p.priceCents > 0
-                                                  ? rand(p.priceCents)
-                                                  : 'Ask shop for price',
+                                              entry.priceLabel,
                                               style: TextStyle(
-                                                  fontSize: p.priceCents > 0
-                                                      ? 17
-                                                      : 12,
+                                                  fontSize: entry.products.length > 1 ? 13 :
+                                                      (entry.minimumPrice > 0 ? 17 : 12),
                                                   fontWeight: FontWeight.w800,
                                                   color: ink))),
                                       IconButton(
                                           key: ValueKey(
                                               'add-essential-${entry.shop.id}-${p.id}'),
                                           tooltip:
-                                              'Add ${p.name} from ${entry.shop.name} to cart',
+                                              'Choose ${entry.title} from ${entry.shop.name}',
                                           onPressed: canAdd
-                                              ? () => quantityForShop(
-                                                  entry.shop, p, 1)
+                                              ? () => chooseProductPack(entry)
                                               : null,
                                           constraints: const BoxConstraints(
                                               minWidth: 36, minHeight: 36),
@@ -5023,7 +5218,9 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
     if (chosen != null && mounted) openShop(chosen);
   }
 
-  Widget shopPage(Shop shop) => RefreshIndicator(
+  Widget shopPage(Shop shop) {
+    final productGroups = groupsForShop(shop);
+    return RefreshIndicator(
       onRefresh: () => load(silent: true),
       child: ListView(
           key: PageStorageKey<String>('shop-profile-${shop.id}'),
@@ -5151,10 +5348,10 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                   child: ListView.separated(
                       scrollDirection: Axis.horizontal,
                       physics: const BouncingScrollPhysics(),
-                      itemCount: math.min(8, shop.rangeProducts.length),
+                      itemCount: math.min(8, productGroups.length),
                       separatorBuilder: (_, __) => const SizedBox(width: 10),
                       itemBuilder: (context, index) {
-                        final item = shop.rangeProducts[index];
+                        final item = productGroups[index];
                         return SizedBox(
                             width: 142,
                             child: Material(
@@ -5163,7 +5360,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                                 child: InkWell(
                                     borderRadius: BorderRadius.circular(17),
                                     onTap: () => setState(
-                                        () => shopProductSearch = item.name),
+                                        () => shopProductSearch = item.title),
                                     child: Padding(
                                         padding: const EdgeInsets.all(9),
                                         child: Column(
@@ -5172,11 +5369,11 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                                             children: [
                                               Expanded(
                                                   child: Center(
-                                                      child: photo(item.picture,
+                                                      child: photo(item.first.picture,
                                                           size: 95,
                                                           icon: Icons
                                                               .local_grocery_store_outlined))),
-                                              Text(item.name,
+                                              Text(item.title,
                                                   maxLines: 1,
                                                   overflow:
                                                       TextOverflow.ellipsis,
@@ -5186,9 +5383,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                                                           FontWeight.w800,
                                                       fontSize: 12)),
                                               Text(
-                                                  item.priceCents > 0
-                                                      ? rand(item.priceCents)
-                                                      : 'Ask for price',
+                                                  item.priceLabel,
                                                   style: const TextStyle(
                                                       color: Color(0xFFE87531),
                                                       fontSize: 13,
@@ -5472,11 +5667,10 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
               shopRangeGrid(shop)
             ]
           ]));
+  }
   Widget shopRangeGrid(Shop shop) => LayoutBuilder(builder: (context, c) {
-        final products = shop.rangeProducts
-            .where((p) => p.name
-                .toLowerCase()
-                .contains(shopProductSearch.toLowerCase().trim()))
+        final products = groupsForShop(shop)
+            .where((group) => group.matches(shopProductSearch))
             .toList();
         if (products.isEmpty)
           return const Padding(
@@ -5499,9 +5693,11 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                 mainAxisExtent: 290 +
                     (MediaQuery.textScalerOf(context).scale(14) - 14) * 6),
             itemBuilder: (context, index) {
-              final p = products[index];
-              final canOrder = canAddFromShop(shop, p);
-              final added = basketShop?.id == shop.id ? (cart[p.id] ?? 0) : 0;
+              final group = products[index];
+              final p = group.first;
+              final canOrder = canChooseProductGroup(group);
+              final added = basketShop?.id == shop.id
+                  ? group.products.fold<int>(0, (n, product) => n + (cart[product.id] ?? 0)) : 0;
               return Material(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(20),
@@ -5531,28 +5727,28 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                                                 size: 19)),
                                     ]))),
                             const SizedBox(height: 8),
-                            Text(p.name,
+                            Text(group.title,
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
                                     fontWeight: FontWeight.w900, fontSize: 13)),
                             const SizedBox(height: 5),
                             Text(
-                                p.priceCents > 0
-                                    ? rand(p.priceCents)
-                                    : 'Ask shop for price',
+                                group.priceLabel,
                                 style: TextStyle(
-                                    fontSize: p.priceCents > 0 ? 18 : 13,
+                                    fontSize: group.products.length > 1 ? 14 : (p.priceCents > 0 ? 18 : 13),
                                     color: p.priceCents > 0
                                         ? const Color(0xFFE87531)
                                         : ink,
                                     fontWeight: FontWeight.w900)),
                             Text(
-                                !p.inStock
+                                !group.available
                                     ? 'Out of stock'
-                                    : p.priceCents > 0
-                                        ? '${p.stock} in stock'
-                                        : 'Ask about availability',
+                                    : group.products.length > 1
+                                        ? group.products.length.toString() + ' pack options'
+                                        : p.priceCents > 0
+                                            ? p.stock.toString() + ' in stock'
+                                            : 'Ask about availability',
                                 style: TextStyle(
                                     color:
                                         p.inStock ? muted : Colors.deepOrange,
@@ -5564,11 +5760,11 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                                     key: ValueKey(
                                         'add-product-${shop.id}-${p.id}'),
                                     onPressed: canOrder
-                                        ? () => quantityForShop(shop, p, 1)
+                                        ? () => chooseProductPack(group)
                                         : shop.liveChat
                                             ? () => chatWithShop(shop,
                                                 message: 'Hi, is ' +
-                                                    p.name +
+                                                    group.title +
                                                     ' available?')
                                             : null,
                                     style: FilledButton.styleFrom(
