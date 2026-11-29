@@ -165,9 +165,10 @@ class _TeyzaAppUpdateNoticeState extends State<TeyzaAppUpdateNotice>
   @override
   Widget build(BuildContext context) {
     final item = release;
-    if (item == null) return widget.child;
+    // Keep the child in the same keyed subtree when a notice appears or is
+    // dismissed, so baskets, auth and open screens are never reset.
     return Column(children: [
-      Material(
+      if (item != null) Material(
         color: TeyzaDesign.forest,
         child: SafeArea(
           bottom: false,
@@ -204,8 +205,9 @@ class _TeyzaAppUpdateNoticeState extends State<TeyzaAppUpdateNotice>
           ),
         ),
       ),
-      Expanded(child: MediaQuery.removePadding(
-        context: context, removeTop: true, child: widget.child)),
+      Expanded(key: const ValueKey('teyza-update-content'),
+        child: MediaQuery.removePadding(
+          context: context, removeTop: item != null, child: widget.child)),
     ]);
   }
 }

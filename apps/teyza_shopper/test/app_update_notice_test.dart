@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -56,6 +57,25 @@ void main() {
     expect(find.text('Update now'), findsOneWidget);
   });
 
+  testWidgets('An arriving or dismissed notice never resets active app state', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final pending = Completer<TeyzaAppRelease?>();
+    await tester.pumpWidget(MaterialApp(home: TeyzaAppUpdateNotice(
+      check: () => pending.future,
+      child: const _BasketProbe())));
+    await tester.tap(find.text('Add item'));
+    await tester.pump();
+    expect(find.text('Basket: 1'), findsOneWidget);
+    pending.complete(release);
+    await tester.pumpAndSettle();
+    expect(find.text('Basket: 1'), findsOneWidget);
+    expect(find.text('Update now'), findsOneWidget);
+    await tester.tap(find.text('Remind me later'));
+    await tester.pumpAndSettle();
+    expect(find.text('Basket: 1'), findsOneWidget);
+    expect(find.text('Update now'), findsNothing);
+  });
+
   testWidgets('Offline or unannounced updates never block the app', (tester) async {
     SharedPreferences.setMockInitialValues({});
     await tester.pumpWidget(MaterialApp(home: TeyzaAppUpdateNotice(
@@ -65,4 +85,18 @@ void main() {
     expect(find.text('Shop as usual'), findsOneWidget);
     expect(find.text('Update now'), findsNothing);
   });
+}
+
+class _BasketProbe extends StatefulWidget {
+  const _BasketProbe();
+  @override
+  State<_BasketProbe> createState() => _BasketProbeState();
+}
+class _BasketProbeState extends State<_BasketProbe> {
+  int quantity = 0;
+  @override
+  Widget build(BuildContext context) => Scaffold(body: Column(children: [
+    Text('Basket: $quantity'),
+    TextButton(onPressed: () => setState(() => quantity++), child: const Text('Add item')),
+  ]));
 }
