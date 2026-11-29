@@ -125,6 +125,15 @@ exports.teyzaMobile=onRequest({region:'us-central1',invoker:'public',secrets:[ve
     return;
   }
   if(req.method==='GET'){
+    if(req.query.appUpdate!==undefined){
+      try{
+        const platform=req.query.appUpdate;
+        if(platform!=='android'&&platform!=='ios'){res.status(400).json({error:'Unsupported platform'});return;}
+        const release=await db.doc('teyzaAppRelease/public').get();
+        res.json(require('./app-release').publicRelease(release.exists?release.data():null,platform,Date.now()));
+      }catch(_){res.status(503).json({error:'App update information unavailable'});}
+      return;
+    }
     if(req.query.publicShops!==undefined){
       try{res.json({ok:true,...await service.publicDirectory(req.query.after||'')});}
       catch(error){res.status(error.status||503).json({error:'The approved shop directory is temporarily unavailable.'});}return;
