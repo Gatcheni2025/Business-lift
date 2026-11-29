@@ -9,6 +9,7 @@ const {createAdminSessions,protectedAdminAction,restrictedSupportAction,workspac
 const catalogue=require('./catalogue');
 const onboarding=require('./onboarding');
 const operations=require('./operations');
+const broadcastModule=require('./notification-broadcasts');
 const adminUsers=require('./admin-users');
 const mandate=require('./mandate');
 const wholesaleAdvertising=require('./wholesale-advertising');
@@ -199,6 +200,7 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
   const shopRatings=ratings.createRatings({db,clock,rate});
   const shopAddress=addresses.createShopAddress({getPlacesKey,getSigningKey:getAddressSigningKey,fetchImpl:addressFetch,clock,rate});
   const shopLocation=locations.createShopLocation({db,clock,rate,synchronize:synchronizeCatalogue,shopAddress});
+  const broadcasts=broadcastModule.createBroadcasts({db,clock,rate,getAuthUser});
   const adminOperations=operations.createOperations({db,clock,rate,getAuthUser,getAuthUserByEmail,
     getPaystackMode:()=>getPaystackSecret().startsWith('sk_live_')?'live':'test',
     synchronize:synchronizeCatalogue});
@@ -329,6 +331,7 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
       D.fail(410,'Netcash mandate collection is retired. Existing records remain available for secure review, but new collection requests are closed.');
     if(mandate.actions.has(action))return sellerMandate.execute(auth,action,data);
     if(adminUsers.actions.has(action))return adminUserManagement.execute(auth,action,data);
+    if(broadcastModule.actions.has(action))return broadcasts.execute(auth,action,data);
     if(operations.actions.has(action))return adminOperations.execute(auth,action,data);
     if(['shop_front_read','shop_front_submit'].includes(action))return shopFront.execute(auth,action,data);
     if(onboarding.actions.has(action))return sellerOnboarding.execute(auth,action,data);

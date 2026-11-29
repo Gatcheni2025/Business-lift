@@ -3,6 +3,7 @@ const {onRequest}=require('firebase-functions/v2/https');
 const {onSchedule}=require('firebase-functions/v2/scheduler');
 const {onDocumentWritten,onDocumentCreated}=require('firebase-functions/v2/firestore');
 const {createNotifications,notificationFor}=require('./notifications');
+const {createBroadcasts}=require('./notification-broadcasts');
 const {createLifecycleNotifications,createWhatsAppLifecycleSender}=require('./ads-lifecycle-notifications');
 const catalogue=require('./catalogue');
 const {expiredIdentity}=require('./verification-cleanup');
@@ -290,8 +291,13 @@ for(const [name,kind,document] of [
  ['teyzaSellerStockNotification','stock','teyzaDraftProducts/{sellerUid}/items/{reference}'],
  ['teyzaSellerVerificationNotification','verification','teyzaMobileVerification/{reference}'],
  ['teyzaSellerAccountNotification','account','teyzaSellerAccounts/{reference}']]){
- exports[name]=onDocumentWritten({...catalogueTrigger,document},event=>notifications.queue(event.id,
-  notificationFor(kind,event.data?.before.data(),event.data?.after.data(),event.params.reference)));
+ exports[name]=onDocumentWritten({...catalogueTrigger,document},async event=>{
+  const before=event.data?.before.data(),after=event.data?.after.data();
+  await notifications.queue(event.id,notificationFor(kind,before,after,event.params.reference));
+  if(kind==='order')await notifications.queue(event.id+':shopper',
+   notificationFor('shopper_order',before,after,event.params.reference));
+ });
+
 }
 exports.teyzaSellerMessageNotification=onDocumentCreated({...catalogueTrigger,
  document:'teyzaMobileChats/{threadId}/messages/{messageId}'},async event=>{
@@ -303,10 +309,18 @@ exports.teyzaSellerMessageNotification=onDocumentCreated({...catalogueTrigger,
  if(sender!==t.shopperUid&&sender!==t.ownerUid)return;
  // Owner replies notify the shopper; shopper messages notify the seller.
  await notifications.queue(event.id,{...value,
-   ownerUid:sender===t.ownerUid?t.shopperUid:t.ownerUid});
+   ownerUid:sender===t.ownerUid?t.shopperUid:t.ownerUid,
+   workspace:sender===t.ownerUid?'shopper':'seller'});
 });
 exports.teyzaSellerPushNotification=onDocumentCreated({...catalogueTrigger,
  document:'teyzaSellerNotifications/{sellerUid}/items/{notificationId}'},event=>notifications.deliver(event.data.ref));
+// A bounded, restartable fan-out job. Disabled until the owner sets the
+// server-only control document enabled=true after device and Admin acceptance.
+const broadcasts=createBroadcasts({db,getAuthUser:uid=>admin.auth().getUser(uid)});
+exports.teyzaNotificationBroadcastWorker=onSchedule({
+ schedule:'every 1 minutes',timeZone:'Africa/Johannesburg',region:'us-central1',
+ maxInstances:1,concurrency:1,timeoutSeconds:120
+},async()=>{await broadcasts.runBatch();});
 // Event WhatsApp notifications are opt-in and use separately approved Meta
 // templates. Disabled by default. No new sender is deployed by main backend
 // unless explicitly enabled and the named function is deployed separately.
