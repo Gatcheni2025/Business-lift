@@ -337,38 +337,6 @@ class SellerSellingDashboard extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(18, 10, 18, 96),
       children: [
         _hero(context),
-        if (approvedLive && onAdvertisingHelp != null) ...[
-          const SizedBox(height: 16),
-          _growthCard(
-            key: const ValueKey('seller-advertising-welcome'),
-            eyebrow: 'WELCOME TO TEYZA',
-            title: 'Advertise on Teyza',
-            benefits: const [
-              'Reach more customers in your area',
-              'Promote your business, products or services',
-              'Advertising is separate from selling membership',
-            ],
-            icon: Icons.campaign_outlined,
-            colors: const [Color(0xFF00515B), Color(0xFF107D6B)],
-            onTalk: onAdvertisingHelp!,
-          ),
-        ],
-        if (approvedLive && !premiumAccount && onMembershipHelp != null) ...[
-          const SizedBox(height: 16),
-          _growthCard(
-            key: const ValueKey('seller-membership-reminder'),
-            eyebrow: 'GROW YOUR BUSINESS',
-            title: 'Unlock more business tools',
-            benefits: const [
-              'Publish eligible products and receive orders',
-              'Manage your business and serve more customers',
-              'Get help choosing the right account options',
-            ],
-            icon: Icons.trending_up_rounded,
-            colors: const [Color(0xFF234A35), Color(0xFF60822F)],
-            onTalk: onMembershipHelp!,
-          ),
-        ],
         const SizedBox(height: 20),
         _heading('Your next step', 'A little progress. A stronger business.'),
         const SizedBox(height: 10),
@@ -416,6 +384,38 @@ class SellerSellingDashboard extends StatelessWidget {
           const SizedBox(height: 12),
           _actionRow(Icons.location_on_outlined, 'Help shoppers find your shop',
               'Save your shop pin and suburb.', onLocation ?? onBusiness),
+        ],
+        if (approvedLive && onAdvertisingHelp != null) ...[
+          const SizedBox(height: 16),
+          _growthCard(
+            key: const ValueKey('seller-advertising-welcome'),
+            eyebrow: 'WELCOME TO TEYZA',
+            title: 'Advertise on Teyza',
+            benefits: const [
+              'Reach more customers in your area',
+              'Promote your business, products or services',
+              'Advertising is separate from selling membership',
+            ],
+            icon: Icons.campaign_outlined,
+            colors: const [Color(0xFF00515B), Color(0xFF107D6B)],
+            onTalk: onAdvertisingHelp!,
+          ),
+        ],
+        if (approvedLive && !premiumAccount && onMembershipHelp != null) ...[
+          const SizedBox(height: 16),
+          _growthCard(
+            key: const ValueKey('seller-membership-reminder'),
+            eyebrow: 'GROW YOUR BUSINESS',
+            title: 'Unlock more business tools',
+            benefits: const [
+              'Publish eligible products and receive orders',
+              'Manage your business and serve more customers',
+              'Get help choosing the right account options',
+            ],
+            icon: Icons.trending_up_rounded,
+            colors: const [Color(0xFF234A35), Color(0xFF60822F)],
+            onTalk: onMembershipHelp!,
+          ),
         ],
         const SizedBox(height: 24),
         _heading('Today in your business', 'Your tools, all in one place.'),

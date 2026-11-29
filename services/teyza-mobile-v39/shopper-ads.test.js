@@ -188,7 +188,8 @@ test('Verified advertiser location is scoped to the original owner and a renewal
   const renewed=await f.call(f.owner,'ads_renew',{advertisementId:id,confirmed:true});
   assert.equal(renewed.status,'pending_review');assert.equal(f.calls.length,calls);
   assert.equal((await f.call(f.owner,'ads_renew',{advertisementId:id,confirmed:true})).advertisementId,renewed.advertisementId);
-  await f.call(f.admin,'ops_ads_review',{advertisementId:renewed.advertisementId,decision:'approved',confirmed:true});
+  // Six days have elapsed; simulate a fresh password sign-in rather than relaxing Admin expiry.
+  await f.call({...f.admin,auth_time:(first.endsAt-86400000)/1000},'ops_ads_review',{advertisementId:renewed.advertisementId,decision:'approved',confirmed:true});
   const next=await buy(renewed.advertisementId);
   assert.equal(next.startsAt,first.endsAt);
   assert.equal(next.endsAt,first.endsAt+7*86400000);
