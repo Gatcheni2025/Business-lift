@@ -34,6 +34,8 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    # App-update notices compare the bundled release version, not a server guess.
+    - pubspec.yaml
     - assets/config/firebase_native.json
     - assets/catalogue/
     - assets/brand/teyza-sprout-wordmark-light.svg

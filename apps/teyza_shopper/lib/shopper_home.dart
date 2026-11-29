@@ -19,6 +19,7 @@ import 'shopper_discovery.dart';
 import 'firebase_public_directory.dart';
 import 'shopper_chat.dart';
 import 'shopper_splash.dart';
+import 'app_update_notice.dart';
 import 'shopper_design.dart';
 import 'premium_navigation.dart';
 import 'teyza_marketplace_hub.dart';
@@ -474,7 +475,7 @@ class TeyzaShopper extends StatelessWidget {
       title: 'Teyza Shopper',
       debugShowCheckedModeBanner: false,
       theme: TeyzaDesign.theme(),
-      home: const ShopperHome());
+      home: const TeyzaAppUpdateNotice(child: ShopperHome()));
 }
 
 class ShopperHome extends StatefulWidget {
