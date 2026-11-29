@@ -3,7 +3,7 @@ const crypto=require('node:crypto'),D=require('./domain'),P=require('./publicati
 const {hasIdleSession,adminPasswordIdentity}=require('./admin-session');
 const actions=new Set(['seller_register','seller_plan_select','admin_access','admin_seller_queue','admin_seller_review',
   'notification_list','notification_read','notification_preferences','notification_device_save','notification_device_delete','seller_whatsapp_preferences']);
-const defaults={orders:true,messages:true,stock:true,reviews:true};
+const defaults={orders:true,messages:true,stock:true,reviews:true,announcements:true};
 function recentAdmin(auth,clock){
   adminPasswordIdentity(auth);
   if(!hasIdleSession(auth,clock))D.fail(401,'An active Admin session is required. Sign in again with your password.');
@@ -218,9 +218,19 @@ function createSellerExperience({db,clock=Date.now,rate,getAuthUser=async()=>nul
     preferences:{...defaults,...(prefs.exists?prefs.data().preferences:{})}};
   }
   if(action==='notification_preferences'){
-   const preferences={};for(const key of Object.keys(defaults)){
-    if(typeof data[key]!=='boolean')D.fail(422,'Choose your notification preferences.');preferences[key]=data[key];}
-   await doc('teyzaSellerNotificationPreferences/'+uid).set({ownerUid:uid,preferences,updatedAt:clock()});return {saved:true};
+   const ref=doc('teyzaSellerNotificationPreferences/'+uid);
+   await db.runTransaction(async tx=>{
+    const existing=await tx.get(ref),preferences={};
+    for(const key of Object.keys(defaults)){
+     if(key==='announcements'&&data[key]===undefined){
+      preferences[key]=existing.data()?.preferences?.[key]!==false;
+      continue;
+     }
+     if(typeof data[key]!=='boolean')D.fail(422,'Choose your notification preferences.');
+     preferences[key]=data[key];
+    }
+    tx.set(ref,{ownerUid:uid,preferences,updatedAt:clock()});
+   });return {saved:true};
   }
   if(action==='notification_read'){
    if(!Array.isArray(data.ids)||data.ids.length>60)D.fail(422,'Choose up to 60 notifications.');

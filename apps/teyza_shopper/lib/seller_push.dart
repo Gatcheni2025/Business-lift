@@ -19,6 +19,7 @@ class SellerPush {
   StreamSubscription<String>? refresh;
   StreamSubscription<RemoteMessage>? foreground,opened;
   void Function(String target)? onOpen;
+  void Function(String uid,String title,String body,String target)? onForeground;
   bool get isEnabled=>!disposed&&owner==session.userId&&token!=null&&registeredAt!=null;
   String? token,owner;bool starting=false,disposed=false,stopping=false;
   Timer? renewal;DateTime? registeredAt,lastChatVibration;
@@ -70,6 +71,10 @@ class SellerPush {
     foreground??=FirebaseMessaging.onMessage.listen((m){
       if(m.data['ownerUid']!=session.userId||disposed)return;
       updates.add(null);
+      // iOS already displays native foreground notifications; Android needs an app banner.
+      if(Platform.isAndroid&&m.notification!=null){
+        onForeground?.call(m.data['ownerUid'].toString(),m.notification!.title??'Teyza update',m.notification!.body??'Open Teyza to view your update.',phoneNotificationTarget(m.data));
+      }
       final now=DateTime.now();
       if(m.data['target']=='chat'&&(lastChatVibration==null||
           now.difference(lastChatVibration!)>const Duration(seconds:3))){
@@ -81,7 +86,7 @@ class SellerPush {
     final initial=await messaging.getInitialMessage();if(initial!=null)open(initial);
   }
   void open(RemoteMessage message){if(!disposed&&session.userId!=null&&message.data['ownerUid']==session.userId){
-    final target=message.data['target']?.toString();onOpen?.call(['orders','chat','products','verification'].contains(target)?target!:'notifications');}}
+    onOpen?.call(phoneNotificationTarget(message.data));}}
   Future<void> disable() async{
     stopping=true;
     renewal?.cancel();renewal=null;registeredAt=null;
@@ -91,4 +96,14 @@ class SellerPush {
     try{final prefs=await SharedPreferences.getInstance();await prefs.remove('teyza_seller_push_uid');}finally{stopping=false;}
   }
   void dispose(){disposed=true;renewal?.cancel();session.removeListener(changed);session.beforeSignOut=null;refresh?.cancel();foreground?.cancel();opened?.cancel();updates.close();}
+}
+
+// Prefer the event's actual recipient role over the role currently on screen.
+String phoneNotificationTarget(Map<String,dynamic> data){
+  final target=data['target'];
+  if(target=='orders'||target=='chat'){
+    final workspace=data['workspace'];
+    if(workspace=='seller'||workspace=='shopper')return workspace.toString()+'_'+target.toString();
+  }
+  return const ['orders','chat','products','verification','growth'].contains(target)?target.toString():'notifications';
 }

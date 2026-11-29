@@ -15,7 +15,7 @@ class _NotificationsState extends State<SellerNotificationsPage> with WidgetsBin
   late final String? uid;
   late final api=widget.api??TeyzaMobileApi(widget.session);
   List<Map<String,dynamic>> rows=[];
-  Map<String,bool> preferences={'orders':true,'messages':true,'stock':true,'reviews':true};
+  Map<String,bool> preferences={'orders':true,'messages':true,'stock':true,'reviews':true,'announcements':true};
   String? error,status;bool loading=false,working=false;Timer? watch;StreamSubscription<void>? subscription;
   @override void initState(){super.initState();uid=widget.session.userId;WidgetsBinding.instance.addObserver(this);widget.session.addListener(changed);load();start();
     subscription=SellerPush(widget.session).updates.stream.listen((_)=>load());}
@@ -41,8 +41,8 @@ class _NotificationsState extends State<SellerNotificationsPage> with WidgetsBin
     final saved=await showModalBottomSheet<bool>(context:context,isScrollControlled:true,showDragHandle:true,useSafeArea:true,builder:(c)=>StatefulBuilder(builder:(c,set)=>
       SingleChildScrollView(child:Padding(padding:const EdgeInsets.fromLTRB(22,0,22,24),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Text(widget.asShopper?'Shopper notifications':'Shop notifications',style:const TextStyle(fontSize:23,fontWeight:FontWeight.w800)),const SizedBox(height:12),
-        for(final item in widget.asShopper?const [('orders','Order updates'),('messages','Chat messages')]:
-          const [('orders','Customer orders'),('messages','Customer messages'),('stock','Low stock & sold out'),('reviews','Registration & verification')])
+        for(final item in widget.asShopper?const [('orders','Order updates'),('messages','Chat messages'),('announcements','Teyza service announcements')]:
+          const [('orders','Customer orders'),('messages','Customer messages'),('stock','Low stock & sold out'),('reviews','Registration & verification'),('announcements','Teyza service announcements')])
           SwitchListTile(contentPadding:EdgeInsets.zero,title:Text(item.$2),subtitle:item.$1=='orders'?const Text('Controls phone alerts. Every order remains in your inbox.'):null,
             value:chosen[item.$1]!,onChanged:(v)=>set(()=>chosen[item.$1]=v)),
         FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Save preferences'))
@@ -78,11 +78,11 @@ class _NotificationsState extends State<SellerNotificationsPage> with WidgetsBin
       for(final row in rows)Card(color:row['read']==true?Colors.white:const Color(0xFFE7F5ED),elevation:0,
         shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(22),side:const BorderSide(color:Color(0xFFDCE8DC))),
         child:ListTile(contentPadding:const EdgeInsets.all(16),
-        leading:Icon(switch(row['target']){'orders'=>Icons.receipt_long_outlined,'chat'=>Icons.chat_bubble_outline,'products'=>Icons.inventory_2_outlined,_=>Icons.verified_user_outlined},color:const Color(0xFF169F68)),
+        leading:Icon(switch(row['target']){'orders'=>Icons.receipt_long_outlined,'chat'=>Icons.chat_bubble_outline,'products'=>Icons.inventory_2_outlined,'notifications'=>Icons.campaign_outlined,_=>Icons.verified_user_outlined},color:const Color(0xFF169F68)),
         title:Text(row['title']?.toString()??'Shop update',style:TextStyle(fontWeight:row['read']==true?FontWeight.w600:FontWeight.w800)),
         subtitle:Padding(padding:const EdgeInsets.only(top:7),child:Text(row['body']?.toString()??'',style:const TextStyle(height:1.4))),
         trailing:row['read']==true?null:const Icon(Icons.circle,size:8,color:Color(0xFF3BB77E)),onTap:working?null:() async{
-          await mark([row['id'].toString()]);if(mounted&&uid==widget.session.userId&&widget.onOpen!=null){Navigator.pop(context);widget.onOpen!(row['target'].toString());}
+          await mark([row['id'].toString()]);if(mounted&&uid==widget.session.userId&&widget.onOpen!=null&&row['category']!='announcements'){final push=SellerPush(widget.session);Navigator.pop(context);if(push.onOpen!=null&&row['workspace']!=null){push.onOpen!(phoneNotificationTarget(row));}else{widget.onOpen!(row['target'].toString());}}
         })),
       const SizedBox(height:14),const Text('Showing your latest 60 updates. Phone alerts depend on device permission; your private inbox remains available.',style:TextStyle(fontSize:12,color:Color(0xFF6C7880),height:1.5))
     ]))));

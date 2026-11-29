@@ -5,8 +5,11 @@ function notificationFor(kind,before,after,reference){
  if(kind==='listing'&&after?.status==='active'&&after.approvalStatus==='approved'&&after.identityVerified===true&&(!before||before.status!=='active'||before.approvalStatus!=='approved'||!before.identityVerified))return {
   ownerUid:after.sellerUid,category:'reviews',target:'verification',reference,title:after.identityVerified?'Your verified shop is live':'Your shop is live',
   body:'Shoppers can now find your shop on Teyza. Keep your shop photo, services and stock up to date.'};
- if(kind==='order'&&after&&(!before||before.status!==after.status))return {ownerUid:after.ownerUid,category:'orders',target:'orders',reference,
+ if(kind==='order'&&after&&(!before||before.status!==after.status))return {ownerUid:after.ownerUid,category:'orders',target:'orders',workspace:'seller',reference,
   title:before?'Order updated':'New order request',body:before?'An order status changed. Open your orders to see the latest details.':'A shopper has sent an order request. Open your orders to respond.'};
+ if(kind==='shopper_order'&&before&&after&&before.status!==after.status&&after.shopperUid&&after.shopperUid!==after.ownerUid)
+  return {ownerUid:after.shopperUid,category:'orders',target:'orders',workspace:'shopper',reference,
+   title:'Your Teyza order has been updated',body:'Open your orders to see the latest status.'};
  if(kind==='message'&&after&&['shopper','owner'].includes(after.sender))return {
   category:'messages',target:'chat',reference,
   title:'New Teyza message',body:'A new message has arrived. Open Teyza to reply.'};
@@ -32,24 +35,37 @@ function createNotifications({db,messaging,clock=Date.now}){
      tx.get(db.doc('teyzaShopperProfiles/'+uid)),
      tx.get(db.doc('teyzaSellerNotificationPreferences/'+uid))]);
    if(old.exists||(!(account.exists&&account.data().uid===uid)&&
-       !(value.category==='messages'&&buyer.exists&&buyer.data().ownerUid===uid)))return;
+       !(['messages','orders','announcements'].includes(value.category)&&buyer.exists&&buyer.data().ownerUid===uid)))return;
    // Every order has a durable inbox entry. Preferences control its phone alert.
-   if(value.category!=='orders'&&prefs.exists&&prefs.data().preferences?.[value.category]===false)return;
+   if(!['orders','announcements'].includes(value.category)&&prefs.exists&&prefs.data().preferences?.[value.category]===false)return;
    tx.set(ref,{...value,read:false,createdAt:clock(),pushStatus:'pending'});
+  });
+ }
+ async function finish(ref,n,status){
+  await db.runTransaction(async tx=>{
+   const row=await tx.get(ref);
+   if(!row.exists||['sent','disabled','no_device','failed'].includes(row.data().pushStatus))return;
+   const campaign=n.broadcastId?await tx.get(db.doc('teyzaNotificationBroadcasts/'+n.broadcastId)):null;
+   tx.update(ref,{pushStatus:status,pushAt:clock()});
+   if(campaign?.exists){
+    const key=status==='sent'?'providerAccepted':status==='failed'?'failed':'skipped';
+    tx.update(campaign.ref,{[key]:(campaign.data()[key]||0)+1});
+   }
   });
  }
  async function deliver(ref){
   const snapshot=await ref.get();if(!snapshot.exists)return;
-  const n=snapshot.data();if(n.pushStatus==='sent')return;
+  const n=snapshot.data();if(['sent','disabled','no_device','failed'].includes(n.pushStatus))return;
+  if(n.broadcastId){const control=await db.doc('teyzaNotificationBroadcastControl/control').get();if(control.data()?.enabled!==true){await finish(ref,n,'disabled');return;}}
   const prefs=await db.doc('teyzaSellerNotificationPreferences/'+n.ownerUid).get();
-  if(prefs.exists&&prefs.data().preferences?.[n.category]===false){await ref.update({pushStatus:'disabled'});return;}
+  if(prefs.exists&&prefs.data().preferences?.[n.category]===false){await finish(ref,n,'disabled');return;}
   const result=await db.collection('teyzaMobileDevices').where('ownerUid','==',n.ownerUid).limit(20).get();
   const devices=result.docs.filter(d=>d.data().token&&d.data().expiresAt>clock());
-  if(!devices.length){await ref.update({pushStatus:'no_device'});return;}
+  if(!devices.length){await finish(ref,n,'no_device');return;}
   // Lock-screen text deliberately excludes shop names, messages, selfie results and customer details.
-  const title=n.category==='orders'?(n.title==='New order request'?'New Teyza order':'Teyza order update'):n.category==='messages'?'New Teyza message':'Teyza update';
-  const response=await messaging.sendEachForMulticast({tokens:devices.map(d=>d.data().token),notification:{title,body:n.category==='orders'?'Open Teyza to view and respond to your order.':'Open Teyza to read the new message or update.'},
-   data:{target:n.target,ownerUid:n.ownerUid,notificationId:ref.id},android:{priority:'high',notification:{tag:ref.id,sound:'default',defaultVibrateTimings:true}},
+  const title=n.category==='announcements'?'Teyza announcement':n.category==='orders'?(n.title==='New order request'?'New Teyza order':'Teyza order update'):n.category==='messages'?'New Teyza message':'Teyza update';
+  const response=await messaging.sendEachForMulticast({tokens:devices.map(d=>d.data().token),notification:{title,body:n.category==='announcements'?n.title+': '+n.body:n.category==='orders'?'Open Teyza to view your order.':'Open Teyza to read the new message or update.'},
+   data:{target:n.target,ownerUid:n.ownerUid,notificationId:ref.id,...(n.workspace?{workspace:n.workspace}:{})},android:{priority:'high',notification:{tag:ref.id,sound:'default',defaultVibrateTimings:true}},
    apns:{headers:{'apns-collapse-id':ref.id},payload:{aps:{sound:'default'}}}});
   let retry=false;
   for(let i=0;i<response.responses.length;i++){
@@ -62,7 +78,7 @@ function createNotifications({db,messaging,clock=Date.now}){
    }else retry=true;
   }
   if(retry)throw new Error('TEYZA_NOTIFICATION_RETRY');
-  await ref.update({pushStatus:'sent',pushAt:clock()});
+  await finish(ref,n,response.responses.some(r=>r.success)?'sent':'failed');
  }
  return {queue,deliver};
 }

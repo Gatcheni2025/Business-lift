@@ -468,11 +468,14 @@ double km(double latA, double lngA, double latB, double lngB) {
 
 void main() => runApp(const TeyzaShopper());
 
+final _teyzaNotificationMessenger = GlobalKey<ScaffoldMessengerState>();
+
 class TeyzaShopper extends StatelessWidget {
   const TeyzaShopper({super.key});
   @override
   Widget build(BuildContext context) => MaterialApp(
       title: 'Teyza Shopper',
+      scaffoldMessengerKey: _teyzaNotificationMessenger,
       debugShowCheckedModeBanner: false,
       theme: TeyzaDesign.theme(),
       home: const TeyzaAppUpdateNotice(child: ShopperHome()));
@@ -616,21 +619,20 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
     Future<void>? restoring;
     if (widget.enableBackgroundServices) {
       sellerPush = SellerPush(session)
-        ..onOpen = (target) {
-          if (!mounted) return;
-          if (session.sellerWorkspace) {
-            openOwnerWorkspace(notification: true, target: target);
-            return;
-          }
-          if (target == 'chat') {
-            openInbox();
-            return;
-          }
-          if (target == 'orders') {
-            navigateToTab(3);
-            return;
-          }
-          openBellNotifications();
+        ..onOpen = openPhoneNotification
+        ..onForeground = (uid,title,body,target) {
+          if (!mounted || session.userId != uid) return;
+          final messenger = _teyzaNotificationMessenger.currentState;
+          if (messenger == null) return;
+          messenger.hideCurrentSnackBar();
+          messenger.showSnackBar(SnackBar(
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 8),
+            content: Text(title+'\n'+body, maxLines: 5, overflow: TextOverflow.ellipsis),
+            action: SnackBarAction(label: 'Open', onPressed: () {
+              if (mounted && session.userId == uid) openPhoneNotification(target);
+            }),
+          ));
         };
       shopperMessageAlerts = sellerPush!.updates.stream.listen((_) {
         if (mounted) unawaited(refreshUnread());
@@ -2595,6 +2597,24 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
       });
     }
     navigateToTab(2);
+  }
+
+  void openPhoneNotification(String target) {
+    if (!mounted || session.userId == null) return;
+    if (target.startsWith('seller_')) {
+      unawaited(openOwnerWorkspace(notification:true,target:target.substring(7)));
+      return;
+    }
+    if (target.startsWith('shopper_')) {
+      session.useShopperWorkspace();
+      target=target.substring(8);
+    } else if (session.sellerWorkspace) {
+      unawaited(openOwnerWorkspace(notification:true,target:target));
+      return;
+    }
+    if (target=='chat') { openInbox(); return; }
+    if (target=='orders') { navigateToTab(3); return; }
+    unawaited(openBellNotifications());
   }
 
   Future<void> openBellNotifications() async {

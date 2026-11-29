@@ -1510,3 +1510,56 @@ test('Acquisition-only user cannot call any unrelated privileged endpoint, even 
  claims={teyzaAcquisitionAdmin:true};enabled=false;await rejects(service.execute(actor,'ops_map_shops',{},sessionToken),403);
  enabled=true;now+=300000;await rejects(service.execute(actor,'ops_map_shops',{},sessionToken),401);
 });
+
+test('Shopper gets private order status alerts, and legacy preferences preserve announcement choice',async()=>{
+ const {db,service}=fixture({'teyzaShopperProfiles/buyer1':{ownerUid:'buyer1'},
+   'teyzaMobileDevices/buyer-device':{ownerUid:'buyer1',token:'buyer-device-token',expiresAt:2000000}});
+ const {createNotifications,notificationFor}=require('./notifications');
+ const sends=[],notifications=createNotifications({db,clock:()=>1000000,messaging:{sendEachForMulticast:async data=>{
+  sends.push(data);return {responses:[{success:true}]};
+ }}});
+ const order={ownerUid:'seller1',shopperUid:'buyer1',status:'accepted'};
+ assert.equal(notificationFor('shopper_order',null,order,'order1'),null);
+ const value=notificationFor('shopper_order',{...order,status:'requested'},order,'order1');
+ assert.equal(value.ownerUid,'buyer1');assert.equal(value.workspace,'shopper');
+ await notifications.queue('shopper-status-event',value);
+ const rows=await service.execute(buyer,'notification_list');
+ assert.equal(rows.notifications.length,1);
+ await notifications.deliver(db.doc('teyzaSellerNotifications/buyer1/items/'+rows.notifications[0].id));
+ assert.equal(sends[0].data.workspace,'shopper');assert.deepEqual(sends[0].tokens,['buyer-device-token']);
+ await service.execute(buyer,'notification_preferences',{orders:true,messages:true,stock:true,reviews:true,announcements:false});
+ await service.execute(buyer,'notification_preferences',{orders:true,messages:true,stock:true,reviews:true});
+ assert.equal((await service.execute(buyer,'notification_list')).preferences.announcements,false);
+});
+test('Broadcast service is disabled by default, full Admin only, deduplicated, and respects push preferences',async()=>{
+ const {createBroadcasts}=require('./notification-broadcasts'),{createNotifications}=require('./notifications');
+ const control='teyzaNotificationBroadcastControl/control';
+ const {db,service}=fixture({'teyzaShopperProfiles/buyer1':{ownerUid:'buyer1'},
+  'teyzaShopperProfiles/seller1':{ownerUid:'seller1'},
+  'teyzaShopperProfiles/deleted1':{ownerUid:'deleted1'},
+  'teyzaAccountDeletionRequests/deleted1':{status:'pending'},
+  'teyzaSellerNotificationPreferences/buyer1':{preferences:{announcements:false}},
+  'teyzaMobileDevices/s1':{ownerUid:'seller1',token:'seller-token',expiresAt:2000000}});
+ const admin={...buyer,uid:'admin1',teyzaAdmin:true,auth_time:1000};
+ const input={audience:'all',kind:'service',confirmed:true,title:'Teyza service update',body:'New shopping improvements are available.',requestId:'req1'};
+ await rejects(service.execute(buyer,'ops_broadcast_create',input),403);
+ await rejects(service.execute(admin,'ops_broadcast_create',input),503);
+ db.records.set(control,{enabled:true});
+ const job=await service.execute(admin,'ops_broadcast_create',input);
+ assert.equal((await service.execute(admin,'ops_broadcast_create',input)).id,job.id);
+ await rejects(service.execute(admin,'ops_broadcast_create',{...input,body:'Different',requestId:'req1'}),409);
+ await rejects(service.execute(admin,'ops_broadcast_create',{...input,requestId:'req2'}),409);
+ const broadcasts=createBroadcasts({db,clock:()=>1000000,batchSize:1,getAuthUser:async uid=>({uid})});
+ for(let i=0;i<8;i++)await broadcasts.runBatch();
+ const rows=[...db.records].filter(([p,v])=>p.startsWith('teyzaSellerNotifications/')&&v.broadcastId===job.id);
+ assert.equal(rows.length,2,'Shopper/seller dual profile must receive only one announcement');
+ assert.deepEqual(rows.map(([p,v])=>v.ownerUid).sort(),['buyer1','seller1']);
+ const sends=[],notify=createNotifications({db,clock:()=>1000000,messaging:{sendEachForMulticast:async data=>{
+  sends.push(data);return {responses:[{success:true}]};
+ }}});
+ for(const [path] of rows){await notify.deliver(db.doc(path));await notify.deliver(db.doc(path));}
+ const status=(await service.execute(admin,'ops_broadcast_list')).broadcasts[0];
+ assert.equal(status.queued,2);assert.equal(status.providerAccepted,1);assert.equal(status.skipped,1);
+ assert.equal(status.status,'queued_complete');assert.equal(sends.length,1);
+ assert.equal(sends[0].notification.title,'Teyza announcement');
+});

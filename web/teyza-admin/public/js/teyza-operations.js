@@ -5,7 +5,7 @@ import {photoBlob} from '/js/teyza-app-admin-model.mjs?v=20261127-idle-area';
 import {downloadMandateRequestPdf} from '/js/teyza-mandate-pdf.mjs';
 import {money,cents,statementRows} from '/js/teyza-operations-model.mjs?v=R323';
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
-const titles={acquisition:'Business Acquisition Command Centre',map:'National shop coverage',whatsapp:'WhatsApp delivery status',users:'Users & access',overview:'Your operations, at a glance.',sellers:'Business accounts',products:'Product activity',billing:'Finance & payments',support:'Support inbox',finance:'Stock finance review',field:'HR & field team'};
+const titles={acquisition:'Business Acquisition Command Centre',map:'National shop coverage',whatsapp:'WhatsApp delivery status',users:'Users & access',overview:'Your operations, at a glance.',sellers:'Business accounts',products:'Product activity',billing:'Finance & payments',support:'Support inbox',broadcasts:'Phone notifications',finance:'Stock finance review',field:'HR & field team'};
 export function createOperations({api,onError,getReviewSummary=()=>({loaded:false,count:0,hasMore:false})}){
  const root=document.getElementById('operationsPanel'),approvals=document.getElementById('approvalView');
  const navButtons=[...document.querySelectorAll('[data-admin-view]')];
@@ -22,12 +22,12 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
      users=[],usersNext=null,userSelected=null,userDetail=null,
       tickets=[],finance=[],catalogueQueue=[],catalogueLimited=false,wholesaleAdQueue=[],wholesaleAdError=null,shopperAdQueue=[],shopperAdError=null,shopperAdPreview=null,closures=[],closuresNext=null,mandates=[],mandatesLoaded=false,mandatesLimited=false,
      moreFinance=null,moreTickets=null,busy=false,mandateError=null,whatsappState=null,
-     supportSelectedId=null,supportMessages=[],supportGrowthContact=null,supportSearch='',supportFilter='all';
+     supportSelectedId=null,supportMessages=[],supportGrowthContact=null,supportSearch='',supportFilter='all',broadcastState=null;
  const message=(t,k='')=>{const box=document.getElementById('notice');box.textContent=t;box.className='notice '+k;box.hidden=false;};
  const fieldAdmin=createFieldAdmin({api:(action,data)=>request(action,data),onError,message});
  const acquisitionAdmin=createAcquisitionAdmin({api:(action,data)=>request(action,data),onError,message,canOpenSupport:()=>!acquisitionOnly,openSupport:name=>safely(async()=>{if(acquisitionOnly)return;supportSearch=name;supportFilter='all';supportSelectedId=null;supportMessages=[];supportGrowthContact=null;await navigate('support');})});
  const coverageMap=createAdminMap({api:(action,data)=>request(action,data),report:onError});
- function clear(){coverageMap.clear();acquisitionAdmin.clear();fieldAdmin.clear();clearMandatePhoto();clearMandateDialogs();generation++;ready=false;acquisitionOnly=false;view='map';sellers=[];next=null;selected=null;detail=null;archiveExpanded=false;sellerSnapshotLoaded=false;users=[];usersNext=null;userSelected=null;userDetail=null;tickets=[];finance=[];catalogueQueue=[];catalogueLimited=false;wholesaleAdQueue=[];wholesaleAdError=null;shopperAdQueue=[];shopperAdError=null;shopperAdPreview=null;closures=[];closuresNext=null;mandates=[];mandatesLoaded=false;mandatesLimited=false;mandateError=null;whatsappState=null;moreFinance=null;moreTickets=null;supportSelectedId=null;supportMessages=[];supportGrowthContact=null;supportSearch='';supportFilter='all';busy=false;enableNavigation(false);root.replaceChildren();}
+ function clear(){coverageMap.clear();acquisitionAdmin.clear();fieldAdmin.clear();clearMandatePhoto();clearMandateDialogs();generation++;ready=false;acquisitionOnly=false;view='map';sellers=[];next=null;selected=null;detail=null;archiveExpanded=false;sellerSnapshotLoaded=false;users=[];usersNext=null;userSelected=null;userDetail=null;tickets=[];finance=[];catalogueQueue=[];catalogueLimited=false;wholesaleAdQueue=[];wholesaleAdError=null;shopperAdQueue=[];shopperAdError=null;shopperAdPreview=null;closures=[];closuresNext=null;mandates=[];mandatesLoaded=false;mandatesLimited=false;mandateError=null;whatsappState=null;moreFinance=null;moreTickets=null;supportSelectedId=null;supportMessages=[];supportGrowthContact=null;supportSearch='';supportFilter='all';broadcastState=null;busy=false;enableNavigation(false);root.replaceChildren();}
  async function request(action,data={}){const stamp=generation;const reply=await api(action,data);if(!ready||stamp!==generation)throw Object.assign(Error('Session changed.'),{stale:true});return reply;}
  async function safely(fn){if(!ready||busy)return;busy=true;try{await fn();}catch(e){if(!e.stale)onError(e);}finally{busy=false;}}
  function button(text,fn,kind='quiet'){const b=el('button',text,'button '+kind);b.type='button';b.onclick=()=>safely(fn);return b;}
@@ -64,6 +64,7 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
   if(!ready)return;
   if(view==='map'){root.append(coverageMap.panel);coverageMap.activate();}
   if(view==='whatsapp')whatsappView();
+  if(view==='broadcasts')broadcastView();
   if(view==='field')fieldAdmin.render(root);
   if(view==='acquisition')acquisitionAdmin.render(root);
   if(view==='users')userManagement();
@@ -82,6 +83,41 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
     }
   }
   if(view==='finance')financeView();
+ }
+ function broadcastView(){
+  const c=card('Send a Teyza service announcement','Full Admin only. Service notices, maintenance and app updates; no advertising, personal information or external links. Phone delivery depends on registration, permissions and connectivity.');
+  if(!broadcastState?.enabled)c.append(el('p','Sending is disabled. A project owner must enable the server-side control after device acceptance.','notice warning'));
+  const form=el('form'),aud=choice(form,'Audience','audience',[['all','All registered shoppers and business owners'],['shoppers','Shoppers'],['sellers','Business owners']],'all');
+  const title=field(form,'Notification title','title'),body=field(form,'Message','body','textarea');
+  title.maxLength=70;body.maxLength=180;
+  const preview=el('div',undefined,'panel');
+  const renderPreview=()=>{preview.replaceChildren(el('strong','TEYZA · Now'),el('h3',title.value||'Notification title'),el('p',body.value||'Your message will appear here.'));};
+  title.addEventListener('input',renderPreview);body.addEventListener('input',renderPreview);renderPreview();
+  form.append(preview);
+  const confirm=el('label',undefined,'confirm-check'),checkBox=el('input');
+  checkBox.type='checkbox';checkBox.required=true;
+  confirm.append(checkBox,document.createTextNode(' This is a non-promotional service notice. It contains no private information.'));form.append(confirm);
+  const send=el('button','Send notification','button');send.type='submit';send.disabled=!broadcastState?.enabled;
+  form.append(send);c.append(form);
+  const requestId=crypto.randomUUID();
+  form.onsubmit=ev=>{ev.preventDefault();void safely(async()=>{
+   if(!broadcastState?.enabled||!checkBox.checked||!form.reportValidity())return;
+   if(!window.confirm('Send this service announcement to '+aud.options[aud.selectedIndex].text+'?\n\n'+title.value+'\n'+body.value))return;
+   const result=await request('ops_broadcast_create',{requestId,audience:aud.value,title:title.value,body:body.value,kind:'service',confirmed:true});
+   message('Announcement queued: '+result.id.slice(0,12)+'. Firebase acceptance is not proof of phone delivery.','success');
+   await refresh();
+  });};
+  root.append(c);
+  const history=card('Announcement history','Counts refer to unique registered recipients. Provider acceptance is not a read or delivery receipt.');
+  for(const row of broadcastState?.broadcasts||[]){
+   const item=el('section',undefined,'panel');
+   item.append(el('strong',row.title),el('p',row.body),el('p','Audience: '+row.audience+' · '+row.status),
+    el('p','Queued: '+(row.queued||0)+' · Provider accepted: '+(row.providerAccepted||0)+' · Skipped: '+(row.skipped||0)+' · Failed: '+(row.failed||0)),
+    el('p','Created: '+new Date(row.createdAt).toLocaleString()+' · Admin: '+row.createdBy,'footnote'));
+   history.append(item);
+  }
+  if(!broadcastState?.broadcasts?.length)history.append(el('p','No announcements recorded.'));
+  root.append(history);
  }
  function whatsappView(){
   const cardNode=card('Meta WhatsApp approval messages','Only opted-in verified sellers should receive the approved template after account approval. Meta template approval alone does not authenticate the sender.');
@@ -990,6 +1026,7 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
  async function refresh(){
    if(view==='map'){show();return;}
    if(view==='whatsapp'){whatsappState=await request('ops_whatsapp_status');show();return;}
+   if(view==='broadcasts'){broadcastState=await request('ops_broadcast_list');show();return;}
    if(view==='field'){await fieldAdmin.refresh();show();return;}
    if(view==='acquisition'){await acquisitionAdmin.refresh();show();return;}
    if(view==='users'){
