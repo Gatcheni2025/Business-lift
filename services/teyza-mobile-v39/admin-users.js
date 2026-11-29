@@ -85,7 +85,7 @@ function createAdminUsers({db,clock=Date.now,rate,
    const displayName=D.text(data.displayName,'user display name',120);
    const requestedRole=data.requestedRole;
    if(!['shopper','seller','acquisition_admin'].includes(requestedRole))
-     D.fail(422,'Choose Shopper, Seller or Admin – Business Acquisition.');
+     D.fail(422,'Choose Shopper, Seller or National Business Development Consultant.');
    const restricted=requestedRole==='acquisition_admin';
    if(restricted){requireSupport(setAuthClaims);requireSupport(updateAuthUser);}
    if(data.confirmed!==true)

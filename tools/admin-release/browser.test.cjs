@@ -75,7 +75,7 @@ async function main(){
    if(body.action==='ops_users')result={ok:true,users:syntheticUsers,next:null};
    if(body.action==='ops_user_create'){
      const user={uid:'new-user1',email:body.data.email.toLowerCase(),displayName:body.data.displayName,
-       verified:false,disabled:false,admin:false,providers:[],registeredRole:body.data.requestedRole,invitationStatus:'sent'};
+       verified:false,disabled:false,admin:false,acquisitionAdmin:body.data.requestedRole==='acquisition_admin',providers:[],registeredRole:body.data.requestedRole,invitationStatus:'sent'};
      syntheticUsers=[...syntheticUsers,user];result={ok:true,created:true,inviteSent:true,user};
    }
    if(body.action==='ops_user_detail'){
@@ -337,6 +337,27 @@ async function main(){
     assert.equal(await f.page.locator('[data-admin-view="acquisition"]').isVisible(),true);
     assert(f.calls.some(c=>c.action==='ops_acquisition_list'));
     assert(!f.calls.some(c=>!['admin_session_status','admin_session_touch','ops_acquisition_list','ops_acquisition_command_page'].includes(c.action)));
+    assert.deepEqual(f.errors,[]);await f.context.close();
+  });
+  await check('Full Admin invites a National Business Development Consultant with acquisition-only role',async()=>{
+    const f=await pageFor();
+    await f.page.getByRole('button',{name:'Users & access',exact:true}).click();
+    await f.page.getByRole('heading',{name:'Users & access'}).waitFor();
+    const form=f.page.locator('.ops-form').first();
+    await form.locator('input[name=displayName]').fill('Synthetic NBDC');
+    await form.locator('input[name=email]').fill('nbdc@example.test');
+    await form.locator('select[name=requestedRole]').selectOption({label:'National Business Development Consultants (Business Acquisition only)'});
+    await form.locator('input[name=confirmed]').check();
+    await form.getByRole('button',{name:'Create account and send setup email'}).click();
+    await f.page.getByText('Account created. Firebase sent a password-setup email',{exact:false}).waitFor();
+    const created=f.calls.find(x=>x.action==='ops_user_create');
+    assert.equal(created.data.requestedRole,'acquisition_admin');
+    assert.equal(created.data.confirmed,true);
+    assert(!JSON.stringify(created).includes('password'));
+    const row=f.page.getByRole('row').filter({hasText:'nbdc@example.test'});
+    await row.getByText('National Business Development Consultant',{exact:true}).waitFor();
+    await row.getByRole('button',{name:'View user'}).click();
+    await f.page.getByText('Role: National Business Development Consultant (Business Acquisition only)',{exact:true}).waitFor();
     assert.deepEqual(f.errors,[]);await f.context.close();
   });
   await check('User management creates a non-admin account, sends setup email and suspends without changing claims',async()=>{

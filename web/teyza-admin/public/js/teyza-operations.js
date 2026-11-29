@@ -682,12 +682,12 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
   }
  }
  function userManagement(){
-  root.append(el('p','Create shoppers, sellers or restricted Business Acquisition administrators using a private Firebase account setup email. Newly invited sellers still must verify their phone, upload documents and pass the normal administrator review. Administrator privileges are granted separately by the project owner.','footnote'));
+  root.append(el('p','Create shoppers, sellers or National Business Development Consultants using a private Firebase account setup email. Consultants have Business Acquisition access only. Newly invited sellers still must verify their phone, upload documents and pass the normal administrator review. Full administrator privileges are granted separately by the project owner.','footnote'));
   const create=card('Add a user','The user chooses their own password from an email link; Teyza never displays or stores it in this admin screen.'),
     form=el('form',undefined,'ops-form');
   field(form,'Full name','displayName','text');
   field(form,'Email address','email','email');
-  choice(form,'User type','requestedRole',[['shopper','Shopper'],['seller','Seller (registration still required)'],['acquisition_admin','Admin – Business Acquisition only']],'shopper');
+  choice(form,'User type','requestedRole',[['shopper','Shopper'],['seller','Seller (registration still required)'],['acquisition_admin','National Business Development Consultants (Business Acquisition only)']],'shopper');
   check(form,'I confirm this person requested a Teyza account and may receive an email invitation.','confirmed');
   submit(form,'Create account and send setup email',async fd=>{
     const address=String(fd.get('email')||'').trim();
@@ -712,7 +712,7 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
       [u.email,u.displayName,u.uid].join(' ').toLowerCase().includes(q)).map(u=>[
         (u.displayName||'Anonymous shopper')+' · '+(u.email||'No email')+' · '+u.uid,
         tag(u.verified?'Email verified':'Not verified'),
-        tag(u.admin?'Administrator':u.disabled?'Suspended':u.acquisitionAdmin?'Business Acquisition Admin':'Active'),
+        tag(u.admin?'Administrator':u.disabled?'Suspended':u.acquisitionAdmin?'National Business Development Consultant':'Active'),
         button('View user',()=>chooseUser(u))])));
   }
   search.oninput=draw;directory.append(search,list);draw();
@@ -731,9 +731,9 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
     el('p','Email: '+(user.verified?'verified':'not verified')+
       ' · Account: '+(user.disabled?'suspended':'active')+
       ' · Authentication: '+(user.providers.length?user.providers.join(', '):'email / anonymous')),
-    el('p',user.acquisitionAdmin?'Role: Business Acquisition only':user.admin?'Role: Full administrator':'Role: Standard account'),
+    el('p',user.acquisitionAdmin?'Role: National Business Development Consultant (Business Acquisition only)':user.admin?'Role: Full administrator':'Role: Standard account'),
     el('p',seller?'Seller: '+seller.shopName+' · '+seller.category+' · Account approval: '+seller.approvalStatus:
-      user.acquisitionAdmin?'No seller profile (restricted administrator)':'Shopper / no registered seller profile'),
+      user.acquisitionAdmin?'No seller profile (National Business Development Consultant)':'Shopper / no registered seller profile'),
     el('p',user.invitationStatus?
       'Invitation: '+user.invitationStatus:'Account invitation not created through admin.'));
   if(seller){
