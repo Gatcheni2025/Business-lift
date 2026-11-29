@@ -25,7 +25,29 @@ function sellingEvent(before,after,sellerUid){
  return {kind:'selling_ready',ownerUid:sellerUid};
 }
 const eventId=(kind,id)=>crypto.createHash('sha256').update(kind+':'+id).digest('hex');
+function renewalReminderFor(id,c,now){
+ if(!uidValid(c?.ownerUid)||typeof id!=='string'||!/^[A-Za-z0-9_-]{6,128}$/.test(id)||
+  c.status!=='active'||c.paymentStatus!=='paid'||c.renewalAdId||
+  !Number.isSafeInteger(c.startsAt)||!Number.isSafeInteger(c.endsAt)||
+  c.startsAt>now||c.endsAt<=now||c.endsAt-now>2*86400000)return null;
+ return {ownerUid:c.ownerUid,category:'reviews',target:'growth',reference:id,
+  title:'Your Teyza advertisement expires soon',
+  body:'Your campaign is nearing its end. Talk to Teyza if you need help continuing your advertising. No automatic charge has been made.'};
+}
 function createLifecycleNotifications({db,notifications,clock=Date.now}){
+ async function remindRenewal(id){
+  const snap=await db.doc('teyzaShopperAds/'+id).get();
+  if(!snap.exists)return;
+  const c=snap.data(),value=renewalReminderFor(id,c,clock());
+  if(!value)return;
+  const [account,shop]=await Promise.all([db.doc('teyzaSellerAccounts/'+c.ownerUid).get(),
+    db.doc('teyzaPublicShops/'+c.ownerUid).get()]);
+  if(!account.exists||account.data().uid!==c.ownerUid||account.data().approvalStatus!=='approved'||
+    account.data().deletionPending===true||!shop.exists||shop.data().sellerUid!==c.ownerUid||
+    shop.data().status!=='active')return;
+  await notifications.queue('ad-renewal:'+id+':'+c.endsAt,value);
+ }
+
  async function onAdWrite(eventIdValue,id,before,after){
   const event=adEvent(before,after,id);if(!event)return;
   if(event.kind==='ad_submitted'){
@@ -59,7 +81,9 @@ function createLifecycleNotifications({db,notifications,clock=Date.now}){
    ad_approved:['Advertisement approved — payment available',
     'Your advertisement passed independent review. Open teyza.co.za/ads/ and pay once to activate seven days of advertising.'],
    ad_rejected:['Advertisement review update','Your advertisement was not approved. Open Teyza Ads to see the review reason.'],
-   ad_active:['Advertisement is live','Your payment was verified and your seven-day sponsored campaign is active.']
+   ad_active:Number.isSafeInteger(after.startsAt)&&after.startsAt>clock()
+    ?['Advertisement renewal scheduled','Your payment was verified. The new seven-day campaign is scheduled to start when the previous campaign ends.']
+    :['Advertisement is live','Your payment was verified and your seven-day sponsored campaign is active.']
   }[event.kind];
   if(wording)await notifications.queue(eventIdValue,{ownerUid:event.ownerUid,category:'reviews',
     target:'verification',reference:id,title:wording[0],body:wording[1]});
@@ -89,7 +113,7 @@ function createLifecycleNotifications({db,notifications,clock=Date.now}){
      status:'queued',createdAt:clock()});
   });
  }
- return {onAdWrite,onSellingWrite};
+ return {onAdWrite,onSellingWrite,remindRenewal};
 }
 function createWhatsAppLifecycleSender({db,getAuthUser,getToken,getConfig,send=fetch,clock=Date.now}){
  async function deliver(reference){
@@ -157,4 +181,4 @@ function createWhatsAppLifecycleSender({db,getAuthUser,getToken,getConfig,send=f
  }
  return {deliver};
 }
-module.exports={adEvent,sellingEvent,eventId,createLifecycleNotifications,createWhatsAppLifecycleSender};
+module.exports={adEvent,sellingEvent,eventId,renewalReminderFor,createLifecycleNotifications,createWhatsAppLifecycleSender};

@@ -62,7 +62,7 @@ class _SellerWorkspaceState extends State<SellerWorkspacePage>
   List<SellerDraft> drafts = [];
   SellerFirestore? api;
   String? loadedUid, error, draftError, accessReference;
-  bool loading = false, busy = false, productsView = false;
+  bool loading = false, busy = false, productsView = false, growthRequestBusy = false;
   int sellerTab = 0;
   Map<String, String> productPhotos = {};
   String? rangeStatus;
@@ -382,8 +382,57 @@ class _SellerWorkspaceState extends State<SellerWorkspacePage>
         openProducts();
       case 'verification':
         openTool(SellerTool.verification);
+      case 'growth':
+        if (widget.sellerMode) {
+          selectSellerTab(0);
+        } else {
+          openSellerSupport();
+        }
       default:
         openNotifications();
+    }
+  }
+
+  Future<void> requestGrowthHelp(String topic) async {
+    final uid = widget.session.userId;
+    if (uid == null || loadedUid != uid || growthRequestBusy ||
+        !sellerApproved || !shopLive || !identityVerified) return;
+    setState(() => growthRequestBusy = true);
+    try {
+      final contact = await showDialog<String>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(topic == 'membership'
+              ? 'Talk about growing your account' : 'Talk about advertising'),
+          content: const Text('Send your enquiry to the Teyza team. You may ask us to contact your verified business number on WhatsApp about this request, or receive an in-app reply. No payment will be taken.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+            TextButton(onPressed: () => Navigator.pop(context, 'app'), child: const Text('Reply in app')),
+            FilledButton(onPressed: () => Navigator.pop(context, 'whatsapp'), child: const Text('Request WhatsApp callback')),
+          ],
+        ),
+      );
+      if (!mounted || uid != widget.session.userId || uid != loadedUid ||
+          contact == null) return;
+      await mobile.call('seller_support_open');
+      if (!mounted || uid != widget.session.userId || uid != loadedUid) return;
+      final result = await mobile.call('seller_support_message', {
+        'message': 'I would like help with my business.',
+        'messageId': 'growth_' + DateTime.now().millisecondsSinceEpoch.toString(),
+        'growthTopic': topic,
+        'whatsappContactRequested': contact == 'whatsapp',
+      });
+      if (!mounted || uid != widget.session.userId || uid != loadedUid) return;
+      if (result['sent'] != true) throw StateError('Your enquiry was not confirmed.');
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Request sent to Teyza. Our team will assist you.')));
+    } catch (error) {
+      if (mounted && uid == widget.session.userId) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(mobileError(error))));
+      }
+    } finally {
+      if (mounted) setState(() => growthRequestBusy = false);
     }
   }
 
@@ -1517,6 +1566,8 @@ class _SellerWorkspaceState extends State<SellerWorkspacePage>
                 commerce: shopCommerce,
                 onServices: () => openTool(SellerTool.services),
                 onMembership: () => openUpgrade(),
+                onAdvertisingHelp: () => requestGrowthHelp('advertising'),
+                onMembershipHelp: () => requestGrowthHelp('membership'),
                 shopPhoto: shopPhoto,
                 coverUrl: businessCoverUrl,
                 photoLoading: shopPhotoLoading,

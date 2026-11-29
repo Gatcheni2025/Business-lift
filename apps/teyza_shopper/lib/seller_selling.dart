@@ -119,7 +119,9 @@ class SellerSellingDashboard extends StatelessWidget {
       onEditProfile,
       onAds,
       onServices,
-      onMembership;
+      onMembership,
+      onAdvertisingHelp,
+      onMembershipHelp;
   final int unread;
   final int? productCount, publicProductCount;
   final VoidCallback? onAdd;
@@ -159,6 +161,8 @@ class SellerSellingDashboard extends StatelessWidget {
       this.onAds,
       this.onServices,
       this.onMembership,
+      this.onAdvertisingHelp,
+      this.onMembershipHelp,
       this.premiumAccount = false,
       this.hasProductAccess = false,
       this.unread = 0,
@@ -380,6 +384,38 @@ class SellerSellingDashboard extends StatelessWidget {
           const SizedBox(height: 12),
           _actionRow(Icons.location_on_outlined, 'Help shoppers find your shop',
               'Save your shop pin and suburb.', onLocation ?? onBusiness),
+        ],
+        if (approvedLive && onAdvertisingHelp != null) ...[
+          const SizedBox(height: 16),
+          _growthCard(
+            key: const ValueKey('seller-advertising-welcome'),
+            eyebrow: 'WELCOME TO TEYZA',
+            title: 'Advertise on Teyza',
+            benefits: const [
+              'Reach more customers in your area',
+              'Promote your business, products or services',
+              'Advertising is separate from selling membership',
+            ],
+            icon: Icons.campaign_outlined,
+            colors: const [Color(0xFF00515B), Color(0xFF107D6B)],
+            onTalk: onAdvertisingHelp!,
+          ),
+        ],
+        if (approvedLive && !premiumAccount && onMembershipHelp != null) ...[
+          const SizedBox(height: 16),
+          _growthCard(
+            key: const ValueKey('seller-membership-reminder'),
+            eyebrow: 'GROW YOUR BUSINESS',
+            title: 'Unlock more business tools',
+            benefits: const [
+              'Publish eligible products and receive orders',
+              'Manage your business and serve more customers',
+              'Get help choosing the right account options',
+            ],
+            icon: Icons.trending_up_rounded,
+            colors: const [Color(0xFF234A35), Color(0xFF60822F)],
+            onTalk: onMembershipHelp!,
+          ),
         ],
         const SizedBox(height: 24),
         _heading('Today in your business', 'Your tools, all in one place.'),
@@ -609,6 +645,61 @@ class SellerSellingDashboard extends StatelessWidget {
       ],
     );
   }
+
+  Widget _growthCard({
+    required Key key,
+    required String eyebrow,
+    required String title,
+    required List<String> benefits,
+    required IconData icon,
+    required List<Color> colors,
+    required VoidCallback onTalk,
+  }) =>
+      Container(
+        key: key,
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(colors: colors,
+              begin: Alignment.topLeft, end: Alignment.bottomRight),
+          borderRadius: BorderRadius.circular(22),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(child: Text(eyebrow,
+                style: const TextStyle(color: Color(0xFFD8F5A9),
+                    fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1))),
+            Container(
+              width: 54, height: 54,
+              decoration: BoxDecoration(color: Colors.white.withAlpha(32),
+                  shape: BoxShape.circle),
+              child: Icon(icon, color: Colors.white, size: 30),
+            ),
+          ]),
+          const SizedBox(height: 8),
+          Text(title, style: const TextStyle(color: Colors.white,
+              fontSize: 23, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 13),
+          for (final benefit in benefits)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Icon(Icons.check_circle_outline, size: 19, color: Color(0xFFD8F5A9)),
+                const SizedBox(width: 9),
+                Expanded(child: Text(benefit,
+                    style: const TextStyle(color: Colors.white, fontSize: 14, height: 1.3))),
+              ]),
+            ),
+          const SizedBox(height: 8),
+          SizedBox(width: double.infinity,
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(backgroundColor: Colors.white,
+                  foregroundColor: _forest),
+              onPressed: onTalk,
+              icon: const Icon(Icons.chat_bubble_outline),
+              label: const Text('Talk to us'),
+            )),
+        ]),
+      );
 
   Widget _hero(BuildContext context) => Container(
       padding: const EdgeInsets.all(22),

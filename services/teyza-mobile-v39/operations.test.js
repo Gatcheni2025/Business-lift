@@ -27,7 +27,7 @@ class FakeDB {
 }
 
 const now=1793090000000,admin={uid:'admin1',teyzaAdmin:true,email_verified:true,auth_time:now/1000};
-function setup(){const db=new FakeDB({'teyzaSellerAccounts/seller1':{uid:'seller1',category:'spaza',shopName:'Test Shop',approvalStatus:'approved'},'teyzaSellerAccounts/seller2':{uid:'seller2',category:'retail',shopName:'Second',approvalStatus:'pending'}});const svc=createOperations({db,clock:()=>now,rate:async()=>{}});return {db,call:(a,d={},actor=admin)=>svc.execute(actor,a,d)};}
+function setup(extra={}){const db=new FakeDB({'teyzaSellerAccounts/seller1':{uid:'seller1',category:'spaza',shopName:'Test Shop',approvalStatus:'approved'},'teyzaSellerAccounts/seller2':{uid:'seller2',category:'retail',shopName:'Second',approvalStatus:'pending'}});const svc=createOperations({db,clock:()=>now,rate:async()=>{},...extra});return {db,call:(a,d={},actor=admin)=>svc.execute(actor,a,d)};}
 const rejects=(p,status)=>assert.rejects(p,e=>e.status===status);
 const invoice={sellerUid:'seller1',period:'2026-10',consentReference:'Recorded mandate A',consentConfirmed:true};
 const payment={sellerUid:'seller1',period:'2026-10',amountCents:9900,reference:'Bank-TXN-001',receiptVerified:true};
@@ -956,4 +956,29 @@ test('Reviewer-filtered national totals and work queues use exact assigned UID a
   matched+=page.counts.funnel.discovered;ready+=page.counts.queues.new_contact;ids.push(...page.prospects.map(p=>p.id));after=page.next;asOf=page.asOf;
  }while(after);
  assert.equal(matched,34);assert.equal(ready,33);assert.equal(new Set(ids).size,33);assert(!ids.includes('review000'));
+});
+
+test('Growth request uses the authenticated business, deduplicates and exposes callback only to full admin while consent is current',async()=>{
+ const phone='+27821234567',seller={uid:'seller1',email_verified:true};
+ const f=setup({getAuthUser:async uid=>uid==='seller1'?{uid,phoneNumber:phone,providerData:[{providerId:'phone',phoneNumber:phone}]}:null});
+ f.db.records.set('teyzaSellerAccounts/seller1',{...f.db.records.get('teyzaSellerAccounts/seller1'),phone});
+ f.db.records.set('teyzaPublicShops/seller1',{sellerUid:'seller1',status:'active'});
+ const opened=await f.call('seller_support_open',{},seller);
+ const data={growthTopic:'advertising',whatsappContactRequested:true,message:'I would like assistance',messageId:'growth1',phone:'+27999999999',sellerUid:'seller2'};
+ const sent=await f.call('seller_support_message',data,seller);
+ assert.equal((await f.call('seller_support_message',data,seller)).messageId,sent.messageId);
+ let thread=await f.call('seller_support_thread',{},seller);
+ assert.equal(thread.messages.length,1);assert.equal(thread.messages[0].growthTopic,'advertising');
+ assert.equal(thread.ticket.growthContact,undefined);
+ let adminThread=await f.call('ops_support_thread',{ticketId:opened.ticketId});
+ assert.equal(adminThread.ticket.growthContact.phone,phone);
+ assert.equal(adminThread.ticket.growthContact.topic,'advertising');
+ assert.equal(f.db.records.has('teyzaBilling/seller1'),false);
+ assert.notEqual(f.db.records.get('teyzaSupportTickets/'+opened.ticketId).whatsAppActive,true);
+ await rejects(f.call('ops_support_reply',{...data,ticketId:opened.ticketId}),422);
+ f.db.records.set('teyzaWhatsAppPreferences/seller1',{ownerUid:'seller1',optedIn:false,optedOutAt:now});
+ assert.equal((await f.call('ops_support_thread',{ticketId:opened.ticketId})).ticket.growthContact,undefined);
+ await f.call('seller_support_message',{...data,growthTopic:'membership',whatsappContactRequested:false},seller);
+ assert.equal((await f.call('ops_support_thread',{ticketId:opened.ticketId})).ticket.growthContact,undefined);
+ await rejects(f.call('seller_support_open',{}, {uid:'seller2',email_verified:false}),403);
 });

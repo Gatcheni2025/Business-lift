@@ -138,3 +138,11 @@ test('WhatsApp respects opt-out, seller/payment status and configured template g
  await sender.deliver(key);
  assert.equal(f.data.get(path).status,'configuration_required');
 });
+
+test('Renewal reminder is only eligible for a paid live campaign within 48 hours and no renewal request',()=>{
+ const {renewalReminderFor}=require('./ads-lifecycle-notifications');
+ const now=1790000000000,ad={ownerUid:seller,status:'active',paymentStatus:'paid',startsAt:now-5*86400000,endsAt:now+2*86400000};
+ assert.equal(renewalReminderFor(adId,ad,now).target,'growth');
+ for(const patch of [{renewalAdId:'already'},{paymentStatus:'unpaid'},{status:'paused'},{endsAt:now},{endsAt:now+2*86400000+1},{startsAt:now+1}])
+  assert.equal(renewalReminderFor(adId,{...ad,...patch},now),null);
+});

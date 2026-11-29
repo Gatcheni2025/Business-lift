@@ -27,6 +27,8 @@ export const adStatusLabel=status=>({
  paused:'Paused'
 })[status]||'Campaign status: '+String(status||'unknown');
 
+export const renewalDue=(ad,now=Date.now())=>Boolean(ad?.status==='active'&&ad.paymentStatus==='paid'&&!ad.renewalAdId&&Number.isSafeInteger(ad.startsAt)&&Number.isSafeInteger(ad.endsAt)&&ad.startsAt<=now&&ad.endsAt>ad.startsAt&&ad.endsAt-now<=2*86400000);
+export const validAdvertiser=a=>Boolean(a&&typeof a.shopName==='string'&&a.shopName.trim()&&typeof a.address==='string'&&a.address.trim());
 export const canPurchaseAd=(ad,user,ready)=>Boolean(ready&&user?.emailVerified===true&&
  ad?.status==='approved_unpaid'&&ad.paymentStatus!=='paid'&&!ad.paymentReference&&
  validAdPrice(ad.amountCents,ad.radiusKm));
@@ -35,7 +37,7 @@ const receiptKey=uid=>'teyza_ads_website_receipt_'+uid;
 const el=id=>document.getElementById(id);
 async function start(){
  if(!el('ad-web-root'))return;
- let auth,sdk,ads=[],health=null,selectedId=null,busy=false,generation=0;
+ let auth,sdk,ads=[],health=null,advertiser=null,selectedId=null,busy=false,generation=0;
  const notice=(msg,kind='')=>{el('status').textContent=msg;el('status').dataset.kind=kind;};
  const current=(uid,g)=>auth?.currentUser?.uid===uid&&generation===g;
  function receipt(uid){
@@ -52,18 +54,29 @@ async function start(){
   el('campaigns').replaceChildren();
   if(!user)return;
   el('signedEmail').textContent=user.email||'Original Firebase business account';
-  el('shopUid').textContent='Seller account ID: '+user.uid;
+  el('shopUid').textContent=advertiser?advertiser.shopName:'Checking business account';
+  el('adLocation').textContent=advertiser?[advertiser.area,advertiser.city].filter(Boolean).join(', ')||advertiser.address:'Verified business location required';
+  el('adLocationDetail').textContent=advertiser?advertiser.address:'Complete business approval and save your shop pin. Then refresh your account.';
+  el('createAdForm').hidden=!advertiser;
   const ready=health?.ok===true&&health.shopperAdsWebPaystackEnabled===true;
   if(!ads.length){const p=document.createElement('p');p.textContent='No campaigns yet. Use the Create an advertisement form above to submit your first campaign.';el('campaigns').append(p);}
   for(const ad of ads){
    const box=document.createElement('article');box.className='ad';box.dataset.selected=String(selectedId===ad.id);
    const h=document.createElement('strong');h.textContent=ad.title||'Local advertisement';box.append(h);
-   const statusLine=document.createElement('p');statusLine.textContent=adStatusLabel(ad.status);statusLine.className='status-note';box.append(statusLine);
+   const statusLine=document.createElement('p');statusLine.textContent=ad.status==='active'&&ad.startsAt>Date.now()?'Renewal scheduled':ad.status==='active'&&ad.endsAt<=Date.now()?'Campaign ended':adStatusLabel(ad.status);statusLine.className='status-note';box.append(statusLine);
    const p=document.createElement('p');p.textContent=[ad.status.replaceAll('_',' '),
      ad.radiusKm+' km',money(ad.amountCents),'7 days'].join(' · ');p.className='meta';box.append(p);
    if(ad.reviewNote){const note=document.createElement('p');note.textContent='Review note: '+ad.reviewNote;box.append(note);}
    if(ad.status==='active'&&Number.isFinite(ad.endsAt)){const end=document.createElement('p');
      end.textContent='Runs until '+new Date(ad.endsAt).toLocaleString('en-ZA',{timeZone:'Africa/Johannesburg'});box.append(end);}
+   if(ad.renewalAdId){const msg=document.createElement('p');msg.textContent='Renewal already requested. Check your renewed campaign below.';box.append(msg);}
+   if(renewalDue(ad)){
+    const msg=document.createElement('p');msg.textContent=ad.endsAt>Date.now()?'Your advertisement ends within two days. Continue with the same artwork and radius.':'Your advertisement has ended. Request another seven days with the same artwork.';box.append(msg);
+    const renew=document.createElement('button');renew.type='button';renew.className='secondary';
+    renew.textContent='Request renewal · '+money(ad.amountCents);
+    renew.disabled=busy||!advertiser||user.emailVerified!==true;
+    renew.addEventListener('click',()=>requestRenewal(ad));box.append(renew);
+   }
    if(canPurchaseAd(ad,user,ready)){
     const choose=document.createElement('button');choose.type='button';choose.className='secondary';
     choose.textContent=selectedId===ad.id?'Selected for checkout':'Choose this campaign';
@@ -80,7 +93,7 @@ async function start(){
   el('checkout').disabled=busy||!canPurchaseAd(selected,user,ready)||
    !el('ownerConsent').checked||!el('paymentConsent').checked;
   el('refresh').disabled=busy;
-  el('submitAd').disabled=busy||user.emailVerified!==true;
+  el('submitAd').disabled=busy||!advertiser||user.emailVerified!==true;
   el('createAdForm').setAttribute('aria-busy',String(busy));
  }
  async function api(action,data={}){
@@ -98,6 +111,8 @@ async function start(){
  }
  function updateAdPrice(){
   const radius=Number(el('adRadius').value),cents=estimatedAdCents(radius);
+  el('adRadiusValue').textContent=radius+' km';
+  el('adCoverage').setAttribute('r',String(radius*1.6));
   el('adPricePreview').textContent=cents===null?'Choose a valid 1–50 km radius':
     'Estimated charge: '+money(cents)+' for 7 days · '+radius+' km';
  }
@@ -120,6 +135,7 @@ async function start(){
   const uid=user.uid,g=generation,form=el('createAdForm');
   const title=el('adTitle').value.trim(),message=el('adMessage').value.trim();
   const radiusKm=Number(el('adRadius').value),consent=el('adPublicConsent').checked;
+  if(!advertiser)return notice('Confirm your verified business location first.','warning');
   if(user.emailVerified!==true)return notice('Verify your Firebase email before submitting an advertisement.','warning');
   if(!validAdDraft({title,message,radiusKm,consent}))
    return notice('Add a valid headline, description, radius, and confirm image permission.','warning');
@@ -143,17 +159,33 @@ async function start(){
   }catch(e){if(current(uid,g))notice(e.message||'Could not submit the campaign. Refresh before retrying.','error');}
   finally{if(current(uid,g)){busy=false;render();}}
  }
+ async function requestRenewal(ad){
+  const uid=auth?.currentUser?.uid,g=generation;if(!uid||busy||!advertiser||!renewalDue(ad))return;
+  if(!window.confirm('Submit the same advertisement for a new seven-day review? No payment will be taken now.'))return;
+  busy=true;render();
+  try{
+   const result=await api('ads_renew',{advertisementId:ad.id,confirmed:true});
+   if(!current(uid,g))return;
+   if(typeof result.advertisementId!=='string')throw Error('Renewal was not confirmed. Refresh before retrying.');
+   const mine=await api('ads_mine');if(!current(uid,g))return;
+   advertiser=validAdvertiser(mine.advertiser)?mine.advertiser:null;
+   ads=Array.isArray(mine.ads)?mine.ads.filter(a=>typeof a.id==='string'):[];
+   selectedId=null;notice('Renewal request saved. Review and separate payment approval are required before the new campaign starts.','success');
+  }catch(e){if(current(uid,g))notice(e.message||'Renewal unavailable. Refresh before retrying.','error');}
+  finally{if(current(uid,g)){busy=false;render();}}
+ }
  async function reload(){
   const uid=auth?.currentUser?.uid,g=generation;if(!uid||busy)return;
-  busy=true;render();notice('Verifying your original shop account and campaigns…');
+  busy=true;advertiser=null;render();notice('Verifying your original shop account and campaigns…');
   try{
    await auth.currentUser.reload();
    const [h,mine]=await Promise.all([fetch(SERVICE_URL,{cache:'no-store'}).then(r=>r.ok?r.json():null),api('ads_mine')]);
    if(!current(uid,g))return;
+   advertiser=validAdvertiser(mine.advertiser)?mine.advertiser:null;
    health=h;ads=Array.isArray(mine.ads)?mine.ads.filter(a=>typeof a.id==='string'):[];
    if(!ads.some(a=>a.id===selectedId))selectedId=null;
    const isReady=h?.ok===true&&h.shopperAdsWebPaystackEnabled===true;
-   notice(isReady?'Reviewed campaigns loaded. Select one approved campaign for a one-time charge.':
+   notice(!advertiser?'Verified business location unavailable. Complete approval and refresh.':isReady?'Business location verified. Create or renew your campaign; payment requires approval.':
     'Advertising checkout is not enabled yet; no payment can be started.',isReady?'':'warning');
   }catch(e){if(current(uid,g)){ads=[];health=null;notice(e.message||'Campaign lookup unavailable.','error');}}
   finally{if(current(uid,g)){busy=false;render();}}
@@ -194,7 +226,7 @@ async function start(){
    if(result.paid===true){
     sessionStorage.removeItem(receiptKey(uid));
     history.replaceState(null,'',location.pathname);
-    notice('Verified payment! Your reviewed ad is now active for seven days.','success');
+    notice('Verified payment! Your approved seven-day campaign is active or scheduled after the previous campaign.','success');
    }else notice('This payment requires manual support review; do not pay again.','warning');
   }catch(e){if(current(uid,g))notice(e.message||'Payment is not yet verified. Do not pay twice.','warning');}
   finally{if(current(uid,g)){busy=false;render();}}
@@ -211,7 +243,8 @@ async function start(){
   sdk=sdkAuth;auth=sdk.getAuth(firebase.getApps()[0]||firebase.initializeApp(firebaseConfig));
   await sdk.setPersistence(auth,sdk.browserSessionPersistence);
   sdk.onAuthStateChanged(auth,user=>{
-   generation++;ads=[];health=null;selectedId=null;busy=false;
+   generation++;ads=[];health=null;advertiser=null;selectedId=null;busy=false;
+   el('createAdForm').reset();el('adCreativePreview').hidden=true;el('adCreativePreviewImage').removeAttribute('src');updateAdPrice();
    el('ownerConsent').checked=false;el('paymentConsent').checked=false;
    render();if(user)void reload();else notice('Sign in to manage approved Teyza advertising campaigns.');
   });
@@ -268,7 +301,7 @@ async function start(){
    el('adCreativePreviewCaption').textContent='Photo selected: '+file.name;
    frame.hidden=false;
   });
-  el('adRadius').addEventListener('change',updateAdPrice);updateAdPrice();
+  el('adRadius').addEventListener('input',updateAdPrice);updateAdPrice();
   el('checkout').addEventListener('click',checkout);
   el('ownerConsent').addEventListener('change',render);el('paymentConsent').addEventListener('change',render);
   render();
