@@ -1097,7 +1097,7 @@ test('Shared company number preserves employee attribution, reserves one introdu
  const control='teyzaNbcControl/manualSenders',config=db.records.get(control);
  assert(config.entries.every(e=>e.shared===true&&e.sender===sender));assert.equal(config.enabled,false);
  db.records.set(control,{...config,enabled:true});
- const create=async(actor,name,phone)=> (await service.execute(actor,'ops_acquisition_create',{name,city:'Durban',province:'KwaZulu-Natal',municipality:'eThekwini',area:'Umlazi',address:'Synthetic address '+name,category:'spaza',phone,source:'owner_inquiry',sourceReference:'Synthetic permitted source',authorisedSource:true,geographyConfirmed:true,initialConsentChannels:['whatsapp'],initialConsentConfirmed:true})).prospect;
+ const create=async(actor,name,phone)=> (await service.execute(actor,'ops_acquisition_create',{name,city:'Durban',province:'KwaZulu-Natal',municipality:'eThekwini',area:'Umlazi',address:'Synthetic address '+name,category:'spaza',phone,source:'owner_inquiry',sourceReference:'Synthetic permitted source',authorisedSource:true,geographyConfirmed:true,initialConsentChannels:['whatsapp'],initialConsentNote:'Synthetic owner gave permission for one introduction',initialConsentConfirmed:true})).prospect;
  let p=await create(a,'Shared pilot shop A','+27000000001'),q=await create(b,'Shared pilot shop B','+27000000002'),duplicate=await create(b,'Duplicate recipient','+27000000001');
  const prepare=(actor,record)=>service.execute(actor,'ops_acquisition_manual_whatsapp',{id:record.id,revision:record.revision,purpose:'introduction',sender,reserveConfirmed:true});
  const x=await prepare(a,p);p.revision=x.revision;
