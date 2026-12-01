@@ -80,6 +80,48 @@ async function sample([province,expectedMunicipalityCode,terms]){
  }
  return {province,expectedMunicipalityCode,ok:false,attempts,rawDiagnostics,elapsedMs:Math.round(performance.now()-start)};
 }
+
+ // Candidate diagnostic only: this different DPME MapServer publishes a
+ // historical Stats SA sub-place schema. Never use it as an automatic fallback
+ // or as evidence of current boundary certification.
+ async function probeCandidate(){
+  const source='https://dpmegis.dpme.gov.za/arcgis/rest/services/Adminboundaries/MapServer/8';
+  const fields=['OBJECTID_1','SP_CODE','SP_NAME','MN_MDB_C_2','PR_NAME_20'];
+  const report={source,declaredVintage:'Stats SA 2016 (service label only)',certified:false,metadata:null,samples:[]};
+  async function get(suffix,params){
+   const url=new URL(source+suffix);
+   url.search=new URLSearchParams({f:'json',...params});
+   const response=await fetch(url,{method:'GET',redirect:'error',signal:AbortSignal.timeout(12000),headers:{Accept:'application/json'}});
+   const data=await response.json();
+   if(!response.ok||data.error)throw Error('HTTP '+response.status+'; ArcGIS '+(Number.isSafeInteger(data.error?.code)?data.error.code:'none'));
+   return data;
+  }
+  try{
+   const m=await get('',{}),names=(m.fields||[]).map(f=>f.name);
+   assert(fields.every(f=>names.includes(f)),'Candidate field schema differs');
+   const count=await get('/query',{where:'1=1',returnCountOnly:'true'});
+   assert(Number.isSafeInteger(count.count)&&count.count>0,'Candidate feature count invalid');
+   report.metadata={ok:true,name:m.name,featureCount:count.count,fields};
+  }catch(e){report.metadata={ok:false,error:cleanError(e)};return report;}
+  async function candidateSample([province,expectedMunicipalityCode,terms]){
+   const attempts=[];
+   for(const term of terms){
+    try{
+     const data=await get('/query',{where:"UPPER(SP_NAME) LIKE '"+term.toUpperCase().replaceAll("'","''")+"%'",outFields:fields.join(','),returnGeometry:'false',resultRecordCount:'50',orderByFields:'OBJECTID_1 ASC'});
+     assert(Array.isArray(data.features)&&data.features.length<=50,'Invalid candidate rows');
+     const rows=data.features.map(f=>f.attributes).filter(a=>a&&typeof a.SP_NAME==='string'&&typeof a.MN_MDB_C_2==='string');
+     const matches=rows.filter(a=>(G.mergers[a.MN_MDB_C_2]||a.MN_MDB_C_2)===expectedMunicipalityCode&&G.provinceFor(a.MN_MDB_C_2)===province);
+     attempts.push({term,returned:rows.length,matchingLegacyCode:matches.length,more:data.exceededTransferLimit===true,examples:matches.slice(0,2).map(a=>({name:a.SP_NAME,code:a.SP_CODE,sourceMunicipality:a.MN_MDB_C_2,sourceProvince:a.PR_NAME_20}))});
+     if(matches.length)return {province,expectedMunicipalityCode,legacySampleFound:true,attempts};
+    }catch(e){attempts.push({term,error:cleanError(e)});}
+   }
+   return {province,expectedMunicipalityCode,legacySampleFound:false,attempts};
+  }
+  for(let i=0;i<samples.length;i+=3)report.samples.push(...await Promise.all(samples.slice(i,i+3).map(candidateSample)));
+  report.legacySamplesFound=report.samples.filter(s=>s.legacySampleFound).length;
+  return report;
+ }
+
 (async()=>{
  const layers=await Promise.all([metadata(0,['objectid','munic_code','sub_place_code','sub_place_name']),metadata(2,['objectid','munic_code','munic_name','province_code'])]);
  const results=[];
@@ -96,7 +138,8 @@ async function sample([province,expectedMunicipalityCode,terms]){
  }
  const predecessorResults=[],mappings=Object.entries(G.mergers);
  for(let i=0;i<mappings.length;i+=5)predecessorResults.push(...await Promise.all(mappings.slice(i,i+5).map(predecessor)));
- const report={capturedAt:new Date().toISOString(),source:base,vintage:G.VINTAGE,mode:'public GET only',requests,providerFailures,layers,results,predecessorResults,predecessorsPassed:predecessorResults.filter(x=>x.ok).length,predecessorsTested:mappings.length,provincesPassed:results.filter(x=>x.ok).length,provincesTested:results.length,allSamplesPassed:layers.every(x=>x.ok)&&results.every(x=>x.ok)&&predecessorResults.every(x=>x.ok),currentBoundaryCoverageCertified:false,limitations:['These are representative search and round-trip checks, not all-township coverage.','Expected codes are review fixtures; a sample miss requires source/alias/boundary investigation.','Municipality layer is 2018; current MDB and Stats SA reference crosswalk remains a release requirement.']};
+ const candidate=await probeCandidate();
+ const report={candidate,capturedAt:new Date().toISOString(),source:base,vintage:G.VINTAGE,mode:'public GET only',requests,providerFailures,layers,results,predecessorResults,predecessorsPassed:predecessorResults.filter(x=>x.ok).length,predecessorsTested:mappings.length,provincesPassed:results.filter(x=>x.ok).length,provincesTested:results.length,allSamplesPassed:layers.every(x=>x.ok)&&results.every(x=>x.ok)&&predecessorResults.every(x=>x.ok),currentBoundaryCoverageCertified:false,limitations:['These are representative search and round-trip checks, not all-township coverage.','Expected codes are review fixtures; a sample miss requires source/alias/boundary investigation.','Municipality layer is 2018; current MDB and Stats SA reference crosswalk remains a release requirement.']};
  fs.mkdirSync(path.dirname(output),{recursive:true});fs.writeFileSync(output,JSON.stringify(report,null,2));
  console.log(JSON.stringify(report,null,2));
  if(!report.allSamplesPassed)process.exitCode=1;
