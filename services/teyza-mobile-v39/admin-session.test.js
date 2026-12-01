@@ -75,7 +75,7 @@ test('Acquisition staff are bound to a distinct password session, no full-admin 
  assert.doesNotThrow(()=>requireAcquisitionSession(auth,'ops_map_shops',clock));
  assert.doesNotThrow(()=>requireAcquisitionSession(auth,'admin_area_suggest',clock));
  assert.doesNotThrow(()=>requireAcquisitionSession(auth,'admin_area_select',clock));
- for(const action of ['ops_acquisition_nbc_work','ops_acquisition_nbc_thread','ops_acquisition_nbc_reply','ops_acquisition_nbc_resolve','ops_acquisition_nbc_reviewed'])assert.doesNotThrow(()=>requireAcquisitionSession(auth,action,clock));
+ for(const action of ['ops_acquisition_nbc_work','ops_acquisition_nbc_thread','ops_acquisition_nbc_reply','ops_acquisition_nbc_resolve','ops_acquisition_nbc_reviewed','ops_acquisition_nbc_wa_list','ops_acquisition_nbc_wa_link','ops_acquisition_nbc_wa_thread','ops_acquisition_nbc_wa_reply'])assert.doesNotThrow(()=>requireAcquisitionSession(auth,action,clock));
  for(const action of ['ops_users','ops_user_create','ops_seller_detail','ops_payment','ops_support_list','ops_support_thread','ops_support_reply','ops_acquisition_nbc_route','agent_admin_profiles','admin_seller_queue','ops_acquisition_future','seller_identity_read']){
   assert.equal(acquisitionAction(action),false);
   assert.throws(()=>requireAcquisitionSession(auth,action,clock),e=>e.status===403);

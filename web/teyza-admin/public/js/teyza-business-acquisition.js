@@ -612,7 +612,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
       const r=await api('ops_acquisition_nbc_wa_reply',{id:t.id,revision:t.revision,requestId,message:d.message,confirmed:true});
       await loadWaInbox(stamp);await readWaThread(t.id,stamp);message('WhatsApp reply status: '+title(r.status)+'. Refresh to see provider acceptance or delivery.','success');
      }));chat.append(form);
-    }else chat.append(el('p','Reply unavailable: service window closed, contact/assignment changed, opt-out recorded, or a reply is pending. Do not send another message outside the permitted window.','footnote'));
+    }else chat.append(el('p',t.replyReviewRequired?'A previous send has an uncertain outcome. Ask full Admin to reconcile the provider status before further replies.':'Reply unavailable: service window closed, contact/assignment changed, opt-out recorded, or a reply is pending. Do not send another message outside the permitted window.','footnote'));
     panel.append(chat);
    }return panel;
   }
