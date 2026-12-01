@@ -577,10 +577,10 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
    if(!nbcWork){panel.append(el('p','Work queue not loaded.','footnote'));return panel;}
    if(!nbcWork.enabled){panel.append(el('p','Automatic routing is disabled until production acceptance.','footnote'));return panel;}
    const rows=[...nbcWork.items].sort((a,b)=>a.priority-b.priority||(a.dueAt||a.createdAt)-(b.dueAt||b.createdAt));
-   panel.append(el('p',rows.length+' open items loaded'+(nbcWork.next?' · more available':''),'footnote'));
+   panel.append(el('p',rows.length+' active work items loaded'+(nbcWork.next?' · more available':''),'footnote'));
    for(const item of rows){
     const row=el('section',undefined,'field-area-row');
-    row.append(el('strong',item.title||'Business'),el('p',item.reasons.join(' · ')),el('p',(item.province||'Province needs confirmation')+' · '+(item.assignedTo?'Assigned':'Unallocated')+(item.reason?' · '+item.reason:'')),el('small',item.dueAt?'Follow-up: '+time(item.dueAt):'Enquiry queued: '+time(item.createdAt)));
+    row.append(el('strong',item.title||'Business'),el('p',item.reasons.join(' · ')+(item.waiting?' · Waiting for owner':'')),el('p',(item.province||'Province needs confirmation')+' · '+(item.assignedTo?'Assigned':'Unallocated')+(item.reason?' · '+item.reason:'')),el('small',item.dueAt?'Follow-up: '+time(item.dueAt):'Enquiry queued: '+time(item.createdAt)));
     if(item.prospectId&&item.assignedTo)row.append(button('Open business record',()=>openRecord({id:item.prospectId})));
     if(item.kind==='support'&&item.assignedTo){
      const thread=button('Open assigned support conversation',()=>perform(root,thread,async stamp=>{const r=await api('ops_acquisition_nbc_thread',{ticketId:item.sourceId});if(serial===stamp)nbcThread=r;}));row.append(thread);
@@ -601,7 +601,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
      }));if(item.dueAt&&item.dueAt>Date.now())reviewed.disabled=true;row.append(reviewed);
     }panel.append(row);
    }
-   if(!rows.length)panel.append(el('p',nbcWork.next?'No visible work on this page. Load more.':'No open enquiries in this queue.','footnote'));
+   if(!rows.length)panel.append(el('p',nbcWork.next?'No visible work on this page. Load more.':'No active enquiries in this queue.','footnote'));
    if(nbcWork.next){const more=button('Load more work',()=>perform(root,more,stamp=>loadNbcWork(stamp,true)));panel.append(more);}
    if(nbcThread){
     const t=nbcThread.ticket,thread=card('Assigned support — '+t.shopName,t.topic+' · '+t.status);
@@ -658,7 +658,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
      panel.append(el('p','Recorded daily activity · '+nbcReport.date+' · live paginated ledger','footnote'));
      for(const id of ids){
       const v=nbcReport.byActor[id]||{},wa=(v.whatsappStaff||0)+(v.whatsappAccepted||0),em=(v.emailStaff||0)+(v.emailAccepted||0),person=nbcTeam?.find(p=>p.uid===id),row=el('div',undefined,'field-area-row');
-      row.append(el('strong',person?.displayName||id),el('p','WhatsApp '+wa+' / 120 ('+(v.whatsappStaff||0)+' staff confirmed; '+(v.whatsappAccepted||0)+' provider accepted)'),el('p','Emails '+em+' / 5 ('+(v.emailStaff||0)+' staff confirmed; '+(v.emailAccepted||0)+' provider accepted)'),el('p','Responses '+(v.responsesRecorded||0)+' · Downloads '+(v.downloadsConfirmed||0)+' · Linked registrations '+(v.registrationsLinked||0)),el('p','Help requested '+(v.helpRequested||0)+' · Replies '+(v.helpReplied||0)+' · Resolved '+(v.helpResolved||0)),el('p','Advertising interest '+(v.advertisingInterest||0)+' · Selling interest '+(v.sellingInterest||0)));
+      row.append(el('strong',person?.displayName||id),el('p','WhatsApp '+wa+' / 120 ('+(v.whatsappStaff||0)+' staff confirmed; '+(v.whatsappAccepted||0)+' provider accepted)'),el('p','Emails '+em+' / 5 ('+(v.emailStaff||0)+' staff confirmed; '+(v.emailAccepted||0)+' provider accepted)'),el('p','Enquiries allocated '+(v.enquiriesAllocated||0)+' · Responses recorded '+(v.responsesRecorded||0)+' · Downloads '+(v.downloadsConfirmed||0)+' · Linked registrations '+(v.registrationsLinked||0)),el('p','Help requested '+(v.helpRequested||0)+' · Replies '+(v.helpReplied||0)+' · Resolved '+(v.helpResolved||0)),el('p','Advertising interest '+(v.advertisingInterest||0)+' · Selling interest '+(v.sellingInterest||0)));
       panel.append(row);
      }
      if(!ids.length)panel.append(el('p','No recorded activity for this date.'));

@@ -14,6 +14,7 @@ const full=auth=>auth.teyzaAdmin===true&&auth.teyzaAcquisitionAdmin!==true;
 const validStaff=u=>u?.disabled!==true&&u?.emailVerified===true&&u?.customClaims?.teyzaAcquisitionAdmin===true&&u.customClaims.teyzaAdmin!==true&&u.customClaims.teyzaSupportAgent!==true;
 const outstanding=p=>Object.values(p?.outbound||{}).some(v=>['queued','sending'].includes(v?.status));
 const text=v=>typeof v==='string'?v.slice(0,160):'';
+const norm=v=>String(v||'').normalize('NFKC').toLowerCase().trim().replace(/\s+/g,' ');
 function prospectWork(p){
  if(!p)return null;
  const reasons=[],blocked=p.optedOut===true||['not_interested','closed'].includes(p.stage)||p.response==='declined';
@@ -31,9 +32,9 @@ function prospectWork(p){
 }
 function supportWork(t){
  if(!t||t.source!=='seller_admin_chat'||t.status==='resolved'||!(t.messageCount>0||t.adminUnread>0))return null;
- if(t.status==='waiting_for_seller')return null;
+ const waiting=t.status==='waiting_for_seller';
  const topic=t.growthTopic==='advertising'?'Advertising assistance':t.growthTopic==='membership'?'R99 membership assistance':'Seller support request';
- return {reasons:[topic],priority:1,dueAt:null,key:hash([t.revision||0,t.messageCount||0,t.lastMessageAt,t.growthRequestedAt,t.status,t.whatsAppLastInboundAt])};
+ return {reasons:[topic],priority:waiting?4:1,waiting,dueAt:null,key:hash([t.revision||0,t.messageCount||0,t.lastMessageAt,t.growthRequestedAt,t.status,t.whatsAppLastInboundAt])};
 }
 function interestWork(a){
  if(!a||a.source!=='signed_meta_whatsapp'||!['advertise','start_selling'].includes(a.action)||!Number.isSafeInteger(a.createdAt))return null;
@@ -60,7 +61,7 @@ function createWorkRouting({db,clock=Date.now,getAuthUser=async()=>null,batchSiz
   if(seller?.uid!==uid||seller.deletionPending===true||deletion&&deletion.status!=='completed')return null;
   const linked=validId(link?.prospectId)?await read(PROSPECT+'/'+link.prospectId,tx):null;
   // Inconsistent reverse links are never treated as a new unlinked owner.
-  const linkConflict=Boolean(link&&(!linked||linked.sellerUid!==uid));
+  const linkConflict=Boolean(link&&(!linked||linked.sellerUid!==uid||!norm(linked.name)||norm(linked.name)!==norm(seller.shopName)));
   const p=!linkConflict&&linked?linked:null;
   return {data,prospect:p,prospectId:p?link.prospectId:null,province:p?G.projectedGeography(p).province:null,ownerUid:uid,linkConflict,title:text(seller.shopName||data.shopName||'Business'),work:kind==='support'?supportWork(data):interestWork(data)};
  }
@@ -74,24 +75,26 @@ function createWorkRouting({db,clock=Date.now,getAuthUser=async()=>null,batchSiz
   if(!kinds.includes(kind)||!validId(id))return {ignored:true};
   const itemRef=doc(WORK+'/'+taskId(kind,id));
   return db.runTransaction(async tx=>{
-   const [control,old,info]=await Promise.all([read(CONTROL,tx),read(itemRef.path,tx),source(kind,id,tx)]);
+   const control=await read(CONTROL,tx);
    if(control?.enabled!==true){if(override)D.fail(503,'Automatic allocation is not enabled.');return {disabled:true};}
+   const [old,info]=await Promise.all([read(itemRef.path,tx),source(kind,id,tx)]);
    const work=info?.work;
    // Historical Meta menu clicks before activation are not new requests.
-   const historical=kind==='interest'&&(!Number.isSafeInteger(control.enabledAt)||info?.data.createdAt<control.enabledAt);
+   const historical=kind==='interest'&&(!Number.isSafeInteger(control.enabledAt)||info?.data.createdAt<control.enabledAt||info?.data.createdAt>clock());
    if(!work||historical){
     if(override)D.fail(409,'This enquiry is no longer open.');
     if(old&&old.status!=='closed')tx.update(itemRef,{status:'closed',assignedTo:'',updatedAt:clock()});
     return {closed:true};
    }
-   if(override&&old?.sourceKey!==override.sourceKey)D.fail(409,'Refresh this enquiry before allocating it.');
+   if(override&&(old?.sourceKey!==override.sourceKey||work.key!==override.sourceKey))D.fail(409,'Refresh this enquiry before allocating it.');
+   if(!override&&old?.status==='reviewed'&&old.sourceKey===work.key)return {unchanged:true};
    let manualProvince=old?.ownerUid===info.ownerUid?old.manualProvince||null:null;
    if(override&&override.province!==undefined){
     if(!validProvince(override.province))D.fail(422,'Confirm a valid province.');
     if(info.prospect&&info.province!==override.province)D.fail(409,'Correct the linked business geography first.');
     if(!info.prospect)manualProvince=override.province;
    }
-   const province=info.province||manualProvince||'';
+   const province=(info.prospect?info.province:manualProvince)||'';
    let assignee='',reason='',cursorRef=null;
    if(info.linkConflict)reason='Seller link requires Admin review';
    else if(!validProvince(province))reason='Confirm the business province';
@@ -119,9 +122,9 @@ function createWorkRouting({db,clock=Date.now,getAuthUser=async()=>null,batchSiz
     }
    }
    if(override&&!assignee)D.fail(409,reason||'Allocation is not available.');
-   const at=clock(),reviewed=old?.sourceKey===work.key&&old?.status==='reviewed'&&!override;
+   const at=clock();
    const next={kind,sourceId:id,ownerUid:info.ownerUid,prospectId:info.prospectId,
-    province,manualProvince,assignedTo:assignee,reason,status:reviewed?'reviewed':'open',
+    province,manualProvince,assignedTo:assignee,reason,status:'open',
     sourceKey:work.key,priority:work.priority,dueAt:work.dueAt,createdAt:old?.createdAt||at};
    // Assignment belongs to the business, not a duplicated contact database.
    // Avoid reopening on our own writes, and retain all prior activity attribution.
@@ -134,6 +137,8 @@ function createWorkRouting({db,clock=Date.now,getAuthUser=async()=>null,batchSiz
    if(old&&Object.keys(next).every(k=>old[k]===next[k]))return {unchanged:true,assignedTo:assignee};
    tx.set(itemRef,{...next,updatedAt:at});
    if(cursorRef&&assignee)tx.set(cursorRef,{lastUid:assignee,updatedAt:at});
+   // Count a work allocation, not a fabricated number of received messages.
+   if(assignee&&(!old||old.assignedTo!==assignee||old.sourceKey!==work.key)&&!work.waiting)N.recordActivity(db,tx,{uid:assignee,id:info.prospectId||itemRef.id,eventId:hash([itemRef.id,work.key,assignee]),type:'nbc_enquiry_allocated',at});
    if(!old||old.assignedTo!==assignee||override)tx.set(doc('teyzaNbcRoutingAudit/'+crypto.randomUUID()),{taskId:itemRef.id,kind,sourceId:id,province,previousAssignee:old?.assignedTo||null,assignedTo:assignee||null,actorUid:override?.actorUid||'system_nbc_routing',reason:override?.note||reason||'Automatic allocation',createdAt:at});
    return {assignedTo:assignee,reason};
   });
@@ -143,10 +148,10 @@ function createWorkRouting({db,clock=Date.now,getAuthUser=async()=>null,batchSiz
   if(control?.enabled!==true||!item||!kinds.includes(item.kind)||!validId(item.sourceId)||item.status==='closed')return null;
   const info=await source(item.kind,item.sourceId,tx);
   if(!info?.work||info.work.key!==item.sourceKey||info.ownerUid!==item.ownerUid||info.linkConflict&&!full(auth))return null;
-  if(item.kind==='interest'&&(!Number.isSafeInteger(control.enabledAt)||info.data.createdAt<control.enabledAt))return null;
+  if(item.kind==='interest'&&(!Number.isSafeInteger(control.enabledAt)||info.data.createdAt<control.enabledAt||info.data.createdAt>clock()))return null;
   if(full(auth))return info;
   const scope=await nbc.scope(auth,tx);
-  const province=info.province||item.manualProvince;
+  const province=info.prospect?info.province:item.manualProvince;
   if(!scope||item.assignedTo!==scope.uid||!scope.provinces.includes(province)||province!==item.province)return null;
   if(info.prospect&&(info.prospectId!==item.prospectId||!nbc.allowed(scope,info.prospect)))return null;
   if(!info.prospect&&item.prospectId)return null;
@@ -176,7 +181,7 @@ function createWorkRouting({db,clock=Date.now,getAuthUser=async()=>null,batchSiz
      if(!info||item.status!=='open'||full(auth)&&data.filter!=='all'&&item.assignedTo)return null;
      return {id:row.id,kind:item.kind,sourceId:item.sourceId,prospectId:info.prospectId,title:info.title,
       province:item.province,assignedTo:item.assignedTo,reason:item.reason,sourceKey:item.sourceKey,
-      reasons:info.work.reasons,priority:info.work.priority,dueAt:info.work.dueAt,createdAt:item.createdAt};
+      reasons:info.work.reasons,priority:info.work.priority,waiting:info.work.waiting===true,dueAt:info.work.dueAt,createdAt:item.createdAt};
     },{readOnly:true});
     if(result)items.push(result);
    }
@@ -230,12 +235,13 @@ function createWorkRouting({db,clock=Date.now,getAuthUser=async()=>null,batchSiz
   const control=await read(CONTROL);
   if(control?.enabled!==true)return {idle:true};
   const state=await read(SWEEP),kind=kinds.includes(state?.kind)?state.kind:kinds[0];
+  const cursors={...state?.cursors};
   let q=db.collection(SOURCES[kind]).orderBy('__name__').limit(batchSize);
-  if(validId(state?.after))q=q.startAfter(state.after);
+  if(validId(cursors[kind]))q=q.startAfter(cursors[kind]);
   const rows=(await q.get()).docs;
   for(const row of rows)await reconcile(kind,row.id);
-  const more=rows.length===batchSize;
-  await doc(SWEEP).set({kind:more?kind:kinds[(kinds.indexOf(kind)+1)%kinds.length],after:more?rows.at(-1).id:null,updatedAt:clock()});
+  cursors[kind]=rows.length===batchSize?rows.at(-1).id:null;
+  await doc(SWEEP).set({kind:kinds[(kinds.indexOf(kind)+1)%kinds.length],cursors,updatedAt:clock()});
   return {checked:rows.length,kind};
  }
  return {execute,reconcile,runSweep,authorizeTicket};
