@@ -64,7 +64,7 @@ function createOperations({db,clock=Date.now,rate,getPaystackMode=()=> 'test',ge
  const owner=async uid=>D.seller(await read('teyzaSellerAccounts/'+uid),uid);
  function audit(tx,auth,action,target,details){tx.set(doc('teyzaOperationsAudit/'+crypto.randomUUID()),{actorUid:auth.uid,action,target,details,createdAt:clock()});}
  async function ledger(uid){const rows=await db.collection('teyzaBilling/'+uid+'/entries').orderBy('createdAt','desc').limit(501).get();if(rows.docs.length>500)D.fail(422,'This account needs an archived statement export before it can be displayed in full.');return {entries:statement(rows.docs.map(row)),truncated:false};}
- const acquisition=Acquisition.createAcquisition({db,clock});
+ const acquisition=Acquisition.createAcquisition({db,clock,getAuthUser});
  const growthTopics={advertising:'Advertise on Teyza',membership:'Teyza business membership'};
  const phoneDigest=phone=>crypto.createHash('sha256').update(phone).digest('hex');
  async function growthContact(ticket){

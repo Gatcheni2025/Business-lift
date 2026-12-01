@@ -314,7 +314,7 @@ export const NATIONAL_FUNNEL=Object.freeze([
 ]);
 export const NATIONAL_QUEUES=Object.freeze([
  ['new_contact','New contacts'],['ready_to_contact','Contact today — permission recorded'],['permission_needed','Contact permission needed'],['field_visit','No phone or email — field visits'],['awaiting_response','Awaiting owner response'],['registration_help','Download / registration assistance'],['pending_approval','Submitted for approval review'],['advertising_opportunity','Advertising opportunities'],['seller_opportunity','Seller subscription opportunities'],['follow_up_due','Follow-ups due today'],['geography_review','Geography needs review'],['history_review','Historical outreach needs review'],['message_review','Message / advertising reconciliation'],['blocked','Do not contact'],
- ['contactable','Contact details available'],['contacted','Contact recorded / provider accepted'],['responded','Owner responded'],['downloaded','Owner-confirmed downloads'],['registered','Linked registrations'],['approved','Approved businesses'],['paid_seller','Verified paid sellers'],['active_advertiser','Verified active paid advertisers'],['paying','Unique paying businesses']
+ ['contactable','Contact details available'],['contacted','Contact recorded / provider accepted'],['responded','Owner responded'],['downloaded','Owner-confirmed downloads'],['registered','Linked registrations'],['approved','Approved businesses'],['paid_seller','Verified paid sellers'],['active_advertiser','Verified active paid advertisers'],['paying','Unique paying businesses'],['support_open','Open business assistance'],['advertising_interest','Owners interested in advertising'],['selling_interest','Owners interested in selling']
 ]);
 const FILTER_KEYS=['province','category','queue','municipality','township','municipalityCode','localityId','search','assignedTo'];
 const normalizedFilters=value=>Object.fromEntries(FILTER_KEYS.map(k=>[k,String(value?.[k]||'').trim()]));
@@ -369,7 +369,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
  let active=false,serial=0,records=[],next=null,selected=null,detail=null,city='all',businessTypeFilter='all',query='',statusFilter='all',busy=false,registered=[],registeredNext=null,registeredLoaded=false,modal=null,communications={},lookupQuery='',lookupChannel='contactable',lookupReady=false,lookupSelection=null,focusMessage=null,liveDiscovery=null,discoveryEpoch=0,newArea='';
  let commandEpoch=0,commandPaint=null,commandFilters=normalizedFilters({queue:'new_contact'}),command=null;
  let discoveryScroll=0,discoveryBridge=null;
- const reportRequests=[];let summaryAfter=0,manualSender='';
+ const reportRequests=[];let summaryAfter=0,manualSender='',nbcScope=null,nbcTeam=null,nbcReport=null,nbcDate=new Date(Date.now()+7200000).toISOString().slice(0,10);
  async function reportPage(data,valid){
   // Burst below the server's 60/minute limit, then pace only when needed.
   // Shared across refresh/filter/list requests, so quick filter changes cannot
@@ -378,15 +378,15 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
  }
  const blankCommand=(status='idle')=>({status,report:emptyCommandReport(),summary:null,rows:[],listNext:null,seen:new Set(),error:'',listBusy:false});
  command=blankCommand();
- function resetCommand(status='idle',resetFilters=false){commandEpoch++;if(resetFilters)commandFilters=normalizedFilters({queue:'new_contact'});command=blankCommand(status);}
- const api=async(action,data)=>{const stamp=serial;const result=await request(action,data);if(active&&serial===stamp&&['ops_acquisition_create','ops_acquisition_event','ops_acquisition_link','ops_acquisition_send'].includes(action)){summaryAfter=Date.now();resetCommand('stale');commandPaint?.();}return result;};
+ function resetCommand(status='idle',resetFilters=false){commandEpoch++;if(resetFilters)commandFilters=normalizedFilters({queue:'new_contact',...(nbcScope?{province:nbcScope.primary,assignedTo:nbcScope.uid}:{})});command=blankCommand(status);}
+ const api=async(action,data)=>{const stamp=serial;const result=await request(action,data);if(active&&serial===stamp&&['ops_acquisition_create','ops_acquisition_event','ops_acquisition_link','ops_acquisition_send','ops_acquisition_nbc_assign'].includes(action)){summaryAfter=Date.now();resetCommand('stale');commandPaint?.();}return result;};
  function rememberDiscovery(){
   const dialog=liveDiscovery?.panel.closest('.acq-dialog[open]');
   if(dialog)discoveryScroll=dialog.scrollTop;
  }
  function stopDiscovery(){discoveryEpoch++;discoveryScroll=0;discoveryBridge=null;if(liveDiscovery){liveDiscovery.clear();liveDiscovery=null;}}
- function clear(){stopDiscovery();serial++;active=false;manualSender='';resetCommand('idle',true);commandPaint=null;records=[];next=null;selected=null;detail=null;query='';city='all';businessTypeFilter='all';statusFilter='all';busy=false;registered=[];registeredNext=null;registeredLoaded=false;modal=null;communications={};lookupQuery='';lookupChannel='contactable';lookupReady=false;lookupSelection=null;focusMessage=null;newArea='';}
- async function refresh(){stopDiscovery();resetCommand('idle',true);commandPaint=null;focusMessage=null;active=true;const stamp=++serial;const r=await api('ops_acquisition_list');if(!active||stamp!==serial)return;if(r.schema!==1||!Array.isArray(r.prospects))throw Error('Deploy the matching Business Acquisition backend first.');records=r.prospects;next=r.next||null;communications=r.communications||{};selected=null;detail=null;modal=null;}
+ function clear(){stopDiscovery();serial++;active=false;manualSender='';nbcScope=null;nbcTeam=null;nbcReport=null;resetCommand('idle',true);commandPaint=null;records=[];next=null;selected=null;detail=null;query='';city='all';businessTypeFilter='all';statusFilter='all';busy=false;registered=[];registeredNext=null;registeredLoaded=false;modal=null;communications={};lookupQuery='';lookupChannel='contactable';lookupReady=false;lookupSelection=null;focusMessage=null;newArea='';}
+ async function refresh(){stopDiscovery();resetCommand('idle',true);commandPaint=null;focusMessage=null;active=true;const stamp=++serial;const r=await api('ops_acquisition_list');if(!active||stamp!==serial)return;if(r.schema!==1||!Array.isArray(r.prospects))throw Error('Deploy the matching Business Acquisition backend first.');records=r.prospects;next=r.next||null;communications=r.communications||{};nbcScope=r.scope||null;nbcTeam=null;nbcReport=null;resetCommand('idle',true);selected=null;detail=null;modal=null;}
  async function perform(root,b,fn){if(!active||busy||!root.isConnected)return;const stamp=serial;busy=true;if(b)b.disabled=true;
   try{await fn(stamp);if(active&&serial===stamp&&root.isConnected)render(root);}
   catch(e){if(active&&serial===stamp&&!e.stale){const error=root.querySelector('.acq-dialog[open] .acq-error');if(error){error.hidden=false;error.textContent=e.message||'Could not complete this action.';}onError(e);}}
@@ -396,7 +396,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
 
  async function scanCommand(filters=commandFilters,resume=false,exact=false){
   if(!active)return;
-  if(!resume){resetCommand();commandFilters=normalizedFilters(filters);}
+  if(!resume){resetCommand();commandFilters=normalizedFilters(nbcScope?{...filters,assignedTo:nbcScope.uid,province:filters.province||nbcScope.primary}:filters);}
   const stamp=++commandEpoch,session=serial,state=command,valid=()=>active&&serial===session&&commandEpoch===stamp&&command===state;
   state.status='loading';state.error='';commandPaint?.();
   try{
@@ -436,13 +436,13 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
   panel.classList.add('acq-national-report');
   const form=el('form',undefined,'ops-form acq-national-filters');
   function options(label,key,values){const s=choice(form,label,key,values.map(([v])=>v));values.forEach(([,t],i)=>s.options[i].textContent=t);s.value=commandFilters[key];return s;}
-  options('Filter province','province',[['','All provinces'],...provinces.map(p=>[p,p])]);
+  options('Filter province','province',nbcScope?nbcScope.provinces.map(p=>[p,p]):[['','All provinces'],...provinces.map(p=>[p,p])]);
   const municipality=input(form,'Municipality name (exact)','municipality','text',false,100),township=input(form,'Township / area name (exact)','township','text',false,120);
   municipality.value=commandFilters.municipality;township.value=commandFilters.township;
   options('Filter business type','category',[['','All business types'],...['spaza','retail','food','salon','service','wholesale','manufacturer','other'].map(c=>[c,title(c)])]);
   const mc=input(form,'Official municipality code (optional)','municipalityCode','text',false,12),lc=input(form,'Official locality reference (optional)','localityId','text',false,30),search=input(form,'Search saved businesses','search','search',false,120);
   mc.value=commandFilters.municipalityCode;lc.value=commandFilters.localityId;search.value=commandFilters.search;
-  const reviewer=input(form,'Assigned reviewer UID (exact)','assignedTo','text',false,128);reviewer.value=commandFilters.assignedTo;reviewer.placeholder='All reviewers';reviewer.pattern='[A-Za-z0-9_\\-]{1,128}';
+  const reviewer=input(form,'Assigned reviewer UID (exact)','assignedTo','text',false,128);reviewer.value=commandFilters.assignedTo;reviewer.placeholder='All reviewers';reviewer.pattern='[A-Za-z0-9_\\-]{1,128}';if(nbcScope)reviewer.readOnly=true;
   const advanced=el('details',undefined,'acq-secondary acq-advanced-filters');advanced.append(el('summary','Advanced geographic references'),mc.parentElement,lc.parentElement);form.append(advanced);
   const queue=options('Filter work queue','queue',[['','All matched prospects'],...NATIONAL_QUEUES]);
   submit(form,'Apply national filters',d=>scanCommand(d));panel.append(form);
@@ -460,7 +460,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
   function chooseQueue(key){queue.value=key;closeWork();void scanCommand(Object.fromEntries(new FormData(form)));}
   function paint(){
    const state=command,complete=state.status==='complete',report=state.report;
-   progress.textContent=complete?(state.summary?'Reconciled reporting summary · as of '+time(report.asOf)+' · '+report.scanned+' records. Open live records before acting.':'Complete snapshot · '+time(report.asOf)+' · '+report.scanned+' records inspected across all pages.'):state.status==='loading'?'Calculating complete totals — '+report.scanned+' records inspected. Totals are not available yet.':state.status==='stale'?'Records changed. Refresh the complete report before using totals.':state.status==='incomplete'?'Report incomplete — no totals are available. '+state.error:'Complete national totals have not been loaded.';
+   progress.textContent=complete?(state.summary?'Reconciled reporting summary · as of '+time(report.asOf)+' · '+report.scanned+' records. Open live records before acting.':(nbcScope?'Live portfolio report (may change during pagination) · ':'Complete snapshot · ')+time(report.asOf)+' · '+report.scanned+' records inspected across all pages.'):state.status==='loading'?'Calculating complete totals — '+report.scanned+' records inspected. Totals are not available yet.':state.status==='stale'?'Records changed. Refresh the complete report before using totals.':state.status==='incomplete'?'Report incomplete — no totals are available. '+state.error:'Complete national totals have not been loaded.';
    if(complete&&state.error)progress.textContent+=' · '+state.error;
    refreshButton.disabled=state.status==='loading'||state.listBusy;resumeButton.hidden=state.status!=='incomplete'||!report.next;resumeButton.disabled=state.status==='loading';
    metrics.replaceChildren();otherMetrics.replaceChildren();queues.replaceChildren();rows.replaceChildren();mix.replaceChildren();rates.replaceChildren();priorities.replaceChildren();
@@ -557,7 +557,55 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
   const work=button("Today's work",()=>open('work'));work.classList.add('acq-work-button');
   actionBar.append(add,work,button('Saved contacts',()=>open('lookup')),button('Registered businesses',()=>document.querySelector('[data-admin-view="sellers"]')?.click()));intro.append(actionBar);
   panels.work=card("Today's work",'National priorities · '+new Date().toLocaleDateString('en-ZA',{timeZone:'Africa/Johannesburg'}));
-  workspace.append(intro,nationalPanel(contactActions,panels.work,()=>{if(modal==='work')close.click();}));
+  workspace.append(intro,consultantPanel(root),nationalPanel(contactActions,panels.work,()=>{if(modal==='work')close.click();}));
+  function consultantPanel(root){
+   const panel=card(canOpenSupport()?'NBC management':'My daily performance','SAST reporting dates · new ledger only. Staff-confirmed sends and provider acceptance are not independent delivery receipts.');
+   if(nbcScope)panel.append(el('p','Allocated provinces: '+nbcScope.provinces.join(', ')));
+   if(canOpenSupport()){
+    const load=button('Load consultant directory',()=>perform(root,load,async stamp=>{const r=await api('ops_acquisition_nbc_team',{});if(serial===stamp)nbcTeam=r.consultants;}));panel.append(load);
+    const form=el('form',undefined,'ops-form'),uid=input(form,'Existing restricted consultant UID','consultantUid','text',true,128);
+    const province=choice(form,'Primary province','primary',provinces);
+    const extra=el('fieldset');extra.append(el('legend','Additional provinces (optional)'));
+    const boxes=provinces.map(p=>{const label=el('label'),box=el('input');box.type='checkbox';box.value=p;label.append(box,el('span',p));extra.append(label);return box;});form.append(extra);
+    const activeCheck=check(form,'Activate allocation','active');activeCheck.required=false;activeCheck.checked=true;
+    check(form,'Confirm allocation; changing provinces may remove access to existing businesses.','confirmed');
+    submit(form,'Save consultant allocation',(d,b)=>perform(root,b,async stamp=>{
+     await api('ops_acquisition_nbc_configure',{consultantUid:uid.value,provinces:[...new Set([province.value,...boxes.filter(c=>c.checked).map(c=>c.value)])],active:activeCheck.checked,confirmed:d.confirmed==='on'});
+     const r=await api('ops_acquisition_nbc_team',{});if(serial===stamp){nbcTeam=r.consultants;message('Consultant allocation saved.','success');}
+    }));panel.append(form);
+    for(const p of nbcTeam||[]){
+     const row=el('div',undefined,'field-area-row');row.append(el('strong',p.displayName),el('p',p.provinces.join(' · ')+' · '+(p.active?'Active':'Inactive')+(p.verified?'':' · Email verification pending')),el('small',p.uid),button('Edit allocation',()=>{
+      uid.value=p.uid;province.value=p.provinces[0];for(const c of boxes)c.checked=p.provinces.slice(1).includes(c.value);activeCheck.checked=p.active;form.scrollIntoView({block:'nearest'});
+     }));panel.append(row);
+    }
+   }
+   const dateForm=el('form',undefined,'ops-form'),date=input(dateForm,'Activity date','date','date');date.value=nbcDate;
+   submit(dateForm,'Load daily activity',(d,b)=>perform(root,b,async stamp=>{
+    nbcReport=null;const result={date:d.date,byActor:Object.create(null),complete:false};nbcDate=d.date;let after=null;
+    for(let i=0;i<30;i++){
+     const page=await api('ops_acquisition_nbc_day',{date:d.date,...(after?{after}:{})});if(serial!==stamp)return;
+     if(page.date!==d.date||page.next&&page.next===after)throw Error('Invalid activity page.');
+     for(const [actor,values] of Object.entries(page.byActor||{})){
+      result.byActor[actor]??=Object.create(null);
+      for(const [key,count] of Object.entries(values))result.byActor[actor][key]=(result.byActor[actor][key]||0)+count;
+     }
+     after=page.next;if(!after){result.complete=true;break;}
+    }nbcReport=result;
+   }));panel.append(dateForm);
+   if(nbcReport){
+    if(!nbcReport.complete)panel.append(el('p','Incomplete report — totals withheld.','footnote'));
+    else{
+     const ids=[...new Set([...Object.keys(nbcReport.byActor),...(nbcTeam||[]).map(p=>p.uid),...(nbcScope?[nbcScope.uid]:[])])];
+     panel.append(el('p','Recorded daily activity · '+nbcReport.date+' · live paginated ledger','footnote'));
+     for(const id of ids){
+      const v=nbcReport.byActor[id]||{},wa=(v.whatsappStaff||0)+(v.whatsappAccepted||0),em=(v.emailStaff||0)+(v.emailAccepted||0),person=nbcTeam?.find(p=>p.uid===id),row=el('div',undefined,'field-area-row');
+      row.append(el('strong',person?.displayName||id),el('p','WhatsApp '+wa+' / 120 ('+(v.whatsappStaff||0)+' staff confirmed; '+(v.whatsappAccepted||0)+' provider accepted)'),el('p','Emails '+em+' / 5 ('+(v.emailStaff||0)+' staff confirmed; '+(v.emailAccepted||0)+' provider accepted)'),el('p','Responses '+(v.responsesRecorded||0)+' · Downloads '+(v.downloadsConfirmed||0)+' · Linked registrations '+(v.registrationsLinked||0)),el('p','Help requested '+(v.helpRequested||0)+' · Replies '+(v.helpReplied||0)+' · Resolved '+(v.helpResolved||0)),el('p','Advertising interest '+(v.advertisingInterest||0)+' · Selling interest '+(v.sellingInterest||0)));
+      panel.append(row);
+     }
+     if(!ids.length)panel.append(el('p','No recorded activity for this date.'));
+    }
+   }return panel;
+  }
   panels.assets=renderAssets(message);panels.assets.prepend(button('Back to business record',()=>open('business')));
   const areaDirectory=card('Businesses already on Teyza','View approved, verified mapped Teyza businesses in the selected neighbourhood. Google-only businesses remain in the coverage map’s current local search; no bulk extraction or contact list is retained.');
   const areaSearch=el('input');areaSearch.type='search';areaSearch.placeholder='City, township or business name';areaSearch.setAttribute('aria-label','Search mapped Teyza businesses');
@@ -706,6 +754,15 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
    const p=detail.prospect,c=card('Business: '+p.name,'Guided onboarding · '+locationText(p));c.classList.add('acq-guided-record');
    const added=el('span','Added','acq-status');added.dataset.state='interested';c.append(added,button('Back to business search',()=>open('lookup')));if(liveDiscovery)c.append(button('Back to current results',()=>open('discover')));
    c.append(el('p','Contact: '+[p.phoneKind==='whatsapp_only'&&p.phone?'WhatsApp '+p.phone:p.phone,p.email].filter(Boolean).join(' · ')),el('p',acquisitionContactNote(p),'footnote'),el('p','Contact confirmed: '+time(p.contactedAt)+' · Response: '+title(p.response||'not recorded')+' · Download confirmed: '+time(p.downloadConfirmedAt),'footnote'),el('p','Source: '+title(p.source)+' — '+p.sourceReference,'footnote'),el('p','Assigned reviewer: '+p.assignedTo+' · Last saved by '+p.lastActivityBy+' · '+time(p.updatedAt),'footnote'));
+   if(canOpenSupport()){
+    const allocation=el('form',undefined,'ops-form'),consultant=choice(allocation,'Allocate or transfer to NBC','consultantUid',(nbcTeam||[]).filter(n=>n.active&&n.provinces.includes(p.province)).map(n=>n.uid));
+    for(const option of consultant.options)option.textContent=nbcTeam.find(n=>n.uid===option.value)?.displayName||option.value;
+    if(!consultant.options.length){allocation.append(el('p','Load the consultant directory and configure an active consultant for this province.','footnote'));consultant.disabled=true;}
+    else{
+     input(allocation,'Reason for allocation / transfer','note','textarea',true,300);check(allocation,'Confirm transfer to this consultant.','confirmed');
+     submit(allocation,'Allocate business and responses',(d,b)=>perform(root,b,async stamp=>{await api('ops_acquisition_nbc_assign',{id:p.id,revision:p.revision,consultantUid:d.consultantUid,note:d.note,confirmed:d.confirmed==='on'});await readDetail(p.id,stamp);message('Business allocated. Existing history retained.','success');}));
+    }c.append(allocation);
+   }
    const site=safeBusinessWebsite(p.website);if(site)c.append(assetLink('Open business website',site));
    const step=growthStep(p),guide=el('section',undefined,'acq-next-step');guide.dataset.tone=step.tone;guide.append(el('small','NEXT RECOMMENDED ACTION'),el('h3',step.label));const guideAction=el('div',undefined,'acq-guide-actions');guide.append(guideAction);c.append(guide);
    const facts=el('div',undefined,'acq-record-facts');

@@ -1,8 +1,8 @@
 'use strict';
 const crypto=require('node:crypto'),D=require('./domain'),P=require('./publication'),{createCommunication}=require('./business-communications');
-const G=require('./acquisition-geography'),R=require('./acquisition-report'),S=require('./acquisition-summary');
+const G=require('./acquisition-geography'),R=require('./acquisition-report'),S=require('./acquisition-summary'),N=require('./nbc-management');
 const collection='teyzaBusinessProspects',suppression='teyzaBusinessContactSuppression',links='teyzaBusinessProspectSellerLinks',placeLinks='teyzaBusinessProspectPlaceLinks',identityLinks='teyzaBusinessProspectIdentityKeys';
-const actions=new Set(['ops_acquisition_list','ops_acquisition_create','ops_acquisition_place_matches','ops_acquisition_detail','ops_acquisition_event','ops_acquisition_link','ops_acquisition_send','ops_acquisition_localities','ops_acquisition_locality_browse','ops_acquisition_command_page','ops_acquisition_manual_whatsapp']);
+const actions=new Set(['ops_acquisition_list','ops_acquisition_create','ops_acquisition_place_matches','ops_acquisition_detail','ops_acquisition_event','ops_acquisition_link','ops_acquisition_send','ops_acquisition_localities','ops_acquisition_locality_browse','ops_acquisition_command_page','ops_acquisition_manual_whatsapp',...N.actions]);
 const provinces=G.provinces;
 const legacyProvince=Object.freeze({Durban:'KwaZulu-Natal',Johannesburg:'Gauteng'});
 const cities=Object.keys(legacyProvince);
@@ -68,9 +68,9 @@ const nextDate=(v,now)=>{
  if(!Number.isSafeInteger(v)||v<now-86400000||v>now+366*86400000)D.fail(422,'Choose a follow-up date within one year.');
  return v;
 };
-function createAcquisition({db,clock=Date.now,geographyLookup=G.createGeography()} ){
+function createAcquisition({db,clock=Date.now,geographyLookup=G.createGeography(),getAuthUser} ){
  const doc=p=>db.doc(p),read=async(p,tx=null)=>{const ref=doc(p),s=await(tx?tx.get(ref):ref.get());return s.exists?s.data():null;};
- const communications=createCommunication({db,clock});
+ const communications=createCommunication({db,clock}),nbc=N.createNbc({db,clock,getAuthUser});
  const eventsPath=id=>collection+'/'+id+'/events';
  // Exact normalized name/address in a province is deliberately conservative.
  // Keep every historic document ID and never merge businesses on a fuzzy name.
@@ -94,7 +94,9 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createGeography(
   return {...official,geographyVerifiedAt:clock()};
  }
  function event(tx,id,uid,type,details){
-  tx.set(doc(eventsPath(id)+'/'+crypto.randomUUID()),{actorUid:uid,type,...details,createdAt:clock()});
+  const eventId=crypto.randomUUID(),at=clock();
+  tx.set(doc(eventsPath(id)+'/'+eventId),{actorUid:uid,type,...details,createdAt:at});
+  N.recordActivity(db,tx,{uid,id,eventId,type,details,at});
  }
  async function suppressed(p,tx=null){
   const refs=keys(p).map(k=>doc(suppression+'/'+k));
@@ -133,7 +135,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createGeography(
   // query. Preserve complete history via bounded concurrent ledger queries.
   // Ads do have ownerUid, so share a paginated IN query across up to 30 owners.
   const legacy=entries.filter(({p})=>p.historyVersion!==1);
-  const advertising=[...owners].filter(([,a])=>a.approvalStatus==='approved'&&['spaza','retail'].includes(a.category)).map(([id])=>id);
+  const advertising=[...owners].filter(([,a])=>a.approvalStatus==='approved'&&['spaza','retail','wholesale'].includes(a.category)).map(([id])=>id);
   const tasks=legacy.map(({id,p})=>async()=>{histories.set(id,await historical(id,p,tx,asOf));});
   for(let i=0;i<advertising.length;i+=30){
    const ids=advertising.slice(i,i+30);
@@ -185,7 +187,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createGeography(
  // suppression and legacy-event join uses the SAME read-only transaction.
  // No count is returned as a national total until the client has consumed the
  // final cursor. These pages support sparse results without skipping records.
- async function commandPage(data,internalSize=30){
+ async function commandPage(data,internalSize=30,auth=null){
   const filters=R.parseFilters(data.filters),now=clock();
   const asOf=data.asOf??(Math.floor(now/1000)*1000-1000);
   if(!Number.isSafeInteger(asOf)||asOf>now||now-asOf>55*60000||data.after&&!data.asOf)D.fail(422,'The report snapshot expired. Refresh the national command centre.');
@@ -197,8 +199,11 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createGeography(
    // field. Pilot provinces have two ordered streams, because older records
    // have only city. Merge by document ID before taking the page boundary;
    // the common cursor is safe for both streams and duplicate IDs count once.
+   const scoped=auth?await nbc.scope(auth,tx):null;
+   if(scoped){if(filters.assignedTo!==scoped.uid)D.fail(403,'Choose your own portfolio.');nbc.checkProvince(scoped,filters.province);}
    const select=[];
-   if(filters.localityId)select.push(['localityId',filters.localityId]);
+   if(scoped)select.push(['assignedTo',scoped.uid]);
+   else if(filters.localityId)select.push(['localityId',filters.localityId]);
    else if(filters.municipalityCode)select.push(['municipalityCode',filters.municipalityCode]);
    else if(filters.province){select.push(['province',filters.province]);const pilot=cities.find(c=>legacyProvince[c]===filters.province);if(pilot)select.push(['city',pilot]);}
    else if(filters.category)select.push(['category',filters.category]);
@@ -209,29 +214,33 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createGeography(
    }));
    const candidates=[...new Map(pages.flatMap(p=>p.docs).map(s=>[s.id,s])).values()].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
    const rows=candidates.slice(0,size),counts=R.emptyCounts(),prospects=[];
-   const matched=rows.filter(s=>R.matches(s.data(),filters));
+   const matched=rows.filter(s=>nbc.allowed(scoped,s.data())&&R.matches(s.data(),filters));
    const loader=await snapshotLoader(matched,tx,asOf);
    const views=await Promise.all(matched.map(s=>view(s.id,s.data(),tx,asOf,loader)));
    for(const p of views){const facts=R.classify(p,asOf);R.addCounts(counts,facts);if(includeRows&&(!filters.queue||facts.queues[filters.queue]))prospects.push(p);}
    const next=candidates.length>size?rows.at(-1).id:null;
-   return {schema:2,asOf,filters,scanned:rows.length,counts,prospects,next,complete:next===null};
-  },{readOnly:true,readTime:Timestamp.fromMillis(asOf)});
+   return {schema:2,asOf,filters,scanned:rows.length,counts,prospects,next,complete:next===null,...(scoped?{liveScope:true}:{})};
+  },auth?{readOnly:true}:{readOnly:true,readTime:Timestamp.fromMillis(asOf)});
  }
  async function execute(auth,action,data){
   const uid=D.id(auth.uid);
-  if(action==='ops_acquisition_localities')return geographyLookup.search(data.province,data.query);
-  if(action==='ops_acquisition_locality_browse')return geographyLookup.browse(data.province,data.query??'',data.offset??0);
+  if(N.actions.includes(action))return nbc.execute(auth,action,data);
+  const scoped=await nbc.scope(auth);
+  if(action==='ops_acquisition_localities'){nbc.checkProvince(scoped,data.province);return geographyLookup.search(data.province,data.query);}
+  if(action==='ops_acquisition_locality_browse'){nbc.checkProvince(scoped,data.province);return geographyLookup.browse(data.province,data.query??'',data.offset??0);}
   if(action==='ops_acquisition_command_page'){
+   if(auth.teyzaAcquisitionAdmin===true){return commandPage(data,30,auth);}
    if(data.preferSummary===true||data.summaryGeneration!==undefined){const summary=await S.readSummaryPage({db,data,clock});if(summary)return summary;}
    return commandPage(data);
   }
   if(action==='ops_acquisition_list'){
-   let q=db.collection(collection).orderBy('__name__').limit(31);
+   let q=db.collection(collection);if(scoped)q=q.where('assignedTo','==',uid);q=q.orderBy('__name__').limit(31);
    if(data.after)q=q.startAfter(D.id(data.after));
    const asOf=clock();
    const [page,caps]=await Promise.all([db.runTransaction(async tx=>{
-    const result=await tx.get(q),rows=result.docs.slice(0,30),loader=await snapshotLoader(rows,tx,asOf);
-    return {prospects:await Promise.all(rows.map(s=>view(s.id,s.data(),tx,asOf,loader))),next:result.docs.length>30?rows[29].id:null};
+    const current=await nbc.scope(auth,tx);
+    const result=await tx.get(q),rows=result.docs.slice(0,30),visible=rows.filter(s=>nbc.allowed(current,s.data())),loader=await snapshotLoader(visible,tx,asOf);
+    return {prospects:await Promise.all(visible.map(s=>view(s.id,s.data(),tx,asOf,loader))),next:result.docs.length>30?rows[29].id:null,...(current?{scope:current}:{})};
    },{readOnly:true}),communications.caps()]);
    return {schema:1,...page,communications:caps};
   }
@@ -240,7 +249,9 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createGeography(
    const ids=[...new Set(data.placeIds.map(placeId))].filter(Boolean);
    const matches=await Promise.all(ids.map(async key=>{
     const link=await read(placeLinks+'/'+hash(key));
-    return link?.prospectId?{placeId:key,id:link.prospectId}:null;
+    if(!link?.prospectId)return null;
+    if(auth.teyzaAcquisitionAdmin===true){const p=await read(collection+'/'+link.prospectId);if(!p||!nbc.allowed(await nbc.scope(auth),p))return null;}
+    return {placeId:key,id:link.prospectId};
    }));
    return {matches:matches.filter(Boolean)};
   }
@@ -251,7 +262,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createGeography(
    // municipality is deliberately not guessed; new national entries require confirmation.
    const national=data.province!==undefined||data.municipality!==undefined;
    const city=national?clean(data.city,'town or city',100):choose(data.city,cities,'legacy pilot city');
-   const province=national?choose(data.province,provinces,'province'):legacyProvince[city];
+   const province=national?choose(data.province,provinces,'province'):legacyProvince[city];nbc.checkProvince(scoped,province);
    const municipality=national?clean(data.municipality,'municipality',100):'';
    if(national&&data.geographyConfirmed!==true)D.fail(422,'Confirm the business province, municipality and township.');
    const category=choose(data.category,categories,'business category'),source=choose(data.source,sources,'source');
@@ -270,6 +281,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createGeography(
    const legacyId=hash([city,area,address,name].map(norm).join('|'));
    const id=national?hash([province,city,area,address,name].map(norm).join('|')):legacyId,ref=doc(collection+'/'+id);
    const saved=await db.runTransaction(async tx=>{
+    nbc.checkProvince(await nbc.scope(auth,tx),province);
     const old=await tx.get(ref);
     const historic=national?await tx.get(doc(collection+'/'+legacyId)):old;
     const identity=await tx.get(keyRef);
@@ -316,22 +328,22 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createGeography(
   }
   if(action==='ops_acquisition_manual_whatsapp'){
    return db.runTransaction(async tx=>{
-    const p=await read(collection+'/'+id,tx);if(!p)D.fail(404,'Business prospect not found.');
+    const p=await read(collection+'/'+id,tx);if(!p)D.fail(404,'Business prospect not found.');await nbc.checkProspect(auth,p,tx);
     if(p.revision!==data.revision)D.fail(409,'Refresh this record before preparing a message.');
     return {draft:await manualDraft(p,tx)};
    },{readOnly:true});
   }
   if(action==='ops_acquisition_send'){
    if(data.kind==='invitation'){
-    const p=await read(collection+'/'+id);if(!p)D.fail(404,'Business prospect not found.');
+    const p=await read(collection+'/'+id);if(!p)D.fail(404,'Business prospect not found.');await nbc.checkProspect(auth,p);
     // enqueue independently rechecks the exact revision and consent in a
     // transaction. No second initial invitation after historical outreach.
     if(R.priorOutreach({...p,...await historical(id,p,null,clock())}))D.fail(409,'Prior outreach or progress exists. Review contact history instead of sending another initial invitation.');
    }
-   return communications.enqueue(uid,id,data);
+   return communications.enqueue(uid,id,data,(p,tx)=>nbc.checkProspect(auth,p,tx));
   }
   if(action==='ops_acquisition_detail'){
-   const p=await read(collection+'/'+id);if(!p)D.fail(404,'Business prospect not found.');
+   const p=await read(collection+'/'+id);if(!p)D.fail(404,'Business prospect not found.');await nbc.checkProspect(auth,p);
    const result=await db.collection(eventsPath(id)).orderBy('createdAt','desc').limit(26).get();
    const prospect=await view(id,p);
    // Read only cases belonging to this genuinely linked seller. Do not copy message contents.
@@ -352,7 +364,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createGeography(
    const proposedGeo=type==='geography_update'?await allocation(data,choose(data.province,provinces,'province'),clean(data.municipality,'municipality',100),clean(data.township||'','township',100,false)):null;
    const saved=await db.runTransaction(async tx=>{
     const snap=await tx.get(ref);if(!snap.exists)D.fail(404,'Business prospect not found.');
-    const p=snap.data();
+    const p=snap.data();await nbc.checkProspect(auth,p,tx);
     if(p.revision!==data.revision)D.fail(409,'This record changed. Refresh before saving.');
     const blocked=p.optedOut===true||await suppressed(p,tx);
     const stamp=clock(),update={updatedAt:stamp,lastActivityAt:stamp,lastActivityBy:uid,revision:p.revision+1};
@@ -485,7 +497,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createGeography(
    const saved=await db.runTransaction(async tx=>{
     const [p,a,l]=await Promise.all([tx.get(ref),tx.get(doc('teyzaSellerAccounts/'+target)),tx.get(doc(links+'/'+target))]);
     if(!p.exists)D.fail(404,'Business prospect not found.');
-    const old=p.data(),seller=a.exists?a.data():null;
+    const old=p.data(),seller=a.exists?a.data():null;await nbc.checkProspect(auth,old,tx);
     if(old.revision!==data.revision)D.fail(409,'Refresh this prospect first.');
     if(old.sellerUid&&old.sellerUid!==target)D.fail(409,'A seller is already linked. Escalate any incorrect link to Admin support.');
     if(l.exists&&l.data().prospectId!==id)D.fail(409,'This seller already belongs to another prospect.');

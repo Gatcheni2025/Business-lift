@@ -1,0 +1,101 @@
+'use strict';
+const crypto=require('node:crypto'),D=require('./domain'),G=require('./acquisition-geography');
+const ROOT='teyzaNbcConsultants',CONTROL='teyzaNbcControl/scope';
+const actions=['ops_acquisition_nbc_team','ops_acquisition_nbc_configure','ops_acquisition_nbc_assign','ops_acquisition_nbc_day'];
+const metrics=['whatsappStaff','whatsappAccepted','emailStaff','emailAccepted','responsesRecorded','downloadsConfirmed','registrationsLinked','helpRequested','helpReplied','helpResolved','advertisingInterest','sellingInterest'];
+const day=ms=>new Date(ms+7200000).toISOString().slice(0,10);
+const validProvinces=p=>Array.isArray(p)&&p.length>=1&&p.length<=9&&new Set(p).size===p.length&&p.every(x=>G.provinces.includes(x));
+const staff=u=>u?.customClaims?.teyzaAcquisitionAdmin===true&&u.customClaims.teyzaAdmin!==true&&u.customClaims.teyzaSupportAgent!==true;
+function metricFor(type,d={}){
+ if(type==='manual_whatsapp_sent')return ['whatsappStaff'];
+ if(type==='email_sent'&&d.status==='staff_confirmed_in_zoho_sent'&&d.reference)return ['emailStaff'];
+ if(type==='message_accepted'&&d.providerId&&['email','whatsapp'].includes(d.channel))return [d.channel+'Accepted'];
+ const fixed={response:'responsesRecorded',app_download:'downloadsConfirmed',seller_linked:'registrationsLinked',help_requested:'helpRequested',help_replied:'helpReplied',help_resolved:'helpResolved'};
+ if(Object.hasOwn(fixed,type))return [fixed[type]];
+ if(type==='commercial_interest')return [...(['advertising','both'].includes(d.interest)?['advertisingInterest']:[]),...(['selling','both'].includes(d.interest)?['sellingInterest']:[])];
+ return [];
+}
+function recordActivity(db,tx,{uid,id,eventId,type,details={},at}){
+ for(const metric of metricFor(type,details)){
+  const stamp=metric==='emailStaff'?details.sentAt:metric.endsWith('Accepted')?details.acceptedAt:at;
+  if(!Number.isSafeInteger(stamp)||stamp<=0||stamp>at)continue;
+  const date=day(stamp),unique=['responsesRecorded','advertisingInterest','sellingInterest','downloadsConfirmed','registrationsLinked'].includes(metric);
+  const key=crypto.createHash('sha256').update(JSON.stringify([uid,id,metric,unique?date:metric.endsWith('Accepted')?details.providerId:metric==='emailStaff'?details.kind+':'+details.reference:metric==='whatsappStaff'?details.purpose:eventId])).digest('hex');
+  tx.set(db.doc('teyzaNbcActivityDays/'+date+'/items/'+key),{actorUid:uid,prospectId:id,metric,at:stamp});
+ }
+}
+function createNbc({db,clock=Date.now,getAuthUser=async()=>null}){
+ const doc=p=>db.doc(p),read=async(p,tx)=>{const s=await(tx?tx.get(doc(p)):doc(p).get());return s.exists?s.data():null;};
+ function full(auth){if(auth.teyzaAdmin!==true||auth.teyzaAcquisitionAdmin===true)D.fail(403,'Full Admin manages consultant allocations.');}
+ async function scope(auth,tx=null){
+  if(auth?.teyzaAcquisitionAdmin!==true)return null;
+  const uid=D.id(auth.uid),[row,control]=await Promise.all([read(ROOT+'/'+uid,tx),read(CONTROL,tx)]);
+  if(!row){if(control?.enforce===true)D.fail(403,'Ask Admin to allocate your province before using Business Acquisition.');return null;}
+  if(row.uid!==uid||row.active!==true||!validProvinces(row.provinces))D.fail(403,'Your consultant allocation is inactive or invalid.');
+  return {uid,provinces:row.provinces,primary:row.provinces[0]};
+ }
+ function allowed(s,p){return !s||(p.assignedTo===s.uid&&s.provinces.includes(G.projectedGeography(p).province));}
+ function checkProvince(s,province){if(s&&!s.provinces.includes(province))D.fail(403,'This province is not allocated to your account.');}
+ async function checkProspect(auth,p,tx){if(!allowed(await scope(auth,tx),p))D.fail(403,'This business is not allocated to your account.');}
+ async function execute(auth,action,data={}){
+  const uid=D.id(auth.uid);
+  if(action==='ops_acquisition_nbc_day'){
+   const date=D.text(data.date,'report date',10),ms=Date.parse(date+'T00:00:00+02:00');
+   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(ms)||day(ms)!==date||date>day(clock()))D.fail(422,'Choose a valid South African reporting date.');
+   if(auth.teyzaAcquisitionAdmin===true)await scope(auth);else full(auth);
+   let q=db.collection('teyzaNbcActivityDays/'+date+'/items');
+   if(auth.teyzaAcquisitionAdmin===true)q=q.where('actorUid','==',uid);
+   q=q.orderBy('__name__').limit(301);if(data.after)q=q.startAfter(D.id(data.after));
+   const rows=(await q.get()).docs,byActor=Object.create(null);
+   for(const row of rows.slice(0,300)){
+    const v=row.data();if(!metrics.includes(v.metric)||typeof v.actorUid!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(v.actorUid))continue;
+    byActor[v.actorUid]??=Object.fromEntries(metrics.map(k=>[k,0]));
+    byActor[v.actorUid][v.metric]++;
+   }
+   return {date,byActor,next:rows.length>300?rows[299].id:null,scanned:Math.min(rows.length,300)};
+  }
+  full(auth);
+  if(action==='ops_acquisition_nbc_team'){
+   const rows=(await db.collection(ROOT).orderBy('__name__').limit(101).get()).docs;
+   if(rows.length>100)D.fail(409,'Consultant directory requires pagination before expansion.');
+   return {consultants:await Promise.all(rows.map(async s=>{
+    const p=s.data(),u=await getAuthUser(s.id).catch(e=>{if(e.code==='auth/user-not-found')return null;throw e;});
+    return {uid:s.id,displayName:p.displayName,provinces:p.provinces,active:p.active===true&&staff(u)&&!u.disabled,verified:u?.emailVerified===true};
+   }))};
+  }
+  if(action==='ops_acquisition_nbc_configure'){
+   const target=D.id(data.consultantUid);
+   if(!validProvinces(data.provinces)||typeof data.active!=='boolean'||data.confirmed!==true)D.fail(422,'Confirm the consultant and valid province allocation.');
+   const u=await getAuthUser(target);
+   if(!u||u.uid!==target||!staff(u)||data.active&&u.disabled)D.fail(409,'Choose an existing restricted Business Acquisition account.');
+   const displayName=D.text(u.displayName||u.email||target,'consultant name',254),r=doc(ROOT+'/'+target),at=clock();
+   await db.runTransaction(async tx=>{
+    const old=await tx.get(r);
+    tx.set(r,{uid:target,displayName,provinces:data.provinces,active:data.active,updatedAt:at,updatedBy:uid});
+    tx.set(doc('teyzaNbcAllocationAudit/'+crypto.randomUUID()),{actorUid:uid,consultantUid:target,previous:old.exists?old.data():null,provinces:data.provinces,active:data.active,at});
+   });return {saved:true};
+  }
+  if(action==='ops_acquisition_nbc_assign'){
+   const target=D.id(data.consultantUid),id=D.id(data.id),note=D.text(data.note,'allocation reason',300);
+   if(data.confirmed!==true)D.fail(422,'Confirm the allocation.');
+   const u=await getAuthUser(target);
+   if(!u||u.uid!==target||!staff(u)||u.disabled)D.fail(409,'Choose an active Business Acquisition consultant.');
+   return db.runTransaction(async tx=>{
+    const r=doc('teyzaBusinessProspects/'+id),[p,c]=await Promise.all([tx.get(r),tx.get(doc(ROOT+'/'+target))]);
+    if(!p.exists)D.fail(404,'Business prospect not found.');
+    const old=p.data(),profile=c.data();
+    if(old.revision!==data.revision)D.fail(409,'Refresh this business before allocating it.');
+    if(profile?.uid!==target||profile.active!==true||!validProvinces(profile.provinces)||!profile.provinces.includes(G.projectedGeography(old).province))D.fail(409,'Consultant is not allocated to this province.');
+    if(Object.values(old.outbound||{}).some(m=>['queued','sending'].includes(m?.status)))D.fail(409,'Resolve queued or sending messages before transferring this business.');
+    if(old.assignedTo===target)return {assigned:true,unchanged:true};
+    const at=clock(),revision=old.revision+1;
+    tx.update(r,{assignedTo:target,revision,updatedAt:at,lastActivityAt:at,lastActivityBy:uid});
+    tx.set(doc(r.path+'/events/'+crypto.randomUUID()),{type:'consultant_assigned',actorUid:uid,previousAssignee:old.assignedTo||null,assignedTo:target,note,createdAt:at});
+    return {assigned:true,revision};
+   });
+  }
+  D.fail(404,'Unknown consultant action.');
+ }
+ return {execute,scope,allowed,checkProvince,checkProspect};
+}
+module.exports={actions,createNbc,recordActivity,metricFor,day,validProvinces};
