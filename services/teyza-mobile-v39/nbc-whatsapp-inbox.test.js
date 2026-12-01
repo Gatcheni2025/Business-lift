@@ -180,3 +180,79 @@ test('Four-province pilot isolates each consultant inbox and attributes replies 
  }
  assert.equal(f.sent.length,4);
 });
+
+function introSettings(now,extra={}){
+ return {enabled:true,templateName:W.INTRO_NAME,language:'en',approvalStatus:'APPROVED',category:'MARKETING',headerFormat:'IMAGE',body:W.INTRO_BODY,buttons:W.INTRO_BUTTONS,reviewedAt:now-1000,dailyLimit:4,estimatedUnitCents:100,dailyBudgetCents:400,media:Object.fromEntries(['spaza','retail','wholesale','food','salon','service','manufacturer','other'].map((v,i)=>[v,{mediaId:String(100000+i),artworkId:'teyza-benefits-'+v+'-v1.png',sha256:'a'.repeat(64),verifiedAt:now-1000,expiresAt:now+DAY}])),...extra};
+}
+function centralFixture(opts={}){
+ const f=fixture(opts);
+ f.db.rows.set(CONTROL,{...f.db.rows.get(CONTROL),introduction:introSettings(f.now())});
+ for(const id of ['p1','p2'])f.db.rows.set(P+id,{...f.db.rows.get(P+id),category:'spaza',historyVersion:1});
+ f.consent=(id='p1',actor=staff('b1'))=>f.wa.execute(actor,'ops_acquisition_nbc_wa_intro_consent',{id,revision:f.db.rows.get(P+id).revision,confirmed:true,note:'Synthetic explicit owner opt-in for official Teyza introduction'});
+ f.preview=(id='p1',actor=staff('b1'))=>f.wa.execute(actor,'ops_acquisition_nbc_wa_intro_preview',{id,revision:f.db.rows.get(P+id).revision});
+ f.queue=async(id='p1',actor=staff('b1'))=>{const d=await f.preview(id,actor);return f.wa.execute(actor,'ops_acquisition_nbc_wa_intro_send',{id,revision:f.db.rows.get(P+id).revision,reviewHash:d.reviewHash,confirmed:true});};
+ return f;
+}
+test('Four central Meta image introductions use one number, correct category artwork and individual employee attribution',async()=>{
+ const f=centralFixture();
+ const participants=[{id:'p1',uid:'b1',province:'KwaZulu-Natal',phone:PHONE1,category:'spaza'},{id:'p2',uid:'a1',province:'Gauteng',phone:PHONE2,category:'wholesale'},{id:'p3',uid:'c1',province:'Western Cape',phone:'+27000000003',category:'salon'},{id:'p4',uid:'d1',province:'Eastern Cape',phone:'+27000000004',category:'food'}];
+ f.db.rows.set(CONTROL,{...f.db.rows.get(CONTROL),prospectIds:participants.map(x=>x.id),consultantUids:participants.map(x=>x.uid)});
+ for(const p of participants){
+  f.users.set(p.uid,current(p.uid));f.db.rows.set('teyzaNbcConsultants/'+p.uid,profile(p.uid,p.province));
+  f.db.rows.set(P+p.id,{...prospect('Synthetic '+p.category,p.province,p.uid,p.phone),category:p.category,historyVersion:1});
+ }
+ for(const p of participants){
+  const actor=staff(p.uid),other=staff(participants.find(x=>x.uid!==p.uid).uid);
+  await reject(f.preview(p.id,actor),409);await reject(f.consent(p.id,other),403);await reject(f.consent(p.id,admin),403);
+  await f.consent(p.id,actor);
+  const d=await f.preview(p.id,actor);assert.equal(d.artworkId,'teyza-benefits-'+p.category+'-v1.png');
+  assert.equal(d.recipient,p.phone);assert.equal(d.budget.canReserve,true);
+  await reject(f.wa.execute(actor,'ops_acquisition_nbc_wa_intro_send',{id:p.id,revision:f.db.rows.get(P+p.id).revision,reviewHash:'0'.repeat(64),confirmed:true}),422);
+  assert.equal((await f.queue(p.id,actor)).status,'queued');assert.equal((await f.thread(p.id,actor)).canReply,false);
+  const job=f.job();await f.wa.process(job);await f.wa.process(job);
+  const sent=f.sent.at(-1);assert(sent.url.endsWith('/'+NUMBER_ID+'/messages'));assert.equal(sent.body.type,'template');
+  assert.equal(sent.body.to,p.phone.slice(1));assert.equal(sent.body.template.name,W.INTRO_NAME);
+  assert.equal(sent.body.template.components[0].parameters[0].image.id,f.db.rows.get(CONTROL).introduction.media[p.category].mediaId);
+  const log=f.db.rows.get(P+p.id).outbound.whatsapp_invitation;assert.equal(log.requestedBy,p.uid);assert.equal(log.status,'accepted');assert.equal(log.artworkId,d.artworkId);
+  assert.equal((await f.thread(p.id,actor)).messages[0].actorUid,p.uid);assert.equal((await f.thread(p.id,actor)).canReply,false);
+  await reject(f.queue(p.id,actor),409);await reject(f.thread(p.id,other),403);
+  await f.wa.routeSignedPayload(f.payload([],[{id:log.providerId,status:'delivered',timestamp:String(f.now()/1000)}]));
+  assert.equal((await f.thread(p.id,actor)).messages[0].deliveryStatus,'delivered');
+  const incoming={id:'wamid.button_'+p.id,from:p.phone.slice(1),timestamp:String(f.now()/1000),type:'button',button:{payload:W.INTRO_PAYLOADS[0],text:'Help me register'}};
+  await f.wa.routeSignedPayload(f.payload([incoming]));await f.wa.routeSignedPayload(f.payload([incoming]));
+  const thread=await f.thread(p.id,actor);assert.equal(thread.canReply,true);assert.equal(thread.messages.filter(m=>m.direction==='inbound').length,1);
+  assert.equal([...f.db.rows.values()].filter(v=>v.actorUid===p.uid&&v.metric==='whatsappAccepted').length,1);
+  assert.equal([...f.db.rows.values()].filter(v=>v.actorUid===p.uid&&v.metric==='whatsappCentralIntroductions').length,1);
+ }
+ assert.equal(f.sent.length,4);
+ const budget=[...f.db.rows.entries()].find(([k])=>k.startsWith('teyzaNbcIntroductionBudget/'))[1];
+ assert.equal(budget.reservedCount,4);assert.equal(budget.reservedEstimatedCents,400);
+ assert.equal((await f.wa.execute(admin,'ops_acquisition_nbc_wa_list')).items.length,4);
+});
+test('Central introduction refuses disabled template, missing consent, prior outreach, duplicate contact and budget overruns',async()=>{
+ const f=centralFixture();await f.consent();
+ const c=f.db.rows.get(CONTROL);
+ f.db.rows.set(CONTROL,{...c,introduction:{...c.introduction,approvalStatus:'PENDING'}});await reject(f.preview(),409);
+ f.db.rows.set(CONTROL,c);f.db.rows.set(P+'p1',{...f.db.rows.get(P+'p1'),contactedAt:f.now()});await reject(f.preview(),409);
+ f.db.rows.set(P+'p1',{...f.db.rows.get(P+'p1'),contactedAt:null});
+ f.db.rows.set(P+'duplicate',{...f.db.rows.get(P+'p1'),name:'Duplicate'});await reject(f.preview(),409);f.db.rows.delete(P+'duplicate');
+ f.db.rows.set(CONTROL,{...c,introduction:{...c.introduction,dailyLimit:1,dailyBudgetCents:100}});
+ await f.queue();await f.consent('p2',staff('a1'));assert.equal((await f.preview('p2',staff('a1'))).budget.canReserve,false);await reject(f.queue('p2',staff('a1')),409);
+ assert.equal(f.sent.length,0);
+});
+test('Central introduction cancellation on STOP or changed consent; uncertain provider send never retried',async()=>{
+ const f=centralFixture();await f.consent();await f.queue();
+ await f.inbound('STOP',{id:'wamid.pre_send_stop'});await f.wa.process(f.job());assert.equal(f.sent.length,0);
+ assert.equal(f.db.rows.get(P+'p1').optedOut,true);assert.equal(f.db.rows.get(P+'p1').outbound.whatsapp_invitation.status,'cancelled');
+ const g=centralFixture({sendFails:true});await g.consent();await g.queue();const job=g.job();await g.wa.process(job);await g.wa.process(job);
+ assert.equal(g.sent.length,1);assert.equal(g.db.rows.get(P+'p1').outbound.whatsapp_invitation.status,'review_required');assert.equal((await g.thread()).canReply,false);await reject(g.queue(),409);
+ const h=centralFixture();await h.consent();await h.queue();h.db.rows.set(P+'p1',{...h.db.rows.get(P+'p1'),metaIntroductionConsent:null});await h.wa.process(h.job());assert.equal(h.sent.length,0);
+});
+test('Central quick-reply opt-out is scoped to the mapped contact and suppresses further assistance',async()=>{
+ const f=centralFixture();await f.consent();await f.queue();await f.wa.process(f.job());
+ const stop={id:'wamid.stop_button',from:PHONE1.slice(1),timestamp:String(f.now()/1000),type:'button',button:{payload:W.INTRO_PAYLOADS[1],text:'Stop messages'}};
+ await f.wa.routeSignedPayload(f.payload([{...stop,from:PHONE2.slice(1)}]));assert.equal(f.db.rows.get(P+'p1').optedOut,undefined);
+ await f.wa.routeSignedPayload(f.payload([stop]));await f.wa.routeSignedPayload(f.payload([stop]));
+ assert.equal(f.db.rows.get(P+'p1').optedOut,true);assert.equal((await f.thread()).canReply,false);
+ assert(f.db.rows.has('teyzaBusinessContactSuppression/phone:'+sha(PHONE1)));
+});
