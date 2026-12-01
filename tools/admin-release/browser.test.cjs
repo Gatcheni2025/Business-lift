@@ -1060,11 +1060,11 @@ async function main(){
     if(body.action==='ops_acquisition_list'){await route.fulfill({json:{ok:true,schema:1,prospects:[prospect],next:null,communications:{email:{invitation:true}}}});return true;}
     if(body.action==='ops_acquisition_command_page'){await route.fulfill({json:await syntheticCommandPage(body,{asOf:stamp,scanned:1,prospects:[prospect],funnel:{discovered:1},queues:{new_contact:1}})});return true;}
     if(body.action==='ops_acquisition_detail'){await route.fulfill({json:{ok:true,prospect,events:[]}});return true;}
-    if(body.action==='ops_acquisition_manual_whatsapp'){prepares++;assert.equal(body.data.sender,'+27712345679');assert.equal(body.data.purpose,'introduction');await route.fulfill({json:{ok:true,draft:{purpose:'introduction',sender:body.data.sender,recipient:prospect.phone,text:draftText}}});return true;}
+    if(body.action==='ops_acquisition_manual_whatsapp'){prepares++;assert.equal(body.data.sender,'+27712345679');assert.equal(body.data.purpose,'introduction');await route.fulfill({json:{ok:true,draft:{purpose:'introduction',sender:body.data.sender,recipient:prospect.phone,text:draftText,artworkId:'teyza-benefits-spaza-v1.png'}}});return true;}
     if(body.action==='ops_acquisition_event'){
      events++;const d=body.data;assert.equal(d.purpose,'introduction');assert.equal(d.sender,'+27712345679');
      if(d.type==='manual_whatsapp_opened')prospect={...prospect,manualWhatsApp:{introduction:{purpose:'introduction',sender:d.sender,openedAt:stamp}},revision:prospect.revision+1};
-     else{assert.equal(d.type,'manual_whatsapp_sent');assert.equal(d.sentConfirmed,true);prospect={...prospect,contactedAt:stamp,lastWhatsAppContactAt:stamp,manualWhatsApp:{introduction:{...prospect.manualWhatsApp.introduction,sentAt:stamp}},revision:prospect.revision+1};}
+     else{assert.equal(d.type,'manual_whatsapp_sent');assert.equal(d.sentConfirmed,true);assert.equal(d.format,'image_caption');assert.equal(d.imageConfirmed,true);assert.equal(d.artworkId,'teyza-benefits-spaza-v1.png');assert(Number.isSafeInteger(d.actualSentAt)&&d.actualSentAt<=Date.now());prospect={...prospect,contactedAt:stamp,lastWhatsAppContactAt:stamp,manualWhatsApp:{introduction:{...prospect.manualWhatsApp.introduction,sentAt:stamp,actualSentAt:d.actualSentAt,recordedAt:stamp,sentBy:'admin1',imageConfirmed:true,artworkId:d.artworkId,reviewedCaption:draftText,evidenceStatus:'staff_confirmed_unverified_delivery'}},revision:prospect.revision+1};}
      await route.fulfill({json:{ok:true,prospect}});return true;
     }
     return false;
@@ -1124,9 +1124,10 @@ async function main(){
    const appUrl=new URL(appPopup.url());assert.equal(appUrl.pathname,'/27712345678');assert.equal(appUrl.searchParams.get('text'),draftText);assert(appUrl.href.includes('%20'));
    await appPopup.close();assert.equal(prepares,6);assert.equal(events,0);
    await dialog.getByRole('button',{name:'Record chat opened only'}).click();
-   await dialog.getByText(/introduction · opened .* · sent Not recorded/).waitFor();assert.equal(events,1);assert(!prospect.contactedAt);
-   await prepare();await dialog.getByLabel('I verified the actual message was sent from the separate business number.').check();await dialog.getByRole('button',{name:'Record actual WhatsApp send'}).click();
+   await dialog.getByText(/Chat opened only — not sent/).waitFor();assert.equal(events,1);assert(!prospect.contactedAt);
+   await prepare();await dialog.getByLabel('I verified the actual message was sent from the separate business number.').check();await dialog.getByRole('button',{name:'Record actual WhatsApp send'}).click();assert.equal(events,1);await dialog.getByLabel('I verified the approved Teyza benefits image and reviewed caption were sent together as one message.').check();await dialog.getByRole('button',{name:'Record actual WhatsApp send'}).click();
    await dialog.getByRole('heading',{name:'Record actual owner response',exact:true}).waitFor();
+   await dialog.getByText(/Staff-confirmed send · delivery unverified/).waitFor({state:'attached'});
    assert.equal(prepares,7);assert.equal(events,2);assert(!f.calls.some(c=>c.action==='ops_acquisition_send'));
    assert.deepEqual(f.errors,[]);await f.context.close();
   });
