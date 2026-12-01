@@ -315,6 +315,11 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
    if(purpose==='introduction'){
     const history=await historical(id,p,tx,clock());
     if(R.priorOutreach({...p,...history}))D.fail(409,'Prior outreach or registration exists. Do not send another initial introduction.');
+    // One recipient can appear under multiple saved businesses. Never expose
+    // their identities to another consultant; hold shared-contact conflicts.
+    if(await read('teyzaBusinessIntroductionRecipients/'+hash(p.phone),tx))D.fail(409,'An introduction is already recorded for this recipient. Ask Admin to review the contact history.');
+    const q=db.collection(collection).where('phone','==',p.phone).limit(51),matches=await(tx?tx.get(q):q.get());
+    if(matches.docs.length>50||matches.docs.some(row=>{if(row.id===id)return false;const v=row.data();return Boolean(v.manualWhatsApp?.introduction?.sentAt||v.lastWhatsAppContactAt||['queued','sending','accepted','review_required'].includes(v.outbound?.whatsapp_invitation?.status));}))D.fail(409,'Shared contact has previous WhatsApp activity or needs review. Do not send another introduction.');
     return {purpose,sender,recipient:p.phone,text:['Good day '+name+' team! 👋','Welcome to Teyza! 🌱 We help South African local businesses become easier to discover. Joining and verification are free. Once approved, you can explore advertising and eligible selling opportunities.','Would you like help joining Teyza? Reply YES for assistance or STOP to opt out.','Teyza Business Growth Team · https://teyza.co.za'].join('\n\n'),artworkId:'teyza-benefits-'+(categories.includes(p.category)?p.category:'other')+'-v1.png'};
    }
    const kind=purpose.slice('email_notice_'.length),direct=p.outbound?.['email_'+kind],manual=p.emailHistory?.[kind];
@@ -454,7 +459,10 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
      const entry={...old,purpose:draft.purpose,sender:draft.sender,
       ...(type==='manual_whatsapp_opened'?{openedAt:stamp,openedBy:uid,openedSender:draft.sender}:{sentAt:stamp,sentBy:uid,sentSender:draft.sender,...sendEvidence})};
      update.manualWhatsApp={...p.manualWhatsApp,[draft.purpose]:entry};
-     if(type==='manual_whatsapp_sent'){update.contactedAt=p.contactedAt||stamp;update.lastWhatsAppContactAt=stamp;}
+     if(type==='manual_whatsapp_sent'){
+      update.contactedAt=p.contactedAt||stamp;update.lastWhatsAppContactAt=stamp;
+      if(draft.purpose==='introduction')tx.set(doc('teyzaBusinessIntroductionRecipients/'+hash(draft.recipient)),{prospectId:id,actorUid:uid,recordedAt:stamp,evidenceStatus:sendEvidence.evidenceStatus});
+     }
      details={...details,channel:'whatsapp',purpose:draft.purpose,sender:draft.sender,...sendEvidence};
     }
     if(type==='email_sent'){
