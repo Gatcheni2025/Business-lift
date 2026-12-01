@@ -100,7 +100,9 @@ async function main(){
  });
  report.compositeIndexes=await attempt('composite index inventory',async()=>{
   let next,rows=[],pages=0;
-  do{const r=await get(fire,DB+'/collectionGroups/-/indexes',{pageSize:100,...(next?{pageToken:next}:{})});rows.push(...(r.indexes||[]));next=r.nextPageToken;if(++pages>30)throw Error('Index inventory too large');}while(next);
+  // Match the Firebase CLI's unparameterized first index-list request.
+  // Request subsequent pages only if the service returns a page token.
+  do{const r=await get(fire,DB+'/collectionGroups/-/indexes',next?{pageToken:next}:undefined);if(!r||typeof r!=='object'||r.indexes!==undefined&&!Array.isArray(r.indexes))throw Error('Unexpected index inventory response');rows.push(...(r.indexes||[]));next=r.nextPageToken;if(++pages>30)throw Error('Index inventory too large');}while(next);
   return rows.map(x=>({collection:x.name?.split('/collectionGroups/')[1]?.split('/')[0]||null,state:x.state,queryScope:x.queryScope,fields:(x.fields||[]).map(f=>({field:f.fieldPath,mode:f.order||f.arrayConfig||f.vectorConfig?.dimension||null}))}));
  });
  report.queryPlans=[];
