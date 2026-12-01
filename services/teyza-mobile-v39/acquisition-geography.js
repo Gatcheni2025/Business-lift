@@ -121,6 +121,89 @@ function createGeography({fetcher=fetch}={}){
  }
  return {search,resolve,browse};
 }
+
+// Historical DPME sub-place reference reconciled by code/province with the
+// pinned MDB 2026 municipality layer. Explicit staging preview only: it must
+// not overwrite legacy IDs or certify current spatial boundaries.
+const CANDIDATE_SOURCE='DPME-Adminboundaries-STASSA2016-MDB2026';
+const CANDIDATE_VINTAGE='DPME Stats SA 2016 (service label); MDB 2026 municipal code/name';
+const CANDIDATE_BASE='https://dpmegis.dpme.gov.za/arcgis/rest/services/Adminboundaries/MapServer/8';
+const MDB_BASE='https://services7.arcgis.com/oeoyTUJC8HEeYsRB/arcgis/rest/services/MDB_L_ocal_Municipalities_2026/FeatureServer/0';
+function createCandidateGeography({fetcher=fetch}={}){
+ async function query(base,where,fields,count,order,offset=null){
+  const url=new URL(base+'/query');
+  url.search=new URLSearchParams({f:'json',where,outFields:fields,returnGeometry:'false',resultRecordCount:String(count),...(order?{orderByFields:order}:{}),...(offset===null?{}:{resultOffset:String(offset)})}).toString();
+  try{
+   const r=await fetcher(url.href,{method:'GET',redirect:'error',signal:AbortSignal.timeout(10000),headers:{Accept:'application/json'}});
+   if(!r.ok)throw Error('HTTP error');
+   const data=await r.json();
+   if(data.error||!Array.isArray(data.features)||data.features.length>count||data.features.some(f=>!f.attributes||typeof f.attributes!=='object'))throw Error('Invalid response');
+   return {rows:data.features.map(f=>f.attributes),more:data.exceededTransferLimit===true};
+  }catch(_){D.fail(503,'Historical locality preview or MDB reference unavailable. Save independently confirmed text provisionally; no authoritative allocation was assumed.');}
+ }
+ const fields='OBJECTID_1,SP_CODE,SP_NAME,MN_MDB_C_2,PR_NAME_20';
+ async function project(rows,province){
+  const valid=rows.filter(a=>typeof a.MN_MDB_C_2==='string'&&provinceFor(a.MN_MDB_C_2)===province&&norm(a.PR_NAME_20)===norm(province)&&canonicalMunicipality(a.MN_MDB_C_2)===a.MN_MDB_C_2&&!splitMunicipalities.includes(a.MN_MDB_C_2)&&subcode(a.SP_CODE)&&label(a.SP_NAME));
+  const codes=[...new Set(valid.map(a=>a.MN_MDB_C_2))];
+  if(!codes.length)return [];
+  const refs=await query(MDB_BASE,'CAT_B IN ('+codes.map(quoted).join(',')+')','CAT_B,PROVINCE,MUNICNAME',codes.length*2,null);
+  if(refs.more)D.fail(503,'MDB municipality reference incomplete.');
+  const municipalities=new Map(),ambiguousMunicipalities=new Set();
+  for(const a of refs.rows){
+   if(!codes.includes(a.CAT_B))continue;
+   if(municipalities.has(a.CAT_B)||!label(a.MUNICNAME)||norm(a.PROVINCE)!==norm(province)){ambiguousMunicipalities.add(a.CAT_B);continue;}
+   municipalities.set(a.CAT_B,label(a.MUNICNAME));
+  }
+  const found=new Map(),ambiguous=new Set();
+  for(const a of valid){
+   const municipalityCode=a.MN_MDB_C_2,municipality=municipalities.get(municipalityCode),townshipCode=subcode(a.SP_CODE),localityId=municipalityCode+':'+townshipCode;
+   if(!municipality||ambiguousMunicipalities.has(municipalityCode))continue;
+   if(found.has(localityId)){ambiguous.add(localityId);continue;}
+   found.set(localityId,{localityId,province,municipality,municipalityCode,township:label(a.SP_NAME),townshipCode,geographySource:CANDIDATE_SOURCE,geographySourceVintage:CANDIDATE_VINTAGE,referenceOnly:true});
+  }
+  return [...found.values()].filter(a=>!ambiguous.has(a.localityId));
+ }
+ async function browse(province,input='',offset=0){
+  if(!provinces.includes(province))D.fail(422,'Choose a South African province first.');
+  const term=D.text(input,'locality filter',80,false);
+  if(term&&!/^[\p{L}\p{N} .()'’-]+$/u.test(term))D.fail(422,'Enter a valid locality name.');
+  if(!Number.isSafeInteger(offset)||offset<0||offset>100000)D.fail(422,'Invalid locality page.');
+  const where='PR_NAME_20 = '+quoted(province)+(term?' AND UPPER(SP_NAME) LIKE '+quoted(term.toUpperCase()+'%'):'');
+  const page=await query(CANDIDATE_BASE,where,fields,50,'SP_NAME ASC,OBJECTID_1 ASC',offset);
+  if(!page.rows.length&&page.more)D.fail(503,'Historical locality preview page incomplete.');
+  const localities=await project(page.rows,province);
+  const nextOffset=(page.more||page.rows.length===50)&&page.rows.length&&offset+page.rows.length<=100000?offset+page.rows.length:null;
+  return {schema:1,province,query:term,offset,nextOffset,localities,source:CANDIDATE_SOURCE,vintage:CANDIDATE_VINTAGE,referenceOnly:true,requiresCurrentBoundaryReview:true};
+ }
+ async function search(province,input){
+  const term=D.text(input??'','township or locality',80);
+  if(term.length<2)D.fail(422,'Enter at least two letters of a locality name.');
+  const result=await browse(province,term);
+  return {source:result.source,vintage:result.vintage,localities:result.localities,more:result.nextOffset!==null,referenceOnly:true,requiresCurrentBoundaryReview:true};
+ }
+ async function resolve(id){
+  const {municipalityCode,subplaceCode}=parseLocalityId(id);
+  if(canonicalMunicipality(municipalityCode)!==municipalityCode||splitMunicipalities.includes(municipalityCode))D.fail(409,'Historical municipality requires independent review.');
+  // Query the sub-place code across all provinces: never accept ambiguous
+  // duplicate or cross-municipality matches, and never guess legacy aliases.
+  const result=await query(CANDIDATE_BASE,'SP_CODE = '+subplaceCode,fields,2,'OBJECTID_1 ASC');
+  if(result.more||result.rows.length!==1)D.fail(409,'Historical locality could not be uniquely matched.');
+  const rows=await project(result.rows,provinceFor(municipalityCode));
+  if(rows.length!==1||rows[0].localityId!==id)D.fail(409,'Historical locality and current municipality code do not match.');
+  return rows[0];
+ }
+ return {search,browse,resolve};
+}
+function createConfiguredGeography({mode=process.env.TEYZA_ACQUISITION_GEOGRAPHY_REFERENCE,fetcher=fetch}={}){
+ return mode==='candidate-preview'?createCandidateGeography({fetcher}):createGeography({fetcher});
+}
+function candidateProvisional(official,province){
+ if(official?.geographySource!==CANDIDATE_SOURCE||official.geographySourceVintage!==CANDIDATE_VINTAGE||official.referenceOnly!==true||official.province!==province)D.fail(422,'Historical reference does not match the selected province.');
+ const ids=parseLocalityId(official.localityId);
+ if(ids.municipalityCode!==official.municipalityCode||ids.subplaceCode!==official.townshipCode||provinceFor(ids.municipalityCode)!==province||canonicalMunicipality(ids.municipalityCode)!==ids.municipalityCode||splitMunicipalities.includes(ids.municipalityCode)||!label(official.municipality)||!label(official.township))D.fail(422,'Historical reference requires review.');
+ return {province,municipality:official.municipality,township:official.township,geographySource:'provisional',candidateGeography:{source:CANDIDATE_SOURCE,vintage:CANDIDATE_VINTAGE,localityId:official.localityId,municipalityCode:ids.municipalityCode,townshipCode:ids.subplaceCode,province,requiresReview:true}};
+}
+
 function projectedGeography(p){
  const province=p.province||(p.city==='Durban'?'KwaZulu-Natal':p.city==='Johannesburg'?'Gauteng':'');
  let verified=false;
@@ -133,4 +216,4 @@ function projectedGeography(p){
  return {province,municipality:p.municipality||'',township:p.township||p.area||'',municipalityCode:verified?p.municipalityCode:'',townshipCode:verified?p.townshipCode:'',localityId:verified?p.localityId:'',geographySource:verified?SOURCE:'provisional',geographySourceVintage:verified?VINTAGE:'',geographyNeedsReview:!verified,
   ...(verified&&p.sourceMunicipalityCode?{sourceMunicipalityCode:p.sourceMunicipalityCode,municipalityCrosswalkSource:MERGER_SOURCE,municipalityCrosswalkEffectiveYear:2016}:{})};
 }
-module.exports={createGeography,projectedGeography,parseLocalityId,provinceFor,provinces,SOURCE,VINTAGE,mergers,splitMunicipalities};
+module.exports={createGeography,createCandidateGeography,createConfiguredGeography,candidateProvisional,CANDIDATE_SOURCE,CANDIDATE_VINTAGE,projectedGeography,parseLocalityId,provinceFor,provinces,SOURCE,VINTAGE,mergers,splitMunicipalities};
