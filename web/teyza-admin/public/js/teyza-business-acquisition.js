@@ -686,16 +686,17 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
      const r=await api('ops_acquisition_nbc_team',{});if(serial===stamp){nbcTeam=r.consultants;message('Consultant allocation saved.','success');}
     }));panel.append(form);
     const senderForm=el('form',undefined,'ops-form'),senderUid=input(senderForm,'Consultant UID for company sender','consultantUid','text',true,128),senderPhone=input(senderForm,'Authorised company WhatsApp number','sender','tel',true,40),senderNote=input(senderForm,'Company account ownership verification','note','textarea',true,300);
-    const senderActive=check(senderForm,'Authorise this consultant’s exclusive sender','active');senderActive.required=false;senderActive.checked=true;
-    check(senderForm,'I verified company ownership and the account is assigned exclusively to this consultant.','confirmed');
+    const senderActive=check(senderForm,'Authorise this consultant’s company sender','active');senderActive.required=false;senderActive.checked=true;
+    const shareCheck=check(senderForm,'Allow controlled sharing of this company number on authorised linked devices.','shareConfirmed');shareCheck.required=false;
+    check(senderForm,'I verified company ownership, linked-device access and the consultant allocation.','confirmed');
     submit(senderForm,'Save authorised WhatsApp sender',(d,b)=>perform(root,b,async stamp=>{
-     const saved=await api('ops_acquisition_nbc_sender',{consultantUid:d.consultantUid,sender:d.sender,note:d.note,active:senderActive.checked,confirmed:d.confirmed==='on'});
+     const saved=await api('ops_acquisition_nbc_sender',{consultantUid:d.consultantUid,sender:d.sender,note:d.note,active:senderActive.checked,shareConfirmed:d.shareConfirmed==='on',confirmed:d.confirmed==='on'});
      const result=await api('ops_acquisition_nbc_team',{});if(serial===stamp){nbcTeam=result.consultants;message(saved.pilotEnabled?'Company sender allocation saved.':'Company sender allocation saved; sending remains disabled until pilot activation.','success');}
-    }));panel.append(el('h4','Four authorised WhatsApp sender accounts'),el('p','Assign verified, company-controlled numbers only. The official Meta number is reserved. One number per consultant; sending stays disabled until the controlled pilot is activated.','footnote'),senderForm);
+    }));panel.append(el('h4','Four authorised WhatsApp sender accounts'),el('p','Assign verified, company-controlled numbers only. The official Meta number is reserved. A company number may be explicitly shared by pilot consultants. Linked devices share conversation history; employee attribution is staff-confirmed, not a device receipt. Sending remains disabled until pilot activation.','footnote'),senderForm);
     for(const p of nbcTeam||[]){
      const row=el('div',undefined,'field-area-row');row.append(el('strong',p.displayName),el('p',p.provinces.join(' · ')+' · '+(p.active?'Active':'Inactive')+(p.verified?'':' · Email verification pending')),el('small',p.uid),button('Edit allocation',()=>{
       uid.value=p.uid;province.value=p.provinces[0];for(const c of boxes)c.checked=p.provinces.slice(1).includes(c.value);activeCheck.checked=p.active;form.scrollIntoView({block:'nearest'});
-     }),el('p',p.manualSender?'Company WhatsApp: '+p.manualSender+(p.manualSenderEnabled?' · Authorised for pilot':p.manualSenderActive?' · Pilot disabled':' · Inactive'):'Company WhatsApp: not allocated','footnote'),button('Allocate company sender',()=>{senderUid.value=p.uid;senderPhone.value=p.manualSender||'';senderPhone.readOnly=!!p.manualSender;senderActive.checked=p.manualSenderActive!==false;senderNote.value='';senderForm.scrollIntoView({block:'nearest'});}));panel.append(row);
+     }),el('p',p.manualSender?'Company WhatsApp: '+p.manualSender+(p.manualSenderEnabled?' · Authorised for pilot':p.manualSenderActive?' · Pilot disabled':' · Inactive')+(p.manualSenderShared?' · Shared company account':''):'Company WhatsApp: not allocated','footnote'),button('Allocate company sender',()=>{senderUid.value=p.uid;senderPhone.value=p.manualSender||'';senderPhone.readOnly=!!p.manualSender;senderActive.checked=p.manualSenderActive!==false;shareCheck.checked=p.manualSenderShared===true;senderNote.value='';senderForm.scrollIntoView({block:'nearest'});}));panel.append(row);
     }
    }
    const dateForm=el('form',undefined,'ops-form'),date=input(dateForm,'Activity date','date','date');date.value=nbcDate;
@@ -718,7 +719,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
      panel.append(el('p','Recorded daily activity · '+nbcReport.date+' · live paginated ledger','footnote'));
      for(const id of ids){
       const v=nbcReport.byActor[id]||{},wa=(v.whatsappStaff||0)+(v.whatsappAccepted||0),em=(v.emailStaff||0)+(v.emailAccepted||0),person=nbcTeam?.find(p=>p.uid===id),row=el('div',undefined,'field-area-row');
-      row.append(el('strong',person?.displayName||id),el('p','WhatsApp '+wa+' / 120 ('+(v.whatsappStaff||0)+' staff confirmed; '+(v.whatsappAccepted||0)+' provider accepted)'),el('p','Image introductions: '+((v.whatsappIntroductions||0)+(v.whatsappCentralIntroductions||0))+' ('+(v.whatsappIntroductions||0)+' staff-confirmed; '+(v.whatsappCentralIntroductions||0)+' central provider-accepted; included in WhatsApp total)'),el('p','Emails '+em+' / 5 ('+(v.emailStaff||0)+' staff confirmed; '+(v.emailAccepted||0)+' provider accepted)'),el('p','Enquiries allocated '+(v.enquiriesAllocated||0)+' · Meta prospect messages received '+(v.whatsappInbound||0)+' · Responses recorded '+(v.responsesRecorded||0)+' · Downloads '+(v.downloadsConfirmed||0)+' · Linked registrations '+(v.registrationsLinked||0)),el('p','Help requested '+(v.helpRequested||0)+' · Replies '+(v.helpReplied||0)+' · Resolved '+(v.helpResolved||0)),el('p','Advertising interest '+(v.advertisingInterest||0)+' · Selling interest '+(v.sellingInterest||0)));
+      row.append(el('strong',person?.displayName||id),el('p','WhatsApp '+wa+' / 120 ('+(v.whatsappStaff||0)+' staff confirmed; '+(v.whatsappAccepted||0)+' provider accepted)'),el('p','Image introductions: '+((v.whatsappIntroductions||0)+(v.whatsappCentralIntroductions||0))+' ('+(v.whatsappIntroductions||0)+' staff-confirmed; '+(v.whatsappCentralIntroductions||0)+' central provider-accepted; included in WhatsApp total)'),el('p','Emails '+em+' / 5 ('+(v.emailStaff||0)+' staff confirmed; '+(v.emailAccepted||0)+' provider accepted)'),el('p','Enquiries allocated '+(v.enquiriesAllocated||0)+' · Meta prospect messages received '+(v.whatsappInbound||0)+' · Responses recorded '+(v.responsesRecorded||0)+' · Downloads '+(v.downloadsConfirmed||0)+' · Linked registrations '+(v.registrationsLinked||0)),el('p','Manual WhatsApp responses '+(v.manualResponses||0)+' · Central assistance opt-ins '+(v.centralHandoffOptIns||0),'footnote'),el('p','Help requested '+(v.helpRequested||0)+' · Replies '+(v.helpReplied||0)+' · Resolved '+(v.helpResolved||0)),el('p','Advertising interest '+(v.advertisingInterest||0)+' · Selling interest '+(v.sellingInterest||0)));
       panel.append(row);
      }
      if(!ids.length)panel.append(el('p','No recorded activity for this date.'));
@@ -936,7 +937,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
    if(savedWhatsAppCheck(p.phone)&&!p.optedOut){
     const box=el('details',undefined,'acq-message acq-wa-draft');manualBox=box;box.dataset.sendChannel='manual-whatsapp';box.dataset.sendKind='introduction';box.append(el('summary','Manual WhatsApp · introduction / email reminder'));
     box.append(el('p','Use the separate Teyza WhatsApp Business account. A chat link does not select the active account or send anything.','footnote'));
-    const purpose=manualNoticePurpose(p)||(!centralPilot&&!priorInvitation(p)&&p.permissions?.whatsapp?.granted===true?'introduction':null);
+    const purpose=manualNoticePurpose(p)||(!centralPilot&&!priorInvitation(p)&&p.permissions?.whatsapp?.granted===true&&p.manualIntroductionReservation?.status!=='closed_without_send'?'introduction':null);
     for(const entry of Object.values(p.manualWhatsApp||{})){
      const history=el('details',undefined,'field-area-row');
      history.append(el('summary',title(entry.purpose)+' · '+(entry.sentAt?'Staff-confirmed send · delivery unverified':'Chat opened only — not sent')));
@@ -945,6 +946,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
      if(entry.reviewedCaption)history.append(el('p','Reviewed caption (staff attestation):'),el('p',entry.reviewedCaption));
      box.append(history);
     }
+    if(p.manualIntroductionReservation?.status==='reserved')box.append(el('p','Introduction reserved by '+p.manualIntroductionReservation.actorUid+' — not counted as sent. Resume only after verifying the original WhatsApp chat; do not send twice. Ask full Admin to review uncertain sends.','notice warning'));
     if(purpose&&nbcScope&&(!nbcScope.manualSender||nbcScope.manualSenderEnabled!==true))box.append(el('p','Manual introduction unavailable. Ask full Admin to allocate and enable your company WhatsApp account.','notice warning'));
     else if(purpose){
      const form=el('form',undefined,'ops-form'),sender=input(form,'Separate Teyza WhatsApp Business sender','sender','tel',true,40);sender.value=nbcScope?.manualSender||manualSender||p.manualWhatsApp?.[purpose]?.sender||'';sender.readOnly=!!nbcScope;sender.placeholder='+27… (not official Meta number)';
@@ -955,7 +957,8 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
      submit(form,'Prepare manual WhatsApp',(d,btn)=>{void(async()=>{
       btn.disabled=true;result.replaceChildren(el('p','Checking live permission, email evidence and contact history…','footnote'));
       try{
-       const {draft}=await api('ops_acquisition_manual_whatsapp',{id:p.id,revision:p.revision,purpose,sender:d.sender});
+       const prepared=await api('ops_acquisition_manual_whatsapp',{id:p.id,revision:p.revision,purpose,sender:d.sender,reserveConfirmed:d.senderConfirmed==='on'}),{draft}=prepared;
+       if(prepared.reserved===true&&Number.isSafeInteger(prepared.revision)){p.revision=prepared.revision;p.manualIntroductionReservation={status:'reserved',actorUid:nbcScope?.uid,sender:draft.sender};}
        if(!box.isConnected)return;const base=savedWhatsAppCheck(draft?.recipient);
        if(!base||draft.purpose!==purpose||typeof draft.text!=='string'||!savedWhatsAppCheck(draft.sender)||draft.recipient!==p.phone)throw Error('Unexpected manual draft response.');
        if(purpose==='introduction'&&(!prePicture||draft.artworkId!==prePicture.href.split('/').at(-1)))throw Error('Approved introduction image does not match the server draft. Refresh before sending.');
@@ -1023,6 +1026,29 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
      })();});box.append(form,result);
     }else box.append(el('p','No manual introduction or verified email reminder is due. Obtain permission or review history and Zoho status.','footnote'));
     c.append(box);
+   }
+   if(canOpenSupport()&&p.manualIntroductionReservation?.status==='reserved'){
+    const review=card('Review reserved introduction','Inspect the original company WhatsApp chat. Do not clear an uncertain send or permit an automatic repeat introduction.');
+    const form=el('form',undefined,'ops-form');input(form,'Admin review evidence','note','textarea',true,500);check(form,'I verified the original conversation and no introduction was sent. Close the reservation without a send.','confirmed');
+    submit(form,'Close reviewed unsent reservation',(d,b)=>perform(root,b,async stamp=>{await api('ops_acquisition_event',{id:p.id,revision:p.revision,type:'manual_whatsapp_reservation_review',note:d.note,confirmed:d.confirmed==='on',noSendConfirmed:d.confirmed==='on'});await readDetail(p.id,stamp);message('Reservation closed without a send. History retained; no automatic retry.','success');}));review.append(form);c.append(review);
+   }
+   if(p.manualWhatsApp?.introduction?.sentAt){
+    const responseCard=card('Manual WhatsApp response & opt-in','Record what the owner actually said in the original company WhatsApp conversation. Interest alone is not consent to send further messages.');
+    const intro=p.manualWhatsApp.introduction;
+    responseCard.append(el('p','Introduction sent by '+(nbcTeam?.find(v=>v.uid===intro.sentBy)?.displayName||intro.sentBy||'Unknown')+' · '+intro.sentSender+' · '+time(intro.actualSentAt||intro.sentAt),'footnote'));
+    if(p.manualIntroductionResponse){const v=p.manualIntroductionResponse;responseCard.append(el('p','Last recorded response: '+title(v.response)+' · '+time(v.actualResponseAt)),el('p','Recorded by '+(nbcTeam?.find(n=>n.uid===v.recordedBy)?.displayName||v.recordedBy)+' · '+(v.centralOptIn?'Central assistance opt-in recorded':'No new central opt-in'),'footnote'),el('p',v.note||''));}
+    if(p.centralHandoffConsent?.granted)responseCard.append(el('p','Official Teyza assistance permission recorded · '+time(p.centralHandoffConsent.recordedAt),'footnote'));
+    if(!p.optedOut&&intro.recipient===p.phone&&(!nbcScope||nbcScope.manualSenderEnabled&&nbcScope.manualSender===intro.sentSender)){
+     const f=el('form',undefined,'ops-form'),outcome=choice(f,'Actual WhatsApp response','response',['interested','needs_help','other_response','declined','stop']);
+     const actual=input(f,'Actual response date and time (SAST)','actualResponseAt','datetime-local');actual.value=new Date(Date.now()+7200000).toISOString().slice(0,16);
+     input(f,'Actual response evidence / relevant summary','note','textarea',true,500);
+     const opt=check(f,'The owner explicitly agreed to continue assistance on the official Teyza WhatsApp number.','centralOptIn');opt.required=false;
+     const proof=input(f,'Evidence of permission for official-number assistance','centralConsentNote','textarea',false,300);
+     function sync(){const allowed=['interested','needs_help'].includes(outcome.value);if(!allowed)opt.checked=false;opt.disabled=!allowed;proof.required=allowed&&opt.checked;proof.disabled=!proof.required;proof.parentElement.hidden=!proof.required;}outcome.onchange=opt.onchange=sync;sync();
+     check(f,'I verified this actual response in the original WhatsApp conversation.','confirmed');
+     submit(f,'Record WhatsApp response',(d,b)=>perform(root,b,async stamp=>{await api('ops_acquisition_event',{id:p.id,revision:p.revision,type:'manual_whatsapp_response',response:d.response,actualResponseAt:Date.parse(d.actualResponseAt+'+02:00'),note:d.note,centralOptIn:d.centralOptIn==='on',centralConsentNote:d.centralConsentNote||'',confirmed:d.confirmed==='on',responseConfirmed:d.confirmed==='on'});await loadWaInbox(stamp);await readDetail(p.id,stamp);message('Owner response recorded. '+(d.centralOptIn==='on'?'Personalised central assistance link can be prepared for an eligible pilot business.':'No central assistance opt-in inferred.'),'success');}));responseCard.append(f);
+    }else if(!p.optedOut)responseCard.append(el('p','Ask full Admin to verify the original conversation and account allocation.','footnote'));
+    c.append(responseCard);
    }
    if(!p.optedOut&&(!p.phone||!p.email||!p.website)){
     const missing=el('details',undefined,'acq-secondary');missingPanel=missing;missing.append(el('summary','Add missing contact details'));
