@@ -92,7 +92,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
   if(official.geographySource===G.CANDIDATE_SOURCE)return G.candidateProvisional(official,province);
   if(official.province!==province||official.geographySource!==G.SOURCE||official.geographySourceVintage!==G.VINTAGE)D.fail(422,'Official locality does not match the selected province.');
   // Canonical names and codes are derived server-side, never copied from hidden client fields.
-  return {...official,candidateGeography:null,geographyVerifiedAt:clock()};
+  return {...official,geographyVerifiedAt:clock()};
  }
  function event(tx,id,uid,type,details){
   const eventId=crypto.randomUUID(),at=clock();
@@ -296,7 +296,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
     const permissions=Object.fromEntries(initialChannels.map(c=>[c,{granted:true,recordedAt:clock(),recordedBy:uid}]));
     const p={name,city,area,...geo,identityKey:key,historyVersion:1,address,category,source,sourceReference,...contact,googlePlaceId,stage:'identified',permissions,optedOut:false,nextFollowUpAt:null,
      sellerUid:null,assignedTo:uid,createdAt:clock(),updatedAt:clock(),lastActivityAt:clock(),lastActivityBy:uid,revision:0};
-    tx.set(ref,p);tx.set(keyRef,{prospectId:id,province,createdAt:clock(),createdBy:uid});if(placeRef)tx.set(placeRef,{prospectId:id,linkedAt:clock(),linkedBy:uid});event(tx,id,uid,'created',{contactNote:contact.contactNote,province,municipality:geo.municipality,localityId:geo.localityId||null});for(const channel of initialChannels)event(tx,id,uid,'permission',{channel,note:initialNote});return p;
+    tx.set(ref,p);tx.set(keyRef,{prospectId:id,province,createdAt:clock(),createdBy:uid});if(placeRef)tx.set(placeRef,{prospectId:id,linkedAt:clock(),linkedBy:uid});event(tx,id,uid,'created',{contactNote:contact.contactNote,province,municipality:geo.municipality,localityId:geo.localityId||null,...(geo.candidateGeography?{candidateGeography:geo.candidateGeography}:{})});for(const channel of initialChannels)event(tx,id,uid,'permission',{channel,note:initialNote});return p;
    });
    return {prospect:await view(id,saved)};
   }
@@ -387,12 +387,14 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
      if(data.geographyConfirmed!==true)D.fail(422,'Confirm the business geography using a permitted source.');
      const previous=geography(p);
      if(!previous.geographyNeedsReview)D.fail(409,'Official geography is already allocated; escalate corrections for review.');
+     if(proposedGeo.candidateGeography&&(p.localityId||p.municipalityCode||p.townshipCode))D.fail(409,'An existing locality identifier must be reviewed independently; historical preview cannot replace it.');
      if(previous.province&&previous.province!==proposedGeo.province)D.fail(409,'Province correction requires identity review; existing history is preserved.');
      const key=identityKey(proposedGeo.province,p.name,p.address),keyRef=doc(identityLinks+'/'+key),identity=await tx.get(keyRef);
      if(identity.exists&&identity.data().prospectId!==id)D.fail(409,'Another prospect has the same identity. Review both records; never merge automatically.');
      await checkLegacyIdentity(tx,proposedGeo.province,p.name,p.address,id);
      Object.assign(update,proposedGeo,{township:proposedGeo.township||p.area,identityKey:key});
-     details={...details,province:update.province,municipality:update.municipality,localityId:update.localityId||null};
+     if(p.candidateGeography&&!proposedGeo.candidateGeography)update.candidateGeography=null;
+     details={...details,province:update.province,municipality:update.municipality,localityId:update.localityId||null,...(proposedGeo.candidateGeography?{candidateGeography:proposedGeo.candidateGeography}:{})};
      if(!identity.exists)tx.set(keyRef,{prospectId:id,province:update.province,createdAt:stamp,createdBy:uid});
     }
     if(type==='response'){
