@@ -1119,7 +1119,11 @@ test('Shared company number preserves employee attribution, reserves one introdu
  at+=1000;p=(await response(a,p,{centralOptIn:true,centralConsentNote:'Synthetic owner explicitly agreed to official number assistance'})).prospect;
  assert.equal(p.centralHandoffConsent.granted,true);assert.equal(p.manualIntroductionResponse.recordedBy,a.uid);
  at+=1000;q=(await response(b,q,{response:'stop'})).prospect;assert.equal(q.optedOut,true);assert.equal(q.centralHandoffConsent,null);assert.equal(q.stage,'not_interested');
- const report=await service.execute(admin,'ops_acquisition_nbc_day',{date:N.day(at)});
+ const report=await service.execute(admin,'ops_acquisition_nbc_day',{date:N.day(at),includeRegister:true});
+ assert.equal(report.communicationRegister.filter(v=>v.metric==='whatsappStaff').length,2);
+ assert.equal(report.communicationRegister.filter(v=>v.metric==='manualResponses').length,2);
+ assert.equal(report.communicationRegister.filter(v=>v.metric==='centralHandoffOptIns').length,1);
+ const privateRegister=await service.execute(a,'ops_acquisition_nbc_day',{date:N.day(at),includeRegister:true});assert(privateRegister.communicationRegister.every(v=>v.actorUid===a.uid&&v.prospectId===p.id));
  for(const actor of [a,b]){assert.equal(report.byActor[actor.uid].whatsappStaff,1);assert.equal(report.byActor[actor.uid].manualResponses,1);assert.equal(report.byActor[actor.uid].whatsappAccepted,0);}
  assert.equal(report.byActor[a.uid].centralHandoffOptIns,1);assert.equal(report.byActor[b.uid].centralHandoffOptIns,0);
  assert.equal([...db.records.keys()].filter(k=>k.startsWith('teyzaBusinessOutboundWhatsApp/')).length,0);
