@@ -670,7 +670,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
   }
   function consultantPanel(root){
    const panel=card(canOpenSupport()?'NBC management':'My daily performance','SAST reporting dates · new ledger only. Staff-confirmed sends and provider acceptance are not independent delivery receipts.');
-   if(nbcScope)panel.append(el('p','Allocated provinces: '+nbcScope.provinces.join(', ')));
+   if(nbcScope)panel.append(el('p','Allocated provinces: '+nbcScope.provinces.join(', ')),el('p',nbcScope.manualSender?'Company WhatsApp: '+nbcScope.manualSender+(nbcScope.manualSenderEnabled?' · Authorised for pilot':' · Pilot disabled'):'No authorised company WhatsApp number. Ask full Admin to allocate one.','footnote'));
    if(canOpenSupport()){
     const load=button('Load consultant directory',()=>perform(root,load,async stamp=>{const r=await api('ops_acquisition_nbc_team',{});if(serial===stamp)nbcTeam=r.consultants;}));panel.append(load);
     const form=el('form',undefined,'ops-form'),uid=input(form,'Existing restricted consultant UID','consultantUid','text',true,128);
@@ -683,10 +683,17 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
      await api('ops_acquisition_nbc_configure',{consultantUid:uid.value,provinces:[...new Set([province.value,...boxes.filter(c=>c.checked).map(c=>c.value)])],active:activeCheck.checked,confirmed:d.confirmed==='on'});
      const r=await api('ops_acquisition_nbc_team',{});if(serial===stamp){nbcTeam=r.consultants;message('Consultant allocation saved.','success');}
     }));panel.append(form);
+    const senderForm=el('form',undefined,'ops-form'),senderUid=input(senderForm,'Consultant UID for company sender','consultantUid','text',true,128),senderPhone=input(senderForm,'Authorised company WhatsApp number','sender','tel',true,40),senderNote=input(senderForm,'Company account ownership verification','note','textarea',true,300);
+    const senderActive=check(senderForm,'Authorise this consultant’s exclusive sender','active');senderActive.required=false;senderActive.checked=true;
+    check(senderForm,'I verified company ownership and the account is assigned exclusively to this consultant.','confirmed');
+    submit(senderForm,'Save authorised WhatsApp sender',(d,b)=>perform(root,b,async stamp=>{
+     const saved=await api('ops_acquisition_nbc_sender',{consultantUid:d.consultantUid,sender:d.sender,note:d.note,active:senderActive.checked,confirmed:d.confirmed==='on'});
+     const result=await api('ops_acquisition_nbc_team',{});if(serial===stamp){nbcTeam=result.consultants;message(saved.pilotEnabled?'Company sender allocation saved.':'Company sender allocation saved; sending remains disabled until pilot activation.','success');}
+    }));panel.append(el('h4','Four authorised WhatsApp sender accounts'),el('p','Assign verified, company-controlled numbers only. The official Meta number is reserved. One number per consultant; sending stays disabled until the controlled pilot is activated.','footnote'),senderForm);
     for(const p of nbcTeam||[]){
      const row=el('div',undefined,'field-area-row');row.append(el('strong',p.displayName),el('p',p.provinces.join(' · ')+' · '+(p.active?'Active':'Inactive')+(p.verified?'':' · Email verification pending')),el('small',p.uid),button('Edit allocation',()=>{
       uid.value=p.uid;province.value=p.provinces[0];for(const c of boxes)c.checked=p.provinces.slice(1).includes(c.value);activeCheck.checked=p.active;form.scrollIntoView({block:'nearest'});
-     }));panel.append(row);
+     }),el('p',p.manualSender?'Company WhatsApp: '+p.manualSender+(p.manualSenderEnabled?' · Authorised for pilot':p.manualSenderActive?' · Pilot disabled':' · Inactive'):'Company WhatsApp: not allocated','footnote'),button('Allocate company sender',()=>{senderUid.value=p.uid;senderPhone.value=p.manualSender||'';senderPhone.readOnly=!!p.manualSender;senderActive.checked=p.manualSenderActive!==false;senderNote.value='';senderForm.scrollIntoView({block:'nearest'});}));panel.append(row);
     }
    }
    const dateForm=el('form',undefined,'ops-form'),date=input(dateForm,'Activity date','date','date');date.value=nbcDate;
@@ -903,8 +910,9 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
      if(entry.reviewedCaption)history.append(el('p','Reviewed caption (staff attestation):'),el('p',entry.reviewedCaption));
      box.append(history);
     }
-    if(purpose){
-     const form=el('form',undefined,'ops-form'),sender=input(form,'Separate Teyza WhatsApp Business sender','sender','tel',true,40);sender.value=manualSender||p.manualWhatsApp?.[purpose]?.sender||'';sender.placeholder='+27… (not official Meta number)';
+    if(purpose&&nbcScope&&(!nbcScope.manualSender||nbcScope.manualSenderEnabled!==true))box.append(el('p','Manual introduction unavailable. Ask full Admin to allocate and enable your company WhatsApp account.','notice warning'));
+    else if(purpose){
+     const form=el('form',undefined,'ops-form'),sender=input(form,'Separate Teyza WhatsApp Business sender','sender','tel',true,40);sender.value=nbcScope?.manualSender||manualSender||p.manualWhatsApp?.[purpose]?.sender||'';sender.readOnly=!!nbcScope;sender.placeholder='+27… (not official Meta number)';
      check(form,'I will use this account and the owner agreed to WhatsApp contact.','senderConfirmed');
      const result=el('div',undefined,'acq-manual-result');result.setAttribute('role','status');
      const prePicture=reviewedBenefitsPicture(p,purpose),preArtwork=prePicture?publicBenefitsPreview(prePicture,true):null;if(preArtwork)box.append(preArtwork);
