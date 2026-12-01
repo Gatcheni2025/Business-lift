@@ -31,16 +31,16 @@ function createNbc({db,clock=Date.now,getAuthUser=async()=>null}){
  function full(auth){if(auth.teyzaAdmin!==true||auth.teyzaAcquisitionAdmin===true)D.fail(403,'Full Admin manages consultant allocations.');}
  function senderEntries(control){
   const entries=control?.entries??[];
-  if(!Array.isArray(entries)||entries.length>MAX_PILOT_SENDERS||entries.some(e=>!e||typeof e.uid!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(e.uid)||!senderNumber(e.sender)||typeof e.active!=='boolean')||new Set(entries.map(e=>e.uid)).size!==entries.length||new Set(entries.map(e=>e.sender)).size!==entries.length)D.fail(503,'Manual sender directory is invalid. Ask full Admin to review it.');
+  if(!Array.isArray(entries)||entries.length>MAX_PILOT_SENDERS||entries.some(e=>!e||typeof e.uid!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(e.uid)||!senderNumber(e.sender)||typeof e.active!=='boolean')||new Set(entries.map(e=>e.uid)).size!==entries.length||entries.some(e=>entries.filter(v=>v.sender===e.sender).length>1&&e.shared!==true))D.fail(503,'Manual sender directory is invalid. Ask full Admin to review it.');
   return entries;
  }
  async function checkManualSender(auth,sender,tx){
   const control=await read(SENDER_CONTROL,tx),entries=senderEntries(control);
-  const entry=entries.find(e=>e.sender===sender);
+  const entry=entries.find(e=>e.sender===sender&&e.uid===auth.uid);
   if(auth.teyzaAcquisitionAdmin===true){
    const s=await scope(auth,tx);
    if(!s||control?.enabled!==true||!entry||entry.uid!==s.uid||entry.active!==true)D.fail(403,'Your authorised company WhatsApp sender has not been enabled, or this number is not allocated to you.');
-  }else if(entry){D.fail(403,'This number is allocated to a consultant. The consultant must record their own send.');}
+  }else if(entries.some(e=>e.sender===sender)){D.fail(403,'This number is allocated to a consultant. The consultant must record their own send.');}
  }
 
  async function scope(auth,tx=null){
@@ -49,7 +49,7 @@ function createNbc({db,clock=Date.now,getAuthUser=async()=>null}){
   if(!row){const provision=await read('teyzaAdminProvisionedUsers/'+uid,tx);if(control?.enforce===true||provision?.requiresNbcAllocation===true)D.fail(403,'Ask Admin to allocate your province before using Business Acquisition.');return null;}
   if(row.uid!==uid||row.active!==true||!validProvinces(row.provinces))D.fail(403,'Your consultant allocation is inactive or invalid.');
   const senderControl=await read(SENDER_CONTROL,tx),entry=senderEntries(senderControl).find(e=>e.uid===uid);
-  return {uid,provinces:row.provinces,primary:row.provinces[0],...(entry?{manualSender:entry.sender,manualSenderEnabled:entry.active===true&&senderControl?.enabled===true}:{})};
+  return {uid,provinces:row.provinces,primary:row.provinces[0],...(entry?{manualSender:entry.sender,manualSenderEnabled:entry.active===true&&senderControl?.enabled===true,manualSenderShared:entry.shared===true}:{})};
  }
  function allowed(s,p){return !s||(p.assignedTo===s.uid&&s.provinces.includes(G.projectedGeography(p).province));}
  function checkProvince(s,province){if(s&&!s.provinces.includes(province))D.fail(403,'This province is not allocated to your account.');}
@@ -79,7 +79,7 @@ function createNbc({db,clock=Date.now,getAuthUser=async()=>null}){
    return {consultants:await Promise.all(rows.map(async s=>{
     const p=s.data(),u=await getAuthUser(s.id).catch(e=>{if(e.code==='auth/user-not-found')return null;throw e;});
     const entry=entries.find(e=>e.uid===s.id);
-    return {uid:s.id,displayName:p.displayName,provinces:p.provinces,active:p.active===true&&staff(u)&&!u.disabled,verified:u?.emailVerified===true,...(entry?{manualSender:entry.sender,manualSenderActive:entry.active,manualSenderEnabled:entry.active&&senderControl?.enabled===true}:{})};
+    return {uid:s.id,displayName:p.displayName,provinces:p.provinces,active:p.active===true&&staff(u)&&!u.disabled,verified:u?.emailVerified===true,...(entry?{manualSender:entry.sender,manualSenderActive:entry.active,manualSenderEnabled:entry.active&&senderControl?.enabled===true,manualSenderShared:entry.shared===true}:{})};
    }))};
   }
   if(action==='ops_acquisition_nbc_sender'){
@@ -93,15 +93,15 @@ function createNbc({db,clock=Date.now,getAuthUser=async()=>null}){
     const [profile,old]=await Promise.all([read(ROOT+'/'+target,tx),read(SENDER_CONTROL,tx)]);
     if(profile?.uid!==target||(data.active&&(!profile.active||!validProvinces(profile.provinces))))D.fail(409,'Allocate this consultant to a province first.');
     const entries=senderEntries(old),previous=entries.find(e=>e.uid===target);
-    if(entries.some(e=>e.sender===sender&&e.uid!==target))D.fail(409,'This sender already belongs to another consultant.');
+    const sharing=entries.filter(e=>e.sender===sender&&e.uid!==target);if(sharing.length&&data.shareConfirmed!==true)D.fail(409,'This number is already allocated. Confirm controlled shared-device access before sharing.');
     // Keep the original number reserved even after deactivation. A number
     // replacement needs independent ownership/history review.
     if(previous&&previous.sender!==sender)D.fail(409,'Changing an assigned sender requires independent Admin review; its historical attribution is retained.');
     if(!previous&&entries.length>=MAX_PILOT_SENDERS)D.fail(409,'The four-account pilot is full.');
-    const at=clock(),entry={uid:target,sender,active:data.active,updatedAt:at,updatedBy:uid};
-    tx.set(doc(SENDER_CONTROL),{enabled:old?.enabled===true,entries:[...entries.filter(e=>e.uid!==target),entry]});
-    tx.set(doc('teyzaNbcAllocationAudit/'+crypto.randomUUID()),{type:'manual_sender_configured',actorUid:uid,consultantUid:target,previous:previous||null,sender,active:data.active,note,at});
-    return {saved:true,sender,active:data.active,pilotEnabled:old?.enabled===true};
+    const at=clock(),shared=data.shareConfirmed===true||previous?.shared===true,entry={uid:target,sender,active:data.active,...(shared?{shared:true}:{}),updatedAt:at,updatedBy:uid};
+    tx.set(doc(SENDER_CONTROL),{enabled:old?.enabled===true,entries:[...entries.filter(e=>e.uid!==target).map(e=>e.sender===sender&&shared?{...e,shared:true}:e),entry]});
+    tx.set(doc('teyzaNbcAllocationAudit/'+crypto.randomUUID()),{type:'manual_sender_configured',actorUid:uid,consultantUid:target,previous:previous||null,sender,active:data.active,shared,sharingUids:sharing.map(e=>e.uid),note,at});
+    return {saved:true,sender,active:data.active,shared,pilotEnabled:old?.enabled===true};
    });
   }
   if(action==='ops_acquisition_nbc_configure'){
@@ -127,6 +127,7 @@ function createNbc({db,clock=Date.now,getAuthUser=async()=>null}){
     const old=p.data(),profile=c.data();
     if(old.revision!==data.revision)D.fail(409,'Refresh this business before allocating it.');
     if(profile?.uid!==target||profile.active!==true||!validProvinces(profile.provinces)||!profile.provinces.includes(G.projectedGeography(old).province))D.fail(409,'Consultant is not allocated to this province.');
+    if(old.manualIntroductionReservation?.status==='reserved')D.fail(409,'Resolve the reserved manual introduction with full Admin before transferring this business.');
     if(Object.values(old.outbound||{}).some(m=>['queued','sending'].includes(m?.status)))D.fail(409,'Resolve queued or sending messages before transferring this business.');
     if(old.assignedTo===target)return {assigned:true,unchanged:true};
     const at=clock(),revision=old.revision+1;
