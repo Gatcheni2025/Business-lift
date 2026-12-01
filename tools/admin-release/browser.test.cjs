@@ -401,6 +401,63 @@ async function main(){
     }finally{await adminPage.context.close();}
   });
 
+
+  await check('Central image introduction requires recorded owner consent, reviewed artwork and budget before a single queue action',async()=>{
+   const now=Date.now()-1000,uid='nbc_central_test',id='central_intro_test',caption='Synthetic approved Teyza marketing introduction',artworkId='teyza-benefits-spaza-v1.png',reviewHash='a'.repeat(64);
+   let prospect={id,name:'Synthetic Central Shop',city:'Durban',province:'KwaZulu-Natal',municipality:'eThekwini',area:'Umlazi',category:'spaza',stage:'identified',phone:'+27000000001',permissions:{whatsapp:{granted:true,recordedAt:now}},assignedTo:uid,revision:0,optedOut:false};
+   let queued=false;
+   const f=await pageFor({identity:{uid,claims:{teyzaAdmin:false,teyzaAcquisitionAdmin:true}},api:async(route,body)=>{
+    let result;
+    if(body.action==='admin_session_status')result={ok:true,active:true,scope:'acquisition'};
+    if(body.action==='ops_acquisition_list')result={ok:true,schema:1,prospects:[prospect],next:null,communications:{},scope:{uid,provinces:[prospect.province],primary:prospect.province}};
+    if(body.action==='ops_acquisition_command_page')result=await syntheticCommandPage(body,{asOf:now,scanned:1,prospects:[prospect],funnel:{discovered:1},queues:{new_contact:1}});
+    if(body.action==='ops_acquisition_detail'){assert.equal(body.data.id,id);result={ok:true,prospect,events:[]};}
+    if(body.action==='ops_acquisition_nbc_wa_list')result={ok:true,enabled:true,introductionEnabled:true,introductionIds:queued?[]:[id],handoffIds:[],items:queued?[{id,title:prospect.name,province:prospect.province,assignedTo:uid,status:'introduction_queued',unread:0,updatedAt:now,lastInboundAt:null}]:[]};
+    if(body.action==='ops_acquisition_nbc_wa_intro_consent'){
+     assert.equal(body.data.id,id);assert.equal(body.data.revision,0);assert.equal(body.data.confirmed,true);assert.equal(body.data.note,'Synthetic recorded owner consent');
+     prospect={...prospect,metaIntroductionConsent:{recordedAt:now},revision:1};result={ok:true,saved:true,revision:1};
+    }
+    if(body.action==='ops_acquisition_nbc_wa_intro_preview'){
+     assert.equal(body.data.id,id);assert.equal(body.data.revision,1);assert(!queued);
+     result={ok:true,reviewHash,recipient:prospect.phone,body:caption,artworkId,buttons:['Help me register','Stop messages'],templateName:'teyza_nbc_introduction_v1',estimatedUnitCents:100,budget:{date:'2026-12-01',remainingCount:4,remainingEstimatedCents:400,canReserve:true}};
+    }
+    if(body.action==='ops_acquisition_nbc_wa_intro_send'){
+     assert.equal(body.data.id,id);assert.equal(body.data.revision,1);assert.equal(body.data.reviewHash,reviewHash);assert.equal(body.data.confirmed,true);assert.equal(queued,false);
+     queued=true;prospect={...prospect,revision:2,invitationRequested:true,outbound:{whatsapp_invitation:{source:'nbc_central_intro',status:'queued',requestedBy:uid,artworkId,body:caption,updatedAt:now}}};result={ok:true,queued:true,status:'queued'};
+    }
+    if(body.action==='ops_acquisition_nbc_wa_thread'){
+     assert.equal(body.data.id,id);assert(queued);
+     result={ok:true,id,title:prospect.name,province:prospect.province,status:'introduction_queued',assignedTo:uid,revision:1,canReply:false,windowExpiresAt:null,messages:[{id:'intro',direction:'outbound',kind:'introduction',body:caption,artworkId,templateName:'teyza_nbc_introduction_v1',actorUid:uid,at:now,status:'queued'}]};
+    }
+    if(!result)return false;await route.fulfill({json:result});return true;
+   }});
+   try{
+    await f.page.locator('[data-prospect-id="central_intro_test"]').getByRole('button',{name:'Open record',exact:true}).click();
+    const dialog=f.page.getByRole('dialog'),central=dialog.locator('section.ops-card').filter({has:dialog.getByRole('heading',{name:'Once-off Teyza introduction with image',exact:true})});
+    await central.getByLabel('Actual owner opt-in evidence for this Teyza marketing message').fill('Synthetic recorded owner consent');
+    assert.equal(await dialog.getByRole('button',{name:'Send once-off official introduction'}).count(),0);
+    await central.getByLabel('The owner explicitly agreed to one marketing image introduction from Teyza’s official WhatsApp number.').check();
+    await central.getByRole('button',{name:'Record introduction consent'}).click();
+    await central.getByRole('button',{name:'Review official image introduction'}).click();
+    await central.getByLabel('Approved central introduction text').waitFor();
+    assert.equal(await central.getByLabel('Approved central introduction text').inputValue(),caption);
+    assert.equal(await central.locator('img[src="/assets/admin-benefits/'+artworkId+'"]').count(),1);
+    assert.equal(f.calls.filter(x=>x.action==='ops_acquisition_nbc_wa_intro_send').length,0);
+    await central.getByRole('button',{name:'Send once-off official introduction'}).click();
+    assert.equal(f.calls.filter(x=>x.action==='ops_acquisition_nbc_wa_intro_send').length,0);
+    await central.getByLabel('I reviewed this recipient, approved image, template, consent and estimated charge. Queue one introduction only.').check();
+    await central.getByRole('button',{name:'Send once-off official introduction'}).click();
+    const history=dialog.locator('section.ops-card').filter({has:dialog.getByRole('heading',{name:'Official Teyza introduction history',exact:true})});
+    await history.getByText('Consultant: '+uid+' · Image: '+artworkId,{exact:true}).waitFor();
+    await history.getByRole('button',{name:'Open central WhatsApp conversation'}).click();
+    await f.page.getByText('Waiting for the owner to respond. No service-reply window is open.',{exact:true}).waitFor();
+    assert.equal(await f.page.getByRole('button',{name:'Send WhatsApp reply',exact:true}).count(),0);
+    assert.equal(f.calls.filter(x=>x.action==='ops_acquisition_nbc_wa_intro_send').length,1);
+    assert(!f.calls.some(x=>x.action==='ops_acquisition_manual_whatsapp'||x.action==='ops_acquisition_send'));
+    assert.deepEqual(f.errors,[]);
+   }finally{await f.context.close();}
+  });
+
   await check('Full Admin invites a National Business Development Consultant with acquisition-only role',async()=>{
     const f=await pageFor();
     await f.page.getByRole('button',{name:'Users & access',exact:true}).click();
