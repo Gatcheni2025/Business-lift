@@ -1,5 +1,5 @@
 'use strict';
-const D=require('./domain'),G=require('./acquisition-geography');
+const D=require('./domain'),G=require('./acquisition-geography'),Pilot=require('./nbc-pilot-access');
 const SENDER_CONTROL='teyzaNbcControl/manualSenders';
 const META_NUMBER='+27798261972',MAX_PILOT_SENDERS=4;
 const senderNumber=v=>typeof v==='string'&&/^\+27\d{9}$/.test(v)&&v!==META_NUMBER;
@@ -39,10 +39,12 @@ function manualSenderView(control,uid){
 }
 async function registrationStatus(db,uid){
  const read=async p=>{const s=await db.doc(p).get();return s.exists?s.data():null;};
- const [provision,profile,control]=await Promise.all([read('teyzaAdminProvisionedUsers/'+uid),read('teyzaNbcConsultants/'+uid),read(SENDER_CONTROL)]);
- if(provision?.ownerUid!==uid||provision.registrationOnly!==true||provision.requestedRole!=='acquisition_admin'||provision.invitationStatus==='provisioning_failed'||profile?.uid!==uid||profile.active!==true||!validProvinces(profile.provinces))D.fail(403,'Consultant registration requires full Admin review.');
+ const [state,control]=await Promise.all([Pilot.status(db,uid),read(SENDER_CONTROL)]);
+ const {provision,profile}=state;
+ if(!Pilot.validRegistration(uid,provision)||!Pilot.validProfile(uid,profile))D.fail(403,'Consultant registration requires full Admin review.');
  const sender=manualSenderView(control,uid);
- // This release never activates operational access or a sending account.
- return {onboardingOnly:true,provinces:profile.provinces,manualSender:sender?.sender||null,shared:sender?.shared===true,sendingEnabled:false};
+ // Operational access is a separate bounded server-owned allowlist. Sending
+ // still requires its independent controls; this status never activates it.
+ return {onboardingOnly:!state.enabled,provinces:profile.provinces,manualSender:sender?.sender||null,shared:sender?.shared===true,sendingEnabled:state.enabled&&sender?.active===true&&sender?.pilotEnabled===true};
 }
 module.exports={SENDER_CONTROL,validProvinces,parseManualSender,validateSenderSlot,senderAllocationPlan,manualSenderView,registrationStatus,onboarding,restricted};

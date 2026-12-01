@@ -5,7 +5,7 @@ const D=require('./domain'),P=require('./publication'),G=require('./acquisition-
 const {isDisplayed}=require('./shopper-ads');
 const onboarding=require('./onboarding'),fronts=require('./shop-front');
 const categories=['spaza','retail','food','salon','service','wholesale','manufacturer','other'];
-const queueKeys=['new_contact','ready_to_contact','permission_needed','field_visit','awaiting_response','registration_help','pending_approval','advertising_opportunity','seller_opportunity','follow_up_due','geography_review','history_review','message_review','blocked','contactable','contacted','responded','downloaded','registered','approved','paid_seller','active_advertiser','paying'];
+const queueKeys=['new_contact','ready_to_contact','permission_needed','field_visit','awaiting_response','registration_help','pending_approval','advertising_opportunity','seller_opportunity','follow_up_due','geography_review','history_review','message_review','blocked','contactable','contacted','responded','downloaded','registered','approved','paid_seller','active_advertiser','paying','support_open','advertising_interest','selling_interest'];
 const funnelKeys=['discovered','contactable','readyToContact','contacted','staffConfirmedContact','providerAccepted','responded','downloads','registered','awaitingApproval','approved','paidSellers','activeAdvertisers','activePaidCampaigns','payingBusinesses','sellingAccessNotPaid','advertisingInterest','sellingInterest'];
 const norm=v=>String(v||'').normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' ');
 const timestamp=(value,now)=>Number.isSafeInteger(value)&&value>0&&value<=now?value:null;
@@ -129,6 +129,7 @@ function classify(p,now){
   field_visit:open&&!hasContact(p)&&!registered&&!contacted&&!p.response&&!p.downloadConfirmedAt,
   awaiting_response:open&&contacted&&!p.response&&!registered&&!p.downloadConfirmedAt,
   registration_help:Boolean(open&&(!registered&&(p.downloadConfirmedAt||['interested','needs_help'].includes(p.response)||p.stage==='registration_started')||registered&&!approved&&!pending&&['pending','needs_changes'].includes(p.seller.status))),
+  support_open:Boolean(p.help&&p.help.state!=='resolved'),advertising_interest:open&&['advertising','both'].includes(interested),selling_interest:open&&['selling','both'].includes(interested),
   pending_approval:pending,advertising_opportunity:open&&approved&&!paidAd&&interested!=='not_now',
   seller_opportunity:open&&approved&&!paidSeller&&interested!=='not_now',
   follow_up_due:open&&due,geography_review:p.geographyNeedsReview===true,history_review:p.historyNeedsReview===true,

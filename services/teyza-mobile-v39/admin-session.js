@@ -10,7 +10,7 @@ const SUPPORT_AGENT_ACTIONS=new Set(['ops_whatsapp_support_inbox','ops_support_t
 const ACQUISITION_ACTIONS=new Set(['ops_acquisition_list','ops_acquisition_create','ops_acquisition_place_matches',
  'ops_acquisition_detail','ops_acquisition_event','ops_acquisition_link','ops_acquisition_send',
  'ops_acquisition_localities','ops_acquisition_locality_browse','ops_acquisition_command_page',
- 'ops_acquisition_manual_whatsapp','ops_map_shops','admin_area_suggest','admin_area_select']);
+ 'ops_acquisition_manual_whatsapp','ops_acquisition_nbc_day','ops_acquisition_nbc_work','ops_acquisition_nbc_reviewed','ops_acquisition_nbc_thread','ops_acquisition_nbc_reply','ops_acquisition_nbc_resolve','ops_acquisition_nbc_wa_list','ops_acquisition_nbc_wa_link','ops_acquisition_nbc_wa_thread','ops_acquisition_nbc_wa_reply','ops_acquisition_nbc_wa_intro_consent','ops_acquisition_nbc_wa_intro_preview','ops_acquisition_nbc_wa_intro_send','ops_map_shops','admin_area_suggest','admin_area_select']);
 const acquisitionAction=action=>ACQUISITION_ACTIONS.has(action);
 function workspaceScope(claims){
  if(claims?.teyzaNbcOnboarding===true)return claims.teyzaAcquisitionAdmin===true||claims.teyzaAdmin===true||claims.teyzaSupportAgent===true?null:'acquisition';

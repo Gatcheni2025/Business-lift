@@ -9,6 +9,24 @@ on:
 permissions:
   contents: read
 jobs:
+  province_pilot_reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate current MDB municipality code and province reference only
+        run: node tools/national-acquisition-validation/municipality-reference-probe.cjs national-validation/municipality-reference-audit.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: province-pilot-reference
+          path: national-validation/municipality-reference-audit.json
+          if-no-files-found: warn
   government_reference:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
