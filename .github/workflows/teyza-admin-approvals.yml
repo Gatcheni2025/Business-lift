@@ -12,6 +12,7 @@ on:
       - '.github/workflows/teyza-admin-approvals.yml'
   pull_request:
     paths:
+      - 'tools/seller-access/nbc-*'
       - 'web/teyza-admin/**'
       - 'tools/admin-release/**'
       - 'scripts/package_teyza_admin.py'
@@ -127,3 +128,24 @@ jobs:
           foreach ($required in @('TEYZA_SELLER_PAYSTACK_ENABLED','TEYZA_PAYSTACK_WEBHOOK_SIGNING_SECRET','functions:teyza-mobile:teyzaMobile','sellerPaystackNewCheckoutDisabled','paystackModernWebhookSignatureVerification')) {
             if (-not $source.Contains($required)) { throw ("Backend staged-deploy guard missing: " + $required) }
           }
+
+  nbc_registration_rules:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install isolated rules test dependencies
+        working-directory: tools/seller-access
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check exact transformation and isolated registration-role permissions
+        working-directory: tools/seller-access
+        run: |
+          node --test nbc-registration-rules.test.mjs
+          npx --no-install firebase emulators:exec --config firebase.emulator.json --only firestore --project demo-teyza-seller-access "node --test nbc-registration-rules.emulator.test.mjs"
