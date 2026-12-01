@@ -43,6 +43,7 @@ function introductionDraft(c,p,now){
 }
 function stopText(s){return /^\s*(?:STOP|UNSUBSCRIBE|OPT OUT)\s*$/i.test(s);}
 function usable(p){return p&&!p.sellerUid&&validPhone(p.phone)&&p.optedOut!==true&&!['closed','not_interested'].includes(p.stage)&&p.response!=='declined'&&p.permissions?.whatsapp?.granted===true;}
+function handoffAllowed(p){const consent=p?.centralHandoffConsent;return !p?.manualWhatsApp?.introduction?.sentAt||Boolean(consent?.granted===true&&validPhone(p.phone)&&consent.phoneHash===hash(p.phone)&&['interested','needs_help'].includes(p.response));}
 function activeWindow(t,now){return Number.isSafeInteger(t?.lastInboundAt)&&t.lastInboundAt<=now&&now-t.lastInboundAt<DAY;}
 function cleanReply(value){
  const body=D.text(value,'service reply',1000);
@@ -160,7 +161,7 @@ function createNbcWhatsAppInbox({db,clock=Date.now,getAuthUser=async()=>null,get
     const [c,p,t]=await Promise.all([read(CONTROL,tx),read(PROSPECTS+'/'+id,tx),read(threadPath(id),tx)]);
     if(!configured(c)||!c.prospectIds.includes(id)||!p||!await allowed(auth,c,p,tx))return null;
     const owner=await assigned(c,p,tx);
-    return {id,canHandoff:Boolean(owner&&usable(p)),canIntroduce:Boolean(!full(auth)&&owner===auth.uid&&!t&&usable(p)&&introConfigured(c,clock())&&introductionDraft(c,p,clock())&&!R.priorOutreach(p)&&!p.manualWhatsApp?.introduction?.sentAt),item:t&&t.prospectId===id&&t.phoneHash===phoneKey(p.phone||'')&&t.phoneNumberId===c.phoneNumberId?
+    return {id,canHandoff:Boolean(owner&&usable(p)&&handoffAllowed(p)&&p.manualIntroductionReservation?.status!=='reserved'),canIntroduce:Boolean(!full(auth)&&owner===auth.uid&&!t&&usable(p)&&introConfigured(c,clock())&&introductionDraft(c,p,clock())&&!R.priorOutreach(p)&&!p.manualWhatsApp?.introduction?.sentAt),item:t&&t.prospectId===id&&t.phoneHash===phoneKey(p.phone||'')&&t.phoneNumberId===c.phoneNumberId?
      {id,title:String(p.name||'Business').slice(0,120),province:G.projectedGeography(p).province,assignedTo:owner||null,status:t.optedOut?'opted_out':t.status,unread:t.unread||0,updatedAt:t.updatedAt,lastInboundAt:t.lastInboundAt}:null};
    },{readOnly:true})));
    const visible=rows.filter(Boolean);
@@ -208,7 +209,7 @@ function createNbcWhatsAppInbox({db,clock=Date.now,getAuthUser=async()=>null,get
    return db.runTransaction(async tx=>{
     const x=await context(auth,id,tx,false),{p,c,t,owner}=x;
     if(p.revision!==data.revision)D.fail(409,'Refresh this business first.');
-    if(!owner||!usable(p)||await suppressed(p,tx)||!await uniqueProspect(id,p,tx))D.fail(409,'A unique, consenting, unregistered business and an eligible NBC are required.');
+    if(!owner||!usable(p)||!handoffAllowed(p)||p.manualIntroductionReservation?.status==='reserved'||await suppressed(p,tx)||!await uniqueProspect(id,p,tx))D.fail(409,'A unique, consenting, unregistered business and an eligible NBC are required. For manual introductions, record actual owner interest and explicit permission for central assistance first.');
     const contact=await read(CONTACTS+'/'+phoneKey(p.phone),tx);
     if(contact&&contact.prospectId!==id)D.fail(409,'This phone already has a different conversation. Ask Admin to review.');
     if(t)D.fail(409,'This business already has a WhatsApp conversation. Open its inbox instead.');
@@ -263,7 +264,7 @@ function createNbcWhatsAppInbox({db,clock=Date.now,getAuthUser=async()=>null,get
    if(!validId(id)||!c.prospectIds.includes(id)||mapping&&mapping.prospectId!==id)return;
    const [p,t,invite,old]=await Promise.all([read(PROSPECTS+'/'+id,tx),read(threadPath(id),tx),key?read(INVITES+'/'+id,tx):null,read(msgPath(id,'in_'+hash(event.id)),tx)]);
    if(old||!p||p.phone!==event.from||p.sellerUid||t&&(t.prospectId!==id||t.phoneHash!==phoneHash||t.phoneNumberId!==numberId))return;
-   if(key&&(invite?.activeHash!==key||t))return;
+   if(key&&(invite?.activeHash!==key||t||!handoffAllowed(p)||p.manualIntroductionReservation?.status==='reserved'))return;
    if(!key&&(!mapping||!t))return;
    if(event.introButton&&mapping?.source!=='central_introduction')return;
    if(!await uniqueProspect(id,p,tx))return;
@@ -278,7 +279,7 @@ function createNbcWhatsAppInbox({db,clock=Date.now,getAuthUser=async()=>null,get
     optedOut:stop||t?.optedOut===true,status:stop?'opted_out':'open',unread:(t?.unread||0)+1,pendingJob:t?.pendingJob||null,replyReviewRequired:t?.replyReviewRequired===true,revision});
    if(!Number.isSafeInteger(p.revision))D.fail(409,'Business record requires review.');
    if(stop){
-    tx.update(doc(PROSPECTS+'/'+id),{optedOut:true,permissions:{},stage:'not_interested',nextFollowUpAt:null,updatedAt:now,lastActivityAt:now,lastActivityBy:'system_nbc_whatsapp',revision:p.revision+1});
+    tx.update(doc(PROSPECTS+'/'+id),{optedOut:true,permissions:{},centralHandoffConsent:null,stage:'not_interested',nextFollowUpAt:null,updatedAt:now,lastActivityAt:now,lastActivityBy:'system_nbc_whatsapp',revision:p.revision+1});
     for(const k of [p.phone?'phone:'+hash(p.phone):null,p.email?'email:'+hash(p.email):null].filter(Boolean))tx.set(doc('teyzaBusinessContactSuppression/'+k),{recordedAt:now,recordedBy:'system_nbc_whatsapp'});
    }else{
     tx.update(doc(PROSPECTS+'/'+id),{response:p.response||'needs_help',responseRecordedAt:now,updatedAt:now,lastActivityAt:now,lastActivityBy:'system_nbc_whatsapp',revision:p.revision+1});
