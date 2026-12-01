@@ -9,7 +9,7 @@ const titles={acquisition:'Business Acquisition Command Centre',map:'National sh
 export function createOperations({api,onError,getReviewSummary=()=>({loaded:false,count:0,hasMore:false})}){
  const root=document.getElementById('operationsPanel'),approvals=document.getElementById('approvalView');
  const navButtons=[...document.querySelectorAll('[data-admin-view]')];
- let acquisitionOnly=false;
+ let acquisitionOnly=false,onboardingAccount=false,onboardingOnly=false,registration=null;
  const permitted=v=>!acquisitionOnly||v==='acquisition';
  const enableNavigation=enabled=>{for(const item of navButtons){item.disabled=!enabled||!permitted(item.dataset.adminView);if(!permitted(item.dataset.adminView))item.hidden=true;}};
  let mandatePhotoUrl=null;
@@ -27,7 +27,7 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
  const fieldAdmin=createFieldAdmin({api:(action,data)=>request(action,data),onError,message});
  const acquisitionAdmin=createAcquisitionAdmin({api:(action,data)=>request(action,data),onError,message,canOpenSupport:()=>!acquisitionOnly,openSupport:name=>safely(async()=>{if(acquisitionOnly)return;supportSearch=name;supportFilter='all';supportSelectedId=null;supportMessages=[];supportGrowthContact=null;await navigate('support');})});
  const coverageMap=createAdminMap({api:(action,data)=>request(action,data),report:onError});
- function clear(){coverageMap.clear();acquisitionAdmin.clear();fieldAdmin.clear();clearMandatePhoto();clearMandateDialogs();generation++;ready=false;acquisitionOnly=false;view='map';sellers=[];next=null;selected=null;detail=null;archiveExpanded=false;sellerSnapshotLoaded=false;users=[];usersNext=null;userSelected=null;userDetail=null;tickets=[];finance=[];catalogueQueue=[];catalogueLimited=false;wholesaleAdQueue=[];wholesaleAdError=null;shopperAdQueue=[];shopperAdError=null;shopperAdPreview=null;closures=[];closuresNext=null;mandates=[];mandatesLoaded=false;mandatesLimited=false;mandateError=null;whatsappState=null;moreFinance=null;moreTickets=null;supportSelectedId=null;supportMessages=[];supportGrowthContact=null;supportSearch='';supportFilter='all';broadcastState=null;busy=false;enableNavigation(false);root.replaceChildren();}
+ function clear(){coverageMap.clear();acquisitionAdmin.clear();fieldAdmin.clear();clearMandatePhoto();clearMandateDialogs();generation++;ready=false;acquisitionOnly=false;onboardingAccount=false;onboardingOnly=false;registration=null;view='map';sellers=[];next=null;selected=null;detail=null;archiveExpanded=false;sellerSnapshotLoaded=false;users=[];usersNext=null;userSelected=null;userDetail=null;tickets=[];finance=[];catalogueQueue=[];catalogueLimited=false;wholesaleAdQueue=[];wholesaleAdError=null;shopperAdQueue=[];shopperAdError=null;shopperAdPreview=null;closures=[];closuresNext=null;mandates=[];mandatesLoaded=false;mandatesLimited=false;mandateError=null;whatsappState=null;moreFinance=null;moreTickets=null;supportSelectedId=null;supportMessages=[];supportGrowthContact=null;supportSearch='';supportFilter='all';broadcastState=null;busy=false;enableNavigation(false);root.replaceChildren();}
  async function request(action,data={}){const stamp=generation;const reply=await api(action,data);if(!ready||stamp!==generation)throw Object.assign(Error('Session changed.'),{stale:true});return reply;}
  async function safely(fn){if(!ready||busy)return;busy=true;try{await fn();}catch(e){if(!e.stale)onError(e);}finally{busy=false;}}
  function button(text,fn,kind='quiet'){const b=el('button',text,'button '+kind);b.type='button';b.onclick=()=>safely(fn);return b;}
@@ -66,7 +66,11 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
   if(view==='whatsapp')whatsappView();
   if(view==='broadcasts')broadcastView();
   if(view==='field')fieldAdmin.render(root);
-  if(view==='acquisition')acquisitionAdmin.render(root);
+  if(view==='acquisition'){
+    if(onboardingOnly){const c=card('Consultant registration complete','Your individual login is ready. Operational Business Acquisition is not yet enabled for your account.');
+     c.append(el('p','Allocated provinces: '+(registration?.provinces||[]).join(', ')),el('p',registration?.manualSender?'Company WhatsApp: '+registration.manualSender+(registration.shared?' · Shared company account':'')+' · Reserved / inactive':'Company WhatsApp: not allocated'),el('p','Awaiting operational pilot activation. No business records or outgoing messages are accessible in this release.','notice warning'));root.append(c);
+    }else acquisitionAdmin.render(root);
+  }
   if(view==='users')userManagement();
   if(view==='overview')overview();
   if(view==='products')productsView();
@@ -803,6 +807,7 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
     el('p',user.invitationStatus?
       'Invitation: '+user.invitationStatus:'Account invitation not created through admin.'));
   if(user.acquisitionAdmin){
+    if(user.nbcRegistrationOnly)view.append(el('p',user.nbcOperationalEnabled?'Operational pilot approved for this account.':'Registration complete / awaiting operational pilot approval.','notice '+(user.nbcOperationalEnabled?'success':'warning')));
     const team=el('form',undefined,'ops-form'),allocation=nbcProvinceFields(team,user.nbcAllocation?.provinces||[]);
     view.append(el('p',user.nbcAllocation?'Allocated: '+user.nbcAllocation.provinces.join(', ')+' · '+(user.nbcAllocation.active?'Active allocation':'Inactive allocation'):'Province not yet allocated. Allocate before inviting or reactivating this consultant.','footnote'));
     const active=check(team,'Activate provincial allocation','active');active.required=false;active.checked=user.nbcAllocation?.active??true;
@@ -816,7 +821,7 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
     view.append(el('p',current?'Company WhatsApp: '+current.sender+' · '+(current.shared?'Shared account · ':'')+(current.active?(current.pilotEnabled?'Authorised for pilot':'Authorised; pilot disabled'):'Reserved / inactive'):'Company WhatsApp: not allocated','footnote'));
     const senderForm=el('form',undefined,'ops-form'),sender=nbcSenderFields(senderForm,current);
     const activeSender=check(senderForm,'Activate authorised company sender','active');activeSender.required=false;activeSender.checked=current?.active===true;
-    if(!user.verified||user.disabled||!user.nbcAllocation?.active){activeSender.checked=false;activeSender.disabled=true;senderForm.append(el('p','Sender activation requires an active, email-verified consultant with an active provincial allocation. You can reserve the number while waiting.','notice warning'));}
+    if(!user.verified||user.disabled||!user.nbcAllocation?.active||user.nbcRegistrationOnly&&!user.nbcOperationalEnabled){activeSender.checked=false;activeSender.disabled=true;senderForm.append(el('p','Sender activation requires an active, email-verified consultant with an active provincial allocation and operational pilot approval. You can reserve the number while waiting.','notice warning'));}
     submit(senderForm,'Save company WhatsApp allocation',async()=>{
      const assignment=sender.value();if(!assignment)throw Error('Enter the company WhatsApp number.');
      await request('ops_acquisition_nbc_sender',{consultantUid:user.uid,...assignment,active:activeSender.checked});
@@ -1079,7 +1084,14 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
    if(view==='whatsapp'){whatsappState=await request('ops_whatsapp_status');show();return;}
    if(view==='broadcasts'){broadcastState=await request('ops_broadcast_list');show();return;}
    if(view==='field'){await fieldAdmin.refresh();show();return;}
-   if(view==='acquisition'){await acquisitionAdmin.refresh();show();return;}
+   if(view==='acquisition'){
+     if(onboardingAccount){
+       try{const r=await request('admin_session_status');if(!r.registration||typeof r.registration.onboardingOnly!=='boolean'||!Array.isArray(r.registration.provinces))throw Error('Consultant registration could not be verified.');registration=r.registration;onboardingOnly=registration.onboardingOnly;}
+       catch(e){onboardingOnly=true;registration=null;acquisitionAdmin.clear();throw e;}
+       if(onboardingOnly){acquisitionAdmin.clear();show();return;}
+     }
+     await acquisitionAdmin.refresh();show();return;
+   }
    if(view==='users'){
      const page=await request('ops_users');users=page.users;usersNext=page.next;
      if(userSelected)userDetail=await request('ops_user_detail',{userUid:userSelected});
@@ -1154,5 +1166,5 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
  },20000);
  for(const b of navButtons)b.onclick=()=>safely(()=>navigate(b.dataset.adminView));
  document.getElementById('backToBusinessAccounts').onclick=()=>safely(()=>navigate('sellers'));
- return {clear,setAcquisitionOnly(value){acquisitionOnly=value===true;if(acquisitionOnly)view='acquisition';enableNavigation(false);},currentView:()=>view,canPauseAcquisition:()=>ready&&view==='acquisition'&&!!root.querySelector('[data-acquisition]'),navigate,async load(){ready=true;const stamp=generation;try{await refresh();}catch(e){if(!e.stale){onError(e);if(ready)show();}}finally{if(ready&&generation===stamp)enableNavigation(true);}},hideSensitive(){coverageMap.clear();acquisitionAdmin.clear();fieldAdmin.hideSensitive();clearMandatePhoto();clearMandateDialogs();generation++;selected=null;detail=null;root.replaceChildren();},show};
+ return {clear,setAcquisitionOnly(value,pending=false){acquisitionOnly=value===true;onboardingAccount=acquisitionOnly&&pending===true;onboardingOnly=onboardingAccount;registration=null;if(acquisitionOnly)view='acquisition';enableNavigation(false);},currentView:()=>view,canPauseAcquisition:()=>ready&&view==='acquisition'&&!!root.querySelector('[data-acquisition]'),navigate,async load(){ready=true;const stamp=generation;try{await refresh();}catch(e){if(!e.stale){onError(e);if(ready)show();}}finally{if(ready&&generation===stamp)enableNavigation(true);}},hideSensitive(){coverageMap.clear();acquisitionAdmin.clear();fieldAdmin.hideSensitive();clearMandatePhoto();clearMandateDialogs();generation++;selected=null;detail=null;root.replaceChildren();},show};
 }

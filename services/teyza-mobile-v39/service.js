@@ -11,6 +11,7 @@ const onboarding=require('./onboarding');
 const operations=require('./operations');
 const broadcastModule=require('./notification-broadcasts');
 const adminUsers=require('./admin-users');
+const registration=require('./nbc-registration'),Pilot=require('./nbc-pilot-access');
 const mandate=require('./mandate');
 const wholesaleAdvertising=require('./wholesale-advertising');
 const shopperAds=require('./shopper-ads');
@@ -253,7 +254,7 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
     // Restricted staff credentials cannot dispatch any other workspace or
     // non-acquisition service action, even if the client forges a menu request.
     // Account-deletion self-service remains available to the account owner.
-    if(auth.teyzaAcquisitionAdmin===true){
+    if(auth.teyzaNbcOnboarding===true||auth.teyzaAcquisitionAdmin===true){
       if(workspaceScope(auth)!=='acquisition')D.fail(403,'Conflicting administrator roles. Contact the project owner.');
       if(action==='admin_access')return {admin:false};
       if(!acquisitionAction(action)&&!['admin_session_status','account_deletion_request','account_deletion_status','account_apple_revoke'].includes(action))
@@ -270,7 +271,12 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
       // window, action allowlist and active WhatsApp-thread restriction.
     }else if(protectedAdminAction(action)||adminSession!==undefined||action==='admin_session_status'){
       auth=await adminSessions.validate(auth,adminSession);
-      if(action==='admin_session_status')return {active:true,...(workspaceScope(auth)==='acquisition'?{scope:'acquisition'}: {})};
+      if(action==='admin_session_status')return {active:true,...(workspaceScope(auth)==='acquisition'?{scope:'acquisition'}:{}),...(Pilot.onboarding(auth)?{registration:await registration.registrationStatus(db,uid)}:{})};
+      if(Pilot.onboarding(auth)&&acquisitionAction(action)){
+        const current=await Pilot.status(db,uid);
+        if(!current.enabled)D.fail(403,'Consultant onboarding only. Operational Business Acquisition is not enabled yet.');
+        auth=Pilot.adapt(auth,current.enabled);
+      }
     }
     // Account deletion must be available regardless of an unverified email or
     // shop approval. Pending-closure users cannot create more data or orders.

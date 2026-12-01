@@ -43,9 +43,9 @@ function fixture({sendFails=false,claimsFail=false,allocationFails=false}={}){
     const user={uid:'created'+(++counter),...values,providerData:[]};
     delete user.password;users.set(user.uid,user);return user;
   },
-  setAuthClaims:async(uid,claims)=>{if(claimsFail)throw Error('Synthetic claim failure');const old=users.get(uid);assert(old.disabled===true);assert.deepEqual(claims,{teyzaAcquisitionAdmin:true});users.set(uid,{...old,customClaims:claims});},
+  setAuthClaims:async(uid,claims)=>{if(claimsFail)throw Error('Synthetic claim failure');const old=users.get(uid);assert(old.disabled===true);assert.deepEqual(claims,{teyzaNbcOnboarding:true});users.set(uid,{...old,customClaims:claims});},
   updateAuthUser:async(uid,fields)=>{const old=users.get(uid);
-    assert(old);if(fields.disabled===false&&old.customClaims?.teyzaAcquisitionAdmin===true){assert(db.rows.get('teyzaNbcConsultants/'+uid)?.active===true,'Save allocation before enabling consultant credentials');}const updated={...old,...fields};users.set(uid,updated);return updated;},
+    assert(old);if(fields.disabled===false&&old.customClaims?.teyzaNbcOnboarding===true){assert(db.rows.get('teyzaNbcConsultants/'+uid)?.active===true,'Save allocation before enabling consultant credentials');}const updated={...old,...fields};users.set(uid,updated);return updated;},
   revokeAuthTokens:async uid=>revoked.push(uid),
   sendPasswordResetEmail:async email=>{
     if(sendFails)throw Error('Firebase mail unavailable');
@@ -159,7 +159,7 @@ test('Full Admin can invite only a NEW restricted acquisition administrator, nev
  await reject(service.execute(regular,'ops_user_create',data),403);
  await reject(service.execute(admin,'ops_user_create',{...data,requestedRole:'admin'}),422);
  const r=await service.execute(admin,'ops_user_create',data),u=users.get(r.user.uid);
- assert.deepEqual(u.customClaims,{teyzaAcquisitionAdmin:true});assert.equal(u.disabled,false);
+ assert.deepEqual(u.customClaims,{teyzaNbcOnboarding:true});assert.equal(u.disabled,false);
  assert.equal(u.emailVerified,false);assert.equal(r.user.admin,false);assert.equal(r.user.acquisitionAdmin,true);
  assert.equal(db.rows.get('teyzaAdminProvisionedUsers/'+u.uid).requestedRole,'acquisition_admin');
  assert.equal(db.rows.get('teyzaAdminProvisionedUsers/'+u.uid).requiresNbcAllocation,true);
@@ -214,7 +214,7 @@ test('Missing allocation prevents password reset and reactivation for existing c
 });
 
 test('New NBC registration atomically reserves a shared sender but cannot enable sending before verification',async()=>{
- const {service,users,sent,db}=fixture(),N=require('./nbc-management');
+ const {service,users,sent,db}=fixture(),N=require('./nbc-registration');
  const base={displayName:'Synthetic Consultant',requestedRole:'acquisition_admin',provinces:['KwaZulu-Natal'],confirmed:true};
  const sender={sender:'0700000001',note:'Synthetic company ownership and device authorisation',confirmed:true,shareConfirmed:false};
  for(const invalid of [{...sender,sender:'0798261972'},{...sender,confirmed:false},{...sender,note:''},{...sender,shareConfirmed:'yes'}]){
@@ -235,12 +235,12 @@ test('New NBC registration atomically reserves a shared sender but cannot enable
  const directory=db.rows.get(N.SENDER_CONTROL);
  assert.equal(directory.entries.length,2);assert(directory.entries.every(e=>e.shared===true&&e.active===false));
  assert.equal((await service.execute(admin,'ops_user_detail',{userUid:first.user.uid})).user.nbcManualSender.shared,true);
- const nbc=N.createNbc({db,clock:()=>now,getAuthUser:async uid=>users.get(uid)});
- await reject(nbc.execute(admin,'ops_acquisition_nbc_sender',{consultantUid:first.user.uid,...sender,shareConfirmed:true,active:true}),409);
+ await service.execute(admin,'ops_user_reserve_sender',{userUid:first.user.uid,...sender,shareConfirmed:true,active:true});
+ assert(db.rows.get(N.SENDER_CONTROL).entries.every(e=>e.active===false));
  assert.deepEqual(sent,['first-nbc@example.test','second-nbc@example.test']);
 });
 test('Failed atomic province/sender reservation leaves the new consultant disabled and sends no invitation',async()=>{
- const {service,users,sent,db}=fixture({allocationFails:true}),N=require('./nbc-management');
+ const {service,users,sent,db}=fixture({allocationFails:true}),N=require('./nbc-registration');
  await reject(service.execute(admin,'ops_user_create',{email:'failed-sender@example.test',displayName:'Synthetic failure',requestedRole:'acquisition_admin',provinces:['Gauteng'],confirmed:true,manualSender:{sender:'0700000001',note:'Synthetic company account review',confirmed:true}}),503);
  const user=[...users.values()].find(u=>u.email==='failed-sender@example.test');
  assert.equal(user.disabled,true);assert.equal(db.rows.get(N.SENDER_CONTROL),undefined);assert.equal(db.rows.get('teyzaNbcConsultants/'+user.uid),undefined);assert.deepEqual(sent,[]);

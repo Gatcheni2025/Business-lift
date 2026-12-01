@@ -14,7 +14,8 @@ const validId=s=>typeof s==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(s);
 const validPhone=s=>typeof s==='string'&&/^\+27\d{9}$/.test(s)&&s!=='+'+NUMBER;
 const validProviderId=s=>typeof s==='string'&&/^wamid[.][A-Za-z0-9_.:=+/-]{1,500}$/.test(s);
 const validNumberId=s=>typeof s==='string'&&/^\d{5,25}$/.test(s);
-const full=a=>a.teyzaAdmin===true&&a.teyzaAcquisitionAdmin!==true&&a.teyzaSupportAgent!==true;
+const Pilot=require('./nbc-pilot-access');
+const full=a=>a.teyzaAdmin===true&&a.teyzaAcquisitionAdmin!==true&&a.teyzaSupportAgent!==true&&a.teyzaNbcOnboarding!==true;
 const validArray=(a,max)=>Array.isArray(a)&&a.length>=1&&a.length<=max&&new Set(a).size===a.length&&a.every(validId);
 function configured(c){
  return c?.enabled===true&&c.centralNumber===NUMBER&&validNumberId(c.phoneNumberId)&&Number.isSafeInteger(c.enabledAt)&&c.enabledAt>0&&validArray(c.prospectIds,20)&&validArray(c.consultantUids,10);
@@ -87,7 +88,7 @@ function createNbcWhatsAppInbox({db,clock=Date.now,getAuthUser=async()=>null,get
   if(!validId(uid)||!c.consultantUids.includes(uid))return null;
   const [profile,user]=await Promise.all([read('teyzaNbcConsultants/'+uid,tx),actorUser(uid)]);
   if(profile?.uid!==uid||profile.active!==true||!N.validProvinces(profile.provinces)||!profile.provinces.includes(G.projectedGeography(p).province)||
-     user?.uid!==uid||user.disabled===true||user.emailVerified!==true||user.customClaims?.teyzaAcquisitionAdmin!==true||user.customClaims?.teyzaAdmin===true||user.customClaims?.teyzaSupportAgent===true)return null;
+     user?.uid!==uid||!await Pilot.staffEligible(db,user,profile,tx))return null;
   return uid;
  }
  async function allowed(auth,c,p,tx){
@@ -305,7 +306,7 @@ function createNbcWhatsAppInbox({db,clock=Date.now,getAuthUser=async()=>null,get
    const [c,p,t,m,user]=await Promise.all([read(CONTROL,tx),read(PROSPECTS+'/'+id,tx),read(threadRef.path,tx),read(messageRef.path,tx),actorUser(j.actorUid)]);
    const owner=configured(c)&&p?await assigned(c,p,tx):null,claims=user?.customClaims||{};
    const authorized=user?.uid===j.actorUid&&user.disabled!==true&&user.emailVerified===true&&
-    (j.actorRole==='admin'?claims.teyzaAdmin===true&&claims.teyzaAcquisitionAdmin!==true&&claims.teyzaSupportAgent!==true:j.actorRole==='acquisition'&&owner===j.actorUid);
+    (j.actorRole==='admin'?claims.teyzaAdmin===true&&claims.teyzaAcquisitionAdmin!==true&&claims.teyzaSupportAgent!==true&&claims.teyzaNbcOnboarding!==true:j.actorRole==='acquisition'&&owner===j.actorUid);
    const token=getToken(),numberId=getPhoneNumberId(),version=getApiVersion(),now=clock();
    const intro=j.kind==='introduction';
    const draft=intro&&p?introductionDraft(c,p,now):null;

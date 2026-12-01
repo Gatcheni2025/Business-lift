@@ -1,5 +1,5 @@
 'use strict';
-const crypto=require('node:crypto'),D=require('./domain'),G=require('./acquisition-geography');
+const crypto=require('node:crypto'),D=require('./domain'),G=require('./acquisition-geography'),Pilot=require('./nbc-pilot-access');
 const ROOT='teyzaNbcConsultants',CONTROL='teyzaNbcControl/scope',SENDER_CONTROL='teyzaNbcControl/manualSenders';
 const META_NUMBER='+27798261972',MAX_PILOT_SENDERS=4;
 const senderNumber=v=>typeof v==='string'&&/^\+27\d{9}$/.test(v)&&v!==META_NUMBER;
@@ -7,7 +7,7 @@ const actions=['ops_acquisition_nbc_team','ops_acquisition_nbc_sender','ops_acqu
 const metrics=['whatsappStaff','whatsappIntroductions','whatsappAccepted','whatsappCentralIntroductions','emailStaff','emailAccepted','responsesRecorded','manualResponses','centralHandoffOptIns','downloadsConfirmed','registrationsLinked','helpRequested','helpReplied','helpResolved','advertisingInterest','sellingInterest','enquiriesAllocated','whatsappInbound'];
 const day=ms=>new Date(ms+7200000).toISOString().slice(0,10);
 const validProvinces=p=>Array.isArray(p)&&p.length>=1&&p.length<=9&&new Set(p).size===p.length&&p.every(x=>G.provinces.includes(x));
-const staff=u=>u?.customClaims?.teyzaAcquisitionAdmin===true&&u.customClaims.teyzaAdmin!==true&&u.customClaims.teyzaSupportAgent!==true;
+const staff=u=>Pilot.restricted(u?.customClaims);
 function metricFor(type,d={}){
  if(type==='manual_whatsapp_sent')return ['whatsappStaff',...(d.purpose==='introduction'&&d.format==='image_caption'&&d.imageConfirmed===true&&d.evidenceStatus==='staff_confirmed_unverified_delivery'?['whatsappIntroductions']:[])];
  if(type==='manual_whatsapp_response')return ['responsesRecorded','manualResponses',...(d.newOptIn===true?['centralHandoffOptIns']:[])];
@@ -62,7 +62,7 @@ function manualSenderView(control,uid){
 
 function createNbc({db,clock=Date.now,getAuthUser=async()=>null}){
  const doc=p=>db.doc(p),read=async(p,tx)=>{const s=await(tx?tx.get(doc(p)):doc(p).get());return s.exists?s.data():null;};
- function full(auth){if(auth.teyzaAdmin!==true||auth.teyzaAcquisitionAdmin===true)D.fail(403,'Full Admin manages consultant allocations.');}
+ function full(auth){if(auth.teyzaAdmin!==true||auth.teyzaAcquisitionAdmin===true||auth.teyzaNbcOnboarding===true)D.fail(403,'Full Admin manages consultant allocations.');}
  async function checkManualSender(auth,sender,tx){
   const control=await read(SENDER_CONTROL,tx),entries=senderEntries(control);
   const entry=entries.find(e=>e.sender===sender&&e.uid===auth.uid);
@@ -73,8 +73,10 @@ function createNbc({db,clock=Date.now,getAuthUser=async()=>null}){
  }
 
  async function scope(auth,tx=null){
+  if(auth?.teyzaNbcOnboarding===true)D.fail(403,'Consultant must use a verified operational workspace.');
   if(auth?.teyzaAcquisitionAdmin!==true)return null;
   const uid=D.id(auth.uid),[row,control]=await Promise.all([read(ROOT+'/'+uid,tx),read(CONTROL,tx)]);
+  if(Pilot.adapted(auth)){const provision=await read(Pilot.PROVISION+'/'+uid,tx);if(!Pilot.approved(uid,row,provision,control))D.fail(403,'Operational NBC access is not enabled.');}
   if(!row){const provision=await read('teyzaAdminProvisionedUsers/'+uid,tx);if(control?.enforce===true||provision?.requiresNbcAllocation===true)D.fail(403,'Ask Admin to allocate your province before using Business Acquisition.');return null;}
   if(row.uid!==uid||row.active!==true||!validProvinces(row.provinces))D.fail(403,'Your consultant allocation is inactive or invalid.');
   const senderControl=await read(SENDER_CONTROL,tx),entry=senderEntries(senderControl).find(e=>e.uid===uid);
@@ -109,7 +111,8 @@ function createNbc({db,clock=Date.now,getAuthUser=async()=>null}){
    return {consultants:await Promise.all(rows.map(async s=>{
     const p=s.data(),u=await getAuthUser(s.id).catch(e=>{if(e.code==='auth/user-not-found')return null;throw e;});
     const entry=entries.find(e=>e.uid===s.id);
-    return {uid:s.id,displayName:p.displayName,provinces:p.provinces,active:p.active===true&&staff(u)&&!u.disabled,verified:u?.emailVerified===true,...(entry?{manualSender:entry.sender,manualSenderActive:entry.active,manualSenderEnabled:entry.active&&senderControl?.enabled===true,manualSenderShared:entry.shared===true}:{})};
+    const operational=await Pilot.staffEligible(db,u,p);
+    return {uid:s.id,displayName:p.displayName,provinces:p.provinces,active:p.active===true&&staff(u)&&!u.disabled,verified:u?.emailVerified===true,operational,...(entry?{manualSender:entry.sender,manualSenderActive:entry.active,manualSenderEnabled:entry.active&&senderControl?.enabled===true,manualSenderShared:entry.shared===true}:{})};
    }))};
   }
   if(action==='ops_acquisition_nbc_sender'){
@@ -120,6 +123,7 @@ function createNbc({db,clock=Date.now,getAuthUser=async()=>null}){
    return db.runTransaction(async tx=>{
     const [profile,old]=await Promise.all([read(ROOT+'/'+target,tx),read(SENDER_CONTROL,tx)]);
     if(profile?.uid!==target||(data.active&&(!profile.active||!validProvinces(profile.provinces))))D.fail(409,'Allocate this consultant to a province first.');
+    if(data.active&&Pilot.onboarding(u.customClaims)&&!await Pilot.staffEligible(db,u,profile,tx))D.fail(409,'This consultant is not approved for the operational pilot.');
     const plan=senderAllocationPlan(old,target,assignment,data.active,uid,clock());
     tx.set(doc(SENDER_CONTROL),plan.control);
     tx.set(doc('teyzaNbcAllocationAudit/'+crypto.randomUUID()),plan.audit);
@@ -149,6 +153,7 @@ function createNbc({db,clock=Date.now,getAuthUser=async()=>null}){
     const old=p.data(),profile=c.data();
     if(old.revision!==data.revision)D.fail(409,'Refresh this business before allocating it.');
     if(profile?.uid!==target||profile.active!==true||!validProvinces(profile.provinces)||!profile.provinces.includes(G.projectedGeography(old).province))D.fail(409,'Consultant is not allocated to this province.');
+    if(Pilot.onboarding(u.customClaims)&&!await Pilot.staffEligible(db,u,profile,tx))D.fail(409,'This consultant is not approved for the operational pilot.');
     if(old.manualIntroductionReservation?.status==='reserved')D.fail(409,'Resolve the reserved manual introduction with full Admin before transferring this business.');
     if(Object.values(old.outbound||{}).some(m=>['queued','sending'].includes(m?.status)))D.fail(409,'Resolve queued or sending messages before transferring this business.');
     if(old.assignedTo===target)return {assigned:true,unchanged:true};

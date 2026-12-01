@@ -1563,3 +1563,35 @@ test('Broadcast service is disabled by default, full Admin only, deduplicated, a
  assert.equal(status.status,'queued_complete');assert.equal(sends.length,1);
  assert.equal(sends[0].notification.title,'Teyza announcement');
 });
+
+test('Registration-only consultant sees own province and reserved sender but cannot access operational data',async()=>{
+ const uid='registrationSynthetic',actor={uid,email_verified:true,teyzaNbcOnboarding:true,auth_time:1000,firebase:{sign_in_provider:'password'}};
+ let claims={teyzaNbcOnboarding:true},enabled=true;
+ const {service,db}=fixture({
+  ['teyzaAdminProvisionedUsers/'+uid]:{ownerUid:uid,requestedRole:'acquisition_admin',registrationOnly:true,requiresNbcAllocation:true,invitationStatus:'sent'},
+  ['teyzaNbcConsultants/'+uid]:{uid,active:true,provinces:['Gauteng']},
+  'teyzaNbcControl/manualSenders':{enabled:true,entries:[{uid,sender:'+27700000001',active:false,shared:true},{uid:'another',sender:'+27700000001',active:true,shared:true}]}
+ },{rawAdminFixture:true,getAuthUser:async id=>({uid:id,disabled:!enabled,emailVerified:true,customClaims:claims})});
+ await rejects(service.execute({...actor,email_verified:false},'admin_session_start'),403);
+ const {sessionToken,scope}=await service.execute(actor,'admin_session_start');assert.equal(scope,'acquisition');
+ const expected={active:true,scope:'acquisition',registration:{onboardingOnly:true,provinces:['Gauteng'],manualSender:'+27700000001',shared:true,sendingEnabled:false}};
+ assert.deepEqual(await service.execute(actor,'admin_session_status',{uid:'another'},sessionToken),expected);
+ await rejects(service.execute(actor,'admin_session_status',{},'f'.repeat(64)),401);
+ for(const action of ['ops_acquisition_list','ops_acquisition_command_page','ops_acquisition_detail','ops_acquisition_create','ops_acquisition_event','ops_acquisition_send','ops_acquisition_manual_whatsapp','ops_map_shops','admin_area_suggest','ops_users','ops_user_create','ops_user_reserve_sender','ops_seller_detail','ops_payment','seller_register','shopper_profile_save','agent_admin_profiles','ops_support_list']){
+  await rejects(service.execute(actor,action,{id:'another'},sessionToken),403);
+ }
+ assert.deepEqual(await service.execute(actor,'admin_access'),{admin:false});
+ await rejects(service.execute({...actor,teyzaAdmin:true},'ops_users',{},sessionToken),403);
+ db.records.set('teyzaNbcControl/scope',{enforce:true,operationalPilot:{enabled:true,consultantUids:[uid]}});
+ const ready=await service.execute(actor,'admin_session_status',{},sessionToken);assert.equal(ready.registration.onboardingOnly,false);assert.equal(ready.registration.sendingEnabled,false);
+ const list=await service.execute(actor,'ops_acquisition_list',{},sessionToken);assert.equal(list.scope.uid,uid);assert.deepEqual(list.scope.provinces,['Gauteng']);
+ await rejects(service.execute(actor,'ops_acquisition_locality_browse',{province:'KwaZulu-Natal'},sessionToken),403);
+ await rejects(service.execute(actor,'ops_users',{},sessionToken),403);
+ db.records.set('teyzaNbcControl/scope',{enforce:true,operationalPilot:{enabled:false,consultantUids:[uid]}});
+ await rejects(service.execute(actor,'ops_acquisition_list',{},sessionToken),403);
+ assert.equal((await service.execute(actor,'admin_session_status',{},sessionToken)).registration.onboardingOnly,true);
+ claims={teyzaAcquisitionAdmin:true};await rejects(service.execute(actor,'admin_session_status',{},sessionToken),403);
+ claims={teyzaNbcOnboarding:true};db.records.delete('teyzaNbcConsultants/'+uid);
+ await rejects(service.execute(actor,'admin_session_status',{},sessionToken),403);
+ enabled=false;await rejects(service.execute(actor,'admin_session_status',{},sessionToken),403);
+});

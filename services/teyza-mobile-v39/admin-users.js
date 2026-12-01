@@ -2,14 +2,15 @@
 const crypto=require('node:crypto');
 const D=require('./domain');
 const P=require('./publication');
-const {validProvinces,parseManualSender,validateSenderSlot,senderAllocationPlan,manualSenderView,SENDER_CONTROL}=require('./nbc-management');
+const N=require('./nbc-registration'),Pilot=require('./nbc-pilot-access');
+const {validProvinces,parseManualSender,validateSenderSlot,senderAllocationPlan,manualSenderView,SENDER_CONTROL}=N;
 const {recentAdmin}=require('./seller-experience');
 
 // Only privileged server-side Firebase Admin SDK functions are used. Never
 // accept role claims, passwords, or email verification status from the client.
 const actions=new Set([
  'ops_users','ops_user_detail','ops_user_create',
- 'ops_user_invite','ops_user_set_disabled',
+ 'ops_user_invite','ops_user_set_disabled','ops_user_reserve_sender',
 ]);
 function clean(user,registration=null,allocation=null,sender=null){
  return {
@@ -17,12 +18,13 @@ function clean(user,registration=null,allocation=null,sender=null){
   phone:user.phoneNumber||'',disabled:user.disabled===true,
   verified:user.emailVerified===true,
   admin:user.customClaims?.teyzaAdmin===true,
-  acquisitionAdmin:user.customClaims?.teyzaAcquisitionAdmin===true&&user.customClaims?.teyzaAdmin!==true&&user.customClaims?.teyzaSupportAgent!==true,
+  acquisitionAdmin:N.restricted(user.customClaims),
+  nbcRegistrationOnly:N.onboarding(user.customClaims),
   providers:(user.providerData||[]).map(p=>p.providerId).filter(Boolean),
   createdAt:user.metadata?.creationTime||'',
   registeredRole:registration?.requestedRole||null,
   invitationStatus:registration?.invitationStatus||null,
-  ...(user.customClaims?.teyzaAcquisitionAdmin===true?{nbcAllocation:allocation?.uid===user.uid&&validProvinces(allocation.provinces)?{provinces:allocation.provinces,active:allocation.active===true}:null,nbcManualSender:sender}:{}),
+  ...(N.restricted(user.customClaims)?{nbcAllocation:allocation?.uid===user.uid&&validProvinces(allocation.provinces)?{provinces:allocation.provinces,active:allocation.active===true}:null,nbcManualSender:sender}:{}),
  };
 }
 function email(value){
@@ -35,14 +37,15 @@ function createAdminUsers({db,clock=Date.now,rate,
   listAuthUsers,getAuthUser,getAuthUserByEmail,createAuthUser,
   updateAuthUser,setAuthClaims,revokeAuthTokens,sendPasswordResetEmail}){
  const doc=path=>db.doc(path);
- const allocationFor=async user=>{if(user.customClaims?.teyzaAcquisitionAdmin!==true)return null;const row=await doc('teyzaNbcConsultants/'+D.id(user.uid)).get();return row.exists?row.data():null;};
+ const allocationFor=async user=>{if(!N.restricted(user.customClaims))return null;const row=await doc('teyzaNbcConsultants/'+D.id(user.uid)).get();return row.exists?row.data():null;};
  async function requireAllocation(user){
   const allocation=await allocationFor(user);
   if(allocation?.uid!==user.uid||allocation.active!==true||!validProvinces(allocation.provinces))D.fail(409,'Allocate and activate a valid province for this consultant first.');
   return allocation;
  }
+ const operationalFor=async user=>N.onboarding(user.customClaims)&&!user.disabled&&user.emailVerified===true&&(await Pilot.status(db,user.uid)).enabled;
  const senderDirectory=async()=>{const row=await doc(SENDER_CONTROL).get();return row.exists?row.data():null;};
- const senderFor=async user=>user.customClaims?.teyzaAcquisitionAdmin===true&&user.customClaims?.teyzaAdmin!==true&&user.customClaims?.teyzaSupportAgent!==true?manualSenderView(await senderDirectory(),user.uid):null;
+ const senderFor=async user=>N.restricted(user.customClaims)?manualSenderView(await senderDirectory(),user.uid):null;
  const requireSupport=fn=>{if(typeof fn!=='function')D.fail(503,'Firebase user administration is not configured.');return fn;};
  async function log(actor,action,target,details={}){
   await doc('teyzaAdminUserAudit/'+crypto.randomUUID()).set({
@@ -58,7 +61,7 @@ function createAdminUsers({db,clock=Date.now,rate,
    const page=await requireSupport(listAuthUsers)(30,pageToken);
    const rows=await Promise.all((page.users||[]).map(async user=>{
      const record=await doc('teyzaAdminProvisionedUsers/'+user.uid).get();
-     return clean(user,record.exists?record.data():null,await allocationFor(user),await senderFor(user));
+     return {...clean(user,record.exists?record.data():null,await allocationFor(user),await senderFor(user)),...(N.onboarding(user.customClaims)?{nbcOperationalEnabled:await operationalFor(user)}:{})};
    }));
    return {users:rows,next:page.pageToken||null};
   }
@@ -77,7 +80,7 @@ function createAdminUsers({db,clock=Date.now,rate,
    const bill=billing.exists?billing.data():null;
    const publication=account?P.state(target,account,onboarding.exists?onboarding.data():{},
      selfie,shop.exists?shop.data():null,bill,clock()):null;
-   return {user:clean(user,provision.exists?provision.data():null,await allocationFor(user),await senderFor(user)),
+   return {user:{...clean(user,provision.exists?provision.data():null,await allocationFor(user),await senderFor(user)),...(N.onboarding(user.customClaims)?{nbcOperationalEnabled:await operationalFor(user)}:{})},
      seller:account?{
        shopName:account.shopName||'',
        category:account.category||'',
@@ -126,7 +129,7 @@ function createAdminUsers({db,clock=Date.now,rate,
    const ref=doc('teyzaAdminProvisionedUsers/'+user.uid);
    await ref.set({ownerUid:user.uid,email:address,displayName,
      requestedRole,invitedBy:uid,createdAt:clock(),
-     invitationStatus:'pending',...(restricted?{requiresNbcAllocation:true}: {})});
+     invitationStatus:'pending',...(restricted?{requiresNbcAllocation:true,registrationOnly:true}: {})});
    await log(actor,action,user.uid,{requestedRole,...(restricted?{provinces:data.provinces}: {})});
    let allocation=null,sender=null;
    if(restricted){
@@ -134,7 +137,7 @@ function createAdminUsers({db,clock=Date.now,rate,
     // claims, elevate existing users, or enable the account before the scope
     // has been installed. A failure leaves no unscoped administrator session.
     try{
-     await requireSupport(setAuthClaims)(user.uid,{teyzaAcquisitionAdmin:true});
+     await requireSupport(setAuthClaims)(user.uid,{teyzaNbcOnboarding:true});
      const at=clock();
      allocation={uid:user.uid,displayName,provinces:[...data.provinces],active:true,updatedAt:at,updatedBy:uid};
      // Save the same server-owned allocation consumed by Business Acquisition
@@ -157,7 +160,7 @@ function createAdminUsers({db,clock=Date.now,rate,
       await doc('teyzaNbcAllocationAudit/'+crypto.randomUUID()).set(audit);
      }
      user=await requireSupport(updateAuthUser)(user.uid,{disabled:false});
-     if(user.customClaims?.teyzaAcquisitionAdmin!==true||user.customClaims?.teyzaAdmin===true||user.customClaims?.teyzaSupportAgent===true)
+     if(!N.onboarding(user.customClaims))
       throw Error('Unexpected restricted account claims.');
     }catch(_){
      await requireSupport(updateAuthUser)(user.uid,{disabled:true}).catch(()=>{});
@@ -177,6 +180,20 @@ function createAdminUsers({db,clock=Date.now,rate,
    return {created:true,user:clean(user,{requestedRole,invitationStatus:inviteSent?'sent':'failed'},allocation,sender),
      inviteSent};
   }
+  if(action==='ops_user_reserve_sender'){
+   const target=D.id(data.userUid),assignment=parseManualSender(data),user=await requireSupport(getAuthUser)(target);
+   if(!N.onboarding(user?.customClaims)||user.disabled)D.fail(409,'Choose an active registration-only consultant.');
+   await requireAllocation(user);
+   return db.runTransaction(async tx=>{
+    const controlRef=doc(SENDER_CONTROL),profileRef=doc('teyzaNbcConsultants/'+target),provisionRef=doc('teyzaAdminProvisionedUsers/'+target);
+    const [old,p,r]=await Promise.all([tx.get(controlRef),tx.get(profileRef),tx.get(provisionRef)]);
+    const profile=p.data(),provision=r.data();
+    if(profile?.uid!==target||profile.active!==true||!validProvinces(profile.provinces)||provision?.ownerUid!==target||provision.registrationOnly!==true||provision.invitationStatus==='provisioning_failed')D.fail(409,'Consultant registration is incomplete.');
+    const plan=senderAllocationPlan(old.exists?old.data():null,target,assignment,false,uid,clock());
+    tx.set(controlRef,plan.control);tx.set(doc('teyzaNbcAllocationAudit/'+crypto.randomUUID()),{...plan.audit,source:'registration_only'});
+    return {saved:true,nbcManualSender:manualSenderView(plan.control,target)};
+   });
+  }
   if(action==='ops_user_invite'){
    const target=D.id(data.userUid);
    if(target===uid)D.fail(403,'Do not send a password setup link to yourself from the admin desk.');
@@ -184,8 +201,8 @@ function createAdminUsers({db,clock=Date.now,rate,
    if(user.customClaims?.teyzaAdmin===true)D.fail(403,'Administrator accounts are managed by the project owner.');
    if(!user.email)D.fail(409,'This account has no email address.');
    const provision=await doc('teyzaAdminProvisionedUsers/'+target).get();
-   if(provision.data()?.requestedRole==='acquisition_admin'&&(!user.customClaims?.teyzaAcquisitionAdmin||user.disabled===true))D.fail(409,'Restricted account setup or activation is incomplete. Review before sending.');
-   if(user.customClaims?.teyzaAcquisitionAdmin===true)await requireAllocation(user);
+   if(provision.data()?.requestedRole==='acquisition_admin'&&(!N.restricted(user.customClaims)||user.disabled===true||provision.data()?.invitationStatus==='provisioning_failed'))D.fail(409,'Restricted account setup or activation is incomplete. Review before sending.');
+   if(N.onboarding(user.customClaims))await requireAllocation(user);
    await rate(uid,'admin-user-invite',10,86400000);
    await requireSupport(sendPasswordResetEmail)(user.email);
    const ref=doc('teyzaAdminProvisionedUsers/'+target);
@@ -205,8 +222,8 @@ function createAdminUsers({db,clock=Date.now,rate,
      D.fail(403,'Administrator access must be managed by the Teyza project owner.');
    if(!disabled){
     const provision=await doc('teyzaAdminProvisionedUsers/'+target).get();
-    if(provision.data()?.requestedRole==='acquisition_admin'&&(!user.customClaims?.teyzaAcquisitionAdmin||user.customClaims?.teyzaSupportAgent||provision.data()?.invitationStatus==='provisioning_failed'))D.fail(409,'Restricted account setup is incomplete. Contact the project owner.');
-    if(user.customClaims?.teyzaAcquisitionAdmin===true)await requireAllocation(user);
+    if(provision.data()?.requestedRole==='acquisition_admin'&&(!N.restricted(user.customClaims)||provision.data()?.invitationStatus==='provisioning_failed'))D.fail(409,'Restricted account setup is incomplete. Contact the project owner.');
+    if(N.onboarding(user.customClaims))await requireAllocation(user);
    }
    if(user.disabled===disabled)return {updated:false,disabled};
    await requireSupport(updateAuthUser)(target,{disabled});

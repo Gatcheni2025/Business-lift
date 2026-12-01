@@ -11,7 +11,7 @@ const hash=v=>crypto.createHash('sha256').update(JSON.stringify(v)).digest('hex'
 const taskId=(kind,id)=>kind+'_'+hash(id);
 const validProvince=v=>G.provinces.includes(v);
 const full=auth=>auth.teyzaAdmin===true&&auth.teyzaAcquisitionAdmin!==true;
-const validStaff=u=>u?.disabled!==true&&u?.emailVerified===true&&u?.customClaims?.teyzaAcquisitionAdmin===true&&u.customClaims.teyzaAdmin!==true&&u.customClaims.teyzaSupportAgent!==true;
+const Pilot=require('./nbc-pilot-access');
 const outstanding=p=>Object.values(p?.outbound||{}).some(v=>['queued','sending'].includes(v?.status));
 const text=v=>typeof v==='string'?v.slice(0,160):'';
 const norm=v=>String(v||'').normalize('NFKC').toLowerCase().trim().replace(/\s+/g,' ');
@@ -69,7 +69,7 @@ function createWorkRouting({db,clock=Date.now,getAuthUser=async()=>null,batchSiz
   if(!validId(uid)||!validProvince(province))return false;
   const profile=await read(TEAM+'/'+uid,tx);
   if(profile?.uid!==uid||profile.active!==true||!N.validProvinces(profile.provinces)||!profile.provinces.includes(province))return false;
-  const user=await authUser(uid);return user?.uid===uid&&validStaff(user);
+  const user=await authUser(uid);return user?.uid===uid&&await Pilot.staffEligible(db,user,profile,tx);
  }
  async function reconcile(kind,id,override=null){
   if(!kinds.includes(kind)||!validId(id))return {ignored:true};
@@ -109,7 +109,7 @@ function createWorkRouting({db,clock=Date.now,getAuthUser=async()=>null,batchSiz
      if(rows.length>100)reason='Consultant directory requires review';
      else {
       const candidates=rows.filter(s=>s.data().uid===s.id&&s.data().active===true&&N.validProvinces(s.data().provinces)&&s.data().provinces.includes(province));
-      const checked=await Promise.all(candidates.map(async s=>{const u=await authUser(s.id);return u?.uid===s.id&&validStaff(u)?s.id:null;}));
+      const checked=await Promise.all(candidates.map(async s=>{const u=await authUser(s.id);return u?.uid===s.id&&await Pilot.staffEligible(db,u,s.data(),tx)?s.id:null;}));
       cursorRef=doc('teyzaNbcRoutingCursors/'+hash(province));
       const cursor=await tx.get(cursorRef);
       assignee=chooseNext(checked.filter(Boolean),cursor.data()?.lastUid)||'';
