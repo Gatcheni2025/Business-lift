@@ -213,7 +213,13 @@ function projectedGeography(p){
  if(verified&&p.sourceMunicipalityCode){
   verified=Object.hasOwn(mergers,p.sourceMunicipalityCode)&&mergers[p.sourceMunicipalityCode]===p.municipalityCode&&p.municipalityCrosswalkSource===MERGER_SOURCE&&p.municipalityCrosswalkEffectiveYear===2016;
  }
+ const candidate=p.candidateGeography;
+ let candidateValid=false;
+ if(!verified&&candidate?.source===CANDIDATE_SOURCE&&candidate.vintage===CANDIDATE_VINTAGE&&candidate.requiresReview===true&&candidate.province===province){
+  try{const ids=parseLocalityId(candidate.localityId);candidateValid=ids.municipalityCode===candidate.municipalityCode&&ids.subplaceCode===candidate.townshipCode&&provinceFor(ids.municipalityCode)===province&&canonicalMunicipality(ids.municipalityCode)===ids.municipalityCode&&!splitMunicipalities.includes(ids.municipalityCode);}catch(_){}
+ }
  return {province,municipality:p.municipality||'',township:p.township||p.area||'',municipalityCode:verified?p.municipalityCode:'',townshipCode:verified?p.townshipCode:'',localityId:verified?p.localityId:'',geographySource:verified?SOURCE:'provisional',geographySourceVintage:verified?VINTAGE:'',geographyNeedsReview:!verified,
+  ...(candidateValid?{candidateGeography:{source:CANDIDATE_SOURCE,vintage:CANDIDATE_VINTAGE,localityId:candidate.localityId,municipalityCode:candidate.municipalityCode,townshipCode:candidate.townshipCode,province,requiresReview:true}}:{}),
   ...(verified&&p.sourceMunicipalityCode?{sourceMunicipalityCode:p.sourceMunicipalityCode,municipalityCrosswalkSource:MERGER_SOURCE,municipalityCrosswalkEffectiveYear:2016}:{})};
 }
 module.exports={createGeography,createCandidateGeography,createConfiguredGeography,candidateProvisional,CANDIDATE_SOURCE,CANDIDATE_VINTAGE,projectedGeography,parseLocalityId,provinceFor,provinces,SOURCE,VINTAGE,mergers,splitMunicipalities};
