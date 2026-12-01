@@ -591,6 +591,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
    if(waError)panel.append(el('p',waError,'notice warning'));
    if(!waInbox?.enabled){panel.append(el('p','Inbox pilot disabled or not allocated to your account. Existing seller support continues separately.','footnote'));return panel;}
    panel.append(el('p',waInbox.introductionEnabled?'Central image introduction pilot enabled for allocated businesses.':'Central marketing introductions disabled; approved customer-initiated handoffs remain separate.','footnote'));
+   if(canOpenSupport()&&waInbox.introductionBudget){const b=waInbox.introductionBudget,fmt=cents=>'R'+(cents/100).toFixed(2);panel.append(el('p','Introduction reservations · '+b.date+' · '+b.reservedCount+' / '+b.dailyLimit),el('p','Estimated reserved budget: '+fmt(b.reservedEstimatedCents)+' / '+fmt(b.dailyBudgetCents)+' · Remaining: '+fmt(b.remainingEstimatedCents),'footnote'),el('p','Reservations include cancelled or uncertain attempts and are not actual Meta billing.','footnote'));}
    panel.append(el('p',waInbox.items.length+' pilot conversations · '+waInbox.items.filter(v=>v.status==='open').length+' open · '+waInbox.items.filter(v=>v.status==='waiting_for_owner').length+' waiting for owner','footnote'));
    for(const item of waInbox.items){
     const row=el('section',undefined,'field-area-row');
