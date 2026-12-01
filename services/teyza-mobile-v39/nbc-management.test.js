@@ -38,3 +38,19 @@ test('A newly provisioned consultant never falls back to legacy access without a
  rows.set('teyzaNbcConsultants/newstaff',{uid:'newstaff',active:true,provinces:['KwaZulu-Natal','Eastern Cape']});
  assert.deepEqual(await n.scope({uid:'newstaff',teyzaAcquisitionAdmin:true}),{uid:'newstaff',primary:'KwaZulu-Natal',provinces:['KwaZulu-Natal','Eastern Cape']});
 });
+
+test('Staff-attested image introduction counts once in daily WhatsApp total and separately as a subset on actual SAST day',()=>{
+ const rows=new Map(),db={doc:path=>path},tx={set:(p,v)=>rows.set(p,v)};
+ const at=Date.parse('2026-12-01T07:00:00Z'),actualSentAt=Date.parse('2026-11-30T21:59:00Z');
+ const details={purpose:'introduction',format:'image_caption',imageConfirmed:true,artworkId:'teyza-benefits-spaza-v1.png',actualSentAt,evidenceStatus:'staff_confirmed_unverified_delivery'};
+ assert.deepEqual(N.metricFor('manual_whatsapp_sent',details),['whatsappStaff','whatsappIntroductions']);
+ assert.deepEqual(N.metricFor('manual_whatsapp_sent',{...details,imageConfirmed:false}),['whatsappStaff']);
+ assert.deepEqual(N.metricFor('manual_whatsapp_opened',details),[]);
+ const event={uid:'nbc1',id:'p1',eventId:'a',type:'manual_whatsapp_sent',details,at};
+ N.recordActivity(db,tx,event);N.recordActivity(db,tx,{...event,eventId:'retry'});
+ assert.equal(rows.size,2);
+ assert.deepEqual([...rows.values()].map(v=>v.metric).sort(),['whatsappIntroductions','whatsappStaff']);
+ assert([...rows.keys()].every(k=>k.startsWith('teyzaNbcActivityDays/2026-11-30/')));
+ assert([...rows.values()].every(v=>v.actorUid==='nbc1'&&v.at===actualSentAt));
+ assert(![...rows.values()].some(v=>v.metric==='whatsappAccepted'));
+});
