@@ -729,6 +729,18 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
   primary.addEventListener('change',sync);sync();form.append(box);
   return {box,values:()=>primary.value?[primary.value,...checks.filter(c=>c.checked&&!c.disabled).map(c=>c.value)]:[]};
  }
+ function nbcSenderFields(form,existing=null){
+  const box=el('fieldset',undefined,'ops-form');
+  box.append(el('legend','Company WhatsApp allocation'),el('p','Separate from the consultant login email. Use a verified company-controlled manual WhatsApp number, not the official Meta number. Sharing requires explicit linked-device authorisation.','footnote'));
+  const number=field(box,'Authorised company WhatsApp number','manualSender','tel',existing?.sender||'',false);
+  number.maxLength=40;number.placeholder='e.g. 07… or +27…';number.readOnly=!!existing?.sender;
+  const note=field(box,'Company ownership and linked-device verification','manualSenderNote','textarea','',false);note.maxLength=300;
+  const sharing=check(box,'Allow controlled sharing of this company WhatsApp account','manualSenderShared');sharing.required=false;sharing.checked=existing?.shared===true;
+  const verified=check(box,'I verified company ownership and the authorised linked-device allocation.','manualSenderConfirmed');
+  function sync(){const entered=Boolean(number.value.trim());note.required=entered;verified.required=entered;note.disabled=!entered;sharing.disabled=!entered;verified.disabled=!entered;if(!entered){sharing.checked=false;verified.checked=false;}}
+  number.addEventListener('input',sync);sync();form.append(box);
+  return {box,number,value:()=>number.value.trim()?{sender:number.value.trim(),note:note.value.trim(),shareConfirmed:sharing.checked,confirmed:verified.checked}:null};
+ }
  function userManagement(){
   root.append(el('p','Create shoppers, sellers or National Business Development Consultants using a private Firebase account setup email. Consultants have Business Acquisition access only. Newly invited sellers still must verify their phone, upload documents and pass the normal administrator review. Full administrator privileges are granted separately by the project owner.','footnote'));
   const create=card('Add a user','The user chooses their own password from an email link; Teyza never displays or stores it in this admin screen.'),
@@ -736,21 +748,22 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
   field(form,'Full name','displayName','text');
   field(form,'Email address','email','email');
   const role=choice(form,'User type','requestedRole',[['shopper','Shopper'],['seller','Seller (registration still required)'],['acquisition_admin','National Business Development Consultants (Business Acquisition only)']],'shopper');
-  const allocation=nbcProvinceFields(form);
-  const syncRole=()=>{const show=role.value==='acquisition_admin';allocation.box.hidden=!show;allocation.box.disabled=!show;};role.addEventListener('change',syncRole);syncRole();
+  const allocation=nbcProvinceFields(form),sender=nbcSenderFields(form);
+  sender.box.append(el('p','Optional: reserve the sender now, or allocate it later. The reservation cannot send until email verification, Admin activation and the pilot gate are complete.','footnote'));
+  const syncRole=()=>{const show=role.value==='acquisition_admin';for(const box of [allocation.box,sender.box]){box.hidden=!show;box.disabled=!show;}};role.addEventListener('change',syncRole);syncRole();
   check(form,'I confirm this person requested a Teyza account and may receive an email invitation.','confirmed');
   submit(form,'Create account and send setup email',async fd=>{
     const address=String(fd.get('email')||'').trim();
     const restricted=fd.get('requestedRole')==='acquisition_admin';
-    const provinces=allocation.values();
+    const provinces=allocation.values(),manualSender=restricted?sender.value():null;
     if(restricted&&!provinces.length)throw Error('Select a primary province.');
-    if(!confirm('Create a Teyza account and send a password-setup email to '+address+'?'+(restricted?' Allocate '+provinces.join(', ')+'. Business Acquisition access only. No full administrator privileges will be granted.':'')))return;
+    if(!confirm('Create a Teyza account and send a password-setup email to '+address+'?'+(restricted?' Allocate '+provinces.join(', ')+'. Business Acquisition access only. No full administrator privileges will be granted.'+(manualSender?' Reserve company sender '+manualSender.sender+' (inactive until verified).':''):'')))return;
     const reply=await request('ops_user_create',{
       displayName:fd.get('displayName'),email:address,
-      requestedRole:fd.get('requestedRole'),confirmed:true,...(restricted?{provinces}: {})
+      requestedRole:fd.get('requestedRole'),confirmed:true,...(restricted?{provinces,...(manualSender?{manualSender}: {})}: {})
     });
     message(reply.inviteSent?
-      (restricted?'Consultant registered and allocated to '+provinces.join(', ')+'. ':'Account created. ')+'Firebase sent a password-setup email; the user must also verify their email.':
+      (restricted?'Consultant registered and allocated to '+provinces.join(', ')+'. ':'Account created. ')+'Firebase sent a password-setup email; the user must also verify their email.'+(reply.user?.nbcManualSender?' Company WhatsApp reserved; activate after verification.':''):
       'Account created, but Firebase could not send the setup email. Select this account and use Resend setup email.','success');
     if(reply.user?.uid)userSelected=reply.user.uid;
     await refresh();
@@ -799,6 +812,16 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
      await request('ops_acquisition_nbc_configure',{consultantUid:user.uid,provinces,active:active.checked,confirmed:fd.get('confirmed')==='on'});
      message('Province allocation saved. Existing business history retained.','success');await refresh();
     });view.append(team);
+    const current=user.nbcManualSender;
+    view.append(el('p',current?'Company WhatsApp: '+current.sender+' · '+(current.shared?'Shared account · ':'')+(current.active?(current.pilotEnabled?'Authorised for pilot':'Authorised; pilot disabled'):'Reserved / inactive'):'Company WhatsApp: not allocated','footnote'));
+    const senderForm=el('form',undefined,'ops-form'),sender=nbcSenderFields(senderForm,current);
+    const activeSender=check(senderForm,'Activate authorised company sender','active');activeSender.required=false;activeSender.checked=current?.active===true;
+    if(!user.verified||user.disabled||!user.nbcAllocation?.active){activeSender.checked=false;activeSender.disabled=true;senderForm.append(el('p','Sender activation requires an active, email-verified consultant with an active provincial allocation. You can reserve the number while waiting.','notice warning'));}
+    submit(senderForm,'Save company WhatsApp allocation',async()=>{
+     const assignment=sender.value();if(!assignment)throw Error('Enter the company WhatsApp number.');
+     await request('ops_acquisition_nbc_sender',{consultantUid:user.uid,...assignment,active:activeSender.checked});
+     message(activeSender.checked?'Company WhatsApp authorisation saved. The pilot gate still applies.':'Company WhatsApp reserved / inactive.','success');await refresh();
+    });view.append(senderForm);
   }
   if(seller){
     const identityReviewed=seller.verifiedOwner===true;
