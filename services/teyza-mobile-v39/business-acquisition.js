@@ -181,7 +181,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
    source:p.source,sourceReference:p.sourceReference,stage:p.stage,permissions:p.permissions||{},optedOut:blocked,
    nextFollowUpAt:blocked?null:p.nextFollowUpAt??null,createdAt:p.createdAt,updatedAt:p.updatedAt,lastActivityAt:p.lastActivityAt,
    lastActivityBy:p.lastActivityBy,assignedTo:p.assignedTo,revision:p.revision,seller,
-   emailHistory:p.emailHistory||{},outbound:p.outbound||{},manualWhatsApp:p.manualWhatsApp||{},metaIntroductionConsent:p.metaIntroductionConsent?.granted===true&&p.metaIntroductionConsent.phoneHash===hash(p.phone||'')&&!blocked?{recordedAt:p.metaIntroductionConsent.recordedAt}:null,help:p.help||null};
+   emailHistory:p.emailHistory||{},outbound:p.outbound||{},manualWhatsApp:p.manualWhatsApp||{},manualIntroductionReservation:p.manualIntroductionReservation||null,manualIntroductionResponse:p.manualIntroductionResponse||null,centralHandoffConsent:p.centralHandoffConsent?.granted===true&&p.centralHandoffConsent.phoneHash===hash(p.phone||'')&&!blocked?{granted:true,recordedAt:p.centralHandoffConsent.recordedAt,recordedBy:p.centralHandoffConsent.recordedBy}:null,metaIntroductionConsent:p.metaIntroductionConsent?.granted===true&&p.metaIntroductionConsent.phoneHash===hash(p.phone||'')&&!blocked?{recordedAt:p.metaIntroductionConsent.recordedAt}:null,help:p.help||null};
   const queues=R.classify(prospect,asOf).queues;return {...prospect,workQueues:Object.keys(queues).filter(k=>queues[k])};
  }
  // Snapshot pages are anchored at one Firestore readTime. Every seller, payment,
@@ -320,7 +320,8 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
     if(R.priorOutreach({...p,...history}))D.fail(409,'Prior outreach or registration exists. Do not send another initial introduction.');
     // One recipient can appear under multiple saved businesses. Never expose
     // their identities to another consultant; hold shared-contact conflicts.
-    if(await read('teyzaBusinessIntroductionRecipients/'+hash(p.phone),tx))D.fail(409,'An introduction is already recorded for this recipient. Ask Admin to review the contact history.');
+    const marker=await read('teyzaBusinessIntroductionRecipients/'+hash(p.phone),tx);
+    if(marker&&!(marker.status==='reserved'&&marker.prospectId===id&&marker.actorUid===uid&&marker.sender===sender&&p.manualIntroductionReservation?.status==='reserved'&&p.manualIntroductionReservation.actorUid===uid))D.fail(409,'An introduction is already reserved or recorded for this recipient. Ask Admin to review the contact history.');
     const q=db.collection(collection).where('phone','==',p.phone).limit(51),matches=await(tx?tx.get(q):q.get());
     if(matches.docs.length>50||matches.docs.some(row=>{if(row.id===id)return false;const v=row.data();return Boolean(v.manualWhatsApp?.introduction?.sentAt||v.lastWhatsAppContactAt||['queued','sending','accepted','review_required'].includes(v.outbound?.whatsapp_invitation?.status));}))D.fail(409,'Shared contact has previous WhatsApp activity or needs review. Do not send another introduction.');
     return {purpose,sender,recipient:p.phone,text:['Good day '+name+' team! 👋','Welcome to Teyza! 🌱 We help South African local businesses become easier to discover. Joining and verification are free. Once approved, you can explore advertising and eligible selling opportunities.','Would you like help joining Teyza? Reply YES for assistance or STOP to opt out.','Teyza Business Growth Team · https://teyza.co.za'].join('\n\n'),artworkId:'teyza-benefits-'+(categories.includes(p.category)?p.category:'other')+'-v1.png'};
@@ -339,8 +340,16 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
    return db.runTransaction(async tx=>{
     const p=await read(collection+'/'+id,tx);if(!p)D.fail(404,'Business prospect not found.');await nbc.checkProspect(auth,p,tx);
     if(p.revision!==data.revision)D.fail(409,'Refresh this record before preparing a message.');
-    return {draft:await manualDraft(p,tx)};
-   },{readOnly:true});
+    const draft=await manualDraft(p,tx);
+    if(draft.purpose!=='introduction'||auth.teyzaAcquisitionAdmin!==true)return {draft,revision:p.revision};
+    const markerRef=doc('teyzaBusinessIntroductionRecipients/'+hash(draft.recipient)),marker=await read(markerRef.path,tx),draftHash=hash(JSON.stringify(draft));
+    if(marker){if(marker.draftHash!==draftHash)D.fail(409,'Reserved introduction changed. Ask Admin to review it.');return {draft,revision:p.revision,reserved:true};}
+    if(data.reserveConfirmed!==true)D.fail(422,'Confirm reserving this one permitted introduction before preparing the message.');
+    const reservation={status:'reserved',prospectId:id,actorUid:uid,sender:draft.sender,recipient:draft.recipient,artworkId:draft.artworkId,draftHash,reservedAt:clock()};
+    tx.set(markerRef,reservation);tx.update(ref,{manualIntroductionReservation:reservation,revision:p.revision+1,updatedAt:clock(),lastActivityAt:clock(),lastActivityBy:uid});
+    event(tx,id,uid,'manual_whatsapp_reserved',{channel:'whatsapp',purpose:'introduction',sender:draft.sender,artworkId:draft.artworkId,note:'Reserved once-off introduction; no message sent.'});
+    return {draft,revision:p.revision+1,reserved:true};
+   });
   }
   if(action==='ops_acquisition_send'){
    if(data.kind==='invitation'){
@@ -349,7 +358,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
     // transaction. No second initial invitation after historical outreach.
     if(R.priorOutreach({...p,...await historical(id,p,null,clock())}))D.fail(409,'Prior outreach or progress exists. Review contact history instead of sending another initial invitation.');
    }
-   return communications.enqueue(uid,id,data,async(p,tx)=>{await nbc.checkProspect(auth,p,tx);if(data.kind==='invitation'){const central=await read('teyzaNbcControl/whatsappInbox',tx);if(central?.introduction?.enabled===true&&central.prospectIds?.includes(id))D.fail(409,'Use the allocated central WhatsApp introduction pilot for this business.');if(R.priorOutreach({...p,...await historical(id,p,tx,clock())}))D.fail(409,'Prior outreach or progress exists. Review contact history instead of sending another initial invitation.');}});
+   return communications.enqueue(uid,id,data,async(p,tx)=>{await nbc.checkProspect(auth,p,tx);if(data.kind==='invitation'){const central=await read('teyzaNbcControl/whatsappInbox',tx);if(central?.introduction?.enabled===true&&central.prospectIds?.includes(id))D.fail(409,'Use the allocated central WhatsApp introduction pilot for this business.');if(p.manualIntroductionReservation||await read('teyzaBusinessIntroductionRecipients/'+hash(p.phone||''),tx)||R.priorOutreach({...p,...await historical(id,p,tx,clock())}))D.fail(409,'Prior outreach, reserved introduction or progress exists. Review contact history instead of sending another initial invitation.');}});
   }
   if(action==='ops_acquisition_detail'){
    const p=await read(collection+'/'+id);if(!p)D.fail(404,'Business prospect not found.');await nbc.checkProspect(auth,p);
@@ -366,7 +375,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
    return {prospect,events:result.docs.slice(0,25).map(s=>({id:s.id,...s.data()})),moreEvents:result.docs.length>25,support,moreSupport};
   }
   if(action==='ops_acquisition_event'){
-   const type=choose(data.type,['permission','contact','contact_update','geography_update','response','app_download','commercial_interest','progress','opt_out','email_sent','help_requested','help_replied','help_resolved','manual_whatsapp_opened','manual_whatsapp_sent'],'activity');
+   const type=choose(data.type,['permission','contact','contact_update','geography_update','response','app_download','commercial_interest','progress','opt_out','email_sent','help_requested','help_replied','help_resolved','manual_whatsapp_opened','manual_whatsapp_sent','manual_whatsapp_response','manual_whatsapp_reservation_review'],'activity');
    const note=clean(data.note,'activity note or consent evidence',500);
    if(data.confirmed!==true)D.fail(422,'Confirm this is an accurate record of an actual event.');
    // Resolve an official reference before a Firestore transaction; transaction retries never call external GIS.
@@ -405,6 +414,34 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
      details={...details,province:update.province,municipality:update.municipality,localityId:update.localityId||null,...(proposedGeo.candidateGeography?{candidateGeography:proposedGeo.candidateGeography}:{})};
      if(!identity.exists)tx.set(keyRef,{prospectId:id,province:update.province,createdAt:stamp,createdBy:uid});
     }
+    if(type==='manual_whatsapp_reservation_review'){
+     if(auth.teyzaAdmin!==true||auth.teyzaAcquisitionAdmin===true)D.fail(403,'Full Admin reviews uncertain manual sends.');
+     const reservation=p.manualIntroductionReservation,markerRef=doc('teyzaBusinessIntroductionRecipients/'+hash(p.phone||'')),marker=await read(markerRef.path,tx);
+     if(reservation?.status!=='reserved'||marker?.status!=='reserved'||marker.prospectId!==id||marker.actorUid!==reservation.actorUid||data.noSendConfirmed!==true)D.fail(409,'Verify the original WhatsApp account and confirm no message was sent.');
+     const reviewed={...reservation,status:'closed_without_send',reviewedAt:stamp,reviewedBy:uid,reviewNote:note};
+     update.manualIntroductionReservation=reviewed;tx.set(markerRef,{...marker,status:'closed_without_send',reviewedAt:stamp,reviewedBy:uid});details={...details,channel:'whatsapp',purpose:'introduction',sender:reservation.sender};
+    }
+    if(type==='manual_whatsapp_response'){
+     const intro=p.manualWhatsApp?.introduction;
+     if(!intro?.sentAt||intro.recipient!==p.phone||!intro.sentSender)D.fail(409,'Record and verify the original manual introduction first.');
+     if(auth.teyzaAcquisitionAdmin===true)await nbc.checkManualSender(auth,intro.sentSender,tx);
+     if(data.responseConfirmed!==true)D.fail(422,'Confirm the actual reply in the original WhatsApp conversation.');
+     const response=choose(data.response,[...responses,'stop'],'actual manual owner response'),actualResponseAt=data.actualResponseAt;
+     if(!Number.isSafeInteger(actualResponseAt)||actualResponseAt<(intro.actualSentAt||intro.sentAt)||actualResponseAt>stamp||actualResponseAt<(p.manualIntroductionResponse?.actualResponseAt||0))D.fail(422,'Enter the actual response time after the recorded introduction.');
+     if(blocked&&response!=='stop'&&response!=='declined')D.fail(409,'This contact has opted out. Do not resume outreach.');
+     const positive=['interested','needs_help'].includes(response),optIn=data.centralOptIn===true;
+     if(optIn&&!positive)D.fail(422,'Central assistance opt-in requires an actual interested owner response.');
+     const consentNote=optIn?clean(data.centralConsentNote,'explicit permission to continue on the official Teyza number',300):null;
+     const already=p.manualIntroductionResponse?.actualResponseAt===actualResponseAt&&p.manualIntroductionResponse.response===response&&p.manualIntroductionResponse.centralOptIn===optIn;
+     if(already)D.fail(409,'This response has already been recorded.');
+     const newOptIn=optIn&&p.centralHandoffConsent?.granted!==true;
+     update.manualIntroductionResponse={response,actualResponseAt,recordedAt:stamp,recordedBy:uid,sender:intro.sentSender,recipient:p.phone,centralOptIn:optIn,note};
+     update.response=response==='stop'?'declined':response;update.responseRecordedAt=stamp;
+     if(positive){if(p.stage==='identified')update.stage='interested';if(response==='needs_help'&&(!p.help||p.help.state==='resolved'))update.help={state:'open',channel:'whatsapp',requestedAt:stamp,updatedAt:stamp};}
+     if(optIn)update.centralHandoffConsent={granted:true,phoneHash:hash(p.phone),recordedAt:stamp,recordedBy:uid,note:consentNote};
+     if(response==='declined'||response==='stop'){update.optedOut=true;update.permissions={};update.centralHandoffConsent=null;update.stage='not_interested';update.nextFollowUpAt=null;for(const key of keys(p))tx.set(doc(suppression+'/'+key),{recordedAt:stamp,recordedBy:uid});}
+     details={...details,channel:'whatsapp',response,actualResponseAt,sender:intro.sentSender,recipient:p.phone,centralOptIn:optIn,newOptIn,...(consentNote?{centralConsentNote:consentNote}:{}),introActorUid:intro.sentBy};
+    }
     if(type==='response'){
      update.response=choose(data.response,responses,'owner response');
      update.responseRecordedAt=stamp;
@@ -442,6 +479,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
     }
     if(type==='manual_whatsapp_opened'||type==='manual_whatsapp_sent'){
      const draft=await manualDraft(p,tx),old=p.manualWhatsApp?.[draft.purpose];
+     if(draft.purpose==='introduction'&&auth.teyzaAcquisitionAdmin===true){const reservation=p.manualIntroductionReservation;if(reservation?.status!=='reserved'||reservation.actorUid!==uid||reservation.sender!==draft.sender||reservation.draftHash!==hash(JSON.stringify(draft)))D.fail(409,'Reserve and review the exact introduction before recording activity.');}
      if(type==='manual_whatsapp_sent'&&data.sentConfirmed!==true)D.fail(422,'Confirm the actual sent message in the selected manual WhatsApp account.');
      if(type==='manual_whatsapp_opened'&&old?.openedAt)D.fail(409,'Chat opening already recorded. Record the actual send only after it happens.');
      // Manual Desktop/Web sends have no provider receipt. Keep a staff-attested
@@ -464,7 +502,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
      update.manualWhatsApp={...p.manualWhatsApp,[draft.purpose]:entry};
      if(type==='manual_whatsapp_sent'){
       update.contactedAt=p.contactedAt||stamp;update.lastWhatsAppContactAt=stamp;
-      if(draft.purpose==='introduction')tx.set(doc('teyzaBusinessIntroductionRecipients/'+hash(draft.recipient)),{prospectId:id,actorUid:uid,recordedAt:stamp,evidenceStatus:sendEvidence.evidenceStatus});
+      if(draft.purpose==='introduction'){const reservation=p.manualIntroductionReservation;if(reservation)update.manualIntroductionReservation={...reservation,status:'sent',recordedAt:stamp};tx.set(doc('teyzaBusinessIntroductionRecipients/'+hash(draft.recipient)),{...(reservation||{}),status:'sent',prospectId:id,actorUid:uid,sender:draft.sender,recordedAt:stamp,evidenceStatus:sendEvidence.evidenceStatus});}
      }
      details={...details,channel:'whatsapp',purpose:draft.purpose,sender:draft.sender,...sendEvidence};
     }
@@ -511,7 +549,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
      details={...details,stage:update.stage,nextFollowUpAt:update.nextFollowUpAt};
     }
     if(type==='opt_out'){
-     update.optedOut=true;update.permissions={};update.nextFollowUpAt=null;update.stage='not_interested';
+     update.optedOut=true;update.permissions={};update.centralHandoffConsent=null;update.nextFollowUpAt=null;update.stage='not_interested';
      // Suppression is irreversible from this workspace, including duplicate businesses with the same contact.
      for(const key of keys(p))tx.set(doc(suppression+'/'+key),{recordedAt:stamp,recordedBy:uid});
     }
