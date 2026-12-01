@@ -225,6 +225,27 @@ async function sample([province,expectedMunicipalityCode,terms]){
  const predecessorResults=[],mappings=Object.entries(G.mergers);
  for(let i=0;i<mappings.length;i+=5)predecessorResults.push(...await Promise.all(mappings.slice(i,i+5).map(predecessor)));
  const candidate=await probeCandidate();
+ // Exercise the actual new application adapter against public sources, not
+ // just the diagnostic SQL schema. These are historical code round trips,
+ // and do not certify boundaries or alter the original release gate.
+ const adapter=G.createCandidateGeography();
+ candidate.adapterRoundTrips=[];
+ for(const [province,expectedMunicipalityCode,terms] of samples){
+  const attempts=[];let match=null;
+  for(const term of terms){
+   try{
+    const result=await adapter.search(province,term);
+    assert.equal(result.referenceOnly,true);
+    assert(result.localities.every(v=>v.province===province&&v.referenceOnly===true));
+    for(const row of result.localities.filter(v=>v.municipalityCode===expectedMunicipalityCode).slice(0,2)){
+     try{const exact=await adapter.resolve(row.localityId);assert.deepEqual(exact,row);const p=G.candidateProvisional(exact,province);assert.equal(p.geographySource,'provisional');assert(!p.localityId);assert.equal(G.projectedGeography(p).geographyNeedsReview,true);match={term,localityId:row.localityId};break;}catch(e){attempts.push({term,error:cleanError(e)});}
+    }
+   }catch(e){attempts.push({term,error:cleanError(e)});}
+   if(match)break;
+  }
+  candidate.adapterRoundTrips.push({province,expectedMunicipalityCode,ok:Boolean(match),match,attempts});
+ }
+ candidate.adapterRoundTripsPassed=candidate.adapterRoundTrips.filter(v=>v.ok).length;
  const report={candidate,capturedAt:new Date().toISOString(),source:base,vintage:G.VINTAGE,mode:'public GET only',requests,providerFailures,layers,results,predecessorResults,predecessorsPassed:predecessorResults.filter(x=>x.ok).length,predecessorsTested:mappings.length,provincesPassed:results.filter(x=>x.ok).length,provincesTested:results.length,allSamplesPassed:layers.every(x=>x.ok)&&results.every(x=>x.ok)&&predecessorResults.every(x=>x.ok),currentBoundaryCoverageCertified:false,limitations:['These are representative search and round-trip checks, not all-township coverage.','Expected codes are review fixtures; a sample miss requires source/alias/boundary investigation.','Municipality layer is 2018; current MDB and Stats SA reference crosswalk remains a release requirement.']};
  fs.mkdirSync(path.dirname(output),{recursive:true});fs.writeFileSync(output,JSON.stringify(report,null,2));
  console.log(JSON.stringify(report,null,2));
