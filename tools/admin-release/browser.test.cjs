@@ -77,7 +77,7 @@ async function main(){
    if(body.action==='ops_acquisition_nbc_wa_list')result={ok:true,enabled:false,items:[],handoffIds:[]};
    if(body.action==='ops_user_create'){
      const user={uid:'new-user1',email:body.data.email.toLowerCase(),displayName:body.data.displayName,
-       verified:false,disabled:false,admin:false,acquisitionAdmin:body.data.requestedRole==='acquisition_admin',providers:[],registeredRole:body.data.requestedRole,invitationStatus:'sent',...(body.data.requestedRole==='acquisition_admin'?{nbcAllocation:{provinces:body.data.provinces,active:true}}:{})};
+       verified:false,disabled:false,admin:false,acquisitionAdmin:body.data.requestedRole==='acquisition_admin',providers:[],registeredRole:body.data.requestedRole,invitationStatus:'sent',...(body.data.requestedRole==='acquisition_admin'?{nbcAllocation:{provinces:body.data.provinces,active:true},...(body.data.manualSender?{nbcManualSender:{sender:'+27'+body.data.manualSender.sender.slice(1),active:false,shared:body.data.manualSender.shareConfirmed===true,pilotEnabled:false}}:{})}:{})};
      syntheticUsers=[...syntheticUsers,user];result={ok:true,created:true,inviteSent:true,user};
    }
    if(body.action==='ops_user_detail'){
@@ -467,18 +467,25 @@ async function main(){
     await form.locator('input[name=email]').fill('nbdc@example.test');
     await form.locator('select[name=requestedRole]').selectOption({label:'National Business Development Consultants (Business Acquisition only)'});
     await form.locator('select[name=primaryProvince]').selectOption('KwaZulu-Natal');
+    await form.locator('input[name=manualSender]').fill('0700000001');
+    await form.locator('textarea[name=manualSenderNote]').fill('Synthetic company ownership and linked-device check');
+    await form.locator('input[name=manualSenderShared]').check();
+    await form.locator('input[name=manualSenderConfirmed]').check();
     await form.locator('input[name=confirmed]').check();
     await form.getByRole('button',{name:'Create account and send setup email'}).click();
     await f.page.getByText('Consultant registered and allocated to KwaZulu-Natal.',{exact:false}).waitFor();
     const created=f.calls.find(x=>x.action==='ops_user_create');
     assert.equal(created.data.requestedRole,'acquisition_admin');
     assert.deepEqual(created.data.provinces,['KwaZulu-Natal']);
+    assert.deepEqual(created.data.manualSender,{sender:'0700000001',note:'Synthetic company ownership and linked-device check',shareConfirmed:true,confirmed:true});
     assert.equal(created.data.confirmed,true);
     assert(!JSON.stringify(created).includes('password'));
     const row=f.page.getByRole('row').filter({hasText:'nbdc@example.test'});
     await row.getByText('NBC · KwaZulu-Natal',{exact:true}).waitFor();
     await row.getByRole('button',{name:'View user'}).click();
     await f.page.getByText('Role: National Business Development Consultant (Business Acquisition only)',{exact:true}).waitFor();
+    await f.page.getByText('Company WhatsApp: +27700000001 · Shared account · Reserved / inactive',{exact:true}).waitFor();
+    assert(await f.page.getByLabel('Activate authorised company sender',{exact:true}).isDisabled());
     assert.deepEqual(f.errors,[]);await f.context.close();
   });
   await check('User management creates a non-admin account, sends setup email and suspends without changing claims',async()=>{
@@ -495,6 +502,7 @@ async function main(){
     await f.page.getByText('Account created. Firebase sent a password-setup email',{exact:false}).waitFor();
     const created=f.calls.find(x=>x.action==='ops_user_create');
     assert.equal(created.data.requestedRole,'seller');
+    assert.equal(created.data.manualSender,undefined);
     assert.equal(created.data.email,'new-seller@example.test');
     assert.equal(created.data.confirmed,true);
     assert(!JSON.stringify(created).includes('password'));
