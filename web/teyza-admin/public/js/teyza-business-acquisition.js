@@ -701,14 +701,15 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
    }
    const dateForm=el('form',undefined,'ops-form'),date=input(dateForm,'Activity date','date','date');date.value=nbcDate;
    submit(dateForm,'Load daily activity',(d,b)=>perform(root,b,async stamp=>{
-    nbcReport=null;const result={date:d.date,byActor:Object.create(null),complete:false};nbcDate=d.date;let after=null;
+    nbcReport=null;const result={date:d.date,byActor:Object.create(null),communicationRegister:[],complete:false};nbcDate=d.date;let after=null;
     for(let i=0;i<30;i++){
-     const page=await api('ops_acquisition_nbc_day',{date:d.date,...(after?{after}:{})});if(serial!==stamp)return;
+     const page=await api('ops_acquisition_nbc_day',{date:d.date,includeRegister:true,...(after?{after}:{})});if(serial!==stamp)return;
      if(page.date!==d.date||page.next&&page.next===after)throw Error('Invalid activity page.');
      for(const [actor,values] of Object.entries(page.byActor||{})){
       result.byActor[actor]??=Object.create(null);
       for(const [key,count] of Object.entries(values))result.byActor[actor][key]=(result.byActor[actor][key]||0)+count;
      }
+     if(Array.isArray(page.communicationRegister))result.communicationRegister.push(...page.communicationRegister);
      after=page.next;if(!after){result.complete=true;break;}
     }nbcReport=result;
    }));panel.append(dateForm);
@@ -723,6 +724,11 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
       panel.append(row);
      }
      if(!ids.length)panel.append(el('p','No recorded activity for this date.'));
+     const register=el('section',undefined,'field-area-row');register.append(el('h4','NBC Communication Register'),el('p','Staff-confirmed sends, manual responses and opt-ins are distinct from Meta acceptance and inbound messages. Open a business to inspect its actual recorded evidence.','footnote'));
+     const filter=choice(register,'Filter communication register','actor',['all',...ids]);filter.options[0].textContent='All consultants';for(const option of filter.options)if(option.value!=='all')option.textContent=nbcTeam?.find(n=>n.uid===option.value)?.displayName||option.value;
+     const list=el('div'),labels={whatsappStaff:'Staff-confirmed WhatsApp send',manualResponses:'Staff-recorded owner response',centralHandoffOptIns:'Official-number assistance opt-in',whatsappAccepted:'Meta provider accepted',whatsappInbound:'Meta message received'};let limit=30;
+     const rows=(nbcReport.communicationRegister||[]).slice().sort((a,b)=>b.at-a.at||a.id.localeCompare(b.id));
+     function paintRegister(){list.replaceChildren();const visible=rows.filter(v=>filter.value==='all'||v.actorUid===filter.value);for(const v of visible.slice(0,limit)){const row=el('div',undefined,'field-area-row');row.append(el('strong',labels[v.metric]||v.metric),el('p',(nbcTeam?.find(n=>n.uid===v.actorUid)?.displayName||v.actorUid)+' · '+time(v.at),'footnote'),el('small','Business reference: '+v.prospectId));const openRecord=button('Open communication record',()=>perform(root,openRecord,stamp=>readDetail(v.prospectId,stamp)));row.append(openRecord);list.append(row);}if(!visible.length)list.append(el('p','No communication records for this selection.','footnote'));if(visible.length>limit)list.append(button('Show more communication records',()=>{limit+=30;paintRegister();}));}filter.onchange=()=>{limit=30;paintRegister();};register.append(list);paintRegister();panel.append(register);
     }
    }return panel;
   }
