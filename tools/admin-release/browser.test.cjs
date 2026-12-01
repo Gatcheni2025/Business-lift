@@ -433,7 +433,7 @@ async function main(){
    }});
    try{
     await f.page.locator('[data-prospect-id="central_intro_test"]').getByRole('button',{name:'Open record',exact:true}).click();
-    const dialog=f.page.getByRole('dialog'),central=dialog.locator('section.ops-card').filter({has:dialog.getByRole('heading',{name:'Once-off Teyza introduction with image',exact:true})});
+    const dialog=f.page.getByRole('dialog'),central=dialog.locator('section.ops-card').filter({has:f.page.getByRole('heading',{name:'Once-off Teyza introduction with image',exact:true})});
     await central.getByLabel('Actual owner opt-in evidence for this Teyza marketing message').fill('Synthetic recorded owner consent');
     assert.equal(await dialog.getByRole('button',{name:'Send once-off official introduction'}).count(),0);
     await central.getByLabel('The owner explicitly agreed to one marketing image introduction from Teyza’s official WhatsApp number.').check();
@@ -447,7 +447,7 @@ async function main(){
     assert.equal(f.calls.filter(x=>x.action==='ops_acquisition_nbc_wa_intro_send').length,0);
     await central.getByLabel('I reviewed this recipient, approved image, template, consent and estimated charge. Queue one introduction only.').check();
     await central.getByRole('button',{name:'Send once-off official introduction'}).click();
-    const history=dialog.locator('section.ops-card').filter({has:dialog.getByRole('heading',{name:'Official Teyza introduction history',exact:true})});
+    const history=dialog.locator('section.ops-card').filter({has:f.page.getByRole('heading',{name:'Official Teyza introduction history',exact:true})});
     await history.getByText('Consultant: '+uid+' · Image: '+artworkId,{exact:true}).waitFor();
     await history.getByRole('button',{name:'Open central WhatsApp conversation'}).click();
     await f.page.getByText('Waiting for the owner to respond. No service-reply window is open.',{exact:true}).waitFor();
