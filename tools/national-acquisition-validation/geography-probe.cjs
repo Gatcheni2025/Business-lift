@@ -17,11 +17,25 @@ const samples=[
 ];
 const output=process.argv[2]||path.join(__dirname,'geography-audit.json');
 let requests=0;
+const providerFailures=[];
 async function publicGet(url,options={}){
  const u=new URL(url);assert.equal(u.origin,'https://dpmegis.dpme.gov.za');
  assert(u.pathname.startsWith(new URL(base).pathname+'/'));assert.equal(options.method||'GET','GET');
  requests++;
- return fetch(u,{method:'GET',redirect:'error',signal:AbortSignal.timeout(12000),headers:{Accept:'application/json'}});
+ // Capture structured public provider diagnostics without storing raw bodies,
+ // arbitrary URL parameters, contact records, or authentication material.
+ let response;
+ const endpoint=u.pathname.slice(new URL(base).pathname.length);
+ try{response=await fetch(u,{method:'GET',redirect:'error',signal:AbortSignal.timeout(12000),headers:{Accept:'application/json'}});}
+ catch(e){providerFailures.push({endpoint,kind:'transport',errorName:String(e?.name||'Error').slice(0,60)});throw e;}
+ try{
+  const body=await response.clone().json();
+  if(body?.error||!response.ok){
+   const code=body?.error?.code;
+   providerFailures.push({endpoint,kind:body?.error?'arcgis':'http',httpStatus:response.status,arcgisCode:Number.isSafeInteger(code)?code:null});
+  }
+ }catch(_){providerFailures.push({endpoint,kind:'non_json',httpStatus:response.status});}
+ return response;
 }
 const geo=G.createGeography({fetcher:publicGet});
 const cleanError=e=>String(e?.message||e).slice(0,300);
@@ -82,7 +96,7 @@ async function sample([province,expectedMunicipalityCode,terms]){
  }
  const predecessorResults=[],mappings=Object.entries(G.mergers);
  for(let i=0;i<mappings.length;i+=5)predecessorResults.push(...await Promise.all(mappings.slice(i,i+5).map(predecessor)));
- const report={capturedAt:new Date().toISOString(),source:base,vintage:G.VINTAGE,mode:'public GET only',requests,layers,results,predecessorResults,predecessorsPassed:predecessorResults.filter(x=>x.ok).length,predecessorsTested:mappings.length,provincesPassed:results.filter(x=>x.ok).length,provincesTested:results.length,allSamplesPassed:layers.every(x=>x.ok)&&results.every(x=>x.ok)&&predecessorResults.every(x=>x.ok),currentBoundaryCoverageCertified:false,limitations:['These are representative search and round-trip checks, not all-township coverage.','Expected codes are review fixtures; a sample miss requires source/alias/boundary investigation.','Municipality layer is 2018; current MDB and Stats SA reference crosswalk remains a release requirement.']};
+ const report={capturedAt:new Date().toISOString(),source:base,vintage:G.VINTAGE,mode:'public GET only',requests,providerFailures,layers,results,predecessorResults,predecessorsPassed:predecessorResults.filter(x=>x.ok).length,predecessorsTested:mappings.length,provincesPassed:results.filter(x=>x.ok).length,provincesTested:results.length,allSamplesPassed:layers.every(x=>x.ok)&&results.every(x=>x.ok)&&predecessorResults.every(x=>x.ok),currentBoundaryCoverageCertified:false,limitations:['These are representative search and round-trip checks, not all-township coverage.','Expected codes are review fixtures; a sample miss requires source/alias/boundary investigation.','Municipality layer is 2018; current MDB and Stats SA reference crosswalk remains a release requirement.']};
  fs.mkdirSync(path.dirname(output),{recursive:true});fs.writeFileSync(output,JSON.stringify(report,null,2));
  console.log(JSON.stringify(report,null,2));
  if(!report.allSamplesPassed)process.exitCode=1;
