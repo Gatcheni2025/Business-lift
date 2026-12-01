@@ -74,6 +74,7 @@ async function main(){
      documents:{identity:{available:true,evidenceId:'doc1',submittedAt:1792910000000},selfie:{available:true,submissionId:'selfie1',submittedAt:1792910000000}}};
    if(body.action==='ops_users')result={ok:true,users:syntheticUsers,next:null};
    if(body.action==='ops_acquisition_nbc_work')result={ok:true,enabled:false,items:[],next:null};
+   if(body.action==='ops_acquisition_nbc_wa_list')result={ok:true,enabled:false,items:[],handoffIds:[]};
    if(body.action==='ops_user_create'){
      const user={uid:'new-user1',email:body.data.email.toLowerCase(),displayName:body.data.displayName,
        verified:false,disabled:false,admin:false,acquisitionAdmin:body.data.requestedRole==='acquisition_admin',providers:[],registeredRole:body.data.requestedRole,invitationStatus:'sent',...(body.data.requestedRole==='acquisition_admin'?{nbcAllocation:{provinces:body.data.provinces,active:true}}:{})};

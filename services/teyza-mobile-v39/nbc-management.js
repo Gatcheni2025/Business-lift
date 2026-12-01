@@ -2,7 +2,7 @@
 const crypto=require('node:crypto'),D=require('./domain'),G=require('./acquisition-geography');
 const ROOT='teyzaNbcConsultants',CONTROL='teyzaNbcControl/scope';
 const actions=['ops_acquisition_nbc_team','ops_acquisition_nbc_configure','ops_acquisition_nbc_assign','ops_acquisition_nbc_day'];
-const metrics=['whatsappStaff','whatsappAccepted','emailStaff','emailAccepted','responsesRecorded','downloadsConfirmed','registrationsLinked','helpRequested','helpReplied','helpResolved','advertisingInterest','sellingInterest','enquiriesAllocated'];
+const metrics=['whatsappStaff','whatsappAccepted','emailStaff','emailAccepted','responsesRecorded','downloadsConfirmed','registrationsLinked','helpRequested','helpReplied','helpResolved','advertisingInterest','sellingInterest','enquiriesAllocated','whatsappInbound'];
 const day=ms=>new Date(ms+7200000).toISOString().slice(0,10);
 const validProvinces=p=>Array.isArray(p)&&p.length>=1&&p.length<=9&&new Set(p).size===p.length&&p.every(x=>G.provinces.includes(x));
 const staff=u=>u?.customClaims?.teyzaAcquisitionAdmin===true&&u.customClaims.teyzaAdmin!==true&&u.customClaims.teyzaSupportAgent!==true;
@@ -10,7 +10,7 @@ function metricFor(type,d={}){
  if(type==='manual_whatsapp_sent')return ['whatsappStaff'];
  if(type==='email_sent'&&d.status==='staff_confirmed_in_zoho_sent'&&d.reference)return ['emailStaff'];
  if(type==='message_accepted'&&d.providerId&&['email','whatsapp'].includes(d.channel))return [d.channel+'Accepted'];
- const fixed={response:'responsesRecorded',app_download:'downloadsConfirmed',seller_linked:'registrationsLinked',help_requested:'helpRequested',help_replied:'helpReplied',help_resolved:'helpResolved',nbc_enquiry_allocated:'enquiriesAllocated'};
+ const fixed={response:'responsesRecorded',app_download:'downloadsConfirmed',seller_linked:'registrationsLinked',help_requested:'helpRequested',help_replied:'helpReplied',help_resolved:'helpResolved',nbc_enquiry_allocated:'enquiriesAllocated',nbc_whatsapp_inbound:'whatsappInbound'};
  if(Object.hasOwn(fixed,type))return [fixed[type]];
  if(type==='commercial_interest')return [...(['advertising','both'].includes(d.interest)?['advertisingInterest']:[]),...(['selling','both'].includes(d.interest)?['sellingInterest']:[])];
  return [];
