@@ -135,3 +135,48 @@ test('Uncertain provider outcome requires manual review and is not retried',asyn
  await f.inbound('Still need help',{id:'wamid.newmessage'});assert.equal((await f.thread()).canReply,false);
  assert.equal([...f.db.rows.values()].filter(v=>v.metric==='whatsappAccepted').length,0);
 });
+
+test('Four-province pilot isolates each consultant inbox and attributes replies to the correct owner',async()=>{
+ const participants=[
+  {id:'p1',uid:'b1',province:'KwaZulu-Natal',phone:PHONE1},
+  {id:'p2',uid:'a1',province:'Gauteng',phone:PHONE2},
+  {id:'p3',uid:'c1',province:'Western Cape',phone:'+27000000003'},
+  {id:'p4',uid:'d1',province:'Eastern Cape',phone:'+27000000004'}
+ ];
+ const f=fixture();
+ f.db.rows.set(CONTROL,{...f.db.rows.get(CONTROL),prospectIds:participants.map(p=>p.id),consultantUids:participants.map(p=>p.uid)});
+ for(const p of participants){
+  f.users.set(p.uid,current(p.uid));
+  f.db.rows.set('teyzaNbcConsultants/'+p.uid,profile(p.uid,p.province));
+  f.db.rows.set(P+p.id,prospect('Synthetic '+p.province+' Shop',p.province,p.uid,p.phone));
+ }
+ for(const p of participants){
+  await f.inbound(await f.link(p.id,staff(p.uid)),{from:p.phone,id:'wamid.in_'+p.id});
+ }
+ for(const p of participants){
+  const own=await f.wa.execute(staff(p.uid),'ops_acquisition_nbc_wa_list');
+  assert.deepEqual(own.items.map(v=>v.id),[p.id]);
+  assert.equal((await f.thread(p.id,staff(p.uid))).assignedTo,p.uid);
+  for(const other of participants.filter(v=>v.uid!==p.uid)){
+   await reject(f.thread(other.id,staff(p.uid)),403);
+   await reject(f.link(other.id,staff(p.uid)),403);
+   await reject(f.wa.execute(staff(p.uid),'ops_acquisition_nbc_wa_reply',{id:other.id,revision:(await f.thread(other.id,admin)).revision,requestId:'forged_'+p.id+'_'+other.id,message:'Synthetic unauthorised reply',confirmed:true}),403);
+  }
+ }
+ assert.deepEqual((await f.wa.execute(admin,'ops_acquisition_nbc_wa_list')).items.map(v=>v.id).sort(),participants.map(p=>p.id).sort());
+ assert.equal((await f.wa.execute(staff('a2'),'ops_acquisition_nbc_wa_list')).enabled,false);
+ await reject(f.thread('p2',staff('a2')),403);
+ for(const p of participants){
+  assert.equal((await f.reply(p.id,staff(p.uid),'Synthetic registration assistance','reply_'+p.id)).status,'queued');
+  const job=f.job();
+  await f.wa.process(job);
+  await f.wa.process(job);
+  const sent=f.sent.at(-1);
+  assert.equal(sent.body.to,p.phone.slice(1));
+  const t=await f.thread(p.id,staff(p.uid));
+  assert.equal(t.messages.find(m=>m.direction==='outbound').actorUid,p.uid);
+  assert.equal(t.messages.find(m=>m.direction==='outbound').status,'accepted');
+  assert.equal([...f.db.rows.values()].filter(v=>v.metric==='whatsappAccepted'&&v.actorUid===p.uid).length,1);
+ }
+ assert.equal(f.sent.length,4);
+});
