@@ -308,6 +308,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
   async function manualDraft(p,tx){
    const purpose=choose(data.purpose,manualPurposes,'manual WhatsApp purpose'),sender=phone(data.sender);
    if(!sender||sender===officialMetaSender||sender===p.phone)D.fail(422,'Choose the separate Teyza manual WhatsApp Business number, not the Meta sender or recipient.');
+   await nbc.checkManualSender(auth,sender,tx);
    if(!p.phone||p.optedOut===true||await suppressed(p,tx)||p.permissions?.whatsapp?.granted!==true)D.fail(409,'Record current owner WhatsApp permission and a permitted number first.');
    if(['not_interested','closed'].includes(p.stage)||p.response==='declined')D.fail(409,'This business is closed or declined. Do not send another introduction or reminder.');
    if(p.manualWhatsApp?.[purpose]?.sentAt)D.fail(409,'Manual message already recorded. Review history before sending again.');
