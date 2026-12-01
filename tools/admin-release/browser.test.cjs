@@ -341,6 +341,66 @@ async function main(){
     assert(!f.calls.some(c=>!['admin_session_status','admin_session_touch','ops_acquisition_list','ops_acquisition_command_page'].includes(c.action)));
     assert.deepEqual(f.errors,[]);await f.context.close();
   });
+
+  await check('Four allocated NBCs render private WhatsApp inboxes and explicitly queue only their own reply',async()=>{
+    const participants=[
+      {uid:'nbc_kzn',id:'pilot_kzn',province:'KwaZulu-Natal',title:'Synthetic KZN Pilot Shop'},
+      {uid:'nbc_gp',id:'pilot_gp',province:'Gauteng',title:'Synthetic Gauteng Pilot Shop'},
+      {uid:'nbc_wc',id:'pilot_wc',province:'Western Cape',title:'Synthetic Western Cape Pilot Shop'},
+      {uid:'nbc_ec',id:'pilot_ec',province:'Eastern Cape',title:'Synthetic Eastern Cape Pilot Shop'}
+    ];
+    const now=Date.now(),replyText='Synthetic registration assistance';
+    const inboxItem=p=>({id:p.id,title:p.title,province:p.province,assignedTo:p.uid,status:'open',unread:1,updatedAt:now,lastInboundAt:now});
+    for(const p of participants){
+      let queued=false;
+      const f=await pageFor({identity:{uid:p.uid,claims:{teyzaAdmin:false,teyzaAcquisitionAdmin:true}},api:async(route,body)=>{
+        let result;
+        if(body.action==='admin_session_status')result={ok:true,active:true,scope:'acquisition'};
+        if(body.action==='ops_acquisition_list')result={ok:true,schema:1,prospects:[],next:null,communications:{},scope:{uid:p.uid,provinces:[p.province],primary:p.province}};
+        if(body.action==='ops_acquisition_command_page')result=await syntheticCommandPage(body);
+        if(body.action==='ops_acquisition_nbc_wa_list')result={ok:true,enabled:true,items:[{...inboxItem(p),status:queued?'reply_queued':'open'}],handoffIds:[]};
+        if(body.action==='ops_acquisition_nbc_wa_thread'){
+          assert.equal(body.data.id,p.id);
+          result={ok:true,...inboxItem(p),revision:queued?2:1,status:queued?'reply_queued':'open',canReply:!queued,windowExpiresAt:now+86400000,messages:[{id:'in1',direction:'inbound',body:'Synthetic request for assistance',at:now},...(queued?[{id:'out1',direction:'outbound',body:replyText,actorUid:p.uid,status:'queued',at:now}]:[])]};
+        }
+        if(body.action==='ops_acquisition_nbc_wa_reply'){
+          assert.equal(body.data.id,p.id);assert.equal(body.data.revision,1);assert.equal(body.data.confirmed,true);assert.equal(body.data.message,replyText);assert(typeof body.data.requestId==='string'&&body.data.requestId.length>0);assert.equal(queued,false);
+          queued=true;result={ok:true,queued:true,status:'queued'};
+        }
+        if(!result)return false;await route.fulfill({json:result});return true;
+      }});
+      try{
+        const panel=f.page.locator('section.ops-card').filter({has:f.page.getByRole('heading',{name:'My WhatsApp inbox',exact:true})});
+        await panel.getByText(p.title,{exact:true}).waitFor();
+        await f.page.getByText('Allocated provinces: '+p.province,{exact:true}).waitFor();
+        assert.equal(await panel.getByRole('button',{name:'Open WhatsApp conversation'}).count(),1);
+        for(const other of participants.filter(v=>v.uid!==p.uid))assert.equal(await panel.getByText(other.title,{exact:true}).count(),0);
+        assert.deepEqual(await f.page.locator('[data-admin-view]').evaluateAll(ns=>ns.filter(n=>!n.hidden).map(n=>n.dataset.adminView)),['acquisition']);
+        await panel.getByRole('button',{name:'Open WhatsApp conversation'}).click();
+        await panel.getByText('Synthetic request for assistance',{exact:true}).waitFor();
+        await panel.locator('textarea[name=message]').fill(replyText);
+        await panel.getByRole('button',{name:'Send WhatsApp reply',exact:true}).click();
+        await panel.getByText(replyText,{exact:true}).waitFor();
+        assert.equal(await panel.getByRole('button',{name:'Send WhatsApp reply',exact:true}).count(),0);
+        assert.equal(f.calls.filter(c=>c.action==='ops_acquisition_nbc_wa_reply').length,1);
+        assert.deepEqual(f.errors,[]);
+      }finally{await f.context.close();}
+    }
+    const adminPage=await pageFor({startView:'map',api:async(route,body)=>{
+      if(body.action==='ops_acquisition_list'){await route.fulfill({json:{ok:true,schema:1,prospects:[],next:null,communications:{}}});return true;}
+      if(body.action==='ops_acquisition_command_page'){await route.fulfill({json:await syntheticCommandPage(body)});return true;}
+      if(body.action==='ops_acquisition_nbc_wa_list'){await route.fulfill({json:{ok:true,enabled:true,items:participants.map(inboxItem),handoffIds:[]}});return true;}
+      return false;
+    }});
+    try{
+      await adminPage.page.locator('[data-admin-view="acquisition"]').click();
+      const panel=adminPage.page.locator('section.ops-card').filter({has:adminPage.page.getByRole('heading',{name:'National NBC WhatsApp inbox',exact:true})});
+      for(const p of participants)await panel.getByText(p.title,{exact:true}).waitFor();
+      assert.equal(await panel.getByRole('button',{name:'Open WhatsApp conversation'}).count(),4);
+      assert.deepEqual(adminPage.errors,[]);
+    }finally{await adminPage.context.close();}
+  });
+
   await check('Full Admin invites a National Business Development Consultant with acquisition-only role',async()=>{
     const f=await pageFor();
     await f.page.getByRole('button',{name:'Users & access',exact:true}).click();
