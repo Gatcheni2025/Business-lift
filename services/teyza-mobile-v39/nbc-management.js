@@ -4,12 +4,13 @@ const ROOT='teyzaNbcConsultants',CONTROL='teyzaNbcControl/scope',SENDER_CONTROL=
 const META_NUMBER='+27798261972',MAX_PILOT_SENDERS=4;
 const senderNumber=v=>typeof v==='string'&&/^\+27\d{9}$/.test(v)&&v!==META_NUMBER;
 const actions=['ops_acquisition_nbc_team','ops_acquisition_nbc_sender','ops_acquisition_nbc_configure','ops_acquisition_nbc_assign','ops_acquisition_nbc_day'];
-const metrics=['whatsappStaff','whatsappIntroductions','whatsappAccepted','whatsappCentralIntroductions','emailStaff','emailAccepted','responsesRecorded','downloadsConfirmed','registrationsLinked','helpRequested','helpReplied','helpResolved','advertisingInterest','sellingInterest','enquiriesAllocated','whatsappInbound'];
+const metrics=['whatsappStaff','whatsappIntroductions','whatsappAccepted','whatsappCentralIntroductions','emailStaff','emailAccepted','responsesRecorded','manualResponses','centralHandoffOptIns','downloadsConfirmed','registrationsLinked','helpRequested','helpReplied','helpResolved','advertisingInterest','sellingInterest','enquiriesAllocated','whatsappInbound'];
 const day=ms=>new Date(ms+7200000).toISOString().slice(0,10);
 const validProvinces=p=>Array.isArray(p)&&p.length>=1&&p.length<=9&&new Set(p).size===p.length&&p.every(x=>G.provinces.includes(x));
 const staff=u=>u?.customClaims?.teyzaAcquisitionAdmin===true&&u.customClaims.teyzaAdmin!==true&&u.customClaims.teyzaSupportAgent!==true;
 function metricFor(type,d={}){
  if(type==='manual_whatsapp_sent')return ['whatsappStaff',...(d.purpose==='introduction'&&d.format==='image_caption'&&d.imageConfirmed===true&&d.evidenceStatus==='staff_confirmed_unverified_delivery'?['whatsappIntroductions']:[])];
+ if(type==='manual_whatsapp_response')return ['responsesRecorded','manualResponses',...(d.newOptIn===true?['centralHandoffOptIns']:[])];
  if(type==='email_sent'&&d.status==='staff_confirmed_in_zoho_sent'&&d.reference)return ['emailStaff'];
  if(type==='message_accepted'&&d.providerId&&['email','whatsapp'].includes(d.channel))return [d.channel+'Accepted',...(d.channel==='whatsapp'&&d.kind==='invitation'&&d.source==='nbc_central_intro'?['whatsappCentralIntroductions']:[])];
  const fixed={response:'responsesRecorded',app_download:'downloadsConfirmed',seller_linked:'registrationsLinked',help_requested:'helpRequested',help_replied:'helpReplied',help_resolved:'helpResolved',nbc_enquiry_allocated:'enquiriesAllocated',nbc_whatsapp_inbound:'whatsappInbound'};
@@ -19,9 +20,9 @@ function metricFor(type,d={}){
 }
 function recordActivity(db,tx,{uid,id,eventId,type,details={},at}){
  for(const metric of metricFor(type,details)){
-  const stamp=metric==='emailStaff'?details.sentAt:(metric.endsWith('Accepted')||metric==='whatsappCentralIntroductions')?details.acceptedAt:['whatsappStaff','whatsappIntroductions'].includes(metric)?(details.actualSentAt??at):at;
+  const stamp=metric==='emailStaff'?details.sentAt:(metric.endsWith('Accepted')||metric==='whatsappCentralIntroductions')?details.acceptedAt:['whatsappStaff','whatsappIntroductions'].includes(metric)?(details.actualSentAt??at):metric==='manualResponses'?details.actualResponseAt:at;
   if(!Number.isSafeInteger(stamp)||stamp<=0||stamp>at)continue;
-  const date=day(stamp),unique=['responsesRecorded','advertisingInterest','sellingInterest','downloadsConfirmed','registrationsLinked'].includes(metric);
+  const date=day(stamp),unique=['responsesRecorded','manualResponses','centralHandoffOptIns','advertisingInterest','sellingInterest','downloadsConfirmed','registrationsLinked'].includes(metric);
   const key=crypto.createHash('sha256').update(JSON.stringify([uid,id,metric,unique?date:(metric.endsWith('Accepted')||metric==='whatsappCentralIntroductions')?details.providerId:metric==='emailStaff'?details.kind+':'+details.reference:['whatsappStaff','whatsappIntroductions'].includes(metric)?details.purpose:eventId])).digest('hex');
   tx.set(db.doc('teyzaNbcActivityDays/'+date+'/items/'+key),{actorUid:uid,prospectId:id,metric,at:stamp});
  }
