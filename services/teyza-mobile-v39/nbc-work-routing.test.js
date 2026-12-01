@@ -111,11 +111,14 @@ test('Routing excludes registered-but-not-operational NBCs and includes them onl
  const f=fixture({'teyzaBusinessProspects/p1':prospect('Synthetic KZN','KwaZulu-Natal'),'teyzaAdminProvisionedUsers/b1':{ownerUid:'b1',registrationOnly:true,requiresNbcAllocation:true,requestedRole:'acquisition_admin',invitationStatus:'sent'}});
  f.users.get('b1').customClaims={teyzaNbcOnboarding:true};
  await f.work.reconcile('prospect','p1');assert.equal(f.item('prospect','p1').assignedTo,'');
- f.db.rows.set('teyzaNbcControl/scope',{enforce:true,operationalPilot:{enabled:true,consultantUids:['b1']}});
+ f.db.rows.set('teyzaNbcControl/scope',{enforce:true,operationalPilot:{geographyPolicy:'admin-reviewed-province-v1',province:'KwaZulu-Natal',enabled:true,consultantUids:['b1']}});
+ await f.work.reconcile('prospect','p1');assert.equal(f.item('prospect','p1').assignedTo,'');
+ const p={...f.db.rows.get('teyzaBusinessProspects/p1'),address:'Synthetic address'};
+ p.geographyPilotReview=require('./nbc-pilot-access').reviewLocation(p,'KwaZulu-Natal','admin1','Independent location',now);f.db.rows.set('teyzaBusinessProspects/p1',p);
  await f.work.reconcile('prospect','p1');assert.equal(f.item('prospect','p1').assignedTo,'b1');
  const actor=require('./nbc-pilot-access').adapt({uid:'b1',teyzaNbcOnboarding:true},true);
  assert.equal((await f.work.execute(actor,'ops_acquisition_nbc_work')).items.length,1);
- f.db.rows.set('teyzaNbcControl/scope',{enforce:true,operationalPilot:{enabled:true,consultantUids:[]}});
+ f.db.rows.set('teyzaNbcControl/scope',{enforce:true,operationalPilot:{geographyPolicy:'admin-reviewed-province-v1',province:'KwaZulu-Natal',enabled:true,consultantUids:[]}});
  await reject(f.work.execute(actor,'ops_acquisition_nbc_work'),403);
  await f.work.reconcile('prospect','p1');assert.equal(f.item('prospect','p1').assignedTo,'');
 });

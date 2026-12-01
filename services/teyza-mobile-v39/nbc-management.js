@@ -80,9 +80,9 @@ function createNbc({db,clock=Date.now,getAuthUser=async()=>null}){
   if(!row){const provision=await read('teyzaAdminProvisionedUsers/'+uid,tx);if(control?.enforce===true||provision?.requiresNbcAllocation===true)D.fail(403,'Ask Admin to allocate your province before using Business Acquisition.');return null;}
   if(row.uid!==uid||row.active!==true||!validProvinces(row.provinces))D.fail(403,'Your consultant allocation is inactive or invalid.');
   const senderControl=await read(SENDER_CONTROL,tx),entry=senderEntries(senderControl).find(e=>e.uid===uid);
-  return {uid,provinces:row.provinces,primary:row.provinces[0],...(entry?{manualSender:entry.sender,manualSenderEnabled:entry.active===true&&senderControl?.enabled===true,manualSenderShared:entry.shared===true}:{})};
+  return {uid,provinces:row.provinces,primary:row.provinces[0],...(Pilot.adapted(auth)?{reviewedProvinceOnly:true}:{}),...(entry?{manualSender:entry.sender,manualSenderEnabled:entry.active===true&&senderControl?.enabled===true,manualSenderShared:entry.shared===true}:{})};
  }
- function allowed(s,p){return !s||(p.assignedTo===s.uid&&s.provinces.includes(G.projectedGeography(p).province));}
+ function allowed(s,p){return !s||(p.assignedTo===s.uid&&s.provinces.includes(G.projectedGeography(p).province)&&(!s.reviewedProvinceOnly||Pilot.locationReviewed(p,s.primary)));}
  function checkProvince(s,province){if(s&&!s.provinces.includes(province))D.fail(403,'This province is not allocated to your account.');}
  async function checkProspect(auth,p,tx){if(!allowed(await scope(auth,tx),p))D.fail(403,'This business is not allocated to your account.');}
  async function execute(auth,action,data={}){
@@ -125,9 +125,9 @@ function createNbc({db,clock=Date.now,getAuthUser=async()=>null}){
     const [control,profile,provision]=await Promise.all([read(CONTROL,tx),read(ROOT+'/'+target,tx),read(Pilot.PROVISION+'/'+target,tx)]);
     const ids=Pilot.pilotIds(control);
     if(!ids)D.fail(409,'Operational pilot control is not configured. No account was enabled.');
-    if(data.enabled&&(!Pilot.available(control)||u?.uid!==target||!Pilot.onboarding(u.customClaims)||u.disabled===true||u.emailVerified!==true||!Pilot.validProfile(target,profile)||!Pilot.validRegistration(target,provision)))D.fail(409,'A verified restricted registration and approved operational pilot are required.');
+    if(data.enabled&&(!Pilot.available(control)||u?.uid!==target||!Pilot.onboarding(u.customClaims)||u.disabled===true||u.emailVerified!==true||!Pilot.validProfile(target,profile)||!Pilot.profileInPilot(profile,control)||!Pilot.validRegistration(target,provision)))D.fail(409,'A verified restricted registration and approved operational pilot are required.');
     const next=data.enabled?[...new Set([...ids,target])]:ids.filter(id=>id!==target);
-    if(next.length>4)D.fail(409,'The four-consultant pilot is full.');
+    if(next.length>1)D.fail(409,'The reviewed province pilot is limited to one consultant.');
     if(next.length===ids.length&&next.every((id,i)=>id===ids[i]))return {saved:true,unchanged:true,approved:data.enabled};
     tx.set(doc(CONTROL),{...control,operationalPilot:{...control.operationalPilot,consultantUids:next}});
     tx.set(doc('teyzaNbcAllocationAudit/'+crypto.randomUUID()),{type:'operational_pilot_approval',actorUid:uid,consultantUid:target,enabled:data.enabled,previous:ids.includes(target),note,at:clock()});
@@ -175,10 +175,15 @@ function createNbc({db,clock=Date.now,getAuthUser=async()=>null}){
     if(Pilot.onboarding(u.customClaims)&&!await Pilot.staffEligible(db,u,profile,tx))D.fail(409,'This consultant is not approved for the operational pilot.');
     if(old.manualIntroductionReservation?.status==='reserved')D.fail(409,'Resolve the reserved manual introduction with full Admin before transferring this business.');
     if(Object.values(old.outbound||{}).some(m=>['queued','sending'].includes(m?.status)))D.fail(409,'Resolve queued or sending messages before transferring this business.');
-    if(old.assignedTo===target)return {assigned:true,unchanged:true};
     const at=clock(),revision=old.revision+1;
-    tx.update(r,{assignedTo:target,revision,updatedAt:at,lastActivityAt:at,lastActivityBy:uid});
-    tx.set(doc(r.path+'/events/'+crypto.randomUUID()),{type:'consultant_assigned',actorUid:uid,previousAssignee:old.assignedTo||null,assignedTo:target,note,createdAt:at});
+    let geographyPilotReview;
+    if(Pilot.onboarding(u.customClaims)){
+     if(data.locationReviewed!==true)D.fail(422,'Confirm the address and province from an independent permitted source and record evidence in the allocation reason.');
+     geographyPilotReview=Pilot.reviewLocation(old,profile.provinces[0],uid,note,at);
+    }
+    if(old.assignedTo===target&&!geographyPilotReview)return {assigned:true,unchanged:true};
+    tx.update(r,{assignedTo:target,revision,updatedAt:at,lastActivityAt:at,lastActivityBy:uid,...(geographyPilotReview?{geographyPilotReview}:{})});
+    tx.set(doc(r.path+'/events/'+crypto.randomUUID()),{type:'consultant_assigned',actorUid:uid,previousAssignee:old.assignedTo||null,assignedTo:target,note,...(geographyPilotReview?{geographyPilotReview}:{}),createdAt:at});
     return {assigned:true,revision};
    });
   }

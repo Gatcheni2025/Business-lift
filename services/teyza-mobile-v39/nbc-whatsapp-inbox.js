@@ -88,7 +88,7 @@ function createNbcWhatsAppInbox({db,clock=Date.now,getAuthUser=async()=>null,get
   if(!validId(uid)||!c.consultantUids.includes(uid))return null;
   const [profile,user]=await Promise.all([read('teyzaNbcConsultants/'+uid,tx),actorUser(uid)]);
   if(profile?.uid!==uid||profile.active!==true||!N.validProvinces(profile.provinces)||!profile.provinces.includes(G.projectedGeography(p).province)||
-     user?.uid!==uid||!await Pilot.staffEligible(db,user,profile,tx))return null;
+     user?.uid!==uid||!await Pilot.staffEligible(db,user,profile,tx)||Pilot.onboarding(user.customClaims)&&!Pilot.locationReviewed(p,profile.provinces[0]))return null;
   return uid;
  }
  async function allowed(auth,c,p,tx){

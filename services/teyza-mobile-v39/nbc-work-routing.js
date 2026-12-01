@@ -65,11 +65,11 @@ function createWorkRouting({db,clock=Date.now,getAuthUser=async()=>null,batchSiz
   const p=!linkConflict&&linked?linked:null;
   return {data,prospect:p,prospectId:p?link.prospectId:null,province:p?G.projectedGeography(p).province:null,ownerUid:uid,linkConflict,title:text(seller.shopName||data.shopName||'Business'),work:kind==='support'?supportWork(data):interestWork(data)};
  }
- async function eligible(uid,province,tx){
+ async function eligible(uid,province,tx,prospect){
   if(!validId(uid)||!validProvince(province))return false;
   const profile=await read(TEAM+'/'+uid,tx);
   if(profile?.uid!==uid||profile.active!==true||!N.validProvinces(profile.provinces)||!profile.provinces.includes(province))return false;
-  const user=await authUser(uid);return user?.uid===uid&&await Pilot.staffEligible(db,user,profile,tx);
+  const user=await authUser(uid);return user?.uid===uid&&await Pilot.staffEligible(db,user,profile,tx)&&(!Pilot.onboarding(user.customClaims)||Pilot.locationReviewed(prospect,province));
  }
  async function reconcile(kind,id,override=null){
   if(!kinds.includes(kind)||!validId(id))return {ignored:true};
@@ -101,15 +101,15 @@ function createWorkRouting({db,clock=Date.now,getAuthUser=async()=>null,batchSiz
    else {
     const existing=info.prospect?.assignedTo||(!info.prospect&&old?.ownerUid===info.ownerUid?old.assignedTo:null);
     if(override?.consultantUid){
-     if(!await eligible(override.consultantUid,province,tx))D.fail(409,'Choose a verified, active NBC allocated to this province.');
+     if(!await eligible(override.consultantUid,province,tx,info.prospect))D.fail(409,'Choose a verified, active NBC allocated to this province.');
      assignee=override.consultantUid;
-    }else if(await eligible(existing,province,tx))assignee=existing;
+    }else if(await eligible(existing,province,tx,info.prospect))assignee=existing;
     else {
      const rows=(await tx.get(db.collection(TEAM).orderBy('__name__').limit(101))).docs;
      if(rows.length>100)reason='Consultant directory requires review';
      else {
       const candidates=rows.filter(s=>s.data().uid===s.id&&s.data().active===true&&N.validProvinces(s.data().provinces)&&s.data().provinces.includes(province));
-      const checked=await Promise.all(candidates.map(async s=>{const u=await authUser(s.id);return u?.uid===s.id&&await Pilot.staffEligible(db,u,s.data(),tx)?s.id:null;}));
+      const checked=await Promise.all(candidates.map(async s=>{const u=await authUser(s.id);return u?.uid===s.id&&await Pilot.staffEligible(db,u,s.data(),tx)&&(!Pilot.onboarding(u.customClaims)||Pilot.locationReviewed(info.prospect,province))?s.id:null;}));
       cursorRef=doc('teyzaNbcRoutingCursors/'+hash(province));
       const cursor=await tx.get(cursorRef);
       assignee=chooseNext(checked.filter(Boolean),cursor.data()?.lastUid)||'';
@@ -152,7 +152,7 @@ function createWorkRouting({db,clock=Date.now,getAuthUser=async()=>null,batchSiz
   if(full(auth))return info;
   const scope=await nbc.scope(auth,tx);
   const province=info.prospect?info.province:item.manualProvince;
-  if(!scope||item.assignedTo!==scope.uid||!scope.provinces.includes(province)||province!==item.province)return null;
+  if(!scope||item.assignedTo!==scope.uid||!scope.provinces.includes(province)||province!==item.province||scope.reviewedProvinceOnly&&!Pilot.locationReviewed(info.prospect,scope.primary))return null;
   if(info.prospect&&(info.prospectId!==item.prospectId||!nbc.allowed(scope,info.prospect)))return null;
   if(!info.prospect&&item.prospectId)return null;
   return info;

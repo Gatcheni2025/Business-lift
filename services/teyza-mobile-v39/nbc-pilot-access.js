@@ -2,7 +2,8 @@
 // Keep the production onboarding claim on the Firebase token. Only the
 // trusted request dispatcher may adapt an approved request for legacy
 // acquisition internals. Never issue the old broad claim to a new NBC.
-const D=require('./domain'),G=require('./acquisition-geography');
+const D=require('./domain'),G=require('./acquisition-geography'),crypto=require('node:crypto');
+const REVIEW_POLICY='admin-reviewed-province-v1';
 const marker=Symbol('server-verified-nbc-pilot');
 const CONTROL='teyzaNbcControl/scope',ROOT='teyzaNbcConsultants',PROVISION='teyzaAdminProvisionedUsers';
 const validId=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
@@ -15,9 +16,14 @@ function pilotIds(control){
  const ids=control?.operationalPilot?.consultantUids;
  return Array.isArray(ids)&&ids.length<=4&&new Set(ids).size===ids.length&&ids.every(validId)?ids:null;
 }
-function available(control){return control?.enforce===true&&control?.operationalPilot?.enabled===true&&pilotIds(control)!==null;}
+function geographyPilot(control){const p=control?.operationalPilot;return p?.geographyPolicy===REVIEW_POLICY&&G.provinces.includes(p.province)&&Array.isArray(p.consultantUids)&&p.consultantUids.length<=1;}
+function profileInPilot(profile,control){return geographyPilot(control)&&profile?.provinces?.length===1&&profile.provinces[0]===control.operationalPilot.province;}
+function available(control){return control?.enforce===true&&control?.operationalPilot?.enabled===true&&pilotIds(control)!==null&&geographyPilot(control);}
+function locationKey(p){return crypto.createHash('sha256').update(JSON.stringify([p?.name,p?.address,p?.province,p?.municipality,p?.township,p?.area,p?.localityId].map(v=>typeof v==='string'?v:''))).digest('hex');}
+function reviewLocation(p,province,uid,note,at){if(p?.province!==province||!G.provinces.includes(province)||!validId(uid)||typeof p.name!=='string'||!p.name.trim()||typeof p.address!=='string'||!p.address.trim()||typeof note!=='string'||!note.trim()||!Number.isSafeInteger(at)||at<=0)D.fail(422,'Full Admin must independently confirm the business address and explicit province.');return {policy:REVIEW_POLICY,province,reviewedBy:uid,reviewedAt:at,locationKey:locationKey(p)};}
+function locationReviewed(p,province){const r=p?.geographyPilotReview;return p?.province===province&&r?.policy===REVIEW_POLICY&&r.province===province&&validId(r.reviewedBy)&&Number.isSafeInteger(r.reviewedAt)&&r.reviewedAt>0&&r.locationKey===locationKey(p);}
 function approved(uid,profile,provision,control){
- return validId(uid)&&available(control)&&pilotIds(control).includes(uid)&&validProfile(uid,profile)&&validRegistration(uid,provision);
+ return validId(uid)&&available(control)&&pilotIds(control).includes(uid)&&validProfile(uid,profile)&&profileInPilot(profile,control)&&validRegistration(uid,provision);
 }
 async function read(db,p,tx){const s=await(tx?tx.get(db.doc(p)):db.doc(p).get());return s.exists?s.data():null;}
 async function status(db,uid,tx=null,knownProfile=undefined){
@@ -36,4 +42,4 @@ function adapt(auth,verified){
  return copy;
 }
 const adapted=auth=>auth?.[marker]===true;
-module.exports={CONTROL,ROOT,PROVISION,onboarding,legacy,restricted,validProfile,validRegistration,pilotIds,available,approved,status,staffEligible,adapt,adapted};
+module.exports={REVIEW_POLICY,geographyPilot,profileInPilot,reviewLocation,locationReviewed,CONTROL,ROOT,PROVISION,onboarding,legacy,restricted,validProfile,validRegistration,pilotIds,available,approved,status,staffEligible,adapt,adapted};

@@ -227,8 +227,8 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
   const uid=D.id(auth.uid);
   if(N.actions.includes(action))return nbc.execute(auth,action,data);
   const scoped=await nbc.scope(auth);
-  if(action==='ops_acquisition_localities'){nbc.checkProvince(scoped,data.province);return geographyLookup.search(data.province,data.query);}
-  if(action==='ops_acquisition_locality_browse'){nbc.checkProvince(scoped,data.province);return geographyLookup.browse(data.province,data.query??'',data.offset??0);}
+  if(action==='ops_acquisition_localities'){nbc.checkProvince(scoped,data.province);if(scoped?.reviewedProvinceOnly)return {localities:[],more:false,referenceOnly:true,requiresCurrentBoundaryReview:true,manualReviewRequired:true};return geographyLookup.search(data.province,data.query);}
+  if(action==='ops_acquisition_locality_browse'){nbc.checkProvince(scoped,data.province);if(scoped?.reviewedProvinceOnly)return {schema:1,province:data.province,query:'',offset:0,nextOffset:null,localities:[],referenceOnly:true,requiresCurrentBoundaryReview:true,manualReviewRequired:true};return geographyLookup.browse(data.province,data.query??'',data.offset??0);}
   if(action==='ops_acquisition_command_page'){
    if(auth.teyzaAcquisitionAdmin===true){return commandPage(data,30,auth);}
    if(data.preferSummary===true||data.summaryGeneration!==undefined){const summary=await S.readSummaryPage({db,data,clock});if(summary)return summary;}
@@ -277,12 +277,13 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
    if(!Array.isArray(initialChannels)||initialChannels.length>2||new Set(initialChannels).size!==initialChannels.length||initialChannels.some(c=>!['email','whatsapp'].includes(c)||!contactValue(contact,c)))D.fail(422,'Select only channels with recorded contact details.');
    const initialNote=initialChannels.length?clean(data.initialConsentNote,'actual owner opt-in evidence',500):'';
    if(initialChannels.length&&data.initialConsentConfirmed!==true)D.fail(422,'Confirm actual owner opt-in for each selected channel.');
+   if(scoped?.reviewedProvinceOnly&&data.localityId)D.fail(422,'Use confirmed text in the province pilot. National locality identifiers are not certified.');
    const geo=await allocation(data,province,municipality,area);
    const key=identityKey(province,name,address),keyRef=doc(identityLinks+'/'+key);
    const legacyId=hash([city,area,address,name].map(norm).join('|'));
    const id=national?hash([province,city,area,address,name].map(norm).join('|')):legacyId,ref=doc(collection+'/'+id);
    const saved=await db.runTransaction(async tx=>{
-    nbc.checkProvince(await nbc.scope(auth,tx),province);
+    const currentScope=await nbc.scope(auth,tx);nbc.checkProvince(currentScope,province);
     const old=await tx.get(ref);
     const historic=national?await tx.get(doc(collection+'/'+legacyId)):old;
     const identity=await tx.get(keyRef);
@@ -295,9 +296,10 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
     if(initialChannels.length&&await suppressed(contact,tx))D.fail(409,'Contact is suppressed. Do not record new marketing consent here.');
     const permissions=Object.fromEntries(initialChannels.map(c=>[c,{granted:true,recordedAt:clock(),recordedBy:uid}]));
     const p={name,city,area,...geo,identityKey:key,historyVersion:1,address,category,source,sourceReference,...contact,googlePlaceId,stage:'identified',permissions,optedOut:false,nextFollowUpAt:null,
-     sellerUid:null,assignedTo:uid,createdAt:clock(),updatedAt:clock(),lastActivityAt:clock(),lastActivityBy:uid,revision:0};
+     sellerUid:null,assignedTo:currentScope?.reviewedProvinceOnly?'':uid,createdAt:clock(),updatedAt:clock(),lastActivityAt:clock(),lastActivityBy:uid,revision:0};
     tx.set(ref,p);tx.set(keyRef,{prospectId:id,province,createdAt:clock(),createdBy:uid});if(placeRef)tx.set(placeRef,{prospectId:id,linkedAt:clock(),linkedBy:uid});event(tx,id,uid,'created',{contactNote:contact.contactNote,province,municipality:geo.municipality,localityId:geo.localityId||null,...(geo.candidateGeography?{candidateGeography:geo.candidateGeography}:{})});for(const channel of initialChannels)event(tx,id,uid,'permission',{channel,note:initialNote});return p;
    });
+   if(scoped?.reviewedProvinceOnly)return {submittedForReview:true};
    return {prospect:await view(id,saved)};
   }
   const id=D.id(data.id),ref=doc(collection+'/'+id);
@@ -379,6 +381,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
    const type=choose(data.type,['permission','contact','contact_update','geography_update','response','app_download','commercial_interest','progress','opt_out','email_sent','help_requested','help_replied','help_resolved','manual_whatsapp_opened','manual_whatsapp_sent','manual_whatsapp_response','manual_whatsapp_reservation_review'],'activity');
    const note=clean(data.note,'activity note or consent evidence',500);
    if(data.confirmed!==true)D.fail(422,'Confirm this is an accurate record of an actual event.');
+   if(type==='geography_update'&&scoped?.reviewedProvinceOnly)D.fail(403,'Full Admin reviews geographic corrections during this pilot.');
    // Resolve an official reference before a Firestore transaction; transaction retries never call external GIS.
    const proposedGeo=type==='geography_update'?await allocation(data,choose(data.province,provinces,'province'),clean(data.municipality,'municipality',100),clean(data.township||'','township',100,false)):null;
    const saved=await db.runTransaction(async tx=>{
@@ -410,7 +413,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
      const key=identityKey(proposedGeo.province,p.name,p.address),keyRef=doc(identityLinks+'/'+key),identity=await tx.get(keyRef);
      if(identity.exists&&identity.data().prospectId!==id)D.fail(409,'Another prospect has the same identity. Review both records; never merge automatically.');
      await checkLegacyIdentity(tx,proposedGeo.province,p.name,p.address,id);
-     Object.assign(update,proposedGeo,{township:proposedGeo.township||p.area,identityKey:key});
+     Object.assign(update,proposedGeo,{township:proposedGeo.township||p.area,identityKey:key,geographyPilotReview:null});
      if(p.candidateGeography&&!proposedGeo.candidateGeography)update.candidateGeography=null;
      details={...details,province:update.province,municipality:update.municipality,localityId:update.localityId||null,...(proposedGeo.candidateGeography?{candidateGeography:proposedGeo.candidateGeography}:{})};
      if(!identity.exists)tx.set(keyRef,{prospectId:id,province:update.province,createdAt:stamp,createdBy:uid});
