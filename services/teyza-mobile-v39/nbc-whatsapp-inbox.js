@@ -164,7 +164,10 @@ function createNbcWhatsAppInbox({db,clock=Date.now,getAuthUser=async()=>null,get
      {id,title:String(p.name||'Business').slice(0,120),province:G.projectedGeography(p).province,assignedTo:owner||null,status:t.optedOut?'opted_out':t.status,unread:t.unread||0,updatedAt:t.updatedAt,lastInboundAt:t.lastInboundAt}:null};
    },{readOnly:true})));
    const visible=rows.filter(Boolean);
-   return {enabled:true,items:visible.map(v=>v.item).filter(Boolean).sort((a,b)=>Number(b.status==='open')-Number(a.status==='open')||b.updatedAt-a.updatedAt),handoffIds:visible.filter(v=>v.canHandoff).map(v=>v.id),introductionEnabled:introConfigured(cfg,clock()),introductionIds:visible.filter(v=>v.canIntroduce).map(v=>v.id)};
+   const now=clock(),introductionEnabled=introConfigured(cfg,now);
+   let introductionBudget=null;
+   if(full(auth)&&introductionEnabled){const b=budgetState(await read(INTRO_BUDGET+'/'+N.day(now)),now,cfg,auth.uid);introductionBudget={date:b.date,reservedCount:b.reservedCount,reservedEstimatedCents:b.reservedEstimatedCents,remainingCount:b.remainingCount,remainingEstimatedCents:b.remainingEstimatedCents,dailyLimit:cfg.introduction.dailyLimit,dailyBudgetCents:cfg.introduction.dailyBudgetCents};}
+   return {enabled:true,items:visible.map(v=>v.item).filter(Boolean).sort((a,b)=>Number(b.status==='open')-Number(a.status==='open')||b.updatedAt-a.updatedAt),handoffIds:visible.filter(v=>v.canHandoff).map(v=>v.id),introductionEnabled,introductionIds:visible.filter(v=>v.canIntroduce).map(v=>v.id),...(introductionBudget?{introductionBudget}:{})};
   }
   const id=D.id(data.id);
   if(['ops_acquisition_nbc_wa_intro_consent','ops_acquisition_nbc_wa_intro_preview','ops_acquisition_nbc_wa_intro_send'].includes(action)){
