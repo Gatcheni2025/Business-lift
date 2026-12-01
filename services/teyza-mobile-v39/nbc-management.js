@@ -64,13 +64,14 @@ function createNbc({db,clock=Date.now,getAuthUser=async()=>null}){
    let q=db.collection('teyzaNbcActivityDays/'+date+'/items');
    if(auth.teyzaAcquisitionAdmin===true)q=q.where('actorUid','==',uid);
    q=q.orderBy('__name__').limit(301);if(data.after)q=q.startAfter(D.id(data.after));
-   const rows=(await q.get()).docs,byActor=Object.create(null);
+   const rows=(await q.get()).docs,byActor=Object.create(null),communicationRegister=[];
    for(const row of rows.slice(0,300)){
     const v=row.data();if(!metrics.includes(v.metric)||typeof v.actorUid!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(v.actorUid))continue;
     byActor[v.actorUid]??=Object.fromEntries(metrics.map(k=>[k,0]));
     byActor[v.actorUid][v.metric]++;
+    if(data.includeRegister===true&&['whatsappStaff','manualResponses','centralHandoffOptIns','whatsappAccepted','whatsappInbound'].includes(v.metric)&&typeof v.prospectId==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(v.prospectId)&&Number.isSafeInteger(v.at))communicationRegister.push({id:row.id,actorUid:v.actorUid,prospectId:v.prospectId,metric:v.metric,at:v.at});
    }
-   return {date,byActor,next:rows.length>300?rows[299].id:null,scanned:Math.min(rows.length,300)};
+   return {date,byActor,next:rows.length>300?rows[299].id:null,scanned:Math.min(rows.length,300),...(data.includeRegister===true?{communicationRegister}:{})};
   }
   full(auth);
   if(action==='ops_acquisition_nbc_team'){
