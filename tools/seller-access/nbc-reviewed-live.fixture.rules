@@ -1,0 +1,122 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ==========================================
+    // 1. TEYZA SELLER ACCOUNTS
+    // ==========================================
+    match /teyzaSellerAccounts/{uid} {
+      function signedOwner() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+
+      function validText(key, maxLen) {
+        return request.resource.data[key] is string
+          && request.resource.data[key].size() <= maxLen;
+      }
+
+      function validShape() {
+        return request.resource.data.keys().hasAll([
+          'uid','category','shopName','ownerEmail','phone','address',
+          'companyName','registrationNumber','approvalStatus','listingStatus',
+          'createdAt','updatedAt'
+        ]) && request.resource.data.keys().hasOnly([
+          'uid','category','shopName','ownerEmail','phone','address',
+          'companyName','registrationNumber','approvalStatus','listingStatus',
+          'createdAt','updatedAt'
+        ])
+        && request.resource.data.uid == uid
+        && request.resource.data.category in ['spaza','retail']
+        && validText('shopName', 120)
+        && request.resource.data.shopName.size() >= 2
+        && validText('phone', 25)
+        && validText('address', 250)
+        && validText('companyName', 160)
+        && validText('registrationNumber', 50)
+        && validText('ownerEmail', 320);
+      }
+
+      allow get: if signedOwner();
+      allow list: if false;
+
+      allow create: if signedOwner() && validShape()
+        && request.resource.data.ownerEmail == request.auth.token.get('email', '')
+        && request.resource.data.approvalStatus == 'pending'
+        && request.resource.data.listingStatus == 'not_listed'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      // Category and approval remain immutable from seller clients
+      allow update: if signedOwner() && validShape()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'shopName','phone','address','companyName','registrationNumber','updatedAt'
+        ])
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // ==========================================
+    // 2. TEYZA DRAFT PRODUCTS
+    // ==========================================
+    match /teyzaDraftProducts/{sellerId}/items/{itemId} {
+      function draftOwner() {
+        return request.auth != null
+          && request.auth.uid == sellerId
+          && exists(/databases/$(database)/documents/teyzaSellerAccounts/$(sellerId));
+      }
+
+      function validProduct() {
+        return request.resource.data.keys().hasAll([
+          'ownerUid','name','category','description','priceCents',
+          'stockQty','status','createdAt','updatedAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'ownerUid','name','category','description','priceCents',
+          'stockQty','status','createdAt','updatedAt'
+        ])
+        && request.resource.data.ownerUid == sellerId
+        && request.resource.data.status == 'draft'
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 2
+        && request.resource.data.name.size() <= 120
+        && request.resource.data.category is string
+        && request.resource.data.category.size() <= 60
+        && request.resource.data.description is string
+        && request.resource.data.description.size() <= 500
+        && request.resource.data.priceCents is int
+        && request.resource.data.priceCents >= 1
+        && request.resource.data.priceCents <= 99999900
+        && request.resource.data.stockQty is int
+        && request.resource.data.stockQty >= 0
+        && request.resource.data.stockQty <= 100000
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp;
+      }
+
+      allow get, list: if draftOwner();
+
+      allow create: if draftOwner() && validProduct()
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if draftOwner() && validProduct()
+        && resource.data.ownerUid == sellerId
+        && resource.data.status == 'draft'
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'name','category','description','priceCents','stockQty','updatedAt'
+        ]);
+
+      allow delete: if draftOwner()
+        && resource.data.ownerUid == sellerId
+        && resource.data.status == 'draft';
+    }
+
+    // Note: If you have existing rules for other collections in your project,
+    // paste them here before the closing brace.
+  }
+}
