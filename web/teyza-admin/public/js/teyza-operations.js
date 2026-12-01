@@ -1087,7 +1087,7 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
    if(view==='acquisition'){
      if(onboardingAccount){
        try{const r=await request('admin_session_status');if(!r.registration||typeof r.registration.onboardingOnly!=='boolean'||!Array.isArray(r.registration.provinces))throw Error('Consultant registration could not be verified.');registration=r.registration;onboardingOnly=registration.onboardingOnly;}
-       catch(e){onboardingOnly=true;registration=null;acquisitionAdmin.clear();throw e;}
+       catch(e){onboardingOnly=true;registration=null;acquisitionAdmin.clear();if(ready&&!e.stale)show();throw e;}
        if(onboardingOnly){acquisitionAdmin.clear();show();return;}
      }
      await acquisitionAdmin.refresh();show();return;

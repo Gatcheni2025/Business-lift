@@ -155,6 +155,7 @@ function createNbcWhatsAppInbox({db,clock=Date.now,getAuthUser=async()=>null,get
  }
  async function execute(auth,action,data={}){
   if(!full(auth)&&auth.teyzaAcquisitionAdmin!==true)D.fail(403,'Consultant workspace required.');
+  if(Pilot.adapted(auth)&&['ops_acquisition_nbc_wa_intro_consent','ops_acquisition_nbc_wa_intro_preview','ops_acquisition_nbc_wa_intro_send'].includes(action))D.fail(403,'Central marketing introductions are disabled for the registration pilot.');
   if(action==='ops_acquisition_nbc_wa_list'){
    const cfg=await read(CONTROL);
    if(!configured(cfg)||!full(auth)&&!cfg.consultantUids.includes(auth.uid))return {enabled:false,items:[],handoffIds:[]};

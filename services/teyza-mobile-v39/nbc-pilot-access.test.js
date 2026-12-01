@@ -19,3 +19,20 @@ test('Workers do not allocate onboarding accounts until live approval and verifi
  rows.delete(P.CONTROL);assert(!await P.staffEligible(db,u,profile));
  assert(await P.staffEligible(db,{...u,customClaims:{teyzaAcquisitionAdmin:true}},profile));
 });
+
+test('Full Admin approval is separately gated, bounded, audited and can be revoked while global pilot is paused',async()=>{
+ const {createNbc}=require('./nbc-management');
+ const rows=new Map([[P.PROVISION+'/'+uid,provision],[P.ROOT+'/'+uid,profile],[P.CONTROL,{enforce:true,operationalPilot:{enabled:false,consultantUids:[]}}]]);
+ const db={doc:p=>({path:p,get:async()=>({exists:rows.has(p),data:()=>rows.get(p)})}),runTransaction:async fn=>{const writes=[];const r=await fn({get:r=>r.get(),set:(ref,v)=>writes.push([ref.path,v])});for(const [p,v] of writes)rows.set(p,v);return r;}};
+ const actor={uid:'admin1',teyzaAdmin:true},user={uid,emailVerified:true,disabled:false,customClaims:{teyzaNbcOnboarding:true}};
+ const nbc=createNbc({db,getAuthUser:async id=>id===uid?user:null});
+ const action='ops_acquisition_nbc_pilot_approval',d={consultantUid:uid,enabled:true,confirmed:true,note:'Synthetic pilot review'};
+ await assert.rejects(nbc.execute(actor,action,d),e=>e.status===409);
+ rows.set(P.CONTROL,{enforce:true,operationalPilot:{enabled:true,consultantUids:[]}});
+ await assert.rejects(nbc.execute({uid,teyzaNbcOnboarding:true},action,d),e=>e.status===403);
+ await nbc.execute(actor,action,d);assert.deepEqual(rows.get(P.CONTROL).operationalPilot.consultantUids,[uid]);
+ assert.equal((await nbc.execute(actor,action,d)).unchanged,true);
+ assert.equal([...rows.keys()].filter(k=>k.startsWith('teyzaNbcAllocationAudit/')).length,1);
+ rows.set(P.CONTROL,{enforce:true,operationalPilot:{enabled:false,consultantUids:[uid]}});
+ await nbc.execute(actor,action,{...d,enabled:false});assert.deepEqual(rows.get(P.CONTROL).operationalPilot.consultantUids,[]);
+});

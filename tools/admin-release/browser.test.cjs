@@ -77,7 +77,7 @@ async function main(){
    if(body.action==='ops_acquisition_nbc_wa_list')result={ok:true,enabled:false,items:[],handoffIds:[]};
    if(body.action==='ops_user_create'){
      const user={uid:'new-user1',email:body.data.email.toLowerCase(),displayName:body.data.displayName,
-       verified:false,disabled:false,admin:false,acquisitionAdmin:body.data.requestedRole==='acquisition_admin',providers:[],registeredRole:body.data.requestedRole,invitationStatus:'sent',...(body.data.requestedRole==='acquisition_admin'?{nbcAllocation:{provinces:body.data.provinces,active:true},...(body.data.manualSender?{nbcManualSender:{sender:'+27'+body.data.manualSender.sender.slice(1),active:false,shared:body.data.manualSender.shareConfirmed===true,pilotEnabled:false}}:{})}:{})};
+       verified:false,disabled:false,admin:false,acquisitionAdmin:body.data.requestedRole==='acquisition_admin',nbcRegistrationOnly:body.data.requestedRole==='acquisition_admin',nbcOperationalEnabled:false,providers:[],registeredRole:body.data.requestedRole,invitationStatus:'sent',...(body.data.requestedRole==='acquisition_admin'?{nbcAllocation:{provinces:body.data.provinces,active:true},...(body.data.manualSender?{nbcManualSender:{sender:'+27'+body.data.manualSender.sender.slice(1),active:false,shared:body.data.manualSender.shareConfirmed===true,pilotEnabled:false}}:{})}:{})};
      syntheticUsers=[...syntheticUsers,user];result={ok:true,created:true,inviteSent:true,user};
    }
    if(body.action==='ops_user_detail'){
@@ -342,6 +342,27 @@ async function main(){
     assert.deepEqual(f.errors,[]);await f.context.close();
   });
 
+  await check('Live registration role switches to scoped workspace only after server approval and hides it again on revocation',async()=>{
+    let enabled=false;const uid='new_nbc';
+    const f=await pageFor({identity:{uid,claims:{teyzaAdmin:false,teyzaNbcOnboarding:true}},api:async(route,body)=>{
+     if(body.action==='admin_session_status'){await route.fulfill({json:{ok:true,active:true,scope:'acquisition',registration:{onboardingOnly:!enabled,provinces:['KwaZulu-Natal'],manualSender:'+27700000001',shared:true,sendingEnabled:false}}});return true;}
+     if(body.action==='ops_acquisition_list'){assert(enabled);await route.fulfill({json:{ok:true,schema:1,prospects:[],next:null,communications:{},scope:{uid,primary:'KwaZulu-Natal',provinces:['KwaZulu-Natal'],manualSender:'+27700000001',manualSenderEnabled:false,manualSenderShared:true}}});return true;}
+     if(body.action==='ops_acquisition_command_page'){assert(enabled);await route.fulfill({json:await syntheticCommandPage(body)});return true;}
+     return false;
+    }});
+    try{
+     await f.page.getByRole('heading',{name:'Consultant registration complete',exact:true}).waitFor();
+     assert(!f.calls.some(c=>c.action.startsWith('ops_acquisition_')));
+     enabled=true;await f.page.getByRole('button',{name:'Refresh',exact:true}).click();
+     await f.page.getByRole('button',{name:'+ Find & Add Businesses',exact:true}).waitFor();
+     assert(f.calls.some(c=>c.action==='ops_acquisition_list'));
+     assert.deepEqual(await f.page.locator('[data-admin-view]').evaluateAll(ns=>ns.filter(n=>!n.hidden).map(n=>n.dataset.adminView)),['acquisition']);
+     enabled=false;await f.page.getByRole('button',{name:'Refresh',exact:true}).click();
+     await f.page.getByRole('heading',{name:'Consultant registration complete',exact:true}).waitFor();
+     assert.equal(await f.page.locator('[data-acquisition]').count(),0);assert.deepEqual(f.errors,[]);
+    }finally{await f.context.close();}
+  });
+
   await check('Four allocated NBCs render private WhatsApp inboxes and explicitly queue only their own reply',async()=>{
     const participants=[
       {uid:'nbc_kzn',id:'pilot_kzn',province:'KwaZulu-Natal',title:'Synthetic KZN Pilot Shop'},
@@ -486,6 +507,7 @@ async function main(){
     await f.page.getByText('Role: National Business Development Consultant (Business Acquisition only)',{exact:true}).waitFor();
     await f.page.getByText('Company WhatsApp: +27700000001 · Shared account · Reserved / inactive',{exact:true}).waitFor();
     assert(await f.page.getByLabel('Activate authorised company sender',{exact:true}).isDisabled());
+    await f.page.getByText('Registration complete / awaiting operational pilot approval.',{exact:true}).waitFor();
     assert.deepEqual(f.errors,[]);await f.context.close();
   });
   await check('User management creates a non-admin account, sends setup email and suspends without changing claims',async()=>{

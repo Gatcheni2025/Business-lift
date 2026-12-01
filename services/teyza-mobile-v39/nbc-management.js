@@ -3,7 +3,7 @@ const crypto=require('node:crypto'),D=require('./domain'),G=require('./acquisiti
 const ROOT='teyzaNbcConsultants',CONTROL='teyzaNbcControl/scope',SENDER_CONTROL='teyzaNbcControl/manualSenders';
 const META_NUMBER='+27798261972',MAX_PILOT_SENDERS=4;
 const senderNumber=v=>typeof v==='string'&&/^\+27\d{9}$/.test(v)&&v!==META_NUMBER;
-const actions=['ops_acquisition_nbc_team','ops_acquisition_nbc_sender','ops_acquisition_nbc_configure','ops_acquisition_nbc_assign','ops_acquisition_nbc_day'];
+const actions=['ops_acquisition_nbc_team','ops_acquisition_nbc_sender','ops_acquisition_nbc_configure','ops_acquisition_nbc_assign','ops_acquisition_nbc_day','ops_acquisition_nbc_pilot_approval'];
 const metrics=['whatsappStaff','whatsappIntroductions','whatsappAccepted','whatsappCentralIntroductions','emailStaff','emailAccepted','responsesRecorded','manualResponses','centralHandoffOptIns','downloadsConfirmed','registrationsLinked','helpRequested','helpReplied','helpResolved','advertisingInterest','sellingInterest','enquiriesAllocated','whatsappInbound'];
 const day=ms=>new Date(ms+7200000).toISOString().slice(0,10);
 const validProvinces=p=>Array.isArray(p)&&p.length>=1&&p.length<=9&&new Set(p).size===p.length&&p.every(x=>G.provinces.includes(x));
@@ -106,14 +106,33 @@ function createNbc({db,clock=Date.now,getAuthUser=async()=>null}){
   full(auth);
   if(action==='ops_acquisition_nbc_team'){
    const rows=(await db.collection(ROOT).orderBy('__name__').limit(101).get()).docs;
-   const senderControl=await read(SENDER_CONTROL),entries=senderEntries(senderControl);
+   const [senderControl,pilotControl]=await Promise.all([read(SENDER_CONTROL),read(CONTROL)]),entries=senderEntries(senderControl);
    if(rows.length>100)D.fail(409,'Consultant directory requires pagination before expansion.');
-   return {consultants:await Promise.all(rows.map(async s=>{
+   return {pilotAvailable:Pilot.available(pilotControl),consultants:await Promise.all(rows.map(async s=>{
     const p=s.data(),u=await getAuthUser(s.id).catch(e=>{if(e.code==='auth/user-not-found')return null;throw e;});
     const entry=entries.find(e=>e.uid===s.id);
     const operational=await Pilot.staffEligible(db,u,p);
-    return {uid:s.id,displayName:p.displayName,provinces:p.provinces,active:p.active===true&&staff(u)&&!u.disabled,verified:u?.emailVerified===true,operational,...(entry?{manualSender:entry.sender,manualSenderActive:entry.active,manualSenderEnabled:entry.active&&senderControl?.enabled===true,manualSenderShared:entry.shared===true}:{})};
+    return {uid:s.id,displayName:p.displayName,provinces:p.provinces,active:p.active===true&&staff(u)&&!u.disabled,verified:u?.emailVerified===true,operational,onboardingAccount:Pilot.onboarding(u?.customClaims),pilotApproved:Pilot.pilotIds(pilotControl)?.includes(s.id)===true,...(entry?{manualSender:entry.sender,manualSenderActive:entry.active,manualSenderEnabled:entry.active&&senderControl?.enabled===true,manualSenderShared:entry.shared===true}:{})};
    }))};
+  }
+  if(action==='ops_acquisition_nbc_pilot_approval'){
+   const target=D.id(data.consultantUid),note=D.text(data.note,'operational approval reason',300);
+   if(data.confirmed!==true||typeof data.enabled!=='boolean')D.fail(422,'Confirm the operational pilot decision.');
+   // Revocation works even after the global pilot has been disabled. Only
+   // explicitly allowlisted new-role UIDs can enter the working workspace.
+   const u=data.enabled?await getAuthUser(target):null;
+   return db.runTransaction(async tx=>{
+    const [control,profile,provision]=await Promise.all([read(CONTROL,tx),read(ROOT+'/'+target,tx),read(Pilot.PROVISION+'/'+target,tx)]);
+    const ids=Pilot.pilotIds(control);
+    if(!ids)D.fail(409,'Operational pilot control is not configured. No account was enabled.');
+    if(data.enabled&&(!Pilot.available(control)||u?.uid!==target||!Pilot.onboarding(u.customClaims)||u.disabled===true||u.emailVerified!==true||!Pilot.validProfile(target,profile)||!Pilot.validRegistration(target,provision)))D.fail(409,'A verified restricted registration and approved operational pilot are required.');
+    const next=data.enabled?[...new Set([...ids,target])]:ids.filter(id=>id!==target);
+    if(next.length>4)D.fail(409,'The four-consultant pilot is full.');
+    if(next.length===ids.length&&next.every((id,i)=>id===ids[i]))return {saved:true,unchanged:true,approved:data.enabled};
+    tx.set(doc(CONTROL),{...control,operationalPilot:{...control.operationalPilot,consultantUids:next}});
+    tx.set(doc('teyzaNbcAllocationAudit/'+crypto.randomUUID()),{type:'operational_pilot_approval',actorUid:uid,consultantUid:target,enabled:data.enabled,previous:ids.includes(target),note,at:clock()});
+    return {saved:true,approved:data.enabled};
+   });
   }
   if(action==='ops_acquisition_nbc_sender'){
    const target=D.id(data.consultantUid),assignment=parseManualSender(data),sender=assignment.sender;

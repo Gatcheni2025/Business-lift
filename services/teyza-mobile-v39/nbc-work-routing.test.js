@@ -106,3 +106,16 @@ test('Only signed post-activation selling or advertising actions create interest
  assert.equal(f.item('interest','old'),undefined);assert.equal(f.item('interest','stop'),undefined);
  assert.equal(f.item('interest','new').assignedTo,'');assert.equal(f.item('interest','new').status,'open');
 });
+
+test('Routing excludes registered-but-not-operational NBCs and includes them only after verified pilot approval',async()=>{
+ const f=fixture({'teyzaBusinessProspects/p1':prospect('Synthetic KZN','KwaZulu-Natal'),'teyzaAdminProvisionedUsers/b1':{ownerUid:'b1',registrationOnly:true,requiresNbcAllocation:true,requestedRole:'acquisition_admin',invitationStatus:'sent'}});
+ f.users.get('b1').customClaims={teyzaNbcOnboarding:true};
+ await f.work.reconcile('prospect','p1');assert.equal(f.item('prospect','p1').assignedTo,'');
+ f.db.rows.set('teyzaNbcControl/scope',{enforce:true,operationalPilot:{enabled:true,consultantUids:['b1']}});
+ await f.work.reconcile('prospect','p1');assert.equal(f.item('prospect','p1').assignedTo,'b1');
+ const actor=require('./nbc-pilot-access').adapt({uid:'b1',teyzaNbcOnboarding:true},true);
+ assert.equal((await f.work.execute(actor,'ops_acquisition_nbc_work')).items.length,1);
+ f.db.rows.set('teyzaNbcControl/scope',{enforce:true,operationalPilot:{enabled:true,consultantUids:[]}});
+ await reject(f.work.execute(actor,'ops_acquisition_nbc_work'),403);
+ await f.work.reconcile('prospect','p1');assert.equal(f.item('prospect','p1').assignedTo,'');
+});

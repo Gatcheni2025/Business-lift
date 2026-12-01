@@ -11,9 +11,13 @@ const legacy=c=>c?.teyzaAcquisitionAdmin===true&&c.teyzaNbcOnboarding!==true&&c.
 const restricted=c=>onboarding(c)||legacy(c);
 const validProfile=(uid,p)=>p?.uid===uid&&p.active===true&&Array.isArray(p.provinces)&&p.provinces.length>0&&p.provinces.length<=9&&new Set(p.provinces).size===p.provinces.length&&p.provinces.every(x=>G.provinces.includes(x));
 const validRegistration=(uid,p)=>p?.ownerUid===uid&&p.requestedRole==='acquisition_admin'&&p.registrationOnly===true&&p.requiresNbcAllocation===true&&p.invitationStatus!=='provisioning_failed';
+function pilotIds(control){
+ const ids=control?.operationalPilot?.consultantUids;
+ return Array.isArray(ids)&&ids.length<=4&&new Set(ids).size===ids.length&&ids.every(validId)?ids:null;
+}
+function available(control){return control?.enforce===true&&control?.operationalPilot?.enabled===true&&pilotIds(control)!==null;}
 function approved(uid,profile,provision,control){
- const pilot=control?.operationalPilot,ids=pilot?.consultantUids;
- return validId(uid)&&control?.enforce===true&&pilot?.enabled===true&&Array.isArray(ids)&&ids.length>=1&&ids.length<=4&&new Set(ids).size===ids.length&&ids.every(validId)&&ids.includes(uid)&&validProfile(uid,profile)&&validRegistration(uid,provision);
+ return validId(uid)&&available(control)&&pilotIds(control).includes(uid)&&validProfile(uid,profile)&&validRegistration(uid,provision);
 }
 async function read(db,p,tx){const s=await(tx?tx.get(db.doc(p)):db.doc(p).get());return s.exists?s.data():null;}
 async function status(db,uid,tx=null,knownProfile=undefined){
@@ -32,4 +36,4 @@ function adapt(auth,verified){
  return copy;
 }
 const adapted=auth=>auth?.[marker]===true;
-module.exports={CONTROL,ROOT,PROVISION,onboarding,legacy,restricted,validProfile,validRegistration,approved,status,staffEligible,adapt,adapted};
+module.exports={CONTROL,ROOT,PROVISION,onboarding,legacy,restricted,validProfile,validRegistration,pilotIds,available,approved,status,staffEligible,adapt,adapted};
