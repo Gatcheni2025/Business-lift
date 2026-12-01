@@ -516,6 +516,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
      if(p.outbound?.['email_'+kind]||p.emailHistory?.[kind])D.fail(409,'This email type is already recorded. Check the existing history instead of sending again.');
      if(kind==='invitation'){
       if(blocked||p.permissions?.email?.granted!==true)D.fail(409,'Invitation requires recorded email marketing consent and no opt-out.');
+      if(p.manualIntroductionReservation?.status==='reserved')D.fail(409,'A manual introduction is reserved. Ask Admin to review before recording a separate invitation.');
      }else if(kind==='onboarding_guide'){
       if(blocked||p.permissions?.email?.granted!==true||!['interested','needs_help'].includes(p.response)||data.ownerRequestedGuide!==true)D.fail(409,'A requested onboarding/training guide needs actual owner interest, email consent and a recorded request.');
      }else{
