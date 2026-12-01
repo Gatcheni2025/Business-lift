@@ -179,7 +179,7 @@ export function createContactReviewAllowance(initial=25){
   setLimit(value){if(![10,25,50].includes(value)||value<used)return false;limit=value;return true;},
   reserve(){if(used>=limit)return false;used++;return true;}};
 }
-export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=true,compact=false,guided=false,initialTown='Durban',initialArea=null,areaApi,invitationDraft,benefitsPreview,onAddBusiness,onContactBusiness,resolveSavedPlaces}={}){
+export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=true,compact=false,guided=false,initialTown='Durban',initialArea=null,initialProvince=null,allowedProvinces=null,areaApi,invitationDraft,benefitsPreview,onAddBusiness,onContactBusiness,resolveSavedPlaces}={}){
  let google=null,map=null,markers=[],registered=[],places=[],shown=false,active=false,searchCompleted=false,searchPending=false,epoch=0;
  let resultEpoch=0,pageSize=pageLength,searchError='',center=null,googleLoading=null,searchedArea=null;
  const contactCache=new Map(),reviewAllowance=createContactReviewAllowance(),confirmedSaved=new Map(),visibleSaved=new Map();
@@ -311,7 +311,10 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
 
  const town=elt('input');town.type='search';town.placeholder='Town or municipality (e.g. eThekwini)';town.setAttribute('aria-label','Town or municipality');
  const province=elt('select');province.setAttribute('aria-label','Province');
- for(const p of ['All provinces','Eastern Cape','Free State','Gauteng','KwaZulu-Natal','Limpopo','Mpumalanga','Northern Cape','North West','Western Cape']){const o=elt('option',p);o.value=p;province.append(o);}
+ const provinceChoices=['All provinces','Eastern Cape','Free State','Gauteng','KwaZulu-Natal','Limpopo','Mpumalanga','Northern Cape','North West','Western Cape'];
+ const scopedChoices=Array.isArray(allowedProvinces)?provinceChoices.slice(1).filter(p=>allowedProvinces.includes(p)):null;
+ if(scopedChoices&&!scopedChoices.length)throw Error('No permitted provinces.');
+ for(const p of scopedChoices||provinceChoices){const o=elt('option',p);o.value=p;province.append(o);}
  const category=elt('select');category.setAttribute('aria-label','Google business type');
  for(const [id,t] of [['spaza','Spaza and local shops'],['variety','Other businesses (salons, services, retail)'],['wholesale','Wholesalers'],['all','All three categories (3 searches)']]){const o=elt('option',t);o.value=id;category.append(o);}
  const radiusField=elt('select');radiusField.setAttribute('aria-label','Business search radius');
@@ -334,12 +337,12 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
  const list=elt('div');list.className='tp-combined-results';
  const mapPanel=elt('details');mapPanel.className='acq-optional-map';mapPanel.append(elt('summary','Show map (optional)'));
  const mapNotice=elt('p','');mapNotice.setAttribute('role','status');
- if(compact){town.value=initialArea?.label||String(initialTown||(guided?'':'Durban')).slice(0,100);province.value=initialArea?.province||'All provinces';category.value=guided?'spaza':'all';mapPanel.append(mapNotice,canvas);}
+ if(compact){town.value=initialArea?.label||String(initialTown||(guided?'':'Durban')).slice(0,100);province.value=[initialArea?.province,initialProvince,(scopedChoices||provinceChoices)[0]].find(p=>(scopedChoices||provinceChoices).includes(p));category.value=guided?'spaza':'all';mapPanel.append(mapNotice,canvas);}
  if(guided){controls.append(province,directory,town,continueButton,editButton,category,radiusField,search);}else controls.append(town,province,category,search);if(!compact)controls.append(toggle(showT,'Teyza registered'),toggle(showG,'Google only'));
  if(compact){panel.append(title,note);if(guided)panel.append(guide);panel.append(controls,status,count,businessFilter);if(guided)panel.append(phoneFilter,chainLabel,reviewBar);panel.append(layerFilters,attribution,list,mapPanel);businessFilter.oninput=()=>{pageSize=pageLength;render();};}else panel.append(title,note,controls,status,count,layerFilters,canvas,attribution,list);
  let autocomplete=null;
  function resetAreaResults(){if(searchPending)return;resultEpoch++;contactCache.clear();places=[];searchCompleted=false;searchError='';searchedArea=null;render();}
- if(compact){autocomplete=attachAreaAutocomplete(town,{api:areaApi,province:()=>province.value,initialArea,onEdit:resetAreaResults,onSelect:resetAreaResults});province.onchange=()=>{autocomplete.clear();resetAreaResults();if(guided){guideStep=1;guideArea=null;town.value='';nextHint.textContent='';resetDirectory();paintGuide();paintDirectoryQuick();void loadDirectory();}};if(guided){province.options[0].textContent='Choose a province';town.placeholder='Or search for a town or township';paintGuide();}}
+ if(compact){autocomplete=attachAreaAutocomplete(town,{api:areaApi,province:()=>province.value,initialArea,onEdit:resetAreaResults,onSelect:resetAreaResults});province.onchange=()=>{autocomplete.clear();resetAreaResults();if(guided){guideStep=1;guideArea=null;town.value='';nextHint.textContent='';resetDirectory();paintGuide();paintDirectoryQuick();void loadDirectory();}};if(guided){if(!scopedChoices)province.options[0].textContent='Choose a province';town.placeholder='Or search for a town or township';paintGuide();}}
 
  const human=v=>v===true?'Yes':v===false?'No':'Not provided';
  const info=p=>{

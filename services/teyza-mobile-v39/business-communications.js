@@ -2,6 +2,7 @@
 // Direct communication outbox. Only recent verified Admin can enqueue through
 // the existing operations service. Separate workers alone have provider secrets.
 const crypto=require('node:crypto'),D=require('./domain'),P=require('./publication'),T=require('./business-message-templates');
+const N=require('./nbc-management');
 const CONTROL='teyzaBusinessCommunicationSettings/control',PROSPECT='teyzaBusinessProspects',SUPPRESSION='teyzaBusinessContactSuppression';
 const collections={email:'teyzaBusinessOutboundEmail',whatsapp:'teyzaBusinessOutboundWhatsApp'};
 const kinds=['invitation','welcome','membership'];
@@ -43,19 +44,21 @@ function legacy(p,c,k){return c==='email'&&!!p.emailHistory?.[k];}
 function write(db,tx,ref,p,c,k,job,state,clock,extra={}){
  const at=clock(),log={channel:c,kind:k,status:state,requestedAt:job.requestedAt,updatedAt:at,requestedBy:job.actorUid,...extra};
  tx.update(ref,{outbound:{...p.outbound,[key(c,k)]:log},updatedAt:at,lastActivityAt:at,lastActivityBy:job.actorUid,revision:p.revision+1});
- tx.set(db.doc(ref.path+'/events/'+crypto.randomUUID()),{type:'message_'+state,channel:c,kind:k,actorUid:job.actorUid,createdAt:at,note:'Direct '+c+' '+k+' — '+state.replaceAll('_',' '),...extra});
+ const eventId=crypto.randomUUID();
+ tx.set(db.doc(ref.path+'/events/'+eventId),{type:'message_'+state,channel:c,kind:k,actorUid:job.actorUid,createdAt:at,note:'Direct '+c+' '+k+' — '+state.replaceAll('_',' '),...extra});
+ N.recordActivity(db,tx,{uid:job.actorUid,id:job.prospectId,eventId,type:'message_'+state,details:{channel:c,kind:k,...extra},at});
  return log;
 }
 function createCommunication({db,clock=Date.now}){
  async function caps(){const s=await db.doc(CONTROL).get();return capabilities(s.exists?s.data():null);}
- async function enqueue(uid,id,data){
+ async function enqueue(uid,id,data,check=async()=>{}){
   const c=data.channel,k=data.kind;
   if(!Object.hasOwn(collections,c)||!kinds.includes(k)||data.confirmed!==true)D.fail(422,'Choose a message and confirm the recipient and send.');
   const ref=db.doc(PROSPECT+'/'+id),jobRef=db.doc(collections[c]+'/'+hash(id+'|'+c+'|'+k));
   return db.runTransaction(async tx=>{
    const [s,old,config]=await Promise.all([tx.get(ref),tx.get(jobRef),tx.get(db.doc(CONTROL))]);
    if(!s.exists)D.fail(404,'Business prospect not found.');
-   const p=s.data(),cfg=config.exists?config.data():null;
+   const p=s.data(),cfg=config.exists?config.data():null;await check(p,tx);
    if(p.revision!==data.revision)D.fail(409,'Refresh this prospect first.');
    if(old.exists||entry(p,c,k)||legacy(p,c,k))D.fail(409,'Message already recorded or requested. Check history before sending again.');
    if(!configured(cfg,c,k))D.fail(409,'Direct sending is not enabled for this message.');
