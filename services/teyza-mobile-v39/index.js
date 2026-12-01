@@ -4,6 +4,7 @@ const {onSchedule}=require('firebase-functions/v2/scheduler');
 const {onDocumentWritten,onDocumentCreated}=require('firebase-functions/v2/firestore');
 const {createNotifications,notificationFor}=require('./notifications');
 const {createBroadcasts}=require('./notification-broadcasts');
+const {createWorkRouting}=require('./nbc-work-routing');
 const {createLifecycleNotifications,createWhatsAppLifecycleSender}=require('./ads-lifecycle-notifications');
 const catalogue=require('./catalogue');
 const {expiredIdentity}=require('./verification-cleanup');
@@ -321,6 +322,17 @@ exports.teyzaNotificationBroadcastWorker=onSchedule({
  schedule:'every 1 minutes',timeZone:'Africa/Johannesburg',region:'us-central1',
  maxInstances:1,concurrency:1,timeoutSeconds:120
 },async()=>{await broadcasts.runBatch();});
+// Work assignment is gated by a server-only control and sends no messages.
+// Re-read authoritative source documents on trigger retry or out-of-order events.
+const nbcWork=createWorkRouting({db,getAuthUser:uid=>admin.auth().getUser(uid)});
+for(const [name,kind,document] of [
+ ['teyzaNbcProspectWork','prospect','teyzaBusinessProspects/{reference}'],
+ ['teyzaNbcSupportWork','support','teyzaSupportTickets/{reference}'],
+ ['teyzaNbcInterestWork','interest','teyzaWhatsAppPilotActions/{reference}']
+]){
+ exports[name]=onDocumentWritten({...catalogueTrigger,document},event=>nbcWork.reconcile(kind,event.params.reference));
+}
+exports.teyzaNbcWorkSweep=onSchedule({schedule:'every 1 minutes',timeZone:'Africa/Johannesburg',region:'us-central1',maxInstances:1,concurrency:1,timeoutSeconds:120},async()=>{await nbcWork.runSweep();});
 // Event WhatsApp notifications are opt-in and use separately approved Meta
 // templates. Disabled by default. No new sender is deployed by main backend
 // unless explicitly enabled and the named function is deployed separately.
