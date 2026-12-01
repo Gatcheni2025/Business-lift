@@ -1,5 +1,5 @@
 import {createAdminMap} from '/js/teyza-admin-map.mjs';
-import {createAcquisitionAdmin} from '/js/teyza-business-acquisition.js?v=20261128-acquisition-role';
+import {createAcquisitionAdmin} from '/js/teyza-business-acquisition.js?v=20261201-nbc-whatsapp-pilot-v2';
 import {createFieldAdmin} from '/js/teyza-field-admin.js?v=20261126-rewards';
 import {photoBlob} from '/js/teyza-app-admin-model.mjs?v=20261127-idle-area';
 import {downloadMandateRequestPdf} from '/js/teyza-mandate-pdf.mjs';
@@ -9,7 +9,7 @@ const titles={acquisition:'Business Acquisition Command Centre',map:'National sh
 export function createOperations({api,onError,getReviewSummary=()=>({loaded:false,count:0,hasMore:false})}){
  const root=document.getElementById('operationsPanel'),approvals=document.getElementById('approvalView');
  const navButtons=[...document.querySelectorAll('[data-admin-view]')];
- let acquisitionOnly=false;
+ let acquisitionOnly=false,onboardingAccount=false,onboardingOnly=false,registration=null;
  const permitted=v=>!acquisitionOnly||v==='acquisition';
  const enableNavigation=enabled=>{for(const item of navButtons){item.disabled=!enabled||!permitted(item.dataset.adminView);if(!permitted(item.dataset.adminView))item.hidden=true;}};
  let mandatePhotoUrl=null;
@@ -27,7 +27,7 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
  const fieldAdmin=createFieldAdmin({api:(action,data)=>request(action,data),onError,message});
  const acquisitionAdmin=createAcquisitionAdmin({api:(action,data)=>request(action,data),onError,message,canOpenSupport:()=>!acquisitionOnly,openSupport:name=>safely(async()=>{if(acquisitionOnly)return;supportSearch=name;supportFilter='all';supportSelectedId=null;supportMessages=[];supportGrowthContact=null;await navigate('support');})});
  const coverageMap=createAdminMap({api:(action,data)=>request(action,data),report:onError});
- function clear(){coverageMap.clear();acquisitionAdmin.clear();fieldAdmin.clear();clearMandatePhoto();clearMandateDialogs();generation++;ready=false;acquisitionOnly=false;view='map';sellers=[];next=null;selected=null;detail=null;archiveExpanded=false;sellerSnapshotLoaded=false;users=[];usersNext=null;userSelected=null;userDetail=null;tickets=[];finance=[];catalogueQueue=[];catalogueLimited=false;wholesaleAdQueue=[];wholesaleAdError=null;shopperAdQueue=[];shopperAdError=null;shopperAdPreview=null;closures=[];closuresNext=null;mandates=[];mandatesLoaded=false;mandatesLimited=false;mandateError=null;whatsappState=null;moreFinance=null;moreTickets=null;supportSelectedId=null;supportMessages=[];supportGrowthContact=null;supportSearch='';supportFilter='all';broadcastState=null;busy=false;enableNavigation(false);root.replaceChildren();}
+ function clear(){coverageMap.clear();acquisitionAdmin.clear();fieldAdmin.clear();clearMandatePhoto();clearMandateDialogs();generation++;ready=false;acquisitionOnly=false;onboardingAccount=false;onboardingOnly=false;registration=null;view='map';sellers=[];next=null;selected=null;detail=null;archiveExpanded=false;sellerSnapshotLoaded=false;users=[];usersNext=null;userSelected=null;userDetail=null;tickets=[];finance=[];catalogueQueue=[];catalogueLimited=false;wholesaleAdQueue=[];wholesaleAdError=null;shopperAdQueue=[];shopperAdError=null;shopperAdPreview=null;closures=[];closuresNext=null;mandates=[];mandatesLoaded=false;mandatesLimited=false;mandateError=null;whatsappState=null;moreFinance=null;moreTickets=null;supportSelectedId=null;supportMessages=[];supportGrowthContact=null;supportSearch='';supportFilter='all';broadcastState=null;busy=false;enableNavigation(false);root.replaceChildren();}
  async function request(action,data={}){const stamp=generation;const reply=await api(action,data);if(!ready||stamp!==generation)throw Object.assign(Error('Session changed.'),{stale:true});return reply;}
  async function safely(fn){if(!ready||busy)return;busy=true;try{await fn();}catch(e){if(!e.stale)onError(e);}finally{busy=false;}}
  function button(text,fn,kind='quiet'){const b=el('button',text,'button '+kind);b.type='button';b.onclick=()=>safely(fn);return b;}
@@ -66,7 +66,11 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
   if(view==='whatsapp')whatsappView();
   if(view==='broadcasts')broadcastView();
   if(view==='field')fieldAdmin.render(root);
-  if(view==='acquisition')acquisitionAdmin.render(root);
+  if(view==='acquisition'){
+    if(onboardingOnly){const c=card('Consultant registration complete','Your individual login is ready. Operational Business Acquisition is not yet enabled for your account.');
+     c.append(el('p','Allocated provinces: '+(registration?.provinces||[]).join(', ')),el('p',registration?.manualSender?'Company WhatsApp: '+registration.manualSender+(registration.shared?' · Shared company account':'')+' · Reserved / inactive':'Company WhatsApp: not allocated'),el('p','Awaiting operational pilot activation. No business records or outgoing messages are accessible in this release.','notice warning'));root.append(c);
+    }else acquisitionAdmin.render(root);
+  }
   if(view==='users')userManagement();
   if(view==='overview')overview();
   if(view==='products')productsView();
@@ -717,25 +721,55 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
     accountCard?.focus({preventScroll:true});
   }
  }
+ const consultantProvinces=['Eastern Cape','Free State','Gauteng','KwaZulu-Natal','Limpopo','Mpumalanga','Northern Cape','North West','Western Cape'];
+ function nbcProvinceFields(form,selected=[]){
+  const box=el('fieldset',undefined,'ops-form');
+  box.append(el('legend','Consultant provincial allocation'),el('p','The first province opens automatically at sign-in. Additional provinces are optional.','footnote'));
+  const primary=choice(box,'Primary province','primaryProvince',[['','Select province'],...consultantProvinces.map(p=>[p,p])],selected[0]||'');primary.required=true;
+  const extras=el('fieldset');extras.append(el('legend','Additional provinces (optional)'));
+  const checks=consultantProvinces.map(p=>{const label=el('label',undefined,'confirm-check'),input=el('input');input.type='checkbox';input.value=p;input.checked=selected.slice(1).includes(p);label.append(input,el('span',p));extras.append(label);return input;});
+  box.append(extras);
+  function sync(){for(const c of checks){if(c.value===primary.value)c.checked=false;c.disabled=c.value===primary.value;}}
+  primary.addEventListener('change',sync);sync();form.append(box);
+  return {box,values:()=>primary.value?[primary.value,...checks.filter(c=>c.checked&&!c.disabled).map(c=>c.value)]:[]};
+ }
+ function nbcSenderFields(form,existing=null){
+  const box=el('fieldset',undefined,'ops-form');
+  box.append(el('legend','Company WhatsApp allocation'),el('p','Separate from the consultant login email. Use a verified company-controlled manual WhatsApp number, not the official Meta number. Sharing requires explicit linked-device authorisation.','footnote'));
+  const number=field(box,'Authorised company WhatsApp number','manualSender','tel',existing?.sender||'',false);
+  number.maxLength=40;number.placeholder='e.g. 07… or +27…';number.readOnly=!!existing?.sender;
+  const note=field(box,'Company ownership and linked-device verification','manualSenderNote','textarea','',false);note.maxLength=300;
+  const sharing=check(box,'Allow controlled sharing of this company WhatsApp account','manualSenderShared');sharing.required=false;sharing.checked=existing?.shared===true;
+  const verified=check(box,'I verified company ownership and the authorised linked-device allocation.','manualSenderConfirmed');
+  function sync(){const entered=Boolean(number.value.trim());note.required=entered;verified.required=entered;note.disabled=!entered;sharing.disabled=!entered;verified.disabled=!entered;if(!entered){sharing.checked=false;verified.checked=false;}}
+  number.addEventListener('input',sync);sync();form.append(box);
+  return {box,number,value:()=>number.value.trim()?{sender:number.value.trim(),note:note.value.trim(),shareConfirmed:sharing.checked,confirmed:verified.checked}:null};
+ }
  function userManagement(){
   root.append(el('p','Create shoppers, sellers or National Business Development Consultants using a private Firebase account setup email. Consultants have Business Acquisition access only. Newly invited sellers still must verify their phone, upload documents and pass the normal administrator review. Full administrator privileges are granted separately by the project owner.','footnote'));
   const create=card('Add a user','The user chooses their own password from an email link; Teyza never displays or stores it in this admin screen.'),
     form=el('form',undefined,'ops-form');
   field(form,'Full name','displayName','text');
   field(form,'Email address','email','email');
-  choice(form,'User type','requestedRole',[['shopper','Shopper'],['seller','Seller (registration still required)'],['acquisition_admin','National Business Development Consultants (Business Acquisition only)']],'shopper');
+  const role=choice(form,'User type','requestedRole',[['shopper','Shopper'],['seller','Seller (registration still required)'],['acquisition_admin','National Business Development Consultants (Business Acquisition only)']],'shopper');
+  const allocation=nbcProvinceFields(form),sender=nbcSenderFields(form);
+  sender.box.append(el('p','Optional: reserve the sender now, or allocate it later. The reservation cannot send until email verification, Admin activation and the pilot gate are complete.','footnote'));
+  const syncRole=()=>{const show=role.value==='acquisition_admin';for(const box of [allocation.box,sender.box]){box.hidden=!show;box.disabled=!show;}};role.addEventListener('change',syncRole);syncRole();
   check(form,'I confirm this person requested a Teyza account and may receive an email invitation.','confirmed');
   submit(form,'Create account and send setup email',async fd=>{
     const address=String(fd.get('email')||'').trim();
     const restricted=fd.get('requestedRole')==='acquisition_admin';
-    if(!confirm('Create a Teyza account and send a password-setup email to '+address+'?'+(restricted?' This user can access Business Acquisition only. No full administrator privileges will be granted.':'')))return;
+    const provinces=allocation.values(),manualSender=restricted?sender.value():null;
+    if(restricted&&!provinces.length)throw Error('Select a primary province.');
+    if(!confirm('Create a Teyza account and send a password-setup email to '+address+'?'+(restricted?' Allocate '+provinces.join(', ')+'. Business Acquisition access only. No full administrator privileges will be granted.'+(manualSender?' Reserve company sender '+manualSender.sender+' (inactive until verified).':''):'')))return;
     const reply=await request('ops_user_create',{
       displayName:fd.get('displayName'),email:address,
-      requestedRole:fd.get('requestedRole'),confirmed:true
+      requestedRole:fd.get('requestedRole'),confirmed:true,...(restricted?{provinces,...(manualSender?{manualSender}: {})}: {})
     });
     message(reply.inviteSent?
-      'Account created. Firebase sent a password-setup email; the user must also verify their email.':
+      (restricted?'Consultant registered and allocated to '+provinces.join(', ')+'. ':'Account created. ')+'Firebase sent a password-setup email; the user must also verify their email.'+(reply.user?.nbcManualSender?' Company WhatsApp reserved; activate after verification.':''):
       'Account created, but Firebase could not send the setup email. Select this account and use Resend setup email.','success');
+    if(reply.user?.uid)userSelected=reply.user.uid;
     await refresh();
   });
   create.append(form);root.append(create);
@@ -748,7 +782,7 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
       [u.email,u.displayName,u.uid].join(' ').toLowerCase().includes(q)).map(u=>[
         (u.displayName||'Anonymous shopper')+' · '+(u.email||'No email')+' · '+u.uid,
         tag(u.verified?'Email verified':'Not verified'),
-        tag(u.admin?'Administrator':u.disabled?'Suspended':u.acquisitionAdmin?'National Business Development Consultant':'Active'),
+        tag(u.admin?'Administrator':u.disabled?'Suspended':u.acquisitionAdmin?'NBC · '+(u.nbcAllocation?.provinces?.[0]||'Province not allocated'):'Active'),
         button('View user',()=>chooseUser(u))])));
   }
   search.oninput=draw;directory.append(search,list);draw();
@@ -772,6 +806,28 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
       user.acquisitionAdmin?'No seller profile (National Business Development Consultant)':'Shopper / no registered seller profile'),
     el('p',user.invitationStatus?
       'Invitation: '+user.invitationStatus:'Account invitation not created through admin.'));
+  if(user.acquisitionAdmin){
+    if(user.nbcRegistrationOnly)view.append(el('p',user.nbcOperationalEnabled?'Operational pilot approved for this account.':'Registration complete / awaiting operational pilot approval.','notice '+(user.nbcOperationalEnabled?'success':'warning')));
+    const team=el('form',undefined,'ops-form'),allocation=nbcProvinceFields(team,user.nbcAllocation?.provinces||[]);
+    view.append(el('p',user.nbcAllocation?'Allocated: '+user.nbcAllocation.provinces.join(', ')+' · '+(user.nbcAllocation.active?'Active allocation':'Inactive allocation'):'Province not yet allocated. Allocate before inviting or reactivating this consultant.','footnote'));
+    const active=check(team,'Activate provincial allocation','active');active.required=false;active.checked=user.nbcAllocation?.active??true;
+    check(team,'Confirm the updated coverage. Transfer businesses outside the new coverage separately; history is retained.','confirmed');
+    submit(team,'Save province allocation',async fd=>{
+     const provinces=allocation.values();if(!provinces.length)throw Error('Select a primary province.');
+     await request('ops_acquisition_nbc_configure',{consultantUid:user.uid,provinces,active:active.checked,confirmed:fd.get('confirmed')==='on'});
+     message('Province allocation saved. Existing business history retained.','success');await refresh();
+    });view.append(team);
+    const current=user.nbcManualSender;
+    view.append(el('p',current?'Company WhatsApp: '+current.sender+' · '+(current.shared?'Shared account · ':'')+(current.active?(current.pilotEnabled?'Authorised for pilot':'Authorised; pilot disabled'):'Reserved / inactive'):'Company WhatsApp: not allocated','footnote'));
+    const senderForm=el('form',undefined,'ops-form'),sender=nbcSenderFields(senderForm,current);
+    const activeSender=check(senderForm,'Activate authorised company sender','active');activeSender.required=false;activeSender.checked=current?.active===true;
+    if(!user.verified||user.disabled||!user.nbcAllocation?.active||user.nbcRegistrationOnly&&!user.nbcOperationalEnabled){activeSender.checked=false;activeSender.disabled=true;senderForm.append(el('p','Sender activation requires an active, email-verified consultant with an active provincial allocation and operational pilot approval. You can reserve the number while waiting.','notice warning'));}
+    submit(senderForm,'Save company WhatsApp allocation',async()=>{
+     const assignment=sender.value();if(!assignment)throw Error('Enter the company WhatsApp number.');
+     await request('ops_acquisition_nbc_sender',{consultantUid:user.uid,...assignment,active:activeSender.checked});
+     message(activeSender.checked?'Company WhatsApp authorisation saved. The pilot gate still applies.':'Company WhatsApp reserved / inactive.','success');await refresh();
+    });view.append(senderForm);
+  }
   if(seller){
     const identityReviewed=seller.verifiedOwner===true;
     const onboardingReady=seller.registrationReady===true;
@@ -1028,7 +1084,14 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
    if(view==='whatsapp'){whatsappState=await request('ops_whatsapp_status');show();return;}
    if(view==='broadcasts'){broadcastState=await request('ops_broadcast_list');show();return;}
    if(view==='field'){await fieldAdmin.refresh();show();return;}
-   if(view==='acquisition'){await acquisitionAdmin.refresh();show();return;}
+   if(view==='acquisition'){
+     if(onboardingAccount){
+       try{const r=await request('admin_session_status');if(!r.registration||typeof r.registration.onboardingOnly!=='boolean'||!Array.isArray(r.registration.provinces))throw Error('Consultant registration could not be verified.');registration=r.registration;onboardingOnly=registration.onboardingOnly;}
+       catch(e){onboardingOnly=true;registration=null;acquisitionAdmin.clear();if(ready&&!e.stale)show();throw e;}
+       if(onboardingOnly){acquisitionAdmin.clear();show();return;}
+     }
+     await acquisitionAdmin.refresh();show();return;
+   }
    if(view==='users'){
      const page=await request('ops_users');users=page.users;usersNext=page.next;
      if(userSelected)userDetail=await request('ops_user_detail',{userUid:userSelected});
@@ -1103,5 +1166,5 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
  },20000);
  for(const b of navButtons)b.onclick=()=>safely(()=>navigate(b.dataset.adminView));
  document.getElementById('backToBusinessAccounts').onclick=()=>safely(()=>navigate('sellers'));
- return {clear,setAcquisitionOnly(value){acquisitionOnly=value===true;if(acquisitionOnly)view='acquisition';enableNavigation(false);},currentView:()=>view,canPauseAcquisition:()=>ready&&view==='acquisition'&&!!root.querySelector('[data-acquisition]'),navigate,async load(){ready=true;const stamp=generation;try{await refresh();}catch(e){if(!e.stale){onError(e);if(ready)show();}}finally{if(ready&&generation===stamp)enableNavigation(true);}},hideSensitive(){coverageMap.clear();acquisitionAdmin.clear();fieldAdmin.hideSensitive();clearMandatePhoto();clearMandateDialogs();generation++;selected=null;detail=null;root.replaceChildren();},show};
+ return {clear,setAcquisitionOnly(value,pending=false){acquisitionOnly=value===true;onboardingAccount=acquisitionOnly&&pending===true;onboardingOnly=onboardingAccount;registration=null;if(acquisitionOnly)view='acquisition';enableNavigation(false);},currentView:()=>view,canPauseAcquisition:()=>ready&&view==='acquisition'&&!!root.querySelector('[data-acquisition]'),navigate,async load(){ready=true;const stamp=generation;try{await refresh();}catch(e){if(!e.stale){onError(e);if(ready)show();}}finally{if(ready&&generation===stamp)enableNavigation(true);}},hideSensitive(){coverageMap.clear();acquisitionAdmin.clear();fieldAdmin.hideSensitive();clearMandatePhoto();clearMandateDialogs();generation++;selected=null;detail=null;root.replaceChildren();},show};
 }

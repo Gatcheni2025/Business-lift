@@ -1,4 +1,4 @@
-import {createOperations} from '/js/teyza-operations.js?v=20261129-phone-alerts';
+import {createOperations} from '/js/teyza-operations.js?v=20261201-nbc-whatsapp-pilot-v2';
 import {auth} from '/js/teyza-app-admin-firebase.mjs?v=R323';
 import {createApi,ReviewState,filteredRows,photoBlob} from '/js/teyza-app-admin-model.mjs?v=20261127-idle-area';
 import {onAuthStateChanged,signInWithEmailAndPassword,sendEmailVerification,signOut,setPersistence,browserSessionPersistence}
@@ -277,8 +277,9 @@ async function authorise(user,fresh=false){
   clearWorkspace();state.account(user.uid);activeUser=user;const ticket=state.ticket();
   try{
     const token=await user.getIdTokenResult(true);if(!state.current(ticket))return;
-    const scoped=token.claims.teyzaAcquisitionAdmin===true&&token.claims.teyzaAdmin!==true&&token.claims.teyzaSupportAgent!==true;
-    const full=token.claims.teyzaAdmin===true&&token.claims.teyzaAcquisitionAdmin!==true;
+    const onboarding=token.claims.teyzaNbcOnboarding===true&&token.claims.teyzaAcquisitionAdmin!==true&&token.claims.teyzaAdmin!==true&&token.claims.teyzaSupportAgent!==true;
+    const scoped=onboarding||(token.claims.teyzaAcquisitionAdmin===true&&token.claims.teyzaNbcOnboarding!==true&&token.claims.teyzaAdmin!==true&&token.claims.teyzaSupportAgent!==true);
+    const full=token.claims.teyzaAdmin===true&&token.claims.teyzaAcquisitionAdmin!==true&&token.claims.teyzaNbcOnboarding!==true;
     if(!scoped&&!full){
       await logout('This account needs administrator access. The Teyza project owner can grant access to your Firebase user UID.','error');return;}
     if(scoped&&token.claims.email_verified!==true&&fresh&&token.claims.firebase?.sign_in_provider==='password'&&token.claims.teyzaPhoneBootstrap!==true){
@@ -306,7 +307,7 @@ async function authorise(user,fresh=false){
       if(r.active!==true||(r.scope==='acquisition')!==scoped)throw Error('Admin session or assigned role could not be verified.');
     }
     if(idleExpired()){await logout('You were signed out after five minutes of inactivity. Sign in again.');return;}
-    acquisitionOnly=scoped;operations.setAcquisitionOnly(scoped);filterSections();
+    acquisitionOnly=scoped;operations.setAcquisitionOnly(scoped,onboarding);filterSections();
     authorised=true;$('signOut').hidden=false;set('accountEmail',(user.email||'Teyza administrator')+(scoped?' · Business Acquisition':''));
     $('loginPanel').hidden=true;$('workspace').hidden=false;$('notice').hidden=true;
     if(!scoped)await loadQueue();

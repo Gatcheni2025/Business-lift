@@ -982,3 +982,149 @@ test('Growth request uses the authenticated business, deduplicates and exposes c
  assert.equal((await f.call('ops_support_thread',{ticketId:opened.ticketId})).ticket.growthContact,undefined);
  await rejects(f.call('seller_support_open',{}, {uid:'seller2',email_verified:false}),403);
 });
+
+test('NBC image introductions require actual image-caption evidence, record actor and reject shared recipient repeats',async()=>{
+ const {db}=setup(),{createAcquisition}=require('./business-acquisition');
+ const service=createAcquisition({db,clock:()=>now});
+ const a={uid:'nbc1',teyzaAcquisitionAdmin:true},b={uid:'nbc2',teyzaAcquisitionAdmin:true};
+ db.records.set('teyzaNbcControl/scope',{enforce:true});
+ db.records.set('teyzaNbcConsultants/nbc1',{uid:'nbc1',active:true,provinces:['KwaZulu-Natal']});
+ db.records.set('teyzaNbcConsultants/nbc2',{uid:'nbc2',active:true,provinces:['Gauteng']});
+ db.records.set('teyzaNbcControl/manualSenders',{enabled:true,entries:[{uid:'nbc1',sender:'+27712345679',active:true},{uid:'nbc2',sender:'+27712345680',active:true}]});
+ const common={category:'spaza',phone:'0712345678',source:'owner_inquiry',sourceReference:'Synthetic independent source',authorisedSource:true,geographyConfirmed:true,initialConsentChannels:['whatsapp'],initialConsentNote:'Synthetic opt-in',initialConsentConfirmed:true};
+ let p=(await service.execute(a,'ops_acquisition_create',{...common,name:'Synthetic KZN business',province:'KwaZulu-Natal',municipality:'eThekwini',city:'Durban',area:'Umlazi',address:'Synthetic KZN address'})).prospect;
+ const other=(await service.execute(b,'ops_acquisition_create',{...common,name:'Synthetic Gauteng business',province:'Gauteng',municipality:'City of Johannesburg',city:'Johannesburg',area:'Orlando',address:'Synthetic Gauteng address'})).prospect;
+ const sender='+27712345679',request={id:p.id,revision:p.revision,purpose:'introduction',sender};
+ await rejects(service.execute(a,'ops_acquisition_manual_whatsapp',request),422);
+ const prepared=await service.execute(a,'ops_acquisition_manual_whatsapp',{...request,reserveConfirmed:true});const draft=prepared.draft;p.revision=prepared.revision;
+ assert.equal(prepared.reserved,true);
+ await rejects(service.execute(b,'ops_acquisition_manual_whatsapp',{...request,id:other.id,revision:other.revision,sender:'+27712345680',reserveConfirmed:true}),409);
+ assert.equal(draft.artworkId,'teyza-benefits-spaza-v1.png');
+ assert(draft.text.endsWith('https://teyza.co.za'));
+ await rejects(service.execute(b,'ops_acquisition_manual_whatsapp',request),403);
+ const event=extra=>service.execute(a,'ops_acquisition_event',{...request,revision:p.revision,type:'manual_whatsapp_sent',confirmed:true,sentConfirmed:true,note:'Synthetic attestation',...extra});
+ await rejects(event({}),422);
+ const evidence={format:'image_caption',imageConfirmed:true,artworkId:draft.artworkId,actualSentAt:now-1000};
+ await rejects(event({...evidence,artworkId:'unapproved.png'}),422);
+ await rejects(event({...evidence,imageConfirmed:false}),422);
+ await rejects(event({...evidence,actualSentAt:now+1}),422);
+ p=(await event(evidence)).prospect;
+ const record=p.manualWhatsApp.introduction;
+ assert.equal(record.sentBy,a.uid);assert.equal(record.actualSentAt,now-1000);assert.equal(record.recordedAt,now);
+ assert.equal(record.imageConfirmed,true);assert.equal(record.artworkId,draft.artworkId);assert.equal(record.reviewedCaption,draft.text);
+ assert.equal(record.evidenceStatus,'staff_confirmed_unverified_delivery');
+ const ledger=[...db.records.values()].filter(v=>v.actorUid===a.uid&&['whatsappStaff','whatsappIntroductions'].includes(v.metric));
+ assert.equal(ledger.length,2);assert(ledger.every(v=>v.at===now-1000));
+ await rejects(event(evidence),409);
+ await rejects(service.execute(b,'ops_acquisition_manual_whatsapp',{...request,id:other.id,revision:other.revision,sender:'+27712345680'}),409);
+ assert.equal([...db.records.keys()].filter(k=>k.startsWith('teyzaBusinessIntroductionRecipients/')).length,1);
+});
+
+test('Four exclusive pilot sender accounts attribute category image introductions to the correct Admin business and employee',async()=>{
+ const {db}=setup(),{createAcquisition}=require('./business-acquisition'),N=require('./nbc-management');
+ const participants=[
+  ['pilot_nbc1','KwaZulu-Natal','Durban','eThekwini','Umlazi','spaza'],
+  ['pilot_nbc2','Gauteng','Johannesburg','City of Johannesburg','Orlando','wholesale'],
+  ['pilot_nbc3','Western Cape','Cape Town','City of Cape Town','Khayelitsha','salon'],
+  ['pilot_nbc4','Eastern Cape','East London','Buffalo City','Mdantsane','food']
+ ].map(([uid,province,city,municipality,area,category],i)=>({uid,province,city,municipality,area,category,sender:'+2700000000'+(i+1),recipient:'+2700000001'+(i+1),name:'Synthetic '+category+' business '+(i+1),actor:{uid,teyzaAcquisitionAdmin:true}}));
+ const users=new Map(participants.map(p=>[p.uid,{uid:p.uid,displayName:p.uid,emailVerified:true,disabled:false,customClaims:{teyzaAcquisitionAdmin:true}}]));
+ const service=createAcquisition({db,clock:()=>now,getAuthUser:async uid=>users.get(uid)||null});
+ const full={uid:'admin1',teyzaAdmin:true};
+ const control='teyzaNbcControl/manualSenders';
+ db.records.set('teyzaNbcControl/scope',{enforce:true});
+ for(const p of participants)db.records.set('teyzaNbcConsultants/'+p.uid,{uid:p.uid,displayName:p.uid,active:true,provinces:[p.province]});
+ const configure=(p,extra={},actor=full)=>service.execute(actor,'ops_acquisition_nbc_sender',{consultantUid:p.uid,sender:p.sender,active:true,confirmed:true,note:'Synthetic company ownership verification',...extra});
+ await rejects(configure(participants[0],{},participants[0].actor),403);
+ await rejects(configure(participants[0],{sender:'+27798261972'}),422);
+ for(const p of participants){
+  const allocation=await configure(p);assert.equal(allocation.sender,p.sender);assert.equal(allocation.pilotEnabled,false);
+ }
+ assert.equal(db.records.get(control).enabled,false);
+ assert.equal(db.records.get(control).entries.length,4);
+ await rejects(configure(participants[1],{sender:participants[0].sender}),409);
+ await rejects(configure(participants[0],{sender:'+27000000009'}),409);
+ const roster=await service.execute(full,'ops_acquisition_nbc_team',{});
+ for(const p of participants){
+  const entry=roster.consultants.find(v=>v.uid===p.uid);assert.equal(entry.manualSender,p.sender);assert.equal(entry.manualSenderEnabled,false);
+  const result=await service.execute(p.actor,'ops_acquisition_create',{name:p.name,province:p.province,city:p.city,municipality:p.municipality,area:p.area,address:'Synthetic address '+p.uid,category:p.category,phone:p.recipient,source:'owner_inquiry',sourceReference:'Synthetic permitted source',authorisedSource:true,geographyConfirmed:true,initialConsentChannels:['whatsapp'],initialConsentNote:'Synthetic opt-in',initialConsentConfirmed:true});
+  p.prospect=result.prospect;
+  const draftRequest={id:p.prospect.id,revision:p.prospect.revision,purpose:'introduction',sender:p.sender};
+  await rejects(service.execute(p.actor,'ops_acquisition_manual_whatsapp',draftRequest),403);
+ }
+ // Only the isolated in-memory fixture enables the pilot. No provider calls.
+ db.records.set(control,{...db.records.get(control),enabled:true});
+ for(const p of participants){
+  const ownList=await service.execute(p.actor,'ops_acquisition_list',{});
+  assert.equal(ownList.scope.manualSender,p.sender);assert.equal(ownList.scope.manualSenderEnabled,true);assert.deepEqual(ownList.prospects.map(v=>v.id),[p.prospect.id]);
+  const req={id:p.prospect.id,revision:p.prospect.revision,purpose:'introduction',sender:p.sender};
+  const other=participants.find(v=>v.uid!==p.uid);
+  await rejects(service.execute(p.actor,'ops_acquisition_manual_whatsapp',{...req,sender:other.sender}),403);
+  await rejects(service.execute(other.actor,'ops_acquisition_manual_whatsapp',req),403);
+  await rejects(service.execute(full,'ops_acquisition_manual_whatsapp',req),403);
+  const prepared=await service.execute(p.actor,'ops_acquisition_manual_whatsapp',{...req,reserveConfirmed:true});const draft=prepared.draft;req.revision=prepared.revision;
+  assert.equal(draft.sender,p.sender);assert.equal(draft.recipient,p.recipient);assert.equal(draft.artworkId,'teyza-benefits-'+p.category+'-v1.png');assert(draft.text.includes(p.name));
+  const evidence={...req,type:'manual_whatsapp_sent',confirmed:true,sentConfirmed:true,note:'Synthetic one image and caption attestation',format:'image_caption',imageConfirmed:true,artworkId:draft.artworkId,actualSentAt:now-1000};
+  await rejects(service.execute(p.actor,'ops_acquisition_event',{...evidence,sender:other.sender}),403);
+  p.prospect=(await service.execute(p.actor,'ops_acquisition_event',evidence)).prospect;
+  const read=await service.execute(full,'ops_acquisition_detail',{id:p.prospect.id}),record=read.prospect.manualWhatsApp.introduction;
+  assert.equal(read.prospect.name,p.name);assert.equal(read.prospect.assignedTo,p.uid);
+  assert.equal(record.sentBy,p.uid);assert.equal(record.sentSender,p.sender);assert.equal(record.recipient,p.recipient);assert.equal(record.artworkId,draft.artworkId);
+  assert.equal(record.reviewedCaption,draft.text);assert.equal(record.evidenceStatus,'staff_confirmed_unverified_delivery');
+  const event=read.events.find(v=>v.type==='manual_whatsapp_sent');assert.equal(event.actorUid,p.uid);assert.equal(event.artworkId,draft.artworkId);
+  await rejects(service.execute(p.actor,'ops_acquisition_manual_whatsapp',{...req,revision:p.prospect.revision}),409);
+  await rejects(service.execute(other.actor,'ops_acquisition_detail',{id:p.prospect.id}),403);
+ }
+ const day=await service.execute(full,'ops_acquisition_nbc_day',{date:N.day(now-1000)});
+ assert.equal(Object.keys(day.byActor).length,4);
+ for(const p of participants){
+  assert.equal(day.byActor[p.uid].whatsappStaff,1);assert.equal(day.byActor[p.uid].whatsappIntroductions,1);assert.equal(day.byActor[p.uid].whatsappAccepted,0);
+  const own=await service.execute(p.actor,'ops_acquisition_nbc_day',{date:N.day(now-1000)});assert.deepEqual(Object.keys(own.byActor),[p.uid]);
+ }
+ assert.equal([...db.records.keys()].filter(k=>k.startsWith('teyzaBusinessIntroductionRecipients/')).length,4);
+ assert.equal([...db.records.keys()].filter(k=>k.startsWith('teyzaBusinessOutboundWhatsApp/')).length,0);
+});
+
+test('Shared company number preserves employee attribution, reserves one introduction, records actual response and separate central opt-in',async()=>{
+ const {db}=setup(),{createAcquisition}=require('./business-acquisition'),N=require('./nbc-management');
+ const a={uid:'shared_a',teyzaAcquisitionAdmin:true},b={uid:'shared_b',teyzaAcquisitionAdmin:true},admin={uid:'admin1',teyzaAdmin:true},sender='+27000000009';
+ let at=now;
+ const service=createAcquisition({db,clock:()=>at,getAuthUser:async uid=>[a.uid,b.uid].includes(uid)?{uid,displayName:uid,emailVerified:true,disabled:false,customClaims:{teyzaAcquisitionAdmin:true}}:null});
+ db.records.set('teyzaNbcControl/scope',{enforce:true});
+ for(const actor of [a,b])db.records.set('teyzaNbcConsultants/'+actor.uid,{uid:actor.uid,displayName:actor.uid,active:true,provinces:['KwaZulu-Natal']});
+ const configure=(actor,shareConfirmed)=>service.execute(admin,'ops_acquisition_nbc_sender',{consultantUid:actor.uid,sender,active:true,confirmed:true,shareConfirmed,note:'Synthetic authorised linked device and company ownership'});
+ await configure(a,false);await rejects(configure(b,false),409);await configure(b,true);
+ const control='teyzaNbcControl/manualSenders',config=db.records.get(control);
+ assert(config.entries.every(e=>e.shared===true&&e.sender===sender));assert.equal(config.enabled,false);
+ db.records.set(control,{...config,enabled:true});
+ const create=async(actor,name,phone)=> (await service.execute(actor,'ops_acquisition_create',{name,city:'Durban',province:'KwaZulu-Natal',municipality:'eThekwini',area:'Umlazi',address:'Synthetic address '+name,category:'spaza',phone,source:'owner_inquiry',sourceReference:'Synthetic permitted source',authorisedSource:true,geographyConfirmed:true,initialConsentChannels:['whatsapp'],initialConsentNote:'Synthetic owner gave permission for one introduction',initialConsentConfirmed:true})).prospect;
+ let p=await create(a,'Shared pilot shop A','+27000000001'),q=await create(b,'Shared pilot shop B','+27000000002'),duplicate=await create(b,'Duplicate recipient','+27000000001');
+ const prepare=(actor,record)=>service.execute(actor,'ops_acquisition_manual_whatsapp',{id:record.id,revision:record.revision,purpose:'introduction',sender,reserveConfirmed:true});
+ const x=await prepare(a,p);p.revision=x.revision;
+ assert.equal(x.reserved,true);
+ await rejects(prepare(b,p),403);await rejects(prepare(b,duplicate),409);
+ const before=await service.execute(admin,'ops_acquisition_nbc_day',{date:N.day(at)});assert.equal(Object.keys(before.byActor).length,0);
+ const y=await prepare(b,q);q.revision=y.revision;
+ const send=async(actor,record,draft)=> (await service.execute(actor,'ops_acquisition_event',{id:record.id,revision:record.revision,type:'manual_whatsapp_sent',purpose:'introduction',sender,confirmed:true,sentConfirmed:true,format:'image_caption',imageConfirmed:true,artworkId:draft.artworkId,actualSentAt:at,note:'Synthetic verified image caption'})).prospect;
+ at+=1000;p=await send(a,p,x.draft);q=await send(b,q,y.draft);
+ assert.equal(p.manualWhatsApp.introduction.sentBy,a.uid);assert.equal(q.manualWhatsApp.introduction.sentBy,b.uid);
+ assert.equal(p.manualWhatsApp.introduction.sentSender,q.manualWhatsApp.introduction.sentSender);
+ assert.equal(p.manualIntroductionReservation.status,'sent');
+ await rejects(prepare(a,p),409);await rejects(prepare(b,duplicate),409);
+ const response=(actor,record,extra)=>service.execute(actor,'ops_acquisition_event',{id:record.id,revision:record.revision,type:'manual_whatsapp_response',response:'needs_help',responseConfirmed:true,actualResponseAt:at,note:'Synthetic owner requested registration help',confirmed:true,...extra});
+ at+=1000;
+ await rejects(response(b,p,{}),403);
+ p=(await response(a,p,{})).prospect;assert.equal(p.response,'needs_help');assert.equal(p.help.state,'open');assert.equal(p.centralHandoffConsent,null);
+ await rejects(response(a,p,{centralOptIn:true}),422);
+ at+=1000;p=(await response(a,p,{centralOptIn:true,centralConsentNote:'Synthetic owner explicitly agreed to official number assistance'})).prospect;
+ assert.equal(p.centralHandoffConsent.granted,true);assert.equal(p.manualIntroductionResponse.recordedBy,a.uid);
+ at+=1000;q=(await response(b,q,{response:'stop'})).prospect;assert.equal(q.optedOut,true);assert.equal(q.centralHandoffConsent,null);assert.equal(q.stage,'not_interested');
+ const report=await service.execute(admin,'ops_acquisition_nbc_day',{date:N.day(at),includeRegister:true});
+ assert.equal(report.communicationRegister.filter(v=>v.metric==='whatsappStaff').length,2);
+ assert.equal(report.communicationRegister.filter(v=>v.metric==='manualResponses').length,2);
+ assert.equal(report.communicationRegister.filter(v=>v.metric==='centralHandoffOptIns').length,1);
+ const privateRegister=await service.execute(a,'ops_acquisition_nbc_day',{date:N.day(at),includeRegister:true});assert(privateRegister.communicationRegister.every(v=>v.actorUid===a.uid&&v.prospectId===p.id));
+ for(const actor of [a,b]){assert.equal(report.byActor[actor.uid].whatsappStaff,1);assert.equal(report.byActor[actor.uid].manualResponses,1);assert.equal(report.byActor[actor.uid].whatsappAccepted,0);}
+ assert.equal(report.byActor[a.uid].centralHandoffOptIns,1);assert.equal(report.byActor[b.uid].centralHandoffOptIns,0);
+ assert.equal([...db.records.keys()].filter(k=>k.startsWith('teyzaBusinessOutboundWhatsApp/')).length,0);
+});

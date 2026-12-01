@@ -4,6 +4,7 @@ const {onSchedule}=require('firebase-functions/v2/scheduler');
 const {onDocumentWritten,onDocumentCreated}=require('firebase-functions/v2/firestore');
 const {createNotifications,notificationFor}=require('./notifications');
 const {createBroadcasts}=require('./notification-broadcasts');
+const {createWorkRouting}=require('./nbc-work-routing');
 const {createLifecycleNotifications,createWhatsAppLifecycleSender}=require('./ads-lifecycle-notifications');
 const catalogue=require('./catalogue');
 const {expiredIdentity}=require('./verification-cleanup');
@@ -95,8 +96,13 @@ const pilotRouting=require('./whatsapp-pilot-routing').createPilotRouter({db,
  getPhoneNumberId:()=>process.env.TEYZA_WHATSAPP_PHONE_NUMBER_ID||'',
  getApiVersion:()=>process.env.TEYZA_WHATSAPP_API_VERSION||'v26.0',
  getAccessToken:()=>whatsAppWebhookReplyToken.value()});
+const nbcWhatsApp=require('./nbc-whatsapp-inbox').createNbcWhatsAppInbox({db,
+ getAuthUser:uid=>admin.auth().getUser(uid),
+ getPhoneNumberId:()=>process.env.TEYZA_WHATSAPP_PHONE_NUMBER_ID||'',
+ getApiVersion:()=>process.env.TEYZA_WHATSAPP_API_VERSION||'v26.0',
+ getToken:()=>whatsAppWebhookReplyToken.value()});
 const whatsappWebhook=require('./whatsapp-webhook').createWebhook({db,
- onInteraction:payload=>pilotRouting.route(payload),
+ onInteraction:async payload=>{await pilotRouting.route(payload);await nbcWhatsApp.routeSignedPayload(payload);},
  getVerifyToken:()=>whatsAppWebhookVerifyToken.value(),
  getAppSecret:()=>whatsAppWebhookAppSecret.value(),
  logger:require('firebase-functions/logger')});
@@ -116,6 +122,11 @@ exports.teyzaWhatsAppHumanReply=onDocumentCreated({
  region:'us-central1',maxInstances:2,memory:'256MiB',timeoutSeconds:60,
  secrets:[whatsAppWebhookReplyToken]
 }, event=>humanReply.process(event.params.ticketId,event.params.messageId));
+// Separate, allowlisted service-reply worker. No generic template sender.
+exports.teyzaNbcWhatsAppReply=onDocumentCreated({
+ document:'teyzaNbcWhatsAppOutbox/{jobId}',region:'us-central1',maxInstances:2,memory:'256MiB',timeoutSeconds:60,retry:true,
+ secrets:[whatsAppWebhookReplyToken]
+},event=>nbcWhatsApp.process(event.params.jobId));
 exports.teyzaMobile=onRequest({region:'us-central1',invoker:'public',secrets:[verificationKey,placesKey,paystackKey,paystackSigningKey],cors:true,maxInstances:10,memory:'512MiB',timeoutSeconds:60},async(req,res)=>{
   res.set('Cache-Control','no-store');
   if(req.path==='/paystack-webhook'){
@@ -321,6 +332,17 @@ exports.teyzaNotificationBroadcastWorker=onSchedule({
  schedule:'every 1 minutes',timeZone:'Africa/Johannesburg',region:'us-central1',
  maxInstances:1,concurrency:1,timeoutSeconds:120
 },async()=>{await broadcasts.runBatch();});
+// Work assignment is gated by a server-only control and sends no messages.
+// Re-read authoritative source documents on trigger retry or out-of-order events.
+const nbcWork=createWorkRouting({db,getAuthUser:uid=>admin.auth().getUser(uid)});
+for(const [name,kind,document] of [
+ ['teyzaNbcProspectWork','prospect','teyzaBusinessProspects/{reference}'],
+ ['teyzaNbcSupportWork','support','teyzaSupportTickets/{reference}'],
+ ['teyzaNbcInterestWork','interest','teyzaWhatsAppPilotActions/{reference}']
+]){
+ exports[name]=onDocumentWritten({...catalogueTrigger,document},event=>nbcWork.reconcile(kind,event.params.reference));
+}
+exports.teyzaNbcWorkSweep=onSchedule({schedule:'every 1 minutes',timeZone:'Africa/Johannesburg',region:'us-central1',maxInstances:1,concurrency:1,timeoutSeconds:120},async()=>{await nbcWork.runSweep();});
 // Event WhatsApp notifications are opt-in and use separately approved Meta
 // templates. Disabled by default. No new sender is deployed by main backend
 // unless explicitly enabled and the named function is deployed separately.
