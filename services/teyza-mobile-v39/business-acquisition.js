@@ -68,7 +68,7 @@ const nextDate=(v,now)=>{
  if(!Number.isSafeInteger(v)||v<now-86400000||v>now+366*86400000)D.fail(422,'Choose a follow-up date within one year.');
  return v;
 };
-function createAcquisition({db,clock=Date.now,geographyLookup=G.createGeography(),getAuthUser} ){
+function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfiguredGeography(),getAuthUser} ){
  const doc=p=>db.doc(p),read=async(p,tx=null)=>{const ref=doc(p),s=await(tx?tx.get(ref):ref.get());return s.exists?s.data():null;};
  const communications=createCommunication({db,clock}),nbc=N.createNbc({db,clock,getAuthUser});
  const eventsPath=id=>collection+'/'+id+'/events';
@@ -89,9 +89,10 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createGeography(
  async function allocation(data,province,municipality,area){
   if(!data.localityId)return {province,municipality,township:area,geographySource:'provisional'};
   const official=await geographyLookup.resolve(data.localityId);
+  if(official.geographySource===G.CANDIDATE_SOURCE)return G.candidateProvisional(official,province);
   if(official.province!==province||official.geographySource!==G.SOURCE||official.geographySourceVintage!==G.VINTAGE)D.fail(422,'Official locality does not match the selected province.');
   // Canonical names and codes are derived server-side, never copied from hidden client fields.
-  return {...official,geographyVerifiedAt:clock()};
+  return {...official,candidateGeography:null,geographyVerifiedAt:clock()};
  }
  function event(tx,id,uid,type,details){
   const eventId=crypto.randomUUID(),at=clock();
@@ -314,7 +315,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createGeography(
    if(purpose==='introduction'){
     const history=await historical(id,p,tx,clock());
     if(R.priorOutreach({...p,...history}))D.fail(409,'Prior outreach or registration exists. Do not send another initial introduction.');
-    return {purpose,sender,recipient:p.phone,text:['Good day '+name+' team! 👋','Welcome to Teyza! 🌱 We help South African local businesses become easier to discover. Joining and verification are free. Once approved, you can explore advertising and eligible selling opportunities.','Would you like help joining Teyza? Reply YES for assistance or STOP to opt out.','Teyza Business Growth Team · https://teyza.co.za/for-shop-owners.html'].join('\n\n')};
+    return {purpose,sender,recipient:p.phone,text:['Good day '+name+' team! 👋','Welcome to Teyza! 🌱 We help South African local businesses become easier to discover. Joining and verification are free. Once approved, you can explore advertising and eligible selling opportunities.','Would you like help joining Teyza? Reply YES for assistance or STOP to opt out.','Teyza Business Growth Team · https://teyza.co.za'].join('\n\n'),artworkId:'teyza-benefits-'+(categories.includes(p.category)?p.category:'other')+'-v1.png'};
    }
    const kind=purpose.slice('email_notice_'.length),direct=p.outbound?.['email_'+kind],manual=p.emailHistory?.[kind];
    const accepted=direct?.status==='accepted'&&typeof direct.providerId==='string'&&direct.providerId&&Number.isSafeInteger(direct.acceptedAt)&&direct.acceptedAt<=clock();
@@ -433,11 +434,26 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createGeography(
      const draft=await manualDraft(p,tx),old=p.manualWhatsApp?.[draft.purpose];
      if(type==='manual_whatsapp_sent'&&data.sentConfirmed!==true)D.fail(422,'Confirm the actual sent message in the selected manual WhatsApp account.');
      if(type==='manual_whatsapp_opened'&&old?.openedAt)D.fail(409,'Chat opening already recorded. Record the actual send only after it happens.');
+     // Manual Desktop/Web sends have no provider receipt. Keep a staff-attested
+     // record, not an assertion of delivery or proof of the actual media bytes.
+     let sendEvidence={};
+     if(type==='manual_whatsapp_sent'){
+      const intro=draft.purpose==='introduction',hasEvidence=data.format!==undefined||data.actualSentAt!==undefined||data.imageConfirmed!==undefined||data.artworkId!==undefined;
+      // Restricted consultants must use the new introduction evidence form.
+      // Older full-Admin clients can still log legacy sends, clearly labelled.
+      if(intro&&(auth.teyzaAcquisitionAdmin===true||hasEvidence)){
+       if(data.format!=='image_caption'||data.imageConfirmed!==true||data.artworkId!==draft.artworkId)D.fail(422,'Confirm the reviewed Teyza image and caption were sent together.');
+      }
+      if(hasEvidence){
+       if(data.format!==(intro?'image_caption':'text')||!Number.isSafeInteger(data.actualSentAt)||data.actualSentAt>stamp||data.actualSentAt<stamp-7*86400000)D.fail(422,'Record the actual send date and time within the past seven days.');
+       sendEvidence={format:data.format,actualSentAt:data.actualSentAt,recordedAt:stamp,evidenceStatus:'staff_confirmed_unverified_delivery',recipient:draft.recipient,reviewedCaption:draft.text,...(intro?{artworkId:draft.artworkId,imageConfirmed:true}:{})};
+      }else sendEvidence={recordedAt:stamp,evidenceStatus:'legacy_staff_confirmed_unverified_delivery',recipient:draft.recipient};
+     }
      const entry={...old,purpose:draft.purpose,sender:draft.sender,
-      ...(type==='manual_whatsapp_opened'?{openedAt:stamp,openedBy:uid,openedSender:draft.sender}:{sentAt:stamp,sentBy:uid,sentSender:draft.sender})};
+      ...(type==='manual_whatsapp_opened'?{openedAt:stamp,openedBy:uid,openedSender:draft.sender}:{sentAt:stamp,sentBy:uid,sentSender:draft.sender,...sendEvidence})};
      update.manualWhatsApp={...p.manualWhatsApp,[draft.purpose]:entry};
      if(type==='manual_whatsapp_sent'){update.contactedAt=p.contactedAt||stamp;update.lastWhatsAppContactAt=stamp;}
-     details={...details,channel:'whatsapp',purpose:draft.purpose,sender:draft.sender};
+     details={...details,channel:'whatsapp',purpose:draft.purpose,sender:draft.sender,...sendEvidence};
     }
     if(type==='email_sent'){
      const kind=choose(data.kind,emailKinds,'email type');
