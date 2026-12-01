@@ -181,7 +181,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
    source:p.source,sourceReference:p.sourceReference,stage:p.stage,permissions:p.permissions||{},optedOut:blocked,
    nextFollowUpAt:blocked?null:p.nextFollowUpAt??null,createdAt:p.createdAt,updatedAt:p.updatedAt,lastActivityAt:p.lastActivityAt,
    lastActivityBy:p.lastActivityBy,assignedTo:p.assignedTo,revision:p.revision,seller,
-   emailHistory:p.emailHistory||{},outbound:p.outbound||{},manualWhatsApp:p.manualWhatsApp||{},help:p.help||null};
+   emailHistory:p.emailHistory||{},outbound:p.outbound||{},manualWhatsApp:p.manualWhatsApp||{},metaIntroductionConsent:p.metaIntroductionConsent?.granted===true&&p.metaIntroductionConsent.phoneHash===hash(p.phone||'')&&!blocked?{recordedAt:p.metaIntroductionConsent.recordedAt}:null,help:p.help||null};
   const queues=R.classify(prospect,asOf).queues;return {...prospect,workQueues:Object.keys(queues).filter(k=>queues[k])};
  }
  // Snapshot pages are anchored at one Firestore readTime. Every seller, payment,
@@ -314,6 +314,8 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
    if(p.manualWhatsApp?.[purpose]?.sentAt)D.fail(409,'Manual message already recorded. Review history before sending again.');
    const name=String(p.name||'Business').replace(/[\u0000-\u001f\u007f]+/g,' ').trim();
    if(purpose==='introduction'){
+    const central=await read('teyzaNbcControl/whatsappInbox',tx);
+    if(central?.introduction?.enabled===true&&central.prospectIds?.includes(id))D.fail(409,'This business uses the central WhatsApp introduction pilot. Do not send a separate manual introduction.');
     const history=await historical(id,p,tx,clock());
     if(R.priorOutreach({...p,...history}))D.fail(409,'Prior outreach or registration exists. Do not send another initial introduction.');
     // One recipient can appear under multiple saved businesses. Never expose
@@ -347,7 +349,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
     // transaction. No second initial invitation after historical outreach.
     if(R.priorOutreach({...p,...await historical(id,p,null,clock())}))D.fail(409,'Prior outreach or progress exists. Review contact history instead of sending another initial invitation.');
    }
-   return communications.enqueue(uid,id,data,(p,tx)=>nbc.checkProspect(auth,p,tx));
+   return communications.enqueue(uid,id,data,async(p,tx)=>{await nbc.checkProspect(auth,p,tx);if(data.kind==='invitation'){const central=await read('teyzaNbcControl/whatsappInbox',tx);if(central?.introduction?.enabled===true&&central.prospectIds?.includes(id))D.fail(409,'Use the allocated central WhatsApp introduction pilot for this business.');if(R.priorOutreach({...p,...await historical(id,p,tx,clock())}))D.fail(409,'Prior outreach or progress exists. Review contact history instead of sending another initial invitation.');}});
   }
   if(action==='ops_acquisition_detail'){
    const p=await read(collection+'/'+id);if(!p)D.fail(404,'Business prospect not found.');await nbc.checkProspect(auth,p);
