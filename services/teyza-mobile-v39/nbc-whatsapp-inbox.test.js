@@ -256,3 +256,21 @@ test('Central quick-reply opt-out is scoped to the mapped contact and suppresses
  assert.equal(f.db.rows.get(P+'p1').optedOut,true);assert.equal((await f.thread()).canReply,false);
  assert(f.db.rows.has('teyzaBusinessContactSuppression/phone:'+sha(PHONE1)));
 });
+
+test('Manual introduction handoff requires actual interest and independently recorded official-number assistance permission',async()=>{
+ const f=fixture(),p=f.db.rows.get(P+'p1');
+ f.db.rows.set(P+'p1',{...p,manualWhatsApp:{introduction:{sentAt:f.now()-2000,sentBy:'b1',sentSender:'+27000000009',recipient:PHONE1}},response:'needs_help'});
+ assert(!(await f.wa.execute(staff('b1'),'ops_acquisition_nbc_wa_list')).handoffIds.includes('p1'));
+ await reject(f.link(),409);
+ f.db.rows.set(P+'p1',{...f.db.rows.get(P+'p1'),centralHandoffConsent:{granted:true,phoneHash:sha(PHONE2),recordedAt:f.now(),recordedBy:'b1'}});
+ await reject(f.link(),409);
+ f.db.rows.set(P+'p1',{...f.db.rows.get(P+'p1'),centralHandoffConsent:{granted:true,phoneHash:sha(PHONE1),recordedAt:f.now(),recordedBy:'b1'}});
+ const link=await f.link();
+ assert((await f.wa.execute(staff('b1'),'ops_acquisition_nbc_wa_list')).handoffIds.includes('p1'));
+ assert.equal(f.sent.length,0);
+ await f.inbound(link,{from:PHONE2,id:'wamid.wrong_manual_handoff'});assert(!f.db.rows.has(T+'p1'));
+ await f.inbound(link,{from:PHONE1,id:'wamid.valid_manual_handoff'});assert.equal((await f.thread()).assignedTo,'b1');assert.equal((await f.thread()).canReply,true);
+ await reject(f.thread('p1',staff('a1')),403);
+ await f.inbound('STOP',{id:'wamid.manual_handoff_stop'});
+ assert.equal(f.db.rows.get(P+'p1').centralHandoffConsent,null);assert.equal((await f.thread()).canReply,false);
+});
