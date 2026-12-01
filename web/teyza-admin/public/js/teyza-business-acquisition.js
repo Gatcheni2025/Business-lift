@@ -545,7 +545,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
      if(item.province!==provinceField.value||typeof item.localityId!=='string')continue;
      result.append(button(item.township+' — '+item.municipality+' ('+item.localityId+')',()=>{
       hidden.value=item.localityId;municipalityField.value=item.municipality;townField.value=item.township;
-      result.replaceChildren(el('strong','Selected official reference: '+item.township+' · '+item.municipality+' · '+item.localityId),el('p',item.geographySourceVintage||reply.vintage||'Check current boundaries.','footnote'));
+      result.replaceChildren(el('strong',(item.referenceOnly?'Selected historical reference — provisional review required: ':'Selected official reference: ')+item.township+' · '+item.municipality+' · '+item.localityId),el('p',(item.geographySourceVintage||reply.vintage||'Check current boundaries.')+(item.referenceOnly?' · Existing official identifiers will not be replaced.':''),'footnote'));
      }));
     }
     if(!reply.localities.length||reply.more)result.append(el('p',reply.more?'More references may match. Enter a more specific name.':'No matching official reference. Save provisionally for geographic review.','footnote'));
@@ -709,7 +709,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
      panel.append(el('p','Recorded daily activity · '+nbcReport.date+' · live paginated ledger','footnote'));
      for(const id of ids){
       const v=nbcReport.byActor[id]||{},wa=(v.whatsappStaff||0)+(v.whatsappAccepted||0),em=(v.emailStaff||0)+(v.emailAccepted||0),person=nbcTeam?.find(p=>p.uid===id),row=el('div',undefined,'field-area-row');
-      row.append(el('strong',person?.displayName||id),el('p','WhatsApp '+wa+' / 120 ('+(v.whatsappStaff||0)+' staff confirmed; '+(v.whatsappAccepted||0)+' provider accepted)'),el('p','Emails '+em+' / 5 ('+(v.emailStaff||0)+' staff confirmed; '+(v.emailAccepted||0)+' provider accepted)'),el('p','Enquiries allocated '+(v.enquiriesAllocated||0)+' · Meta prospect messages received '+(v.whatsappInbound||0)+' · Responses recorded '+(v.responsesRecorded||0)+' · Downloads '+(v.downloadsConfirmed||0)+' · Linked registrations '+(v.registrationsLinked||0)),el('p','Help requested '+(v.helpRequested||0)+' · Replies '+(v.helpReplied||0)+' · Resolved '+(v.helpResolved||0)),el('p','Advertising interest '+(v.advertisingInterest||0)+' · Selling interest '+(v.sellingInterest||0)));
+      row.append(el('strong',person?.displayName||id),el('p','WhatsApp '+wa+' / 120 ('+(v.whatsappStaff||0)+' staff confirmed; '+(v.whatsappAccepted||0)+' provider accepted)'),el('p','Once-off image introductions: '+(v.whatsappIntroductions||0)+' (included in staff-confirmed WhatsApp total)'),el('p','Emails '+em+' / 5 ('+(v.emailStaff||0)+' staff confirmed; '+(v.emailAccepted||0)+' provider accepted)'),el('p','Enquiries allocated '+(v.enquiriesAllocated||0)+' · Meta prospect messages received '+(v.whatsappInbound||0)+' · Responses recorded '+(v.responsesRecorded||0)+' · Downloads '+(v.downloadsConfirmed||0)+' · Linked registrations '+(v.registrationsLinked||0)),el('p','Help requested '+(v.helpRequested||0)+' · Replies '+(v.helpReplied||0)+' · Resolved '+(v.helpResolved||0)),el('p','Advertising interest '+(v.advertisingInterest||0)+' · Selling interest '+(v.sellingInterest||0)));
       panel.append(row);
      }
      if(!ids.length)panel.append(el('p','No recorded activity for this date.'));
@@ -895,7 +895,14 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
     const box=el('details',undefined,'acq-message acq-wa-draft');manualBox=box;box.dataset.sendChannel='manual-whatsapp';box.dataset.sendKind='introduction';box.append(el('summary','Manual WhatsApp · introduction / email reminder'));
     box.append(el('p','Use the separate Teyza WhatsApp Business account. A chat link does not select the active account or send anything.','footnote'));
     const purpose=manualNoticePurpose(p)||(!priorInvitation(p)&&p.permissions?.whatsapp?.granted===true?'introduction':null);
-    for(const entry of Object.values(p.manualWhatsApp||{}))box.append(el('p',title(entry.purpose)+' · opened '+time(entry.openedAt)+' · sent '+time(entry.sentAt)+' · sender '+(entry.sentSender||entry.openedSender||entry.sender),'footnote'));
+    for(const entry of Object.values(p.manualWhatsApp||{})){
+     const history=el('details',undefined,'field-area-row');
+     history.append(el('summary',title(entry.purpose)+' · '+(entry.sentAt?'Staff-confirmed send · delivery unverified':'Chat opened only — not sent')));
+     history.append(el('p','Sent '+time(entry.actualSentAt||entry.sentAt)+' · Recorded '+time(entry.recordedAt||entry.sentAt)+' · Consultant '+(entry.sentBy||entry.openedBy||'Not recorded')+' · Sender '+(entry.sentSender||entry.openedSender||entry.sender),'footnote'));
+     if(entry.artworkId)history.append(el('p','Image: '+entry.artworkId+' · '+(entry.imageConfirmed?'Staff confirmed attached':'Not verified'),'footnote'));
+     if(entry.reviewedCaption)history.append(el('p','Reviewed caption (staff attestation):'),el('p',entry.reviewedCaption));
+     box.append(history);
+    }
     if(purpose){
      const form=el('form',undefined,'ops-form'),sender=input(form,'Separate Teyza WhatsApp Business sender','sender','tel',true,40);sender.value=manualSender||p.manualWhatsApp?.[purpose]?.sender||'';sender.placeholder='+27… (not official Meta number)';
      check(form,'I will use this account and the owner agreed to WhatsApp contact.','senderConfirmed');
@@ -908,6 +915,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
        const {draft}=await api('ops_acquisition_manual_whatsapp',{id:p.id,revision:p.revision,purpose,sender:d.sender});
        if(!box.isConnected)return;const base=savedWhatsAppCheck(draft?.recipient);
        if(!base||draft.purpose!==purpose||typeof draft.text!=='string'||!savedWhatsAppCheck(draft.sender)||draft.recipient!==p.phone)throw Error('Unexpected manual draft response.');
+       if(purpose==='introduction'&&(!prePicture||draft.artworkId!==prePicture.href.split('/').at(-1)))throw Error('Approved introduction image does not match the server draft. Refresh before sending.');
        manualSender=draft.sender;const urls=verifiedWhatsappLinks(draft.recipient,draft.text);let launching=false;
        const launchTo=async href=>{
         if(launching||!box.isConnected)return;
@@ -916,7 +924,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
         win.opener=null;launching=true;
         try{
          const current=(await api('ops_acquisition_manual_whatsapp',{id:p.id,revision:p.revision,purpose,sender:draft.sender})).draft;
-         if(!box.isConnected||current?.purpose!==purpose||current?.recipient!==draft.recipient||current?.sender!==draft.sender||current?.text!==draft.text)throw Error('The draft changed. Refresh this record.');
+         if(!box.isConnected||current?.purpose!==purpose||current?.recipient!==draft.recipient||current?.sender!==draft.sender||current?.text!==draft.text||current?.artworkId!==draft.artworkId)throw Error('The draft changed. Refresh this record.');
          if(win.closed)throw Error('The WhatsApp window was closed. Reopen the reviewed draft.');
          win.location.replace(href);
         }catch(error){try{win.close();}catch{}if(box.isConnected)message(error.message||'Current permission could not be verified.','error');}
@@ -928,12 +936,15 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
        const launchApp=button('Open WhatsApp app — prefilled message',()=>launchTo(urls.app));
        const preview=el('textarea');preview.readOnly=true;preview.rows=6;preview.value=draft.text;preview.setAttribute('aria-label','Verified manual WhatsApp preview');
        const log=el('form',undefined,'ops-form');check(log,'I verified the actual message was sent from the separate business number.','sentConfirmed');
-       submit(log,'Record actual WhatsApp send',(v,sendButton)=>perform(root,sendButton,async stamp=>{await api('ops_acquisition_event',{id:p.id,revision:p.revision,type:'manual_whatsapp_sent',purpose,sender:draft.sender,note:'Administrator confirmed actual manual send in WhatsApp.',confirmed:true,sentConfirmed:v.sentConfirmed==='on'});await readDetail(p.id,stamp);}));
+       const sentTime=input(log,'Actual sent date and time (South Africa)','actualSentAt','datetime-local');sentTime.value=new Date(Date.now()+7200000).toISOString().slice(0,16);
+       if(purpose==='introduction')check(log,'I verified the approved Teyza benefits image and reviewed caption were sent together as one message.','imageConfirmed');
+       log.append(el('p','This records a staff-confirmed send, not a provider delivery or read receipt. Do not send another introduction if the message is already in WhatsApp.','footnote'));
+       submit(log,'Record actual WhatsApp send',(v,sendButton)=>perform(root,sendButton,async stamp=>{await api('ops_acquisition_event',{id:p.id,revision:p.revision,type:'manual_whatsapp_sent',purpose,sender:draft.sender,note:'Consultant confirmed actual manual send in WhatsApp.',confirmed:true,sentConfirmed:v.sentConfirmed==='on',format:purpose==='introduction'?'image_caption':'text',actualSentAt:Date.parse(v.actualSentAt+'+02:00'),...(purpose==='introduction'?{artworkId:draft.artworkId,imageConfirmed:v.imageConfirmed==='on'}:{})});await readDetail(p.id,stamp);}));
        const opened=button('Record chat opened only',()=>perform(root,opened,async stamp=>{await api('ops_acquisition_event',{id:p.id,revision:p.revision,type:'manual_whatsapp_opened',purpose,sender:draft.sender,note:'Administrator confirmed chat opened, not sent.',confirmed:true});await readDetail(p.id,stamp);}));
        opened.disabled=!!p.manualWhatsApp?.[purpose]?.openedAt;
        const revalidate=async()=>{
         const current=(await api('ops_acquisition_manual_whatsapp',{id:p.id,revision:p.revision,purpose,sender:draft.sender})).draft;
-        if(!box.isConnected||current?.purpose!==purpose||current?.text!==draft.text||current?.sender!==draft.sender||current?.recipient!==draft.recipient)throw Error('Draft changed. Refresh this record.');
+        if(!box.isConnected||current?.purpose!==purpose||current?.text!==draft.text||current?.sender!==draft.sender||current?.recipient!==draft.recipient||current?.artworkId!==draft.artworkId)throw Error('Draft changed. Refresh this record.');
        };
        const picture=reviewedBenefitsPicture(p,purpose),copyStatus=el('p','','footnote');copyStatus.setAttribute('role','status');
        if(preArtwork)preArtwork.hidden=true;
@@ -964,7 +975,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
        }
        const copyMessage=button('Copy reviewed message',()=>copyReviewed());
        const copyAndDownload=picture?button('Copy message & download picture',()=>copyReviewed(true)):null;
-       result.replaceChildren(el('p','From '+draft.sender+' · To '+draft.recipient,'footnote'),el('p','For one message with a picture: choose Copy message & download picture, open WhatsApp Web, attach the downloaded PNG using the paperclip, and paste the text into the picture caption. For text only, open the prefilled link and paste the reviewed text if WhatsApp drops it. Return to the same results without starting a new search.','footnote'),preview,copyMessage,...(copyAndDownload?[copyAndDownload]:[]),copyStatus,launch,launchApp,...(picture?[renderBenefitsPicture(picture,revalidate,message)]:[]),el('p','The message is included in the WhatsApp launch link. Sign into the separate Teyza Business account, confirm the recipient and check the text input before pressing Send. If WhatsApp opens an empty composer, use Copy reviewed message and paste it manually. Opening a chat is not a sent message.','footnote'),opened,log);
+       result.replaceChildren(el('p','From '+draft.sender+' · To '+draft.recipient,'footnote'),el('p',purpose==='introduction'?'Send one image with its caption: choose Copy message & download picture, open WhatsApp, attach the approved PNG and paste the reviewed text into its caption. Do not also send the prefilled text as a separate message. Check the sent image and caption before recording the send.':'Open the prefilled link and paste the reviewed text if WhatsApp drops it. Return to the same results without starting a new search.','footnote'),preview,copyMessage,...(copyAndDownload?[copyAndDownload]:[]),copyStatus,launch,launchApp,...(picture?[renderBenefitsPicture(picture,revalidate,message)]:[]),el('p','The message is included in the WhatsApp launch link. Sign into the separate Teyza Business account, confirm the recipient and check the text input before pressing Send. If WhatsApp opens an empty composer, use Copy reviewed message and paste it manually. Opening a chat is not a sent message.','footnote'),opened,log);
       }catch(e){if(box.isConnected){result.textContent=e.message||'Manual draft unavailable.';onError(e);}}finally{if(box.isConnected)btn.disabled=false;}
      })();});box.append(form,result);
     }else box.append(el('p','No manual introduction or verified email reminder is due. Obtain permission or review history and Zoho status.','footnote'));
