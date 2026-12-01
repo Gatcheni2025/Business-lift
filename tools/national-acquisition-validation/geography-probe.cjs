@@ -119,6 +119,92 @@ async function sample([province,expectedMunicipalityCode,terms]){
   }
   for(let i=0;i<samples.length;i+=3)report.samples.push(...await Promise.all(samples.slice(i,i+3).map(candidateSample)));
   report.legacySamplesFound=report.samples.filter(s=>s.legacySampleFound).length;
+
+  // Full attribute-only inventory and official MDB 2026 code/province
+  // reconciliation. Agreement is not spatial proof, licence clearance or
+  // certification of historical sub-place IDs/current boundaries.
+  const mdbItem='82c7a6d178454ddcb4dc1ef6bf2a4303';
+  const inventory={certified:false,complete:false,mdbItem,requiresSpatialAndLicenceReview:true};
+  report.inventory=inventory;
+  const norm=v=>typeof v==='string'?v.trim().toLowerCase():'';
+  async function publicJson(url){
+   const response=await fetch(url,{method:'GET',redirect:'error',signal:AbortSignal.timeout(20000),headers:{Accept:'application/json'}});
+   const data=await response.json();
+   if(!response.ok||data.error)throw Error('HTTP '+response.status+'; ArcGIS '+(Number.isSafeInteger(data.error?.code)?data.error.code:'none'));
+   return data;
+  }
+  let municipal=null;
+  try{
+   const item=await publicJson('https://www.arcgis.com/sharing/rest/content/items/'+mdbItem+'?f=json');
+   assert.equal(item.id,mdbItem);assert.equal(item.access,'public');
+   assert(/local municipalities 2026/i.test(item.title),'Unexpected MDB item title');
+   const baseUrl=new URL(item.url);
+   assert(baseUrl.protocol==='https:'&&/^services\d*\.arcgis\.com$/i.test(baseUrl.hostname)&&!baseUrl.username&&!baseUrl.password&&!baseUrl.port&&!baseUrl.search&&!baseUrl.hash,'Unexpected MDB service origin');
+   assert(/\/FeatureServer(?:\/0)?\/?$/i.test(baseUrl.pathname),'Unexpected MDB layer URL');
+   const layer=baseUrl.href.replace(/\/$/,'').replace(/\/FeatureServer$/i,'/FeatureServer/0');
+   const meta=await publicJson(layer+'?f=json');
+   assert.equal(meta.serviceItemId,mdbItem,'MDB service item mismatch');
+   const mFields=['CAT_B','PROVINCE','MUNICNAME'];
+   assert(mFields.every(f=>(meta.fields||[]).some(v=>v.name===f)),'MDB fields missing');
+   const query=new URL(layer+'/query');
+   query.search=new URLSearchParams({f:'json',where:'1=1',outFields:mFields.join(','),returnGeometry:'false',resultRecordCount:'300'});
+   const data=await publicJson(query);
+   assert(Array.isArray(data.features)&&data.features.length===213&&!data.exceededTransferLimit,'Expected 213 complete municipality records');
+   const map=new Map();
+   for(const {attributes:a} of data.features){
+    assert(typeof a.CAT_B==='string'&&typeof a.MUNICNAME==='string'&&a.MUNICNAME.trim()&&G.provinces.some(v=>norm(v)===norm(a.PROVINCE))&&!map.has(a.CAT_B),'Invalid/duplicate MDB municipality');
+    map.set(a.CAT_B,{name:a.MUNICNAME,province:a.PROVINCE});
+   }
+   municipal=map;inventory.mdb={ok:true,title:item.title,layer,count:map.size,modified:item.modified,accessInformation:item.accessInformation||null,licenseInfoProvided:Boolean(item.licenseInfo)};
+  }catch(e){inventory.mdb={ok:false,error:cleanError(e)};}
+  try{
+   const total=report.metadata.featureCount;
+   assert(total>0&&total<=50000,'Candidate inventory exceeds audit bound');
+   const rows=[],ids=new Set();let last=-1;
+   while(rows.length<total){
+    const size=Math.min(500,total-rows.length);
+    const data=await get('/query',{where:'OBJECTID_1 > '+last,outFields:fields.join(','),returnGeometry:'false',resultRecordCount:String(size),orderByFields:'OBJECTID_1 ASC'});
+    assert(Array.isArray(data.features)&&data.features.length>0&&data.features.length<=size,'Candidate inventory page invalid');
+    for(const f of data.features){
+     const a=f.attributes;
+     assert(a&&Number.isSafeInteger(a.OBJECTID_1)&&a.OBJECTID_1>last&&!ids.has(a.OBJECTID_1),'Candidate inventory order/identity mismatch');
+     last=a.OBJECTID_1;ids.add(last);rows.push(a);
+    }
+   }
+   const after=await get('/query',{where:'1=1',returnCountOnly:'true'});
+   assert.equal(after.count,total,'Candidate count changed during scan');
+   const tail=await get('/query',{where:'OBJECTID_1 > '+last,returnCountOnly:'true'});
+   assert.equal(tail.count,0,'Unexpected additional candidate rows');
+   const provinces=Object.fromEntries(G.provinces.map(v=>[v,0])),codes=new Map(),keys=new Map(),spCodes=new Map();
+   const review={invalidFields:0,splitMunicipality:0,provinceMismatch:0,missingMdbCode:0,mdbProvinceMismatch:0,duplicateLocalityKey:0,conflictingLocalityKey:0,subplaceCodeAcrossMunicipalities:0};
+   let directCodeMatches=0,legacyCodeMatches=0;
+   const examples=[];
+   for(const a of rows){
+    const old=a.MN_MDB_C_2,sp=String(a.SP_CODE??''),province=G.provinces.find(v=>norm(v)===norm(a.PR_NAME_20));
+    if(province)provinces[province]++;
+    if(typeof old!=='string'||!G.provinceFor(old)||!/^\d{4,15}$/.test(sp)||typeof a.SP_NAME!=='string'||!a.SP_NAME.trim()||!province){review.invalidFields++;continue;}
+    codes.set(old,(codes.get(old)||0)+1);
+    if(G.splitMunicipalities.includes(old)){review.splitMunicipality++;continue;}
+    const canonical=G.mergers[old]||old;
+    if(G.provinceFor(old)!==province||G.provinceFor(canonical)!==province){review.provinceMismatch++;continue;}
+    const key=canonical+':'+sp,previous=keys.get(key);
+    if(previous!==undefined){review.duplicateLocalityKey++;if(norm(previous)!==norm(a.SP_NAME))review.conflictingLocalityKey++;}
+    else keys.set(key,a.SP_NAME);
+    if(!spCodes.has(sp))spCodes.set(sp,new Set());
+    spCodes.get(sp).add(canonical);
+    if(municipal){
+     const m=municipal.get(canonical);
+     if(!m){review.missingMdbCode++;if(examples.length<20)examples.push({reason:'missing_code',old,canonical,province});}
+     else if(norm(m.province)!==norm(province)){review.mdbProvinceMismatch++;if(examples.length<20)examples.push({reason:'province_mismatch',old,canonical,province,mdbProvince:m.province});}
+     else if(old===canonical)directCodeMatches++;
+     else legacyCodeMatches++;
+    }
+   }
+   review.subplaceCodeAcrossMunicipalities=[...spCodes.values()].filter(v=>v.size>1).length;
+   const predecessors=Object.entries(G.mergers).map(([old,target])=>({old,target,historicalRows:codes.get(old)||0,canonicalRows:codes.get(target)||0,targetPresentInMdb:municipal?municipal.has(target):null,targetProvinceMatches:municipal?norm(municipal.get(target)?.province)===norm(G.provinceFor(target)):null}));
+   Object.assign(inventory,{complete:true,sourceRows:rows.length,provinceCounts:provinces,distinctSourceMunicipalityCodes:codes.size,distinctLocalityKeys:keys.size,directCodeMatches:municipal?directCodeMatches:null,legacyCodeMatches:municipal?legacyCodeMatches:null,review,examples,predecessors,limitations:['Code/province agreement is not polygon containment or present-day locality verification.','Zero predecessor rows does not establish old ID compatibility.','No operational dataset exported; no current boundary certification.']});
+  }catch(e){inventory.error=cleanError(e);}
+
   return report;
  }
 
