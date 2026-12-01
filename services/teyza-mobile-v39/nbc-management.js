@@ -27,14 +27,42 @@ function recordActivity(db,tx,{uid,id,eventId,type,details={},at}){
   tx.set(db.doc('teyzaNbcActivityDays/'+date+'/items/'+key),{actorUid:uid,prospectId:id,metric,at:stamp});
  }
 }
-function createNbc({db,clock=Date.now,getAuthUser=async()=>null}){
- const doc=p=>db.doc(p),read=async(p,tx)=>{const s=await(tx?tx.get(doc(p)):doc(p).get());return s.exists?s.data():null;};
- function full(auth){if(auth.teyzaAdmin!==true||auth.teyzaAcquisitionAdmin===true)D.fail(403,'Full Admin manages consultant allocations.');}
- function senderEntries(control){
+
+function senderEntries(control){
   const entries=control?.entries??[];
   if(!Array.isArray(entries)||entries.length>MAX_PILOT_SENDERS||entries.some(e=>!e||typeof e.uid!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(e.uid)||!senderNumber(e.sender)||typeof e.active!=='boolean')||new Set(entries.map(e=>e.uid)).size!==entries.length||entries.some(e=>entries.filter(v=>v.sender===e.sender).length>1&&e.shared!==true))D.fail(503,'Manual sender directory is invalid. Ask full Admin to review it.');
   return entries;
  }
+
+function parseManualSender(data){
+ if(!data||typeof data!=='object'||Array.isArray(data))D.fail(422,'Enter the authorised company WhatsApp sender details.');
+ const number=D.text(data.sender??'','company WhatsApp sender',40).replace(/[\s().-]/g,'');
+ const sender=/^0\d{9}$/.test(number)?'+27'+number.slice(1):number;
+ if(!senderNumber(sender)||data.confirmed!==true)D.fail(422,'Confirm an allocated South African company sender, separate from the official Meta number.');
+ if(data.shareConfirmed!==undefined&&typeof data.shareConfirmed!=='boolean')D.fail(422,'Confirm shared linked-device access explicitly.');
+ return {sender,shareConfirmed:data.shareConfirmed===true,note:D.text(data.note,'company account ownership verification',300)};
+}
+function validateSenderSlot(control,target,assignment){
+ const entries=senderEntries(control),previous=entries.find(e=>e.uid===target),sharing=entries.filter(e=>e.sender===assignment.sender&&e.uid!==target);
+ if(sharing.length&&assignment.shareConfirmed!==true)D.fail(409,'This number is already allocated. Confirm controlled shared-device access before sharing.');
+ if(previous&&previous.sender!==assignment.sender)D.fail(409,'Changing an assigned sender requires independent Admin review; its historical attribution is retained.');
+ if(!previous&&entries.length>=MAX_PILOT_SENDERS)D.fail(409,'The four-account pilot is full.');
+ return {entries,previous,sharing};
+}
+function senderAllocationPlan(control,target,assignment,active,actorUid,at){
+ const {entries,previous,sharing}=validateSenderSlot(control,target,assignment);
+ const shared=assignment.shareConfirmed||previous?.shared===true,entry={uid:target,sender:assignment.sender,active,...(shared?{shared:true}:{}),updatedAt:at,updatedBy:actorUid};
+ return {control:{enabled:control?.enabled===true,entries:[...entries.filter(e=>e.uid!==target).map(e=>e.sender===assignment.sender&&shared?{...e,shared:true}:e),entry]},
+  audit:{type:'manual_sender_configured',actorUid,consultantUid:target,previous:previous||null,sender:assignment.sender,active,shared,sharingUids:sharing.map(e=>e.uid),note:assignment.note,at},entry};
+}
+function manualSenderView(control,uid){
+ const entry=senderEntries(control).find(e=>e.uid===uid);
+ return entry?{sender:entry.sender,active:entry.active,shared:entry.shared===true,pilotEnabled:control?.enabled===true}:null;
+}
+
+function createNbc({db,clock=Date.now,getAuthUser=async()=>null}){
+ const doc=p=>db.doc(p),read=async(p,tx)=>{const s=await(tx?tx.get(doc(p)):doc(p).get());return s.exists?s.data():null;};
+ function full(auth){if(auth.teyzaAdmin!==true||auth.teyzaAcquisitionAdmin===true)D.fail(403,'Full Admin manages consultant allocations.');}
  async function checkManualSender(auth,sender,tx){
   const control=await read(SENDER_CONTROL,tx),entries=senderEntries(control);
   const entry=entries.find(e=>e.sender===sender&&e.uid===auth.uid);
@@ -85,25 +113,17 @@ function createNbc({db,clock=Date.now,getAuthUser=async()=>null}){
    }))};
   }
   if(action==='ops_acquisition_nbc_sender'){
-   const target=D.id(data.consultantUid),number=D.text(data.sender??'','company WhatsApp sender',40).replace(/[\s().-]/g,'');
-   const sender=/^0\d{9}$/.test(number)?'+27'+number.slice(1):number;
-   if(!senderNumber(sender)||typeof data.active!=='boolean'||data.confirmed!==true)D.fail(422,'Confirm an allocated South African company sender, separate from the official Meta number.');
-   const note=D.text(data.note,'company account ownership verification',300);
+   const target=D.id(data.consultantUid),assignment=parseManualSender(data),sender=assignment.sender;
+   if(typeof data.active!=='boolean')D.fail(422,'Confirm whether to activate this sender.');
    const u=await getAuthUser(target);
    if(!u||u.uid!==target||!staff(u)||(data.active&&(u.disabled||u.emailVerified!==true)))D.fail(409,'Choose a verified restricted consultant before authorising a company sender.');
    return db.runTransaction(async tx=>{
     const [profile,old]=await Promise.all([read(ROOT+'/'+target,tx),read(SENDER_CONTROL,tx)]);
     if(profile?.uid!==target||(data.active&&(!profile.active||!validProvinces(profile.provinces))))D.fail(409,'Allocate this consultant to a province first.');
-    const entries=senderEntries(old),previous=entries.find(e=>e.uid===target);
-    const sharing=entries.filter(e=>e.sender===sender&&e.uid!==target);if(sharing.length&&data.shareConfirmed!==true)D.fail(409,'This number is already allocated. Confirm controlled shared-device access before sharing.');
-    // Keep the original number reserved even after deactivation. A number
-    // replacement needs independent ownership/history review.
-    if(previous&&previous.sender!==sender)D.fail(409,'Changing an assigned sender requires independent Admin review; its historical attribution is retained.');
-    if(!previous&&entries.length>=MAX_PILOT_SENDERS)D.fail(409,'The four-account pilot is full.');
-    const at=clock(),shared=data.shareConfirmed===true||previous?.shared===true,entry={uid:target,sender,active:data.active,...(shared?{shared:true}:{}),updatedAt:at,updatedBy:uid};
-    tx.set(doc(SENDER_CONTROL),{enabled:old?.enabled===true,entries:[...entries.filter(e=>e.uid!==target).map(e=>e.sender===sender&&shared?{...e,shared:true}:e),entry]});
-    tx.set(doc('teyzaNbcAllocationAudit/'+crypto.randomUUID()),{type:'manual_sender_configured',actorUid:uid,consultantUid:target,previous:previous||null,sender,active:data.active,shared,sharingUids:sharing.map(e=>e.uid),note,at});
-    return {saved:true,sender,active:data.active,shared,pilotEnabled:old?.enabled===true};
+    const plan=senderAllocationPlan(old,target,assignment,data.active,uid,clock());
+    tx.set(doc(SENDER_CONTROL),plan.control);
+    tx.set(doc('teyzaNbcAllocationAudit/'+crypto.randomUUID()),plan.audit);
+    return {saved:true,sender,active:data.active,shared:plan.entry.shared===true,pilotEnabled:plan.control.enabled};
    });
   }
   if(action==='ops_acquisition_nbc_configure'){
@@ -142,4 +162,4 @@ function createNbc({db,clock=Date.now,getAuthUser=async()=>null}){
  }
  return {execute,scope,allowed,checkProvince,checkProspect,checkManualSender};
 }
-module.exports={actions,createNbc,recordActivity,metricFor,day,validProvinces};
+module.exports={actions,createNbc,recordActivity,metricFor,day,validProvinces,parseManualSender,validateSenderSlot,senderAllocationPlan,manualSenderView,SENDER_CONTROL};
