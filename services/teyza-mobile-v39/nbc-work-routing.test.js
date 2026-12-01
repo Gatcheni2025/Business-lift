@@ -112,6 +112,7 @@ test('Routing excludes registered-but-not-operational NBCs and includes them onl
  f.users.get('b1').customClaims={teyzaNbcOnboarding:true};
  await f.work.reconcile('prospect','p1');assert.equal(f.item('prospect','p1').assignedTo,'');
  f.db.rows.set('teyzaNbcControl/scope',{enforce:true,operationalPilot:{geographyPolicy:'admin-reviewed-province-v1',province:'KwaZulu-Natal',enabled:true,consultantUids:['b1']}});
+ f.db.rows.set('teyzaNbcControl/workRouting',{enabled:true,enabledAt:now-100000,geographyPolicy:'admin-reviewed-province-v1'});
  await f.work.reconcile('prospect','p1');assert.equal(f.item('prospect','p1').assignedTo,'');
  const p={...f.db.rows.get('teyzaBusinessProspects/p1'),address:'Synthetic address'};
  p.geographyPilotReview=require('./nbc-pilot-access').reviewLocation(p,'KwaZulu-Natal','admin1','Independent location',now);f.db.rows.set('teyzaBusinessProspects/p1',p);
@@ -120,5 +121,12 @@ test('Routing excludes registered-but-not-operational NBCs and includes them onl
  assert.equal((await f.work.execute(actor,'ops_acquisition_nbc_work')).items.length,1);
  f.db.rows.set('teyzaNbcControl/scope',{enforce:true,operationalPilot:{geographyPolicy:'admin-reviewed-province-v1',province:'KwaZulu-Natal',enabled:true,consultantUids:[]}});
  await reject(f.work.execute(actor,'ops_acquisition_nbc_work'),403);
- await f.work.reconcile('prospect','p1');assert.equal(f.item('prospect','p1').assignedTo,'');
+ assert.equal((await f.work.reconcile('prospect','p1')).disabled,true);
+});
+
+test('Bounded routing never assigns outside reviewed pilot, including legacy consultants and unlinked enquiries',async()=>{
+ const P=require('./nbc-pilot-access');const reviewed={...prospect('Reviewed KZN','KwaZulu-Natal'),address:'Synthetic street'};reviewed.geographyPilotReview=P.reviewLocation(reviewed,'KwaZulu-Natal','admin1','Independent source',now);
+ const f=fixture({'teyzaBusinessProspects/p1':reviewed,'teyzaBusinessProspects/p2':prospect('Outside','Gauteng'),'teyzaBusinessProspects/p3':prospect('Unreviewed','KwaZulu-Natal'),'teyzaAdminProvisionedUsers/b1':{ownerUid:'b1',registrationOnly:true,requiresNbcAllocation:true,requestedRole:'acquisition_admin',invitationStatus:'sent'},'teyzaNbcControl/scope':{enforce:true,operationalPilot:{geographyPolicy:P.REVIEW_POLICY,province:'KwaZulu-Natal',enabled:true,consultantUids:['b1']}},'teyzaNbcControl/workRouting':{enabled:true,enabledAt:now-100000,geographyPolicy:P.REVIEW_POLICY}});
+ f.users.get('b1').customClaims={teyzaNbcOnboarding:true};const start=f.db.writes;assert.equal((await f.work.reconcile('prospect','p2')).held,true);assert.equal((await f.work.reconcile('prospect','p3')).held,true);assert.equal(f.db.writes,start);assert.equal((await f.work.reconcile('prospect','p1')).assignedTo,'b1');assert.equal(f.item('prospect','p2'),undefined);assert.equal(f.item('prospect','p3'),undefined);
+ f.db.rows.set('teyzaNbcControl/workRouting',{enabled:true,enabledAt:now-100000});assert.equal((await f.work.reconcile('prospect','p1')).disabled,true);
 });

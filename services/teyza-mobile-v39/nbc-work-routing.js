@@ -65,7 +65,13 @@ function createWorkRouting({db,clock=Date.now,getAuthUser=async()=>null,batchSiz
   const p=!linkConflict&&linked?linked:null;
   return {data,prospect:p,prospectId:p?link.prospectId:null,province:p?G.projectedGeography(p).province:null,ownerUid:uid,linkConflict,title:text(seller.shopName||data.shopName||'Business'),work:kind==='support'?supportWork(data):interestWork(data)};
  }
- async function eligible(uid,province,tx,prospect){
+ async function pilotControl(control,tx){
+  const s=await read(Pilot.CONTROL,tx);
+  const limited=control.geographyPolicy===Pilot.REVIEW_POLICY||s?.operationalPilot!==undefined;
+  return {limited,ready:!limited||control.geographyPolicy===Pilot.REVIEW_POLICY&&Pilot.available(s),province:s?.operationalPilot?.province,uid:Pilot.pilotIds(s)?.[0]};
+ }
+ async function eligible(uid,province,tx,prospect,pilot){
+  if(pilot?.limited&&(!pilot.ready||uid!==pilot.uid||province!==pilot.province||!Pilot.locationReviewed(prospect,province)))return false;
   if(!validId(uid)||!validProvince(province))return false;
   const profile=await read(TEAM+'/'+uid,tx);
   if(profile?.uid!==uid||profile.active!==true||!N.validProvinces(profile.provinces)||!profile.provinces.includes(province))return false;
@@ -77,7 +83,11 @@ function createWorkRouting({db,clock=Date.now,getAuthUser=async()=>null,batchSiz
   return db.runTransaction(async tx=>{
    const control=await read(CONTROL,tx);
    if(control?.enabled!==true){if(override)D.fail(503,'Automatic allocation is not enabled.');return {disabled:true};}
+   const pilot=await pilotControl(control,tx);
+   if(!pilot.ready||pilot.limited&&!pilot.uid){if(override)D.fail(503,'Reviewed province routing is not enabled.');return {disabled:true};}
    const [old,info]=await Promise.all([read(itemRef.path,tx),source(kind,id,tx)]);
+   // Never mutate another province or an unreviewed/unlinked business in the bounded pilot.
+   if(pilot.limited&&(!info?.prospect||info.province!==pilot.province||!Pilot.locationReviewed(info.prospect,pilot.province))){if(override)D.fail(409,'Full Admin must review the linked business within the pilot province first.');return {held:true};}
    const work=info?.work;
    // Historical Meta menu clicks before activation are not new requests.
    const historical=kind==='interest'&&(!Number.isSafeInteger(control.enabledAt)||info?.data.createdAt<control.enabledAt||info?.data.createdAt>clock());
@@ -101,15 +111,15 @@ function createWorkRouting({db,clock=Date.now,getAuthUser=async()=>null,batchSiz
    else {
     const existing=info.prospect?.assignedTo||(!info.prospect&&old?.ownerUid===info.ownerUid?old.assignedTo:null);
     if(override?.consultantUid){
-     if(!await eligible(override.consultantUid,province,tx,info.prospect))D.fail(409,'Choose a verified, active NBC allocated to this province.');
+     if(!await eligible(override.consultantUid,province,tx,info.prospect,pilot))D.fail(409,'Choose a verified, active NBC allocated to this province.');
      assignee=override.consultantUid;
-    }else if(await eligible(existing,province,tx,info.prospect))assignee=existing;
+    }else if(await eligible(existing,province,tx,info.prospect,pilot))assignee=existing;
     else {
      const rows=(await tx.get(db.collection(TEAM).orderBy('__name__').limit(101))).docs;
      if(rows.length>100)reason='Consultant directory requires review';
      else {
       const candidates=rows.filter(s=>s.data().uid===s.id&&s.data().active===true&&N.validProvinces(s.data().provinces)&&s.data().provinces.includes(province));
-      const checked=await Promise.all(candidates.map(async s=>{const u=await authUser(s.id);return u?.uid===s.id&&await Pilot.staffEligible(db,u,s.data(),tx)&&(!Pilot.onboarding(u.customClaims)||Pilot.locationReviewed(info.prospect,province))?s.id:null;}));
+      const checked=await Promise.all(candidates.map(async s=>await eligible(s.id,province,tx,info.prospect,pilot)?s.id:null));
       cursorRef=doc('teyzaNbcRoutingCursors/'+hash(province));
       const cursor=await tx.get(cursorRef);
       assignee=chooseNext(checked.filter(Boolean),cursor.data()?.lastUid)||'';
@@ -146,7 +156,10 @@ function createWorkRouting({db,clock=Date.now,getAuthUser=async()=>null,batchSiz
  async function verify(auth,item,tx){
   const control=await read(CONTROL,tx);
   if(control?.enabled!==true||!item||!kinds.includes(item.kind)||!validId(item.sourceId)||item.status==='closed')return null;
+  const pilot=await pilotControl(control,tx);
+  if(!pilot.ready)return null;
   const info=await source(item.kind,item.sourceId,tx);
+  if(pilot.limited&&(!pilot.uid||item.assignedTo!==pilot.uid||info?.province!==pilot.province||!Pilot.locationReviewed(info?.prospect,pilot.province)))return null;
   if(!info?.work||info.work.key!==item.sourceKey||info.ownerUid!==item.ownerUid||info.linkConflict&&!full(auth))return null;
   if(item.kind==='interest'&&(!Number.isSafeInteger(control.enabledAt)||info.data.createdAt<control.enabledAt||info.data.createdAt>clock()))return null;
   if(full(auth))return info;
@@ -234,6 +247,7 @@ function createWorkRouting({db,clock=Date.now,getAuthUser=async()=>null,batchSiz
  async function runSweep(){
   const control=await read(CONTROL);
   if(control?.enabled!==true)return {idle:true};
+  const pilot=await pilotControl(control);if(!pilot.ready||pilot.limited&&!pilot.uid)return {idle:true};
   const state=await read(SWEEP),kind=kinds.includes(state?.kind)?state.kind:kinds[0];
   const cursors={...state?.cursors};
   let q=db.collection(SOURCES[kind]).orderBy('__name__').limit(batchSize);
