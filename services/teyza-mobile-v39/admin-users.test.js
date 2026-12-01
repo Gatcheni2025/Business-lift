@@ -8,6 +8,7 @@ const admin={uid:'admin1',teyzaAdmin:true,email_verified:true,auth_time:now/1000
 const regular={uid:'shopper1',email_verified:true,email:'shopper@example.test',auth_time:now/1000};
 class FakeDB{
  constructor({allocationFails=false}={}){this.rows=new Map();this.allocationFails=allocationFails;}
+ async runTransaction(fn){const writes=[],tx={get:ref=>ref.get(),set:(ref,data)=>{writes.push([ref,data]);}};const result=await fn(tx);const previous=new Map(this.rows);try{for(const [ref,data] of writes)await ref.set(data);}catch(e){this.rows=previous;throw e;}return result;}
  doc(path){const db=this;return {
    async get(){const record=db.rows.get(path);return {exists:record!==undefined,data:()=>record};},
    async set(data){if(db.allocationFails&&path.startsWith('teyzaNbcConsultants/'))throw Error('Synthetic allocation write failure');db.rows.set(path,structuredClone(data));},
@@ -210,4 +211,37 @@ test('Missing allocation prevents password reset and reactivation for existing c
  await reject(service.execute(admin,'ops_user_set_disabled',{userUid:uid,disabled:false,confirmed:true}),409);
  await reject(service.execute(admin,'ops_user_invite',{userUid:uid}),409);
  assert.equal(sent.length,1);
+});
+
+test('New NBC registration atomically reserves a shared sender but cannot enable sending before verification',async()=>{
+ const {service,users,sent,db}=fixture(),N=require('./nbc-management');
+ const base={displayName:'Synthetic Consultant',requestedRole:'acquisition_admin',provinces:['KwaZulu-Natal'],confirmed:true};
+ const sender={sender:'0700000001',note:'Synthetic company ownership and device authorisation',confirmed:true,shareConfirmed:false};
+ for(const invalid of [{...sender,sender:'0798261972'},{...sender,confirmed:false},{...sender,note:''},{...sender,shareConfirmed:'yes'}]){
+  await reject(service.execute(admin,'ops_user_create',{...base,email:'invalid@example.test',manualSender:invalid}),422);
+ }
+ await reject(service.execute(admin,'ops_user_create',{...base,requestedRole:'shopper',email:'invalid@example.test',manualSender:sender}),422);
+ assert.equal(users.size,2);assert.equal(sent.length,0);
+ // An enabled existing pilot must not turn the new reserved sender on.
+ db.rows.set(N.SENDER_CONTROL,{enabled:true,entries:[]});
+ const first=await service.execute(admin,'ops_user_create',{...base,email:'first-nbc@example.test',manualSender:sender});
+ assert.deepEqual(first.user.nbcManualSender,{sender:'+27700000001',active:false,shared:false,pilotEnabled:true});
+ assert.equal(first.user.verified,false);assert.equal(first.user.acquisitionAdmin,true);
+ assert.equal(db.rows.get('teyzaNbcConsultants/'+first.user.uid).provinces[0],'KwaZulu-Natal');
+ await reject(service.execute(admin,'ops_user_create',{...base,email:'second-nbc@example.test',provinces:['Gauteng'],manualSender:sender}),409);
+ assert.equal(users.size,3);
+ const second=await service.execute(admin,'ops_user_create',{...base,email:'second-nbc@example.test',provinces:['Gauteng'],manualSender:{...sender,shareConfirmed:true}});
+ assert.equal(second.user.nbcManualSender.shared,true);assert.equal(second.user.nbcManualSender.active,false);
+ const directory=db.rows.get(N.SENDER_CONTROL);
+ assert.equal(directory.entries.length,2);assert(directory.entries.every(e=>e.shared===true&&e.active===false));
+ assert.equal((await service.execute(admin,'ops_user_detail',{userUid:first.user.uid})).user.nbcManualSender.shared,true);
+ const nbc=N.createNbc({db,clock:()=>now,getAuthUser:async uid=>users.get(uid)});
+ await reject(nbc.execute(admin,'ops_acquisition_nbc_sender',{consultantUid:first.user.uid,...sender,shareConfirmed:true,active:true}),409);
+ assert.deepEqual(sent,['first-nbc@example.test','second-nbc@example.test']);
+});
+test('Failed atomic province/sender reservation leaves the new consultant disabled and sends no invitation',async()=>{
+ const {service,users,sent,db}=fixture({allocationFails:true}),N=require('./nbc-management');
+ await reject(service.execute(admin,'ops_user_create',{email:'failed-sender@example.test',displayName:'Synthetic failure',requestedRole:'acquisition_admin',provinces:['Gauteng'],confirmed:true,manualSender:{sender:'0700000001',note:'Synthetic company account review',confirmed:true}}),503);
+ const user=[...users.values()].find(u=>u.email==='failed-sender@example.test');
+ assert.equal(user.disabled,true);assert.equal(db.rows.get(N.SENDER_CONTROL),undefined);assert.equal(db.rows.get('teyzaNbcConsultants/'+user.uid),undefined);assert.deepEqual(sent,[]);
 });
