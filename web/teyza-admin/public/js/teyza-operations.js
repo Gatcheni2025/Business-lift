@@ -1,5 +1,5 @@
 import {createAdminMap} from '/js/teyza-admin-map.mjs';
-import {createAcquisitionAdmin} from '/js/teyza-business-acquisition.js?v=20261201-nbc';
+import {createAcquisitionAdmin} from '/js/teyza-business-acquisition.js?v=20261201-nbc-onboarding';
 import {createFieldAdmin} from '/js/teyza-field-admin.js?v=20261126-rewards';
 import {photoBlob} from '/js/teyza-app-admin-model.mjs?v=20261127-idle-area';
 import {downloadMandateRequestPdf} from '/js/teyza-mandate-pdf.mjs';
@@ -717,25 +717,42 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
     accountCard?.focus({preventScroll:true});
   }
  }
+ const consultantProvinces=['Eastern Cape','Free State','Gauteng','KwaZulu-Natal','Limpopo','Mpumalanga','Northern Cape','North West','Western Cape'];
+ function nbcProvinceFields(form,selected=[]){
+  const box=el('fieldset',undefined,'ops-form');
+  box.append(el('legend','Consultant provincial allocation'),el('p','The first province opens automatically at sign-in. Additional provinces are optional.','footnote'));
+  const primary=choice(box,'Primary province','primaryProvince',[['','Select province'],...consultantProvinces.map(p=>[p,p])],selected[0]||'');primary.required=true;
+  const extras=el('fieldset');extras.append(el('legend','Additional provinces (optional)'));
+  const checks=consultantProvinces.map(p=>{const label=el('label',undefined,'confirm-check'),input=el('input');input.type='checkbox';input.value=p;input.checked=selected.slice(1).includes(p);label.append(input,el('span',p));extras.append(label);return input;});
+  box.append(extras);
+  function sync(){for(const c of checks){if(c.value===primary.value)c.checked=false;c.disabled=c.value===primary.value;}}
+  primary.addEventListener('change',sync);sync();form.append(box);
+  return {box,values:()=>primary.value?[primary.value,...checks.filter(c=>c.checked&&!c.disabled).map(c=>c.value)]:[]};
+ }
  function userManagement(){
   root.append(el('p','Create shoppers, sellers or National Business Development Consultants using a private Firebase account setup email. Consultants have Business Acquisition access only. Newly invited sellers still must verify their phone, upload documents and pass the normal administrator review. Full administrator privileges are granted separately by the project owner.','footnote'));
   const create=card('Add a user','The user chooses their own password from an email link; Teyza never displays or stores it in this admin screen.'),
     form=el('form',undefined,'ops-form');
   field(form,'Full name','displayName','text');
   field(form,'Email address','email','email');
-  choice(form,'User type','requestedRole',[['shopper','Shopper'],['seller','Seller (registration still required)'],['acquisition_admin','National Business Development Consultants (Business Acquisition only)']],'shopper');
+  const role=choice(form,'User type','requestedRole',[['shopper','Shopper'],['seller','Seller (registration still required)'],['acquisition_admin','National Business Development Consultants (Business Acquisition only)']],'shopper');
+  const allocation=nbcProvinceFields(form);
+  const syncRole=()=>{const show=role.value==='acquisition_admin';allocation.box.hidden=!show;allocation.box.disabled=!show;};role.addEventListener('change',syncRole);syncRole();
   check(form,'I confirm this person requested a Teyza account and may receive an email invitation.','confirmed');
   submit(form,'Create account and send setup email',async fd=>{
     const address=String(fd.get('email')||'').trim();
     const restricted=fd.get('requestedRole')==='acquisition_admin';
-    if(!confirm('Create a Teyza account and send a password-setup email to '+address+'?'+(restricted?' This user can access Business Acquisition only. No full administrator privileges will be granted.':'')))return;
+    const provinces=allocation.values();
+    if(restricted&&!provinces.length)throw Error('Select a primary province.');
+    if(!confirm('Create a Teyza account and send a password-setup email to '+address+'?'+(restricted?' Allocate '+provinces.join(', ')+'. Business Acquisition access only. No full administrator privileges will be granted.':'')))return;
     const reply=await request('ops_user_create',{
       displayName:fd.get('displayName'),email:address,
-      requestedRole:fd.get('requestedRole'),confirmed:true
+      requestedRole:fd.get('requestedRole'),confirmed:true,...(restricted?{provinces}: {})
     });
     message(reply.inviteSent?
-      'Account created. Firebase sent a password-setup email; the user must also verify their email.':
+      (restricted?'Consultant registered and allocated to '+provinces.join(', ')+'. ':'Account created. ')+'Firebase sent a password-setup email; the user must also verify their email.':
       'Account created, but Firebase could not send the setup email. Select this account and use Resend setup email.','success');
+    if(reply.user?.uid)userSelected=reply.user.uid;
     await refresh();
   });
   create.append(form);root.append(create);
@@ -748,7 +765,7 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
       [u.email,u.displayName,u.uid].join(' ').toLowerCase().includes(q)).map(u=>[
         (u.displayName||'Anonymous shopper')+' · '+(u.email||'No email')+' · '+u.uid,
         tag(u.verified?'Email verified':'Not verified'),
-        tag(u.admin?'Administrator':u.disabled?'Suspended':u.acquisitionAdmin?'National Business Development Consultant':'Active'),
+        tag(u.admin?'Administrator':u.disabled?'Suspended':u.acquisitionAdmin?'NBC · '+(u.nbcAllocation?.provinces?.[0]||'Province not allocated'):'Active'),
         button('View user',()=>chooseUser(u))])));
   }
   search.oninput=draw;directory.append(search,list);draw();
@@ -772,6 +789,17 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
       user.acquisitionAdmin?'No seller profile (National Business Development Consultant)':'Shopper / no registered seller profile'),
     el('p',user.invitationStatus?
       'Invitation: '+user.invitationStatus:'Account invitation not created through admin.'));
+  if(user.acquisitionAdmin){
+    const team=el('form',undefined,'ops-form'),allocation=nbcProvinceFields(team,user.nbcAllocation?.provinces||[]);
+    view.append(el('p',user.nbcAllocation?'Allocated: '+user.nbcAllocation.provinces.join(', ')+' · '+(user.nbcAllocation.active?'Active allocation':'Inactive allocation'):'Province not yet allocated. Allocate before inviting or reactivating this consultant.','footnote'));
+    const active=check(team,'Activate provincial allocation','active');active.required=false;active.checked=user.nbcAllocation?.active??true;
+    check(team,'Confirm the updated coverage. Transfer businesses outside the new coverage separately; history is retained.','confirmed');
+    submit(team,'Save province allocation',async fd=>{
+     const provinces=allocation.values();if(!provinces.length)throw Error('Select a primary province.');
+     await request('ops_acquisition_nbc_configure',{consultantUid:user.uid,provinces,active:active.checked,confirmed:fd.get('confirmed')==='on'});
+     message('Province allocation saved. Existing business history retained.','success');await refresh();
+    });view.append(team);
+  }
   if(seller){
     const identityReviewed=seller.verifiedOwner===true;
     const onboardingReady=seller.registrationReady===true;

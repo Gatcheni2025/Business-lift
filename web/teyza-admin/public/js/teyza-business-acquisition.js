@@ -687,10 +687,10 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
   async function openDiscovery(guided=false){
    stopDiscovery();bindDiscovery();const stamp=++discoveryEpoch;open('discover');discoveryHost.replaceChildren(el('p','Loading the configured Google Maps explorer…','footnote'));
    try{
-    const {createCombinedCoverage,resolvePilotArea}=await import('/js/teyza-combined-coverage.mjs?v=20261128-national-local-v1');
+    const {createCombinedCoverage,resolvePilotArea}=await import('/js/teyza-combined-coverage.mjs?v=20261201-nbc-onboarding');
     if(!active||stamp!==discoveryEpoch||modal!=='discover'||!dialog.open)return;
     const typed=oneLine(lookupQuery).slice(0,100);
-    liveDiscovery=createCombinedCoverage({guided,autoSearch:!guided&&Boolean(lookupSelection||resolvePilotArea(typed)),compact:true,initialTown:typed||(guided?'':'Durban'),initialArea:lookupSelection,areaApi:api,invitationDraft:whatsappInvitationDraft,benefitsPreview:p=>publicBenefitsPreview(benefitsPictureFor(suggestedSavedCategory(p))),
+    liveDiscovery=createCombinedCoverage({guided,autoSearch:!guided&&Boolean(lookupSelection||resolvePilotArea(typed)),compact:true,initialTown:typed||(guided||nbcScope?'':'Durban'),initialArea:lookupSelection,allowedProvinces:nbcScope?.provinces,initialProvince:nbcScope?.primary,areaApi:api,invitationDraft:whatsappInvitationDraft,benefitsPreview:p=>publicBenefitsPreview(benefitsPictureFor(suggestedSavedCategory(p))),
      resolveSavedPlaces:async ids=>{
       const matches=new Map();
       for(let i=0;i<ids.length;i+=30){const r=await api('ops_acquisition_place_matches',{placeIds:ids.slice(i,i+30)});if(!Array.isArray(r.matches))throw Error('Saved status unavailable');for(const m of r.matches)matches.set(m.placeId,m.id);}
@@ -706,12 +706,12 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
   const create=card('Add Business','Confirm the business using an independent permitted source, such as its own website or the owner. Only source-confirmed details are saved; public information does not grant marketing permission. Do not enter sensitive documents or credentials.');
   const listingReference=el('div',undefined,'acq-listing-reference');listingReference.hidden=true;create.append(listingReference);
   const f=el('form',undefined,'ops-form acq-compact-form');
-  const nameField=input(f,'Business name','name','text',true,120),provinceField=choice(f,'Province','province',['',...provinces]),municipalityField=input(f,'Municipality','municipality','text',true,100),cityField=input(f,'Town / city','city','text',true,100),townField=input(f,'Township / area','area','text',true,100);
-  provinceField.required=true;provinceField.options[0].textContent='Select a province';
+  const nameField=input(f,'Business name','name','text',true,120),provinceField=choice(f,'Province','province',['',...(nbcScope?.provinces||provinces)]),municipalityField=input(f,'Municipality','municipality','text',true,100),cityField=input(f,'Town / city','city','text',true,100),townField=input(f,'Township / area','area','text',true,100);
+  provinceField.required=true;provinceField.options[0].textContent='Select a province';if(nbcScope)provinceField.value=nbcScope.primary;
   const addressField=input(f,'Business address or landmark','address','text',true,220);addressField.parentElement.classList.add('acq-full');
   const resetLocality=attachOfficialReference(f,provinceField,municipalityField,townField);
   check(f,'I confirm the province, municipality, town and township for this business.','geographyConfirmed');
-  function setManualArea(){const norm=v=>oneLine(v).toLowerCase().replace(/[ -]/g,'');const match=cities.find(c=>norm(c)===norm(newArea)||areas[c].split(' · ').some(a=>norm(a)===norm(newArea)));if(match){cityField.value=match;provinceField.value=match==='Durban'?'KwaZulu-Natal':'Gauteng';}if(newArea)townField.value=newArea;newArea='';}
+  function setManualArea(){const norm=v=>oneLine(v).toLowerCase().replace(/[ -]/g,'');const match=cities.find(c=>norm(c)===norm(newArea)||areas[c].split(' · ').some(a=>norm(a)===norm(newArea)));if(match){const p=match==='Durban'?'KwaZulu-Natal':'Gauteng';cityField.value=match;provinceField.value=!nbcScope||nbcScope.provinces.includes(p)?p:'';}if(newArea)townField.value=newArea;newArea='';}
   const categoryField=choice(f,'Business category','category',['spaza','retail','food','salon','service','wholesale','manufacturer','other']);
   const categoryArtwork=el('div',undefined,'acq-full');f.append(categoryArtwork);
   const showCategoryArtwork=category=>categoryArtwork.replaceChildren(publicBenefitsPreview(benefitsPictureFor(category),true));
@@ -725,7 +725,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
   const authorised=check(f,'I confirm Teyza may retain this information for onboarding.','authorisedSource');authorised.parentElement.classList.add('acq-full');
   const independent=check(f,'I independently confirmed the business details using the named permitted source, not Google Maps alone.','independentSourceConfirmed');independent.parentElement.classList.add('acq-full');independent.parentElement.hidden=true;independent.disabled=true;independent.required=false;
   function prepareManual(area,p=null,contact={}){
-   f.reset();resetLocality();syncConsent();selectedListing=p?{placeId:p.placeId}:null;
+   f.reset();if(nbcScope)provinceField.value=nbcScope.primary;resetLocality();syncConsent();selectedListing=p?{placeId:p.placeId}:null;
    newArea=oneLine(area).slice(0,100);setManualArea();
    independent.disabled=!p;independent.required=!!p;independent.parentElement.hidden=!p;
    listingReference.replaceChildren();listingReference.hidden=!p;

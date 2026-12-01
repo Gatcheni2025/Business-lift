@@ -30,7 +30,7 @@ function createNbc({db,clock=Date.now,getAuthUser=async()=>null}){
  async function scope(auth,tx=null){
   if(auth?.teyzaAcquisitionAdmin!==true)return null;
   const uid=D.id(auth.uid),[row,control]=await Promise.all([read(ROOT+'/'+uid,tx),read(CONTROL,tx)]);
-  if(!row){if(control?.enforce===true)D.fail(403,'Ask Admin to allocate your province before using Business Acquisition.');return null;}
+  if(!row){const provision=await read('teyzaAdminProvisionedUsers/'+uid,tx);if(control?.enforce===true||provision?.requiresNbcAllocation===true)D.fail(403,'Ask Admin to allocate your province before using Business Acquisition.');return null;}
   if(row.uid!==uid||row.active!==true||!validProvinces(row.provinces))D.fail(403,'Your consultant allocation is inactive or invalid.');
   return {uid,provinces:row.provinces,primary:row.provinces[0]};
  }
@@ -67,7 +67,7 @@ function createNbc({db,clock=Date.now,getAuthUser=async()=>null}){
    const target=D.id(data.consultantUid);
    if(!validProvinces(data.provinces)||typeof data.active!=='boolean'||data.confirmed!==true)D.fail(422,'Confirm the consultant and valid province allocation.');
    const u=await getAuthUser(target);
-   if(!u||u.uid!==target||!staff(u)||data.active&&u.disabled)D.fail(409,'Choose an existing restricted Business Acquisition account.');
+   if(!u||u.uid!==target||!staff(u))D.fail(409,'Choose an existing restricted Business Acquisition account.');
    const displayName=D.text(u.displayName||u.email||target,'consultant name',254),r=doc(ROOT+'/'+target),at=clock();
    await db.runTransaction(async tx=>{
     const old=await tx.get(r);

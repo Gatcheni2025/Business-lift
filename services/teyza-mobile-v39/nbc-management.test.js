@@ -27,3 +27,14 @@ test('Duplicate response and accepted provider ID do not inflate daily activity'
  N.recordActivity(db,tx,mail);N.recordActivity(db,tx,{...mail,eventId:'retry'});
  assert.equal(rows.size,2);
 });
+
+
+test('A newly provisioned consultant never falls back to legacy access without an allocation',async()=>{
+ const rows=new Map([['teyzaAdminProvisionedUsers/newstaff',{requiresNbcAllocation:true}]]);
+ const db={doc:path=>({get:async()=>({exists:rows.has(path),data:()=>rows.get(path)})})};
+ const n=N.createNbc({db});
+ await assert.rejects(n.scope({uid:'newstaff',teyzaAcquisitionAdmin:true}),e=>e.status===403);
+ assert.equal(await n.scope({uid:'legacy',teyzaAcquisitionAdmin:true}),null);
+ rows.set('teyzaNbcConsultants/newstaff',{uid:'newstaff',active:true,provinces:['KwaZulu-Natal','Eastern Cape']});
+ assert.deepEqual(await n.scope({uid:'newstaff',teyzaAcquisitionAdmin:true}),{uid:'newstaff',primary:'KwaZulu-Natal',provinces:['KwaZulu-Natal','Eastern Cape']});
+});
