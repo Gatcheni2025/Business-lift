@@ -26,7 +26,7 @@ function files(before,readFile=p=>fs.readFileSync(path.join(ADMIN,p.slice(1)))){
  return new Map(scope(before).map(p=>{
   const raw=readFile(aliases.includes(p)?entry:p);
   if(p===art)verifyArtwork(raw);
-  else if(p===entry||aliases.includes(p)||scripts.slice(0,2).includes(p))must(raw.includes('20261202-listing-search-v2'),'Admin cache identity differs: '+p);
+  else if(p===entry||aliases.includes(p)||scripts.slice(0,2).includes(p))must(raw.includes('20261202-direct-invite-v3'),'Admin cache identity differs: '+p);
   else must(raw.includes('listingOfferPreview')||raw.includes('listingCampaignPicture'),'Campaign search source differs: '+p);
   const bytes=zlib.gzipSync(raw,{level:9});
   return [p,{hash:sha(bytes),bytes,plainHash:sha(raw)}];

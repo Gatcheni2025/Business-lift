@@ -180,10 +180,10 @@ export function createContactReviewAllowance(initial=120){
   setLimit(value,confirmedUncapped=false){if(!contactReviewLimits.includes(value)||value<used||value===Infinity&&confirmedUncapped!==true)return false;limit=value;return true;},
   reserve(){if(used>=limit||!Number.isSafeInteger(used+1))return false;used++;return true;}};
 }
-export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=true,compact=false,guided=false,initialTown='Durban',initialArea=null,initialProvince=null,allowedProvinces=null,areaApi,invitationDraft,benefitsPreview,listingOfferPreview=false,onAddBusiness,onContactBusiness,resolveSavedPlaces}={}){
+export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=true,compact=false,guided=false,initialTown='Durban',initialArea=null,initialProvince=null,allowedProvinces=null,areaApi,invitationDraft,benefitsPreview,listingOfferPreview=false,simpleInvitations=false,renderInvitationContact,onAddBusiness,onContactBusiness,resolveSavedPlaces}={}){
  let google=null,map=null,markers=[],registered=[],places=[],shown=false,active=false,searchCompleted=false,searchPending=false,epoch=0;
  let resultEpoch=0,pageSize=pageLength,searchError='',center=null,googleLoading=null,searchedArea=null;
- const contactCache=new Map(),reviewAllowance=createContactReviewAllowance(Infinity),confirmedSaved=new Map(),visibleSaved=new Map();
+ const contactCache=new Map(),reviewAllowance=createContactReviewAllowance(Infinity),confirmedSaved=new Map(),visibleSaved=new Map(),selectedContacts=new Map();
  let reviewBusy=false,reviewUnchecked=0;
  let guideStep=1,guideArea=null;
  const directory=elt('section');directory.className='acq-locality-directory';directory.hidden=true;
@@ -295,7 +295,7 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
   continueButton.hidden=guideStep!==1;continueButton.disabled=province.value==='All provinces';
   category.hidden=guideStep===1;radiusField.hidden=guideStep===1;search.hidden=guideStep===1;editButton.hidden=guideStep===1;
   phoneFilter.hidden=guideStep!==3;chainLabel.hidden=guideStep!==3;reviewBar.hidden=guideStep!==3;businessFilter.hidden=guideStep!==3;layerFilters.hidden=guideStep!==3;
-  mapPanel.hidden=guideStep!==3;
+  mapPanel.hidden=simpleInvitations||guideStep!==3;
  }
  continueButton.onclick=async()=>{
   nextHint.textContent='';
@@ -340,9 +340,9 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
  const mapNotice=elt('p','');mapNotice.setAttribute('role','status');
  if(compact){town.value=initialArea?.label||String(initialTown||(guided?'':'Durban')).slice(0,100);province.value=[initialArea?.province,initialProvince,(scopedChoices||provinceChoices)[0]].find(p=>(scopedChoices||provinceChoices).includes(p));category.value=guided?'spaza':'all';mapPanel.append(mapNotice,canvas);}
  if(guided){controls.append(province,directory,town,continueButton,editButton,category,radiusField,search);}else controls.append(town,province,category,search);if(!compact)controls.append(toggle(showT,'Teyza registered'),toggle(showG,'Google only'));
- if(compact){panel.append(title,note);if(guided)panel.append(guide);panel.append(controls,status,count,businessFilter);if(guided)panel.append(phoneFilter,chainLabel,reviewBar);panel.append(layerFilters,attribution,list,mapPanel);businessFilter.oninput=()=>{pageSize=pageLength;render();};}else panel.append(title,note,controls,status,count,layerFilters,canvas,attribution,list);
+ if(compact){panel.append(title,note);if(guided)panel.append(guide);panel.append(controls,status,count,businessFilter);if(guided)panel.append(phoneFilter,chainLabel,reviewBar);panel.append(layerFilters,attribution,list,...(simpleInvitations?[]:[mapPanel]));businessFilter.oninput=()=>{pageSize=pageLength;render();};}else panel.append(title,note,controls,status,count,layerFilters,canvas,attribution,list);
  let autocomplete=null;
- function resetAreaResults(){if(searchPending)return;resultEpoch++;contactCache.clear();places=[];searchCompleted=false;searchError='';searchedArea=null;render();}
+ function resetAreaResults(){if(searchPending)return;resultEpoch++;contactCache.clear();selectedContacts.clear();places=[];searchCompleted=false;searchError='';searchedArea=null;render();}
  if(compact){autocomplete=attachAreaAutocomplete(town,{api:areaApi,province:()=>province.value,initialArea,onEdit:resetAreaResults,onSelect:resetAreaResults});province.onchange=()=>{autocomplete.clear();resetAreaResults();if(guided){guideStep=1;guideArea=null;town.value='';nextHint.textContent='';resetDirectory();paintGuide();paintDirectoryQuick();void loadDirectory();}};if(guided){if(!scopedChoices)province.options[0].textContent='Choose a province';town.placeholder='Or search for a town or township';paintGuide();}}
 
  const human=v=>v===true?'Yes':v===false?'No':'Not provided';
@@ -371,6 +371,7 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
  function mapsLink(p){const a=elt('a','View on Google Maps');a.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(p.name||'Business')+'&query_place_id='+encodeURIComponent(p.placeId);a.target='_blank';a.rel='noopener noreferrer';return a;}
  function paintContact(host,p,entry){
   host.replaceChildren();
+  if(simpleInvitations){const channel=selectedContacts.get(p.placeId);if(channel&&renderInvitationContact)host.append(renderInvitationContact(p,entry,channel,searchedArea));return;}
   host.append(elt('p','Email: not supplied by Google Maps'),elt('p','WhatsApp: not verified'));
   if(entry?.state==='loading'){host.append(elt('p','Checking public phone and website…'));return;}
   if(entry?.state==='error'){
@@ -446,6 +447,16 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
    const savedStatus=elt('span','');savedStatus.className='acq-status';savedStatus.hidden=true;
    const actions=elt('div');actions.className='acq-contact-actions';
    const details=elt('div');details.className='acq-live-details';details.setAttribute('aria-live','polite');
+   if(simpleInvitations){
+    const buttons=['email','website','whatsapp'].map(channel=>{
+     const b=elt('button',channel==='email'?'View email':channel==='website'?'View website':'View WhatsApp number');b.type='button';b.className=channel==='whatsapp'?'button primary':'button quiet';
+     b.onclick=()=>{if(!active||!b.isConnected)return;selectedContacts.set(p.placeId,channel);const cached=contactCache.get(p.placeId);if(cached?.state==='loading')return;if(cached?.state==='ready'){paintContact(details,p,cached);return;}if(guided&&reviewBusy){details.replaceChildren(elt('p','Another contact check is running. Try again when it completes.'));return;}void lookupContact(p,details,b,()=>{state.textContent=phoneLabels[phoneState(p)];state.dataset.phoneState=phoneState(p);b.disabled=false;});};
+     return b;
+    });
+    actions.append(...buttons);
+    if(selectedContacts.has(p.placeId)){const cached=contactCache.get(p.placeId);paintContact(details,p,cached||{phone:p.phone||'',websiteUrl:p.websiteUrl||''});}
+    item.append(identity,state,actions,details);list.append(item);continue;
+   }
    const contact=elt('button','View contact details');contact.type='button';contact.className='button quiet';
    const cached=contactCache.get(p.placeId);
    if(cached)paintContact(details,p,cached);
@@ -620,7 +631,7 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
  async function searchArea(skipGeocode=false){
   if((compact?!active:!map)||searchPending)return;
   if(guided&&(!guideArea||guideStep===1)){nextHint.textContent='Confirm a community first.';return;}
-  const stamp=epoch;searchPending=true;if(compact){resultEpoch++;contactCache.clear();confirmedSaved.clear();visibleSaved.clear();businessFilter.value='';pageSize=pageLength;places=[];searchCompleted=false;searchError='';render();}
+  const stamp=epoch;searchPending=true;if(compact){resultEpoch++;contactCache.clear();selectedContacts.clear();confirmedSaved.clear();visibleSaved.clear();businessFilter.value='';pageSize=pageLength;places=[];searchCompleted=false;searchError='';render();}
   search.disabled=true;if(compact){town.disabled=province.disabled=category.disabled=true;}radiusField.disabled=true;
   status.textContent=compact?'Searching for businesses in the selected area…':'Searching Google Places around the selected map area…';
   onDiscovery?.({state:'loading',total:0,potential:0,matched:0});
@@ -668,5 +679,5 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
  search.onclick=()=>searchArea();
  showT.onchange=render;showG.onchange=render;
  for(const input of Object.values(layers))input.onchange=render;
- return {panel,activate:()=>startMap(),markSaved(placeId,id){if(!active||!places.some(p=>p.placeId===placeId)||typeof id!=='string'||!id)return;confirmedSaved.set(placeId,id);visibleSaved.get(placeId)?.setSaved(id);},setShops(items){registered=Array.isArray(items)?items.filter(good):[];if(shown)render();},clear(){autocomplete?.clear();resetDirectory();browseCache.clear();searchedArea=null;epoch++;resultEpoch++;contactCache.clear();confirmedSaved.clear();visibleSaved.clear();searchError='';center=null;searchPending=false;clearMarkers();registered=[];places=[];searchCompleted=false;onDiscovery?.({state:'not-searched',total:0,potential:0,matched:0});if(map){for(const m of markers)m.setMap(null);}map=null;google=null;googleLoading=null;shown=false;active=false;canvas.style.display='none';start.disabled=false;search.disabled=true;town.disabled=province.disabled=category.disabled=false;list.replaceChildren();canvas.replaceChildren();mapPanel.open=false;if(start.isConnected)start.remove();}};
+ return {panel,activate:()=>startMap(),markSaved(placeId,id){if(!active||!places.some(p=>p.placeId===placeId)||typeof id!=='string'||!id)return;confirmedSaved.set(placeId,id);visibleSaved.get(placeId)?.setSaved(id);},setShops(items){registered=Array.isArray(items)?items.filter(good):[];if(shown)render();},clear(){autocomplete?.clear();resetDirectory();browseCache.clear();searchedArea=null;epoch++;resultEpoch++;contactCache.clear();selectedContacts.clear();confirmedSaved.clear();visibleSaved.clear();searchError='';center=null;searchPending=false;clearMarkers();registered=[];places=[];searchCompleted=false;onDiscovery?.({state:'not-searched',total:0,potential:0,matched:0});if(map){for(const m of markers)m.setMap(null);}map=null;google=null;googleLoading=null;shown=false;active=false;canvas.style.display='none';start.disabled=false;search.disabled=true;town.disabled=province.disabled=category.disabled=false;list.replaceChildren();canvas.replaceChildren();mapPanel.open=false;if(start.isConnected)start.remove();}};
 }

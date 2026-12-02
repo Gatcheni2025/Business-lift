@@ -12,6 +12,14 @@
       "source": "web/teyza-admin/public/assets/admin-benefits/teyza-listing-offer-master.png",
       "destination": "/assets/admin-benefits/teyza-listing-offer-master.png",
       "sha256": "cad7aa79373e2c176bc4a48401bbdd226599f7b3c6df2ba03f0bf985c8eab753"
+    },
+    {
+      "source": "web/app-first/public/a.html",
+      "destination": "/a.html"
+    },
+    {
+      "source": "web/app-first/public/i.html",
+      "destination": "/i.html"
     }
   ],
   "activationRequires": [
