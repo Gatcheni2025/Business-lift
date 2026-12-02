@@ -449,8 +449,8 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
     const invite=await Invite.prepareIssue({db,tx,auth,p,id,clock,getAuthUser});
     tx.set(invite.ref,invite.record);
     tx.update(ref,{registrationInviteId:invite.key,revision:p.revision+1,updatedAt:clock()});
-    event(tx,id,uid,'registration_invite_prepared',{note:'Owner requested an optional registration referral code. No message sent.'});
-    return {code:invite.code,expiresAt:invite.record.expiresAt};
+    event(tx,id,uid,'registration_invite_prepared',{note:invite.offerDraft?'Owner requested the business listing offer. Reference prepared; no message sent.':'Owner requested an optional registration referral code. No message sent.',...(invite.offerDraft?{listingOfferCampaign:invite.record.listingOffer.campaign}:{})});
+    return {code:invite.code,expiresAt:invite.record.expiresAt,...(invite.offerDraft?{offerDraft:invite.offerDraft}:{})};
    });
   }
   if(action==='ops_acquisition_localities'){nbc.checkProvince(scoped,data.province);if(scoped?.reviewedProvinceOnly)return {localities:[],more:false,referenceOnly:true,requiresCurrentBoundaryReview:true,manualReviewRequired:true};return geographyLookup.search(data.province,data.query);}

@@ -182,9 +182,11 @@ function createSellerExperience({db,clock=Date.now,rate,getAuthUser=async()=>nul
     const nextSetup={...setup,moderationBlocked:data.status!=='approved',
       sellingStatus:data.status==='approved'&&setup.completedAt?'pending_approval':data.status==='approved'?'not_started':'paused'};
     const location=l.exists?{...l.data(),...(approved&&claim?{googleClaimPlaceId:claim.placeId,googleClaimApproved:true}:{})}:null;
+    const listingOfferApproval=approved?await Invite.prepareOfferApproval({db,tx,account:existing,location,uid:sellerUid,at:clock()}):null;
     const next=P.project(sellerUid,{account:updatedAccount,setup:nextSetup,verification:updatedVerification,
       shop:s.exists?s.data():null,settings:c.exists?c.data():{},front:f.exists?f.data():null,
       location,billing:b.exists?b.data():null,drafts:drafts.docs.map(r=>({id:r.id,data:r.data()})),photos:photos.docs.map(r=>({id:r.id,data:r.data()})),now:clock()});
+    if(listingOfferApproval)tx.update(listingOfferApproval.ref,listingOfferApproval.patch);
     if(claim){
      tx.set(claimRef,{status:approved?'approved':data.status,reviewedAt:clock(),reviewedBy:uid},{merge:true});
      if(approved){tx.set(claimIndexRef,{sellerUid,placeId:claim.placeId,approvedAt:clock()});tx.set(doc('teyzaShopLocations/'+sellerUid),location);}

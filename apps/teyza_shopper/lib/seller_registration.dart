@@ -179,7 +179,7 @@ class _RegistrationState extends State<SellerRegistrationPage> with WidgetsBindi
       setState(()=>error='Select the matching Google business and answer all three ownership-verification questions.');return;
     }
     if(!consent){setState(()=>error='Confirm that these shop details are yours.');return;}
-    if(invitationCode.text.trim().isNotEmpty&&(!RegExp(r'^[A-Za-z0-9_-]{22}$').hasMatch(invitationCode.text.trim())||!referralConfirmed)){setState(()=>error='Check the optional NBC invitation code and confirm who invited you, or clear the code to continue.');return;}
+    if(invitationCode.text.trim().isNotEmpty&&(!RegExp(r'^[A-Za-z0-9_-]{22}$').hasMatch(invitationCode.text.trim())||!referralConfirmed)){setState(()=>error='Check your optional Teyza claim reference and confirm who invited you, or clear it to register normally.');return;}
     setState((){busy=true;error=null;});
     try{
       final data={'category':category,'businessType':businessType,
@@ -360,12 +360,12 @@ class _RegistrationState extends State<SellerRegistrationPage> with WidgetsBindi
         const SizedBox(height:12),
         TextFormField(controller:invitationCode,enabled:!busy,maxLength:22,autocorrect:false,enableSuggestions:false,
           textCapitalization:TextCapitalization.none,
-          decoration:const InputDecoration(labelText:'NBC invitation code (optional)',helperText:'Paste the code given to you by your Teyza consultant.'),
+          decoration:const InputDecoration(labelText:'Teyza claim reference (optional)',helperText:'Enter the exclusive reference supplied by your Teyza consultant.'),
           onChanged:(_)=>setState(()=>referralConfirmed=false)),
         if(invitationCode.text.trim().isNotEmpty)
           CheckboxListTile(contentPadding:EdgeInsets.zero,value:referralConfirmed,onChanged:busy?null:(v)=>setState(()=>referralConfirmed=v==true),
             title:const Text('I confirm this Teyza consultant invited me to register.'),
-            subtitle:const Text('This records the referral only. It does not change your marketing preferences.')),
+            subtitle:const Text('Your reference links the invitation to your consultant. Any eligible listing offer is subject to verification and its terms. This does not change your marketing preferences.')),
         CheckboxListTile(contentPadding:EdgeInsets.zero,value:consent,onChanged:busy?null:(v)=>setState(()=>consent=v==true),
           title:Text(claim==null?'I confirm that these are my shop’s details and shoppers may see this business address and map location.':
             'I am authorised to represent this business, and shoppers may see its address and map location.')),

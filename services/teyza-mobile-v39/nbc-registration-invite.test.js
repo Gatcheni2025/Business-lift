@@ -31,3 +31,34 @@ test('Invitation flag stays closed and unreviewed business is ineligible',async(
  const f=fixture();f.rows.set(I.CONTROL,{enabled:false});await assert.rejects(f.issue(),e=>e.status===503);
  f.rows.set(I.CONTROL,{enabled:true});delete f.p.geographyPilotReview;await assert.rejects(f.issue(),e=>e.status===409);
 });
+
+
+test('Listing offer requires explicit published commercial plan, terms, and approved artwork',async()=>{
+ const f=fixture(),policy={...I.OFFER,enabled:true,catalogPublished:true,termsPublished:true,artworkApproved:true,paidListingAvailable:true,termsVersion:'listing-v1',artworkId:'teyza-listing-offer-spaza.png'};
+ assert.equal(I.offerTerms({enabled:true}),null);
+ for(const flag of ['catalogPublished','termsPublished','artworkApproved','paidListingAvailable'])assert.equal(I.offerTerms({enabled:true,listingOffer:{...policy,[flag]:false}}),null);
+ assert.equal(I.offerTerms({enabled:true,listingOffer:{...policy,valueCents:119800}}),null);
+ f.rows.set(I.CONTROL,{enabled:true,listingOffer:{...policy,paidListingAvailable:false}});
+ await assert.rejects(f.issue(),e=>e.status===503);
+ f.rows.set(I.CONTROL,{enabled:true,listingOffer:policy});
+ const issued=await f.issue();assert.equal(issued.record.listingOffer.valueCents,118800);assert.equal(issued.record.listingOffer.months,12);
+ const msg=issued.offerDraft.caption;assert(msg.includes(issued.code));assert(msg.includes('R1,188'));assert(msg.includes('12 months'));assert(msg.includes(I.STORE.android));assert(msg.includes(I.STORE.ios));assert(!/R99|R29|teyza\.co\.za|sell on teyza/i.test(msg));
+ assert(!JSON.stringify(issued.record).includes(issued.code));f.save(issued);
+ const claimed=await f.claim(issued.code);assert.equal(claimed.patch.listingOfferClaim.status,'pending_verification');
+ f.rows.set(claimed.ref.path,{...issued.record,...claimed.patch});
+ const account={...f.account,nbcRegistrationInviteId:claimed.key},location={...f.location,ownerUid:seller};
+ const args={db:f.db,tx:f.tx,account,location,uid:seller};
+ const pending=await I.verifiedClaim(args);assert.equal(pending.listingOffer.status,'pending_verification');
+ const at=now+86400000;
+ assert.equal(await I.prepareOfferApproval({...args,location:{...location,ownerUid:'other'},at}),null);
+ const approval=await I.prepareOfferApproval({...args,at});assert.equal(approval.patch.listingOfferClaim.startsAt,at);
+ assert.equal(approval.patch.listingOfferClaim.endsAt,I.offerEnd(at));
+ f.rows.set(claimed.ref.path,{...issued.record,...claimed.patch,...approval.patch});
+ const verified=await I.verifiedClaim(args);assert.equal(verified.consultantUid,uid);assert.equal(verified.listingOffer.status,'approved');
+ assert.equal(await I.prepareOfferApproval({...args,at:at+86400000}),null);
+});
+test('Listing term uses 12 calendar months, including leap day',()=>{
+ const leap=Date.parse('2028-02-29T12:00:00+02:00');
+ assert.equal(I.offerEnd(leap),Date.parse('2029-02-28T12:00:00+02:00'));
+ assert.equal(I.offerEnd(Date.parse('2026-12-02T15:00:00+02:00')),Date.parse('2027-12-02T15:00:00+02:00'));
+});
