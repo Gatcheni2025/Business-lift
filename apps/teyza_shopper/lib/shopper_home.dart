@@ -105,6 +105,9 @@ class Shop {
   final String businessType;
   final bool? acceptsCard, cashback;
   final bool sponsored, identityVerified;
+  final int? enhancedListingUntil;
+  final String businessListingIntroduction;
+  bool get enhancedListingActive => identityVerified && (enhancedListingUntil??0)>DateTime.now().millisecondsSinceEpoch;
   final bool liveChat;
   final double? rating;
   final int ratingCount;
@@ -134,6 +137,8 @@ class Shop {
       this.cashback,
       this.sponsored = false,
       this.identityVerified = false,
+      this.enhancedListingUntil,
+      this.businessListingIntroduction = '',
       this.liveChat = true,
       this.rating,
       this.ratingCount = 0,
@@ -198,6 +203,8 @@ class Shop {
       rating: (x['rating'] as num?)?.toDouble(),
       ratingCount: (x['ratingCount'] as num?)?.toInt() ?? 0,
       identityVerified: x['identityVerified'] == true,
+      enhancedListingUntil: (x['enhancedListingUntil'] as num?)?.toInt(),
+      businessListingIntroduction: (x['businessListingIntroduction']??'').toString(),
       sponsored: x['sponsored'] == true,
       hours: mobileRows(x['hours']).map(TradingDay.fromJson).toList(),
       deliveryFeeCents: (x['deliveryFeeCents'] as num?)?.toInt() ?? 0,
@@ -5241,6 +5248,8 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                 subtitle: 'A closer look at ' +
                     shop.name +
                     ' · independently managed on Teyza'),
+            if(shop.enhancedListingActive && shop.businessListingIntroduction.isNotEmpty)
+              Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('From the business owner',style:TextStyle(fontWeight:FontWeight.w800)),const SizedBox(height:8),Text(shop.businessListingIntroduction)]))),
             Material(
                 key: ValueKey('teyza-premium-about-${shop.id}'),
                 color: Colors.white,

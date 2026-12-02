@@ -105,6 +105,8 @@ class _SellerWorkspaceState extends State<SellerWorkspacePage>
   Uint8List? shopPhoto;
   String? shopPhotoId;
   String businessCoverUrl = '';
+  Map<String, dynamic>? businessListingCredit;
+  String businessListingIntroduction = '';
   int photoRequest = 0;
   final seenOrderNotices = <String>{};
   StreamSubscription<void>? pushUpdates;
@@ -221,6 +223,9 @@ class _SellerWorkspaceState extends State<SellerWorkspacePage>
             ? Map<String, dynamic>.from(results[0]['commerce'] as Map)
             : {};
         businessCoverUrl = (results[0]['businessCoverUrl'] ?? '').toString();
+        final credit = results[0]['businessListingCredit'];
+        businessListingCredit = credit is Map ? Map<String,dynamic>.from(credit) : null;
+        businessListingIntroduction = (results[0]['businessListingIntroduction'] ?? '').toString();
         servicesReady = true;
         final v = results[0]['verification'];
         verification = v is Map
@@ -421,6 +426,8 @@ class _SellerWorkspaceState extends State<SellerWorkspacePage>
         shopCommerce = {};
         publicProductCount = null;
         businessCoverUrl = '';
+        businessListingCredit = null;
+        businessListingIntroduction = '';
         servicesReady = false;
         noticesPrimed = false;
         seenOrderNotices.clear();
@@ -855,6 +862,35 @@ class _SellerWorkspaceState extends State<SellerWorkspacePage>
     }
   }
 
+  Future<void> editListingIntroduction() async {
+    if (businessListingCredit?['active'] != true) return;
+    final ownerId=widget.session.userId;
+    final controller=TextEditingController(text:businessListingIntroduction);
+    final value=await showDialog<String>(context:context,builder:(dialog)=>AlertDialog(
+      title:const Text('Enhanced business introduction'),
+      content:TextField(controller:controller,maxLength:300,maxLines:4,decoration:const InputDecoration(helperText:'Visible on your public Teyza profile.')),
+      actions:[TextButton(onPressed:()=>Navigator.pop(dialog),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(dialog,controller.text.trim()),child:const Text('Save'))]));
+    controller.dispose();
+    if(value==null||!mounted||widget.session.userId!=ownerId)return;
+    try{await mobile.call('seller_listing_intro_save',{'introduction':value});if(mounted&&widget.session.userId==ownerId)await refreshActivity();}
+    catch(e){if(mounted&&widget.session.userId==ownerId)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(mobileError(e))));}
+  }
+  Widget listingCreditPanel() {
+    final credit=businessListingCredit!;
+    final status=(credit['status']??'unavailable').toString();
+    final end=(credit['endsAt'] as num?)?.toInt();
+    final expiry=end==null?'':DateTime.fromMillisecondsSinceEpoch(end,isUtc:true).add(const Duration(hours:2)).toIso8601String().split('T').first;
+    return Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      const Text('R1,188 complimentary listing',style:TextStyle(fontWeight:FontWeight.w800,fontSize:18)),
+      const SizedBox(height:6),
+      Text(status=='active'?'Active · ${credit['remainingMonths']} months remaining · expires $expiry':status=='pending_verification'?'Claim received · starts on business approval':status=='expired'?'Complimentary period ended · basic listing unchanged':'Listing access paused'),
+      const Text('Listing only. No selling or advertising credit and no automatic renewal.'),
+      if(status=='active')...[
+        if(businessListingIntroduction.isNotEmpty)Text(businessListingIntroduction),
+        TextButton(onPressed:editListingIntroduction,child:const Text('Edit public business introduction'))
+      ]
+    ])));
+  }
   Future<void> editProfile() async {
     if (shop == null) return;
     final changed = await Navigator.push<bool>(
@@ -1291,6 +1327,7 @@ class _SellerWorkspaceState extends State<SellerWorkspacePage>
             style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
         Text(shop!.address, style: const TextStyle(color: Color(0xFF60736B))),
         const SizedBox(height: 16),
+        if(businessListingCredit!=null) listingCreditPanel(),
         businessTile(
             Icons.location_on_outlined,
             'Shop location',

@@ -195,7 +195,12 @@ function createCandidateGeography({fetcher=fetch}={}){
  return {search,browse,resolve};
 }
 function createConfiguredGeography({mode=process.env.TEYZA_ACQUISITION_GEOGRAPHY_REFERENCE,fetcher=fetch}={}){
- return mode==='candidate-preview'?createCandidateGeography({fetcher}):createGeography({fetcher});
+ // The old hosted service returns ArcGIS 404. Use the working historical
+ // reference for NEW lookups only. Explicit legacy mode preserves old-source
+ // audits; candidate rows remain provisional and cannot rewrite verified IDs.
+ if(mode===undefined||mode===''||mode==='candidate-preview')return createCandidateGeography({fetcher});
+ if(mode==='legacy')return createGeography({fetcher});
+ D.fail(503,'Unknown geographic reference configuration.');
 }
 function candidateProvisional(official,province){
  if(official?.geographySource!==CANDIDATE_SOURCE||official.geographySourceVintage!==CANDIDATE_VINTAGE||official.referenceOnly!==true||official.province!==province)D.fail(422,'Historical reference does not match the selected province.');

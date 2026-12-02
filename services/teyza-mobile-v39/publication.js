@@ -1,5 +1,5 @@
 'use strict';
-const D=require('./domain'),catalogue=require('./catalogue');
+const D=require('./domain'),catalogue=require('./catalogue'),Credit=require('./listing-credit');
 const offers=require('./shop-services');
 const normalizedPhone=value=>String(value||'').replace(/[\s()-]/g,'').replace(/^0(?=\d{9}$)/,'+27');
 const held=shop=>Boolean(shop&&!['active','pending_review','pending_setup','awaiting_subscription'].includes(shop.status)&&
@@ -98,6 +98,9 @@ function project(uid,{account,setup={},verification,shop,settings={},front,locat
    payAndCollect:settings.pickupEnabled??shop?.pickupEnabled??true,
    liveChat:settings.liveChatEnabled??shop?.services?.liveChat??true},
   ...(settings.hours?{hours:settings.hours}:{})};
+ const credit=Credit.state(uid,account,now);
+ delete next.enhancedListingUntil;delete next.businessListingIntroduction;
+ if(result.live&&credit?.active){next.enhancedListingUntil=credit.endsAt;next.businessListingIntroduction=typeof account.businessListingIntroduction==='string'?account.businessListingIntroduction.slice(0,300):'';}
  Object.assign(next,offers.exposed(offers.effective(settings,shop)));
  const reviewed={...(shop?.reviewedProductPhotos||{})};
  for(const p of [...(shop?.products||[]),...(shop?.productHighlights||[])])
@@ -116,9 +119,10 @@ function project(uid,{account,setup={},verification,shop,settings={},front,locat
  Object.assign(next,catalogue.range(uid,next,drafts,{enabled:result.canSell,removedProductId,photos}));
  return next;
 }
-function publicRow(uid,shop){
+function publicRow(uid,shop,now=Date.now()){
  return {id:uid,sellerUid:uid,name:shop.name,area:shop.area||'',city:shop.city||'',address:shop.address||'',
   status:'active',approvalStatus:'approved',identityVerified:true,shopCategory:shop.shopCategory,businessType:shop.businessType||'',sponsored:shop.sponsored===true,googlePlaceId:shop.googlePlaceId||'',
+  ...(Number.isSafeInteger(shop.enhancedListingUntil)&&shop.enhancedListingUntil>now&&shop.approvalStatus==='approved'&&shop.status==='active'?{enhancedListingUntil:shop.enhancedListingUntil,businessListingIntroduction:typeof shop.businessListingIntroduction==='string'?shop.businessListingIntroduction.slice(0,300):''}:{}),
   photoUrl:shop.photoUrl||'',latitude:coordinates(shop.latitude,shop.longitude)?shop.latitude:null,
   longitude:coordinates(shop.latitude,shop.longitude)?shop.longitude:null,
   pickupEnabled:shop.pickupEnabled===true,deliveryEnabled:shop.deliveryEnabled===true,

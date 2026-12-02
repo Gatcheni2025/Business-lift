@@ -1,6 +1,6 @@
 'use strict';
 // Opaque, server-only, one-time referral codes. Not approval, access or marketing consent.
-const crypto=require('node:crypto'),D=require('./domain'),G=require('./acquisition-geography'),Pilot=require('./nbc-pilot-access');
+const crypto=require('node:crypto'),D=require('./domain'),G=require('./acquisition-geography'),Pilot=require('./nbc-pilot-access'),Credit=require('./listing-credit');
 const CONTROL='teyzaNbcControl/registrationInvitations',ROOT='teyzaNbcRegistrationInvites',PROSPECT='teyzaBusinessProspects',TTL=14*86400000;
 const valid=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
 const hash=v=>crypto.createHash('sha256').update(v).digest('hex');
@@ -26,7 +26,7 @@ function offerCaption({terms,code,businessName,consultantName}){
  if(!validOffer(terms)||typeof code!=='string'||!/^[A-Za-z0-9_-]{22}$/.test(code))D.fail(422,'A valid business listing offer is required.');
  const name=String(businessName||'your business').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,120);
  const consultant=String(consultantName||'Teyza Business Development Team').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,120);
- return ['🎁 *R1,188 TEYZA BUSINESS LISTING OFFER*','Good day '+name+' team! Teyza is a South African marketplace that helps people discover local shops and businesses, find business information and contact them. Claim 12 months of enhanced business listing at no cost and help more customers in your community find your business.','*Your exclusive claim reference:* '+code,'Open Teyza, register or complete your new business registration, and enter your claim reference. The 12-month offer starts after business verification and approval. No payment or automatic renewal is required. Terms and eligibility apply.','If you have not installed Teyza yet, download it directly:','Android: '+STORE.android,'iPhone: '+STORE.ios,'Your Teyza consultant: '+consultant,'Reply STOP to opt out of promotional messages.'].join('\n\n');
+ return ['🎁 *R1,188 TEYZA BUSINESS LISTING OFFER*','Good day '+name+' team! Teyza is a South African marketplace that helps people discover local shops and businesses, find business information and contact them. Claim 12 months of enhanced business listing at no cost and help more customers in your community find your business.','*Your exclusive claim reference:* '+code,'*Claim your listing:* '+Credit.LINK+code,'Open your invitation link, copy the claim reference or link, and paste it into Teyza during new business registration. The enhanced listing includes a public business introduction on your Teyza profile. Your 12 months start after business verification and approval. No payment or automatic renewal is required. Terms and eligibility apply.','If you have not installed Teyza yet, download it directly:','Android: '+STORE.android,'iPhone: '+STORE.ios,'Your Teyza consultant: '+consultant,'Reply STOP to opt out of promotional messages.'].join('\n\n');
 }
 // Calendar-month calculation uses South African local dates, no 365-day
 // assumption; leap-day starts end on the last valid day of the target month.
@@ -58,11 +58,12 @@ async function prepareIssue({db,tx,auth,p,id,clock,getAuthUser}){
  return {code,key,ref,record:{state:'issued',prospectId:id,consultantUid:auth.uid,consultantName:String(profile.displayName||user.displayName||'Teyza Business Development Team').slice(0,120),identity:targetIdentity(p),issuedAt:at,expiresAt:at+TTL,...(offer?{listingOffer:offer}:{})},...(offer?{offerDraft:{terms:offer,caption:offerCaption({terms:offer,code,businessName:p.name,consultantName:profile.displayName||user.displayName}),artworkId:offer.artworkId}}:{})};
 }
 async function prepareClaim({db,tx,auth,data,account,location,clock,getAuthUser}){
- const code=data.nbcInviteCode;
- if(code===undefined||code==='')return null;
- if(typeof code!=='string'||!/^[A-Za-z0-9_-]{22}$/.test(code.trim())||data.nbcReferralConfirmed!==true)bad();
+ const supplied=data.nbcInviteCode;
+ if(supplied===undefined||supplied==='')return null;
+ const code=Credit.parseReference(supplied);
+ if(!code||data.nbcReferralConfirmed!==true)bad();
  if(!await enabled(db,tx))bad();
- const key=hash(code.trim()),ref=db.doc(ROOT+'/'+key),inv=await read(db,tx,ROOT+'/'+key),at=clock();
+ const key=hash(code),ref=db.doc(ROOT+'/'+key),inv=await read(db,tx,ROOT+'/'+key),at=clock();
  if(!inv||inv.state!=='issued'||!valid(inv.prospectId)||!valid(inv.consultantUid)||inv.consultantUid===auth.uid||!Number.isSafeInteger(inv.issuedAt)||inv.issuedAt>at||!Number.isSafeInteger(inv.expiresAt)||inv.expiresAt<=at)bad();
  const p=await read(db,tx,PROSPECT+'/'+inv.prospectId);
  if(!liveTarget(p)||p.registrationInviteId!==key||inv.identity!==targetIdentity(p)||inv.identity!==identity(account.shopName,location.address,location.province))bad();
@@ -73,7 +74,7 @@ async function prepareClaim({db,tx,auth,data,account,location,clock,getAuthUser}
  const profile=await read(db,tx,Pilot.ROOT+'/'+inv.consultantUid);
  if(!await Pilot.staffEligible(db,consultant,profile,tx)||!profile.provinces.includes(p.province))bad();
  if(inv.listingOffer&&!validOffer(inv.listingOffer))bad();
- return {ref,key,consultantUid:inv.consultantUid,prospectId:inv.prospectId,patch:{state:'claimed',sellerUid:auth.uid,claimedAt:at,ownerConfirmed:true,signupAt:at,signupWhatsAppOptIn:{granted:data.whatsappConsent===true,recordedAt:at,channel:'whatsapp',source:'seller_registration',consentVersion:'seller-approval-v1'},...(inv.listingOffer?{listingOfferClaim:{status:'pending_verification',claimedAt:at}}:{})}};
+ return {ref,key,consultantUid:inv.consultantUid,prospectId:inv.prospectId,...(inv.listingOffer?{credit:Credit.pending(auth.uid,key,at)}:{}),patch:{state:'claimed',sellerUid:auth.uid,claimedAt:at,ownerConfirmed:true,signupAt:at,signupWhatsAppOptIn:{granted:data.whatsappConsent===true,recordedAt:at,channel:'whatsapp',source:'seller_registration',consentVersion:'seller-approval-v1'},...(inv.listingOffer?{listingOfferClaim:{status:'pending_verification',claimedAt:at}}:{})}};
 }
 async function verifiedClaim({db,tx,account,location,uid}){
  const key=account?.nbcRegistrationInviteId;
@@ -97,7 +98,7 @@ async function prepareOfferApproval({db,tx,account,location,uid,at}){
  if(c?.listingOffer?.status!=='pending_verification'||!Number.isSafeInteger(at)||at<c.confirmedAt)return null;
  const inv=await read(db,tx,ROOT+'/'+key);
  if(inv?.listingOfferClaim?.status!=='pending_verification'||!validOffer(inv.listingOffer))return null;
- return {ref:db.doc(ROOT+'/'+key),patch:{listingOfferClaim:{...inv.listingOfferClaim,status:'approved',startsAt:at,endsAt:offerEnd(at)}}};
+ return {ref:db.doc(ROOT+'/'+key),credit:Credit.approved(uid,key,inv.claimedAt,at),patch:{listingOfferClaim:{...inv.listingOfferClaim,status:'approved',startsAt:at,endsAt:offerEnd(at)}}};
 }
 // Only the exact issuing NBC can hand off a current, consented, business-bound offer.
 // Raw references and the personalised caption are never persisted in the handoff ledger.

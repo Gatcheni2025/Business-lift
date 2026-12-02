@@ -16,7 +16,7 @@ const wholesaleAdvertising=require('./wholesale-advertising');
 const shopperAds=require('./shopper-ads');
 const fieldAgents=require('./field-agents');
 const ratings=require('./ratings');
-const P=require('./publication');
+const P=require('./publication'),ListingCredit=require('./listing-credit');
 const locations=require('./shop-location');
 const addresses=require('./shop-address');
 const deletion=require('./account-deletion');
@@ -504,6 +504,8 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
       const publication=P.state(uid,account,setup||{},verification,publicShop,billing,clock()),pin=P.locationFor(uid,account,location,publicShop,clock());
       return {listingPlan:account.listingPlan==='trial'?'free':account.listingPlan||'free',
         listingPaid:P.entitled(uid,account,billing,clock()),
+        businessListingCredit:ListingCredit.state(uid,account,clock()),
+        businessListingIntroduction:ListingCredit.state(uid,account,clock())?.active?String(account.businessListingIntroduction||'').slice(0,300):'',
         pilotCheckoutEligible:paystackRollout.allowed(uid),
         complimentaryAccess:P.complimentary(uid,account,billing,clock()),
         mandateAccessActive:P.mandateAccess(uid,account,billing,clock()),
@@ -969,7 +971,7 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
           projected.products=[];projected.productHighlights=[];
           projected.catalogueEnabled=false;projected.sellingEnabled=false;
         }
-        const publicItem=P.publicRow(uid,projected);
+        const publicItem=P.publicRow(uid,projected,clock());
         if(a.category==='wholesale'&&!wholesaleOnly){publicItem.products=[];publicItem.productHighlights=[];}
         return publicItem;
       }));entries.push(...batch.filter(Boolean));
