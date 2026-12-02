@@ -28,9 +28,11 @@ const oneLine=v=>String(v??'').replace(/[\u0000-\u001f\u007f]+/g,' ').replace(/\
 // Public illustration only: never create an invitation reference from Google
 // results, and never send this sample caption to an unverified recipient.
 export const listingCampaignPicture=Object.freeze({name:'R1,188 business listing offer — 12 months free',href:'/assets/admin-benefits/teyza-listing-offer-master.png'});
-export function listingInvitationExample(p){
- const name=oneLine(p?.name||'your business').slice(0,120),area=oneLine(p?.area||p?.city).slice(0,100);
- return ['R1,188 TEYZA BUSINESS LISTING OFFER — 12 MONTHS FREE','Good day '+name+' team'+(area?' in '+area:'')+'! Teyza helps customers discover local businesses in their community and contact them.','Claim 12 months of complimentary business listing after verification and approval.','Your exclusive claim reference and personalised invitation link: issued by your assigned NBC after the required checks.','Android: https://play.google.com/store/apps/details?id=com.asiyedriver.asiye','iPhone: https://apps.apple.com/za/app/teyza/id6827037733','No payment or automatic renewal required. Terms and eligibility apply. Reply STOP to opt out of promotional messages.'].join('\n\n');
+export function listingInvitationExample(p,shortLinks=false){
+ const name=oneLine(p?.name||'your business').slice(0,120);
+ const android=shortLinks?'https://teyza.co.za/a.html':'https://play.google.com/store/apps/details?id=com.asiyedriver.asiye';
+ const ios=shortLinks?'https://teyza.co.za/i.html':'https://apps.apple.com/za/app/teyza/id6827037733';
+ return ['Hi '+name+',','We are reaching out because we help businesses connect with more clients in your area. By joining *Teyza*, you get the following benefits:','1. *Local Exposure:* List your business on the Teyza App and help nearby customers discover you.\n2. *Direct Sales & Contact:* Customers can contact you directly, and buy through the app where selling is enabled.\n3. *Brand Showcase:* Highlight and promote your business brand.\n4. *Easy Growth:* Stay competitive, get discovered and grow your business.\n5. *Added Support:* Access onboarding support and explore eligible partner benefits, including future business finance opportunities where available.','We are currently offering *R1,188 in free credit* for 12 months of enhanced business listing after verification and approval. Use ref [generated on preparation] before your invitation expires.','Claim your free listing: [personalised link generated on preparation]','Interested? Download the Teyza App on iOS or Google Play:','Android: '+android,'iPhone: '+ios,'Listing credit only. No automatic renewal or payment required. Optional paid services are separate. Terms and eligibility apply. Reply STOP to opt out of promotional messages.'].join('\n\n');
 }
 function publicListingOfferPreview(expanded=false){
  const details=el('details',undefined,'acq-public-benefits-preview');details.dataset.previewCampaign='listing-12m';details.open=expanded;
@@ -1059,11 +1061,12 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
     const checkLink=savedWhatsAppCheck(number);if(checkLink)host.append(assetLink('Check WhatsApp number only',checkLink));
    }
    const sample=el('textarea');sample.readOnly=true;sample.rows=8;sample.setAttribute('aria-label','Listing invitation preview — not for sending');
-   sample.value=listingInvitationExample(p)+'\n\nA real reference and shortened links will appear after invitation preparation.';
+   sample.value=listingInvitationExample(p,true);
    host.append(sample,publicListingOfferPreview(channel==='whatsapp'));
-   if(!directListingReady||!nbcScope?.reviewedProvinceOnly){host.append(el('p',!directListingReady?'Campaign not active — preview only.':'Sign in as an approved NBC to prepare your own tracked invitation.','notice warning'));return host;}
+   if(!directListingReady||!nbcScope?.reviewedProvinceOnly){if(channel==='email'){const previewEmail=input(host,'Confirmed business email','previewEmail','email',false,254);previewEmail.placeholder='Enter the address found on the business website';}host.append(el('p',!directListingReady?'Campaign not active — preview only.':'Sign in as an approved NBC to prepare your own tracked invitation.','notice warning'));return host;}
    const stamp=serial,discoveryStamp=discoveryEpoch,valid=()=>active&&stamp===serial&&discoveryStamp===discoveryEpoch&&host.isConnected;
    const key=p.placeId,previous=directDrafts.get(key),form=el('form',undefined,'ops-form');
+   if(previous?.sentChannels?.[channel]){host.append(el('p','This invitation was already recorded as sent. Reference '+previous.code,'notice success'));return host;}
    const recipient=input(form,channel==='email'?'Confirmed business email':'Confirmed WhatsApp number','recipient',channel==='email'?'email':'tel',true,channel==='email'?254:40);
    recipient.value=channel==='whatsapp'?(entry?.phone||p.phone||''):'';
    const name=input(form,'Confirmed business name','name','text',true,120);name.value=p.name||'';
@@ -1098,12 +1101,12 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
      });
      result.append(send,assetLink('Open WhatsApp web if desktop is unavailable',savedWhatsAppCheck(d.recipient)),el('p','Windows WhatsApp links cannot automatically attach an image or press Send. Verify the account, recipient, image and caption.','footnote'));
     }else{
-     result.append(button('Copy email subject and message',copyAsset('Subject: '+d.subject+'\n\n'+d.text,message)),assetLink('Open Zoho Mail','https://mail.zoho.com/'),el('p','Use the authorised sender above. Address the email to the confirmed recipient, paste the message and send from Zoho.','footnote'));
+     result.append(button('Copy email subject and message',async()=>{try{const latest=await api('ops_acquisition_listing_invitation',{...directDrafts.get(key).requests.email,code:d.code});if(!valid()||latest.draft?.text!==d.text||latest.draft?.recipient!==d.recipient||latest.draft?.sender!==d.sender)throw Error('Invitation changed.');await navigator.clipboard.writeText('Subject: '+d.subject+'\n\n'+d.text);status.textContent='Email copied. No email sent.';}catch(e){status.textContent=e.message||'Email copy unavailable.';}}),assetLink('Open Zoho Mail','https://mail.zoho.com/'),el('p','Use the authorised sender above. Address the email to the confirmed recipient, paste the message and send from Zoho.','footnote'));
     }
     const log=el('form',undefined,'ops-form');const sent=input(log,'Actual sent date and time (South Africa)','actualSentAt','datetime-local');sent.value=new Date(Date.now()+7200000).toISOString().slice(0,16);
     if(channel==='email')input(log,'Zoho Sent reference','sentReference','text',true,180);
     check(log,channel==='email'?'I verified this invitation in Zoho Sent.':'I verified the original picture and caption were sent together from the authorised WhatsApp account.','sentConfirmed');
-    submit(log,'Confirm sent',(v,b)=>{void(async()=>{if(!valid())return;b.disabled=true;try{await api('ops_acquisition_listing_invitation',{operation:'confirm',channel,recipient:d.recipient,code:d.code,sentConfirmed:v.sentConfirmed==='on',actualSentAt:Date.parse(v.actualSentAt+'+02:00'),...(channel==='email'?{sentReference:v.sentReference}:{imageConfirmed:true,artworkId:d.artworkId})});if(valid()){status.textContent='Actual send recorded against your NBC account. Delivery not independently verified.';result.replaceChildren(el('p','Sent recorded. Reference '+d.code));form.hidden=true;}}catch(e){status.textContent=e.message||'Send confirmation failed.';b.disabled=false;}})();});
+    submit(log,'Confirm sent',(v,b)=>{void(async()=>{if(!valid())return;b.disabled=true;try{await api('ops_acquisition_listing_invitation',{operation:'confirm',channel,recipient:d.recipient,code:d.code,sentConfirmed:v.sentConfirmed==='on',actualSentAt:Date.parse(v.actualSentAt+'+02:00'),...(channel==='email'?{sentReference:v.sentReference}:{imageConfirmed:true,artworkId:d.artworkId})});if(valid()){status.textContent='Actual send recorded against your NBC account. Delivery not independently verified.';result.replaceChildren(el('p','Sent recorded. Reference '+d.code));form.hidden=true;const old=directDrafts.get(key);if(old)directDrafts.set(key,{...old,sentChannels:{...old.sentChannels,[channel]:true}});}}catch(e){status.textContent=e.message||'Send confirmation failed.';b.disabled=false;}})();});
     result.append(log);
    }
    submit(form,'Prepare personalised invitation',(v,b)=>{void(async()=>{
@@ -1113,7 +1116,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
      if(!valid())return;
      if(d?.channel!==channel||d.purpose!=='listing_offer'||!/^[A-Za-z0-9_-]{22}$/.test(d.code)||!d.text?.includes('https://teyza.co.za/claim.html#'+d.code)||!d.text.includes('https://teyza.co.za/a.html')||!d.text.includes('https://teyza.co.za/i.html'))throw Error('Unexpected listing invitation response.');
      const old=directDrafts.get(key)||{requests:{},channels:{}};if(old.code&&old.code!==d.code)throw Error('Original claim reference changed.');
-     directDrafts.set(key,{code:d.code,requests:{...old.requests,[channel]:request},channels:{...old.channels,[channel]:d}});
+     directDrafts.set(key,{...old,code:d.code,requests:{...old.requests,[channel]:request},channels:{...old.channels,[channel]:d}});
      showDraft(d);form.hidden=true;status.textContent='Invitation prepared. Nothing sent.';
     }catch(e){status.textContent=e.message||'Invitation could not be prepared.';}finally{b.disabled=false;}
    })();});
