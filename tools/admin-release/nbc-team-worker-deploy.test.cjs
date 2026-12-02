@@ -26,3 +26,21 @@ test('IAM database check matches successful project-level diagnostic and schedul
 test('Operating gates and the four existing inactive reservations must remain unchanged',()=>{
  const a=[null,{enabled:false,entries:Array.from({length:4},()=>({active:false}))},null,null];assert(W.sameClosedControls(a,a));assert(!W.sameClosedControls(a,[{enforce:true},...a.slice(1)]));assert(!W.sameClosedControls([null,{enabled:false,entries:[{active:true}]},null,null],[null,{enabled:false,entries:[{active:true}]},null,null]));
 });
+
+test('Recovery requires the exact successful first worker checkpoint and refuses ambiguous or additional operations',()=>{
+ const snapshots={teyzaMobile:{revision:'synthetic'}},j={project,applicationCommit:'0dd13d6c81ea4e944f583960381aed713a129b3d',workerArchiveSha256:'10bcfed92f867e1017eb3e8c6f3d8a6d3f824a07b8a775981664a05e53b762db',mode:'--deploy-workers',status:'STOPPED_RECONCILIATION_REQUIRED',activation:false,scheduler:null,allControlsClosed:true,existingFunctionsPreserved:true,hostingAndRulesPreserved:true,targets:W.NEW_NAMES,oldFunctionSnapshots:snapshots,steps:[{name:W.NEW_NAMES[0],status:'CREATE_STARTED'},{name:W.NEW_NAMES[0],status:'OPERATION_STARTED',operation:parent+'/operations/synthetic'},{name:W.NEW_NAMES[0],status:'CREATED_AND_SOURCE_VERIFIED',revision:'teyzanbcprospectwork-00001-abc',source:{bucket:'synthetic',object:'source.zip',generation:'123'},sourceSha256:'10bcfed92f867e1017eb3e8c6f3d8a6d3f824a07b8a775981664a05e53b762db',trigger:'synthetic'}]};
+ const plan={existingFunctionSnapshots:snapshots};
+ assert.equal(W.recoveryCheckpoint(j,plan).name,W.NEW_NAMES[0]);
+ for(const bad of [{...j,activation:true},{...j,steps:j.steps.slice(0,2)},{...j,steps:[...j.steps,{name:W.NEW_NAMES[1],status:'CREATE_STARTED'}]},{...j,steps:j.steps.map((x,i)=>i===2?{...x,sourceSha256:'bad'}:x)}])assert.throws(()=>W.recoveryCheckpoint(bad,plan));
+ assert.throws(()=>W.recoveryCheckpoint(j,{existingFunctionSnapshots:{}}));
+});
+test('Recovery fingerprint ignores output-only state messages but detects actual configuration, source and revision changes',()=>{
+ const n=W.NEW_NAMES[0],s=W.buildSpec(n,storage,refs),a={...s,state:'ACTIVE',serviceConfig:{...s.serviceConfig,service:parent+'/services/'+n.toLowerCase(),revision:'teyzanbcprospectwork-00001-abc'},buildConfig:{...s.buildConfig,sourceProvenance:{resolvedStorageSource:{bucket:'synthetic',object:'source.zip',generation:'123'}}},eventTrigger:{...s.eventTrigger,trigger:'synthetic'}};
+ const h=W.stableWorkerFingerprint(a);
+ assert.equal(W.stableWorkerFingerprint({...a,stateMessages:[{message:'settling'}],updateTime:'new'}),h);
+ assert.notEqual(W.stableWorkerFingerprint({...a,serviceConfig:{...a.serviceConfig,timeoutSeconds:61}}),h);
+ assert.notEqual(W.stableWorkerFingerprint({...a,serviceConfig:{...a.serviceConfig,revision:'teyzanbcprospectwork-00002-def'}}),h);
+ assert.notEqual(W.stableWorkerFingerprint({...a,buildConfig:{...a.buildConfig,sourceProvenance:{resolvedStorageSource:{bucket:'synthetic',object:'source.zip',generation:'456'}}}}),h);
+ assert.equal(W.safeFailure(new Error('Verified new worker changed: test')).message,'Verified new worker changed: test');
+ assert.equal(W.safeFailure(new Error('https://example.com/private')).message,'API or local verification failed');
+});

@@ -8,6 +8,7 @@ const {connect,PROJECT,errorInfo}=require('./firebase-client.cjs');
 const {allFiles,versionName,BASE}=require('./hosting-patch.cjs');
 const {APP,WORKERS,WORKER_DOCUMENTS,evidenceOk,sourceIdentity,controlledData}=require('./nbc-team-deployment-preview.cjs');
 const {decode,outboxProbe}=require('./nbc-production-readiness.cjs');
+const {stableFunction}=require('./nbc-registration-deploy.cjs');
 const ROOT=path.resolve(__dirname,'../..'),PREVIEW='e4e4754028e4e10d5d9a5d72158f87d11fccd022';
 const REGION='us-central1',PARENT='projects/'+PROJECT+'/locations/'+REGION,DB='projects/'+PROJECT+'/databases/(default)';
 const NUMBER='983479810697',SA=NUMBER+'-compute@developer.gserviceaccount.com',SECRET='TEYZA_WHATSAPP_ACCESS_TOKEN';
@@ -103,15 +104,43 @@ function verifyJob(j,s){
  return j?.name===s.name&&j.state==='ENABLED'&&j.schedule===s.schedule&&j.timeZone===s.timeZone&&j.httpTarget?.uri===s.httpTarget.uri&&j.httpTarget.httpMethod==='POST'&&same(j.httpTarget.oidcToken,s.httpTarget.oidcToken);
 }
 function sameClosedControls(a,b){return same(a,b)&&controlledData(a[0],a[1],a[2],a[3])&&a[1]?.entries?.length===4&&a[1].entries.every(x=>x.active===false);}
+// Recovery is limited to the exact first-worker checkpoint reported by the operator.
+const RECOVERY_JOURNAL='worker-deployment-1796188015261.json',FIRST=NEW_NAMES[0];
+function recoveryCheckpoint(j,plan){
+ must(j?.project===PROJECT&&j.applicationCommit===APP&&j.workerArchiveSha256===ZIP_HASH&&j.mode==='--deploy-workers'&&j.status==='STOPPED_RECONCILIATION_REQUIRED'&&j.activation===false&&j.scheduler===null&&j.allControlsClosed===true&&j.existingFunctionsPreserved===true&&j.hostingAndRulesPreserved===true&&same(j.targets,NEW_NAMES)&&same(j.oldFunctionSnapshots,plan.existingFunctionSnapshots),'Recovery journal does not match the reviewed first-worker stop.');
+ const s=j.steps;
+ must(Array.isArray(s)&&s.length===3&&s.every(x=>x.name===FIRST)&&same(s.map(x=>x.status),['CREATE_STARTED','OPERATION_STARTED','CREATED_AND_SOURCE_VERIFIED']),'Recovery journal contains a different or uncertain deployment history.');
+ const op=s[1].operation,done=s[2];
+ must(typeof op==='string'&&/^projects\/[^/]+\/locations\/us-central1\/operations\/[^/]+$/.test(op)&&typeof done.revision==='string'&&/^teyzanbcprospectwork-[a-z0-9-]+$/.test(done.revision)&&done.sourceSha256===ZIP_HASH&&typeof done.source?.bucket==='string'&&typeof done.source?.object==='string'&&/^\d+$/.test(String(done.source?.generation))&&typeof done.trigger==='string'&&done.trigger.length>0,'Recovery checkpoint lacks verified operation, source or revision evidence.');
+ return {name:FIRST,operation:op,revision:done.revision,source:normalizeSource(done.source),trigger:done.trigger};
+}
+function stableWorkerFingerprint(f){
+ // Cloud Functions reports mutable output-only operation/state messages. Check
+ // security-relevant configuration, immutable archive and deployed revision
+ // rather than requiring byte-identical transient metadata.
+ return hash(Buffer.from(canonical({config:stableFunction(f),source:sourceIdentity(f,f.buildConfig.entryPoint),revision:f.serviceConfig?.revision,state:f.state})));
+}
+function inventoryDiff(original,current,created){
+ const old=new Map(original.map(x=>[x.name,x])),now=new Map(current.map(x=>[x.name,x])),expected=new Set(created.map(fnPath));
+ return {missing:[...old.keys()].filter(n=>!now.has(n)),changed:[...old].filter(([n,v])=>now.has(n)&&!same(v,now.get(n))).map(([name,v])=>({name,before:v,after:now.get(name)})),unexpected:[...now.keys()].filter(n=>!old.has(n)&&!expected.has(n)),expectedWorkers:[...expected].map(n=>({name:n,state:now.get(n)?.state||'NOT_LISTED'}))};
+}
+function safeFailure(e){
+ const m=String(e?.message||'');const info=errorInfo(e);
+ const known=/^(Use |Unexpected |Production |Application |Reviewed |Reference |Operator |Existing |Immutable |Empty |Live |Firestore |NBC |Function |Permission |Worker |New |Target |One or |Scheduled |Recovery |Verified |First |Invocation |Cannot )/.test(m)&&m.length<180&&!/https?:|Bearer|[\r\n]|access[_-]?token|password/i.test(m);
+ return {message:known?m:'API or local verification failed',...(info.http?{http:info.http}:{}),...(info.code?{code:info.code}:{}),...(info.network?{network:true}:{})};
+}
 async function main(){
- const [mode,folder,prov,ready,confirm]=process.argv.slice(2);
- must((mode==='--check'&&!confirm&&process.argv.length===6||mode==='--deploy-workers'&&confirm==='--confirm-five-new-workers-only'&&process.argv.length===7)&&folder&&prov&&ready,'Use --check or --deploy-workers with preview folder, provenance JSON and readiness JSON; deployment requires explicit confirmation.');
+ const [mode,folder,prov,ready,extra,confirm]=process.argv.slice(2);
+ const recovery=['--check-resume','--resume-workers'].includes(mode),checkOnly=['--check','--check-resume'].includes(mode);
+ must((mode==='--check'&&!extra&&process.argv.length===6||mode==='--deploy-workers'&&extra==='--confirm-five-new-workers-only'&&process.argv.length===7||mode==='--check-resume'&&extra===RECOVERY_JOURNAL&&!confirm&&process.argv.length===7||mode==='--resume-workers'&&extra===RECOVERY_JOURNAL&&confirm==='--confirm-four-remaining-workers-only'&&process.argv.length===8)&&folder&&prov&&ready,'Use the reviewed check or explicit deployment mode; recovery requires the pinned first-worker journal.');
  for(const k of ['FIRESTORE_EMULATOR_HOST','FIRESTORE_HOST','FIREBASE_CONFIG'])must(!process.env[k],'Unexpected environment override.');
  const head=git('rev-parse','HEAD').toString().trim();must(!git('status','--porcelain','--untracked-files=no').toString().trim()&&git('merge-base',PREVIEW,head).toString().trim()===PREVIEW,'Use clean worker deployment checkout.');
  const delta=git('diff','--name-only',PREVIEW,head).toString().split(/\r?\n/).filter(Boolean);
  must(delta.every(x=>['tools/admin-release/nbc-team-worker-deploy.cjs','tools/admin-release/nbc-team-worker-deploy.test.cjs','docs/TEYZA_NBC_WORKER_DEPLOYMENT_20261202.md'].includes(x)),'Application or preview code changed.');
  const plan=JSON.parse(fs.readFileSync(path.join(folder,'plan.json'),'utf8')),p=JSON.parse(fs.readFileSync(prov,'utf8')),r=JSON.parse(fs.readFileSync(ready,'utf8'));
  assertPlan(plan);must(evidenceOk(p,r),'Production preflight evidence differs.');
+ const previous=recovery?JSON.parse(fs.readFileSync(path.join(folder,RECOVERY_JOURNAL),'utf8')):null,checkpoint=previous?recoveryCheckpoint(previous,plan):null;
+ if(checkpoint)console.log(JSON.stringify({recoveryJournal:RECOVERY_JOURNAL,previousStop:safeFailure({message:previous.error}).message,adoptedCandidate:checkpoint.name,expectedRevision:checkpoint.revision,productionWrites:0}));
  const archive=fs.readFileSync(path.join(folder,ZIP));must(archive.length>0&&archive.length<MAX&&hash(archive)===ZIP_HASH,'Reviewed worker ZIP hash mismatch.');
  const mobile=fs.readFileSync(path.join(folder,'teyzaMobile.zip'));must(hash(mobile)===MOBILE_HASH,'Reviewed mobile ZIP hash mismatch.');
  const cli=await connect(),{Client,getAccessToken}=require('firebase-tools/lib/apiv2');
@@ -134,9 +163,10 @@ async function main(){
  }
  async function readControls(){return Promise.all(['scope','manualSenders','workRouting','whatsappInbox'].map(async n=>{const v=await maybe(fire,DB+'/documents/teyzaNbcControl/'+n);return v?decode({mapValue:{fields:v.fields}}):null;}));}
  const closed=await readControls();must(sameClosedControls(closed,closed),'NBC controls or sender reservations changed.');
- const created=[],verified=new Map();
+ const created=checkpoint?[checkpoint.name]:[],verified=new Map();
  async function baseline(){
-  must(compareInventory(p.functionInventory,await inventory(),created),'Production function inventory differs; reconcile before continuing.');
+  const currentInventory=await inventory();
+  if(!compareInventory(p.functionInventory,currentInventory,created)){console.log(JSON.stringify({inventoryDifference:inventoryDiff(p.functionInventory,currentInventory,created)}));throw Error('Production function inventory differs; reconcile before continuing.');}
   must(versionName((await cli.hosting('GET','/'+BASE+'/channels/live')).release?.version?.name)===HOST,'Live Hosting changed.');
   const release=await get(rules,'projects/'+PROJECT+'/releases/cloud.firestore');must(release.rulesetName===RULE,'Firestore ruleset changed.');
   const rr=await get(rules,RULE);must(Array.isArray(rr.source?.files)&&rr.source.files.length===1&&hash(Buffer.from(rr.source.files[0].content))===RULE_HASH,'Firestore rules bytes changed.');
@@ -146,13 +176,13 @@ async function main(){
    const f=await get(fn,fnPath(n)),s=plan.existingFunctionSnapshots[n];must(hash(Buffer.from(canonical(f)))===s.functionConfigSha256&&same(sourceIdentity(f,n),s.source),'Existing function metadata changed: '+n);
    const cr=await get(run,servicePath(n));const traffic=(cr.trafficStatuses||[]).filter(x=>Number(x.percent)>0);must(traffic.length===1&&Number(traffic[0].percent)===100&&traffic[0].revision?.split('/').at(-1)===s.revision,'Existing function traffic changed: '+n);
   }
-  for(const [n,h] of verified){const f=await get(fn,fnPath(n));must(hash(Buffer.from(canonical(f)))===h,'Verified new worker changed: '+n);}
+  for(const [n,expected] of verified){const f=await get(fn,fnPath(n));must(stableWorkerFingerprint(f)===expected.fingerprint,'Verified new worker configuration changed: '+n);const cr=await get(run,servicePath(n)),traffic=(cr.trafficStatuses||[]).filter(x=>Number(x.percent)>0);must(traffic.length===1&&Number(traffic[0].percent)===100&&traffic[0].revision?.split('/').at(-1)===expected.revision,'Verified new worker traffic changed: '+n);}
  }
  await baseline();
  const hostFiles=await allFiles(cli,HOST),hostConfig=(await cli.hosting('GET','/'+HOST)).config??{};
  must(hostFiles.size===170&&hash(Buffer.from(JSON.stringify([...hostFiles].sort((a,b)=>a[0].localeCompare(b[0])))))===HOST_HASH&&hash(Buffer.from(canonical(hostConfig)))===HOST_CONFIG,'Live Hosting manifest or configuration changed.');
  must(!await maybe(sched,JOB),'NBC scheduler already exists; reconcile prior release.');
- for(const n of NEW_NAMES){must(!await maybe(run,servicePath(n)),'Target Cloud Run service already exists; reconcile prior release.');}
+ for(const n of NEW_NAMES){const existing=await maybe(run,servicePath(n));must(created.includes(n)?!!existing:!existing,'Target Cloud Run service differs from the exact checkpoint: '+n);}
  for(const n of EXISTING)must(await archiveHash(plan.existingFunctionSnapshots[n].source)===plan.existingFunctionSnapshots[n].archiveSha256,'Existing immutable source differs: '+n);
  const refs={};for(const n of [...REFERENCE,'teyzaWhatsAppWebhook']){const f=await get(fn,fnPath(n));must(f.state==='ACTIVE'&&f.serviceConfig?.serviceAccountEmail===SA,'Reference function changed: '+n);refs[n]=f;}
  const refJob=await get(sched,PARENT+'/jobs/firebase-schedule-teyzaPublicationRepair-us-central1');must(refJob.httpTarget?.oidcToken?.serviceAccountEmail===SA,'Reference scheduler invocation identity changed.');
@@ -170,14 +200,27 @@ async function main(){
  const op=await json('https://cloudresourcemanager.googleapis.com/v1/projects/'+PROJECT+':testIamPermissions','POST',{permissions:opPerms});must(opPerms.every(x=>op.permissions?.includes(x)),'Operator lacks a required named-resource deployment permission.');
  // Build every proposed request locally before any upload or creation.
  for(const n of NEW_NAMES)buildSpec(n,{bucket:'preview-only',object:'preview-only.zip'},refs);
+ if(checkpoint){
+  const op=await get(fn,checkpoint.operation);must(op.done===true&&!op.error,'Recovery operation is not independently verified complete.');
+  const n=checkpoint.name,actual=await get(fn,fnPath(n)),spec=buildSpec(n,checkpoint.source,refs);verifySpec(actual,spec);
+  must(actual.labels?.['teyza-release']==='nbc-team-20261202'&&same(sourceIdentity(actual,n),checkpoint.source)&&actual.eventTrigger?.trigger===checkpoint.trigger&&await archiveHash(checkpoint.source)===ZIP_HASH,'First worker source, release label or trigger differs from the journal.');
+  const cr=await get(run,servicePath(n)),traffic=(cr.trafficStatuses||[]).filter(t=>Number(t.percent)>0);
+  must(traffic.length===1&&Number(traffic[0].percent)===100&&traffic[0].revision?.split('/').at(-1)===checkpoint.revision,'First worker revision differs from the journal.');
+  const policy=await get(run,servicePath(n)+':getIamPolicy',{'options.requestedPolicyVersion':3});
+  must(cr.invokerIamDisabled!==true&&!(policy.bindings||[]).some(b=>(b.members||[]).some(m=>m==='allUsers'||m==='allAuthenticatedUsers')),'First worker unexpectedly permits public invocation.');
+  const invokeState=await iam({principal:SA,permission:'run.routes.invoke',fullResourceName:'//run.googleapis.com/'+servicePath(n)});
+  console.log(JSON.stringify({firstWorker:n,sourceVerified:true,triggerVerified:true,revision:checkpoint.revision,invocationPolicyState:invokeState}));
+  must(invokeState==='CAN_ACCESS','First worker invocation policy requires targeted review before more workers are created.');
+  verified.set(n,{fingerprint:stableWorkerFingerprint(actual),revision:checkpoint.revision});
+ }
  await baseline();
- const summary={project:PROJECT,applicationCommit:APP,workerArchiveSha256:ZIP_HASH,targets:NEW_NAMES,referenceIamPolicyChecks:checks,operatorPermissionsVerified:true,allControlsClosed:true,existingFunctionsPreserved:true,hostingAndRulesPreserved:true,mode,productionWrites:0,messagesSent:0};
+ const summary={project:PROJECT,applicationCommit:APP,workerArchiveSha256:ZIP_HASH,targets:NEW_NAMES,alreadyVerified:created.slice(),remainingTargets:NEW_NAMES.filter(n=>!created.includes(n)),referenceIamPolicyChecks:checks,operatorPermissionsVerified:true,allControlsClosed:true,existingFunctionsPreserved:true,hostingAndRulesPreserved:true,mode,productionWrites:0,messagesSent:0};
  console.log(JSON.stringify(summary,null,2));
- if(mode==='--check'){console.log('NBC WORKER EXECUTION PREFLIGHT PASSED. No production changes made.');return;}
+ if(checkOnly){console.log(recovery?'NBC RESUME PREFLIGHT PASSED. First worker retained; four remain. No production changes made.':'NBC WORKER EXECUTION PREFLIGHT PASSED. No production changes made.');return;}
  const journalPath=path.join(folder,'worker-deployment-'+Date.now()+'.json');
- const journal={...summary,startedAt:new Date().toISOString(),oldFunctionSnapshots:plan.existingFunctionSnapshots,steps:[],scheduler:null,activation:false};
+ const journal={...summary,startedAt:new Date().toISOString(),oldFunctionSnapshots:plan.existingFunctionSnapshots,previousJournal:checkpoint?RECOVERY_JOURNAL:null,adoptedWorker:checkpoint,steps:[],scheduler:null,activation:false};
  const save=()=>fs.writeFileSync(journalPath,JSON.stringify(journal,null,2)+'\n',{mode:0o600});
- save();
+ fs.writeFileSync(journalPath,JSON.stringify(journal,null,2)+'\n',{mode:0o600,flag:'wx'});
  async function mark(name,status,details={}){journal.steps.push({name,status,at:new Date().toISOString(),...details});save();console.log(name+': '+status);}
  async function upload(){
   const u=await req(fn,'POST','/'+PARENT+'/functions:generateUploadUrl',{environment:'GEN_2'}),dest=new URL(u.uploadUrl||'');
@@ -198,7 +241,7 @@ async function main(){
  try{
   // Creation is a separate phase from invocation review; all business gates
   // stay closed, even if a new target needs a narrowly scoped invoker binding.
-  for(const n of NEW_NAMES){
+  for(const n of NEW_NAMES.filter(n=>!created.includes(n))){
    await baseline();await mark(n,'CREATE_STARTED');
    const storage=await upload();await baseline();
    const spec=buildSpec(n,storage,refs);
@@ -207,7 +250,7 @@ async function main(){
    const source=sourceIdentity(actual,n);must(await archiveHash(source)===ZIP_HASH,'New worker source hash differs: '+n);
    const runtime=await get(run,servicePath(n));const traffic=(runtime.trafficStatuses||[]).filter(t=>Number(t.percent)>0);
    must(traffic.length===1&&Number(traffic[0].percent)===100&&traffic[0].revision,'New worker traffic not verified.');
-   created.push(n);verified.set(n,hash(Buffer.from(canonical(actual))));
+   created.push(n);verified.set(n,{fingerprint:stableWorkerFingerprint(actual),revision:traffic[0].revision.split('/').at(-1)});
    await mark(n,'CREATED_AND_SOURCE_VERIFIED',{revision:traffic[0].revision.split('/').at(-1),source,sourceSha256:ZIP_HASH,trigger:actual.eventTrigger?.trigger||null});
    await baseline();
   }
@@ -222,12 +265,12 @@ async function main(){
   const j=await get(sched,JOB);must(verifyJob(j,jobSpec),'New scheduler configuration differs.');
   journal.scheduler={name:j.name,state:j.state,schedule:j.schedule,timeZone:j.timeZone};save();
   await baseline();journal.status='FIVE_WORKERS_AND_SCHEDULER_CREATED';journal.completedAt=new Date().toISOString();save();
-  console.log(JSON.stringify({status:journal.status,workersCreated:created,invocationPermissionsVerified:true,scheduler:journal.scheduler,existingFunctionsChanged:0,hostingChanged:false,rulesChanged:false,applicationControlWrites:0,iamGrantsByRunner:0,messagesSent:0,runtimeAcceptanceVerified:false,journal:journalPath},null,2));
+  console.log(JSON.stringify({status:journal.status,workersVerified:created,workersCreated:created.filter(n=>n!==checkpoint?.name),retainedWorker:checkpoint?.name||null,invocationPermissionsVerified:true,scheduler:journal.scheduler,existingFunctionsChanged:0,hostingChanged:false,rulesChanged:false,applicationControlWrites:0,iamGrantsByRunner:0,messagesSent:0,runtimeAcceptanceVerified:false,journal:journalPath},null,2));
   console.log('WORKER STAGE COMPLETE. All NBC activation and sending controls remain closed.');
- }catch(e){journal.status='STOPPED_RECONCILIATION_REQUIRED';journal.error=String(e.message||'').slice(0,160).replace(/https?:\/\/\S+/g,'[redacted]');save();console.error('Worker deployment stopped. Journal: '+journalPath);throw e;}
+ }catch(e){journal.status='STOPPED_RECONCILIATION_REQUIRED';journal.error=safeFailure(e).message;journal.failureDetails=safeFailure(e);save();console.error('Worker deployment stopped. Journal: '+journalPath);throw e;}
 }
 if(require.main===module)main().catch(e=>{
- const m=String(e.message||'');console.error('NBC worker release stopped: '+(/^(Use |Unexpected |Production |Application |Reviewed |Reference |Operator |Existing |Immutable |Empty |Live |Firestore |NBC |Function |Permission |Worker |New |Target |One or |Scheduled )/.test(m)&&m.length<180&&!/https?:|Bearer/i.test(m)?m:'API or local verification failed.'));
+ console.error('NBC worker release stopped: '+JSON.stringify(safeFailure(e)));
  console.error('Do not rerun after a partial creation, grant roles, or roll back blindly. Review the journal and live state.');process.exitCode=1;
 });
-module.exports={NEW_NAMES,SA,assertPlan,compareInventory,exactEvent,buildSpec,verifySpec,firestorePolicyTuple,schedulerSpec,verifyJob,sameClosedControls};
+module.exports={NEW_NAMES,SA,assertPlan,compareInventory,exactEvent,buildSpec,verifySpec,firestorePolicyTuple,schedulerSpec,verifyJob,sameClosedControls,recoveryCheckpoint,stableWorkerFingerprint,inventoryDiff,safeFailure};

@@ -12,3 +12,15 @@ Usage (from the tool checkout):
 `node tools/admin-release/nbc-team-worker-deploy.cjs --deploy-workers "<preview folder>" "<provenance.json>" "<readiness.json>" --confirm-five-new-workers-only`
 
 No concurrent production deployment or employee registration during this guarded stage. Do not share tokens, raw function environment variables, or customer records. Journal lives beside original preview.
+
+## Recovery checkpoint after first worker — 2 December
+
+Operator reported that `teyzaNbcProspectWork` was created and source verified, then the baseline check stopped. Root cause not confirmed until reading the prior journal and actual production state. Never rerun the original fresh-install command. The exact pinned journal is `worker-deployment-1796188015261.json`. Recovery mode accepts only its three successful first-worker steps, validates original application/package/snapshots and exact inventory, independently reads the completed operation, checks the first worker's runtime/spec/label, immutable archive hash/generation, Eventarc trigger, single live revision and private invoker policy. All original production controls, unrelated functions, Hosting, rules and outbox safeguards remain. New worker repeated checks use a stable configuration fingerprint, immutable source identity and separate live revision read rather than hashing transient function state messages. Any unexpected drift stops. The first worker is never recreated or updated.
+
+Run `node --test tools/admin-release/nbc-team-worker-deploy.test.cjs`, then:
+`node tools/admin-release/nbc-team-worker-deploy.cjs --check-resume "<preview folder>" "<provenance.json>" "<readiness.json>" worker-deployment-1796188015261.json`
+
+Only after successful read-only reconciliation and explicit operator approval:
+`node tools/admin-release/nbc-team-worker-deploy.cjs --resume-workers "<preview folder>" "<provenance.json>" "<readiness.json>" worker-deployment-1796188015261.json --confirm-four-remaining-workers-only`
+
+Creates a separate journal and never overwrites the original. If first-worker invocation is not verified, stop before creating more workers; review only that target, no project-wide grants. If a subsequent creation fails, do not reuse this single-checkpoint recovery command. No changes to application commit, existing worker, other functions, website, rules, IAM bindings by runner, employees or sending controls.
