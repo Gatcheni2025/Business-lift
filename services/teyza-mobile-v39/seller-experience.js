@@ -1,4 +1,5 @@
 'use strict';
+const Invite=require('./nbc-registration-invite');
 const crypto=require('node:crypto'),D=require('./domain'),P=require('./publication'),types=require('./business-types');
 const {hasIdleSession,adminPasswordIdentity}=require('./admin-session');
 const actions=new Set(['seller_register','seller_plan_select','admin_access','admin_seller_queue','admin_seller_review',
@@ -46,6 +47,7 @@ function createSellerExperience({db,clock=Date.now,rate,getAuthUser=async()=>nul
     if(snap.exists){D.seller(snap.data(),uid);return {registered:true,alreadyRegistered:true};}
     if(data.locationConsent!==true)D.fail(422,'Confirm that shoppers may see this business address and shop location.');
     const location=shopAddress.location(uid,data);
+    const nbcInvite=await Invite.prepareClaim({db,tx,auth,data,account:values,location,clock,getAuthUser});
     if(claimedPlaceId){
      const existing=await tx.get(doc('teyzaClaimedPlaces/'+crypto.createHash('sha256').update(claimedPlaceId).digest('hex')));
      if(existing.exists&&existing.data().sellerUid!==uid)D.fail(409,'This business is already linked to another Teyza shop. Contact Teyza support.');
@@ -55,7 +57,8 @@ function createSellerExperience({db,clock=Date.now,rate,getAuthUser=async()=>nul
     }
     if(data.whatsappConsent===true)tx.set(doc('teyzaWhatsAppPreferences/'+uid),{
       ownerUid:uid,phone:values.phone,optedIn:true,consentVersion:'seller-approval-v1',consentAt:clock()});
-    tx.set(ref,{...values,address:location.address});tx.set(doc('teyzaShopLocations/'+uid),location);
+    if(nbcInvite)tx.update(nbcInvite.ref,nbcInvite.patch);
+    tx.set(ref,{...values,address:location.address,...(nbcInvite?{nbcRegistrationInviteId:nbcInvite.key}:{})});tx.set(doc('teyzaShopLocations/'+uid),location);
     tx.set(doc('teyzaSellerOnboarding/'+uid),{requiredVersion:2,legalType,sellingStatus:'not_started',createdAt:clock()});return {registered:true,approvalStatus:'pending'};
    });
   }

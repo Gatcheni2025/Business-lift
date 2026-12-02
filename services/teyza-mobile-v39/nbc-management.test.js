@@ -54,3 +54,12 @@ test('Staff-attested image introduction counts once in daily WhatsApp total and 
  assert([...rows.values()].every(v=>v.actorUid==='nbc1'&&v.at===actualSentAt));
  assert(![...rows.values()].some(v=>v.metric==='whatsappAccepted'));
 });
+
+test('Business creation and owner-confirmed referral are distinct from contact and allocation activity',()=>{
+ const N=require('./nbc-management');
+ assert.deepEqual(N.metricFor('created',{nbcCreated:true}),['businessesAdded']);
+ assert.deepEqual(N.metricFor('created'),[]);
+ assert.deepEqual(N.metricFor('registration_referred'),['registrationsReferred']);
+ assert.deepEqual(N.metricFor('registration_referral_confirmed'),[]);
+ assert.deepEqual(N.metricFor('consultant_assigned'),[]);
+});

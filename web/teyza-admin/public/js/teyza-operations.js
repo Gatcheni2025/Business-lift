@@ -1,5 +1,5 @@
 import {createAdminMap} from '/js/teyza-admin-map.mjs';
-import {createAcquisitionAdmin} from '/js/teyza-business-acquisition.js?v=20261202-nbc-management-ui';
+import {createAcquisitionAdmin} from '/js/teyza-business-acquisition.js?v=20261202-connected-intake';
 import {createFieldAdmin} from '/js/teyza-field-admin.js?v=20261126-rewards';
 import {photoBlob} from '/js/teyza-app-admin-model.mjs?v=20261127-idle-area';
 import {downloadMandateRequestPdf} from '/js/teyza-mandate-pdf.mjs';
@@ -328,6 +328,7 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
     account.append(el('p','The registration is recorded. Final identity and business verification is pending; payment is a separate decision.','notice warning'));if(d.seller.approvalStatus==='approved')
     account.append(el('p','Business approval is complete. Your shop listing can be free and live; subscription status is separate. Do not approve the seller or products again.','notice success'));
   else account.append(button('Open approval desk',()=>navigate('approvals')));
+  if(!acquisitionOnly)account.append(button('Allocate to NBC',async()=>{const uid=d.seller.sellerUid;await navigate('acquisition');await acquisitionAdmin.openRegistered(root,uid);},'primary'));
   root.append(account);
   const accountTabs=el('nav',undefined,'ops-account-tabs');
   accountTabs.setAttribute('aria-label','Business account sections');

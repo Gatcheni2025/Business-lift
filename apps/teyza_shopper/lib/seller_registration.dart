@@ -22,6 +22,8 @@ class SellerRegistrationPage extends StatefulWidget {
 class _RegistrationState extends State<SellerRegistrationPage> with WidgetsBindingObserver {
   final form=GlobalKey<FormState>();
   final name=TextEditingController(),phone=TextEditingController(),unit=TextEditingController(),company=TextEditingController(),number=TextEditingController();
+  final invitationCode=TextEditingController();
+  bool referralConfirmed=false;
   final scroll=ScrollController();
   late final draftStore=widget.draftStore??SellerRegistrationDraftStore();
   Timer? draftTimer;
@@ -113,6 +115,7 @@ class _RegistrationState extends State<SellerRegistrationPage> with WidgetsBindi
       await draftStore.clear(owner);
       if(!mounted||owner!=widget.session.userId)return;
       for(final controller in [name,phone,unit,company,number]){controller.clear();}
+      invitationCode.clear();referralConfirmed=false;
       setState((){selectedAddress=null;claim=null;draftAddress='';listedOnGoogle=null;
         ownerAuthority=false;ownershipEvidence=false;contactEvidence=false;consent=false;whatsappConsent=false;
         registrationStep=0;draftSaved=false;draftFailed=false;draftNotice=null;error=null;});
@@ -144,7 +147,7 @@ class _RegistrationState extends State<SellerRegistrationPage> with WidgetsBindi
       draftStore.save(uid!,currentDraft).catchError((Object _){});
     }
     for(final c in [name,phone,unit,company,number]){c.removeListener(scheduleDraftSave);c.dispose();}
-    scroll.dispose();super.dispose();}
+    invitationCode.dispose();scroll.dispose();super.dispose();}
   String? phoneError(String? value){
     try{normalizeMobile(value??'');return null;}
     catch(_){return 'Enter a valid mobile number, e.g. 071 234 5678 or +27 71 234 5678.';}
@@ -176,6 +179,7 @@ class _RegistrationState extends State<SellerRegistrationPage> with WidgetsBindi
       setState(()=>error='Select the matching Google business and answer all three ownership-verification questions.');return;
     }
     if(!consent){setState(()=>error='Confirm that these shop details are yours.');return;}
+    if(invitationCode.text.trim().isNotEmpty&&(!RegExp(r'^[A-Za-z0-9_-]{22}$').hasMatch(invitationCode.text.trim())||!referralConfirmed)){setState(()=>error='Check the optional NBC invitation code and confirm who invited you, or clear the code to continue.');return;}
     setState((){busy=true;error=null;});
     try{
       final data={'category':category,'businessType':businessType,
@@ -184,6 +188,7 @@ class _RegistrationState extends State<SellerRegistrationPage> with WidgetsBindi
         'companyName':legalType=='company'?company.text.trim():'',
         'registrationNumber':legalType=='company'?number.text.trim():'','consent':true,'locationConsent':true,
         'whatsappConsent':whatsappConsent,
+        if(invitationCode.text.trim().isNotEmpty)...{'nbcInviteCode':invitationCode.text.trim(),'nbcReferralConfirmed':referralConfirmed},
         if(listedOnGoogle==true&&claim!=null)...{
           'googleClaimSelection':claim!.receipt,
           'googleClaimAnswers':{'authorized':ownerAuthority,'canProvideEvidence':ownershipEvidence,
@@ -352,6 +357,15 @@ class _RegistrationState extends State<SellerRegistrationPage> with WidgetsBindi
             const Text('Your business will be submitted for independent Teyza verification.',
               style:TextStyle(fontSize:12)),
           ]))),
+        const SizedBox(height:12),
+        TextFormField(controller:invitationCode,enabled:!busy,maxLength:22,autocorrect:false,enableSuggestions:false,
+          textCapitalization:TextCapitalization.none,
+          decoration:const InputDecoration(labelText:'NBC invitation code (optional)',helperText:'Paste the code given to you by your Teyza consultant.'),
+          onChanged:(_)=>setState(()=>referralConfirmed=false)),
+        if(invitationCode.text.trim().isNotEmpty)
+          CheckboxListTile(contentPadding:EdgeInsets.zero,value:referralConfirmed,onChanged:busy?null:(v)=>setState(()=>referralConfirmed=v==true),
+            title:const Text('I confirm this Teyza consultant invited me to register.'),
+            subtitle:const Text('This records the referral only. It does not change your marketing preferences.')),
         CheckboxListTile(contentPadding:EdgeInsets.zero,value:consent,onChanged:busy?null:(v)=>setState(()=>consent=v==true),
           title:Text(claim==null?'I confirm that these are my shop’s details and shoppers may see this business address and map location.':
             'I am authorised to represent this business, and shoppers may see its address and map location.')),

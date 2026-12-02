@@ -73,6 +73,7 @@ async function main(){
      canApproveCatalogue:false,verification:{status:'pending_review',completed:false},entries:[],
      documents:{identity:{available:true,evidenceId:'doc1',submittedAt:1792910000000},selfie:{available:true,submissionId:'selfie1',submittedAt:1792910000000}}};
    if(body.action==='ops_users')result={ok:true,users:syntheticUsers,next:null};
+   if(body.action==='ops_acquisition_registered_list')result={ok:true,schema:1,businesses:[],next:null};
    if(body.action==='ops_acquisition_nbc_team')result={ok:true,consultants:[],operationalAvailable:true};
    if(body.action==='ops_acquisition_nbc_work')result={ok:true,enabled:false,items:[],next:null};
    if(body.action==='ops_acquisition_nbc_wa_list')result={ok:true,enabled:false,items:[],handoffIds:[]};
@@ -340,7 +341,7 @@ async function main(){
     assert.equal(await f.page.locator('[data-admin-view="acquisition"]').isVisible(),true);
     assert(f.calls.some(c=>c.action==='ops_acquisition_list'));
     assert(!f.calls.some(c=>!['admin_session_status','admin_session_touch','ops_acquisition_list','ops_acquisition_command_page'].includes(c.action)));
-    assert.equal(await f.page.locator('[data-nbc-directory]').count(),0);assert(!f.calls.some(c=>c.action==='ops_acquisition_nbc_team'));
+    assert.equal(await f.page.locator('[data-nbc-directory]').count(),0);assert(!f.calls.some(c=>c.action==='ops_acquisition_nbc_team'));assert.equal(await f.page.locator('[data-app-registered-directory]').count(),0);assert(!f.calls.some(c=>c.action.startsWith('ops_acquisition_registered_')));
     assert.deepEqual(f.errors,[]);await f.context.close();
   });
 
@@ -1102,6 +1103,27 @@ async function main(){
    await f.page.setViewportSize({width:393,height:852});assert(await f.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    assert.deepEqual(f.errors,[]);await f.context.close();
   });
+  await check('Registered app businesses appear automatically with original contacts and direct allocation form',async()=>{
+   const b={sellerUid:'seller1',name:'Synthetic Registered Business',phone:'+27712345678',email:'owner@example.test',address:'Synthetic registered address',province:'KwaZulu-Natal',city:'Durban',area:'Umlazi',category:'spaza',approvalStatus:'approved',snapshotKey:'synthetic-revision',linkStatus:'unlinked',attribution:{invitations:[]}};
+   const f=await pageFor({api:async(route,body)=>{
+    let result;
+    if(body.action==='ops_acquisition_list')result={ok:true,schema:1,prospects:[],next:null,communications:{}};
+    if(body.action==='ops_acquisition_command_page')result=await syntheticCommandPage(body);
+    if(body.action==='ops_acquisition_nbc_team')result={ok:true,operationalAvailable:true,consultants:[{uid:'nbc_ready',displayName:'Synthetic NBC',provinces:['KwaZulu-Natal'],onboardingAccount:true,active:true,verified:true,operational:true,pilotApproved:true}]};
+    if(body.action==='ops_acquisition_registered_list')result={ok:true,schema:1,businesses:[b],next:null};
+    if(body.action==='ops_acquisition_registered_detail')result={ok:true,business:b};
+    if(!result)return false;await route.fulfill({json:result});return true;
+   }});
+   try{
+    const page=f.page;await page.getByRole('button',{name:'Business acquisition',exact:true}).click();
+    const dir=page.locator('[data-app-registered-directory]');await dir.getByText(b.name,{exact:true}).waitFor();assert(await dir.getByText(b.phone+' · '+b.email,{exact:true}).isVisible());
+    await dir.getByRole('button',{name:'Allocate to NBC',exact:true}).click();
+    const dialog=page.getByRole('dialog');assert.equal(await dialog.getByLabel('Reviewed province').inputValue(),b.province);assert.equal(await dialog.getByLabel('Town / city').inputValue(),b.city);assert.equal(await dialog.getByLabel('Township / area').inputValue(),b.area);
+    assert(await dialog.getByText(b.address,{exact:true}).isVisible());assert(await dialog.getByRole('button',{name:'Link and allocate registered business',exact:true}).isVisible());
+    assert.equal(await dialog.getByLabel('Allocate to approved NBC').locator('option[value="nbc_ready"]').count(),1);assert(!f.calls.some(c=>['ops_acquisition_create','ops_acquisition_send','ops_acquisition_registered_attach'].includes(c.action)));assert.deepEqual(f.errors,[]);
+   }finally{await f.context.close();}
+  });
+
   await check('NBC directory loads all allocated staff automatically, filters by province and opens one focused consultant editor',async()=>{
    let approved=false,allocated=['KwaZulu-Natal'],senderActive=false;
    const team=()=>[
