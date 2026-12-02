@@ -439,13 +439,33 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
   if(action.startsWith('ops_acquisition_registered_'))return registeredAction(auth,action,data);
   const scoped=await nbc.scope(auth);
   if(action==='ops_acquisition_nbc_registration_invite'){
-   if(!scoped?.reviewedProvinceOnly||data.ownerRequested!==true)D.fail(403,'An approved NBC must confirm the business owner requested an invitation code.');
+   if(!scoped?.reviewedProvinceOnly)D.fail(403,'An approved operational NBC is required.');
+   const operation=data.operation??'issue';
+   if(!['issue','prepare_whatsapp','confirm_whatsapp'].includes(operation))D.fail(422,'Choose a valid invitation action.');
+   if(operation==='issue'&&data.ownerRequested!==true)D.fail(403,'Confirm the business owner requested an invitation code.');
    const id=D.id(data.id);
    return db.runTransaction(async tx=>{
     const ref=doc(collection+'/'+id),p=await read(ref.path,tx);
     if(!p||p.revision!==data.revision)D.fail(409,'Refresh this business before preparing an invitation.');
     await nbc.checkProspect(auth,p,tx);
     if(await suppressed(p,tx)||p.manualIntroductionReservation?.status==='reserved'||Object.values(p.outbound||{}).some(v=>['queued','sending'].includes(v?.status)))D.fail(409,'Resolve contact suppression or outstanding outreach first.');
+    if(operation!=='issue'){
+     const sender=phone(data.sender),at=clock(),confirm=operation==='confirm_whatsapp';
+     await nbc.checkManualSender(auth,sender,tx);
+     const h=await Invite.prepareOfferHandoff({db,tx,auth,p,id,code:data.code,sender,at,confirm});
+     if(confirm){
+      if(data.sentConfirmed!==true||data.imageConfirmed!==true||data.artworkId!==h.draft.artworkId||!Number.isSafeInteger(data.actualSentAt)||data.actualSentAt>at||data.actualSentAt<h.handoff.preparedAt-60000||data.actualSentAt<at-7*86400000)D.fail(422,'Confirm the exact image and caption were actually sent, with the actual send time.');
+      tx.update(h.ref,{whatsappHandoff:{...h.handoff,sentAt:data.actualSentAt,sentBy:uid,recordedAt:at,evidenceStatus:'staff_confirmed_unverified_delivery'}});
+      tx.update(ref,{revision:p.revision+1,updatedAt:at,lastActivityAt:at,lastActivityBy:uid,contactedAt:p.contactedAt||at,lastWhatsAppContactAt:at});
+      event(tx,id,uid,'manual_whatsapp_sent',{purpose:'listing_offer',channel:'whatsapp',sender,artworkId:h.draft.artworkId,format:'image_caption',imageConfirmed:true,actualSentAt:data.actualSentAt,evidenceStatus:'staff_confirmed_unverified_delivery',note:'NBC confirmed the listing offer image and caption were sent together.'});
+      return {recorded:true,revision:p.revision+1};
+     }
+     if(!h.inv.whatsappHandoff){
+      tx.update(h.ref,{whatsappHandoff:h.handoff});
+      event(tx,id,uid,'listing_offer_whatsapp_prepared',{channel:'whatsapp',artworkId:h.draft.artworkId,note:'Authorised recipient and opt-in checked; no send recorded.'});
+     }
+     return {draft:h.draft,revision:p.revision};
+    }
     const invite=await Invite.prepareIssue({db,tx,auth,p,id,clock,getAuthUser});
     tx.set(invite.ref,invite.record);
     tx.update(ref,{registrationInviteId:invite.key,revision:p.revision+1,updatedAt:clock()});
@@ -593,6 +613,10 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
    const p=await read(collection+'/'+id);if(!p)D.fail(404,'Business prospect not found.');await nbc.checkProspect(auth,p);
    const result=await db.collection(eventsPath(id)).orderBy('createdAt','desc').limit(26).get();
    const prospect=await view(id,p);
+   if(typeof p.registrationInviteId==='string'&&/^[a-f0-9]{64}$/.test(p.registrationInviteId)){
+    const invitation=await read(Invite.ROOT+'/'+p.registrationInviteId);
+    if(invitation?.prospectId===id)prospect.listingInvitation=Invite.tracking(invitation);
+   }
    // Read only cases belonging to this genuinely linked seller. Do not copy message contents.
    let support=[],moreSupport=false;
    if(auth.teyzaAcquisitionAdmin!==true&&prospect.seller&&prospect.seller.status!=='review_required'){

@@ -1098,6 +1098,12 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
    if(p.seller?.registeredContact){const live=p.seller.registeredContact,cardContact=card('Current registered business contact','Read directly from the app account. Outreach still requires the recorded acquisition destination and permission.');cardContact.append(el('p',[live.phone,live.email].filter(Boolean).join(' · ')||'No registered contact recorded'),el('p',live.address||''));if(p.seller.registeredContactMissing?.length||p.seller.registeredContactConflicts?.length)cardContact.append(el('p','Acquisition contact differs or is missing. Full Admin must review before using these details for outreach.','notice warning'));c.append(cardContact);}
    else if(p.seller?.registeredLocationReviewRequired)c.append(el('p','Registered location needs review before importing current owner contact information.','notice warning'));
    const provenance=p.attribution||{};c.append(el('p','Added by: '+consultantName(provenance.addedByNbcUid||provenance.addedBy)+' · Current consultant: '+consultantName(p.assignedTo),'footnote'),el('p','Recorded invitations: '+((provenance.invitations||[]).map(v=>consultantName(v.actorUid)+' · '+v.channel+' ('+title(v.evidence)+')').join('; ')||'None recorded')+' · Confirmed referral: '+(provenance.referral?consultantName(provenance.referral.consultantUid):'Not confirmed'),'footnote'));
+   if(p.listingInvitation){
+    const t=p.listingInvitation,tracking=card('Listing invitation tracking','Original NBC attribution is retained after transfer. Marketing permission and app signup permission are separate.');
+    tracking.append(el('p','Invited by: '+(t.consultantName||consultantName(t.consultantUid))+' · '+time(t.issuedAt)),el('p','Business signup: '+time(t.signupAt)+' · '+title(t.state)),el('p','WhatsApp offer: '+(t.whatsappHandoff?.sentAt?'Staff-confirmed send · '+time(t.whatsappHandoff.sentAt):t.whatsappHandoff?'Prepared, not confirmed sent':'Not prepared')),el('p','Outreach opt-in: '+(t.whatsappHandoff?.optIn?.granted?'Recorded · '+time(t.whatsappHandoff.optIn.recordedAt):'No handoff consent snapshot')+' · Current permission: '+(p.permissions?.whatsapp?.granted===true&&!p.optedOut?'Opted in':'Not opted in / blocked')),el('p','Signup WhatsApp consent: '+(t.signupWhatsAppOptIn?t.signupWhatsAppOptIn.granted?'Opted in · '+time(t.signupWhatsAppOptIn.recordedAt):'Not opted in · '+time(t.signupWhatsAppOptIn.recordedAt):'Not recorded')));
+    if(t.listingOfferClaim)tracking.append(el('p','Listing: '+title(t.listingOfferClaim.status)+' · Starts '+time(t.listingOfferClaim.startsAt)+' · Ends '+time(t.listingOfferClaim.endsAt)));
+    c.append(tracking);
+   }
    if(invitesEnabled&&nbcScope?.reviewedProvinceOnly&&!p.seller&&!p.optedOut&&!['not_interested','closed'].includes(p.stage)){
     const invitePanel=card('Business listing / registration claim reference','Only prepare a reference when the owner requests it. It expires after 14 days and is single use. Promotional terms are available only when the approved listing offer is enabled. No WhatsApp or email is sent.');
     const form=el('form',undefined,'ops-form');check(form,'The owner requested a registration invitation code.','ownerRequested');
@@ -1107,6 +1113,39 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
      if(offer?.terms?.campaign==='teyza-listing-12m-v1'&&offer.terms.valueCents===118800&&typeof offer.caption==='string'&&offer.caption.includes(registrationCode.code)){
       const caption=el('textarea');caption.readOnly=true;caption.rows=9;caption.value=offer.caption;caption.setAttribute('aria-label','Reviewed listing offer caption');
       invitePanel.append(el('h4','R1,188 business listing offer · 12 months free'),el('p','Use only for this consenting owner. Direct store links are included; no paid selling or advertising pitch. Verify the selected approved campaign artwork separately. Preparing or copying does not record a send.','footnote'),caption,button('Copy listing offer caption',()=>{caption.select();if(navigator.clipboard)navigator.clipboard.writeText(caption.value).then(()=>message('Offer caption copied. No message sent.','success'),()=>message('Copy the selected caption manually.','info'));}));
+      if(p.permissions?.whatsapp?.granted===true&&!p.optedOut&&nbcScope.manualSenderEnabled&&savedWhatsAppCheck(p.phone)&&/^teyza-listing-offer-[a-z0-9-]{1,60}\\.png$/.test(offer.artworkId||'')){
+       const sender=nbcScope.manualSender,code=registrationCode.code,artworkId=offer.artworkId,asset='/assets/admin-benefits/'+artworkId;
+       const status=el('p','','footnote'),image=el('img');image.src=asset;image.alt='Approved Teyza listing offer artwork';image.style.maxWidth='240px';image.style.width='100%';
+       let busy=false;
+       async function checkDraft(){
+        const r=await api('ops_acquisition_nbc_registration_invite',{operation:'prepare_whatsapp',id:p.id,revision:p.revision,code,sender});
+        const d=r.draft;
+        if(d?.purpose!=='listing_offer'||d.sender!==sender||d.recipient!==p.phone||d.artworkId!==artworkId||d.text!==offer.caption)throw Error('Offer changed. Refresh this record.');
+        const res=await fetch(asset,{credentials:'same-origin',redirect:'error',cache:'no-cache'});
+        if(!res.ok||res.redirected||!/^image\\/png(?:\\s*;|$)/i.test(res.headers.get('content-type')||''))throw Error('Approved campaign picture unavailable. No send prepared.');
+        const blob=await res.blob();
+        if(blob.type!=='image/png'||blob.size<=0||blob.size>5*1024*1024)throw Error('Invalid approved campaign artwork.');
+        return {d,blob};
+       }
+       const send=button('Send via WhatsApp — picture + caption',async()=>{
+        if(busy)return;const chat=window.open('about:blank','_blank');if(!chat){status.textContent='Allow popups and try again.';return;}chat.opener=null;busy=true;send.disabled=true;
+        try{
+         const {d,blob}=await checkDraft();if(!invitePanel.isConnected||chat.closed)throw Error('Record changed or chat closed.');
+         try{await navigator.clipboard.writeText(d.text);}catch{caption.focus();caption.select();status.textContent='Clipboard unavailable; copy the selected caption manually. ';}
+         const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=artworkId;invitePanel.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+         chat.location.replace(savedWhatsAppCheck(d.recipient));status.textContent+='WhatsApp opened for the correct number. Attach the downloaded image and paste the caption before sending. No send is recorded yet.';
+        }catch(e){chat.close();status.textContent=e.message||'Unable to prepare the approved offer.';}finally{busy=false;send.disabled=false;}
+       });
+       const share=button('Share picture and caption (supported devices)',async()=>{
+        if(busy)return;busy=true;share.disabled=true;
+        try{const {d,blob}=await checkDraft(),payload={files:[new File([blob],artworkId,{type:'image/png'})],text:d.text};if(!navigator.canShare?.(payload))throw Error('Device sharing is unavailable. Use Send via WhatsApp.');await navigator.share(payload);status.textContent='Choose the authorised WhatsApp account and '+d.recipient+'. Verify image and caption before sending.';}
+        catch(e){status.textContent=e.message||'Sharing not completed.';}finally{busy=false;share.disabled=false;}
+       });
+       const log=el('form',undefined,'ops-form');check(log,'I verified the exact offer image and caption were sent together from the authorised company WhatsApp account.','confirmed');
+       const sent=input(log,'Actual sent date and time (South Africa)','actualSentAt','datetime-local');sent.value=new Date(Date.now()+7200000).toISOString().slice(0,16);
+       submit(log,'Record actual offer send',(d,b)=>perform(root,b,async stamp=>{await api('ops_acquisition_nbc_registration_invite',{operation:'confirm_whatsapp',id:p.id,revision:p.revision,code,sender,artworkId,sentConfirmed:d.confirmed==='on',imageConfirmed:d.confirmed==='on',actualSentAt:Date.parse(d.actualSentAt+'+02:00')});registrationCode=null;await readDetail(p.id,stamp);message('Actual offer send recorded. Delivery is not independently verified.','success');}));
+       invitePanel.append(image,send,...(typeof navigator.share==='function'&&typeof navigator.canShare==='function'?[share]:[]),status,log);
+      }else invitePanel.append(el('p','WhatsApp offer requires recorded owner opt-in, an approved PNG and your authorised company WhatsApp number.','footnote'));
      }
     }c.append(invitePanel);
    }

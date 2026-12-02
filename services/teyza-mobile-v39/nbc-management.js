@@ -9,7 +9,7 @@ const day=ms=>new Date(ms+7200000).toISOString().slice(0,10);
 const validProvinces=p=>Array.isArray(p)&&p.length>=1&&p.length<=9&&new Set(p).size===p.length&&p.every(x=>G.provinces.includes(x));
 const staff=u=>Pilot.restricted(u?.customClaims);
 function metricFor(type,d={}){
- if(type==='manual_whatsapp_sent')return ['whatsappStaff',...(d.purpose==='introduction'&&d.format==='image_caption'&&d.imageConfirmed===true&&d.evidenceStatus==='staff_confirmed_unverified_delivery'?['whatsappIntroductions']:[])];
+ if(type==='manual_whatsapp_sent')return ['whatsappStaff',...(['introduction','listing_offer'].includes(d.purpose)&&d.format==='image_caption'&&d.imageConfirmed===true&&d.evidenceStatus==='staff_confirmed_unverified_delivery'?['whatsappIntroductions']:[])];
  if(type==='manual_whatsapp_response')return ['responsesRecorded','manualResponses',...(d.newOptIn===true?['centralHandoffOptIns']:[])];
  if(type==='email_sent'&&d.status==='staff_confirmed_in_zoho_sent'&&d.reference)return ['emailStaff'];
  if(type==='message_accepted'&&d.providerId&&['email','whatsapp'].includes(d.channel))return [d.channel+'Accepted',...(d.channel==='whatsapp'&&d.kind==='invitation'&&d.source==='nbc_central_intro'?['whatsappCentralIntroductions']:[])];

@@ -175,7 +175,7 @@ export function preferAdminListing(previous,next){
 // does not replace Google project quotas or cap charges from other sessions.
 const contactReviewLimits=Object.freeze([10,25,50,120,250,Infinity]);
 export function createContactReviewAllowance(initial=120){
- let used=0,limit=contactReviewLimits.includes(initial)&&initial!==Infinity?initial:120;
+ let used=0,limit=contactReviewLimits.includes(initial)?initial:120;
  return {get used(){return used;},get limit(){return limit;},get remaining(){return limit-used;},
   setLimit(value,confirmedUncapped=false){if(!contactReviewLimits.includes(value)||value<used||value===Infinity&&confirmedUncapped!==true)return false;limit=value;return true;},
   reserve(){if(used>=limit||!Number.isSafeInteger(used+1))return false;used++;return true;}};
@@ -183,7 +183,7 @@ export function createContactReviewAllowance(initial=120){
 export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=true,compact=false,guided=false,initialTown='Durban',initialArea=null,initialProvince=null,allowedProvinces=null,areaApi,invitationDraft,benefitsPreview,onAddBusiness,onContactBusiness,resolveSavedPlaces}={}){
  let google=null,map=null,markers=[],registered=[],places=[],shown=false,active=false,searchCompleted=false,searchPending=false,epoch=0;
  let resultEpoch=0,pageSize=pageLength,searchError='',center=null,googleLoading=null,searchedArea=null;
- const contactCache=new Map(),reviewAllowance=createContactReviewAllowance(),confirmedSaved=new Map(),visibleSaved=new Map();
+ const contactCache=new Map(),reviewAllowance=createContactReviewAllowance(Infinity),confirmedSaved=new Map(),visibleSaved=new Map();
  let reviewBusy=false,reviewUnchecked=0;
  let guideStep=1,guideArea=null;
  const directory=elt('section');directory.className='acq-locality-directory';directory.hidden=true;
@@ -265,7 +265,7 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
  reviewLimit.value=String(reviewAllowance.limit);
  const reviewNext=elt('button','Review next unchecked business');reviewNext.type='button';reviewNext.className='button quiet';
  const reviewControls=elt('div');reviewControls.className='acq-locality-filter';reviewControls.append(reviewLimit,reviewNext);
- reviewBar.append(reviewTitle,elt('p','120 individual checks are available by default. Increase the allowance or choose no local maximum if needed. Each deliberate contact check, including failed attempts, may be billed. Google and project quotas still apply. No automatic checks or messages. This is not a project-wide billing cap.','footnote'),reviewControls,reviewStatus);
+ reviewBar.append(reviewTitle,elt('p','No local maximum applies by default. You may choose a smaller working allowance if needed. Each deliberate contact check, including failed attempts, may be billed. Google and project quotas still apply. No automatic checks or messages. This is not a project-wide billing cap.','footnote'),reviewControls,reviewStatus);
  function syncReview(){
   const blocked=reviewBusy||reviewAllowance.remaining===0;
   reviewStatus.textContent=reviewAllowance.used+(reviewAllowance.limit===Infinity?' contact requests attempted in this window · No local maximum':' / '+reviewAllowance.limit+' contact requests attempted in this window')+(reviewBusy?' · Checking one business':reviewAllowance.remaining===0?' · Allowance reached':'');

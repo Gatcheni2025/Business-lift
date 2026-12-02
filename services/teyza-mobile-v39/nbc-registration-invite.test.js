@@ -44,7 +44,7 @@ test('Listing offer requires explicit published commercial plan, terms, and appr
  const issued=await f.issue();assert.equal(issued.record.listingOffer.valueCents,118800);assert.equal(issued.record.listingOffer.months,12);
  const msg=issued.offerDraft.caption;assert(msg.includes(issued.code));assert(msg.includes('R1,188'));assert(msg.includes('12 months'));assert(msg.includes(I.STORE.android));assert(msg.includes(I.STORE.ios));assert(!/R99|R29|teyza\.co\.za|sell on teyza/i.test(msg));
  assert(!JSON.stringify(issued.record).includes(issued.code));f.save(issued);
- const claimed=await f.claim(issued.code);assert.equal(claimed.patch.listingOfferClaim.status,'pending_verification');
+ const claimed=await f.claim(issued.code,{whatsappConsent:true});assert.equal(claimed.patch.listingOfferClaim.status,'pending_verification');assert.equal(claimed.patch.signupAt,now);assert.equal(claimed.patch.signupWhatsAppOptIn.granted,true);
  f.rows.set(claimed.ref.path,{...issued.record,...claimed.patch});
  const account={...f.account,nbcRegistrationInviteId:claimed.key},location={...f.location,ownerUid:seller};
  const args={db:f.db,tx:f.tx,account,location,uid:seller};
@@ -61,4 +61,16 @@ test('Listing term uses 12 calendar months, including leap day',()=>{
  const leap=Date.parse('2028-02-29T12:00:00+02:00');
  assert.equal(I.offerEnd(leap),Date.parse('2029-02-28T12:00:00+02:00'));
  assert.equal(I.offerEnd(Date.parse('2026-12-02T15:00:00+02:00')),Date.parse('2027-12-02T15:00:00+02:00'));
+});
+
+test('Listing claim and signup marketing permission are independent, and handoff requires live opt-in',async()=>{
+ const f=fixture(),policy={...I.OFFER,enabled:true,catalogPublished:true,termsPublished:true,artworkApproved:true,paidListingAvailable:true,termsVersion:'listing-v1',artworkId:'teyza-listing-offer-spaza.png'};
+ f.rows.set(I.CONTROL,{enabled:true,listingOffer:policy});const issued=await f.issue();f.save(issued);
+ const c=await f.claim(issued.code);assert.equal(c.patch.signupWhatsAppOptIn.granted,false);
+ f.p.phone='+27820000001';const args={db:f.db,tx:f.tx,auth:P.adapt({uid,teyzaNbcOnboarding:true},true),p:f.p,id,code:issued.code,sender:'+27820000002',at:now};
+ await assert.rejects(I.prepareOfferHandoff(args),e=>e.status===409);
+ f.p.permissions={whatsapp:{granted:true,recordedAt:now-10,recordedBy:uid}};
+ const h=await I.prepareOfferHandoff(args);assert.equal(h.draft.artworkId,policy.artworkId);assert.equal(h.handoff.optIn.recordedAt,now-10);assert(!JSON.stringify(h.handoff).includes(issued.code));
+ f.rows.set(issued.ref.path,{...issued.record,whatsappHandoff:h.handoff});await assert.rejects(f.issue(),e=>e.status===409);
+ assert.equal(I.tracking({...issued.record,...c.patch,whatsappHandoff:h.handoff}).consultantUid,uid);
 });
