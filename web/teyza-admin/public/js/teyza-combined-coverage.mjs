@@ -173,11 +173,12 @@ export function preferAdminListing(previous,next){
 }
 // UI-only allowance for deliberate requests, including failed attempts. This
 // does not replace Google project quotas or cap charges from other sessions.
-export function createContactReviewAllowance(initial=25){
- let used=0,limit=[10,25,50].includes(initial)?initial:25;
+const contactReviewLimits=Object.freeze([10,25,50,120,250,Infinity]);
+export function createContactReviewAllowance(initial=120){
+ let used=0,limit=contactReviewLimits.includes(initial)&&initial!==Infinity?initial:120;
  return {get used(){return used;},get limit(){return limit;},get remaining(){return limit-used;},
-  setLimit(value){if(![10,25,50].includes(value)||value<used)return false;limit=value;return true;},
-  reserve(){if(used>=limit)return false;used++;return true;}};
+  setLimit(value,confirmedUncapped=false){if(!contactReviewLimits.includes(value)||value<used||value===Infinity&&confirmedUncapped!==true)return false;limit=value;return true;},
+  reserve(){if(used>=limit||!Number.isSafeInteger(used+1))return false;used++;return true;}};
 }
 export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=true,compact=false,guided=false,initialTown='Durban',initialArea=null,initialProvince=null,allowedProvinces=null,areaApi,invitationDraft,benefitsPreview,onAddBusiness,onContactBusiness,resolveSavedPlaces}={}){
  let google=null,map=null,markers=[],registered=[],places=[],shown=false,active=false,searchCompleted=false,searchPending=false,epoch=0;
@@ -260,18 +261,18 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
  const reviewTitle=elt('h4','Contact review');
  const reviewStatus=elt('p','');reviewStatus.setAttribute('role','status');reviewStatus.className='footnote';
  const reviewLimit=elt('select');reviewLimit.setAttribute('aria-label','Contact review allowance');
- for(const value of [10,25,50]){const o=elt('option',value+' individual checks');o.value=String(value);reviewLimit.append(o);}
+ for(const value of contactReviewLimits){const o=elt('option',value===Infinity?'No local maximum — each check may be billed':value+' individual checks');o.value=String(value);reviewLimit.append(o);}
  reviewLimit.value=String(reviewAllowance.limit);
  const reviewNext=elt('button','Review next unchecked business');reviewNext.type='button';reviewNext.className='button quiet';
  const reviewControls=elt('div');reviewControls.className='acq-locality-filter';reviewControls.append(reviewLimit,reviewNext);
- reviewBar.append(reviewTitle,elt('p','Choose an allowance for this open window. Each contact check is a separate potentially billable request, including failed attempts. No automatic checks or messages. This is not a project-wide billing cap.','footnote'),reviewControls,reviewStatus);
+ reviewBar.append(reviewTitle,elt('p','120 individual checks are available by default. Increase the allowance or choose no local maximum if needed. Each deliberate contact check, including failed attempts, may be billed. Google and project quotas still apply. No automatic checks or messages. This is not a project-wide billing cap.','footnote'),reviewControls,reviewStatus);
  function syncReview(){
   const blocked=reviewBusy||reviewAllowance.remaining===0;
-  reviewStatus.textContent=reviewAllowance.used+' / '+reviewAllowance.limit+' contact requests attempted in this window'+(reviewBusy?' · Checking one business':reviewAllowance.remaining===0?' · Allowance reached':'');
+  reviewStatus.textContent=reviewAllowance.used+(reviewAllowance.limit===Infinity?' contact requests attempted in this window · No local maximum':' / '+reviewAllowance.limit+' contact requests attempted in this window')+(reviewBusy?' · Checking one business':reviewAllowance.remaining===0?' · Allowance reached':'');
   reviewNext.disabled=blocked||reviewUnchecked===0;
   for(const b of list.querySelectorAll('[data-contact-check]'))b.disabled=blocked||['loading','ready'].includes(b.dataset.contactState);
  }
- reviewLimit.onchange=()=>{reviewAllowance.setLimit(Number(reviewLimit.value));reviewLimit.value=String(reviewAllowance.limit);syncReview();};
+ reviewLimit.onchange=()=>{const selected=Number(reviewLimit.value);const approved=selected!==Infinity||window.confirm('Remove the local contact-check maximum for this open window? Each individual lookup may be billed. Google quotas and billing still apply. No automatic contact checks or sends will occur.');if(approved)reviewAllowance.setLimit(selected,selected===Infinity);reviewLimit.value=String(reviewAllowance.limit);syncReview();};
  reviewNext.onclick=()=>{
   if(reviewBusy||reviewAllowance.remaining===0||!reviewUnchecked)return;
   phoneFilter.value='unchecked';pageSize=pageLength;render();

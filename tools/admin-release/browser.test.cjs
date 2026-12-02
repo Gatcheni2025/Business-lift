@@ -857,6 +857,8 @@ async function main(){
    const fuel=wizard.locator('.acq-business-card').filter({hasText:'TotalEnergies Synthetic Service Station'});
    await fuel.getByText('Fuel station',{exact:true}).waitFor();
    await wizard.getByText('Include large chains',{exact:false}).click();
+   assert.equal(await wizard.getByLabel('Contact review allowance').inputValue(),'120');
+   assert.equal(await wizard.getByLabel('Contact review allowance').locator('option[value="Infinity"]').count(),1);
    await wizard.getByLabel('Contact review allowance').selectOption('10');
    await wizard.getByRole('button',{name:'Review next unchecked business',exact:true}).click();
    assert.equal(guidedContacts,0);
@@ -1312,28 +1314,39 @@ async function main(){
    await dialog.getByText(/Message copied\. Paste it in WhatsApp/).waitFor();
    assert.equal(await page.evaluate(()=>window.__reviewedText),draftText);assert.equal(prepares,3);
    const downloadEvent=page.waitForEvent('download');await dialog.getByRole('button',{name:'Copy message & download picture',exact:true}).click();const downloaded=await downloadEvent;assert.equal(downloaded.suggestedFilename(),'teyza-benefits-spaza-v1.png');assert.deepEqual(fs.readFileSync(await downloaded.path()),fs.readFileSync(path.join(root,'assets/admin-benefits/teyza-benefits-spaza-v1.png')));await dialog.getByText(/paste the reviewed text as its caption/).waitFor();assert.equal(prepares,4);assert.equal(events,0);
+   // Empty recipient chat + exact PNG download + reviewed caption, no send.
+   await f.context.route('https://wa.me/**',route=>route.fulfill({contentType:'text/html',body:'<html><title>Synthetic picture handoff</title></html>'}));
+   const pictureDownload=page.waitForEvent('download'),picturePopup=f.context.waitForEvent('page');
+   await dialog.getByRole('button',{name:'Send via WhatsApp — picture + caption',exact:true}).click();
+   const pictureFile=await pictureDownload,pictureChat=await picturePopup;
+   await pictureChat.waitForURL('https://wa.me/**');
+   assert.equal(pictureFile.suggestedFilename(),'teyza-benefits-spaza-v1.png');
+   assert.deepEqual(fs.readFileSync(await pictureFile.path()),fs.readFileSync(path.join(root,'assets/admin-benefits/teyza-benefits-spaza-v1.png')));
+   assert.equal(new URL(pictureChat.url()).pathname,'/27712345678');assert.equal(new URL(pictureChat.url()).search,'');
+   assert.equal(await page.evaluate(()=>window.__reviewedText),draftText);
+   await pictureChat.close();assert.equal(prepares,5);assert.equal(events,0);
    await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:undefined}));
    await art.getByRole('button',{name:'Copy benefits picture',exact:true}).click();
-   await art.getByText(/Image clipboard is unavailable/).waitFor();assert.equal(prepares,4);assert.equal(events,0);
+   await art.getByText(/Image clipboard is unavailable/).waitFor();assert.equal(prepares,5);assert.equal(events,0);
    // Intercept the popup before navigation. No real WhatsApp traffic or send.
    await f.context.route('https://web.whatsapp.com/send?*',route=>route.fulfill({contentType:'text/html',body:'<html><title>Synthetic WhatsApp</title></html>'}));
    const opened=f.context.waitForEvent('page');
    await dialog.getByRole('button',{name:'Open WhatsApp Web — prefilled message'}).click();
    const popup=await opened;await popup.waitForURL('https://web.whatsapp.com/send?*');
    const url=new URL(popup.url());assert.equal(url.searchParams.get('phone'),'27712345678');assert.equal(url.searchParams.get('text'),draftText);assert(url.href.includes('%20'));
-   await popup.close();assert.equal(prepares,5);assert.equal(events,0);
+   await popup.close();assert.equal(prepares,6);assert.equal(events,0);
    await f.context.route('https://wa.me/**',route=>route.fulfill({contentType:'text/html',body:'<html><title>Synthetic app handoff</title></html>'}));
    const appOpened=f.context.waitForEvent('page');
    await dialog.getByRole('button',{name:'Open WhatsApp app — prefilled message'}).click();
    const appPopup=await appOpened;await appPopup.waitForURL('https://wa.me/**');
    const appUrl=new URL(appPopup.url());assert.equal(appUrl.pathname,'/27712345678');assert.equal(appUrl.searchParams.get('text'),draftText);assert(appUrl.href.includes('%20'));
-   await appPopup.close();assert.equal(prepares,6);assert.equal(events,0);
+   await appPopup.close();assert.equal(prepares,7);assert.equal(events,0);
    await dialog.getByRole('button',{name:'Record chat opened only'}).click();
    await dialog.getByText(/Chat opened only — not sent/).waitFor();assert.equal(events,1);assert(!prospect.contactedAt);
    await prepare();await dialog.getByLabel('I verified the actual message was sent from the separate business number.').check();await dialog.getByRole('button',{name:'Record actual WhatsApp send'}).click();assert.equal(events,1);await dialog.getByLabel('I verified the approved Teyza benefits image and reviewed caption were sent together as one message.').check();await dialog.getByRole('button',{name:'Record actual WhatsApp send'}).click();
    await dialog.getByRole('heading',{name:'Record actual owner response',exact:true}).waitFor();
    await dialog.getByText(/Staff-confirmed send · delivery unverified/).waitFor({state:'attached'});
-   assert.equal(prepares,7);assert.equal(events,2);assert(!f.calls.some(c=>c.action==='ops_acquisition_send'));
+   assert.equal(prepares,8);assert.equal(events,2);assert(!f.calls.some(c=>c.action==='ops_acquisition_send'));
    assert.deepEqual(f.errors,[]);await f.context.close();
   });
   await check('National materialized summary opens a fresh live record, never authorizes a contact from cached evidence',async()=>{

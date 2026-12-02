@@ -201,3 +201,17 @@ test('Individual contact review allowance counts attempted calls and cannot rese
  assert.equal(review.remaining,15);assert(review.reserve());assert.equal(review.setLimit(10),false);
  assert.equal(review.limit,25);assert.equal(review.used,11);
 });
+
+test('Contact review has 120 default and no 50 ceiling; uncapped mode is explicit and keeps attempted count',async()=>{
+ const {createContactReviewAllowance}=await import('./public/js/teyza-combined-coverage.mjs');
+ const r=createContactReviewAllowance();assert.equal(r.limit,120);
+ for(let i=0;i<120;i++)assert(r.reserve());
+ assert.equal(r.used,120);assert.equal(r.reserve(),false);
+ assert(r.setLimit(250));assert.equal(r.used,120);
+ assert.equal(r.setLimit(Infinity),false);
+ assert(r.setLimit(Infinity,true));for(let i=0;i<300;i++)assert(r.reserve());
+ assert.equal(r.used,420);assert.equal(r.remaining,Infinity);
+ assert.equal(r.setLimit(250),false);assert.equal(r.setLimit(NaN),false);
+ assert.equal(r.limit,Infinity);
+ assert.equal(createContactReviewAllowance(Infinity).limit,120);
+});

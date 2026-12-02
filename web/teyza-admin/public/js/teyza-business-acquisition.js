@@ -1001,7 +1001,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
    if(!matches.length)lookupResults.append(el('p','No saved businesses match yet. Select Search Google Places above to discover businesses in your chosen area.','acq-empty'));
   }
   areaInput.oninput=()=>{lookupSelection=null;lookupQuery=areaInput.value;showContacts();};
-  void import('/js/teyza-combined-coverage.mjs?v=20261127-idle-area').then(({attachAreaAutocomplete})=>{
+  void import('/js/teyza-combined-coverage.mjs?v=20261202-picture-handoff').then(({attachAreaAutocomplete})=>{
    if(!active||root.querySelector('[data-acquisition]')!==workspace)return;
    attachAreaAutocomplete(areaInput,{api,initialArea:lookupSelection,onEdit:()=>{lookupSelection=null;lookupQuery=areaInput.value;showContacts();},onSelect:area=>{lookupSelection=area;lookupQuery=area.area;showContacts();}});
   }).catch(()=>{});
@@ -1026,7 +1026,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
   async function openDiscovery(guided=false){
    stopDiscovery();bindDiscovery();const stamp=++discoveryEpoch;open('discover');discoveryHost.replaceChildren(el('p','Loading the configured Google Maps explorer…','footnote'));
    try{
-    const {createCombinedCoverage,resolvePilotArea}=await import('/js/teyza-combined-coverage.mjs?v=20261201-nbc-onboarding');
+    const {createCombinedCoverage,resolvePilotArea}=await import('/js/teyza-combined-coverage.mjs?v=20261202-picture-handoff');
     if(!active||stamp!==discoveryEpoch||modal!=='discover'||!dialog.open)return;
     const typed=oneLine(lookupQuery).slice(0,100);
     liveDiscovery=createCombinedCoverage({guided,autoSearch:!guided&&Boolean(lookupSelection||resolvePilotArea(typed)),compact:true,initialTown:typed||(guided||nbcScope?'':'Durban'),initialArea:lookupSelection,allowedProvinces:nbcScope?.provinces,initialProvince:nbcScope?.primary,areaApi:api,invitationDraft:whatsappInvitationDraft,benefitsPreview:p=>publicBenefitsPreview(benefitsPictureFor(suggestedSavedCategory(p))),
@@ -1225,8 +1225,16 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
        const picture=reviewedBenefitsPicture(p,purpose),copyStatus=el('p','','footnote');copyStatus.setAttribute('role','status');
        if(preArtwork)preArtwork.hidden=true;
        let copyingMessage=false;
-       async function copyReviewed(download=false){
-        if(copyingMessage||!box.isConnected)return;copyingMessage=true;copyMessage.disabled=true;if(copyAndDownload)copyAndDownload.disabled=true;let checked=false;
+       // A picture introduction needs an empty chat, not a second text message.
+       async function copyReviewed(download=false,openChat=false){
+        let chat=null;
+        if(openChat){
+         if(copyingMessage||!box.isConnected)return;
+         chat=window.open('about:blank','_blank');
+         if(!chat){copyStatus.textContent='Allow popups before opening the reviewed chat. No message sent.';return;}
+         chat.opener=null;
+        }
+        if(copyingMessage||!box.isConnected)return;copyingMessage=true;copyMessage.disabled=true;if(copyAndDownload)copyAndDownload.disabled=true;if(openPictureChat)openPictureChat.disabled=true;let checked=false;
         const approvedText=async()=>{await revalidate();checked=true;return new Blob([draft.text],{type:'text/plain'});};
         try{
          if(window.isSecureContext&&navigator.clipboard?.write&&typeof ClipboardItem==='function'){
@@ -1244,14 +1252,39 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
            link.download=picture.href.split('/').at(-1);result.append(link);link.click();link.remove();
            copyStatus.textContent+=' Attach the downloaded PNG in WhatsApp and paste the reviewed text as its caption.';
           }
-          copyMessage.disabled=false;if(copyAndDownload)copyAndDownload.disabled=false;
+          if(chat&&checked&&picture&&!chat.closed){
+           chat.location.replace(base);
+           copyStatus.textContent+=' WhatsApp opened for the reviewed recipient. Attach the picture and paste the caption before pressing Send.';
+          }
+          copyMessage.disabled=false;if(copyAndDownload)copyAndDownload.disabled=false;if(openPictureChat)openPictureChat.disabled=false;
          }
+         if(chat&&(!checked||!box.isConnected||!picture))try{chat.close();}catch{}
          copyingMessage=false;
         }
        }
        const copyMessage=button('Copy reviewed message',()=>copyReviewed());
        const copyAndDownload=picture?button('Copy message & download picture',()=>copyReviewed(true)):null;
-       result.replaceChildren(el('p','From '+draft.sender+' · To '+draft.recipient,'footnote'),el('p',purpose==='introduction'?'Send one image with its caption: choose Copy message & download picture, open WhatsApp, attach the approved PNG and paste the reviewed text into its caption. Do not also send the prefilled text as a separate message. Check the sent image and caption before recording the send.':'Open the prefilled link and paste the reviewed text if WhatsApp drops it. Return to the same results without starting a new search.','footnote'),preview,copyMessage,...(copyAndDownload?[copyAndDownload]:[]),copyStatus,launch,launchApp,...(picture?[renderBenefitsPicture(picture,revalidate,message)]:[]),el('p','The message is included in the WhatsApp launch link. Sign into the separate Teyza Business account, confirm the recipient and check the text input before pressing Send. If WhatsApp opens an empty composer, use Copy reviewed message and paste it manually. Opening a chat is not a sent message.','footnote'),opened,log);
+       const openPictureChat=picture?button('Send via WhatsApp — picture + caption',()=>copyReviewed(true,true)):null;
+       // Native sharing cannot choose an account or recipient or prove a send.
+       const shareStatus=el('p','','footnote');shareStatus.setAttribute('role','status');
+       let sharing=false;
+       const nativeShare=picture&&typeof navigator.share==='function'&&typeof navigator.canShare==='function'&&typeof File==='function'?button('Share picture and caption (device share)',async()=>{
+        if(sharing||!box.isConnected)return;
+        sharing=true;nativeShare.disabled=true;
+        shareStatus.textContent='Checking the reviewed recipient and preparing the picture…';
+        try{
+         const blob=await approvedBenefitsBlob(picture,revalidate);
+         if(!box.isConnected)return;
+         const files=[new File([blob],draft.artworkId,{type:'image/png'})],payload={files,text:draft.text};
+         if(!navigator.canShare(payload)){shareStatus.textContent='This device cannot share the picture and caption together. Use Send via WhatsApp — picture + caption.';return;}
+         await navigator.share(payload);
+         if(box.isConnected)shareStatus.textContent='Device sharing opened, not verified sent. Choose the correct company WhatsApp account and recipient '+draft.recipient+'. Check the image caption; if missing, copy the reviewed message.';
+        }catch(e){
+         if(box.isConnected)shareStatus.textContent=e?.name==='AbortError'?'Sharing cancelled. No send recorded.':'Device sharing unavailable or permission changed. Use the reviewed WhatsApp picture workflow instead.';
+        }finally{sharing=false;if(box.isConnected)nativeShare.disabled=false;}
+       }):null;
+       if(openPictureChat)openPictureChat.classList.add('acq-send-wa');
+       result.replaceChildren(el('p','From '+draft.sender+' · To '+draft.recipient,'footnote'),el('p',purpose==='introduction'?'Send one image with its caption: use Send via WhatsApp — picture + caption to copy the reviewed text, download the approved PNG and open the correct empty chat. Attach the PNG and paste the text in the image caption. Where device sharing is available, you can also share both together. Verify the account, recipient, image and caption before pressing Send. Do not send the prefilled text separately.':'Open the prefilled link and paste the reviewed text if WhatsApp drops it. Return to the same results without starting a new search.','footnote'),preview,...(openPictureChat?[openPictureChat]:[]),...(nativeShare?[nativeShare,shareStatus]:[]),copyMessage,...(copyAndDownload?[copyAndDownload]:[]),copyStatus,launch,launchApp,...(picture?[renderBenefitsPicture(picture,revalidate,message)]:[]),el('p','The older prefilled text links do not attach a picture. Use the picture route for an image introduction. Sign into the authorised company account, confirm the recipient, and review the actual image caption before sending. Opening or sharing a chat is not a sent message.','footnote'),opened,log);
       }catch(e){if(box.isConnected){result.textContent=e.message||'Manual draft unavailable.';onError(e);}}finally{if(box.isConnected)btn.disabled=false;}
      })();});box.append(form,result);
     }else box.append(el('p','No manual introduction or verified email reminder is due. Obtain permission or review history and Zoho status.','footnote'));
