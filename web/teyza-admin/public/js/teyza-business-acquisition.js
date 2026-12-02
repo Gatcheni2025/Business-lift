@@ -385,14 +385,27 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
   if(dialog)discoveryScroll=dialog.scrollTop;
  }
  function stopDiscovery(){discoveryEpoch++;discoveryScroll=0;discoveryBridge=null;if(liveDiscovery){liveDiscovery.clear();liveDiscovery=null;}}
- function clear(){stopDiscovery();serial++;active=false;manualSender='';nbcScope=null;nbcTeam=null;nbcPilotAvailable=false;nbcReport=null;nbcWork=null;nbcThread=null;nbcWorkError='';waInbox=null;waThread=null;waLink=null;waIntroPreview=null;waError='';resetCommand('idle',true);commandPaint=null;records=[];next=null;selected=null;detail=null;query='';city='all';businessTypeFilter='all';statusFilter='all';busy=false;registered=[];registeredNext=null;registeredLoaded=false;modal=null;communications={};lookupQuery='';lookupChannel='contactable';lookupReady=false;lookupSelection=null;focusMessage=null;newArea='';}
- async function refresh(){stopDiscovery();resetCommand('idle',true);commandPaint=null;focusMessage=null;active=true;const stamp=++serial;const r=await api('ops_acquisition_list');if(!active||stamp!==serial)return;if(r.schema!==1||!Array.isArray(r.prospects))throw Error('Deploy the matching Business Acquisition backend first.');records=r.prospects;next=r.next||null;communications=r.communications||{};nbcScope=r.scope||null;nbcTeam=null;nbcPilotAvailable=false;nbcReport=null;nbcWork=null;nbcThread=null;nbcWorkError='';waInbox=null;waThread=null;waLink=null;waIntroPreview=null;waError='';resetCommand('idle',true);selected=null;detail=null;modal=null;
+ let nbcDirectoryError='',nbcSelectedUid=null,nbcEditor='access',nbcSearch='',nbcProvince='all',nbcStatus='all';
+ function clear(){nbcDirectoryError='';nbcSelectedUid=null;nbcEditor='access';nbcSearch='';nbcProvince='all';nbcStatus='all';stopDiscovery();serial++;active=false;manualSender='';nbcScope=null;nbcTeam=null;nbcPilotAvailable=false;nbcReport=null;nbcWork=null;nbcThread=null;nbcWorkError='';waInbox=null;waThread=null;waLink=null;waIntroPreview=null;waError='';resetCommand('idle',true);commandPaint=null;records=[];next=null;selected=null;detail=null;query='';city='all';businessTypeFilter='all';statusFilter='all';busy=false;registered=[];registeredNext=null;registeredLoaded=false;modal=null;communications={};lookupQuery='';lookupChannel='contactable';lookupReady=false;lookupSelection=null;focusMessage=null;newArea='';}
+ async function refresh(){stopDiscovery();resetCommand('idle',true);commandPaint=null;focusMessage=null;active=true;const stamp=++serial;const r=await api('ops_acquisition_list');if(!active||stamp!==serial)return;if(r.schema!==1||!Array.isArray(r.prospects))throw Error('Deploy the matching Business Acquisition backend first.');records=r.prospects;next=r.next||null;communications=r.communications||{};nbcScope=r.scope||null;nbcTeam=null;nbcDirectoryError='';nbcSelectedUid=null;nbcEditor='access';nbcPilotAvailable=false;nbcReport=null;nbcWork=null;nbcThread=null;nbcWorkError='';waInbox=null;waThread=null;waLink=null;waIntroPreview=null;waError='';resetCommand('idle',true);selected=null;detail=null;modal=null;
   if(nbcScope||canOpenSupport()){
    await Promise.all([
     loadNbcWork(stamp,false).catch(e=>{if(active&&serial===stamp)nbcWorkError=e.message||'Work queue could not load.';}),
-    loadWaInbox(stamp).catch(e=>{if(active&&serial===stamp)waError=e.message||'WhatsApp inbox could not load.';})
+    loadWaInbox(stamp).catch(e=>{if(active&&serial===stamp)waError=e.message||'WhatsApp inbox could not load.';}),
+    ...(canOpenSupport()?[loadNbcTeam(stamp).catch(e=>{if(active&&serial===stamp)nbcDirectoryError=e.message||'Consultant directory could not load.';})]:[])
    ]);
   }
+ }
+ async function loadNbcTeam(stamp){
+  if(!canOpenSupport())return;
+  try{
+   const r=await api('ops_acquisition_nbc_team',{});if(!active||serial!==stamp)return;
+   if(!Array.isArray(r.consultants)||r.consultants.some(p=>!p||typeof p.uid!=='string'||!Array.isArray(p.provinces)))throw Error('Consultant directory response unavailable.');
+   nbcTeam=r.consultants;nbcPilotAvailable=r.operationalAvailable===true;nbcDirectoryError='';
+  }catch(e){if(active&&serial===stamp){nbcDirectoryError=e.message||'Consultant directory could not load.';throw e;}}
+ }
+ async function reloadAfterSave(stamp){
+  try{await loadNbcTeam(stamp);return true;}catch(e){if(e.stale)throw e;message('Change submitted, but directory refresh failed. Close and refresh before retrying.','warning');return false;}
  }
  async function loadWaInbox(stamp){
   const r=await api('ops_acquisition_nbc_wa_list',{});
@@ -567,7 +580,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
   function mount(){
    if(!modal||!panels[modal])return;
    if(modal==='discover'&&liveDiscovery)discoveryHost.replaceChildren(liveDiscovery.panel);
-   modalContent.replaceChildren(panels[modal]);modalTitle.textContent=({lookup:'Find & Add Businesses',discover:'Find & Add Businesses · live search',add:'Add Business',assets:'Marketing & onboarding',directory:'Registered businesses',work:"Today's work",business:'Business record'})[modal]||'Business acquisition';err.hidden=true;
+   modalContent.replaceChildren(panels[modal]);modalTitle.textContent=({lookup:'Find & Add Businesses',discover:'Find & Add Businesses · live search',add:'Add Business',assets:'Marketing & onboarding',directory:'Registered businesses',work:"Today's work",business:'Business record',consultant:'Consultant management',priority:'Priority work',inbox:'NBC WhatsApp inbox',performance:'Daily performance'})[modal]||'Business acquisition';err.hidden=true;
    if(!dialog.open)dialog.showModal();
    if(modal==='discover'&&liveDiscovery){const top=discoveryScroll;dialog.scrollTop=top;requestAnimationFrame(()=>{if(modal==='discover'&&dialog.isConnected&&dialog.open)dialog.scrollTop=top;});}
    else dialog.scrollTop=0;
@@ -580,19 +593,25 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
   const work=button("Today's work",()=>open('work'));work.classList.add('acq-work-button');
   actionBar.append(add,work,button('Saved contacts',()=>open('lookup')),button('Registered businesses',()=>document.querySelector('[data-admin-view="sellers"]')?.click()));intro.append(actionBar);
   panels.work=card("Today's work",'National priorities · '+new Date().toLocaleDateString('en-ZA',{timeZone:'Africa/Johannesburg'}));
-  workspace.append(intro,nbcWorkPanel(root),whatsappInboxPanel(root),consultantPanel(root),nationalPanel(contactActions,panels.work,()=>{if(modal==='work')close.click();}));
+  if(canOpenSupport()){
+   panels.priority=nbcWorkPanel(root);panels.inbox=whatsappInboxPanel(root);panels.performance=performancePanel(root);
+   if(modal==='consultant')panels.consultant=consultantEditor(root);
+   const nav=el('nav',undefined,'nbc-workspace-nav');nav.setAttribute('aria-label','Business acquisition management');
+   nav.append(button('Consultant directory',()=>workspace.querySelector('[data-nbc-directory]')?.scrollIntoView({block:'start'})),button('Priority work',()=>open('priority')),button('WhatsApp inbox',()=>open('inbox')),button('Daily performance',()=>open('performance')));
+   workspace.append(intro,nav,consultantPanel(root),nationalPanel(contactActions,panels.work,()=>{if(modal==='work')close.click();}));
+  }else workspace.append(intro,nbcWorkPanel(root),whatsappInboxPanel(root),performancePanel(root),nationalPanel(contactActions,panels.work,()=>{if(modal==='work')close.click();}));
   function whatsappInboxPanel(root){
-   const panel=card(canOpenSupport()?'National NBC WhatsApp inbox':'My WhatsApp inbox','Official Teyza number +27 79 826 1972 · private pilot inbox · approved introductions and plain-text service replies.');
+   const panel=card(canOpenSupport()?'National NBC WhatsApp inbox':'My WhatsApp inbox','Official Teyza number +27 79 826 1972 · private NBC inbox · approved introductions and plain-text service replies.');
    if(!nbcScope&&!canOpenSupport())return panel;
    const refresh=button('Refresh WhatsApp inbox',()=>perform(root,refresh,async stamp=>{
     const id=waThread?.id;waThread=null;await loadWaInbox(stamp);
     if(id&&waInbox?.items.some(v=>v.id===id))await readWaThread(id,stamp);
    }));panel.append(refresh);
    if(waError)panel.append(el('p',waError,'notice warning'));
-   if(!waInbox?.enabled){panel.append(el('p','Inbox pilot disabled or not allocated to your account. Existing seller support continues separately.','footnote'));return panel;}
+   if(!waInbox?.enabled){panel.append(el('p','Central inbox disabled or not allocated to your account. Existing seller support continues separately.','footnote'));return panel;}
    panel.append(el('p',waInbox.introductionEnabled?'Central image introduction pilot enabled for allocated businesses.':'Central marketing introductions disabled; approved customer-initiated handoffs remain separate.','footnote'));
    if(canOpenSupport()&&waInbox.introductionBudget){const b=waInbox.introductionBudget,fmt=cents=>'R'+(cents/100).toFixed(2);panel.append(el('p','Introduction reservations · '+b.date+' · '+b.reservedCount+' / '+b.dailyLimit),el('p','Estimated reserved budget: '+fmt(b.reservedEstimatedCents)+' / '+fmt(b.dailyBudgetCents)+' · Remaining: '+fmt(b.remainingEstimatedCents),'footnote'),el('p','Reservations include cancelled or uncertain attempts and are not actual Meta billing.','footnote'));}
-   panel.append(el('p',waInbox.items.length+' pilot conversations · '+waInbox.items.filter(v=>v.status==='open').length+' open · '+waInbox.items.filter(v=>v.status==='waiting_for_owner').length+' waiting for owner','footnote'));
+   panel.append(el('p',waInbox.items.length+' conversations · '+waInbox.items.filter(v=>v.status==='open').length+' open · '+waInbox.items.filter(v=>v.status==='waiting_for_owner').length+' waiting for owner','footnote'));
    for(const item of waInbox.items){
     const row=el('section',undefined,'field-area-row');
     row.append(el('strong',item.title),el('p',(item.province||'Province review')+' · '+title(item.status)+' · '+item.unread+' unresponded messages'),el('small',item.assignedTo?'Assigned NBC: '+item.assignedTo:'Requires allocation'));
@@ -670,37 +689,109 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
     submit(resolve,'Resolve enquiry',(d,b)=>perform(root,b,async stamp=>{await api('ops_acquisition_nbc_resolve',{ticketId:t.id,revision:t.revision,note:d.note,confirmed:d.confirmed==='on'});nbcThread=null;await loadNbcWork(stamp);}));thread.append(resolve);panel.append(thread);
    }return panel;
   }
+  function consultantStatus(p){
+   if(p.operational===true&&p.active&&p.verified)return ['operational','Operational'];
+   if(!p.active)return ['inactive','Inactive allocation / account'];
+   if(!p.verified)return ['verification','Email verification pending'];
+   if(!p.onboardingAccount)return ['legacy','Legacy access — review'];
+   if(p.pilotApproved===true)return ['inactive','Approval recorded; access inactive'];
+   return nbcPilotAvailable?['ready','Ready for approval']:['pending','Awaiting approval system'];
+  }
   function consultantPanel(root){
-   const panel=card(canOpenSupport()?'NBC management':'My daily performance','SAST reporting dates · new ledger only. Staff-confirmed sends and provider acceptance are not independent delivery receipts.');
-   if(nbcScope)panel.append(el('p','Allocated provinces: '+nbcScope.provinces.join(', ')),el('p',nbcScope.manualSender?'Company WhatsApp: '+nbcScope.manualSender+(nbcScope.manualSenderEnabled?' · Authorised for pilot':' · Pilot disabled'):'No authorised company WhatsApp number. Ask full Admin to allocate one.','footnote'));
-   if(canOpenSupport()){
-    const load=button('Load consultant directory',()=>perform(root,load,async stamp=>{const r=await api('ops_acquisition_nbc_team',{});if(serial===stamp){nbcTeam=r.consultants;nbcPilotAvailable=r.operationalAvailable===true;}}));panel.append(load);
-    const form=el('form',undefined,'ops-form'),uid=input(form,'Existing restricted consultant UID','consultantUid','text',true,128);
-    const province=choice(form,'Primary province','primary',provinces);
-    const extra=el('fieldset');extra.append(el('legend','Additional provinces (optional)'));
-    const boxes=provinces.map(p=>{const label=el('label'),box=el('input');box.type='checkbox';box.value=p;label.append(box,el('span',p));extra.append(label);return box;});form.append(extra);
-    const activeCheck=check(form,'Activate allocation','active');activeCheck.required=false;activeCheck.checked=true;
+   const panel=card('NBC management','National consultant directory · manage access, provinces and company WhatsApp in one place.');panel.dataset.nbcDirectory='true';
+   const toolbar=el('div',undefined,'nbc-toolbar');
+   const refreshTeam=button('Refresh consultants',()=>perform(root,refreshTeam,async stamp=>{try{await loadNbcTeam(stamp);}catch(e){if(e.stale)throw e;}}));
+   toolbar.append(refreshTeam,button('Register a consultant',()=>document.querySelector('[data-admin-view="users"]')?.click()));panel.append(toolbar);
+   if(nbcDirectoryError)panel.append(el('p','Directory refresh failed: '+nbcDirectoryError+(nbcTeam?' · Showing previously loaded data.':''),'notice warning'));
+   if(!nbcTeam){panel.append(el('p',nbcDirectoryError?'Use Refresh consultants to try again.':'Consultant directory loading…','footnote'));return panel;}
+   const rows=nbcTeam.slice().sort((a,b)=>String(a.displayName||a.uid).localeCompare(String(b.displayName||b.uid))),counts=el('div',undefined,'nbc-stats');
+   for(const [label,num] of [['Consultants',rows.length],['Operational',rows.filter(p=>consultantStatus(p)[0]==='operational').length],['Ready for approval',rows.filter(p=>consultantStatus(p)[0]==='ready').length],['Needs attention',rows.filter(p=>!['operational','ready'].includes(consultantStatus(p)[0])).length]]){
+    const stat=el('div',undefined,'nbc-stat');stat.append(el('small',label),el('strong',num));counts.append(stat);
+   }panel.append(counts);
+   if(!nbcPilotAvailable)panel.append(el('p','Permanent operational approval is not currently enabled. Registration and allocation are separate.','notice warning'));
+   const filters=el('div',undefined,'nbc-filters'),search=input(filters,'Search consultants','consultantSearch','search',false,128);search.value=nbcSearch;search.placeholder='Name or UID';
+   const province=choice(filters,'Consultant province','consultantProvince',['all',...provinces]);province.options[0].textContent='All provinces';province.value=nbcProvince;
+   const status=choice(filters,'Consultant status','consultantStatus',['all','operational','ready','verification','inactive','legacy','pending']);
+   for(const [i,t] of ['All statuses','Operational','Ready for approval','Email verification pending','Inactive','Legacy access','Awaiting approval system'].entries())status.options[i].textContent=t;status.value=nbcStatus;panel.append(filters);
+   const count=el('p','', 'footnote');count.setAttribute('role','status');
+   const wrap=el('div',undefined,'table-wrap nbc-table-wrap'),table=el('table',undefined,'nbc-table'),thead=el('thead'),tr=el('tr'),tbody=el('tbody');
+   for(const name of ['Consultant','Province allocation','Operational status','Company WhatsApp','Actions']){const th=el('th',name);th.scope='col';tr.append(th);}thead.append(tr);table.append(thead,tbody);wrap.append(table);panel.append(count,wrap);
+   function paint(){
+    nbcSearch=search.value;nbcProvince=province.value;nbcStatus=status.value;
+    const q=nbcSearch.trim().toLowerCase(),filtered=rows.filter(p=>[p.displayName,p.uid].join(' ').toLowerCase().includes(q)&&(nbcProvince==='all'||p.provinces.includes(nbcProvince))&&(nbcStatus==='all'||consultantStatus(p)[0]===nbcStatus));
+    count.textContent=filtered.length+' of '+rows.length+' consultants · includes unapproved registrations';tbody.replaceChildren();
+    for(const p of filtered){
+     const tr=el('tr');tr.dataset.consultantUid=p.uid;
+     const identity=el('td'),location=el('td'),access=el('td'),sender=el('td'),actions=el('td'),[tone,state]=consultantStatus(p);
+     identity.append(el('strong',p.displayName||p.uid),el('small',p.verified?'Email verified':'Email not verified','nbc-secondary'));
+     location.append(el('strong',p.provinces[0]||'Not allocated'));if(p.provinces.length>1)location.append(el('small','Also: '+p.provinces.slice(1).join(', '),'nbc-secondary'));
+     const tag=el('span',state,'nbc-status');tag.dataset.tone=tone;access.append(tag);
+     sender.append(el('span',p.manualSender||'Not allocated'),el('small',p.manualSender?(p.manualSenderEnabled?'Authorised for work':p.manualSenderActive?'Authorised; sending disabled':'Reserved / inactive'):'','nbc-secondary'));
+     const manage=button('Manage consultant',()=>{nbcSelectedUid=p.uid;nbcEditor='access';modal='consultant';render(root);});manage.setAttribute('aria-label','Manage consultant '+(p.displayName||p.uid));manage.disabled=!!nbcDirectoryError;
+     actions.append(manage);tr.append(identity,location,access,sender,actions);tbody.append(tr);
+    }
+    if(!filtered.length){const row=el('tr'),td=el('td',rows.length?'No consultants match these filters.':'No allocated consultants found. Register a consultant in Users & access.');td.colSpan=5;row.append(td);tbody.append(row);}
+   }
+   search.oninput=paint;province.onchange=paint;status.onchange=paint;paint();
+   const advanced=el('details',undefined,'nbc-advanced');advanced.append(el('summary','Advanced: allocate an existing restricted account by UID'),el('p','Use only for a restricted account missing from the allocation directory. Existing NBC registrations normally appear automatically.','footnote'));
+   const advance=button('Open UID allocation',()=>{nbcSelectedUid=null;nbcEditor='allocation';modal='consultant';render(root);});advance.disabled=!!nbcDirectoryError;advanced.append(advance);panel.append(advanced);return panel;
+  }
+  function consultantEditor(root){
+   const p=nbcTeam?.find(v=>v.uid===nbcSelectedUid);
+   const panel=card(p?(p.displayName||p.uid):'Allocate existing restricted account',p?'Manage this consultant only. All changes require explicit confirmation.':'Enter an existing restricted consultant UID and confirm province allocation.');panel.classList.add('nbc-editor');
+   if(nbcDirectoryError||nbcSelectedUid&&!p){panel.append(el('p','Directory data unavailable or consultant missing. Close and refresh before taking further action.','notice warning'));return panel;}
+   if(p){
+    const [tone,state]=consultantStatus(p),badge=el('span',state,'nbc-status');badge.dataset.tone=tone;
+    const summary=el('div',undefined,'nbc-editor-summary');summary.append(badge,el('p',p.provinces.join(' · ')+(p.verified?' · Email verified':' · Email verification pending')),el('small','Account UID: '+p.uid,'footnote'));panel.append(summary);
+    const tabs=el('nav',undefined,'nbc-editor-tabs');tabs.setAttribute('aria-label','Consultant settings');
+    for(const [key,label] of [['access','Operational access'],['allocation','Province allocation'],['sender','Company WhatsApp']]){
+     const tab=button(label,()=>{nbcEditor=key;render(root);});tab.setAttribute('aria-pressed',String(nbcEditor===key));tabs.append(tab);
+    }panel.append(tabs);
+   }
+   if(nbcEditor==='access'&&p){
+    if(!p.onboardingAccount){panel.append(el('p','This legacy role requires independent review; permanent approval is available only for registered NBC accounts.','notice warning'));return panel;}
+    const approved=p.pilotApproved===true,decision=el('form',undefined,'ops-form nbc-compact-form');
+    panel.append(el('h4',approved?'Operational approval recorded':'Approve operational access'));
+    const reason=input(decision,approved?'Reason to revoke operational access':'Operational approval reason','note','textarea',true,300);
+    check(decision,approved?'Confirm revocation of operational access':'Confirm verified consultant and allocated provinces','confirmed');
+    submit(decision,approved?'Revoke operational access':'Approve operational access',(d,b)=>perform(root,b,async stamp=>{
+     await api('ops_acquisition_nbc_operational_approval',{consultantUid:p.uid,enabled:!approved,confirmed:d.confirmed==='on',note:reason.value});
+     if(await reloadAfterSave(stamp)&&serial===stamp)message(approved?'Operational access revoked.':'Operational access approved. Consultant can refresh their workspace.','success');
+    }));
+    if(!approved&&(!nbcPilotAvailable||!p.active||!p.verified)){for(const field of decision.elements)field.disabled=true;decision.append(el('p','Approval requires permanent enablement, verified email and active provincial allocation.','notice warning'));}
+    panel.append(decision);return panel;
+   }
+   if(nbcEditor==='allocation'||!p){
+    const form=el('form',undefined,'ops-form nbc-compact-form');
+    const uid=input(form,'Existing restricted consultant UID','consultantUid','text',true,128);if(p){uid.value=p.uid;uid.readOnly=true;uid.closest('label').hidden=true;}
+    const province=choice(form,'Primary province','primary',['',...provinces]);province.options[0].textContent='Choose primary province';province.required=true;province.value=p?.provinces[0]||'';
+    const extra=el('fieldset',undefined,'nbc-province-options');extra.append(el('legend','Additional provinces (optional)'));
+    const boxes=provinces.map(name=>{const label=el('label'),box=el('input');box.type='checkbox';box.value=name;box.checked=p?.provinces.slice(1).includes(name)||false;label.append(box,el('span',name));extra.append(label);return box;});form.append(extra);
+    function syncPrimary(){for(const box of boxes){box.disabled=box.value===province.value;if(box.disabled)box.checked=false;}}province.onchange=syncPrimary;syncPrimary();
+    const activeCheck=check(form,'Activate allocation','active');activeCheck.required=false;activeCheck.checked=p?p.active:true;
     check(form,'Confirm allocation; changing provinces may remove access to existing businesses.','confirmed');
     submit(form,'Save consultant allocation',(d,b)=>perform(root,b,async stamp=>{
-     await api('ops_acquisition_nbc_configure',{consultantUid:uid.value,provinces:[...new Set([province.value,...boxes.filter(c=>c.checked).map(c=>c.value)])],active:activeCheck.checked,confirmed:d.confirmed==='on'});
-     const r=await api('ops_acquisition_nbc_team',{});if(serial===stamp){nbcTeam=r.consultants;nbcPilotAvailable=r.operationalAvailable===true;message('Consultant allocation saved.','success');}
-    }));panel.append(form);
-    const senderForm=el('form',undefined,'ops-form'),senderUid=input(senderForm,'Consultant UID for company sender','consultantUid','text',true,128),senderPhone=input(senderForm,'Authorised company WhatsApp number','sender','tel',true,40),senderNote=input(senderForm,'Company account ownership verification','note','textarea',true,300);
-    const senderActive=check(senderForm,'Authorise this consultant’s company sender','active');senderActive.required=false;senderActive.checked=true;
-    const shareCheck=check(senderForm,'Allow controlled sharing of this company number on authorised linked devices.','shareConfirmed');shareCheck.required=false;
-    check(senderForm,'I verified company ownership, linked-device access and the consultant allocation.','confirmed');
-    submit(senderForm,'Save authorised WhatsApp sender',(d,b)=>perform(root,b,async stamp=>{
-     const saved=await api('ops_acquisition_nbc_sender',{consultantUid:d.consultantUid,sender:d.sender,note:d.note,active:senderActive.checked,shareConfirmed:d.shareConfirmed==='on',confirmed:d.confirmed==='on'});
-     const result=await api('ops_acquisition_nbc_team',{});if(serial===stamp){nbcTeam=result.consultants;nbcPilotAvailable=result.operationalAvailable===true;message(saved.pilotEnabled?'Company sender allocation saved.':'Company sender allocation saved; sending remains disabled until authorised.','success');}
-    }));panel.append(el('h4','Authorised company WhatsApp accounts'),el('p','Assign verified, company-controlled numbers only. The official Meta number is reserved. A company number may be explicitly shared by authorised consultants. Linked devices share conversation history; employee attribution is staff-confirmed, not a device receipt. Sending remains disabled until separately authorised.','footnote'),senderForm);
-    for(const p of nbcTeam||[]){
-     const row=el('div',undefined,'field-area-row');row.append(el('strong',p.displayName),el('p',p.provinces.join(' · ')+' · '+(p.active?'Active':'Inactive')+(p.verified?'':' · Email verification pending')),el('small',p.uid),button('Edit allocation',()=>{
-      uid.value=p.uid;province.value=p.provinces[0];for(const c of boxes)c.checked=p.provinces.slice(1).includes(c.value);activeCheck.checked=p.active;form.scrollIntoView({block:'nearest'});
-     }),el('p',p.manualSender?'Company WhatsApp: '+p.manualSender+(p.manualSenderEnabled?' · Authorised for pilot':p.manualSenderActive?' · Pilot disabled':' · Inactive')+(p.manualSenderShared?' · Shared company account':''):'Company WhatsApp: not allocated','footnote'),button('Allocate company sender',()=>{senderUid.value=p.uid;senderPhone.value=p.manualSender||'';senderPhone.readOnly=!!p.manualSender;senderActive.checked=p.manualSenderActive!==false;shareCheck.checked=p.manualSenderShared===true;senderNote.value='';senderForm.scrollIntoView({block:'nearest'});}));
-     if(p.onboardingAccount){row.append(el('p',p.operational?'Operational access approved':'Onboarding only · operational access not enabled','footnote'));const decision=el('form',undefined,'ops-form');const approved=p.pilotApproved===true;const reason=input(decision,approved?'Reason to revoke operational access':'Operational approval reason','note','textarea',true,300);check(decision,approved?'Confirm revocation of operational access':'Confirm verified consultant and allocated provinces','confirmed');submit(decision,approved?'Revoke operational access':'Approve operational access',(d,b)=>perform(root,b,async stamp=>{await api('ops_acquisition_nbc_operational_approval',{consultantUid:p.uid,enabled:!approved,confirmed:d.confirmed==='on',note:reason.value});const r=await api('ops_acquisition_nbc_team',{});if(serial===stamp){nbcTeam=r.consultants;nbcPilotAvailable=r.operationalAvailable===true;message(approved?'Operational access revoked.':'Operational access approved. Consultant can refresh their workspace.','success');}}));if(!approved&&(!nbcPilotAvailable||!p.active||!p.verified)){for(const field of decision.elements)field.disabled=true;decision.append(el('p','Awaiting production operational enablement and verified active consultant.','footnote'));}row.append(decision);}
-     panel.append(row);
-    }
+     await api('ops_acquisition_nbc_configure',{consultantUid:uid.value,provinces:[...new Set([province.value,...boxes.filter(c=>c.checked&&!c.disabled).map(c=>c.value)])],active:activeCheck.checked,confirmed:d.confirmed==='on'});
+     if(await reloadAfterSave(stamp)&&serial===stamp){nbcSelectedUid=uid.value;message('Consultant allocation saved.','success');}
+    }));panel.append(form);return panel;
    }
+   if(nbcEditor==='sender'){
+    panel.append(el('p','Use verified company-controlled numbers only. The official Meta number is reserved. Linked devices share conversation history. Sending remains separately controlled.','footnote'));
+    const form=el('form',undefined,'ops-form nbc-compact-form'),phone=input(form,'Authorised company WhatsApp number','sender','tel',true,40);
+    phone.value=p.manualSender||'';phone.readOnly=!!p.manualSender;input(form,'Company account ownership verification','note','textarea',true,300);
+    const activeSender=check(form,'Authorise this consultant’s company sender','active');activeSender.required=false;activeSender.checked=p.manualSenderActive===true;
+    if(!p.active||!p.verified||p.onboardingAccount&&!p.operational){activeSender.checked=false;activeSender.disabled=true;form.append(el('p','Reserve the number now. Authorisation requires an active verified consultant and operational approval.','notice warning'));}
+    const shared=check(form,'Allow controlled sharing of this company number on authorised linked devices.','shareConfirmed');shared.required=false;shared.checked=p.manualSenderShared===true;
+    check(form,'I verified company ownership, linked-device access and the consultant allocation.','confirmed');
+    submit(form,'Save authorised WhatsApp sender',(d,b)=>perform(root,b,async stamp=>{
+     const saved=await api('ops_acquisition_nbc_sender',{consultantUid:p.uid,sender:d.sender,note:d.note,active:activeSender.checked,shareConfirmed:d.shareConfirmed==='on',confirmed:d.confirmed==='on'});
+     if(await reloadAfterSave(stamp)&&serial===stamp)message(saved.pilotEnabled?'Company sender allocation saved.':'Company sender allocation saved; sending remains disabled until authorised.','success');
+    }));panel.append(form);
+   }return panel;
+  }
+  function performancePanel(root){
+   const panel=card(canOpenSupport()?'NBC daily performance':'My daily performance','SAST reporting dates · recorded ledger activity. Staff-confirmed sends and provider acceptance are not independent delivery receipts.');
+   if(nbcScope)panel.append(el('p','Allocated provinces: '+nbcScope.provinces.join(', ')),el('p',nbcScope.manualSender?'Company WhatsApp: '+nbcScope.manualSender+(nbcScope.manualSenderEnabled?' · Authorised for work':' · Sending disabled'):'No authorised company WhatsApp number. Ask full Admin to allocate one.','footnote'));
    const dateForm=el('form',undefined,'ops-form'),date=input(dateForm,'Activity date','date','date');date.value=nbcDate;
    submit(dateForm,'Load daily activity',(d,b)=>perform(root,b,async stamp=>{
     nbcReport=null;const result={date:d.date,byActor:Object.create(null),communicationRegister:[],complete:false};nbcDate=d.date;let after=null;
