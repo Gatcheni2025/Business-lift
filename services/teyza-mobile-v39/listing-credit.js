@@ -3,6 +3,8 @@
 // payment, or a recurring mandate. The account record is written only by the backend.
 const CAMPAIGN='teyza-listing-12m-v1',PLAN='enhanced_listing_monthly',MONTHLY=9900,MONTHS=12,VALUE=118800;
 const CODE=/^[A-Za-z0-9_-]{22}$/;
+const crypto=require('node:crypto');
+const identity=account=>crypto.createHash('sha256').update(JSON.stringify([account?.shopName,account?.address].map(v=>String(v||'').normalize('NFKC').toLowerCase().trim().replace(/\s+/g,' ')))).digest('hex');
 const LINK='https://teyza.co.za/claim.html#';
 function parseReference(value){
  if(typeof value!=='string')return null;
@@ -15,15 +17,15 @@ function endAt(start,months=MONTHS){
  const day=Math.min(l.getUTCDate(),new Date(Date.UTC(y,m+1,0)).getUTCDate());
  return Date.UTC(y,m,day,l.getUTCHours(),l.getUTCMinutes(),l.getUTCSeconds(),l.getUTCMilliseconds())-7200000;
 }
-function pending(uid,key,claimedAt){
- return {ownerUid:uid,inviteId:key,campaign:CAMPAIGN,planId:PLAN,monthlyCents:MONTHLY,valueCents:VALUE,months:MONTHS,currency:'ZAR',claimedAt,status:'pending_verification'};
+function pending(uid,key,claimedAt,account){
+ return {ownerUid:uid,inviteId:key,businessIdentity:identity(account),campaign:CAMPAIGN,planId:PLAN,monthlyCents:MONTHLY,valueCents:VALUE,months:MONTHS,currency:'ZAR',claimedAt,status:'pending_verification'};
 }
-function approved(uid,key,claimedAt,startsAt){
- return {...pending(uid,key,claimedAt),status:'approved',startsAt,endsAt:endAt(startsAt)};
+function approved(uid,key,claimedAt,startsAt,account){
+ return {...pending(uid,key,claimedAt,account),status:'approved',startsAt,endsAt:endAt(startsAt)};
 }
 function state(uid,account,now=Date.now()){
  const g=account?.businessListingCredit;
- if(!g||account?.uid!==uid||g.ownerUid!==uid||g.inviteId!==account.nbcRegistrationInviteId||
+ if(!g||account?.uid!==uid||g.ownerUid!==uid||g.inviteId!==account.nbcRegistrationInviteId||g.businessIdentity!==identity(account)||
     !/^[a-f0-9]{64}$/.test(g.inviteId||'')||g.campaign!==CAMPAIGN||g.planId!==PLAN||g.monthlyCents!==MONTHLY||
     g.valueCents!==VALUE||g.months!==MONTHS||g.currency!=='ZAR'||!Number.isSafeInteger(g.claimedAt)||g.claimedAt<=0||g.claimedAt>now)return null;
  const base={campaign:CAMPAIGN,planId:PLAN,monthlyCents:MONTHLY,valueCents:VALUE,months:MONTHS,currency:'ZAR',automaticRenewal:false,cashRedeemable:false};

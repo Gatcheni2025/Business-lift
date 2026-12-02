@@ -34,10 +34,11 @@ test('Invitation flag stays closed and unreviewed business is ineligible',async(
 
 
 test('Listing offer requires explicit published commercial plan, terms, and approved artwork',async()=>{
- const f=fixture(),policy={...I.OFFER,enabled:true,catalogPublished:true,termsPublished:true,artworkApproved:true,paidListingAvailable:true,termsVersion:'listing-v1',artworkId:'teyza-listing-offer-spaza.png'};
+ const f=fixture(),policy={...I.OFFER,enabled:true,catalogPublished:true,termsPublished:true,artworkApproved:true,paidListingAvailable:true,termsVersion:'listing-v1',...I.MASTER_ARTWORK};
  assert.equal(I.offerTerms({enabled:true}),null);
  for(const flag of ['catalogPublished','termsPublished','artworkApproved','paidListingAvailable'])assert.equal(I.offerTerms({enabled:true,listingOffer:{...policy,[flag]:false}}),null);
  assert.equal(I.offerTerms({enabled:true,listingOffer:{...policy,valueCents:119800}}),null);
+ assert.equal(I.offerTerms({enabled:true,listingOffer:{...policy,artworkSha256:'0'.repeat(64)}}),null);
  f.rows.set(I.CONTROL,{enabled:true,listingOffer:{...policy,paidListingAvailable:false}});
  await assert.rejects(f.issue(),e=>e.status===503);
  f.rows.set(I.CONTROL,{enabled:true,listingOffer:policy});
@@ -64,7 +65,7 @@ test('Listing term uses 12 calendar months, including leap day',()=>{
 });
 
 test('Listing claim and signup marketing permission are independent, and handoff requires live opt-in',async()=>{
- const f=fixture(),policy={...I.OFFER,enabled:true,catalogPublished:true,termsPublished:true,artworkApproved:true,paidListingAvailable:true,termsVersion:'listing-v1',artworkId:'teyza-listing-offer-spaza.png'};
+ const f=fixture(),policy={...I.OFFER,enabled:true,catalogPublished:true,termsPublished:true,artworkApproved:true,paidListingAvailable:true,termsVersion:'listing-v1',...I.MASTER_ARTWORK};
  f.rows.set(I.CONTROL,{enabled:true,listingOffer:policy});const issued=await f.issue();f.save(issued);
  const c=await f.claim(issued.code);assert.equal(c.patch.signupWhatsAppOptIn.granted,false);
  f.p.phone='+27820000001';const args={db:f.db,tx:f.tx,auth:P.adapt({uid,teyzaNbcOnboarding:true},true),p:f.p,id,code:issued.code,sender:'+27820000002',at:now};

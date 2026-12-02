@@ -12,15 +12,16 @@ const enabled=async(db,tx)=>(await read(db,tx,CONTROL))?.enabled===true;
 // No ordinary referral implies a monetary offer. The real paid enhanced
 // listing and approved artwork/terms must exist before this gate is enabled.
 const OFFER=Object.freeze({campaign:'teyza-listing-12m-v1',planId:'enhanced_listing_monthly',monthlyCents:9900,months:12,valueCents:118800,currency:'ZAR',renewal:'explicit_opt_in_only'});
+const MASTER_ARTWORK=Object.freeze({artworkId:'teyza-listing-offer-master.png',artworkSha256:'cad7aa79373e2c176bc4a48401bbdd226599f7b3c6df2ba03f0bf985c8eab753'});
 const STORE=Object.freeze({android:'https://play.google.com/store/apps/details?id=com.asiyedriver.asiye',ios:'https://apps.apple.com/za/app/teyza/id6827037733'});
 function offerTerms(control){
  const p=control?.listingOffer;
  if(control?.enabled!==true||p?.enabled!==true||p.catalogPublished!==true||p.termsPublished!==true||p.artworkApproved!==true||p.paidListingAvailable!==true)return null;
- if(Object.keys(OFFER).some(k=>p[k]!==OFFER[k])||typeof p.termsVersion!=='string'||!/^[A-Za-z0-9._-]{1,80}$/.test(p.termsVersion)||typeof p.artworkId!=='string'||!/^teyza-listing-offer-[a-z0-9-]{1,60}\.png$/.test(p.artworkId))return null;
- return {...OFFER,termsVersion:p.termsVersion,artworkId:p.artworkId};
+ if(Object.keys(OFFER).some(k=>p[k]!==OFFER[k])||typeof p.termsVersion!=='string'||!/^[A-Za-z0-9._-]{1,80}$/.test(p.termsVersion)||p.artworkId!==MASTER_ARTWORK.artworkId||p.artworkSha256!==MASTER_ARTWORK.artworkSha256)return null;
+ return {...OFFER,...MASTER_ARTWORK,termsVersion:p.termsVersion};
 }
 function validOffer(p){
- return !!p&&Object.keys(OFFER).every(k=>p[k]===OFFER[k])&&typeof p.termsVersion==='string'&&/^[A-Za-z0-9._-]{1,80}$/.test(p.termsVersion)&&typeof p.artworkId==='string'&&/^teyza-listing-offer-[a-z0-9-]{1,60}\.png$/.test(p.artworkId);
+ return !!p&&Object.keys(OFFER).every(k=>p[k]===OFFER[k])&&typeof p.termsVersion==='string'&&/^[A-Za-z0-9._-]{1,80}$/.test(p.termsVersion)&&p.artworkId===MASTER_ARTWORK.artworkId&&p.artworkSha256===MASTER_ARTWORK.artworkSha256;
 }
 function offerCaption({terms,code,businessName,consultantName}){
  if(!validOffer(terms)||typeof code!=='string'||!/^[A-Za-z0-9_-]{22}$/.test(code))D.fail(422,'A valid business listing offer is required.');
@@ -74,7 +75,7 @@ async function prepareClaim({db,tx,auth,data,account,location,clock,getAuthUser}
  const profile=await read(db,tx,Pilot.ROOT+'/'+inv.consultantUid);
  if(!await Pilot.staffEligible(db,consultant,profile,tx)||!profile.provinces.includes(p.province))bad();
  if(inv.listingOffer&&!validOffer(inv.listingOffer))bad();
- return {ref,key,consultantUid:inv.consultantUid,prospectId:inv.prospectId,...(inv.listingOffer?{credit:Credit.pending(auth.uid,key,at)}:{}),patch:{state:'claimed',sellerUid:auth.uid,claimedAt:at,ownerConfirmed:true,signupAt:at,signupWhatsAppOptIn:{granted:data.whatsappConsent===true,recordedAt:at,channel:'whatsapp',source:'seller_registration',consentVersion:'seller-approval-v1'},...(inv.listingOffer?{listingOfferClaim:{status:'pending_verification',claimedAt:at}}:{})}};
+ return {ref,key,consultantUid:inv.consultantUid,prospectId:inv.prospectId,...(inv.listingOffer?{credit:Credit.pending(auth.uid,key,at,{...account,address:location.address})}:{}),patch:{state:'claimed',sellerUid:auth.uid,claimedAt:at,ownerConfirmed:true,signupAt:at,signupWhatsAppOptIn:{granted:data.whatsappConsent===true,recordedAt:at,channel:'whatsapp',source:'seller_registration',consentVersion:'seller-approval-v1'},...(inv.listingOffer?{listingOfferClaim:{status:'pending_verification',claimedAt:at}}:{})}};
 }
 async function verifiedClaim({db,tx,account,location,uid}){
  const key=account?.nbcRegistrationInviteId;
@@ -98,7 +99,7 @@ async function prepareOfferApproval({db,tx,account,location,uid,at}){
  if(c?.listingOffer?.status!=='pending_verification'||!Number.isSafeInteger(at)||at<c.confirmedAt)return null;
  const inv=await read(db,tx,ROOT+'/'+key);
  if(inv?.listingOfferClaim?.status!=='pending_verification'||!validOffer(inv.listingOffer))return null;
- return {ref:db.doc(ROOT+'/'+key),credit:Credit.approved(uid,key,inv.claimedAt,at),patch:{listingOfferClaim:{...inv.listingOfferClaim,status:'approved',startsAt:at,endsAt:offerEnd(at)}}};
+ return {ref:db.doc(ROOT+'/'+key),credit:Credit.approved(uid,key,inv.claimedAt,at,account),patch:{listingOfferClaim:{...inv.listingOfferClaim,status:'approved',startsAt:at,endsAt:offerEnd(at)}}};
 }
 // Only the exact issuing NBC can hand off a current, consented, business-bound offer.
 // Raw references and the personalised caption are never persisted in the handoff ledger.
@@ -112,17 +113,17 @@ async function prepareOfferHandoff({db,tx,auth,p,id,code,sender,at,confirm=false
  if(old?.sentAt)D.fail(409,'This offer already has a recorded send.');
  if(!/^\+27\d{9}$/.test(sender)||!/^\+27\d{9}$/.test(p.phone||'')||sender===p.phone)D.fail(422,'Confirm the authorised company sender and business recipient.');
  if(confirm){
-  if(!old||old.sender!==sender||old.recipientHash!==hash(p.phone)||old.artworkId!==inv.listingOffer.artworkId)D.fail(409,'Prepare the exact picture and caption before recording the actual send.');
+  if(!old||old.sender!==sender||old.recipientHash!==hash(p.phone)||old.artworkId!==inv.listingOffer.artworkId||old.artworkSha256!==inv.listingOffer.artworkSha256)D.fail(409,'Prepare the exact picture and caption before recording the actual send.');
  }else{
   if(inv.state!=='issued'||inv.expiresAt<=at||!liveTarget(p)||p.permissions?.whatsapp?.granted!==true||!current||Object.keys(current).some(k=>current[k]!==inv.listingOffer[k]))D.fail(409,'The current offer, business or owner WhatsApp opt-in is no longer eligible.');
   if(old&&(old.sender!==sender||old.recipientHash!==hash(p.phone)))D.fail(409,'The original handoff destination changed. Ask Admin to review.');
  }
  const caption=confirm?'':offerCaption({terms:inv.listingOffer,code,businessName:p.name,consultantName:inv.consultantName});
- const handoff=old||{preparedAt:at,preparedBy:auth.uid,sender,recipientHash:hash(p.phone),artworkId:inv.listingOffer.artworkId,optIn:{granted:true,channel:'whatsapp',recordedAt:p.permissions.whatsapp.recordedAt??null,recordedBy:p.permissions.whatsapp.recordedBy??null}};
+ const handoff=old||{preparedAt:at,preparedBy:auth.uid,sender,recipientHash:hash(p.phone),artworkId:inv.listingOffer.artworkId,artworkSha256:inv.listingOffer.artworkSha256,optIn:{granted:true,channel:'whatsapp',recordedAt:p.permissions.whatsapp.recordedAt??null,recordedBy:p.permissions.whatsapp.recordedBy??null}};
  return {ref,inv,handoff,draft:{purpose:'listing_offer',sender,recipient:p.phone,text:caption,artworkId:inv.listingOffer.artworkId}};
 }
 function tracking(inv){
  if(!inv||!validOffer(inv.listingOffer))return null;
  return {consultantUid:inv.consultantUid,consultantName:inv.consultantName??null,issuedAt:inv.issuedAt,expiresAt:inv.expiresAt,state:inv.state,signupAt:inv.signupAt??inv.claimedAt??null,signupWhatsAppOptIn:inv.signupWhatsAppOptIn??null,listingOfferClaim:inv.listingOfferClaim??null,whatsappHandoff:inv.whatsappHandoff?{preparedAt:inv.whatsappHandoff.preparedAt,sentAt:inv.whatsappHandoff.sentAt??null,sentBy:inv.whatsappHandoff.sentBy??null,sender:inv.whatsappHandoff.sender,artworkId:inv.whatsappHandoff.artworkId,optIn:inv.whatsappHandoff.optIn}:null};
 }
-module.exports={CONTROL,ROOT,TTL,OFFER,STORE,identity,offerTerms,offerCaption,offerEnd,prepareIssue,prepareClaim,verifiedClaim,prepareOfferApproval,prepareOfferHandoff,tracking};
+module.exports={CONTROL,ROOT,TTL,OFFER,MASTER_ARTWORK,STORE,identity,offerTerms,offerCaption,offerEnd,prepareIssue,prepareClaim,verifiedClaim,prepareOfferApproval,prepareOfferHandoff,tracking};

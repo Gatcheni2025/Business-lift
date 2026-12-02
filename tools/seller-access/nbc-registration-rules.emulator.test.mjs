@@ -11,7 +11,7 @@ const stamp=()=>serverTimestamp();
 const account=uid=>({uid,category:'spaza',shopName:'Synthetic Market',ownerEmail:uid+'@example.test',phone:'0700000001',address:'Synthetic area',companyName:'',registrationNumber:'',approvalStatus:'pending',listingStatus:'not_listed',createdAt:stamp(),updatedAt:stamp()});
 const product=uid=>({ownerUid:uid,name:'Synthetic bread',category:'Groceries',description:'',priceCents:1800,stockQty:10,status:'draft',createdAt:stamp(),updatedAt:stamp()});
 const db=(uid,claims={})=>env.authenticatedContext(uid,{email:uid+'@example.test',email_verified:true,...claims}).firestore();
-const privatePaths=['teyzaNbcConsultants/nbc1','teyzaNbcConsultants/another','teyzaNbcControl/manualSenders','teyzaNbcAllocationAudit/audit1','teyzaAdminProvisionedUsers/nbc1','teyzaAdminIdleSessions/nbc1','teyzaBusinessProspects/prospect1','teyzaNbcWhatsAppLinks/link1'];
+const privatePaths=['teyzaNbcConsultants/nbc1','teyzaNbcConsultants/another','teyzaNbcControl/manualSenders','teyzaNbcAllocationAudit/audit1','teyzaAdminProvisionedUsers/nbc1','teyzaAdminIdleSessions/nbc1','teyzaBusinessProspects/prospect1','teyzaNbcWhatsAppLinks/link1','teyzaNbcRegistrationInvites/'+ 'a'.repeat(64)];
 before(async()=>{
  if(!process.env.FIRESTORE_EMULATOR_HOST)throw Error('Use isolated Firestore emulator only.');
  env=await initializeTestEnvironment({projectId:'demo-teyza-seller-access',firestore:{rules}});
@@ -55,6 +55,9 @@ test('Ordinary seller behavior is preserved, including pending account and owner
  assert((await assertSucceeds(getDoc(a))).exists());
  await assertSucceeds(updateDoc(a,{shopName:'Updated Market',updatedAt:stamp()}));
  await assertFails(updateDoc(a,{approvalStatus:'approved',updatedAt:stamp()}));
+ await assertFails(updateDoc(a,{businessListingCredit:{status:'approved',valueCents:118800},updatedAt:stamp()}));
+ await assertFails(updateDoc(a,{nbcRegistrationInviteId:'a'.repeat(64),updatedAt:stamp()}));
+ await assertFails(setDoc(doc(db('forged-seller'),'teyzaSellerAccounts','forged-seller'),{...account('forged-seller'),businessListingCredit:{status:'approved'}}));
  const b=doc(own,'teyzaDraftProducts',uid,'items','bread');
  await assertSucceeds(setDoc(b,product(uid)));
  await assertSucceeds(getDoc(b));

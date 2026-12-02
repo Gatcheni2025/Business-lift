@@ -1544,3 +1544,17 @@ test('Registration-only consultant sees own province and reserved sender but can
  await rejects(service.execute(actor,'admin_session_status',{},sessionToken),403);
  enabled=false;await rejects(service.execute(actor,'admin_session_status',{},sessionToken),403);
 });
+
+test('Complimentary listing introduction is owner-only, requires the active grant, and does not enable selling',async()=>{
+ const Credit=require('./listing-credit'),key='a'.repeat(64),now=1000000;
+ const a={...seller,listingPlan:'free',address:'Synthetic address',nbcRegistrationInviteId:key};
+ a.businessListingCredit=Credit.approved('seller1',key,now-200,now-100,a);
+ const {service,db}=fixture({'teyzaSellerAccounts/seller1':a,'teyzaPublicShops/seller1':{...shop,approvalStatus:'approved'}});
+ await rejects(service.execute(buyer,'seller_listing_intro_save',{introduction:'Wrong owner'}),403);
+ const r=await service.execute(owner,'seller_listing_intro_save',{introduction:'Local business introduction'});
+ assert.equal(r.saved,true);
+ assert.equal(db.records.get('teyzaPublicShops/seller1').businessListingIntroduction,'Local business introduction');
+ assert.equal(P.eligible('seller1',db.records.get('teyzaSellerAccounts/seller1'),null,now),false);
+ const stored=db.records.get('teyzaSellerAccounts/seller1');db.records.set('teyzaSellerAccounts/seller1',{...stored,address:'Different business'});
+ await rejects(service.execute(owner,'seller_listing_intro_save',{introduction:'Moved credit'}),403);
+});

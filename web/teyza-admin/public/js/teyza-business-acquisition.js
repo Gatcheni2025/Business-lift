@@ -1127,6 +1127,8 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
         if(!res.ok||res.redirected||!/^image\/png(?:\s*;|$)/i.test(res.headers.get('content-type')||''))throw Error('Approved campaign picture unavailable. No send prepared.');
         const blob=await res.blob();
         if(blob.type!=='image/png'||blob.size<=0||blob.size>5*1024*1024)throw Error('Invalid approved campaign artwork.');
+        const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
+        if(digest!==offer.terms.artworkSha256||!/^cad7aa79373e2c176bc4a48401bbdd226599f7b3c6df2ba03f0bf985c8eab753$/.test(digest))throw Error('Campaign artwork hash does not match the approved original. No offer prepared.');
         const r=await api('ops_acquisition_nbc_registration_invite',{operation:'prepare_whatsapp',id:p.id,revision:p.revision,code,sender});
         const d=r.draft;
         if(d?.purpose!=='listing_offer'||d.sender!==sender||d.recipient!==p.phone||d.artworkId!==artworkId||d.text!==offer.caption)throw Error('Offer changed. Refresh this record.');
