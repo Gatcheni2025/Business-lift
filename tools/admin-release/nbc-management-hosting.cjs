@@ -32,9 +32,13 @@ function buildFiles(read){
   return [p,{plain,bytes,hash:hash(bytes)}];
  }));
 }
+function parseArgs(args){
+ const [mode,folder,confirm]=args;
+ must(typeof folder==='string'&&folder.trim().length>0&&!folder.startsWith('--')&&(mode==='--check'&&args.length===2||mode==='--publish'&&args.length===3&&confirm==='--confirm-five-hosting-files-only'),'Use --check or explicitly confirmed --publish.');
+ return {mode,folder};
+}
 async function main(){
- const [mode,folder,confirm]=process.argv.slice(2);
- must(folder&&(mode==='--check'&&process.argv.length===5||mode==='--publish'&&confirm==='--confirm-five-hosting-files-only'&&process.argv.length===6),'Use --check or explicitly confirmed --publish.');
+ const {mode,folder}=parseArgs(process.argv.slice(2));
  for(const k of ['FIRESTORE_EMULATOR_HOST','FIRESTORE_HOST','FIREBASE_CONFIG'])must(!process.env[k],'Unexpected environment override.');
  const head=git('rev-parse','HEAD').toString().trim();
  must(!git('status','--porcelain','--untracked-files=no').toString().trim()&&git('merge-base',UI,head).toString().trim()===UI,'Use clean reviewed release checkout.');
@@ -116,4 +120,4 @@ async function main(){
  }catch(e){record.status='STOPPED_RECONCILIATION_REQUIRED';record.failure=String(e.message||'Release failed').slice(0,250);save();console.error('Review release journal: '+journal);throw e;}
 }
 if(require.main===module)main().catch(e=>{console.error('NBC management Hosting release stopped:',String(e.message||'Unknown error').slice(0,250));console.error('Do not retry a possibly published release or use the older deployment runner.');process.exitCode=1;});
-module.exports={TARGETS,verifyScope,validApprovalScope,buildFiles};
+module.exports={TARGETS,verifyScope,validApprovalScope,buildFiles,parseArgs};
