@@ -466,7 +466,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
      }
      return {draft:h.draft,revision:p.revision};
     }
-    const invite=await Invite.prepareIssue({db,tx,auth,p,id,clock,getAuthUser});
+    const invite=await Invite.prepareIssue({db,tx,auth,p,id,clock,getAuthUser,requireListingOffer:data.requireListingOffer===true});
     tx.set(invite.ref,invite.record);
     tx.update(ref,{registrationInviteId:invite.key,revision:p.revision+1,updatedAt:clock()});
     event(tx,id,uid,'registration_invite_prepared',{note:invite.offerDraft?'Owner requested the business listing offer. Reference prepared; no message sent.':'Owner requested an optional registration referral code. No message sent.',...(invite.offerDraft?{listingOfferCampaign:invite.record.listingOffer.campaign}:{})});

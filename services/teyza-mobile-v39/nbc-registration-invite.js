@@ -39,12 +39,12 @@ function offerEnd(at,months=OFFER.months){
 const targetIdentity=p=>identity(p.name,p.address,G.projectedGeography(p).province);
 const liveTarget=p=>!!p&&typeof p.name==='string'&&!!p.name.trim()&&typeof p.address==='string'&&!!p.address.trim()&&!p.sellerUid&&!p.optedOut&&!['not_interested','closed'].includes(p.stage)&&p.response!=='declined'&&Pilot.locationReviewed(p,G.projectedGeography(p).province);
 function bad(){D.fail(422,'This invitation code is unavailable or does not match your business. Check it with your consultant, or remove the optional code and register normally.');}
-async function prepareIssue({db,tx,auth,p,id,clock,getAuthUser}){
+async function prepareIssue({db,tx,auth,p,id,clock,getAuthUser,requireListingOffer=false}){
  if(!Pilot.adapted(auth)||p?.assignedTo!==auth.uid)D.fail(403,'Only the allocated approved NBC can prepare an invitation code.');
  const control=await read(db,tx,CONTROL);
  if(control?.enabled!==true)D.fail(503,'NBC registration invitation codes are not enabled.');
  const offer=offerTerms(control);
- if(control.listingOffer?.enabled===true&&!offer)D.fail(503,'The enhanced listing offer is not commercially ready.');
+ if((requireListingOffer||control.listingOffer?.enabled===true)&&!offer)D.fail(503,'The enhanced listing offer is not commercially ready.');
  if(!liveTarget(p))D.fail(409,'Use a reviewed, unregistered business that has not opted out.');
  const user=await getAuthUser(auth.uid),profile=await read(db,tx,Pilot.ROOT+'/'+auth.uid);
  if(!await Pilot.staffEligible(db,user,profile,tx)||!profile.provinces.includes(p.province))D.fail(403,'Your operational province allocation is not active.');

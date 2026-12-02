@@ -8,7 +8,7 @@ function fixture(){
  const db={doc:path=>({path})},tx={get:async ref=>({exists:rows.has(ref.path),data:()=>structuredClone(rows.get(ref.path))})};
  const authUser=async id=>id===uid?{uid,emailVerified:true,customClaims:{teyzaNbcOnboarding:true}}:null;
  const auth=P.adapt({uid,teyzaNbcOnboarding:true},true),account={shopName:p.name,address:p.address,createdAt:new Date(now)},location={address:p.address,province};
- const issue=()=>I.prepareIssue({db,tx,auth,p,id,clock:()=>now,getAuthUser:authUser});
+ const issue=(requireListingOffer=false)=>I.prepareIssue({db,tx,auth,p,id,clock:()=>now,getAuthUser:authUser,requireListingOffer});
  const save=i=>{rows.set(i.ref.path,i.record);p.registrationInviteId=i.key;rows.set('teyzaBusinessProspects/'+id,p);};
  const claim=(code,extra={},extraLocation={})=>I.prepareClaim({db,tx,auth:{uid:seller},data:{nbcInviteCode:code,nbcReferralConfirmed:true,...extra},account,location:{...location,...extraLocation},clock:()=>now,getAuthUser:authUser});
  return {p,rows,db,tx,account,location,issue,save,claim};
@@ -36,13 +36,14 @@ test('Invitation flag stays closed and unreviewed business is ineligible',async(
 test('Listing offer requires explicit published commercial plan, terms, and approved artwork',async()=>{
  const f=fixture(),policy={...I.OFFER,enabled:true,catalogPublished:true,termsPublished:true,artworkApproved:true,paidListingAvailable:true,claimLinkPublished:true,claimClientAccepted:true,termsVersion:'listing-v1',...I.MASTER_ARTWORK};
  assert.equal(I.offerTerms({enabled:true}),null);
+ await assert.rejects(f.issue(true),e=>e.status===503);
  for(const flag of ['catalogPublished','termsPublished','artworkApproved','paidListingAvailable','claimLinkPublished','claimClientAccepted'])assert.equal(I.offerTerms({enabled:true,listingOffer:{...policy,[flag]:false}}),null);
  assert.equal(I.offerTerms({enabled:true,listingOffer:{...policy,valueCents:119800}}),null);
  assert.equal(I.offerTerms({enabled:true,listingOffer:{...policy,artworkSha256:'0'.repeat(64)}}),null);
  f.rows.set(I.CONTROL,{enabled:true,listingOffer:{...policy,paidListingAvailable:false}});
  await assert.rejects(f.issue(),e=>e.status===503);
  f.rows.set(I.CONTROL,{enabled:true,listingOffer:policy});
- const issued=await f.issue();assert.equal(issued.record.listingOffer.valueCents,118800);assert.equal(issued.record.listingOffer.months,12);
+ const issued=await f.issue(true);assert.equal(issued.record.listingOffer.valueCents,118800);assert.equal(issued.record.listingOffer.months,12);
  const msg=issued.offerDraft.caption;assert(msg.includes(issued.code));assert(msg.includes('R1,188'));assert(msg.includes('12 months'));assert(msg.includes(I.STORE.android));assert(msg.includes(I.STORE.ios));assert(!/R99|R29|sell on teyza/i.test(msg));assert(msg.includes('https://teyza.co.za/claim.html#'+issued.code));
  assert(!JSON.stringify(issued.record).includes(issued.code));f.save(issued);
  const claimed=await f.claim('https://teyza.co.za/claim.html#'+issued.code,{whatsappConsent:true});assert.equal(claimed.patch.listingOfferClaim.status,'pending_verification');assert.equal(claimed.patch.signupAt,now);assert.equal(claimed.patch.signupWhatsAppOptIn.granted,true);
