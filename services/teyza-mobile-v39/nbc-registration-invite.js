@@ -73,7 +73,7 @@ async function prepareClaim({db,tx,auth,data,account,location,clock,getAuthUser}
  const profile=await read(db,tx,Pilot.ROOT+'/'+inv.consultantUid);
  if(!await Pilot.staffEligible(db,consultant,profile,tx)||!profile.provinces.includes(p.province))bad();
  if(inv.listingOffer&&!validOffer(inv.listingOffer))bad();
- return {ref,key,patch:{state:'claimed',sellerUid:auth.uid,claimedAt:at,ownerConfirmed:true,signupAt:at,signupWhatsAppOptIn:{granted:data.whatsappConsent===true,recordedAt:at,channel:'whatsapp',source:'seller_registration',consentVersion:'seller-approval-v1'},...(inv.listingOffer?{listingOfferClaim:{status:'pending_verification',claimedAt:at}}:{})}};
+ return {ref,key,consultantUid:inv.consultantUid,prospectId:inv.prospectId,patch:{state:'claimed',sellerUid:auth.uid,claimedAt:at,ownerConfirmed:true,signupAt:at,signupWhatsAppOptIn:{granted:data.whatsappConsent===true,recordedAt:at,channel:'whatsapp',source:'seller_registration',consentVersion:'seller-approval-v1'},...(inv.listingOffer?{listingOfferClaim:{status:'pending_verification',claimedAt:at}}:{})}};
 }
 async function verifiedClaim({db,tx,account,location,uid}){
  const key=account?.nbcRegistrationInviteId;
@@ -102,8 +102,10 @@ async function prepareOfferApproval({db,tx,account,location,uid,at}){
 // Only the exact issuing NBC can hand off a current, consented, business-bound offer.
 // Raw references and the personalised caption are never persisted in the handoff ledger.
 async function prepareOfferHandoff({db,tx,auth,p,id,code,sender,at,confirm=false}){
- if(!Pilot.adapted(auth)||p.assignedTo!==auth.uid||typeof code!=='string'||!/^[A-Za-z0-9_-]{22}$/.test(code))D.fail(403,'Use the original NBC and exact claim reference.');
- const key=hash(code),ref=db.doc(ROOT+'/'+key),inv=await read(db,tx,ROOT+'/'+key),current=offerTerms(await read(db,tx,CONTROL));
+ if(!Pilot.adapted(auth)||p.assignedTo!==auth.uid)D.fail(403,'Use the original NBC.');
+ const validCode=typeof code==='string'&&/^[A-Za-z0-9_-]{22}$/.test(code);
+ if(!validCode&&(!confirm||code!==undefined||typeof p.registrationInviteId!=='string'||!/^[a-f0-9]{64}$/.test(p.registrationInviteId)))D.fail(403,'Use the exact claim reference.');
+ const key=validCode?hash(code):p.registrationInviteId,ref=db.doc(ROOT+'/'+key),inv=await read(db,tx,ROOT+'/'+key),current=offerTerms(await read(db,tx,CONTROL));
  if(!inv||p.registrationInviteId!==key||inv.prospectId!==id||inv.consultantUid!==auth.uid||inv.identity!==targetIdentity(p)||!validOffer(inv.listingOffer))D.fail(409,'The invitation no longer matches this business.');
  const old=inv.whatsappHandoff;
  if(old?.sentAt)D.fail(409,'This offer already has a recorded send.');
@@ -114,12 +116,12 @@ async function prepareOfferHandoff({db,tx,auth,p,id,code,sender,at,confirm=false
   if(inv.state!=='issued'||inv.expiresAt<=at||!liveTarget(p)||p.permissions?.whatsapp?.granted!==true||!current||Object.keys(current).some(k=>current[k]!==inv.listingOffer[k]))D.fail(409,'The current offer, business or owner WhatsApp opt-in is no longer eligible.');
   if(old&&(old.sender!==sender||old.recipientHash!==hash(p.phone)))D.fail(409,'The original handoff destination changed. Ask Admin to review.');
  }
- const caption=offerCaption({terms:inv.listingOffer,code,businessName:p.name,consultantName:inv.consultantName});
+ const caption=confirm?'':offerCaption({terms:inv.listingOffer,code,businessName:p.name,consultantName:inv.consultantName});
  const handoff=old||{preparedAt:at,preparedBy:auth.uid,sender,recipientHash:hash(p.phone),artworkId:inv.listingOffer.artworkId,optIn:{granted:true,channel:'whatsapp',recordedAt:p.permissions.whatsapp.recordedAt??null,recordedBy:p.permissions.whatsapp.recordedBy??null}};
  return {ref,inv,handoff,draft:{purpose:'listing_offer',sender,recipient:p.phone,text:caption,artworkId:inv.listingOffer.artworkId}};
 }
 function tracking(inv){
  if(!inv||!validOffer(inv.listingOffer))return null;
- return {consultantUid:inv.consultantUid,consultantName:inv.consultantName??null,issuedAt:inv.issuedAt,expiresAt:inv.expiresAt,state:inv.state,signupAt:inv.signupAt??inv.claimedAt??null,signupWhatsAppOptIn:inv.signupWhatsAppOptIn??null,listingOfferClaim:inv.listingOfferClaim??null,whatsappHandoff:inv.whatsappHandoff?{preparedAt:inv.whatsappHandoff.preparedAt,sentAt:inv.whatsappHandoff.sentAt??null,sentBy:inv.whatsappHandoff.sentBy??null,optIn:inv.whatsappHandoff.optIn}:null};
+ return {consultantUid:inv.consultantUid,consultantName:inv.consultantName??null,issuedAt:inv.issuedAt,expiresAt:inv.expiresAt,state:inv.state,signupAt:inv.signupAt??inv.claimedAt??null,signupWhatsAppOptIn:inv.signupWhatsAppOptIn??null,listingOfferClaim:inv.listingOfferClaim??null,whatsappHandoff:inv.whatsappHandoff?{preparedAt:inv.whatsappHandoff.preparedAt,sentAt:inv.whatsappHandoff.sentAt??null,sentBy:inv.whatsappHandoff.sentBy??null,sender:inv.whatsappHandoff.sender,artworkId:inv.whatsappHandoff.artworkId,optIn:inv.whatsappHandoff.optIn}:null};
 }
 module.exports={CONTROL,ROOT,TTL,OFFER,STORE,identity,offerTerms,offerCaption,offerEnd,prepareIssue,prepareClaim,verifiedClaim,prepareOfferApproval,prepareOfferHandoff,tracking};

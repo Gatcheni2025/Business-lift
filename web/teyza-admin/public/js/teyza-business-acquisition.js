@@ -828,7 +828,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
      panel.append(el('p','Recorded daily activity · '+nbcReport.date+' · live paginated ledger','footnote'));
      for(const id of ids){
       const v=nbcReport.byActor[id]||{},wa=(v.whatsappStaff||0)+(v.whatsappAccepted||0),em=(v.emailStaff||0)+(v.emailAccepted||0),person=nbcTeam?.find(p=>p.uid===id),row=el('div',undefined,'field-area-row');
-      row.append(el('strong',person?.displayName||id),el('p','WhatsApp '+wa+' · target 120 ('+(v.whatsappStaff||0)+' staff confirmed; '+(v.whatsappAccepted||0)+' provider accepted)'),el('p','Image introductions: '+((v.whatsappIntroductions||0)+(v.whatsappCentralIntroductions||0))+' ('+(v.whatsappIntroductions||0)+' staff-confirmed; '+(v.whatsappCentralIntroductions||0)+' central provider-accepted; included in WhatsApp total)'),el('p','Emails '+em+' · target 5 ('+(v.emailStaff||0)+' staff confirmed; '+(v.emailAccepted||0)+' provider accepted)'),el('p','Businesses added '+(v.businessesAdded||0)+' · Owner-confirmed registrations referred '+(v.registrationsReferred||0)),el('p','Enquiries allocated '+(v.enquiriesAllocated||0)+' · Meta prospect messages received '+(v.whatsappInbound||0)+' · Responses recorded '+(v.responsesRecorded||0)+' · Downloads '+(v.downloadsConfirmed||0)+' · Linked registrations '+(v.registrationsLinked||0)),el('p','Manual WhatsApp responses '+(v.manualResponses||0)+' · Central assistance opt-ins '+(v.centralHandoffOptIns||0),'footnote'),el('p','Help requested '+(v.helpRequested||0)+' · Replies '+(v.helpReplied||0)+' · Resolved '+(v.helpResolved||0)),el('p','Advertising interest '+(v.advertisingInterest||0)+' · Selling interest '+(v.sellingInterest||0)));
+      row.append(el('strong',person?.displayName||id),el('p','WhatsApp '+wa+' · target 120 ('+(v.whatsappStaff||0)+' staff confirmed; '+(v.whatsappAccepted||0)+' provider accepted)'),el('p','Image introductions: '+((v.whatsappIntroductions||0)+(v.whatsappCentralIntroductions||0))+' ('+(v.whatsappIntroductions||0)+' staff-confirmed; '+(v.whatsappCentralIntroductions||0)+' central provider-accepted; included in WhatsApp total)'),el('p','Emails '+em+' · target 5 ('+(v.emailStaff||0)+' staff confirmed; '+(v.emailAccepted||0)+' provider accepted)'),el('p','Businesses added '+(v.businessesAdded||0)+' · Owner-confirmed registrations referred '+(v.registrationsReferred||0)),el('p','Listing claim signups '+(v.listingClaimSignups||0)+' · Signup WhatsApp opt-ins '+(v.listingSignupWhatsAppOptIns||0)),el('p','Enquiries allocated '+(v.enquiriesAllocated||0)+' · Meta prospect messages received '+(v.whatsappInbound||0)+' · Responses recorded '+(v.responsesRecorded||0)+' · Downloads '+(v.downloadsConfirmed||0)+' · Linked registrations '+(v.registrationsLinked||0)),el('p','Manual WhatsApp responses '+(v.manualResponses||0)+' · Central assistance opt-ins '+(v.centralHandoffOptIns||0),'footnote'),el('p','Help requested '+(v.helpRequested||0)+' · Replies '+(v.helpReplied||0)+' · Resolved '+(v.helpResolved||0)),el('p','Advertising interest '+(v.advertisingInterest||0)+' · Selling interest '+(v.sellingInterest||0)));
       panel.append(row);
      }
      if(!ids.length)panel.append(el('p','No recorded activity for this date.'));
@@ -1102,6 +1102,11 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
     const t=p.listingInvitation,tracking=card('Listing invitation tracking','Original NBC attribution is retained after transfer. Marketing permission and app signup permission are separate.');
     tracking.append(el('p','Invited by: '+(t.consultantName||consultantName(t.consultantUid))+' · '+time(t.issuedAt)),el('p','Business signup: '+time(t.signupAt)+' · '+title(t.state)),el('p','WhatsApp offer: '+(t.whatsappHandoff?.sentAt?'Staff-confirmed send · '+time(t.whatsappHandoff.sentAt):t.whatsappHandoff?'Prepared, not confirmed sent':'Not prepared')),el('p','Outreach opt-in: '+(t.whatsappHandoff?.optIn?.granted?'Recorded · '+time(t.whatsappHandoff.optIn.recordedAt):'No handoff consent snapshot')+' · Current permission: '+(p.permissions?.whatsapp?.granted===true&&!p.optedOut?'Opted in':'Not opted in / blocked')),el('p','Signup WhatsApp consent: '+(t.signupWhatsAppOptIn?t.signupWhatsAppOptIn.granted?'Opted in · '+time(t.signupWhatsAppOptIn.recordedAt):'Not opted in · '+time(t.signupWhatsAppOptIn.recordedAt):'Not recorded')));
     if(t.listingOfferClaim)tracking.append(el('p','Listing: '+title(t.listingOfferClaim.status)+' · Starts '+time(t.listingOfferClaim.startsAt)+' · Ends '+time(t.listingOfferClaim.endsAt)));
+    if(t.whatsappHandoff&&!t.whatsappHandoff.sentAt&&registrationCode?.id!==p.id&&nbcScope?.uid===t.consultantUid&&nbcScope.manualSenderEnabled&&nbcScope.manualSender===t.whatsappHandoff.sender&&!p.optedOut){
+     const recovery=el('form',undefined,'ops-form');check(recovery,'I verified that the original reviewed offer image and caption were sent together from the authorised company account.','confirmed');
+     const sent=input(recovery,'Actual sent date and time (South Africa)','actualSentAt','datetime-local');sent.value=new Date(Date.now()+7200000).toISOString().slice(0,16);
+     submit(recovery,'Record previously sent offer',(d,b)=>perform(root,b,async stamp=>{await api('ops_acquisition_nbc_registration_invite',{operation:'confirm_whatsapp',id:p.id,revision:p.revision,sender:t.whatsappHandoff.sender,artworkId:t.whatsappHandoff.artworkId,sentConfirmed:d.confirmed==='on',imageConfirmed:d.confirmed==='on',actualSentAt:Date.parse(d.actualSentAt+'+02:00')});await readDetail(p.id,stamp);message('Actual offer send recorded. No repeat sent.','success');}));tracking.append(recovery);
+    }
     c.append(tracking);
    }
    if(invitesEnabled&&nbcScope?.reviewedProvinceOnly&&!p.seller&&!p.optedOut&&!['not_interested','closed'].includes(p.stage)){
@@ -1118,13 +1123,13 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
        const status=el('p','','footnote'),image=el('img');image.src=asset;image.alt='Approved Teyza listing offer artwork';image.style.maxWidth='240px';image.style.width='100%';
        let busy=false;
        async function checkDraft(){
-        const r=await api('ops_acquisition_nbc_registration_invite',{operation:'prepare_whatsapp',id:p.id,revision:p.revision,code,sender});
-        const d=r.draft;
-        if(d?.purpose!=='listing_offer'||d.sender!==sender||d.recipient!==p.phone||d.artworkId!==artworkId||d.text!==offer.caption)throw Error('Offer changed. Refresh this record.');
         const res=await fetch(asset,{credentials:'same-origin',redirect:'error',cache:'no-cache'});
         if(!res.ok||res.redirected||!/^image\/png(?:\s*;|$)/i.test(res.headers.get('content-type')||''))throw Error('Approved campaign picture unavailable. No send prepared.');
         const blob=await res.blob();
         if(blob.type!=='image/png'||blob.size<=0||blob.size>5*1024*1024)throw Error('Invalid approved campaign artwork.');
+        const r=await api('ops_acquisition_nbc_registration_invite',{operation:'prepare_whatsapp',id:p.id,revision:p.revision,code,sender});
+        const d=r.draft;
+        if(d?.purpose!=='listing_offer'||d.sender!==sender||d.recipient!==p.phone||d.artworkId!==artworkId||d.text!==offer.caption)throw Error('Offer changed. Refresh this record.');
         return {d,blob};
        }
        const send=button('Send via WhatsApp — picture + caption',async()=>{

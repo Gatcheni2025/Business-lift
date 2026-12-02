@@ -1,5 +1,5 @@
 'use strict';
-const Invite=require('./nbc-registration-invite');
+const Invite=require('./nbc-registration-invite'),Nbc=require('./nbc-management');
 const crypto=require('node:crypto'),D=require('./domain'),P=require('./publication'),types=require('./business-types');
 const {hasIdleSession,adminPasswordIdentity}=require('./admin-session');
 const actions=new Set(['seller_register','seller_plan_select','admin_access','admin_seller_queue','admin_seller_review',
@@ -57,7 +57,10 @@ function createSellerExperience({db,clock=Date.now,rate,getAuthUser=async()=>nul
     }
     if(data.whatsappConsent===true)tx.set(doc('teyzaWhatsAppPreferences/'+uid),{
       ownerUid:uid,phone:values.phone,optedIn:true,consentVersion:'seller-approval-v1',consentAt:clock()});
-    if(nbcInvite)tx.update(nbcInvite.ref,nbcInvite.patch);
+    if(nbcInvite){
+     tx.update(nbcInvite.ref,nbcInvite.patch);
+     if(nbcInvite.patch.listingOfferClaim)Nbc.recordActivity(db,tx,{uid:nbcInvite.consultantUid,id:nbcInvite.prospectId,eventId:nbcInvite.key,type:'listing_claim_signup',details:{signupWhatsAppOptIn:nbcInvite.patch.signupWhatsAppOptIn.granted},at:nbcInvite.patch.signupAt});
+    }
     tx.set(ref,{...values,address:location.address,...(nbcInvite?{nbcRegistrationInviteId:nbcInvite.key}:{})});tx.set(doc('teyzaShopLocations/'+uid),location);
     tx.set(doc('teyzaSellerOnboarding/'+uid),{requiredVersion:2,legalType,sellingStatus:'not_started',createdAt:clock()});return {registered:true,approvalStatus:'pending'};
    });

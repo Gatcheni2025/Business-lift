@@ -72,5 +72,7 @@ test('Listing claim and signup marketing permission are independent, and handoff
  f.p.permissions={whatsapp:{granted:true,recordedAt:now-10,recordedBy:uid}};
  const h=await I.prepareOfferHandoff(args);assert.equal(h.draft.artworkId,policy.artworkId);assert.equal(h.handoff.optIn.recordedAt,now-10);assert(!JSON.stringify(h.handoff).includes(issued.code));
  f.rows.set(issued.ref.path,{...issued.record,whatsappHandoff:h.handoff});await assert.rejects(f.issue(),e=>e.status===409);
+ const confirmed=await I.prepareOfferHandoff({...args,code:undefined,confirm:true});assert.equal(confirmed.handoff.artworkId,policy.artworkId);
  assert.equal(I.tracking({...issued.record,...c.patch,whatsappHandoff:h.handoff}).consultantUid,uid);
+ const N=require('./nbc-management');assert.deepEqual(N.metricFor('listing_claim_signup',{signupWhatsAppOptIn:true}),['listingClaimSignups','listingSignupWhatsAppOptIns']);assert.deepEqual(N.metricFor('listing_claim_signup',{signupWhatsAppOptIn:false}),['listingClaimSignups']);
 });
