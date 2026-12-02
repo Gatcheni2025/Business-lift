@@ -78,3 +78,18 @@ test('Listing claim and signup marketing permission are independent, and handoff
  assert.equal(I.tracking({...issued.record,...c.patch,whatsappHandoff:h.handoff}).consultantUid,uid);
  const N=require('./nbc-management');assert.deepEqual(N.metricFor('listing_claim_signup',{signupWhatsAppOptIn:true}),['listingClaimSignups','listingSignupWhatsAppOptIns']);assert.deepEqual(N.metricFor('listing_claim_signup',{signupWhatsAppOptIn:false}),['listingClaimSignups']);
 });
+
+test('Direct owner invitation is independent of a saved prospect, is sender-bound and shares one reference between consented channels',async()=>{
+ const f=fixture(),policy={...I.OFFER,enabled:true,catalogPublished:true,termsPublished:true,artworkApproved:true,paidListingAvailable:true,claimLinkPublished:true,claimClientAccepted:true,directInvitationsEnabled:true,shortLinksPublished:true,termsVersion:'listing-v1',...I.MASTER_ARTWORK};
+ f.rows.set(I.CONTROL,{enabled:true,listingOffer:policy});
+ const args={db:f.db,tx:f.tx,auth:P.adapt({uid,teyzaNbcOnboarding:true},true),scope:{uid,reviewedProvinceOnly:true,provinces:[province]},channel:'whatsapp',recipient:'+27820000001',sender:'+27820000002',target:{name:f.p.name,address:f.p.address,province},note:'Synthetic owner permission and independent confirmation',clock:()=>now,getAuthUser:async id=>id===uid?{uid,emailVerified:true,customClaims:{teyzaNbcOnboarding:true}}:null};
+ const a=await I.prepareDirect(args);assert(a.newIssue);assert.equal(a.record.source,'direct_owner_invitation');assert(a.draft.text.includes(I.SHORT.android));assert(a.draft.text.includes(I.SHORT.ios));assert(!JSON.stringify(a.record).includes(a.draft.code));
+ f.rows.set(a.ref.path,a.record);f.rows.set(a.lockRef.path,{inviteId:a.key});f.rows.delete('teyzaBusinessProspects/'+id);
+ await assert.rejects(I.prepareDirect(args),e=>e.status===409);
+ const b=await I.prepareDirect({...args,channel:'email',recipient:'owner@example.test',sender:'nbc@teyza.co.za',code:a.draft.code});
+ assert.equal(b.draft.code,a.draft.code);assert.equal(b.record.consultantUid,uid);assert(!b.newIssue);f.rows.set(b.ref.path,b.record);
+ const claimArgs={db:f.db,tx:f.tx,auth:{uid:seller,email_verified:true},data:{nbcInviteCode:a.draft.code,nbcReferralConfirmed:true,whatsappConsent:false},account:{...f.account,phone:'+27820000001',ownerEmail:'owner@example.test'},location:f.location,clock:()=>now,getAuthUser:args.getAuthUser};
+ const claim=await I.prepareClaim(claimArgs);assert.equal(claim.consultantUid,uid);assert.equal(claim.credit.valueCents,118800);assert.equal(claim.patch.signupWhatsAppOptIn.granted,false);
+ await assert.rejects(I.prepareClaim({...claimArgs,auth:{uid:seller},account:{...claimArgs.account,phone:'+27820000003'}}),e=>e.status===422);
+ f.rows.set(a.ref.path,{...b.record,...claim.patch});await assert.rejects(I.prepareClaim(claimArgs),e=>e.status===422);
+});

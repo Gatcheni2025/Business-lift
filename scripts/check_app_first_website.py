@@ -30,6 +30,10 @@ class Page(HTMLParser):
 for p in PUBLIC.glob('*.html'):
  if p not in TRACKED_PUBLIC:continue
  page=Page();text=p.read_text(encoding='utf-8');page.feed(text)
+ if p.name in ('a.html','i.html'):
+  target={'a.html':'https://play.google.com/store/apps/details?id=com.asiyedriver.asiye','i.html':'https://apps.apple.com/za/app/teyza/id6827037733'}[p.name]
+  assert page.meta.get('robots')=='noindex,nofollow' and page.meta.get('referrer')=='no-referrer' and target in page.links and page.headings==1 and '<script' not in text and ('0;url='+target) in text,p.name
+  continue
  if p.name=='claim.html':
   assert page.meta.get('robots')=='noindex,nofollow' and page.meta.get('referrer')=='no-referrer',p.name
   assert page.headings==1 and '<form' not in text and 'type="module"' in text,p.name
@@ -100,7 +104,7 @@ for p in PUBLIC.rglob('*'):
   relative=p.relative_to(PUBLIC)
   # Dedicated /pay is deployed from the scoped Hosting overlay only.
   # All existing root-mirrored marketing pages remain parity checked.
-  if relative in [Path('pay.html'),Path('claim.html'),Path('js/listing-claim.mjs')] or relative.parts[0]=='pay':continue
+  if relative in [Path('pay.html'),Path('claim.html'),Path('a.html'),Path('i.html'),Path('js/listing-claim.mjs')] or relative.parts[0]=='pay':continue
   if relative==Path('work.html'):
    # The public app-first Work overlay is deliberately map-enabled while the
    # root Work entry is independently managed. Do not force-copy either page:

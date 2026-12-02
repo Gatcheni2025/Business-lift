@@ -23,11 +23,13 @@ function offerTerms(control){
 function validOffer(p){
  return !!p&&Object.keys(OFFER).every(k=>p[k]===OFFER[k])&&typeof p.termsVersion==='string'&&/^[A-Za-z0-9._-]{1,80}$/.test(p.termsVersion)&&p.artworkId===MASTER_ARTWORK.artworkId&&p.artworkSha256===MASTER_ARTWORK.artworkSha256;
 }
-function offerCaption({terms,code,businessName,consultantName}){
+const SHORT=Object.freeze({android:'https://teyza.co.za/a.html',ios:'https://teyza.co.za/i.html'});
+function offerCaption({terms,code,businessName,consultantName,shortLinks=false}){
  if(!validOffer(terms)||typeof code!=='string'||!/^[A-Za-z0-9_-]{22}$/.test(code))D.fail(422,'A valid business listing offer is required.');
  const name=String(businessName||'your business').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,120);
  const consultant=String(consultantName||'Teyza Business Development Team').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,120);
- return ['🎁 *R1,188 TEYZA BUSINESS LISTING OFFER*','Good day '+name+' team! Teyza is a South African marketplace that helps people discover local shops and businesses, find business information and contact them. Claim 12 months of enhanced business listing at no cost and help more customers in your community find your business.','*Your exclusive claim reference:* '+code,'*Claim your listing:* '+Credit.LINK+code,'Open your invitation link, copy the claim reference or link, and paste it into Teyza during new business registration. The enhanced listing includes a public business introduction on your Teyza profile. Your 12 months start after business verification and approval. No payment or automatic renewal is required. Terms and eligibility apply.','If you have not installed Teyza yet, download it directly:','Android: '+STORE.android,'iPhone: '+STORE.ios,'Your Teyza consultant: '+consultant,'Reply STOP to opt out of promotional messages.'].join('\n\n');
+ const stores=shortLinks?SHORT:STORE;
+ return ['Hi '+name+',','We are reaching out because we help businesses connect with more clients in your area. By joining *Teyza*, you get the following benefits:','1. *Local Exposure:* List your business on the Teyza App and help nearby customers discover you.\n2. *Direct Sales & Contact:* Customers can contact you directly, and buy through the app where selling is enabled.\n3. *Brand Showcase:* Highlight and promote your business brand.\n4. *Easy Growth:* Stay competitive, get discovered and grow your business.\n5. *Added Support:* Access onboarding support and explore eligible partner benefits where available.','We are currently offering *R1,188 in free credit* for 12 months of enhanced business listing after verification and approval. Use ref *'+code+'* before your invitation expires.','Claim your free listing: '+Credit.LINK+code,'Interested? Download the Teyza App on iOS or Google Play:','Android: '+stores.android,'iPhone: '+stores.ios,'Your Teyza consultant: '+consultant,'Listing credit only. No automatic renewal or payment required. Optional paid services are separate. Terms and eligibility apply. Reply STOP to opt out of promotional messages.'].join('\n\n');
 }
 // Calendar-month calculation uses South African local dates, no 365-day
 // assumption; leap-day starts end on the last valid day of the target month.
@@ -58,6 +60,35 @@ async function prepareIssue({db,tx,auth,p,id,clock,getAuthUser,requireListingOff
  if((await tx.get(ref)).exists)D.fail(409,'Generate a fresh invitation code.');
  return {code,key,ref,record:{state:'issued',prospectId:id,consultantUid:auth.uid,consultantName:String(profile.displayName||user.displayName||'Teyza Business Development Team').slice(0,120),identity:targetIdentity(p),issuedAt:at,expiresAt:at+TTL,...(offer?{listingOffer:offer}:{})},...(offer?{offerDraft:{terms:offer,caption:offerCaption({terms:offer,code,businessName:p.name,consultantName:profile.displayName||user.displayName}),artworkId:offer.artworkId}}:{})};
 }
+// Direct invitations do not create acquisition prospects or seller accounts.
+const directLock=identityKey=>ROOT+'/direct_'+identityKey;
+const directReady=control=>Boolean(offerTerms(control)&&control?.listingOffer?.directInvitationsEnabled===true&&control?.listingOffer?.shortLinksPublished===true);
+const directContact=(channel,value)=>hash(channel+':'+norm(value));
+async function prepareDirect({db,tx,auth,scope,channel,recipient,sender,target,note,code,clock,getAuthUser}){
+ if(!Pilot.adapted(auth)||!scope?.reviewedProvinceOnly||scope.uid!==auth.uid||!scope.provinces.includes(target.province))D.fail(403,'An approved NBC in this province is required.');
+ const control=await read(db,tx,CONTROL);
+ if(!directReady(control))D.fail(503,'The direct listing invitation campaign is not active.');
+ const terms=offerTerms(control),user=await getAuthUser(auth.uid),profile=await read(db,tx,Pilot.ROOT+'/'+auth.uid);
+ if(!await Pilot.staffEligible(db,user,profile,tx)||!profile.provinces.includes(target.province))D.fail(403,'Your operational province allocation is inactive.');
+ const at=clock(),businessIdentity=identity(target.name,target.address,target.province),lockRef=db.doc(directLock(businessIdentity));
+ const lock=await read(db,tx,lockRef.path),prior=lock?.inviteId,old=prior?await read(db,tx,ROOT+'/'+prior):null;
+ if(old?.state==='claimed')D.fail(409,'This business already claimed its listing offer.');
+ if(old&&old.expiresAt>at){
+  if(old.consultantUid!==auth.uid||typeof code!=='string'||hash(code)!==prior)D.fail(409,'An invitation is already reserved. Use the original reference or ask Admin to review; do not send a duplicate.');
+  if(old.identity!==businessIdentity||!validOffer(old.listingOffer)||Object.keys(terms).some(k=>terms[k]!==old.listingOffer[k]))D.fail(409,'The original invitation terms changed.');
+ }else if(old&&Object.values(old.directChannels||{}).some(v=>v?.preparedAt))D.fail(409,'The earlier invitation expired. Ask Admin to review its delivery before issuing a replacement.');
+ else if(code!==undefined&&code!=='')D.fail(409,'The original reference is no longer available.');
+ const issuedCode=old&&old.expiresAt>at?code:crypto.randomBytes(16).toString('base64url'),key=hash(issuedCode),ref=db.doc(ROOT+'/'+key);
+ const existing=old&&key===prior?old:null;
+ if(!existing&&(await tx.get(ref)).exists)D.fail(409,'Retry invitation preparation.');
+ const to=directContact(channel,recipient),previous=existing?.directChannels?.[channel];
+ if(previous?.sentAt)D.fail(409,'This channel already has a recorded send.');
+ if(previous&&(previous.recipientHash!==to||previous.sender!==sender))D.fail(409,'Contact or sender changed. Ask Admin to review the original invitation.');
+ const consent=previous||{recipientHash:to,sender,preparedAt:at,optIn:{granted:true,channel,recordedAt:at,recordedBy:auth.uid,evidence:note}};
+ const consultantName=existing?.consultantName||String(profile.displayName||user.displayName||'Teyza Business Development Team').slice(0,120);
+ const record=existing?{...existing,directChannels:{...existing.directChannels,[channel]:consent}}:{state:'issued',source:'direct_owner_invitation',prospectId:'invite_'+businessIdentity,consultantUid:auth.uid,consultantName,identity:businessIdentity,province:target.province,issuedAt:at,expiresAt:at+TTL,listingOffer:terms,directChannels:{[channel]:consent}};
+ return {ref,record,lockRef,key,newIssue:!existing,draft:{purpose:'listing_offer',channel,recipient,sender,code:issuedCode,expiresAt:record.expiresAt,artworkId:terms.artworkId,artworkSha256:terms.artworkSha256,subject:'Teyza — R1,188 complimentary business listing',text:offerCaption({terms,code:issuedCode,businessName:target.name,consultantName,shortLinks:true})}};
+}
 async function prepareClaim({db,tx,auth,data,account,location,clock,getAuthUser}){
  const supplied=data.nbcInviteCode;
  if(supplied===undefined||supplied==='')return null;
@@ -66,14 +97,23 @@ async function prepareClaim({db,tx,auth,data,account,location,clock,getAuthUser}
  if(!await enabled(db,tx))bad();
  const key=hash(code),ref=db.doc(ROOT+'/'+key),inv=await read(db,tx,ROOT+'/'+key),at=clock();
  if(!inv||inv.state!=='issued'||!valid(inv.prospectId)||!valid(inv.consultantUid)||inv.consultantUid===auth.uid||!Number.isSafeInteger(inv.issuedAt)||inv.issuedAt>at||!Number.isSafeInteger(inv.expiresAt)||inv.expiresAt<=at)bad();
- const p=await read(db,tx,PROSPECT+'/'+inv.prospectId);
- if(!liveTarget(p)||p.registrationInviteId!==key||inv.identity!==targetIdentity(p)||inv.identity!==identity(account.shopName,location.address,location.province))bad();
+ let province;
+ if(inv.source==='direct_owner_invitation'){
+  const lock=await read(db,tx,directLock(inv.identity));
+  if(lock?.inviteId!==key||inv.province!==location.province||inv.identity!==identity(account.shopName,location.address,location.province)||!validOffer(inv.listingOffer))bad();
+  const channels=inv.directChannels||{},phone=String(account.phone||'').replace(/[\s().-]/g,'').replace(/^0(?=\d{9}$)/,'+27');
+  const contactMatches=(channels.whatsapp?.optIn?.granted===true&&channels.whatsapp.recipientHash===directContact('whatsapp',phone))||(channels.email?.optIn?.granted===true&&auth.email_verified===true&&channels.email.recipientHash===directContact('email',account.ownerEmail));
+  if(!contactMatches)bad();province=inv.province;
+ }else{
+  const p=await read(db,tx,PROSPECT+'/'+inv.prospectId);
+  if(!liveTarget(p)||p.registrationInviteId!==key||inv.identity!==targetIdentity(p)||inv.identity!==identity(account.shopName,location.address,location.province))bad();province=p.province;
+ }
  // A transfer does not overwrite the original invitation. Require an active
  // consultant at redemption; historical confirmed attribution survives transfers.
  let consultant;
  try{consultant=await getAuthUser(inv.consultantUid);}catch(e){if(e.code==='auth/user-not-found')bad();throw e;}
  const profile=await read(db,tx,Pilot.ROOT+'/'+inv.consultantUid);
- if(!await Pilot.staffEligible(db,consultant,profile,tx)||!profile.provinces.includes(p.province))bad();
+ if(!await Pilot.staffEligible(db,consultant,profile,tx)||!profile.provinces.includes(province))bad();
  if(inv.listingOffer&&!validOffer(inv.listingOffer))bad();
  return {ref,key,consultantUid:inv.consultantUid,prospectId:inv.prospectId,...(inv.listingOffer?{credit:Credit.pending(auth.uid,key,at,{...account,address:location.address})}:{}),patch:{state:'claimed',sellerUid:auth.uid,claimedAt:at,ownerConfirmed:true,signupAt:at,signupWhatsAppOptIn:{granted:data.whatsappConsent===true,recordedAt:at,channel:'whatsapp',source:'seller_registration',consentVersion:'seller-approval-v1'},...(inv.listingOffer?{listingOfferClaim:{status:'pending_verification',claimedAt:at}}:{})}};
 }
@@ -86,7 +126,7 @@ async function verifiedClaim({db,tx,account,location,uid}){
  if(!Number.isSafeInteger(stamp)||stamp<inv.issuedAt||Math.abs(stamp-inv.claimedAt)>60000)return null;
  const promotion=validOffer(inv.listingOffer)&&inv.listingOfferClaim?.claimedAt===inv.claimedAt?inv.listingOfferClaim:null;
  const active=promotion?.status==='approved'&&Number.isSafeInteger(promotion.startsAt)&&promotion.startsAt>=inv.claimedAt&&promotion.endsAt===offerEnd(promotion.startsAt);
- return {prospectId:inv.prospectId,consultantUid:inv.consultantUid,confirmedAt:inv.claimedAt,signupAt:inv.signupAt??inv.claimedAt,signupWhatsAppOptIn:inv.signupWhatsAppOptIn??null,source:'owner_registration_code',...(promotion?{listingOffer:{campaign:inv.listingOffer.campaign,valueCents:inv.listingOffer.valueCents,months:12,status:active?'approved':'pending_verification',...(active?{startsAt:promotion.startsAt,endsAt:promotion.endsAt}:{})}}:{})};
+ return {prospectId:inv.prospectId,consultantUid:inv.consultantUid,confirmedAt:inv.claimedAt,signupAt:inv.signupAt??inv.claimedAt,signupWhatsAppOptIn:inv.signupWhatsAppOptIn??null,source:inv.source==='direct_owner_invitation'?'owner_contact_invitation':'owner_registration_code',...(promotion?{listingOffer:{campaign:inv.listingOffer.campaign,valueCents:inv.listingOffer.valueCents,months:12,status:active?'approved':'pending_verification',...(active?{startsAt:promotion.startsAt,endsAt:promotion.endsAt}:{})}}:{})};
 }
 // A verified claim's term starts only on actual approval. Re-review cannot
 // extend a term. This private record is not a cash balance, subscription,
@@ -126,4 +166,4 @@ function tracking(inv){
  if(!inv||!validOffer(inv.listingOffer))return null;
  return {consultantUid:inv.consultantUid,consultantName:inv.consultantName??null,issuedAt:inv.issuedAt,expiresAt:inv.expiresAt,state:inv.state,signupAt:inv.signupAt??inv.claimedAt??null,signupWhatsAppOptIn:inv.signupWhatsAppOptIn??null,listingOfferClaim:inv.listingOfferClaim??null,whatsappHandoff:inv.whatsappHandoff?{preparedAt:inv.whatsappHandoff.preparedAt,sentAt:inv.whatsappHandoff.sentAt??null,sentBy:inv.whatsappHandoff.sentBy??null,sender:inv.whatsappHandoff.sender,artworkId:inv.whatsappHandoff.artworkId,optIn:inv.whatsappHandoff.optIn}:null};
 }
-module.exports={CONTROL,ROOT,TTL,OFFER,MASTER_ARTWORK,STORE,identity,offerTerms,offerCaption,offerEnd,prepareIssue,prepareClaim,verifiedClaim,prepareOfferApproval,prepareOfferHandoff,tracking};
+module.exports={CONTROL,ROOT,TTL,OFFER,MASTER_ARTWORK,STORE,SHORT,directReady,directContact,prepareDirect,identity,offerTerms,offerCaption,offerEnd,prepareIssue,prepareClaim,verifiedClaim,prepareOfferApproval,prepareOfferHandoff,tracking};
