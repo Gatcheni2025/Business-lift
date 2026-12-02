@@ -6,8 +6,11 @@ const {connect,PROJECT,errorInfo}=require('./firebase-client.cjs');
 const {BASE,allFiles,preserved,versionName}=require('./hosting-patch.cjs');
 const {currentRevision}=require('./nbc-registration-deploy.cjs');
 const {decode}=require('./nbc-production-readiness.cjs');
+const {checkAssets,verifyOverlay}=require('./nbc-team-final-admin-deploy.cjs');
 const ROOT=path.resolve(__dirname,'../..'),UI='3a49283a53e853f11dc4cc4c0a077386fdbcd77a',OLD_APP='0dd13d6c81ea4e944f583960381aed713a129b3d';
 const LIVE='sites/'+PROJECT+'/versions/36a1b17ec5878767',RULE='projects/'+PROJECT+'/rulesets/d46d78e3-48fc-4ca7-ae0c-1158cd95ac1d';
+const PREVIOUS='sites/'+PROJECT+'/versions/c69a0316bec8e00a',PREVIOUS_MANIFEST='943d77baeffefe43c974b834a11ae8995416419f9161a5d87344ba21ccc85b25',PREVIOUS_CONFIG='27b3f0b5f367ae124b942cce3fa4b7d0c9e788318e25ac17d19e762cb171cdf4';
+const PREVIEW='deployment-preview-1796186955250',INHERITED=new Set(['/admin.html','/assets/teyza-app-admin.css']);
 const PREFIX='web/teyza-admin/public',TARGETS=['/admin.html','/assets/teyza-app-admin.css','/js/teyza-app-admin.js','/js/teyza-business-acquisition.js','/js/teyza-operations.js'];
 const TOOL_FILES=['tools/admin-release/nbc-management-hosting.cjs','tools/admin-release/nbc-management-hosting.test.cjs','docs/TEYZA_NBC_MANAGEMENT_HOSTING_RELEASE_20261202.md'];
 const DB='projects/'+PROJECT+'/databases/(default)/documents',PARENT='projects/'+PROJECT+'/locations/us-central1',JOB=PARENT+'/jobs/firebase-schedule-teyzaNbcWorkSweep-us-central1';
@@ -31,6 +34,26 @@ function buildFiles(read){
   const plain=read(p),bytes=zlib.gzipSync(plain,{level:9});must(Buffer.isBuffer(plain)&&plain.length>0,'Empty interface asset.');
   return [p,{plain,bytes,hash:hash(bytes)}];
  }));
+}
+function manifestHash(files){return hash(Buffer.from(JSON.stringify([...files].sort((a,b)=>a[0].localeCompare(b[0])))));}
+function normalizeEol(bytes){
+ const out=Buffer.alloc(bytes.length);let n=0;
+ for(let i=0;i<bytes.length;i++){if(bytes[i]===13&&bytes[i+1]===10)continue;out[n++]=bytes[i];}
+ return out.subarray(0,n);
+}
+function gitBlob(bytes){return crypto.createHash('sha1').update(Buffer.from('blob '+bytes.length+'\0')).update(bytes).digest('hex');}
+function compareBaselineAsset(p,actual,expected){
+ const exact=actual.equals(expected),a=normalizeEol(actual),b=normalizeEol(expected);
+ const lineEndingsOnly=!exact&&a.equals(b);
+ let i=0;while(i<Math.min(a.length,b.length)&&a[i]===b[i])i++;
+ let firstDifferentLine=null;
+ if(!a.equals(b)){firstDifferentLine=1;for(let j=0;j<i;j++)if(a[j]===10)firstDifferentLine++;}
+ return {path:p,pass:exact||(INHERITED.has(p)&&lineEndingsOnly),exact,lineEndingsOnly,liveBytes:actual.length,expectedBytes:expected.length,liveSha256:hash(actual),expectedSha256:hash(expected),liveGitBlob:gitBlob(actual),normalizedLiveGitBlob:gitBlob(a),expectedGitBlob:gitBlob(expected),firstDifferentLine};
+}
+function verifyPriorRelease(prior,live,managed,priorConfig,liveConfig){
+ must(prior.size===170&&manifestHash(prior)===PREVIOUS_MANIFEST&&hash(Buffer.from(canonical(priorConfig??{})))===PREVIOUS_CONFIG,'Previous reviewed Hosting manifest or configuration changed.');
+ must([...managed].every(([p,v])=>prior.get(p)===v.oldHash),'Prior managed asset hashes differ from reviewed deployment plan.');
+ verifyOverlay(prior,live,managed,priorConfig,liveConfig);
 }
 function parseArgs(args){
  const [mode,folder,confirm]=args;
@@ -78,11 +101,38 @@ async function main(){
  must(original.status==='FINALIZED'&&before.size===170&&TARGETS.every(p=>before.has(p))&&before.has('/index.html'),'Live Hosting baseline differs.');
  const domain=await cli.hosting('GET','/projects/'+PROJECT+'/sites/'+PROJECT+'/customDomains/teyza.co.za');
  must(domain.name?.endsWith('/customDomains/teyza.co.za'),'Domain not attached to expected site.');
- for(const p of TARGETS)must((await publicBytes(p)).equals(git('show',OLD_APP+':'+PREFIX+p)),'Current served asset differs from reviewed baseline: '+p);
+ // The last backend/Admin release changed exactly four JS assets. Rebuild
+ // its entire immutable manifest from the previous pinned version and the
+ // original reviewed gzip packages; do not replace it with a fresh snapshot.
+ const evidence=path.join(folder,PREVIEW),plan=JSON.parse(fs.readFileSync(path.join(evidence,'plan.json'),'utf8'));
+ must(plan.project===PROJECT&&plan.applicationCommit===OLD_APP&&plan.hosting?.baseline===PREVIOUS&&plan.hosting.manifestHash===PREVIOUS_MANIFEST&&plan.hosting.configHash===PREVIOUS_CONFIG,'Previous release evidence differs.');
+ const previous=await cli.hosting('GET','/'+PREVIOUS),previousFiles=await allFiles(cli,PREVIOUS);
+ const previousAssets=checkAssets(plan,evidence,p=>git('show',OLD_APP+':'+PREFIX+p));
+ verifyPriorRelease(previousFiles,before,previousAssets,previous.config,original.config);
+ const baselineAssets=[],mismatches=[];
+ for(const p of TARGETS){
+  const actual=await publicBytes(p),expected=git('show',OLD_APP+':'+PREFIX+p);
+  const row={...compareBaselineAsset(p,actual,expected),hostingHash:before.get(p)};
+  baselineAssets.push(row);
+  if(!row.pass)mismatches.push({p,actual,expected});
+ }
+ console.log(JSON.stringify({previousManifestReconstructed:true,hostingVersion:LIVE,baselineAssets,valuesRedacted:true},null,2));
+ if(mismatches.length){
+  const diag=fs.mkdtempSync(path.join(folder,'nbc-ui-baseline-diagnostic-'));
+  for(const {p,actual,expected} of mismatches){
+   const name=path.basename(p);
+   fs.writeFileSync(path.join(diag,name+'.live'),actual,{flag:'wx'});
+   fs.writeFileSync(path.join(diag,name+'.expected'),expected,{flag:'wx'});
+  }
+  fs.writeFileSync(path.join(diag,'report.json'),JSON.stringify({hostingVersion:LIVE,baselineAssets},null,2)+'\n',{flag:'wx'});
+  console.log('READ-ONLY BASELINE DIAGNOSTIC: '+diag);
+  throw Error('Current served assets contain differences beyond permitted inherited line endings: '+mismatches.map(x=>x.p).join(', '));
+ }
+ must(await host()===LIVE,'Live Hosting changed during baseline reconciliation.');
  const initial=await safety(),proposed=new Map(before);
  for(const [p,f] of files)proposed.set(p,f.hash);
  verifyScope(before,proposed,files,original.config,original.config);
- const summary={project:PROJECT,mode,uiCommit:UI,toolCommit:head,oldHosting:LIVE,managedAssets:TARGETS,unrelatedHostingFiles:165,permanentApprovalEnabled:true,approvedConsultantCount:initial.approvedCount,applicationControlWrites:0,functionUpdates:0,iamChanges:0,messagesSent:0};
+ const summary={project:PROJECT,mode,uiCommit:UI,toolCommit:head,oldHosting:LIVE,previousManifestReconstructed:true,baselineAssets:baselineAssets.map(x=>({path:x.path,exact:x.exact,lineEndingsOnly:x.lineEndingsOnly})),managedAssets:TARGETS,unrelatedHostingFiles:165,permanentApprovalEnabled:true,approvedConsultantCount:initial.approvedCount,applicationControlWrites:0,functionUpdates:0,iamChanges:0,messagesSent:0};
  console.log(JSON.stringify(summary,null,2));
  if(mode==='--check'){console.log('NBC MANAGEMENT HOSTING PREFLIGHT PASSED. No production changes made.');return;}
  must(fs.statSync(folder).isDirectory(),'Evidence folder not found.');
@@ -120,4 +170,4 @@ async function main(){
  }catch(e){record.status='STOPPED_RECONCILIATION_REQUIRED';record.failure=String(e.message||'Release failed').slice(0,250);save();console.error('Review release journal: '+journal);throw e;}
 }
 if(require.main===module)main().catch(e=>{console.error('NBC management Hosting release stopped:',String(e.message||'Unknown error').slice(0,250));console.error('Do not retry a possibly published release or use the older deployment runner.');process.exitCode=1;});
-module.exports={TARGETS,verifyScope,validApprovalScope,buildFiles,parseArgs};
+module.exports={TARGETS,verifyScope,validApprovalScope,buildFiles,parseArgs,compareBaselineAsset,normalizeEol,manifestHash,verifyPriorRelease};
