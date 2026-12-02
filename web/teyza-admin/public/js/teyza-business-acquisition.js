@@ -379,23 +379,37 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
  const blankCommand=(status='idle')=>({status,report:emptyCommandReport(),summary:null,rows:[],listNext:null,seen:new Set(),error:'',listBusy:false});
  command=blankCommand();
  function resetCommand(status='idle',resetFilters=false){commandEpoch++;if(resetFilters)commandFilters=normalizedFilters({queue:'new_contact',...(nbcScope?{province:nbcScope.primary,assignedTo:nbcScope.uid}:{})});command=blankCommand(status);}
- const api=async(action,data)=>{const stamp=serial;const result=await request(action,data);if(active&&serial===stamp&&['ops_acquisition_create','ops_acquisition_event','ops_acquisition_link','ops_acquisition_send','ops_acquisition_nbc_assign','ops_acquisition_nbc_wa_intro_consent','ops_acquisition_nbc_wa_intro_send'].includes(action)){summaryAfter=Date.now();resetCommand('stale');commandPaint?.();}return result;};
+ const api=async(action,data)=>{const stamp=serial;const result=await request(action,data);if(active&&serial===stamp&&['ops_acquisition_registered_attach','ops_acquisition_create','ops_acquisition_event','ops_acquisition_link','ops_acquisition_send','ops_acquisition_nbc_assign','ops_acquisition_nbc_wa_intro_consent','ops_acquisition_nbc_wa_intro_send'].includes(action)){summaryAfter=Date.now();resetCommand('stale');commandPaint?.();}return result;};
  function rememberDiscovery(){
   const dialog=liveDiscovery?.panel.closest('.acq-dialog[open]');
   if(dialog)discoveryScroll=dialog.scrollTop;
  }
  function stopDiscovery(){discoveryEpoch++;discoveryScroll=0;discoveryBridge=null;if(liveDiscovery){liveDiscovery.clear();liveDiscovery=null;}}
+ let appBusinesses=[],appBusinessNext=null,appBusinessError='',appBusinessLoaded=false,appBusinessSelected=null,appBusinessSearch='';
  let nbcDirectoryError='',nbcSelectedUid=null,nbcEditor='access',nbcSearch='',nbcProvince='all',nbcStatus='all';
- function clear(){nbcDirectoryError='';nbcSelectedUid=null;nbcEditor='access';nbcSearch='';nbcProvince='all';nbcStatus='all';stopDiscovery();serial++;active=false;manualSender='';nbcScope=null;nbcTeam=null;nbcPilotAvailable=false;nbcReport=null;nbcWork=null;nbcThread=null;nbcWorkError='';waInbox=null;waThread=null;waLink=null;waIntroPreview=null;waError='';resetCommand('idle',true);commandPaint=null;records=[];next=null;selected=null;detail=null;query='';city='all';businessTypeFilter='all';statusFilter='all';busy=false;registered=[];registeredNext=null;registeredLoaded=false;modal=null;communications={};lookupQuery='';lookupChannel='contactable';lookupReady=false;lookupSelection=null;focusMessage=null;newArea='';}
+ function clear(){appBusinesses=[];appBusinessNext=null;appBusinessError='';appBusinessLoaded=false;appBusinessSelected=null;appBusinessSearch='';nbcDirectoryError='';nbcSelectedUid=null;nbcEditor='access';nbcSearch='';nbcProvince='all';nbcStatus='all';stopDiscovery();serial++;active=false;manualSender='';nbcScope=null;nbcTeam=null;nbcPilotAvailable=false;nbcReport=null;nbcWork=null;nbcThread=null;nbcWorkError='';waInbox=null;waThread=null;waLink=null;waIntroPreview=null;waError='';resetCommand('idle',true);commandPaint=null;records=[];next=null;selected=null;detail=null;query='';city='all';businessTypeFilter='all';statusFilter='all';busy=false;registered=[];registeredNext=null;registeredLoaded=false;modal=null;communications={};lookupQuery='';lookupChannel='contactable';lookupReady=false;lookupSelection=null;focusMessage=null;newArea='';}
  async function refresh(){stopDiscovery();resetCommand('idle',true);commandPaint=null;focusMessage=null;active=true;const stamp=++serial;const r=await api('ops_acquisition_list');if(!active||stamp!==serial)return;if(r.schema!==1||!Array.isArray(r.prospects))throw Error('Deploy the matching Business Acquisition backend first.');records=r.prospects;next=r.next||null;communications=r.communications||{};nbcScope=r.scope||null;nbcTeam=null;nbcDirectoryError='';nbcSelectedUid=null;nbcEditor='access';nbcPilotAvailable=false;nbcReport=null;nbcWork=null;nbcThread=null;nbcWorkError='';waInbox=null;waThread=null;waLink=null;waIntroPreview=null;waError='';resetCommand('idle',true);selected=null;detail=null;modal=null;
   if(nbcScope||canOpenSupport()){
    await Promise.all([
     loadNbcWork(stamp,false).catch(e=>{if(active&&serial===stamp)nbcWorkError=e.message||'Work queue could not load.';}),
     loadWaInbox(stamp).catch(e=>{if(active&&serial===stamp)waError=e.message||'WhatsApp inbox could not load.';}),
-    ...(canOpenSupport()?[loadNbcTeam(stamp).catch(e=>{if(active&&serial===stamp)nbcDirectoryError=e.message||'Consultant directory could not load.';})]:[])
+    ...(canOpenSupport()?[loadNbcTeam(stamp).catch(e=>{if(active&&serial===stamp)nbcDirectoryError=e.message||'Consultant directory could not load.';}),loadAppBusinesses(stamp).catch(e=>{if(active&&serial===stamp)appBusinessError=e.message||'Registered business directory unavailable.';})]:[])
    ]);
   }
  }
+ async function loadAppBusinesses(stamp,more=false){
+  const r=await api('ops_acquisition_registered_list',more&&appBusinessNext?{after:appBusinessNext}:{});
+  if(!active||serial!==stamp)return;
+  if(!Array.isArray(r.businesses))throw Error('Registered business directory response unavailable.');
+  appBusinesses=more?[...new Map([...appBusinesses,...r.businesses].map(s=>[s.sellerUid,s])).values()]:r.businesses;appBusinessNext=r.next||null;appBusinessLoaded=true;appBusinessError='';
+ }
+ async function selectAppBusiness(uid,stamp){
+  const r=await api('ops_acquisition_registered_detail',{sellerUid:uid});
+  if(!active||serial!==stamp)return;
+  if(r.business?.sellerUid!==uid)throw Error('Registered business response unavailable.');
+  appBusinessSelected=r.business;modal='registeredBusiness';
+ }
+ async function openRegistered(root,uid){if(!active||!canOpenSupport())return;await perform(root,null,stamp=>selectAppBusiness(uid,stamp));}
  async function loadNbcTeam(stamp){
   if(!canOpenSupport())return;
   try{
@@ -580,7 +594,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
   function mount(){
    if(!modal||!panels[modal])return;
    if(modal==='discover'&&liveDiscovery)discoveryHost.replaceChildren(liveDiscovery.panel);
-   modalContent.replaceChildren(panels[modal]);modalTitle.textContent=({lookup:'Find & Add Businesses',discover:'Find & Add Businesses · live search',add:'Add Business',assets:'Marketing & onboarding',directory:'Registered businesses',work:"Today's work",business:'Business record',consultant:'Consultant management',priority:'Priority work',inbox:'NBC WhatsApp inbox',performance:'Daily performance'})[modal]||'Business acquisition';err.hidden=true;
+   modalContent.replaceChildren(panels[modal]);modalTitle.textContent=({lookup:'Find & Add Businesses',discover:'Find & Add Businesses · live search',add:'Add Business',assets:'Marketing & onboarding',directory:'Registered businesses',work:"Today's work",business:'Business record',consultant:'Consultant management',priority:'Priority work',inbox:'NBC WhatsApp inbox',performance:'Daily performance',registeredBusiness:'Registered business allocation'})[modal]||'Business acquisition';err.hidden=true;
    if(!dialog.open)dialog.showModal();
    if(modal==='discover'&&liveDiscovery){const top=discoveryScroll;dialog.scrollTop=top;requestAnimationFrame(()=>{if(modal==='discover'&&dialog.isConnected&&dialog.open)dialog.scrollTop=top;});}
    else dialog.scrollTop=0;
@@ -591,14 +605,14 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
   intro.classList.add('acq-hero','acq-growth-hero');const actionBar=el('div',undefined,'acq-action-bar');
   const add=button('+ Find & Add Businesses',()=>{if(liveDiscovery){open('discover');return;}lookupQuery='';lookupSelection=null;void openDiscovery(true);});add.classList.add('acq-add');
   const work=button("Today's work",()=>open('work'));work.classList.add('acq-work-button');
-  actionBar.append(add,work,button('Saved contacts',()=>open('lookup')),button('Registered businesses',()=>document.querySelector('[data-admin-view="sellers"]')?.click()));intro.append(actionBar);
+  actionBar.append(add,work,button('Saved contacts',()=>open('lookup')),button('Registered businesses',()=>canOpenSupport()?open('directory'):open('work')));intro.append(actionBar);
   panels.work=card("Today's work",'National priorities · '+new Date().toLocaleDateString('en-ZA',{timeZone:'Africa/Johannesburg'}));
   if(canOpenSupport()){
    panels.priority=nbcWorkPanel(root);panels.inbox=whatsappInboxPanel(root);panels.performance=performancePanel(root);
    if(modal==='consultant')panels.consultant=consultantEditor(root);
    const nav=el('nav',undefined,'nbc-workspace-nav');nav.setAttribute('aria-label','Business acquisition management');
    nav.append(button('Consultant directory',()=>workspace.querySelector('[data-nbc-directory]')?.scrollIntoView({block:'start'})),button('Priority work',()=>open('priority')),button('WhatsApp inbox',()=>open('inbox')),button('Daily performance',()=>open('performance')));
-   workspace.append(intro,nav,consultantPanel(root),nationalPanel(contactActions,panels.work,()=>{if(modal==='work')close.click();}));
+   workspace.append(intro,nav,registeredDirectory(root),consultantPanel(root),nationalPanel(contactActions,panels.work,()=>{if(modal==='work')close.click();}));
   }else workspace.append(intro,nbcWorkPanel(root),whatsappInboxPanel(root),performancePanel(root),nationalPanel(contactActions,panels.work,()=>{if(modal==='work')close.click();}));
   function whatsappInboxPanel(root){
    const panel=card(canOpenSupport()?'National NBC WhatsApp inbox':'My WhatsApp inbox','Official Teyza number +27 79 826 1972 · private NBC inbox · approved introductions and plain-text service replies.');
@@ -836,7 +850,63 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
   const loadMap=button(registeredLoaded?'Refresh mapped businesses':'Load mapped Teyza businesses',()=>perform(root,null,async stamp=>{const r=await api('ops_map_shops',{});if(serial!==stamp)return;registered=r.shops||[];registeredNext=r.next||null;registeredLoaded=true;}));
   areaSearch.oninput=showMapped;areaDirectory.append(loaded,areaSearch,loadMap,areaRows);showMapped();
   if(registeredNext)areaDirectory.append(button('Load more mapped businesses',()=>perform(root,null,async stamp=>{const r=await api('ops_map_shops',{after:registeredNext});if(serial!==stamp)return;registered=[...new Map([...registered,...(r.shops||[])].map(s=>[s.sellerUid,s])).values()];registeredNext=r.next||null;})));
-  panels.directory=areaDirectory;
+
+  const consultantName=uid=>uid?(nbcTeam?.find(n=>n.uid===uid)?.displayName||uid):'Not recorded';
+  function registeredDirectory(root){
+   const panel=card('App registered businesses','Live seller accounts · no separate registration, contact re-entry or inferred marketing permission.');
+   panel.dataset.appRegisteredDirectory='true';
+   const actions=el('div',undefined,'nbc-toolbar'),refresh=button('Refresh registered businesses',()=>perform(root,refresh,async stamp=>{try{await loadAppBusinesses(stamp);}catch(e){appBusinessError=e.message||'Directory unavailable.';}}));
+   actions.append(refresh);panel.append(actions);
+   if(appBusinessError)panel.append(el('p',appBusinessError+' · Refresh before allocating.','notice warning'));
+   if(!appBusinessLoaded){panel.append(el('p',appBusinessError?'Directory could not load.':'Loading registered businesses…','footnote'));return panel;}
+   const search=input(panel,'Search loaded registered businesses','registeredSearch','search',false,128);search.value=appBusinessSearch;
+   const status=el('p','', 'footnote'),wrap=el('div',undefined,'table-wrap nbc-table-wrap'),table=el('table',undefined,'nbc-table'),head=el('thead'),body=el('tbody'),tr=el('tr');
+   for(const h of ['Business / contact','Location','Registration / allocation','Introduced by','Action'])tr.append(el('th',h));head.append(tr);table.append(head,body);wrap.append(table);panel.append(status,wrap);
+   function paint(){
+    appBusinessSearch=search.value;const q=search.value.trim().toLowerCase(),rows=appBusinesses.filter(b=>[b.name,b.phone,b.email,b.province,b.city,b.area,b.sellerUid].join(' ').toLowerCase().includes(q));
+    status.textContent=rows.length+' matching · '+appBusinesses.length+' eligible loaded'+(appBusinessNext?' · More pages available.':' · End of directory.');body.replaceChildren();
+    for(const b of rows){
+     const r=el('tr'),name=el('td'),location=el('td'),state=el('td'),intro=el('td'),action=el('td');
+     name.append(el('strong',b.name),el('small',[b.phone,b.email].filter(Boolean).join(' · ')||'Contact details unavailable','nbc-secondary'));
+     location.append(el('strong',[b.city,b.area].filter(Boolean).join(' · ')||'Location review required'),el('small',b.province||'Province not confirmed','nbc-secondary'));
+     state.append(el('strong',title(b.approvalStatus)),el('small',b.linkStatus==='linked'?'Assigned: '+consultantName(b.assignedTo):b.linkStatus==='unlinked'?'Awaiting allocation':'Link conflict — Admin review','nbc-secondary'));
+     const at=b.attribution||{};intro.append(el('strong',at.referral?consultantName(at.referral.consultantUid):'Referral not confirmed'),el('small',(at.invitations||[]).map(v=>consultantName(v.actorUid)+' · '+v.channel+' ('+title(v.evidence)+')').join('; ')||'No recorded invitation','nbc-secondary'));
+     const openRow=button(b.linkStatus==='linked'?'View allocation':'Allocate to NBC',()=>perform(root,openRow,stamp=>selectAppBusiness(b.sellerUid,stamp)));openRow.disabled=!!appBusinessError;action.append(openRow);r.append(name,location,state,intro,action);body.append(r);
+    }
+    if(!rows.length){const r=el('tr'),td=el('td','No matching loaded registered businesses.');td.colSpan=5;r.append(td);body.append(r);}
+   }
+   search.oninput=paint;paint();
+   if(appBusinessNext)panel.append(button('Load more registered businesses',()=>perform(root,null,stamp=>loadAppBusinesses(stamp,true))));
+   return panel;
+  }
+  function registeredEditor(root){
+   const b=appBusinessSelected,panel=card(b?.name||'Registered business','Use the authoritative app account; no new registration or message.');
+   if(!b)return panel;
+   panel.append(el('p',[b.phone,b.email].filter(Boolean).join(' · ')||'No recorded contact information'),el('p',b.address||'No recorded address'),el('p',[b.province,b.city,b.area].filter(Boolean).join(' · '),'footnote'));
+   if(b.linkStatus==='linked'){panel.append(el('p','Current consultant: '+consultantName(b.assignedTo)),button('Open existing business record',()=>perform(root,null,stamp=>readDetail(b.prospectId,stamp))));return panel;}
+   if(b.linkStatus!=='unlinked'){panel.append(el('p','Existing identity link needs Admin review. No duplicate will be created.','notice warning'));return panel;}
+   const form=el('form',undefined,'ops-form nbc-compact-form'),province=choice(form,'Reviewed province','province',['',...provinces]);province.options[0].textContent='Choose province';province.required=true;province.value=b.province||'';
+   const municipality=input(form,'Reviewed municipality','municipality','text',true,100),city=input(form,'Town / city','city','text',true,100),area=input(form,'Township / area','area','text',true,100);
+   city.value=b.city||'';area.value=b.area||'';
+   const consultant=choice(form,'Allocate to approved NBC','consultantUid',['']);consultant.required=true;
+   function options(){consultant.replaceChildren(el('option','Choose approved consultant'));consultant.options[0].value='';for(const n of (nbcTeam||[]).filter(n=>n.onboardingAccount&&n.active&&n.verified&&n.operational&&n.provinces.includes(province.value))){const o=el('option',n.displayName||n.uid);o.value=n.uid;consultant.append(o);}}
+   province.onchange=options;options();
+   input(form,'Independent location / allocation evidence','note','textarea',true,300);
+   check(form,'Owner confirmed this exact registered seller account.','ownerConfirmed');
+   check(form,'I independently verified the business location and province.','locationReviewed');
+   check(form,'Teyza may retain the details for onboarding and support.','authorisedSource');
+   check(form,'Confirm allocation to this consultant; do not send any messages.','confirmed');
+   submit(form,'Link and allocate registered business',(d,btn)=>perform(root,btn,async stamp=>{
+    const r=await api('ops_acquisition_registered_attach',{...d,sellerUid:b.sellerUid,snapshotKey:b.snapshotKey,ownerConfirmed:d.ownerConfirmed==='on',locationReviewed:d.locationReviewed==='on',authorisedSource:d.authorisedSource==='on',confirmed:d.confirmed==='on'});
+    if(!r.linked||!r.prospectId)throw Error('Allocation response requires review.');
+    if(serial!==stamp)return;
+    try{await loadAppBusinesses(stamp);}catch(e){appBusinessError='Allocation saved; directory refresh failed.';}
+    await readDetail(r.prospectId,stamp);message('Existing registration linked and allocated. No message sent.','success');
+   }));
+   panel.append(form);return panel;
+  }
+  panels.directory=canOpenSupport()?registeredDirectory(root):areaDirectory;
+  if(canOpenSupport()&&modal==='registeredBusiness')panels.registeredBusiness=registeredEditor(root);
   // Both the register and lookup list use the same recipient/permission checks;
   // the send action opens a preview and never enqueues merely by selecting a row.
   function openRecord(p,channel=null,kind=null){
@@ -974,6 +1044,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
    const p=detail.prospect,c=card('Business: '+p.name,'Guided onboarding · '+locationText(p));c.classList.add('acq-guided-record');
    const added=el('span','Added','acq-status');added.dataset.state='interested';c.append(added,button('Back to business search',()=>open('lookup')));if(liveDiscovery)c.append(button('Back to current results',()=>open('discover')));
    c.append(el('p','Contact: '+[p.phoneKind==='whatsapp_only'&&p.phone?'WhatsApp '+p.phone:p.phone,p.email].filter(Boolean).join(' · ')),el('p',acquisitionContactNote(p),'footnote'),el('p','Contact confirmed: '+time(p.contactedAt)+' · Response: '+title(p.response||'not recorded')+' · Download confirmed: '+time(p.downloadConfirmedAt),'footnote'),el('p','Source: '+title(p.source)+' — '+p.sourceReference,'footnote'),el('p','Assigned reviewer: '+p.assignedTo+' · Last saved by '+p.lastActivityBy+' · '+time(p.updatedAt),'footnote'));
+   const provenance=p.attribution||{};c.append(el('p','Added by: '+consultantName(provenance.addedByNbcUid||provenance.addedBy)+' · Current consultant: '+consultantName(p.assignedTo),'footnote'),el('p','Recorded invitations: '+((provenance.invitations||[]).map(v=>consultantName(v.actorUid)+' · '+v.channel+' ('+title(v.evidence)+')').join('; ')||'None recorded')+' · Confirmed referral: '+(provenance.referral?consultantName(provenance.referral.consultantUid):'Not confirmed'),'footnote'));
    if(canOpenSupport()){
     const allocation=el('form',undefined,'ops-form'),consultant=choice(allocation,'Allocate or transfer to NBC','consultantUid',(nbcTeam||[]).filter(n=>n.active&&n.operational!==false&&n.provinces.includes(p.province)).map(n=>n.uid));
     for(const option of consultant.options)option.textContent=nbcTeam.find(n=>n.uid===option.value)?.displayName||option.value;
@@ -1287,5 +1358,5 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
   }
   workspace.append(dialog);root.append(workspace);mount();
  }
- return {clear,refresh,render};
+ return {clear,refresh,render,openRegistered};
 }

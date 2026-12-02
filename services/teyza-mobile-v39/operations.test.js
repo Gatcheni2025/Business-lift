@@ -1103,3 +1103,32 @@ test('Shared company number preserves employee attribution, reserves one introdu
  assert.equal(report.byActor[a.uid].centralHandoffOptIns,1);assert.equal(report.byActor[b.uid].centralHandoffOptIns,0);
  assert.equal([...db.records.keys()].filter(k=>k.startsWith('teyzaBusinessOutboundWhatsApp/')).length,0);
 });
+
+test('Registered directory reads current app identity, contacts and location; direct allocation creates one linked record without messages or approval changes',async()=>{
+ const uid='seller1',consultant='consultant1',P=require('./nbc-pilot-access');
+ const f=setup({getAuthUser:async id=>id===uid?{uid,email:'owner@example.test'}:id===consultant?{uid:consultant,emailVerified:true,customClaims:{teyzaNbcOnboarding:true}}:null});
+ const a={uid,category:'spaza',shopName:'Test Shop',ownerEmail:'owner@example.test',phone:'+27712345678',address:'Synthetic street',approvalStatus:'approved'};
+ f.db.records.set('teyzaSellerAccounts/'+uid,a);
+ f.db.records.set('teyzaShopLocations/'+uid,{ownerUid:uid,address:a.address,city:'Durban',area:'Umlazi',province:'KwaZulu-Natal'});
+ f.db.records.set(P.ROOT+'/'+consultant,{uid:consultant,active:true,provinces:['KwaZulu-Natal']});
+ f.db.records.set(P.PROVISION+'/'+consultant,{ownerUid:consultant,requestedRole:'acquisition_admin',registrationOnly:true,requiresNbcAllocation:true,invitationStatus:'sent'});
+ f.db.records.set(P.CONTROL,{enforce:true,operationalTeam:{enabled:true,geographyPolicy:P.TEAM_POLICY,consultantUids:[consultant]}});
+ f.db.records.set('teyzaAccountDeletionRequests/seller2',{status:'pending'});
+ const before=structuredClone([...f.db.records]),dir=await f.call('ops_acquisition_registered_list');
+ assert.equal(dir.businesses.length,1);const b=dir.businesses[0];assert.equal(b.phone,a.phone);assert.equal(b.email,a.ownerEmail);assert.equal(b.province,'KwaZulu-Natal');assert.equal(b.linkStatus,'unlinked');assert.deepEqual([...f.db.records],before);
+ const request={sellerUid:uid,snapshotKey:b.snapshotKey,consultantUid:consultant,province:'KwaZulu-Natal',municipality:'eThekwini',city:'Durban',area:'Umlazi',note:'Synthetic independent owner and address verification',ownerConfirmed:true,locationReviewed:true,authorisedSource:true,confirmed:true};
+ await rejects(f.call('ops_acquisition_registered_attach',{...request,ownerConfirmed:false}),422);
+ await rejects(f.call('ops_acquisition_registered_attach',{...request,snapshotKey:'stale'}),409);
+ await rejects(f.call('ops_acquisition_registered_attach',{...request,province:'Gauteng'}),409);
+ await rejects(f.call('ops_acquisition_registered_attach',{...request,referralConfirmed:true,referrerUid:consultant,referralNote:'No actual invitation'}),409);
+ assert.deepEqual([...f.db.records],before);
+ const result=await f.call('ops_acquisition_registered_attach',request);assert(result.linked&&result.created);
+ const p=f.db.records.get('teyzaBusinessProspects/'+result.prospectId);
+ assert.equal(p.sellerUid,uid);assert.equal(p.assignedTo,consultant);assert.equal(p.createdBy,admin.uid);assert.equal(p.createdByNbcUid,null);assert.equal(p.phone,a.phone);assert.equal(p.email,a.ownerEmail);assert.deepEqual(p.permissions,{});assert(P.locationReviewed(p,'KwaZulu-Natal'));assert.equal(p.registrationReferral,undefined);
+ assert.deepEqual(f.db.records.get('teyzaSellerAccounts/'+uid),a);
+ assert.equal(f.db.records.get('teyzaBusinessProspectSellerLinks/'+uid).prospectId,result.prospectId);
+ const after=structuredClone([...f.db.records]);await rejects(f.call('ops_acquisition_registered_attach',request),409);assert.deepEqual([...f.db.records],after);
+ assert.equal((await f.call('ops_acquisition_registered_detail',{sellerUid:uid})).business.assignedTo,consultant);
+ assert(![...f.db.records.keys()].some(k=>/outbox/i.test(k)));
+ for(const action of ['ops_acquisition_registered_list','ops_acquisition_registered_detail','ops_acquisition_registered_attach'])await rejects(f.call(action,request,{uid:'outsider',email_verified:true}),403);
+});
