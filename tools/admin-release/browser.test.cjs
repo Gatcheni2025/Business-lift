@@ -932,12 +932,13 @@ async function main(){
    assert.equal(await shop.getByRole('link',{name:'Open business website'}).getAttribute('href'),'https://example.test/');
    assert.equal(await shop.getByRole('button',{name:'Check WhatsApp',exact:true}).count(),1);
    await shop.getByRole('button',{name:'Check WhatsApp',exact:true}).click();
-   assert.match(await shop.getByLabel('Personalised WhatsApp invitation preview').inputValue(),/Synthetic Spaza.*Durban/s);
+   const listingExample=await shop.getByLabel('Personalised WhatsApp invitation preview').inputValue();assert.match(listingExample,/R1,188.*12 MONTHS FREE.*Synthetic Spaza.*Durban/s);assert(!/R29|R99|trade prices/.test(listingExample));assert(listingExample.includes('https://play.google.com/store/apps/details?id=com.asiyedriver.asiye'));assert(listingExample.includes('https://apps.apple.com/za/app/teyza/id6827037733'));
    const checkLink=shop.getByRole('link',{name:'Open WhatsApp — check number only',exact:true});
    assert.equal(await checkLink.getAttribute('href'),'https://wa.me/27315550100');
    assert.equal(await checkLink.getAttribute('target'),'_blank');
-   assert(await shop.getByRole('button',{name:'Prepare WhatsApp message',exact:true}).isVisible());
-   const publicPreview=shop.locator('[data-preview-category="spaza"]');await publicPreview.locator('summary').click();const previewImage=publicPreview.getByRole('img');await previewImage.waitFor();assert.equal(await previewImage.getAttribute('src'),'/assets/admin-benefits/teyza-benefits-spaza-v1.png');await previewImage.scrollIntoViewIfNeeded();await f.page.waitForFunction(()=>Array.from(document.querySelectorAll('.acq-business-card [data-preview-category="spaza"][open] img')).some(i=>i.complete&&i.naturalWidth===1080&&i.naturalHeight===1350));assert.equal(await shop.locator('[data-benefits-category]').count(),0);
+   assert(await shop.getByRole('button',{name:'Prepare R1,188 listing invitation',exact:true}).isVisible());
+   // Simulate missing deployed campaign artwork; the UI must not substitute an old benefits PNG.
+   const publicPreview=shop.locator('[data-preview-campaign="listing-12m"]');await publicPreview.locator('summary').click();const previewImage=publicPreview.locator('img');assert.equal(await previewImage.getAttribute('src'),'/assets/admin-benefits/teyza-listing-offer-master.png');await previewImage.scrollIntoViewIfNeeded().catch(()=>{});assert.equal(await shop.locator('[data-preview-category="spaza"]').count(),0);assert.equal(await shop.locator('[data-benefits-category]').count(),0);
    assert(!new URL(await checkLink.getAttribute('href')).searchParams.has('text'));
    assert.equal(f.calls.filter(c=>c.action==='ops_acquisition_manual_whatsapp'||c.action==='ops_acquisition_send').length,0);
    // Switching to an external chat must not erase this exact search or
@@ -997,7 +998,7 @@ async function main(){
    await chosen.getByText('Public phone: 031 555 0100',{exact:true}).waitFor();
    await chosen.getByRole('button',{name:'Add Business',exact:true}).waitFor({state:'visible'});
    await f.page.waitForFunction(()=>Array.from(document.querySelectorAll('.acq-business-card')).some(card=>card.textContent.includes('Synthetic Spaza')&&!card.querySelector('[data-acq-record-action]')?.disabled));
-   await chosen.getByRole('button',{name:'Prepare WhatsApp message',exact:true}).click();
+   await chosen.getByRole('button',{name:'Prepare R1,188 listing invitation',exact:true}).click();
    assert.equal(f.calls.filter(c=>c.action==='ops_acquisition_create'||c.action==='ops_acquisition_manual_whatsapp'||c.action==='ops_acquisition_send').length,0);
    const form=f.page.getByRole('dialog').locator('form').filter({has:f.page.getByRole('button',{name:'Add Business',exact:true})});
    await form.getByLabel('Business name',{exact:true}).waitFor();
@@ -1034,8 +1035,12 @@ async function main(){
    assert.equal(await saved.getByRole('button',{name:'Add Business',exact:true}).count(),0);
    assert(await saved.getByRole('button',{name:'Contact details checked',exact:true}).isDisabled());
    assert.equal(placesRequests,searchesBeforeReturn);assert.equal(contactRequests,contactsBeforeReturn);
-   await saved.getByRole('button',{name:'Prepare WhatsApp message',exact:true}).click();
+   await saved.getByRole('button',{name:'Prepare R1,188 listing invitation',exact:true}).click();
    await f.page.getByRole('heading',{name:'Business: Synthetic Spaza'}).waitFor();
+   await f.page.getByRole('heading',{name:'R1,188 business listing invitation',exact:true}).waitFor();
+   assert(await f.page.getByText('Campaign not active — preview only. No promotional claim reference or send is available.',{exact:true}).isVisible());
+   assert.equal(await f.page.getByRole('button',{name:'Generate exclusive claim reference',exact:true}).count(),0);
+   assert.equal(f.calls.filter(c=>c.action==='ops_acquisition_nbc_registration_invite').length,0);
    assert.equal(f.calls.filter(c=>c.action==='ops_acquisition_manual_whatsapp'||c.action==='ops_acquisition_send').length,0);
    assert.equal(f.calls.filter(c=>c.action==='ops_acquisition_create').length,1);
    await f.page.getByText('Zoho email · introduction / registration welcome / membership',{exact:true}).click();

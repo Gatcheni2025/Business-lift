@@ -180,7 +180,7 @@ export function createContactReviewAllowance(initial=120){
   setLimit(value,confirmedUncapped=false){if(!contactReviewLimits.includes(value)||value<used||value===Infinity&&confirmedUncapped!==true)return false;limit=value;return true;},
   reserve(){if(used>=limit||!Number.isSafeInteger(used+1))return false;used++;return true;}};
 }
-export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=true,compact=false,guided=false,initialTown='Durban',initialArea=null,initialProvince=null,allowedProvinces=null,areaApi,invitationDraft,benefitsPreview,onAddBusiness,onContactBusiness,resolveSavedPlaces}={}){
+export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=true,compact=false,guided=false,initialTown='Durban',initialArea=null,initialProvince=null,allowedProvinces=null,areaApi,invitationDraft,benefitsPreview,listingOfferPreview=false,onAddBusiness,onContactBusiness,resolveSavedPlaces}={}){
  let google=null,map=null,markers=[],registered=[],places=[],shown=false,active=false,searchCompleted=false,searchPending=false,epoch=0;
  let resultEpoch=0,pageSize=pageLength,searchError='',center=null,googleLoading=null,searchedArea=null;
  const contactCache=new Map(),reviewAllowance=createContactReviewAllowance(Infinity),confirmedSaved=new Map(),visibleSaved=new Map();
@@ -387,12 +387,12 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
    const check=elt('button','Check WhatsApp');check.type='button';check.className='button quiet acq-check-whatsapp';
    const draft=elt('div');draft.className='acq-wa-draft';draft.hidden=true;
    const a=elt('a','Open WhatsApp — check number only');a.href=wa;a.target='_blank';a.rel='noopener noreferrer';
-   draft.append(elt('strong','Number check — opens an empty conversation'),a,elt('p','WhatsApp registration and owner consent are not verified. Nothing is sent. For the reviewed message and matching picture, use Prepare WhatsApp message instead.'));
-   if(invitationDraft){const preview=elt('textarea');preview.readOnly=true;preview.rows=4;preview.value=invitationDraft({name:p.name,area:searchedArea?.area||p.area||town.value,city:''});preview.setAttribute('aria-label','Personalised WhatsApp invitation preview');draft.append(elt('strong','Invitation example — not yet approved for this recipient'),preview,elt('p','Confirm the business independently and record actual owner permission before preparing marketing material.'));}
+   draft.append(elt('strong','Number check — opens an empty conversation'),a,elt('p',listingOfferPreview?'WhatsApp registration and owner consent are not verified. Nothing is sent. Use Prepare R1,188 listing invitation to open the reviewed business record.':'WhatsApp registration and owner consent are not verified. Nothing is sent. For the reviewed message and matching picture, use Prepare WhatsApp message instead.'));
+   if(invitationDraft){const preview=elt('textarea');preview.readOnly=true;preview.rows=4;preview.value=invitationDraft({name:p.name,area:searchedArea?.area||p.area||town.value,city:''});preview.setAttribute('aria-label','Personalised WhatsApp invitation preview');draft.append(elt('strong',listingOfferPreview?'R1,188 listing invitation example — not for sending':'Invitation example — not yet approved for this recipient'),preview,elt('p','Confirm the business independently and record actual owner permission before preparing marketing material.'));}
    check.onclick=()=>{draft.hidden=!draft.hidden;check.setAttribute('aria-expanded',String(!draft.hidden));};check.setAttribute('aria-expanded','false');host.append(check,draft);
    if(invitationDraft&&onAddBusiness){
-    const prepare=elt('button','Prepare WhatsApp message');prepare.type='button';prepare.className='button primary acq-check-whatsapp';
-    const status=elt('p','For a prefilled introduction, open or add the confirmed business and review recorded owner permission.');status.setAttribute('role','status');
+    const prepare=elt('button',listingOfferPreview?'Prepare R1,188 listing invitation':'Prepare WhatsApp message');prepare.type='button';prepare.className='button primary acq-check-whatsapp';
+    const status=elt('p',listingOfferPreview?'Open or add the independently confirmed business, allocate its NBC and record owner permission. No offer is issued here.':'For a prefilled introduction, open or add the confirmed business and review recorded owner permission.');status.setAttribute('role','status');
     prepare.onclick=()=>{
      const record=host.closest('.acq-business-card')?.querySelector('[data-acq-record-action]');
      if(!record||record.disabled){status.textContent='Saved business status is still being checked. Please try again when Add Business or Contact is available.';return;}
