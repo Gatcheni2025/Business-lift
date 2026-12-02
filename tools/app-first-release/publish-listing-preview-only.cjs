@@ -1,5 +1,5 @@
 'use strict';
-// Scoped Admin/PNG preview publication only. NO functions, rules, indexes,
+// Scoped Admin/PNG and static invitation-link publication only. NO functions, rules, indexes,
 // billing, campaign controls, customer messages or public claim activation.
 const fs=require('node:fs'),path=require('node:path'),zlib=require('node:zlib'),crypto=require('node:crypto');
 const {connect,PROJECT}=require('./firebase-client.cjs');
@@ -8,6 +8,7 @@ const {assertAdminReady}=require('./publish-admin-whatsapp-benefits-only.cjs');
 const {execFileSync}=require('node:child_process');
 const SITE='sites/'+PROJECT,ROOT=path.resolve(__dirname,'../..'),ADMIN=path.join(ROOT,'web/teyza-admin/public');
 const entry='/admin.html',art='/assets/admin-benefits/teyza-listing-offer-master.png',artHash='cad7aa79373e2c176bc4a48401bbdd226599f7b3c6df2ba03f0bf985c8eab753';
+const WEB=path.join(ROOT,'web/app-first/public'),linkPages=['/claim.html','/js/listing-claim.mjs','/a.html','/i.html'];
 const scripts=['/js/teyza-app-admin.js','/js/teyza-operations.js','/js/teyza-business-acquisition.js','/js/teyza-combined-coverage.mjs'];
 const aliases=['/admin-review.html','/admin-sellers.html','/admin-login.html','/admin-dashboard.html','/admin/index.html','/admin-payments.html','/admin-support.html','/admin-users.html'];
 const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
@@ -17,16 +18,23 @@ function scope(before){
  must(before.has(entry)&&scripts.every(p=>before.has(p)),'Current live Admin dependency missing. Hosting unchanged.');
  // Only clone known aliases that already contain the same live Admin HTML.
  const matched=aliases.filter(p=>before.get(p)===before.get(entry));
- return [entry,...matched,...scripts,art];
+ return [entry,...matched,...scripts,art,...linkPages];
 }
 function verifyArtwork(raw){
  must(Buffer.isBuffer(raw)&&raw.length===2699739&&raw.subarray(0,8).toString('hex')==='89504e470d0a1a0a'&&raw.readUInt32BE(16)===1254&&raw.readUInt32BE(20)===1254&&sha(raw)===artHash,'Approved master PNG missing or altered.');
 }
-function files(before,readFile=p=>fs.readFileSync(path.join(ADMIN,p.slice(1)))){
+function files(before,readFile=p=>fs.readFileSync(path.join(linkPages.includes(p)?WEB:ADMIN,p.slice(1)))){
  return new Map(scope(before).map(p=>{
   const raw=readFile(aliases.includes(p)?entry:p);
   if(p===art)verifyArtwork(raw);
-  else if(p===entry||aliases.includes(p)||scripts.slice(0,2).includes(p))must(raw.includes('20261202-direct-invite-v3'),'Admin cache identity differs: '+p);
+  else if(linkPages.includes(p)){
+   if(p==='/a.html'||p==='/i.html'){
+    const target=p==='/a.html'?'https://play.google.com/store/apps/details?id=com.asiyedriver.asiye':'https://apps.apple.com/za/app/teyza/id6827037733';
+    must(raw.includes('0;url='+target)&&raw.includes('href="'+target+'"')&&raw.includes('no-referrer')&&!raw.includes('<script'),'Unexpected store redirect: '+p);
+   }else if(p==='/claim.html')must(raw.includes('noindex,nofollow')&&raw.includes('no-referrer')&&raw.includes('/js/listing-claim.mjs'),'Invalid claim landing page.');
+   else must(raw.includes('location.hash.slice(1)')&&!raw.includes('fetch(')&&!raw.includes('localStorage'),'Unexpected claim helper.');
+  }
+  else if(p===entry||aliases.includes(p)||scripts.slice(0,2).includes(p))must(raw.includes('20261202-direct-invite-v4'),'Admin cache identity differs: '+p);
   else must(raw.includes('listingOfferPreview')||raw.includes('listingCampaignPicture'),'Campaign search source differs: '+p);
   const bytes=zlib.gzipSync(raw,{level:9});
   return [p,{hash:sha(bytes),bytes,plainHash:sha(raw)}];
@@ -49,6 +57,9 @@ async function prepare(client){
  const domain=await client.hosting('GET','/projects/'+PROJECT+'/sites/'+PROJECT+'/customDomains/teyza.co.za');
  must(domain.name?.endsWith('/customDomains/teyza.co.za'),'Incorrect Hosting domain.');
  const source=await current(client),before=await allFiles(client,source),original=await client.hosting('GET','/'+source),managed=files(before);
+ must(['/assets/app-first.css','/assets/app/wordmark.svg','/support.html'].every(p=>before.has(p)),'Claim landing page dependency missing.');
+ // Never overwrite a different independently published public route.
+ for(const p of linkPages)must(!before.has(p)||before.get(p)===managed.get(p).hash,'Existing invitation route differs: '+p);
  return {source,before,original,managed};
 }
 async function clone(client,source){
@@ -71,7 +82,7 @@ async function deploy(client,p,expected){
  must(canonical(after.config??{})===canonical(p.original.config??{}),'Hosting configuration changed.');
  await client.hosting('PATCH','/'+candidate,{status:'FINALIZED'},{updateMask:'status'});
  await health();must(await current(client)===p.source,'Newer live release detected; preview publication stopped.');
- const release=await client.hosting('POST','/'+SITE+'/channels/live/releases',{message:'Teyza R1,188 listing preview only'},{versionName:candidate});
+ const release=await client.hosting('POST','/'+SITE+'/channels/live/releases',{message:'Teyza simplified NBC Admin and invitation landing pages; campaign inactive'},{versionName:candidate});
  must(await current(client)===candidate,'Live Hosting version not confirmed; inspect Firebase console before retrying.');
  fs.writeFileSync(backup,JSON.stringify({...report(p),candidate,release:release.name,published:true},null,2));
  console.log(JSON.stringify({...report(p),published:true,liveVersion:candidate,rollbackCheckpoint:backup},null,2));

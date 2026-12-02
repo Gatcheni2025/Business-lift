@@ -349,7 +349,7 @@ async function main(){
     let enabled=false;const uid='new_nbc';
     const f=await pageFor({identity:{uid,claims:{teyzaAdmin:false,teyzaNbcOnboarding:true}},api:async(route,body)=>{
      if(body.action==='admin_session_status'){await route.fulfill({json:{ok:true,active:true,scope:'acquisition',registration:{onboardingOnly:!enabled,provinces:['KwaZulu-Natal'],manualSender:'+27700000001',shared:true,sendingEnabled:false}}});return true;}
-     if(body.action==='ops_acquisition_list'){assert(enabled);await route.fulfill({json:{ok:true,schema:1,prospects:[],next:null,communications:{},scope:{uid,primary:'KwaZulu-Natal',provinces:['KwaZulu-Natal'],manualSender:'+27700000001',manualSenderEnabled:false,manualSenderShared:true}}});return true;}
+     if(body.action==='ops_acquisition_list'){assert(enabled);await route.fulfill({json:{ok:true,schema:1,directListingInvitationsSupported:false,prospects:[],next:null,communications:{},scope:{uid,primary:'KwaZulu-Natal',provinces:['KwaZulu-Natal'],manualSender:'+27700000001',manualSenderEnabled:false,manualSenderShared:true}}});return true;}
      if(body.action==='ops_acquisition_command_page'){assert(enabled);await route.fulfill({json:await syntheticCommandPage(body)});return true;}
      return false;
     }});
@@ -789,7 +789,7 @@ async function main(){
     }
     else if(body.action==='ops_acquisition_send'){assert.equal(body.data.channel,'email');assert.equal(body.data.kind,'invitation');assert.equal(body.data.confirmed,true);prospect={...prospect,outbound:{email_invitation:{status:'queued',updatedAt:Date.now()}},revision:prospect.revision+1};await route.fulfill({json:{ok:true,message:{status:'queued'}}});}
     else if(body.action==='ops_acquisition_detail')await route.fulfill({json:{ok:true,prospect,events:[]}});
-    else await route.fulfill({json:{ok:true,schema:1,prospects:[{id:'manual-prospect',name:'Synthetic Saved Manual Shop',city:'Durban',area:'Umlazi',address:'Synthetic Manual Road',category:'spaza',stage:'identified',phone:'',email:'',permissions:{},optedOut:false,revision:0}],next:null,communications:{email:{invitation:true},whatsapp:{invitation:false}}}});
+    else await route.fulfill({json:{ok:true,schema:1,directListingInvitationsSupported:false,prospects:[{id:'manual-prospect',name:'Synthetic Saved Manual Shop',city:'Durban',area:'Umlazi',address:'Synthetic Manual Road',category:'spaza',stage:'identified',phone:'',email:'',permissions:{},optedOut:false,revision:0}],next:null,communications:{email:{invitation:true},whatsapp:{invitation:false}}}});
     return true;
    }});
    await f.page.getByRole('button',{name:'Business acquisition',exact:true}).click();
@@ -1114,7 +1114,7 @@ async function main(){
   });
   await check('Direct invitation discovery has only contact channels and never creates a business',async()=>{
    const f=await pageFor({api:async(route,body)=>{
-    if(body.action==='ops_acquisition_list'){await route.fulfill({json:{ok:true,schema:1,prospects:[],next:null,communications:{},directListingInvitationsSupported:true,directListingInvitationReady:false}});return true;}
+    if(body.action==='ops_acquisition_list'){await route.fulfill({json:{ok:true,schema:1,prospects:[],next:null,communications:{},directListingInvitationReady:false}});return true;}
     if(body.action==='ops_acquisition_command_page'){await route.fulfill({json:await syntheticCommandPage(body)});return true;}
     return false;
    }});
@@ -1830,7 +1830,7 @@ async function main(){
     return false;
    }});
    await f.page.getByRole('button',{name:'Business acquisition',exact:true}).click();
-   await f.page.getByRole('button',{name:'+ Find & Add Businesses',exact:true}).click();
+   await f.page.getByRole('button',{name:'Find businesses & invite',exact:true}).click();
    await f.page.getByRole('dialog').waitFor();
    revoked=true;
    await f.page.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:true});document.dispatchEvent(new Event('visibilitychange'));});
