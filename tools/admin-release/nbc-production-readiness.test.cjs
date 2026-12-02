@@ -19,3 +19,5 @@ test('Worker readiness requires active function, exact trigger, required binding
  assert(functionView(n,good,id).ready);assert(!functionView(n,good,'87654321').ready);assert(!functionView(n,null,id).ready);
  assert(!functionView(n,{...good,eventTrigger:{...good.eventTrigger,eventType:'wrong'}},id).ready);assert(!JSON.stringify(functionView(n,good,id)).includes('PRIVATE'));
 });
+
+test('Production operational team control is included in redacted readiness inventory',()=>{const d=controls({scope:{enforce:true,operationalTeam:{enabled:true,consultantUids:['PRIVATE-UID']}}});assert.equal(d.scope.operationalTeamEnabled,true);assert.equal(d.scope.teamAllowedCount,1);assert(!JSON.stringify(d).includes('PRIVATE-UID'));});

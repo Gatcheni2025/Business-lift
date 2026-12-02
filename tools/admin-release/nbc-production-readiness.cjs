@@ -60,7 +60,7 @@ function decode(v){
 function controls(d){
  const scope=d.scope,manual=d.manualSenders,inbox=d.whatsappInbox,work=d.workRouting,comm=d.businessCommunication;
  return {
-  scope:{present:!!scope,enforce:scope?.enforce===true,operationalPilotEnabled:scope?.operationalPilot?.enabled===true,allowedCount:Array.isArray(scope?.operationalPilot?.consultantUids)?scope.operationalPilot.consultantUids.length:null},
+  scope:{present:!!scope,enforce:scope?.enforce===true,operationalPilotEnabled:scope?.operationalPilot?.enabled===true,operationalTeamEnabled:scope?.operationalTeam?.enabled===true,teamAllowedCount:Array.isArray(scope?.operationalTeam?.consultantUids)?scope.operationalTeam.consultantUids.length:null,allowedCount:Array.isArray(scope?.operationalPilot?.consultantUids)?scope.operationalPilot.consultantUids.length:null},
   manualSenders:{present:!!manual,enabled:manual?.enabled===true,entries:Array.isArray(manual?.entries)?manual.entries.length:null,active:Array.isArray(manual?.entries)?manual.entries.filter(e=>e?.active===true).length:null},
   workRouting:{present:!!work,enabled:work?.enabled===true},
   whatsappInbox:{present:!!inbox,enabled:inbox?.enabled===true,centralNumberMatches:inbox?.centralNumber==='27798261972',phoneNumberIdPresent:/^\d{5,25}$/.test(inbox?.phoneNumberId||''),prospectCount:Array.isArray(inbox?.prospectIds)?inbox.prospectIds.length:null,consultantCount:Array.isArray(inbox?.consultantUids)?inbox.consultantUids.length:null,centralMarketingEnabled:inbox?.introduction?.enabled===true},
@@ -140,7 +140,7 @@ async function main(){
  report.existingWhatsAppInfrastructureReady=report.functions.filter(x=>['teyzaWhatsAppWebhook','teyzaWhatsAppHumanReply'].includes(x.name)).every(x=>x.ready)&&report.secrets.every(x=>x.enabled);
  report.nbcWorkerPresent=report.functions.find(x=>x.name==='teyzaNbcWhatsAppReply')?.ready===true;
  report.routingWorkersPresent=report.functions.filter(x=>/^teyzaNbc(?:ProspectWork|SupportWork|InterestWork|WorkSweep)$/.test(x.name)).every(x=>x.ready)&&report.scheduler?.state==='ENABLED';
- report.activationGatesClosed=!report.controls.scope.operationalPilotEnabled&&!report.controls.manualSenders.enabled&&!report.controls.workRouting.enabled&&!report.controls.whatsappInbox.enabled&&!report.controls.whatsappInbox.centralMarketingEnabled;
+ report.activationGatesClosed=!report.controls.scope.operationalPilotEnabled&&!report.controls.scope.operationalTeamEnabled&&!report.controls.manualSenders.enabled&&!report.controls.workRouting.enabled&&!report.controls.whatsappInbox.enabled&&!report.controls.whatsappInbox.centralMarketingEnabled;
  report.productionEndToEndVerified=false;
  report.note='Cloud metadata and plan-only readiness, not live send/delivery, signed inbound acceptance, geography certification, source provenance or service account IAM verification. Missing functions are expected before deployment. No tokens accessed.';
  const folder=path.join(os.homedir(),'Teyza-NBC-Release-Evidence');fs.mkdirSync(folder,{recursive:true});

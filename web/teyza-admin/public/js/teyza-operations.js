@@ -67,7 +67,7 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
   if(view==='field')fieldAdmin.render(root);
   if(view==='acquisition'){
     if(onboardingOnly){const c=card('Consultant registration complete','Your individual login is ready. Operational Business Acquisition is not yet enabled for your account.');
-     c.append(el('p','Allocated provinces: '+(registration?.provinces||[]).join(', ')),el('p',registration?.manualSender?'Company WhatsApp: '+registration.manualSender+(registration.shared?' · Shared company account':'')+' · Reserved / inactive':'Company WhatsApp: not allocated'),el('p','Awaiting operational pilot activation. No business records or outgoing messages are accessible in this release.','notice warning'));root.append(c);
+     c.append(el('p','Allocated provinces: '+(registration?.provinces||[]).join(', ')),el('p',registration?.manualSender?'Company WhatsApp: '+registration.manualSender+(registration.shared?' · Shared company account':'')+' · Reserved / inactive':'Company WhatsApp: not allocated'),el('p','Awaiting Admin operational approval. No business records or outgoing messages are accessible until approved.','notice warning'));root.append(c);
     }else acquisitionAdmin.render(root);
   }
   if(view==='users')userManagement();
@@ -771,7 +771,7 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
     el('p',user.invitationStatus?
       'Invitation: '+user.invitationStatus:'Account invitation not created through admin.'));
   if(user.acquisitionAdmin){
-    if(user.nbcRegistrationOnly)view.append(el('p',user.nbcOperationalEnabled?'Operational pilot approved for this account.':'Registration complete / awaiting operational pilot approval.','notice '+(user.nbcOperationalEnabled?'success':'warning')));
+    if(user.nbcRegistrationOnly)view.append(el('p',user.nbcOperationalEnabled?'Operational access approved for this account.':'Registration complete / awaiting Admin operational approval.','notice '+(user.nbcOperationalEnabled?'success':'warning')));
     const team=el('form',undefined,'ops-form'),allocation=nbcProvinceFields(team,user.nbcAllocation?.provinces||[]);
     view.append(el('p',user.nbcAllocation?'Allocated: '+user.nbcAllocation.provinces.join(', ')+' · '+(user.nbcAllocation.active?'Active allocation':'Inactive allocation'):'Province not yet allocated. Allocate before inviting or reactivating this consultant.','footnote'));
     const active=check(team,'Activate provincial allocation','active');active.required=false;active.checked=user.nbcAllocation?.active??true;
@@ -785,7 +785,7 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
     view.append(el('p',current?'Company WhatsApp: '+current.sender+' · '+(current.shared?'Shared account · ':'')+(current.active?(current.pilotEnabled?'Authorised for pilot':'Authorised; pilot disabled'):'Reserved / inactive'):'Company WhatsApp: not allocated','footnote'));
     const senderForm=el('form',undefined,'ops-form'),sender=nbcSenderFields(senderForm,current);
     const activeSender=check(senderForm,'Activate authorised company sender','active');activeSender.required=false;activeSender.checked=current?.active===true;
-    if(!user.verified||user.disabled||!user.nbcAllocation?.active||user.nbcRegistrationOnly&&!user.nbcOperationalEnabled){activeSender.checked=false;activeSender.disabled=true;senderForm.append(el('p','Sender activation requires an active, email-verified consultant with an active provincial allocation and operational pilot approval. You can reserve the number while waiting.','notice warning'));}
+    if(!user.verified||user.disabled||!user.nbcAllocation?.active||user.nbcRegistrationOnly&&!user.nbcOperationalEnabled){activeSender.checked=false;activeSender.disabled=true;senderForm.append(el('p','Sender activation requires an active, email-verified consultant with an active provincial allocation and operational approval. You can reserve the number while waiting.','notice warning'));}
     submit(senderForm,'Save company WhatsApp allocation',async()=>{
      const assignment=sender.value();if(!assignment)throw Error('Enter the company WhatsApp number.');
      await request('ops_acquisition_nbc_sender',{consultantUid:user.uid,...assignment,active:activeSender.checked});

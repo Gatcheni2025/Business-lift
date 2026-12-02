@@ -507,7 +507,7 @@ async function main(){
     await f.page.getByText('Role: National Business Development Consultant (Business Acquisition only)',{exact:true}).waitFor();
     await f.page.getByText('Company WhatsApp: +27700000001 · Shared account · Reserved / inactive',{exact:true}).waitFor();
     assert(await f.page.getByLabel('Activate authorised company sender',{exact:true}).isDisabled());
-    await f.page.getByText('Registration complete / awaiting operational pilot approval.',{exact:true}).waitFor();
+    await f.page.getByText('Registration complete / awaiting Admin operational approval.',{exact:true}).waitFor();
     assert.deepEqual(f.errors,[]);await f.context.close();
   });
   await check('User management creates a non-admin account, sends setup email and suspends without changing claims',async()=>{
@@ -663,11 +663,11 @@ async function main(){
     await f.page.getByRole('button',{name:'Open account'}).first().click();
     await f.page.getByRole('button',{name:'Verification',exact:true}).click();
      await f.page.getByRole('heading',{name:'Verification documents'}).waitFor();
-    await f.page.getByRole('button',{name:'View private document'}).first().click();
+    await Promise.all([f.page.waitForResponse(r=>{try{return r.request().postDataJSON()?.action==='seller_identity_read';}catch{return false;}}),f.page.getByRole('button',{name:'View private document'}).first().click()]);
     assert(f.calls.some(x=>x.action==='seller_identity_read'&&x.data.evidenceId==='doc1'));
     await f.page.locator('#photoDialog').getByRole('button',{name:/close/i}).click();
     await f.page.waitForFunction(()=>!document.getElementById('largePhoto').getAttribute('src'));
-    await f.page.getByRole('button',{name:'View private document'}).last().click();
+    await Promise.all([f.page.waitForResponse(r=>{try{return r.request().postDataJSON()?.action==='verification_read';}catch{return false;}}),f.page.getByRole('button',{name:'View private document'}).last().click()]);
     assert(f.calls.some(x=>x.action==='verification_read'&&x.data.submissionId==='selfie1'));
     await f.context.close();
   });
