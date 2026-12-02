@@ -1,0 +1,13 @@
+# NBC final Admin production release — 2 December 2026
+
+Worker stage reconciled by operator at 2026-12-02T05:48:39.494Z. Evidence: worker-stage-verified-1796190519494.json, all five workers verified, scheduler ENABLED with last status 0, all controls closed, existing functions/Hosting/rules preserved. Application remains 0dd13d6c81ea4e944f583960381aed713a129b3d; previous two worker journals and exact preview archives retained. No fresh worker creation, no scheduler update, no root Firebase deploy.
+
+This guarded runner rechecks both journals and live immutable worker source/trigger/revision/private IAM, scheduler configuration/latest attempt, original function inventory, active rules source, 170-file Hosting manifest, all control documents and empty NBC outbox. Uses original two ZIP hashes. Preserves old source generations for rollback. Updates only teyzaWhatsAppWebhook, then teyzaMobile, with buildConfig.source-only mask; verifies new archive SHA256 and revision, preserves existing function/runtime config and IAM, existing public health and unauthorized Admin and invalid-HMAC guards. Does not read secret payloads, invoke payment or send communication requests. The invalid-HMAC test is a rejected synthetic request with no recipient. Existing production systems may continue normal work. Metadata differences report field paths, never values.
+
+After both function updates pass, clones live Hosting, populates exact four prepared gzip assets, checks all 166 other file hashes and existing config, finalizes and publishes only that version; checks the actual served four assets. Rechecks safety gates. No employee approval, activation control writes, message sends by runner, worker updates, IAM grants or rules/index writes. If interrupted, stop and reconcile the journal; do not rerun fresh baseline runner, grant permissions or blindly roll back. Existing live revision/Hosting rollback references retained, rollback must be independently reviewed. Live runtime acceptance and enabling permanent approvals are separate; no claim of national township certification or mobile build release.
+
+Commands: node --test tools/admin-release/nbc-team-final-admin-deploy.test.cjs
+node tools/admin-release/nbc-team-final-admin-deploy.cjs --check "<preview folder>" "<provenance.json>" "<readiness.json>"
+node tools/admin-release/nbc-team-final-admin-deploy.cjs --deploy "<preview folder>" "<provenance.json>" "<readiness.json>" --confirm-two-functions-four-assets-only
+
+Keep no concurrent release or registration during this guarded stage. No credentials, reset links or customer records in shared output.
