@@ -13,7 +13,8 @@ function metricFor(type,d={}){
  if(type==='manual_whatsapp_response')return ['responsesRecorded','manualResponses',...(d.newOptIn===true?['centralHandoffOptIns']:[])];
  if(type==='email_sent'&&d.status==='staff_confirmed_in_zoho_sent'&&d.reference)return ['emailStaff'];
  if(type==='message_accepted'&&d.providerId&&['email','whatsapp'].includes(d.channel))return [d.channel+'Accepted',...(d.channel==='whatsapp'&&d.kind==='invitation'&&d.source==='nbc_central_intro'?['whatsappCentralIntroductions']:[])];
- const fixed={created:'businessesAdded',registration_referred:'registrationsReferred',response:'responsesRecorded',app_download:'downloadsConfirmed',seller_linked:'registrationsLinked',help_requested:'helpRequested',help_replied:'helpReplied',help_resolved:'helpResolved',nbc_enquiry_allocated:'enquiriesAllocated',nbc_whatsapp_inbound:'whatsappInbound'};
+ if(type==='created')return d.nbcCreated===true?['businessesAdded']:[];
+ const fixed={registration_referred:'registrationsReferred',response:'responsesRecorded',app_download:'downloadsConfirmed',seller_linked:'registrationsLinked',help_requested:'helpRequested',help_replied:'helpReplied',help_resolved:'helpResolved',nbc_enquiry_allocated:'enquiriesAllocated',nbc_whatsapp_inbound:'whatsappInbound'};
  if(Object.hasOwn(fixed,type))return [fixed[type]];
  if(type==='commercial_interest')return [...(['advertising','both'].includes(d.interest)?['advertisingInterest']:[]),...(['selling','both'].includes(d.interest)?['sellingInterest']:[])];
  return [];

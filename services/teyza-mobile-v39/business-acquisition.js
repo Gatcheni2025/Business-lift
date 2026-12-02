@@ -443,7 +443,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
     const permissions=Object.fromEntries(initialChannels.map(c=>[c,{granted:true,recordedAt:clock(),recordedBy:uid}]));
     const p={name,city,area,...geo,identityKey:key,historyVersion:1,address,category,source,sourceReference,...contact,googlePlaceId,stage:'identified',permissions,optedOut:false,nextFollowUpAt:null,
      sellerUid:null,assignedTo:currentScope?.reviewedProvinceOnly?'':uid,createdBy:uid,createdByNbcUid:currentScope?.reviewedProvinceOnly?uid:null,createdAt:clock(),updatedAt:clock(),lastActivityAt:clock(),lastActivityBy:uid,revision:0};
-    tx.set(ref,p);tx.set(keyRef,{prospectId:id,province,createdAt:clock(),createdBy:uid});if(placeRef)tx.set(placeRef,{prospectId:id,linkedAt:clock(),linkedBy:uid});event(tx,id,uid,'created',{contactNote:contact.contactNote,province,municipality:geo.municipality,localityId:geo.localityId||null,...(geo.candidateGeography?{candidateGeography:geo.candidateGeography}:{})});for(const channel of initialChannels)event(tx,id,uid,'permission',{channel,note:initialNote});return p;
+    tx.set(ref,p);tx.set(keyRef,{prospectId:id,province,createdAt:clock(),createdBy:uid});if(placeRef)tx.set(placeRef,{prospectId:id,linkedAt:clock(),linkedBy:uid});event(tx,id,uid,'created',{nbcCreated:currentScope?.reviewedProvinceOnly===true,contactNote:contact.contactNote,province,municipality:geo.municipality,localityId:geo.localityId||null,...(geo.candidateGeography?{candidateGeography:geo.candidateGeography}:{})});for(const channel of initialChannels)event(tx,id,uid,'permission',{channel,note:initialNote});return p;
    });
    if(scoped?.reviewedProvinceOnly)return {submittedForReview:true};
    return {prospect:await view(id,saved)};

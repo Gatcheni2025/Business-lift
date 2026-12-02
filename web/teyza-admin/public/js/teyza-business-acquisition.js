@@ -864,7 +864,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
    for(const h of ['Business / contact','Location','Registration / allocation','Introduced by','Action'])tr.append(el('th',h));head.append(tr);table.append(head,body);wrap.append(table);panel.append(status,wrap);
    function paint(){
     appBusinessSearch=search.value;const q=search.value.trim().toLowerCase(),rows=appBusinesses.filter(b=>[b.name,b.phone,b.email,b.province,b.city,b.area,b.sellerUid].join(' ').toLowerCase().includes(q));
-    status.textContent=rows.length+' matching · '+appBusinesses.length+' eligible loaded'+(appBusinessNext?' · More pages available.':' · End of directory.');body.replaceChildren();
+    status.textContent=rows.length+' matching · '+appBusinesses.length+' registered records loaded'+(appBusinessNext?' · More pages available.':' · End of directory.');body.replaceChildren();
     for(const b of rows){
      const r=el('tr'),name=el('td'),location=el('td'),state=el('td'),intro=el('td'),action=el('td');
      name.append(el('strong',b.name),el('small',[b.phone,b.email].filter(Boolean).join(' · ')||'Contact details unavailable','nbc-secondary'));
