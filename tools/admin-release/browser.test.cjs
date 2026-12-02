@@ -73,6 +73,7 @@ async function main(){
      canApproveCatalogue:false,verification:{status:'pending_review',completed:false},entries:[],
      documents:{identity:{available:true,evidenceId:'doc1',submittedAt:1792910000000},selfie:{available:true,submissionId:'selfie1',submittedAt:1792910000000}}};
    if(body.action==='ops_users')result={ok:true,users:syntheticUsers,next:null};
+   if(body.action==='ops_acquisition_registered_list')result={ok:true,schema:1,businesses:[],next:null};
    if(body.action==='ops_acquisition_nbc_team')result={ok:true,consultants:[],operationalAvailable:true};
    if(body.action==='ops_acquisition_nbc_work')result={ok:true,enabled:false,items:[],next:null};
    if(body.action==='ops_acquisition_nbc_wa_list')result={ok:true,enabled:false,items:[],handoffIds:[]};
@@ -340,7 +341,7 @@ async function main(){
     assert.equal(await f.page.locator('[data-admin-view="acquisition"]').isVisible(),true);
     assert(f.calls.some(c=>c.action==='ops_acquisition_list'));
     assert(!f.calls.some(c=>!['admin_session_status','admin_session_touch','ops_acquisition_list','ops_acquisition_command_page'].includes(c.action)));
-    assert.equal(await f.page.locator('[data-nbc-directory]').count(),0);assert(!f.calls.some(c=>c.action==='ops_acquisition_nbc_team'));
+    assert.equal(await f.page.locator('[data-nbc-directory]').count(),0);assert(!f.calls.some(c=>c.action==='ops_acquisition_nbc_team'));assert.equal(await f.page.locator('[data-app-registered-directory]').count(),0);assert(!f.calls.some(c=>c.action.startsWith('ops_acquisition_registered_')));
     assert.deepEqual(f.errors,[]);await f.context.close();
   });
 

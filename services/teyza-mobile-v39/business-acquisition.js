@@ -2,7 +2,7 @@
 const crypto=require('node:crypto'),D=require('./domain'),P=require('./publication'),{createCommunication}=require('./business-communications');
 const G=require('./acquisition-geography'),R=require('./acquisition-report'),S=require('./acquisition-summary'),N=require('./nbc-management'),Pilot=require('./nbc-pilot-access');
 const collection='teyzaBusinessProspects',suppression='teyzaBusinessContactSuppression',links='teyzaBusinessProspectSellerLinks',placeLinks='teyzaBusinessProspectPlaceLinks',identityLinks='teyzaBusinessProspectIdentityKeys';
-const actions=new Set(['ops_acquisition_registered_list','ops_acquisition_registered_detail','ops_acquisition_registered_attach','ops_acquisition_list','ops_acquisition_create','ops_acquisition_place_matches','ops_acquisition_detail','ops_acquisition_event','ops_acquisition_link','ops_acquisition_send','ops_acquisition_localities','ops_acquisition_locality_browse','ops_acquisition_command_page','ops_acquisition_manual_whatsapp',...N.actions]);
+const actions=new Set(['ops_acquisition_registered_list','ops_acquisition_registered_detail','ops_acquisition_registered_attach','ops_acquisition_registered_referral','ops_acquisition_list','ops_acquisition_create','ops_acquisition_place_matches','ops_acquisition_detail','ops_acquisition_event','ops_acquisition_link','ops_acquisition_send','ops_acquisition_localities','ops_acquisition_locality_browse','ops_acquisition_command_page','ops_acquisition_manual_whatsapp',...N.actions]);
 const provinces=G.provinces;
 const legacyProvince=Object.freeze({Durban:'KwaZulu-Natal',Johannesburg:'Gauteng'});
 const cities=Object.keys(legacyProvince);
@@ -249,6 +249,19 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
   const snapshotKey=hash(JSON.stringify([target,contact,a.approvalStatus||'',link?.prospectId||null,p?.revision??null]));
   return {account:a,location:owned,link,prospect:linked?p:null,record:{sellerUid:target,...contact,approvalStatus:limitedText(a.approvalStatus,40)||'pending',snapshotKey,linkStatus:link?(linked?'linked':'review_required'):'unlinked',prospectId:linked?link.prospectId:null,assignedTo:linked?p.assignedTo||null:null,reviewedProvince:linked&&Pilot.locationReviewed(p,G.projectedGeography(p).province)?p.province:null,attribution:attribution(linked?p:{})}};
  }
+ async function confirmedReferral(auth,p,data,tx,at){
+  if(p.registrationReferral)D.fail(409,'A registration referral is already confirmed. Preserve historical attribution.');
+  if(data.referralConfirmed!==true)D.fail(422,'Confirm the owner identified this actual invitation.');
+  const candidate=D.id(data.referrerUid),evidence=clean(data.referralNote,'owner-confirmed invitation evidence',300);
+  if(!attribution(p).invitations.some(v=>v.actorUid===candidate))D.fail(409,'No recorded invitation evidence for that consultant.');
+  const [inviter,profile]=await Promise.all([getAuthUser(candidate),read(Pilot.ROOT+'/'+candidate,tx)]);
+  if(inviter?.uid!==candidate||!Pilot.onboarding(inviter.customClaims)||profile?.uid!==candidate)D.fail(409,'Referral actor requires Admin review.');
+  return {consultantUid:candidate,ownerConfirmed:true,confirmedBy:auth.uid,confirmedAt:at,evidence};
+ }
+ function referralEvent(tx,id,auth,referral,at){
+  event(tx,id,auth.uid,'registration_referral_confirmed',{consultantUid:referral.consultantUid,note:referral.evidence});
+  N.recordActivity(db,tx,{uid:referral.consultantUid,id,eventId:'registration_referral',type:'registration_referred',details:{},at});
+ }
  async function registeredAction(auth,action,data){
   fullDirectoryAdmin(auth);
   if(action==='ops_acquisition_registered_list'){
@@ -261,9 +274,33 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
   }
   const target=D.id(data.sellerUid);
   if(action==='ops_acquisition_registered_detail'){
-   const row=await db.runTransaction(tx=>registeredRecord(target,tx),{readOnly:true});
-   if(!row)D.fail(404,'Eligible registered business not found.');
-   return {business:row.record};
+   return db.runTransaction(async tx=>{
+    const row=await registeredRecord(target,tx);
+    if(!row)D.fail(404,'Eligible registered business not found.');
+    const b=row.record;
+    if(!row.link&&b.province&&b.address&&b.name){
+     const q=await tx.get(db.collection(collection).where('name','==',b.name).limit(101));
+     if(q.docs.length<=100){
+      const exact=q.docs.filter(x=>{const p=x.data();return norm(p.address)===norm(b.address)&&G.projectedGeography(p).province===b.province;});
+      if(q.docs.length===1&&exact.length===1&&!exact[0].data().sellerUid){
+       const p=exact[0].data();b.possibleProspect={id:exact[0].id,assignedTo:p.assignedTo||null,municipality:p.municipality||'',attribution:attribution(p)};
+      }else if(q.docs.length)b.identityReviewRequired=true;
+     }else b.identityReviewRequired=true;
+    }
+    return {business:b};
+   },{readOnly:true});
+  }
+  if(action==='ops_acquisition_registered_referral'){
+   if(target===auth.uid)D.fail(403,'Another administrator must review your own business.');
+   return db.runTransaction(async tx=>{
+    const row=await registeredRecord(target,tx);
+    if(!row?.prospect||row.record.snapshotKey!==data.snapshotKey)D.fail(409,'Refresh the existing linked registration first.');
+    const owner=await getAuthUser(target);
+    if(owner?.uid!==target||owner.disabled===true||norm(owner.email)!==norm(row.account.ownerEmail)||(!owner.email&&!owner.phoneNumber))D.fail(409,'Registered owner identity requires review.');
+    const p=row.prospect,id=row.record.prospectId,at=clock(),referral=await confirmedReferral(auth,p,data,tx,at);
+    tx.update(doc(collection+'/'+id),{registrationReferral:referral,revision:p.revision+1,updatedAt:at,lastActivityAt:at,lastActivityBy:auth.uid});
+    referralEvent(tx,id,auth,referral,at);return {confirmed:true,prospectId:id};
+   });
   }
   if(action!=='ops_acquisition_registered_attach')D.fail(404,'Unknown registered business action.');
   if(target===auth.uid)D.fail(403,'Another administrator must review your own business.');
@@ -320,18 +357,12 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
    p.geographyPilotReview=Pilot.reviewLocation(p,province,auth.uid,note,at);
    // Only a real, previously recorded introduction can be attributed;
    // being the current assignee or the creator is not proof of referral.
-   if(data.referralConfirmed===true){
-    const candidate=D.id(data.referrerUid),evidence=clean(data.referralNote,'owner-confirmed invitation evidence',300),prior=attribution(old||{}).invitations;
-    if(!prior.some(v=>v.actorUid===candidate)||old?.registrationReferral)D.fail(409,'No unique recorded invitation evidence for that consultant, or referral already recorded.');
-    const inviter=await getAuthUser(candidate),inviterProfile=await read(Pilot.ROOT+'/'+candidate,tx);
-    if(inviter?.uid!==candidate||!Pilot.onboarding(inviter.customClaims)||inviterProfile?.uid!==candidate)D.fail(409,'Referral actor requires Admin review.');
-    p.registrationReferral={consultantUid:candidate,ownerConfirmed:true,confirmedBy:auth.uid,confirmedAt:at,evidence};
-   }
+   if(data.referralConfirmed===true)p.registrationReferral=await confirmedReferral(auth,old||{},data,tx,at);
    tx.set(ref,p);if(!indexed.exists)tx.set(keyRef,{prospectId:id,province,createdAt:at,createdBy:auth.uid});
    tx.set(doc(links+'/'+target),{prospectId:id,linkedAt:at,linkedBy:auth.uid});
    event(tx,id,auth.uid,'seller_linked',{sellerUid:target,note:'Owner-confirmed existing app registration.'});
    event(tx,id,auth.uid,'consultant_assigned',{previousAssignee:old?.assignedTo||null,assignedTo:consultant,note,geographyPilotReview:p.geographyPilotReview});
-   if(p.registrationReferral)event(tx,id,auth.uid,'registration_referral_confirmed',{consultantUid:p.registrationReferral.consultantUid,note:p.registrationReferral.evidence});
+   if(data.referralConfirmed===true)referralEvent(tx,id,auth,p.registrationReferral,at);
    return {linked:true,prospectId:id,created:!existing,assignedTo:consultant};
   });
  }
