@@ -8,3 +8,5 @@ Phase 2 still required: owner-confirmed signed NBC invitation token carried thro
 
 
 Follow-up: owner-confirmed referral on existing and newly linked registrations, creator-based allocation suggestion, separate businessesAdded and registrationsReferred ledger counters, pending NBC submissions. Signed invitation token capture inside the app remains a separate phase. No historical backfill or reward changes.
+
+Additional tests cover actual original inviter vs current assignee and idempotent referral credit; invitation must predate known seller registration. A matching prospect revision must be explicitly selected to prevent hidden transfers; inconsistent location details require review. Linked location changes are flagged for Admin, not silently overwritten. Browser regression checks automatic listing, contact display, prefilled location and selected approved NBC options. Automatic source-location reconciliation for existing assigned records and signed app invitation tokens remain separate future work.

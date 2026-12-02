@@ -869,7 +869,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
      const r=el('tr'),name=el('td'),location=el('td'),state=el('td'),intro=el('td'),action=el('td');
      name.append(el('strong',b.name),el('small',[b.phone,b.email].filter(Boolean).join(' · ')||'Contact details unavailable','nbc-secondary'));
      location.append(el('strong',[b.city,b.area].filter(Boolean).join(' · ')||'Location review required'),el('small',b.province||'Province not confirmed','nbc-secondary'));
-     state.append(el('strong',title(b.approvalStatus)),el('small',b.linkStatus==='linked'?'Assigned: '+consultantName(b.assignedTo):b.linkStatus==='unlinked'?'Awaiting allocation':'Link conflict — Admin review','nbc-secondary'));
+     state.append(el('strong',title(b.approvalStatus)),el('small',b.linkStatus==='linked'?'Assigned: '+consultantName(b.assignedTo)+(b.locationReviewRequired?' · Location needs review':''):b.linkStatus==='unlinked'?'Awaiting allocation':'Link conflict — Admin review','nbc-secondary'));
      const at=b.attribution||{};intro.append(el('strong',at.referral?consultantName(at.referral.consultantUid):'Referral not confirmed'),el('small',(at.invitations||[]).map(v=>consultantName(v.actorUid)+' · '+v.channel+' ('+title(v.evidence)+')').join('; ')||'No recorded invitation','nbc-secondary'));
      const openRow=button(b.linkStatus==='linked'?'View allocation':'Allocate to NBC',()=>perform(root,openRow,stamp=>selectAppBusiness(b.sellerUid,stamp)));openRow.disabled=!!appBusinessError;action.append(openRow);r.append(name,location,state,intro,action);body.append(r);
     }
@@ -899,6 +899,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
    if(!b)return panel;
    panel.append(el('p',[b.phone,b.email].filter(Boolean).join(' · ')||'No recorded contact information'),el('p',b.address||'No recorded address'),el('p',[b.province,b.city,b.area].filter(Boolean).join(' · '),'footnote'));
    if(b.linkStatus==='linked'){
+    if(b.locationReviewRequired)panel.append(el('p','The registered location differs from the acquisition record. Review the existing business address before further allocation.','notice warning'));
     panel.append(el('p','Current consultant: '+consultantName(b.assignedTo)),button('Open existing business record',()=>perform(root,null,stamp=>readDetail(b.prospectId,stamp))));
     const form=el('form',undefined,'ops-form nbc-compact-form');
     if(referralFields(form,b.attribution)){
@@ -929,7 +930,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
    check(form,'Teyza may retain the details for onboarding and support.','authorisedSource');
    check(form,'Confirm allocation to this consultant; do not send any messages.','confirmed');
    submit(form,'Link and allocate registered business',(d,btn)=>perform(root,btn,async stamp=>{
-    const r=await api('ops_acquisition_registered_attach',{...d,sellerUid:b.sellerUid,snapshotKey:b.snapshotKey,referralConfirmed:d.referralConfirmed==='on',ownerConfirmed:d.ownerConfirmed==='on',locationReviewed:d.locationReviewed==='on',authorisedSource:d.authorisedSource==='on',confirmed:d.confirmed==='on'});
+    const r=await api('ops_acquisition_registered_attach',{...d,sellerUid:b.sellerUid,snapshotKey:b.snapshotKey,expectedProspectId:b.possibleProspect?.id||null,expectedProspectRevision:b.possibleProspect?.revision??null,referralConfirmed:d.referralConfirmed==='on',ownerConfirmed:d.ownerConfirmed==='on',locationReviewed:d.locationReviewed==='on',authorisedSource:d.authorisedSource==='on',confirmed:d.confirmed==='on'});
     if(!r.linked||!r.prospectId)throw Error('Allocation response requires review.');
     if(serial!==stamp)return;
     try{await loadAppBusinesses(stamp);}catch(e){appBusinessError='Allocation saved; directory refresh failed.';}

@@ -247,13 +247,14 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
   const province=G.provinces.includes(owned?.province)?owned.province:'';
   const contact={name:limitedText(a.shopName,120),email:limitedText(a.ownerEmail,254),phone:limitedText(a.phone,40),address:limitedText(a.address,250),category:a.category,province,city:limitedText(owned?.city,100),area:limitedText(owned?.area,100)};
   const snapshotKey=hash(JSON.stringify([target,contact,a.approvalStatus||'',link?.prospectId||null,p?.revision??null]));
-  return {account:a,location:owned,link,prospect:linked?p:null,record:{sellerUid:target,...contact,approvalStatus:limitedText(a.approvalStatus,40)||'pending',snapshotKey,linkStatus:link?(linked?'linked':'review_required'):'unlinked',prospectId:linked?link.prospectId:null,assignedTo:linked?p.assignedTo||null:null,reviewedProvince:linked&&Pilot.locationReviewed(p,G.projectedGeography(p).province)?p.province:null,attribution:attribution(linked?p:{})}};
+  return {account:a,location:owned,link,prospect:linked?p:null,record:{sellerUid:target,...contact,approvalStatus:limitedText(a.approvalStatus,40)||'pending',snapshotKey,linkStatus:link?(linked?'linked':'review_required'):'unlinked',prospectId:linked?link.prospectId:null,assignedTo:linked?p.assignedTo||null:null,reviewedProvince:linked&&Pilot.locationReviewed(p,G.projectedGeography(p).province)?p.province:null,locationReviewRequired:linked&&(!owned||norm(p.address)!==norm(a.address)||province!==p.province),attribution:attribution(linked?p:{})}};
  }
- async function confirmedReferral(auth,p,data,tx,at){
+ async function confirmedReferral(auth,p,data,tx,at,registeredAt){
   if(p.registrationReferral)D.fail(409,'A registration referral is already confirmed. Preserve historical attribution.');
   if(data.referralConfirmed!==true)D.fail(422,'Confirm the owner identified this actual invitation.');
   const candidate=D.id(data.referrerUid),evidence=clean(data.referralNote,'owner-confirmed invitation evidence',300);
-  if(!attribution(p).invitations.some(v=>v.actorUid===candidate))D.fail(409,'No recorded invitation evidence for that consultant.');
+  const when=registeredAt instanceof Date?registeredAt.getTime():typeof registeredAt?.toMillis==='function'?registeredAt.toMillis():registeredAt;
+  if(!Number.isSafeInteger(when)||when<=0||when>at||!attribution(p).invitations.some(v=>v.actorUid===candidate&&v.at<=when))D.fail(409,'No recorded invitation before this seller registration, or registration date requires review.');
   const [inviter,profile]=await Promise.all([getAuthUser(candidate),read(Pilot.ROOT+'/'+candidate,tx)]);
   if(inviter?.uid!==candidate||!Pilot.onboarding(inviter.customClaims)||profile?.uid!==candidate)D.fail(409,'Referral actor requires Admin review.');
   return {consultantUid:candidate,ownerConfirmed:true,confirmedBy:auth.uid,confirmedAt:at,evidence};
@@ -283,7 +284,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
      if(q.docs.length<=100){
       const exact=q.docs.filter(x=>{const p=x.data();return norm(p.address)===norm(b.address)&&G.projectedGeography(p).province===b.province;});
       if(q.docs.length===1&&exact.length===1&&!exact[0].data().sellerUid){
-       const p=exact[0].data();b.possibleProspect={id:exact[0].id,assignedTo:p.assignedTo||null,municipality:p.municipality||'',attribution:attribution(p)};
+       const p=exact[0].data();b.possibleProspect={id:exact[0].id,revision:p.revision,assignedTo:p.assignedTo||null,municipality:p.municipality||'',attribution:attribution(p)};
       }else if(q.docs.length)b.identityReviewRequired=true;
      }else b.identityReviewRequired=true;
     }
@@ -297,7 +298,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
     if(!row?.prospect||row.record.snapshotKey!==data.snapshotKey)D.fail(409,'Refresh the existing linked registration first.');
     const owner=await getAuthUser(target);
     if(owner?.uid!==target||owner.disabled===true||norm(owner.email)!==norm(row.account.ownerEmail)||(!owner.email&&!owner.phoneNumber))D.fail(409,'Registered owner identity requires review.');
-    const p=row.prospect,id=row.record.prospectId,at=clock(),referral=await confirmedReferral(auth,p,data,tx,at);
+    const p=row.prospect,id=row.record.prospectId,at=clock(),referral=await confirmedReferral(auth,p,data,tx,at,row.account.createdAt);
     tx.update(doc(collection+'/'+id),{registrationReferral:referral,revision:p.revision+1,updatedAt:at,lastActivityAt:at,lastActivityBy:auth.uid});
     referralEvent(tx,id,auth,referral,at);return {confirmed:true,prospectId:id};
    });
@@ -337,6 +338,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
    const exact=matches.filter(x=>norm(x.data().name)===norm(name)&&norm(x.data().address)===norm(address)&&G.projectedGeography(x.data()).province===province);
    if(matches.length!==exact.length||exact.length>1)D.fail(409,'A possible existing prospect needs identity review. Open it and confirm the owner rather than creating a duplicate.');
    const existing=exact[0]||null,old=existing?.data(),id=existing?.id||nationalId,ref=doc(collection+'/'+id);
+   if(existing&&(data.expectedProspectId!==id||data.expectedProspectRevision!==old.revision)||!existing&&data.expectedProspectId)D.fail(409,'Existing matching prospect changed or requires review. Refresh before linking.');
    if(old?.sellerUid||old?.manualIntroductionReservation?.status==='reserved'||Object.values(old?.outbound||{}).some(m=>['queued','sending'].includes(m?.status)))D.fail(409,'Resolve the existing link or reserved/queued outreach before allocation.');
    if(!existing)await checkLegacyIdentity(tx,province,name,address,id);
    const at=clock();
@@ -345,7 +347,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
    // separately in the directory. No new marketing permission is inferred.
    let p;
    if(old){
-    if(old.province!==province||!old.address||!Number.isSafeInteger(old.revision))D.fail(409,'Review the existing prospect geography first.');
+    if(old.province!==province||!old.address||!Number.isSafeInteger(old.revision)||norm(old.city)!==norm(city)||norm(old.township||old.area)!==norm(area)||norm(old.municipality)!==norm(municipality))D.fail(409,'Review the existing prospect geography first.');
     p={...old,assignedTo:consultant,sellerUid:target,registrationLinkedBy:auth.uid,registrationLinkedAt:at,updatedAt:at,lastActivityAt:at,lastActivityBy:auth.uid,revision:old.revision+1};
    }else{
     let businessPhone='',businessEmail='';
@@ -357,7 +359,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
    p.geographyPilotReview=Pilot.reviewLocation(p,province,auth.uid,note,at);
    // Only a real, previously recorded introduction can be attributed;
    // being the current assignee or the creator is not proof of referral.
-   if(data.referralConfirmed===true)p.registrationReferral=await confirmedReferral(auth,old||{},data,tx,at);
+   if(data.referralConfirmed===true)p.registrationReferral=await confirmedReferral(auth,old||{},data,tx,at,a.createdAt);
    tx.set(ref,p);if(!indexed.exists)tx.set(keyRef,{prospectId:id,province,createdAt:at,createdBy:auth.uid});
    tx.set(doc(links+'/'+target),{prospectId:id,linkedAt:at,linkedBy:auth.uid});
    event(tx,id,auth.uid,'seller_linked',{sellerUid:target,note:'Owner-confirmed existing app registration.'});

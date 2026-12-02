@@ -1132,3 +1132,26 @@ test('Registered directory reads current app identity, contacts and location; di
  assert(![...f.db.records.keys()].some(k=>/outbox/i.test(k)));
  for(const action of ['ops_acquisition_registered_list','ops_acquisition_registered_detail','ops_acquisition_registered_attach'])await rejects(f.call(action,request,{uid:'outsider',email_verified:true}),403);
 });
+
+test('Existing invited prospect is reused and confirmed referral stays with original NBC rather than current assignee',async()=>{
+ const P=require('./nbc-pilot-access'),seller='seller1',inviter='nbc_inviter',assignee='nbc_assignee';
+ const f=setup({getAuthUser:async id=>id===seller?{uid:id,email:'owner@example.test'}:[inviter,assignee].includes(id)?{uid:id,emailVerified:true,customClaims:{teyzaNbcOnboarding:true}}:null});
+ const a={uid:seller,shopName:'Test Shop',category:'spaza',address:'Synthetic street',ownerEmail:'owner@example.test',phone:'+27712345678',approvalStatus:'approved',createdAt:now-500};
+ f.db.records.set('teyzaSellerAccounts/'+seller,a);f.db.records.set('teyzaShopLocations/'+seller,{ownerUid:seller,address:a.address,province:'KwaZulu-Natal',city:'Durban',area:'Umlazi'});
+ for(const id of [inviter,assignee]){f.db.records.set(P.ROOT+'/'+id,{uid:id,active:true,provinces:['KwaZulu-Natal']});f.db.records.set(P.PROVISION+'/'+id,{ownerUid:id,requestedRole:'acquisition_admin',registrationOnly:true,requiresNbcAllocation:true,invitationStatus:'sent'});}
+ f.db.records.set(P.CONTROL,{enforce:true,operationalTeam:{enabled:true,geographyPolicy:P.TEAM_POLICY,consultantUids:[inviter,assignee]}});
+ const p=(await f.call('ops_acquisition_create',{name:a.shopName,address:a.address,phone:a.phone,email:a.ownerEmail,province:'KwaZulu-Natal',municipality:'eThekwini',city:'Durban',area:'Umlazi',category:'spaza',source:'owner_inquiry',sourceReference:'Synthetic owner enquiry',geographyConfirmed:true,authorisedSource:true})).prospect;
+ const ref='teyzaBusinessProspects/'+p.id,old=f.db.records.get(ref),emailHistory={invitation:{kind:'invitation',status:'staff_confirmed_in_zoho_sent',recordedBy:inviter,sentAt:now-1000,reference:'Synthetic sent email'}};
+ f.db.records.set(ref,{...old,createdBy:inviter,createdByNbcUid:inviter,assignedTo:inviter,permissions:{email:{granted:true,recordedBy:inviter,recordedAt:now-2000}},emailHistory});
+ const detail=(await f.call('ops_acquisition_registered_detail',{sellerUid:seller})).business;assert.equal(detail.possibleProspect.id,p.id);assert.equal(detail.possibleProspect.attribution.invitations[0].actorUid,inviter);
+ const request={sellerUid:seller,snapshotKey:detail.snapshotKey,expectedProspectId:p.id,expectedProspectRevision:detail.possibleProspect.revision,consultantUid:assignee,province:'KwaZulu-Natal',municipality:'eThekwini',city:'Durban',area:'Umlazi',note:'Synthetic independent owner review',ownerConfirmed:true,locationReviewed:true,authorisedSource:true,confirmed:true};
+ await rejects(f.call('ops_acquisition_registered_attach',{...request,expectedProspectId:null}),409);
+ const r=await f.call('ops_acquisition_registered_attach',request);assert.equal(r.created,false);assert.equal(r.prospectId,p.id);
+ const linked=(await f.call('ops_acquisition_registered_detail',{sellerUid:seller})).business;
+ await rejects(f.call('ops_acquisition_registered_referral',{sellerUid:seller,snapshotKey:linked.snapshotKey,referralConfirmed:true,referrerUid:assignee,referralNote:'Wrong inviter'}),409);
+ await f.call('ops_acquisition_registered_referral',{sellerUid:seller,snapshotKey:linked.snapshotKey,referralConfirmed:true,referrerUid:inviter,referralNote:'Synthetic owner identified original invitation'});
+ const saved=f.db.records.get(ref);assert.equal(saved.assignedTo,assignee);assert.equal(saved.createdByNbcUid,inviter);assert.equal(saved.registrationReferral.consultantUid,inviter);assert.deepEqual(saved.emailHistory,emailHistory);assert.equal(saved.permissions.email.recordedBy,inviter);
+ const ledger=[...f.db.records.values()].filter(v=>v.metric==='registrationsReferred');assert.equal(ledger.length,1);assert.equal(ledger[0].actorUid,inviter);
+ const current=(await f.call('ops_acquisition_registered_detail',{sellerUid:seller})).business;await rejects(f.call('ops_acquisition_registered_referral',{sellerUid:seller,snapshotKey:current.snapshotKey,referralConfirmed:true,referrerUid:inviter,referralNote:'Duplicate'}),409);
+ assert.equal([...f.db.records.keys()].filter(k=>k.startsWith('teyzaBusinessProspects/')&&k.split('/').length===2).length,1);
+});
