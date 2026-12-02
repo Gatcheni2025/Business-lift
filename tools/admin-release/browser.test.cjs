@@ -857,7 +857,9 @@ async function main(){
    const fuel=wizard.locator('.acq-business-card').filter({hasText:'TotalEnergies Synthetic Service Station'});
    await fuel.getByText('Fuel station',{exact:true}).waitFor();
    await wizard.getByText('Include large chains',{exact:false}).click();
-   assert.equal(await wizard.getByLabel('Contact review allowance').inputValue(),'120');
+   assert.equal(await wizard.getByLabel('Contact review allowance').inputValue(),'Infinity');
+   await wizard.getByText('0 contact requests attempted in this window · No local maximum',{exact:true}).waitFor();
+   assert.equal(guidedContacts,0);
    assert.equal(await wizard.getByLabel('Contact review allowance').locator('option[value="Infinity"]').count(),1);
    await wizard.getByLabel('Contact review allowance').selectOption('10');
    await wizard.getByRole('button',{name:'Review next unchecked business',exact:true}).click();
