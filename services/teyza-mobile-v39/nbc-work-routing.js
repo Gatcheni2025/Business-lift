@@ -12,7 +12,8 @@ const taskId=(kind,id)=>kind+'_'+hash(id);
 const validProvince=v=>G.provinces.includes(v);
 const full=auth=>auth.teyzaAdmin===true&&auth.teyzaAcquisitionAdmin!==true;
 const Pilot=require('./nbc-pilot-access');
-const outstanding=p=>Object.values(p?.outbound||{}).some(v=>['queued','sending'].includes(v?.status));
+// Preserve the original consultant while a manual introduction is reserved, just as the full-Admin assignment action does.
+const outstanding=p=>p?.manualIntroductionReservation?.status==='reserved'||Object.values(p?.outbound||{}).some(v=>['queued','sending'].includes(v?.status));
 const text=v=>typeof v==='string'?v.slice(0,160):'';
 const norm=v=>String(v||'').normalize('NFKC').toLowerCase().trim().replace(/\s+/g,' ');
 function prospectWork(p){
@@ -129,8 +130,8 @@ function createWorkRouting({db,clock=Date.now,getAuthUser=async()=>null,batchSiz
      }
     }
     if(assignee&&info.prospect&&assignee!==info.prospect.assignedTo&&outstanding(info.prospect)){
-     if(override)D.fail(409,'Resolve queued or sending messages before transferring this business.');
-     assignee='';reason='Resolve queued outreach before transfer';cursorRef=null;
+     if(override)D.fail(409,'Resolve reserved manual introductions and queued or sending messages before transferring this business.');
+     assignee='';reason='Resolve reserved introduction or queued outreach before transfer';cursorRef=null;
     }
    }
    if(override&&!assignee)D.fail(409,reason||'Allocation is not available.');

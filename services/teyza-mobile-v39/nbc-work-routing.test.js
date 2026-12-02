@@ -146,3 +146,20 @@ test('Production team routes reviewed businesses across provinces without allowi
  await reject(f.work.execute(actor,'ops_acquisition_nbc_work'),403);
  f.db.rows.set('teyzaNbcControl/workRouting',{enabled:true,geographyPolicy:P.REVIEW_POLICY,enabledAt:now});assert.equal((await f.work.reconcile('prospect','p2')).disabled,true);
 });
+
+test('Permanent reviewed-work routing preserves manual introduction reservations across automatic and Admin-directed transfers',async()=>{
+ const P=require('./nbc-pilot-access'),path='teyzaBusinessProspects/p1';
+ const p={...prospect('Reserved introduction','Gauteng','a1'),address:'Synthetic street',manualIntroductionReservation:{status:'reserved',actorUid:'a1'}};
+ p.geographyPilotReview=P.reviewLocation(p,'Gauteng','admin1','Independent source',now);
+ const f=fixture({[path]:p,[P.CONTROL]:{enforce:true,operationalTeam:{enabled:true,geographyPolicy:P.TEAM_POLICY,consultantUids:['a1','a2']}},'teyzaNbcControl/workRouting':{enabled:true,enabledAt:now-100000,geographyPolicy:P.TEAM_POLICY}});
+ for(const uid of ['a1','a2']){f.users.get(uid).customClaims={teyzaNbcOnboarding:true};f.db.rows.set(P.PROVISION+'/'+uid,{ownerUid:uid,registrationOnly:true,requiresNbcAllocation:true,requestedRole:'acquisition_admin',invitationStatus:'sent'});}
+ await f.work.reconcile('prospect','p1');assert.equal(f.item('prospect','p1').assignedTo,'a1');
+ const id=W.taskId('prospect','p1'),sourceKey=f.item('prospect','p1').sourceKey;
+ await reject(f.work.execute(admin,'ops_acquisition_nbc_route',{id,sourceKey,consultantUid:'a2',province:'Gauteng',confirmed:true,note:'Transfer reviewed work'}),409);
+ assert.equal(f.db.rows.get(path).assignedTo,'a1');assert.equal(f.db.rows.get(path).revision,0);
+ f.users.get('a1').disabled=true;
+ await f.work.reconcile('prospect','p1');assert.equal(f.item('prospect','p1').assignedTo,'');assert.match(f.item('prospect','p1').reason,/reserved introduction/);
+ assert.equal(f.db.rows.get(path).assignedTo,'a1');assert.equal(f.db.rows.get(path).manualIntroductionReservation.status,'reserved');
+ f.db.rows.set(path,{...f.db.rows.get(path),manualIntroductionReservation:{status:'closed_without_send'}});
+ await f.work.reconcile('prospect','p1');assert.equal(f.item('prospect','p1').assignedTo,'a2');assert.equal(f.db.rows.get(path).assignedTo,'a2');
+});
