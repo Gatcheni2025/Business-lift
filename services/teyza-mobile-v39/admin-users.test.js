@@ -245,3 +245,26 @@ test('Failed atomic province/sender reservation leaves the new consultant disabl
  const user=[...users.values()].find(u=>u.email==='failed-sender@example.test');
  assert.equal(user.disabled,true);assert.equal(db.rows.get(N.SENDER_CONTROL),undefined);assert.equal(db.rows.get('teyzaNbcConsultants/'+user.uid),undefined);assert.deepEqual(sent,[]);
 });
+
+
+test('Full initial NBC team can register with inactive shared company sender reservations',async()=>{
+ const {service,db,users,sent}=fixture();
+ const number='+27821234567';
+ const provinces=['KwaZulu-Natal','Eastern Cape','Western Cape','Gauteng','Free State','Limpopo','Mpumalanga','Northern Cape','North West','KwaZulu-Natal'];
+ for(let i=0;i<10;i++){
+  const result=await service.execute(admin,'ops_user_create',{email:'staff'+i+'@example.test',displayName:'Consultant '+i,requestedRole:'acquisition_admin',confirmed:true,provinces:[provinces[i]],manualSender:{sender:number,confirmed:true,shareConfirmed:true,note:'Synthetic company linked-device approval'}});
+  assert.equal(result.created,true);assert.equal(result.user.verified,false);assert.deepEqual(users.get(result.user.uid).customClaims,{teyzaNbcOnboarding:true});assert.equal(result.user.nbcManualSender.active,false);assert.deepEqual(result.user.nbcAllocation.provinces,[provinces[i]]);
+ }
+ const directory=db.rows.get('teyzaNbcControl/manualSenders');
+ assert.equal(directory.enabled,false);assert.equal(directory.entries.length,10);assert(directory.entries.every(e=>e.active===false&&e.shared===true));assert.equal(sent.length,10);
+});
+
+test('Expanded sender directory retains bounds, explicit sharing and immutable sender attribution',()=>{
+ const N=require('./nbc-registration');const number='+27821234567';const entries=Array.from({length:50},(_,i)=>({uid:'staff'+i,sender:number,active:false,shared:true}));const control={enabled:false,entries};
+ const assignment={sender:number,shareConfirmed:true,note:'Synthetic review'};
+ assert.equal(N.manualSenderView(control,'staff49').active,false);
+ assert.throws(()=>N.validateSenderSlot(control,'extra',assignment),e=>e.status===409&&/directory is full/.test(e.message));
+ assert.throws(()=>N.validateSenderSlot(control,'staff1',{...assignment,shareConfirmed:false}),e=>e.status===409);
+ assert.throws(()=>N.validateSenderSlot(control,'staff1',{...assignment,sender:'+27821234568'}),e=>e.status===409);
+ assert.equal(N.senderAllocationPlan(control,'staff1',assignment,false,'admin1',now).control.entries.length,50);
+});
