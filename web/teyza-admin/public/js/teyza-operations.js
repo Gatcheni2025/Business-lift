@@ -1,5 +1,5 @@
 import {createAdminMap} from '/js/teyza-admin-map.mjs';
-import {createAcquisitionAdmin} from '/js/teyza-business-acquisition.js?v=20261202-nbc-production-team';
+import {createAcquisitionAdmin} from '/js/teyza-business-acquisition.js?v=20261202-nbc-management-ui';
 import {createFieldAdmin} from '/js/teyza-field-admin.js?v=20261126-rewards';
 import {photoBlob} from '/js/teyza-app-admin-model.mjs?v=20261127-idle-area';
 import {downloadMandateRequestPdf} from '/js/teyza-mandate-pdf.mjs';
@@ -795,7 +795,7 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
      const provinces=allocation.values();if(!provinces.length)throw Error('Select a primary province.');
      await request('ops_acquisition_nbc_configure',{consultantUid:user.uid,provinces,active:active.checked,confirmed:fd.get('confirmed')==='on'});
      message('Province allocation saved. Existing business history retained.','success');await refresh();
-    });view.append(team);
+    });const allocationDetails=el('details',undefined,'nbc-user-settings');allocationDetails.append(el('summary','Edit provincial allocation'),team);view.append(allocationDetails);
     const current=user.nbcManualSender;
     view.append(el('p',current?'Company WhatsApp: '+current.sender+' · '+(current.shared?'Shared account · ':'')+(current.active?(current.pilotEnabled?'Authorised for work':'Authorised; sending disabled'):'Reserved / inactive'):'Company WhatsApp: not allocated','footnote'));
     const senderForm=el('form',undefined,'ops-form'),sender=nbcSenderFields(senderForm,current);
@@ -805,7 +805,7 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
      const assignment=sender.value();if(!assignment)throw Error('Enter the company WhatsApp number.');
      await request('ops_acquisition_nbc_sender',{consultantUid:user.uid,...assignment,active:activeSender.checked});
      message(activeSender.checked?'Company WhatsApp authorisation saved. Separate sending controls still apply.':'Company WhatsApp reserved / inactive.','success');await refresh();
-    });view.append(senderForm);
+    });const senderDetails=el('details',undefined,'nbc-user-settings');senderDetails.append(el('summary','Manage company WhatsApp'),senderForm);view.append(senderDetails);
   }
   if(seller){
     const identityReviewed=seller.verifiedOwner===true;
