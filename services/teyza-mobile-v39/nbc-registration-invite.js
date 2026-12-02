@@ -16,7 +16,7 @@ const MASTER_ARTWORK=Object.freeze({artworkId:'teyza-listing-offer-master.png',a
 const STORE=Object.freeze({android:'https://play.google.com/store/apps/details?id=com.asiyedriver.asiye',ios:'https://apps.apple.com/za/app/teyza/id6827037733'});
 function offerTerms(control){
  const p=control?.listingOffer;
- if(control?.enabled!==true||p?.enabled!==true||p.catalogPublished!==true||p.termsPublished!==true||p.artworkApproved!==true||p.paidListingAvailable!==true)return null;
+ if(control?.enabled!==true||p?.enabled!==true||p.catalogPublished!==true||p.termsPublished!==true||p.artworkApproved!==true||p.paidListingAvailable!==true||p.claimLinkPublished!==true||p.claimClientAccepted!==true)return null;
  if(Object.keys(OFFER).some(k=>p[k]!==OFFER[k])||typeof p.termsVersion!=='string'||!/^[A-Za-z0-9._-]{1,80}$/.test(p.termsVersion)||p.artworkId!==MASTER_ARTWORK.artworkId||p.artworkSha256!==MASTER_ARTWORK.artworkSha256)return null;
  return {...OFFER,...MASTER_ARTWORK,termsVersion:p.termsVersion};
 }
