@@ -1,9 +1,9 @@
 'use strict';
 const crypto=require('node:crypto'),D=require('./domain'),G=require('./acquisition-geography'),Pilot=require('./nbc-pilot-access');
 const ROOT='teyzaNbcConsultants',CONTROL='teyzaNbcControl/scope',SENDER_CONTROL='teyzaNbcControl/manualSenders';
-const META_NUMBER='+27798261972',MAX_PILOT_SENDERS=4;
+const META_NUMBER='+27798261972',MAX_TEAM_SENDERS=Pilot.MAX_TEAM;
 const senderNumber=v=>typeof v==='string'&&/^\+27\d{9}$/.test(v)&&v!==META_NUMBER;
-const actions=['ops_acquisition_nbc_team','ops_acquisition_nbc_sender','ops_acquisition_nbc_configure','ops_acquisition_nbc_assign','ops_acquisition_nbc_day','ops_acquisition_nbc_pilot_approval'];
+const actions=['ops_acquisition_nbc_team','ops_acquisition_nbc_sender','ops_acquisition_nbc_configure','ops_acquisition_nbc_assign','ops_acquisition_nbc_day','ops_acquisition_nbc_pilot_approval','ops_acquisition_nbc_operational_approval'];
 const metrics=['whatsappStaff','whatsappIntroductions','whatsappAccepted','whatsappCentralIntroductions','emailStaff','emailAccepted','responsesRecorded','manualResponses','centralHandoffOptIns','downloadsConfirmed','registrationsLinked','helpRequested','helpReplied','helpResolved','advertisingInterest','sellingInterest','enquiriesAllocated','whatsappInbound'];
 const day=ms=>new Date(ms+7200000).toISOString().slice(0,10);
 const validProvinces=p=>Array.isArray(p)&&p.length>=1&&p.length<=9&&new Set(p).size===p.length&&p.every(x=>G.provinces.includes(x));
@@ -30,7 +30,7 @@ function recordActivity(db,tx,{uid,id,eventId,type,details={},at}){
 
 function senderEntries(control){
   const entries=control?.entries??[];
-  if(!Array.isArray(entries)||entries.length>MAX_PILOT_SENDERS||entries.some(e=>!e||typeof e.uid!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(e.uid)||!senderNumber(e.sender)||typeof e.active!=='boolean')||new Set(entries.map(e=>e.uid)).size!==entries.length||entries.some(e=>entries.filter(v=>v.sender===e.sender).length>1&&e.shared!==true))D.fail(503,'Manual sender directory is invalid. Ask full Admin to review it.');
+  if(!Array.isArray(entries)||entries.length>MAX_TEAM_SENDERS||entries.some(e=>!e||typeof e.uid!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(e.uid)||!senderNumber(e.sender)||typeof e.active!=='boolean')||new Set(entries.map(e=>e.uid)).size!==entries.length||entries.some(e=>entries.filter(v=>v.sender===e.sender).length>1&&e.shared!==true))D.fail(503,'Manual sender directory is invalid. Ask full Admin to review it.');
   return entries;
  }
 
@@ -46,7 +46,7 @@ function validateSenderSlot(control,target,assignment){
  const entries=senderEntries(control),previous=entries.find(e=>e.uid===target),sharing=entries.filter(e=>e.sender===assignment.sender&&e.uid!==target);
  if(sharing.length&&assignment.shareConfirmed!==true)D.fail(409,'This number is already allocated. Confirm controlled shared-device access before sharing.');
  if(previous&&previous.sender!==assignment.sender)D.fail(409,'Changing an assigned sender requires independent Admin review; its historical attribution is retained.');
- if(!previous&&entries.length>=MAX_PILOT_SENDERS)D.fail(409,'The four-account pilot is full.');
+ if(!previous&&entries.length>=MAX_TEAM_SENDERS)D.fail(409,'The company WhatsApp reservation directory is full. Ask full Admin to review team capacity.');
  return {entries,previous,sharing};
 }
 function senderAllocationPlan(control,target,assignment,active,actorUid,at){
@@ -82,7 +82,7 @@ function createNbc({db,clock=Date.now,getAuthUser=async()=>null}){
   const senderControl=await read(SENDER_CONTROL,tx),entry=senderEntries(senderControl).find(e=>e.uid===uid);
   return {uid,provinces:row.provinces,primary:row.provinces[0],...(Pilot.adapted(auth)?{reviewedProvinceOnly:true}:{}),...(entry?{manualSender:entry.sender,manualSenderEnabled:entry.active===true&&senderControl?.enabled===true,manualSenderShared:entry.shared===true}:{})};
  }
- function allowed(s,p){return !s||(p.assignedTo===s.uid&&s.provinces.includes(G.projectedGeography(p).province)&&(!s.reviewedProvinceOnly||Pilot.locationReviewed(p,s.primary)));}
+ function allowed(s,p){return !s||(p.assignedTo===s.uid&&s.provinces.includes(G.projectedGeography(p).province)&&(!s.reviewedProvinceOnly||Pilot.locationReviewed(p,G.projectedGeography(p).province)));}
  function checkProvince(s,province){if(s&&!s.provinces.includes(province))D.fail(403,'This province is not allocated to your account.');}
  async function checkProspect(auth,p,tx){if(!allowed(await scope(auth,tx),p))D.fail(403,'This business is not allocated to your account.');}
  async function execute(auth,action,data={}){
@@ -108,29 +108,31 @@ function createNbc({db,clock=Date.now,getAuthUser=async()=>null}){
    const rows=(await db.collection(ROOT).orderBy('__name__').limit(101).get()).docs;
    const [senderControl,pilotControl]=await Promise.all([read(SENDER_CONTROL),read(CONTROL)]),entries=senderEntries(senderControl);
    if(rows.length>100)D.fail(409,'Consultant directory requires pagination before expansion.');
-   return {pilotAvailable:Pilot.available(pilotControl),consultants:await Promise.all(rows.map(async s=>{
+   return {pilotAvailable:Pilot.available(pilotControl),operationalAvailable:Pilot.hasTeam(pilotControl)&&Pilot.available(pilotControl),consultants:await Promise.all(rows.map(async s=>{
     const p=s.data(),u=await getAuthUser(s.id).catch(e=>{if(e.code==='auth/user-not-found')return null;throw e;});
     const entry=entries.find(e=>e.uid===s.id);
     const operational=await Pilot.staffEligible(db,u,p);
     return {uid:s.id,displayName:p.displayName,provinces:p.provinces,active:p.active===true&&staff(u)&&!u.disabled,verified:u?.emailVerified===true,operational,onboardingAccount:Pilot.onboarding(u?.customClaims),pilotApproved:Pilot.pilotIds(pilotControl)?.includes(s.id)===true,...(entry?{manualSender:entry.sender,manualSenderActive:entry.active,manualSenderEnabled:entry.active&&senderControl?.enabled===true,manualSenderShared:entry.shared===true}:{})};
    }))};
   }
-  if(action==='ops_acquisition_nbc_pilot_approval'){
+  if(['ops_acquisition_nbc_pilot_approval','ops_acquisition_nbc_operational_approval'].includes(action)){
    const target=D.id(data.consultantUid),note=D.text(data.note,'operational approval reason',300);
-   if(data.confirmed!==true||typeof data.enabled!=='boolean')D.fail(422,'Confirm the operational pilot decision.');
+   if(data.confirmed!==true||typeof data.enabled!=='boolean')D.fail(422,'Confirm the operational access decision.');
    // Revocation works even after the global pilot has been disabled. Only
    // explicitly allowlisted new-role UIDs can enter the working workspace.
    const u=data.enabled?await getAuthUser(target):null;
    return db.runTransaction(async tx=>{
     const [control,profile,provision]=await Promise.all([read(CONTROL,tx),read(ROOT+'/'+target,tx),read(Pilot.PROVISION+'/'+target,tx)]);
     const ids=Pilot.pilotIds(control);
-    if(!ids)D.fail(409,'Operational pilot control is not configured. No account was enabled.');
-    if(data.enabled&&(!Pilot.available(control)||u?.uid!==target||!Pilot.onboarding(u.customClaims)||u.disabled===true||u.emailVerified!==true||!Pilot.validProfile(target,profile)||!Pilot.profileInPilot(profile,control)||!Pilot.validRegistration(target,provision)))D.fail(409,'A verified restricted registration and approved operational pilot are required.');
+    if(action==='ops_acquisition_nbc_operational_approval'&&!Pilot.hasTeam(control))D.fail(409,'Production operational control is not configured.');
+    if(!ids)D.fail(409,'Operational access control is not configured. No account was enabled.');
+    if(data.enabled&&(!Pilot.available(control)||u?.uid!==target||!Pilot.onboarding(u.customClaims)||u.disabled===true||u.emailVerified!==true||!Pilot.validProfile(target,profile)||!Pilot.profileInPilot(profile,control)||!Pilot.validRegistration(target,provision)))D.fail(409,'A verified restricted registration and enabled operational access control are required.');
     const next=data.enabled?[...new Set([...ids,target])]:ids.filter(id=>id!==target);
-    if(next.length>1)D.fail(409,'The reviewed province pilot is limited to one consultant.');
+    if(next.length>Pilot.approvalLimit(control))D.fail(409,'The operational approval directory is full.');
     if(next.length===ids.length&&next.every((id,i)=>id===ids[i]))return {saved:true,unchanged:true,approved:data.enabled};
-    tx.set(doc(CONTROL),{...control,operationalPilot:{...control.operationalPilot,consultantUids:next}});
-    tx.set(doc('teyzaNbcAllocationAudit/'+crypto.randomUUID()),{type:'operational_pilot_approval',actorUid:uid,consultantUid:target,enabled:data.enabled,previous:ids.includes(target),note,at:clock()});
+    const key=Pilot.approvalKey(control);
+    tx.set(doc(CONTROL),{...control,[key]:{...control[key],consultantUids:next}});
+    tx.set(doc('teyzaNbcAllocationAudit/'+crypto.randomUUID()),{type:Pilot.hasTeam(control)?'operational_team_approval':'operational_pilot_approval',actorUid:uid,consultantUid:target,enabled:data.enabled,previous:ids.includes(target),note,at:clock()});
     return {saved:true,approved:data.enabled};
    });
   }
@@ -142,7 +144,7 @@ function createNbc({db,clock=Date.now,getAuthUser=async()=>null}){
    return db.runTransaction(async tx=>{
     const [profile,old]=await Promise.all([read(ROOT+'/'+target,tx),read(SENDER_CONTROL,tx)]);
     if(profile?.uid!==target||(data.active&&(!profile.active||!validProvinces(profile.provinces))))D.fail(409,'Allocate this consultant to a province first.');
-    if(data.active&&Pilot.onboarding(u.customClaims)&&!await Pilot.staffEligible(db,u,profile,tx))D.fail(409,'This consultant is not approved for the operational pilot.');
+    if(data.active&&Pilot.onboarding(u.customClaims)&&!await Pilot.staffEligible(db,u,profile,tx))D.fail(409,'This consultant is not approved for operational access.');
     const plan=senderAllocationPlan(old,target,assignment,data.active,uid,clock());
     tx.set(doc(SENDER_CONTROL),plan.control);
     tx.set(doc('teyzaNbcAllocationAudit/'+crypto.randomUUID()),plan.audit);
@@ -172,14 +174,14 @@ function createNbc({db,clock=Date.now,getAuthUser=async()=>null}){
     const old=p.data(),profile=c.data();
     if(old.revision!==data.revision)D.fail(409,'Refresh this business before allocating it.');
     if(profile?.uid!==target||profile.active!==true||!validProvinces(profile.provinces)||!profile.provinces.includes(G.projectedGeography(old).province))D.fail(409,'Consultant is not allocated to this province.');
-    if(Pilot.onboarding(u.customClaims)&&!await Pilot.staffEligible(db,u,profile,tx))D.fail(409,'This consultant is not approved for the operational pilot.');
+    if(Pilot.onboarding(u.customClaims)&&!await Pilot.staffEligible(db,u,profile,tx))D.fail(409,'This consultant is not approved for operational access.');
     if(old.manualIntroductionReservation?.status==='reserved')D.fail(409,'Resolve the reserved manual introduction with full Admin before transferring this business.');
     if(Object.values(old.outbound||{}).some(m=>['queued','sending'].includes(m?.status)))D.fail(409,'Resolve queued or sending messages before transferring this business.');
     const at=clock(),revision=old.revision+1;
     let geographyPilotReview;
     if(Pilot.onboarding(u.customClaims)){
      if(data.locationReviewed!==true)D.fail(422,'Confirm the address and province from an independent permitted source and record evidence in the allocation reason.');
-     geographyPilotReview=Pilot.reviewLocation(old,profile.provinces[0],uid,note,at);
+     geographyPilotReview=Pilot.reviewLocation(old,G.projectedGeography(old).province,uid,note,at);
     }
     if(old.assignedTo===target&&!geographyPilotReview)return {assigned:true,unchanged:true};
     tx.update(r,{assignedTo:target,revision,updatedAt:at,lastActivityAt:at,lastActivityBy:uid,...(geographyPilotReview?{geographyPilotReview}:{})});

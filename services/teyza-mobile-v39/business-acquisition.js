@@ -277,7 +277,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
    if(!Array.isArray(initialChannels)||initialChannels.length>2||new Set(initialChannels).size!==initialChannels.length||initialChannels.some(c=>!['email','whatsapp'].includes(c)||!contactValue(contact,c)))D.fail(422,'Select only channels with recorded contact details.');
    const initialNote=initialChannels.length?clean(data.initialConsentNote,'actual owner opt-in evidence',500):'';
    if(initialChannels.length&&data.initialConsentConfirmed!==true)D.fail(422,'Confirm actual owner opt-in for each selected channel.');
-   if(scoped?.reviewedProvinceOnly&&data.localityId)D.fail(422,'Use confirmed text in the province pilot. National locality identifiers are not certified.');
+   if(scoped?.reviewedProvinceOnly&&data.localityId)D.fail(422,'Use independently confirmed location text. National locality identifiers are not certified.');
    const geo=await allocation(data,province,municipality,area);
    const key=identityKey(province,name,address),keyRef=doc(identityLinks+'/'+key);
    const legacyId=hash([city,area,address,name].map(norm).join('|'));
@@ -354,7 +354,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
    });
   }
   if(action==='ops_acquisition_send'){
-   if(Pilot.adapted(auth))D.fail(403,'Direct provider outreach is not enabled for the registration pilot. Use the reviewed manual contact workflow.');
+   if(Pilot.adapted(auth))D.fail(403,'Direct provider outreach is not enabled for NBC employee accounts. Use the reviewed manual contact workflow.');
    if(data.kind==='invitation'){
     const p=await read(collection+'/'+id);if(!p)D.fail(404,'Business prospect not found.');await nbc.checkProspect(auth,p);
     // enqueue independently rechecks the exact revision and consent in a
@@ -381,7 +381,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
    const type=choose(data.type,['permission','contact','contact_update','geography_update','response','app_download','commercial_interest','progress','opt_out','email_sent','help_requested','help_replied','help_resolved','manual_whatsapp_opened','manual_whatsapp_sent','manual_whatsapp_response','manual_whatsapp_reservation_review'],'activity');
    const note=clean(data.note,'activity note or consent evidence',500);
    if(data.confirmed!==true)D.fail(422,'Confirm this is an accurate record of an actual event.');
-   if(type==='geography_update'&&scoped?.reviewedProvinceOnly)D.fail(403,'Full Admin reviews geographic corrections during this pilot.');
+   if(type==='geography_update'&&scoped?.reviewedProvinceOnly)D.fail(403,'Full Admin reviews geographic corrections.');
    // Resolve an official reference before a Firestore transaction; transaction retries never call external GIS.
    const proposedGeo=type==='geography_update'?await allocation(data,choose(data.province,provinces,'province'),clean(data.municipality,'municipality',100),clean(data.township||'','township',100,false)):null;
    const saved=await db.runTransaction(async tx=>{

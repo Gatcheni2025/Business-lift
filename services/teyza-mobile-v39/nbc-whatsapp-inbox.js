@@ -18,7 +18,7 @@ const Pilot=require('./nbc-pilot-access');
 const full=a=>a.teyzaAdmin===true&&a.teyzaAcquisitionAdmin!==true&&a.teyzaSupportAgent!==true&&a.teyzaNbcOnboarding!==true;
 const validArray=(a,max)=>Array.isArray(a)&&a.length>=1&&a.length<=max&&new Set(a).size===a.length&&a.every(validId);
 function configured(c){
- return c?.enabled===true&&c.centralNumber===NUMBER&&validNumberId(c.phoneNumberId)&&Number.isSafeInteger(c.enabledAt)&&c.enabledAt>0&&validArray(c.prospectIds,20)&&validArray(c.consultantUids,10);
+ return c?.enabled===true&&c.centralNumber===NUMBER&&validNumberId(c.phoneNumberId)&&Number.isSafeInteger(c.enabledAt)&&c.enabledAt>0&&validArray(c.prospectIds,20)&&validArray(c.consultantUids,Pilot.MAX_TEAM);
 }
 const INTRO_NAME='teyza_nbc_introduction_v1';
 const INTRO_BODY='Welcome to Teyza! We help South African local businesses become easier to discover. Joining and verification are free. Explore advertising and eligible selling opportunities once approved. Would you like help registering your business? Visit https://teyza.co.za. Reply STOP to opt out.';
@@ -88,7 +88,7 @@ function createNbcWhatsAppInbox({db,clock=Date.now,getAuthUser=async()=>null,get
   if(!validId(uid)||!c.consultantUids.includes(uid))return null;
   const [profile,user]=await Promise.all([read('teyzaNbcConsultants/'+uid,tx),actorUser(uid)]);
   if(profile?.uid!==uid||profile.active!==true||!N.validProvinces(profile.provinces)||!profile.provinces.includes(G.projectedGeography(p).province)||
-     user?.uid!==uid||!await Pilot.staffEligible(db,user,profile,tx)||Pilot.onboarding(user.customClaims)&&!Pilot.locationReviewed(p,profile.provinces[0]))return null;
+     user?.uid!==uid||!await Pilot.staffEligible(db,user,profile,tx)||Pilot.onboarding(user.customClaims)&&!Pilot.locationReviewed(p,G.projectedGeography(p).province))return null;
   return uid;
  }
  async function allowed(auth,c,p,tx){
@@ -155,7 +155,7 @@ function createNbcWhatsAppInbox({db,clock=Date.now,getAuthUser=async()=>null,get
  }
  async function execute(auth,action,data={}){
   if(!full(auth)&&auth.teyzaAcquisitionAdmin!==true)D.fail(403,'Consultant workspace required.');
-  if(Pilot.adapted(auth)&&['ops_acquisition_nbc_wa_intro_consent','ops_acquisition_nbc_wa_intro_preview','ops_acquisition_nbc_wa_intro_send'].includes(action))D.fail(403,'Central marketing introductions are disabled for the registration pilot.');
+  if(Pilot.adapted(auth)&&['ops_acquisition_nbc_wa_intro_consent','ops_acquisition_nbc_wa_intro_preview','ops_acquisition_nbc_wa_intro_send'].includes(action))D.fail(403,'Central marketing introductions are disabled for NBC employee accounts.');
   if(action==='ops_acquisition_nbc_wa_list'){
    const cfg=await read(CONTROL);
    if(!configured(cfg)||!full(auth)&&!cfg.consultantUids.includes(auth.uid))return {enabled:false,items:[],handoffIds:[]};
