@@ -267,3 +267,15 @@ test('Expanded sender directory retains bounds, explicit sharing and immutable s
  assert.throws(()=>N.validateSenderSlot(control,'staff1',{...assignment,sender:'+27821234568'}),e=>e.status===409);
  assert.equal(N.senderAllocationPlan(control,'staff1',assignment,false,'admin1',now).control.entries.length,50);
 });
+
+test('Existing NBC directory reports production operational approval independently of current service availability',async()=>{
+ const {service,db,users}=fixture();const c=await service.execute(admin,'ops_user_create',{email:'verified-nbc@example.test',displayName:'Synthetic NBC',requestedRole:'acquisition_admin',confirmed:true,provinces:['Gauteng','Eastern Cape']});
+ const uid=c.user.uid;users.get(uid).emailVerified=true;
+ const ctl={enforce:true,operationalTeam:{enabled:true,geographyPolicy:'admin-reviewed-provinces-v2',consultantUids:[uid]}};
+ db.rows.set('teyzaNbcControl/scope',ctl);
+ let u=(await service.execute(admin,'ops_user_detail',{userUid:uid})).user;
+ assert.equal(u.nbcOperationalApproved,true);assert.equal(u.nbcOperationalAvailable,true);assert.equal(u.nbcOperationalEnabled,true);
+ db.rows.set('teyzaNbcControl/scope',{...ctl,operationalTeam:{...ctl.operationalTeam,enabled:false}});
+ u=(await service.execute(admin,'ops_user_detail',{userUid:uid})).user;
+ assert.equal(u.nbcOperationalApproved,true);assert.equal(u.nbcOperationalAvailable,false);assert.equal(u.nbcOperationalEnabled,false);
+});

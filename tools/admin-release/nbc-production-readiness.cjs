@@ -24,6 +24,7 @@ const filter=(fieldPath,v,op='EQUAL')=>({fieldFilter:{field:{fieldPath},op,value
 function query(parent,collection,filters=[],sort='__name__',direction='ASCENDING',limit=31){
  return {parent,body:{structuredQuery:{from:[{collectionId:collection}],...(filters.length?{where:filters.length===1?filters[0]:{compositeFilter:{op:'AND',filters}}}:{}),orderBy:[{field:{fieldPath:sort},direction}],limit},explainOptions:{analyze:false}}};
 }
+function outboxProbe(){const {parent,body}=query(DOC,'teyzaNbcWhatsAppOutbox',[filter('status',['queued','sending'],'IN')],'__name__','ASCENDING',1);return {parent,body:{structuredQuery:{...body.structuredQuery,select:{fields:[{fieldPath:'status'}]}}}};}
 function probes(){
  const f=filter,root=DOC;
  return [
@@ -80,13 +81,14 @@ function functionView(n,f,webhookId){
  return {name:n,present:true,state:f.state||null,revision:f.serviceConfig?.revision||null,triggerMatches:!!pathMatch,requiredSecretBindingsPresent:secretsMatch,phoneNumberIdPresent:t.phone?phoneNumberIdPresent:null,phoneNumberIdMatchesWebhook:t.phone?phoneMatches:null,apiVersion:t.phone&&/^v\d+\.\d+$/.test(env.TEYZA_WHATSAPP_API_VERSION||'')?env.TEYZA_WHATSAPP_API_VERSION:null,ready,secretBindingCount:actual.length};
 }
 async function main(){
- if(process.argv.length!==3||process.argv[2]!=='--read-only-production')throw Error('Use --read-only-production. No deployment mode exists.');
+ const requireClosed=process.argv[3]==='--require-closed';
+ if(process.argv[2]!=='--read-only-production'||!(process.argv.length===3||process.argv.length===4&&requireClosed))throw Error('Use --read-only-production [--require-closed]. No deployment mode exists.');
  for(const k of ['FIRESTORE_EMULATOR_HOST','FIRESTORE_HOST','FIREBASE_CONFIG'])if(process.env[k])throw Error('Unexpected environment override: '+k);
  await connect();const {Client}=require('firebase-tools/lib/apiv2');
  const client=(urlPrefix,apiVersion='v1')=>new Client({urlPrefix,apiVersion});
  const fire=client('https://firestore.googleapis.com'),fn=client('https://cloudfunctions.googleapis.com','v2'),rules=client('https://firebaserules.googleapis.com'),sec=client('https://secretmanager.googleapis.com'),sched=client('https://cloudscheduler.googleapis.com');
  // Never log raw response bodies: they may include customer IDs, config, or
- // provider metadata. The only POST is the read-only Firestore Explain method.
+ // provider metadata. POSTs are read-only Firestore Explain and bounded status-only outbox query.
  const get=(c,p,queryParams)=>c.request({method:'GET',path:p,queryParams,skipLog:{resBody:true,reqBody:true},timeout:45000}).then(r=>r.body);
  const maybe=async(c,p,queryParams)=>{try{return await get(c,p,queryParams);}catch(e){if(status(e)===404)return null;throw e;}};
  const report={project:PROJECT,mode:'READ_ONLY_PRODUCTION',observedAt:new Date().toISOString(),productionWrites:0,messagesSent:0,errors:[]};
@@ -141,12 +143,19 @@ async function main(){
  report.nbcWorkerPresent=report.functions.find(x=>x.name==='teyzaNbcWhatsAppReply')?.ready===true;
  report.routingWorkersPresent=report.functions.filter(x=>/^teyzaNbc(?:ProspectWork|SupportWork|InterestWork|WorkSweep)$/.test(x.name)).every(x=>x.ready)&&report.scheduler?.state==='ENABLED';
  report.activationGatesClosed=!report.controls.scope.operationalPilotEnabled&&!report.controls.scope.operationalTeamEnabled&&!report.controls.manualSenders.enabled&&!report.controls.workRouting.enabled&&!report.controls.whatsappInbox.enabled&&!report.controls.whatsappInbox.centralMarketingEnabled;
+ report.outbox=await attempt('NBC outbox queued or sending',async()=>{
+  const q=outboxProbe(),r=await fire.request({method:'POST',path:q.parent+':runQuery',body:q.body,skipLog:{resBody:true,reqBody:true},timeout:45000});
+  const rows=Array.isArray(r.body)?r.body:[r.body];
+  if(!rows.length||rows.some(x=>!x||typeof x!=='object'||x.error||x.document&&(!['queued','sending'].includes(x.document.fields?.status?.stringValue))))throw Error('Unexpected outbox query response');
+  return {clear:!rows.some(x=>x.document),bounded:true};
+ });
+ report.predeployGatePassed=report.indexReady&&report.errors.length===0&&report.rules?.expected===true&&report.rules?.hashMatches===true&&report.existingWhatsAppInfrastructureReady&&report.activationGatesClosed&&report.outbox?.clear===true;
  report.productionEndToEndVerified=false;
  report.note='Cloud metadata and plan-only readiness, not live send/delivery, signed inbound acceptance, geography certification, source provenance or service account IAM verification. Missing functions are expected before deployment. No tokens accessed.';
  const folder=path.join(os.homedir(),'Teyza-NBC-Release-Evidence');fs.mkdirSync(folder,{recursive:true});
  const out=path.join(folder,'production-readiness-'+Date.now()+'.json');fs.writeFileSync(out,JSON.stringify(report,null,2)+'\n',{flag:'wx',mode:0o600});
  console.log(JSON.stringify(report,null,2));console.log('READ ONLY COMPLETE: '+out);
- if(!report.indexReady||report.errors.length||!report.rules?.expected||!report.rules?.hashMatches)process.exitCode=2;
+ if(!report.indexReady||report.errors.length||!report.rules?.expected||!report.rules?.hashMatches||requireClosed&&!report.predeployGatePassed)process.exitCode=2;
 }
-module.exports={probes,query,decode,controls,functionView,TARGETS};
+module.exports={probes,query,decode,controls,functionView,TARGETS,outboxProbe};
 if(require.main===module)main().catch(e=>{console.error('READ ONLY CHECK STOPPED: '+(status(e)?'HTTP '+status(e):'Local authentication or configuration check failed.'));process.exitCode=1;});

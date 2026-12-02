@@ -1,5 +1,5 @@
 import {createAdminMap} from '/js/teyza-admin-map.mjs';
-import {createAcquisitionAdmin} from '/js/teyza-business-acquisition.js?v=20261201-nbc-whatsapp-pilot-v2';
+import {createAcquisitionAdmin} from '/js/teyza-business-acquisition.js?v=20261202-nbc-production-team';
 import {createFieldAdmin} from '/js/teyza-field-admin.js?v=20261126-rewards';
 import {photoBlob} from '/js/teyza-app-admin-model.mjs?v=20261127-idle-area';
 import {downloadMandateRequestPdf} from '/js/teyza-mandate-pdf.mjs';
@@ -717,7 +717,7 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
   field(form,'Email address','email','email');
   const role=choice(form,'User type','requestedRole',[['shopper','Shopper'],['seller','Seller (registration still required)'],['acquisition_admin','National Business Development Consultants (Business Acquisition only)']],'shopper');
   const allocation=nbcProvinceFields(form),sender=nbcSenderFields(form);
-  sender.box.append(el('p','Optional: reserve the sender now, or allocate it later. The reservation cannot send until email verification, Admin activation and the pilot gate are complete.','footnote'));
+  sender.box.append(el('p','Optional: reserve the sender now, or allocate it later. The reservation cannot send until email verification, operational approval and separate sender authorisation are complete.','footnote'));
   const syncRole=()=>{const show=role.value==='acquisition_admin';for(const box of [allocation.box,sender.box]){box.hidden=!show;box.disabled=!show;}};role.addEventListener('change',syncRole);syncRole();
   check(form,'I confirm this person requested a Teyza account and may receive an email invitation.','confirmed');
   submit(form,'Create account and send setup email',async fd=>{
@@ -771,7 +771,22 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
     el('p',user.invitationStatus?
       'Invitation: '+user.invitationStatus:'Account invitation not created through admin.'));
   if(user.acquisitionAdmin){
-    if(user.nbcRegistrationOnly)view.append(el('p',user.nbcOperationalEnabled?'Operational access approved for this account.':'Registration complete / awaiting Admin operational approval.','notice '+(user.nbcOperationalEnabled?'success':'warning')));
+    if(user.nbcRegistrationOnly){
+      const approved=user.nbcOperationalApproved===true;
+      view.append(el('p',user.nbcOperationalEnabled?'Operational access approved for this account.':approved?'Operational approval recorded; account or service currently inactive.':'Registration complete / awaiting Admin operational approval.','notice '+(user.nbcOperationalEnabled?'success':'warning')));
+      const decision=el('form',undefined,'ops-form');
+      const reason=field(decision,approved?'Revocation reason':'Operational approval reason','note','textarea');reason.maxLength=300;
+      check(decision,approved?'Confirm revocation of operational access':'Confirm verified employee and correct provincial allocation','confirmed');
+      submit(decision,approved?'Revoke operational access':'Approve operational access',async fd=>{
+       await request('ops_acquisition_nbc_operational_approval',{consultantUid:user.uid,enabled:!approved,confirmed:fd.get('confirmed')==='on',note:reason.value.trim()});
+       message(approved?'Operational access revoked.':'Operational access approved. Consultant can refresh their workspace.','success');await refresh();
+      });
+      if(!approved&&(!user.nbcOperationalAvailable||user.disabled||!user.verified||!user.nbcAllocation?.active)){
+       for(const e of decision.elements)e.disabled=true;
+       decision.append(el('p','Approval requires production operational enablement, verified email and active province allocation.','footnote'));
+      }
+      view.append(decision);
+    }
     const team=el('form',undefined,'ops-form'),allocation=nbcProvinceFields(team,user.nbcAllocation?.provinces||[]);
     view.append(el('p',user.nbcAllocation?'Allocated: '+user.nbcAllocation.provinces.join(', ')+' · '+(user.nbcAllocation.active?'Active allocation':'Inactive allocation'):'Province not yet allocated. Allocate before inviting or reactivating this consultant.','footnote'));
     const active=check(team,'Activate provincial allocation','active');active.required=false;active.checked=user.nbcAllocation?.active??true;
@@ -782,14 +797,14 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
      message('Province allocation saved. Existing business history retained.','success');await refresh();
     });view.append(team);
     const current=user.nbcManualSender;
-    view.append(el('p',current?'Company WhatsApp: '+current.sender+' · '+(current.shared?'Shared account · ':'')+(current.active?(current.pilotEnabled?'Authorised for pilot':'Authorised; pilot disabled'):'Reserved / inactive'):'Company WhatsApp: not allocated','footnote'));
+    view.append(el('p',current?'Company WhatsApp: '+current.sender+' · '+(current.shared?'Shared account · ':'')+(current.active?(current.pilotEnabled?'Authorised for work':'Authorised; sending disabled'):'Reserved / inactive'):'Company WhatsApp: not allocated','footnote'));
     const senderForm=el('form',undefined,'ops-form'),sender=nbcSenderFields(senderForm,current);
     const activeSender=check(senderForm,'Activate authorised company sender','active');activeSender.required=false;activeSender.checked=current?.active===true;
     if(!user.verified||user.disabled||!user.nbcAllocation?.active||user.nbcRegistrationOnly&&!user.nbcOperationalEnabled){activeSender.checked=false;activeSender.disabled=true;senderForm.append(el('p','Sender activation requires an active, email-verified consultant with an active provincial allocation and operational approval. You can reserve the number while waiting.','notice warning'));}
     submit(senderForm,'Save company WhatsApp allocation',async()=>{
      const assignment=sender.value();if(!assignment)throw Error('Enter the company WhatsApp number.');
      await request('ops_acquisition_nbc_sender',{consultantUid:user.uid,...assignment,active:activeSender.checked});
-     message(activeSender.checked?'Company WhatsApp authorisation saved. The pilot gate still applies.':'Company WhatsApp reserved / inactive.','success');await refresh();
+     message(activeSender.checked?'Company WhatsApp authorisation saved. Separate sending controls still apply.':'Company WhatsApp reserved / inactive.','success');await refresh();
     });view.append(senderForm);
   }
   if(seller){

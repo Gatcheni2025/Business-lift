@@ -77,7 +77,7 @@ async function main(){
    if(body.action==='ops_acquisition_nbc_wa_list')result={ok:true,enabled:false,items:[],handoffIds:[]};
    if(body.action==='ops_user_create'){
      const user={uid:'new-user1',email:body.data.email.toLowerCase(),displayName:body.data.displayName,
-       verified:false,disabled:false,admin:false,acquisitionAdmin:body.data.requestedRole==='acquisition_admin',nbcRegistrationOnly:body.data.requestedRole==='acquisition_admin',nbcOperationalEnabled:false,providers:[],registeredRole:body.data.requestedRole,invitationStatus:'sent',...(body.data.requestedRole==='acquisition_admin'?{nbcAllocation:{provinces:body.data.provinces,active:true},...(body.data.manualSender?{nbcManualSender:{sender:'+27'+body.data.manualSender.sender.slice(1),active:false,shared:body.data.manualSender.shareConfirmed===true,pilotEnabled:false}}:{})}:{})};
+       verified:false,disabled:false,admin:false,acquisitionAdmin:body.data.requestedRole==='acquisition_admin',nbcRegistrationOnly:body.data.requestedRole==='acquisition_admin',nbcOperationalEnabled:false,nbcOperationalApproved:false,nbcOperationalAvailable:false,providers:[],registeredRole:body.data.requestedRole,invitationStatus:'sent',...(body.data.requestedRole==='acquisition_admin'?{nbcAllocation:{provinces:body.data.provinces,active:true},...(body.data.manualSender?{nbcManualSender:{sender:'+27'+body.data.manualSender.sender.slice(1),active:false,shared:body.data.manualSender.shareConfirmed===true,pilotEnabled:false}}:{})}:{})};
      syntheticUsers=[...syntheticUsers,user];result={ok:true,created:true,inviteSent:true,user};
    }
    if(body.action==='ops_user_detail'){
@@ -508,7 +508,29 @@ async function main(){
     await f.page.getByText('Company WhatsApp: +27700000001 · Shared account · Reserved / inactive',{exact:true}).waitFor();
     assert(await f.page.getByLabel('Activate authorised company sender',{exact:true}).isDisabled());
     await f.page.getByText('Registration complete / awaiting Admin operational approval.',{exact:true}).waitFor();
+    assert(await f.page.getByRole('button',{name:'Approve operational access',exact:true}).isDisabled());
     assert.deepEqual(f.errors,[]);await f.context.close();
+  });
+  await check('Full Admin permanently approves and revokes an existing verified multi-province NBC from Users and access',async()=>{
+    let approved=false;
+    const user=()=>({uid:'syntheticNbc1',email:'nbc-production@example.test',displayName:'Synthetic NBC',verified:true,disabled:false,admin:false,acquisitionAdmin:true,nbcRegistrationOnly:true,nbcOperationalEnabled:approved,nbcOperationalApproved:approved,nbcOperationalAvailable:true,providers:['password'],invitationStatus:'sent',nbcAllocation:{active:true,provinces:['Gauteng','Eastern Cape']}});
+    const f=await pageFor({api:async(route,body)=>{
+      if(body.action==='ops_users'){await route.fulfill({json:{ok:true,users:[user()],next:null}});return;}
+      if(body.action==='ops_user_detail'){await route.fulfill({json:{ok:true,user:user(),seller:null}});return;}
+      if(body.action==='ops_acquisition_nbc_operational_approval'){assert.equal(body.data.consultantUid,'syntheticNbc1');assert.equal(body.data.confirmed,true);assert.equal(body.data.note,'Synthetic review');approved=body.data.enabled;await route.fulfill({json:{ok:true,saved:true,approved}});return;}
+      return false;
+    }});
+    try{
+      await f.page.getByRole('button',{name:'Users & access',exact:true}).click();
+      await f.page.getByRole('row').filter({hasText:'nbc-production@example.test'}).getByRole('button',{name:'View user'}).click();
+      const decision=f.page.locator('form').filter({has:f.page.getByRole('button',{name:'Approve operational access',exact:true})});
+      await decision.locator('textarea[name=note]').fill('Synthetic review');await decision.locator('input[name=confirmed]').check();await decision.getByRole('button',{name:'Approve operational access',exact:true}).click();
+      await f.page.getByText('Operational access approved for this account.',{exact:true}).waitFor();
+      const revoke=f.page.locator('form').filter({has:f.page.getByRole('button',{name:'Revoke operational access',exact:true})});
+      await revoke.locator('textarea[name=note]').fill('Synthetic review');await revoke.locator('input[name=confirmed]').check();await revoke.getByRole('button',{name:'Revoke operational access',exact:true}).click();
+      await f.page.getByText('Registration complete / awaiting Admin operational approval.',{exact:true}).waitFor();
+      assert.deepEqual(f.calls.filter(x=>x.action==='ops_acquisition_nbc_operational_approval').map(x=>x.data.enabled),[true,false]);assert.deepEqual(f.errors,[]);
+    }finally{await f.context.close();}
   });
   await check('User management creates a non-admin account, sends setup email and suspends without changing claims',async()=>{
     const f=await pageFor();

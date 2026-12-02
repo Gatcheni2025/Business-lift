@@ -21,3 +21,5 @@ test('Worker readiness requires active function, exact trigger, required binding
 });
 
 test('Production operational team control is included in redacted readiness inventory',()=>{const d=controls({scope:{enforce:true,operationalTeam:{enabled:true,consultantUids:['PRIVATE-UID']}}});assert.equal(d.scope.operationalTeamEnabled,true);assert.equal(d.scope.teamAllowedCount,1);assert(!JSON.stringify(d).includes('PRIVATE-UID'));});
+
+test('Predeploy outbox read is bounded to a single status-only result and never returns content in report',()=>{const {outboxProbe}=require('./nbc-production-readiness.cjs');const q=outboxProbe();assert.equal(q.body.structuredQuery.from[0].collectionId,'teyzaNbcWhatsAppOutbox');assert.equal(q.body.structuredQuery.limit,1);assert.deepEqual(q.body.structuredQuery.select.fields,[{fieldPath:'status'}]);assert.deepEqual(q.body.structuredQuery.where.fieldFilter.value.arrayValue.values,[{stringValue:'queued'},{stringValue:'sending'}]);});
