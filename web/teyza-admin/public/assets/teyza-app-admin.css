@@ -462,3 +462,37 @@ html.acq-session-paused body{overflow:hidden}
 .acq-public-benefits-preview:not([open]) img,.acq-public-benefits-preview img[hidden]{display:none}
 .acq-public-benefits-preview .footnote{overflow-wrap:anywhere}
 
+
+
+/* NBC management: directory-first, focused editor, compact controls. */
+.nbc-workspace-nav,.nbc-toolbar,.nbc-editor-tabs{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0 16px}
+.nbc-workspace-nav{padding:10px;background:#e9f3ef;border:1px solid #d7e6df;border-radius:12px}
+.nbc-workspace-nav .button,.nbc-toolbar .button,.nbc-editor-tabs .button{width:auto;min-height:38px;white-space:normal}
+.nbc-editor-tabs .button[aria-pressed="true"]{background:#00525a;color:#fff;border-color:#00525a}
+[data-nbc-directory]{scroll-margin-top:100px;min-width:0}
+.nbc-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:12px 0 20px}
+.nbc-stat{padding:14px;border:1px solid #dce8e3;border-radius:12px;background:#f5faf7;display:grid;gap:4px;min-width:0}
+.nbc-stat small{font-weight:600;color:#4e6d66;font-size:12px}.nbc-stat strong{font-size:28px;color:#004a51;font-variant-numeric:tabular-nums}
+.nbc-filters{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:end}
+.nbc-filters label{display:grid;gap:5px;min-width:0}.nbc-filters input,.nbc-filters select{width:100%;min-width:0}
+.nbc-table-wrap{overflow-x:auto;margin:10px 0 12px}.nbc-table{width:100%;min-width:690px;border-collapse:collapse}
+.nbc-table td,.nbc-table th{text-align:left;vertical-align:middle;padding:12px 9px;overflow-wrap:anywhere}
+.nbc-table th{font-size:12px;color:#31585a;background:#edf5f3}.nbc-table td{border-bottom:1px solid #e2ebe5}
+.nbc-table td:first-child{min-width:130px}.nbc-table td:last-child .button{white-space:normal;min-height:36px;width:auto}
+.nbc-secondary{display:block;color:#586f69;font-size:12px;margin-top:4px}
+.nbc-status{display:inline-block;font-size:12px;font-weight:700;padding:6px 9px;border-radius:7px;color:#4e6264;background:#edf0ef;white-space:normal}
+.nbc-status[data-tone="operational"]{background:#dff3e8;color:#176341}.nbc-status[data-tone="ready"]{background:#e0eff3;color:#075361}
+.nbc-status[data-tone="verification"],.nbc-status[data-tone="pending"],.nbc-status[data-tone="legacy"]{background:#fff1d8;color:#80530c}
+.nbc-advanced,.nbc-user-settings{margin:12px 0;padding:12px;border:1px solid #dce8e3;border-radius:10px;background:#fbfdfb}
+.nbc-advanced summary,.nbc-user-settings summary{cursor:pointer;font-weight:700;color:#00525a}
+.nbc-editor-summary{padding:12px 14px;background:#f1f7f4;border-radius:10px;margin:12px 0}
+.nbc-editor-summary p{margin:8px 0}.nbc-editor-summary small{overflow-wrap:anywhere}
+.nbc-compact-form.ops-form{display:grid;gap:12px;margin:12px 0}
+.nbc-compact-form.ops-form label{display:grid;gap:6px;font-size:14px}
+.nbc-compact-form.ops-form input:not([type=checkbox]),.nbc-compact-form.ops-form select,.nbc-compact-form.ops-form textarea{min-width:0;width:100%}
+.nbc-province-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:12px;border:1px solid #d5e3de;border-radius:10px;min-width:0}
+.nbc-compact-form.ops-form .nbc-province-options label,.nbc-compact-form.ops-form .confirm-check,.nbc-user-settings .confirm-check{display:flex;align-items:flex-start;gap:8px;font-size:14px;font-weight:500}
+.nbc-compact-form input[type=checkbox],.nbc-province-options input[type=checkbox],.nbc-user-settings input[type=checkbox],[data-user-detail] input[type=checkbox]{width:18px!important;height:18px!important;min-height:0!important;min-width:18px!important;max-width:18px!important;flex:0 0 18px;margin:2px 0 0;padding:0;accent-color:#00525a}
+[data-user-detail] fieldset label:has(input[type=checkbox]){display:flex;gap:8px;align-items:center}
+@media(max-width:800px){.nbc-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.nbc-filters{grid-template-columns:1fr}.nbc-province-options{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:420px){.nbc-stat{padding:10px}.nbc-stat strong{font-size:24px}.nbc-province-options{grid-template-columns:1fr}.nbc-editor-tabs .button{flex:1 1 100%}}

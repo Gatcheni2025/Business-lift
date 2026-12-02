@@ -73,6 +73,7 @@ async function main(){
      canApproveCatalogue:false,verification:{status:'pending_review',completed:false},entries:[],
      documents:{identity:{available:true,evidenceId:'doc1',submittedAt:1792910000000},selfie:{available:true,submissionId:'selfie1',submittedAt:1792910000000}}};
    if(body.action==='ops_users')result={ok:true,users:syntheticUsers,next:null};
+   if(body.action==='ops_acquisition_nbc_team')result={ok:true,consultants:[],operationalAvailable:true};
    if(body.action==='ops_acquisition_nbc_work')result={ok:true,enabled:false,items:[],next:null};
    if(body.action==='ops_acquisition_nbc_wa_list')result={ok:true,enabled:false,items:[],handoffIds:[]};
    if(body.action==='ops_user_create'){
@@ -339,6 +340,7 @@ async function main(){
     assert.equal(await f.page.locator('[data-admin-view="acquisition"]').isVisible(),true);
     assert(f.calls.some(c=>c.action==='ops_acquisition_list'));
     assert(!f.calls.some(c=>!['admin_session_status','admin_session_touch','ops_acquisition_list','ops_acquisition_command_page'].includes(c.action)));
+    assert.equal(await f.page.locator('[data-nbc-directory]').count(),0);assert(!f.calls.some(c=>c.action==='ops_acquisition_nbc_team'));
     assert.deepEqual(f.errors,[]);await f.context.close();
   });
 
@@ -415,6 +417,7 @@ async function main(){
     }});
     try{
       await adminPage.page.locator('[data-admin-view="acquisition"]').click();
+      await adminPage.page.getByRole('button',{name:'WhatsApp inbox',exact:true}).click();
       const panel=adminPage.page.locator('section.ops-card').filter({has:adminPage.page.getByRole('heading',{name:'National NBC WhatsApp inbox',exact:true})});
       for(const p of participants)await panel.getByText(p.title,{exact:true}).waitFor();
       assert.equal(await panel.getByRole('button',{name:'Open WhatsApp conversation'}).count(),4);
@@ -1099,6 +1102,77 @@ async function main(){
    await f.page.setViewportSize({width:393,height:852});assert(await f.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    assert.deepEqual(f.errors,[]);await f.context.close();
   });
+  await check('NBC directory loads all allocated staff automatically, filters by province and opens one focused consultant editor',async()=>{
+   let approved=false,allocated=['KwaZulu-Natal'],senderActive=false;
+   const team=()=>[
+    {uid:'nbc_ready',displayName:'Synthetic Ready NBC',provinces:allocated,active:true,verified:true,operational:approved,onboardingAccount:true,pilotApproved:approved,manualSender:'+27712345678',manualSenderActive:senderActive,manualSenderEnabled:false},
+    {uid:'nbc_pending',displayName:'Synthetic Pending NBC',provinces:['Gauteng'],active:true,verified:false,operational:false,onboardingAccount:true,pilotApproved:false},
+    {uid:'nbc_live',displayName:'Synthetic Operational NBC',provinces:['Western Cape','Gauteng'],active:true,verified:true,operational:true,onboardingAccount:true,pilotApproved:true}
+   ];
+   const f=await pageFor({api:async(route,body)=>{
+    let result;
+    if(body.action==='ops_acquisition_list')result={ok:true,schema:1,prospects:[],next:null,communications:{}};
+    if(body.action==='ops_acquisition_command_page')result=await syntheticCommandPage(body);
+    if(body.action==='ops_acquisition_nbc_team')result={ok:true,consultants:team(),operationalAvailable:true};
+    if(body.action==='ops_acquisition_nbc_operational_approval'){assert.equal(body.data.consultantUid,'nbc_ready');assert.equal(body.data.confirmed,true);assert.equal(body.data.note,'Synthetic reviewed approval');approved=body.data.enabled;result={ok:true,saved:true,approved};}
+    if(body.action==='ops_acquisition_nbc_configure'){assert.equal(body.data.consultantUid,'nbc_ready');assert.equal(body.data.confirmed,true);assert.equal(body.data.active,true);allocated=body.data.provinces;result={ok:true,saved:true};}
+    if(body.action==='ops_acquisition_nbc_sender'){assert.equal(body.data.consultantUid,'nbc_ready');assert.equal(body.data.sender,'+27712345678');assert.equal(body.data.confirmed,true);assert.equal(body.data.note,'Synthetic verified company number');senderActive=body.data.active;result={ok:true,saved:true,pilotEnabled:false};}
+    if(!result)return false;await route.fulfill({json:result});return true;
+   }});
+   try{
+    const page=f.page,dir=page.locator('[data-nbc-directory]');
+    await page.getByRole('button',{name:'Business acquisition',exact:true}).click();
+    await dir.getByText('Synthetic Ready NBC',{exact:true}).waitFor();
+    assert.equal(await dir.locator('tbody tr[data-consultant-uid]').count(),3);
+    assert(f.calls.some(x=>x.action==='ops_acquisition_nbc_team'));
+    assert.equal(await page.getByRole('button',{name:'Save consultant allocation',exact:true}).count(),0);
+    assert.equal(await page.getByRole('button',{name:'Save authorised WhatsApp sender',exact:true}).count(),0);
+    await dir.getByLabel('Consultant province').selectOption('Gauteng');
+    assert.equal(await dir.locator('tbody tr[data-consultant-uid]').count(),2);
+    await dir.getByLabel('Consultant status').selectOption('verification');
+    assert.equal(await dir.locator('tbody tr[data-consultant-uid]').count(),1);
+    await dir.getByRole('button',{name:'Manage consultant Synthetic Pending NBC'}).click();
+    let dialog=page.getByRole('dialog');assert(await dialog.getByRole('button',{name:'Approve operational access',exact:true}).isDisabled());
+    await dialog.getByRole('button',{name:'Close',exact:true}).click();
+    await dir.getByLabel('Consultant province').selectOption('all');
+    await dir.getByLabel('Consultant status').selectOption('all');
+    await dir.getByLabel('Search consultants').fill('Synthetic Ready');
+    assert.equal(await dir.locator('tbody tr[data-consultant-uid]').count(),1);
+    await dir.getByRole('button',{name:'Manage consultant Synthetic Ready NBC'}).click();
+    await dialog.getByLabel('Operational approval reason').fill('Synthetic reviewed approval');
+    await dialog.getByLabel('Confirm verified consultant and allocated provinces').check();
+    await dialog.getByRole('button',{name:'Approve operational access',exact:true}).click();
+    await dialog.getByRole('button',{name:'Revoke operational access',exact:true}).waitFor();
+    assert.equal(approved,true);
+    await dialog.getByRole('button',{name:'Province allocation',exact:true}).click();
+    assert.equal(await dialog.getByLabel('Primary province').inputValue(),'KwaZulu-Natal');
+    await dialog.getByLabel('Gauteng',{exact:true}).check();
+    await dialog.getByLabel('Confirm allocation; changing provinces may remove access to existing businesses.').check();
+    await dialog.getByRole('button',{name:'Save consultant allocation'}).click();
+    await dialog.getByText('KwaZulu-Natal · Gauteng · Email verified',{exact:true}).waitFor();
+    assert.deepEqual(allocated,['KwaZulu-Natal','Gauteng']);
+    await dialog.getByRole('button',{name:'Company WhatsApp',exact:true}).click();
+    assert.equal(await dialog.getByLabel('Authorised company WhatsApp number').inputValue(),'+27712345678');
+    assert.equal(await dialog.getByLabel('Authorised company WhatsApp number').getAttribute('readonly'),'');
+    await dialog.getByLabel('Company account ownership verification').fill('Synthetic verified company number');
+    await dialog.getByLabel('I verified company ownership, linked-device access and the consultant allocation.').check();
+    await dialog.getByRole('button',{name:'Save authorised WhatsApp sender'}).click();
+    await page.waitForFunction(()=>document.querySelector('.notice')?.textContent?.includes('sending remains disabled')||Array.from(document.querySelectorAll('.notice')).some(n=>n.textContent.includes('sending remains disabled')));
+    assert.equal(senderActive,false);
+    await dialog.getByRole('button',{name:'Close',exact:true}).click();
+    assert.equal(await dir.getByLabel('Search consultants').inputValue(),'Synthetic Ready');
+    assert.equal(await dir.locator('tbody tr[data-consultant-uid]').count(),1);
+    await dir.getByLabel('Search consultants').fill('');
+    await page.getByRole('button',{name:'Daily performance',exact:true}).click();
+    await dialog.getByRole('heading',{name:'NBC daily performance',exact:true}).waitFor();
+    await dialog.getByRole('button',{name:'Close',exact:true}).click();
+    await page.setViewportSize({width:393,height:850});
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    assert.deepEqual(f.errors,[]);
+   }finally{await f.context.close();}
+  });
+
   await check('National Command Centre withholds partial totals, forwards filters and separates paid advertising from complimentary access',async()=>{
    const stamp=Date.now()-1000;let releaseSecond,failSecond=true;
    const gate=new Promise(resolve=>{releaseSecond=resolve;});
