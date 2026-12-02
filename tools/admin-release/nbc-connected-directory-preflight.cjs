@@ -31,6 +31,23 @@ const git=(...a)=>execFileSync('git',a,{cwd:ROOT,maxBuffer:MAX,stdio:['ignore','
 const paths=(...a)=>git(...a).toString().split(/\r?\n/).filter(Boolean);
 const json=p=>JSON.parse(fs.readFileSync(p,'utf8'));
 const fnName=n=>PARENT+'/functions/'+n,runName=n=>PARENT+'/services/'+n.toLowerCase();
+// Firestore query helpers already return /projects/... while the other
+// callers use projects/.... Preserve exactly one leading slash.
+function requestPath(p){
+ must(typeof p==='string'&&p.length>0&&!p.startsWith('//')&&!/[\s?#\\]/.test(p)&&!p.includes('://'),'Invalid API resource path.');
+ return p.startsWith('/')?p:'/'+p;
+}
+async function stage(label,work){
+ console.log('CHECK: '+label);
+ try{return await work();}
+ catch(e){console.error('CHECK FAILED: '+label);throw e;}
+}
+async function jsonResponse(response,label){
+ must(response.ok,label+' HTTP '+response.status+'.');
+ const type=response.headers.get('content-type')||'';
+ must(/^application\/(?:json|[a-z0-9.+-]+\+json)(?:\s*;|$)/i.test(type),label+' returned non-JSON content.');
+ try{return await response.json();}catch{throw Error(label+' returned invalid JSON.');}
+}
 function parseArgs(a){
  const [mode,folder]=a;
  must(a.length===2&&mode==='--check'&&typeof folder==='string'&&folder.trim()&&!folder.startsWith('--'),'Use --check with the existing release-evidence directory.');
@@ -89,10 +106,19 @@ async function main(){
  must(!git('status','--porcelain','--untracked-files=no').toString().trim()&&git('merge-base',APP,head).toString().trim()===APP,'Use a clean reviewed release checkout.');
  validateDelta(paths('diff','--name-only',OLD_APP,APP,'--',SOURCE),paths('diff','--name-only',OLD_UI,APP,'--',WEB),paths('diff','--name-only',APP,head));
  const old=verifyPriorEvidence(json(path.join(folder,PREVIEW,WORKERS_EVIDENCE)),json(path.join(folder,PREVIEW,FINAL_ADMIN)),json(path.join(folder,UI_JOURNAL)));
- const cli=await connect(),{Client,getAccessToken}=require('firebase-tools/lib/apiv2');
+ const cli=await stage('Firebase CLI authentication',connect),{Client,getAccessToken}=require('firebase-tools/lib/apiv2');
  const c=(urlPrefix,apiVersion='v1')=>new Client({urlPrefix,apiVersion});
  const fn=c('https://cloudfunctions.googleapis.com','v2'),run=c('https://run.googleapis.com','v2'),fire=c('https://firestore.googleapis.com'),rules=c('https://firebaserules.googleapis.com'),sched=c('https://cloudscheduler.googleapis.com');
- const req=(client,method,p,body,queryParams)=>client.request({method,path:'/'+p,body,queryParams,timeout:60000,skipLog:{reqBody:true,resBody:true}}).then(x=>x.body);
+ const req=async(client,method,p,body,queryParams)=>{
+  const resource=requestPath(p);
+  try{return (await client.request({method,path:resource,body,queryParams,timeout:60000,skipLog:{reqBody:true,resBody:true}})).body;}
+  catch(e){
+   // No request or response payloads, authorization headers or query values.
+   // Missing optional control documents are handled by maybe(), not failures.
+   if(errorInfo(e).http!==404)console.error('API REQUEST FAILED: '+method+' '+resource);
+   throw e;
+  }
+ };
  const get=(client,p,q)=>req(client,'GET',p,undefined,q);
  const maybe=async(client,p)=>{try{return await get(client,p);}catch(e){if(errorInfo(e).http===404)return null;throw e;}};
  const host=async()=>versionName((await cli.hosting('GET','/'+BASE+'/channels/live')).release?.version?.name);
@@ -109,40 +135,42 @@ async function main(){
  }
  async function permission(url,permissions){
   const res=await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+await getAccessToken(),'Content-Type':'application/json','x-goog-user-project':PROJECT},body:JSON.stringify({permissions}),redirect:'error',signal:AbortSignal.timeout(45000)});
-  must(res.ok,'Operator permission read failed.');const v=await res.json();must(permissions.every(p=>v.permissions?.includes(p)),'Operator lacks a reviewed source-update permission.');
+  const v=await jsonResponse(res,'Operator permission check');must(permissions.every(p=>v.permissions?.includes(p)),'Operator lacks a reviewed source-update permission.');
  }
- const before=await inventory(),initialControls=await controls(),approved=checkControls(initialControls);
- must(await host()===LIVE,'Live Hosting changed since the reviewed management release.');
- const original=await cli.hosting('GET','/'+LIVE),manifest=await allFiles(cli,LIVE);
+ const before=await stage('Cloud Functions inventory',inventory),initialControls=await stage('Permanent approvals and operational controls',controls),approved=checkControls(initialControls);
+ must(await stage('Live Hosting channel',host)===LIVE,'Live Hosting changed since the reviewed management release.');
+ const original=await stage('Published Hosting configuration',()=>cli.hosting('GET','/'+LIVE)),manifest=await stage('Published Hosting file inventory',()=>allFiles(cli,LIVE));
  must(original.status==='FINALIZED'&&manifest.size===170&&ASSETS.every(p=>manifest.has(p)),'Unexpected live website manifest.');
- const domain=await cli.hosting('GET','/projects/'+PROJECT+'/sites/'+PROJECT+'/customDomains/teyza.co.za');
+ const domain=await stage('Teyza custom domain',()=>cli.hosting('GET','/projects/'+PROJECT+'/sites/'+PROJECT+'/customDomains/teyza.co.za'));
  must(domain.name?.endsWith('/customDomains/teyza.co.za'),'Custom domain not verified.');
- const rr=await get(rules,'projects/'+PROJECT+'/releases/cloud.firestore'),r=await get(rules,RULE);
+ const rr=await stage('Active Firestore ruleset',()=>get(rules,'projects/'+PROJECT+'/releases/cloud.firestore')),r=await stage('Verified Firestore rules source',()=>get(rules,RULE));
  must(rr.rulesetName===RULE&&r.source?.files?.length===1&&hash(Buffer.from(r.source.files[0].content))===RULE_HASH,'Live Firestore rules differ from verified baseline.');
- const outbox=outboxProbe(),q=await req(fire,'POST',outbox.parent+':runQuery',outbox.body),rows=Array.isArray(q)?q:[q];
+ const outbox=outboxProbe(),q=await stage('NBC outbound queue read-only query',()=>req(fire,'POST',outbox.parent+':runQuery',outbox.body)),rows=Array.isArray(q)?q:[q];
  must(rows.length>0&&rows.every(x=>x&&typeof x==='object'&&!x.document&&!x.error),'NBC outbound queue is not verified clear.');
+ console.log('NBC OUTBOUND QUEUE VERIFIED CLEAR');
  const snapshots={};let sweepSpec;
  for(const n of [...TARGETS,...PRESERVED]){
-  const [f,cr,iam]=await Promise.all([get(fn,fnName(n)),get(run,runName(n)),get(run,runName(n)+':getIamPolicy',{'options.requestedPolicyVersion':3})]),snapshot=sourceSnapshot(n,f,cr,iam),expected=old.get(n);
+  const [f,cr,iam]=await stage(n+' live configuration and IAM',()=>Promise.all([get(fn,fnName(n)),get(run,runName(n)),get(run,runName(n)+':getIamPolicy',{'options.requestedPolicyVersion':3})])),snapshot=sourceSnapshot(n,f,cr,iam),expected=old.get(n);
   must(expected&&sameSource(snapshot.source,expected.source)&&snapshot.revision===expected.revision&&snapshot.updatedAt===before.find(x=>x.name===fnName(n))?.updatedAt,'Live function provenance changed: '+n);
-  must(await archiveHash(snapshot.source)===expected.archiveSha256,'Live immutable source hash differs: '+n);
+  must(await stage(n+' immutable archive',()=>archiveHash(snapshot.source))===expected.archiveSha256,'Live immutable source hash differs: '+n);
   if(n!==MOBILE&&n!=='teyzaWhatsAppWebhook')must(!snapshot.invokerIamDisabled&&!(iam.bindings||[]).some(b=>(b.members||[]).some(m=>m==='allUsers'||m==='allAuthenticatedUsers')),'Worker invocation policy is unexpectedly public: '+n);
   if(n==='teyzaNbcWorkSweep')sweepSpec=W.schedulerSpec(f.serviceConfig.uri);
   snapshots[n]={...snapshot,archiveSha256:expected.archiveSha256};
   console.log(n+': LIVE SOURCE AND REVISION VERIFIED');
  }
- const scheduler=await get(sched,JOB),sweep=W.schedulerComparison(scheduler,sweepSpec);
+ const scheduler=await stage('Routing scheduler configuration',()=>get(sched,JOB)),sweep=W.schedulerComparison(scheduler,sweepSpec);
  must(sweep.pass&&sweep.actual.lastStatusCode===0,'Existing routing scheduler configuration or status differs.');
  const healthURL='https://us-central1-'+PROJECT+'.cloudfunctions.net/teyzaMobile';
  const health=await fetch(healthURL,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(30000)});
- must(health.ok,'Backend health unavailable.');const h=await health.json();
+ const h=await stage('Mobile backend JSON health',()=>jsonResponse(health,'Mobile backend health'));
  must(h.ok===true&&h.version==='3.26.0'&&h.adminUsers===true&&h.adminSessionRequired===true,'Expected mobile backend health flags missing.');
  const unauth=await fetch(healthURL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'ops_acquisition_registered_list',data:{}}),redirect:'error',signal:AbortSignal.timeout(30000)});
  must(unauth.status===401,'Unauthenticated Admin request not denied.');
- await permission('https://cloudresourcemanager.googleapis.com/v1/projects/'+PROJECT+':testIamPermissions',['cloudfunctions.functions.update','cloudfunctions.functions.sourceCodeSet']);
- await permission('https://iam.googleapis.com/v1/projects/-/serviceAccounts/'+encodeURIComponent(W.SA)+':testIamPermissions',['iam.serviceAccounts.actAs']);
+ await stage('Operator source-update permissions',()=>permission('https://cloudresourcemanager.googleapis.com/v1/projects/'+PROJECT+':testIamPermissions',['cloudfunctions.functions.update','cloudfunctions.functions.sourceCodeSet']));
+ await stage('Operator existing runtime identity permission',()=>permission('https://iam.googleapis.com/v1/projects/-/serviceAccounts/'+encodeURIComponent(W.SA)+':testIamPermissions',['iam.serviceAccounts.actAs']));
  const files=new Map();
  for(const p of ASSETS){
+  console.log('CHECK: Published asset '+p);
   const res=await fetch('https://teyza.co.za'+p+'?nbc-connected-preflight='+crypto.randomUUID(),{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(30000)});
   must(res.ok,'Published baseline asset unavailable: '+p);
   const actual=Buffer.from(await res.arrayBuffer()),prior=git('show',OLD_UI+':'+WEB+p);
@@ -154,6 +182,7 @@ async function main(){
  const proposed=new Map(manifest);for(const [p,v] of files)proposed.set(p,v.hash);preserved(manifest,proposed,files);
  // Guard against an independent production release during the read-only check.
  must(await host()===LIVE&&same(before,await inventory())&&same(initialControls,await controls())&&(await get(rules,'projects/'+PROJECT+'/releases/cloud.firestore')).rulesetName===RULE,'Production changed during preflight; review the new state.');
+ console.log('CHECK: Prepare and verify local source packages');
  const output=fs.mkdtempSync(path.join(folder,'nbc-connected-directory-preview-')),source=trackedSource();
  const packages={mobile:await writeZip(archiveFiles(source,'mobile'),path.join(output,'teyzaMobile.zip')),routing:await writeZip(archiveFiles(source,'workers'),path.join(output,'teyzaNbcRouting.zip'))};
  const assets=[];
@@ -164,4 +193,4 @@ async function main(){
  console.log('NBC CONNECTED DIRECTORY PREFLIGHT PASSED. Packages prepared locally; no production changes made.');
 }
 if(require.main===module)main().catch(e=>{const info=errorInfo(e);console.error('NBC connected directory preflight stopped:',info.http?'HTTP '+info.http:info.code||String(e.message||'Unknown error').slice(0,220));console.error('Read-only preflight: no production changes made. Do not use an older release runner.');process.exitCode=1;});
-module.exports={APP,OLD_APP,OLD_UI,TARGETS,ASSETS,BACKEND_DELTA,SOURCE,WEB,parseArgs,validateDelta,checkControls,sameSource,verifyPriorEvidence};
+module.exports={APP,OLD_APP,OLD_UI,TARGETS,ASSETS,BACKEND_DELTA,SOURCE,WEB,parseArgs,validateDelta,checkControls,sameSource,verifyPriorEvidence,requestPath,jsonResponse};

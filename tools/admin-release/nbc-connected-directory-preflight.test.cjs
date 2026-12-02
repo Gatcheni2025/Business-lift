@@ -27,3 +27,20 @@ test('Immutable source generation is never silently substituted',()=>{
  assert(!R.sameSource(a,{...a,generation:'124'}));
  assert(!R.sameSource(a,{...a,object:'other'}));
 });
+
+test('Real outbox query uses exactly one slash; all other resource paths are prefixed once',()=>{
+ const {outboxProbe}=require('./nbc-production-readiness.cjs');
+ const q=outboxProbe();
+ assert.equal(q.parent,'/projects/business-lift-3c19c/databases/(default)/documents');
+ assert.equal(R.requestPath(q.parent+':runQuery'),'/projects/business-lift-3c19c/databases/(default)/documents:runQuery');
+ assert.equal(R.requestPath('projects/business-lift-3c19c/locations/-/functions'),'/projects/business-lift-3c19c/locations/-/functions');
+ assert.equal(R.requestPath('/projects/business-lift-3c19c/releases/cloud.firestore'),'/projects/business-lift-3c19c/releases/cloud.firestore');
+ for(const bad of ['','//projects/example','https://example.com','projects/example?secret=x','projects/example#frag'])assert.throws(()=>R.requestPath(bad));
+});
+test('JSON validation rejects HTML, HTTP errors and malformed JSON without exposing response bodies',async()=>{
+ const valid=new Response('{"ok":true}',{headers:{'Content-Type':'application/json; charset=utf-8'}});
+ assert.deepEqual(await R.jsonResponse(valid,'Synthetic check'),{ok:true});
+ await assert.rejects(R.jsonResponse(new Response('<!DOCTYPE html>private body',{headers:{'Content-Type':'text/html'}}),'Synthetic check'),{message:'Synthetic check returned non-JSON content.'});
+ await assert.rejects(R.jsonResponse(new Response('<html>private body</html>',{status:502,headers:{'Content-Type':'text/html'}}),'Synthetic check'),{message:'Synthetic check HTTP 502.'});
+ await assert.rejects(R.jsonResponse(new Response('<html>private body</html>',{headers:{'Content-Type':'application/json'}}),'Synthetic check'),{message:'Synthetic check returned invalid JSON.'});
+});
