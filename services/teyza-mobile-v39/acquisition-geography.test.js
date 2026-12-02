@@ -117,3 +117,42 @@ test('All nine provinces allow empty-name browsing and unavailable references fa
  assert.equal(calls.length,9);assert(calls.every(u=>u.searchParams.get('resultOffset')==='0'&&!u.searchParams.get('where').includes('sub_place_name')));
  await assert.rejects(fixture({unavailable:true}).g.browse('Eastern Cape'),e=>e.status===503);
 });
+
+test('Gated replacement adapter joins published historical rows to pinned MDB codes without certifying or rewriting saved records',async()=>{
+ const calls=[],sample={OBJECTID_1:1,SP_CODE:599163001,SP_NAME:'Synthetic Umlazi',MN_MDB_C_2:'ETH',PR_NAME_20:'KwaZulu-Natal'};
+ const fetcher=async(url,options)=>{
+  const u=new URL(url);calls.push(u);assert.equal(options.method,'GET');assert.equal(options.redirect,'error');assert.equal(u.searchParams.get('returnGeometry'),'false');
+  const attributes=u.hostname==='services7.arcgis.com'?[{CAT_B:'ETH',PROVINCE:'KwaZulu-Natal',MUNICNAME:'eThekwini'}]:[sample];
+  return {ok:true,json:async()=>({features:attributes.map(a=>({attributes:a}))})};
+ };
+ const g=G.createConfiguredGeography({mode:'candidate-preview',fetcher});
+ const page=await g.browse('KwaZulu-Natal','Synthetic',0);assert.equal(page.referenceOnly,true);assert.equal(page.requiresCurrentBoundaryReview,true);assert.equal(page.nextOffset,null);
+ assert.equal(page.localities.length,1);const m=page.localities[0];
+ assert.equal(m.localityId,'ETH:599163001');assert.equal(m.geographySource,G.CANDIDATE_SOURCE);assert.equal(m.referenceOnly,true);
+ assert.deepEqual((await g.search('KwaZulu-Natal','Synthetic')).localities,[m]);assert.deepEqual(await g.resolve(m.localityId),m);
+ const saved=G.candidateProvisional(m,'KwaZulu-Natal');
+ assert.equal(saved.geographySource,'provisional');assert.equal(saved.localityId,undefined);assert.equal(saved.geographyVerifiedAt,undefined);
+ const projected=G.projectedGeography(saved);assert.equal(projected.geographyNeedsReview,true);assert.equal(projected.localityId,'');assert.equal(projected.candidateGeography.localityId,m.localityId);
+ assert.throws(()=>G.candidateProvisional(m,'Gauteng'),e=>e.status===422);
+ const existing={province:'KwaZulu-Natal',municipality:'eThekwini',municipalityCode:'ETH',township:'Legacy label',townshipCode:'123456789',localityId:'ETH:123456789',geographySource:G.SOURCE,geographySourceVintage:G.VINTAGE};
+ assert.equal(G.projectedGeography(existing).localityId,existing.localityId);assert.equal(G.projectedGeography(existing).geographyNeedsReview,false);
+ assert(calls.some(u=>u.hostname==='services7.arcgis.com'&&u.searchParams.get('where').includes("'ETH'")));
+ assert(calls.some(u=>u.hostname==='dpmegis.dpme.gov.za'&&u.searchParams.get('where')==='SP_CODE = 599163001'));
+ const legacy=G.createConfiguredGeography({mode:'legacy',fetcher:async url=>{assert(new URL(url).pathname.includes('P_Dm_M_Lm_Sp_W_Bound'));return {ok:true,json:async()=>({features:[]})};}});
+ assert.equal((await legacy.search('KwaZulu-Natal','Synthetic')).source,G.SOURCE);
+});
+test('Candidate preview refuses cross-province, duplicate, split or inconsistent source identities',async()=>{
+ const good={OBJECTID_1:1,SP_CODE:599163001,SP_NAME:'Synthetic Umlazi',MN_MDB_C_2:'ETH',PR_NAME_20:'KwaZulu-Natal'};
+ function geo(rows,mdb=[{CAT_B:'ETH',PROVINCE:'KwaZulu-Natal',MUNICNAME:'eThekwini'}]){
+  return G.createCandidateGeography({fetcher:async url=>({ok:true,json:async()=>({features:(new URL(url).hostname==='services7.arcgis.com'?mdb:rows).map(attributes=>({attributes}))})})});
+ }
+ const duplicate=geo([good,{...good,OBJECTID_1:2}]);
+ assert.equal((await duplicate.search('KwaZulu-Natal','Synthetic')).localities.length,0);
+ await assert.rejects(duplicate.resolve('ETH:599163001'),e=>e.status===409);
+ for(const bad of [{...good,PR_NAME_20:'Gauteng'},{...good,MN_MDB_C_2:'KZN211'},{...good,MN_MDB_C_2:'JHB'}]){
+  assert.equal((await geo([bad]).search('KwaZulu-Natal','Synthetic')).localities.length,0);
+  await assert.rejects(geo([bad]).resolve('ETH:599163001'),e=>e.status===409);
+ }
+ await assert.rejects(geo([good],[{CAT_B:'ETH',PROVINCE:'Gauteng',MUNICNAME:'Wrong province'}]).resolve('ETH:599163001'),e=>e.status===409);
+ await assert.rejects(G.createCandidateGeography({fetcher:async()=>({ok:true,json:async()=>({error:{code:404}})})}).search('KwaZulu-Natal','Umlazi'),e=>e.status===503);
+});

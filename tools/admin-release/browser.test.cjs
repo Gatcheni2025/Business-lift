@@ -73,9 +73,11 @@ async function main(){
      canApproveCatalogue:false,verification:{status:'pending_review',completed:false},entries:[],
      documents:{identity:{available:true,evidenceId:'doc1',submittedAt:1792910000000},selfie:{available:true,submissionId:'selfie1',submittedAt:1792910000000}}};
    if(body.action==='ops_users')result={ok:true,users:syntheticUsers,next:null};
+   if(body.action==='ops_acquisition_nbc_work')result={ok:true,enabled:false,items:[],next:null};
+   if(body.action==='ops_acquisition_nbc_wa_list')result={ok:true,enabled:false,items:[],handoffIds:[]};
    if(body.action==='ops_user_create'){
      const user={uid:'new-user1',email:body.data.email.toLowerCase(),displayName:body.data.displayName,
-       verified:false,disabled:false,admin:false,acquisitionAdmin:body.data.requestedRole==='acquisition_admin',nbcRegistrationOnly:body.data.requestedRole==='acquisition_admin',providers:[],registeredRole:body.data.requestedRole,invitationStatus:'sent',...(body.data.requestedRole==='acquisition_admin'?{nbcAllocation:{provinces:body.data.provinces,active:true},...(body.data.manualSender?{nbcManualSender:{sender:'+27'+body.data.manualSender.sender.slice(1),active:false,shared:body.data.manualSender.shareConfirmed===true,pilotEnabled:false}}:{})}:{})};
+       verified:false,disabled:false,admin:false,acquisitionAdmin:body.data.requestedRole==='acquisition_admin',nbcRegistrationOnly:body.data.requestedRole==='acquisition_admin',nbcOperationalEnabled:false,nbcOperationalApproved:false,nbcOperationalAvailable:false,providers:[],registeredRole:body.data.requestedRole,invitationStatus:'sent',...(body.data.requestedRole==='acquisition_admin'?{nbcAllocation:{provinces:body.data.provinces,active:true},...(body.data.manualSender?{nbcManualSender:{sender:'+27'+body.data.manualSender.sender.slice(1),active:false,shared:body.data.manualSender.shareConfirmed===true,pilotEnabled:false}}:{})}:{})};
      syntheticUsers=[...syntheticUsers,user];result={ok:true,created:true,inviteSent:true,user};
    }
    if(body.action==='ops_user_detail'){
@@ -339,6 +341,144 @@ async function main(){
     assert(!f.calls.some(c=>!['admin_session_status','admin_session_touch','ops_acquisition_list','ops_acquisition_command_page'].includes(c.action)));
     assert.deepEqual(f.errors,[]);await f.context.close();
   });
+
+  await check('Live registration role switches to scoped workspace only after server approval and hides it again on revocation',async()=>{
+    let enabled=false;const uid='new_nbc';
+    const f=await pageFor({identity:{uid,claims:{teyzaAdmin:false,teyzaNbcOnboarding:true}},api:async(route,body)=>{
+     if(body.action==='admin_session_status'){await route.fulfill({json:{ok:true,active:true,scope:'acquisition',registration:{onboardingOnly:!enabled,provinces:['KwaZulu-Natal'],manualSender:'+27700000001',shared:true,sendingEnabled:false}}});return true;}
+     if(body.action==='ops_acquisition_list'){assert(enabled);await route.fulfill({json:{ok:true,schema:1,prospects:[],next:null,communications:{},scope:{uid,primary:'KwaZulu-Natal',provinces:['KwaZulu-Natal'],manualSender:'+27700000001',manualSenderEnabled:false,manualSenderShared:true}}});return true;}
+     if(body.action==='ops_acquisition_command_page'){assert(enabled);await route.fulfill({json:await syntheticCommandPage(body)});return true;}
+     return false;
+    }});
+    try{
+     await f.page.getByRole('heading',{name:'Consultant registration complete',exact:true}).waitFor();
+     assert(!f.calls.some(c=>c.action.startsWith('ops_acquisition_')));
+     enabled=true;await f.page.getByRole('button',{name:'Refresh',exact:true}).click();
+     await f.page.getByRole('button',{name:'+ Find & Add Businesses',exact:true}).waitFor();
+     assert(f.calls.some(c=>c.action==='ops_acquisition_list'));
+     assert.deepEqual(await f.page.locator('[data-admin-view]').evaluateAll(ns=>ns.filter(n=>!n.hidden).map(n=>n.dataset.adminView)),['acquisition']);
+     enabled=false;await f.page.getByRole('button',{name:'Refresh',exact:true}).click();
+     await f.page.getByRole('heading',{name:'Consultant registration complete',exact:true}).waitFor();
+     assert.equal(await f.page.locator('[data-acquisition]').count(),0);assert.deepEqual(f.errors,[]);
+    }finally{await f.context.close();}
+  });
+
+  await check('Four allocated NBCs render private WhatsApp inboxes and explicitly queue only their own reply',async()=>{
+    const participants=[
+      {uid:'nbc_kzn',id:'pilot_kzn',province:'KwaZulu-Natal',title:'Synthetic KZN Pilot Shop'},
+      {uid:'nbc_gp',id:'pilot_gp',province:'Gauteng',title:'Synthetic Gauteng Pilot Shop'},
+      {uid:'nbc_wc',id:'pilot_wc',province:'Western Cape',title:'Synthetic Western Cape Pilot Shop'},
+      {uid:'nbc_ec',id:'pilot_ec',province:'Eastern Cape',title:'Synthetic Eastern Cape Pilot Shop'}
+    ];
+    const now=Date.now(),replyText='Synthetic registration assistance';
+    const inboxItem=p=>({id:p.id,title:p.title,province:p.province,assignedTo:p.uid,status:'open',unread:1,updatedAt:now,lastInboundAt:now});
+    for(const p of participants){
+      let queued=false;
+      const f=await pageFor({identity:{uid:p.uid,claims:{teyzaAdmin:false,teyzaAcquisitionAdmin:true}},api:async(route,body)=>{
+        let result;
+        if(body.action==='admin_session_status')result={ok:true,active:true,scope:'acquisition'};
+        if(body.action==='ops_acquisition_list')result={ok:true,schema:1,prospects:[],next:null,communications:{},scope:{uid:p.uid,provinces:[p.province],primary:p.province}};
+        if(body.action==='ops_acquisition_command_page')result=await syntheticCommandPage(body);
+        if(body.action==='ops_acquisition_nbc_wa_list')result={ok:true,enabled:true,items:[{...inboxItem(p),status:queued?'reply_queued':'open'}],handoffIds:[]};
+        if(body.action==='ops_acquisition_nbc_wa_thread'){
+          assert.equal(body.data.id,p.id);
+          result={ok:true,...inboxItem(p),revision:queued?2:1,status:queued?'reply_queued':'open',canReply:!queued,windowExpiresAt:now+86400000,messages:[{id:'in1',direction:'inbound',body:'Synthetic request for assistance',at:now},...(queued?[{id:'out1',direction:'outbound',body:replyText,actorUid:p.uid,status:'queued',at:now}]:[])]};
+        }
+        if(body.action==='ops_acquisition_nbc_wa_reply'){
+          assert.equal(body.data.id,p.id);assert.equal(body.data.revision,1);assert.equal(body.data.confirmed,true);assert.equal(body.data.message,replyText);assert(typeof body.data.requestId==='string'&&body.data.requestId.length>0);assert.equal(queued,false);
+          queued=true;result={ok:true,queued:true,status:'queued'};
+        }
+        if(!result)return false;await route.fulfill({json:result});return true;
+      }});
+      try{
+        const panel=f.page.locator('section.ops-card').filter({has:f.page.getByRole('heading',{name:'My WhatsApp inbox',exact:true})});
+        await panel.getByText(p.title,{exact:true}).waitFor();
+        await f.page.getByText('Allocated provinces: '+p.province,{exact:true}).waitFor();
+        assert.equal(await panel.getByRole('button',{name:'Open WhatsApp conversation'}).count(),1);
+        for(const other of participants.filter(v=>v.uid!==p.uid))assert.equal(await panel.getByText(other.title,{exact:true}).count(),0);
+        assert.deepEqual(await f.page.locator('[data-admin-view]').evaluateAll(ns=>ns.filter(n=>!n.hidden).map(n=>n.dataset.adminView)),['acquisition']);
+        await panel.getByRole('button',{name:'Open WhatsApp conversation'}).click();
+        await panel.getByText('Synthetic request for assistance',{exact:true}).waitFor();
+        await panel.locator('textarea[name=message]').fill(replyText);
+        await panel.getByRole('button',{name:'Send WhatsApp reply',exact:true}).click();
+        await panel.getByText(replyText,{exact:true}).waitFor();
+        assert.equal(await panel.getByRole('button',{name:'Send WhatsApp reply',exact:true}).count(),0);
+        assert.equal(f.calls.filter(c=>c.action==='ops_acquisition_nbc_wa_reply').length,1);
+        assert.deepEqual(f.errors,[]);
+      }finally{await f.context.close();}
+    }
+    const adminPage=await pageFor({startView:'map',api:async(route,body)=>{
+      if(body.action==='ops_acquisition_list'){await route.fulfill({json:{ok:true,schema:1,prospects:[],next:null,communications:{}}});return true;}
+      if(body.action==='ops_acquisition_command_page'){await route.fulfill({json:await syntheticCommandPage(body)});return true;}
+      if(body.action==='ops_acquisition_nbc_wa_list'){await route.fulfill({json:{ok:true,enabled:true,items:participants.map(inboxItem),handoffIds:[]}});return true;}
+      return false;
+    }});
+    try{
+      await adminPage.page.locator('[data-admin-view="acquisition"]').click();
+      const panel=adminPage.page.locator('section.ops-card').filter({has:adminPage.page.getByRole('heading',{name:'National NBC WhatsApp inbox',exact:true})});
+      for(const p of participants)await panel.getByText(p.title,{exact:true}).waitFor();
+      assert.equal(await panel.getByRole('button',{name:'Open WhatsApp conversation'}).count(),4);
+      assert.deepEqual(adminPage.errors,[]);
+    }finally{await adminPage.context.close();}
+  });
+
+
+  await check('Central image introduction requires recorded owner consent, reviewed artwork and budget before a single queue action',async()=>{
+   const now=Date.now()-1000,uid='nbc_central_test',id='central_intro_test',caption='Synthetic approved Teyza marketing introduction',artworkId='teyza-benefits-spaza-v1.png',reviewHash='a'.repeat(64);
+   let prospect={id,name:'Synthetic Central Shop',city:'Durban',province:'KwaZulu-Natal',municipality:'eThekwini',area:'Umlazi',category:'spaza',stage:'identified',phone:'+27000000001',permissions:{whatsapp:{granted:true,recordedAt:now}},assignedTo:uid,revision:0,optedOut:false};
+   let queued=false;
+   const f=await pageFor({identity:{uid,claims:{teyzaAdmin:false,teyzaAcquisitionAdmin:true}},api:async(route,body)=>{
+    let result;
+    if(body.action==='admin_session_status')result={ok:true,active:true,scope:'acquisition'};
+    if(body.action==='ops_acquisition_list')result={ok:true,schema:1,prospects:[prospect],next:null,communications:{},scope:{uid,provinces:[prospect.province],primary:prospect.province}};
+    if(body.action==='ops_acquisition_command_page')result=await syntheticCommandPage(body,{asOf:now,scanned:1,prospects:[prospect],funnel:{discovered:1},queues:{new_contact:1}});
+    if(body.action==='ops_acquisition_detail'){assert.equal(body.data.id,id);result={ok:true,prospect,events:[]};}
+    if(body.action==='ops_acquisition_nbc_wa_list')result={ok:true,enabled:true,introductionEnabled:true,introductionIds:queued?[]:[id],handoffIds:[],items:queued?[{id,title:prospect.name,province:prospect.province,assignedTo:uid,status:'introduction_queued',unread:0,updatedAt:now,lastInboundAt:null}]:[]};
+    if(body.action==='ops_acquisition_nbc_wa_intro_consent'){
+     assert.equal(body.data.id,id);assert.equal(body.data.revision,0);assert.equal(body.data.confirmed,true);assert.equal(body.data.note,'Synthetic recorded owner consent');
+     prospect={...prospect,metaIntroductionConsent:{recordedAt:now},revision:1};result={ok:true,saved:true,revision:1};
+    }
+    if(body.action==='ops_acquisition_nbc_wa_intro_preview'){
+     assert.equal(body.data.id,id);assert.equal(body.data.revision,1);assert(!queued);
+     result={ok:true,reviewHash,recipient:prospect.phone,body:caption,artworkId,buttons:['Help me register','Stop messages'],templateName:'teyza_nbc_introduction_v1',estimatedUnitCents:100,budget:{date:'2026-12-01',remainingCount:4,remainingEstimatedCents:400,canReserve:true}};
+    }
+    if(body.action==='ops_acquisition_nbc_wa_intro_send'){
+     assert.equal(body.data.id,id);assert.equal(body.data.revision,1);assert.equal(body.data.reviewHash,reviewHash);assert.equal(body.data.confirmed,true);assert.equal(queued,false);
+     queued=true;prospect={...prospect,revision:2,invitationRequested:true,outbound:{whatsapp_invitation:{source:'nbc_central_intro',status:'queued',requestedBy:uid,artworkId,body:caption,updatedAt:now}}};result={ok:true,queued:true,status:'queued'};
+    }
+    if(body.action==='ops_acquisition_nbc_wa_thread'){
+     assert.equal(body.data.id,id);assert(queued);
+     result={ok:true,id,title:prospect.name,province:prospect.province,status:'introduction_queued',assignedTo:uid,revision:1,canReply:false,windowExpiresAt:null,messages:[{id:'intro',direction:'outbound',kind:'introduction',body:caption,artworkId,templateName:'teyza_nbc_introduction_v1',actorUid:uid,at:now,status:'queued'}]};
+    }
+    if(!result)return false;await route.fulfill({json:result});return true;
+   }});
+   try{
+    await f.page.locator('[data-prospect-id="central_intro_test"]').getByRole('button',{name:'Open record',exact:true}).click();
+    const dialog=f.page.getByRole('dialog'),central=dialog.locator('section.ops-card').filter({has:f.page.getByRole('heading',{name:'Once-off Teyza introduction with image',exact:true})});
+    await central.getByLabel('Actual owner opt-in evidence for this Teyza marketing message').fill('Synthetic recorded owner consent');
+    assert.equal(await dialog.getByRole('button',{name:'Send once-off official introduction'}).count(),0);
+    await central.getByLabel('The owner explicitly agreed to one marketing image introduction from Teyza’s official WhatsApp number.').check();
+    await central.getByRole('button',{name:'Record introduction consent'}).click();
+    await central.getByRole('button',{name:'Review official image introduction'}).click();
+    await central.getByLabel('Approved central introduction text').waitFor();
+    assert.equal(await central.getByLabel('Approved central introduction text').inputValue(),caption);
+    assert.equal(await central.locator('img[src="/assets/admin-benefits/'+artworkId+'"]').count(),1);
+    assert.equal(f.calls.filter(x=>x.action==='ops_acquisition_nbc_wa_intro_send').length,0);
+    await central.getByRole('button',{name:'Send once-off official introduction'}).click();
+    assert.equal(f.calls.filter(x=>x.action==='ops_acquisition_nbc_wa_intro_send').length,0);
+    await central.getByLabel('I reviewed this recipient, approved image, template, consent and estimated charge. Queue one introduction only.').check();
+    await central.getByRole('button',{name:'Send once-off official introduction'}).click();
+    const history=dialog.locator('section.ops-card').filter({has:f.page.getByRole('heading',{name:'Official Teyza introduction history',exact:true})});
+    await history.getByText('Consultant: '+uid+' · Image: '+artworkId,{exact:true}).waitFor();
+    await history.getByRole('button',{name:'Open central WhatsApp conversation'}).click();
+    await f.page.getByText('Waiting for the owner to respond. No service-reply window is open.',{exact:true}).waitFor();
+    assert.equal(await f.page.getByRole('button',{name:'Send WhatsApp reply',exact:true}).count(),0);
+    assert.equal(f.calls.filter(x=>x.action==='ops_acquisition_nbc_wa_intro_send').length,1);
+    assert(!f.calls.some(x=>x.action==='ops_acquisition_manual_whatsapp'||x.action==='ops_acquisition_send'));
+    assert.deepEqual(f.errors,[]);
+   }finally{await f.context.close();}
+  });
+
   await check('Full Admin invites a National Business Development Consultant with acquisition-only role',async()=>{
     const f=await pageFor();
     await f.page.getByRole('button',{name:'Users & access',exact:true}).click();
@@ -362,25 +502,34 @@ async function main(){
     assert.equal(created.data.confirmed,true);
     assert(!JSON.stringify(created).includes('password'));
     const row=f.page.getByRole('row').filter({hasText:'nbdc@example.test'});
-    await row.getByText('NBC onboarding · KwaZulu-Natal',{exact:true}).waitFor();
+    await row.getByText('NBC · KwaZulu-Natal',{exact:true}).waitFor();
     await row.getByRole('button',{name:'View user'}).click();
     await f.page.getByText('Role: National Business Development Consultant (Business Acquisition only)',{exact:true}).waitFor();
     await f.page.getByText('Company WhatsApp: +27700000001 · Shared account · Reserved / inactive',{exact:true}).waitFor();
-    assert.equal(await f.page.getByLabel('Activate authorised company sender',{exact:true}).count(),0);
+    assert(await f.page.getByLabel('Activate authorised company sender',{exact:true}).isDisabled());
+    await f.page.getByText('Registration complete / awaiting Admin operational approval.',{exact:true}).waitFor();
+    assert(await f.page.getByRole('button',{name:'Approve operational access',exact:true}).isDisabled());
     assert.deepEqual(f.errors,[]);await f.context.close();
   });
-  await check('New consultant signs in to own registration status without loading operational queues',async()=>{
-    const f=await pageFor({identity:{uid:'onboarding1',claims:{teyzaAdmin:false,teyzaNbcOnboarding:true}},api:async(route,body)=>{
-      if(body.action==='admin_session_status'){await route.fulfill({json:{ok:true,active:true,scope:'acquisition',registration:{onboardingOnly:true,provinces:['Gauteng'],manualSender:'+27700000001',shared:true,sendingEnabled:false}}});return true;}
+  await check('Full Admin permanently approves and revokes an existing verified multi-province NBC from Users and access',async()=>{
+    let approved=false;
+    const user=()=>({uid:'syntheticNbc1',email:'nbc-production@example.test',displayName:'Synthetic NBC',verified:true,disabled:false,admin:false,acquisitionAdmin:true,nbcRegistrationOnly:true,nbcOperationalEnabled:approved,nbcOperationalApproved:approved,nbcOperationalAvailable:true,providers:['password'],invitationStatus:'sent',nbcAllocation:{active:true,provinces:['Gauteng','Eastern Cape']}});
+    const f=await pageFor({api:async(route,body)=>{
+      if(body.action==='ops_users'){await route.fulfill({json:{ok:true,users:[user()],next:null}});return;}
+      if(body.action==='ops_user_detail'){await route.fulfill({json:{ok:true,user:user(),seller:null}});return;}
+      if(body.action==='ops_acquisition_nbc_operational_approval'){assert.equal(body.data.consultantUid,'syntheticNbc1');assert.equal(body.data.confirmed,true);assert.equal(body.data.note,'Synthetic review');approved=body.data.enabled;await route.fulfill({json:{ok:true,saved:true,approved}});return;}
       return false;
     }});
     try{
-     await f.page.getByRole('heading',{name:'Consultant registration complete',exact:true}).waitFor();
-     await f.page.getByText('Allocated provinces: Gauteng',{exact:true}).waitFor();
-     await f.page.getByText('Company WhatsApp: +27700000001 · Shared company account · Reserved / inactive',{exact:true}).waitFor();
-     assert.deepEqual(await f.page.locator('[data-admin-view]').evaluateAll(ns=>ns.filter(n=>!n.hidden).map(n=>n.dataset.adminView)),['acquisition']);
-     assert(f.calls.every(c=>['admin_session_status','admin_session_touch'].includes(c.action)));
-     assert.deepEqual(f.errors,[]);
+      await f.page.getByRole('button',{name:'Users & access',exact:true}).click();
+      await f.page.getByRole('row').filter({hasText:'nbc-production@example.test'}).getByRole('button',{name:'View user'}).click();
+      const decision=f.page.locator('form').filter({has:f.page.getByRole('button',{name:'Approve operational access',exact:true})});
+      await decision.locator('textarea[name=note]').fill('Synthetic review');await decision.locator('input[name=confirmed]').check();await decision.getByRole('button',{name:'Approve operational access',exact:true}).click();
+      await f.page.getByText('Operational access approved for this account.',{exact:true}).waitFor();
+      const revoke=f.page.locator('form').filter({has:f.page.getByRole('button',{name:'Revoke operational access',exact:true})});
+      await revoke.locator('textarea[name=note]').fill('Synthetic review');await revoke.locator('input[name=confirmed]').check();await revoke.getByRole('button',{name:'Revoke operational access',exact:true}).click();
+      await f.page.getByText('Registration complete / awaiting Admin operational approval.',{exact:true}).waitFor();
+      assert.deepEqual(f.calls.filter(x=>x.action==='ops_acquisition_nbc_operational_approval').map(x=>x.data.enabled),[true,false]);assert.deepEqual(f.errors,[]);
     }finally{await f.context.close();}
   });
   await check('User management creates a non-admin account, sends setup email and suspends without changing claims',async()=>{
@@ -397,6 +546,7 @@ async function main(){
     await f.page.getByText('Account created. Firebase sent a password-setup email',{exact:false}).waitFor();
     const created=f.calls.find(x=>x.action==='ops_user_create');
     assert.equal(created.data.requestedRole,'seller');
+    assert.equal(created.data.manualSender,undefined);
     assert.equal(created.data.email,'new-seller@example.test');
     assert.equal(created.data.confirmed,true);
     assert(!JSON.stringify(created).includes('password'));
@@ -535,11 +685,11 @@ async function main(){
     await f.page.getByRole('button',{name:'Open account'}).first().click();
     await f.page.getByRole('button',{name:'Verification',exact:true}).click();
      await f.page.getByRole('heading',{name:'Verification documents'}).waitFor();
-    await f.page.getByRole('button',{name:'View private document'}).first().click();
+    await Promise.all([f.page.waitForResponse(r=>{try{return r.request().postDataJSON()?.action==='seller_identity_read';}catch{return false;}}),f.page.getByRole('button',{name:'View private document'}).first().click()]);
     assert(f.calls.some(x=>x.action==='seller_identity_read'&&x.data.evidenceId==='doc1'));
     await f.page.locator('#photoDialog').getByRole('button',{name:/close/i}).click();
     await f.page.waitForFunction(()=>!document.getElementById('largePhoto').getAttribute('src'));
-    await f.page.getByRole('button',{name:'View private document'}).last().click();
+    await Promise.all([f.page.waitForResponse(r=>{try{return r.request().postDataJSON()?.action==='verification_read';}catch{return false;}}),f.page.getByRole('button',{name:'View private document'}).last().click()]);
     assert(f.calls.some(x=>x.action==='verification_read'&&x.data.submissionId==='selfie1'));
     await f.context.close();
   });
@@ -1019,11 +1169,11 @@ async function main(){
     if(body.action==='ops_acquisition_list'){await route.fulfill({json:{ok:true,schema:1,prospects:[prospect],next:null,communications:{email:{invitation:true}}}});return true;}
     if(body.action==='ops_acquisition_command_page'){await route.fulfill({json:await syntheticCommandPage(body,{asOf:stamp,scanned:1,prospects:[prospect],funnel:{discovered:1},queues:{new_contact:1}})});return true;}
     if(body.action==='ops_acquisition_detail'){await route.fulfill({json:{ok:true,prospect,events:[]}});return true;}
-    if(body.action==='ops_acquisition_manual_whatsapp'){prepares++;assert.equal(body.data.sender,'+27712345679');assert.equal(body.data.purpose,'introduction');await route.fulfill({json:{ok:true,draft:{purpose:'introduction',sender:body.data.sender,recipient:prospect.phone,text:draftText}}});return true;}
+    if(body.action==='ops_acquisition_manual_whatsapp'){prepares++;assert.equal(body.data.sender,'+27712345679');assert.equal(body.data.purpose,'introduction');await route.fulfill({json:{ok:true,draft:{purpose:'introduction',sender:body.data.sender,recipient:prospect.phone,text:draftText,artworkId:'teyza-benefits-spaza-v1.png'}}});return true;}
     if(body.action==='ops_acquisition_event'){
      events++;const d=body.data;assert.equal(d.purpose,'introduction');assert.equal(d.sender,'+27712345679');
      if(d.type==='manual_whatsapp_opened')prospect={...prospect,manualWhatsApp:{introduction:{purpose:'introduction',sender:d.sender,openedAt:stamp}},revision:prospect.revision+1};
-     else{assert.equal(d.type,'manual_whatsapp_sent');assert.equal(d.sentConfirmed,true);prospect={...prospect,contactedAt:stamp,lastWhatsAppContactAt:stamp,manualWhatsApp:{introduction:{...prospect.manualWhatsApp.introduction,sentAt:stamp}},revision:prospect.revision+1};}
+     else{assert.equal(d.type,'manual_whatsapp_sent');assert.equal(d.sentConfirmed,true);assert.equal(d.format,'image_caption');assert.equal(d.imageConfirmed,true);assert.equal(d.artworkId,'teyza-benefits-spaza-v1.png');assert(Number.isSafeInteger(d.actualSentAt)&&d.actualSentAt<=Date.now());prospect={...prospect,contactedAt:stamp,lastWhatsAppContactAt:stamp,manualWhatsApp:{introduction:{...prospect.manualWhatsApp.introduction,sentAt:stamp,actualSentAt:d.actualSentAt,recordedAt:stamp,sentBy:'admin1',imageConfirmed:true,artworkId:d.artworkId,reviewedCaption:draftText,evidenceStatus:'staff_confirmed_unverified_delivery'}},revision:prospect.revision+1};}
      await route.fulfill({json:{ok:true,prospect}});return true;
     }
     return false;
@@ -1083,9 +1233,10 @@ async function main(){
    const appUrl=new URL(appPopup.url());assert.equal(appUrl.pathname,'/27712345678');assert.equal(appUrl.searchParams.get('text'),draftText);assert(appUrl.href.includes('%20'));
    await appPopup.close();assert.equal(prepares,6);assert.equal(events,0);
    await dialog.getByRole('button',{name:'Record chat opened only'}).click();
-   await dialog.getByText(/introduction · opened .* · sent Not recorded/).waitFor();assert.equal(events,1);assert(!prospect.contactedAt);
-   await prepare();await dialog.getByLabel('I verified the actual message was sent from the separate business number.').check();await dialog.getByRole('button',{name:'Record actual WhatsApp send'}).click();
+   await dialog.getByText(/Chat opened only — not sent/).waitFor();assert.equal(events,1);assert(!prospect.contactedAt);
+   await prepare();await dialog.getByLabel('I verified the actual message was sent from the separate business number.').check();await dialog.getByRole('button',{name:'Record actual WhatsApp send'}).click();assert.equal(events,1);await dialog.getByLabel('I verified the approved Teyza benefits image and reviewed caption were sent together as one message.').check();await dialog.getByRole('button',{name:'Record actual WhatsApp send'}).click();
    await dialog.getByRole('heading',{name:'Record actual owner response',exact:true}).waitFor();
+   await dialog.getByText(/Staff-confirmed send · delivery unverified/).waitFor({state:'attached'});
    assert.equal(prepares,7);assert.equal(events,2);assert(!f.calls.some(c=>c.action==='ops_acquisition_send'));
    assert.deepEqual(f.errors,[]);await f.context.close();
   });

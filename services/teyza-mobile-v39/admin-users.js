@@ -2,7 +2,7 @@
 const crypto=require('node:crypto');
 const D=require('./domain');
 const P=require('./publication');
-const N=require('./nbc-registration');
+const N=require('./nbc-registration'),Pilot=require('./nbc-pilot-access');
 const {validProvinces,parseManualSender,validateSenderSlot,senderAllocationPlan,manualSenderView,SENDER_CONTROL}=N;
 const {recentAdmin}=require('./seller-experience');
 
@@ -43,6 +43,7 @@ function createAdminUsers({db,clock=Date.now,rate,
   if(allocation?.uid!==user.uid||allocation.active!==true||!validProvinces(allocation.provinces))D.fail(409,'Allocate and activate a valid province for this consultant first.');
   return allocation;
  }
+ const operationalFor=async user=>{const state=await Pilot.status(db,user.uid);return {nbcOperationalEnabled:!user.disabled&&user.emailVerified===true&&state.enabled,nbcOperationalApproved:Pilot.hasTeam(state.control)&&Pilot.pilotIds(state.control)?.includes(user.uid)===true,nbcOperationalAvailable:Pilot.hasTeam(state.control)&&Pilot.available(state.control)};};
  const senderDirectory=async()=>{const row=await doc(SENDER_CONTROL).get();return row.exists?row.data():null;};
  const senderFor=async user=>N.restricted(user.customClaims)?manualSenderView(await senderDirectory(),user.uid):null;
  const requireSupport=fn=>{if(typeof fn!=='function')D.fail(503,'Firebase user administration is not configured.');return fn;};
@@ -60,7 +61,7 @@ function createAdminUsers({db,clock=Date.now,rate,
    const page=await requireSupport(listAuthUsers)(30,pageToken);
    const rows=await Promise.all((page.users||[]).map(async user=>{
      const record=await doc('teyzaAdminProvisionedUsers/'+user.uid).get();
-     return clean(user,record.exists?record.data():null,await allocationFor(user),await senderFor(user));
+     return {...clean(user,record.exists?record.data():null,await allocationFor(user),await senderFor(user)),...(N.onboarding(user.customClaims)?await operationalFor(user):{})};
    }));
    return {users:rows,next:page.pageToken||null};
   }
@@ -79,7 +80,7 @@ function createAdminUsers({db,clock=Date.now,rate,
    const bill=billing.exists?billing.data():null;
    const publication=account?P.state(target,account,onboarding.exists?onboarding.data():{},
      selfie,shop.exists?shop.data():null,bill,clock()):null;
-   return {user:clean(user,provision.exists?provision.data():null,await allocationFor(user),await senderFor(user)),
+   return {user:{...clean(user,provision.exists?provision.data():null,await allocationFor(user),await senderFor(user)),...(N.onboarding(user.customClaims)?await operationalFor(user):{})},
      seller:account?{
        shopName:account.shopName||'',
        category:account.category||'',

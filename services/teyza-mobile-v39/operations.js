@@ -1,8 +1,8 @@
 'use strict';
 const crypto=require('node:crypto'),D=require('./domain'),{recentAdmin}=require('./seller-experience'),P=require('./publication'),BillingOverview=require('./billing-overview'),Directory=require('./business-directory');
-const Acquisition=require('./business-acquisition');
+const Acquisition=require('./business-acquisition'),Work=require('./nbc-work-routing'),N=require('./nbc-management'),Wa=require('./nbc-whatsapp-inbox');
 const {requireAcquisitionSession}=require('./admin-session');
-const actions=new Set([...Acquisition.actions,'ops_sellers','ops_map_shops','ops_whatsapp_status','ops_seller_profile','ops_seller_detail','ops_catalogue_queue','ops_catalogue_publish','ops_complimentary_access','ops_complimentary_revoke','ops_invoice','ops_payment','ops_payment_reverse','ops_finance_queue','ops_finance_decide','ops_whatsapp_support_inbox','ops_support_list','ops_support_create','ops_support_update','ops_support_detail','seller_billing_statement','seller_billing_overview','seller_support_create','seller_support_list','seller_support_open','seller_support_thread','seller_support_message','ops_support_reply','ops_support_thread']);
+const actions=new Set([...Acquisition.actions,...Work.actions,...Wa.actions,'ops_sellers','ops_map_shops','ops_whatsapp_status','ops_seller_profile','ops_seller_detail','ops_catalogue_queue','ops_catalogue_publish','ops_complimentary_access','ops_complimentary_revoke','ops_invoice','ops_payment','ops_payment_reverse','ops_finance_queue','ops_finance_decide','ops_whatsapp_support_inbox','ops_support_list','ops_support_create','ops_support_update','ops_support_detail','seller_billing_statement','seller_billing_overview','seller_support_create','seller_support_list','seller_support_open','seller_support_thread','seller_support_message','ops_support_reply','ops_support_thread']);
 const PRICE=9900;
 const WHATSAPP_SAMPLE_LIMIT=100;
 const WHATSAPP_RECEIPT_SOURCE='meta_whatsapp_signed_webhook';
@@ -64,7 +64,7 @@ function createOperations({db,clock=Date.now,rate,getPaystackMode=()=> 'test',ge
  const owner=async uid=>D.seller(await read('teyzaSellerAccounts/'+uid),uid);
  function audit(tx,auth,action,target,details){tx.set(doc('teyzaOperationsAudit/'+crypto.randomUUID()),{actorUid:auth.uid,action,target,details,createdAt:clock()});}
  async function ledger(uid){const rows=await db.collection('teyzaBilling/'+uid+'/entries').orderBy('createdAt','desc').limit(501).get();if(rows.docs.length>500)D.fail(422,'This account needs an archived statement export before it can be displayed in full.');return {entries:statement(rows.docs.map(row)),truncated:false};}
- const acquisition=Acquisition.createAcquisition({db,clock});
+ const acquisition=Acquisition.createAcquisition({db,clock,getAuthUser}),work=Work.createWorkRouting({db,clock,getAuthUser}),wa=Wa.createNbcWhatsAppInbox({db,clock,getAuthUser});
  async function execute(auth,action,data={}){
   const uid=D.id(auth.uid),self=action.startsWith('seller_');
   if(auth.teyzaAcquisitionAdmin===true)requireAcquisitionSession(auth,action,clock);
@@ -75,6 +75,8 @@ function createOperations({db,clock=Date.now,rate,getPaystackMode=()=> 'test',ge
   const localityRequest=['ops_acquisition_localities','ops_acquisition_locality_browse'].includes(action);
   await rate(uid,action==='ops_acquisition_command_page'?'acquisition-report':localityRequest?'acquisition-localities':'operations',localityRequest?20:60,60000);
   if(Acquisition.actions.has(action))return acquisition.execute(auth,action,data);
+  if(Wa.actions.has(action))return wa.execute(auth,action,data);
+  if(Work.actions.has(action)&&action!=='ops_acquisition_nbc_reply')return work.execute(auth,action,data);
   // Historical entries remain available in statements. Manual receipts may
   // never activate membership now that Paystack verifies all new charges.
   if(['ops_invoice','ops_payment','ops_payment_reverse'].includes(action))
@@ -535,7 +537,8 @@ function createOperations({db,clock=Date.now,rate,getPaystackMode=()=> 'test',ge
      subject:ticket.subject,status:ticket.status,updatedAt:ticket.updatedAt},
      messages:rows.docs.map(row).reverse()};
   }
-  if(['seller_support_message','ops_support_reply'].includes(action)){
+  if(['seller_support_message','ops_support_reply','ops_acquisition_nbc_reply'].includes(action)){
+   const consultantReply=action==='ops_acquisition_nbc_reply';
    const ticketId=self?'seller_'+uid:D.id(data.ticketId);
    const raw=D.text(data.message,'support message',1000).trim();
    if(raw.length<2)D.fail(422,'Write a support message before sending.');
@@ -546,9 +549,10 @@ function createOperations({db,clock=Date.now,rate,getPaystackMode=()=> 'test',ge
    await rate(uid,'seller-support-message',12,60000);
    await db.runTransaction(async tx=>{
     const ref=doc('teyzaSupportTickets/'+ticketId),snap=await tx.get(ref);
+    const allocated=consultantReply?await work.authorizeTicket(auth,ticketId,tx):null;
     if(!snap.exists||snap.data().source!=='seller_admin_chat'||
        (self&&snap.data().ownerUid!==uid)||
-       (!self&&auth.teyzaAdmin!==true&&snap.data().whatsAppActive!==true))
+       (!self&&!consultantReply&&auth.teyzaAdmin!==true&&snap.data().whatsAppActive!==true))
        D.fail(404,'Support conversation not found.');
     const entry=ref.collection('messages').doc(messageId),existing=await tx.get(entry);
     if(existing.exists){
@@ -562,7 +566,9 @@ function createOperations({db,clock=Date.now,rate,getPaystackMode=()=> 'test',ge
     tx.update(ref,{lastMessage:raw.slice(0,180),lastMessageAt:at,updatedAt:at,
       messageCount:(snap.data().messageCount||0)+1,
       status:self?'open':'waiting_for_seller',revision:(snap.data().revision||0)+1,
-      [self?'adminUnread':'sellerUnread']:(snap.data()[self?'adminUnread':'sellerUnread']||0)+1});
+      [self?'adminUnread':'sellerUnread']:(snap.data()[self?'adminUnread':'sellerUnread']||0)+1,
+      ...(consultantReply?{adminUnread:0}:{})});
+    if(consultantReply)N.recordActivity(db,tx,{uid,id:allocated.prospectId||ticketId,eventId:messageId,type:'help_replied',at});
    });
    return {sent:true,messageId};
   }

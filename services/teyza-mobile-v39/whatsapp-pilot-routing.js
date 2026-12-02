@@ -48,6 +48,8 @@ function extractSupportTexts(payload,numberId){
      m.text.body.length>1000||!/^wamid[.][A-Za-z0-9_.:=+/-]{1,500}$/.test(m.id||'') ||
      !/^[1-9][0-9]{7,14}$/.test(m.from||''))continue;
    const body=m.text.body.trim();
+   // Handoff references belong only to the separate NBC pilot, never the legacy seller transcript.
+   if(/^TEYZA NBC\b/i.test(body))continue;
    if(/^(?:STOP|MENU|MAIN MENU|HI|HELLO|START|AGENT|HUMAN|SUPPORT|TALK TO (?:A )?CONSULTANT|CHAT WITH (?:AN? )?AGENT)$/i.test(body))continue;
    result.push({from:'+'+m.from,id:m.id,text:body});
   }

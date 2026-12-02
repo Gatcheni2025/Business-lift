@@ -1529,6 +1529,16 @@ test('Registration-only consultant sees own province and reserved sender but can
  }
  assert.deepEqual(await service.execute(actor,'admin_access'),{admin:false});
  await rejects(service.execute({...actor,teyzaAdmin:true},'ops_users',{},sessionToken),403);
+ db.records.set('teyzaNbcControl/scope',{enforce:true,operationalPilot:{geographyPolicy:'admin-reviewed-province-v1',province:'Gauteng',enabled:true,consultantUids:[uid]}});
+ const ready=await service.execute(actor,'admin_session_status',{},sessionToken);assert.equal(ready.registration.onboardingOnly,false);assert.equal(ready.registration.sendingEnabled,false);
+ const list=await service.execute(actor,'ops_acquisition_list',{},sessionToken);assert.equal(list.scope.uid,uid);assert.deepEqual(list.scope.provinces,['Gauteng']);
+ await rejects(service.execute(actor,'ops_acquisition_locality_browse',{province:'KwaZulu-Natal'},sessionToken),403);
+ await rejects(service.execute(actor,'ops_users',{},sessionToken),403);
+ await rejects(service.execute(actor,'ops_acquisition_nbc_pilot_approval',{consultantUid:uid,enabled:true,confirmed:true,note:'Forged'},sessionToken),403);
+ await rejects(service.execute(actor,'ops_acquisition_nbc_wa_intro_send',{},sessionToken),403);
+ db.records.set('teyzaNbcControl/scope',{enforce:true,operationalPilot:{geographyPolicy:'admin-reviewed-province-v1',province:'Gauteng',enabled:false,consultantUids:[uid]}});
+ await rejects(service.execute(actor,'ops_acquisition_list',{},sessionToken),403);
+ assert.equal((await service.execute(actor,'admin_session_status',{},sessionToken)).registration.onboardingOnly,true);
  claims={teyzaAcquisitionAdmin:true};await rejects(service.execute(actor,'admin_session_status',{},sessionToken),403);
  claims={teyzaNbcOnboarding:true};db.records.delete('teyzaNbcConsultants/'+uid);
  await rejects(service.execute(actor,'admin_session_status',{},sessionToken),403);
