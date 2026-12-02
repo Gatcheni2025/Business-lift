@@ -3,7 +3,7 @@ const crypto=require('node:crypto'),D=require('./domain'),P=require('./publicati
 const Invite=require('./nbc-registration-invite');
 const G=require('./acquisition-geography'),R=require('./acquisition-report'),S=require('./acquisition-summary'),N=require('./nbc-management'),Pilot=require('./nbc-pilot-access');
 const collection='teyzaBusinessProspects',suppression='teyzaBusinessContactSuppression',links='teyzaBusinessProspectSellerLinks',placeLinks='teyzaBusinessProspectPlaceLinks',identityLinks='teyzaBusinessProspectIdentityKeys';
-const actions=new Set(['ops_acquisition_nbc_registration_invite','ops_acquisition_registered_list','ops_acquisition_registered_detail','ops_acquisition_registered_attach','ops_acquisition_registered_referral','ops_acquisition_list','ops_acquisition_create','ops_acquisition_place_matches','ops_acquisition_detail','ops_acquisition_event','ops_acquisition_link','ops_acquisition_send','ops_acquisition_localities','ops_acquisition_locality_browse','ops_acquisition_command_page','ops_acquisition_manual_whatsapp',...N.actions]);
+const actions=new Set(['ops_acquisition_nbc_registration_invite','ops_acquisition_registered_list','ops_acquisition_registered_detail','ops_acquisition_registered_attach','ops_acquisition_registered_sync_contact','ops_acquisition_registered_referral','ops_acquisition_list','ops_acquisition_create','ops_acquisition_place_matches','ops_acquisition_detail','ops_acquisition_event','ops_acquisition_link','ops_acquisition_send','ops_acquisition_localities','ops_acquisition_locality_browse','ops_acquisition_command_page','ops_acquisition_manual_whatsapp',...N.actions]);
 const provinces=G.provinces;
 const legacyProvince=Object.freeze({Durban:'KwaZulu-Natal',Johannesburg:'Gauteng'});
 const cities=Object.keys(legacyProvince);
@@ -167,10 +167,15 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
    const key=sellerKey(p);
    const [a,linked]=key?await Promise.all([readDoc('teyzaSellerAccounts/'+key),readDoc(links+'/'+key)]):[];
    if(validLink(id,p,key,a,linked)){
-    const [s,billing]=await Promise.all([readDoc('teyzaPublicShops/'+key),readDoc('teyzaBilling/'+key)]);
+    const [s,billing,loc]=await Promise.all([readDoc('teyzaPublicShops/'+key),readDoc('teyzaBilling/'+key),readDoc('teyzaShopLocations/'+key)]);
+    const currentLocation=loc?.ownerUid===key&&loc.address===a.address&&norm(p.address)===norm(a.address)&&G.projectedGeography(p).province===loc.province;
+    const registeredContact=currentLocation?{...registeredContacts(a),address:a.address,city:limitedText(loc.city,100),area:limitedText(loc.area,100),province:loc.province}:null;
+    const contactStatus=currentLocation?contactDifference(a,p):null;
+    const dateMs=v=>v instanceof Date?v.getTime():typeof v?.toMillis==='function'?v.toMillis():v;
+    const safeDate=v=>{const ms=dateMs(v);return Number.isSafeInteger(ms)&&ms>0&&ms<=asOf?ms:null;};
     const facts=await R.sellerSignals({id:key,account:a,shop:s,billing,read:readDoc,ads:loader?loader.ads:uid=>R.allRows(()=>db.collection('teyzaShopperAds').where('ownerUid','==',uid),q=>tx?tx.get(q):q.get()),now:asOf});
     seller={uid:key,status:['approved','pending','rejected','suspended','needs_changes'].includes(a.approvalStatus)?a.approvalStatus:'pending',
-     ...facts,registeredAt:Number.isSafeInteger(a.createdAt)&&a.createdAt>0&&a.createdAt<=asOf?a.createdAt:null,approvedAt:facts.approved&&Number.isSafeInteger(a.approvedAt)&&a.approvedAt>0&&a.approvedAt<=asOf?a.approvedAt:null,welcomeEmailEligible:!!p.email&&norm(a.ownerEmail)===norm(p.email),
+     ...facts,registeredAt:safeDate(a.createdAt),approvedAt:facts.approved?safeDate(a.approvedAt):null,registeredContact,registeredContactMissing:contactStatus?.missing||[],registeredContactConflicts:contactStatus?.conflicts||[],registeredLocationReviewRequired:!currentLocation,welcomeEmailEligible:!!p.email&&norm(a.ownerEmail)===norm(p.email),
      welcomeWhatsAppEligible:!!p.phone&&String(a.phone||'').replace(/[\s().-]/g,'').replace(/^0(\d{9})$/,'+27$1')===p.phone,
      membershipEligible:facts.approved&&!facts.sellingAccess};
    }else seller={uid:key||null,status:'review_required',listed:false,welcomeEmailEligible:false};
@@ -239,6 +244,34 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
   for(const channel of ['email','whatsapp']){const j=p.outbound?.[channel+'_invitation'];if(j?.status==='accepted'&&j.providerId)add(j.requestedBy,channel,'provider_accepted',j.acceptedAt);}
   return {addedBy:validRef(p.createdBy)?p.createdBy:null,addedByNbcUid:validRef(p.createdByNbcUid)?p.createdByNbcUid:null,linkedBy:validRef(p.registrationLinkedBy)?p.registrationLinkedBy:null,invitations:invitations.sort((a,b)=>a.at-b.at),referral:p.registrationReferral?.ownerConfirmed===true&&validRef(p.registrationReferral.consultantUid)?{consultantUid:p.registrationReferral.consultantUid,confirmedAt:p.registrationReferral.confirmedAt}:null};
  }
+ function registeredContacts(a){
+  let businessPhone='',businessEmail='';
+  try{businessPhone=phone(a.phone);}catch(e){if(e.status!==422)throw e;}
+  try{businessEmail=email(a.ownerEmail);}catch(e){if(e.status!==422)throw e;}
+  return {phone:businessPhone,email:businessEmail};
+ }
+ function contactDifference(a,p){
+  const current=registeredContacts(a),missing=[],conflicts=[];
+  for(const channel of ['phone','email']){
+   if(current[channel]&&!p[channel])missing.push(channel);
+   else if(p[channel]&&current[channel]!==p[channel])conflicts.push(channel);
+  }
+  return {current,missing,conflicts};
+ }
+ // Only fill a blank, not a replacement. Existing outreach destinations and
+ // consent must never silently change to another owner's contact.
+ async function missingContactPatch(a,p,tx){
+  const {current,missing,conflicts}=contactDifference(a,p);
+  if(conflicts.length)D.fail(409,'Existing contact differs from registration. Review the existing destination and permission history separately.');
+  if(!missing.length)return {};
+  if(p.optedOut===true||await suppressed(p,tx))D.fail(409,'This contact is suppressed. Do not add outreach destinations.');
+  const patch=Object.fromEntries(missing.map(k=>[k,current[k]]));
+  if(await suppressed({...p,...patch},tx))D.fail(409,'The registered contact is suppressed. Do not add outreach destinations.');
+  const permissions={...p.permissions};
+  if(missing.includes('phone')){delete permissions.phone;delete permissions.whatsapp;patch.phoneKind='unconfirmed';patch.centralHandoffConsent=null;patch.metaIntroductionConsent=null;}
+  if(missing.includes('email'))delete permissions.email;
+  patch.permissions=permissions;patch.contactNote=contactNote({...p,...patch});return patch;
+ }
  async function registeredRecord(target,tx=null,known=undefined){
   const [a,loc,deletion,link]=await Promise.all([known===undefined?read('teyzaSellerAccounts/'+target,tx):known,read('teyzaShopLocations/'+target,tx),read('teyzaAccountDeletionRequests/'+target,tx),read(links+'/'+target,tx)]);
   if(!a||a.uid!==target||!['spaza','retail','wholesale'].includes(a.category)||a.deletionPending===true||deletion&&deletion.status!=='completed')return null;
@@ -248,8 +281,9 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
   const province=G.provinces.includes(owned?.province)?owned.province:'';
   const contact={name:limitedText(a.shopName,120),email:limitedText(a.ownerEmail,254),phone:limitedText(a.phone,40),address:limitedText(a.address,250),category:a.category,province,city:limitedText(owned?.city,100),area:limitedText(owned?.area,100)};
   const claim=await Invite.verifiedClaim({db,tx,account:a,location:owned,uid:target});
+  const difference=linked?contactDifference(a,p):null;
   const snapshotKey=hash(JSON.stringify([target,contact,a.approvalStatus||'',link?.prospectId||null,p?.revision??null,claim,a.nbcRegistrationInviteId||null]));
-  return {account:a,location:owned,link,claim,prospect:linked?p:null,record:{sellerUid:target,registrationSource:'teyza_registered_account',claimedReferral:claim,referralReviewRequired:!!a.nbcRegistrationInviteId&&!claim,...contact,approvalStatus:limitedText(a.approvalStatus,40)||'pending',snapshotKey,linkStatus:link?(linked?'linked':'review_required'):'unlinked',prospectId:linked?link.prospectId:null,assignedTo:linked?p.assignedTo||null:null,reviewedProvince:linked&&Pilot.locationReviewed(p,G.projectedGeography(p).province)?p.province:null,locationReviewRequired:linked&&(!owned||norm(p.address)!==norm(a.address)||province!==p.province),attribution:attribution(linked?p:{})}};
+  return {account:a,location:owned,link,claim,prospect:linked?p:null,record:{sellerUid:target,registrationSource:'teyza_registered_account',claimedReferral:claim,referralReviewRequired:!!a.nbcRegistrationInviteId&&!claim,contactSyncMissing:difference?.missing||[],contactSyncConflicts:difference?.conflicts||[],...contact,approvalStatus:limitedText(a.approvalStatus,40)||'pending',snapshotKey,linkStatus:link?(linked?'linked':'review_required'):'unlinked',prospectId:linked?link.prospectId:null,assignedTo:linked?p.assignedTo||null:null,reviewedProvince:linked&&Pilot.locationReviewed(p,G.projectedGeography(p).province)?p.province:null,locationReviewRequired:linked&&(!owned||norm(p.address)!==norm(a.address)||province!==p.province),attribution:attribution(linked?p:{})}};
  }
  async function confirmedReferral(auth,p,data,tx,at,registeredAt){
   if(p.registrationReferral)D.fail(409,'A registration referral is already confirmed. Preserve historical attribution.');
@@ -292,6 +326,24 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
     }
     return {business:b};
    },{readOnly:true});
+  }
+  if(action==='ops_acquisition_registered_sync_contact'){
+   if(target===auth.uid)D.fail(403,'Another administrator must review your own business.');
+   if(data.confirmed!==true||data.ownerConfirmed!==true)D.fail(422,'Confirm the registered owner and use the contact details from this account only.');
+   const note=clean(data.note,'owner identity and contact review',300),ownerUser=await getAuthUser(target);
+   return db.runTransaction(async tx=>{
+    const row=await registeredRecord(target,tx);
+    if(!row?.prospect||row.record.snapshotKey!==data.snapshotKey)D.fail(409,'Refresh the existing linked registration first.');
+    if(ownerUser?.uid!==target||ownerUser.disabled===true||norm(ownerUser.email)!==norm(row.account.ownerEmail)||(!ownerUser.email&&!ownerUser.phoneNumber))D.fail(409,'Registered owner identity requires review.');
+    const p=row.prospect,id=row.record.prospectId;
+    if(row.record.locationReviewRequired||!Pilot.locationReviewed(p,G.projectedGeography(p).province))D.fail(409,'Review the current registered business location and province first.');
+    if(p.manualIntroductionReservation?.status==='reserved'||Object.values(p.outbound||{}).some(v=>['queued','sending'].includes(v?.status)))D.fail(409,'Resolve reserved or queued outreach before adding contact details.');
+    const patch=await missingContactPatch(row.account,p,tx),fields=['phone','email'].filter(k=>Object.hasOwn(patch,k));
+    if(!fields.length)return {synced:true,unchanged:true,prospectId:id};
+    const at=clock();
+    tx.update(doc(collection+'/'+id),{...patch,revision:p.revision+1,updatedAt:at,lastActivityAt:at,lastActivityBy:auth.uid});
+    event(tx,id,auth.uid,'registered_contact_synced',{fields,note});return {synced:true,prospectId:id,fields};
+   });
   }
   if(action==='ops_acquisition_registered_referral'){
    if(target===auth.uid)D.fail(403,'Another administrator must review your own business.');
@@ -358,12 +410,10 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
    let p;
    if(old){
     if(old.province!==province||!old.address||!Number.isSafeInteger(old.revision)||norm(old.city)!==norm(city)||norm(old.township||old.area)!==norm(area)||norm(old.municipality)!==norm(municipality))D.fail(409,'Review the existing prospect geography first.');
-    p={...old,assignedTo:consultant,sellerUid:target,registrationLinkedBy:auth.uid,registrationLinkedAt:at,updatedAt:at,lastActivityAt:at,lastActivityBy:auth.uid,revision:old.revision+1};
+    const d=contactDifference(a,old),patch=d.missing.length&&!d.conflicts.length&&old.optedOut!==true&&!await suppressed(old,tx)&&!await suppressed({...old,...Object.fromEntries(d.missing.map(k=>[k,d.current[k]]))},tx)?await missingContactPatch(a,old,tx):{};
+    p={...old,...patch,assignedTo:consultant,sellerUid:target,registrationLinkedBy:auth.uid,registrationLinkedAt:at,updatedAt:at,lastActivityAt:at,lastActivityBy:auth.uid,revision:old.revision+1};
    }else{
-    let businessPhone='',businessEmail='';
-    try{businessPhone=phone(a.phone);}catch(e){if(e.status!==422)throw e;}
-    try{businessEmail=email(a.ownerEmail);}catch(e){if(e.status!==422)throw e;}
-    const contact={phone:businessPhone,email:businessEmail,website:'',phoneKind:'unconfirmed'};
+    const contact={...registeredContacts(a),website:'',phoneKind:'unconfirmed'};
     p={name,address,city,area,township:area,province,municipality,geographySource:'provisional',identityKey:key,historyVersion:1,category:a.category==='wholesale'?'wholesale':a.category,source:'owner_provided',sourceReference:'Owner-confirmed existing Teyza app registration',...contact,contactNote:contactNote(contact),googlePlaceId:'',stage:'identified',permissions:{},optedOut:false,nextFollowUpAt:null,sellerUid:target,assignedTo:consultant,createdBy:auth.uid,createdByNbcUid:null,registrationLinkedBy:auth.uid,registrationLinkedAt:at,createdAt:at,updatedAt:at,lastActivityAt:at,lastActivityBy:auth.uid,revision:0};
    }
    p.geographyPilotReview=Pilot.reviewLocation(p,province,auth.uid,note,at);

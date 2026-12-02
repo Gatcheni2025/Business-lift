@@ -379,7 +379,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
  const blankCommand=(status='idle')=>({status,report:emptyCommandReport(),summary:null,rows:[],listNext:null,seen:new Set(),error:'',listBusy:false});
  command=blankCommand();
  function resetCommand(status='idle',resetFilters=false){commandEpoch++;if(resetFilters)commandFilters=normalizedFilters({queue:'new_contact',...(nbcScope?{province:nbcScope.primary,assignedTo:nbcScope.uid}:{})});command=blankCommand(status);}
- const api=async(action,data)=>{const stamp=serial;const result=await request(action,data);if(active&&serial===stamp&&['ops_acquisition_registered_referral','ops_acquisition_registered_attach','ops_acquisition_create','ops_acquisition_event','ops_acquisition_link','ops_acquisition_send','ops_acquisition_nbc_assign','ops_acquisition_nbc_wa_intro_consent','ops_acquisition_nbc_wa_intro_send'].includes(action)){summaryAfter=Date.now();resetCommand('stale');commandPaint?.();}return result;};
+ const api=async(action,data)=>{const stamp=serial;const result=await request(action,data);if(active&&serial===stamp&&['ops_acquisition_registered_sync_contact','ops_acquisition_registered_referral','ops_acquisition_registered_attach','ops_acquisition_create','ops_acquisition_event','ops_acquisition_link','ops_acquisition_send','ops_acquisition_nbc_assign','ops_acquisition_nbc_wa_intro_consent','ops_acquisition_nbc_wa_intro_send'].includes(action)){summaryAfter=Date.now();resetCommand('stale');commandPaint?.();}return result;};
  function rememberDiscovery(){
   const dialog=liveDiscovery?.panel.closest('.acq-dialog[open]');
   if(dialog)discoveryScroll=dialog.scrollTop;
@@ -904,6 +904,17 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
    if(b.linkStatus==='linked'){
     if(b.locationReviewRequired)panel.append(el('p','The registered location differs from the acquisition record. Review the existing business address before further allocation.','notice warning'));
     panel.append(el('p','Current consultant: '+consultantName(b.assignedTo)),button('Open existing business record',()=>perform(root,null,stamp=>readDetail(b.prospectId,stamp))));
+    if(b.contactSyncConflicts?.length)panel.append(el('p','Registered contact differs from the acquisition destination ('+b.contactSyncConflicts.join(', ')+'). Review previous permission and message history before replacing it.','notice warning'));
+    else if(b.contactSyncMissing?.length&&!b.locationReviewRequired){
+     const sync=el('form',undefined,'ops-form nbc-compact-form');sync.append(el('p','Missing acquisition contact: '+b.contactSyncMissing.join(', ')+'. Use the current app registration without retyping. No new marketing consent will be granted.','footnote'));
+     check(sync,'I confirmed the registered owner and contact details.','ownerConfirmed');
+     input(sync,'Owner/contact review evidence','note','textarea',true,300);
+     check(sync,'Use these registered details to fill missing fields only.','confirmed');
+     submit(sync,'Use registered contact details',(d,btn)=>perform(root,btn,async stamp=>{
+      const r=await api('ops_acquisition_registered_sync_contact',{sellerUid:b.sellerUid,snapshotKey:b.snapshotKey,ownerConfirmed:d.ownerConfirmed==='on',confirmed:d.confirmed==='on',note:d.note});
+      if(!r.synced)throw Error('Contact sync response unavailable.');await selectAppBusiness(b.sellerUid,stamp);try{await loadAppBusinesses(stamp);}catch(e){appBusinessError='Contact saved; directory refresh failed.';}if(serial===stamp)message('Missing contact details filled from app registration. No message sent.','success');
+     }));panel.append(sync);
+    }
     const form=el('form',undefined,'ops-form nbc-compact-form');
     const codeClaim=b.claimedReferral?.prospectId===b.prospectId&&!b.attribution?.referral?b.claimedReferral:null;
     const proof=codeClaim?{...b.attribution,invitations:[...(b.attribution?.invitations||[]),{actorUid:codeClaim.consultantUid,channel:'registration_code',evidence:'owner_confirmed'}]}:b.attribution;
@@ -1083,6 +1094,8 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
    const p=detail.prospect,c=card('Business: '+p.name,'Guided onboarding · '+locationText(p));c.classList.add('acq-guided-record');
    const added=el('span','Added','acq-status');added.dataset.state='interested';c.append(added,button('Back to business search',()=>open('lookup')));if(liveDiscovery)c.append(button('Back to current results',()=>open('discover')));
    c.append(el('p','Contact: '+[p.phoneKind==='whatsapp_only'&&p.phone?'WhatsApp '+p.phone:p.phone,p.email].filter(Boolean).join(' · ')),el('p',acquisitionContactNote(p),'footnote'),el('p','Contact confirmed: '+time(p.contactedAt)+' · Response: '+title(p.response||'not recorded')+' · Download confirmed: '+time(p.downloadConfirmedAt),'footnote'),el('p','Source: '+title(p.source)+' — '+p.sourceReference,'footnote'),el('p','Assigned reviewer: '+p.assignedTo+' · Last saved by '+p.lastActivityBy+' · '+time(p.updatedAt),'footnote'));
+   if(p.seller?.registeredContact){const live=p.seller.registeredContact,cardContact=card('Current registered business contact','Read directly from the app account. Outreach still requires the recorded acquisition destination and permission.');cardContact.append(el('p',[live.phone,live.email].filter(Boolean).join(' · ')||'No registered contact recorded'),el('p',live.address||''));if(p.seller.registeredContactMissing?.length||p.seller.registeredContactConflicts?.length)cardContact.append(el('p','Acquisition contact differs or is missing. Full Admin must review before using these details for outreach.','notice warning'));c.append(cardContact);}
+   else if(p.seller?.registeredLocationReviewRequired)c.append(el('p','Registered location needs review before importing current owner contact information.','notice warning'));
    const provenance=p.attribution||{};c.append(el('p','Added by: '+consultantName(provenance.addedByNbcUid||provenance.addedBy)+' · Current consultant: '+consultantName(p.assignedTo),'footnote'),el('p','Recorded invitations: '+((provenance.invitations||[]).map(v=>consultantName(v.actorUid)+' · '+v.channel+' ('+title(v.evidence)+')').join('; ')||'None recorded')+' · Confirmed referral: '+(provenance.referral?consultantName(provenance.referral.consultantUid):'Not confirmed'),'footnote'));
    if(invitesEnabled&&nbcScope?.reviewedProvinceOnly&&!p.seller&&!p.optedOut&&!['not_interested','closed'].includes(p.stage)){
     const invitePanel=card('Registration invitation code','Only prepare this code when the owner requests help registering. It expires after 14 days and is single use. No WhatsApp or email is sent.');

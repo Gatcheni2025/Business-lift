@@ -1155,3 +1155,43 @@ test('Existing invited prospect is reused and confirmed referral stays with orig
  const current=(await f.call('ops_acquisition_registered_detail',{sellerUid:seller})).business;await rejects(f.call('ops_acquisition_registered_referral',{sellerUid:seller,snapshotKey:current.snapshotKey,referralConfirmed:true,referrerUid:inviter,referralNote:'Duplicate'}),409);
  assert.equal([...f.db.records.keys()].filter(k=>k.startsWith('teyzaBusinessProspects/')&&k.split('/').length===2).length,1);
 });
+
+test('App registration claims an NBC code atomically; Admin links the original prospect and retains original inviter across allocation',async()=>{
+ const P=require('./nbc-pilot-access'),I=require('./nbc-registration-invite'),{createAcquisition}=require('./business-acquisition'),{createSellerExperience}=require('./seller-experience');
+ const seller='new_business',inviter='nbc_inviter',assignee='nbc_assignee',province='KwaZulu-Natal',name='Synthetic app business',address='12 Test Road, Durban',ownerEmail='owner@example.test';
+ const users=async uid=>uid===seller?{uid,email:ownerEmail}: [inviter,assignee].includes(uid)?{uid,emailVerified:true,customClaims:{teyzaNbcOnboarding:true}}:null;
+ const f=setup({getAuthUser:users});
+ for(const id of [inviter,assignee]){f.db.records.set(P.ROOT+'/'+id,{uid:id,active:true,provinces:[province]});f.db.records.set(P.PROVISION+'/'+id,{ownerUid:id,requestedRole:'acquisition_admin',registrationOnly:true,requiresNbcAllocation:true,invitationStatus:'sent'});}
+ f.db.records.set(P.CONTROL,{enforce:true,operationalTeam:{enabled:true,geographyPolicy:P.TEAM_POLICY,consultantUids:[inviter,assignee]}});
+ f.db.records.set(I.CONTROL,{enabled:true});
+ const prospect=(await f.call('ops_acquisition_create',{name,address,province,municipality:'eThekwini',city:'Durban',area:'Umlazi',category:'spaza',source:'owner_inquiry',sourceReference:'Synthetic owner enquiry',geographyConfirmed:true,authorisedSource:true})).prospect;
+ await f.call('ops_acquisition_nbc_assign',{id:prospect.id,revision:prospect.revision,consultantUid:inviter,confirmed:true,locationReviewed:true,note:'Synthetic independently reviewed address'});
+ const p=f.db.records.get('teyzaBusinessProspects/'+prospect.id),acquisition=createAcquisition({db:f.db,clock:()=>now,getAuthUser:users});
+ const actor=P.adapt({uid:inviter,teyzaNbcOnboarding:true},true);
+ const issue=await acquisition.execute(actor,'ops_acquisition_nbc_registration_invite',{id:prospect.id,revision:p.revision,ownerRequested:true});
+ assert.match(issue.code,/^[A-Za-z0-9_-]{22}$/);
+ const experience=createSellerExperience({db:f.db,clock:()=>now,rate:async()=>{},getAuthUser:users,shopAddress:{matchingBusiness:async()=>null,location:()=>({ownerUid:seller,address,province,city:'Durban',area:'Umlazi'})}});
+ const registration={category:'spaza',shopName:name,phone:'0712345678',consent:true,locationConsent:true,nbcInviteCode:issue.code,nbcReferralConfirmed:true};
+ const owner={uid:seller,email:ownerEmail,email_verified:true};
+ await rejects(experience.execute(owner,'seller_register',{...registration,nbcReferralConfirmed:false}),422);
+ assert(!f.db.records.has('teyzaSellerAccounts/'+seller));
+ await experience.execute(owner,'seller_register',registration);
+ const a=f.db.records.get('teyzaSellerAccounts/'+seller);assert.equal(a.approvalStatus,'pending');assert.equal(a.ownerEmail,ownerEmail);assert(a.nbcRegistrationInviteId);assert(!JSON.stringify(a).includes(issue.code));
+ const stored=f.db.records.get(I.ROOT+'/'+a.nbcRegistrationInviteId);assert.equal(stored.state,'claimed');assert.equal(stored.sellerUid,seller);
+ const detail=(await f.call('ops_acquisition_registered_detail',{sellerUid:seller})).business;
+ assert.equal(detail.claimedReferral.consultantUid,inviter);assert.equal(detail.possibleProspect.id,prospect.id);assert.equal(detail.phone,a.phone);
+ const r=await f.call('ops_acquisition_registered_attach',{sellerUid:seller,snapshotKey:detail.snapshotKey,expectedProspectId:prospect.id,expectedProspectRevision:detail.possibleProspect.revision,consultantUid:assignee,province,municipality:'eThekwini',city:'Durban',area:'Umlazi',note:'Synthetic independent owner and location confirmation',ownerConfirmed:true,locationReviewed:true,authorisedSource:true,confirmed:true});
+ assert.equal(r.prospectId,prospect.id);assert.equal(r.created,false);
+ const linked=f.db.records.get('teyzaBusinessProspects/'+prospect.id);
+ assert.equal(linked.registrationReferral.consultantUid,inviter);assert.equal(linked.registrationReferral.source,'owner_registration_code');assert.equal(linked.assignedTo,assignee);assert.equal(linked.phone,a.phone);assert.equal(linked.email,ownerEmail);assert.deepEqual(linked.permissions,{});
+ assert.equal([...f.db.records.keys()].filter(k=>k.startsWith('teyzaBusinessProspects/')&&k.split('/').length===2).length,1);
+ assert.equal([...f.db.records.values()].filter(v=>v.metric==='registrationsReferred').length,1);assert(![...f.db.records.keys()].some(k=>/outbox/i.test(k)));
+ // A legacy linked record with missing contact can be repaired from the
+ // existing account, without retyping, changing approval or inferring consent.
+ f.db.records.set('teyzaBusinessProspects/'+prospect.id,{...linked,phone:'',email:'',permissions:{whatsapp:{granted:true},email:{granted:true}}});
+ const missing=(await f.call('ops_acquisition_registered_detail',{sellerUid:seller})).business;
+ assert.deepEqual(missing.contactSyncMissing,['phone','email']);
+ const sync=await f.call('ops_acquisition_registered_sync_contact',{sellerUid:seller,snapshotKey:missing.snapshotKey,ownerConfirmed:true,confirmed:true,note:'Synthetic owner contact verified'});
+ assert.equal(sync.synced,true);const repaired=f.db.records.get('teyzaBusinessProspects/'+prospect.id);
+ assert.equal(repaired.phone,a.phone);assert.equal(repaired.email,ownerEmail);assert.deepEqual(repaired.permissions,{});assert.equal(repaired.registrationReferral.consultantUid,inviter);assert.equal(repaired.assignedTo,assignee);assert.deepEqual(f.db.records.get('teyzaSellerAccounts/'+seller),a);
+});
