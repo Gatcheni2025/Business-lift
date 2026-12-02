@@ -1,14 +1,14 @@
 'use strict';
 const D=require('./domain'),G=require('./acquisition-geography');
 const SENDER_CONTROL='teyzaNbcControl/manualSenders';
-const META_NUMBER='+27798261972',MAX_PILOT_SENDERS=4;
+const META_NUMBER='+27798261972',MAX_TEAM_SENDERS=50;
 const senderNumber=v=>typeof v==='string'&&/^\+27\d{9}$/.test(v)&&v!==META_NUMBER;
 const validProvinces=p=>Array.isArray(p)&&p.length>=1&&p.length<=9&&new Set(p).size===p.length&&p.every(x=>G.provinces.includes(x));
 const onboarding=claims=>claims?.teyzaNbcOnboarding===true&&claims.teyzaAcquisitionAdmin!==true&&claims.teyzaAdmin!==true&&claims.teyzaSupportAgent!==true;
 const restricted=claims=>onboarding(claims)||(claims?.teyzaAcquisitionAdmin===true&&claims.teyzaNbcOnboarding!==true&&claims.teyzaAdmin!==true&&claims.teyzaSupportAgent!==true);
 function senderEntries(control){
   const entries=control?.entries??[];
-  if(!Array.isArray(entries)||entries.length>MAX_PILOT_SENDERS||entries.some(e=>!e||typeof e.uid!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(e.uid)||!senderNumber(e.sender)||typeof e.active!=='boolean')||new Set(entries.map(e=>e.uid)).size!==entries.length||entries.some(e=>entries.filter(v=>v.sender===e.sender).length>1&&e.shared!==true))D.fail(503,'Manual sender directory is invalid. Ask full Admin to review it.');
+  if(!Array.isArray(entries)||entries.length>MAX_TEAM_SENDERS||entries.some(e=>!e||typeof e.uid!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(e.uid)||!senderNumber(e.sender)||typeof e.active!=='boolean')||new Set(entries.map(e=>e.uid)).size!==entries.length||entries.some(e=>entries.filter(v=>v.sender===e.sender).length>1&&e.shared!==true))D.fail(503,'Manual sender directory is invalid. Ask full Admin to review it.');
   return entries;
  }
 
@@ -24,7 +24,7 @@ function validateSenderSlot(control,target,assignment){
  const entries=senderEntries(control),previous=entries.find(e=>e.uid===target),sharing=entries.filter(e=>e.sender===assignment.sender&&e.uid!==target);
  if(sharing.length&&assignment.shareConfirmed!==true)D.fail(409,'This number is already allocated. Confirm controlled shared-device access before sharing.');
  if(previous&&previous.sender!==assignment.sender)D.fail(409,'Changing an assigned sender requires independent Admin review; its historical attribution is retained.');
- if(!previous&&entries.length>=MAX_PILOT_SENDERS)D.fail(409,'The four-account pilot is full.');
+ if(!previous&&entries.length>=MAX_TEAM_SENDERS)D.fail(409,'The company WhatsApp reservation directory is full. Ask full Admin to review team capacity.');
  return {entries,previous,sharing};
 }
 function senderAllocationPlan(control,target,assignment,active,actorUid,at){
