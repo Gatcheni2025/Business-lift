@@ -1,8 +1,9 @@
 'use strict';
 const crypto=require('node:crypto'),D=require('./domain'),P=require('./publication'),{createCommunication}=require('./business-communications');
+const Invite=require('./nbc-registration-invite');
 const G=require('./acquisition-geography'),R=require('./acquisition-report'),S=require('./acquisition-summary'),N=require('./nbc-management'),Pilot=require('./nbc-pilot-access');
 const collection='teyzaBusinessProspects',suppression='teyzaBusinessContactSuppression',links='teyzaBusinessProspectSellerLinks',placeLinks='teyzaBusinessProspectPlaceLinks',identityLinks='teyzaBusinessProspectIdentityKeys';
-const actions=new Set(['ops_acquisition_registered_list','ops_acquisition_registered_detail','ops_acquisition_registered_attach','ops_acquisition_registered_referral','ops_acquisition_list','ops_acquisition_create','ops_acquisition_place_matches','ops_acquisition_detail','ops_acquisition_event','ops_acquisition_link','ops_acquisition_send','ops_acquisition_localities','ops_acquisition_locality_browse','ops_acquisition_command_page','ops_acquisition_manual_whatsapp',...N.actions]);
+const actions=new Set(['ops_acquisition_nbc_registration_invite','ops_acquisition_registered_list','ops_acquisition_registered_detail','ops_acquisition_registered_attach','ops_acquisition_registered_referral','ops_acquisition_list','ops_acquisition_create','ops_acquisition_place_matches','ops_acquisition_detail','ops_acquisition_event','ops_acquisition_link','ops_acquisition_send','ops_acquisition_localities','ops_acquisition_locality_browse','ops_acquisition_command_page','ops_acquisition_manual_whatsapp',...N.actions]);
 const provinces=G.provinces;
 const legacyProvince=Object.freeze({Durban:'KwaZulu-Natal',Johannesburg:'Gauteng'});
 const cities=Object.keys(legacyProvince);
@@ -246,8 +247,9 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
   const linked=!!p&&p.sellerUid===target&&norm(p.name)===norm(a.shopName);
   const province=G.provinces.includes(owned?.province)?owned.province:'';
   const contact={name:limitedText(a.shopName,120),email:limitedText(a.ownerEmail,254),phone:limitedText(a.phone,40),address:limitedText(a.address,250),category:a.category,province,city:limitedText(owned?.city,100),area:limitedText(owned?.area,100)};
-  const snapshotKey=hash(JSON.stringify([target,contact,a.approvalStatus||'',link?.prospectId||null,p?.revision??null]));
-  return {account:a,location:owned,link,prospect:linked?p:null,record:{sellerUid:target,...contact,approvalStatus:limitedText(a.approvalStatus,40)||'pending',snapshotKey,linkStatus:link?(linked?'linked':'review_required'):'unlinked',prospectId:linked?link.prospectId:null,assignedTo:linked?p.assignedTo||null:null,reviewedProvince:linked&&Pilot.locationReviewed(p,G.projectedGeography(p).province)?p.province:null,locationReviewRequired:linked&&(!owned||norm(p.address)!==norm(a.address)||province!==p.province),attribution:attribution(linked?p:{})}};
+  const claim=await Invite.verifiedClaim({db,tx,account:a,location:owned,uid:target});
+  const snapshotKey=hash(JSON.stringify([target,contact,a.approvalStatus||'',link?.prospectId||null,p?.revision??null,claim,a.nbcRegistrationInviteId||null]));
+  return {account:a,location:owned,link,claim,prospect:linked?p:null,record:{sellerUid:target,registrationSource:'teyza_registered_account',claimedReferral:claim,referralReviewRequired:!!a.nbcRegistrationInviteId&&!claim,...contact,approvalStatus:limitedText(a.approvalStatus,40)||'pending',snapshotKey,linkStatus:link?(linked?'linked':'review_required'):'unlinked',prospectId:linked?link.prospectId:null,assignedTo:linked?p.assignedTo||null:null,reviewedProvince:linked&&Pilot.locationReviewed(p,G.projectedGeography(p).province)?p.province:null,locationReviewRequired:linked&&(!owned||norm(p.address)!==norm(a.address)||province!==p.province),attribution:attribution(linked?p:{})}};
  }
  async function confirmedReferral(auth,p,data,tx,at,registeredAt){
   if(p.registrationReferral)D.fail(409,'A registration referral is already confirmed. Preserve historical attribution.');
@@ -298,7 +300,14 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
     if(!row?.prospect||row.record.snapshotKey!==data.snapshotKey)D.fail(409,'Refresh the existing linked registration first.');
     const owner=await getAuthUser(target);
     if(owner?.uid!==target||owner.disabled===true||norm(owner.email)!==norm(row.account.ownerEmail)||(!owner.email&&!owner.phoneNumber))D.fail(409,'Registered owner identity requires review.');
-    const p=row.prospect,id=row.record.prospectId,at=clock(),referral=await confirmedReferral(auth,p,data,tx,at,row.account.createdAt);
+    const p=row.prospect,id=row.record.prospectId,at=clock();
+    if(p.registrationReferral)D.fail(409,'A registration referral is already confirmed.');
+    if(row.account.nbcRegistrationInviteId&&row.claim?.prospectId!==id)D.fail(409,'The registration code requires Admin identity review.');
+    let referral;
+    if(row.claim?.prospectId===id){
+     if(data.referralConfirmed!==true||data.referrerUid!==row.claim.consultantUid)D.fail(422,'Confirm the original invitation code and consultant.');
+     referral={consultantUid:row.claim.consultantUid,ownerConfirmed:true,confirmedBy:auth.uid,confirmedAt:at,evidence:clean(data.referralNote,'owner identity and invitation review',300),source:'owner_registration_code'};
+    }else referral=await confirmedReferral(auth,p,data,tx,at,row.account.createdAt);
     tx.update(doc(collection+'/'+id),{registrationReferral:referral,revision:p.revision+1,updatedAt:at,lastActivityAt:at,lastActivityBy:auth.uid});
     referralEvent(tx,id,auth,referral,at);return {confirmed:true,prospectId:id};
    });
@@ -316,7 +325,8 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
   return db.runTransaction(async tx=>{
    const entry=await registeredRecord(target,tx);
    if(!entry)D.fail(404,'Eligible registered business not found.');
-   const {account:a,record:s,location:loc,link}=entry;
+   const {account:a,record:s,location:loc,link,claim}=entry;
+   if(a.nbcRegistrationInviteId&&!claim)D.fail(409,'The registration code requires Admin identity review before allocation.');
    if(s.snapshotKey!==data.snapshotKey)D.fail(409,'Registered business changed. Refresh its details first.');
    if(link)D.fail(409,'This seller already has an acquisition link. Open the existing record or escalate a conflicting link.');
    if(norm(ownerUser.email)!==norm(a.ownerEmail)||(!ownerUser.email&&!ownerUser.phoneNumber))D.fail(409,'Registered owner identity requires review.');
@@ -359,12 +369,17 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
    p.geographyPilotReview=Pilot.reviewLocation(p,province,auth.uid,note,at);
    // Only a real, previously recorded introduction can be attributed;
    // being the current assignee or the creator is not proof of referral.
-   if(data.referralConfirmed===true)p.registrationReferral=await confirmedReferral(auth,old||{},data,tx,at,a.createdAt);
+   if(claim){
+    if(claim.prospectId!==id)D.fail(409,'The owner used an invitation for a different saved business. Review the identity conflict before allocation.');
+    if(old?.registrationReferral&&old.registrationReferral.consultantUid!==claim.consultantUid)D.fail(409,'Original referral evidence conflicts; review before allocation.');
+    if(data.referralConfirmed===true&&data.referrerUid!==claim.consultantUid)D.fail(409,'The owner-confirmed invitation identifies a different consultant.');
+    if(!old?.registrationReferral)p.registrationReferral={consultantUid:claim.consultantUid,ownerConfirmed:true,confirmedBy:auth.uid,confirmedAt:at,evidence:'Owner-confirmed app invitation code; Admin reviewed exact account and business location.',source:'owner_registration_code'};
+   }else if(data.referralConfirmed===true)p.registrationReferral=await confirmedReferral(auth,old||{},data,tx,at,a.createdAt);
    tx.set(ref,p);if(!indexed.exists)tx.set(keyRef,{prospectId:id,province,createdAt:at,createdBy:auth.uid});
    tx.set(doc(links+'/'+target),{prospectId:id,linkedAt:at,linkedBy:auth.uid});
    event(tx,id,auth.uid,'seller_linked',{sellerUid:target,note:'Owner-confirmed existing app registration.'});
    event(tx,id,auth.uid,'consultant_assigned',{previousAssignee:old?.assignedTo||null,assignedTo:consultant,note,geographyPilotReview:p.geographyPilotReview});
-   if(data.referralConfirmed===true)referralEvent(tx,id,auth,p.registrationReferral,at);
+   if(p.registrationReferral&&!old?.registrationReferral)referralEvent(tx,id,auth,p.registrationReferral,at);
    return {linked:true,prospectId:id,created:!existing,assignedTo:consultant};
   });
  }
@@ -373,6 +388,21 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
   if(N.actions.includes(action))return nbc.execute(auth,action,data);
   if(action.startsWith('ops_acquisition_registered_'))return registeredAction(auth,action,data);
   const scoped=await nbc.scope(auth);
+  if(action==='ops_acquisition_nbc_registration_invite'){
+   if(!scoped?.reviewedProvinceOnly||data.ownerRequested!==true)D.fail(403,'An approved NBC must confirm the business owner requested an invitation code.');
+   const id=D.id(data.id);
+   return db.runTransaction(async tx=>{
+    const ref=doc(collection+'/'+id),p=await read(ref.path,tx);
+    if(!p||p.revision!==data.revision)D.fail(409,'Refresh this business before preparing an invitation.');
+    await nbc.checkProspect(auth,p,tx);
+    if(await suppressed(p,tx)||p.manualIntroductionReservation?.status==='reserved'||Object.values(p.outbound||{}).some(v=>['queued','sending'].includes(v?.status)))D.fail(409,'Resolve contact suppression or outstanding outreach first.');
+    const invite=await Invite.prepareIssue({db,tx,auth,p,id,clock,getAuthUser});
+    tx.set(invite.ref,invite.record);
+    tx.update(ref,{registrationInviteId:invite.key,revision:p.revision+1,updatedAt:clock()});
+    event(tx,id,uid,'registration_invite_prepared',{note:'Owner requested an optional registration referral code. No message sent.'});
+    return {code:invite.code,expiresAt:invite.record.expiresAt};
+   });
+  }
   if(action==='ops_acquisition_localities'){nbc.checkProvince(scoped,data.province);if(scoped?.reviewedProvinceOnly)return {localities:[],more:false,referenceOnly:true,requiresCurrentBoundaryReview:true,manualReviewRequired:true};return geographyLookup.search(data.province,data.query);}
   if(action==='ops_acquisition_locality_browse'){nbc.checkProvince(scoped,data.province);if(scoped?.reviewedProvinceOnly)return {schema:1,province:data.province,query:'',offset:0,nextOffset:null,localities:[],referenceOnly:true,requiresCurrentBoundaryReview:true,manualReviewRequired:true};return geographyLookup.browse(data.province,data.query??'',data.offset??0);}
   if(action==='ops_acquisition_command_page'){
@@ -389,7 +419,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
     const result=await tx.get(q),rows=result.docs.slice(0,30),visible=rows.filter(s=>nbc.allowed(current,s.data())),loader=await snapshotLoader(visible,tx,asOf);
     return {prospects:await Promise.all(visible.map(s=>view(s.id,s.data(),tx,asOf,loader))),next:result.docs.length>30?rows[29].id:null,...(current?{scope:current}:{})};
    },{readOnly:true}),communications.caps()]);
-   return {schema:1,...page,communications:Pilot.adapted(auth)?Object.fromEntries(Object.entries(caps).map(([c,items])=>[c,Object.fromEntries(Object.keys(items).map(k=>[k,false]))])):caps};
+   return {schema:1,...page,...(Pilot.adapted(auth)?{registrationInvitationsEnabled:(await read(Invite.CONTROL))?.enabled===true}:{}),communications:Pilot.adapted(auth)?Object.fromEntries(Object.entries(caps).map(([c,items])=>[c,Object.fromEntries(Object.keys(items).map(k=>[k,false]))])):caps};
   }
   if(action==='ops_acquisition_place_matches'){
    if(!Array.isArray(data.placeIds)||data.placeIds.length>30)D.fail(422,'Check at most 30 displayed business references.');
