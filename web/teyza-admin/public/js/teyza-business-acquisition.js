@@ -27,12 +27,12 @@ export function savedWhatsAppCheck(value){
 const oneLine=v=>String(v??'').replace(/[\u0000-\u001f\u007f]+/g,' ').replace(/\s+/g,' ').trim();
 // Public illustration only: never create an invitation reference from Google
 // results, and never send this sample caption to an unverified recipient.
-export const listingCampaignPicture=Object.freeze({name:'R1,188 business listing offer — 12 months free',href:'/assets/admin-benefits/teyza-listing-offer-master.png'});
+export const listingCampaignPicture=Object.freeze({name:'R1,188 business listing offer — 12 months free',href:'/assets/admin-benefits/teyza-listing-offer-multibusiness.png'});
 export function listingInvitationExample(p,shortLinks=false){
  const name=oneLine(p?.name||'your business').slice(0,120);
  const android=shortLinks?'https://teyza.co.za/a.html':'https://play.google.com/store/apps/details?id=com.asiyedriver.asiye';
  const ios=shortLinks?'https://teyza.co.za/i.html':'https://apps.apple.com/za/app/teyza/id6827037733';
- return ['Hi '+name+',','We are reaching out because we help businesses connect with more clients in your area. By joining *Teyza*, you get the following benefits:','1. *Local Exposure:* List your business on the Teyza App and help nearby customers discover you.\n2. *Direct Sales & Contact:* Customers can contact you directly, and buy through the app where selling is enabled.\n3. *Brand Showcase:* Highlight and promote your business brand.\n4. *Easy Growth:* Stay competitive, get discovered and grow your business.\n5. *Added Support:* Access onboarding support and explore eligible partner benefits, including future business finance opportunities where available.','We are currently offering *R1,188 in free credit* for 12 months of enhanced business listing after verification and approval. Use ref [generated on preparation] before your invitation expires.','Claim your free listing: [personalised link generated on preparation]','Interested? Download the Teyza App on iOS or Google Play:','Android: '+android,'iPhone: '+ios,'Listing credit only. No automatic renewal or payment required. Optional paid services are separate. Terms and eligibility apply. Reply STOP to opt out of promotional messages.'].join('\n\n');
+ return ['Hi '+name+',','We are reaching out because we help businesses connect with more clients in your area. By joining *Teyza*, you get the following benefits:','1. *Local Exposure:* List your business on the Teyza App and help nearby customers discover you.\n2. *Direct Sales & Contact:* Customers can contact you directly, and buy through the app where selling is enabled.\n3. *Brand Showcase:* Highlight and promote your business brand.\n4. *Easy Growth:* Stay competitive, get discovered and grow your business.\n5. *Added Support:* Access onboarding support and explore eligible partner benefits, including future business finance opportunities where available.','We are currently offering *R1,188 in free credit* for 12 months of enhanced business listing after verification and approval. Use ref [generated on preparation] before your invitation expires.','A unique claim link is included in the actual invitation after preparation.','Interested? Download the Teyza App on iOS or Google Play:','Android: '+android,'iPhone: '+ios,'Listing credit only. No automatic renewal or payment required. Optional paid services are separate. Terms and eligibility apply. Reply STOP to opt out of promotional messages.'].join('\n\n');
 }
 function publicListingOfferPreview(expanded=false){
  const details=el('details',undefined,'acq-public-benefits-preview');details.dataset.previewCampaign='listing-12m';details.open=expanded;
@@ -1021,7 +1021,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
    if(!matches.length)lookupResults.append(el('p','No saved businesses match yet. Select Search Google Places above to discover businesses in your chosen area.','acq-empty'));
   }
   areaInput.oninput=()=>{lookupSelection=null;lookupQuery=areaInput.value;showContacts();};
-  void import('/js/teyza-combined-coverage.mjs?v=20261202-direct-invite-v4').then(({attachAreaAutocomplete})=>{
+  void import('/js/teyza-combined-coverage.mjs?v=20261202-direct-invite-v5').then(({attachAreaAutocomplete})=>{
    if(!active||root.querySelector('[data-acquisition]')!==workspace)return;
    attachAreaAutocomplete(areaInput,{api,initialArea:lookupSelection,onEdit:()=>{lookupSelection=null;lookupQuery=areaInput.value;showContacts();},onSelect:area=>{lookupSelection=area;lookupQuery=area.area;showContacts();}});
   }).catch(()=>{});
@@ -1063,7 +1063,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
    const sample=el('textarea');sample.readOnly=true;sample.rows=8;sample.setAttribute('aria-label','Listing invitation preview — not for sending');
    sample.value=listingInvitationExample(p,true);
    host.append(sample,publicListingOfferPreview(channel==='whatsapp'));
-   if(!directListingReady||!nbcScope?.reviewedProvinceOnly){if(channel==='email'){const previewEmail=input(host,'Confirmed business email','previewEmail','email',false,254);previewEmail.placeholder='Enter the address found on the business website';}host.append(el('p',!directListingReady?'Campaign not active — preview only.':'Sign in as an approved NBC to prepare your own tracked invitation.','notice warning'));return host;}
+   if(!directListingReady||!nbcScope?.reviewedProvinceOnly){if(channel==='email'){const previewEmail=input(host,'Confirmed business email','previewEmail','email',false,254);previewEmail.placeholder='Enter the address found on the business website';}host.append(el('p',!directListingReady?'Invitations are not yet enabled on the live backend. The claim link and reference are generated only when you prepare an eligible invitation.':'Sign in as an approved NBC to prepare your own tracked invitation.','notice warning'));return host;}
    const stamp=serial,discoveryStamp=discoveryEpoch,valid=()=>active&&stamp===serial&&discoveryStamp===discoveryEpoch&&host.isConnected;
    const key=p.placeId,previous=directDrafts.get(key),form=el('form',undefined,'ops-form');
    if(previous?.sentChannels?.[channel]){host.append(el('p','This invitation was already recorded as sent. Reference '+previous.code,'notice success'));return host;}
@@ -1089,7 +1089,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
        const res=await fetch(listingCampaignPicture.href,{credentials:'same-origin',redirect:'error',cache:'no-cache'});
        if(!res.ok||res.redirected||!/^image\/png(?:\s*;|$)/i.test(res.headers.get('content-type')||''))throw Error('Approved campaign artwork unavailable.');
        const blob=await res.blob(),digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
-       if(blob.type!=='image/png'||blob.size<=0||blob.size>5*1024*1024||digest!==d.artworkSha256||d.artworkId!=='teyza-listing-offer-master.png'||digest!=='cad7aa79373e2c176bc4a48401bbdd226599f7b3c6df2ba03f0bf985c8eab753'||!valid())throw Error('Artwork or invitation changed.');
+       if(blob.type!=='image/png'||blob.size<=0||blob.size>5*1024*1024||digest!==d.artworkSha256||d.artworkId!=='teyza-listing-offer-multibusiness.png'||digest!=='2cb3b0dc67e2a1f58129ea659ffe7df0de2a52e92d2b4e8e9886887890631260'||!valid())throw Error('Artwork or invitation changed.');
        // Revalidate current consent and sender before the manual handoff.
        const latest=await api('ops_acquisition_listing_invitation',{...directDrafts.get(key).requests.whatsapp,code:d.code});
        if(!valid()||latest.draft?.text!==d.text||latest.draft?.recipient!==d.recipient||latest.draft?.sender!==d.sender||latest.draft?.artworkSha256!==digest)throw Error('Invitation changed.');
@@ -1127,7 +1127,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
   async function openDiscovery(guided=false){
    stopDiscovery();bindDiscovery();const stamp=++discoveryEpoch;open('discover');discoveryHost.replaceChildren(el('p','Loading the configured Google Maps explorer…','footnote'));
    try{
-    const {createCombinedCoverage,resolvePilotArea}=await import('/js/teyza-combined-coverage.mjs?v=20261202-direct-invite-v4');
+    const {createCombinedCoverage,resolvePilotArea}=await import('/js/teyza-combined-coverage.mjs?v=20261202-direct-invite-v5');
     if(!active||stamp!==discoveryEpoch||modal!=='discover'||!dialog.open)return;
     const typed=oneLine(lookupQuery).slice(0,100);
     liveDiscovery=createCombinedCoverage({guided,autoSearch:!guided&&Boolean(lookupSelection||resolvePilotArea(typed)),compact:true,initialTown:typed||(guided||nbcScope?'':'Durban'),initialArea:lookupSelection,allowedProvinces:nbcScope?.provinces,initialProvince:nbcScope?.primary,areaApi:api,invitationDraft:listingInvitationExample,benefitsPreview:()=>publicListingOfferPreview(),listingOfferPreview:true,simpleInvitations,renderInvitationContact:directInvitationContact,
@@ -1239,7 +1239,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
         const blob=await res.blob();
         if(blob.type!=='image/png'||blob.size<=0||blob.size>5*1024*1024)throw Error('Invalid approved campaign artwork.');
         const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
-        if(digest!==offer.terms.artworkSha256||!/^cad7aa79373e2c176bc4a48401bbdd226599f7b3c6df2ba03f0bf985c8eab753$/.test(digest))throw Error('Campaign artwork hash does not match the approved original. No offer prepared.');
+        if(digest!==offer.terms.artworkSha256||!/^2cb3b0dc67e2a1f58129ea659ffe7df0de2a52e92d2b4e8e9886887890631260$/.test(digest))throw Error('Campaign artwork hash does not match the approved original. No offer prepared.');
         const r=await api('ops_acquisition_nbc_registration_invite',{operation:'prepare_whatsapp',id:p.id,revision:p.revision,code,sender});
         const d=r.draft;
         if(d?.purpose!=='listing_offer'||d.sender!==sender||d.recipient!==p.phone||d.artworkId!==artworkId||d.text!==offer.caption)throw Error('Offer changed. Refresh this record.');

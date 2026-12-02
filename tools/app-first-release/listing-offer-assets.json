@@ -9,9 +9,9 @@
       "destination": "/js/listing-claim.mjs"
     },
     {
-      "source": "web/teyza-admin/public/assets/admin-benefits/teyza-listing-offer-master.png",
-      "destination": "/assets/admin-benefits/teyza-listing-offer-master.png",
-      "sha256": "cad7aa79373e2c176bc4a48401bbdd226599f7b3c6df2ba03f0bf985c8eab753"
+      "source": "web/teyza-admin/public/assets/admin-benefits/teyza-listing-offer-multibusiness.png",
+      "destination": "/assets/admin-benefits/teyza-listing-offer-multibusiness.png",
+      "sha256": "2cb3b0dc67e2a1f58129ea659ffe7df0de2a52e92d2b4e8e9886887890631260"
     },
     {
       "source": "web/app-first/public/a.html",

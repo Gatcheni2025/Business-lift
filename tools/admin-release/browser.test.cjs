@@ -938,7 +938,7 @@ async function main(){
    assert.equal(await checkLink.getAttribute('target'),'_blank');
    assert(await shop.getByRole('button',{name:'Prepare R1,188 listing invitation',exact:true}).isVisible());
    // Simulate missing deployed campaign artwork; the UI must not substitute an old benefits PNG.
-   const publicPreview=shop.locator('[data-preview-campaign="listing-12m"]');await publicPreview.locator('summary').click();const previewImage=publicPreview.locator('img');assert.equal(await previewImage.getAttribute('src'),'/assets/admin-benefits/teyza-listing-offer-master.png');assert.equal(await shop.locator('[data-preview-category="spaza"]').count(),0);assert.equal(await shop.locator('[data-benefits-category]').count(),0);
+   const publicPreview=shop.locator('[data-preview-campaign="listing-12m"]');await publicPreview.locator('summary').click();const previewImage=publicPreview.locator('img');assert.equal(await previewImage.getAttribute('src'),'/assets/admin-benefits/teyza-listing-offer-multibusiness.png');assert.equal(await shop.locator('[data-preview-category="spaza"]').count(),0);assert.equal(await shop.locator('[data-benefits-category]').count(),0);
    assert(!new URL(await checkLink.getAttribute('href')).searchParams.has('text'));
    assert.equal(f.calls.filter(c=>c.action==='ops_acquisition_manual_whatsapp'||c.action==='ops_acquisition_send').length,0);
    // Switching to an external chat must not erase this exact search or

@@ -7,7 +7,7 @@ const {allFiles,versionName}=require('./hosting-patch.cjs');
 const {assertAdminReady}=require('./publish-admin-whatsapp-benefits-only.cjs');
 const {execFileSync}=require('node:child_process');
 const SITE='sites/'+PROJECT,ROOT=path.resolve(__dirname,'../..'),ADMIN=path.join(ROOT,'web/teyza-admin/public');
-const entry='/admin.html',art='/assets/admin-benefits/teyza-listing-offer-master.png',artHash='cad7aa79373e2c176bc4a48401bbdd226599f7b3c6df2ba03f0bf985c8eab753';
+const entry='/admin.html',art='/assets/admin-benefits/teyza-listing-offer-multibusiness.png',artHash='2cb3b0dc67e2a1f58129ea659ffe7df0de2a52e92d2b4e8e9886887890631260';
 const WEB=path.join(ROOT,'web/app-first/public'),linkPages=['/claim.html','/js/listing-claim.mjs','/a.html','/i.html'];
 const scripts=['/js/teyza-app-admin.js','/js/teyza-operations.js','/js/teyza-business-acquisition.js','/js/teyza-combined-coverage.mjs'];
 const aliases=['/admin-review.html','/admin-sellers.html','/admin-login.html','/admin-dashboard.html','/admin/index.html','/admin-payments.html','/admin-support.html','/admin-users.html'];
@@ -21,7 +21,7 @@ function scope(before){
  return [entry,...matched,...scripts,art,...linkPages];
 }
 function verifyArtwork(raw){
- must(Buffer.isBuffer(raw)&&raw.length===2699739&&raw.subarray(0,8).toString('hex')==='89504e470d0a1a0a'&&raw.readUInt32BE(16)===1254&&raw.readUInt32BE(20)===1254&&sha(raw)===artHash,'Approved master PNG missing or altered.');
+ must(Buffer.isBuffer(raw)&&raw.length===2009891&&raw.subarray(0,8).toString('hex')==='89504e470d0a1a0a'&&raw.readUInt32BE(16)===1254&&raw.readUInt32BE(20)===1254&&sha(raw)===artHash,'Approved master PNG missing or altered.');
 }
 function files(before,readFile=p=>fs.readFileSync(path.join(linkPages.includes(p)?WEB:ADMIN,p.slice(1)))){
  return new Map(scope(before).map(p=>{
@@ -34,7 +34,7 @@ function files(before,readFile=p=>fs.readFileSync(path.join(linkPages.includes(p
    }else if(p==='/claim.html')must(raw.includes('noindex,nofollow')&&raw.includes('no-referrer')&&raw.includes('/js/listing-claim.mjs'),'Invalid claim landing page.');
    else must(raw.includes('location.hash.slice(1)')&&!raw.includes('fetch(')&&!raw.includes('localStorage'),'Unexpected claim helper.');
   }
-  else if(p===entry||aliases.includes(p)||scripts.slice(0,2).includes(p))must(raw.includes('20261202-direct-invite-v4'),'Admin cache identity differs: '+p);
+  else if(p===entry||aliases.includes(p)||scripts.slice(0,2).includes(p))must(raw.includes('20261202-direct-invite-v5'),'Admin cache identity differs: '+p);
   else must(raw.includes('listingOfferPreview')||raw.includes('listingCampaignPicture'),'Campaign search source differs: '+p);
   const bytes=zlib.gzipSync(raw,{level:9});
   return [p,{hash:sha(bytes),bytes,plainHash:sha(raw)}];

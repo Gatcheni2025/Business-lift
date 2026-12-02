@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const {scope,verify,verifyArtwork}=require('./publish-listing-preview-only.cjs');
-const art='/assets/admin-benefits/teyza-listing-offer-master.png';
+const art='/assets/admin-benefits/teyza-listing-offer-multibusiness.png';
 const before=new Map([['/admin.html','a'],['/admin/index.html','a'],['/admin-sellers.html','different'],['/js/teyza-app-admin.js','b'],['/js/teyza-operations.js','c'],['/js/teyza-business-acquisition.js','d'],['/js/teyza-combined-coverage.mjs','e'],['/pay/index.html','pay'],['/assets/admin-benefits/teyza-benefits-spaza-v1.png','old']]);
 test('Preview release manages only exact Admin aliases, entry scripts, approved PNG and invitation pages',()=>{
  const wanted=scope(before);

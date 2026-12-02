@@ -12,7 +12,7 @@ const enabled=async(db,tx)=>(await read(db,tx,CONTROL))?.enabled===true;
 // No ordinary referral implies a monetary offer. The real paid enhanced
 // listing and approved artwork/terms must exist before this gate is enabled.
 const OFFER=Object.freeze({campaign:'teyza-listing-12m-v1',planId:'enhanced_listing_monthly',monthlyCents:9900,months:12,valueCents:118800,currency:'ZAR',renewal:'explicit_opt_in_only'});
-const MASTER_ARTWORK=Object.freeze({artworkId:'teyza-listing-offer-master.png',artworkSha256:'cad7aa79373e2c176bc4a48401bbdd226599f7b3c6df2ba03f0bf985c8eab753'});
+const MASTER_ARTWORK=Object.freeze({artworkId:'teyza-listing-offer-multibusiness.png',artworkSha256:'2cb3b0dc67e2a1f58129ea659ffe7df0de2a52e92d2b4e8e9886887890631260'});
 const STORE=Object.freeze({android:'https://play.google.com/store/apps/details?id=com.asiyedriver.asiye',ios:'https://apps.apple.com/za/app/teyza/id6827037733'});
 function offerTerms(control){
  const p=control?.listingOffer;
@@ -20,8 +20,10 @@ function offerTerms(control){
  if(Object.keys(OFFER).some(k=>p[k]!==OFFER[k])||typeof p.termsVersion!=='string'||!/^[A-Za-z0-9._-]{1,80}$/.test(p.termsVersion)||p.artworkId!==MASTER_ARTWORK.artworkId||p.artworkSha256!==MASTER_ARTWORK.artworkSha256)return null;
  return {...OFFER,...MASTER_ARTWORK,termsVersion:p.termsVersion};
 }
+// A new artwork revision must not revoke a previously issued, valid claim.
+const HISTORICAL_ARTWORK=Object.freeze({artworkId:'teyza-listing-offer-master.png',artworkSha256:'cad7aa79373e2c176bc4a48401bbdd226599f7b3c6df2ba03f0bf985c8eab753'});
 function validOffer(p){
- return !!p&&Object.keys(OFFER).every(k=>p[k]===OFFER[k])&&typeof p.termsVersion==='string'&&/^[A-Za-z0-9._-]{1,80}$/.test(p.termsVersion)&&p.artworkId===MASTER_ARTWORK.artworkId&&p.artworkSha256===MASTER_ARTWORK.artworkSha256;
+ return !!p&&Object.keys(OFFER).every(k=>p[k]===OFFER[k])&&typeof p.termsVersion==='string'&&/^[A-Za-z0-9._-]{1,80}$/.test(p.termsVersion)&&[MASTER_ARTWORK,HISTORICAL_ARTWORK].some(a=>p.artworkId===a.artworkId&&p.artworkSha256===a.artworkSha256);
 }
 const SHORT=Object.freeze({android:'https://teyza.co.za/a.html',ios:'https://teyza.co.za/i.html'});
 function offerCaption({terms,code,businessName,consultantName,shortLinks=false}){
