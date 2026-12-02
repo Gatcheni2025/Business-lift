@@ -114,11 +114,33 @@ function recoveryCheckpoint(j,plan){
  must(typeof op==='string'&&/^projects\/[^/]+\/locations\/us-central1\/operations\/[^/]+$/.test(op)&&typeof done.revision==='string'&&/^teyzanbcprospectwork-[a-z0-9-]+$/.test(done.revision)&&done.sourceSha256===ZIP_HASH&&typeof done.source?.bucket==='string'&&typeof done.source?.object==='string'&&/^\d+$/.test(String(done.source?.generation))&&typeof done.trigger==='string'&&done.trigger.length>0,'Recovery checkpoint lacks verified operation, source or revision evidence.');
  return {name:FIRST,operation:op,revision:done.revision,source:normalizeSource(done.source),trigger:done.trigger};
 }
+function workerSnapshot(f){
+ return {config:stableFunction(f),source:sourceIdentity(f,f.buildConfig.entryPoint),revision:f.serviceConfig?.revision,state:f.state};
+}
+function normalizedSnapshot(snapshot){
+ const copy=structuredClone(snapshot),e=copy.config.eventTrigger;
+ // Eventarc filter criteria are a conjunction; their order cannot change the
+ // matched event set. Preserve every attribute, operator, value and extra field.
+ // Do not normalize arbitrary arrays or ignore any configuration values.
+ if(Array.isArray(e?.eventFilters))e.eventFilters.sort((a,b)=>canonical(a).localeCompare(canonical(b)));
+ return copy;
+}
 function stableWorkerFingerprint(f){
- // Cloud Functions reports mutable output-only operation/state messages. Check
- // security-relevant configuration, immutable archive and deployed revision
- // rather than requiring byte-identical transient metadata.
- return hash(Buffer.from(canonical({config:stableFunction(f),source:sourceIdentity(f,f.buildConfig.entryPoint),revision:f.serviceConfig?.revision,state:f.state})));
+ return hash(Buffer.from(canonical(normalizedSnapshot(workerSnapshot(f)))));
+}
+function changedFieldPaths(a,b,prefix=''){
+ if(same(a,b))return [];
+ if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)||Array.isArray(b))return [prefix||'root'];
+ // Never emit configuration values or user-defined environment variable names.
+ if(/(?:^|\.)(environmentVariables|labels|secretEnvironmentVariables|secretVolumes)$/.test(prefix))return [prefix];
+ return [...new Set([...Object.keys(a),...Object.keys(b)])].sort().flatMap(k=>{
+  const field=/^[A-Za-z][A-Za-z0-9_]{0,80}$/.test(k)?k:'[redacted-key]';
+  return changedFieldPaths(a[k],b[k],prefix?prefix+'.'+field:field);
+ });
+}
+function compareWorkerSnapshots(before,after){
+ const rawChanges=changedFieldPaths(before,after),changes=changedFieldPaths(normalizedSnapshot(before),normalizedSnapshot(after));
+ return {pass:changes.length===0,rawChanges,changes,orderOnly:rawChanges.length>0&&changes.length===0};
 }
 function inventoryDiff(original,current,created){
  const old=new Map(original.map(x=>[x.name,x])),now=new Map(current.map(x=>[x.name,x])),expected=new Set(created.map(fnPath));
@@ -176,7 +198,16 @@ async function main(){
    const f=await get(fn,fnPath(n)),s=plan.existingFunctionSnapshots[n];must(hash(Buffer.from(canonical(f)))===s.functionConfigSha256&&same(sourceIdentity(f,n),s.source),'Existing function metadata changed: '+n);
    const cr=await get(run,servicePath(n));const traffic=(cr.trafficStatuses||[]).filter(x=>Number(x.percent)>0);must(traffic.length===1&&Number(traffic[0].percent)===100&&traffic[0].revision?.split('/').at(-1)===s.revision,'Existing function traffic changed: '+n);
   }
-  for(const [n,expected] of verified){const f=await get(fn,fnPath(n));must(stableWorkerFingerprint(f)===expected.fingerprint,'Verified new worker configuration changed: '+n);const cr=await get(run,servicePath(n)),traffic=(cr.trafficStatuses||[]).filter(x=>Number(x.percent)>0);must(traffic.length===1&&Number(traffic[0].percent)===100&&traffic[0].revision?.split('/').at(-1)===expected.revision,'Verified new worker traffic changed: '+n);}
+  for(const [n,expected] of verified){
+   const f=await get(fn,fnPath(n)),comparison=compareWorkerSnapshots(expected.snapshot,workerSnapshot(f));
+   if(comparison.rawChanges.length)console.log(JSON.stringify({worker:n,metadataComparison:comparison,valuesRedacted:true}));
+   must(comparison.pass,'Verified new worker configuration changed: '+n);
+   verifySpec(f,expected.spec);
+   const cr=await get(run,servicePath(n)),traffic=(cr.trafficStatuses||[]).filter(x=>Number(x.percent)>0);
+   must(traffic.length===1&&Number(traffic[0].percent)===100&&traffic[0].revision?.split('/').at(-1)===expected.revision,'Verified new worker traffic changed: '+n);
+   const policy=await get(run,servicePath(n)+':getIamPolicy',{'options.requestedPolicyVersion':3});
+   must(cr.invokerIamDisabled!==true&&!(policy.bindings||[]).some(b=>(b.members||[]).some(m=>m==='allUsers'||m==='allAuthenticatedUsers')),'Verified worker unexpectedly permits public invocation: '+n);
+  }
  }
  await baseline();
  const hostFiles=await allFiles(cli,HOST),hostConfig=(await cli.hosting('GET','/'+HOST)).config??{};
@@ -211,7 +242,7 @@ async function main(){
   const invokeState=await iam({principal:SA,permission:'run.routes.invoke',fullResourceName:'//run.googleapis.com/'+servicePath(n)});
   console.log(JSON.stringify({firstWorker:n,sourceVerified:true,triggerVerified:true,revision:checkpoint.revision,invocationPolicyState:invokeState}));
   must(invokeState==='CAN_ACCESS','First worker invocation policy requires targeted review before more workers are created.');
-  verified.set(n,{fingerprint:stableWorkerFingerprint(actual),revision:checkpoint.revision});
+  verified.set(n,{snapshot:workerSnapshot(actual),spec,revision:checkpoint.revision});
  }
  await baseline();
  const summary={project:PROJECT,applicationCommit:APP,workerArchiveSha256:ZIP_HASH,targets:NEW_NAMES,alreadyVerified:created.slice(),remainingTargets:NEW_NAMES.filter(n=>!created.includes(n)),referenceIamPolicyChecks:checks,operatorPermissionsVerified:true,allControlsClosed:true,existingFunctionsPreserved:true,hostingAndRulesPreserved:true,mode,productionWrites:0,messagesSent:0};
@@ -250,7 +281,7 @@ async function main(){
    const source=sourceIdentity(actual,n);must(await archiveHash(source)===ZIP_HASH,'New worker source hash differs: '+n);
    const runtime=await get(run,servicePath(n));const traffic=(runtime.trafficStatuses||[]).filter(t=>Number(t.percent)>0);
    must(traffic.length===1&&Number(traffic[0].percent)===100&&traffic[0].revision,'New worker traffic not verified.');
-   created.push(n);verified.set(n,{fingerprint:stableWorkerFingerprint(actual),revision:traffic[0].revision.split('/').at(-1)});
+   created.push(n);verified.set(n,{snapshot:workerSnapshot(actual),spec,revision:traffic[0].revision.split('/').at(-1)});
    await mark(n,'CREATED_AND_SOURCE_VERIFIED',{revision:traffic[0].revision.split('/').at(-1),source,sourceSha256:ZIP_HASH,trigger:actual.eventTrigger?.trigger||null});
    await baseline();
   }
@@ -273,4 +304,4 @@ if(require.main===module)main().catch(e=>{
  console.error('NBC worker release stopped: '+JSON.stringify(safeFailure(e)));
  console.error('Do not rerun after a partial creation, grant roles, or roll back blindly. Review the journal and live state.');process.exitCode=1;
 });
-module.exports={NEW_NAMES,SA,assertPlan,compareInventory,exactEvent,buildSpec,verifySpec,firestorePolicyTuple,schedulerSpec,verifyJob,sameClosedControls,recoveryCheckpoint,stableWorkerFingerprint,inventoryDiff,safeFailure};
+module.exports={NEW_NAMES,SA,assertPlan,compareInventory,exactEvent,buildSpec,verifySpec,firestorePolicyTuple,schedulerSpec,verifyJob,sameClosedControls,recoveryCheckpoint,stableWorkerFingerprint,inventoryDiff,safeFailure,workerSnapshot,compareWorkerSnapshots,changedFieldPaths};

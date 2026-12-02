@@ -44,3 +44,23 @@ test('Recovery fingerprint ignores output-only state messages but detects actual
  assert.equal(W.safeFailure(new Error('Verified new worker changed: test')).message,'Verified new worker changed: test');
  assert.equal(W.safeFailure(new Error('https://example.com/private')).message,'API or local verification failed');
 });
+
+test('Equivalent Eventarc filter permutations are accepted; changed filter semantics are not',()=>{
+ const n=W.NEW_NAMES[0],s=W.buildSpec(n,storage,refs),a={...s,state:'ACTIVE',serviceConfig:{...s.serviceConfig,service:parent+'/services/'+n.toLowerCase(),revision:'teyzanbcprospectwork-00001-abc'},buildConfig:{...s.buildConfig,sourceProvenance:{resolvedStorageSource:{bucket:'synthetic',object:'source.zip',generation:'123'}}},eventTrigger:{...s.eventTrigger,trigger:'synthetic'}};
+ const reversed={...a,eventTrigger:{...a.eventTrigger,eventFilters:[...a.eventTrigger.eventFilters].reverse()}};
+ assert(W.verifySpec(reversed,s));
+ assert.equal(W.stableWorkerFingerprint(a),W.stableWorkerFingerprint(reversed));
+ const order=W.compareWorkerSnapshots(W.workerSnapshot(a),W.workerSnapshot(reversed));
+ assert.equal(order.pass,true);assert.equal(order.orderOnly,true);assert.deepEqual(order.rawChanges,['config.eventTrigger.eventFilters']);
+ for(const changedFilters of [a.eventTrigger.eventFilters.slice(1),[...a.eventTrigger.eventFilters,a.eventTrigger.eventFilters[0]],a.eventTrigger.eventFilters.map((f,i)=>i===0?{...f,value:'other'}:f),a.eventTrigger.eventFilters.map((f,i)=>i===0?{...f,operator:'match-path-pattern'}:f)]){
+  const changed={...a,eventTrigger:{...a.eventTrigger,eventFilters:changedFilters}};
+  assert.equal(W.compareWorkerSnapshots(W.workerSnapshot(a),W.workerSnapshot(changed)).pass,false);
+  assert.throws(()=>W.verifySpec(changed,s));
+ }
+ const changedSecret={...a,serviceConfig:{...a.serviceConfig,environmentVariables:{SECRET_KEY:'synthetic-private-value'}}};
+ const diagnostic=W.compareWorkerSnapshots(W.workerSnapshot(a),W.workerSnapshot(changedSecret));
+ assert.equal(diagnostic.pass,false);assert.deepEqual(diagnostic.changes,['config.service.environmentVariables']);assert(!JSON.stringify(diagnostic).includes('SECRET_KEY'));assert(!JSON.stringify(diagnostic).includes('synthetic-private-value'));
+ const changedConfig={...a,serviceConfig:{...a.serviceConfig,timeoutSeconds:61}};
+ assert.deepEqual(W.compareWorkerSnapshots(W.workerSnapshot(a),W.workerSnapshot(changedConfig)).changes,['config.service.timeoutSeconds']);
+ assert.equal(W.compareWorkerSnapshots(W.workerSnapshot(a),W.workerSnapshot({...a,serviceConfig:{...a.serviceConfig,revision:'different'}})).pass,false);
+});
