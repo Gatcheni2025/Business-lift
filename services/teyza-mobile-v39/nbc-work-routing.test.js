@@ -130,3 +130,19 @@ test('Bounded routing never assigns outside reviewed pilot, including legacy con
  f.users.get('b1').customClaims={teyzaNbcOnboarding:true};const start=f.db.writes;assert.equal((await f.work.reconcile('prospect','p2')).held,true);assert.equal((await f.work.reconcile('prospect','p3')).held,true);assert.equal(f.db.writes,start);assert.equal((await f.work.reconcile('prospect','p1')).assignedTo,'b1');assert.equal(f.item('prospect','p2'),undefined);assert.equal(f.item('prospect','p3'),undefined);
  f.db.rows.set('teyzaNbcControl/workRouting',{enabled:true,enabledAt:now-100000});assert.equal((await f.work.reconcile('prospect','p1')).disabled,true);
 });
+
+test('Production team routes reviewed businesses across provinces without allowing unapproved or legacy staff',async()=>{
+ const P=require('./nbc-pilot-access');
+ const f=fixture({'teyzaNbcControl/scope':{enforce:true,operationalTeam:{enabled:true,geographyPolicy:P.TEAM_POLICY,consultantUids:['a1','b1']}},'teyzaNbcControl/workRouting':{enabled:true,enabledAt:now-100000,geographyPolicy:P.TEAM_POLICY}});
+ f.db.rows.set('teyzaNbcConsultants/a1',{...province('a1','Gauteng'),provinces:['Gauteng','Eastern Cape']});
+ for(const id of ['a1','b1']){f.users.get(id).customClaims={teyzaNbcOnboarding:true};f.db.rows.set(P.PROVISION+'/'+id,{ownerUid:id,registrationOnly:true,requiresNbcAllocation:true,requestedRole:'acquisition_admin',invitationStatus:'sent'});}
+ for(const [id,prov] of [['p1','Gauteng'],['p2','KwaZulu-Natal'],['p3','Eastern Cape'],['p4','Gauteng']]){const p={...prospect(id,prov),address:'Synthetic street'};if(id!=='p4')p.geographyPilotReview=P.reviewLocation(p,prov,'admin1','Independent source',now);f.db.rows.set('teyzaBusinessProspects/'+id,p);}
+ assert.equal((await f.work.reconcile('prospect','p1')).assignedTo,'a1');
+ assert.equal((await f.work.reconcile('prospect','p2')).assignedTo,'b1');
+ assert.equal((await f.work.reconcile('prospect','p3')).assignedTo,'a1');
+ assert.equal((await f.work.reconcile('prospect','p4')).held,true);
+ const actor=P.adapt({uid:'a1',teyzaNbcOnboarding:true},true);const mine=await f.work.execute(actor,'ops_acquisition_nbc_work');assert.deepEqual(mine.items.map(x=>x.province).sort(),['Eastern Cape','Gauteng']);
+ const ctrl=f.db.rows.get(P.CONTROL);f.db.rows.set(P.CONTROL,{...ctrl,operationalTeam:{...ctrl.operationalTeam,consultantUids:['b1']}});
+ await reject(f.work.execute(actor,'ops_acquisition_nbc_work'),403);
+ f.db.rows.set('teyzaNbcControl/workRouting',{enabled:true,geographyPolicy:P.REVIEW_POLICY,enabledAt:now});assert.equal((await f.work.reconcile('prospect','p2')).disabled,true);
+});
