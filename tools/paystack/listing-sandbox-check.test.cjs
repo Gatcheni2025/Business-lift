@@ -1,9 +1,9 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const {gateway,run}=require('./listing-sandbox-check.cjs');
-function fixture({refundStatus='processed',refundMismatch=false,stopAt=null,uncertainCharge=false}={}){
+function fixture({refundStatus='processed',refundMismatch=false,stopAt=null,uncertainCharge=false,checkoutStatus='success',settleOnRecheck=false}={}){
  const calls=[],prompts=[],logs=[],transactions=new Map();
- let ms=Date.parse('2026-12-03T10:00:00Z'),refund;
+ let ms=Date.parse('2026-12-03T10:00:00Z'),refund,verificationReads=0;
  const clock=()=>{ms+=1000;return ms;};
  const response=data=>({ok:true,json:async()=>({status:true,data})});
  function paid(q,id){return {id,reference:q.reference,status:'success',domain:'test',amount:q.amount,currency:'ZAR',channel:'card',paid_at:new Date(clock()).toISOString(),
@@ -18,7 +18,14 @@ function fixture({refundStatus='processed',refundMismatch=false,stopAt=null,unce
    assert.equal(q.amount,1000);assert.equal(q.plan,undefined);
    transactions.set(q.reference,paid(q,111));return response({reference:q.reference,authorization_url:'https://checkout.paystack.com/test-checkout'});
   }
-  if(u.pathname.startsWith('/transaction/verify/'))return response(transactions.get(decodeURIComponent(u.pathname.split('/').at(-1))));
+  if(u.pathname.startsWith('/transaction/verify/')){
+   const tx=transactions.get(decodeURIComponent(u.pathname.split('/').at(-1)));
+   if(tx.amount===1000&&checkoutStatus!=='success'){
+    verificationReads++;
+    if(!settleOnRecheck||verificationReads===1)return response({...tx,status:checkoutStatus,authorization:null});
+   }
+   return response(tx);
+  }
   if(u.pathname==='/refund'&&opts.method==='POST'){
    assert.equal(q.amount,1000);const tx=transactions.get(q.transaction);
    refund={reference:q.reference,transaction:refundMismatch?999:tx.id,domain:'test',amount:1000,currency:'ZAR',status:refundStatus};return response({id:333});
@@ -57,4 +64,18 @@ test('Pending or mismatched refund and refusal of approval never issue monthly c
 test('An uncertain charge stops without blindly repeating it',async()=>{
  const f=fixture({uncertainCharge:true});await assert.rejects(run(f.options),/uncertain/);
  assert.equal(f.calls.filter(c=>c.path==='/transaction/charge_authorization').length,1);
+});
+
+test('Abandoned checkout stops without refund or debit and does not initialize a second payment',async()=>{
+ const f=fixture({checkoutStatus:'abandoned',stopAt:'CHECK'}),result=await run(f.options);
+ assert.equal(result.status,'checkout_incomplete');assert.equal(result.providerStatus,'abandoned');
+ assert.equal(f.calls.filter(c=>c.path==='/transaction/initialize').length,1);
+ assert(!f.calls.some(c=>c.path==='/refund'||c.path==='/transaction/charge_authorization'));
+});
+test('Recheck of the original pending transaction completes without new checkout',async()=>{
+ const f=fixture({checkoutStatus:'pending',settleOnRecheck:true}),result=await run(f.options);
+ assert.equal(result.status,'LISTING_PAYSTACK_TEST_VERIFIED');
+ assert.equal(f.calls.filter(c=>c.path==='/transaction/initialize').length,1);
+ assert.equal(f.calls.filter(c=>c.path==='/transaction/charge_authorization').length,1);
+ assert(f.prompts.includes('CHECK'));
 });
