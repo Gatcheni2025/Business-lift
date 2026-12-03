@@ -3,6 +3,7 @@
 // Firestore emulator transactions; synthetic review, never production data.
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto');
 const ROOT=path.resolve(__dirname,'../..'),SERVICE=path.join(ROOT,'services/teyza-mobile-v39');
+const serviceRequire=require('node:module').createRequire(path.join(SERVICE,'package.json'));
 const E=require(path.join(SERVICE,'enhanced-listing-paystack')),L=require(path.join(SERVICE,'listing-payment-policy')),C=require(path.join(SERVICE,'listing-credit'));
 const PROJECT='demo-teyza-listing-acceptance',HOST='127.0.0.1:8787';
 const DIR=path.join(os.homedir(),'Teyza-Listing-Durable-Acceptance-20261203'),J=path.join(DIR,'session.json'),LOCK=path.join(DIR,'session.lock');
@@ -54,8 +55,8 @@ async function main(){
   const first=mode==='--start-new-test';
   must(first?!fs.existsSync(J):fs.existsSync(J),first?'Existing session: do not create another test.':'No original local test journal.');
   const j=first?createSession():JSON.parse(fs.readFileSync(J,'utf8'));must(validSession(j),'Original isolated session journal invalid.');
-  const {initializeApp,deleteApp}=require(path.join(SERVICE,'node_modules/firebase-admin/app'));
-  const {getFirestore}=require(path.join(SERVICE,'node_modules/firebase-admin/firestore'));
+  const {initializeApp}=serviceRequire('firebase-admin/app');
+  const {getFirestore}=serviceRequire('firebase-admin/firestore');
   app=initializeApp({projectId:PROJECT},'teyza-listing-durable-test');
   db=getFirestore(app);db.settings({host:HOST,ssl:false});
   const doc=p=>db.doc(p),read=async p=>{const x=await doc(p).get();return x.exists?x.data():null;};
@@ -115,8 +116,13 @@ async function main(){
     if(r.status==='card_verified'&&!j.dispatches.monthly){
      await db.runTransaction(async tx=>{
       const [a,v,review,billing]=await Promise.all([account,verification,audit,record].map(p=>tx.get(doc(p))));
-      const t=Date.now(),b=billing.data();
-      must(a.data()?.approvalStatus==='pending'&&v.data()?.status==='pending_review'&&!review.exists&&b?.status==='card_verified'&&b.refundStatus==='processed'&&t>=b.refundProcessedAt,'Unexpected synthetic review state.');
+      const t=Date.now(),b=billing.data(),prior=review.data();
+      must(b?.status==='card_verified'&&b.refundStatus==='processed'&&!b.monthlyDispatchAt&&t>=b.refundProcessedAt,'Unexpected original monthly billing state.');
+      if(review.exists){
+       must(a.data()?.approvalStatus==='approved'&&v.data()?.status==='approved'&&v.data()?.reviewedBy===j.reviewer&&v.data()?.reviewedAt===prior?.reviewedAt&&prior?.sellerUid===j.uid&&prior?.submissionId===j.submission&&prior?.reviewedBy===j.reviewer&&prior?.syntheticTestOnly===true&&prior?.status==='approved'&&stamp(prior.reviewedAt)&&prior.reviewedAt>=b.refundProcessedAt,'Existing synthetic review differs.');
+       return;
+      }
+      must(a.data()?.approvalStatus==='pending'&&v.data()?.status==='pending_review','Unexpected synthetic review state.');
       tx.update(doc(account),{approvalStatus:'approved'});
       const vdata={ownerUid:j.uid,submissionId:j.submission,status:'approved',reviewedBy:j.reviewer,reviewedAt:t};
       tx.set(doc(verification),vdata);
@@ -139,7 +145,7 @@ async function main(){
   if(j.closed)console.log(JSON.stringify(j.acceptance,null,2));
   else console.log(JSON.stringify({status:'ISOLATED_TEST_IN_PROGRESS',billingStatus:r?.status||null,refundStatus:r?.refundStatus||null,reviewRequired:r?.reviewRequired===true,verificationLease:!!j.dispatches.verification,refundLease:!!j.dispatches.refund,monthlyLease:!!j.dispatches.monthly,productionWrites:0,livePayments:0},null,2));
  }finally{
-  try{if(db)await db.terminate();if(app){const {deleteApp}=require(path.join(SERVICE,'node_modules/firebase-admin/app'));await deleteApp(app);}}
+  try{if(db)await db.terminate();if(app){const {deleteApp}=serviceRequire('firebase-admin/app');await deleteApp(app);}}
   finally{if(lock!==undefined){fs.closeSync(lock);fs.unlinkSync(LOCK);}}
  }
 }
