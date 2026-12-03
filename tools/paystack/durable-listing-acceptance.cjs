@@ -15,12 +15,16 @@ function verifyEnvironment(env){
  for(const k of ['GCLOUD_PROJECT','GOOGLE_CLOUD_PROJECT','GCP_PROJECT'])must(!env[k]||env[k]===PROJECT,'Conflicting cloud project environment.');
  must(!env.FIREBASE_CONFIG&&!env.FIRESTORE_HOST,'Unexpected Firebase configuration override.');
 }
-function createSession(now=Date.now()){
+function validOperatorEmail(email){
+ return typeof email==='string'&&email.length<=254&&/^[^\s@]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(email)&&!/\.(test|invalid|localhost|example)$/i.test(email)&&!/@example\.(com|net|org)$/i.test(email);
+}
+function createSession(now=Date.now(),email=null){
+ if(email!==null)must(validOperatorEmail(email),'Use a real operator-controlled test email address.');
  const id=crypto.randomBytes(12).toString('hex'),uid='listing-durable-'+id;
- return {version:1,project:PROJECT,host:HOST,uid,email:uid+'@example.test',submission:'submission-'+id,reviewer:'synthetic-admin-'+id,createdAt:now,dispatches:{},closed:false};
+ return {version:email===null?1:2,project:PROJECT,host:HOST,uid,email:email===null?uid+'@example.test':email.toLowerCase(),submission:'submission-'+id,reviewer:'synthetic-admin-'+id,createdAt:now,dispatches:{},closed:false};
 }
 function validSession(j){
- return j?.version===1&&j.project===PROJECT&&j.host===HOST&&/^listing-durable-[a-f0-9]{24}$/.test(j.uid)&&j.email===j.uid+'@example.test'&&j.submission==='submission-'+j.uid.slice('listing-durable-'.length)&&j.reviewer==='synthetic-admin-'+j.uid.slice('listing-durable-'.length)&&stamp(j.createdAt)&&j.dispatches&&typeof j.closed==='boolean';
+ return (j?.version===1||j?.version===2)&&j.project===PROJECT&&j.host===HOST&&/^listing-durable-[a-f0-9]{24}$/.test(j.uid)&&(j.version===1?j.email===j.uid+'@example.test':validOperatorEmail(j.email)&&/^[a-f0-9]{64}$/.test(j.replacementOf||''))&&j.submission==='submission-'+j.uid.slice('listing-durable-'.length)&&j.reviewer==='synthetic-admin-'+j.uid.slice('listing-durable-'.length)&&stamp(j.createdAt)&&j.dispatches&&typeof j.closed==='boolean';
 }
 function writeJournal(j,first=false){
  const raw=JSON.stringify(j,null,2)+'\n';
@@ -48,7 +52,7 @@ function providerCategory(message){
  const m=typeof message==='string'?message:'';
  if(/transaction (reference )?(not found|could not be found)|no transaction could be found/i.test(m))return 'REFERENCE_NOT_FOUND';
  if(/invalid.*(api key|secret key)|unauthenticated|unauthorized|invalid key/i.test(m))return 'KEY_OR_AUTHENTICATION';
- if(/invalid email|email address.*invalid|email.*not allowed/i.test(m))return 'EMAIL_REJECTED';
+ if(/invalid email|email address.*invalid|email.*not allowed|email.*not valid/i.test(m))return 'EMAIL_REJECTED';
  if(/duplicate.*reference/i.test(m))return 'DUPLICATE_REFERENCE';
  if(/merchant.*(disabled|invalid)|invalid merchant/i.test(m))return 'MERCHANT_CONFIGURATION';
  if(/currency|amount|channel/i.test(m))return 'PAYMENT_CONFIGURATION';
@@ -76,37 +80,79 @@ async function inspectOriginal(j,r,send=fetch){
  out.providerCategory=out.providerIdentityMatches?'EXACT_TEST_TRANSACTION_FOUND':'PROVIDER_IDENTITY_NOT_CONFIRMED';
  return out;
 }
+function replacementEligible(j,r,result){
+ return j?.version===1&&!j.closed&&r?.uid===j.uid&&r.status==='verification_pending'&&r.environment==='test'&&!r.checkoutUrl&&!r.verifiedAt&&!r.verificationTransactionId&&!r.refundDispatchAt&&!r.monthlyDispatchAt&&!r.cancelledAt&&!!j.dispatches?.verification&&!j.dispatches.refund&&!j.dispatches.monthly&&result?.status==='ORIGINAL_TEST_VERIFICATION_READ_ONLY'&&result.localLeasePersisted===true&&result.localCheckoutUrlSaved===false&&[400,404].includes(result.providerHttpStatus)&&result.providerCategory==='REFERENCE_NOT_FOUND'&&result.providerLookupConfirmed===false&&result.providerPosts===0;
+}
+async function captureProviderResponse(response){
+ const result={httpStatus:Number.isInteger(response?.status)?response.status:null,category:'UNCLASSIFIED_PROVIDER_RESPONSE'};
+ let body;try{body=await response.clone().json();}catch{result.category='NON_JSON_RESPONSE';return result;}
+ if(response.ok&&body?.status===true&&body.data!=null)result.category='PROVIDER_ACCEPTED_RESPONSE';
+ else if(response.status===401||response.status===403)result.category='KEY_OR_AUTHENTICATION';
+ else if(response.status>=500)result.category='PROVIDER_SERVER_ERROR';
+ else result.category=providerCategory(body?.message);
+ return result;
+}
 async function main(){
  const mode=process.argv[2];
- must(process.argv.length===3&&['--start-new-test','--refresh-test','--approve-and-charge-test','--finish-test','--inspect-test'].includes(mode),'Choose the explicit isolated TEST phase.');
+ must(process.argv.length===3&&['--start-new-test','--refresh-test','--approve-and-charge-test','--finish-test','--inspect-test','--replace-uninitialised-test'].includes(mode),'Choose the explicit isolated TEST phase.');
  verifyEnvironment(process.env);
  fs.mkdirSync(DIR,{recursive:true});
  let lock,app,db;
  try{
   lock=fs.openSync(LOCK,'wx',0o600);
-  const first=mode==='--start-new-test';
-  must(first?!fs.existsSync(J):fs.existsSync(J),first?'Existing session: do not create another test.':'No original local test journal.');
-  const j=first?createSession():JSON.parse(fs.readFileSync(J,'utf8'));must(validSession(j),'Original isolated session journal invalid.');
+  const replacing=mode==='--replace-uninitialised-test',first=mode==='--start-new-test'||replacing;
+  must(mode==='--start-new-test'?!fs.existsSync(J):fs.existsSync(J),mode==='--start-new-test'?'Existing session: do not create another test.':'No original local test journal.');
+  let j=mode==='--start-new-test'?createSession():JSON.parse(fs.readFileSync(J,'utf8'));must(validSession(j),'Original isolated session journal invalid.');
   const {initializeApp}=serviceRequire('firebase-admin/app');
   const {getFirestore}=serviceRequire('firebase-admin/firestore');
   app=initializeApp({projectId:PROJECT},'teyza-listing-durable-test');
   db=getFirestore(app);db.settings({host:HOST,ssl:false});
   const doc=p=>db.doc(p),read=async p=>{const x=await doc(p).get();return x.exists?x.data():null;};
+  let retired=null;
+  if(replacing){
+   const originalRaw=fs.readFileSync(J);
+   const oldRecord=await read(E.ROOT+'/'+j.uid),oldMarker=await read('teyzaIsolatedTestSessions/'+j.uid),oldControl=await read(E.CONTROL);
+   const bill=await db.collection(E.ROOT).limit(2).get(),refs=await db.collection(E.REFS).limit(2).get();
+   must(oldMarker?.uid===j.uid&&oldMarker.project===PROJECT&&oldMarker.createdAt===j.createdAt&&oldMarker.synthetic===true&&oldControl?.syntheticTestOnly===true&&oldControl.environment==='test'&&oldControl.allowedUids?.length===1&&oldControl.allowedUids[0]===j.uid&&bill.size===1&&bill.docs[0].id===j.uid&&refs.size===1&&refs.docs[0].id===oldRecord?.reference&&refs.docs[0].data().uid===j.uid&&refs.docs[0].data().environment==='test'&&refs.docs[0].data().kind==='verification','Original isolated emulator checkpoint differs.');
+   const result=await inspectOriginal(j,oldRecord);must(replacementEligible(j,oldRecord,result),'Replacement refused: original provider state is not conclusively absent from verification lookup or the session is ineligible.');
+   must(validOperatorEmail(process.env.TEYZA_LISTING_TEST_EMAIL),'Supply an operator-controlled email for the fresh TEST customer.');
+   must(process.stdin.isTTY,'Interactive TEST dashboard confirmation required.');
+   console.log('Original TEST reference (for local dashboard search only): '+oldRecord.reference);
+   const rl=require('node:readline/promises').createInterface({input:process.stdin,output:process.stdout});
+   let answer;try{answer=await rl.question('In the same Paystack TEST integration, search this exact reference. If no transaction or checkout exists and no test card was submitted, type NO TEST TRANSACTION: ');}finally{rl.close();}
+   must(answer.trim()==='NO TEST TRANSACTION','Dashboard confirmation not supplied; no replacement created.');
+   const again=await inspectOriginal(j,await read(E.ROOT+'/'+j.uid));must(replacementEligible(j,await read(E.ROOT+'/'+j.uid),again),'Original reference changed after dashboard review.');
+   const archived=path.join(DIR,'uninitialised-'+sha(oldRecord.reference).slice(0,24)+'.json');
+   fs.writeFileSync(archived,originalRaw,{flag:'wx',mode:0o600,flush:true});
+   retired={uid:j.uid,record:oldRecord,marker:oldMarker,control:oldControl,reference:oldRecord.reference};
+   j=createSession(Date.now(),process.env.TEYZA_LISTING_TEST_EMAIL);
+   j.replacementOf=sha(oldRecord.reference);j.previousJournal=path.basename(archived);j.previousLookup=again;j.dashboardConfirmedAt=Date.now();
+   must(validSession(j),'Replacement session invalid.');
+   writeJournal(j);
+   console.log('ORIGINAL_UNINITIALISED_TEST_SESSION_ARCHIVED');
+  }
   const account='teyzaSellerAccounts/'+j.uid,setup='teyzaSellerOnboarding/'+j.uid,verification='teyzaMobileVerification/'+j.uid,audit='teyzaSellerReviewAudit/'+j.submission,record=E.ROOT+'/'+j.uid,marker='teyzaIsolatedTestSessions/'+j.uid;
   if(first){
    // Record the unique session before any provider request. Never replace it
    // even if the emulator or terminal crashes.
-   must(!(await read(E.CONTROL))&&(await db.collection(E.ROOT).limit(1).get()).empty&&(await db.collection(E.REFS).limit(1).get()).empty,'Dedicated fresh emulator namespace required.');
-   writeJournal(j,true);
+   if(!replacing){
+    must(!(await read(E.CONTROL))&&(await db.collection(E.ROOT).limit(1).get()).empty&&(await db.collection(E.REFS).limit(1).get()).empty,'Dedicated fresh emulator namespace required.');
+    writeJournal(j,true);
+   }
    const t=j.createdAt;
    await db.runTransaction(async tx=>{
     const snapshots=await Promise.all([marker,account,setup,verification,audit,record,E.CONTROL].map(p=>tx.get(doc(p))));
-    must(snapshots.every(x=>!x.exists),'Isolated namespace not empty.');
+    must(snapshots.slice(0,6).every(x=>!x.exists)&&snapshots[6].exists===replacing,'Isolated namespace not empty.');
+    if(replacing){
+     const [oldRecord,oldMarker,oldRef]=await Promise.all([E.ROOT+'/'+retired.uid,'teyzaIsolatedTestSessions/'+retired.uid,E.REFS+'/'+retired.reference].map(p=>tx.get(doc(p))));
+     must(JSON.stringify(oldRecord.data())===JSON.stringify(retired.record)&&JSON.stringify(oldMarker.data())===JSON.stringify(retired.marker)&&JSON.stringify(snapshots[6].data())===JSON.stringify(retired.control)&&oldRef.data()?.uid===retired.uid&&oldRef.data()?.environment==='test','Original TEST session changed before isolated transition.');
+    }
     tx.create(doc(marker),{uid:j.uid,project:PROJECT,createdAt:t,synthetic:true});
     tx.create(doc(account),{uid:j.uid,shopName:'Synthetic listing acceptance - not a real business',address:'Synthetic test address',category:'spaza',approvalStatus:'pending',createdAt:t});
     tx.create(doc(setup),{requiredVersion:2,completedAt:t,selfieSubmissionId:j.submission});
     tx.create(doc(verification),{ownerUid:j.uid,submissionId:j.submission,status:'pending_review'});
-    tx.create(doc(E.CONTROL),{enabled:true,workerEnabled:true,environment:'test',termsVersion:L.TERMS,catalogPublished:true,termsPublished:true,providerAccepted:true,storePolicyReviewed:true,enrollmentNotBefore:t,allowedUids:[j.uid],syntheticTestOnly:true});
+    const nextControl={enabled:true,workerEnabled:true,environment:'test',termsVersion:L.TERMS,catalogPublished:true,termsPublished:true,providerAccepted:true,storePolicyReviewed:true,enrollmentNotBefore:t,allowedUids:[j.uid],syntheticTestOnly:true};
+    if(replacing)tx.set(doc(E.CONTROL),nextControl);else tx.create(doc(E.CONTROL),nextControl);
    });
   }
   const m=await read(marker),control=await read(E.CONTROL);
@@ -132,7 +178,13 @@ async function main(){
     j.dispatches[kind]=proof;writeJournal(j);
     console.log('PERSISTED_TEST_LEASE_VERIFIED '+kind);
    }else throw Error('Unexpected provider method.');
-   return fetch(u.href,options);
+   let response;
+   try{response=await fetch(u.href,options);}catch(e){
+    console.log(JSON.stringify({providerMethod:method,category:['TimeoutError','AbortError'].includes(e?.name)?'PROVIDER_TIMEOUT':'PROVIDER_NETWORK_ERROR'}));
+    throw e;
+   }
+   if(method==='POST'||!response.ok)console.log(JSON.stringify({providerMethod:method,providerOperation:u.pathname==='/transaction/initialize'?'verification':u.pathname==='/refund'?'refund':u.pathname==='/transaction/charge_authorization'?'monthly':'verification_read',...await captureProviderResponse(response)}));
+   return response;
   };
   const make=clock=>E.createEnhancedListing({db,clock,getSecret:()=>process.env.TEYZA_LISTING_PAYSTACK_TEST_KEY,getProjectId:()=>PROJECT,getAuthUser:async uid=>uid===j.uid?{uid,email:j.email,emailVerified:true}:null,send,refresh:async()=>{throw Error('TEST must never project live paid entitlement');}});
   const engine=make(Date.now),owner={uid:j.uid};
@@ -184,5 +236,5 @@ async function main(){
   finally{if(lock!==undefined){fs.closeSync(lock);fs.unlinkSync(LOCK);}}
  }
 }
-module.exports={verifyEnvironment,createSession,validSession,proofForPost,providerCategory,inspectOriginal};
+module.exports={verifyEnvironment,createSession,validSession,proofForPost,providerCategory,inspectOriginal,validOperatorEmail,replacementEligible,captureProviderResponse};
 if(require.main===module)main().catch(e=>{console.error('Isolated test stopped. Preserve session and emulator. Do not repeat any provider POST. Error category: '+(typeof e?.code==='string'&&/^[A-Z_0-9-]{1,60}$/.test(e.code)?e.code:e?.status?'ENGINE_'+e.status:'CHECK_FAILED'));process.exitCode=1;});
