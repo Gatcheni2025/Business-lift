@@ -6,12 +6,16 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
 const {execFileSync}=require('node:child_process');
 const {connect,PROJECT,errorInfo}=require('./firebase-client.cjs');
 const {sourceIdentity,sourcePath,archiveFiles}=require('./nbc-team-deployment-preview.cjs');
+const {parseArchiveEntries,verifyArchive}=require('./nbc-registration-provenance.cjs');
 const {stableFunction,stableRun,stableHealth,currentRevision,ruleBytes}=require('./nbc-registration-deploy.cjs');
 const {policySnapshot}=require('./nbc-team-final-admin-deploy.cjs');
 const {decode}=require('./nbc-production-readiness.cjs');
 const {versionName}=require('./hosting-patch.cjs');
 const ROOT=path.resolve(__dirname,'../..'),SOURCE='services/teyza-mobile-v39/';
 const REVIEWED='9be838e9e54140ffc604f5a27dc6faa1056b4dcf';
+// PR #261 identifies PR #260's validated connected-business directory as its deployed baseline.
+// This is a content comparison, never an approval of an observed archive checksum.
+const DIRECTORY_PREDECESSOR='d4585fbe8466b7e036f70caf5c4a072571a2074f';
 const KNOWN_PRIOR=new Set(['6d347ceca39021c05b01eae7a9e894cda8e3c29a405897f0e518314becc06eaa','d100ffd2bc516f8780e05957017fa289b7b7647fa5b152aee3ec742b960b4ebd']);
 const RULE_HASH='e24e0e7761e0ee9a0786d3109e6d5e1bff7cffe47e667bb474e00eb49213cf63';
 const PARENT='projects/'+PROJECT+'/locations/us-central1',FN=PARENT+'/functions/teyzaMobile',RUN=PARENT+'/services/teyzamobile',RULE='projects/'+PROJECT+'/releases/cloud.firestore',DB='projects/'+PROJECT+'/databases/(default)/documents/';
@@ -27,7 +31,7 @@ function sourcePatch(storage){
  return {name:FN,buildConfig:{source:{storageSource:storage}}};
 }
 function campaignClosed(control){return control?.listingOffer?.enabled!==true&&control?.listingOffer?.directInvitationsEnabled!==true;}
-function allowedBaseline(sha){return KNOWN_PRIOR.has(sha);}
+function allowedBaseline(sha,audit=null){return KNOWN_PRIOR.has(sha)||audit?.commit===DIRECTORY_PREDECESSOR&&audit?.archiveSha256===sha&&audit?.pass===true&&audit?.archiveFiles>0&&audit?.matched===audit?.archiveFiles&&audit?.unexpectedFileCount===0&&audit?.missingRequired?.length===0&&audit?.differentTracked?.length===0;}
 function checkCheckout(){
  const head=git('rev-parse','HEAD').toString().trim();
  must(!git('status','--porcelain','--untracked-files=no').toString().trim(),'Tracked checkout differs.');
@@ -35,16 +39,28 @@ function checkCheckout(){
  must(delta.every(n=>['tools/admin-release/deploy-listing-backend-only.cjs','tools/admin-release/deploy-listing-backend-only.test.cjs'].includes(n)),'Source differs from CI-validated commit.');
  return head;
 }
-function files(){
+function trackedFiles(commit){
+ must([REVIEWED,DIRECTORY_PREDECESSOR].includes(commit),'Unexpected source comparison commit.');
  const out=new Map();
- for(const row of git('ls-tree','-r','-z',REVIEWED,'--',SOURCE).toString().split('\0').filter(Boolean)){
+ for(const row of git('ls-tree','-r','-z',commit,'--',SOURCE).toString().split('\0').filter(Boolean)){
   const m=/^100644 blob ([0-9a-f]{40})\t(.+)$/.exec(row);
   must(m&&m[2].startsWith(SOURCE),'Unexpected source entry.');
   const n=m[2].slice(SOURCE.length);must(sourcePath(n)&&!out.has(n),'Unsafe source path.');
   out.set(n,git('cat-file','blob',m[1]));
  }
- must(['index.js','index.admin-only.js','package.json','package-lock.json','listing-credit.js','nbc-registration-invite.js'].every(n=>out.has(n)),'Incomplete listing source.');
- return archiveFiles(out,'mobile');
+ must(['index.js','index.admin-only.js','package.json','package-lock.json','nbc-registration-invite.js',...(commit===REVIEWED?['listing-credit.js']:[])].every(n=>out.has(n)),'Incomplete reviewed source.');
+ return out;
+}
+function files(){return archiveFiles(trackedFiles(REVIEWED),'mobile');}
+function auditDirectoryArchive(archive,expected,read){
+ const entries=parseArchiveEntries(archive),result=verifyArchive(entries,new Set(expected.keys()),n=>expected.get(n),read);
+ return {...result,commit:DIRECTORY_PREDECESSOR};
+}
+function auditDirectory(bytes,target){
+ const expected=trackedFiles(DIRECTORY_PREDECESSOR);
+ fs.writeFileSync(target,bytes,{flag:'wx',mode:0o600});
+ const tar=(...args)=>execFileSync('tar',args,{maxBuffer:MAX,stdio:['ignore','pipe','pipe']});
+ return {...auditDirectoryArchive(tar('-tf',target).toString('utf8'),expected,n=>tar('-xOf',target,n)),archiveSha256:hash(bytes)};
 }
 async function pack(target){
  const entries=files(),arc=require('archiver')('zip',{zlib:{level:9}}),out=fs.createWriteStream(target,{flags:'wx',mode:0o600});
@@ -87,14 +103,14 @@ async function main(){
    rows.push(...r.functions.filter(f=>f.name!==FN).map(f=>[f.name,f.updateTime,f.state]));pageToken=r.nextPageToken;
   }while(pageToken);must(rows.length>0,'Unrelated function inventory empty.');return rows.sort((a,b)=>a[0].localeCompare(b[0]));
  }
- async function archiveHash(s){
+ async function readArchive(s){
   const u=new globalThis.URL('https://storage.googleapis.com/storage/v1/b/'+encodeURIComponent(s.bucket)+'/o/'+encodeURIComponent(s.object));
   u.search=new URLSearchParams({alt:'media',generation:s.generation});
   const res=await fetch(u,{headers:{Authorization:'Bearer '+await getAccessToken()},redirect:'error',signal:AbortSignal.timeout(120000)});
   must(res.ok&&res.body,'Immutable source archive unavailable.');
-  let count=0;const sha=crypto.createHash('sha256');
-  for await(const b of res.body){count+=b.length;must(count<=MAX,'Source archive exceeds audit limit.');sha.update(b);}
-  must(count>0,'Empty deployed archive.');return sha.digest('hex');
+  let count=0;const chunks=[];
+  for await(const b of res.body){count+=b.length;must(count<=MAX,'Source archive exceeds audit limit.');chunks.push(Buffer.from(b));}
+  must(count>0,'Empty deployed archive.');return Buffer.concat(chunks);
  }
  async function health(){
   const res=await fetch(URL,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(30000)});must(res.ok,'Backend health failed.');
@@ -121,11 +137,13 @@ async function main(){
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'teyza-listing-'));
  try{
   const pkg=await pack(path.join(tmp,'mobile.zip'));await assets();
-  const before=await snapshot(),oldSha=await archiveHash(before.source);
+  const before=await snapshot(),oldBytes=await readArchive(before.source),oldSha=hash(oldBytes);
   const alreadyCurrent=oldSha===pkg.sha256;
-  const result={project:PROJECT,reviewedCommit:REVIEWED,toolCommit:head,before,priorArchiveSha256:oldSha,knownPriorSource:allowedBaseline(oldSha),candidateArchiveSha256:pkg.sha256,candidateFiles:pkg.files,alreadyCurrent,productionWrites:0,messagesSent:0,campaignActivated:false};
+  // The immutable archive from this actual live generation must independently match the reviewed predecessor.
+  const priorSourceAudit=!alreadyCurrent&&!allowedBaseline(oldSha)?auditDirectory(oldBytes,path.join(tmp,'live-directory.zip')):null;
+  const result={project:PROJECT,reviewedCommit:REVIEWED,toolCommit:head,before,priorArchiveSha256:oldSha,knownPriorSource:allowedBaseline(oldSha,priorSourceAudit),priorSourceAudit,candidateArchiveSha256:pkg.sha256,candidateFiles:pkg.files,alreadyCurrent,productionWrites:0,messagesSent:0,campaignActivated:false};
   console.log(JSON.stringify(result,null,2));
-  must(alreadyCurrent||allowedBaseline(oldSha),'Current backend archive is not a known approved predecessor. Do not overwrite it; review the reported hash.');
+  must(alreadyCurrent||allowedBaseline(oldSha,priorSourceAudit),'Live source does not match an approved predecessor. Review missing, different or unexpected archive files; no deployment.');
   if(alreadyCurrent){console.log('BACKEND ALREADY VERIFIED. No production writes.');return;}
   if(mode==='--check'){
    const folder=path.join(ROOT,'listing-backend-preflight.json');fs.writeFileSync(folder,JSON.stringify(result,null,2),{mode:0o600,flag:'wx'});
@@ -147,7 +165,7 @@ async function main(){
   record.operation=op.name;save();
   const started=Date.now();while(!op.done){must(Date.now()-started<25*60*1000,'Update pending; inspect recorded operation before retrying.');await delay(5000);op=await get(fn,record.operation);}
   must(!op.error,'Source update failed.');
-  const after=await snapshot(),deployedSha=await archiveHash(after.source);
+  const after=await snapshot(),deployedSha=hash(await readArchive(after.source));
   record.after=after;record.deployedArchiveSha256=deployedSha;record.status='POST_DEPLOY_CHECKS_PENDING';save();
   must(after.revision!==before.revision&&after.source.generation!==before.source.generation&&deployedSha===pkg.sha256,'New source archive/revision not verified.');
   const keep=({revision,source,updatedAt,...rest})=>rest;
@@ -156,5 +174,5 @@ async function main(){
   console.log(JSON.stringify({status:record.status,newRevision:after.revision,sourceSha256:deployedSha,hostingUnchanged:true,rulesUnchanged:true,otherFunctionsUnchanged:true,configurationUnchanged:true,campaignActivated:false,messagesSent:0,journal},null,2));
  }finally{fs.rmSync(tmp,{recursive:true,force:true});}
 }
-module.exports={sourcePatch,campaignClosed,allowedBaseline};
+module.exports={sourcePatch,campaignClosed,allowedBaseline,auditDirectoryArchive,DIRECTORY_PREDECESSOR};
 if(require.main===module)main().catch(e=>{console.error('Backend-only release stopped: '+(errorInfo(e).http?'HTTP '+errorInfo(e).http:e.message));process.exitCode=1;});
