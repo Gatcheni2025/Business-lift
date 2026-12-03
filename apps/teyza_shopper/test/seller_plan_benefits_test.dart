@@ -35,6 +35,7 @@ void main(){
    await tester.pumpWidget(MaterialApp(home:SellerPlanPage(session:owner,api:api)));
    await tester.pumpAndSettle();
    expect(find.text('Benefits for your shop'),findsOneWidget);
+   await tester.scrollUntilVisible(find.text('Standard membership rate: R99 per month'),150);
    expect(find.text('Standard membership rate: R99 per month'),findsOneWidget);
    await tester.scrollUntilVisible(find.byKey(const ValueKey('seller-plan-next')),150);
    await tester.tap(find.byKey(const ValueKey('seller-plan-next')));await tester.pumpAndSettle();

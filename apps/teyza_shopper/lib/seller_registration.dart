@@ -60,7 +60,7 @@ class _RegistrationState extends State<SellerRegistrationPage> with WidgetsBindi
   Future<void> restoreDraft() async {
     try {
       final owner=uid;
-      final draft=owner==null?null:await draftStore.read(owner);
+      final draft=owner==null?null:await draftStore.read(owner).timeout(const Duration(seconds:8));
       if(!mounted||owner!=widget.session.userId)return;
       if(draft!=null&&!draft.isEmpty){
         name.text=draft.name;phone.text=draft.phone;unit.text=draft.unit;

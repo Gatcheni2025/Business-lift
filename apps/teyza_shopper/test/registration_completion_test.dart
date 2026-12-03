@@ -192,7 +192,7 @@ void main(){
 
   testWidgets('Verification reopens at the first missing check and refresh does not move the user',(tester) async {
     final session=fixtures.Session(),api=ProgressApi(fixtures.Session());
-    api.progress={...fullProgress,'phoneVerified':false,'shopFront':null,'locationSaved':false};
+    api.progress={...fullProgress,'phoneVerified':false,'locationSaved':false};
     await tester.pumpWidget(MaterialApp(home:SellerOnboardingPage(session:session,shop:shop,api:api)));
     await tester.pumpAndSettle();
     final title=find.byKey(const ValueKey('teyza-onboarding-step-title'));
@@ -205,7 +205,7 @@ void main(){
     await tester.pumpWidget(MaterialApp(home:SellerOnboardingPage(session:session,shop:shop,api:api)));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(title,180,scrollable:find.byType(Scrollable).first);
-    expect(tester.widget<Text>(title).data,'Shop photo');
+    expect(tester.widget<Text>(title).data,'Shop location');
     expect(api.calls.where((call)=>call.action=='seller_onboarding_complete'),isEmpty);
     await tester.pumpWidget(const SizedBox.shrink());session.dispose();api.session.dispose();
   });

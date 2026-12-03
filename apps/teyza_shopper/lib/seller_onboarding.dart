@@ -81,7 +81,7 @@ class _OnboardingState extends State<SellerOnboardingPage> {
     if(changed)return;setState(()=>loading=true);
     try{final data=await api.call('seller_onboarding');
       if(mounted&&uid==widget.session.userId)setState((){progress=data;legalType=data['legalType']?.toString()??legalType;error=null;
-        if(!initialStepSelected){setupStep=submittedAlready?5:nextIncomplete;initialStepSelected=true;}
+        if(!initialStepSelected){setupStep=applicationStatus=='approved'&&!completedSteps[4]?4:submittedAlready?5:nextIncomplete;initialStepSelected=true;}
       });
     }catch(e){if(mounted&&uid==widget.session.userId)setState(()=>error=mobileError(e));}
     finally{if(mounted)setState(()=>loading=false);}
@@ -194,13 +194,14 @@ class _OnboardingState extends State<SellerOnboardingPage> {
       key:const ValueKey('teyza-onboarding-back'),
       onPressed:busy||loading?null:()=>showStep(setupStep-1),
       icon:const Icon(Icons.arrow_back),label:const Text('Back'));
+    final returnToBusiness=submittedAlready&&(setupStep==5||(applicationStatus=='approved'&&setupStep==4));
     final next=FilledButton.icon(
       key:const ValueKey('teyza-onboarding-next'),
-      onPressed:busy||loading||(!currentDone&&!(setupStep==5&&submittedAlready))?null:
-        setupStep==5?(submittedAlready?()=>Navigator.pop(context,true):readyToSubmit?complete:null):
-        ()=>showStep(setupStep+1),
-      icon:Icon(setupStep==5?Icons.verified_user_outlined:Icons.arrow_forward),
-      label:Text(busy?'Please wait…':setupStep==5?(submittedAlready?'Back to business':'Submit for review'):'Next',textAlign:TextAlign.center));
+      onPressed:busy||loading||(!currentDone&&!returnToBusiness)?null:
+        returnToBusiness?()=>Navigator.pop(context,true):
+        setupStep==5?(readyToSubmit?complete:null):()=>showStep(setupStep+1),
+      icon:Icon(setupStep==5||returnToBusiness?Icons.verified_user_outlined:Icons.arrow_forward),
+      label:Text(busy?'Please wait…':returnToBusiness?'Back to business':setupStep==5?'Submit for review':'Next',textAlign:TextAlign.center));
     if(constraints.maxWidth<360||MediaQuery.textScalerOf(context).scale(14)>17){
       return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         next,if(setupStep>0)...[const SizedBox(height:8),back]]);
