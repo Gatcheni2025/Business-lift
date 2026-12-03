@@ -1040,6 +1040,11 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
           projected.products=[];projected.productHighlights=[];
           projected.catalogueEnabled=false;projected.sellingEnabled=false;
         }
+        // Recompute enhanced access from the current verified owner record;
+        // a stale shop projection or changed identity cannot retain paid access.
+        const credit=ListingCredit.state(uid,a,clock()),enhanced=credit?.active?credit:EnhancedListing.paidState(uid,a,clock());
+        delete projected.enhancedListingUntil;delete projected.businessListingIntroduction;
+        if(enhanced?.active){projected.enhancedListingUntil=enhanced.endsAt;projected.businessListingIntroduction=String(a.businessListingIntroduction||'').slice(0,300);}
         const publicItem=P.publicRow(uid,projected,clock());
         if(a.category==='wholesale'&&!wholesaleOnly){publicItem.products=[];publicItem.productHighlights=[];}
         return publicItem;
