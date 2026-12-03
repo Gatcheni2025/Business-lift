@@ -5,12 +5,15 @@
 const crypto=require('node:crypto');
 const must=(ok,m)=>{if(!ok)throw Error(m);};
 const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
+// Windows checkout and deployed ZIP archives can use different newline
+// encodings. Normalize only the source being inspected, not other files.
+const lf=b=>b.toString('utf8').replace(/\r\n/g,'\n');
 function one(s,a,b){
  must(s.split(a).length===2,'Unreviewed publication source structure.');
  return s.replace(a,()=>b);
 }
 function pureReader(billing){
- const source=billing.toString('utf8'),start=source.indexOf('function paidState(uid,a,now){'),end=source.indexOf('\nfunction publicEntitlement(',start);
+ const source=lf(billing),start=source.indexOf('function paidState(uid,a,now){'),end=source.indexOf('\nfunction publicEntitlement(',start);
  must(start>=0&&end>start&&source.indexOf('function paidState(uid,a,now){',start+1)<0,'Reviewed paid reader not found.');
  const declarations=['const sha=','const identity=','const reference=','const stamp='].map(prefix=>{
   const lines=source.split('\n').filter(l=>l.startsWith(prefix));must(lines.length===1&&lines[0].endsWith(';'),'Reviewed pure identity helper not found.');return lines[0];
@@ -24,9 +27,13 @@ function compatibleArchive(original,credit,billing){
  const packageJson=JSON.parse(files.get('package.json').toString('utf8'));
  must(packageJson.engines?.node==='22'&&typeof packageJson.main==='string'&&files.has(packageJson.main),'Worker entrypoint or runtime differs.');
  const reader=pureReader(billing),oldCredit=files.get('listing-credit.js');
- must(!oldCredit||oldCredit.equals(credit),'Existing credit module differs from reviewed version.');
+ must(!oldCredit||lf(oldCredit)===lf(credit),'Existing credit module differs from reviewed version.');
  must(!files.has('enhanced-listing-projection.js'),'Worker projection already modified.');
- let s=old.toString('utf8');
+ const originalText=old.toString('utf8'),crlf=/\r\n/.test(originalText);
+ // Preserve a uniform original line-ending convention in the one patched
+ // member. Mixed/unsupported encodings are not silently rewritten.
+ must(!/\r(?!\n)/.test(originalText)&&(!crlf||!/(^|[^\r])\n/.test(originalText)),'Unsupported mixed worker source line endings.');
+ let s=lf(old);
  const priorCredit=" const credit=Credit.state(uid,account,now);\n delete next.enhancedListingUntil;delete next.businessListingIntroduction;\n if(result.live&&credit?.active){next.enhancedListingUntil=credit.endsAt;next.businessListingIntroduction=typeof account.businessListingIntroduction==='string'?account.businessListingIntroduction.slice(0,300):'';}\n";
  if(s.includes(priorCredit))s=one(s,priorCredit,'');
  must(!/enhancedListingUntil|businessListingIntroduction|enhancedListingPaidEntitlement/.test(s.replace(/function publicRow[\s\S]*/,'')),'Unknown existing enhanced projection; no update.');
@@ -34,8 +41,8 @@ function compatibleArchive(original,credit,billing){
  const patch=" const credit=require('./listing-credit').state(uid,account,now),paid=require('./enhanced-listing-projection').paidState(uid,account,now),enhanced=credit?.active?credit:paid;\n delete next.enhancedListingUntil;delete next.businessListingIntroduction;\n if(result.live&&enhanced?.active){next.enhancedListingUntil=enhanced.endsAt;next.businessListingIntroduction=typeof account.businessListingIntroduction==='string'?account.businessListingIntroduction.slice(0,300):'';}\n";
  must(s.includes("const result=state(uid,account,setup,verification,shop,billing,now);")&&s.includes("const next={...(shop||{}),sellerUid:uid,name:account.shopName"),'Legacy publication structure not reviewed.');
  s=one(s,anchor,patch+anchor);
- new Function(s);files.set(p,Buffer.from(s));files.set('listing-credit.js',credit);files.set('enhanced-listing-projection.js',reader);
+ new Function(s);files.set(p,Buffer.from(crlf?s.replace(/\n/g,'\r\n'):s));files.set('listing-credit.js',oldCredit||credit);files.set('enhanced-listing-projection.js',reader);
  for(const [n,v] of original)if(n!==p)must(files.get(n).equals(v),'Unrelated worker member changed: '+n);
- return {files,report:{entrypoint:packageJson.main,priorPublication:sha(old),publication:sha(files.get(p)),credit:sha(credit),reader:sha(reader),changed:[p],added:[...files.keys()].filter(n=>!original.has(n))}};
+ return {files,report:{entrypoint:packageJson.main,priorPublication:sha(old),publication:sha(files.get(p)),credit:sha(files.get('listing-credit.js')),reader:sha(reader),changed:[p],added:[...files.keys()].filter(n=>!original.has(n))}};
 }
 module.exports={compatibleArchive,pureReader};
