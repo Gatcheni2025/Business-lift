@@ -108,3 +108,42 @@ test('Verified setup claim preserves original signup time and consent, with sepa
  assert.equal(result.signupAt,now);assert.equal(result.confirmedAt,later);assert.equal(result.listingOffer.status,'pending_verification');
  assert.equal(await I.verifiedClaim({db:f.db,tx:f.tx,account:{...account,createdAt:new Date(now+1)},location:f.location,uid:seller}),null);
 });
+
+test('Isolated direct NBC invitation link redeems once, preserves registration attribution, and starts the full R1,188 only at approval',async()=>{
+ const C=require('./listing-credit'),L=require('./listing-payment-policy');
+ const f=fixture(),profilePath=P.ROOT+'/'+uid;
+ f.rows.set(profilePath,{...f.rows.get(profilePath),displayName:'Synthetic NBC'});
+ const policy={...I.OFFER,enabled:true,catalogPublished:true,termsPublished:true,artworkApproved:true,paidListingAvailable:true,claimLinkPublished:true,claimClientAccepted:true,directInvitationsEnabled:true,shortLinksPublished:true,termsVersion:'listing-v1',...I.MASTER_ARTWORK};
+ f.rows.set(I.CONTROL,{enabled:true,listingOffer:policy});
+ const getAuthUser=async id=>id===uid?{uid,emailVerified:true,customClaims:{teyzaNbcOnboarding:true}}:null;
+ const issue={db:f.db,tx:f.tx,auth:P.adapt({uid,teyzaNbcOnboarding:true},true),scope:{uid,reviewedProvinceOnly:true,provinces:[province]},channel:'whatsapp',recipient:'+27820000001',sender:'+27820000002',
+  target:{name:f.p.name,address:f.p.address,province,area:'Test area',category:'spaza'},note:'Synthetic consent and location confirmation, no message sent',clock:()=>now,getAuthUser};
+ const issued=await I.prepareDirect(issue),link=C.LINK+issued.draft.code;
+ assert(issued.draft.text.includes(link));assert.equal(C.parseReference(link),issued.draft.code);
+ f.rows.set(issued.ref.path,issued.record);f.rows.set(issued.lockRef.path,{inviteId:issued.key});
+ const signupAt=now+1000,claimAt=now+2000,approvalAt=now+3000;
+ const owner={...f.account,uid:seller,category:'spaza',phone:'+27820000001',approvalStatus:'pending',createdAt:new Date(signupAt)};
+ const location={...f.location,ownerUid:seller,area:'Test area',city:'Durban'};
+ const verifiedSetup={signupWhatsAppOptIn:{granted:false,recordedAt:signupAt,channel:'whatsapp',source:'seller_registration',consentVersion:'seller-approval-v1'}};
+ const claimArgs={db:f.db,tx:f.tx,auth:{uid:seller,email_verified:true},data:{nbcInviteCode:link,nbcReferralConfirmed:true},account:owner,location,clock:()=>claimAt,getAuthUser,verifiedSetup};
+ await assert.rejects(I.prepareClaim({...claimArgs,account:{...owner,phone:'+27820000003'}}),e=>e.status===422);
+ await assert.rejects(I.prepareClaim({...claimArgs,clock:()=>issued.record.expiresAt}),e=>e.status===422);
+ await assert.rejects(I.prepareClaim({...claimArgs,location:{...location,province:'Gauteng'}}),e=>e.status===422);
+ const c=await I.prepareClaim(claimArgs);
+ const pending={...owner,nbcRegistrationInviteId:c.key,businessListingCredit:c.credit};
+ f.rows.set(c.ref.path,{...issued.record,...c.patch});
+ assert.equal(c.patch.signupAt,signupAt);assert.equal(c.patch.claimedAt,claimAt);assert.equal(c.patch.signupWhatsAppOptIn.granted,false);
+ assert.equal(c.signupReporting.area,'Test area');assert.equal(c.signupReporting.category,'spaza');assert.equal(c.signupReporting.consultantName,'Synthetic NBC');
+ assert.equal(C.state(seller,pending,claimAt).status,'pending_verification');assert.equal(L.paymentMode({uid:seller,account:pending,now:claimAt,requiredForNew:true}),'invitation_credit');
+ await assert.rejects(I.prepareClaim(claimArgs),e=>e.status===422);
+ const approved=await I.prepareOfferApproval({db:f.db,tx:f.tx,account:pending,location,uid:seller,at:approvalAt});
+ assert.equal(approved.credit.startsAt,approvalAt);assert.equal(approved.credit.endsAt,C.endAt(approvalAt));assert.equal(approved.credit.valueCents,118800);
+ f.rows.set(c.ref.path,{...f.rows.get(c.ref.path),...approved.patch});
+ const active={...pending,approvalStatus:'approved',businessListingCredit:approved.credit},state=C.state(seller,active,approvalAt);
+ assert(state.active);assert.equal(state.remainingMonths,12);assert.equal(state.remainingValueCents,118800);assert.equal(state.automaticRenewal,false);
+ assert.equal(C.state(seller,active,state.endsAt).active,false);
+ assert.equal(await I.prepareOfferApproval({db:f.db,tx:f.tx,account:active,location,uid:seller,at:approvalAt+1000}),null);
+ const attribution=await I.verifiedClaim({db:f.db,tx:f.tx,account:active,location,uid:seller});
+ assert.equal(attribution.consultantUid,uid);assert.equal(attribution.consultantName,'Synthetic NBC');assert.equal(attribution.signupAt,signupAt);assert.equal(attribution.confirmedAt,claimAt);
+ assert.equal(L.monthlyDue({uid:seller,account:active,record:null,approval:{sellerUid:seller,status:'approved',reviewedAt:approvalAt},now:approvalAt}),false);
+});
