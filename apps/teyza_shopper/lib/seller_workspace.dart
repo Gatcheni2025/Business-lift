@@ -590,6 +590,10 @@ class _SellerWorkspaceState extends State<SellerWorkspacePage>
       MaterialPageRoute(
           builder: (_) =>
               TeyzaAdsPage(session: widget.session, api: widget.mobileApi)));
+  void openAdvertisingBenefits() => Navigator.push(context, MaterialPageRoute(
+    builder: (_) => TeyzaAdvertisingBenefitsPage(
+      onCreate: shopperAdsVisible ? openShopperAds : null,
+    )));
   Future<void> openProducts() async {
     if (shop?.category == 'wholesale') {
       openSupplierAdvertising();
@@ -1555,6 +1559,7 @@ class _SellerWorkspaceState extends State<SellerWorkspacePage>
                 commerce: shopCommerce,
                 onServices: () => openTool(SellerTool.services),
                 onMembership: () => openUpgrade(),
+                onAdvertisingBenefits: shop?.category == 'wholesale' ? null : openAdvertisingBenefits,
                 shopPhoto: shopPhoto,
                 coverUrl: businessCoverUrl,
                 photoLoading: shopPhotoLoading,

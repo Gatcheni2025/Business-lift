@@ -118,6 +118,7 @@ class SellerSellingDashboard extends StatelessWidget {
       onShop,
       onEditProfile,
       onAds,
+      onAdvertisingBenefits,
       onServices,
       onMembership;
   final int unread;
@@ -157,6 +158,7 @@ class SellerSellingDashboard extends StatelessWidget {
       this.onShop,
       this.onEditProfile,
       this.onAds,
+      this.onAdvertisingBenefits,
       this.onServices,
       this.onMembership,
       this.premiumAccount = false,
@@ -333,6 +335,35 @@ class SellerSellingDashboard extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(18, 10, 18, 96),
       children: [
         _hero(context),
+        if (approvedLive && (onAdvertisingBenefits != null || (isShop && !hasProductAccess && onMembership != null))) ...[
+          const SizedBox(height: 16),
+          _heading('Grow your business', 'Choose how you want to reach local customers.'),
+          const SizedBox(height: 10),
+          if (onAdvertisingBenefits != null)
+            TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0.94, end: 1.0),
+              duration: MediaQuery.of(context).disableAnimations ? Duration.zero : const Duration(milliseconds: 650),
+              curve: Curves.easeOut,
+              builder: (context, scale, child) => Transform.scale(scale: scale, child: child),
+              child: FilledButton.icon(
+                key: const ValueKey('seller-grow-advertise'),
+                style: FilledButton.styleFrom(backgroundColor: const Color(0xFF087C57), padding: const EdgeInsets.symmetric(vertical: 17, horizontal: 12)),
+                onPressed: onAdvertisingBenefits,
+                icon: const Icon(Icons.campaign_outlined),
+                label: const Text('Advertise your product'),
+              ),
+            ),
+          if (isShop && !hasProductAccess && onMembership != null) ...[
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              key: const ValueKey('seller-grow-sell'),
+              onPressed: onMembership,
+              style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 17, horizontal: 12)),
+              icon: const Icon(Icons.storefront_outlined),
+              label: const Text('Sell in your area'),
+            ),
+          ],
+        ],
         const SizedBox(height: 20),
         _heading('Your next step', 'A little progress. A stronger business.'),
         const SizedBox(height: 10),
