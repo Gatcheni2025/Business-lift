@@ -1,0 +1,117 @@
+'use strict';
+// Isolated Paystack TEST adapter. This module refuses every live key and
+// uses no Firebase records or production entitlement. Never deploy as API.
+const L=require('../../services/teyza-mobile-v39/listing-payment-policy');
+const C=require('../../services/teyza-mobile-v39/listing-credit');
+const crypto=require('node:crypto');
+const {createInterface}=require('node:readline/promises');
+const check=(ok,msg)=>{if(!ok)throw Error(msg);};
+const validRef=v=>typeof v==='string'&&/^TZL-[a-f0-9]{32}$/.test(v);
+const checkoutUrl=v=>{try{const u=new URL(v);return u.origin==='https://checkout.paystack.com'&&!u.username&&!u.password&&u.pathname.length>1;}catch(_){return false;}};
+function gateway(key,send=fetch){
+ check(/^sk_test_[A-Za-z0-9_]+$/.test(String(key||'')),'A Paystack TEST key is required; live keys are refused.');
+ async function request(path,method='GET',body){
+  const url=new URL(path,'https://api.paystack.co');
+  check(url.origin==='https://api.paystack.co'&&!url.username&&!url.password,'Unexpected provider origin.');
+  let response,payload;
+  try{
+   response=await send(url.toString(),{method,headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{}),redirect:'error',signal:AbortSignal.timeout(30000)});
+   payload=await response.json();
+  }catch(_){throw Error('Paystack test request uncertain. Inspect the exact reference in the TEST dashboard; do not repeat a payment or refund blindly.');}
+  check(response.ok&&payload?.status===true&&payload.data!=null,'Paystack did not confirm the test request. Inspect the exact reference in the TEST dashboard.');
+  return payload.data;
+ }
+ function verify(reference){check(validRef(reference),'Unexpected listing transaction reference.');return request('/transaction/verify/'+encodeURIComponent(reference));}
+ return {
+  async initialize(intent){
+   check(intent?.amount===L.VERIFY&&intent.currency==='ZAR'&&validRef(intent.reference)&&intent.metadata?.purpose===L.PURPOSE.verify&&
+    !intent.plan&&Array.isArray(intent.channels)&&intent.channels.length===1&&intent.channels[0]==='card','Unexpected test card-verification request.');
+   const result=await request('/transaction/initialize','POST',{...intent,metadata:JSON.stringify(intent.metadata)});
+   check(result.reference===intent.reference&&checkoutUrl(result.authorization_url),'Unexpected test checkout response.');
+   return result.authorization_url;
+  },
+  verify,
+  async refund(record,verifiedTransaction){
+   const intent=L.refundRequest(record);
+   check(verifiedTransaction?.reference===record.reference&&verifiedTransaction.domain==='test'&&verifiedTransaction.amount===L.VERIFY&&verifiedTransaction.currency==='ZAR'&&
+    Number.isSafeInteger(verifiedTransaction.id)&&verifiedTransaction.id>0,'Exact verified R10 transaction required for test refund.');
+   await request('/refund','POST',intent);
+   return this.refundStatus(record,verifiedTransaction);
+  },
+  async refundStatus(record,verifiedTransaction){
+   const rows=await request('/refund?reference='+encodeURIComponent(record.refundReference));
+   check(Array.isArray(rows)&&rows.length===1,'Refund not yet uniquely confirmed. Review TEST dashboard.');
+   const row=rows[0],txId=typeof row.transaction==='object'?row.transaction.id:row.transaction;
+   check(row.reference===record.refundReference&&row.domain==='test'&&row.amount===L.VERIFY&&row.currency==='ZAR'&&
+    Number.isSafeInteger(txId)&&txId===verifiedTransaction.id,'Refund does not match the original TEST transaction.');
+   return {status:row.status,reference:row.reference,transactionReference:record.reference,amount:row.amount,currency:row.currency};
+  },
+  async charge(lease){
+   const r=lease?.record,q=lease?.request;
+   check(r?.environment==='test'&&r.status==='monthly_pending'&&r.refundStatus==='processed'&&validRef(r.monthlyReference)&&q?.reference===r.monthlyReference&&q.amount===L.MONTHLY&&q.currency==='ZAR'&&q.metadata?.purpose===L.PURPOSE.monthly&&q.authorization_code===r.authorizationCode&&q.email===r.email&&!r.cancelledAt,'Only a prepared, approved TEST listing lease may be charged.');
+   const result=await request('/transaction/charge_authorization','POST',{...q,metadata:JSON.stringify(q.metadata),channels:['card']});
+   check(result.reference===q.reference,'Unexpected monthly TEST charge reference.');
+   if(result.paused===true){check(checkoutUrl(result.authorization_url),'Unexpected test card challenge URL.');return {challenge:result.authorization_url};}
+   return {challenge:null};
+  }
+ };
+}
+async function run({key,send=fetch,confirm,log=()=>{},clock=Date.now,email,nonce=crypto.randomBytes(16).toString('hex')}){
+ check(typeof confirm==='function','Interactive test consent required.');
+ check(typeof email==='string'&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email),'Use a dedicated QA email controlled by the operator.');
+ const api=gateway(key,send),uid='listing-sandbox-'+nonce.slice(0,12);
+ const account={uid,shopName:'Synthetic Teyza listing QA',address:'10 Test Road',category:'spaza',approvalStatus:'pending'};
+ const consent={accepted:true,termsVersion:L.TERMS,planId:L.PLAN,verificationCents:L.VERIFY,monthlyCents:L.MONTHLY,currency:'ZAR',refundVerification:true,recurringAfterApproval:true,cancelFutureCharges:true};
+ if(!await confirm('BEGIN','Confirm this is TEST mode only, with a synthetic business and a test card. No real payment.'))return {status:'stopped',productionWrites:0};
+ const intent=L.createCardIntent({uid,account,user:{uid,email,emailVerified:true},consent,environment:'test',now:clock(),nonce,requiredForNew:true});
+ log('TEST verification reference: '+intent.record.reference);
+ const link=await api.initialize(intent.request);
+ if(!await confirm('DONE','Complete the R10 TEST checkout with a reusable Paystack TEST card (never a real card):\n'+link))return {status:'checkout_not_confirmed',reference:intent.record.reference,productionWrites:0};
+ const tx=await api.verify(intent.record.reference);
+ // Provider timestamps are second-precision. The policy uses a real stored
+ // consent timestamp; do not loosen it here to make a test pass.
+ let record=L.acceptCardVerification({record:intent.record,transaction:tx,now:clock()});
+ check(!L.monthlyDue({uid,account,record,approval:null,now:clock()}),'Preapproval billing guard failed.');
+ log('TEST R10 card authorization verified; monthly debit before approval blocked.');
+ log('TEST refund reference: '+record.refundReference);
+ if(!await confirm('REFUND','Initiate the full R10 TEST refund?'))return {status:'card_verified_refund_not_requested',reference:record.reference,productionWrites:0};
+ let refund=await api.refund(record,tx);
+ while(refund.status==='pending'||refund.status==='processing'){
+  if(!await confirm('CHECK','The TEST refund is '+refund.status+'. Type CHECK to re-read it, or STOP to finish this check without monthly billing.'))return {status:'refund_pending',reference:record.reference,refundReference:record.refundReference,productionWrites:0};
+  refund=await api.refundStatus(record,tx);
+ }
+ record=L.acceptRefund(record,refund);
+ check(!L.monthlyDue({uid,account,record,approval:null,now:clock()}),'Preapproval billing guard failed after refund.');
+ if(!await confirm('APPROVE-TEST','Refund processed. Simulate Admin approval of this synthetic business and test the first R99 debit?'))return {status:'card_and_refund_verified',productionWrites:0};
+ const approved={...account,approvalStatus:'approved'},approval={sellerUid:uid,status:'approved',reviewedAt:clock()};
+ // In-memory lease written before the one and only charge in this run.
+ // Production requires a durable transaction/worker; this is not that worker.
+ const lease=L.prepareMonthly({uid,account:approved,record,approval,now:clock()});
+ record=lease.record;
+ check(!L.monthlyDue({uid,account:approved,record,approval,now:clock()}),'Duplicate debit guard failed.');
+ log('TEST monthly reference: '+lease.request.reference);
+ const charge=await api.charge(lease);
+ if(charge.challenge&&!await confirm('DONE','Complete the additional TEST card challenge:\n'+charge.challenge))return {status:'monthly_challenge_pending',reference:lease.request.reference,productionWrites:0};
+ const payment=await api.verify(lease.request.reference);
+ record=L.acceptMonthly({uid,account:approved,record,transaction:payment,now:clock()});
+ const entitlement=L.publicState(uid,approved,record,clock());
+ check(entitlement?.active&&entitlement.paidThrough===C.endAt(record.lastPaidAt,1),'TEST listing period did not activate.');
+ record=L.cancel(record,clock());
+ check(!L.monthlyDue({uid,account:approved,record,approval,now:entitlement.paidThrough}),'Cancellation failed.');
+ return {status:'LISTING_PAYSTACK_TEST_VERIFIED',verificationCents:L.VERIFY,verificationRefunded:true,monthlyCents:L.MONTHLY,preApprovalMonthlyCharges:0,paidThrough:new Date(entitlement.paidThrough).toISOString(),cancelled:true,environment:'test',productionWrites:0,liveEntitlement:false,messagesSent:0,note:'No recurring provider subscription created. Synthetic approval and lease exist only in memory.'};
+}
+async function main(){
+ const key=process.env.TEYZA_LISTING_PAYSTACK_TEST_KEY;
+ check(/^sk_test_[A-Za-z0-9_]+$/.test(String(key||'')),'Set the TEST key in the process environment only; no live key accepted.');
+ const rl=createInterface({input:process.stdin,output:process.stdout});
+ try{
+  const email=(await rl.question('Dedicated QA email you control: ')).trim();
+  const result=await run({key,email,log:console.log,confirm:async(expected,message)=>{
+   console.log(message);
+   return (await rl.question('Type '+expected+' to continue, or STOP: ')).trim()===expected;
+  }});
+  console.log(JSON.stringify(result,null,2));
+ }finally{rl.close();}
+}
+module.exports={gateway,run};
+if(require.main===module)main().catch(e=>{console.error('Listing TEST check stopped: '+e.message);process.exitCode=1;});
