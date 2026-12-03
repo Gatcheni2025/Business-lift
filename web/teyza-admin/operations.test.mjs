@@ -12,3 +12,17 @@ test('Admin agent approval identifies Firebase account and requires inspected do
  assert(script.includes("api('agent_admin_profile_decide'"));
  assert(script.includes('Check approval on work.html'));
 });
+
+test('Prepared invitation copy requires a genuine matching code, exact claim link, short store links and current expiry',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const source=readFileSync(new URL('./public/js/teyza-business-acquisition.js',import.meta.url),'utf8');
+ const {validatePreparedListingDraft,listingInvitationExample}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+ const code='SYNTHETIC_REFERENCE_01',now=Date.now(),claim='https://teyza.co.za/claim.html#'+code;
+ const d={purpose:'listing_offer',channel:'whatsapp',sender:'+27820000001',recipient:'+27820000002',code,expiresAt:now+3600000,subject:'Synthetic offer',text:['Hi Synthetic Shop,','Use ref *'+code+'* before your invitation expires.','Claim your free listing: '+claim,'Android: https://teyza.co.za/a.html','iPhone: https://teyza.co.za/i.html'].join('\n\n')};
+ assert.equal(code.length,22);assert.equal(validatePreparedListingDraft(d,'whatsapp',now),claim);
+ assert.equal(validatePreparedListingDraft({...d,channel:'email'},'email',now),claim);
+ for(const bad of [{...d,code:'placeholder'},{...d,expiresAt:now},{...d,text:d.text.replace(claim,claim+'X')},{...d,text:d.text.replace('Use ref *'+code+'*','Use ref [generated on preparation]')},{...d,text:d.text+'\n[generated on preparation]'},{...d,recipient:''},{...d,channel:'email'}])assert.throws(()=>validatePreparedListingDraft(bad,'whatsapp',now));
+ assert.throws(()=>validatePreparedListingDraft({...d,channel:'email',subject:''},'email',now));
+ const sample=listingInvitationExample({name:'Synthetic Shop'},true);
+ assert(!sample.includes('[generated on preparation]'));assert(!sample.includes('claim.html#'));assert.throws(()=>validatePreparedListingDraft({...d,text:sample},'whatsapp',now));
+});

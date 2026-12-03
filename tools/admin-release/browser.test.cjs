@@ -1135,7 +1135,7 @@ async function main(){
    await shop.getByRole('button',{name:'View WhatsApp number',exact:true}).click();
    await shop.getByText('Public phone: 082 000 0001',{exact:true}).waitFor();
    const preview=await shop.getByLabel('Listing invitation preview — not for sending').inputValue();
-   assert.match(preview,/Hi Synthetic Direct Shop,.*R1,188/s);assert(preview.includes('https://teyza.co.za/a.html'));assert(preview.includes('https://teyza.co.za/i.html'));assert(preview.includes('[generated on preparation]'));
+   assert.match(preview,/Hi Synthetic Direct Shop,.*R1,188/s);assert(preview.includes('https://teyza.co.za/a.html'));assert(preview.includes('https://teyza.co.za/i.html'));assert(!preview.includes('[generated on preparation]'));assert(!preview.includes('claim.html#'));assert.equal(await shop.getByRole('button',{name:'Copy message',exact:true}).count(),0);
    await shop.getByRole('button',{name:'View website',exact:true}).click();
    assert.equal(await shop.getByRole('link',{name:'Open business website'}).getAttribute('href'),'https://example.test/');
    await shop.getByLabel('Confirmed business email').fill('owner@example.test');

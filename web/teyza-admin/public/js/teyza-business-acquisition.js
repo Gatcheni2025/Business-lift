@@ -32,7 +32,14 @@ export function listingInvitationExample(p,shortLinks=false){
  const name=oneLine(p?.name||'your business').slice(0,120);
  const android=shortLinks?'https://teyza.co.za/a.html':'https://play.google.com/store/apps/details?id=com.asiyedriver.asiye';
  const ios=shortLinks?'https://teyza.co.za/i.html':'https://apps.apple.com/za/app/teyza/id6827037733';
- return ['Hi '+name+',','We are reaching out because we help businesses connect with more clients in your area. By joining *Teyza*, you get the following benefits:','1. *Local Exposure:* List your business on the Teyza App and help nearby customers discover you.\n2. *Direct Sales & Contact:* Customers can contact you directly, and buy through the app where selling is enabled.\n3. *Brand Showcase:* Highlight and promote your business brand.\n4. *Easy Growth:* Stay competitive, get discovered and grow your business.\n5. *Added Support:* Access onboarding support and explore eligible partner benefits, including future business finance opportunities where available.','We are currently offering *R1,188 in free credit* for 12 months of enhanced business listing after verification and approval. Use ref [generated on preparation] before your invitation expires.','A unique claim link is included in the actual invitation after preparation.','Interested? Download the Teyza App on iOS or Google Play:','Android: '+android,'iPhone: '+ios,'Listing credit only. No automatic renewal or payment required. Optional paid services are separate. Terms and eligibility apply. Reply STOP to opt out of promotional messages.'].join('\n\n');
+ return ['Hi '+name+',','We are reaching out because we help businesses connect with more clients in your area. By joining *Teyza*, you get the following benefits:','1. *Local Exposure:* List your business on the Teyza App and help nearby customers discover you.\n2. *Direct Sales & Contact:* Customers can contact you directly, and buy through the app where selling is enabled.\n3. *Brand Showcase:* Highlight and promote your business brand.\n4. *Easy Growth:* Stay competitive, get discovered and grow your business.\n5. *Added Support:* Access onboarding support and explore eligible partner benefits, including future business finance opportunities where available.','We are currently offering *R1,188 in free credit* for 12 months of enhanced business listing after verification and approval. The personalised reference and claim link are provided only in the prepared invitation.','Interested? Download the Teyza App on iOS or Google Play:','Android: '+android,'iPhone: '+ios,'Listing credit only. No automatic renewal or payment required. Optional paid services are separate. Terms and eligibility apply. Reply STOP to opt out of promotional messages.'].join('\n\n');
+}
+// Copy only the server-issued caption for this channel and exact claim code.
+export function validatePreparedListingDraft(d,channel,now=Date.now()){
+ const code=d?.code,claim='https://teyza.co.za/claim.html#'+code,lines=typeof d?.text==='string'?d.text.split(/\r?\n/):[];
+ if(!['whatsapp','email'].includes(channel)||d?.channel!==channel||d.purpose!=='listing_offer'||typeof code!=='string'||!/^[A-Za-z0-9_-]{22}$/.test(code)||!Number.isSafeInteger(d.expiresAt)||d.expiresAt<=now||typeof d.recipient!=='string'||!d.recipient.trim()||typeof d.sender!=='string'||!d.sender.trim()||!lines.includes('Claim your free listing: '+claim)||!d.text.includes('Use ref *'+code+'*')||!lines.includes('Android: https://teyza.co.za/a.html')||!lines.includes('iPhone: https://teyza.co.za/i.html')||/\[generated on preparation\]|\[personalised link generated on preparation\]|\[Exclusive Claim Reference\]/i.test(d.text))throw Error('A valid personalised listing invitation is required.');
+ if(channel==='email'&&(typeof d.subject!=='string'||!d.subject.trim()))throw Error('A valid email subject is required.');
+ return claim;
 }
 function publicListingOfferPreview(expanded=false){
  const details=el('details',undefined,'acq-public-benefits-preview');details.dataset.previewCampaign='listing-12m';details.open=expanded;
@@ -1078,10 +1085,24 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
    const status=el('p','','footnote');status.setAttribute('role','status');
    const result=el('div');
    function showDraft(d){
-    result.replaceChildren();
+    const claim=validatePreparedListingDraft(d,channel);
+    sample.hidden=true;result.replaceChildren();
     const caption=el('textarea');caption.readOnly=true;caption.rows=12;caption.value=d.text;caption.setAttribute('aria-label','Personalised invitation with claim reference');
-    const claim='https://teyza.co.za/claim.html#'+d.code;
-    result.append(el('p','From '+d.sender+' · To '+d.recipient),el('strong','Exclusive claim reference: '+d.code),el('p','Expires '+time(d.expiresAt),'footnote'),caption,button('Copy claim link',copyAsset(claim,message)));
+    async function revalidate(){
+     if(!valid())throw Error('Invitation workspace changed.');
+     const request=directDrafts.get(key)?.requests?.[channel];if(!request)throw Error('Prepare the invitation again in the current workspace.');
+     const {draft:fresh}=await api('ops_acquisition_listing_invitation',{...request,code:d.code});
+     if(!valid()||validatePreparedListingDraft(fresh,channel)!==claim||['text','subject','recipient','sender','code','expiresAt','artworkId','artworkSha256'].some(k=>fresh[k]!==d[k]))throw Error('Invitation changed. Review it before sending.');
+     return fresh;
+    }
+    const copyPrepared=(label,content)=>{const b=button(label,async()=>{
+     if(b.disabled||!valid())return;b.disabled=true;
+     try{const fresh=await revalidate();await navigator.clipboard.writeText(content(fresh));if(valid())status.textContent='Copied the personalised invitation material. No message sent.';}
+     catch(e){if(valid())status.textContent=e.message||'Copy unavailable. Review the invitation before sending.';}
+     finally{b.disabled=false;}
+    });return b;};
+    result.append(el('p','From '+d.sender+' · To '+d.recipient),el('strong','Exclusive claim reference: '+d.code),el('p','Expires '+time(d.expiresAt),'footnote'),el('p','Claim link: '+claim,'footnote'),caption,
+     copyPrepared('Copy message',fresh=>fresh.text),copyPrepared('Copy claim reference',fresh=>fresh.code),copyPrepared('Copy claim link',fresh=>validatePreparedListingDraft(fresh,channel)));
     if(channel==='whatsapp'){
      const send=button('Send via WhatsApp — picture + message',async()=>{
       if(send.disabled||!valid())return;const chat=window.open('about:blank','_blank');if(!chat){status.textContent='Allow popups and try again.';return;}chat.opener=null;send.disabled=true;
@@ -1091,8 +1112,8 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
        const blob=await res.blob(),digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
        if(blob.type!=='image/png'||blob.size<=0||blob.size>5*1024*1024||digest!==d.artworkSha256||d.artworkId!=='teyza-listing-offer-multibusiness.png'||digest!=='2cb3b0dc67e2a1f58129ea659ffe7df0de2a52e92d2b4e8e9886887890631260'||!valid())throw Error('Artwork or invitation changed.');
        // Revalidate current consent and sender before the manual handoff.
-       const latest=await api('ops_acquisition_listing_invitation',{...directDrafts.get(key).requests.whatsapp,code:d.code});
-       if(!valid()||latest.draft?.text!==d.text||latest.draft?.recipient!==d.recipient||latest.draft?.sender!==d.sender||latest.draft?.artworkSha256!==digest)throw Error('Invitation changed.');
+       const latest=await revalidate();
+       if(!valid()||latest.artworkSha256!==digest)throw Error('Invitation changed.');
        try{await navigator.clipboard.writeText(d.text);}catch{caption.focus();caption.select();}
        const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=d.artworkId;host.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
        if(!valid()||chat.closed)throw Error('Conversation closed or workspace changed.');
@@ -1101,7 +1122,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
      });
      result.append(send,assetLink('Open WhatsApp web if desktop is unavailable',savedWhatsAppCheck(d.recipient)),el('p','Windows WhatsApp links cannot automatically attach an image or press Send. Verify the account, recipient, image and caption.','footnote'));
     }else{
-     result.append(button('Copy email subject and message',async()=>{try{const latest=await api('ops_acquisition_listing_invitation',{...directDrafts.get(key).requests.email,code:d.code});if(!valid()||latest.draft?.text!==d.text||latest.draft?.recipient!==d.recipient||latest.draft?.sender!==d.sender)throw Error('Invitation changed.');await navigator.clipboard.writeText('Subject: '+d.subject+'\n\n'+d.text);status.textContent='Email copied. No email sent.';}catch(e){status.textContent=e.message||'Email copy unavailable.';}}),assetLink('Open Zoho Mail','https://mail.zoho.com/'),el('p','Use the authorised sender above. Address the email to the confirmed recipient, paste the message and send from Zoho.','footnote'));
+     result.append(copyPrepared('Copy email subject and message',fresh=>'Subject: '+fresh.subject+'\n\n'+fresh.text),assetLink('Open Zoho Mail','https://mail.zoho.com/'),el('p','Use the authorised sender above. Address the email to the confirmed recipient, paste the message and send from Zoho.','footnote'));
     }
     const log=el('form',undefined,'ops-form');const sent=input(log,'Actual sent date and time (South Africa)','actualSentAt','datetime-local');sent.value=new Date(Date.now()+7200000).toISOString().slice(0,16);
     if(channel==='email')input(log,'Zoho Sent reference','sentReference','text',true,180);
@@ -1114,14 +1135,14 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
      const request={operation:'prepare',channel,recipient:v.recipient,name:v.name,address:v.address,province:v.province,consentNote:v.consentNote,independentConfirmed:v.independentConfirmed==='on',ownerOptIn:v.ownerOptIn==='on',...(directDrafts.get(key)?.code?{code:directDrafts.get(key).code}:{})};
      const {draft:d}=await api('ops_acquisition_listing_invitation',request);
      if(!valid())return;
-     if(d?.channel!==channel||d.purpose!=='listing_offer'||!/^[A-Za-z0-9_-]{22}$/.test(d.code)||!d.text?.includes('https://teyza.co.za/claim.html#'+d.code)||!d.text.includes('https://teyza.co.za/a.html')||!d.text.includes('https://teyza.co.za/i.html'))throw Error('Unexpected listing invitation response.');
+     validatePreparedListingDraft(d,channel);
      const old=directDrafts.get(key)||{requests:{},channels:{}};if(old.code&&old.code!==d.code)throw Error('Original claim reference changed.');
      directDrafts.set(key,{...old,code:d.code,requests:{...old.requests,[channel]:request},channels:{...old.channels,[channel]:d}});
      showDraft(d);form.hidden=true;status.textContent='Invitation prepared. Nothing sent.';
     }catch(e){status.textContent=e.message||'Invitation could not be prepared.';}finally{b.disabled=false;}
    })();});
    host.append(form,result,status);
-   if(previous?.channels?.[channel]){form.hidden=true;showDraft(previous.channels[channel]);}
+   if(previous?.channels?.[channel]){try{showDraft(previous.channels[channel]);form.hidden=true;}catch(e){status.textContent=e.message||'The prepared invitation is unavailable.';form.hidden=true;}}
    return host;
   }
   async function openDiscovery(guided=false){
