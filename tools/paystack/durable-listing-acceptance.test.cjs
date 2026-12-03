@@ -1,5 +1,5 @@
 'use strict';
-const test=require('node:test'),assert=require('node:assert/strict'),{verifyEnvironment,createSession,validSession,proofForPost,inspectOriginal}=require('./durable-listing-acceptance.cjs');
+const test=require('node:test'),assert=require('node:assert/strict'),{verifyEnvironment,createSession,validSession,proofForPost,inspectOriginal,validOperatorEmail,replacementEligible,captureProviderResponse}=require('./durable-listing-acceptance.cjs');
 const L=require('../../services/teyza-mobile-v39/listing-payment-policy');
 test('Isolated acceptance rejects real projects, remote Firestore, live key and overrides',()=>{
  const env={FIRESTORE_EMULATOR_HOST:'127.0.0.1:8787',TEYZA_LISTING_PAYSTACK_TEST_KEY:'sk_test_synthetic'};
@@ -40,4 +40,26 @@ test('Uncertain initialization inspection uses one GET for exact persisted refer
  assert.equal(found.providerIdentityMatches,true);assert.equal(found.providerTransactionStatus,'success');
  await assert.rejects(inspectOriginal(j,{...r,reference:'TZL-'+'b'.repeat(32)},async()=>{throw Error('Unexpected provider call')}));
  assert(!JSON.stringify(found).includes(reference));assert(!JSON.stringify(found).includes(j.email));
+});
+
+test('Only first uninitialised TEST session with exact absent reference may be replaced after dashboard confirmation',()=>{
+ const j=createSession(1000);j.dispatches.verification={recordedBeforeProvider:true};
+ const r={uid:j.uid,environment:'test',status:'verification_pending'};
+ const result={status:'ORIGINAL_TEST_VERIFICATION_READ_ONLY',localLeasePersisted:true,localCheckoutUrlSaved:false,providerHttpStatus:400,providerCategory:'REFERENCE_NOT_FOUND',providerLookupConfirmed:false,providerPosts:0};
+ assert(replacementEligible(j,r,result));
+ assert(!replacementEligible(j,{...r,checkoutUrl:'https://checkout.paystack.com/existing'},result));
+ assert(!replacementEligible(j,{...r,verifiedAt:1000},result));
+ assert(!replacementEligible(j,r,{...result,providerCategory:'KEY_OR_AUTHENTICATION'}));
+ assert(!replacementEligible(j,r,{...result,providerLookupConfirmed:true}));
+ assert(!replacementEligible({...j,version:2},r,result));
+ assert(!replacementEligible({...j,dispatches:{...j.dispatches,refund:{}}},r,result));
+ assert(validOperatorEmail('qa@teyza.co.za'));assert(!validOperatorEmail(j.email));assert(!validOperatorEmail('qa@example.com'));
+ const next=createSession(2000,'QA@teyza.co.za');next.replacementOf='a'.repeat(64);assert(validSession(next));assert.notEqual(next.uid,j.uid);
+});
+test('Provider diagnostic exposes HTTP category but never raw error or credentials',async()=>{
+ const resp=new Response(JSON.stringify({status:false,message:'Invalid email address passed: hidden@example.test'}),{status:400});
+ assert.deepEqual(await captureProviderResponse(resp),{httpStatus:400,category:'EMAIL_REJECTED'});
+ assert.equal((await resp.json()).status,false);
+ const accepted=new Response(JSON.stringify({status:true,data:{authorization_url:'https://checkout.paystack.com/private'}}),{status:200});
+ assert.deepEqual(await captureProviderResponse(accepted),{httpStatus:200,category:'PROVIDER_ACCEPTED_RESPONSE'});
 });
