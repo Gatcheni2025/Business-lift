@@ -66,6 +66,14 @@ async function prepareIssue({db,tx,auth,p,id,clock,getAuthUser,requireListingOff
 const directLock=identityKey=>ROOT+'/direct_'+identityKey;
 const directReady=control=>Boolean(offerTerms(control)&&control?.listingOffer?.directInvitationsEnabled===true&&control?.listingOffer?.shortLinksPublished===true);
 const directContact=(channel,value)=>hash(channel+':'+norm(value));
+const reportText=(v,max)=>typeof v==='string'?v.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,max):'';
+function reporting({name,province,area,category,areaSource},consultantName){
+ return {businessName:reportText(name,120),province:G.provinces.includes(province)?province:'',area:reportText(area,130),category:reportText(category,50),areaSource:areaSource==='registered_location'?'registered_location':'staff_confirmed',consultantName:reportText(consultantName,120)};
+}
+function sentEvidence(inv,channel){
+ const entry=inv?.directChannels?.[channel];
+ return Number.isSafeInteger(entry?.sentAt)&&entry.sentAt>0&&entry.evidenceStatus==='staff_confirmed_unverified_delivery'?{sentAt:entry.sentAt,sentByName:reportText(entry.sentByName||inv.consultantName,120)}:null;
+}
 async function prepareDirect({db,tx,auth,scope,channel,recipient,sender,target,note,code,clock,getAuthUser}){
  if(!Pilot.adapted(auth)||!scope?.reviewedProvinceOnly||scope.uid!==auth.uid||!scope.provinces.includes(target.province))D.fail(403,'An approved NBC in this province is required.');
  const control=await read(db,tx,CONTROL);
@@ -88,7 +96,7 @@ async function prepareDirect({db,tx,auth,scope,channel,recipient,sender,target,n
  if(previous&&(previous.recipientHash!==to||previous.sender!==sender))D.fail(409,'Contact or sender changed. Ask Admin to review the original invitation.');
  const consent=previous||{recipientHash:to,sender,preparedAt:at,optIn:{granted:true,channel,recordedAt:at,recordedBy:auth.uid,evidence:note}};
  const consultantName=existing?.consultantName||String(profile.displayName||user.displayName||'Teyza Business Development Team').slice(0,120);
- const record=existing?{...existing,directChannels:{...existing.directChannels,[channel]:consent}}:{state:'issued',source:'direct_owner_invitation',prospectId:'invite_'+businessIdentity,consultantUid:auth.uid,consultantName,identity:businessIdentity,province:target.province,issuedAt:at,expiresAt:at+TTL,listingOffer:terms,directChannels:{[channel]:consent}};
+ const record=existing?{...existing,directChannels:{...existing.directChannels,[channel]:consent}}:{state:'issued',source:'direct_owner_invitation',prospectId:'invite_'+businessIdentity,consultantUid:auth.uid,consultantName,identity:businessIdentity,province:target.province,reporting:reporting(target,consultantName),issuedAt:at,expiresAt:at+TTL,listingOffer:terms,directChannels:{[channel]:consent}};
  return {ref,record,lockRef,key,newIssue:!existing,draft:{purpose:'listing_offer',channel,recipient,sender,code:issuedCode,expiresAt:record.expiresAt,artworkId:terms.artworkId,artworkSha256:terms.artworkSha256,subject:'Teyza — R1,188 complimentary business listing',text:offerCaption({terms,code:issuedCode,businessName:target.name,consultantName,shortLinks:true})}};
 }
 async function prepareClaim({db,tx,auth,data,account,location,clock,getAuthUser,verifiedSetup=null}){
@@ -124,7 +132,8 @@ async function prepareClaim({db,tx,auth,data,account,location,clock,getAuthUser,
   signupAt=stamp;const permission=verifiedSetup.signupWhatsAppOptIn;
   signupWhatsAppOptIn=permission?.channel==='whatsapp'&&permission?.source==='seller_registration'&&permission?.consentVersion==='seller-approval-v1'&&typeof permission.granted==='boolean'&&permission.recordedAt===stamp?permission:null;
  }
- return {ref,key,consultantUid:inv.consultantUid,prospectId:inv.prospectId,...(inv.listingOffer?{credit:Credit.pending(auth.uid,key,at,{...account,address:location.address})}:{}),patch:{state:'claimed',sellerUid:auth.uid,claimedAt:at,ownerConfirmed:true,signupAt,signupWhatsAppOptIn,...(verifiedSetup?{claimStage:'verified_setup'}:{}),...(inv.listingOffer?{listingOfferClaim:{status:'pending_verification',claimedAt:at}}:{})}};
+ const signupReporting=reporting({name:account.shopName,province,area:location.area||location.city,category:account.category,areaSource:'registered_location'},inv.consultantName);
+ return {ref,key,consultantUid:inv.consultantUid,prospectId:inv.prospectId,signupReporting,...(inv.listingOffer?{credit:Credit.pending(auth.uid,key,at,{...account,address:location.address})}:{}),patch:{state:'claimed',sellerUid:auth.uid,claimedAt:at,ownerConfirmed:true,signupAt,signupWhatsAppOptIn,signupReporting,...(verifiedSetup?{claimStage:'verified_setup'}:{}),...(inv.listingOffer?{listingOfferClaim:{status:'pending_verification',claimedAt:at}}:{})}};
 }
 async function verifiedClaim({db,tx,account,location,uid}){
  const key=account?.nbcRegistrationInviteId;
@@ -137,7 +146,7 @@ async function verifiedClaim({db,tx,account,location,uid}){
  else if(Math.abs(stamp-inv.claimedAt)>60000)return null;
  const promotion=validOffer(inv.listingOffer)&&inv.listingOfferClaim?.claimedAt===inv.claimedAt?inv.listingOfferClaim:null;
  const active=promotion?.status==='approved'&&Number.isSafeInteger(promotion.startsAt)&&promotion.startsAt>=inv.claimedAt&&promotion.endsAt===offerEnd(promotion.startsAt);
- return {prospectId:inv.prospectId,consultantUid:inv.consultantUid,confirmedAt:inv.claimedAt,signupAt:inv.signupAt??inv.claimedAt,signupWhatsAppOptIn:inv.signupWhatsAppOptIn??null,source:inv.source==='direct_owner_invitation'?'owner_contact_invitation':'owner_registration_code',...(promotion?{listingOffer:{campaign:inv.listingOffer.campaign,valueCents:inv.listingOffer.valueCents,months:12,status:active?'approved':'pending_verification',...(active?{startsAt:promotion.startsAt,endsAt:promotion.endsAt}:{})}}:{})};
+ return {prospectId:inv.prospectId,consultantUid:inv.consultantUid,consultantName:reportText(inv.consultantName,120),issuedAt:inv.issuedAt,whatsappSend:sentEvidence(inv,'whatsapp'),emailSend:sentEvidence(inv,'email'),signupReporting:inv.signupReporting||null,confirmedAt:inv.claimedAt,signupAt:inv.signupAt??inv.claimedAt,signupWhatsAppOptIn:inv.signupWhatsAppOptIn??null,source:inv.source==='direct_owner_invitation'?'owner_contact_invitation':'owner_registration_code',...(promotion?{listingOffer:{campaign:inv.listingOffer.campaign,valueCents:inv.listingOffer.valueCents,months:12,status:active?'approved':'pending_verification',...(active?{startsAt:promotion.startsAt,endsAt:promotion.endsAt}:{})}}:{})};
 }
 // A verified claim's term starts only on actual approval. Re-review cannot
 // extend a term. This private record is not a cash balance, subscription,
@@ -177,4 +186,4 @@ function tracking(inv){
  if(!inv||!validOffer(inv.listingOffer))return null;
  return {consultantUid:inv.consultantUid,consultantName:inv.consultantName??null,issuedAt:inv.issuedAt,expiresAt:inv.expiresAt,state:inv.state,signupAt:inv.signupAt??inv.claimedAt??null,signupWhatsAppOptIn:inv.signupWhatsAppOptIn??null,listingOfferClaim:inv.listingOfferClaim??null,whatsappHandoff:inv.whatsappHandoff?{preparedAt:inv.whatsappHandoff.preparedAt,sentAt:inv.whatsappHandoff.sentAt??null,sentBy:inv.whatsappHandoff.sentBy??null,sender:inv.whatsappHandoff.sender,artworkId:inv.whatsappHandoff.artworkId,optIn:inv.whatsappHandoff.optIn}:null};
 }
-module.exports={CONTROL,ROOT,TTL,OFFER,MASTER_ARTWORK,STORE,SHORT,directReady,directContact,prepareDirect,identity,offerTerms,offerCaption,offerEnd,prepareIssue,prepareClaim,verifiedClaim,prepareOfferApproval,prepareOfferHandoff,tracking};
+module.exports={CONTROL,ROOT,TTL,OFFER,MASTER_ARTWORK,STORE,SHORT,directReady,directContact,reporting,sentEvidence,prepareDirect,identity,offerTerms,offerCaption,offerEnd,prepareIssue,prepareClaim,verifiedClaim,prepareOfferApproval,prepareOfferHandoff,tracking};
