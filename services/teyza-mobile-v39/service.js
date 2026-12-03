@@ -16,7 +16,7 @@ const wholesaleAdvertising=require('./wholesale-advertising');
 const shopperAds=require('./shopper-ads');
 const fieldAgents=require('./field-agents');
 const ratings=require('./ratings');
-const P=require('./publication');
+const P=require('./publication'),ListingCredit=require('./listing-credit');
 const locations=require('./shop-location');
 const addresses=require('./shop-address');
 const deletion=require('./account-deletion');
@@ -282,6 +282,15 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
     const deletionRecord=await read('teyzaAccountDeletionRequests/'+uid);
     if(deletionRecord&&deletionRecord.status!=='completed'&&auth.teyzaAdmin!==true)
       D.fail(403,'Your account deletion is being processed. Save your deletion reference and contact Teyza support if you need assistance.');
+    // Authenticated owner lookup is read-only. Explicit absence is distinct
+    // from a transport failure and cannot silently open a new seller record.
+    if(action==='seller_account_read'){
+      const account=await read('teyzaSellerAccounts/'+uid);
+      if(!account)return {account:null};
+      if(account.uid!==uid)D.fail(403,'This seller account cannot be opened.');
+      const fields=['shopName','category','businessType','address','approvalStatus','listingStatus','phone','companyName','registrationNumber'];
+      return {account:{uid,...Object.fromEntries(fields.map(k=>[k,typeof account[k]==='string'?account[k]:'']))}};
+    }
     if(action==='shopper_profile_read'){
       const profile=await read('teyzaShopperProfiles/'+uid);
       return {profile:profile?.ownerUid===uid?profile:null};
@@ -504,6 +513,8 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
       const publication=P.state(uid,account,setup||{},verification,publicShop,billing,clock()),pin=P.locationFor(uid,account,location,publicShop,clock());
       return {listingPlan:account.listingPlan==='trial'?'free':account.listingPlan||'free',
         listingPaid:P.entitled(uid,account,billing,clock()),
+        businessListingCredit:ListingCredit.state(uid,account,clock()),
+        businessListingIntroduction:ListingCredit.state(uid,account,clock())?.active?String(account.businessListingIntroduction||'').slice(0,300):'',
         pilotCheckoutEligible:paystackRollout.allowed(uid),
         complimentaryAccess:P.complimentary(uid,account,billing,clock()),
         mandateAccessActive:P.mandateAccess(uid,account,billing,clock()),
@@ -969,7 +980,7 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
           projected.products=[];projected.productHighlights=[];
           projected.catalogueEnabled=false;projected.sellingEnabled=false;
         }
-        const publicItem=P.publicRow(uid,projected);
+        const publicItem=P.publicRow(uid,projected,clock());
         if(a.category==='wholesale'&&!wholesaleOnly){publicItem.products=[];publicItem.productHighlights=[];}
         return publicItem;
       }));entries.push(...batch.filter(Boolean));

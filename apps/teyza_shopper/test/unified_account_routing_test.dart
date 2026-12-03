@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:teyza_shopper/shopper_home.dart';
 import 'package:teyza_shopper/shopper_auth.dart';
 import 'package:teyza_shopper/seller_firestore.dart';
@@ -39,6 +40,7 @@ class RoutingApi extends TeyzaMobileApi {
 Future<void> start(WidgetTester t,RoutingSession session,RoutingApi api,
   {SellerShop? seller,Future<SellerShop?>? pending}) async {
   SharedPreferences.setMockInitialValues({});
+  FlutterSecureStorage.setMockInitialValues({});
   await t.pumpWidget(MaterialApp(home:ShopperHome(session:session,
     enableBackgroundServices:false,initialArea:areas.first,sellerMobileApi:api,
     shopperProfileStore:ShopperDeliveryProfileStore(vault:MemoryStore()),
@@ -99,6 +101,7 @@ void main(){
     await t.tap(category);await t.pumpAndSettle();
     await t.ensureVisible(find.byKey(const ValueKey('registration-business-wholesale_supplier')));
     await t.tap(find.byKey(const ValueKey('registration-business-wholesale_supplier')));await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('teyza-registration-next')),findsOneWidget);
     expect(session.requestedSellerCategory,'wholesale');
     expect(session.requestedBusinessType,'wholesale_supplier');
     expect(session.userId,'existingUid');
@@ -113,6 +116,7 @@ void main(){
     await t.tap(find.byKey(const ValueKey('nav-account')));await t.pumpAndSettle();
     expect(find.text('Try again'),findsOneWidget);
     expect(find.text('Finish registration'),findsNothing);
+    expect(find.textContaining('ACCOUNT_SHOPPER'),findsOneWidget);
     api.fail=false;
     await t.tap(find.text('Try again'));await t.pumpAndSettle();
     expect(find.text('Try again'),findsNothing);expect(session.userId,'existingUid');

@@ -1,7 +1,7 @@
 'use strict';
 const crypto=require('node:crypto'),D=require('./domain'),P=require('./publication');
 const DAY=86400000,COORDINATE_TTL=30*DAY,SELECTION_TTL=30*60000;
-const actions=new Set(['seller_address_suggest','seller_address_select','seller_claim_suggest','seller_claim_select','seller_claim_by_id']);
+const actions=new Set(['seller_address_suggest','seller_address_select','seller_claim_suggest','seller_claim_select','seller_claim_by_id','seller_address_match']);
 const adminAreaActions=new Set(['admin_area_suggest','admin_area_select']);
 const validPlaceId=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{4,256}$/.test(value);
 const session=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
@@ -70,6 +70,14 @@ function createShopAddress({getPlacesKey=()=>'',getSigningKey=()=>'',fetchImpl=f
   return claim||area?place:addressDetails(place);
  }
  async function execute(uid,action,data){
+  if(action==='seller_address_match'){
+   await rate(uid,'address-business-match',30,3600000);
+   const match=await matchingBusiness(uid,data.addressSelection,data.businessName);
+   if(!match)return {matched:false,claim:null};
+   const {claim}=await execute(uid,'seller_claim_by_id',{placeId:match});
+   // Only a suggestion; the selected street receipt remains independent.
+   return {matched:true,claim};
+  }
   const directClaim=action==='seller_claim_by_id',areaSearch=adminAreaActions.has(action);
   const claiming=action==='seller_claim_suggest'||action==='seller_claim_select'||directClaim;
   if(action==='seller_address_suggest'||action==='seller_claim_suggest'||action==='admin_area_suggest'){

@@ -138,6 +138,7 @@ test('Gated replacement adapter joins published historical rows to pinned MDB co
  assert.equal(G.projectedGeography(existing).localityId,existing.localityId);assert.equal(G.projectedGeography(existing).geographyNeedsReview,false);
  assert(calls.some(u=>u.hostname==='services7.arcgis.com'&&u.searchParams.get('where').includes("'ETH'")));
  assert(calls.some(u=>u.hostname==='dpmegis.dpme.gov.za'&&u.searchParams.get('where')==='SP_CODE = 599163001'));
+ const defaultRef=G.createConfiguredGeography({mode:'',fetcher});assert.equal((await defaultRef.search('KwaZulu-Natal','Synthetic')).referenceOnly,true);
  const legacy=G.createConfiguredGeography({mode:'legacy',fetcher:async url=>{assert(new URL(url).pathname.includes('P_Dm_M_Lm_Sp_W_Bound'));return {ok:true,json:async()=>({features:[]})};}});
  assert.equal((await legacy.search('KwaZulu-Natal','Synthetic')).source,G.SOURCE);
 });

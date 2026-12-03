@@ -53,7 +53,7 @@ void main(){
     onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>SellerOnboardingPage(session:session,shop:shop,api:api))),child:const Text('Open setup'))))));
   await tester.tap(find.text('Open setup'));await tester.pumpAndSettle();
   await tester.scrollUntilVisible(find.byKey(const ValueKey('teyza-onboarding-step-title')),180,scrollable:find.byType(Scrollable).first);
-  expect(tester.widget<Text>(find.byKey(const ValueKey('teyza-onboarding-step-title'))).data,'Shop location');
+  expect(tester.widget<Text>(find.byKey(const ValueKey('teyza-onboarding-step-title'))).data,'Voucher & review');
   final finish=find.widgetWithText(FilledButton,'Submit for review');
   await tester.scrollUntilVisible(finish,230,scrollable:find.byType(Scrollable).first);await fixtures.visibleTap(tester,finish);
   expect(find.text('Open setup'),findsOneWidget);expect(find.text('Setup submitted. Your shop will be visible after Teyza approves it.'),findsOneWidget);

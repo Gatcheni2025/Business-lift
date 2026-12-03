@@ -56,8 +56,33 @@ class SellerPlanPage extends StatelessWidget {
           const Text('Benefits depend on availability and eligibility.',style:TextStyle(fontSize:12,color:Color(0xFF657B6E))),
         ]))),
       const SizedBox(height:18),
+      const Text('Standard membership rate: R99 per month',style:TextStyle(fontWeight:FontWeight.w800,fontSize:18)),
+      const Text('For information only. Registration and the free listing are separate from selling membership.'),
+      const SizedBox(height:12),
+      FilledButton.icon(key:const ValueKey('seller-plan-next'),onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const SellerPlanRequirementsPage())),icon:const Icon(Icons.arrow_forward),label:const Text('Next: selling requirements')),
+      const SizedBox(height:18),
       const Text('Business membership payments and subscriptions cannot be initiated here. Shopper payments for physical orders are separate. Your available business tools reflect your verified account eligibility.',
         style:TextStyle(fontSize:12,color:Color(0xFF60736B))),
+    ])),
+  );
+}
+
+class SellerPlanRequirementsPage extends StatelessWidget {
+  const SellerPlanRequirementsPage({super.key});
+  @override Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:const Text('Selling requirements')),
+    body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
+      const LinearProgressIndicator(value:1),const SizedBox(height:12),
+      const Text('Step 2 of 2 · Review selling access',style:TextStyle(fontSize:22,fontWeight:FontWeight.w800)),
+      const SizedBox(height:12),
+      const ListTile(leading:Icon(Icons.verified_outlined),title:Text('Verified business'),subtitle:Text('Your business must be approved and published.')),
+      const ListTile(leading:Icon(Icons.inventory_2_outlined),title:Text('Products and stock'),subtitle:Text('Prepare your catalogue and stock quantities.')),
+      const ListTile(leading:Icon(Icons.local_shipping_outlined),title:Text('Serve your area'),subtitle:Text('Confirm pickup, delivery and order settings where supported.')),
+      const ListTile(leading:Icon(Icons.lock_outline),title:Text('Verified selling entitlement'),subtitle:Text('Selling opens only when the server confirms active membership or an authorised entitlement.')),
+      const SizedBox(height:12),
+      const Text('No payment or subscription is initiated on this screen. The R1,188 listing voucher is not selling credit.'),
+      const SizedBox(height:16),
+      FilledButton(onPressed:()=>Navigator.pop(context),child:const Text('Back to benefits')),
     ])),
   );
 }

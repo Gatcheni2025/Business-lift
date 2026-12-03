@@ -349,7 +349,7 @@ async function main(){
     let enabled=false;const uid='new_nbc';
     const f=await pageFor({identity:{uid,claims:{teyzaAdmin:false,teyzaNbcOnboarding:true}},api:async(route,body)=>{
      if(body.action==='admin_session_status'){await route.fulfill({json:{ok:true,active:true,scope:'acquisition',registration:{onboardingOnly:!enabled,provinces:['KwaZulu-Natal'],manualSender:'+27700000001',shared:true,sendingEnabled:false}}});return true;}
-     if(body.action==='ops_acquisition_list'){assert(enabled);await route.fulfill({json:{ok:true,schema:1,prospects:[],next:null,communications:{},scope:{uid,primary:'KwaZulu-Natal',provinces:['KwaZulu-Natal'],manualSender:'+27700000001',manualSenderEnabled:false,manualSenderShared:true}}});return true;}
+     if(body.action==='ops_acquisition_list'){assert(enabled);await route.fulfill({json:{ok:true,schema:1,directListingInvitationsSupported:false,prospects:[],next:null,communications:{},scope:{uid,primary:'KwaZulu-Natal',provinces:['KwaZulu-Natal'],manualSender:'+27700000001',manualSenderEnabled:false,manualSenderShared:true}}});return true;}
      if(body.action==='ops_acquisition_command_page'){assert(enabled);await route.fulfill({json:await syntheticCommandPage(body)});return true;}
      return false;
     }});
@@ -789,7 +789,7 @@ async function main(){
     }
     else if(body.action==='ops_acquisition_send'){assert.equal(body.data.channel,'email');assert.equal(body.data.kind,'invitation');assert.equal(body.data.confirmed,true);prospect={...prospect,outbound:{email_invitation:{status:'queued',updatedAt:Date.now()}},revision:prospect.revision+1};await route.fulfill({json:{ok:true,message:{status:'queued'}}});}
     else if(body.action==='ops_acquisition_detail')await route.fulfill({json:{ok:true,prospect,events:[]}});
-    else await route.fulfill({json:{ok:true,schema:1,prospects:[{id:'manual-prospect',name:'Synthetic Saved Manual Shop',city:'Durban',area:'Umlazi',address:'Synthetic Manual Road',category:'spaza',stage:'identified',phone:'',email:'',permissions:{},optedOut:false,revision:0}],next:null,communications:{email:{invitation:true},whatsapp:{invitation:false}}}});
+    else await route.fulfill({json:{ok:true,schema:1,directListingInvitationsSupported:false,prospects:[{id:'manual-prospect',name:'Synthetic Saved Manual Shop',city:'Durban',area:'Umlazi',address:'Synthetic Manual Road',category:'spaza',stage:'identified',phone:'',email:'',permissions:{},optedOut:false,revision:0}],next:null,communications:{email:{invitation:true},whatsapp:{invitation:false}}}});
     return true;
    }});
    await f.page.getByRole('button',{name:'Business acquisition',exact:true}).click();
@@ -857,7 +857,9 @@ async function main(){
    const fuel=wizard.locator('.acq-business-card').filter({hasText:'TotalEnergies Synthetic Service Station'});
    await fuel.getByText('Fuel station',{exact:true}).waitFor();
    await wizard.getByText('Include large chains',{exact:false}).click();
-   assert.equal(await wizard.getByLabel('Contact review allowance').inputValue(),'120');
+   assert.equal(await wizard.getByLabel('Contact review allowance').inputValue(),'Infinity');
+   await wizard.getByText('0 contact requests attempted in this window · No local maximum',{exact:true}).waitFor();
+   assert.equal(guidedContacts,0);
    assert.equal(await wizard.getByLabel('Contact review allowance').locator('option[value="Infinity"]').count(),1);
    await wizard.getByLabel('Contact review allowance').selectOption('10');
    await wizard.getByRole('button',{name:'Review next unchecked business',exact:true}).click();
@@ -930,12 +932,13 @@ async function main(){
    assert.equal(await shop.getByRole('link',{name:'Open business website'}).getAttribute('href'),'https://example.test/');
    assert.equal(await shop.getByRole('button',{name:'Check WhatsApp',exact:true}).count(),1);
    await shop.getByRole('button',{name:'Check WhatsApp',exact:true}).click();
-   assert.match(await shop.getByLabel('Personalised WhatsApp invitation preview').inputValue(),/Synthetic Spaza.*Durban/s);
+   const listingExample=await shop.getByLabel('Personalised WhatsApp invitation preview').inputValue();assert.match(listingExample,/Hi Synthetic Spaza,.*Local Exposure.*R1,188.*12 months/s);assert(!/R29|R99|trade prices/.test(listingExample));assert(listingExample.includes('https://play.google.com/store/apps/details?id=com.asiyedriver.asiye'));assert(listingExample.includes('https://apps.apple.com/za/app/teyza/id6827037733'));
    const checkLink=shop.getByRole('link',{name:'Open WhatsApp — check number only',exact:true});
    assert.equal(await checkLink.getAttribute('href'),'https://wa.me/27315550100');
    assert.equal(await checkLink.getAttribute('target'),'_blank');
-   assert(await shop.getByRole('button',{name:'Prepare WhatsApp message',exact:true}).isVisible());
-   const publicPreview=shop.locator('[data-preview-category="spaza"]');await publicPreview.locator('summary').click();const previewImage=publicPreview.getByRole('img');await previewImage.waitFor();assert.equal(await previewImage.getAttribute('src'),'/assets/admin-benefits/teyza-benefits-spaza-v1.png');await previewImage.scrollIntoViewIfNeeded();await f.page.waitForFunction(()=>Array.from(document.querySelectorAll('.acq-business-card [data-preview-category="spaza"][open] img')).some(i=>i.complete&&i.naturalWidth===1080&&i.naturalHeight===1350));assert.equal(await shop.locator('[data-benefits-category]').count(),0);
+   assert(await shop.getByRole('button',{name:'Prepare R1,188 listing invitation',exact:true}).isVisible());
+   // Simulate missing deployed campaign artwork; the UI must not substitute an old benefits PNG.
+   const publicPreview=shop.locator('[data-preview-campaign="listing-12m"]');await publicPreview.locator('summary').click();const previewImage=publicPreview.locator('img');assert.equal(await previewImage.getAttribute('src'),'/assets/admin-benefits/teyza-listing-offer-multibusiness.png');assert.equal(await shop.locator('[data-preview-category="spaza"]').count(),0);assert.equal(await shop.locator('[data-benefits-category]').count(),0);
    assert(!new URL(await checkLink.getAttribute('href')).searchParams.has('text'));
    assert.equal(f.calls.filter(c=>c.action==='ops_acquisition_manual_whatsapp'||c.action==='ops_acquisition_send').length,0);
    // Switching to an external chat must not erase this exact search or
@@ -995,7 +998,7 @@ async function main(){
    await chosen.getByText('Public phone: 031 555 0100',{exact:true}).waitFor();
    await chosen.getByRole('button',{name:'Add Business',exact:true}).waitFor({state:'visible'});
    await f.page.waitForFunction(()=>Array.from(document.querySelectorAll('.acq-business-card')).some(card=>card.textContent.includes('Synthetic Spaza')&&!card.querySelector('[data-acq-record-action]')?.disabled));
-   await chosen.getByRole('button',{name:'Prepare WhatsApp message',exact:true}).click();
+   await chosen.getByRole('button',{name:'Prepare R1,188 listing invitation',exact:true}).click();
    assert.equal(f.calls.filter(c=>c.action==='ops_acquisition_create'||c.action==='ops_acquisition_manual_whatsapp'||c.action==='ops_acquisition_send').length,0);
    const form=f.page.getByRole('dialog').locator('form').filter({has:f.page.getByRole('button',{name:'Add Business',exact:true})});
    await form.getByLabel('Business name',{exact:true}).waitFor();
@@ -1032,8 +1035,12 @@ async function main(){
    assert.equal(await saved.getByRole('button',{name:'Add Business',exact:true}).count(),0);
    assert(await saved.getByRole('button',{name:'Contact details checked',exact:true}).isDisabled());
    assert.equal(placesRequests,searchesBeforeReturn);assert.equal(contactRequests,contactsBeforeReturn);
-   await saved.getByRole('button',{name:'Prepare WhatsApp message',exact:true}).click();
+   await saved.getByRole('button',{name:'Prepare R1,188 listing invitation',exact:true}).click();
    await f.page.getByRole('heading',{name:'Business: Synthetic Spaza'}).waitFor();
+   await f.page.getByRole('heading',{name:'R1,188 business listing invitation',exact:true}).waitFor();
+   assert(await f.page.getByText('Campaign not active — preview only. No promotional claim reference or send is available.',{exact:true}).isVisible());
+   assert.equal(await f.page.getByRole('button',{name:'Generate exclusive claim reference',exact:true}).count(),0);
+   assert.equal(f.calls.filter(c=>c.action==='ops_acquisition_nbc_registration_invite').length,0);
    assert.equal(f.calls.filter(c=>c.action==='ops_acquisition_manual_whatsapp'||c.action==='ops_acquisition_send').length,0);
    assert.equal(f.calls.filter(c=>c.action==='ops_acquisition_create').length,1);
    await f.page.getByText('Zoho email · introduction / registration welcome / membership',{exact:true}).click();
@@ -1103,6 +1110,38 @@ async function main(){
    assert.equal(await f.page.getByRole('dialog').count(),0);
    assert(f.calls.some(c=>c.action==='ops_acquisition_create'&&c.data.city==='Durban'&&c.data.authorisedSource===true));
    await f.page.setViewportSize({width:393,height:852});assert(await f.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   assert.deepEqual(f.errors,[]);await f.context.close();
+  });
+  await check('Direct invitation discovery has only contact channels and never creates a business',async()=>{
+   const f=await pageFor({api:async(route,body)=>{
+    if(body.action==='ops_acquisition_list'){await route.fulfill({json:{ok:true,schema:1,prospects:[],next:null,communications:{},directListingInvitationReady:false}});return true;}
+    if(body.action==='ops_acquisition_command_page'){await route.fulfill({json:await syntheticCommandPage(body)});return true;}
+    return false;
+   }});
+   await f.page.getByRole('button',{name:'Business acquisition',exact:true}).click();
+   await f.page.getByRole('button',{name:'Saved contacts',exact:true}).click();
+   await f.page.getByLabel('Town, township or business name').fill('Durban');
+   await f.page.route('https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaPlaces/shopper-discover?*',route=>{
+    const q=new URL(route.request().url()).searchParams;
+    return route.fulfill({json:{ok:true,searchScope:'admin-local-v1',searchRadiusKm:20,entries:q.get('category')==='spaza'?[{placeId:'SyntheticDirectPlace123',name:'Synthetic Direct Shop',address:'12 Test Road',latitude:-29.86,longitude:31.02,shopCategory:'spaza'}]:[]}});
+   });
+   let lookups=0;
+   await f.page.route('https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaPlaces/shopper-place-contact.php?*',route=>{lookups++;return route.fulfill({json:{ok:true,phone:'082 000 0001',websiteUrl:'https://example.test/'}});});
+   await f.page.getByRole('button',{name:'Search Google Places',exact:true}).click();
+   const shop=f.page.locator('.acq-business-card').filter({hasText:'Synthetic Direct Shop'});
+   await shop.getByRole('button',{name:'View WhatsApp number',exact:true}).waitFor();
+   for(const label of ['Add Business','Show on map','View contact details'])assert.equal(await shop.getByRole('button',{name:label,exact:true}).count(),0);
+   assert.equal(await shop.getByRole('link',{name:'View on Google Maps',exact:true}).count(),0);
+   await shop.getByRole('button',{name:'View WhatsApp number',exact:true}).click();
+   await shop.getByText('Public phone: 082 000 0001',{exact:true}).waitFor();
+   const preview=await shop.getByLabel('Listing invitation preview — not for sending').inputValue();
+   assert.match(preview,/Hi Synthetic Direct Shop,.*R1,188/s);assert(preview.includes('https://teyza.co.za/a.html'));assert(preview.includes('https://teyza.co.za/i.html'));assert(preview.includes('[generated on preparation]'));
+   await shop.getByRole('button',{name:'View website',exact:true}).click();
+   assert.equal(await shop.getByRole('link',{name:'Open business website'}).getAttribute('href'),'https://example.test/');
+   await shop.getByLabel('Confirmed business email').fill('owner@example.test');
+   await shop.getByRole('button',{name:'View email',exact:true}).click();assert.equal(lookups,1);
+   assert.equal(await shop.getByRole('button',{name:'Prepare personalised invitation',exact:true}).count(),0);
+   assert.equal(f.calls.filter(c=>['ops_acquisition_listing_invitation','ops_acquisition_create','ops_acquisition_send'].includes(c.action)).length,0);
    assert.deepEqual(f.errors,[]);await f.context.close();
   });
   await check('Registered app businesses appear automatically with original contacts and direct allocation form',async()=>{
@@ -1791,7 +1830,7 @@ async function main(){
     return false;
    }});
    await f.page.getByRole('button',{name:'Business acquisition',exact:true}).click();
-   await f.page.getByRole('button',{name:'+ Find & Add Businesses',exact:true}).click();
+   await f.page.getByRole('button',{name:'Find businesses & invite',exact:true}).click();
    await f.page.getByRole('dialog').waitFor();
    revoked=true;
    await f.page.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:true});document.dispatchEvent(new Event('visibilitychange'));});

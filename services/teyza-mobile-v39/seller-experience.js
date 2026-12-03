@@ -1,9 +1,9 @@
 'use strict';
-const Invite=require('./nbc-registration-invite');
+const Invite=require('./nbc-registration-invite'),Nbc=require('./nbc-management'),Credit=require('./listing-credit');
 const crypto=require('node:crypto'),D=require('./domain'),P=require('./publication'),types=require('./business-types');
 const {hasIdleSession,adminPasswordIdentity}=require('./admin-session');
 const actions=new Set(['seller_register','seller_plan_select','admin_access','admin_seller_queue','admin_seller_review',
-  'notification_list','notification_read','notification_preferences','notification_device_save','notification_device_delete','seller_whatsapp_preferences']);
+  'notification_list','notification_read','notification_preferences','notification_device_save','notification_device_delete','seller_whatsapp_preferences','seller_listing_intro_save']);
 const defaults={orders:true,messages:true,stock:true,reviews:true};
 function recentAdmin(auth,clock){
   adminPasswordIdentity(auth);
@@ -57,13 +57,30 @@ function createSellerExperience({db,clock=Date.now,rate,getAuthUser=async()=>nul
     }
     if(data.whatsappConsent===true)tx.set(doc('teyzaWhatsAppPreferences/'+uid),{
       ownerUid:uid,phone:values.phone,optedIn:true,consentVersion:'seller-approval-v1',consentAt:clock()});
-    if(nbcInvite)tx.update(nbcInvite.ref,nbcInvite.patch);
-    tx.set(ref,{...values,address:location.address,...(nbcInvite?{nbcRegistrationInviteId:nbcInvite.key}:{})});tx.set(doc('teyzaShopLocations/'+uid),location);
-    tx.set(doc('teyzaSellerOnboarding/'+uid),{requiredVersion:2,legalType,sellingStatus:'not_started',createdAt:clock()});return {registered:true,approvalStatus:'pending'};
+    if(nbcInvite){
+     tx.update(nbcInvite.ref,nbcInvite.patch);
+     if(nbcInvite.patch.listingOfferClaim)Nbc.recordActivity(db,tx,{uid:nbcInvite.consultantUid,id:nbcInvite.prospectId,eventId:nbcInvite.key,type:'listing_claim_signup',details:{signupWhatsAppOptIn:nbcInvite.patch.signupWhatsAppOptIn.granted},at:nbcInvite.patch.signupAt});
+    }
+    tx.set(ref,{...values,address:location.address,...(nbcInvite?{nbcRegistrationInviteId:nbcInvite.key,...(nbcInvite.credit?{businessListingCredit:nbcInvite.credit}:{})}:{})});tx.set(doc('teyzaShopLocations/'+uid),location);
+    tx.set(doc('teyzaSellerOnboarding/'+uid),{requiredVersion:2,legalType,sellingStatus:'not_started',createdAt:clock(),signupWhatsAppOptIn:{granted:data.whatsappConsent===true,recordedAt:values.createdAt.getTime(),channel:'whatsapp',source:'seller_registration',consentVersion:'seller-approval-v1'}});return {registered:true,approvalStatus:'pending'};
    });
   }
   if(action==='seller_plan_select')D.fail(410,
    'The seven-day trial has ended. Registration is free; upgrade when adding products.');
+  if(action==='seller_listing_intro_save'){
+   await owner(uid);await rate(uid,'listing-introduction',20,3600000);
+   const introduction=D.text(data.introduction??'','business introduction',300,false);
+   return db.runTransaction(async tx=>{
+    const accountRef=doc('teyzaSellerAccounts/'+uid),shopRef=doc('teyzaPublicShops/'+uid);
+    const [a,s]=await Promise.all([tx.get(accountRef),tx.get(shopRef)]);
+    const account=a.exists?a.data():null,shop=s.exists?s.data():null,now=clock();
+    if(!Credit.state(uid,account,now)?.active)D.fail(403,'An active enhanced listing entitlement is required.');
+    tx.update(accountRef,{businessListingIntroduction:introduction,updatedAt:new Date(now)});
+    if(shop?.sellerUid===uid&&shop.status==='active'&&shop.approvalStatus==='approved')
+     tx.update(shopRef,{businessListingIntroduction:introduction,enhancedListingUntil:account.businessListingCredit.endsAt,updatedAt:now});
+    return {saved:true,introduction};
+   });
+  }
   if(action==='seller_whatsapp_preferences'){
    const account=await owner(uid),ref=doc('teyzaWhatsAppPreferences/'+uid);
    if(typeof data.enabled!=='boolean')D.fail(422,'Choose whether you want approval updates on WhatsApp.');
@@ -112,6 +129,7 @@ function createSellerExperience({db,clock=Date.now,rate,getAuthUser=async()=>nul
     sellerUid:r.id,evidenceId:identityReady?identity.evidenceId:null,evidenceKind:identityReady?identity.kind:null,missingCompliance,reviewNote:v.reviewNote||'',complianceRequestedAt:v.complianceRequestedAt||null,shopName:a.shopName||'Shop registration',category:a.category||'',businessType:a.businessType||'',address:a.address||'',
     phone:a.phone||'',ownerEmail:a.ownerEmail||'',companyName:a.companyName||'',registrationNumber:a.registrationNumber||'',
     googlePlaceId:claims[i].exists&&claims[i].data().ownerUid===r.id?claims[i].data().placeId:null,
+    businessListingCredit:Credit.state(r.id,a,clock()),
     approvalStatus:a.approvalStatus||'pending',listingStatus:a.listingStatus||'not_listed',
     phoneVerified,phoneVerificationRequired:onboardings[i].exists&&onboardings[i].data().requiredVersion===2,
     submissionId:v.submissionId||'legacy_'+v.submittedAt,submittedAt:v.submittedAt,expired};}),
@@ -182,9 +200,14 @@ function createSellerExperience({db,clock=Date.now,rate,getAuthUser=async()=>nul
     const nextSetup={...setup,moderationBlocked:data.status!=='approved',
       sellingStatus:data.status==='approved'&&setup.completedAt?'pending_approval':data.status==='approved'?'not_started':'paused'};
     const location=l.exists?{...l.data(),...(approved&&claim?{googleClaimPlaceId:claim.placeId,googleClaimApproved:true}:{})}:null;
+    const listingOfferApproval=approved?await Invite.prepareOfferApproval({db,tx,account:existing,location,uid:sellerUid,at:clock()}):null;
+    if(approved&&existing.businessListingCredit?.status==='pending_verification'&&!listingOfferApproval)
+       D.fail(409,'The listing voucher could not be verified against this business. Review the invitation evidence before approving.');
+     if(listingOfferApproval)updatedAccount.businessListingCredit=listingOfferApproval.credit;
     const next=P.project(sellerUid,{account:updatedAccount,setup:nextSetup,verification:updatedVerification,
       shop:s.exists?s.data():null,settings:c.exists?c.data():{},front:f.exists?f.data():null,
       location,billing:b.exists?b.data():null,drafts:drafts.docs.map(r=>({id:r.id,data:r.data()})),photos:photos.docs.map(r=>({id:r.id,data:r.data()})),now:clock()});
+    if(listingOfferApproval)tx.update(listingOfferApproval.ref,listingOfferApproval.patch);
     if(claim){
      tx.set(claimRef,{status:approved?'approved':data.status,reviewedAt:clock(),reviewedBy:uid},{merge:true});
      if(approved){tx.set(claimIndexRef,{sellerUid,placeId:claim.placeId,approvedAt:clock()});tx.set(doc('teyzaShopLocations/'+sellerUid),location);}
@@ -195,13 +218,13 @@ function createSellerExperience({db,clock=Date.now,rate,getAuthUser=async()=>nul
      sellerUid,submissionId,status:'queued',createdAt:clock()});
     tx.update(ref,{status:data.status,reviewedBy:uid,reviewedAt:clock(),reviewNote:reason});
     tx.update(accountRef,{approvalStatus:updatedAccount.approvalStatus,
-      listingPlan:updatedAccount.listingPlan,
+      listingPlan:updatedAccount.listingPlan,...(listingOfferApproval?{businessListingCredit:listingOfferApproval.credit}:{}),
        listingStatus:next?.status==='active'?'active':'not_listed',updatedAt:new Date(clock())});
     if(next)tx.set(shopRef,{...next,updatedAt:clock()});
     if(setup.requiredVersion===2)tx.set(setupRef,{...nextSetup,
       sellingStatus:next?.status==='active'?'active':data.status!=='approved'?'paused':setup.completedAt?'pending_approval':'not_started',updatedAt:clock()});
     tx.set(doc('teyzaSellerReviewAudit/'+submissionId),{sellerUid,submissionId,status:data.status,reason,reviewedBy:uid,reviewedAt:clock()});
-    return {status:data.status,publicationStatus:next?.status||'not_listed',whatsappStatus:whatsappQueued?'queued':'not_requested'};
+    return {status:data.status,publicationStatus:next?.status||'not_listed',businessListingCredit:Credit.state(sellerUid,updatedAccount,clock()),whatsappStatus:whatsappQueued?'queued':'not_requested'};
    });
   }
   if(['notification_list','notification_read','notification_preferences',

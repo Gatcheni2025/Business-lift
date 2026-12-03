@@ -8,6 +8,8 @@ import 'seller_phone.dart';
 import 'seller_tools.dart';
 import 'seller_shop_photo.dart';
 import 'shopper_auth.dart';
+import 'listing_claim_reference.dart';
+import 'package:flutter/services.dart' show Clipboard;
 import 'teyza_mobile_api.dart';
 import 'seller_location.dart';
 
@@ -26,22 +28,23 @@ class _OnboardingState extends State<SellerOnboardingPage> {
   late final api=widget.api??TeyzaMobileApi(widget.session);
   late String legalType=widget.legalType??(widget.shop.companyName.isNotEmpty&&widget.shop.registrationNumber.isNotEmpty?'company':'individual');
   late final company=TextEditingController(text:widget.shop.companyName),registration=TextEditingController(text:widget.shop.registrationNumber);
-  final number=TextEditingController();
+  final number=TextEditingController(),voucher=TextEditingController();
+  bool voucherConfirmed=false;
   final scroll=ScrollController();
   String kind='id';String? error,message;
   Uint8List? document;
   Map<String,dynamic> progress={};
   bool loading=false,busy=false,consent=false,changed=false;
   bool initialStepSelected=false;
-  int setupStep=0;
-  static const setupLabels=['Identity','Owner selfie','Mobile OTP','Shop photo','Shop location'];
-  static const setupIds=['identity','selfie','phone','photo','location'];
+  int setupStep=3; // Private document capture remains reachable offline until progress loads.
+  static const setupLabels=['Shop photo','Owner selfie','Mobile OTP','Identity','Shop location','Voucher & review'];
+  static const setupIds=['photo','selfie','phone','identity','location'];
   Map get registrationProgress=>progress['registrationProgress'] is Map?progress['registrationProgress'] as Map:const {};
   List<bool> get completedSteps {
     final selfie=progress['selfie'];
-    final fallback=[progress['identity'] is Map,
+    final fallback=[progress['shopFront'] is Map,
       selfie is Map&&!['rejected','needs_new_photo'].contains(selfie['status']),
-      progress['phoneVerified']==true,progress['shopFront'] is Map,progress['locationSaved']==true];
+      progress['phoneVerified']==true,progress['identity'] is Map,progress['locationSaved']==true];
     final steps=registrationProgress['steps'];
     if(steps is! List)return fallback;
     return List<bool>.generate(setupIds.length,(index){
@@ -64,21 +67,21 @@ class _OnboardingState extends State<SellerOnboardingPage> {
   bool get readyToSubmit=>completedSteps.every((value)=>value)&&progress['moderationBlocked']!=true&&
     applicationStatus!='needs_correction'&&!submittedAlready&&registrationProgress['readyToSubmit']!=false;
   int get nextIncomplete {
-    final next=completedSteps.indexOf(false);return next<0?4:next;
+    final next=completedSteps.indexOf(false);return next<0?5:next;
   }
   void showStep(int step){
     FocusScope.of(context).unfocus();setState(()=>setupStep=step);
     WidgetsBinding.instance.addPostFrameCallback((_){if(mounted&&scroll.hasClients)scroll.jumpTo(0);});
   }
   @override void initState(){super.initState();uid=widget.session.userId;widget.session.addListener(accountChanged);load();}
-  void accountChanged(){if(mounted&&uid!=widget.session.userId){document=null;number.clear();company.clear();registration.clear();
+  void accountChanged(){if(mounted&&uid!=widget.session.userId){document=null;number.clear();company.clear();registration.clear();voucher.clear();voucherConfirmed=false;
     setState((){changed=true;consent=false;progress={};error='Your account changed. Close this page and sign in again.';});}}
-  @override void dispose(){widget.session.removeListener(accountChanged);document=null;number.dispose();company.dispose();registration.dispose();scroll.dispose();super.dispose();}
+  @override void dispose(){widget.session.removeListener(accountChanged);document=null;voucher.dispose();number.dispose();company.dispose();registration.dispose();scroll.dispose();super.dispose();}
   Future<void> load() async {
     if(changed)return;setState(()=>loading=true);
     try{final data=await api.call('seller_onboarding');
       if(mounted&&uid==widget.session.userId)setState((){progress=data;legalType=data['legalType']?.toString()??legalType;error=null;
-        if(!initialStepSelected){setupStep=submittedAlready?4:nextIncomplete;initialStepSelected=true;}
+        if(!initialStepSelected){setupStep=applicationStatus=='approved'&&!completedSteps[4]?4:submittedAlready?5:nextIncomplete;initialStepSelected=true;}
       });
     }catch(e){if(mounted&&uid==widget.session.userId)setState(()=>error=mobileError(e));}
     finally{if(mounted)setState(()=>loading=false);}
@@ -145,7 +148,9 @@ class _OnboardingState extends State<SellerOnboardingPage> {
     }
     setState((){busy=true;error=null;});
     try{
-      final result=await api.call('seller_onboarding_complete');
+      final supplied=voucher.text.trim(),reference=parseListingClaimReference(supplied);
+      if(supplied.isNotEmpty&&(reference==null||!voucherConfirmed)){setState(()=>error='Enter a valid listing voucher or invitation link and confirm the invitation, or clear it to continue without a voucher.');return;}
+      final result=await api.call('seller_onboarding_complete',{if(reference!=null&&supplied.isNotEmpty)...{'nbcInviteCode':reference,'nbcReferralConfirmed':true}});
       if(mounted&&uid==widget.session.userId&&['active','pending_approval'].contains(result['sellingStatus'])){
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(result['sellingStatus']=='active'&&result['verificationStatus']=='approved'?
           'Your approved shop is published. Keep your shop location and stock up to date.':'Setup submitted. Your shop will be visible after Teyza approves it.')));
@@ -189,13 +194,14 @@ class _OnboardingState extends State<SellerOnboardingPage> {
       key:const ValueKey('teyza-onboarding-back'),
       onPressed:busy||loading?null:()=>showStep(setupStep-1),
       icon:const Icon(Icons.arrow_back),label:const Text('Back'));
+    final returnToBusiness=submittedAlready&&(setupStep==5||(applicationStatus=='approved'&&setupStep==4));
     final next=FilledButton.icon(
       key:const ValueKey('teyza-onboarding-next'),
-      onPressed:busy||loading||(!currentDone&&!(setupStep==4&&submittedAlready))?null:
-        setupStep==4?(submittedAlready?()=>Navigator.pop(context,true):readyToSubmit?complete:null):
-        ()=>showStep(setupStep+1),
-      icon:Icon(setupStep==4?Icons.verified_user_outlined:Icons.arrow_forward),
-      label:Text(busy?'Please wait…':setupStep==4?(submittedAlready?'Back to business':'Submit for review'):'Next',textAlign:TextAlign.center));
+      onPressed:busy||loading||(!currentDone&&!returnToBusiness)?null:
+        returnToBusiness?()=>Navigator.pop(context,true):
+        setupStep==5?(readyToSubmit?complete:null):()=>showStep(setupStep+1),
+      icon:Icon(setupStep==5||returnToBusiness?Icons.verified_user_outlined:Icons.arrow_forward),
+      label:Text(busy?'Please wait…':returnToBusiness?'Back to business':setupStep==5?'Submit for review':'Next',textAlign:TextAlign.center));
     if(constraints.maxWidth<360||MediaQuery.textScalerOf(context).scale(14)>17){
       return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         next,if(setupStep>0)...[const SizedBox(height:8),back]]);
@@ -205,14 +211,14 @@ class _OnboardingState extends State<SellerOnboardingPage> {
   });
   @override Widget build(BuildContext context){
     final completed=completedSteps;
-    final identityDone=completed[0],selfieDone=completed[1],phoneDone=completed[2];
-    final photoDone=completed[3],locationDone=completed[4];
+    final photoDone=completed[0],selfieDone=completed[1],phoneDone=completed[2];
+    final identityDone=completed[3],locationDone=completed[4];
     final allDone=completed.every((ready)=>ready);
-    final currentDone=completed[setupStep];
+    final currentDone=setupStep==5?allDone:completed[setupStep];
     final selfieInfo=progress['selfie'];
     final correction= selfieInfo is Map ? (selfieInfo['reviewNote']??'').toString().trim() : '';
     final correctionSent= selfieInfo is Map && selfieInfo['complianceRequestedAt']!=null;
-    return Scaffold(backgroundColor:const Color(0xFFF7F8F5),appBar:AppBar(title:const Text('Get ready to sell'),
+    return Scaffold(backgroundColor:const Color(0xFFF7F8F5),appBar:AppBar(title:const Text('Verify your business'),
       actions:[IconButton(tooltip:'Refresh registration',onPressed:loading||busy||changed?null:load,icon:const Icon(Icons.refresh))]),
       body:SafeArea(child:ListView(controller:scroll,padding:const EdgeInsets.all(20),children:[
         Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(color:ownerInk,borderRadius:BorderRadius.circular(20)),
@@ -220,9 +226,9 @@ class _OnboardingState extends State<SellerOnboardingPage> {
             Text(widget.shop.name,style:const TextStyle(color:Colors.white,fontSize:20,fontWeight:FontWeight.w800)),const SizedBox(height:6),
             const Text('Complete five checks for Teyza review.',style:TextStyle(color:Color(0xFFD0E0D7),fontSize:13,height:1.3)),
             const SizedBox(height:12),
-            if(initialStepSelected)LinearProgressIndicator(value:completed.where((v)=>v).length/5,
+            if(initialStepSelected)LinearProgressIndicator(value:(setupStep+1)/6,
               color:ownerGreen,backgroundColor:const Color(0xFF35433B),borderRadius:BorderRadius.circular(8)),const SizedBox(height:8),
-            Text(initialStepSelected?'${completed.where((v)=>v).length} of 5 saved · Step ${setupStep+1} of 5':
+            Text(initialStepSelected?'${completed.where((v)=>v).length} of 5 saved · Step ${setupStep+1} of 6':
               loading?'Checking your saved progress…':'Saved progress unavailable. Refresh to retry.',
               style:const TextStyle(color:Colors.white,fontSize:12)),
             const SizedBox(height:8),
@@ -252,25 +258,25 @@ class _OnboardingState extends State<SellerOnboardingPage> {
               'Your information is saved and awaiting Teyza review. You do not need to submit it again.':
               applicationStatus=='needs_correction'?
               'Review the message from Teyza and correct the requested information. Approval is still pending.':
-              allDone?'All five checks are saved. Submit your application for Teyza review.':
+              allDone?'All five checks are saved. Enter an optional voucher and submit your application for Teyza review.':
               'Next: ${setupLabels[nextIncomplete]}. Your saved checks are listed below.',
               style:const TextStyle(height:1.4,color:Color(0xFF547363))),
             const SizedBox(height:10),
             ExpansionTile(tilePadding:EdgeInsets.zero,title:const Text('View saved checklist'),
-              children:[for(var i=0;i<setupLabels.length;i++)ListTile(
+              children:[for(var i=0;i<setupIds.length;i++)ListTile(
               key:ValueKey('teyza-registration-check-${setupIds[i]}'),contentPadding:EdgeInsets.zero,
               leading:Icon(completed[i]?Icons.check_circle_outline:Icons.radio_button_unchecked,
-                color:completed[i]?const Color(0xFF168657):const Color(0xFF7A8980)),
+                color:i<completed.length&&completed[i]?const Color(0xFF168657):const Color(0xFF7A8980)),
               title:Text(setupLabels[i]),subtitle:Text(completed[i]?'Saved':i==nextIncomplete?'Next step':'Not complete'),
               trailing:setupStep==i?const Icon(Icons.arrow_forward,size:18):null,
               onTap:busy||loading||!(completed[i]||i<=nextIncomplete)?null:()=>showStep(i))]),
           ])),
-          Semantics(label:'Setup step ${setupStep+1} of 5: ${setupLabels[setupStep]}',
+          Semantics(label:'Setup step ${setupStep+1} of 6: ${setupLabels[setupStep]}',
             child:Row(children:[
               for(var i=0;i<setupLabels.length;i++)Expanded(child:Container(
                 height:6,margin:const EdgeInsets.symmetric(horizontal:3),
                 decoration:BoxDecoration(
-                  color:completed[i]?const Color(0xFF168657):
+                  color:i<completed.length&&completed[i]?const Color(0xFF168657):
                     i==setupStep?const Color(0xFF3279D5):const Color(0xFFDBE4E0),
                   borderRadius:BorderRadius.circular(6)))),
             ])),
@@ -278,8 +284,8 @@ class _OnboardingState extends State<SellerOnboardingPage> {
           Text(setupLabels[setupStep],key:const ValueKey('teyza-onboarding-step-title'),
             style:const TextStyle(fontSize:19,fontWeight:FontWeight.w800,color:ownerInk)),
           const SizedBox(height:12),
-          if(setupStep==0)card(Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-            heading('1',legalType=='company'?'Company registration':'ID or passport',identityDone),const SizedBox(height:14),
+          if(setupStep==3)card(Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            heading('4',legalType=='company'?'Company registration':'ID or passport',identityDone),const SizedBox(height:14),
             Text(legalType=='company'?'Photograph your company registration certificate. Your registered name and number must be legible.':
               'Photograph the details page of your ID or passport. Keep all corners and text clear. This document stays private.',style:const TextStyle(height:1.5,color:Color(0xFF6C7880))),
             const SizedBox(height:14),
@@ -326,8 +332,8 @@ class _OnboardingState extends State<SellerOnboardingPage> {
             OutlinedButton.icon(onPressed:busy?null:phone,icon:const Icon(Icons.sms_outlined),label:Text(phoneDone?'Verify mobile again':'Verify mobile number')),
             CheckboxListTile(contentPadding:EdgeInsets.zero,value:progress['whatsappOptedIn']==true,onChanged:busy||loading?null:(v)=>setWhatsApp(v==true),
               title:const Text('Send my approval update on WhatsApp'),subtitle:const Text('Optional. We use the registered mobile number for the approval update and getting-started link.'))])),
-          if(setupStep==3)card(Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-            heading('4','Shop-front photo',photoDone),const SizedBox(height:12),
+          if(setupStep==0)card(Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            heading('1','Shop-front photo',photoDone),const SizedBox(height:12),
             const Text('Help customers recognise your entrance. This photo appears on your published shop listing; your identity documents stay private.',style:TextStyle(height:1.5,color:Color(0xFF6C7880))),
             const SizedBox(height:12),uploadSavedBadge('Shop-front image uploaded',photoDone),
              OutlinedButton.icon(onPressed:busy?null:shopPhoto,icon:const Icon(Icons.storefront_outlined),
@@ -336,6 +342,21 @@ class _OnboardingState extends State<SellerOnboardingPage> {
             const SizedBox(height:12),const Text('Save your shop pin and suburb so shoppers can find your approved shop in their area.'),
             const SizedBox(height:12),OutlinedButton.icon(onPressed:busy?null:location,icon:const Icon(Icons.location_on_outlined),
               label:Text(progress['locationSaved']==true?'View shop location':'Set shop location'))])),
+          if(setupStep==5)card(Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            const Text('Claim R1,188 listing credit (optional)',style:TextStyle(fontSize:19,fontWeight:FontWeight.w800)),
+            const SizedBox(height:8),
+            const Text('An eligible voucher gives 12 months of enhanced listing after approval. It does not pay for selling or advertising. No payment or automatic renewal.'),
+            if(progress['businessListingCredit'] is Map)
+              const ListTile(leading:Icon(Icons.check_circle_outline),title:Text('Listing credit claim recorded'),subtitle:Text('Your eligible claim is processed with your application.'))
+            else if(!submittedAlready)...[
+              const SizedBox(height:12),
+              TextField(key:const ValueKey('teyza-listing-voucher'),controller:voucher,maxLength:100,enabled:!busy&&!loading,autocorrect:false,enableSuggestions:false,decoration:const InputDecoration(labelText:'Claim reference or invitation link (optional)',border:OutlineInputBorder()),onChanged:(_)=>setState(()=>voucherConfirmed=false)),
+              TextButton.icon(onPressed:busy||loading?null:()async{final data=await Clipboard.getData(Clipboard.kTextPlain);if(!mounted||uid!=widget.session.userId)return;final code=parseListingClaimReference(data?.text??'');if(code==null){setState(()=>error='Copy a valid Teyza invitation link or claim reference first.');return;}setState((){voucher.text=code;voucherConfirmed=false;error=null;});},icon:const Icon(Icons.content_paste),label:const Text('Paste invitation link or code')),
+              if(voucher.text.trim().isNotEmpty)CheckboxListTile(contentPadding:EdgeInsets.zero,value:voucherConfirmed,onChanged:busy||loading?null:(v)=>setState(()=>voucherConfirmed=v==true),title:const Text('I confirm that this consultant invited my business.')),
+              TextButton(onPressed:busy||loading?null:()=>setState((){voucher.clear();voucherConfirmed=false;error=null;}),child:const Text('Continue without a voucher')),
+            ],
+            const SizedBox(height:8),const Text('Teyza Admin checks your business and Google claim before publication. You can register without a voucher.'),
+          ])),
           if(progress['moderationBlocked']==true)const Padding(padding:EdgeInsets.only(bottom:16),child:Text('An administrator needs to review your registration before selling can resume.',style:TextStyle(color:Color(0xFF9A3412)))),
           stepActions(currentDone),
           if(!currentDone)Padding(padding:const EdgeInsets.only(top:8),child:Text(

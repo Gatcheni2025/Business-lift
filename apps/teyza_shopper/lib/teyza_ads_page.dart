@@ -25,7 +25,7 @@ class _TeyzaAdsState extends State<TeyzaAdsPage>{
  late final TeyzaMobileApi api=widget.api??TeyzaMobileApi(widget.session);
  final headline=TextEditingController(),description=TextEditingController();
  Uint8List? image;
- int radiusKm=10;
+  int radiusKm=10,step=0;
  bool consent=false,busy=false;
  List<Map<String,dynamic>> ads=[];
  String? error,success;
@@ -35,7 +35,7 @@ class _TeyzaAdsState extends State<TeyzaAdsPage>{
  }
  void accountChanged(){
   if(!sameSeller&&mounted)setState((){
-   image=null;ads=[];error='Account changed. Reopen Ads with your own shop account.';
+   image=null;headline.clear();description.clear();consent=false;step=0;ads=[];error='Account changed. Reopen Ads with your own shop account.';
   });
  }
  @override void dispose(){
@@ -65,7 +65,7 @@ class _TeyzaAdsState extends State<TeyzaAdsPage>{
   });
  }
  Future<void> submit()async{
-  if(busy||!sameSeller)return;
+  if(busy||!sameSeller||step!=2)return;
   if(headline.text.trim().length<5||description.text.trim().length<12||image==null||!consent){
    setState(()=>error='Add a headline, description, image and permission to publish it.');return;
   }
@@ -76,7 +76,7 @@ class _TeyzaAdsState extends State<TeyzaAdsPage>{
     'imageBase64':base64Encode(image!),'publicDisplayConsent':true});
    if(!mounted||!sameSeller)return;
    setState((){
-    headline.clear();description.clear();image=null;consent=false;
+    headline.clear();description.clear();image=null;consent=false;step=3;
     success='Submitted for Teyza review. You will only pay after approval.';
    });
   }catch(e){if(mounted)setState(()=>error=mobileError(e));}
@@ -136,7 +136,11 @@ class _TeyzaAdsState extends State<TeyzaAdsPage>{
   appBar:AppBar(title:const Text('Teyza Ads'),actions:[
    IconButton(tooltip:'Refresh campaigns',onPressed:busy?null:load,icon:const Icon(Icons.refresh))]),
   body:ListView(padding:const EdgeInsets.all(18),children:[
-   const Text('Reach more local shoppers',style:TextStyle(fontSize:26,fontWeight:FontWeight.w900)),
+   LinearProgressIndicator(value:step==3?1:(step+1)/3),
+   const SizedBox(height:14),
+   Text(step==3?'Campaign submitted':'Step ${step+1} of 3 · ${['Reach & budget','Create your ad','Review & submit'][step]}',style:const TextStyle(fontSize:24,fontWeight:FontWeight.w900)),
+   if(step==0)...[
+   const Text('Reach more local shoppers',style:TextStyle(fontSize:20,fontWeight:FontWeight.w800)),
    const SizedBox(height:6),
    const Text('For approved spaza shops and local businesses. Add your image and offer, choose the radius and submit for review. Only approved and verified paid ads reach shoppers.'),
    const SizedBox(height:14),
@@ -157,6 +161,8 @@ class _TeyzaAdsState extends State<TeyzaAdsPage>{
       onChanged:busy?null:(v)=>setState(()=>radiusKm=v.round())),
      const Text('The radius is measured from the approved shop pin, not your current phone GPS.')
     ]))),
+   ],
+   if(step==1)...[
    const SizedBox(height:14),
    TextField(key:const ValueKey('ad-title'),controller:headline,maxLength:80,
     decoration:const InputDecoration(labelText:'Ad headline',border:OutlineInputBorder())),
@@ -170,16 +176,36 @@ class _TeyzaAdsState extends State<TeyzaAdsPage>{
    if(image!=null)Padding(padding:const EdgeInsets.symmetric(vertical:8),
     child:ClipRRect(borderRadius:BorderRadius.circular(16),
      child:Image.memory(image!,height:170,fit:BoxFit.cover))),
+   ],
+   if(step==2)...[
+   const SizedBox(height:14),
+   Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+     Text(headline.text,style:const TextStyle(fontSize:21,fontWeight:FontWeight.w800)),
+     Text(description.text),
+     const SizedBox(height:8),
+     if(image!=null)Image.memory(image!,height:170,fit:BoxFit.contain),
+     Text('${radiusKm} km · 7 days · ${teyzaAdRand(teyzaAdsPriceCents(radiusKm))}',style:const TextStyle(fontWeight:FontWeight.w700)),
+     const Text('Estimated campaign rate. No charge is made by submitting this ad.'),
+   ]))),
    CheckboxListTile(contentPadding:EdgeInsets.zero,value:consent,
     onChanged:busy?null:(v)=>setState(()=>consent=v??false),
     controlAffinity:ListTileControlAffinity.leading,
     title:const Text('I own or have permission to use this image and approve public display after review and payment.')),
+   ],
    if(busy)const LinearProgressIndicator(),
    if(error!=null)Text(error!,style:const TextStyle(color:Colors.red)),
    if(success!=null)Text(success!,style:const TextStyle(color:Color(0xFF137B54))),
    const SizedBox(height:10),
-   FilledButton.icon(key:const ValueKey('ad-submit'),onPressed:busy||!sameSeller?null:submit,
+   if(step<2)FilledButton.icon(key:const ValueKey('ad-next'),onPressed:busy||!sameSeller?null:(){
+    if(step==1&&(headline.text.trim().length<5||description.text.trim().length<12||image==null)){
+     setState(()=>error='Add a headline, description and image before continuing.');return;
+    }
+    FocusScope.of(context).unfocus();setState((){step++;error=null;});
+   },icon:const Icon(Icons.arrow_forward),label:const Text('Next')),
+   if(step==2)FilledButton.icon(key:const ValueKey('ad-submit'),onPressed:busy||!sameSeller||!consent?null:submit,
     icon:const Icon(Icons.fact_check_outlined),label:const Text('Submit ad for approval')),
+   if(step==1||step==2)TextButton(onPressed:busy?null:()=>setState((){step--;error=null;}),child:const Text('Back')),
+   if(step==3)FilledButton(onPressed:busy||!sameSeller?null:()=>setState((){step=0;success=null;error=null;}),child:const Text('Create another ad')),
    const SizedBox(height:12),
    const Text('Submitting does not charge you. Campaigns run for seven days after separate Teyza approval and verified payment.',
     style:TextStyle(color:Color(0xFF60736B),fontSize:12)),
@@ -190,4 +216,31 @@ class _TeyzaAdsState extends State<TeyzaAdsPage>{
    for(final ad in ads)campaignCard(ad),
    const SizedBox(height:60)
   ]));
+}
+
+/// Public store builds can show product information, but cannot start an
+/// external digital purchase. Creation remains on the authorised preview path.
+class TeyzaAdvertisingBenefitsPage extends StatelessWidget {
+ final VoidCallback? onCreate;
+ const TeyzaAdvertisingBenefitsPage({super.key,this.onCreate});
+ @override Widget build(BuildContext context)=>Scaffold(
+  appBar:AppBar(title:const Text('Advertise your product')),
+  body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
+   const Text('Reach customers near your business',style:TextStyle(fontSize:25,fontWeight:FontWeight.w800)),
+   const SizedBox(height:14),
+   const Card(child:Padding(padding:EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Text('From R29.00',style:TextStyle(fontSize:32,fontWeight:FontWeight.w900,color:Color(0xFF087C57))),
+    Text('7 days · up to 10 km from your approved business location'),
+    SizedBox(height:10),Text('Additional reach: R2 per kilometre above 10 km, up to 50 km.'),
+    Text('Standard informational rate. No automatic renewal.'),
+   ]))),
+   const ListTile(leading:Icon(Icons.campaign_outlined),title:Text('Sponsored visibility'),subtitle:Text('Show your approved offer to shoppers in your chosen area.')),
+   const ListTile(leading:Icon(Icons.place_outlined),title:Text('Local reach'),subtitle:Text('Choose the radius around your verified business location.')),
+   const ListTile(leading:Icon(Icons.image_outlined),title:Text('Showcase your products or services'),subtitle:Text('Add your own image and a short promotional message.')),
+   const ListTile(leading:Icon(Icons.fact_check_outlined),title:Text('Review before publication'),subtitle:Text('Only approved campaigns with verified payment go live.')),
+   const SizedBox(height:12),
+   if(onCreate!=null)FilledButton(onPressed:onCreate,child:const Text('Next: create campaign'))
+   else const Text('Campaign creation and purchase are not available in this app build. No payment is initiated here.'),
+  ])),
+ );
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'shopper_auth.dart';
+import 'seller_firestore.dart';
 
 const teyzaMobileEndpoint = String.fromEnvironment('TEYZA_MOBILE_ENDPOINT',
     defaultValue:
@@ -62,6 +63,27 @@ class TeyzaMobileApi {
     } finally {
       if (client == null) remote.close();
     }
+  }
+}
+
+// Keep existing direct owner reads, with an authenticated server fallback.
+// A denial, timeout or malformed response is NOT proof that a shop is absent.
+Future<SellerShop?> readSellerAccount(SellerFirestore store,TeyzaMobileApi api,
+    {bool allowServerFallback=true}) async {
+  try {
+    return await store.shop().timeout(const Duration(seconds:25));
+  } catch (_) {
+    if(!allowServerFallback) rethrow;
+    final uid=store.uid;
+    if(api.session.userId!=uid)throw StateError('Account changed.');
+    final result=await api.call('seller_account_read');
+    if(api.session.userId!=uid||!result.containsKey('account')) {
+      throw StateError('Account lookup could not be verified.');
+    }
+    final data=result['account'];
+    if(data==null)return null;
+    if(data is! Map||data['uid']!=uid)throw StateError('Account lookup could not be verified.');
+    return SellerShop.fromFields(Map<String,dynamic>.from(data));
   }
 }
 

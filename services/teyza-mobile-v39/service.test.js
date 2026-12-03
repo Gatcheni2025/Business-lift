@@ -1544,3 +1544,41 @@ test('Registration-only consultant sees own province and reserved sender but can
  await rejects(service.execute(actor,'admin_session_status',{},sessionToken),403);
  enabled=false;await rejects(service.execute(actor,'admin_session_status',{},sessionToken),403);
 });
+
+test('Complimentary listing introduction is owner-only, requires the active grant, and does not enable selling',async()=>{
+ const Credit=require('./listing-credit'),key='a'.repeat(64),now=1000000;
+ const a={...seller,listingPlan:'free',address:'Synthetic address',nbcRegistrationInviteId:key};
+ a.businessListingCredit=Credit.approved('seller1',key,now-200,now-100,a);
+ const {service,db}=fixture({'teyzaSellerAccounts/seller1':a,'teyzaPublicShops/seller1':{...shop,approvalStatus:'approved'}});
+ await rejects(service.execute(buyer,'seller_listing_intro_save',{introduction:'Wrong owner'}),403);
+ const r=await service.execute(owner,'seller_listing_intro_save',{introduction:'Local business introduction'});
+ assert.equal(r.saved,true);
+ assert.equal(db.records.get('teyzaPublicShops/seller1').businessListingIntroduction,'Local business introduction');
+ assert.equal(P.eligible('seller1',db.records.get('teyzaSellerAccounts/seller1'),null,now),false);
+ const stored=db.records.get('teyzaSellerAccounts/seller1');db.records.set('teyzaSellerAccounts/seller1',{...stored,address:'Different business'});
+ await rejects(service.execute(owner,'seller_listing_intro_save',{introduction:'Moved credit'}),403);
+});
+
+test('Owner account routing distinguishes confirmed absence from forbidden records and ignores supplied target UID',async()=>{
+ const {service,db}=fixture({'teyzaSellerAccounts/invalid':{...seller,uid:'someoneElse'},'teyzaSellerAccounts/closed':{...seller,uid:'closed'},'teyzaAccountDeletionRequests/closed':{status:'pending'}});
+ const size=db.records.size;
+ assert.deepEqual(await service.execute(buyer,'seller_account_read',{uid:'seller1'}),{account:null});
+ const account=(await service.execute(owner,'seller_account_read')).account;
+ assert.equal(account.uid,'seller1');assert.equal(account.shopName,'Corner Shop');assert.equal(account.listingPlan,undefined);
+ await rejects(service.execute({uid:'invalid'},'seller_account_read'),403);
+ await rejects(service.execute({uid:'closed'},'seller_account_read'),403);
+ await rejects(service.execute({uid:'nbc',teyzaNbcOnboarding:true},'seller_account_read'),403);
+ assert.equal(db.records.size,size);
+});
+
+test('Address match preview uses signed owner address, finds a genuine named business, and never creates a claim',async()=>{
+ const matching={...addressPlace,id:'place-match-1',displayName:{text:'Corner Shop'},businessStatus:'OPERATIONAL'};
+ const fetcher=async url=>url.includes('places:searchText')?{ok:true,json:async()=>({places:[matching]})}:url.includes('places/'+matching.id+'?')?{ok:true,json:async()=>matching}:addressFetch(url);
+ const {service,db}=fixture({}, {addressFetch:fetcher});
+ const address=await chosen(service,buyer);
+ const result=await service.execute(buyer,'seller_address_match',{...address,businessName:'Corner Shop'});
+ assert.equal(result.matched,true);assert.equal(result.claim.name,'Corner Shop');assert.equal(typeof result.claim.claimSelection,'string');
+ assert(!db.records.has('teyzaShopClaims/buyer1'));assert(!db.records.has('teyzaSellerAccounts/buyer1'));
+ assert.deepEqual(await service.execute(buyer,'seller_address_match',{...address,businessName:'Different Shop'}),{matched:false,claim:null});
+ await rejects(service.execute(owner,'seller_address_match',{...address,businessName:'Corner Shop'}),422);
+});

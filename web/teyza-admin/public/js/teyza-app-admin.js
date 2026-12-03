@@ -1,4 +1,4 @@
-import {createOperations} from '/js/teyza-operations.js?v=20261202-picture-handoff';
+import {createOperations} from '/js/teyza-operations.js?v=20261202-direct-invite-v5';
 import {auth} from '/js/teyza-app-admin-firebase.mjs?v=R323';
 import {createApi,ReviewState,filteredRows,photoBlob} from '/js/teyza-app-admin-model.mjs?v=20261127-idle-area';
 import {onAuthStateChanged,signInWithEmailAndPassword,sendEmailVerification,signOut,setPersistence,browserSessionPersistence}
@@ -49,7 +49,7 @@ function persistSession(){
 }
 function clearWorkspace(){
   visibilityEpoch++;pauseAcquisitionUi(false);operations.clear();acquisitionOnly=false;state.clear();queueLoaded=false;busy=false;authorised=false;resetDetails();$('sellerList').replaceChildren();
-  $('sectionSearch').value='';$('search').value='';for(const id of ['sellerTitle','sellerCategory','submittedAt','sellerEmail','sellerPhone','sellerAddress','sellerCompany','sellerStatus','complianceFollowup'])set(id,'—');$('claimMapLink').removeAttribute('href');$('complianceList').replaceChildren();$('sellerComplianceSummary').replaceChildren();filterSections();$('workspace').hidden=true;$('loginPanel').hidden=false;
+  $('sectionSearch').value='';$('search').value='';for(const id of ['sellerTitle','sellerCategory','submittedAt','sellerEmail','sellerPhone','sellerAddress','sellerCompany','sellerVoucher','sellerStatus','complianceFollowup'])set(id,'—');$('claimMapLink').removeAttribute('href');$('complianceList').replaceChildren();$('sellerComplianceSummary').replaceChildren();filterSections();$('workspace').hidden=true;$('loginPanel').hidden=false;
   $('email').readOnly=false;$('password').value='';$('signOut').hidden=true;
   set('accountEmail','Secure seller review');set('loginTitle','Welcome back');set('loginHint','Use your authorised administrator email and password.');
 }
@@ -215,6 +215,9 @@ function selectSeller(row){
   set('submittedAt',row.submittedAt?'Submitted '+new Date(row.submittedAt).toLocaleString('en-ZA'):'Submission date unavailable');
   set('sellerEmail',row.ownerEmail);set('sellerPhone',row.phone);set('sellerAddress',row.address);
   set('sellerCompany',[row.companyName,row.registrationNumber].filter(Boolean).join(' · ')||'Individual shop owner');
+  const credit=row.businessListingCredit;
+  set('sellerVoucher',credit?.status==='pending_verification'?'R1,188 · 12 months · pending approval':credit?.status==='active'?'R1,188 listing credit active':credit?.status==='expired'?'Listing credit expired':credit?'Listing credit requires review':'Not claimed');
+  $('approveSeller').textContent=row.googlePlaceId?'Approve Google match & business':'Approve business';
   $('reason').value=row.reviewNote|| (missingItems(row).length?correctionMessage(row):'');
   $('claimReview').hidden=!row.googlePlaceId;
   if(row.googlePlaceId){const u=new URL('https://www.google.com/maps/search/');u.searchParams.set('api','1');u.searchParams.set('query',row.shopName||'Shop');u.searchParams.set('query_place_id',row.googlePlaceId);$('claimMapLink').href=u.href;}
@@ -264,6 +267,9 @@ async function decide(status){
     const result=await api('admin_seller_review',data);if(!state.current(ticket))return;
     resetDetails();state.select(null);busy=false;
     notice(status==='approved'?(result.whatsappStatus==='queued'?'Seller verification approved. WhatsApp is queued, subject to provider setup and delivery.':'Seller verification approved. Products require an active verified membership or an administrator exception.'):status==='needs_correction'?'Missing requirements recorded. Seller can view the instructions in their app; approval remains pending.':'Review saved. The seller can view your note in the app.','success');
+    if(status==='approved'&&result.publicationStatus==='active'){
+      notice('Business approved and published in Teyza.'+(result.businessListingCredit?.status==='active'?' R1,188 listing credit activated.':'')+(result.whatsappStatus==='queued'?' WhatsApp queued; delivery not confirmed.':'')+' Selling and advertising remain separate.','success');
+    }
     await loadQueue();
   }catch(error){if(state.current(ticket)){
     clearViews();failed(error);

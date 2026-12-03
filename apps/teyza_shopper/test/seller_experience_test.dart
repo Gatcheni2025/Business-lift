@@ -45,6 +45,7 @@ class ExperienceApi extends TeyzaMobileApi{
   return switch(action){
    'seller_address_suggest'=>{'suggestions':[{'placeId':addressFixture['placeId'],'label':addressFixture['address'],'predictionToken':'prediction-receipt'}]},
    'seller_address_select'=>{'selection':addressFixture},
+   'seller_address_match'=>{'matched':false,'claim':null},
    'seller_claim_suggest'=>{'suggestions':[{'label':'Neighbourhood Market, Durban','predictionToken':'claim-prediction'}]},
    'seller_claim_select'=>{'claim':{'name':'Neighbourhood Market','displayAddress':addressFixture['address'],
     'claimSelection':'claim-receipt','addressSelection':addressFixture}},
@@ -144,8 +145,8 @@ void main(){
   expect(find.textContaining('7-day'),findsNothing);
   expect(api.calls.any((r)=>r.action=='seller_plan_select'),false,
     reason:'Registration must never activate a trial or subscription');
-  await tester.scrollUntilVisible(find.text('ID or passport'),180,scrollable:find.byType(Scrollable).first);
-  expect(find.text('ID or passport'),findsWidgets);
+  await tester.scrollUntilVisible(find.text('Shop-front photo'),180,scrollable:find.byType(Scrollable).first);
+  expect(find.text('Shop-front photo'),findsWidgets);
   expect(find.text('Step 1 of 5'),findsNothing);
   expect(find.byKey(const ValueKey('teyza-onboarding-step-title')),findsOneWidget);
   await tester.pumpWidget(const SizedBox.shrink());session.dispose();api.session.dispose();
@@ -177,8 +178,8 @@ void main(){
   expect(request.data['addressSelection'],'address-receipt');expect(request.data['whatsappConsent'],true);
   expect(request.data['googleClaimAnswers']['authorized'],true);
   expect(request.data['googleClaimAnswers']['canProvideEvidence'],true);
-  await tester.scrollUntilVisible(find.text('ID or passport'),180,scrollable:find.byType(Scrollable).first);
-  expect(find.text('ID or passport'),findsOneWidget);
+  await tester.scrollUntilVisible(find.text('Shop-front photo'),180,scrollable:find.byType(Scrollable).first);
+  expect(find.text('Shop-front photo'),findsOneWidget);
   await tester.pumpWidget(const SizedBox.shrink());session.dispose();api.session.dispose();
  });
  testWidgets('Registration opened from a Google listing resolves it server-side before prefilling',(tester) async{
