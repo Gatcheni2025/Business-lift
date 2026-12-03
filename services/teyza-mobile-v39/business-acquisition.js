@@ -474,7 +474,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
         const v=Queue.project(x,row.id,at);
         const control=await read(Invite.CONTROL,tx);
         const ready=Invite.directReady(control)||Invite.pilotReady(control,current,at);
-        businesses.push({...v,canIssue:ready&&v.state==='awaiting_reply'&&current.manualSenderEnabled===true&&current.manualSender===x.record.sender,canCopy:ready&&v.state==='voucher_issued'&&current.manualSenderEnabled===true&&current.manualSender===x.record.sender});
+        businesses.push({...v,canIssue:ready&&v.state==='awaiting_reply'&&current.manualSenderEnabled===true&&current.manualSender===x.record.sender,canCopy:ready&&v.state==='voucher_issued'&&current.manualSenderEnabled===true&&current.manualSender===x.record.sender,canConfirmSend:['voucher_issued','redeemed','approved'].includes(v.state)&&x.record.voucherKey===x.inviteKey&&!!x.inv?.directChannels?.whatsapp&&!x.inv.directChannels.whatsapp.sentAt&&current.manualSenderEnabled===true&&current.manualSender===x.record.sender});
        }catch(e){
         if(![403,409].includes(e.status))throw e;
         businesses.push({id:row.id,businessName:'Saved introduction — Admin review',province:row.data().province,state:'review',canIssue:false,canCopy:false});
