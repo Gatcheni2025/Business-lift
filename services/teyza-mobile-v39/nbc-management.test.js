@@ -63,3 +63,30 @@ test('Business creation and owner-confirmed referral are distinct from contact a
  assert.deepEqual(N.metricFor('registration_referral_confirmed'),[]);
  assert.deepEqual(N.metricFor('consultant_assigned'),[]);
 });
+
+test('First introductions and voucher follow-ups are disjoint subsets of daily channel totals',()=>{
+ const rows=new Map(),db={doc:path=>path},tx={set:(p,v)=>rows.set(p,v)};
+ const at=Date.parse('2026-12-03T08:00:00Z'),sent=Date.parse('2026-12-02T21:59:00Z'),replyAt=Date.parse('2026-12-02T22:10:00Z');
+ const listingReport={businessName:'Test shop',province:'KwaZulu-Natal',area:'Test area',category:'spaza',consultantName:'Test NBC'};
+ const base={uid:'nbc1',id:'invite_'+'a'.repeat(64),eventId:'intro',type:'manual_whatsapp_sent',at,details:{format:'image_caption',imageConfirmed:true,actualSentAt:sent,evidenceStatus:'staff_confirmed_unverified_delivery',listingReport}};
+ const intro={...base,details:{...base.details,purpose:'listing_introduction'}};
+ assert.deepEqual(N.metricFor(intro.type,intro.details),['whatsappStaff','listingIntroductionsWhatsapp']);
+ N.recordActivity(db,tx,intro);N.recordActivity(db,tx,{...intro,eventId:'retry'});
+ const follow={...base,eventId:'voucher',details:{...base.details,purpose:'listing_voucher_followup',actualSentAt:replyAt+1000}};
+ assert.deepEqual(N.metricFor(follow.type,follow.details),['whatsappStaff','listingVoucherWhatsapp']);
+ N.recordActivity(db,tx,follow);N.recordActivity(db,tx,{...follow,eventId:'retry'});
+ const em={...base,type:'email_sent',details:{status:'staff_confirmed_in_zoho_sent',reference:'mail-1',kind:'listing_introduction',sentAt:sent,listingReport}};
+ N.recordActivity(db,tx,em);
+ N.recordActivity(db,tx,{...em,details:{...em.details,kind:'listing_voucher_followup',reference:'mail-2',sentAt:replyAt+2000}});
+ const reply={...base,type:'listing_positive_reply',eventId:'voucher',details:{channel:'whatsapp',actualResponseAt:replyAt,listingReport}};
+ N.recordActivity(db,tx,reply);N.recordActivity(db,tx,reply);
+ const values=[...rows.values()],count=m=>values.filter(v=>v.metric===m).length;
+ assert.equal(count('whatsappStaff'),2);assert.equal(count('emailStaff'),2);
+ for(const m of ['listingIntroductionsWhatsapp','listingIntroductionsEmail','listingVoucherWhatsapp','listingVoucherEmail','listingPositiveReplies','responsesRecorded','manualResponses'])assert.equal(count(m),1,m);
+ assert.equal(count('whatsappIntroductions'),0);assert.equal(count('whatsappAccepted'),0);
+ assert.equal(values.filter(v=>v.metric==='whatsappStaff'&&v.communicationPurpose==='listing_introduction').length,1);
+ assert.equal(values.filter(v=>v.metric==='whatsappStaff'&&v.communicationPurpose==='listing_voucher_followup').length,1);
+ assert(values.every(v=>v.listingReport.consultantName==='Test NBC'&&v.listingReport.area==='Test area'));
+ assert([...rows.entries()].filter(([k,v])=>v.communicationPurpose==='listing_introduction').every(([k,v])=>k.startsWith('teyzaNbcActivityDays/2026-12-02/')&&v.at===sent));
+ assert([...rows.entries()].filter(([k,v])=>v.communicationPurpose==='listing_positive_reply').every(([k,v])=>k.startsWith('teyzaNbcActivityDays/2026-12-03/')&&v.at===replyAt));
+});
