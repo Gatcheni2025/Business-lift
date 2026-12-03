@@ -1,0 +1,226 @@
+'use strict';
+// Paid enhanced listing is NOT selling, ads, cash credit or shopper billing.
+// All external mutations follow a durable Firestore lease. Unknown outcomes
+// remain pending for reconciliation; no replacement payment is ever automatic.
+const crypto=require('node:crypto'),D=require('./domain'),L=require('./listing-payment-policy'),C=require('./listing-credit');
+const ROOT='teyzaEnhancedListingBilling',REFS='teyzaEnhancedListingReferences',CONTROL='teyzaEnhancedListingControl/rollout';
+const actions=new Set(['enhanced_listing_status','enhanced_listing_checkout','enhanced_listing_refresh','enhanced_listing_cancel']);
+const PROD='business-lift-3c19c',MAX_PILOT=20,URL='https://teyza.co.za/business-listing-pay.html?payment=return';
+const sha=s=>crypto.createHash('sha256').update(s).digest('hex');
+const identity=a=>sha(JSON.stringify([a?.uid,a?.shopName,a?.address,a?.category].map(v=>String(v||'').normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' '))));
+const ms=v=>v instanceof Date?v.getTime():typeof v?.toMillis==='function'?v.toMillis():v;
+const id=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
+const reference=v=>typeof v==='string'&&/^TZL-[a-f0-9]{32}$/.test(v);
+const stamp=v=>Number.isSafeInteger(v)&&v>0;
+function checkoutUrl(v){try{const u=new URL(v);return u.origin==='https://checkout.paystack.com'&&!u.username&&!u.password&&/^\/[A-Za-z0-9_-]+$/.test(u.pathname)&&!u.search&&!u.hash;}catch{return false;}}
+function scope(c,uid,environment,now){
+ return c?.enabled===true&&c.workerEnabled===true&&c.environment===environment&&c.termsVersion===L.TERMS&&c.catalogPublished===true&&c.termsPublished===true&&c.providerAccepted===true&&c.storePolicyReviewed===true&&stamp(c.enrollmentNotBefore)&&c.enrollmentNotBefore<=now&&Array.isArray(c.allowedUids)&&c.allowedUids.length>0&&c.allowedUids.length<=MAX_PILOT&&new Set(c.allowedUids).size===c.allowedUids.length&&c.allowedUids.every(id)&&c.allowedUids.includes(uid);
+}
+function ownerEligible(user,uid){
+ const c=user?.customClaims||{};
+ return user?.uid===uid&&user.disabled!==true&&user.emailVerified===true&&typeof user.email==='string'&&!!user.email&&!c.teyzaAdmin&&!c.teyzaAcquisitionAdmin&&!c.teyzaNbcOnboarding&&!c.teyzaSupportAgent&&!c.teyzaPhoneBootstrap;
+}
+function reviewProof(uid,v,audit,setup){
+ if(v?.ownerUid!==uid||v.status!=='approved'||!id(v.submissionId)||!id(v.reviewedBy)||v.reviewedBy===uid||!stamp(v.reviewedAt)||audit?.sellerUid!==uid||audit.submissionId!==v.submissionId||audit.status!=='approved'||audit.reviewedBy!==v.reviewedBy||!stamp(audit.reviewedAt)||Math.abs(audit.reviewedAt-v.reviewedAt)>60000||setup?.requiredVersion!==2||!stamp(setup.completedAt)||setup.moderationBlocked===true||setup.selfieSubmissionId!==v.submissionId)return null;
+ return {sellerUid:uid,status:'approved',reviewedAt:audit.reviewedAt};
+}
+function paidState(uid,a,now){
+ const e=a?.enhancedListingPaidEntitlement;
+ if(!e||a.uid!==uid||a.approvalStatus!=='approved'||a.deletionPending===true||a.businessListingCredit||a.nbcRegistrationInviteId||e.ownerUid!==uid||e.planId!==L.PLAN||e.environment!=='live'||e.provider!=='paystack'||e.businessIdentity!==identity(a)||!reference(e.lastPaidReference)||!stamp(e.lastPaidAt)||e.lastPaidAt>now||e.paidThrough!==C.endAt(e.lastPaidAt,1)||now>=e.paidThrough)return null;
+ return {active:true,planId:L.PLAN,monthlyCents:L.MONTHLY,startsAt:e.lastPaidAt,endsAt:e.paidThrough};
+}
+function publicEntitlement(uid,a,r,now){
+ if(r.environment!=='live'||r.status!=='active'||!L.publicState(uid,a,r,now)?.active)return null;
+ return {ownerUid:uid,planId:L.PLAN,provider:'paystack',environment:'live',businessIdentity:r.businessIdentity,lastPaidReference:r.lastPaidReference,lastPaidAt:r.lastPaidAt,paidThrough:r.paidThrough};
+}
+function createEnhancedListing({db,clock=Date.now,getSecret=()=>'',getProjectId=()=>process.env.GCLOUD_PROJECT||process.env.GCP_PROJECT||'',getAuthUser=async()=>null,send=fetch,refresh=async()=>{},rate=async()=>{}}){
+ const doc=p=>db.doc(p),read=async(p,tx)=>{const s=await(tx?tx.get(doc(p)):doc(p).get());return s.exists?s.data():null;};
+ const txRun=fn=>db.runTransaction(fn);
+ function environment(){
+  const key=getSecret(),project=getProjectId();
+  if(!/^sk_(test|live)_[A-Za-z0-9_]+$/.test(key||'')||!project)D.fail(503,'Enhanced listing payment is unavailable.');
+  const mode=key.startsWith('sk_live_')?'live':'test';
+  if((mode==='test'&&project===PROD)||(mode==='live'&&project!==PROD))D.fail(503,'Payment environment does not match the Firebase project.');
+  return mode;
+ }
+ async function provider(p,method='GET',body){
+  environment();const key=getSecret(),u=new URL(p,'https://api.paystack.co');
+  if(u.origin!=='https://api.paystack.co')D.fail(503,'Unexpected payment provider.');
+  let out;
+  try{
+   const res=await send(u.href,{method,headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{}),redirect:'error',signal:AbortSignal.timeout(20000)});
+   out=await res.json();if(!res.ok||out?.status!==true||out.data==null)throw Error('Provider response');
+  }catch{D.fail(503,'Payment provider confirmation unavailable. Review the original reference; do not repeat payment.');}
+  return out.data;
+ }
+ async function verify(ref){
+  if(!reference(ref))D.fail(409,'Original listing reference required.');
+  const t=await provider('/transaction/verify/'+encodeURIComponent(ref));
+  try{if(typeof t.metadata==='string')t.metadata=JSON.parse(t.metadata);}catch{D.fail(409,'Payment metadata unavailable.');}
+  return t;
+ }
+ async function bundle(uid,tx){
+  const [account,record,control,setup,verification,deletion]=await Promise.all(['teyzaSellerAccounts/'+uid,ROOT+'/'+uid,CONTROL,'teyzaSellerOnboarding/'+uid,'teyzaMobileVerification/'+uid,'teyzaAccountDeletionRequests/'+uid].map(p=>read(p,tx)));
+  const audit=id(verification?.submissionId)?await read('teyzaSellerReviewAudit/'+verification.submissionId,tx):null;
+  return {account,record,control,setup,verification,deletion,approval:reviewProof(uid,verification,audit,setup)};
+ }
+ const required=(x,uid,mode,now)=>scope(x.control,uid,mode,now)&&x.account?.uid===uid&&stamp(ms(x.account.createdAt))&&ms(x.account.createdAt)>=x.control.enrollmentNotBefore&&!x.deletion&&x.account.deletionPending!==true&&x.setup?.requiredVersion===2&&stamp(x.setup.completedAt)&&x.setup.moderationBlocked!==true;
+ const ownerAccount=(a,uid)=>a?.uid===uid&&typeof a.shopName==='string'&&typeof a.address==='string';
+ const put=(tx,uid,r)=>tx.set(doc(ROOT+'/'+uid),r);
+ function status(uid,x,mode,now){
+  const {account,record,control}=x,ready=mode!==null&&required(x,uid,mode,now);
+  return {sellerUid:uid,shopName:ownerAccount(account,uid)?account.shopName:'',approvalStatus:account?.approvalStatus||null,mode:ownerAccount(account,uid)?L.paymentMode({uid,account,now,requiredForNew:ready}):'account_review',checkoutAvailable:ready&&account.approvalStatus==='pending'&&!record&&L.paymentMode({uid,account,now,requiredForNew:ready})==='card_verification_required',termsVersion:L.TERMS,verificationCents:L.VERIFY,monthlyCents:L.MONTHLY,currency:L.CURRENCY,credit:C.state(uid,account,now),billing:record?{status:record.cancelledAt?'cancelled':record.status,refundStatus:record.refundStatus||null,checkoutPending:record.status==='verification_pending',paidThrough:L.publicState(uid,account,record,now)?.paidThrough||null,reviewRequired:record.reviewRequired===true||record.status==='monthly_pending',automaticRenewal:!record.cancelledAt&&scope(control,uid,record.environment,now)}:null,canCancel:!!record&&!record.cancelledAt,canResumeCheckout:ready&&record?.status==='verification_pending'&&!record.cancelledAt&&checkoutUrl(record.checkoutUrl),activePaidListing:paidState(uid,account,now)};
+ }
+ async function getStatus(uid){let mode=null;try{mode=environment();}catch{}return status(uid,await bundle(uid),mode,clock());}
+ async function freshUser(uid){const u=await getAuthUser(uid);if(!ownerEligible(u,uid))D.fail(403,'Sign in with the original verified business owner account.');return u;}
+ async function start(uid,data){
+  const mode=environment(),user=await freshUser(uid),nonce=crypto.randomBytes(16).toString('hex');
+  const result=await txRun(async tx=>{
+   const x=await bundle(uid,tx),now=clock();
+   if(!required(x,uid,mode,now))D.fail(403,'Paid listing checkout is not enabled for this business.');
+   if(x.record){
+    if(x.record.status==='verification_pending'&&!x.record.cancelledAt&&x.record.businessIdentity===identity(x.account)&&checkoutUrl(x.record.checkoutUrl))return {existing:true,checkoutUrl:x.record.checkoutUrl};
+    D.fail(409,'Review the existing payment request; do not initiate a second verification.');
+   }
+   const intent=L.createCardIntent({uid,account:x.account,user,consent:data.consent,environment:mode,now,nonce,requiredForNew:true});
+   const rr=await read(REFS+'/'+intent.record.reference,tx);if(rr)D.fail(409,'Payment reference collision.');
+   const record={...intent.record,checkoutDispatchAt:now,createdAt:now,updatedAt:now,consentVersion:L.TERMS,consent:data.consent?{accepted:true,refundVerification:true,recurringAfterApproval:true,cancelFutureCharges:true}:null};
+   put(tx,uid,record);tx.set(doc(REFS+'/'+record.reference),{uid,kind:'verification',environment:mode});return {intent};
+  });
+  if(result.existing)return {checkoutUrl:result.checkoutUrl};
+  const {intent}=result;
+  // The lease is persisted before this one call. A timeout is not a failed charge.
+  const response=await provider('/transaction/initialize','POST',{...intent.request,callback_url:URL,metadata:JSON.stringify(intent.request.metadata)});
+  if(response.reference!==intent.record.reference||!checkoutUrl(response.authorization_url))D.fail(409,'Original checkout requires support review.');
+  const url=response.authorization_url;
+  await txRun(async tx=>{
+   const r=await read(ROOT+'/'+uid,tx);if(r?.reference!==intent.record.reference||r.status!=='verification_pending'||r.cancelledAt)D.fail(409,'Checkout state changed. Contact support if payment occurred.');
+   put(tx,uid,{...r,checkoutUrl:url,updatedAt:clock()});
+  });
+  return {checkoutUrl:url};
+ }
+ async function reconcileVerification(uid,r){
+  const t=await verify(r.reference);
+  if(t.status!=='success')return;
+  await txRun(async tx=>{
+   const current=await read(ROOT+'/'+uid,tx);
+   if(current?.reference!==r.reference||current.status!=='verification_pending')return;
+   const next=L.acceptCardVerification({record:current,transaction:t,now:clock()});
+   delete next.checkoutUrl;
+   // Even a cancelled/deleted/now-voucher owner receives the promised R10 refund.
+   put(tx,uid,{...next,verificationTransactionId:t.id,updatedAt:clock()});
+  });
+ }
+ async function reconcileRefund(uid,r){
+  if(r.status!=='card_verified'||r.refundStatus!=='required'||r.environment!==environment())return;
+  if(!stamp(r.verificationTransactionId))D.fail(409,'Verification transaction identity requires review.');
+  if(!r.refundDispatchAt){
+   const intent=await txRun(async tx=>{
+    const current=await read(ROOT+'/'+uid,tx);
+    if(current?.reference!==r.reference||current.status!=='card_verified'||current.refundStatus!=='required'||current.refundDispatchAt)return null;
+    const request=L.refundRequest(current);
+    put(tx,uid,{...current,refundDispatchAt:clock(),updatedAt:clock()});
+    return request;
+   });
+   if(intent)await provider('/refund','POST',intent);
+   // No second POST even if the provider returned an error after accepting.
+  }
+  const rows=await provider('/refund?reference='+encodeURIComponent(r.refundReference));
+  if(!Array.isArray(rows)||rows.length!==1)return;
+  const f=rows[0],id=typeof f.transaction==='object'?f.transaction.id:f.transaction;
+  if(f.reference!==r.refundReference||f.domain!==r.environment||f.amount!==L.VERIFY||f.currency!==L.CURRENCY||id!==r.verificationTransactionId)D.fail(409,'Original refund evidence does not match.');
+  if(f.status!=='processed')return;
+  await txRun(async tx=>{
+   const current=await read(ROOT+'/'+uid,tx);
+   if(current?.reference!==r.reference||current.status!=='card_verified'||current.refundStatus!=='required')return;
+   const next=L.acceptRefund(current,{status:f.status,reference:f.reference,transactionReference:r.reference,amount:f.amount,currency:f.currency});
+   put(tx,uid,{...next,refundProcessedAt:clock(),updatedAt:clock()});
+  });
+ }
+ async function reconcileMonthly(uid,r){
+  const t=await verify(r.monthlyReference);
+  if(t.status!=='success')return;
+  const granted=await txRun(async tx=>{
+   const x=await bundle(uid,tx),current=x.record;
+   if(current?.monthlyReference!==r.monthlyReference||current.status!=='monthly_pending')return false;
+   // Re-evaluate current ownership, deletion, voucher and approval. A charge
+   // already in flight may settle after cancellation: flag for human refund
+   // review instead of granting access or making another charge.
+   let next;
+   try{
+    if(x.deletion||!x.approval)throw Error('Current owner or approval changed');
+    next=L.acceptMonthly({uid,account:x.account,record:current,transaction:t,now:clock()});
+   }catch{
+    put(tx,uid,{...current,reviewRequired:true,updatedAt:clock()});return false;
+   }
+   const entitlement=publicEntitlement(uid,x.account,next,clock());
+   put(tx,uid,{...next,reviewRequired:false,updatedAt:clock()});
+   if(entitlement)tx.update(doc('teyzaSellerAccounts/'+uid),{enhancedListingPaidEntitlement:entitlement});
+   return !!entitlement;
+  });
+  if(granted)await refresh(uid);
+ }
+ async function reconcile(uid){
+  const r=await read(ROOT+'/'+uid);if(!r)return;
+  if(r.uid!==uid||r.environment!==environment())D.fail(409,'Payment environment or owner changed.');
+  if(r.status==='verification_pending')await reconcileVerification(uid,r);
+  const current=await read(ROOT+'/'+uid);
+  if(current?.status==='card_verified')await reconcileRefund(uid,current);
+  if(current?.status==='monthly_pending')await reconcileMonthly(uid,current);
+ }
+ async function chargeDue(uid){
+  const mode=environment(),user=await freshUser(uid);
+  const lease=await txRun(async tx=>{
+   const x=await bundle(uid,tx),now=clock();
+   if(!required(x,uid,mode,now)||!x.approval||!x.record||x.record.environment!==mode||x.record.reviewRequired===true||String(user.email).toLowerCase()!==String(x.record.email).toLowerCase()||!L.monthlyDue({uid,account:x.account,record:x.record,approval:x.approval,now}))return null;
+   const next=L.prepareMonthly({uid,account:x.account,record:x.record,approval:x.approval,now});
+   const exists=await read(REFS+'/'+next.record.monthlyReference,tx);if(exists)D.fail(409,'Existing monthly reference requires review.');
+   put(tx,uid,{...next.record,monthlyDispatchAt:now,updatedAt:now});tx.set(doc(REFS+'/'+next.record.monthlyReference),{uid,kind:'monthly',environment:mode});return next;
+  });
+  if(!lease)return false;
+  // Recheck all mutable authorization immediately before the one provider
+  // request. If changed, leave the lease blocked for human review, not retry.
+  const x=await bundle(uid),now=clock(),u=await freshUser(uid);
+  if(!required(x,uid,mode,now)||!x.approval||x.record?.cancelledAt||x.record?.monthlyReference!==lease.record.monthlyReference||x.account.approvalStatus!=='approved'||x.account.businessListingCredit||x.account.nbcRegistrationInviteId||identity(x.account)!==lease.record.businessIdentity||String(u.email).toLowerCase()!==String(lease.record.email).toLowerCase())return false;
+  const response=await provider('/transaction/charge_authorization','POST',{...lease.request,channels:['card'],metadata:JSON.stringify(lease.request.metadata)});
+  if(response.reference!==lease.record.monthlyReference)D.fail(409,'Original monthly payment requires review.');
+  // The return is not proof; verification is always server-to-server.
+  await reconcile(uid);return true;
+ }
+ async function cancel(uid){
+  return txRun(async tx=>{
+   const r=await read(ROOT+'/'+uid,tx);
+   if(!r||r.uid!==uid)D.fail(409,'No enhanced listing enrollment.');
+   if(!r.cancelledAt)put(tx,uid,{...L.cancel(r,clock()),updatedAt:clock()});
+   return {cancelled:true,pendingChargeMaySettle:r.status==='monthly_pending',paidThrough:r.paidThrough||null};
+  });
+ }
+ async function execute(auth,action,data={}){
+  const uid=D.id(auth.uid);
+  if(auth.teyzaAdmin||auth.teyzaAcquisitionAdmin||auth.teyzaNbcOnboarding||auth.teyzaSupportAgent||auth.teyzaPhoneBootstrap||auth.firebase?.sign_in_provider==='anonymous')D.fail(403,'Use the original business owner account.');
+  await freshUser(uid);
+  await rate(uid,'enhanced-listing-'+action,action==='enhanced_listing_status'?30:10,3600000);
+  if(action==='enhanced_listing_status')return getStatus(uid);
+  if(action==='enhanced_listing_checkout'){
+   if(data.checkoutChannel!=='web')D.fail(422,'Use the standalone business listing website.');
+   return start(uid,data);
+  }
+  if(action==='enhanced_listing_refresh'){await reconcile(uid);return getStatus(uid);}
+  if(action==='enhanced_listing_cancel')return cancel(uid);
+  D.fail(404,'Unknown enhanced listing action.');
+ }
+ async function sweep(){
+  // Pilot-only finite audience. Include previously enrolled users even after
+  // disabling the gate so outstanding refunds and receipts can reconcile.
+  const rows=await db.collection(ROOT).orderBy('__name__').limit(MAX_PILOT+1).get();
+  if(rows.docs.length>MAX_PILOT)D.fail(409,'Pilot billing inventory exceeds reviewed scope; no automatic charges.');
+  let reconciled=0,charged=0,needsReview=0;
+  for(const row of rows.docs){
+   try{await reconcile(row.id);reconciled++;}catch{needsReview++;continue;}
+   try{if(await chargeDue(row.id))charged++;}catch{needsReview++;}
+  }
+  return {reconciled,charged,needsReview};
+ }
+ return {execute,sweep,reconcile,chargeDue};
+}
+module.exports={ROOT,REFS,CONTROL,actions,scope,reviewProof,paidState,publicEntitlement,createEnhancedListing};
