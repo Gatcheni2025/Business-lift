@@ -26,3 +26,19 @@ test('Prepared invitation copy requires a genuine matching code, exact claim lin
  const sample=listingInvitationExample({name:'Synthetic Shop'},true);
  assert(!sample.includes('[generated on preparation]'));assert(!sample.includes('claim.html#'));assert.throws(()=>validatePreparedListingDraft({...d,text:sample},'whatsapp',now));
 });
+
+test('Manual voucher pilot requires operational province scope and never fabricates a Google Place ID',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const source=readFileSync(new URL('./public/js/teyza-business-acquisition.js',import.meta.url),'utf8');
+ const {manualVoucherTarget}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+ const values={name:'Tester',address:'10 Test Road',province:'KwaZulu-Natal',channel:'whatsapp'},scope={reviewedProvinceOnly:true,primary:'KwaZulu-Natal',provinces:['KwaZulu-Natal']};
+ assert.deepEqual(manualVoucherTarget(values,scope,true),{business:{manualVoucher:true,name:'Tester',address:'10 Test Road'},area:{province:'KwaZulu-Natal',area:''},channel:'whatsapp'});
+ assert.throws(()=>manualVoucherTarget(values,scope,false));
+ assert.throws(()=>manualVoucherTarget(values,{...scope,reviewedProvinceOnly:false},true));
+ assert.throws(()=>manualVoucherTarget({...values,province:'Gauteng'},scope,true));
+ assert.throws(()=>manualVoucherTarget({...values,name:''},scope,true));
+ assert.throws(()=>manualVoucherTarget({...values,channel:'sms'},scope,true));
+ assert(!Object.hasOwn(manualVoucherTarget(values,scope,true).business,'placeId'));
+ assert(source.includes('r.directListingAcceptancePilot===true'));
+ assert(source.includes("p.manualVoucher===true?{}:{placeId:p.placeId}"));
+});
