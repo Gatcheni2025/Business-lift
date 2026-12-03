@@ -111,9 +111,38 @@ async function directContext({db,tx,auth,scope,channel,recipient,target,clock,ge
  return {at,businessIdentity,pilot,terms,user,profile};
 }
 const pilotNotice='RESTRICTED TEYZA VOUCHER ACCEPTANCE TEST — for the consenting participant only. Do not forward. No paid listing or automatic billing is activated.\n\n';
+const introductionId=(businessIdentity,channel)=>'intro_'+hash(JSON.stringify([businessIdentity,channel]));
+function introductionMatches(record,{auth,channel,recipient,sender,target}){
+ return record?.source==='direct_listing_introduction'&&record.identity===identity(target.name,target.address,target.province)&&record.province===target.province&&record.consultantUid===auth.uid&&record.channel===channel&&record.recipientHash===directContact(channel,recipient)&&record.sender===sender;
+}
+function introductionConfirmation(r){
+ return {recorded:true,alreadyRecorded:true,sentAt:r.sentAt,sentByName:r.sentByName,communicationPurpose:'listing_introduction'};
+}
 async function prepareIntroduction(args){
- const {pilot,terms}=await directContext(args);
- return {purpose:'listing_introduction',channel:args.channel,recipient:args.recipient,sender:args.sender,artworkId:terms.artworkId,artworkSha256:terms.artworkSha256,subject:'Teyza — R1,188 business listing offer',text:(pilot?pilotNotice:'')+introductionCaption(args.target.name,true)};
+ const {at,businessIdentity,pilot,terms,user,profile}=await directContext(args);
+ const {auth,channel,recipient,sender,target,note,db,tx}=args,id=introductionId(businessIdentity,channel),ref=db.doc(ROOT+'/'+id);
+ const old=await read(db,tx,ref.path);
+ if(old&&(!introductionMatches(old,args)||(old.acceptancePilotId||null)!==(pilot?.id||null)))D.fail(409,'An earlier introduction belongs to another NBC, contact or pilot. Ask Admin to review; do not send a duplicate.');
+ if(old?.sentAt)return {confirmation:introductionConfirmation(old),newPreparation:false};
+ const draft={purpose:'listing_introduction',introductionId:id,channel,recipient,sender,artworkId:terms.artworkId,artworkSha256:terms.artworkSha256,subject:'Teyza — R1,188 business listing offer',text:(pilot?pilotNotice:'')+introductionCaption(target.name,true)};
+ const captionHash=hash(JSON.stringify([draft.subject,draft.text,draft.artworkId,draft.artworkSha256]));
+ if(old&&(old.state!=='prepared'||old.expiresAt<=at||old.captionHash!==captionHash))D.fail(409,'The previous introduction expired or changed. Ask Admin to review before sending.');
+ const consultantName=String(profile.displayName||user.displayName||'Teyza Business Development Team').slice(0,120);
+ const record=old||{state:'prepared',source:'direct_listing_introduction',identity:businessIdentity,province:target.province,prospectId:'invite_'+businessIdentity,consultantUid:auth.uid,consultantName,channel,recipientHash:directContact(channel,recipient),sender,preparedAt:at,expiresAt:pilot?Math.min(at+TTL,pilot.endsAt):at+TTL,captionHash,artworkId:terms.artworkId,artworkSha256:terms.artworkSha256,acceptancePilotId:pilot?.id||null,reporting:reporting(target,consultantName),optIn:{granted:true,recordedAt:at,recordedBy:auth.uid,evidence:note}};
+ return {ref,record,newPreparation:!old,draft:{...draft,captionHash,preparedAt:record.preparedAt,expiresAt:record.expiresAt}};
+}
+async function confirmIntroduction(args){
+ const {db,tx,auth,scope,channel,target,data,clock}=args,at=clock(),id=introductionId(identity(target.name,target.address,target.province),channel);
+ if(!Pilot.adapted(auth)||!scope?.reviewedProvinceOnly||scope.uid!==auth.uid||!scope.provinces.includes(target.province)||data.introductionId!==id)D.fail(403,'Use the original prepared introduction.');
+ const ref=db.doc(ROOT+'/'+id),record=await read(db,tx,ref.path);
+ if(!introductionMatches(record,args)||record.captionHash!==data.captionHash)D.fail(403,'Use your original prepared introduction, sender and confirmed recipient.');
+ if(record.state==='sent'&&Number.isSafeInteger(record.sentAt))return {confirmation:introductionConfirmation(record),newSend:false};
+ if(record.state!=='prepared'||data.sentConfirmed!==true||!Number.isSafeInteger(data.actualSentAt)||data.actualSentAt<record.preparedAt-60000||data.actualSentAt>at||data.actualSentAt>record.expiresAt||data.actualSentAt<at-7*86400000)D.fail(422,'Confirm the actual introduction send time.');
+ if(channel==='whatsapp'&&(data.imageConfirmed!==true||data.artworkId!==record.artworkId))D.fail(422,'Confirm the approved introduction picture and caption were sent together.');
+ if(channel==='email'&&(typeof data.sentReference!=='string'||!data.sentReference.trim()||data.sentReference.length>180))D.fail(422,'Enter the original Zoho Sent reference.');
+ const person=await read(db,tx,Pilot.ROOT+'/'+auth.uid),sentByName=String(person?.displayName||record.consultantName||'Teyza consultant').slice(0,120);
+ const next={...record,state:'sent',sentAt:data.actualSentAt,sentBy:auth.uid,sentByName,recordedAt:at,evidenceStatus:'staff_confirmed_unverified_delivery',...(channel==='email'?{sentReference:data.sentReference.trim()}:{imageConfirmed:true})};
+ return {ref,record:next,newSend:true,confirmation:{...introductionConfirmation(next),alreadyRecorded:false}};
 }
 function ownerReplyEvidence(reply,at,uid){
  if(reply?.confirmed!==true||!Number.isSafeInteger(reply.actualResponseAt)||reply.actualResponseAt<=0||reply.actualResponseAt>at||reply.actualResponseAt<at-14*86400000||typeof reply.note!=='string'||!reply.note.trim()||reply.note.length>300)D.fail(422,'Record the actual positive owner reply before preparing a voucher.');
@@ -137,7 +166,13 @@ async function prepareDirect({db,tx,auth,scope,channel,recipient,sender,target,n
  const to=directContact(channel,recipient),previous=existing?.directChannels?.[channel];
  if(previous?.sentAt)D.fail(409,'This channel already has a recorded send.');
  if(previous&&(previous.recipientHash!==to||previous.sender!==sender))D.fail(409,'Contact or sender changed. Ask Admin to review the original invitation.');
- const consent=previous?{...previous,ownerReply:previous.ownerReply||reply}:{recipientHash:to,sender,preparedAt:at,ownerReply:reply,optIn:{granted:true,channel,recordedAt:at,recordedBy:auth.uid,evidence:note}};
+ const intro=await read(db,tx,ROOT+'/'+introductionId(businessIdentity,channel));
+ // A genuine owner request may have arrived independently of this workspace.
+ // Never invent an introduction send for that case. If an introduction was
+ // prepared here, it must be confirmed before the related voucher is issued.
+ if(intro&&(!introductionMatches(intro,{auth,channel,recipient,sender,target})||(intro.acceptancePilotId||null)!==(pilot?.id||null)||intro.state!=='sent'||!Number.isSafeInteger(intro.sentAt)||reply.actualResponseAt<intro.sentAt))D.fail(409,'Record the original introduction send and a subsequent positive owner reply before issuing this voucher.');
+ const response={...reply,source:intro?'recorded_introduction':'independent_owner_request',...(intro?{introductionId:introductionId(businessIdentity,channel)}:{})};
+ const consent=previous?{...previous,ownerReply:previous.ownerReply||response}:{recipientHash:to,sender,preparedAt:at,ownerReply:response,optIn:{granted:true,channel,recordedAt:at,recordedBy:auth.uid,evidence:note}};
  const consultantName=existing?.consultantName||String(profile.displayName||user.displayName||'Teyza Business Development Team').slice(0,120);
  const record=existing?{...existing,directChannels:{...existing.directChannels,[channel]:consent}}:{state:'issued',source:'direct_owner_invitation',prospectId:'invite_'+businessIdentity,consultantUid:auth.uid,consultantName,identity:businessIdentity,province:target.province,reporting:reporting(target,consultantName),issuedAt:at,expiresAt:pilot?Math.min(at+TTL,pilot.endsAt):at+TTL,listingOffer:terms,...(pilot?{acceptancePilotId:pilot.id,pilotOwnerUid:pilot.ownerUid}:{}),directChannels:{[channel]:consent}};
  return {ref,record,lockRef,key,newIssue:!existing,draft:{purpose:'listing_offer',channel,recipient,sender,code:issuedCode,expiresAt:record.expiresAt,artworkId:terms.artworkId,artworkSha256:terms.artworkSha256,subject:pilot?'Teyza — restricted voucher acceptance test':'Teyza — R1,188 complimentary business listing',...(pilot?{acceptancePilot:true}:{}),text:(pilot?pilotNotice:'')+offerCaption({terms,code:issuedCode,businessName:target.name,consultantName,shortLinks:true})}};
@@ -232,4 +267,4 @@ function tracking(inv){
  if(!inv||!validOffer(inv.listingOffer))return null;
  return {consultantUid:inv.consultantUid,consultantName:inv.consultantName??null,issuedAt:inv.issuedAt,expiresAt:inv.expiresAt,state:inv.state,signupAt:inv.signupAt??inv.claimedAt??null,signupWhatsAppOptIn:inv.signupWhatsAppOptIn??null,listingOfferClaim:inv.listingOfferClaim??null,whatsappHandoff:inv.whatsappHandoff?{preparedAt:inv.whatsappHandoff.preparedAt,sentAt:inv.whatsappHandoff.sentAt??null,sentBy:inv.whatsappHandoff.sentBy??null,sender:inv.whatsappHandoff.sender,artworkId:inv.whatsappHandoff.artworkId,optIn:inv.whatsappHandoff.optIn}:null};
 }
-module.exports={CONTROL,ROOT,TTL,OFFER,MASTER_ARTWORK,STORE,SHORT,PILOT_TERMS,PILOT_MAX,acceptancePilot,pilotReady,directReady,directContact,reporting,sentEvidence,prepareIntroduction,prepareDirect,introductionCaption,identity,offerTerms,offerCaption,offerEnd,prepareIssue,prepareClaim,verifiedClaim,prepareOfferApproval,prepareOfferHandoff,tracking};
+module.exports={CONTROL,ROOT,TTL,OFFER,MASTER_ARTWORK,STORE,SHORT,PILOT_TERMS,PILOT_MAX,acceptancePilot,pilotReady,directReady,directContact,reporting,sentEvidence,prepareIntroduction,confirmIntroduction,introductionId,prepareDirect,introductionCaption,identity,offerTerms,offerCaption,offerEnd,prepareIssue,prepareClaim,verifiedClaim,prepareOfferApproval,prepareOfferHandoff,tracking};

@@ -866,13 +866,13 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
      panel.append(el('p','Recorded daily activity · '+nbcReport.date+' · live paginated ledger','footnote'));
      for(const id of ids){
       const v=nbcReport.byActor[id]||{},wa=(v.whatsappStaff||0)+(v.whatsappAccepted||0),em=(v.emailStaff||0)+(v.emailAccepted||0),person=nbcTeam?.find(p=>p.uid===id),row=el('div',undefined,'field-area-row');
-      row.append(el('strong',person?.displayName||id),el('p','WhatsApp '+wa+' · target 120 ('+(v.whatsappStaff||0)+' staff confirmed; '+(v.whatsappAccepted||0)+' provider accepted)'),el('p','Image introductions: '+((v.whatsappIntroductions||0)+(v.whatsappCentralIntroductions||0))+' ('+(v.whatsappIntroductions||0)+' staff-confirmed; '+(v.whatsappCentralIntroductions||0)+' central provider-accepted; included in WhatsApp total)'),el('p','Emails '+em+' · target 5 ('+(v.emailStaff||0)+' staff confirmed; '+(v.emailAccepted||0)+' provider accepted)'),el('p','Businesses added '+(v.businessesAdded||0)+' · Owner-confirmed registrations referred '+(v.registrationsReferred||0)),el('p','Listing invitations issued '+(v.listingInvitesIssued||0)+' · Listing claim signups '+(v.listingClaimSignups||0)+' · Signup WhatsApp opt-ins '+(v.listingSignupWhatsAppOptIns||0)),el('p','Enquiries allocated '+(v.enquiriesAllocated||0)+' · Meta prospect messages received '+(v.whatsappInbound||0)+' · Responses recorded '+(v.responsesRecorded||0)+' · Downloads '+(v.downloadsConfirmed||0)+' · Linked registrations '+(v.registrationsLinked||0)),el('p','Manual WhatsApp responses '+(v.manualResponses||0)+' · Central assistance opt-ins '+(v.centralHandoffOptIns||0),'footnote'),el('p','Help requested '+(v.helpRequested||0)+' · Replies '+(v.helpReplied||0)+' · Resolved '+(v.helpResolved||0)),el('p','Advertising interest '+(v.advertisingInterest||0)+' · Selling interest '+(v.sellingInterest||0)));
+      row.append(el('strong',person?.displayName||id),el('p','WhatsApp '+wa+' · target 120 ('+(v.whatsappStaff||0)+' staff confirmed; '+(v.whatsappAccepted||0)+' provider accepted)'),el('p','First listing introductions: WhatsApp '+(v.listingIntroductionsWhatsapp||0)+' · Email '+(v.listingIntroductionsEmail||0)),el('p','Voucher follow-ups sent: WhatsApp '+(v.listingVoucherWhatsapp||0)+' · Email '+(v.listingVoucherEmail||0)+' · Positive owner replies '+(v.listingPositiveReplies||0)),el('p','Other / historical image outreach: '+((v.whatsappIntroductions||0)+(v.whatsappCentralIntroductions||0))+' · Not retrospectively classified. All sends above are subsets of channel totals.','footnote'),el('p','Emails '+em+' · target 5 ('+(v.emailStaff||0)+' staff confirmed; '+(v.emailAccepted||0)+' provider accepted)'),el('p','Businesses added '+(v.businessesAdded||0)+' · Owner-confirmed registrations referred '+(v.registrationsReferred||0)),el('p','Listing invitations issued '+(v.listingInvitesIssued||0)+' · Listing claim signups '+(v.listingClaimSignups||0)+' · Signup WhatsApp opt-ins '+(v.listingSignupWhatsAppOptIns||0)),el('p','Enquiries allocated '+(v.enquiriesAllocated||0)+' · Meta prospect messages received '+(v.whatsappInbound||0)+' · Responses recorded '+(v.responsesRecorded||0)+' · Downloads '+(v.downloadsConfirmed||0)+' · Linked registrations '+(v.registrationsLinked||0)),el('p','Manual WhatsApp responses '+(v.manualResponses||0)+' · Central assistance opt-ins '+(v.centralHandoffOptIns||0),'footnote'),el('p','Help requested '+(v.helpRequested||0)+' · Replies '+(v.helpReplied||0)+' · Resolved '+(v.helpResolved||0)),el('p','Advertising interest '+(v.advertisingInterest||0)+' · Selling interest '+(v.sellingInterest||0)));
       panel.append(row);
      }
      if(!ids.length)panel.append(el('p','No recorded activity for this date.'));
      const register=el('section',undefined,'field-area-row');register.append(el('h4','NBC Communication Register'),el('p','Staff-confirmed sends, manual responses and opt-ins are distinct from Meta acceptance and inbound messages. Open a business to inspect its actual recorded evidence.','footnote'));
      const filter=choice(register,'Filter communication register','actor',['all',...ids]);filter.options[0].textContent='All consultants';for(const option of filter.options)if(option.value!=='all')option.textContent=nbcTeam?.find(n=>n.uid===option.value)?.displayName||option.value;
-     const list=el('div'),labels={listingInvitesIssued:'Listing invitation issued',listingClaimSignups:'Seller signed up / claimed listing',emailStaff:'Staff-confirmed email send',whatsappStaff:'Staff-confirmed WhatsApp send',manualResponses:'Staff-recorded owner response',centralHandoffOptIns:'Official-number assistance opt-in',whatsappAccepted:'Meta provider accepted',whatsappInbound:'Meta message received'};let limit=30;
+     const list=el('div'),labels={listingInvitesIssued:'Listing voucher issued',listingClaimSignups:'Seller signed up / claimed listing',listingPositiveReplies:'Positive owner reply (staff confirmed)',emailStaff:'Staff-confirmed email send — other / historical',whatsappStaff:'Staff-confirmed WhatsApp send — other / historical',manualResponses:'Staff-recorded owner response',centralHandoffOptIns:'Official-number assistance opt-in',whatsappAccepted:'Meta provider accepted',whatsappInbound:'Meta message received'};const labelFor=v=>v.communicationPurpose==='listing_introduction'?'First introduction sent · '+title(v.communicationChannel):v.communicationPurpose==='listing_voucher_followup'?'Voucher follow-up sent · '+title(v.communicationChannel):labels[v.metric]||v.metric;let limit=30;
      const rows=(nbcReport.communicationRegister||[]).slice().sort((a,b)=>b.at-a.at||a.id.localeCompare(b.id));
      const geoOptions=field=>['all',...new Set(rows.map(v=>v.listingReport?.[field]).filter(Boolean))];
      const provinceFilter=choice(register,'Province','province',geoOptions('province')),areaFilter=choice(register,'Township / area','area',geoOptions('area')),categoryFilter=choice(register,'Business category','category',geoOptions('category'));
@@ -881,9 +881,9 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
       list.replaceChildren();
       const visible=rows.filter(v=>(filter.value==='all'||v.actorUid===filter.value)&&[[provinceFilter,'province'],[areaFilter,'area'],[categoryFilter,'category']].every(([s,k])=>s.value==='all'||v.listingReport?.[k]===s.value));
       const groups=new Map();
-      for(const v of visible){const d=v.listingReport;if(!d||!['listingInvitesIssued','whatsappStaff','emailStaff','listingClaimSignups'].includes(v.metric))continue;const key=JSON.stringify([d.province||'Unspecified',d.area||'Unspecified',d.category||'Unspecified']);const g=groups.get(key)||{issued:0,whatsapp:0,email:0,signup:0};g[{listingInvitesIssued:'issued',whatsappStaff:'whatsapp',emailStaff:'email',listingClaimSignups:'signup'}[v.metric]]++;groups.set(key,g);}
-      if(groups.size){const summary=el('section',undefined,'field-area-row');summary.append(el('h4','Activity by province, township and category'),el('p','Outreach uses consultant-confirmed area/type; signup uses the owner’s registered location/type. Daily activity is not a cohort conversion rate.','footnote'));for(const [key,g] of groups){const [prov,area,category]=JSON.parse(key);summary.append(el('p',[prov,area,title(category)].join(' · ')+' — Issued '+g.issued+' · WhatsApp '+g.whatsapp+' · Email '+g.email+' · Signups '+g.signup));}list.append(summary);}
-      for(const v of visible.slice(0,limit)){const row=el('div',undefined,'field-area-row'),d=v.listingReport;row.append(el('strong',labels[v.metric]||v.metric),el('p',(d?.consultantName||nbcTeam?.find(n=>n.uid===v.actorUid)?.displayName||v.actorUid)+' · '+time(v.at),'footnote'));if(d){row.append(el('p',d.businessName||'Business'),el('small',[d.province,d.area,title(d.category),d.areaSource==='registered_location'?'Registered location':'Consultant-confirmed area'].filter(Boolean).join(' · ')));}else{row.append(el('small','Business reference: '+v.prospectId));if(!v.prospectId.startsWith('invite_')){const openRecord=button('Open communication record',()=>perform(root,openRecord,stamp=>readDetail(v.prospectId,stamp)));row.append(openRecord);}}list.append(row);}
+      for(const v of visible){const d=v.listingReport;if(!d||!['listingInvitesIssued','whatsappStaff','emailStaff','listingClaimSignups','listingPositiveReplies'].includes(v.metric))continue;const key=JSON.stringify([d.province||'Unspecified',d.area||'Unspecified',d.category||'Unspecified']);const g=groups.get(key)||{issued:0,introWa:0,introEmail:0,voucherWa:0,voucherEmail:0,other:0,replies:0,signup:0};const k=v.metric==='listingInvitesIssued'?'issued':v.metric==='listingClaimSignups'?'signup':v.metric==='listingPositiveReplies'?'replies':v.communicationPurpose==='listing_introduction'?(v.metric==='whatsappStaff'?'introWa':'introEmail'):v.communicationPurpose==='listing_voucher_followup'?(v.metric==='whatsappStaff'?'voucherWa':'voucherEmail'):'other';g[k]++;groups.set(key,g);}
+      if(groups.size){const summary=el('section',undefined,'field-area-row');summary.append(el('h4','Activity by province, township and category'),el('p','Outreach uses consultant-confirmed area/type; signup uses the owner’s registered location/type. Daily activity is not a cohort conversion rate.','footnote'));for(const [key,g] of groups){const [prov,area,category]=JSON.parse(key);summary.append(el('p',[prov,area,title(category)].join(' · ')+' — First introductions: WA '+g.introWa+' / Email '+g.introEmail+' · Positive replies '+g.replies+' · Vouchers issued '+g.issued+' · Follow-ups: WA '+g.voucherWa+' / Email '+g.voucherEmail+' · Other sends '+g.other+' · Signups '+g.signup));}list.append(summary);}
+      for(const v of visible.slice(0,limit)){const row=el('div',undefined,'field-area-row'),d=v.listingReport;row.append(el('strong',labelFor(v)),el('p',(d?.consultantName||nbcTeam?.find(n=>n.uid===v.actorUid)?.displayName||v.actorUid)+' · '+time(v.at),'footnote'));if(d){row.append(el('p',d.businessName||'Business'),el('small',[d.province,d.area,title(d.category),d.areaSource==='registered_location'?'Registered location':'Consultant-confirmed area'].filter(Boolean).join(' · ')));}else{row.append(el('small','Business reference: '+v.prospectId));if(!v.prospectId.startsWith('invite_')){const openRecord=button('Open communication record',()=>perform(root,openRecord,stamp=>readDetail(v.prospectId,stamp)));row.append(openRecord);}}list.append(row);}
       if(!visible.length)list.append(el('p','No communication records for this selection.','footnote'));
       if(visible.length>limit)list.append(button('Show more communication records',()=>{limit+=30;paintRegister();}));
      }
@@ -1158,14 +1158,22 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
      prepareIntro.disabled=true;introResult.replaceChildren();
      try{
       const v=Object.fromEntries(new FormData(form)),request={...requestBase(v),operation:'prepare_introduction'};
-      const {draft:d}=await api('ops_acquisition_listing_invitation',request);
+      const prepared=await api('ops_acquisition_listing_invitation',request);
       if(!valid())return;
-      const text=validatePreparedIntroduction(d,channel);
+      const showRecorded=confirmation=>{
+       if(confirmation?.recorded!==true||!Number.isSafeInteger(confirmation.sentAt)||confirmation.communicationPurpose!=='listing_introduction')throw Error('Introduction send confirmation is unavailable.');
+       introResult.replaceChildren(el('strong','Introduction sent — awaiting owner reply'),el('p',(confirmation.sentByName||'NBC')+' · '+time(confirmation.sentAt),'footnote'));
+       introStatus.textContent='Actual introduction send recorded. No voucher issued. Delivery is not independently verified.';
+       prepareIntro.hidden=true;
+      };
+      if(prepared.confirmation){showRecorded(prepared.confirmation);return;}
+      const d=prepared.draft,text=validatePreparedIntroduction(d,channel);
+      if(!/^intro_[a-f0-9]{64}$/.test(d.introductionId||'')||!/^[a-f0-9]{64}$/.test(d.captionHash||''))throw Error('The backend did not prepare a tracked introduction.');
       const caption=el('textarea');caption.readOnly=true;caption.rows=10;caption.value=text;caption.setAttribute('aria-label','First introduction — no voucher');
       const copy=button('Copy first introduction',async()=>{
        try{
         const fresh=await api('ops_acquisition_listing_invitation',request);
-        if(!valid()||validatePreparedIntroduction(fresh.draft,channel)!==text||fresh.draft.recipient!==d.recipient||fresh.draft.sender!==d.sender)throw Error('Introduction or consent changed.');
+        if(!valid()||validatePreparedIntroduction(fresh.draft,channel)!==text||['recipient','sender','introductionId','captionHash'].some(k=>fresh.draft[k]!==d[k]))throw Error('Introduction or consent changed.');
         await navigator.clipboard.writeText(text);introStatus.textContent='Introduction copied. No voucher created and no send recorded.';
        }catch(e){introStatus.textContent=e.message||'Copy failed.';}
       });
@@ -1174,7 +1182,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
        const picture=button('Download introduction picture',async()=>{
         try{
          const fresh=await api('ops_acquisition_listing_invitation',request);
-         if(!valid()||validatePreparedIntroduction(fresh.draft,channel)!==text||fresh.draft.recipient!==d.recipient||fresh.draft.sender!==d.sender||fresh.draft.artworkSha256!==d.artworkSha256)throw Error('Introduction changed.');
+         if(!valid()||validatePreparedIntroduction(fresh.draft,channel)!==text||['recipient','sender','introductionId','captionHash','artworkSha256'].some(k=>fresh.draft[k]!==d[k]))throw Error('Introduction changed.');
          const res=await fetch(listingCampaignPicture.href,{credentials:'same-origin',redirect:'error',cache:'no-cache'});
          if(!res.ok||res.redirected||!/^image\/png(?:\s*;|$)/i.test(res.headers.get('content-type')||''))throw Error('Approved artwork unavailable.');
          const blob=await res.blob(),digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
@@ -1183,8 +1191,29 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
         }catch(e){introStatus.textContent=e.message||'Picture download failed.';}
        });
        const link=savedWhatsAppCheck(d.recipient);if(link)introResult.append(picture,assetLink('Open WhatsApp for confirmed recipient',link));
-      }else introResult.append(assetLink('Open Zoho Mail','https://mail.zoho.com/'));
-      introStatus.textContent='First introduction prepared. No reference issued. Only proceed to Step 2 once the owner requests a voucher.';
+      }else{
+       introResult.append(button('Copy introduction email subject and message',async()=>{
+        try{
+         const fresh=await api('ops_acquisition_listing_invitation',request);
+         if(!valid()||validatePreparedIntroduction(fresh.draft,channel)!==text||['recipient','sender','introductionId','captionHash','subject'].some(k=>fresh.draft[k]!==d[k]))throw Error('Introduction changed.');
+         await navigator.clipboard.writeText('Subject: '+d.subject+'\n\n'+text);introStatus.textContent='Introduction email copied. No send recorded.';
+        }catch(e){introStatus.textContent=e.message||'Copy failed.';}
+       }),assetLink('Open Zoho Mail','https://mail.zoho.com/'));
+      }
+      const log=el('div',undefined,'ops-form');
+      const sent=input(log,'Actual introduction sent date and time (South Africa)','introSentAt','datetime-local',false);sent.value=new Date(Date.now()+7200000).toISOString().slice(0,16);
+      const emailReference=channel==='email'?input(log,'Introduction Zoho Sent reference','introSentReference','text',false,180):null;
+      const confirmed=check(log,channel==='whatsapp'?'I sent the exact introduction picture and caption from the authorised WhatsApp account.':'I verified the first introduction email in Zoho Sent.','introSentConfirmed');confirmed.required=false;
+      const record=button(channel==='whatsapp'?'Sent introduction — WhatsApp':'Sent introduction — email',async()=>{
+       if(record.disabled||!valid())return;record.disabled=true;
+       try{
+        if(!confirmed.checked||!sent.value||(emailReference&&!emailReference.value.trim()))throw Error('Confirm the actual introduction send, time and evidence.');
+        const confirmation=await api('ops_acquisition_listing_invitation',{operation:'confirm_introduction',channel,recipient:d.recipient,name:request.name,address:request.address,province:request.province,introductionId:d.introductionId,captionHash:d.captionHash,sentConfirmed:true,actualSentAt:Date.parse(sent.value+'+02:00'),...(channel==='whatsapp'?{imageConfirmed:true,artworkId:d.artworkId}:{sentReference:emailReference.value.trim()})});
+        if(valid())showRecorded(confirmation);
+       }catch(e){if(valid())introStatus.textContent=e.message||'Send confirmation failed.';}finally{record.disabled=false;}
+      });
+      log.append(record);introResult.append(log);
+      introStatus.textContent='First introduction prepared. No reference issued. Record the actual send, then wait for the owner to request a voucher.';
      }catch(e){introStatus.textContent=e.message||'Introduction unavailable.';}finally{prepareIntro.disabled=false;}
     });
     form.append(prepareIntro,introResult,introStatus);
@@ -1238,7 +1267,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
     const log=el('form',undefined,'ops-form');const sent=input(log,'Actual sent date and time (South Africa)','actualSentAt','datetime-local');sent.value=new Date(Date.now()+7200000).toISOString().slice(0,16);
     if(channel==='email')input(log,'Zoho Sent reference','sentReference','text',true,180);
     check(log,channel==='email'?'I verified this invitation in Zoho Sent.':'I verified the original picture and caption were sent together from the authorised WhatsApp account.','sentConfirmed');
-    submit(log,channel==='whatsapp'?'Sent WhatsApp':'Confirm email sent',(v,b)=>{void(async()=>{if(!valid())return;b.disabled=true;try{const confirmation=await api('ops_acquisition_listing_invitation',{operation:'confirm',channel,recipient:d.recipient,code:d.code,name:p.name,address:p.address,province:exactProvince,sentConfirmed:v.sentConfirmed==='on',actualSentAt:Date.parse(v.actualSentAt+'+02:00'),...(channel==='email'?{sentReference:v.sentReference}:{imageConfirmed:true,artworkId:d.artworkId})});if(confirmation?.recorded!==true)throw Error('The actual send was not recorded. Check the original chat before retrying.');if(valid()){status.textContent='Actual send recorded against your NBC account. Delivery not independently verified.';result.replaceChildren(el('p','Sent recorded. Reference '+d.code));form.hidden=true;const old=directDrafts.get(key);if(old)directDrafts.set(key,{...old,sentChannels:{...old.sentChannels,[channel]:true}});if(p.manualVoucher!==true)liveDiscovery?.markInvitationSent(key,channel,confirmation);}}catch(e){status.textContent=e.message||'Send confirmation failed.';b.disabled=false;}})();});
+    submit(log,channel==='whatsapp'?'Sent voucher — WhatsApp':'Sent voucher — email',(v,b)=>{void(async()=>{if(!valid())return;b.disabled=true;try{const confirmation=await api('ops_acquisition_listing_invitation',{operation:'confirm',channel,recipient:d.recipient,code:d.code,name:p.name,address:p.address,province:exactProvince,sentConfirmed:v.sentConfirmed==='on',actualSentAt:Date.parse(v.actualSentAt+'+02:00'),...(channel==='email'?{sentReference:v.sentReference}:{imageConfirmed:true,artworkId:d.artworkId})});if(confirmation?.recorded!==true)throw Error('The actual send was not recorded. Check the original chat before retrying.');if(valid()){status.textContent='Actual send recorded against your NBC account. Delivery not independently verified.';result.replaceChildren(el('p','Sent recorded. Reference '+d.code));form.hidden=true;const old=directDrafts.get(key);if(old)directDrafts.set(key,{...old,sentChannels:{...old.sentChannels,[channel]:true}});if(p.manualVoucher!==true)liveDiscovery?.markInvitationSent(key,channel,confirmation);}}catch(e){status.textContent=e.message||'Send confirmation failed.';b.disabled=false;}})();});
     result.append(log);
    }
    submit(form,'Prepare personalised invitation',(v,b)=>{void(async()=>{

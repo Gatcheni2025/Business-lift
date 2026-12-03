@@ -455,7 +455,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
    if(!scoped?.reviewedProvinceOnly)D.fail(403,'An approved operational NBC is required.');
    const channel=choose(data.channel,['whatsapp','email'],'invitation channel'),recipient=channel==='whatsapp'?phone(data.recipient):email(data.recipient);
    if(!recipient)D.fail(422,'Enter the independently confirmed recipient.');
-   const operation=choose(data.operation??'prepare',['prepare_introduction','prepare','confirm'],'invitation action');
+   const operation=choose(data.operation??'prepare',['prepare_introduction','confirm_introduction','prepare','confirm'],'invitation action');
    return db.runTransaction(async tx=>{
     const current=await nbc.scope(auth,tx);
     if(!current?.reviewedProvinceOnly)D.fail(403,'An approved operational NBC is required.');
@@ -463,6 +463,18 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
     if(!sender||sender===recipient)D.fail(403,'Use an authorised company sender.');
     if(channel==='whatsapp')await nbc.checkManualSender(auth,sender,tx);
     if(channel==='email'&&!sender.endsWith('@teyza.co.za'))D.fail(403,'Use your verified Teyza company email account.');
+    if(operation==='confirm_introduction'){
+     if(data.code!==undefined)D.fail(422,'An initial introduction must not contain a voucher.');
+     const target={name:clean(data.name,'business name',120),address:clean(data.address,'business address',250),province:choose(data.province,provinces,'province')};
+     nbc.checkProvince(current,target.province);
+     const result=await Invite.confirmIntroduction({db,tx,auth,scope:current,channel,recipient,sender,target,data,clock});
+     if(result.newSend){
+      tx.set(result.ref,result.record);
+      const x=result.record,listingReport={...x.reporting,consultantName:x.sentByName};
+      N.recordActivity(db,tx,{uid,id:x.prospectId,eventId:data.introductionId,type:channel==='email'?'email_sent':'manual_whatsapp_sent',details:{listingReport,...(channel==='email'?{status:'staff_confirmed_in_zoho_sent',reference:x.sentReference,kind:'listing_introduction',sentAt:x.sentAt}:{purpose:'listing_introduction',format:'image_caption',imageConfirmed:true,actualSentAt:x.sentAt,evidenceStatus:'staff_confirmed_unverified_delivery'})},at:x.recordedAt});
+     }
+     return result.confirmation;
+    }
     if(operation==='confirm'){
      const code=data.code;
      if(typeof code!=='string'||!/^[A-Za-z0-9_-]{22}$/.test(code))D.fail(422,'Use the original invitation reference.');
@@ -479,8 +491,8 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
      const person=await read(Pilot.ROOT+'/'+uid,tx),sentByName=String(person?.displayName||inv.consultantName||'Teyza consultant').slice(0,120);
      const listingReport={...(inv.reporting||Invite.reporting(target,inv.consultantName)),consultantName:sentByName};
      tx.update(ref,{directChannels:{...inv.directChannels,[channel]:{...entry,sentAt:data.actualSentAt,sentBy:uid,sentByName,recordedAt:at,evidenceStatus:'staff_confirmed_unverified_delivery',...(reference?{sentReference:reference}:{imageConfirmed:true})}}});
-     N.recordActivity(db,tx,{uid,id:inv.prospectId,eventId:key,type:channel==='email'?'email_sent':'manual_whatsapp_sent',details:{listingReport,...(channel==='email'?{status:'staff_confirmed_in_zoho_sent',reference,kind:'listing_offer',sentAt:data.actualSentAt}:{purpose:'listing_offer',format:'image_caption',imageConfirmed:true,actualSentAt:data.actualSentAt,evidenceStatus:'staff_confirmed_unverified_delivery'})},at});
-     return {recorded:true,sentAt:data.actualSentAt,sentByName};
+     N.recordActivity(db,tx,{uid,id:inv.prospectId,eventId:key,type:channel==='email'?'email_sent':'manual_whatsapp_sent',details:{listingReport,...(channel==='email'?{status:'staff_confirmed_in_zoho_sent',reference,kind:'listing_voucher_followup',sentAt:data.actualSentAt}:{purpose:'listing_voucher_followup',format:'image_caption',imageConfirmed:true,actualSentAt:data.actualSentAt,evidenceStatus:'staff_confirmed_unverified_delivery'})},at});
+     return {recorded:true,sentAt:data.actualSentAt,sentByName,communicationPurpose:'listing_voucher_followup'};
     }
     if(data.ownerOptIn!==true||data.independentConfirmed!==true)D.fail(422,'Record actual owner consent and independently confirmed business/contact details.');
     if(await suppressed(channel==='email'?{email:recipient}:{phone:recipient},tx))D.fail(409,'This recipient is suppressed. No invitation prepared.');
@@ -493,7 +505,9 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
     const context={db,tx,auth,scope:current,channel,recipient,sender,target,note,clock,getAuthUser};
     if(operation==='prepare_introduction'){
      if(data.code!==undefined||businessStatus.state==='prepared')D.fail(409,'An exclusive voucher is already prepared. Review that voucher instead.');
-     return {draft:await Invite.prepareIntroduction(context)};
+     const intro=await Invite.prepareIntroduction(context);
+     if(intro.newPreparation)tx.set(intro.ref,intro.record);
+     return intro.confirmation?{confirmation:intro.confirmation}:{draft:intro.draft};
     }
     if(data.code!==undefined&&(typeof data.code!=='string'||!/^[A-Za-z0-9_-]{22}$/.test(data.code)))D.fail(422,'Invalid original reference.');
     const result=await Invite.prepareDirect({...context,ownerReply:{confirmed:data.ownerRequested===true,actualResponseAt:data.actualResponseAt,note:clean(data.replyNote,'positive owner reply evidence',300)},code:data.code});
@@ -502,7 +516,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
     if(result.newIssue){
      N.recordActivity(db,tx,{uid,id:result.record.prospectId,eventId:result.key,type:'listing_invite_issued',details:{listingReport:result.record.reporting},at:result.record.issuedAt});
      const reply=result.record.directChannels[channel].ownerReply;
-     N.recordActivity(db,tx,{uid,id:result.record.prospectId,eventId:result.key,type:channel==='whatsapp'?'manual_whatsapp_response':'response',details:{listingReport:result.record.reporting,actualResponseAt:reply.actualResponseAt},at:reply.actualResponseAt});
+     N.recordActivity(db,tx,{uid,id:result.record.prospectId,eventId:result.key,type:'listing_positive_reply',details:{channel,listingReport:result.record.reporting,actualResponseAt:reply.actualResponseAt},at:result.record.issuedAt});
     }
     return {draft:result.draft};
    });
@@ -526,7 +540,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
       if(data.sentConfirmed!==true||data.imageConfirmed!==true||data.artworkId!==h.draft.artworkId||!Number.isSafeInteger(data.actualSentAt)||data.actualSentAt>at||data.actualSentAt<h.handoff.preparedAt-60000||data.actualSentAt<at-7*86400000)D.fail(422,'Confirm the exact image and caption were actually sent, with the actual send time.');
       tx.update(h.ref,{whatsappHandoff:{...h.handoff,sentAt:data.actualSentAt,sentBy:uid,recordedAt:at,evidenceStatus:'staff_confirmed_unverified_delivery'}});
       tx.update(ref,{revision:p.revision+1,updatedAt:at,lastActivityAt:at,lastActivityBy:uid,contactedAt:p.contactedAt||at,lastWhatsAppContactAt:at});
-      event(tx,id,uid,'manual_whatsapp_sent',{purpose:'listing_offer',channel:'whatsapp',sender,artworkId:h.draft.artworkId,format:'image_caption',imageConfirmed:true,actualSentAt:data.actualSentAt,evidenceStatus:'staff_confirmed_unverified_delivery',note:'NBC confirmed the listing offer image and caption were sent together.'});
+      event(tx,id,uid,'manual_whatsapp_sent',{purpose:'listing_voucher_followup',channel:'whatsapp',sender,artworkId:h.draft.artworkId,format:'image_caption',imageConfirmed:true,actualSentAt:data.actualSentAt,evidenceStatus:'staff_confirmed_unverified_delivery',note:'NBC confirmed the listing offer image and caption were sent together.'});
       return {recorded:true,revision:p.revision+1};
      }
      if(!h.inv.whatsappHandoff){
