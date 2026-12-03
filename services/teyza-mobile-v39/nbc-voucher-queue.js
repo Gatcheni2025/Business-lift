@@ -28,7 +28,7 @@ const path=(uid,id)=>'teyzaNbcConsultants/'+uid+'/listingIntroductionQueue/'+id;
 const collection=uid=>'teyzaNbcConsultants/'+uid+'/listingIntroductionQueue';
 const read=async(db,tx,path)=>{const s=await tx.get(db.doc(path));return s.exists?s.data():null;};
 function eligible(record,scope,id){
- return ID.test(id||'')&&scope?.reviewedProvinceOnly===true&&record?.source==='direct_listing_introduction'&&record.consultantUid===scope.uid&&scope.provinces.includes(record.province)&&record.channel==='whatsapp'&&record.state==='sent'&&Number.isSafeInteger(record.sentAt)&&record.sentAt>0&&record.evidenceStatus==='staff_confirmed_unverified_delivery'&&I.introductionId(record.identity,record.channel)===id;
+ return ID.test(id||'')&&scope?.reviewedProvinceOnly===true&&record?.source==='direct_listing_introduction'&&record.consultantUid===scope.uid&&scope.provinces.includes(record.province)&&record.channel==='whatsapp'&&record.state==='sent'&&Number.isSafeInteger(record.sentAt)&&record.sentAt>0&&record.evidenceStatus==='staff_confirmed_unverified_delivery'&&record.optIn?.granted===true&&typeof record.optIn.evidence==='string'&&Number.isSafeInteger(record.recordedAt)&&I.introductionId(record.identity,record.channel)===id;
 }
 function contact(secret,record,uid,id){
  if(!record?.contactCipher)D.fail(409,'This introduction predates automatic contact recovery. Review the original confirmed contact before continuing.');
@@ -39,7 +39,9 @@ function contact(secret,record,uid,id){
 function attach(secret,record,uid,id,target,recipient){
  if(!ID.test(id)||record.consultantUid!==uid||record.channel!=='whatsapp'||I.identity(target.name,target.address,target.province)!==record.identity||I.directContact('whatsapp',recipient)!==record.recipientHash)D.fail(403,'Use the original independently confirmed introduction.');
  if(record.contactCipher){contact(secret,record,uid,id);return record;}
- return {...record,contactCipher:seal(secret,uid,id,'contact',{target,recipient})};
+ const original={...target,name:record.reporting?.businessName||target.name,area:record.reporting?.area||target.area,category:record.reporting?.category||target.category};
+ if(I.identity(original.name,original.address,original.province)!==record.identity)D.fail(409,'Original introduction identity requires review.');
+ return {...record,contactCipher:seal(secret,uid,id,'contact',{target:original,recipient})};
 }
 function index(record,id){
  return {introductionId:id,province:record.province,recordedAt:record.recordedAt,sentAt:record.sentAt};
