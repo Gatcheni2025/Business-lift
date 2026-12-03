@@ -1066,6 +1066,23 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
   // One private draft per business/channel in the current authenticated
   // workspace. No raw reference in localStorage, URLs to Admin, or logs.
   function directInvitationContact(p,entry,selected,areaInfo){
+   if(selected==='recover-whatsapp'){
+    const host=el('section',undefined,'acq-wa-draft');host.dataset.directInvitation='recover-whatsapp';
+    host.append(el('h4','Record previously sent WhatsApp'),el('p','Use this only if you already sent the original approved picture and caption. This records the actual send; it never sends another message.','footnote'));
+    const stamp=serial,discoveryStamp=discoveryEpoch,valid=()=>active&&stamp===serial&&discoveryStamp===discoveryEpoch&&host.isConnected;
+    if(!nbcScope?.reviewedProvinceOnly||!nbcScope.provinces.includes(areaInfo?.province)){host.append(el('p','An approved NBC in this province is required.'));return host;}
+    const form=el('form',undefined,'ops-form'),recipient=input(form,'Confirmed WhatsApp recipient','recipient','tel',true,40);recipient.value=entry?.phone||p.phone||'';
+    input(form,'Original claim reference from sent message','code','text',true,22);
+    const sent=input(form,'Actual sent date and time (South Africa)','actualSentAt','datetime-local');sent.value=new Date(Date.now()+7200000).toISOString().slice(0,16);
+    check(form,'I verified the original picture and caption were sent together from the authorised WhatsApp account.','sentConfirmed');
+    const status=el('p','','footnote');status.setAttribute('role','status');
+    submit(form,'Sent WhatsApp',(v,b)=>{void(async()=>{if(!valid())return;b.disabled=true;try{
+     const confirmation=await api('ops_acquisition_listing_invitation',{operation:'confirm',channel:'whatsapp',recipient:v.recipient,code:v.code.trim(),name:p.name,address:p.address,province:areaInfo.province,sentConfirmed:v.sentConfirmed==='on',imageConfirmed:true,artworkId:'teyza-listing-offer-multibusiness.png',actualSentAt:Date.parse(v.actualSentAt+'+02:00')});
+     if(confirmation?.recorded!==true)throw Error('The actual send was not recorded.');
+     if(valid())liveDiscovery?.markInvitationSent(p.placeId,'whatsapp',confirmation);
+    }catch(e){if(valid()){status.textContent=e.message||'Send confirmation failed.';b.disabled=false;}}})();});
+    host.append(form,status);return host;
+   }
    const channel=selected==='whatsapp'?'whatsapp':'email',host=el('section',undefined,'acq-wa-draft');
    host.dataset.directInvitation=channel;
    host.append(el('h4',channel==='whatsapp'?'WhatsApp invitation':'Email invitation'));
