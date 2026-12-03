@@ -2,7 +2,7 @@
 // Paid enhanced listing is NOT selling, ads, cash credit or shopper billing.
 // All external mutations follow a durable Firestore lease. Unknown outcomes
 // remain pending for reconciliation; no replacement payment is ever automatic.
-const crypto=require('node:crypto'),D=require('./domain'),L=require('./listing-payment-policy'),C=require('./listing-credit');
+const crypto=require('node:crypto'),D=require('./domain'),L=require('./listing-payment-policy'),C=require('./listing-credit'),Sign=require('./webhook-signature');
 const ROOT='teyzaEnhancedListingBilling',REFS='teyzaEnhancedListingReferences',CONTROL='teyzaEnhancedListingControl/rollout';
 const actions=new Set(['enhanced_listing_status','enhanced_listing_checkout','enhanced_listing_refresh','enhanced_listing_cancel']);
 const PROD='business-lift-3c19c',MAX_PILOT=20,URL='https://teyza.co.za/business-listing-pay.html?payment=return';
@@ -33,7 +33,7 @@ function publicEntitlement(uid,a,r,now){
  if(r.environment!=='live'||r.status!=='active'||!L.publicState(uid,a,r,now)?.active)return null;
  return {ownerUid:uid,planId:L.PLAN,provider:'paystack',environment:'live',businessIdentity:r.businessIdentity,lastPaidReference:r.lastPaidReference,lastPaidAt:r.lastPaidAt,paidThrough:r.paidThrough};
 }
-function createEnhancedListing({db,clock=Date.now,getSecret=()=>'',getProjectId=()=>process.env.GCLOUD_PROJECT||process.env.GCP_PROJECT||'',getAuthUser=async()=>null,send=fetch,refresh=async()=>{},rate=async()=>{}}){
+function createEnhancedListing({db,clock=Date.now,getSecret=()=>'',getSigningSecret=()=>'',getProjectId=()=>process.env.GCLOUD_PROJECT||process.env.GCP_PROJECT||'',getAuthUser=async()=>null,send=fetch,refresh=async()=>{},rate=async()=>{}}){
  const doc=p=>db.doc(p),read=async(p,tx)=>{const s=await(tx?tx.get(doc(p)):doc(p).get());return s.exists?s.data():null;};
  const txRun=fn=>db.runTransaction(fn);
  function environment(){
@@ -89,6 +89,8 @@ function createEnhancedListing({db,clock=Date.now,getSecret=()=>'',getProjectId=
   });
   if(result.existing)return {checkoutUrl:result.checkoutUrl};
   const {intent}=result;
+  const fresh=await bundle(uid),freshIdentity=await freshUser(uid);
+  if(!required(fresh,uid,mode,clock())||fresh.record?.reference!==intent.record.reference||fresh.record.cancelledAt||fresh.account.approvalStatus!=='pending'||fresh.account.businessListingCredit||fresh.account.nbcRegistrationInviteId||identity(fresh.account)!==intent.record.businessIdentity||String(freshIdentity.email).toLowerCase()!==intent.record.email)D.fail(409,'The original payment request changed. Review it before continuing.');
   // The lease is persisted before this one call. A timeout is not a failed charge.
   const response=await provider('/transaction/initialize','POST',{...intent.request,callback_url:URL,metadata:JSON.stringify(intent.request.metadata)});
   if(response.reference!==intent.record.reference||!checkoutUrl(response.authorization_url))D.fail(409,'Original checkout requires support review.');
@@ -105,7 +107,15 @@ function createEnhancedListing({db,clock=Date.now,getSecret=()=>'',getProjectId=
   await txRun(async tx=>{
    const current=await read(ROOT+'/'+uid,tx);
    if(current?.reference!==r.reference||current.status!=='verification_pending')return;
-   const next=L.acceptCardVerification({record:current,transaction:t,now:clock()});
+   let next;
+   try{next=L.acceptCardVerification({record:current,transaction:t,now:clock()});}
+   catch(e){
+    // A real R10 charge can have a non-reusable card. Refund only after
+    // exact original provider proof; never authorize R99 in this case.
+    const paidAt=Date.parse(t.paid_at||'');
+    if(t.reference!==current.reference||t.domain!==current.environment||t.amount!==L.VERIFY||t.currency!==L.CURRENCY||t.channel!=='card'||t.metadata?.purpose!==L.PURPOSE.verify||t.metadata?.ownerUid!==uid||t.metadata?.planId!==L.PLAN||typeof t.customer?.email!=='string'||t.customer.email.toLowerCase()!==current.email.toLowerCase()||!stamp(paidAt)||paidAt<Math.floor(current.consentAt/1000)*1000||paidAt>clock())throw e;
+    next={...current,status:'card_verified',verifiedAt:paidAt,refundStatus:'required',refundReference:'TZLR-'+sha(current.reference).slice(0,32),reviewRequired:true};
+   }
    delete next.checkoutUrl;
    // Even a cancelled/deleted/now-voucher owner receives the promised R10 refund.
    put(tx,uid,{...next,verificationTransactionId:t.id,updatedAt:clock()});
@@ -209,6 +219,14 @@ function createEnhancedListing({db,clock=Date.now,getSecret=()=>'',getProjectId=
   if(action==='enhanced_listing_cancel')return cancel(uid);
   D.fail(404,'Unknown enhanced listing action.');
  }
+ async function webhook(raw,signature,event,modernSignature){
+  if(!Sign.verifyWebhook({raw,legacy:signature,modern:modernSignature,secretKey:getSecret(),signingSecret:getSigningSecret(),now:clock()}))D.fail(401,'Invalid listing payment webhook signature.');
+  if(event?.event!=='charge.success'||!reference(event.data?.reference))return {accepted:true};
+  const mapping=await read(REFS+'/'+event.data.reference);
+  // An unrelated or historic TEST reference is never a new billing enrollment.
+  if(!mapping||!id(mapping.uid)||mapping.environment!==environment())return {accepted:true};
+  await reconcile(mapping.uid);return {accepted:true};
+ }
  async function sweep(){
   // Pilot-only finite audience. Include previously enrolled users even after
   // disabling the gate so outstanding refunds and receipts can reconcile.
@@ -221,6 +239,6 @@ function createEnhancedListing({db,clock=Date.now,getSecret=()=>'',getProjectId=
   }
   return {reconciled,charged,needsReview};
  }
- return {execute,sweep,reconcile,chargeDue};
+ return {execute,sweep,reconcile,chargeDue,webhook};
 }
 module.exports={ROOT,REFS,CONTROL,actions,scope,reviewProof,paidState,publicEntitlement,createEnhancedListing};
