@@ -9,6 +9,9 @@ const TERMS='enhanced-listing-card-verification-v1-20261203';
 const PURPOSE={verify:'enhanced_listing_card_verification',monthly:'enhanced_listing_monthly'};
 const assert=(ok,msg)=>{if(!ok)throw Object.assign(Error(msg),{status:409});};
 const validTime=v=>Number.isSafeInteger(v)&&v>0;
+// Paystack paid_at can have second precision. Match the exact unique reference,
+// identity, purpose and amount, and permit only its enclosing request second.
+const providerSecond=v=>Math.floor(v/1000)*1000;
 const validRef=v=>typeof v==='string'&&/^TZL-[a-f0-9]{32}$/.test(v);
 const validEnv=v=>v==='test'||v==='live';
 const validEmail=v=>typeof v==='string'&&v.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
@@ -67,7 +70,7 @@ function acceptCardVerification({record,transaction,now}){
  assert(record?.status==='verification_pending'&&validRef(record.reference)&&validTime(record.consentAt),'Card verification is not awaiting confirmation.');
  const paidAt=verifiedCharge(record,transaction,{reference:record.reference,amount:VERIFY,purpose:PURPOSE.verify,now});
  const a=transaction.authorization;
- assert(paidAt>=record.consentAt&&a?.reusable===true&&a.channel==='card'&&authCode(a.authorization_code),'A reusable, verified card authorization is required.');
+ assert(paidAt>=providerSecond(record.consentAt)&&a?.reusable===true&&a.channel==='card'&&authCode(a.authorization_code),'A reusable, verified card authorization is required.');
  // These provider credentials belong only in a server-only collection.
  return {...record,status:'card_verified',verifiedAt:paidAt,authorizationCode:a.authorization_code,
   customerCode:transaction.customer.customer_code,refundStatus:'required',refundReference:'TZLR-'+sha(record.reference).slice(0,32)};
@@ -89,7 +92,7 @@ function monthlyDue({uid,account,record,approval,now}){
   record.verificationCents!==VERIFY||record.monthlyCents!==MONTHLY||record.currency!==CURRENCY||record.recurringAfterApproval!==true||
   record.refundStatus!=='processed'||record.cancelledAt||!authCode(record.authorizationCode)||!validEmail(record.email)||
   !validTime(record.verifiedAt)||!validTime(approval?.reviewedAt)||approval.sellerUid!==uid||approval.status!=='approved'||
-  approval.reviewedAt<record.verifiedAt||approval.reviewedAt>now||record.consentAt>record.verifiedAt)return false;
+  approval.reviewedAt<record.verifiedAt||approval.reviewedAt>now||providerSecond(record.consentAt)>record.verifiedAt)return false;
  if(record.status==='card_verified')return true;
  return record.status==='active'&&validTime(record.paidThrough)&&now>=record.paidThrough;
 }
@@ -107,7 +110,7 @@ function acceptMonthly({uid,account,record,transaction,now}){
  assert(owner(uid,account)&&account.approvalStatus==='approved'&&noVoucher(uid,account,now)&&record?.uid===uid&&record.businessIdentity===identity(account)&&
   record.status==='monthly_pending'&&validRef(record.monthlyReference)&&!record.cancelledAt,'Pending listing payment no longer matches an approved business.');
  const paidAt=verifiedCharge(record,transaction,{reference:record.monthlyReference,amount:MONTHLY,purpose:PURPOSE.monthly,now});
- assert(paidAt>=record.monthlyDueAt&&paidAt>=record.monthlyRequestedAt&&transaction.customer.customer_code===record.customerCode,'Monthly payment proof does not match the approved billing period.');
+ assert(paidAt>=providerSecond(record.monthlyDueAt)&&paidAt>=providerSecond(record.monthlyRequestedAt)&&transaction.customer.customer_code===record.customerCode,'Monthly payment proof does not match the approved billing period.');
  const paidThrough=Credit.endAt(paidAt,1);
  assert(validTime(paidThrough)&&paidThrough>paidAt,'Invalid paid listing period.');
  return {...record,status:'active',lastPaidAt:paidAt,paidThrough,lastPaidReference:record.monthlyReference,monthlyReference:null,monthlyRequestedAt:null,monthlyDueAt:null};
