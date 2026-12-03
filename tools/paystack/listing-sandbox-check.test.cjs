@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {gateway,run}=require('./listing-sandbox-check.cjs');
+const {gateway,run,checkPrevious,openWindowsCheckout}=require('./listing-sandbox-check.cjs');
 function fixture({refundStatus='processed',refundMismatch=false,stopAt=null,uncertainCharge=false,checkoutStatus='success',settleOnRecheck=false}={}){
  const calls=[],prompts=[],logs=[],transactions=new Map();
  let ms=Date.parse('2026-12-03T10:00:00Z'),refund,verificationReads=0;
@@ -78,4 +78,23 @@ test('Recheck of the original pending transaction completes without new checkout
  assert.equal(f.calls.filter(c=>c.path==='/transaction/initialize').length,1);
  assert.equal(f.calls.filter(c=>c.path==='/transaction/charge_authorization').length,1);
  assert(f.prompts.includes('CHECK'));
+});
+
+test('Retry rechecks prior TEST R10 references and refuses paid or uncertain payments',async()=>{
+ const ref='TZL-'+'a'.repeat(32),tx={reference:ref,domain:'test',status:'abandoned',amount:1000,currency:'ZAR',metadata:{purpose:'enhanced_listing_card_verification'},paid_at:null,authorization:null};
+ let reads=0;
+ await checkPrevious({verify:async r=>{assert.equal(r,ref);reads++;return tx;}},[ref]);assert.equal(reads,1);
+ for(const patch of [{status:'success'},{status:'pending'},{paid_at:'2026-12-03T10:00:00Z'},{authorization:{authorization_code:'AUTH_TEST1234'}},{domain:'live'},{amount:9900}]){
+  await assert.rejects(checkPrevious({verify:async()=>({...tx,...patch})},[ref]));
+ }
+});
+test('Windows launches the validated checkout without passing the TEST secret into the launcher',()=>{
+ let calls=0;const url='https://checkout.paystack.com/synthetic-test-checkout';
+ const opts={platform:'win32',environment:{Path:'test',TEYZA_LISTING_PAYSTACK_TEST_KEY:'sk_test_synthetic'},launch:(cmd,args,config)=>{
+  calls++;assert.equal(cmd,'powershell.exe');assert(args.includes('Start-Process -FilePath $env:TEYZA_TEST_CHECKOUT_URL'));
+  assert.equal(config.env.TEYZA_TEST_CHECKOUT_URL,url);assert.equal(config.env.TEYZA_LISTING_PAYSTACK_TEST_KEY,undefined);return {status:0};
+ }};
+ assert(openWindowsCheckout(url,opts));assert.equal(calls,1);
+ assert.equal(openWindowsCheckout('https://checkout.paystack.com.evil.example/synthetic',opts),false);assert.equal(calls,1);
+ assert.equal(openWindowsCheckout(url,{...opts,platform:'linux'}),false);
 });
