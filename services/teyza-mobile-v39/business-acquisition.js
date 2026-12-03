@@ -448,7 +448,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
     const current=await nbc.scope(auth,tx);
     if(auth.teyzaAcquisitionAdmin===true&&!current?.reviewedProvinceOnly)D.fail(403,'An approved operational NBC is required.');
     nbc.checkProvince(current,province);
-    return {schema:1,statuses:await Promise.all(targets.map(async target=>({placeId:target.placeId,...await InvitationStatus.lookup({db,tx,target,now:clock()})})))};
+    return {schema:1,statuses:await Promise.all(targets.map(async target=>({placeId:target.placeId,...await InvitationStatus.lookup({db,tx,target,now:clock(),viewer:current})})))};
    },{readOnly:true});
   }
   if(action==='ops_acquisition_listing_invitation'){
@@ -458,6 +458,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
    const operation=choose(data.operation??'prepare',['prepare','confirm'],'invitation action');
    return db.runTransaction(async tx=>{
     const current=await nbc.scope(auth,tx);
+    if(!current?.reviewedProvinceOnly)D.fail(403,'An approved operational NBC is required.');
     const sender=channel==='whatsapp'?current.manualSender:email((await getAuthUser(uid))?.email);
     if(!sender||sender===recipient)D.fail(403,'Use an authorised company sender.');
     if(channel==='whatsapp')await nbc.checkManualSender(auth,sender,tx);
@@ -467,17 +468,23 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
      if(typeof code!=='string'||!/^[A-Za-z0-9_-]{22}$/.test(code))D.fail(422,'Use the original invitation reference.');
      const key=hash(code),ref=doc(Invite.ROOT+'/'+key),inv=await read(ref.path,tx),entry=inv?.directChannels?.[channel],at=clock();
      if(inv?.source!=='direct_owner_invitation'||inv.consultantUid!==uid||!current.provinces.includes(inv.province)||!entry||entry.sender!==sender||entry.recipientHash!==Invite.directContact(channel,recipient))D.fail(403,'This is not your prepared invitation.');
-     if(entry.sentAt)return {recorded:true,alreadyRecorded:true};
-     if(data.sentConfirmed!==true||!Number.isSafeInteger(data.actualSentAt)||data.actualSentAt<entry.preparedAt-60000||data.actualSentAt>at||data.actualSentAt<at-7*86400000)D.fail(422,'Confirm the actual send time.');
+     const target={name:clean(data.name,'business name',120),address:clean(data.address,'business address',250),province:choose(data.province,provinces,'province')};
+     if(Invite.identity(target.name,target.address,target.province)!==inv.identity)D.fail(409,'The original reference belongs to another business.');
+     const lock=await read(Invite.ROOT+'/direct_'+inv.identity,tx);
+     if(lock?.inviteId!==key)D.fail(409,'The original invitation requires Admin review.');
+     if(entry.sentAt)return {recorded:true,alreadyRecorded:true,sentAt:entry.sentAt,sentByName:entry.sentByName||inv.consultantName||''};
+     if(data.sentConfirmed!==true||!Number.isSafeInteger(data.actualSentAt)||data.actualSentAt<entry.preparedAt-60000||data.actualSentAt>at||data.actualSentAt>inv.expiresAt||data.actualSentAt<at-7*86400000)D.fail(422,'Confirm the actual send time.');
      if(channel==='whatsapp'&&(data.imageConfirmed!==true||data.artworkId!==inv.listingOffer.artworkId))D.fail(422,'Confirm the exact picture and caption were sent together.');
      const reference=channel==='email'?clean(data.sentReference,'Zoho Sent reference',180):null;
-     tx.update(ref,{directChannels:{...inv.directChannels,[channel]:{...entry,sentAt:data.actualSentAt,sentBy:uid,recordedAt:at,evidenceStatus:'staff_confirmed_unverified_delivery',...(reference?{sentReference:reference}:{imageConfirmed:true})}}});
-     N.recordActivity(db,tx,{uid,id:inv.prospectId,eventId:key,type:channel==='email'?'email_sent':'manual_whatsapp_sent',details:channel==='email'?{status:'staff_confirmed_in_zoho_sent',reference,kind:'listing_offer',sentAt:data.actualSentAt}:{purpose:'listing_offer',format:'image_caption',imageConfirmed:true,actualSentAt:data.actualSentAt,evidenceStatus:'staff_confirmed_unverified_delivery'},at});
-     return {recorded:true};
+     const person=await read(Pilot.ROOT+'/'+uid,tx),sentByName=String(person?.displayName||inv.consultantName||'Teyza consultant').slice(0,120);
+     const listingReport={...(inv.reporting||Invite.reporting(target,inv.consultantName)),consultantName:sentByName};
+     tx.update(ref,{directChannels:{...inv.directChannels,[channel]:{...entry,sentAt:data.actualSentAt,sentBy:uid,sentByName,recordedAt:at,evidenceStatus:'staff_confirmed_unverified_delivery',...(reference?{sentReference:reference}:{imageConfirmed:true})}}});
+     N.recordActivity(db,tx,{uid,id:inv.prospectId,eventId:key,type:channel==='email'?'email_sent':'manual_whatsapp_sent',details:{listingReport,...(channel==='email'?{status:'staff_confirmed_in_zoho_sent',reference,kind:'listing_offer',sentAt:data.actualSentAt}:{purpose:'listing_offer',format:'image_caption',imageConfirmed:true,actualSentAt:data.actualSentAt,evidenceStatus:'staff_confirmed_unverified_delivery'})},at});
+     return {recorded:true,sentAt:data.actualSentAt,sentByName};
     }
     if(data.ownerOptIn!==true||data.independentConfirmed!==true)D.fail(422,'Record actual owner consent and independently confirmed business/contact details.');
     if(await suppressed(channel==='email'?{email:recipient}:{phone:recipient},tx))D.fail(409,'This recipient is suppressed. No invitation prepared.');
-    const target={name:clean(data.name,'business name',120),address:clean(data.address,'business address',250),province:choose(data.province,provinces,'province'),placeId:placeId(data.placeId)};
+    const target={name:clean(data.name,'business name',120),address:clean(data.address,'business address',250),province:choose(data.province,provinces,'province'),placeId:placeId(data.placeId),area:clean(data.area,'confirmed business township or area',130),category:choose(data.category,categories,'business category')};
     nbc.checkProvince(current,target.province);
     const businessStatus=await InvitationStatus.lookup({db,tx,target,now:clock()});
     if(businessStatus.state==='onboarded')D.fail(409,'This business is already on board. Do not issue another invitation.');
@@ -487,7 +494,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
     const result=await Invite.prepareDirect({db,tx,auth,scope:current,channel,recipient,sender,target,note,code:data.code,clock,getAuthUser});
     // No prospect/seller creation, no daily NBC cap and no external send.
     tx.set(result.ref,result.record);tx.set(result.lockRef,{inviteId:result.key});
-    if(result.newIssue)N.recordActivity(db,tx,{uid,id:result.record.prospectId,eventId:result.key,type:'listing_invite_issued',at:result.record.issuedAt});
+    if(result.newIssue)N.recordActivity(db,tx,{uid,id:result.record.prospectId,eventId:result.key,type:'listing_invite_issued',details:{listingReport:result.record.reporting},at:result.record.issuedAt});
     return {draft:result.draft};
    });
   }
