@@ -466,14 +466,12 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
        q=q.startAfter(cursor);
       }
       const page=await tx.get(q),rows=page.docs.slice(0,30);
-      const businesses=[];
+      const businesses=[],control=await read(Invite.CONTROL,tx),ready=Invite.directReady(control)||Invite.pilotReady(control,current,at);
       for(const row of rows){
        if(!current.provinces.includes(row.data()?.province))continue;
        try{
         const x=await Queue.load({db,tx,scope:current,id:row.id,secret});
         const v=Queue.project(x,row.id,at);
-        const control=await read(Invite.CONTROL,tx);
-        const ready=Invite.directReady(control)||Invite.pilotReady(control,current,at);
         businesses.push({...v,canIssue:ready&&v.state==='awaiting_reply'&&current.manualSenderEnabled===true&&current.manualSender===x.record.sender,canCopy:ready&&v.state==='voucher_issued'&&current.manualSenderEnabled===true&&current.manualSender===x.record.sender,canConfirmSend:['voucher_issued','redeemed','approved'].includes(v.state)&&x.record.voucherKey===x.inviteKey&&!!x.inv?.directChannels?.whatsapp&&!x.inv.directChannels.whatsapp.sentAt&&current.manualSenderEnabled===true&&current.manualSender===x.record.sender});
        }catch(e){
         if(![403,409].includes(e.status))throw e;
