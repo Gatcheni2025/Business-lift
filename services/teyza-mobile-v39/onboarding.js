@@ -170,7 +170,7 @@ function createOnboarding({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,g
     tx.set(refs[4],{...next,updatedAt:clock()});
     if(invite){
      tx.update(invite.ref,invite.patch);
-     require('./nbc-management').recordActivity(db,tx,{uid:invite.consultantUid,id:invite.prospectId,eventId:invite.key,type:'listing_claim_signup',details:{signupWhatsAppOptIn:invite.patch.signupWhatsAppOptIn?.granted===true},at:invite.patch.signupAt});
+     require('./nbc-management').recordActivity(db,tx,{uid:invite.consultantUid,id:invite.prospectId,eventId:invite.key,type:'listing_claim_signup',details:{signupWhatsAppOptIn:invite.patch.signupWhatsAppOptIn?.granted===true,listingReport:invite.signupReporting},at:invite.patch.signupAt});
     }
     tx.update(refs[0],{listingStatus:next.status==='active'?'active':'not_listed',...(invite?{nbcRegistrationInviteId:invite.key,businessListingCredit:invite.credit}:{}),updatedAt:new Date(clock())});
     tx.set(refs[3],nextSetup);
