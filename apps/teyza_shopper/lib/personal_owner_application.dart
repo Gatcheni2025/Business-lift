@@ -73,7 +73,10 @@ class _PersonalOwnerApplicationState extends State<PersonalOwnerApplicationPage>
         const Text('Register or track your personal business using this login. Your NBC work account remains separate. Teyza Admin independently reviews every business application.'),
         if(loading)const Padding(padding:EdgeInsets.all(16),child:LinearProgressIndicator()),
         if(error!=null)...[Text(error!),TextButton(onPressed:loading?null:load,child:const Text('Retry'))],
-        if(available&&!loading&&shop==null)TeyzaRegistrationOptions(businessOnly:true,onBack:widget.onAccounts,onSelected:register,onBusinessTypeSelected:(type)=>widget.session.requestedBusinessType=type),
+        if(available&&!loading&&shop==null)...[
+          if(widget.session.requestedSellerCategory!=null)FilledButton(onPressed:opening?null:()=>register('seller',widget.session.requestedSellerCategory),child:const Text('Continue with selected business type')),
+          TeyzaRegistrationOptions(businessOnly:true,onBack:widget.onAccounts,onSelected:register,onBusinessTypeSelected:(type)=>widget.session.requestedBusinessType=type),
+        ],
         if(available&&!loading&&shop!=null)...[
           const SizedBox(height:16),
           Card(child:ListTile(leading:const Icon(Icons.storefront_outlined),title:Text(shop!.name),subtitle:Text(shop!.isLive?'Business is live':status=='pending_review'?'Awaiting Admin approval':status=='needs_correction'?'Application needs correction':shop!.approvalStatus=='approved'?'Business approved':'Complete verification'))),

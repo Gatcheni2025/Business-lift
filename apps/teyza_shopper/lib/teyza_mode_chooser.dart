@@ -8,12 +8,12 @@ class TeyzaModeChooser extends StatelessWidget{
  final VoidCallback onShopper,onAgent,onSeller;
  final VoidCallback? onApplySeller,onStaff,onBrowse,onSignOut;
  final String? staffLabel;
- final bool applicationOnly;
+ final bool applicationOnly,newShopperAvailable,sellerRecordNeedsReview;
  final String sellerStatus;
  const TeyzaModeChooser({super.key,required this.agentApproved,required this.onShopper,
   required this.onAgent,required this.onSeller,this.shopperAvailable=true,
   this.sellerAvailable=true,this.sellerLabel='Seller',this.sellerName='',this.sellerStatus='',
-  this.onApplySeller,this.staffLabel,this.onStaff,this.onBrowse,this.onSignOut,this.applicationOnly=false});
+  this.onApplySeller,this.staffLabel,this.onStaff,this.onBrowse,this.onSignOut,this.applicationOnly=false,this.newShopperAvailable=false,this.sellerRecordNeedsReview=false});
  @override Widget build(BuildContext context){
   return Scaffold(backgroundColor:TeyzaDesign.ivory,
    body:SafeArea(child:LayoutBuilder(builder:(context,c)=>SingleChildScrollView(
@@ -32,6 +32,9 @@ class TeyzaModeChooser extends StatelessWidget{
      if(shopperAvailable)_mode(Icons.shopping_basket_outlined,'Shopper',
       'Discover local shops, compare essentials and buy nearby.',
       TeyzaDesign.softMint,TeyzaDesign.leaf,onShopper),
+     if(newShopperAvailable&&!shopperAvailable)_mode(Icons.shopping_basket_outlined,'Continue as shopper',
+      'No saved shopper profile. Set up your contact and delivery details when needed.',
+      TeyzaDesign.softMint,TeyzaDesign.leaf,onShopper,id:'new-shopper'),
      if(agentApproved)_mode(Icons.explore_outlined,'Continue as Field Agent',
       'Find shops on the map, visit owners, take photos and track verified R90 registrations.',
       TeyzaDesign.softOrange,const Color(0xFFB44D00),onAgent),
@@ -41,6 +44,7 @@ class TeyzaModeChooser extends StatelessWidget{
      if(!sellerAvailable&&onApplySeller!=null)_mode(Icons.add_business_outlined,'Apply as a business owner',
       'No business account found. Register and verify your own business using this sign-in.',
       TeyzaDesign.softMint,TeyzaDesign.leaf,onApplySeller!,id:'apply-seller'),
+     if(sellerRecordNeedsReview)const Padding(padding:EdgeInsets.only(top:4,bottom:8),child:Text('An existing business record needs Teyza support review. We will not create a duplicate application.')),
      if(applicationOnly)const Padding(padding:EdgeInsets.only(top:4,bottom:8),child:Text('Your NBC permissions remain separate. You may submit and track your own business application; selling and paid tools require separately authorised access.')),
      if(onBrowse!=null)TextButton(onPressed:onBrowse,child:const Text('Continue browsing')),
      if(onSignOut!=null)TextButton(onPressed:onSignOut,child:const Text('Sign out')),

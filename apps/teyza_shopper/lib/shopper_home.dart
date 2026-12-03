@@ -483,7 +483,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
       _needsRegistration = false;
   String? _accountResolutionError;
   String? _detectedStaffRole;
-  bool _accountDirectoryKnown=false,_canApplySeller=false,_staffApplicationOnly=false,_personalApplicationMode=false,_businessTypeOnly=false;
+  bool _accountDirectoryKnown=false,_canApplySeller=false,_staffApplicationOnly=false,_personalApplicationMode=false,_businessTypeOnly=false,_canUseShopper=false,_sellerRecordNeedsReview=false;
   SellerShop? _sellerAccount;
   SellerPush? sellerPush;
   StreamSubscription<void>? shopperMessageAlerts;
@@ -609,7 +609,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
       _agentMode = false;
       _rolePicker = false;
       _sellerAccount = null;
-      _detectedStaffRole=null;_accountDirectoryKnown=false;_canApplySeller=false;_staffApplicationOnly=false;_personalApplicationMode=false;_businessTypeOnly=false;
+      _detectedStaffRole=null;_accountDirectoryKnown=false;_canApplySeller=false;_staffApplicationOnly=false;_personalApplicationMode=false;_businessTypeOnly=false;_canUseShopper=false;_sellerRecordNeedsReview=false;
       _hasShopperAccount = false;
       _needsRegistration = false;
       _accountResolutionError = null;
@@ -761,6 +761,8 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
           _accountDirectoryKnown=true;_detectedStaffRole=directory['staffRole']?.toString();
           _staffApplicationOnly=directory['staffApplicationOnly']==true;
           _canApplySeller=directory['canApplySeller']==true;
+          _canUseShopper=directory['canUseShopper']==true;
+          _sellerRecordNeedsReview=raw!=null&&directory['sellerUsable']!=true;
           _sellerAccount=directory['sellerUsable']==true?seller:null;
           _hasShopperAccount=directory['shopperAvailable']==true;
           _agentApproved=directory['agentApproved']==true;
@@ -900,7 +902,8 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
         !_signedIn ||
         session.isBusy ||
         _pendingShopperAction == null ||
-        _resumingShopperAction) return;
+        _resumingShopperAction ||
+        (widget.sellerApiFactory==null&&(widget.enableBackgroundServices||widget.sellerMobileApi!=null)&&(!_accountDirectoryKnown||_accountResolving||!_canUseShopper))) return;
     _resumingShopperAction = true;
     final uid = session.userId;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -2557,7 +2560,10 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
     }
     if (index == 4) {
       _accountFlowRequested = true; // Login only when deliberately requested.
-      if(_accountDirectoryKnown&&_pendingShopperAction==null&&session.userId!=null&&!session.anonymousShopper){_openAccountSelector();return;}
+      if(_accountDirectoryKnown&&session.userId!=null&&!session.anonymousShopper){
+        if(!_canUseShopper&&_pendingShopperAction!=null){_pendingShopperAction=null;_pendingChatShop=null;_pendingChatMessage=null;}
+        if(_pendingShopperAction==null){_openAccountSelector();return;}
+      }
       if (_pendingShopperAction == null &&
           session.userId != null &&
           !session.anonymousShopper &&
@@ -2779,7 +2785,8 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
           sellerStatus:_sellerAccount==null?'':_sellerAccount!.isLive?'Live':_sellerAccount!.approvalStatus=='approved'?'Approved':_sellerAccount!.approvalStatus=='rejected'?'Needs review':'Application pending',
           staffLabel:_staffTitle,onStaff:_detectedStaffRole==null?null:_openStaffAccount,
           onApplySeller:_accountDirectoryKnown&&_canApplySeller?_applySeller:null,
-          applicationOnly:_staffApplicationOnly,onBrowse:_accountDirectoryKnown?()=>navigateToTab(0):null,
+          applicationOnly:_staffApplicationOnly,newShopperAvailable:_accountDirectoryKnown&&_canUseShopper&&!_hasShopperAccount,
+          sellerRecordNeedsReview:_sellerRecordNeedsReview,onBrowse:_accountDirectoryKnown?()=>navigateToTab(0):null,
           onSignOut:_accountDirectoryKnown?session.signOut:null,
           onShopper: () => _chooseRole('shopper'),
           onAgent: () => _chooseRole('agent'),

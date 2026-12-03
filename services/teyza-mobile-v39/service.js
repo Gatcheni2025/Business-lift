@@ -267,7 +267,7 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
     const uid=D.id(auth.uid);
     const staffRestricted=auth.teyzaNbcOnboarding===true||auth.teyzaAcquisitionAdmin===true;
     async function currentAcquisitionIdentity(){
-      if(!staffRestricted||workspaceScope(auth)!=='acquisition')D.fail(403,'A valid Business Acquisition identity is required.');
+      if(!staffRestricted||workspaceScope(auth)!=='acquisition'||auth.firebase?.sign_in_provider==='anonymous')D.fail(403,'A valid Business Acquisition identity is required.');
       const user=await getAuthUser(uid);
       const claims=user?.customClaims;
       if(!user||user.uid!==uid||user.disabled===true||user.emailVerified!==true||
