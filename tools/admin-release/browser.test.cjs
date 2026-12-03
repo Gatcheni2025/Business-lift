@@ -1854,6 +1854,7 @@ async function main(){
    const row={id,businessName:'Latest confirmed shop',address:'12 Test Road',province:'KwaZulu-Natal',area:'Umlazi',category:'spaza',recipient,consultantName:'Test NBC',sentAt:stamp-60000,recordedAt:stamp-50000,expiresAt:stamp+3600000};
    const f=await pageFor({identity:{uid,claims:{teyzaAdmin:false,teyzaAcquisitionAdmin:true}},api:async(route,body)=>{
     let result;
+    if(body.action==='admin_session_status')result={ok:true,active:true,scope:'acquisition'};
     if(body.action==='ops_acquisition_list')result={ok:true,schema:1,prospects:[],next:null,communications:{},scope:{uid,reviewedProvinceOnly:true,provinces:['KwaZulu-Natal'],primary:'KwaZulu-Natal',manualSender:sender,manualSenderEnabled:true},directListingInvitationsSupported:true,directInvitationStatusSupported:true,directVoucherQueueSupported:true,directListingInvitationReady:true,directListingAcceptancePilot:true};
     if(body.action==='ops_acquisition_command_page')result=await syntheticCommandPage(body);
     if(body.action==='ops_acquisition_listing_invitation'){
@@ -1867,7 +1868,7 @@ async function main(){
     if(!result)return false;await route.fulfill({json:result});return true;
    }});
    try{
-    const page=f.page;await page.getByRole('button',{name:'Business acquisition',exact:true}).click();
+    const page=f.page;await page.getByRole('heading',{name:'Business Acquisition Command Centre',exact:true}).waitFor();
     await page.getByRole('button',{name:'Prepare manual voucher',exact:true}).click();
     const dlg=page.getByRole('dialog');
     await dlg.getByText('Latest confirmed shop',{exact:true}).waitFor();assert.equal(await dlg.getByLabel('Previously contacted business').inputValue(),id);
