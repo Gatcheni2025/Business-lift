@@ -44,9 +44,41 @@ function proofForPost(kind,request,record,audit,session){
  if(monthly)must(record.status==='monthly_pending'&&record.refundStatus==='processed'&&stamp(record.refundProcessedAt)&&stamp(record.monthlyDueAt)&&record.monthlyRequestedAt===requestedAt&&audit?.sellerUid===session.uid&&audit.status==='approved'&&audit.reviewedBy===session.reviewer&&audit.submissionId===session.submission&&audit.reviewedAt===record.monthlyDueAt&&audit.reviewedAt>=record.refundProcessedAt&&requestedAt>=audit.reviewedAt,'Monthly request lacks persisted review/refund/lease evidence.');
  return {kind,referenceSha256:sha(ref),requestAt:requestedAt,consentAt:record.consentAt||null,verifiedAt:record.verifiedAt||null,refundProcessedAt:record.refundProcessedAt||null,reviewedAt:monthly?audit.reviewedAt:null,monthlyDueAt:monthly?record.monthlyDueAt:null,monthlyRequestedAt:monthly?record.monthlyRequestedAt:null,recordedBeforeProvider:true};
 }
+function providerCategory(message){
+ const m=typeof message==='string'?message:'';
+ if(/transaction (reference )?(not found|could not be found)|no transaction could be found/i.test(m))return 'REFERENCE_NOT_FOUND';
+ if(/invalid.*(api key|secret key)|unauthenticated|unauthorized|invalid key/i.test(m))return 'KEY_OR_AUTHENTICATION';
+ if(/invalid email|email address.*invalid|email.*not allowed/i.test(m))return 'EMAIL_REJECTED';
+ if(/duplicate.*reference/i.test(m))return 'DUPLICATE_REFERENCE';
+ if(/merchant.*(disabled|invalid)|invalid merchant/i.test(m))return 'MERCHANT_CONFIGURATION';
+ if(/currency|amount|channel/i.test(m))return 'PAYMENT_CONFIGURATION';
+ if(/timeout|timed out|session.*expired/i.test(m))return 'TIMEOUT_OR_EXPIRED';
+ return 'UNCLASSIFIED_PROVIDER_RESPONSE';
+}
+async function inspectOriginal(j,r,send=fetch){
+ must(!j.closed&&r?.uid===j.uid&&r.environment==='test'&&r.email?.toLowerCase()===j.email&&r.status==='verification_pending'&&/^TZL-[a-f0-9]{32}$/.test(r.reference)&&j.dispatches?.verification?.referenceSha256===sha(r.reference)&&j.dispatches.verification.requestAt===r.checkoutDispatchAt&&!j.dispatches.refund&&!j.dispatches.monthly,'Original verification-only checkpoint required.');
+ const out={status:'ORIGINAL_TEST_VERIFICATION_READ_ONLY',localLeasePersisted:true,localCheckoutUrlSaved:typeof r.checkoutUrl==='string'&&r.checkoutUrl.length>0,providerHttpStatus:null,providerCategory:null,providerTransactionStatus:null,providerIdentityMatches:false,providerLookupConfirmed:false,productionWrites:0,providerPosts:0,newCharges:0,newRefunds:0};
+ let response;
+ try{response=await send('https://api.paystack.co/transaction/verify/'+encodeURIComponent(r.reference),{method:'GET',headers:{Authorization:'Bearer '+process.env.TEYZA_LISTING_PAYSTACK_TEST_KEY},redirect:'error',signal:AbortSignal.timeout(30000)});}
+ catch(e){out.providerCategory=['TimeoutError','AbortError'].includes(e?.name)?'LOOKUP_TIMEOUT':'LOOKUP_NETWORK_ERROR';return out;}
+ out.providerHttpStatus=response.status;
+ let body;try{body=await response.json();}catch{out.providerCategory='NON_JSON_RESPONSE';return out;}
+ if(!response.ok||body?.status!==true||!body.data){
+  out.providerCategory=providerCategory(body?.message);
+  if(response.status===401||response.status===403)out.providerCategory='KEY_OR_AUTHENTICATION';
+  if(response.status>=500)out.providerCategory='PROVIDER_SERVER_ERROR';
+  return out;
+ }
+ const t=body.data;let meta=t.metadata;try{if(typeof meta==='string')meta=JSON.parse(meta);}catch{meta=null;}
+ out.providerLookupConfirmed=true;
+ out.providerTransactionStatus=['success','failed','abandoned','pending','ongoing','processing','queued','reversed'].includes(t.status)?t.status:'UNKNOWN';
+ out.providerIdentityMatches=t.reference===r.reference&&t.domain==='test'&&t.amount===1000&&t.currency==='ZAR'&&t.customer?.email?.toLowerCase()===j.email&&meta?.ownerUid===j.uid&&meta.planId===L.PLAN&&meta.purpose===L.PURPOSE.verify;
+ out.providerCategory=out.providerIdentityMatches?'EXACT_TEST_TRANSACTION_FOUND':'PROVIDER_IDENTITY_NOT_CONFIRMED';
+ return out;
+}
 async function main(){
  const mode=process.argv[2];
- must(process.argv.length===3&&['--start-new-test','--refresh-test','--approve-and-charge-test','--finish-test'].includes(mode),'Choose the explicit isolated TEST phase.');
+ must(process.argv.length===3&&['--start-new-test','--refresh-test','--approve-and-charge-test','--finish-test','--inspect-test'].includes(mode),'Choose the explicit isolated TEST phase.');
  verifyEnvironment(process.env);
  fs.mkdirSync(DIR,{recursive:true});
  let lock,app,db;
@@ -79,6 +111,9 @@ async function main(){
   }
   const m=await read(marker),control=await read(E.CONTROL);
   must(m?.uid===j.uid&&m.project===PROJECT&&m.createdAt===j.createdAt&&m.synthetic===true&&control?.syntheticTestOnly===true&&control.environment==='test'&&control.allowedUids?.length===1&&control.allowedUids[0]===j.uid,'Original emulator session missing or changed; do not start over or repeat a payment.');
+  if(mode==='--inspect-test'){
+   const result=await inspectOriginal(j,await read(record));console.log(JSON.stringify(result,null,2));return;
+  }
   const send=async(url,options)=>{
    verifyEnvironment(process.env);
    const u=new URL(url),method=options?.method;
@@ -149,5 +184,5 @@ async function main(){
   finally{if(lock!==undefined){fs.closeSync(lock);fs.unlinkSync(LOCK);}}
  }
 }
-module.exports={verifyEnvironment,createSession,validSession,proofForPost};
+module.exports={verifyEnvironment,createSession,validSession,proofForPost,providerCategory,inspectOriginal};
 if(require.main===module)main().catch(e=>{console.error('Isolated test stopped. Preserve session and emulator. Do not repeat any provider POST. Error category: '+(typeof e?.code==='string'&&/^[A-Z_0-9-]{1,60}$/.test(e.code)?e.code:e?.status?'ENGINE_'+e.status:'CHECK_FAILED'));process.exitCode=1;});
