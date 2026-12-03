@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en-ZA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#003f4a">
+<title>Teyza — enhanced listing payment portal</title><link rel="stylesheet" href="/assets/app-first.css"></head>
+<body class="p-site"><main class="p-section p-section--cream" id="main"><div class="p-container">
+<div class="p-section-heading"><img src="/assets/app/wordmark.svg" width="150" height="44" alt="Teyza"><span class="p-eyebrow">BUSINESS LISTING · SECURE WEBSITE</span><h1>Manage your enhanced listing</h1><p>Separate from selling membership and advertising. This portal only operates for businesses explicitly enabled by Teyza.</p></div>
+<section class="p-download-card"><h2>Sign in with the same account you used to register your business</h2>
+<p>Do not create a second seller account. Use your existing verified sign-in provider. Teyza never asks for card information on this page.</p>
+<p><button class="p-button p-button--ink" id="google" type="button" disabled>Google</button> <button class="p-button p-button--outline" id="apple" type="button" disabled>Apple</button> <button class="p-button p-button--outline" id="facebook" type="button" disabled>Facebook</button> <button id="logout" type="button" hidden>Sign out</button></p>
+<p id="status" role="status" aria-live="polite">Secure checkout is unavailable until verified account and payment readiness have been confirmed.</p>
+</section>
+<section class="p-download-card" id="account" hidden><h2 id="shop">Your business</h2><p id="state"></p><p id="refund"></p><p id="paidThrough"></p><p id="credit"></p>
+<h3>R10 verification — full refund</h3><p>Paystack verifies the card using a one-time R10 transaction. A full R10 refund is requested after successful verification. The first R99 monthly charge can only follow the confirmed refund and genuine business approval.</p>
+<h3>R99 per month</h3><p>Each paid term runs for one calendar month from verified payment. Automatic future monthly charges stop when you cancel. An already-dispatched charge may still settle. No card verification or charge is required when using a valid complimentary voucher.</p>
+<p>Read <a href="/business-listing.html" target="_blank" rel="noopener noreferrer">enhanced listing terms</a>.</p>
+<label><input type="checkbox" id="own"> I recognise this business and confirm I am its authorised owner.</label><br>
+<label><input type="checkbox" id="agree"> I accept the enhanced listing terms, authorise the one-time R10 card verification and full refund, and authorise R99 recurring charges only after successful verification, processed refund and genuine approval, until I cancel.</label>
+<p><button class="p-button p-button--ink" id="checkout" type="button" disabled>Continue to Paystack — R10</button>
+<button class="p-button p-button--outline" id="resume" type="button" hidden disabled>Resume original checkout</button>
+<button class="p-button p-button--outline" id="refresh" type="button" disabled>Refresh original payment and refund status</button>
+<button class="p-button p-button--outline" id="cancel" type="button" hidden disabled>Cancel future renewals</button></p>
+</section>
+<section class="p-download-card" id="introPanel" hidden><h2>Business introduction</h2><p>Update the introduction shown on your enhanced public business profile.</p><label for="intro">Introduction (up to 300 characters)</label><textarea id="intro" maxlength="300" rows="4"></textarea><p><button class="p-button p-button--ink" id="saveIntro" type="button" disabled>Save introduction</button></p></section>
+<p><a href="/support.html">Teyza support</a> · <a href="/privacy.html">Privacy</a> · <a href="/business-listing.html">Commercial terms</a></p></div></main>
+<script type="module" src="/js/enhanced-listing-web.mjs"></script></body></html>
