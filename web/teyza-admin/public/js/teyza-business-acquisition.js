@@ -1143,7 +1143,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
      if(!queueValid()||queueSelected!==v.id)return;
      if(result?.recorded!==true)throw Error('Send confirmation not recorded.');
      queueDraft=null;queueStatus.textContent='Voucher send confirmation recorded. Provider delivery is not independently verified.';
-    }catch(e){if(queueValid())queueStatus.textContent=e.message||'Send confirmation failed.';}finally{queueBusy=false;if(queueValid())void loadVoucherQueue();}
+    }catch(e){if(queueValid())queueStatus.textContent=e.message||'Send confirmation failed.';}finally{queueBusy=false;if(queueValid())void loadVoucherQueue(false,true);}
    }));
   }
   async function prepareQueuedVoucher(id,issue,copy=false){
@@ -1160,7 +1160,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
      catch{queueStatus.textContent='Voucher recovered. Select and copy the displayed message manually.';}
     }else queueStatus.textContent='Voucher issued and saved automatically. Copy the message to send it.';
    }catch(e){if(queueValid())queueStatus.textContent=e.message||'Voucher unavailable.';}
-   finally{queueBusy=false;if(queueValid())void loadVoucherQueue();}
+   finally{queueBusy=false;if(queueValid())void loadVoucherQueue(false,true);}
   }
   async function loadVoucherQueue(more=false,quiet=false){
    if(!queueValid()||queueBusy)return;
@@ -1256,7 +1256,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
        introResult.replaceChildren(el('strong','Introduction sent — awaiting owner reply'),el('p',(confirmation.sentByName||'NBC')+' · '+time(confirmation.sentAt),'footnote'));
        introStatus.textContent='Actual introduction send recorded. No voucher issued. Delivery is not independently verified.';
        prepareIntro.hidden=true;
-       if(channel==='whatsapp'&&voucherQueueSupported)introResult.append(button('Prepare manual voucher',()=>{preferredVoucherId=confirmation.introductionId||null;queueSelected=null;open('manualVoucher');}));
+       if(channel==='whatsapp'&&voucherQueueSupported){preferredVoucherId=confirmation.introductionId||null;queueSelected=null;introResult.append(button('Prepare manual voucher',()=>open('manualVoucher')));}
       };
       if(prepared.confirmation){showRecorded(prepared.confirmation);return;}
       const d=prepared.draft,text=validatePreparedIntroduction(d,channel);
