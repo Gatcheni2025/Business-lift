@@ -490,7 +490,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
       if(!entry||record.voucherKey!==inviteKey||entry.sender!==sender||entry.recipientHash!==Invite.directContact('whatsapp',recipient)||!entry.ownerReply)D.fail(409,'No matching voucher is available to confirm.');
       if(entry.sentAt)return {recorded:true,alreadyRecorded:true,sentAt:entry.sentAt,timestampBasis:entry.timestampBasis||'actual_send_time'};
       if(data.sentConfirmed!==true)D.fail(422,'Confirm that you actually sent the voucher in WhatsApp.');
-      if(inv.state!=='issued'&&inv.state!=='claimed')D.fail(409,'Voucher requires review.');
+      if(!['issued','claimed'].includes(inv.state)||(inv.state==='issued'&&inv.expiresAt<=at))D.fail(409,'Voucher expired or requires review.');
       const person=await read(Pilot.ROOT+'/'+uid,tx),sentByName=String(person?.displayName||inv.consultantName||'Teyza consultant').slice(0,120),listingReport={...inv.reporting,consultantName:sentByName};
       tx.update(doc(Invite.ROOT+'/'+inviteKey),{directChannels:{...inv.directChannels,whatsapp:{...entry,sentAt:at,sentBy:uid,sentByName,recordedAt:at,timestampBasis:'confirmation_time',evidenceStatus:'staff_confirmed_unverified_delivery',format:'text'}}});
       N.recordActivity(db,tx,{uid,id:inv.prospectId,eventId:inviteKey,type:'manual_whatsapp_sent',details:{listingReport,purpose:'listing_voucher_followup',format:'text',sentConfirmed:true,actualSentAt:at,timestampBasis:'confirmation_time',evidenceStatus:'staff_confirmed_unverified_delivery'},at});
