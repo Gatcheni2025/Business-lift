@@ -7,7 +7,7 @@ const hash=v=>crypto.createHash('sha256').update(v).digest('hex');
 const norm=v=>String(v||'').normalize('NFKC').toLowerCase().trim().replace(/\s+/g,' ');
 const identity=(name,address,province)=>hash(JSON.stringify([name,address,province].map(norm)));
 const read=async(db,tx,path)=>{const s=await tx.get(db.doc(path));return s.exists?s.data():null;};
-const enabled=async(db,tx)=>(await read(db,tx,CONTROL))?.enabled===true;
+// The commercial gate remains independent of the narrow acceptance pilot.
 // Commercial promotion is distinct from the legacy optional referral code.
 // No ordinary referral implies a monetary offer. The real paid enhanced
 // listing and approved artwork/terms must exist before this gate is enabled.
@@ -66,6 +66,29 @@ async function prepareIssue({db,tx,auth,p,id,clock,getAuthUser,requireListingOff
 const directLock=identityKey=>ROOT+'/direct_'+identityKey;
 const directReady=control=>Boolean(offerTerms(control)&&control?.listingOffer?.directInvitationsEnabled===true&&control?.listingOffer?.shortLinksPublished===true);
 const directContact=(channel,value)=>hash(channel+':'+norm(value));
+const PILOT_TERMS='listing-voucher-acceptance-pilot-v1-20261203',PILOT_MAX=48*3600000;
+const pilotDigest=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
+function acceptancePilot(control,at){
+ const p=control?.acceptancePilot;
+ // This is NOT evidence of a public paid plan or commercial acceptance.
+ // The public gates stay closed throughout the separately authorised test.
+ if(control?.enabled===true||control?.listingOffer?.enabled===true||p?.enabled!==true||p?.termsVersion!==PILOT_TERMS||
+  !valid(p.id)||!valid(p.consultantUid)||!valid(p.ownerUid)||p.consultantUid===p.ownerUid||
+  !G.provinces.includes(p.province)||!pilotDigest(p.identity)||!pilotDigest(p.recipientHash)||!['email','whatsapp'].includes(p.channel)||
+  !Number.isSafeInteger(p.startsAt)||!Number.isSafeInteger(p.endsAt)||p.startsAt<=0||p.endsAt<=p.startsAt||p.endsAt-p.startsAt>PILOT_MAX||
+  !Number.isSafeInteger(at)||at<p.startsAt||at>=p.endsAt||p.ownerConsented!==true||p.termsAccepted!==true)return null;
+ return p;
+}
+function pilotReady(control,scope,at){
+ const p=acceptancePilot(control,at);
+ return !!p&&scope?.reviewedProvinceOnly===true&&scope.uid===p.consultantUid&&Array.isArray(scope.provinces)&&scope.provinces.includes(p.province);
+}
+function pilotTerms(p){return {...OFFER,...MASTER_ARTWORK,termsVersion:p.termsVersion};}
+function pilotClaimMatches(p,inv,auth,account,location){
+ return !!p&&inv.acceptancePilotId===p.id&&inv.pilotOwnerUid===p.ownerUid&&auth.uid===p.ownerUid&&inv.consultantUid===p.consultantUid&&
+  inv.identity===p.identity&&inv.province===p.province&&location.province===p.province&&identity(account.shopName,location.address,location.province)===p.identity&&
+  inv.directChannels?.[p.channel]?.recipientHash===p.recipientHash&&inv.listingOffer?.termsVersion===PILOT_TERMS;
+}
 const reportText=(v,max)=>typeof v==='string'?v.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,max):'';
 function reporting({name,province,area,category,areaSource},consultantName){
  return {businessName:reportText(name,120),province:G.provinces.includes(province)?province:'',area:reportText(area,130),category:reportText(category,50),areaSource:areaSource==='registered_location'?'registered_location':'staff_confirmed',consultantName:reportText(consultantName,120)};
@@ -77,12 +100,15 @@ function sentEvidence(inv,channel){
 async function prepareDirect({db,tx,auth,scope,channel,recipient,sender,target,note,code,clock,getAuthUser}){
  if(!Pilot.adapted(auth)||!scope?.reviewedProvinceOnly||scope.uid!==auth.uid||!scope.provinces.includes(target.province))D.fail(403,'An approved NBC in this province is required.');
  const control=await read(db,tx,CONTROL);
- if(!directReady(control))D.fail(503,'The direct listing invitation campaign is not active.');
- const terms=offerTerms(control),user=await getAuthUser(auth.uid),profile=await read(db,tx,Pilot.ROOT+'/'+auth.uid);
+ const at=clock(),businessIdentity=identity(target.name,target.address,target.province),commercial=directReady(control);
+ const pilot=commercial?null:acceptancePilot(control,at);
+ if(!commercial&&(!pilotReady(control,scope,at)||pilot.identity!==businessIdentity||pilot.province!==target.province||pilot.channel!==channel||pilot.recipientHash!==directContact(channel,recipient)))D.fail(503,'Public invitations are not active. Only the separately approved voucher acceptance business and recipient are eligible.');
+ const terms=commercial?offerTerms(control):pilotTerms(pilot),user=await getAuthUser(auth.uid),profile=await read(db,tx,Pilot.ROOT+'/'+auth.uid);
  if(!await Pilot.staffEligible(db,user,profile,tx)||!profile.provinces.includes(target.province))D.fail(403,'Your operational province allocation is inactive.');
- const at=clock(),businessIdentity=identity(target.name,target.address,target.province),lockRef=db.doc(directLock(businessIdentity));
+ const lockRef=db.doc(directLock(businessIdentity));
  const lock=await read(db,tx,lockRef.path),prior=lock?.inviteId,old=prior?await read(db,tx,ROOT+'/'+prior):null;
  if(old?.state==='claimed')D.fail(409,'This business already claimed its listing offer.');
+ if(old&&(old.acceptancePilotId||pilot)&&(!pilot||old.acceptancePilotId!==pilot.id||old.pilotOwnerUid!==pilot.ownerUid))D.fail(409,'The earlier voucher requires Admin review.');
  if(old&&old.expiresAt>at){
   if(old.consultantUid!==auth.uid||typeof code!=='string'||hash(code)!==prior)D.fail(409,'An invitation is already reserved. Use the original reference or ask Admin to review; do not send a duplicate.');
   if(old.identity!==businessIdentity||!validOffer(old.listingOffer)||Object.keys(terms).some(k=>terms[k]!==old.listingOffer[k]))D.fail(409,'The original invitation terms changed.');
@@ -96,17 +122,20 @@ async function prepareDirect({db,tx,auth,scope,channel,recipient,sender,target,n
  if(previous&&(previous.recipientHash!==to||previous.sender!==sender))D.fail(409,'Contact or sender changed. Ask Admin to review the original invitation.');
  const consent=previous||{recipientHash:to,sender,preparedAt:at,optIn:{granted:true,channel,recordedAt:at,recordedBy:auth.uid,evidence:note}};
  const consultantName=existing?.consultantName||String(profile.displayName||user.displayName||'Teyza Business Development Team').slice(0,120);
- const record=existing?{...existing,directChannels:{...existing.directChannels,[channel]:consent}}:{state:'issued',source:'direct_owner_invitation',prospectId:'invite_'+businessIdentity,consultantUid:auth.uid,consultantName,identity:businessIdentity,province:target.province,reporting:reporting(target,consultantName),issuedAt:at,expiresAt:at+TTL,listingOffer:terms,directChannels:{[channel]:consent}};
- return {ref,record,lockRef,key,newIssue:!existing,draft:{purpose:'listing_offer',channel,recipient,sender,code:issuedCode,expiresAt:record.expiresAt,artworkId:terms.artworkId,artworkSha256:terms.artworkSha256,subject:'Teyza — R1,188 complimentary business listing',text:offerCaption({terms,code:issuedCode,businessName:target.name,consultantName,shortLinks:true})}};
+ const record=existing?{...existing,directChannels:{...existing.directChannels,[channel]:consent}}:{state:'issued',source:'direct_owner_invitation',prospectId:'invite_'+businessIdentity,consultantUid:auth.uid,consultantName,identity:businessIdentity,province:target.province,reporting:reporting(target,consultantName),issuedAt:at,expiresAt:pilot?Math.min(at+TTL,pilot.endsAt):at+TTL,listingOffer:terms,...(pilot?{acceptancePilotId:pilot.id,pilotOwnerUid:pilot.ownerUid}:{}),directChannels:{[channel]:consent}};
+ return {ref,record,lockRef,key,newIssue:!existing,draft:{purpose:'listing_offer',channel,recipient,sender,code:issuedCode,expiresAt:record.expiresAt,artworkId:terms.artworkId,artworkSha256:terms.artworkSha256,subject:pilot?'Teyza — restricted voucher acceptance test':'Teyza — R1,188 complimentary business listing',...(pilot?{acceptancePilot:true}:{}),text:(pilot?'RESTRICTED TEYZA VOUCHER ACCEPTANCE TEST — for the consenting participant only. Do not forward. No paid listing or automatic billing is activated.\n\n':'')+offerCaption({terms,code:issuedCode,businessName:target.name,consultantName,shortLinks:true})}};
 }
 async function prepareClaim({db,tx,auth,data,account,location,clock,getAuthUser,verifiedSetup=null}){
  const supplied=data.nbcInviteCode;
  if(supplied===undefined||supplied==='')return null;
  const code=Credit.parseReference(supplied);
  if(!code||data.nbcReferralConfirmed!==true)bad();
- if(!await enabled(db,tx))bad();
+ const control=await read(db,tx,CONTROL);
  const key=hash(code),ref=db.doc(ROOT+'/'+key),inv=await read(db,tx,ROOT+'/'+key),at=clock();
  if(!inv||inv.state!=='issued'||!valid(inv.prospectId)||!valid(inv.consultantUid)||inv.consultantUid===auth.uid||!Number.isSafeInteger(inv.issuedAt)||inv.issuedAt>at||!Number.isSafeInteger(inv.expiresAt)||inv.expiresAt<=at)bad();
+ if(inv.acceptancePilotId||inv.listingOffer?.termsVersion===PILOT_TERMS){
+  if(!verifiedSetup||inv.source!=='direct_owner_invitation'||!pilotClaimMatches(acceptancePilot(control,at),inv,auth,account,location))bad();
+ }else if(control?.enabled!==true)bad();
  let province;
  if(inv.source==='direct_owner_invitation'){
   const lock=await read(db,tx,directLock(inv.identity));
@@ -186,4 +215,4 @@ function tracking(inv){
  if(!inv||!validOffer(inv.listingOffer))return null;
  return {consultantUid:inv.consultantUid,consultantName:inv.consultantName??null,issuedAt:inv.issuedAt,expiresAt:inv.expiresAt,state:inv.state,signupAt:inv.signupAt??inv.claimedAt??null,signupWhatsAppOptIn:inv.signupWhatsAppOptIn??null,listingOfferClaim:inv.listingOfferClaim??null,whatsappHandoff:inv.whatsappHandoff?{preparedAt:inv.whatsappHandoff.preparedAt,sentAt:inv.whatsappHandoff.sentAt??null,sentBy:inv.whatsappHandoff.sentBy??null,sender:inv.whatsappHandoff.sender,artworkId:inv.whatsappHandoff.artworkId,optIn:inv.whatsappHandoff.optIn}:null};
 }
-module.exports={CONTROL,ROOT,TTL,OFFER,MASTER_ARTWORK,STORE,SHORT,directReady,directContact,reporting,sentEvidence,prepareDirect,identity,offerTerms,offerCaption,offerEnd,prepareIssue,prepareClaim,verifiedClaim,prepareOfferApproval,prepareOfferHandoff,tracking};
+module.exports={CONTROL,ROOT,TTL,OFFER,MASTER_ARTWORK,STORE,SHORT,PILOT_TERMS,PILOT_MAX,acceptancePilot,pilotReady,directReady,directContact,reporting,sentEvidence,prepareDirect,identity,offerTerms,offerCaption,offerEnd,prepareIssue,prepareClaim,verifiedClaim,prepareOfferApproval,prepareOfferHandoff,tracking};
