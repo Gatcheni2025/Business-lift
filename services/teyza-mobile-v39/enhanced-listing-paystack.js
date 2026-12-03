@@ -69,7 +69,7 @@ function createEnhancedListing({db,clock=Date.now,getSecret=()=>'',getSigningSec
  const put=(tx,uid,r)=>tx.set(doc(ROOT+'/'+uid),r);
  function status(uid,x,mode,now){
   const {account,record,control}=x,ready=mode!==null&&required(x,uid,mode,now);
-  return {sellerUid:uid,shopName:ownerAccount(account,uid)?account.shopName:'',approvalStatus:account?.approvalStatus||null,mode:ownerAccount(account,uid)?L.paymentMode({uid,account,now,requiredForNew:ready}):'account_review',checkoutAvailable:ready&&account.approvalStatus==='pending'&&!record&&L.paymentMode({uid,account,now,requiredForNew:ready})==='card_verification_required',termsVersion:L.TERMS,verificationCents:L.VERIFY,monthlyCents:L.MONTHLY,currency:L.CURRENCY,credit:C.state(uid,account,now),billing:record?{status:record.cancelledAt?'cancelled':record.status,refundStatus:record.refundStatus||null,checkoutPending:record.status==='verification_pending',paidThrough:L.publicState(uid,account,record,now)?.paidThrough||null,reviewRequired:record.reviewRequired===true||record.status==='monthly_pending',automaticRenewal:!record.cancelledAt&&scope(control,uid,record.environment,now)}:null,canCancel:!!record&&!record.cancelledAt,canResumeCheckout:ready&&record?.status==='verification_pending'&&!record.cancelledAt&&checkoutUrl(record.checkoutUrl),activePaidListing:paidState(uid,account,now)};
+  return {sellerUid:uid,shopName:ownerAccount(account,uid)?account.shopName:'',approvalStatus:account?.approvalStatus||null,mode:ownerAccount(account,uid)?L.paymentMode({uid,account,now,requiredForNew:ready}):'account_review',checkoutAvailable:ready&&account.approvalStatus==='pending'&&!record&&L.paymentMode({uid,account,now,requiredForNew:ready})==='card_verification_required',termsVersion:L.TERMS,verificationCents:L.VERIFY,monthlyCents:L.MONTHLY,currency:L.CURRENCY,credit:C.state(uid,account,now),billing:record?{status:record.cancelledAt?'cancelled':record.status,refundStatus:record.refundStatus||null,checkoutPending:record.status==='verification_pending',paidThrough:L.publicState(uid,account,record,now)?.paidThrough||null,reviewRequired:record.reviewRequired===true||record.status==='monthly_pending',automaticRenewal:!record.cancelledAt&&scope(control,uid,record.environment,now)}:null,canCancel:!!record&&!record.cancelledAt,canResumeCheckout:ready&&account.approvalStatus==='pending'&&L.paymentMode({uid,account,now,requiredForNew:ready})==='card_verification_required'&&record?.environment===mode&&record?.businessIdentity===identity(account)&&record?.status==='verification_pending'&&!record.cancelledAt&&checkoutUrl(record.checkoutUrl),activePaidListing:paidState(uid,account,now)};
  }
  async function getStatus(uid){let mode=null;try{mode=environment();}catch{}return status(uid,await bundle(uid),mode,clock());}
  async function freshUser(uid){const u=await getAuthUser(uid);if(!ownerEligible(u,uid))D.fail(403,'Sign in with the original verified business owner account.');return u;}
@@ -79,7 +79,7 @@ function createEnhancedListing({db,clock=Date.now,getSecret=()=>'',getSigningSec
    const x=await bundle(uid,tx),now=clock();
    if(!required(x,uid,mode,now))D.fail(403,'Paid listing checkout is not enabled for this business.');
    if(x.record){
-    if(x.record.status==='verification_pending'&&!x.record.cancelledAt&&x.record.businessIdentity===identity(x.account)&&checkoutUrl(x.record.checkoutUrl))return {existing:true,checkoutUrl:x.record.checkoutUrl};
+    if(x.account.approvalStatus==='pending'&&L.paymentMode({uid,account:x.account,now,requiredForNew:true})==='card_verification_required'&&x.record.environment===mode&&x.record.email.toLowerCase()===user.email.toLowerCase()&&x.record.status==='verification_pending'&&!x.record.cancelledAt&&x.record.businessIdentity===identity(x.account)&&checkoutUrl(x.record.checkoutUrl))return {existing:true,checkoutUrl:x.record.checkoutUrl};
     D.fail(409,'Review the existing payment request; do not initiate a second verification.');
    }
    const intent=L.createCardIntent({uid,account:x.account,user,consent:data.consent,environment:mode,now,nonce,requiredForNew:true});
@@ -233,10 +233,10 @@ function createEnhancedListing({db,clock=Date.now,getSecret=()=>'',getSigningSec
   const rows=await db.collection(ROOT).orderBy('__name__').limit(MAX_PILOT+1).get();
   if(rows.docs.length>MAX_PILOT)D.fail(409,'Pilot billing inventory exceeds reviewed scope; no automatic charges.');
   let reconciled=0,charged=0,needsReview=0;
-  for(const row of rows.docs){
-   try{await reconcile(row.id);reconciled++;}catch{needsReview++;continue;}
+  for(let i=0;i<rows.docs.length;i+=4)await Promise.all(rows.docs.slice(i,i+4).map(async row=>{
+   try{await reconcile(row.id);reconciled++;}catch{needsReview++;return;}
    try{if(await chargeDue(row.id))charged++;}catch{needsReview++;}
-  }
+  }));
   return {reconciled,charged,needsReview};
  }
  return {execute,sweep,reconcile,chargeDue,webhook};
