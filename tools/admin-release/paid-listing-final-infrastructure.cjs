@@ -250,7 +250,7 @@ async function main(){
  const filter='resource.type="cloud_run_revision" AND resource.labels.service_name="'+NEW.toLowerCase()+'" AND resource.labels.revision_name="'+sweep.revision+'" AND timestamp>="'+invokedAt+'" AND (textPayload="TEYZA_ENHANCED_LISTING_SWEEP 0 0 0" OR jsonPayload.message="TEYZA_ENHANCED_LISTING_SWEEP 0 0 0")';
  for(let i=0;i<30;i++){
   await new Promise(r=>setTimeout(r,4000));actual=await get(scheduler,job.name);
-  if(actual.lastAttemptTime&&actual.lastAttemptTime!==previousAttempt&&actual.status&&Number(actual.status.code||0)===0){
+  if(actual.lastAttemptTime&&actual.lastAttemptTime!==previousAttempt&&Number(actual.status?.code||0)===0){
    const logs=await json('https://logging.googleapis.com/v2/entries:list','POST',{resourceNames:['projects/'+PROJECT],filter,pageSize:10,orderBy:'timestamp desc'});
    if((logs.entries||[]).some(e=>e.textPayload==='TEYZA_ENHANCED_LISTING_SWEEP 0 0 0'||e.jsonPayload?.message==='TEYZA_ENHANCED_LISTING_SWEEP 0 0 0')){accepted=true;break;}
   }
