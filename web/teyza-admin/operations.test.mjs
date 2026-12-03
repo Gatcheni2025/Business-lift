@@ -42,3 +42,12 @@ test('Manual voucher pilot requires operational province scope and never fabrica
  assert(source.includes('r.directListingAcceptancePilot===true'));
  assert(source.includes("p.manualVoucher===true?{}:{placeId:p.placeId}"));
 });
+
+test('Revised introduction preview uses the same benefits and voucher promise, without inventing a claim reference',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const source=readFileSync(new URL('./public/js/teyza-business-acquisition.js',import.meta.url),'utf8');
+ const {listingInvitationExample}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+ const caption=listingInvitationExample({name:'Synthetic Shop'},true);
+ for(const phrase of ['Hi Synthetic Shop,','reach more customers near you','where selling is enabled','future business finance opportunities where available','giving away *R1,188 in free credit*','12 months of enhanced business listing after verification and approval','reply to this message and claim your free listing','Android: https://teyza.co.za/a.html','iPhone: https://teyza.co.za/i.html','No payment or automatic renewal is required for this voucher.','Reply STOP'])assert(caption.includes(phrase),phrase);
+ assert(!/claim\.html#|\[generated on preparation\]|R99|R29|thousands of people/i.test(caption));
+});
