@@ -1,0 +1,147 @@
+'use strict';
+// Operator-run, fresh isolated sandbox only. Real Paystack TEST API; real
+// Firestore emulator transactions; synthetic review, never production data.
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto');
+const ROOT=path.resolve(__dirname,'../..'),SERVICE=path.join(ROOT,'services/teyza-mobile-v39');
+const E=require(path.join(SERVICE,'enhanced-listing-paystack')),L=require(path.join(SERVICE,'listing-payment-policy')),C=require(path.join(SERVICE,'listing-credit'));
+const PROJECT='demo-teyza-listing-acceptance',HOST='127.0.0.1:8787';
+const DIR=path.join(os.homedir(),'Teyza-Listing-Durable-Acceptance-20261203'),J=path.join(DIR,'session.json'),LOCK=path.join(DIR,'session.lock');
+const must=(v,m)=>{if(!v)throw Error(m);},sha=v=>crypto.createHash('sha256').update(v).digest('hex'),stamp=v=>Number.isSafeInteger(v)&&v>0;
+const consent={accepted:true,termsVersion:L.TERMS,planId:L.PLAN,verificationCents:1000,monthlyCents:9900,currency:'ZAR',refundVerification:true,recurringAfterApproval:true,cancelFutureCharges:true};
+function verifyEnvironment(env){
+ must(env.FIRESTORE_EMULATOR_HOST===HOST,'Dedicated local Firestore emulator is required.');
+ must(/^sk_test_[A-Za-z0-9_]+$/.test(env.TEYZA_LISTING_PAYSTACK_TEST_KEY||''),'Paystack TEST key required; live keys are forbidden.');
+ for(const k of ['GCLOUD_PROJECT','GOOGLE_CLOUD_PROJECT','GCP_PROJECT'])must(!env[k]||env[k]===PROJECT,'Conflicting cloud project environment.');
+ must(!env.FIREBASE_CONFIG&&!env.FIRESTORE_HOST,'Unexpected Firebase configuration override.');
+}
+function createSession(now=Date.now()){
+ const id=crypto.randomBytes(12).toString('hex'),uid='listing-durable-'+id;
+ return {version:1,project:PROJECT,host:HOST,uid,email:uid+'@example.test',submission:'submission-'+id,reviewer:'synthetic-admin-'+id,createdAt:now,dispatches:{},closed:false};
+}
+function validSession(j){
+ return j?.version===1&&j.project===PROJECT&&j.host===HOST&&/^listing-durable-[a-f0-9]{24}$/.test(j.uid)&&j.email===j.uid+'@example.test'&&j.submission==='submission-'+j.uid.slice('listing-durable-'.length)&&j.reviewer==='synthetic-admin-'+j.uid.slice('listing-durable-'.length)&&stamp(j.createdAt)&&j.dispatches&&typeof j.closed==='boolean';
+}
+function writeJournal(j,first=false){
+ const raw=JSON.stringify(j,null,2)+'\n';
+ if(first){fs.writeFileSync(J,raw,{flag:'wx',mode:0o600,flush:true});return;}
+ const temp=J+'.'+crypto.randomBytes(8).toString('hex')+'.tmp';
+ fs.writeFileSync(temp,raw,{flag:'wx',mode:0o600,flush:true});fs.renameSync(temp,J);
+}
+function proofForPost(kind,request,record,audit,session){
+ must(record?.uid===session.uid&&record.environment==='test'&&record.email.toLowerCase()===session.email,'Request does not match isolated TEST owner.');
+ const verify=kind==='verification',refund=kind==='refund',monthly=kind==='monthly';
+ must(verify||refund||monthly,'Unexpected provider POST.');
+ const ref=verify?record.reference:refund?record.refundReference:record.monthlyReference;
+ const requestedAt=verify?record.checkoutDispatchAt:refund?record.refundDispatchAt:record.monthlyDispatchAt;
+ must(typeof ref==='string'&&/^TZL(R)?-[a-f0-9]{32}$/.test(ref)&&stamp(requestedAt)&&request.reference===ref&&request.amount===(monthly?9900:1000)&&request.currency==='ZAR','Missing original durable lease.');
+ if(verify||monthly){
+  const meta=typeof request.metadata==='string'?JSON.parse(request.metadata):request.metadata;
+  must(request.email.toLowerCase()===session.email&&meta?.ownerUid===session.uid&&meta.planId===L.PLAN&&meta.purpose===(verify?L.PURPOSE.verify:L.PURPOSE.monthly)&&!request.plan,'Unexpected provider request identity or purpose.');
+ }
+ if(verify)must(record.status==='verification_pending'&&stamp(record.consentAt)&&record.consentAt===requestedAt,'Verification consent/dispatch lease missing.');
+ if(refund)must(record.status==='card_verified'&&record.refundStatus==='required'&&request.transaction===record.reference&&stamp(record.verifiedAt)&&requestedAt>=record.verifiedAt,'Refund lacks verified original card payment.');
+ if(monthly)must(record.status==='monthly_pending'&&record.refundStatus==='processed'&&stamp(record.refundProcessedAt)&&stamp(record.monthlyDueAt)&&record.monthlyRequestedAt===requestedAt&&audit?.sellerUid===session.uid&&audit.status==='approved'&&audit.reviewedBy===session.reviewer&&audit.submissionId===session.submission&&audit.reviewedAt===record.monthlyDueAt&&audit.reviewedAt>=record.refundProcessedAt&&requestedAt>=audit.reviewedAt,'Monthly request lacks persisted review/refund/lease evidence.');
+ return {kind,referenceSha256:sha(ref),requestAt:requestedAt,consentAt:record.consentAt||null,verifiedAt:record.verifiedAt||null,refundProcessedAt:record.refundProcessedAt||null,reviewedAt:monthly?audit.reviewedAt:null,monthlyDueAt:monthly?record.monthlyDueAt:null,monthlyRequestedAt:monthly?record.monthlyRequestedAt:null,recordedBeforeProvider:true};
+}
+async function main(){
+ const mode=process.argv[2];
+ must(process.argv.length===3&&['--start-new-test','--refresh-test','--approve-and-charge-test','--finish-test'].includes(mode),'Choose the explicit isolated TEST phase.');
+ verifyEnvironment(process.env);
+ fs.mkdirSync(DIR,{recursive:true});
+ let lock,app,db;
+ try{
+  lock=fs.openSync(LOCK,'wx',0o600);
+  const first=mode==='--start-new-test';
+  must(first?!fs.existsSync(J):fs.existsSync(J),first?'Existing session: do not create another test.':'No original local test journal.');
+  const j=first?createSession():JSON.parse(fs.readFileSync(J,'utf8'));must(validSession(j),'Original isolated session journal invalid.');
+  const {initializeApp,deleteApp}=require(path.join(SERVICE,'node_modules/firebase-admin/app'));
+  const {getFirestore}=require(path.join(SERVICE,'node_modules/firebase-admin/firestore'));
+  app=initializeApp({projectId:PROJECT},'teyza-listing-durable-test');
+  db=getFirestore(app);db.settings({host:HOST,ssl:false});
+  const doc=p=>db.doc(p),read=async p=>{const x=await doc(p).get();return x.exists?x.data():null;};
+  const account='teyzaSellerAccounts/'+j.uid,setup='teyzaSellerOnboarding/'+j.uid,verification='teyzaMobileVerification/'+j.uid,audit='teyzaSellerReviewAudit/'+j.submission,record=E.ROOT+'/'+j.uid,marker='teyzaIsolatedTestSessions/'+j.uid;
+  if(first){
+   // Record the unique session before any provider request. Never replace it
+   // even if the emulator or terminal crashes.
+   must(!(await read(E.CONTROL))&&(await db.collection(E.ROOT).limit(1).get()).empty&&(await db.collection(E.REFS).limit(1).get()).empty,'Dedicated fresh emulator namespace required.');
+   writeJournal(j,true);
+   const t=j.createdAt;
+   await db.runTransaction(async tx=>{
+    const snapshots=await Promise.all([marker,account,setup,verification,audit,record,E.CONTROL].map(p=>tx.get(doc(p))));
+    must(snapshots.every(x=>!x.exists),'Isolated namespace not empty.');
+    tx.create(doc(marker),{uid:j.uid,project:PROJECT,createdAt:t,synthetic:true});
+    tx.create(doc(account),{uid:j.uid,shopName:'Synthetic listing acceptance - not a real business',address:'Synthetic test address',category:'spaza',approvalStatus:'pending',createdAt:t});
+    tx.create(doc(setup),{requiredVersion:2,completedAt:t,selfieSubmissionId:j.submission});
+    tx.create(doc(verification),{ownerUid:j.uid,submissionId:j.submission,status:'pending_review'});
+    tx.create(doc(E.CONTROL),{enabled:true,workerEnabled:true,environment:'test',termsVersion:L.TERMS,catalogPublished:true,termsPublished:true,providerAccepted:true,storePolicyReviewed:true,enrollmentNotBefore:t,allowedUids:[j.uid],syntheticTestOnly:true});
+   });
+  }
+  const m=await read(marker),control=await read(E.CONTROL);
+  must(m?.uid===j.uid&&m.project===PROJECT&&m.createdAt===j.createdAt&&m.synthetic===true&&control?.syntheticTestOnly===true&&control.environment==='test'&&control.allowedUids?.length===1&&control.allowedUids[0]===j.uid,'Original emulator session missing or changed; do not start over or repeat a payment.');
+  const send=async(url,options)=>{
+   verifyEnvironment(process.env);
+   const u=new URL(url),method=options?.method;
+   must(u.origin==='https://api.paystack.co'&&u.protocol==='https:'&&!u.username&&!u.password&&!u.hash&&options.headers?.Authorization==='Bearer '+process.env.TEYZA_LISTING_PAYSTACK_TEST_KEY&&options.redirect==='error','Unexpected provider connection.');
+   const r=await read(record);must(r?.uid===j.uid&&r.environment==='test','Missing persisted isolated billing record.');
+   if(method==='GET'){
+    const pathOk=[r.reference,r.monthlyReference,r.lastPaidReference].filter(Boolean).some(ref=>u.pathname==='/transaction/verify/'+ref&&!u.search)||u.pathname==='/refund'&&u.searchParams.size===1&&u.searchParams.get('reference')===r.refundReference&&typeof r.refundReference==='string';
+    must(pathOk,'Unexpected provider GET.');
+   }else if(method==='POST'){
+    must(!j.closed&&!u.search,'Test closed or unexpected provider query.');
+    const kind={'/transaction/initialize':'verification','/refund':'refund','/transaction/charge_authorization':'monthly'}[u.pathname];
+    must(kind&&!j.dispatches[kind],'Unknown or already attempted provider POST; no retry.');
+    must(kind!=='verification'||first,'Verification cannot be restarted.');
+    must(kind!=='monthly'||mode==='--approve-and-charge-test','Monthly TEST charge requires its own explicit phase.');
+    const proof=proofForPost(kind,JSON.parse(options.body),r,await read(audit),j);
+    j.dispatches[kind]=proof;writeJournal(j);
+    console.log('PERSISTED_TEST_LEASE_VERIFIED '+kind);
+   }else throw Error('Unexpected provider method.');
+   return fetch(u.href,options);
+  };
+  const make=clock=>E.createEnhancedListing({db,clock,getSecret:()=>process.env.TEYZA_LISTING_PAYSTACK_TEST_KEY,getProjectId:()=>PROJECT,getAuthUser:async uid=>uid===j.uid?{uid,email:j.email,emailVerified:true}:null,send,refresh:async()=>{throw Error('TEST must never project live paid entitlement');}});
+  const engine=make(Date.now),owner={uid:j.uid};
+  if(first){
+   must(!await read(record),'Existing original verification record.');
+   const result=await engine.execute(owner,'enhanced_listing_checkout',{checkoutChannel:'web',consent});
+   console.log('TEST_CHECKOUT_OPEN_LOCALLY_DO_NOT_SHARE_URL');
+   console.log(result.checkoutUrl);
+  }else if(!j.closed){
+   must(await read(record),'Original billing lease missing; no replacement payment allowed.');
+   // May request the original test refund once after verifying the test card.
+   await engine.reconcile(j.uid);
+   if(mode==='--approve-and-charge-test'){
+    let r=await read(record);
+    must(r?.refundStatus==='processed'&&stamp(r.refundProcessedAt)&&!r.reviewRequired&&r.authorizationCode,'Wait for exact processed TEST refund and reusable card proof.');
+    if(r.status==='card_verified'&&!j.dispatches.monthly){
+     await db.runTransaction(async tx=>{
+      const [a,v,review,billing]=await Promise.all([account,verification,audit,record].map(p=>tx.get(doc(p))));
+      const t=Date.now(),b=billing.data();
+      must(a.data()?.approvalStatus==='pending'&&v.data()?.status==='pending_review'&&!review.exists&&b?.status==='card_verified'&&b.refundStatus==='processed'&&t>=b.refundProcessedAt,'Unexpected synthetic review state.');
+      tx.update(doc(account),{approvalStatus:'approved'});
+      const vdata={ownerUid:j.uid,submissionId:j.submission,status:'approved',reviewedBy:j.reviewer,reviewedAt:t};
+      tx.set(doc(verification),vdata);
+      tx.create(doc(audit),{sellerUid:j.uid,submissionId:j.submission,status:'approved',reviewedBy:j.reviewer,reviewedAt:t,syntheticTestOnly:true});
+     });
+     await engine.chargeDue(j.uid);
+    }else must(['monthly_pending','active'].includes(r.status),'Unexpected original monthly test state.');
+   }
+   if(mode==='--finish-test'){
+    const r=await read(record),review=await read(audit),a=await read(account),v=j.dispatches.verification,f=j.dispatches.refund,p=j.dispatches.monthly;
+    must(r?.status==='active'&&r.environment==='test'&&r.refundStatus==='processed'&&r.reviewRequired!==true&&v?.recordedBeforeProvider&&f?.recordedBeforeProvider&&p?.recordedBeforeProvider&&v.referenceSha256===sha(r.reference)&&f.referenceSha256===sha(r.refundReference)&&p.referenceSha256===sha(r.lastPaidReference)&&review?.reviewedAt===p.reviewedAt&&review.syntheticTestOnly===true&&r.monthlyDispatchAt===p.monthlyRequestedAt&&r.lastPaidAt>=Math.floor(p.monthlyRequestedAt/1000)*1000&&r.paidThrough===C.endAt(r.lastPaidAt,1)&&!a.enhancedListingPaidEntitlement,'Complete durable TEST provider proof not yet available.');
+    must(!await engine.chargeDue(j.uid),'Unexpected immediate duplicate charge.');
+    await engine.execute(owner,'enhanced_listing_cancel');
+    must(!await make(()=>r.paidThrough+1000).chargeDue(j.uid),'Cancellation must stop renewal after expiry.');
+    j.closed=true;j.acceptance={status:'DURABLE_LISTING_TEST_ACCEPTANCE_VERIFIED',environment:'test',syntheticReview:true,verificationPersisted:true,refundProcessed:true,approvalPersisted:true,monthlyLeasePersisted:true,monthlyPaymentVerified:true,duplicateBlocked:true,cancellationVerified:true,noLiveEntitlement:true,providerPosts:Object.keys(j.dispatches).length,productionWrites:0,livePayments:0,storePolicyAccepted:false,completedAt:new Date().toISOString()};
+    writeJournal(j);
+   }
+  }
+  const r=await read(record);
+  if(j.closed)console.log(JSON.stringify(j.acceptance,null,2));
+  else console.log(JSON.stringify({status:'ISOLATED_TEST_IN_PROGRESS',billingStatus:r?.status||null,refundStatus:r?.refundStatus||null,reviewRequired:r?.reviewRequired===true,verificationLease:!!j.dispatches.verification,refundLease:!!j.dispatches.refund,monthlyLease:!!j.dispatches.monthly,productionWrites:0,livePayments:0},null,2));
+ }finally{
+  try{if(db)await db.terminate();if(app){const {deleteApp}=require(path.join(SERVICE,'node_modules/firebase-admin/app'));await deleteApp(app);}}
+  finally{if(lock!==undefined){fs.closeSync(lock);fs.unlinkSync(LOCK);}}
+ }
+}
+module.exports={verifyEnvironment,createSession,validSession,proofForPost};
+if(require.main===module)main().catch(e=>{console.error('Isolated test stopped. Preserve session and emulator. Do not repeat any provider POST. Error category: '+(typeof e?.code==='string'&&/^[A-Z_0-9-]{1,60}$/.test(e.code)?e.code:e?.status?'ENGINE_'+e.status:'CHECK_FAILED'));process.exitCode=1;});
