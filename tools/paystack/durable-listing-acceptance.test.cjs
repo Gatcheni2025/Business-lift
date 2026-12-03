@@ -1,5 +1,5 @@
 'use strict';
-const test=require('node:test'),assert=require('node:assert/strict'),{verifyEnvironment,createSession,validSession,proofForPost}=require('./durable-listing-acceptance.cjs');
+const test=require('node:test'),assert=require('node:assert/strict'),{verifyEnvironment,createSession,validSession,proofForPost,inspectOriginal}=require('./durable-listing-acceptance.cjs');
 const L=require('../../services/teyza-mobile-v39/listing-payment-policy');
 test('Isolated acceptance rejects real projects, remote Firestore, live key and overrides',()=>{
  const env={FIRESTORE_EMULATOR_HOST:'127.0.0.1:8787',TEYZA_LISTING_PAYSTACK_TEST_KEY:'sk_test_synthetic'};
@@ -24,4 +24,20 @@ test('Before real TEST POST the original persisted verification, refund and revi
  assert.throws(()=>proofForPost('monthly',m,r,{...a,reviewedAt:1000},j));
  assert.throws(()=>proofForPost('monthly',m,r,null,j));
  assert(!JSON.stringify(p).includes(monthly));assert(!JSON.stringify(p).includes(j.email));
+});
+
+test('Uncertain initialization inspection uses one GET for exact persisted reference, never repeats POST',async()=>{
+ const j=createSession(1000),reference='TZL-'+'a'.repeat(32);
+ const r={uid:j.uid,environment:'test',email:j.email,reference,status:'verification_pending',checkoutDispatchAt:1000};
+ j.dispatches.verification={referenceSha256:require('node:crypto').createHash('sha256').update(reference).digest('hex'),requestAt:1000};
+ let calls=0;
+ const result=await inspectOriginal(j,r,async(url,opts)=>{
+  calls++;assert.equal(opts.method,'GET');assert.equal(url,'https://api.paystack.co/transaction/verify/'+reference);
+  return {status:404,ok:false,json:async()=>({status:false,message:'Transaction reference not found'})};
+ });
+ assert.equal(calls,1);assert.equal(result.providerCategory,'REFERENCE_NOT_FOUND');assert.equal(result.providerPosts,0);assert.equal(result.newCharges,0);
+ const found=await inspectOriginal(j,r,async()=>({status:200,ok:true,json:async()=>({status:true,data:{reference,domain:'test',amount:1000,currency:'ZAR',status:'success',customer:{email:j.email},metadata:{ownerUid:j.uid,planId:L.PLAN,purpose:L.PURPOSE.verify}}})}));
+ assert.equal(found.providerIdentityMatches,true);assert.equal(found.providerTransactionStatus,'success');
+ await assert.rejects(inspectOriginal(j,{...r,reference:'TZL-'+'b'.repeat(32)},async()=>{throw Error('Unexpected provider call')}));
+ assert(!JSON.stringify(found).includes(reference));assert(!JSON.stringify(found).includes(j.email));
 });
