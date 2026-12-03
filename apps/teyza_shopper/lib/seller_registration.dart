@@ -116,7 +116,7 @@ class _RegistrationState extends State<SellerRegistrationPage> with WidgetsBindi
       for(final controller in [name,phone,unit,company,number]){controller.clear();}
       setState((){selectedAddress=null;claim=null;draftAddress='';listedOnGoogle=null;
         ownerAuthority=false;ownershipEvidence=false;contactEvidence=false;consent=false;whatsappConsent=false;
-        registrationStep=0;draftSaved=false;draftFailed=false;draftNotice=null;error=null;});
+        registrationStep=0;matchGeneration++;matchChecked=false;matchingAddress=false;draftSaved=false;draftFailed=false;draftNotice=null;error=null;});
     } catch (_) {if(mounted)setState(()=>draftNotice='The draft could not be removed. Please try again.');}
     finally {if(mounted)setState(()=>discardingDraft=false);}
   }
