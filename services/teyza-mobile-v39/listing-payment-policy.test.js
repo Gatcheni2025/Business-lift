@@ -65,3 +65,14 @@ test('Provider second-precision paid_at is accepted only within the exact unique
  assert.throws(()=>L.acceptMonthly({uid,account:approved,record:lease.record,transaction:txFor(lease.request,L.PURPOSE.monthly,at+3000),now:at+6000}));
  assert.equal(L.acceptMonthly({uid,account:approved,record:lease.record,transaction:txFor(lease.request,L.PURPOSE.monthly,at+4000),now:at+6000}).status,'active');
 });
+
+test('Paystack email case normalization never replaces exact owner, purpose or transaction proof',()=>{
+ const x=create({user:{...user,email:'Seller@EXAMPLE.TEST'}});
+ assert.equal(x.request.email,'seller@example.test');
+ const v=txFor(x.request);
+ const record=L.acceptCardVerification({record:x.record,transaction:{...v,customer:{...v.customer,email:'Seller@example.test'}},now:at+2000});
+ assert.equal(record.email,'Seller@example.test');
+ assert.throws(()=>L.acceptCardVerification({record:x.record,transaction:{...v,customer:{...v.customer,email:'other@example.test'}},now:at+2000}));
+ assert.throws(()=>L.acceptCardVerification({record:x.record,transaction:{...v,status:'abandoned'},now:at+2000}));
+ assert.throws(()=>L.acceptCardVerification({record:x.record,transaction:{...v,metadata:{...v.metadata,ownerUid:'other'}},now:at+2000}));
+});
