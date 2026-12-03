@@ -5,7 +5,7 @@
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto'),zlib=require('node:zlib'),{execFileSync}=require('node:child_process');
 const {compatibleArchive}=require('./paid-listing-worker-compat.cjs');
 const {compareFunctionConfig}=require('./paid-listing-api-release.cjs');
-const {connect,PROJECT,errorInfo}=require('./firebase-client.cjs');
+const {connect,PROJECT,errorInfo,retryable}=require('./firebase-client.cjs');
 const {sourceIdentity,sourcePath,archiveFiles}=require('./nbc-team-deployment-preview.cjs');
 const {stableFunction,stableRun,stableHealth,currentRevision,ruleBytes}=require('./nbc-registration-deploy.cjs');
 const {policySnapshot}=require('./nbc-team-final-admin-deploy.cjs');
@@ -98,9 +98,40 @@ function checkJob(actual,expected){
  const h=actual?.httpTarget||{},e=expected.httpTarget;
  return actual?.name===expected.name&&actual.state==='ENABLED'&&actual.schedule===expected.schedule&&actual.timeZone===expected.timeZone&&Number(String(actual.attemptDeadline).replace(/s$/,''))===600&&Number(actual.retryConfig?.retryCount||0)===0&&Number(String(actual.retryConfig?.maxRetryDuration||'0s').replace(/s$/,''))===0&&h.httpMethod==='POST'&&new URL(h.uri).origin===new URL(e.uri).origin&&new URL(h.uri).pathname==='/'&&!new URL(h.uri).search&&!new URL(h.uri).hash&&same(h.oidcToken,e.oidcToken)&&!h.oauthToken&&!h.body&&!actual.pubsubTarget&&!actual.appEngineHttpTarget;
 }
+// A historical read-only inventory can supply the six old update timestamps.
+ // Both original fingerprints must match; never bless a fresh baseline.
+function reconstructInventory(live,old,targets,mobileBefore,apiDigest,preDigest){
+ if(!Array.isArray(live)||!Array.isArray(old)||live.length!==49||new Set(live.map(x=>x[0])).size!==49||targets.length!==6||new Set(targets).size!==6)return false;
+ const names=new Set(targets.map(n=>REGION+'/functions/'+n));
+ const original=new Map();
+ for(const row of old){
+  if(!row||!names.has(row.name))continue;
+  if(original.has(row.name)||row.state!=='ACTIVE'||typeof row.updatedAt!=='string'||!Number.isFinite(Date.parse(row.updatedAt)))return false;
+  original.set(row.name,[row.name,row.updatedAt,row.state]);
+ }
+ if(original.size!==6||!live.every(x=>Array.isArray(x)&&x.length===3)||!targets.every(n=>live.some(x=>x[0]===REGION+'/functions/'+n&&x[2]==='ACTIVE')))return false;
+ const before=live.map(x=>original.get(x[0])||x).sort((a,b)=>a[0].localeCompare(b[0]));
+ if(digest(before.filter(x=>x[0]!==FN))!==apiDigest)return false;
+ if(typeof mobileBefore!=='string'||!Number.isFinite(Date.parse(mobileBefore)))return false;
+ const pre=before.map(x=>x[0]===FN?[FN,mobileBefore,'ACTIVE']:x);
+ return digest(pre)===preDigest;
+}
+function priorInventoryEvidence(live,targets,apiJournal,pre){
+ const dir=path.join(os.homedir(),'Teyza-NBC-Release-Evidence');
+ must(fs.existsSync(dir),'Original NBC read-only evidence folder missing; cannot reconstruct the earlier function inventory safely.');
+ for(const entry of fs.readdirSync(dir,{withFileTypes:true})){
+  if(!entry.isFile()||!/^team-provenance-[a-f0-9]{12}-\d+\.json$/.test(entry.name))continue;
+  const file=path.join(dir,entry.name);
+  if(fs.statSync(file).size>4*1024*1024)continue;
+  let v;try{v=JSON.parse(fs.readFileSync(file,'utf8'));}catch{continue;}
+  if(v.project===PROJECT&&v.productionWrites===0&&reconstructInventory(live,v.functionInventory,targets,apiJournal.before?.updatedAt,apiJournal.after.unrelatedFunctions,pre.inventoryDigest))return {file:entry.name,sha256:hash(fs.readFileSync(file))};
+ }
+ throw Error('No original read-only inventory matches both saved fingerprints; no renewal worker created. Preserve the journal and reconcile the historical inventory.');
+}
 async function main(){
  const [mode,expected,confirmation]=process.argv.slice(2);
- must(mode==='--deploy-closed'&&confirmation==='--confirm-workers-and-portal-only'&&expected===CANDIDATE&&process.argv.length===5,'Use --deploy-closed <reviewed source SHA> --confirm-workers-and-portal-only.');
+ const resume=mode==='--resume-closed';
+ must((resume||mode==='--deploy-closed')&&confirmation===(resume?'--confirm-renewal-and-portal-only':'--confirm-workers-and-portal-only')&&expected===CANDIDATE&&process.argv.length===5,'Use --deploy-closed <reviewed SHA> --confirm-workers-and-portal-only or --resume-closed <reviewed SHA> --confirm-renewal-and-portal-only.');
  for(const k of ['FIRESTORE_EMULATOR_HOST','FIRESTORE_HOST','FIREBASE_CONFIG'])must(!process.env[k],'Unexpected Firebase environment override.');
  must(!git('status','--porcelain','--untracked-files=no').toString().trim(),'Clean tracked source required.');
  const head=git('rev-parse','HEAD').toString().trim();
@@ -120,7 +151,12 @@ async function main(){
  must(terms.status==='COMMERCIAL_TERMS_PUBLISHED_VERIFIED'&&terms.sourceCommit===TERMS&&terms.after?.hosting===HOST&&terms.after.revision===REV&&same(terms.after.source,prior.after.source)&&terms.publicCampaignEnabled===false,'Verified terms publication journal required.');
  const cli=await connect(),{Client,getAccessToken}=require('firebase-tools/lib/apiv2');
  const make=(urlPrefix,apiVersion='v1')=>new Client({urlPrefix,apiVersion}),fn=make('https://cloudfunctions.googleapis.com','v2'),run=make('https://run.googleapis.com','v2'),rules=make('https://firebaserules.googleapis.com'),fire=make('https://firestore.googleapis.com'),scheduler=make('https://cloudscheduler.googleapis.com');
- const get=(client,p,q)=>client.request({method:'GET',path:'/'+p,queryParams:q,timeout:60000,skipLog:{reqBody:true,resBody:true}}).then(x=>x.body);
+ const get=async(client,p,q)=>{
+  for(let attempt=1;attempt<=3;attempt++){
+   try{return (await client.request({method:'GET',path:'/'+p,queryParams:q,timeout:90000,skipLog:{reqBody:true,resBody:true}})).body;}
+   catch(e){if(attempt===3||!(retryable(errorInfo(e))||['TimeoutError','AbortError'].includes(e.name)))throw e;console.log('Read-only metadata request interrupted; retry '+(attempt+1)+'/3');await new Promise(r=>setTimeout(r,1000*attempt));}
+  }
+ };
  const maybe=async(client,p)=>{try{return await get(client,p);}catch(e){if(errorInfo(e).http===404)return null;throw e;}};
  const controlPaths=['teyzaNbcControl/registrationInvitations','teyzaNbcControl/scope','teyzaNbcControl/manualSenders','teyzaEnhancedListingControl/rollout'];
  async function protectedState(){
@@ -160,30 +196,57 @@ async function main(){
  }
  function matches(x,t){return same(x.source,t.source)&&x.revision===t.revision&&compareFunctionConfig(x.f,t.config)!=='different'&&x.runtime===t.runtime&&x.iam===t.iam;}
  const allBefore=await inventory(),mobile=await snapshot('teyzaMobile');
- must(allBefore.length===49&&digest(allBefore.filter(x=>x[0]!==FN))===apiJournal.after.unrelatedFunctions&&matches(mobile,apiJournal.after)&&mobile.updatedAt===apiJournal.after.updatedAt&&mobile.invokerIamDisabled===apiJournal.after.invokerIamDisabled&&await immutableHash(mobile.source)===apiJournal.candidateArchiveSha256,'Live API or unrelated functions changed.');
+ must(allBefore.length===49&&new Set(allBefore.map(x=>x[0])).size===49&&matches(mobile,apiJournal.after)&&mobile.updatedAt===apiJournal.after.updatedAt&&mobile.invokerIamDisabled===apiJournal.after.invokerIamDisabled&&await immutableHash(mobile.source)===apiJournal.candidateArchiveSha256,'Live API or function inventory changed.');
  must(same(protectedBefore,pre.protectedBefore),'Closed production controls changed.');
  const targets=pre.targets.filter(t=>t.entry!=='teyzaMobile');must(targets.length===6,'Six worker targets required.');
- const snapshots=new Map();
- for(const t of targets){const x=await snapshot(t.entry);must(matches(x,t)&&await immutableHash(x.source)===t.sourceSha256,'Original worker differs: '+t.entry);snapshots.set(t.entry,x);}
  const folder=path.join(ROOT,'paid-listing-final-infrastructure-'+CANDIDATE.slice(0,12)),journal=path.join(folder,'deployment.json');
- must(!fs.existsSync(folder),'Existing final infrastructure journal. Inspect it; do not restart an uncertain deployment.');
- fs.mkdirSync(folder);
- const record={status:'LOCAL_COMPATIBILITY_PREPARATION',project:PROJECT,sourceCommit:CANDIDATE,apiRevision:mobile.revision,apiArchiveSha256:apiJournal.candidateArchiveSha256,oldHosting:HOST,controls:pre.protectedBefore,workers:[],operations:[],checkoutPublished:false,paidCheckoutEnabled:false,publicCampaignEnabled:false,paymentsInitiated:0,messagesSent:0};
- const save=()=>fs.writeFileSync(journal,JSON.stringify(record,null,2),{mode:0o600});save();
+ const snapshots=new Map();
  const credit=git('show',CANDIDATE+':'+SOURCE+'listing-credit.js'),billing=git('show',CANDIDATE+':'+SOURCE+'enhanced-listing-paystack.js'),packs=new Map();
- // Prepare and test ALL six original archives before any production mutation.
- for(const t of targets){
-  const original=safeArchive(path.join(preflightFolder,t.rollbackArchive)),v=compatibleArchive(original,credit,billing),archive=path.join(folder,t.entry+'.zip');
-  const local=path.join(folder,t.entry+'-compat');fs.mkdirSync(local);writeTree(local,v.files);checkProjection(local);await pack(archive,v.files);
-  const bytes=fs.readFileSync(archive);packs.set(t.entry,{bytes,hash:hash(bytes)});record.workers.push({name:t.entry,rollbackArchive:t.rollbackArchive,priorSource:t.source,priorRevision:t.revision,candidateArchive:path.basename(archive),candidateHash:hash(bytes),...v.report,projectionTest:'passed'});save();
-  console.log(JSON.stringify({worker:t.entry,projectionTest:'passed',entrypoint:v.report.entrypoint,changed:v.report.changed,added:v.report.added}));
+ let record;
+ const save=()=>fs.writeFileSync(journal,JSON.stringify(record,null,2),{mode:0o600});
+ if(resume){
+  must(fs.existsSync(journal),'Existing verified final infrastructure journal required.');
+  const originalJournal=fs.readFileSync(journal);record=JSON.parse(originalJournal.toString('utf8'));
+  must(record.status==='ALL_ARCHIVES_AND_PERMISSIONS_VERIFIED'&&record.project===PROJECT&&record.sourceCommit===CANDIDATE&&record.apiRevision===mobile.revision&&record.apiArchiveSha256===apiJournal.candidateArchiveSha256&&record.oldHosting===HOST&&same(record.controls,pre.protectedBefore)&&record.checkoutPublished===false&&record.paidCheckoutEnabled===false&&record.publicCampaignEnabled===false&&record.paymentsInitiated===0&&record.messagesSent===0&&!record.scheduler&&!record.portalCandidate&&!record.hostingOperation&&record.workers?.length===6&&record.operations?.length===6,'Journal is not the verified six-worker-only checkpoint; no retry authorized.');
+  const priorEvidence=priorInventoryEvidence(allBefore,targets.map(t=>t.entry),apiJournal,pre);
+  for(const t of targets){
+   const x=await snapshot(t.entry),w=record.workers.find(w=>w.name===t.entry),step=record.operations.find(o=>o.name===t.entry);
+   must(w&&step?.status==='SOURCE_VERIFIED'&&step.operation?.startsWith(REGION+'/operations/')&&w.rollbackArchive===t.rollbackArchive&&same(w.priorSource,t.source)&&w.priorRevision===t.revision&&w.candidateArchive===t.entry+'.zip'&&w.projectionTest==='passed'&&w.candidateHash===step.sha256&&x.revision===step.revision&&x.revision!==t.revision&&same(x.source,step.source)&&!same(x.source,t.source)&&compareFunctionConfig(x.f,t.config)!=='different'&&x.runtime===t.runtime&&x.iam===t.iam&&!x.invokerIamDisabled,'Verified worker checkpoint differs: '+t.entry);
+   const op=await get(fn,step.operation);must(op.done===true&&!op.error,'Prior worker operation not completed: '+t.entry);
+   const archive=path.join(folder,w.candidateArchive),bytes=fs.readFileSync(archive),original=safeArchive(path.join(preflightFolder,t.rollbackArchive)),v=compatibleArchive(original,credit,billing);
+   verifyArchive(archive,v.files);
+   must(hash(bytes)===step.sha256&&await immutableHash(x.source)===step.sha256,'Verified worker archive differs: '+t.entry);
+   snapshots.set(t.entry,x);console.log('RESUME_WORKER_VERIFIED '+t.entry);
+  }
+  must(same(allBefore,await inventory())&&same(protectedBefore,await protectedState()),'Production changed during recovery verification.');
+  const backup=path.join(folder,'deployment-before-resume-'+Date.now()+'.json');fs.writeFileSync(backup,originalJournal,{flag:'wx',mode:0o600});
+  record.resumeEvidence={...priorEvidence,verifiedAt:new Date().toISOString(),journalBackup:path.basename(backup)};
+  console.log('ORIGINAL_INVENTORY_FINGERPRINTS_VERIFIED');
+ }else{
+  must(digest(allBefore.filter(x=>x[0]!==FN))===apiJournal.after.unrelatedFunctions,'Unrelated functions changed.');
+  for(const t of targets){const x=await snapshot(t.entry);must(matches(x,t)&&await immutableHash(x.source)===t.sourceSha256,'Original worker differs: '+t.entry);snapshots.set(t.entry,x);}
+  must(!fs.existsSync(folder),'Existing final infrastructure journal. Inspect it; do not restart an uncertain deployment.');
+  fs.mkdirSync(folder);
+  record={status:'LOCAL_COMPATIBILITY_PREPARATION',project:PROJECT,sourceCommit:CANDIDATE,apiRevision:mobile.revision,apiArchiveSha256:apiJournal.candidateArchiveSha256,oldHosting:HOST,controls:pre.protectedBefore,workers:[],operations:[],checkoutPublished:false,paidCheckoutEnabled:false,publicCampaignEnabled:false,paymentsInitiated:0,messagesSent:0};save();
+  // Prepare and test ALL six original archives before any production mutation.
+  for(const t of targets){
+   const original=safeArchive(path.join(preflightFolder,t.rollbackArchive)),v=compatibleArchive(original,credit,billing),archive=path.join(folder,t.entry+'.zip');
+   const local=path.join(folder,t.entry+'-compat');fs.mkdirSync(local);writeTree(local,v.files);checkProjection(local);await pack(archive,v.files);
+   const bytes=fs.readFileSync(archive);packs.set(t.entry,{bytes,hash:hash(bytes)});record.workers.push({name:t.entry,rollbackArchive:t.rollbackArchive,priorSource:t.source,priorRevision:t.revision,candidateArchive:path.basename(archive),candidateHash:hash(bytes),...v.report,projectionTest:'passed'});save();
+   console.log(JSON.stringify({worker:t.entry,projectionTest:'passed',entrypoint:v.report.entrypoint,changed:v.report.changed,added:v.report.added}));
+  }
  }
  // The new worker uses the exact tested API runtime with a single export
  // wrapper; it cannot deploy or expose the other application functions.
  const workerFiles=entries(CANDIDATE),pkg=JSON.parse(workerFiles.get('package.json').toString('utf8'));
  pkg.main='index.enhanced-listing-only.js';must(!workerFiles.has(pkg.main),'Worker wrapper conflict.');
  workerFiles.set('package.json',Buffer.from(JSON.stringify(pkg,null,2)+'\n'));const wrapper=scheduledEntrypoint();new Function(wrapper.toString());workerFiles.set(pkg.main,wrapper);
- const workerZip=path.join(folder,NEW+'.zip');await pack(workerZip,workerFiles);const workerBytes=fs.readFileSync(workerZip);record.sweepArchiveSha256=hash(workerBytes);save();
+ const workerZip=path.join(folder,NEW+'.zip');
+ if(resume)verifyArchive(workerZip,workerFiles);else await pack(workerZip,workerFiles);
+ const workerBytes=fs.readFileSync(workerZip);
+ if(resume)must(hash(workerBytes)===record.sweepArchiveSha256,'Renewal worker archive changed.');
+ else record.sweepArchiveSha256=hash(workerBytes);
+ save();
  const repair=snapshots.get('teyzaPublicationRepair').f,proposed=safeNewWorkerSpec(mobile.f,repair,{bucket:'preview',object:'preview.zip'}),sa=proposed.serviceConfig.serviceAccountEmail,secret=proposed.serviceConfig.secretEnvironmentVariables[0];
  const refJob=await get(scheduler,REGION+'/jobs/firebase-schedule-teyzaPublicationRepair-us-central1');must(refJob.httpTarget?.oidcToken?.serviceAccountEmail===sa,'Reference scheduler identity changed.');
  const json=async(url,method='GET',body)=>{const res=await fetch(url,{method,headers:{Authorization:'Bearer '+await getAccessToken(),'Content-Type':'application/json','x-goog-user-project':PROJECT},...(body?{body:JSON.stringify(body)}:{}),redirect:'error',signal:AbortSignal.timeout(45000)});const v=await res.json();must(res.ok,'Permission or metadata API rejected (HTTP '+res.status+').');return v;};
@@ -204,7 +267,7 @@ async function main(){
  async function upload(bytes){
   const u=await req(fn,'POST',REGION+'/functions:generateUploadUrl',{environment:'GEN_2'}),dest=new URL(u.uploadUrl||'');
   must(dest.protocol==='https:'&&!dest.username&&!dest.password&&!dest.port&&(dest.hostname==='storage.googleapis.com'||dest.hostname.endsWith('.storage.googleapis.com')),'Unexpected source upload URL.');
-  must((await fetch(dest,{method:'PUT',headers:{'Content-Type':'application/zip'},body:bytes,redirect:'error',signal:AbortSignal.timeout(180000)})).ok,'Source upload failed.');return u.storageSource;
+  must((await fetch(dest,{method:'PUT',headers:{'Content-Type':'application/zip'},body:bytes,redirect:'error',signal:AbortSignal.timeout(600000)})).ok,'Source upload failed.');return u.storageSource;
  }
  async function poll(op,step){
   must(typeof op.name==='string'&&op.name.startsWith(REGION+'/operations/'),'Operation identity missing.');step.operation=op.name;save();
@@ -218,7 +281,7 @@ async function main(){
  // Sequential source-only patches; no changes to existing trigger or runtime
  // configuration. After each operation verify immutable bytes and all unrelated
  // function inventory entries before proceeding.
- for(const t of targets){
+ if(!resume)for(const t of targets){
   await baseline();const before=await snapshot(t.entry);must(matches(before,t),'Worker changed before patch.');
   const candidate=packs.get(t.entry),storage=await upload(candidate.bytes);await baseline();
   const step={name:t.entry,status:'SOURCE_UPDATE_STARTED'};record.operations.push(step);save();
@@ -230,7 +293,8 @@ async function main(){
  }
  await baseline();
  must(!await maybe(fn,REGION+'/functions/'+NEW)&&!await maybe(scheduler,REGION+'/jobs/firebase-schedule-'+NEW+'-us-central1'),'Worker/schedule exists unexpectedly.');
- const storage=await upload(workerBytes);await baseline();const spec=safeNewWorkerSpec(mobile.f,repair,storage),step={name:NEW,status:'CREATE_STARTED'};record.operations.push(step);save();
+ console.log('RENEWAL_WORKER_SOURCE_UPLOAD_STARTED');
+ const storage=await upload(workerBytes);console.log('RENEWAL_WORKER_SOURCE_UPLOADED');await baseline();const spec=safeNewWorkerSpec(mobile.f,repair,storage),step={name:NEW,status:'CREATE_STARTED'};record.operations.push(step);save();
  await poll(await req(fn,'POST',REGION+'/functions',spec,{functionId:NEW}),step);
  const sweep=await snapshot(NEW),s=sweep.f.serviceConfig,x=spec.serviceConfig;
  must(!sweep.f.eventTrigger&&sweep.f.labels?.['teyza-release']==='enhanced-listing-20261203'&&s.serviceAccountEmail===sa&&s.timeoutSeconds===540&&s.maxInstanceCount===1&&s.maxInstanceRequestConcurrency===1&&['256Mi','256MiB','256M','268435456'].includes(s.availableMemory)&&Number(s.availableCpu)===1&&s.ingressSettings===x.ingressSettings&&Object.entries(x.environmentVariables).every(([k,v])=>s.environmentVariables?.[k]===v),'New worker runtime differs.');
@@ -278,5 +342,5 @@ async function main(){
  record.status='PAID_LISTING_INFRASTRUCTURE_LIVE_DISABLED_VERIFIED';record.checkoutPublished=true;record.liveHosting=version;save();
  console.log(JSON.stringify({status:record.status,apiRevision:mobile.revision,workersUpdated:6,newWorker:NEW,schedulerVerified:true,closedRuntimeVerified:true,unchangedExistingFunctions:43,hosting:version,unchangedWebsiteFiles:177,newWebsiteFiles:2,rulesUnchanged:true,controlsUnchanged:true,checkoutPublished:true,paidCheckoutEnabled:false,publicCampaignEnabled:false,paymentsInitiated:0,messagesSent:0,journal},null,2));
 }
-module.exports={safeNewWorkerSpec,scheduledEntrypoint,jobSpec,checkJob};
+module.exports={safeNewWorkerSpec,scheduledEntrypoint,jobSpec,checkJob,reconstructInventory};
 if(require.main===module)main().catch(e=>{console.error('Final infrastructure stopped: '+(errorInfo(e).http?'HTTP '+errorInfo(e).http:e.message)+'; inspect deployment journal before any retry.');process.exitCode=1;});
