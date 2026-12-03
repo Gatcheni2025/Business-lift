@@ -21,7 +21,14 @@ function gateway(key,send=fetch){
   check(response.ok&&payload?.status===true&&payload.data!=null,'Paystack did not confirm the test request. Inspect the exact reference in the TEST dashboard.');
   return payload.data;
  }
- function verify(reference){check(validRef(reference),'Unexpected listing transaction reference.');return request('/transaction/verify/'+encodeURIComponent(reference));}
+ async function verify(reference){
+  check(validRef(reference),'Unexpected listing transaction reference.');
+  const tx=await request('/transaction/verify/'+encodeURIComponent(reference));
+  if(typeof tx.metadata==='string'){
+   try{tx.metadata=JSON.parse(tx.metadata);}catch(_){throw Error('Provider transaction metadata could not be verified.');}
+  }
+  return tx;
+ }
  return {
   async initialize(intent){
    check(intent?.amount===L.VERIFY&&intent.currency==='ZAR'&&validRef(intent.reference)&&intent.metadata?.purpose===L.PURPOSE.verify&&
@@ -68,8 +75,8 @@ async function run({key,send=fetch,confirm,log=()=>{},clock=Date.now,email,nonce
  const link=await api.initialize(intent.request);
  if(!await confirm('DONE','Complete the R10 TEST checkout with a reusable Paystack TEST card (never a real card):\n'+link))return {status:'checkout_not_confirmed',reference:intent.record.reference,productionWrites:0};
  const tx=await api.verify(intent.record.reference);
- // Provider timestamps are second-precision. The policy uses a real stored
- // consent timestamp; do not loosen it here to make a test pass.
+ // The policy handles the provider's second-precision timestamp and
+ // requires the exact unique reference, amount, purpose and owner.
  let record=L.acceptCardVerification({record:intent.record,transaction:tx,now:clock()});
  check(!L.monthlyDue({uid,account,record,approval:null,now:clock()}),'Preapproval billing guard failed.');
  log('TEST R10 card authorization verified; monthly debit before approval blocked.');
