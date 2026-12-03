@@ -1,5 +1,5 @@
 'use strict';
-const test=require('node:test'),assert=require('node:assert/strict'),{verifyEnvironment,createSession,validSession,proofForPost,inspectOriginal,validOperatorEmail,replacementEligible,captureProviderResponse}=require('./durable-listing-acceptance.cjs');
+const test=require('node:test'),assert=require('node:assert/strict'),{verifyEnvironment,createSession,validSession,proofForPost,inspectOriginal,validOperatorEmail,replacementEligible,captureProviderResponse,inspectRefund}=require('./durable-listing-acceptance.cjs');
 const L=require('../../services/teyza-mobile-v39/listing-payment-policy');
 test('Isolated acceptance rejects real projects, remote Firestore, live key and overrides',()=>{
  const env={FIRESTORE_EMULATOR_HOST:'127.0.0.1:8787',TEYZA_LISTING_PAYSTACK_TEST_KEY:'sk_test_synthetic'};
@@ -62,4 +62,22 @@ test('Provider diagnostic exposes HTTP category but never raw error or credentia
  assert.equal((await resp.json()).status,false);
  const accepted=new Response(JSON.stringify({status:true,data:{authorization_url:'https://checkout.paystack.com/private'}}),{status:200});
  assert.deepEqual(await captureProviderResponse(accepted),{httpStatus:200,category:'PROVIDER_ACCEPTED_RESPONSE'});
+});
+
+test('Refund inspection uses only GET on both original indexes and requires exact processed evidence',async()=>{
+ const j=createSession(1000),reference='TZL-'+'a'.repeat(32),refundReference='TZLR-'+'b'.repeat(32),hash=x=>require('node:crypto').createHash('sha256').update(x).digest('hex');
+ j.dispatches={verification:{referenceSha256:hash(reference)},refund:{referenceSha256:hash(refundReference),requestAt:3000}};
+ const r={uid:j.uid,email:j.email,environment:'test',status:'card_verified',refundStatus:'required',reference,refundReference,verificationTransactionId:123,refundDispatchAt:3000};
+ let calls=[];
+ const row={reference:refundReference,transaction:123,domain:'test',amount:1000,currency:'ZAR',status:'processed'};
+ const check=async f=>inspectRefund(j,r,async(url,opts)=>{
+  const u=new URL(url);assert.equal(u.origin,'https://api.paystack.co');assert.equal(u.pathname,'/refund');assert.equal(opts.method,'GET');calls.push(u.search);
+  return {ok:true,status:200,json:async()=>({status:true,data:f(u)})};
+ });
+ const good=await check(()=>[row]);assert.equal(good.readyForNormalReconciliation,true);assert.equal(good.providerPosts,0);assert.equal(calls.length,2);assert(calls.includes('?reference='+refundReference));assert(calls.includes('?transaction=123'));
+ assert(!JSON.stringify(good).includes(refundReference));
+ assert.equal((await check(()=>[{...row,status:'pending'}])).readyForNormalReconciliation,false);
+ assert.equal((await check(u=>u.searchParams.has('reference')?[]:[{...row,reference:'different'}])).exactProviderRefundConfirmed,false);
+ assert.equal((await check(()=>[{...row,domain:'live'}])).readyForNormalReconciliation,false);
+ await assert.rejects(inspectRefund(j,{...r,refundDispatchAt:4000},async()=>{throw Error('No provider request allowed')}));
 });
