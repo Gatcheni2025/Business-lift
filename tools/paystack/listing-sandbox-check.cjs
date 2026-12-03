@@ -4,6 +4,7 @@
 const L=require('../../services/teyza-mobile-v39/listing-payment-policy');
 const C=require('../../services/teyza-mobile-v39/listing-credit');
 const crypto=require('node:crypto');
+const {spawnSync}=require('node:child_process');
 const {createInterface}=require('node:readline/promises');
 const check=(ok,msg)=>{if(!ok)throw Error(msg);};
 const validRef=v=>typeof v==='string'&&/^TZL-[a-f0-9]{32}$/.test(v);
@@ -114,18 +115,49 @@ async function run({key,send=fetch,confirm,log=()=>{},clock=Date.now,email,nonce
  check(!L.monthlyDue({uid,account:approved,record,approval,now:entitlement.paidThrough}),'Cancellation failed.');
  return {status:'LISTING_PAYSTACK_TEST_VERIFIED',verificationCents:L.VERIFY,verificationRefunded:true,monthlyCents:L.MONTHLY,preApprovalMonthlyCharges:0,paidThrough:new Date(entitlement.paidThrough).toISOString(),cancelled:true,environment:'test',productionWrites:0,liveEntitlement:false,messagesSent:0,note:'No recurring provider subscription created. Synthetic approval and lease exist only in memory.'};
 }
+// Retry only after the exact earlier TEST verification requests were checked.
+async function checkPrevious(api,references){
+ for(const reference of references){
+  check(validRef(reference),'Invalid previous TEST reference.');
+  const tx=await api.verify(reference);
+  check(tx?.reference===reference&&tx.domain==='test'&&tx.amount===L.VERIFY&&tx.currency==='ZAR'&&tx.metadata?.purpose===L.PURPOSE.verify,'Previous reference is not the expected R10 listing TEST transaction.');
+  check(['abandoned','failed'].includes(tx.status)&&!tx.paid_at&&!tx.authorization?.authorization_code,'Previous TEST payment is successful, pending, or uncertain. Do not create another checkout; reconcile it first in the TEST dashboard.');
+ }
+}
+function openWindowsCheckout(url,{platform=process.platform,launch=spawnSync,environment=process.env}={}){
+ if(platform!=='win32'||!checkoutUrl(url))return false;
+ const env={...environment,TEYZA_TEST_CHECKOUT_URL:url};
+ // The browser launcher must not inherit the secret key.
+ delete env.TEYZA_LISTING_PAYSTACK_TEST_KEY;
+ try{
+  const result=launch('powershell.exe',['-NoProfile','-NonInteractive','-Command','Start-Process -FilePath $env:TEYZA_TEST_CHECKOUT_URL'],{env,stdio:'ignore',timeout:15000,windowsHide:true});
+  return result.status===0;
+ }catch(_){return false;}
+}
 async function main(){
  const key=process.env.TEYZA_LISTING_PAYSTACK_TEST_KEY;
  check(/^sk_test_[A-Za-z0-9_]+$/.test(String(key||'')),'Set the TEST key in the process environment only; no live key accepted.');
+ const args=process.argv.slice(2);
+ check(args.every((v,i)=>i%2===0?v==='--previous':validRef(v))&&args.length%2===0,'Use --previous followed by the exact prior TEST reference.');
+ const previous=args.filter((_,i)=>i%2===1);
+ await checkPrevious(gateway(key),previous);
+ if(previous.length)console.log('Previous TEST references checked: no successful payment or reusable authorization found. Close old checkout tabs.');
  const rl=createInterface({input:process.stdin,output:process.stdout});
  try{
   const email=(await rl.question('Dedicated QA email you control: ')).trim();
   const result=await run({key,email,log:console.log,confirm:async(expected,message)=>{
    console.log(message);
+   if(expected==='DONE'){
+    const url=message.split('\n').find(line=>checkoutUrl(line.trim()))?.trim();
+    if(url){
+     if(openWindowsCheckout(url))console.log('Checkout opened in your default browser. Complete the test card payment before returning here.');
+     else console.log('Open the checkout link above manually in your browser.');
+    }
+   }
    return (await rl.question('Type '+expected+' to continue, or STOP: ')).trim()===expected;
   }});
   console.log(JSON.stringify(result,null,2));
  }finally{rl.close();}
 }
-module.exports={gateway,run};
+module.exports={gateway,run,checkPrevious,openWindowsCheckout};
 if(require.main===module)main().catch(e=>{console.error('Listing TEST check stopped: '+e.message);process.exitCode=1;});
