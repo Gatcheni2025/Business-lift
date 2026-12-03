@@ -41,6 +41,33 @@ function unchanged(a,b){
  must(same(strip(a),strip(b)),'API config, IAM, runtime, health, rules, Hosting, payment controls or unrelated functions changed.');
  must(a.revision!==b.revision&&!same(a.source,b.source),'No new immutable API source revision.');
 }
+// Cloud Functions can return identical Eventarc filters in a different
+// order. Recover the original preflight hash using only a permutation of
+// that exact array; all filter values and every other field remain strict.
+// Never replace the original preflight fingerprint with a fresh baseline.
+function compareFunctionConfig(fn,expected){
+ const config=stableFunction(fn);
+ if(digest(config)===expected)return 'exact';
+ const filters=config.eventTrigger?.eventFilters;
+ if(!Array.isArray(filters)||filters.length<2||filters.length>7)return 'different';
+ const candidate=structuredClone(config);
+ const ordered=[];
+ const used=new Set();
+ function find(){
+  if(ordered.length===filters.length){
+   candidate.eventTrigger.eventFilters=ordered;
+   return digest(candidate)===expected;
+  }
+  for(let i=0;i<filters.length;i++){
+   if(used.has(i))continue;
+   used.add(i);ordered.push(filters[i]);
+   if(find())return true;
+   ordered.pop();used.delete(i);
+  }
+  return false;
+ }
+ return find()?'filter_order_only':'different';
+}
 function sourcePatch(storageSource){
  must(storageSource&&typeof storageSource.bucket==='string'&&/^[a-z0-9][a-z0-9._-]{2,222}$/.test(storageSource.bucket)&&typeof storageSource.object==='string'&&storageSource.object.length>0,'Invalid upload storage source.');
  return {name:FN,buildConfig:{source:{storageSource}}};
@@ -155,7 +182,11 @@ async function main(){
  // the six older publication/refresh workers are changed by this command.
  for(const t of pre.targets){
   const f=await get(fn,REGION+'/functions/'+t.entry),s=sourceIdentity(f,t.entry),r=await get(run,f.serviceConfig.service);
-  must(same(s,t.source)&&currentRevision(r)===t.revision&&digest(stableFunction(f))===t.config&&digest(stableRun(r))===t.runtime&&digest(policySnapshot(await get(run,f.serviceConfig.service+':getIamPolicy',{'options.requestedPolicyVersion':3})))===t.iam,'Reviewed function changed: '+t.entry);
+  const configMatch=compareFunctionConfig(f,t.config);
+  const checks={source:same(s,t.source),revision:currentRevision(r)===t.revision,config:configMatch!=='different',runtime:digest(stableRun(r))===t.runtime,iam:digest(policySnapshot(await get(run,f.serviceConfig.service+':getIamPolicy',{'options.requestedPolicyVersion':3})))===t.iam};
+  console.log(JSON.stringify({function:t.entry,checks,configMatch,valuesRedacted:true}));
+  const changed=Object.keys(checks).filter(k=>!checks[k]);
+  must(changed.length===0,'Reviewed function changed: '+t.entry+' ('+changed.join(', ')+')');
  }
  must(!fs.existsSync(folder),'Existing API release folder: inspect journal, do not repeat.');
  fs.mkdirSync(folder);await pack(target,entries(CANDIDATE));
@@ -163,5 +194,5 @@ async function main(){
  save(record,true);const after=await update(bytes,live,record);
  console.log(JSON.stringify({status:record.status,sourceCommit:CANDIDATE,revision:after.revision,otherFunctionsUnchanged:48,hosting:HOST,rulesUnchanged:true,pilotAndPaymentControlsUnchanged:true,checkoutPublished:false,paidCheckoutEnabled:false,publicCampaignEnabled:false,workerCreated:false,paymentsInitiated:0,messagesSent:0,journal},null,2));
 }
-module.exports={unchanged,sourcePatch};
+module.exports={unchanged,sourcePatch,compareFunctionConfig};
 if(require.main===module)main().catch(e=>{console.error('Paid listing API release stopped: '+(errorInfo(e).http?'HTTP '+errorInfo(e).http:e.message)+'; inspect any release journal before retrying.');process.exitCode=1;});
