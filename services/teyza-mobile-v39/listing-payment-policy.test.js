@@ -56,3 +56,12 @@ test('exactly one R99 lease per due period; payment proof activates listing only
  assert.notEqual(L.prepareMonthly(args(p,{now:p.paidThrough})).request.reference,x.request.reference);
  const c=L.cancel(p,at+6000);assert(L.publicState(uid,approved,c,at+7000).active);assert(!L.monthlyDue(args(c,{now:p.paidThrough})));
 });
+
+test('Provider second-precision paid_at is accepted only within the exact uniquely leased request second',()=>{
+ const x=create({now:at+750}),verified=L.acceptCardVerification({record:x.record,transaction:txFor(x.request,L.PURPOSE.verify,at),now:at+2000});
+ assert.equal(verified.verifiedAt,at);
+ assert.throws(()=>L.acceptCardVerification({record:x.record,transaction:txFor(x.request,L.PURPOSE.verify,at-1000),now:at+2000}));
+ const r=refunded(),lease=L.prepareMonthly(args(r,{now:at+4750}));
+ assert.throws(()=>L.acceptMonthly({uid,account:approved,record:lease.record,transaction:txFor(lease.request,L.PURPOSE.monthly,at+3000),now:at+6000}));
+ assert.equal(L.acceptMonthly({uid,account:approved,record:lease.record,transaction:txFor(lease.request,L.PURPOSE.monthly,at+4000),now:at+6000}).status,'active');
+});
