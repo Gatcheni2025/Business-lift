@@ -460,6 +460,9 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
    if(simpleInvitations){
     const channels=['email','website','whatsapp'];
     const badge=elt('span','');badge.className='acq-status';badge.setAttribute('role','status');
+    const history=elt('div');history.className='footnote';
+    const recover=elt('button','Record previously sent WhatsApp');recover.type='button';recover.className='button quiet';recover.hidden=true;
+    recover.onclick=()=>{if(!active||!recover.isConnected||!invitationStatuses.get(p.placeId)?.canConfirmWhatsApp)return;selectedContacts.delete(p.placeId);details.replaceChildren(renderInvitationContact(p,contactCache.get(p.placeId)||{phone:p.phone||''},'recover-whatsapp',searchedArea));};
     const buttons=channels.map(channel=>{
      const b=elt('button',channel==='email'?'View email':channel==='website'?'View website':'View WhatsApp number');b.type='button';b.className=channel==='whatsapp'?'button primary acq-send-wa':'button quiet';
      b.onclick=()=>{if(!active||!b.isConnected||b.disabled)return;selectedContacts.set(p.placeId,channel);const cached=contactCache.get(p.placeId);if(cached?.state==='loading')return;if(cached?.state==='ready'){paintContact(details,p,cached);return;}if(guided&&reviewBusy){details.replaceChildren(elt('p','Another contact check is running. Try again when it completes.'));return;}void lookupContact(p,details,b,()=>{state.textContent=phoneLabels[phoneState(p)];state.dataset.phoneState=phoneState(p);b.disabled=!!resolveInvitationStatuses&&invitationButtonState(invitationStatuses.get(p.placeId),channel).disabled;});};
@@ -474,13 +477,21 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
       if(channel==='whatsapp'){b.style.backgroundColor=v.tone==='sent'?'#c87510':v.tone==='onboarded'?'#00565c':'';b.style.color=['sent','onboarded'].includes(v.tone)?'#fff':'';b.style.opacity=['sent','onboarded'].includes(v.tone)?'1':'';}
      }
      badge.textContent=!value?'Checking business registration…':value.state==='onboarded'?'Business registered':value.whatsappSent?'WhatsApp sent · staff confirmed':value.state==='prepared'?'Invitation prepared':value.state==='review'||value.state==='unavailable'?'Status requires review':value.emailSent?'Email sent · staff confirmed':'No recorded invitation';
+     history.replaceChildren();
+     const stamp=t=>Number.isSafeInteger(t)&&t>0?new Date(t).toLocaleString('en-ZA',{timeZone:'Africa/Johannesburg'}):'Not recorded';
+     if(value?.whatsappSend)history.append(elt('p','WhatsApp sent by '+(value.whatsappSend.sentByName||'NBC')+' · '+stamp(value.whatsappSend.sentAt)));
+     if(value?.emailSend)history.append(elt('p','Email sent by '+(value.emailSend.sentByName||'NBC')+' · '+stamp(value.emailSend.sentAt)));
+     if(value?.state==='onboarded'){history.append(elt('p','Seller signed up: '+stamp(value.signupAt)+' · '+(value.approvalStatus||'Pending')));if(value.claimAt)history.append(elt('p','Invitation claimed: '+stamp(value.claimAt)+(value.invitedByName?' · Original NBC: '+value.invitedByName:'')));}
+     const geo=value?.registeredReporting||value?.reporting;if(geo)history.append(elt('p',[geo.province,geo.area,geo.category].filter(Boolean).join(' · ')));
+     recover.hidden=value?.canConfirmWhatsApp!==true;
+     if(recover.hidden&&details.querySelector('[data-direct-invitation="recover-whatsapp"]'))details.replaceChildren();
      const channel=selectedContacts.get(p.placeId);
      if(channel&&channel!=='website'&&invitationButtonState(value,channel).disabled){selectedContacts.delete(p.placeId);details.replaceChildren();}
     }
-    actions.append(...buttons);
+    actions.append(...buttons,...(resolveInvitationStatuses?[recover]:[]));
     if(resolveInvitationStatuses){invitationRows.set(p.placeId,applyInvitationStatus);applyInvitationStatus(invitationStatuses.get(p.placeId));if(!invitationStatuses.has(p.placeId)&&!invitationPending.has(p.placeId))statusTargets.push(p);}
     if(selectedContacts.has(p.placeId)){const cached=contactCache.get(p.placeId);paintContact(details,p,cached||{phone:p.phone||'',websiteUrl:p.websiteUrl||''});}
-    item.append(identity,state,...(resolveInvitationStatuses?[badge]:[]),actions,details);list.append(item);continue;
+    item.append(identity,state,...(resolveInvitationStatuses?[badge,history]:[]),actions,details);list.append(item);continue;
    }
    const contact=elt('button','View contact details');contact.type='button';contact.className='button quiet';
    const cached=contactCache.get(p.placeId);
@@ -713,5 +724,5 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
  search.onclick=()=>searchArea();
  showT.onchange=render;showG.onchange=render;
  for(const input of Object.values(layers))input.onchange=render;
- return {panel,activate:()=>startMap(),markInvitationSent(placeId,channel){if(!active||!['whatsapp','email'].includes(channel))return;const old=invitationStatuses.get(placeId)||{state:'prepared'};const value={...old,[channel==='whatsapp'?'whatsappSent':'emailSent']:true};invitationStatuses.set(placeId,value);invitationRows.get(placeId)?.(value);},markSaved(placeId,id){if(!active||!places.some(p=>p.placeId===placeId)||typeof id!=='string'||!id)return;confirmedSaved.set(placeId,id);visibleSaved.get(placeId)?.setSaved(id);},setShops(items){registered=Array.isArray(items)?items.filter(good):[];if(shown)render();},clear(){autocomplete?.clear();resetDirectory();browseCache.clear();searchedArea=null;epoch++;resultEpoch++;invitationStatuses.clear();invitationPending.clear();invitationRows.clear();contactCache.clear();selectedContacts.clear();confirmedSaved.clear();visibleSaved.clear();searchError='';center=null;searchPending=false;clearMarkers();registered=[];places=[];searchCompleted=false;onDiscovery?.({state:'not-searched',total:0,potential:0,matched:0});if(map){for(const m of markers)m.setMap(null);}map=null;google=null;googleLoading=null;shown=false;active=false;canvas.style.display='none';start.disabled=false;search.disabled=true;town.disabled=province.disabled=category.disabled=false;list.replaceChildren();canvas.replaceChildren();mapPanel.open=false;if(start.isConnected)start.remove();}};
+ return {panel,activate:()=>startMap(),markInvitationSent(placeId,channel,confirmation){if(!active||!['whatsapp','email'].includes(channel)||confirmation?.recorded!==true)return;const old=invitationStatuses.get(placeId)||{state:'prepared'};const value={...old,[channel==='whatsapp'?'whatsappSent':'emailSent']:true,[channel==='whatsapp'?'whatsappSend':'emailSend']:{sentAt:confirmation.sentAt,sentByName:confirmation.sentByName},...(channel==='whatsapp'?{canConfirmWhatsApp:false}:{})};invitationStatuses.set(placeId,value);invitationRows.get(placeId)?.(value);},markSaved(placeId,id){if(!active||!places.some(p=>p.placeId===placeId)||typeof id!=='string'||!id)return;confirmedSaved.set(placeId,id);visibleSaved.get(placeId)?.setSaved(id);},setShops(items){registered=Array.isArray(items)?items.filter(good):[];if(shown)render();},clear(){autocomplete?.clear();resetDirectory();browseCache.clear();searchedArea=null;epoch++;resultEpoch++;invitationStatuses.clear();invitationPending.clear();invitationRows.clear();contactCache.clear();selectedContacts.clear();confirmedSaved.clear();visibleSaved.clear();searchError='';center=null;searchPending=false;clearMarkers();registered=[];places=[];searchCompleted=false;onDiscovery?.({state:'not-searched',total:0,potential:0,matched:0});if(map){for(const m of markers)m.setMap(null);}map=null;google=null;googleLoading=null;shown=false;active=false;canvas.style.display='none';start.disabled=false;search.disabled=true;town.disabled=province.disabled=category.disabled=false;list.replaceChildren();canvas.replaceChildren();mapPanel.open=false;if(start.isConnected)start.remove();}};
 }
