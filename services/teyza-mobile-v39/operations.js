@@ -59,12 +59,12 @@ function period(value){if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(value||''))D.fail(42
 function amount(value){if(!Number.isSafeInteger(value)||value<=0||value>50000000)D.fail(422,'Enter a valid amount in cents.');return value;}
 function statement(entries){let balance=0;return entries.sort((a,b)=>a.createdAt-b.createdAt||a.id.localeCompare(b.id)).map(e=>({...e,balanceCents:balance+=(e.debitCents||0)-(e.creditCents||0)}));}
 function financePath(value){if(!/^teyzaCreditEnquiries\/[A-Za-z0-9_-]{1,128}\/requests\/[A-Za-z0-9_-]{1,128}$/.test(value||''))D.fail(422,'Choose a valid stock finance request.');return value;}
-function createOperations({db,clock=Date.now,rate,getPaystackMode=()=> 'test',getAuthUser=async()=>null,getAuthUserByEmail=async()=>null,synchronize=async()=>{}}){
+function createOperations({db,clock=Date.now,rate,getPaystackMode=()=> 'test',getAuthUser=async()=>null,getAuthUserByEmail=async()=>null,getVoucherKey=()=>'',synchronize=async()=>{}}){
  const doc=p=>db.doc(p),read=async p=>{const s=await doc(p).get();return s.exists?s.data():null;};
  const owner=async uid=>D.seller(await read('teyzaSellerAccounts/'+uid),uid);
  function audit(tx,auth,action,target,details){tx.set(doc('teyzaOperationsAudit/'+crypto.randomUUID()),{actorUid:auth.uid,action,target,details,createdAt:clock()});}
  async function ledger(uid){const rows=await db.collection('teyzaBilling/'+uid+'/entries').orderBy('createdAt','desc').limit(501).get();if(rows.docs.length>500)D.fail(422,'This account needs an archived statement export before it can be displayed in full.');return {entries:statement(rows.docs.map(row)),truncated:false};}
- const acquisition=Acquisition.createAcquisition({db,clock,getAuthUser}),work=Work.createWorkRouting({db,clock,getAuthUser}),wa=Wa.createNbcWhatsAppInbox({db,clock,getAuthUser});
+ const acquisition=Acquisition.createAcquisition({db,clock,getAuthUser,getVoucherKey}),work=Work.createWorkRouting({db,clock,getAuthUser}),wa=Wa.createNbcWhatsAppInbox({db,clock,getAuthUser});
  async function execute(auth,action,data={}){
   const uid=D.id(auth.uid),self=action.startsWith('seller_');
   if(auth.teyzaAcquisitionAdmin===true)requireAcquisitionSession(auth,action,clock);

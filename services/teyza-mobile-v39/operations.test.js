@@ -1195,3 +1195,60 @@ test('App registration claims an NBC code atomically; Admin links the original p
  assert.equal(sync.synced,true);const repaired=f.db.records.get('teyzaBusinessProspects/'+prospect.id);
  assert.equal(repaired.phone,a.phone);assert.equal(repaired.email,ownerEmail);assert.deepEqual(repaired.permissions,{});assert.equal(repaired.registrationReferral.consultantUid,inviter);assert.equal(repaired.assignedTo,assignee);assert.deepEqual(f.db.records.get('teyzaSellerAccounts/'+seller),a);
 });
+
+test('Manual voucher queue auto-fills only confirmed original WhatsApp introductions; one positive click issues one recoverable voucher and tracks redemption',async()=>{
+ const P=require('./nbc-pilot-access'),I=require('./nbc-registration-invite'),Q=require('./nbc-voucher-queue'),{createAcquisition}=require('./business-acquisition');
+ const {db}=setup(),uid='queue_nbc',other='queue_other',owner='queue_owner',province='KwaZulu-Natal',name='Synthetic queued business',address='12 Test Road, Durban',recipient='+27820000001',sender='+27820000002';
+ const secret=Buffer.alloc(32,42).toString('base64');let at=now;
+ const users=async id=>[uid,other].includes(id)?{uid:id,emailVerified:true,displayName:'Synthetic NBC '+id,customClaims:{teyzaNbcOnboarding:true}}:null;
+ for(const id of [uid,other]){
+  db.records.set(P.ROOT+'/'+id,{uid:id,displayName:'Synthetic NBC '+id,active:true,provinces:[province]});
+  db.records.set(P.PROVISION+'/'+id,{ownerUid:id,requestedRole:'acquisition_admin',registrationOnly:true,requiresNbcAllocation:true,invitationStatus:'sent'});
+ }
+ db.records.set(P.CONTROL,{enforce:true,operationalTeam:{enabled:true,geographyPolicy:P.TEAM_POLICY,consultantUids:[uid,other]}});
+ db.records.set('teyzaNbcControl/manualSenders',{enabled:true,entries:[{uid,sender,active:true},{uid:other,sender:'+27820000003',active:true}]});
+ const pilot={enabled:true,id:'acceptance_queue',consultantUid:uid,ownerUid:owner,province,identity:I.identity(name,address,province),channel:'whatsapp',recipientHash:I.directContact('whatsapp',recipient),startsAt:at-1000,endsAt:at+I.PILOT_MAX-1000,ownerConsented:true,termsAccepted:true,termsVersion:I.PILOT_TERMS};
+ db.records.set(I.CONTROL,{acceptancePilot:pilot});
+ const make=key=>createAcquisition({db,clock:()=>at,getAuthUser:users,getVoucherKey:()=>key}),actor=P.adapt({uid,teyzaNbcOnboarding:true},true),otherActor=P.adapt({uid:other,teyzaNbcOnboarding:true},true);
+ let api=make(secret);const call=(data,who=actor)=>api.execute(who,'ops_acquisition_listing_invitation',data),list=()=>call({operation:'voucher_queue'});
+ const target={channel:'whatsapp',recipient,name,address,province,area:'Test area',category:'spaza',consentNote:'Owner consented to this channel; independently checked business',independentConfirmed:true,ownerOptIn:true};
+ assert.deepEqual((await list()).businesses,[]);
+ const first=(await call({...target,operation:'prepare_introduction'})).draft,id=first.introductionId;
+ assert(!first.code&&!first.text.includes('claim.html'));assert.deepEqual((await list()).businesses,[]);
+ assert(!JSON.stringify(db.records.get(I.ROOT+'/'+id)).includes(recipient));
+ await rejects(call({operation:'issue_from_intro',introductionId:id,ownerRequested:true}),403);
+ at+=120000;
+ await call({...target,operation:'confirm_introduction',introductionId:id,captionHash:first.captionHash,sentConfirmed:true,actualSentAt:at-60000,imageConfirmed:true,artworkId:first.artworkId});
+ const row=(await list()).businesses[0];assert.equal(row.id,id);assert.equal(row.businessName,name);assert.equal(row.address,address);assert.equal(row.recipient,recipient);assert.equal(row.state,'awaiting_reply');assert(row.canIssue);
+ assert.deepEqual((await call({operation:'voucher_queue'},otherActor)).businesses,[]);
+ await rejects(call({operation:'issue_from_intro',introductionId:id,ownerRequested:true},otherActor),403);
+ await rejects(call({operation:'issue_from_intro',introductionId:id}),422);
+ await rejects(call({...target,operation:'prepare',ownerRequested:true,actualResponseAt:at,replyNote:'Attempt old typed form'}),422);
+ const positive={operation:'issue_from_intro',introductionId:id,ownerRequested:true,recipient:'+27829999999',name:'Forged'};
+ const issue=await call(positive),code=issue.draft.code,key=require('node:crypto').createHash('sha256').update(code).digest('hex');
+ assert.equal(issue.draft.recipient,recipient);assert(issue.draft.text.includes(name));assert(!issue.draft.text.includes('Forged'));assert.equal((await list()).businesses[0].state,'voucher_issued');
+ const inv=db.records.get(I.ROOT+'/'+key);assert.equal(inv.directChannels.whatsapp.ownerReply.actualResponseAt,null);assert.equal(inv.directChannels.whatsapp.ownerReply.timestampBasis,'confirmation_time');
+ assert(!JSON.stringify([...db.records.values()]).includes(code));assert.equal([...db.records.values()].filter(x=>x.metric==='listingInvitesIssued').length,1);
+ api=make(secret);assert.equal((await call({operation:'get_queued_voucher',introductionId:id})).draft.code,code);
+ assert.equal((await call(positive)).draft.code,code);
+ assert.equal([...db.records.values()].filter(x=>x.metric==='listingInvitesIssued').length,1);
+ api=make(Buffer.alloc(32,43).toString('base64'));await rejects(call({operation:'get_queued_voucher',introductionId:id}),409);api=make(secret);
+ at+=1000;
+ await rejects(call({operation:'confirm_queued_voucher',introductionId:id}),422);
+ const sent=await call({operation:'confirm_queued_voucher',introductionId:id,sentConfirmed:true});assert.equal(sent.timestampBasis,'confirmation_time');
+ assert((await call({operation:'confirm_queued_voucher',introductionId:id,sentConfirmed:true})).alreadyRecorded);
+ assert.equal((await list()).businesses[0].state,'voucher_sent');
+ for(const metric of ['listingIntroductionsWhatsapp','listingVoucherWhatsapp','listingPositiveReplies'])assert.equal([...db.records.values()].filter(x=>x.metric===metric).length,1,metric);
+ assert.equal([...db.records.values()].filter(x=>x.metric==='whatsappStaff').length,2);
+ await rejects(call({operation:'get_queued_voucher',introductionId:id}),409);
+ // The seller's real claim/approval state, not a consultant-editable flag,
+ // determines voucher usage. The existing claim and approval tests exercise
+ // the complete entitlement transaction; simulate those committed states here.
+ const live=db.records.get(I.ROOT+'/'+key);
+ db.records.set(I.ROOT+'/'+key,{...live,state:'claimed',claimedAt:at,listingOfferClaim:{status:'pending_verification',claimedAt:at}});
+ const redeemed=(await list()).businesses[0];assert.equal(redeemed.state,'redeemed');assert.equal(redeemed.claimedAt,at);assert(!redeemed.canCopy);
+ db.records.set(I.ROOT+'/'+key,{...db.records.get(I.ROOT+'/'+key),listingOfferClaim:{status:'approved',claimedAt:at,startsAt:at,endsAt:I.offerEnd(at)}});
+ assert.equal((await list()).businesses[0].state,'approved');await rejects(call(positive),409);
+ assert.equal(db.records.get(Q.path(uid,id)).sentAt,row.sentAt);
+ assert(![...db.records.keys()].some(k=>/outbox/i.test(k)));
+});

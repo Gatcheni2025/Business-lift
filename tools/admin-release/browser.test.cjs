@@ -1848,6 +1848,40 @@ async function main(){
    await f.page.evaluate(()=>{Object.defineProperty(document,'hidden',{get:()=>true,configurable:true});document.dispatchEvent(new Event('visibilitychange'));});
    assert.equal(await f.page.locator('#evidenceImage').getAttribute('src'),null);assert(await f.page.locator('#approveSeller').isDisabled());await f.context.close();
   });
+  await check('NBC voucher queue opens latest recorded introduction, issues by ID only and displays actual redemption',async()=>{
+   const uid='acq_voucher_queue',id='intro_'+'a'.repeat(64),older='intro_'+'b'.repeat(64),recipient='+27820000001',sender='+27820000002',stamp=Date.now(),code='Abcdefghijklmnopqrstuv',claim='https://teyza.co.za/claim.html#'+code;
+   let state='awaiting_reply',issued=0;
+   const row={id,businessName:'Latest confirmed shop',address:'12 Test Road',province:'KwaZulu-Natal',area:'Umlazi',category:'spaza',recipient,consultantName:'Test NBC',sentAt:stamp-60000,recordedAt:stamp-50000,expiresAt:stamp+3600000};
+   const f=await pageFor({identity:{uid,claims:{teyzaAdmin:false,teyzaAcquisitionAdmin:true}},api:async(route,body)=>{
+    let result;
+    if(body.action==='admin_session_status')result={ok:true,active:true,scope:'acquisition'};
+    if(body.action==='ops_acquisition_list')result={ok:true,schema:1,prospects:[],next:null,communications:{},scope:{uid,reviewedProvinceOnly:true,provinces:['KwaZulu-Natal'],primary:'KwaZulu-Natal',manualSender:sender,manualSenderEnabled:true},directListingInvitationsSupported:true,directInvitationStatusSupported:true,directVoucherQueueSupported:true,directListingInvitationReady:true,directListingAcceptancePilot:true};
+    if(body.action==='ops_acquisition_command_page')result=await syntheticCommandPage(body);
+    if(body.action==='ops_acquisition_listing_invitation'){
+     const d=body.data;
+     if(d.operation==='voucher_queue')result={ok:true,schema:1,businesses:[{...row,state,canIssue:state==='awaiting_reply',canCopy:state==='voucher_issued',canConfirmSend:state==='voucher_issued',...(state==='redeemed'?{claimedAt:stamp}:{})},{...row,id:older,businessName:'Older shop',state:'awaiting_reply',canIssue:true}],next:null};
+     if(d.operation==='issue_from_intro'){
+      assert.deepEqual(d,{operation:'issue_from_intro',introductionId:id,ownerRequested:true});issued++;state='voucher_issued';
+      result={ok:true,recorded:true,issuedAt:stamp,draft:{purpose:'listing_offer',channel:'whatsapp',sender,recipient,code,expiresAt:stamp+3600000,subject:'Test',artworkId:'teyza-listing-offer-multibusiness.png',artworkSha256:'2cb3b0dc67e2a1f58129ea659ffe7df0de2a52e92d2b4e8e9886887890631260',text:['Hi Latest confirmed shop,','Use ref *'+code+'* before your invitation expires.','Claim your free listing: '+claim,'Android: https://teyza.co.za/a.html','iPhone: https://teyza.co.za/i.html'].join('\n\n')}};
+     }
+    }
+    if(!result)return false;await route.fulfill({json:result});return true;
+   }});
+   try{
+    const page=f.page;await page.getByRole('heading',{name:'Business Acquisition Command Centre',exact:true}).waitFor();
+    await page.getByRole('button',{name:'Prepare manual voucher',exact:true}).click();
+    const dlg=page.getByRole('dialog');
+    await dlg.getByText('Latest confirmed shop',{exact:true}).waitFor();assert.equal(await dlg.getByLabel('Previously contacted business').inputValue(),id);
+    assert.equal(await dlg.locator('input').count(),0);
+    assert.equal(issued,0);
+    const refreshed=page.waitForResponse(response=>{try{return response.request().postDataJSON()?.data?.operation==='voucher_queue';}catch{return false;}});
+    await dlg.getByRole('button',{name:'I received a positive reply requesting this exclusive voucher.',exact:true}).click();
+    await dlg.getByRole('button',{name:'Copy voucher message',exact:true}).waitFor();assert.equal(issued,1);await refreshed;
+    state='redeemed';await dlg.getByRole('button',{name:'Refresh voucher status',exact:true}).click();
+    await dlg.getByText('Voucher redeemed — awaiting approval',{exact:true}).waitFor();
+    assert.equal(await dlg.getByRole('button',{name:'Copy voucher message',exact:true}).count(),0);assert.equal(issued,1);assert.deepEqual(f.errors,[]);
+   }finally{await f.context.close();}
+  });
   console.log(count+' browser scenarios passed. Internal previews: '+output);
  }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
 }

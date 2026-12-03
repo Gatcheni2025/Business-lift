@@ -1,6 +1,6 @@
 'use strict';
 const crypto=require('node:crypto'),D=require('./domain'),P=require('./publication'),{createCommunication}=require('./business-communications');
-const Invite=require('./nbc-registration-invite'),InvitationStatus=require('./invitation-status');
+const Invite=require('./nbc-registration-invite'),InvitationStatus=require('./invitation-status'),Queue=require('./nbc-voucher-queue');
 const G=require('./acquisition-geography'),R=require('./acquisition-report'),S=require('./acquisition-summary'),N=require('./nbc-management'),Pilot=require('./nbc-pilot-access');
 const collection='teyzaBusinessProspects',suppression='teyzaBusinessContactSuppression',links='teyzaBusinessProspectSellerLinks',placeLinks='teyzaBusinessProspectPlaceLinks',identityLinks='teyzaBusinessProspectIdentityKeys';
 const actions=new Set(['ops_acquisition_listing_status','ops_acquisition_listing_invitation','ops_acquisition_nbc_registration_invite','ops_acquisition_registered_list','ops_acquisition_registered_detail','ops_acquisition_registered_attach','ops_acquisition_registered_sync_contact','ops_acquisition_registered_referral','ops_acquisition_list','ops_acquisition_create','ops_acquisition_place_matches','ops_acquisition_detail','ops_acquisition_event','ops_acquisition_link','ops_acquisition_send','ops_acquisition_localities','ops_acquisition_locality_browse','ops_acquisition_command_page','ops_acquisition_manual_whatsapp',...N.actions]);
@@ -69,7 +69,7 @@ const nextDate=(v,now)=>{
  if(!Number.isSafeInteger(v)||v<now-86400000||v>now+366*86400000)D.fail(422,'Choose a follow-up date within one year.');
  return v;
 };
-function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfiguredGeography(),getAuthUser} ){
+function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfiguredGeography(),getAuthUser,getVoucherKey=()=>''} ){
  const doc=p=>db.doc(p),read=async(p,tx=null)=>{const ref=doc(p),s=await(tx?tx.get(ref):ref.get());return s.exists?s.data():null;};
  const communications=createCommunication({db,clock}),nbc=N.createNbc({db,clock,getAuthUser});
  const eventsPath=id=>collection+'/'+id+'/events';
@@ -453,6 +453,68 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
   }
   if(action==='ops_acquisition_listing_invitation'){
    if(!scoped?.reviewedProvinceOnly)D.fail(403,'An approved operational NBC is required.');
+   if(['voucher_queue','issue_from_intro','get_queued_voucher','confirm_queued_voucher'].includes(data.operation)){
+    return db.runTransaction(async tx=>{
+     const current=await nbc.scope(auth,tx),at=clock(),secret=getVoucherKey();
+     if(!current?.reviewedProvinceOnly||current.uid!==uid)D.fail(403,'An approved operational NBC is required.');
+     if(data.operation==='voucher_queue'){
+      let q=db.collection(Queue.collection(uid)).orderBy('recordedAt','desc').limit(31);
+      if(data.after!==undefined){
+       if(!Queue.ID.test(data.after||''))D.fail(422,'Invalid queue cursor.');
+       const cursor=await tx.get(doc(Queue.path(uid,data.after)));
+       if(!cursor.exists)D.fail(409,'Reload your contacted businesses.');
+       q=q.startAfter(cursor);
+      }
+      const page=await tx.get(q),rows=page.docs.slice(0,30);
+      const businesses=[],control=await read(Invite.CONTROL,tx),ready=Invite.directReady(control)||Invite.pilotReady(control,current,at);
+      for(const row of rows){
+       if(!current.provinces.includes(row.data()?.province))continue;
+       try{
+        const x=await Queue.load({db,tx,scope:current,id:row.id,secret});
+        const v=Queue.project(x,row.id,at);
+        businesses.push({...v,canIssue:ready&&v.state==='awaiting_reply'&&current.manualSenderEnabled===true&&current.manualSender===x.record.sender,canCopy:ready&&v.state==='voucher_issued'&&current.manualSenderEnabled===true&&current.manualSender===x.record.sender,canConfirmSend:['voucher_issued','redeemed','approved'].includes(v.state)&&x.record.voucherKey===x.inviteKey&&!!x.inv?.directChannels?.whatsapp&&!x.inv.directChannels.whatsapp.sentAt&&current.manualSenderEnabled===true&&current.manualSender===x.record.sender});
+       }catch(e){
+        if(![403,409].includes(e.status))throw e;
+        businesses.push({id:row.id,businessName:'Saved introduction — Admin review',province:row.data().province,state:'review',canIssue:false,canCopy:false});
+       }
+      }
+      return {schema:1,businesses,next:page.docs.length>30?rows.at(-1).id:null};
+     }
+     const id=data.introductionId;
+     if(!Queue.ID.test(id||''))D.fail(422,'Select a recorded introduction.');
+     const x=await Queue.load({db,tx,scope:current,id,secret}),{record,saved,inv,inviteKey}=x,target=saved.target,recipient=phone(saved.recipient),sender=current.manualSender;
+     if(!sender||sender!==record.sender||sender===recipient)D.fail(403,'The original authorised sender is no longer available. Ask Admin to review.');
+     await nbc.checkManualSender(auth,sender,tx);
+     if(data.operation==='confirm_queued_voucher'){
+      const entry=inv?.directChannels?.whatsapp;
+      if(!entry||record.voucherKey!==inviteKey||entry.sender!==sender||entry.recipientHash!==Invite.directContact('whatsapp',recipient)||!entry.ownerReply)D.fail(409,'No matching voucher is available to confirm.');
+      if(entry.sentAt)return {recorded:true,alreadyRecorded:true,sentAt:entry.sentAt,timestampBasis:entry.timestampBasis||'actual_send_time'};
+      if(data.sentConfirmed!==true)D.fail(422,'Confirm that you actually sent the voucher in WhatsApp.');
+      if(!['issued','claimed'].includes(inv.state)||(inv.state==='issued'&&inv.expiresAt<=at))D.fail(409,'Voucher expired or requires review.');
+      const person=await read(Pilot.ROOT+'/'+uid,tx),sentByName=String(person?.displayName||inv.consultantName||'Teyza consultant').slice(0,120),listingReport={...inv.reporting,consultantName:sentByName};
+      tx.update(doc(Invite.ROOT+'/'+inviteKey),{directChannels:{...inv.directChannels,whatsapp:{...entry,sentAt:at,sentBy:uid,sentByName,recordedAt:at,timestampBasis:'confirmation_time',evidenceStatus:'staff_confirmed_unverified_delivery',format:'text'}}});
+      N.recordActivity(db,tx,{uid,id:inv.prospectId,eventId:inviteKey,type:'manual_whatsapp_sent',details:{listingReport,purpose:'listing_voucher_followup',format:'text',sentConfirmed:true,actualSentAt:at,timestampBasis:'confirmation_time',evidenceStatus:'staff_confirmed_unverified_delivery'},at});
+      return {recorded:true,sentAt:at,sentByName,timestampBasis:'confirmation_time'};
+     }
+     const status=Queue.state(x,at);
+     if(status!=='awaiting_reply'&&status!=='voucher_issued')D.fail(409,'This business already has a sent, used, expired or review-only voucher. Do not issue another.');
+     if(status==='awaiting_reply'&&(data.operation!=='issue_from_intro'||data.ownerRequested!==true))D.fail(422,'Confirm the owner actually requested this voucher.');
+     if(await suppressed({phone:recipient},tx))D.fail(409,'This recipient is suppressed. No voucher prepared.');
+     const businessStatus=await InvitationStatus.lookup({db,tx,target,now:at});
+     if(['onboarded','review'].includes(businessStatus.state))D.fail(409,'Business already registered or requires Admin review.');
+     const code=status==='voucher_issued'?Queue.recoverVoucher(secret,x,uid,id):undefined;
+     const result=await Invite.prepareDirect({db,tx,auth,scope:current,channel:'whatsapp',recipient,sender,target,note:record.optIn.evidence,ownerReply:{confirmed:true,confirmationOnly:true},...(code?{code}:{}),clock,getAuthUser});
+     if(result.newIssue){
+      const retained=Queue.retainVoucher(secret,record,uid,id,result.draft.code,result.key);
+      tx.set(x.ref,retained);
+      tx.set(result.ref,result.record);tx.set(result.lockRef,{inviteId:result.key});
+      N.recordActivity(db,tx,{uid,id:result.record.prospectId,eventId:result.key,type:'listing_invite_issued',details:{listingReport:result.record.reporting},at:result.record.issuedAt});
+      const reply=result.record.directChannels.whatsapp.ownerReply;
+      N.recordActivity(db,tx,{uid,id:result.record.prospectId,eventId:result.key,type:'listing_positive_reply',details:{channel:'whatsapp',listingReport:result.record.reporting,actualResponseAt:reply.recordedAt,timestampBasis:'confirmation_time'},at:result.record.issuedAt});
+     }
+     return {draft:result.draft,recorded:true,issuedAt:result.record.issuedAt};
+    });
+   }
    const channel=choose(data.channel,['whatsapp','email'],'invitation channel'),recipient=channel==='whatsapp'?phone(data.recipient):email(data.recipient);
    if(!recipient)D.fail(422,'Enter the independently confirmed recipient.');
    const operation=choose(data.operation??'prepare',['prepare_introduction','confirm_introduction','prepare','confirm'],'invitation action');
@@ -470,6 +532,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
      const result=await Invite.confirmIntroduction({db,tx,auth,scope:current,channel,recipient,sender,target,data,clock});
      if(result.newSend){
       tx.set(result.ref,result.record);
+      if(channel==='whatsapp'&&result.record.contactCipher)tx.set(doc(Queue.path(uid,data.introductionId)),Queue.index(result.record,data.introductionId));
       const x=result.record,listingReport={...x.reporting,consultantName:x.sentByName};
       N.recordActivity(db,tx,{uid,id:x.prospectId,eventId:data.introductionId,type:channel==='email'?'email_sent':'manual_whatsapp_sent',details:{listingReport,...(channel==='email'?{status:'staff_confirmed_in_zoho_sent',reference:x.sentReference,kind:'listing_introduction',sentAt:x.sentAt}:{purpose:'listing_introduction',format:'image_caption',imageConfirmed:true,actualSentAt:x.sentAt,evidenceStatus:'staff_confirmed_unverified_delivery'})},at:x.recordedAt});
      }
@@ -506,9 +569,15 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
     if(operation==='prepare_introduction'){
      if(data.code!==undefined||businessStatus.state==='prepared')D.fail(409,'An exclusive voucher is already prepared. Review that voucher instead.');
      const intro=await Invite.prepareIntroduction(context);
-     if(intro.newPreparation)tx.set(intro.ref,intro.record);
+     if(channel==='whatsapp'){
+      const introId=Invite.introductionId(Invite.identity(target.name,target.address,target.province),channel);
+      const retained=Queue.attach(getVoucherKey(),intro.record,uid,introId,target,recipient);
+      if(intro.newPreparation||retained!==intro.record)tx.set(intro.ref,retained);
+      if(intro.confirmation)tx.set(doc(Queue.path(uid,introId)),Queue.index(retained,introId));
+     }else if(intro.newPreparation)tx.set(intro.ref,intro.record);
      return intro.confirmation?{confirmation:intro.confirmation}:{draft:intro.draft};
     }
+    if(channel==='whatsapp'&&data.code===undefined)D.fail(422,'Select a previously sent introduction in Prepare manual voucher. No business details need to be entered again.');
     if(data.code!==undefined&&(typeof data.code!=='string'||!/^[A-Za-z0-9_-]{22}$/.test(data.code)))D.fail(422,'Invalid original reference.');
     const result=await Invite.prepareDirect({...context,ownerReply:{confirmed:data.ownerRequested===true,actualResponseAt:data.actualResponseAt,note:clean(data.replyNote,'positive owner reply evidence',300)},code:data.code});
     // No prospect/seller creation, no daily NBC cap and no external send.
@@ -572,7 +641,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
     const result=await tx.get(q),rows=result.docs.slice(0,30),visible=rows.filter(s=>nbc.allowed(current,s.data())),loader=await snapshotLoader(visible,tx,asOf);
     return {prospects:await Promise.all(visible.map(s=>view(s.id,s.data(),tx,asOf,loader))),next:result.docs.length>30?rows[29].id:null,...(current?{scope:current}:{})};
    },{readOnly:true}),communications.caps()]);
-   return {schema:1,...page,...(await (async()=>{const control=await read(Invite.CONTROL);return {directListingInvitationsSupported:true,directInvitationStatusSupported:true,directListingInvitationReady:Invite.directReady(control)||Invite.pilotReady(control,page.scope,asOf),directListingAcceptancePilot:Invite.pilotReady(control,page.scope,asOf),listingOfferReady:Boolean(Invite.offerTerms(control)),...(Pilot.adapted(auth)?{registrationInvitationsEnabled:control?.enabled===true}:{})};})()),communications:Pilot.adapted(auth)?Object.fromEntries(Object.entries(caps).map(([c,items])=>[c,Object.fromEntries(Object.keys(items).map(k=>[k,false]))])):caps};
+   return {schema:1,...page,...(await (async()=>{const control=await read(Invite.CONTROL);return {directListingInvitationsSupported:true,directInvitationStatusSupported:true,directVoucherQueueSupported:true,directListingInvitationReady:Invite.directReady(control)||Invite.pilotReady(control,page.scope,asOf),directListingAcceptancePilot:Invite.pilotReady(control,page.scope,asOf),listingOfferReady:Boolean(Invite.offerTerms(control)),...(Pilot.adapted(auth)?{registrationInvitationsEnabled:control?.enabled===true}:{})};})()),communications:Pilot.adapted(auth)?Object.fromEntries(Object.entries(caps).map(([c,items])=>[c,Object.fromEntries(Object.keys(items).map(k=>[k,false]))])):caps};
   }
   if(action==='ops_acquisition_place_matches'){
    if(!Array.isArray(data.placeIds)||data.placeIds.length>30)D.fail(422,'Check at most 30 displayed business references.');
