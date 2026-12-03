@@ -82,8 +82,12 @@ test('Listing claim and signup marketing permission are independent, and handoff
 test('Direct owner invitation is independent of a saved prospect, is sender-bound and shares one reference between consented channels',async()=>{
  const f=fixture(),policy={...I.OFFER,enabled:true,catalogPublished:true,termsPublished:true,artworkApproved:true,paidListingAvailable:true,claimLinkPublished:true,claimClientAccepted:true,directInvitationsEnabled:true,shortLinksPublished:true,termsVersion:'listing-v1',...I.MASTER_ARTWORK};
  f.rows.set(I.CONTROL,{enabled:true,listingOffer:policy});
- const args={db:f.db,tx:f.tx,auth:P.adapt({uid,teyzaNbcOnboarding:true},true),scope:{uid,reviewedProvinceOnly:true,provinces:[province]},channel:'whatsapp',recipient:'+27820000001',sender:'+27820000002',target:{name:f.p.name,address:f.p.address,province},note:'Synthetic owner permission and independent confirmation',clock:()=>now,getAuthUser:async id=>id===uid?{uid,emailVerified:true,customClaims:{teyzaNbcOnboarding:true}}:null};
- const a=await I.prepareDirect(args);assert(a.newIssue);assert.equal(a.record.source,'direct_owner_invitation');assert(a.draft.text.includes(I.SHORT.android));assert(a.draft.text.includes(I.SHORT.ios));assert.match(a.draft.text,/Hi Synthetic Shop,.*Local Exposure.*R1,188/s);assert(!JSON.stringify(a.record).includes(a.draft.code));
+ const args={db:f.db,tx:f.tx,auth:P.adapt({uid,teyzaNbcOnboarding:true},true),scope:{uid,reviewedProvinceOnly:true,provinces:[province]},channel:'whatsapp',recipient:'+27820000001',sender:'+27820000002',target:{name:f.p.name,address:f.p.address,province},note:'Synthetic owner permission and independent confirmation',ownerReply:{confirmed:true,actualResponseAt:now-1000,note:'Owner requested voucher in test reply'},clock:()=>now,getAuthUser:async id=>id===uid?{uid,emailVerified:true,customClaims:{teyzaNbcOnboarding:true}}:null};
+ const intro=await I.prepareIntroduction(args);
+ assert.equal(intro.purpose,'listing_introduction');assert(!Object.hasOwn(intro,'code'));assert(!intro.text.includes('claim.html'));assert(!f.rows.has(I.ROOT+'/direct_'+I.identity(f.p.name,f.p.address,province)));
+ assert.match(intro.text,/Local Exposure.*R1,188.*reply to this message/s);
+ for(const ownerReply of [undefined,{confirmed:false,actualResponseAt:now-1000,note:'Declined'},{confirmed:true,actualResponseAt:now+1,note:'Future'},{confirmed:true,actualResponseAt:now-1000,note:''}])await assert.rejects(I.prepareDirect({...args,ownerReply}),e=>e.status===422);
+ const a=await I.prepareDirect(args);assert.equal(a.record.directChannels.whatsapp.ownerReply.actualResponseAt,now-1000);assert.equal(a.record.directChannels.whatsapp.ownerReply.evidenceStatus,'staff_confirmed_unverified_reply');assert(a.newIssue);assert.equal(a.record.source,'direct_owner_invitation');assert(a.draft.text.includes(I.SHORT.android));assert(a.draft.text.includes(I.SHORT.ios));assert.match(a.draft.text,/Hi Synthetic Shop,.*Thank you for your interest.*R1,188/s);assert(!JSON.stringify(a.record).includes(a.draft.code));
  f.rows.set(a.ref.path,a.record);f.rows.set(a.lockRef.path,{inviteId:a.key});f.rows.delete('teyzaBusinessProspects/'+id);
  await assert.rejects(I.prepareDirect(args),e=>e.status===409);
  const b=await I.prepareDirect({...args,channel:'email',recipient:'owner@example.test',sender:'nbc@teyza.co.za',code:a.draft.code});
@@ -118,7 +122,7 @@ test('Restricted voucher acceptance permits only the selected consultant, busine
  f.rows.set(I.CONTROL,control);
  const auth=P.adapt({uid,teyzaNbcOnboarding:true},true),scope={uid,reviewedProvinceOnly:true,provinces:[province]};
  const getAuthUser=async id=>id===uid?{uid,emailVerified:true,customClaims:{teyzaNbcOnboarding:true}}:null;
- const args={db:f.db,tx:f.tx,auth,scope,channel:'email',recipient,sender:'nbc@teyza.co.za',target,note:'Synthetic owner consent and independent confirmation',clock:()=>now,getAuthUser};
+ const args={db:f.db,tx:f.tx,auth,scope,channel:'email',recipient,sender:'nbc@teyza.co.za',target,note:'Synthetic owner consent and independent confirmation',ownerReply:{confirmed:true,actualResponseAt:now-1000,note:'Owner requested voucher in test reply'},clock:()=>now,getAuthUser};
  assert.equal(I.directReady(control),false);assert.equal(I.offerTerms(control),null);assert(I.pilotReady(control,scope,now));
  assert(!I.pilotReady(control,{...scope,uid:'other'},now));assert(!I.pilotReady(control,scope,pilot.endsAt));
  assert(!I.pilotReady({...control,acceptancePilot:{...pilot,endsAt:pilot.endsAt+1}},scope,now));
@@ -127,6 +131,9 @@ test('Restricted voucher acceptance permits only the selected consultant, busine
  await assert.rejects(I.prepareDirect({...args,recipient:'other@example.test'}),e=>e.status===503);
  await assert.rejects(I.prepareDirect({...args,target:{...target,address:'Different Road'}}),e=>e.status===503);
  await assert.rejects(I.prepareDirect({...args,channel:'whatsapp',recipient:'+27820000001'}),e=>e.status===503);
+ const initial=await I.prepareIntroduction(args);assert(!Object.hasOwn(initial,'code'));assert(!initial.text.includes('claim.html'));assert(initial.text.includes('RESTRICTED TEYZA VOUCHER ACCEPTANCE TEST'));
+ await assert.rejects(I.prepareIntroduction({...args,recipient:'other@example.test'}),e=>e.status===503);
+ await assert.rejects(I.prepareDirect({...args,ownerReply:undefined}),e=>e.status===422);
  const issued=await I.prepareDirect(args),link=C.LINK+issued.draft.code;
  assert(issued.draft.acceptancePilot);assert(issued.draft.text.includes('RESTRICTED TEYZA VOUCHER ACCEPTANCE TEST'));assert(issued.draft.text.includes(link));
  assert.equal(issued.record.expiresAt,pilot.endsAt);assert.equal(issued.record.listingOffer.valueCents,118800);
@@ -158,22 +165,17 @@ test('Restricted voucher acceptance permits only the selected consultant, busine
  assert.equal(await I.prepareOfferApproval({db:f.db,tx:f.tx,account:active,location,uid:seller,at:approvalAt+1000}),null);
 });
 
-test('Revised introduction retains the actual private reference, short store links, qualified benefits and no-payment terms',()=>{
+test('First introduction is code-free, and voucher follow-up retains actual private reference and no-payment terms',()=>{
  const terms={...I.OFFER,...I.MASTER_ARTWORK,termsVersion:'listing-v1'},code='Abcdefghijklmnopqrstuv';
- assert.equal(code.length,22);
- const text=I.offerCaption({terms,code,businessName:'Synthetic Shop',consultantName:'Synthetic NBC',shortLinks:true});
- assert(text.startsWith('Hi Synthetic Shop,\n\n'));
- assert(text.includes('reach more customers near you'));
- assert(text.includes('where selling is enabled'));
- assert(text.includes('future business finance opportunities where available'));
- assert(text.includes('giving away *R1,188 in free credit*'));
- assert(text.includes('12 months of enhanced business listing after verification and approval'));
- assert(text.includes('reply to this message and claim your free listing'));
+ const intro=I.introductionCaption('Synthetic Shop',true),text=I.offerCaption({terms,code,businessName:'Synthetic Shop',consultantName:'Synthetic NBC',shortLinks:true});
+ assert.equal(code.length,22);assert(intro.startsWith('Hi Synthetic Shop,\n\n'));
+ for(const phrase of ['reach more customers near you','where selling is enabled','future business finance opportunities where available','giving away *R1,188 in free credit*','reply to this message to receive your exclusive voucher','12 months of enhanced business listing after approval'])assert(intro.includes(phrase),phrase);
+ assert(!intro.includes(code));assert(!/claim\.html|exclusive registration reference|Use ref \*/i.test(intro));
+ assert(text.includes('Thank you for your interest'));assert(text.includes('12 months of complimentary enhanced listing after successful verification and approval'));
  assert(text.includes('Use ref *'+code+'* before your invitation expires.'));
  assert(text.split('\n').includes('Claim your free listing: https://teyza.co.za/claim.html#'+code));
- assert(text.includes('Android: '+I.SHORT.android)&&text.includes('iPhone: '+I.SHORT.ios));
- assert(text.includes('Your Teyza consultant: Synthetic NBC'));
- assert(text.includes('No payment or automatic renewal is required for this voucher.'));
- assert(text.includes('Reply STOP'));
- assert(!/R99|R29|thousands of people/i.test(text));
+ for(const caption of [intro,text]){
+  assert(caption.includes('Android: '+I.SHORT.android)&&caption.includes('iPhone: '+I.SHORT.ios));assert(caption.includes('Reply STOP'));assert(!/R99|R29|thousands of people/i.test(caption));
+ }
+ assert(text.includes('Your Teyza consultant: Synthetic NBC'));assert(text.includes('No card payment or automatic renewal is required for this voucher.'));
 });
