@@ -66,9 +66,29 @@ function safeNewWorkerSpec(mobile,repair,storage){
  must(mobile.serviceConfig?.serviceAccountEmail===SA&&repair.serviceConfig?.serviceAccountEmail===SA,'Existing verified runtime identity differs.');
  const bindings=(mobile.serviceConfig.secretEnvironmentVariables||[]).filter(x=>x.key===secret&&x.secret===secret);
  must(bindings.length===1&&[PROJECT,'983479810697'].includes(bindings[0].projectId||PROJECT)&&/^(latest|\d+)$/.test(bindings[0].version||''),'Existing Paystack binding unavailable.');
- const env={GCLOUD_PROJECT:PROJECT},firebase=mobile.serviceConfig.environmentVariables?.FIREBASE_CONFIG;
+ const env={},firebase=mobile.serviceConfig.environmentVariables?.FIREBASE_CONFIG;
  if(firebase!==undefined){must(JSON.parse(firebase).projectId===PROJECT,'Firebase environment differs.');env.FIREBASE_CONFIG=firebase;}
  return {name:REGION+'/functions/'+NEW,environment:'GEN_2',buildConfig:{runtime:'nodejs22',entryPoint:NEW,source:{storageSource:storage}},serviceConfig:{serviceAccountEmail:SA,availableMemory:'256Mi',availableCpu:'1',timeoutSeconds:540,maxInstanceCount:1,maxInstanceRequestConcurrency:1,environmentVariables:env,ingressSettings:'ALLOW_ALL',secretEnvironmentVariables:[{key:secret,secret,projectId:bindings[0].projectId||PROJECT,version:bindings[0].version}]},labels:{'teyza-release':'enhanced-listing-20261203'}};
+}
+function scheduledEntrypoint(){
+ // Verify the real runtime project from the GCP metadata server, not a
+ // caller-controlled or manually overwritten platform environment variable.
+ return Buffer.from(String.raw`'use strict';
+const {onSchedule}=require('firebase-functions/v2/scheduler'),{defineSecret}=require('firebase-functions/params'),admin=require('firebase-admin');
+const {createService}=require('./service'),E=require('./enhanced-listing-paystack');
+const secret=defineSecret('TEYZA_PAYSTACK_SECRET_KEY');
+const PROJECT='business-lift-3c19c';
+exports.teyzaEnhancedListingSweep=onSchedule({schedule:'every 15 minutes',timeZone:'Africa/Johannesburg',region:'us-central1',maxInstances:1,concurrency:1,timeoutSeconds:540,memory:'256MiB',secrets:[secret]},async()=>{
+ const response=await fetch('http://metadata.google.internal/computeMetadata/v1/project/project-id',{headers:{'Metadata-Flavor':'Google'},redirect:'error',signal:AbortSignal.timeout(10000)});
+ if(!response.ok||response.headers.get('Metadata-Flavor')!=='Google'||(await response.text()).trim()!==PROJECT)throw Error('Worker project verification failed.');
+ if(!/^sk_live_[A-Za-z0-9_]+$/.test(secret.value()||''))throw Error('Live worker payment configuration unavailable.');
+ if(!admin.apps.length)admin.initializeApp({projectId:PROJECT,storageBucket:PROJECT+'.firebasestorage.app'});
+ const db=admin.firestore(),getAuthUser=uid=>admin.auth().getUser(uid),getSecret=()=>secret.value(),service=createService({db,bucket:admin.storage().bucket(),getAuthUser,getPaystackSecret:getSecret});
+ const worker=E.createEnhancedListing({db,getAuthUser,getSecret,getProjectId:()=>PROJECT,refresh:service.synchronizeCatalogue});
+ const result=await worker.sweep();
+ console.log('TEYZA_ENHANCED_LISTING_SWEEP '+result.reconciled+' '+result.charged+' '+result.needsReview);
+});
+`);
 }
 function jobSpec(uri,sa){
  const u=new URL(uri);must(u.protocol==='https:'&&u.hostname.endsWith('.run.app')&&u.pathname==='/'&&!u.username&&!u.password&&!u.port&&!u.search&&!u.hash,'Unexpected worker URI.');
@@ -162,7 +182,7 @@ async function main(){
  // wrapper; it cannot deploy or expose the other application functions.
  const workerFiles=entries(CANDIDATE),pkg=JSON.parse(workerFiles.get('package.json').toString('utf8'));
  pkg.main='index.enhanced-listing-only.js';must(!workerFiles.has(pkg.main),'Worker wrapper conflict.');
- workerFiles.set('package.json',Buffer.from(JSON.stringify(pkg,null,2)+'\n'));workerFiles.set(pkg.main,Buffer.from("'use strict';\nprocess.env.TEYZA_ADMIN_DEPLOY_ONLY='1';\nconst {teyzaEnhancedListingSweep}=require('./index');\nif(typeof teyzaEnhancedListingSweep!=='function'||teyzaEnhancedListingSweep.__endpoint?.platform!=='gcfv2')throw Error('Invalid scheduled worker.');\nmodule.exports={teyzaEnhancedListingSweep};\n"));
+ workerFiles.set('package.json',Buffer.from(JSON.stringify(pkg,null,2)+'\n'));const wrapper=scheduledEntrypoint();new Function(wrapper.toString());workerFiles.set(pkg.main,wrapper);
  const workerZip=path.join(folder,NEW+'.zip');await pack(workerZip,workerFiles);const workerBytes=fs.readFileSync(workerZip);record.sweepArchiveSha256=hash(workerBytes);save();
  const repair=snapshots.get('teyzaPublicationRepair').f,proposed=safeNewWorkerSpec(mobile.f,repair,{bucket:'preview',object:'preview.zip'}),sa=proposed.serviceConfig.serviceAccountEmail,secret=proposed.serviceConfig.secretEnvironmentVariables[0];
  const refJob=await get(scheduler,REGION+'/jobs/firebase-schedule-teyzaPublicationRepair-us-central1');must(refJob.httpTarget?.oidcToken?.serviceAccountEmail===sa,'Reference scheduler identity changed.');
@@ -173,7 +193,7 @@ async function main(){
  await checkAccess({principal:sa,permission:'secretmanager.versions.access',fullResourceName:'//secretmanager.googleapis.com/'+meta.name});
  for(const permission of ['datastore.databases.get','datastore.entities.get','datastore.entities.list','datastore.entities.create','datastore.entities.update','firebaseauth.users.get'])await checkAccess({principal:sa,permission,fullResourceName:'//cloudresourcemanager.googleapis.com/projects/'+PROJECT,...(permission.startsWith('datastore.')?{conditionContext:{resource:{service:'firestore.googleapis.com',type:'firestore.googleapis.com/Database',name:'projects/'+PROJECT+'/databases/(default)'},request:{receiveTime:new Date().toISOString()}}}:{})});
  const act=await json('https://iam.googleapis.com/v1/projects/-/serviceAccounts/'+encodeURIComponent(sa)+':testIamPermissions','POST',{permissions:['iam.serviceAccounts.actAs']});must(act.permissions?.includes('iam.serviceAccounts.actAs'),'Operator cannot use existing runtime identity.');
- const permissions=['cloudfunctions.functions.create','cloudfunctions.functions.update','cloudfunctions.functions.sourceCodeSet','cloudscheduler.jobs.create','cloudscheduler.jobs.run'];
+ const permissions=['cloudfunctions.functions.create','cloudfunctions.functions.update','cloudfunctions.functions.sourceCodeSet','cloudscheduler.jobs.create','cloudscheduler.jobs.run','logging.logEntries.list'];
  const opPerms=await json('https://cloudresourcemanager.googleapis.com/v1/projects/'+PROJECT+':testIamPermissions','POST',{permissions});must(permissions.every(p=>opPerms.permissions?.includes(p)),'Operator lacks required scoped deployment permissions.');
  const expectedInventory=new Map(allBefore.map(x=>[x[0],x]));
  async function baseline(){
@@ -225,10 +245,17 @@ async function main(){
  // One authenticated no-record invocation proves the scheduled runtime is
  // reachable. All enrollment controls and private collections remain closed.
  const previousAttempt=actual.lastAttemptTime||null;record.scheduler.status='CLOSED_RUNTIME_CHECK_STARTED';save();
- await baseline();await req(scheduler,'POST',job.name+':run',{});
+ await baseline();const invokedAt=new Date().toISOString();await req(scheduler,'POST',job.name+':run',{});
  let accepted=false;
- for(let i=0;i<30;i++){await new Promise(r=>setTimeout(r,2000));actual=await get(scheduler,job.name);if(actual.lastAttemptTime&&actual.lastAttemptTime!==previousAttempt&&actual.status&&Number(actual.status.code||0)===0){accepted=true;break;}}
- must(accepted&&checkJob(actual,job),'Closed worker execution not confirmed; inspect scheduler and journal.');
+ const filter='resource.type="cloud_run_revision" AND resource.labels.service_name="'+NEW.toLowerCase()+'" AND resource.labels.revision_name="'+sweep.revision+'" AND timestamp>="'+invokedAt+'" AND (textPayload="TEYZA_ENHANCED_LISTING_SWEEP 0 0 0" OR jsonPayload.message="TEYZA_ENHANCED_LISTING_SWEEP 0 0 0")';
+ for(let i=0;i<30;i++){
+  await new Promise(r=>setTimeout(r,4000));actual=await get(scheduler,job.name);
+  if(actual.lastAttemptTime&&actual.lastAttemptTime!==previousAttempt&&actual.status&&Number(actual.status.code||0)===0){
+   const logs=await json('https://logging.googleapis.com/v2/entries:list','POST',{resourceNames:['projects/'+PROJECT],filter,pageSize:10,orderBy:'timestamp desc'});
+   if((logs.entries||[]).some(e=>e.textPayload==='TEYZA_ENHANCED_LISTING_SWEEP 0 0 0'||e.jsonPayload?.message==='TEYZA_ENHANCED_LISTING_SWEEP 0 0 0')){accepted=true;break;}
+  }
+ }
+ must(accepted&&checkJob(actual,job),'Closed worker execution log not confirmed; inspect scheduler and journal.');
  await baseline();record.scheduler.status='CLOSED_RUNTIME_VERIFIED';record.scheduler.lastAttemptTime=actual.lastAttemptTime;save();
  // Publish two exact CI-validated portal files by cloning the live 177-file
  // manifest. No change to terms, admin, claim assets or Hosting configuration.
@@ -251,5 +278,5 @@ async function main(){
  record.status='PAID_LISTING_INFRASTRUCTURE_LIVE_DISABLED_VERIFIED';record.checkoutPublished=true;record.liveHosting=version;save();
  console.log(JSON.stringify({status:record.status,apiRevision:mobile.revision,workersUpdated:6,newWorker:NEW,schedulerVerified:true,closedRuntimeVerified:true,unchangedExistingFunctions:43,hosting:version,unchangedWebsiteFiles:177,newWebsiteFiles:2,rulesUnchanged:true,controlsUnchanged:true,checkoutPublished:true,paidCheckoutEnabled:false,publicCampaignEnabled:false,paymentsInitiated:0,messagesSent:0,journal},null,2));
 }
-module.exports={safeNewWorkerSpec,jobSpec,checkJob};
+module.exports={safeNewWorkerSpec,scheduledEntrypoint,jobSpec,checkJob};
 if(require.main===module)main().catch(e=>{console.error('Final infrastructure stopped: '+(errorInfo(e).http?'HTTP '+errorInfo(e).http:e.message)+'; inspect deployment journal before any retry.');process.exitCode=1;});
