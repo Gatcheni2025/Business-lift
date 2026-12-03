@@ -7,7 +7,7 @@ const SUPPORT_AGENT_ACTIONS=new Set(['ops_whatsapp_support_inbox','ops_support_t
 // Deliberately enumerate existing Business Acquisition operations; future ops
 // do not silently become available. The map operation returns published
 // Teyza shops only and is used by the acquisition workspace.
-const ACQUISITION_ACTIONS=new Set(['ops_acquisition_nbc_registration_invite','ops_acquisition_list','ops_acquisition_create','ops_acquisition_place_matches',
+const ACQUISITION_ACTIONS=new Set(['ops_acquisition_listing_status','ops_acquisition_listing_invitation','ops_acquisition_nbc_registration_invite','ops_acquisition_list','ops_acquisition_create','ops_acquisition_place_matches',
  'ops_acquisition_detail','ops_acquisition_event','ops_acquisition_link','ops_acquisition_send',
  'ops_acquisition_localities','ops_acquisition_locality_browse','ops_acquisition_command_page',
  'ops_acquisition_manual_whatsapp','ops_acquisition_nbc_day','ops_acquisition_nbc_work','ops_acquisition_nbc_reviewed','ops_acquisition_nbc_thread','ops_acquisition_nbc_reply','ops_acquisition_nbc_resolve','ops_acquisition_nbc_wa_list','ops_acquisition_nbc_wa_link','ops_acquisition_nbc_wa_thread','ops_acquisition_nbc_wa_reply','ops_acquisition_nbc_wa_intro_consent','ops_acquisition_nbc_wa_intro_preview','ops_acquisition_nbc_wa_intro_send','ops_map_shops','admin_area_suggest','admin_area_select']);
