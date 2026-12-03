@@ -157,3 +157,23 @@ test('Restricted voucher acceptance permits only the selected consultant, busine
  assert(state.active);assert.equal(state.remainingMonths,12);assert.equal(state.automaticRenewal,false);
  assert.equal(await I.prepareOfferApproval({db:f.db,tx:f.tx,account:active,location,uid:seller,at:approvalAt+1000}),null);
 });
+
+test('Revised introduction retains the actual private reference, short store links, qualified benefits and no-payment terms',()=>{
+ const terms={...I.OFFER,...I.MASTER_ARTWORK,termsVersion:'listing-v1'},code='Abcdefghijklmnopqrstuv';
+ assert.equal(code.length,22);
+ const text=I.offerCaption({terms,code,businessName:'Synthetic Shop',consultantName:'Synthetic NBC',shortLinks:true});
+ assert(text.startsWith('Hi Synthetic Shop,\n\n'));
+ assert(text.includes('reach more customers near you'));
+ assert(text.includes('where selling is enabled'));
+ assert(text.includes('future business finance opportunities where available'));
+ assert(text.includes('giving away *R1,188 in free credit*'));
+ assert(text.includes('12 months of enhanced business listing after verification and approval'));
+ assert(text.includes('reply to this message and claim your free listing'));
+ assert(text.includes('Use ref *'+code+'* before your invitation expires.'));
+ assert(text.split('\n').includes('Claim your free listing: https://teyza.co.za/claim.html#'+code));
+ assert(text.includes('Android: '+I.SHORT.android)&&text.includes('iPhone: '+I.SHORT.ios));
+ assert(text.includes('Your Teyza consultant: Synthetic NBC'));
+ assert(text.includes('No payment or automatic renewal is required for this voucher.'));
+ assert(text.includes('Reply STOP'));
+ assert(!/R99|R29|thousands of people/i.test(text));
+});
