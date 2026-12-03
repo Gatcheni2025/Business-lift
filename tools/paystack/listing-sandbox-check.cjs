@@ -73,8 +73,15 @@ async function run({key,send=fetch,confirm,log=()=>{},clock=Date.now,email,nonce
  const intent=L.createCardIntent({uid,account,user:{uid,email,emailVerified:true},consent,environment:'test',now:clock(),nonce,requiredForNew:true});
  log('TEST verification reference: '+intent.record.reference);
  const link=await api.initialize(intent.request);
- if(!await confirm('DONE','Complete the R10 TEST checkout with a reusable Paystack TEST card (never a real card):\n'+link))return {status:'checkout_not_confirmed',reference:intent.record.reference,productionWrites:0};
- const tx=await api.verify(intent.record.reference);
+ if(!await confirm('DONE','OPEN this link in your browser and actually submit the R10 TEST card payment (never a real card). Return to PowerShell only after the success screen.\n'+link+'\nOfficial test cards: https://paystack.com/docs/payments/test-payments/'))return {status:'checkout_not_confirmed',reference:intent.record.reference,productionWrites:0};
+ let tx=await api.verify(intent.record.reference);
+ while(['abandoned','pending','ongoing','processing','queued'].includes(tx?.status)){
+  check(tx.reference===intent.record.reference&&tx.domain==='test'&&tx.amount===L.VERIFY&&tx.currency==='ZAR','Unexpected transaction while waiting for checkout.');
+  const status=tx.status;
+  if(!await confirm('CHECK','Paystack reports '+status+'. No card verified. Finish the existing TEST checkout if still available, then type CHECK to verify the SAME reference, or STOP. No new transaction will be created.'))return {status:'checkout_incomplete',providerStatus:status,reference:intent.record.reference,productionWrites:0};
+  tx=await api.verify(intent.record.reference);
+ }
+ check(tx?.status==='success','TEST card payment did not succeed; review this reference in Paystack before retrying. No refund or monthly debit initiated.');
  // The policy handles the provider's second-precision timestamp and
  // requires the exact unique reference, amount, purpose and owner.
  let record=L.acceptCardVerification({record:intent.record,transaction:tx,now:clock()});
