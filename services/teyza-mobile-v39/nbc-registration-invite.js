@@ -123,7 +123,7 @@ async function prepareIntroduction(args){
  const {auth,channel,recipient,sender,target,note,db,tx}=args,id=introductionId(businessIdentity,channel),ref=db.doc(ROOT+'/'+id);
  const old=await read(db,tx,ref.path);
  if(old&&(!introductionMatches(old,args)||(old.acceptancePilotId||null)!==(pilot?.id||null)))D.fail(409,'An earlier introduction belongs to another NBC, contact or pilot. Ask Admin to review; do not send a duplicate.');
- if(old?.sentAt)return {confirmation:introductionConfirmation(old),newPreparation:false};
+ if(old?.sentAt)return {ref,record:old,confirmation:introductionConfirmation(old),newPreparation:false};
  const draft={purpose:'listing_introduction',introductionId:id,channel,recipient,sender,artworkId:terms.artworkId,artworkSha256:terms.artworkSha256,subject:'Teyza — R1,188 business listing offer',text:(pilot?pilotNotice:'')+introductionCaption(target.name,true)};
  const captionHash=hash(JSON.stringify([draft.subject,draft.text,draft.artworkId,draft.artworkSha256]));
  if(old&&(old.state!=='prepared'||old.expiresAt<=at||old.captionHash!==captionHash))D.fail(409,'The previous introduction expired or changed. Ask Admin to review before sending.');
@@ -145,6 +145,9 @@ async function confirmIntroduction(args){
  return {ref,record:next,newSend:true,confirmation:{...introductionConfirmation(next),alreadyRecorded:false}};
 }
 function ownerReplyEvidence(reply,at,uid){
+ // Confirmation-only is constructed by the server for a selected sent
+ // introduction. It records attestation time, not an invented reply time.
+ if(reply?.confirmed===true&&reply.confirmationOnly===true)return {actualResponseAt:null,recordedAt:at,recordedBy:uid,note:'NBC confirmed a positive reply requesting the exclusive voucher.',evidenceStatus:'staff_confirmed_unverified_reply',timestampBasis:'confirmation_time'};
  if(reply?.confirmed!==true||!Number.isSafeInteger(reply.actualResponseAt)||reply.actualResponseAt<=0||reply.actualResponseAt>at||reply.actualResponseAt<at-14*86400000||typeof reply.note!=='string'||!reply.note.trim()||reply.note.length>300)D.fail(422,'Record the actual positive owner reply before preparing a voucher.');
  return {actualResponseAt:reply.actualResponseAt,recordedAt:at,recordedBy:uid,note:reply.note.trim(),evidenceStatus:'staff_confirmed_unverified_reply'};
 }
@@ -170,7 +173,7 @@ async function prepareDirect({db,tx,auth,scope,channel,recipient,sender,target,n
  // A genuine owner request may have arrived independently of this workspace.
  // Never invent an introduction send for that case. If an introduction was
  // prepared here, it must be confirmed before the related voucher is issued.
- if(intro&&(!introductionMatches(intro,{auth,channel,recipient,sender,target})||(intro.acceptancePilotId||null)!==(pilot?.id||null)||intro.state!=='sent'||!Number.isSafeInteger(intro.sentAt)||reply.actualResponseAt<intro.sentAt))D.fail(409,'Record the original introduction send and a subsequent positive owner reply before issuing this voucher.');
+ if(intro&&(!introductionMatches(intro,{auth,channel,recipient,sender,target})||(intro.acceptancePilotId||null)!==(pilot?.id||null)||intro.state!=='sent'||!Number.isSafeInteger(intro.sentAt)||(reply.actualResponseAt??reply.recordedAt)<intro.sentAt))D.fail(409,'Record the original introduction send and a subsequent positive owner reply before issuing this voucher.');
  const response={...reply,source:intro?'recorded_introduction':'independent_owner_request',...(intro?{introductionId:introductionId(businessIdentity,channel)}:{})};
  const consent=previous?{...previous,ownerReply:previous.ownerReply||response}:{recipientHash:to,sender,preparedAt:at,ownerReply:response,optIn:{granted:true,channel,recordedAt:at,recordedBy:auth.uid,evidence:note}};
  const consultantName=existing?.consultantName||String(profile.displayName||user.displayName||'Teyza Business Development Team').slice(0,120);
