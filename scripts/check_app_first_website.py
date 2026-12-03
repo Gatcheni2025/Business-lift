@@ -34,11 +34,19 @@ for p in PUBLIC.glob('*.html'):
   target={'a.html':'https://play.google.com/store/apps/details?id=com.asiyedriver.asiye','i.html':'https://apps.apple.com/za/app/teyza/id6827037733'}[p.name]
   assert page.meta.get('robots')=='noindex,nofollow' and page.meta.get('referrer')=='no-referrer' and target in page.links and page.headings==1 and '<script' not in text and ('0;url='+target) in text,p.name
   continue
- if p.name=='business-listing.html':
+ if p.name in ('business-listing.html','business-listing-pay.html'):
   assert page.meta.get('robots')=='noindex,nofollow' and page.meta.get('referrer')=='no-referrer',p.name
-  assert page.headings==1 and '<form' not in text and '<script' not in text,p.name
-  assert all(v in text for v in ['R99 per month','R1,188','14 days','12 calendar months','listing-12m-v1-20261203','not yet available for purchase or invitation redemption','No automatic charge or paid renewal']),p.name
-  assert '/a.html' in page.links and '/i.html' in page.links and '/pay' not in page.links,p.name
+  assert page.headings==1 and '<form' not in text,p.name
+  if p.name=='business-listing.html':
+   assert '<script' not in text,p.name
+   assert all(v in text for v in ['R99 per month','R1,188','14 days','12 calendar months','listing-12m-v1-20261203','enhanced-listing-card-verification-v1-20261203','public enhanced-listing campaign and new paid checkout are not yet open','No card or automatic paid renewal','Statutory cancellation']),p.name
+   assert not any(u in page.links for u in ('/pay','/business-listing-pay.html')),p.name
+   assert 'checkout.paystack.com' not in text,p.name
+  else:
+   assert '/js/enhanced-listing-web.mjs' in page.links and 'type="module"' in text,p.name
+   assert '/business-listing.html' in page.links and 'checkout.paystack.com' not in text,p.name
+   assert all('id="'+v+'"' in text for v in ('google','apple','facebook','own','agree','checkout','refresh','cancel')),p.name
+   assert 'id="checkout" type="button" disabled' in text,p.name
   for u in page.links:
    if u.startswith('/'):assert (PUBLIC/u.lstrip('/')).exists() or u in ['/privacy.html','/terms.html'],(p.name,u)
   continue
@@ -105,14 +113,14 @@ urls=[e.text for e in sitemap.iter('{http://www.sitemaps.org/schemas/sitemap/0.9
 assert len(urls)==len(set(urls))==9
 assert not any('/agents.html' in u or '/work-privacy.html' in u for u in urls)
 assert not any(u.endswith('/work.html') or 'owner-confirm' in u for u in urls)
-assert not any('register' in u or 'admin' in u or 'claim.html' in u for u in urls)
+assert not any('register' in u or 'admin' in u or 'claim.html' in u or 'business-listing' in u for u in urls)
 assert 'Sitemap: https://teyza.co.za/sitemap.xml' in (PUBLIC/'robots.txt').read_text(encoding='utf-8')
 for p in PUBLIC.rglob('*'):
  if p.is_file() and p in TRACKED_PUBLIC:
   relative=p.relative_to(PUBLIC)
   # Dedicated /pay is deployed from the scoped Hosting overlay only.
   # All existing root-mirrored marketing pages remain parity checked.
-  if relative in [Path('pay.html'),Path('claim.html'),Path('business-listing.html'),Path('a.html'),Path('i.html'),Path('js/listing-claim.mjs')] or relative.parts[0]=='pay':continue
+  if relative in [Path('pay.html'),Path('claim.html'),Path('business-listing.html'),Path('business-listing-pay.html'),Path('js/enhanced-listing-web.mjs'),Path('a.html'),Path('i.html'),Path('js/listing-claim.mjs')] or relative.parts[0]=='pay':continue
   if relative==Path('work.html'):
    # The public app-first Work overlay is deliberately map-enabled while the
    # root Work entry is independently managed. Do not force-copy either page:
