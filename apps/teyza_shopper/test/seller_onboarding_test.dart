@@ -40,12 +40,39 @@ class FakeSender implements PhoneCodeSender {
  @override Future<void> send(String phone,{int? resendToken,required void Function(String,int?) onSent,
   required void Function(Object) onError,required void Function(String,String) onAutomatic,void Function(Future<void> Function())? onInstant}) async {sends++;onSent('real-verification-session',7);}
 }
+class DeferredSender implements PhoneCodeSender {
+ late void Function(String,int?) sent;
+ int sends=0;
+ @override Future<void> send(String phone,{int? resendToken,required void Function(String,int?) onSent,
+  required void Function(Object) onError,required void Function(String,String) onAutomatic,void Function(Future<void> Function())? onInstant}) async {
+   sends++;sent=onSent;
+ }
+}
 class InstantSender implements PhoneCodeSender {
  late void Function(Future<void> Function()) completion;
  @override Future<void> send(String phone,{int? resendToken,required void Function(String,int?) onSent,
   required void Function(Object) onError,required void Function(String,String) onAutomatic,void Function(Future<void> Function())? onInstant}) async {completion=onInstant!;}
 }
 void main(){
+ test('Automatic Android proof does not wait for codeSent',(){
+  var native=0;final manual=<List<String>>[];
+  void route(String? code,String? id)=>routeAutomaticPhoneCredential(smsCode:code,verificationId:id,onAutomatic:(id,code)=>manual.add([id,code]),onNativeLink:()=>native++);
+  route('123456','verified-id');route('123456',null);route(null,null);route('123','verified-id');
+  expect(manual,[['verified-id','123456']]);expect(native,3);
+ });
+ testWidgets('No SMS callback times out; late genuine callback opens entry without another send',(tester) async{
+  final session=PhoneSession(),sender=DeferredSender();
+  await tester.pumpWidget(MaterialApp(home:SellerPhonePage(session:session,phone:'0712345678',sender:sender,pendingStore:PendingSmsStore(store:TestPhoneStore()))));
+  await tester.pumpAndSettle();
+  await fixtures.visibleTap(tester,find.text('Send me a verification SMS'));
+  await fixtures.visibleTap(tester,find.text('Send SMS code'));
+  expect(find.text('Requesting code…'),findsOneWidget);expect(find.byType(TextField),findsNothing);
+  await tester.pump(const Duration(seconds:91));await tester.pumpAndSettle();
+  expect(find.textContaining('SMS_CALLBACK_TIMEOUT'),findsOneWidget);expect(find.text('Send SMS code'),findsOneWidget);
+  sender.sent('late-real-id',7);await tester.pumpAndSettle();
+  expect(find.byType(TextField),findsOneWidget);expect(sender.sends,1);
+  await tester.pumpWidget(const SizedBox.shrink());session.dispose();
+ });
  const shop=SellerShop('Local Market','spaza','Durban','pending','not_listed',phone:'+27712345678');
  testWidgets('Submitting completed setup returns to the dashboard with an approval-pending message',(tester) async {
   final session=fixtures.Session(),api=OnboardApi(fixtures.Session())..complete=true;

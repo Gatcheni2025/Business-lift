@@ -74,23 +74,35 @@ abstract class PhoneCodeSender {
   Future<void> send(String phone,{int? resendToken,required void Function(String,int?) onSent,
     required void Function(Object) onError,required void Function(String,String) onAutomatic,void Function(Future<void> Function())? onInstant});
 }
+// Android may provide proof before codeSent, or without a codeSent callback.
+void routeAutomaticPhoneCredential({required String? smsCode,required String? verificationId,
+ required void Function(String,String) onAutomatic,required void Function() onNativeLink}){
+ if(smsCode!=null&&RegExp(r'^\d{6}$').hasMatch(smsCode)&&verificationId!=null&&verificationId.isNotEmpty){
+  onAutomatic(verificationId,smsCode);return;
+ }
+ onNativeLink();
+}
 class FirebasePhoneCodeSender implements PhoneCodeSender {
   final ShopperSession session;
   final TeyzaMobileApi? api;
   FirebasePhoneCodeSender(this.session,{this.api});
   @override Future<void> send(String phone,{int? resendToken,required void Function(String,int?) onSent,
     required void Function(Object) onError,required void Function(String,String) onAutomatic,void Function(Future<void> Function())? onInstant}) async {
-    await NativeFirebase.ensure();
-    String? sentId,retrievedCode;
-    void forward(){if(sentId!=null&&retrievedCode!=null)onAutomatic(sentId!,retrievedCode!);}
+    await NativeFirebase.ensure().timeout(const Duration(seconds:20));
+    String? sentId;
+    bool automaticDispatched=false;
     await FirebaseAuth.instance.verifyPhoneNumber(phoneNumber:phone,timeout:const Duration(seconds:60),forceResendingToken:resendToken,
-      codeSent:(id,token){sentId=id;onSent(id,token);forward();},verificationFailed:onError,
-      codeAutoRetrievalTimeout:(id){if(sentId==null){sentId=id;onSent(id,null);forward();}},
+      codeSent:(id,token){if(id.isNotEmpty){sentId=id;onSent(id,token);}},verificationFailed:onError,
+      codeAutoRetrievalTimeout:(id){if(sentId==null&&id.isNotEmpty){sentId=id;onSent(id,null);}},
       verificationCompleted:(credential){
-        final code=credential.smsCode;
-        if(code!=null){retrievedCode=code;forward();}
-        else if(onInstant!=null){onInstant(()=>linkInstant(phone,credential));}
-        else{onError(StateError('Please request an SMS code to finish mobile verification.'));}
+        if(automaticDispatched)return;
+        automaticDispatched=true;
+        final id=credential.verificationId;
+        routeAutomaticPhoneCredential(smsCode:credential.smsCode,verificationId:id!=null&&id.isNotEmpty?id:sentId,
+          onAutomatic:onAutomatic,onNativeLink:(){
+            if(onInstant!=null){onInstant(()=>linkInstant(phone,credential));}
+            else{onError(StateError('Please request an SMS code to finish mobile verification.'));}
+          });
       });
     // Manual SMS links through REST. Android instant proof links to the exact
     // same UID through a short-lived, server-authorized native session.
@@ -121,6 +133,7 @@ class SellerPhonePage extends StatefulWidget {
 }
 class _SellerPhoneState extends State<SellerPhonePage> with WidgetsBindingObserver {
   final code=TextEditingController();
+  final codeFieldKey=GlobalKey();
   late final String? uid;
   late final pending=widget.pendingStore??PendingSmsStore();
   String? verificationId,error;
@@ -128,6 +141,20 @@ class _SellerPhoneState extends State<SellerPhonePage> with WidgetsBindingObserv
   int seconds=0,generation=0;
   bool consent=false,sending=false,confirming=false,changed=false,restoring=true;
   Timer? cooldown,sendTimeout;
+  void revealCode(int request){
+    WidgetsBinding.instance.addPostFrameCallback((_){
+      if(!current(request)||verificationId==null)return;
+      final field=codeFieldKey.currentContext;
+      if(field!=null)Scrollable.ensureVisible(field,alignment:0.2,duration:const Duration(milliseconds:200));
+    });
+  }
+  String requestError(Object e){
+    if(e is FirebaseAuthException&&RegExp(r'^[a-z0-9-]{1,64}$').hasMatch(e.code)){
+      return '${phoneError(e)} (SMS: ${e.code})';
+    }
+    if(e is TimeoutException)return 'Phone verification did not respond. Check your connection and try again. (SMS_TIMEOUT)';
+    return phoneError(e);
+  }
   @override void initState(){super.initState();uid=widget.session.userId;widget.session.addListener(accountChanged);
     WidgetsBinding.instance.addObserver(this);
     if(uid==null){changed=true;restoring=false;error='Sign in again before verifying your mobile number.';}else{restorePending();}}
@@ -161,18 +188,22 @@ class _SellerPhoneState extends State<SellerPhonePage> with WidgetsBindingObserv
     final request=++generation;
     setState((){sending=true;error=null;verificationId=null;code.clear();});
     await clearPending();if(!current(request))return;
-    sendTimeout?.cancel();sendTimeout=Timer(const Duration(minutes:3),(){if(current(request)&&sending){
-      setState((){sending=false;error='The SMS request timed out. Return to Teyza after the security check or try again.';});
+    sendTimeout?.cancel();sendTimeout=Timer(const Duration(seconds:90),(){if(current(request)&&sending){
+      setState((){sending=false;error='No SMS verification response yet. Return to Teyza if a security check opened. You can try again. (SMS_CALLBACK_TIMEOUT)';});
     }});
     try{
       await (widget.sender??FirebasePhoneCodeSender(widget.session)).send(normalizeMobile(widget.phone),resendToken:resendToken,
-        onSent:(id,token){if(!current(request))return;sendTimeout?.cancel();
+        onSent:(id,token){if(!current(request)||id.isEmpty)return;sendTimeout?.cancel();
+          if(verificationId==id){resendToken=token??resendToken;return;}
           pending.save(uid!,normalizeMobile(widget.phone),id).catchError((Object _){});
-          setState((){sending=false;error=null;verificationId=id;resendToken=token;startCooldown();});},
-        onError:(e){if(!current(request))return;sendTimeout?.cancel();setState((){sending=false;error=phoneError(e);});},
-        onAutomatic:(id,value){if(!current(request)||confirming)return;sendTimeout?.cancel();setState((){sending=false;verificationId=id;code.text=value;});confirm();},
+          setState((){sending=false;if(!confirming)error=null;verificationId=id;resendToken=token;startCooldown();});
+          if(!confirming)revealCode(request);},
+        onError:(e){if(!current(request)||confirming||verificationId!=null)return;sendTimeout?.cancel();setState((){sending=false;error=requestError(e);});},
+        onAutomatic:(id,value){if(!current(request)||confirming||id.isEmpty)return;sendTimeout?.cancel();
+          pending.save(uid!,normalizeMobile(widget.phone),id).catchError((Object _){});
+          setState((){sending=false;verificationId=id;code.text=value;startCooldown();});confirm();},
         onInstant:(verify){if(!current(request)||confirming)return;sendTimeout?.cancel();instant(request,verify);});
-    }catch(e){if(current(request)){sendTimeout?.cancel();setState((){sending=false;error=phoneError(e);});}}
+    }catch(e){if(current(request)&&!confirming&&verificationId==null){sendTimeout?.cancel();setState((){sending=false;error=requestError(e);});}}
   }
   Future<void> instant(int request,Future<void> Function() verify) async {
     setState((){sending=false;confirming=true;error=null;});
@@ -203,11 +234,11 @@ class _SellerPhoneState extends State<SellerPhonePage> with WidgetsBindingObserv
         title:const Text('Send me a verification SMS'),subtitle:const Text('Google processes your number for authentication and spam prevention. Standard SMS rates may apply.')),
       FilledButton(onPressed:restoring||changed||!consent||sending||confirming||seconds>0?null:send,
         child:Text(restoring?'Checking your SMS session…':sending?'Requesting code…':seconds>0?'Resend in ${seconds}s':verificationId==null?'Send SMS code':'Resend SMS code')),
-      if(sending)const Padding(padding:EdgeInsets.only(top:12),child:Text('A security check may open briefly. Return to Teyza to enter your SMS code.')),
+      if(sending)const Padding(padding:EdgeInsets.only(top:12),child:Text('Waiting for Firebase to accept the SMS request. A security check may open in your browser. Return to Teyza to continue.')),
       if(confirming&&verificationId==null)const Padding(padding:EdgeInsets.all(16),child:Text('Confirming your mobile number…')),
       if(verificationId!=null)...[
         const SizedBox(height:16),const Text('Your code is ready to enter. Opening your messages or returning to this page keeps this verification request.'),
-        const SizedBox(height:24),TextField(controller:code,enabled:!confirming&&!changed,keyboardType:TextInputType.number,
+        const SizedBox(height:24),TextField(key:codeFieldKey,controller:code,enabled:!confirming&&!changed,keyboardType:TextInputType.number,
           autofillHints:const [AutofillHints.oneTimeCode],inputFormatters:[FilteringTextInputFormatter.digitsOnly,LengthLimitingTextInputFormatter(6)],
           decoration:const InputDecoration(labelText:'Six-digit code',border:OutlineInputBorder()),onSubmitted:(_)=>confirm()),
         const SizedBox(height:16),FilledButton(onPressed:changed||confirming?null:confirm,child:Text(confirming?'Verifying…':'Verify mobile number'))
