@@ -128,10 +128,26 @@ function priorInventoryEvidence(live,targets,apiJournal,pre){
  }
  throw Error('No original read-only inventory matches both saved fingerprints; no renewal worker created. Preserve the journal and reconcile the historical inventory.');
 }
+// Accept only the exact no-record result from the verified private revision.
+function closedRuntimeLog(entries,{project,service,revision,since}){
+ const start=Date.parse(since);
+ if(!Number.isFinite(start)||!Array.isArray(entries))return null;
+ for(const e of entries){
+  const r=e?.resource,l=r?.labels||{},timestamp=Date.parse(e?.timestamp);
+  const message=typeof e?.textPayload==='string'?e.textPayload:typeof e?.jsonPayload?.message==='string'?e.jsonPayload.message:'';
+  if(r?.type==='cloud_run_revision'&&l.project_id===project&&l.location==='us-central1'&&l.service_name===service&&l.revision_name===revision&&Number.isFinite(timestamp)&&timestamp>=start&&message.trim()==='TEYZA_ENHANCED_LISTING_SWEEP 0 0 0')return {timestamp:e.timestamp,insertId:typeof e.insertId==='string'?e.insertId:null};
+ }
+ return null;
+}
+function safeRuntimeIssue(e){
+ const p=e?.jsonPayload||{},message=[e?.textPayload,p.message,p.status,p.debugInfo,p.error].filter(v=>typeof v==='string').join(' ');
+ const patterns=[['METADATA_PROJECT_CHECK',/Worker project verification failed|metadata\.google\.internal/i],['LIVE_SECRET_CONFIGURATION',/Live worker payment configuration unavailable|secret.*(not found|permission denied|failed to access)/i],['FIRESTORE_PERMISSION',/PERMISSION_DENIED|Missing or insufficient permissions/i],['RUNTIME_DEPENDENCY',/MODULE_NOT_FOUND|Cannot find module|ERR_MODULE_NOT_FOUND/i],['RUNTIME_STARTUP',/failed to start|failed to listen|container failed/i],['AUTHENTICATION',/UNAUTHENTICATED|URL_ERROR-ERROR_AUTHENTICATION|unauthorized/i],['ACCESS_DENIED',/URL_ERROR-ERROR_PERMISSION|access denied|forbidden/i],['DEADLINE',/DEADLINE_EXCEEDED|timeout|timed out/i],['INVENTORY_LIMIT',/Pilot billing inventory exceeds reviewed scope/i]];
+ return {timestamp:e?.timestamp||null,severity:e?.severity||null,httpStatus:Number.isInteger(e?.httpRequest?.status)?e.httpRequest.status:null,category:patterns.find(([,r])=>r.test(message))?.[0]||'UNCLASSIFIED'};
+}
 async function main(){
  const [mode,expected,confirmation]=process.argv.slice(2);
- const resume=mode==='--resume-closed';
- must((resume||mode==='--deploy-closed')&&confirmation===(resume?'--confirm-renewal-and-portal-only':'--confirm-workers-and-portal-only')&&expected===CANDIDATE&&process.argv.length===5,'Use --deploy-closed <reviewed SHA> --confirm-workers-and-portal-only or --resume-closed <reviewed SHA> --confirm-renewal-and-portal-only.');
+ const portalOnly=mode==='--resume-portal-closed',resume=mode==='--resume-closed'||portalOnly;
+ must((resume||mode==='--deploy-closed')&&confirmation===(portalOnly?'--confirm-existing-scheduler-and-portal-only':resume?'--confirm-renewal-and-portal-only':'--confirm-workers-and-portal-only')&&expected===CANDIDATE&&process.argv.length===5,'Use the reviewed release or the exact matching checkpoint continuation mode.');
  for(const k of ['FIRESTORE_EMULATOR_HOST','FIRESTORE_HOST','FIREBASE_CONFIG'])must(!process.env[k],'Unexpected Firebase environment override.');
  must(!git('status','--porcelain','--untracked-files=no').toString().trim(),'Clean tracked source required.');
  const head=git('rev-parse','HEAD').toString().trim();
@@ -179,8 +195,10 @@ async function main(){
   const response=await fetch('https://teyza.co.za'+a.path,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(30000)});
   must(response.ok&&hash(Buffer.from(await response.arrayBuffer()))===a.expected,'Published asset differs: '+a.path);
  }
- must(!await maybe(fn,REGION+'/functions/'+NEW),'New listing worker already exists; review before retry.');
- must(!await maybe(scheduler,REGION+'/jobs/firebase-schedule-'+NEW+'-us-central1'),'Listing scheduler already exists; review before retry.');
+ if(!portalOnly){
+  must(!await maybe(fn,REGION+'/functions/'+NEW),'New listing worker already exists; review before retry.');
+  must(!await maybe(scheduler,REGION+'/jobs/firebase-schedule-'+NEW+'-us-central1'),'Listing scheduler already exists; review before retry.');
+ }
  const apiFolder=path.join(ROOT,'paid-listing-api-release-'+CANDIDATE.slice(0,12)),apiJournal=JSON.parse(fs.readFileSync(path.join(apiFolder,'deployment.json'),'utf8'));
  must(apiJournal.status==='PAID_LISTING_API_DEPLOYED_DISABLED_VERIFIED'&&apiJournal.project===PROJECT&&apiJournal.sourceCommit===CANDIDATE&&apiJournal.after?.revision==='teyzamobile-00071-yey'&&same(apiJournal.after.protected,pre.protectedBefore)&&apiJournal.checkoutPublished===false&&apiJournal.publicCampaignEnabled===false,'Verified live API deployment required.');
  const req=(client,method,p,body,queryParams)=>client.request({method,path:'/'+p,body,queryParams,timeout:60000,skipLog:{reqBody:true,resBody:true}}).then(x=>x.body);
@@ -196,7 +214,8 @@ async function main(){
  }
  function matches(x,t){return same(x.source,t.source)&&x.revision===t.revision&&compareFunctionConfig(x.f,t.config)!=='different'&&x.runtime===t.runtime&&x.iam===t.iam;}
  const allBefore=await inventory(),mobile=await snapshot('teyzaMobile');
- must(allBefore.length===49&&new Set(allBefore.map(x=>x[0])).size===49&&matches(mobile,apiJournal.after)&&mobile.updatedAt===apiJournal.after.updatedAt&&mobile.invokerIamDisabled===apiJournal.after.invokerIamDisabled&&await immutableHash(mobile.source)===apiJournal.candidateArchiveSha256,'Live API or function inventory changed.');
+ const sweepName=REGION+'/functions/'+NEW,originalInventory=allBefore.filter(row=>row[0]!==sweepName);
+ must(allBefore.length===(portalOnly?50:49)&&new Set(allBefore.map(x=>x[0])).size===allBefore.length&&originalInventory.length===49&&(!portalOnly||allBefore.some(row=>row[0]===sweepName&&row[2]==='ACTIVE'))&&matches(mobile,apiJournal.after)&&mobile.updatedAt===apiJournal.after.updatedAt&&mobile.invokerIamDisabled===apiJournal.after.invokerIamDisabled&&await immutableHash(mobile.source)===apiJournal.candidateArchiveSha256,'Live API or function inventory changed.');
  must(same(protectedBefore,pre.protectedBefore),'Closed production controls changed.');
  const targets=pre.targets.filter(t=>t.entry!=='teyzaMobile');must(targets.length===6,'Six worker targets required.');
  const folder=path.join(ROOT,'paid-listing-final-infrastructure-'+CANDIDATE.slice(0,12)),journal=path.join(folder,'deployment.json');
@@ -207,8 +226,8 @@ async function main(){
  if(resume){
   must(fs.existsSync(journal),'Existing verified final infrastructure journal required.');
   const originalJournal=fs.readFileSync(journal);record=JSON.parse(originalJournal.toString('utf8'));
-  must(record.status==='ALL_ARCHIVES_AND_PERMISSIONS_VERIFIED'&&record.project===PROJECT&&record.sourceCommit===CANDIDATE&&record.apiRevision===mobile.revision&&record.apiArchiveSha256===apiJournal.candidateArchiveSha256&&record.oldHosting===HOST&&same(record.controls,pre.protectedBefore)&&record.checkoutPublished===false&&record.paidCheckoutEnabled===false&&record.publicCampaignEnabled===false&&record.paymentsInitiated===0&&record.messagesSent===0&&!record.scheduler&&!record.portalCandidate&&!record.hostingOperation&&record.workers?.length===6&&record.operations?.length===6,'Journal is not the verified six-worker-only checkpoint; no retry authorized.');
-  const priorEvidence=priorInventoryEvidence(allBefore,targets.map(t=>t.entry),apiJournal,pre);
+  must(record.status==='ALL_ARCHIVES_AND_PERMISSIONS_VERIFIED'&&record.project===PROJECT&&record.sourceCommit===CANDIDATE&&record.apiRevision===mobile.revision&&record.apiArchiveSha256===apiJournal.candidateArchiveSha256&&record.oldHosting===HOST&&same(record.controls,pre.protectedBefore)&&record.checkoutPublished===false&&record.paidCheckoutEnabled===false&&record.publicCampaignEnabled===false&&record.paymentsInitiated===0&&record.messagesSent===0&&!record.portalCandidate&&!record.hostingOperation&&record.workers?.length===6&&record.operations?.length===(portalOnly?7:6)&&(!portalOnly?!record.scheduler:record.scheduler?.name===REGION+'/jobs/firebase-schedule-'+NEW+'-us-central1'&&record.scheduler?.status==='CLOSED_RUNTIME_CHECK_STARTED'&&record.operations.filter(o=>o.name===NEW&&o.status==='PRIVATE_WORKER_VERIFIED').length===1),'Journal is not the exact reviewed checkpoint; no retry authorized.');
+  const priorEvidence=priorInventoryEvidence(originalInventory,targets.map(t=>t.entry),apiJournal,pre);
   for(const t of targets){
    const x=await snapshot(t.entry),w=record.workers.find(w=>w.name===t.entry),step=record.operations.find(o=>o.name===t.entry);
    must(w&&step?.status==='SOURCE_VERIFIED'&&step.operation?.startsWith(REGION+'/operations/')&&w.rollbackArchive===t.rollbackArchive&&same(w.priorSource,t.source)&&w.priorRevision===t.revision&&w.candidateArchive===t.entry+'.zip'&&w.projectionTest==='passed'&&w.candidateHash===step.sha256&&x.revision===step.revision&&x.revision!==t.revision&&same(x.source,step.source)&&!same(x.source,t.source)&&compareFunctionConfig(x.f,t.config)!=='different'&&x.runtime===t.runtime&&x.iam===t.iam&&!x.invokerIamDisabled,'Verified worker checkpoint differs: '+t.entry);
@@ -220,7 +239,10 @@ async function main(){
   }
   must(same(allBefore,await inventory())&&same(protectedBefore,await protectedState()),'Production changed during recovery verification.');
   const backup=path.join(folder,'deployment-before-resume-'+Date.now()+'.json');fs.writeFileSync(backup,originalJournal,{flag:'wx',mode:0o600});
-  record.resumeEvidence={...priorEvidence,verifiedAt:new Date().toISOString(),journalBackup:path.basename(backup)};
+  if(portalOnly){
+   must(record.resumeEvidence?.file===priorEvidence.file&&record.resumeEvidence?.sha256===priorEvidence.sha256&&Number.isFinite(Date.parse(record.resumeEvidence?.verifiedAt)),'Original renewal recovery evidence differs.');
+   record.portalResumeEvidence={...priorEvidence,verifiedAt:new Date().toISOString(),journalBackup:path.basename(backup)};
+  }else record.resumeEvidence={...priorEvidence,verifiedAt:new Date().toISOString(),journalBackup:path.basename(backup)};
   console.log('ORIGINAL_INVENTORY_FINGERPRINTS_VERIFIED');
  }else{
   must(digest(allBefore.filter(x=>x[0]!==FN))===apiJournal.after.unrelatedFunctions,'Unrelated functions changed.');
@@ -292,35 +314,64 @@ async function main(){
   expectedInventory.set(name,[name,after.updatedAt,after.f.state]);await baseline();step.status='SOURCE_VERIFIED';step.revision=after.revision;step.source=after.source;step.sha256=candidate.hash;save();console.log('WORKER_VERIFIED '+t.entry);
  }
  await baseline();
- must(!await maybe(fn,REGION+'/functions/'+NEW)&&!await maybe(scheduler,REGION+'/jobs/firebase-schedule-'+NEW+'-us-central1'),'Worker/schedule exists unexpectedly.');
- console.log('RENEWAL_WORKER_SOURCE_UPLOAD_STARTED');
- const storage=await upload(workerBytes);console.log('RENEWAL_WORKER_SOURCE_UPLOADED');await baseline();const spec=safeNewWorkerSpec(mobile.f,repair,storage),step={name:NEW,status:'CREATE_STARTED'};record.operations.push(step);save();
- await poll(await req(fn,'POST',REGION+'/functions',spec,{functionId:NEW}),step);
+ let spec=proposed,step;
+ if(portalOnly){
+  step=record.operations.find(o=>o.name===NEW);
+  must(step?.operation?.startsWith(REGION+'/operations/')&&step.revision&&step.source,'Verified renewal worker checkpoint missing.');
+  const op=await get(fn,step.operation);must(op?.done===true&&!op.error,'Original renewal worker creation not verified.');
+ }else{
+  must(!await maybe(fn,REGION+'/functions/'+NEW)&&!await maybe(scheduler,REGION+'/jobs/firebase-schedule-'+NEW+'-us-central1'),'Worker/schedule exists unexpectedly.');
+  console.log('RENEWAL_WORKER_SOURCE_UPLOAD_STARTED');
+  const storage=await upload(workerBytes);console.log('RENEWAL_WORKER_SOURCE_UPLOADED');await baseline();spec=safeNewWorkerSpec(mobile.f,repair,storage);step={name:NEW,status:'CREATE_STARTED'};record.operations.push(step);save();
+  await poll(await req(fn,'POST',REGION+'/functions',spec,{functionId:NEW}),step);
+ }
  const sweep=await snapshot(NEW),s=sweep.f.serviceConfig,x=spec.serviceConfig;
  must(!sweep.f.eventTrigger&&sweep.f.labels?.['teyza-release']==='enhanced-listing-20261203'&&s.serviceAccountEmail===sa&&s.timeoutSeconds===540&&s.maxInstanceCount===1&&s.maxInstanceRequestConcurrency===1&&['256Mi','256MiB','256M','268435456'].includes(s.availableMemory)&&Number(s.availableCpu)===1&&s.ingressSettings===x.ingressSettings&&Object.entries(x.environmentVariables).every(([k,v])=>s.environmentVariables?.[k]===v),'New worker runtime differs.');
  must((s.secretEnvironmentVariables||[]).length===1&&s.secretEnvironmentVariables[0].key===secret.key&&s.secretEnvironmentVariables[0].secret===secret.secret&&s.secretEnvironmentVariables[0].version===secret.version&&[PROJECT,'983479810697'].includes(s.secretEnvironmentVariables[0].projectId||PROJECT),'New worker secret binding differs.');
- must(await immutableHash(sweep.source)===record.sweepArchiveSha256,'New worker source differs.');
+ must(await immutableHash(sweep.source)===record.sweepArchiveSha256&&(!portalOnly||same(sweep.source,step.source)&&sweep.revision===step.revision),'New worker source or checkpoint differs.');
  const policy=await get(run,s.service+':getIamPolicy',{'options.requestedPolicyVersion':3});must(!sweep.invokerIamDisabled&&!(policy.bindings||[]).some(b=>(b.members||[]).some(m=>['allUsers','allAuthenticatedUsers'].includes(m))),'Payment worker must remain private.');
  await checkAccess({principal:sa,permission:'run.routes.invoke',fullResourceName:'//run.googleapis.com/'+s.service});
  expectedInventory.set(spec.name,[spec.name,sweep.updatedAt,sweep.f.state]);await baseline();step.status='PRIVATE_WORKER_VERIFIED';step.revision=sweep.revision;step.source=sweep.source;save();
- const job=jobSpec(s.uri,sa);must(!await maybe(scheduler,job.name),'Scheduler exists unexpectedly.');
- record.scheduler={name:job.name,status:'CREATE_STARTED'};save();await req(scheduler,'POST',REGION+'/jobs',job);
- let actual=await get(scheduler,job.name);must(checkJob(actual,job),'New private scheduler configuration differs.');record.scheduler.status='SCHEDULER_VERIFIED';save();
- // One authenticated no-record invocation proves the scheduled runtime is
- // reachable. All enrollment controls and private collections remain closed.
- const previousAttempt=actual.lastAttemptTime||null;record.scheduler.status='CLOSED_RUNTIME_CHECK_STARTED';save();
- await baseline();const invokedAt=new Date().toISOString();await req(scheduler,'POST',job.name+':run',{});
- let accepted=false;
- const filter='resource.type="cloud_run_revision" AND resource.labels.service_name="'+NEW.toLowerCase()+'" AND resource.labels.revision_name="'+sweep.revision+'" AND timestamp>="'+invokedAt+'" AND (textPayload="TEYZA_ENHANCED_LISTING_SWEEP 0 0 0" OR jsonPayload.message="TEYZA_ENHANCED_LISTING_SWEEP 0 0 0")';
- for(let i=0;i<30;i++){
-  await new Promise(r=>setTimeout(r,4000));actual=await get(scheduler,job.name);
-  if(actual.lastAttemptTime&&actual.lastAttemptTime!==previousAttempt&&Number(actual.status?.code||0)===0){
-   const logs=await json('https://logging.googleapis.com/v2/entries:list','POST',{resourceNames:['projects/'+PROJECT],filter,pageSize:10,orderBy:'timestamp desc'});
-   if((logs.entries||[]).some(e=>e.textPayload==='TEYZA_ENHANCED_LISTING_SWEEP 0 0 0'||e.jsonPayload?.message==='TEYZA_ENHANCED_LISTING_SWEEP 0 0 0')){accepted=true;break;}
-  }
+ const job=jobSpec(s.uri,sa);
+ if(!portalOnly){
+  must(!await maybe(scheduler,job.name),'Scheduler exists unexpectedly.');
+  record.scheduler={name:job.name,status:'CREATE_STARTED'};save();await req(scheduler,'POST',REGION+'/jobs',job);
  }
- must(accepted&&checkJob(actual,job),'Closed worker execution log not confirmed; inspect scheduler and journal.');
- await baseline();record.scheduler.status='CLOSED_RUNTIME_VERIFIED';record.scheduler.lastAttemptTime=actual.lastAttemptTime;save();
+ let actual=await get(scheduler,job.name);must(checkJob(actual,job),'New private scheduler configuration differs.');
+ if(!portalOnly){record.scheduler.status='SCHEDULER_VERIFIED';save();}
+ const previousAttempt=actual.lastAttemptTime||null;
+ let invokedAt;
+ if(portalOnly){
+  invokedAt=record.resumeEvidence.verifiedAt; // before the verified revision was created
+  console.log('EXISTING_PRIVATE_WORKER_AND_SCHEDULER_VERIFIED; no new invocation requested');
+ }else{
+  record.scheduler.status='CLOSED_RUNTIME_CHECK_STARTED';save();
+  await baseline();invokedAt=new Date().toISOString();record.scheduler.invokedAt=invokedAt;save();await req(scheduler,'POST',job.name+':run',{});
+ }
+ const service=s.service.split('/').at(-1),revision=sweep.revision;
+ must(/^[a-z0-9-]+$/.test(service)&&/^[a-z0-9-]+$/.test(revision)&&Number.isFinite(Date.parse(invokedAt)),'Invalid live runtime log scope.');
+ const scope='resource.type="cloud_run_revision" AND resource.labels.project_id="'+PROJECT+'" AND resource.labels.location="us-central1" AND resource.labels.service_name="'+service+'" AND resource.labels.revision_name="'+revision+'" AND timestamp>="'+invokedAt+'"';
+ const logsUrl='https://logging.googleapis.com/v2/entries:list';
+ const readLogs=async filter=>json(logsUrl,'POST',{resourceNames:['projects/'+PROJECT],filter,pageSize:50,orderBy:'timestamp desc'});
+ const marker=scope+' AND (textPayload:"TEYZA_ENHANCED_LISTING_SWEEP" OR jsonPayload.message:"TEYZA_ENHANCED_LISTING_SWEEP")';
+ let accepted=null,observed=null;
+ for(let i=0;i<(portalOnly?12:30);i++){
+  if(i)await new Promise(r=>setTimeout(r,portalOnly?10000:4000));
+  actual=await get(scheduler,job.name);must(checkJob(actual,job),'Scheduler configuration changed during verification.');
+  const logs=await readLogs(marker);
+  observed=closedRuntimeLog(logs.entries||[],{project:PROJECT,service,revision,since:invokedAt});
+  const attempt=Date.parse(actual.lastAttemptTime||'');
+  if(observed&&Number.isFinite(attempt)&&attempt>=Date.parse(invokedAt)&&(portalOnly||actual.lastAttemptTime!==previousAttempt)&&Number(actual.status?.code||0)===0){accepted=observed;break;}
+ }
+ if(!accepted){
+  const errors=await readLogs(scope+' AND (severity>=ERROR OR httpRequest.status>=400)');
+  const requests=await readLogs(scope+' AND httpRequest.status>=100');
+  const schedulerErrors=await readLogs('resource.type="cloud_scheduler_job" AND resource.labels.job_id="'+job.name.split('/').at(-1)+'" AND resource.labels.location="us-central1" AND timestamp>="'+invokedAt+'" AND severity>=WARNING');
+  console.log(JSON.stringify({status:'CLOSED_RUNTIME_EVIDENCE_MISSING',service,revision,logSince:invokedAt,zeroChargeMarkerFound:!!observed,lastAttemptTime:actual.lastAttemptTime||null,schedulerStatusCode:actual.status?.code??null,workerErrors:(errors.entries||[]).slice(0,8).map(safeRuntimeIssue),requestStatuses:(requests.entries||[]).slice(0,8).map(e=>({timestamp:e.timestamp,httpStatus:e.httpRequest?.status??null})),schedulerErrors:(schedulerErrors.entries||[]).slice(0,8).map(safeRuntimeIssue)},null,2));
+  throw Error('Closed worker execution log not confirmed; no Hosting publication performed.');
+ }
+ await baseline();record.scheduler.status='CLOSED_RUNTIME_VERIFIED';record.scheduler.lastAttemptTime=actual.lastAttemptTime;record.scheduler.runtimeProof={...accepted,service,revision};save();
+ console.log('CLOSED_RUNTIME_ZERO_CHARGE_VERIFIED');
  // Publish two exact CI-validated portal files by cloning the live 177-file
  // manifest. No change to terms, admin, claim assets or Hosting configuration.
  record.status='PORTAL_HOSTING_CLONE_STARTED';save();
@@ -342,5 +393,5 @@ async function main(){
  record.status='PAID_LISTING_INFRASTRUCTURE_LIVE_DISABLED_VERIFIED';record.checkoutPublished=true;record.liveHosting=version;save();
  console.log(JSON.stringify({status:record.status,apiRevision:mobile.revision,workersUpdated:6,newWorker:NEW,schedulerVerified:true,closedRuntimeVerified:true,unchangedExistingFunctions:43,hosting:version,unchangedWebsiteFiles:177,newWebsiteFiles:2,rulesUnchanged:true,controlsUnchanged:true,checkoutPublished:true,paidCheckoutEnabled:false,publicCampaignEnabled:false,paymentsInitiated:0,messagesSent:0,journal},null,2));
 }
-module.exports={safeNewWorkerSpec,scheduledEntrypoint,jobSpec,checkJob,reconstructInventory};
+module.exports={safeNewWorkerSpec,scheduledEntrypoint,jobSpec,checkJob,reconstructInventory,closedRuntimeLog,safeRuntimeIssue};
 if(require.main===module)main().catch(e=>{console.error('Final infrastructure stopped: '+(errorInfo(e).http?'HTTP '+errorInfo(e).http:e.message)+'; inspect deployment journal before any retry.');process.exitCode=1;});
