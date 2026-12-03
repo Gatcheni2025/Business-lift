@@ -1873,8 +1873,9 @@ async function main(){
     await dlg.getByText('Latest confirmed shop',{exact:true}).waitFor();assert.equal(await dlg.getByLabel('Previously contacted business').inputValue(),id);
     assert.equal(await dlg.locator('input').count(),0);
     assert.equal(issued,0);
+    const refreshed=page.waitForResponse(response=>{try{return response.request().postDataJSON()?.data?.operation==='voucher_queue';}catch{return false;}});
     await dlg.getByRole('button',{name:'I received a positive reply requesting this exclusive voucher.',exact:true}).click();
-    await dlg.getByRole('button',{name:'Copy voucher message',exact:true}).waitFor();assert.equal(issued,1);
+    await dlg.getByRole('button',{name:'Copy voucher message',exact:true}).waitFor();assert.equal(issued,1);await refreshed;
     state='redeemed';await dlg.getByRole('button',{name:'Refresh voucher status',exact:true}).click();
     await dlg.getByText('Voucher redeemed — awaiting approval',{exact:true}).waitFor();
     assert.equal(await dlg.getByRole('button',{name:'Copy voucher message',exact:true}).count(),0);assert.equal(issued,1);assert.deepEqual(f.errors,[]);
