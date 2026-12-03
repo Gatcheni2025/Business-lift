@@ -52,7 +52,7 @@ async function load({db,tx,scope,id,secret}){
  const saved=contact(secret,record,scope.uid,id);
  const lock=await read(db,tx,I.ROOT+'/direct_'+record.identity);
  const inv=HASH.test(lock?.inviteId||'')?await read(db,tx,I.ROOT+'/'+lock.inviteId):null;
- if(lock&&(!inv||inv.identity!==record.identity||inv.source!=='direct_owner_invitation'||inv.consultantUid!==scope.uid))D.fail(409,'Existing voucher requires Admin review.');
+ if(lock&&(!inv||inv.identity!==record.identity||inv.province!==record.province||inv.source!=='direct_owner_invitation'||inv.consultantUid!==scope.uid||!['issued','claimed'].includes(inv.state)))D.fail(409,'Existing voucher requires Admin review.');
  return {record,saved,inv,inviteKey:lock?.inviteId||null,ref:db.doc(I.ROOT+'/'+id)};
 }
 function state(x,now){
