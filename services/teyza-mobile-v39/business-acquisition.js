@@ -455,7 +455,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
    if(!scoped?.reviewedProvinceOnly)D.fail(403,'An approved operational NBC is required.');
    const channel=choose(data.channel,['whatsapp','email'],'invitation channel'),recipient=channel==='whatsapp'?phone(data.recipient):email(data.recipient);
    if(!recipient)D.fail(422,'Enter the independently confirmed recipient.');
-   const operation=choose(data.operation??'prepare',['prepare','confirm'],'invitation action');
+   const operation=choose(data.operation??'prepare',['prepare_introduction','prepare','confirm'],'invitation action');
    return db.runTransaction(async tx=>{
     const current=await nbc.scope(auth,tx);
     if(!current?.reviewedProvinceOnly)D.fail(403,'An approved operational NBC is required.');
@@ -490,11 +490,20 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
     if(businessStatus.state==='onboarded')D.fail(409,'This business is already on board. Do not issue another invitation.');
     if(businessStatus.state==='review')D.fail(409,'Business registration or existing invitation needs Admin review. Do not issue another invitation.');
     const note=clean(data.consentNote,'owner permission and independent source evidence',300);
+    const context={db,tx,auth,scope:current,channel,recipient,sender,target,note,clock,getAuthUser};
+    if(operation==='prepare_introduction'){
+     if(data.code!==undefined||businessStatus.state==='prepared')D.fail(409,'An exclusive voucher is already prepared. Review that voucher instead.');
+     return {draft:await Invite.prepareIntroduction(context)};
+    }
     if(data.code!==undefined&&(typeof data.code!=='string'||!/^[A-Za-z0-9_-]{22}$/.test(data.code)))D.fail(422,'Invalid original reference.');
-    const result=await Invite.prepareDirect({db,tx,auth,scope:current,channel,recipient,sender,target,note,code:data.code,clock,getAuthUser});
+    const result=await Invite.prepareDirect({...context,ownerReply:{confirmed:data.ownerRequested===true,actualResponseAt:data.actualResponseAt,note:clean(data.replyNote,'positive owner reply evidence',300)},code:data.code});
     // No prospect/seller creation, no daily NBC cap and no external send.
     tx.set(result.ref,result.record);tx.set(result.lockRef,{inviteId:result.key});
-    if(result.newIssue)N.recordActivity(db,tx,{uid,id:result.record.prospectId,eventId:result.key,type:'listing_invite_issued',details:{listingReport:result.record.reporting},at:result.record.issuedAt});
+    if(result.newIssue){
+     N.recordActivity(db,tx,{uid,id:result.record.prospectId,eventId:result.key,type:'listing_invite_issued',details:{listingReport:result.record.reporting},at:result.record.issuedAt});
+     const reply=result.record.directChannels[channel].ownerReply;
+     N.recordActivity(db,tx,{uid,id:result.record.prospectId,eventId:result.key,type:channel==='whatsapp'?'manual_whatsapp_response':'response',details:{listingReport:result.record.reporting,actualResponseAt:reply.actualResponseAt},at:reply.actualResponseAt});
+    }
     return {draft:result.draft};
    });
   }
