@@ -91,7 +91,7 @@ async function prepareDirect({db,tx,auth,scope,channel,recipient,sender,target,n
  const record=existing?{...existing,directChannels:{...existing.directChannels,[channel]:consent}}:{state:'issued',source:'direct_owner_invitation',prospectId:'invite_'+businessIdentity,consultantUid:auth.uid,consultantName,identity:businessIdentity,province:target.province,issuedAt:at,expiresAt:at+TTL,listingOffer:terms,directChannels:{[channel]:consent}};
  return {ref,record,lockRef,key,newIssue:!existing,draft:{purpose:'listing_offer',channel,recipient,sender,code:issuedCode,expiresAt:record.expiresAt,artworkId:terms.artworkId,artworkSha256:terms.artworkSha256,subject:'Teyza — R1,188 complimentary business listing',text:offerCaption({terms,code:issuedCode,businessName:target.name,consultantName,shortLinks:true})}};
 }
-async function prepareClaim({db,tx,auth,data,account,location,clock,getAuthUser}){
+async function prepareClaim({db,tx,auth,data,account,location,clock,getAuthUser,verifiedSetup=null}){
  const supplied=data.nbcInviteCode;
  if(supplied===undefined||supplied==='')return null;
  const code=Credit.parseReference(supplied);
@@ -117,7 +117,14 @@ async function prepareClaim({db,tx,auth,data,account,location,clock,getAuthUser}
  const profile=await read(db,tx,Pilot.ROOT+'/'+inv.consultantUid);
  if(!await Pilot.staffEligible(db,consultant,profile,tx)||!profile.provinces.includes(province))bad();
  if(inv.listingOffer&&!validOffer(inv.listingOffer))bad();
- return {ref,key,consultantUid:inv.consultantUid,prospectId:inv.prospectId,...(inv.listingOffer?{credit:Credit.pending(auth.uid,key,at,{...account,address:location.address})}:{}),patch:{state:'claimed',sellerUid:auth.uid,claimedAt:at,ownerConfirmed:true,signupAt:at,signupWhatsAppOptIn:{granted:data.whatsappConsent===true,recordedAt:at,channel:'whatsapp',source:'seller_registration',consentVersion:'seller-approval-v1'},...(inv.listingOffer?{listingOfferClaim:{status:'pending_verification',claimedAt:at}}:{})}};
+ let signupAt=at,signupWhatsAppOptIn={granted:data.whatsappConsent===true,recordedAt:at,channel:'whatsapp',source:'seller_registration',consentVersion:'seller-approval-v1'};
+ if(verifiedSetup){
+  const stamp=account.createdAt instanceof Date?account.createdAt.getTime():typeof account.createdAt?.toMillis==='function'?account.createdAt.toMillis():account.createdAt;
+  if(account.uid!==auth.uid||account.approvalStatus!=='pending'||account.nbcRegistrationInviteId||account.businessListingCredit||!Number.isSafeInteger(stamp)||stamp<inv.issuedAt||stamp>at||!validOffer(inv.listingOffer))bad();
+  signupAt=stamp;const permission=verifiedSetup.signupWhatsAppOptIn;
+  signupWhatsAppOptIn=permission?.channel==='whatsapp'&&permission?.source==='seller_registration'&&permission?.consentVersion==='seller-approval-v1'&&typeof permission.granted==='boolean'&&permission.recordedAt===stamp?permission:null;
+ }
+ return {ref,key,consultantUid:inv.consultantUid,prospectId:inv.prospectId,...(inv.listingOffer?{credit:Credit.pending(auth.uid,key,at,{...account,address:location.address})}:{}),patch:{state:'claimed',sellerUid:auth.uid,claimedAt:at,ownerConfirmed:true,signupAt,signupWhatsAppOptIn,...(verifiedSetup?{claimStage:'verified_setup'}:{}),...(inv.listingOffer?{listingOfferClaim:{status:'pending_verification',claimedAt:at}}:{})}};
 }
 async function verifiedClaim({db,tx,account,location,uid}){
  const key=account?.nbcRegistrationInviteId;
@@ -125,7 +132,9 @@ async function verifiedClaim({db,tx,account,location,uid}){
  const inv=await read(db,tx,ROOT+'/'+key);
  if(inv?.state!=='claimed'||inv.ownerConfirmed!==true||inv.sellerUid!==uid||!valid(inv.prospectId)||!valid(inv.consultantUid)||!Number.isSafeInteger(inv.claimedAt)||!Number.isSafeInteger(inv.issuedAt)||!Number.isSafeInteger(inv.expiresAt)||inv.claimedAt<inv.issuedAt||inv.claimedAt>=inv.expiresAt||inv.identity!==identity(account.shopName,account.address,location.province))return null;
  const stamp=account.createdAt instanceof Date?account.createdAt.getTime():typeof account.createdAt?.toMillis==='function'?account.createdAt.toMillis():account.createdAt;
- if(!Number.isSafeInteger(stamp)||stamp<inv.issuedAt||Math.abs(stamp-inv.claimedAt)>60000)return null;
+ if(!Number.isSafeInteger(stamp)||stamp<inv.issuedAt)return null;
+ if(inv.claimStage==='verified_setup'){if(inv.signupAt!==stamp||stamp>inv.claimedAt)return null;}
+ else if(Math.abs(stamp-inv.claimedAt)>60000)return null;
  const promotion=validOffer(inv.listingOffer)&&inv.listingOfferClaim?.claimedAt===inv.claimedAt?inv.listingOfferClaim:null;
  const active=promotion?.status==='approved'&&Number.isSafeInteger(promotion.startsAt)&&promotion.startsAt>=inv.claimedAt&&promotion.endsAt===offerEnd(promotion.startsAt);
  return {prospectId:inv.prospectId,consultantUid:inv.consultantUid,confirmedAt:inv.claimedAt,signupAt:inv.signupAt??inv.claimedAt,signupWhatsAppOptIn:inv.signupWhatsAppOptIn??null,source:inv.source==='direct_owner_invitation'?'owner_contact_invitation':'owner_registration_code',...(promotion?{listingOffer:{campaign:inv.listingOffer.campaign,valueCents:inv.listingOffer.valueCents,months:12,status:active?'approved':'pending_verification',...(active?{startsAt:promotion.startsAt,endsAt:promotion.endsAt}:{})}}:{})};

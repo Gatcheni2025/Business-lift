@@ -62,7 +62,7 @@ function createSellerExperience({db,clock=Date.now,rate,getAuthUser=async()=>nul
      if(nbcInvite.patch.listingOfferClaim)Nbc.recordActivity(db,tx,{uid:nbcInvite.consultantUid,id:nbcInvite.prospectId,eventId:nbcInvite.key,type:'listing_claim_signup',details:{signupWhatsAppOptIn:nbcInvite.patch.signupWhatsAppOptIn.granted},at:nbcInvite.patch.signupAt});
     }
     tx.set(ref,{...values,address:location.address,...(nbcInvite?{nbcRegistrationInviteId:nbcInvite.key,...(nbcInvite.credit?{businessListingCredit:nbcInvite.credit}:{})}:{})});tx.set(doc('teyzaShopLocations/'+uid),location);
-    tx.set(doc('teyzaSellerOnboarding/'+uid),{requiredVersion:2,legalType,sellingStatus:'not_started',createdAt:clock()});return {registered:true,approvalStatus:'pending'};
+    tx.set(doc('teyzaSellerOnboarding/'+uid),{requiredVersion:2,legalType,sellingStatus:'not_started',createdAt:clock(),signupWhatsAppOptIn:{granted:data.whatsappConsent===true,recordedAt:values.createdAt.getTime(),channel:'whatsapp',source:'seller_registration',consentVersion:'seller-approval-v1'}});return {registered:true,approvalStatus:'pending'};
    });
   }
   if(action==='seller_plan_select')D.fail(410,

@@ -1,7 +1,7 @@
 'use strict';
 const crypto=require('node:crypto'),D=require('./domain'),catalogue=require('./catalogue');
 const {saveUpload}=require('./upload-storage');
-const P=require('./publication');
+const P=require('./publication'),Invite=require('./nbc-registration-invite'),Credit=require('./listing-credit');
 const actions=new Set(['seller_onboarding','seller_identity_submit','seller_onboarding_complete','seller_identity_read','seller_phone_session']);
 function phone(value){
  let n=String(value||'').replace(/[\s()-]/g,'');
@@ -92,7 +92,7 @@ function createOnboarding({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,g
    let verified=false;try{checkedPhone(user,account.phone);verified=true;}catch(_){}
    const progress=registrationProgress(uid,{account,setup:saved||{},identity:id,selfie,user,front,location,shop},clock);
    return {legalType:saved?.legalType||(account.companyName&&account.registrationNumber?'company':'individual'),
-    registrationProgress:progress,
+    registrationProgress:progress,businessListingCredit:Credit.state(uid,account,clock()),
     shopFront:require('./shop-front').valid(front,uid)?{photoId:front.photoId}:null,phone:account.phone||'',phoneVerified:verified,whatsappOptedIn:whatsapp?.ownerUid===uid&&whatsapp.optedIn===true&&whatsapp.phone===account.phone,identity:current(id,uid,clock)?{kind:id.kind,evidenceId:id.evidenceId}:null,
     selfie:current(selfie,uid,clock)?{status:selfie.status,submissionId:selfie.submissionId,reviewNote:selfie.reviewNote||'',complianceRequestedAt:selfie.complianceRequestedAt||null}:null,
     sellingStatus:saved?.sellingStatus||'not_started',moderationBlocked:saved?.moderationBlocked===true,
@@ -140,6 +140,7 @@ function createOnboarding({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,g
     const front=f.exists?f.data():null,location=pin.exists?pin.data():null;
     const progress=registrationProgress(uid,{account:owner,setup,identity:id,selfie,user,front,location,shop},clock);
     if(progress.submitted){
+     if(data.nbcInviteCode&&crypto.createHash('sha256').update(Credit.parseReference(data.nbcInviteCode)||'').digest('hex')!==owner.nbcRegistrationInviteId)D.fail(409,'This application is already submitted. Contact Teyza support about a voucher.');
      const publication=P.state(uid,owner,setup,selfie,shop,b.exists?b.data():null,clock());
      return {alreadySubmitted:true,sellingStatus:publication.live?'active':'pending_approval',
       publicationStatus:publication.status,verificationStatus:publication.approved?'approved':'pending_review',
@@ -150,18 +151,31 @@ function createOnboarding({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,g
     if(drafts.docs.length>200)D.fail(409,'Remove unused drafts so your shop has no more than 200 products.');
     if(!require('./shop-front').valid(front,uid))D.fail(409,'Add your shop-front photo before submitting your registration.');
     if(!P.locationFor(uid,owner,location,null,clock()))D.fail(409,'Save a current shop location matching your registered address before submitting.');
+    let invite=null;
+    if(data.nbcInviteCode!==undefined&&data.nbcInviteCode!==''){
+     if(owner.nbcRegistrationInviteId||owner.businessListingCredit)D.fail(409,'This business already has an invitation claim.');
+     // Only verified setup can claim at this stage. Never accept caller supplied
+     // dates, ownership, phone-verification or signup consent.
+     invite=await Invite.prepareClaim({db,tx,auth,data,account:owner,location,clock,getAuthUser,verifiedSetup:setup});
+     if(!invite?.credit)D.fail(422,'This reference is not an eligible listing voucher.');
+    }
+    const registeredOwner=invite?{...owner,nbcRegistrationInviteId:invite.key,businessListingCredit:invite.credit}:owner;
     const nextSetup={...setup,requiredVersion:2,legalType:id.legalType,sellingStatus:'pending_approval',
       identityEvidenceId:id.evidenceId,selfieSubmissionId:selfie.submissionId,verifiedPhone,
       phoneVerifiedAt:clock(),completedAt:clock(),updatedAt:clock()};
-    const next=P.project(uid,{account:owner,setup:nextSetup,verification:selfie,shop,settings,
+    const next=P.project(uid,{account:registeredOwner,setup:nextSetup,verification:selfie,shop,settings,
       front,location,billing:b.exists?b.data():null,
       drafts:drafts.docs.map(r=>({id:r.id,data:r.data()})),photos:photos.docs.map(r=>({id:r.id,data:r.data()})),now:clock()});
     nextSetup.sellingStatus=next.status==='active'?'active':'pending_approval';
     tx.set(refs[4],{...next,updatedAt:clock()});
-    tx.update(refs[0],{listingStatus:next.status==='active'?'active':'not_listed',updatedAt:new Date(clock())});
+    if(invite){
+     tx.update(invite.ref,invite.patch);
+     require('./nbc-management').recordActivity(db,tx,{uid:invite.consultantUid,id:invite.prospectId,eventId:invite.key,type:'listing_claim_signup',details:{signupWhatsAppOptIn:invite.patch.signupWhatsAppOptIn?.granted===true},at:invite.patch.signupAt});
+    }
+    tx.update(refs[0],{listingStatus:next.status==='active'?'active':'not_listed',...(invite?{nbcRegistrationInviteId:invite.key,businessListingCredit:invite.credit}:{}),updatedAt:new Date(clock())});
     tx.set(refs[3],nextSetup);
     return {sellingStatus:nextSetup.sellingStatus,publicationStatus:next.status,verificationStatus:next.verificationStatus,
-     registrationProgress:registrationProgress(uid,{account:owner,setup:nextSetup,identity:id,selfie,user,front,location,shop:next},clock)};
+     businessListingCredit:Credit.state(uid,registeredOwner,clock()),registrationProgress:registrationProgress(uid,{account:registeredOwner,setup:nextSetup,identity:id,selfie,user,front,location,shop:next},clock)};
    });
   }
   D.fail(404,'This registration service is not available.');

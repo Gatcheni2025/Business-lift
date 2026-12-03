@@ -93,3 +93,18 @@ test('Direct owner invitation is independent of a saved prospect, is sender-boun
  await assert.rejects(I.prepareClaim({...claimArgs,auth:{uid:seller},account:{...claimArgs.account,phone:'+27820000003'}}),e=>e.status===422);
  f.rows.set(a.ref.path,{...b.record,...claim.patch});await assert.rejects(I.prepareClaim(claimArgs),e=>e.status===422);
 });
+
+test('Verified setup claim preserves original signup time and consent, with separate actual claim timestamp',async()=>{
+ const f=fixture(),policy={...I.OFFER,enabled:true,catalogPublished:true,termsPublished:true,artworkApproved:true,paidListingAvailable:true,claimLinkPublished:true,claimClientAccepted:true,termsVersion:'listing-v1',...I.MASTER_ARTWORK};
+ f.rows.set(I.CONTROL,{enabled:true,listingOffer:policy});const issued=await f.issue(true);f.save(issued);
+ const later=now+2*3600000,owner={...f.account,uid:seller,approvalStatus:'pending'};
+ const verifiedSetup={signupWhatsAppOptIn:{granted:false,recordedAt:now,channel:'whatsapp',source:'seller_registration',consentVersion:'seller-approval-v1'}};
+ const args={db:f.db,tx:f.tx,auth:{uid:seller},data:{nbcInviteCode:issued.code,nbcReferralConfirmed:true,whatsappConsent:true},account:owner,location:f.location,clock:()=>later,getAuthUser:async id=>id===uid?{uid,emailVerified:true,customClaims:{teyzaNbcOnboarding:true}}:null,verifiedSetup};
+ await assert.rejects(I.prepareClaim({...args,account:{...owner,approvalStatus:'approved'}}),e=>e.status===422);
+ const c=await I.prepareClaim(args);assert.equal(c.patch.signupAt,now);assert.equal(c.patch.claimedAt,later);assert.equal(c.patch.signupWhatsAppOptIn.granted,false);
+ f.rows.set(c.ref.path,{...issued.record,...c.patch});
+ const account={...owner,nbcRegistrationInviteId:c.key,businessListingCredit:c.credit};
+ const result=await I.verifiedClaim({db:f.db,tx:f.tx,account,location:f.location,uid:seller});
+ assert.equal(result.signupAt,now);assert.equal(result.confirmedAt,later);assert.equal(result.listingOffer.status,'pending_verification');
+ assert.equal(await I.verifiedClaim({db:f.db,tx:f.tx,account:{...account,createdAt:new Date(now+1)},location:f.location,uid:seller}),null);
+});

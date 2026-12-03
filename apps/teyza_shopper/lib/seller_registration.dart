@@ -1,7 +1,5 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'listing_claim_reference.dart';
 import 'shopper_auth.dart';
 import 'teyza_mobile_api.dart';
 import 'seller_tools.dart';
@@ -24,8 +22,6 @@ class SellerRegistrationPage extends StatefulWidget {
 class _RegistrationState extends State<SellerRegistrationPage> with WidgetsBindingObserver {
   final form=GlobalKey<FormState>();
   final name=TextEditingController(),phone=TextEditingController(),unit=TextEditingController(),company=TextEditingController(),number=TextEditingController();
-  final invitationCode=TextEditingController();
-  bool referralConfirmed=false;
   final scroll=ScrollController();
   late final draftStore=widget.draftStore??SellerRegistrationDraftStore();
   Timer? draftTimer;
@@ -118,7 +114,6 @@ class _RegistrationState extends State<SellerRegistrationPage> with WidgetsBindi
       await draftStore.clear(owner);
       if(!mounted||owner!=widget.session.userId)return;
       for(final controller in [name,phone,unit,company,number]){controller.clear();}
-      invitationCode.clear();referralConfirmed=false;
       setState((){selectedAddress=null;claim=null;draftAddress='';listedOnGoogle=null;
         ownerAuthority=false;ownershipEvidence=false;contactEvidence=false;consent=false;whatsappConsent=false;
         registrationStep=0;draftSaved=false;draftFailed=false;draftNotice=null;error=null;});
@@ -172,7 +167,7 @@ class _RegistrationState extends State<SellerRegistrationPage> with WidgetsBindi
       draftStore.save(uid!,currentDraft).catchError((Object _){});
     }
     for(final c in [name,phone,unit,company,number]){c.removeListener(scheduleDraftSave);c.dispose();}
-    invitationCode.dispose();scroll.dispose();super.dispose();}
+    scroll.dispose();super.dispose();}
   String? phoneError(String? value){
     try{normalizeMobile(value??'');return null;}
     catch(_){return 'Enter a valid mobile number, e.g. 071 234 5678 or +27 71 234 5678.';}
@@ -206,7 +201,6 @@ class _RegistrationState extends State<SellerRegistrationPage> with WidgetsBindi
       setState(()=>error='Select the matching Google business and answer all three ownership-verification questions.');return;
     }
     if(!consent){setState(()=>error='Confirm that these shop details are yours.');return;}
-    if(invitationCode.text.trim().isNotEmpty&&(parseListingClaimReference(invitationCode.text)==null||!referralConfirmed)){setState(()=>error='Check your optional Teyza claim reference and confirm who invited you, or clear it to register normally.');return;}
     setState((){busy=true;error=null;});
     try{
       final data={'category':category,'businessType':businessType,
@@ -215,7 +209,6 @@ class _RegistrationState extends State<SellerRegistrationPage> with WidgetsBindi
         'companyName':legalType=='company'?company.text.trim():'',
         'registrationNumber':legalType=='company'?number.text.trim():'','consent':true,'locationConsent':true,
         'whatsappConsent':whatsappConsent,
-        if(invitationCode.text.trim().isNotEmpty)...{'nbcInviteCode':parseListingClaimReference(invitationCode.text)!,'nbcReferralConfirmed':referralConfirmed},
         if(listedOnGoogle==true&&claim!=null)...{
           'googleClaimSelection':claim!.receipt,
           'googleClaimAnswers':{'authorized':ownerAuthority,'canProvideEvidence':ownershipEvidence,
@@ -389,15 +382,7 @@ class _RegistrationState extends State<SellerRegistrationPage> with WidgetsBindi
               style:TextStyle(fontSize:12)),
           ]))),
         const SizedBox(height:12),
-        TextFormField(controller:invitationCode,enabled:!busy,maxLength:100,autocorrect:false,enableSuggestions:false,
-          textCapitalization:TextCapitalization.none,
-          decoration:const InputDecoration(labelText:'Claim reference or invitation link (optional)',helperText:'Paste the reference or the official Teyza claim link.'),
-          onChanged:(_)=>setState(()=>referralConfirmed=false)),
-        TextButton.icon(onPressed:busy?null:() async {final data=await Clipboard.getData(Clipboard.kTextPlain);if(!mounted||uid!=widget.session.userId)return;final code=parseListingClaimReference(data?.text??'');if(code==null){setState(()=>error='Copy a valid Teyza invitation link or claim reference first.');return;}setState((){invitationCode.text=code;referralConfirmed=false;error=null;});},icon:const Icon(Icons.content_paste),label:const Text('Paste invitation link or code')),
-        if(invitationCode.text.trim().isNotEmpty)
-          CheckboxListTile(contentPadding:EdgeInsets.zero,value:referralConfirmed,onChanged:busy?null:(v)=>setState(()=>referralConfirmed=v==true),
-            title:const Text('I confirm this Teyza consultant invited me to register.'),
-            subtitle:const Text('Your eligible R1,188 listing offer activates for 12 months after approval. Your reference links the invitation to your consultant. It does not enable selling, advertising or marketing consent.')),
+        const Text('You can enter an optional Teyza listing voucher after completing the verification steps.'),
         CheckboxListTile(contentPadding:EdgeInsets.zero,value:consent,onChanged:busy?null:(v)=>setState(()=>consent=v==true),
           title:Text(claim==null?'I confirm that these are my shop’s details and shoppers may see this business address and map location.':
             'I am authorised to represent this business, and shoppers may see its address and map location.')),
