@@ -74,10 +74,11 @@ function createSellerExperience({db,clock=Date.now,rate,getAuthUser=async()=>nul
     const accountRef=doc('teyzaSellerAccounts/'+uid),shopRef=doc('teyzaPublicShops/'+uid);
     const [a,s]=await Promise.all([tx.get(accountRef),tx.get(shopRef)]);
     const account=a.exists?a.data():null,shop=s.exists?s.data():null,now=clock();
-    if(!Credit.state(uid,account,now)?.active)D.fail(403,'An active enhanced listing entitlement is required.');
+    const credit=Credit.state(uid,account,now),paid=require('./enhanced-listing-paystack').paidState(uid,account,now),enhanced=credit?.active?credit:paid;
+    if(!enhanced?.active)D.fail(403,'An active enhanced listing entitlement is required.');
     tx.update(accountRef,{businessListingIntroduction:introduction,updatedAt:new Date(now)});
     if(shop?.sellerUid===uid&&shop.status==='active'&&shop.approvalStatus==='approved')
-     tx.update(shopRef,{businessListingIntroduction:introduction,enhancedListingUntil:account.businessListingCredit.endsAt,updatedAt:now});
+     tx.update(shopRef,{businessListingIntroduction:introduction,enhancedListingUntil:enhanced.endsAt,updatedAt:now});
     return {saved:true,introduction};
    });
   }
