@@ -1558,3 +1558,15 @@ test('Complimentary listing introduction is owner-only, requires the active gran
  const stored=db.records.get('teyzaSellerAccounts/seller1');db.records.set('teyzaSellerAccounts/seller1',{...stored,address:'Different business'});
  await rejects(service.execute(owner,'seller_listing_intro_save',{introduction:'Moved credit'}),403);
 });
+
+test('Owner account routing distinguishes confirmed absence from forbidden records and ignores supplied target UID',async()=>{
+ const {service,db}=fixture({'teyzaSellerAccounts/invalid':{...seller,uid:'someoneElse'},'teyzaSellerAccounts/closed':{...seller,uid:'closed'},'teyzaAccountDeletionRequests/closed':{status:'pending'}});
+ const size=db.records.size;
+ assert.deepEqual(await service.execute(buyer,'seller_account_read',{uid:'seller1'}),{account:null});
+ const account=(await service.execute(owner,'seller_account_read')).account;
+ assert.equal(account.uid,'seller1');assert.equal(account.shopName,'Corner Shop');assert.equal(account.listingPlan,undefined);
+ await rejects(service.execute({uid:'invalid'},'seller_account_read'),403);
+ await rejects(service.execute({uid:'closed'},'seller_account_read'),403);
+ await rejects(service.execute({uid:'nbc',teyzaNbcOnboarding:true},'seller_account_read'),403);
+ assert.equal(db.records.size,size);
+});

@@ -704,38 +704,46 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
   }
 
   Future<void> resolveSellerWorkspace(String uid) async {
+    var stage='ACCOUNT_TOKEN';
     setState(() {
       _accountResolving = true;
       _accountResolutionError = null;
     });
     try {
       final token =
-          await session.freshIdToken().timeout(const Duration(seconds: 15));
+          await session.freshIdToken().timeout(const Duration(seconds: 35));
       if (!mounted || session.userId != uid || session.idToken == null) return;
       final api = widget.sellerMobileApi ?? TeyzaMobileApi(session);
       final checkService =
           widget.enableBackgroundServices || widget.sellerMobileApi != null;
       // All records are read for the authenticated UID. A matching email never
       // transfers a shop, approval or paid membership from another identity.
-      final results = await Future.wait<Object?>([
-        (widget.sellerApiFactory?.call(uid, token) ??
-                SellerFirestore(uid: uid, token: token))
-            .shop(),
-        if (checkService) api.call('shopper_profile_read'),
-        if (checkService && (session.contactVerified))
-          api
-              .call('agent_profile')
-              .catchError((Object _) => <String, dynamic>{}),
-      ]).timeout(const Duration(seconds: 15));
+      stage='ACCOUNT_SELLER';
+      final store=widget.sellerApiFactory?.call(uid,token)??SellerFirestore(uid:uid,token:token);
+      final account=await readSellerAccount(store,api,allowServerFallback:widget.sellerApiFactory==null);
+      if(!mounted||session.userId!=uid||session.idToken==null||session.anonymousShopper)return;
+      final ownerRequested=_accountFlowRequested&&
+        (session.requestedSellerCategory!=null||_pendingClaimPlaceId!=null);
+      // A user explicitly registering a business has already chosen their
+      // workspace. Unrelated shopper/agent requests must not block that path.
+      if(ownerRequested&&_pendingShopperAction==null){
+        setState((){
+          _sellerAccount=account?.hasRegisteredCategory==true?account:null;
+          _accountResolving=false;_needsRegistration=false;_rolePicker=false;
+        });
+        _chooseRole('seller');
+        return;
+      }
+      stage='ACCOUNT_SHOPPER';
+      final profileResult=checkService?await api.call('shopper_profile_read').timeout(const Duration(seconds:40)):null;
+      final agent=checkService&&session.contactVerified
+        ?await api.call('agent_profile').timeout(const Duration(seconds:12)).catchError((Object _)=><String,dynamic>{})
+        :<String,dynamic>{};
       if (!mounted ||
           session.userId != uid ||
           session.idToken == null ||
           session.anonymousShopper) return;
-      final account = results[0] as SellerShop?;
-      final profile = checkService ? (results[1] as Map)['profile'] : null;
-      final agent = results.length > 2
-          ? results[2] as Map<String, dynamic>
-          : <String, dynamic>{};
+      final profile=profileResult?['profile'];
       setState(() {
         _sellerAccount =
             account?.hasRegisteredCategory == true ? account : null;
@@ -779,7 +787,11 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
         setState(() {
           _accountResolving = false;
           _accountResolutionError =
-              'We could not load your accounts. Please check your connection and try again.';
+              stage=='ACCOUNT_TOKEN'
+                ? 'Your sign-in session could not be refreshed. Please retry or sign out and sign in again. (ACCOUNT_TOKEN)'
+                : stage=='ACCOUNT_SELLER'
+                  ? 'Your business account could not be checked. Retry before starting a new registration. (ACCOUNT_SELLER)'
+                  : 'Your shopper profile could not be checked. Retry, continue browsing, or choose Business owner if you are registering a business. (ACCOUNT_SHOPPER)';
         });
       }
     }
@@ -2653,6 +2665,10 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                               onPressed: () =>
                                   resolveSellerWorkspace(session.userId!),
                               child: const Text('Try again')),
+                          if(_accountResolutionError!.contains('ACCOUNT_SHOPPER'))
+                            TextButton(onPressed:()=>setState((){
+                              _accountResolutionError=null;_needsRegistration=true;
+                            }),child:const Text('Register a business')),
                           TextButton(
                               onPressed: () => navigateToTab(0),
                               child: const Text('Continue browsing')),

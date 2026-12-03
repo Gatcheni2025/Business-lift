@@ -113,6 +113,7 @@ void main(){
     await t.tap(find.byKey(const ValueKey('nav-account')));await t.pumpAndSettle();
     expect(find.text('Try again'),findsOneWidget);
     expect(find.text('Finish registration'),findsNothing);
+    expect(find.textContaining('ACCOUNT_SHOPPER'),findsOneWidget);
     api.fail=false;
     await t.tap(find.text('Try again'));await t.pumpAndSettle();
     expect(find.text('Try again'),findsNothing);expect(session.userId,'existingUid');

@@ -282,6 +282,15 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
     const deletionRecord=await read('teyzaAccountDeletionRequests/'+uid);
     if(deletionRecord&&deletionRecord.status!=='completed'&&auth.teyzaAdmin!==true)
       D.fail(403,'Your account deletion is being processed. Save your deletion reference and contact Teyza support if you need assistance.');
+    // Authenticated owner lookup is read-only. Explicit absence is distinct
+    // from a transport failure and cannot silently open a new seller record.
+    if(action==='seller_account_read'){
+      const account=await read('teyzaSellerAccounts/'+uid);
+      if(!account)return {account:null};
+      if(account.uid!==uid)D.fail(403,'This seller account cannot be opened.');
+      const fields=['shopName','category','businessType','address','approvalStatus','listingStatus','phone','companyName','registrationNumber'];
+      return {account:{uid,...Object.fromEntries(fields.map(k=>[k,typeof account[k]==='string'?account[k]:'']))}};
+    }
     if(action==='shopper_profile_read'){
       const profile=await read('teyzaShopperProfiles/'+uid);
       return {profile:profile?.ownerUid===uid?profile:null};

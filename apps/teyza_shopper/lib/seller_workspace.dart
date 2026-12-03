@@ -491,7 +491,7 @@ class _SellerWorkspaceState extends State<SellerWorkspacePage>
       if (uid != requestedUid) return;
       final nextApi = widget.apiFactory?.call(uid, token) ??
           SellerFirestore(uid: uid, token: token);
-      final nextShop = await nextApi.shop();
+      final nextShop = await readSellerAccount(nextApi,mobile,allowServerFallback:widget.apiFactory==null);
       var nextDrafts = <SellerDraft>[];
       String? nextDraftError, nextReference;
       if (nextShop?.hasRegisteredCategory == true) {
@@ -519,10 +519,11 @@ class _SellerWorkspaceState extends State<SellerWorkspacePage>
         refreshActivity();
         startActivity();
 
-        if (!openedClaim && widget.initialClaimPlaceId != null) {
+        if (!openedClaim && (widget.initialClaimPlaceId != null||
+            (nextShop==null&&widget.session.requestedSellerCategory!=null))) {
           openedClaim = true;
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted) return;
+            if (!mounted||widget.session.userId!=uid) return;
             if (nextShop == null)
               registerShop();
             else
