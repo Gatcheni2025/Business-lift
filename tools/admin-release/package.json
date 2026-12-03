@@ -6,7 +6,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "node --test hosting.test.cjs reviewer.test.cjs ../../web/teyza-admin/model.test.mjs ../../web/teyza-admin/operations.test.mjs ../../web/teyza-admin/map.test.mjs support-inbox.test.cjs nbc-registration-preflight.test.cjs nbc-registration-provenance.test.cjs nbc-production-readiness.test.cjs nbc-team-production-provenance.test.cjs owner-coordinated-preflight.test.cjs",
+    "test": "node --test hosting.test.cjs reviewer.test.cjs ../../web/teyza-admin/model.test.mjs ../../web/teyza-admin/operations.test.mjs ../../web/teyza-admin/map.test.mjs support-inbox.test.cjs nbc-registration-preflight.test.cjs nbc-registration-provenance.test.cjs nbc-production-readiness.test.cjs nbc-team-production-provenance.test.cjs owner-coordinated-preflight.test.cjs owner-coordinated-deploy.test.cjs",
     "test:browser": "node browser.test.cjs"
   },
   "dependencies": {
