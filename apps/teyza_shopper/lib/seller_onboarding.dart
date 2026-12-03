@@ -126,7 +126,7 @@ class _OnboardingState extends State<SellerOnboardingPage> {
     if(mounted&&!changed)load();
   }
   Future<void> phone() async {
-    await Navigator.push(context,MaterialPageRoute(builder:(_)=>SellerPhonePage(session:widget.session,phone:progress['phone']?.toString()??widget.shop.phone)));
+    await Navigator.push(context,MaterialPageRoute(builder:(_)=>SellerPhonePage(session:widget.session,phone:progress['phone']?.toString()??widget.shop.phone,sender:FirebasePhoneCodeSender(widget.session,api:api))));
     if(mounted&&!changed)load();
   }
   Future<void> setWhatsApp(bool enabled) async {

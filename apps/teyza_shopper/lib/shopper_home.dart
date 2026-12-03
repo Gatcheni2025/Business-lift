@@ -12,6 +12,7 @@ import 'shopper_auth.dart';
 import 'shopper_delivery_profile.dart';
 import 'shopper_account.dart';
 import 'seller_workspace.dart';
+import 'personal_owner_application.dart';
 import 'agent_workspace.dart';
 import 'teyza_mode_chooser.dart';
 import 'registration_options.dart';
@@ -481,6 +482,8 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
       _hasShopperAccount = false,
       _needsRegistration = false;
   String? _accountResolutionError;
+  String? _detectedStaffRole;
+  bool _accountDirectoryKnown=false,_canApplySeller=false,_staffApplicationOnly=false,_personalApplicationMode=false,_businessTypeOnly=false,_canUseShopper=false,_sellerRecordNeedsReview=false;
   SellerShop? _sellerAccount;
   SellerPush? sellerPush;
   StreamSubscription<void>? shopperMessageAlerts;
@@ -606,6 +609,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
       _agentMode = false;
       _rolePicker = false;
       _sellerAccount = null;
+      _detectedStaffRole=null;_accountDirectoryKnown=false;_canApplySeller=false;_staffApplicationOnly=false;_personalApplicationMode=false;_businessTypeOnly=false;_canUseShopper=false;_sellerRecordNeedsReview=false;
       _hasShopperAccount = false;
       _needsRegistration = false;
       _accountResolutionError = null;
@@ -688,7 +692,11 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
     if (!mounted || session.userId == null || session.idToken == null) return;
     _accountFlowRequested = true;
     if (value == 'agent' && !_agentApproved) return;
+    if(value=='seller'&&_staffApplicationOnly){
+      setState((){_personalApplicationMode=true;_rolePicker=false;_needsRegistration=false;_agentMode=false;});return;
+    }
     setState(() {
+      _personalApplicationMode=false;_needsRegistration=false;
       _rolePicker = false;
       _agentMode = value == 'agent';
     });
@@ -703,6 +711,25 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
     }
   }
 
+  void _openAccountSelector(){
+    if(!mounted||session.userId==null)return;
+    setState((){_accountFlowRequested=true;_personalApplicationMode=false;_agentMode=false;_needsRegistration=false;_businessTypeOnly=false;_rolePicker=true;});
+    if(session.sellerWorkspace)session.useShopperWorkspace();
+    unawaited(resolveSellerWorkspace(session.userId!));
+  }
+  void _applySeller(){
+    if(!_accountDirectoryKnown||!_canApplySeller||_sellerAccount!=null)return;
+    if(_staffApplicationOnly||session.requestedSellerCategory!=null){_chooseRole('seller');return;}
+    setState((){_rolePicker=false;_needsRegistration=true;_businessTypeOnly=true;});
+  }
+  void _openStaffAccount(){
+    showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text(_staffTitle??'Staff account'),
+      content:const Text('This account has a separate staff workspace. Use your authorised Teyza Admin sign-in. Your personal business application does not grant staff or selling privileges.'),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close')),
+        TextButton(onPressed:(){Navigator.pop(ctx);unawaited(launchUrl(Uri.parse('https://teyza.co.za/admin.html'),mode:LaunchMode.externalApplication));},child:const Text('Open Teyza Admin'))]));
+  }
+  String? get _staffTitle=>switch(_detectedStaffRole){'nbc'=>'National Business Consultant (NBC)','admin'=>'Administrator','support'=>'Support agent',_=>null};
   Future<void> resolveSellerWorkspace(String uid) async {
     var stage='ACCOUNT_TOKEN';
     setState(() {
@@ -716,6 +743,39 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
       final api = widget.sellerMobileApi ?? TeyzaMobileApi(session);
       final checkService =
           widget.enableBackgroundServices || widget.sellerMobileApi != null;
+      // Production account discovery is a single server-authoritative read.
+      // Keep the injected legacy store path for isolated existing widget tests.
+      if(widget.sellerApiFactory==null&&checkService){
+        stage='ACCOUNT_DIRECTORY';
+        final directory=await api.call('account_directory_read');
+        if(!mounted||session.userId!=uid||session.idToken==null||session.anonymousShopper)return;
+        final raw=directory['sellerAccount'];
+        if(directory['schema']!=1||directory['uid']!=uid||!directory.containsKey('sellerAccount')||
+           (raw!=null&&(raw is! Map||raw['uid']!=uid))||
+           directory['canApplySeller'] is! bool||directory['sellerUsable'] is! bool||
+           directory['staffApplicationOnly'] is! bool||directory['canUseShopper'] is! bool||
+           directory['shopperAvailable'] is! bool||directory['agentApproved'] is! bool||
+           directory['canApplySeller']!=(raw==null))throw StateError('Account directory could not be verified.');
+        final seller=raw is Map?SellerShop.fromFields(Map<String,dynamic>.from(raw)):null;
+        setState((){
+          _accountDirectoryKnown=true;_detectedStaffRole=directory['staffRole']?.toString();
+          _staffApplicationOnly=directory['staffApplicationOnly']==true;
+          _canApplySeller=directory['canApplySeller']==true;
+          _canUseShopper=directory['canUseShopper']==true;
+          _sellerRecordNeedsReview=raw!=null&&directory['sellerUsable']!=true;
+          _sellerAccount=directory['sellerUsable']==true?seller:null;
+          _hasShopperAccount=directory['shopperAvailable']==true;
+          _agentApproved=directory['agentApproved']==true;
+          _accountResolving=false;_needsRegistration=false;
+          _rolePicker=_accountFlowRequested&&_pendingShopperAction==null;
+          if(_staffApplicationOnly&&_pendingShopperAction!=null){
+            _pendingShopperAction=null;_pendingChatShop=null;_pendingChatMessage=null;
+            _accountFlowRequested=true;_rolePicker=true;
+          }
+        });
+        if(_pendingShopperAction!=null)_resumeShopperAction();
+        return;
+      }
       // All records are read for the authenticated UID. A matching email never
       // transfers a shop, approval or paid membership from another identity.
       stage='ACCOUNT_SELLER';
@@ -791,6 +851,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                 ? 'Your sign-in session could not be refreshed. Please retry or sign out and sign in again. (ACCOUNT_TOKEN)'
                 : stage=='ACCOUNT_SELLER'
                   ? 'Your business account could not be checked. Retry before starting a new registration. (ACCOUNT_SELLER)'
+                  : stage=='ACCOUNT_DIRECTORY'?'Your accounts could not be verified. Retry before creating a business application. (ACCOUNT_DIRECTORY)'
                   : 'Your shopper profile could not be checked. Retry, continue browsing, or choose Business owner if you are registering a business. (ACCOUNT_SHOPPER)';
         });
       }
@@ -802,7 +863,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
     session.requestedRegistrationRole = role;
     session.requestedSellerCategory = category;
     if (role == 'shopper') session.requestedBusinessType = null;
-    setState(() => _needsRegistration = false);
+    setState(() {_needsRegistration=false;_businessTypeOnly=false;});
     _chooseRole(role);
   }
 
@@ -841,7 +902,8 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
         !_signedIn ||
         session.isBusy ||
         _pendingShopperAction == null ||
-        _resumingShopperAction) return;
+        _resumingShopperAction ||
+        (widget.sellerApiFactory==null&&(widget.enableBackgroundServices||widget.sellerMobileApi!=null)&&(!_accountDirectoryKnown||_accountResolving||!_canUseShopper))) return;
     _resumingShopperAction = true;
     final uid = session.userId;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -2446,6 +2508,11 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
       navigateToTab(4);
       return;
     }
+    if(widget.sellerApiFactory==null){
+      if(!_accountDirectoryKnown){_openAccountSelector();return;}
+      if(_sellerAccount==null){_applySeller();return;}
+      if(_staffApplicationOnly){_chooseRole('seller');return;}
+    }
     _accountFlowRequested = true;
     _agentMode = false;
     _rolePicker = false;
@@ -2489,9 +2556,14 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
       _accountFlowRequested = false;
       _rolePicker = false;
       _needsRegistration = false;
+      _personalApplicationMode=false;
     }
     if (index == 4) {
       _accountFlowRequested = true; // Login only when deliberately requested.
+      if(_accountDirectoryKnown&&session.userId!=null&&!session.anonymousShopper){
+        if(!_canUseShopper&&_pendingShopperAction!=null){_pendingShopperAction=null;_pendingChatShop=null;_pendingChatMessage=null;}
+        if(_pendingShopperAction==null){_openAccountSelector();return;}
+      }
       if (_pendingShopperAction == null &&
           session.userId != null &&
           !session.anonymousShopper &&
@@ -2676,6 +2748,8 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                               onPressed: session.signOut,
                               child: const Text('Sign out'))
                         ])))));
+      if(_accountFlowRequested&&_personalApplicationMode)
+        return PersonalOwnerApplicationPage(key:ValueKey('personal-application-${session.userId}'),session:session,api:widget.sellerMobileApi??TeyzaMobileApi(session),initialGooglePlaceId:_pendingClaimPlaceId,onAccounts:_openAccountSelector);
       if (_accountFlowRequested && _needsRegistration)
         return Scaffold(
             appBar: AppBar(
@@ -2694,6 +2768,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                     padding: const EdgeInsets.all(24),
                     child: TeyzaRegistrationOptions(
                         onSelected: _registerAccount,
+                        businessOnly:_businessTypeOnly,onBack:_openAccountSelector,
                         onBusinessTypeSelected: (type) =>
                             session.requestedBusinessType = type))));
     }
@@ -2707,6 +2782,12 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
           sellerAvailable: _sellerAccount != null,
           sellerLabel: 'Business owner',
           sellerName: _sellerAccount?.name ?? '',
+          sellerStatus:_sellerAccount==null?'':_sellerAccount!.isLive?'Live':_sellerAccount!.approvalStatus=='approved'?'Approved':_sellerAccount!.approvalStatus=='rejected'?'Needs review':'Application pending',
+          staffLabel:_staffTitle,onStaff:_detectedStaffRole==null?null:_openStaffAccount,
+          onApplySeller:_accountDirectoryKnown&&_canApplySeller?_applySeller:null,
+          applicationOnly:_staffApplicationOnly,newShopperAvailable:_accountDirectoryKnown&&_canUseShopper&&!_hasShopperAccount,
+          sellerRecordNeedsReview:_sellerRecordNeedsReview,onBrowse:_accountDirectoryKnown?()=>navigateToTab(0):null,
+          onSignOut:_accountDirectoryKnown?session.signOut:null,
           onShopper: () => _chooseRole('shopper'),
           onAgent: () => _chooseRole('agent'),
           onSeller: () => _chooseRole('seller'));
@@ -2729,6 +2810,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
           mobileApi: widget.sellerMobileApi,
           initialTarget: _sellerInitialTarget,
           initialClaimPlaceId: _pendingClaimPlaceId,
+          onSwitchAccount:_accountDirectoryKnown?_openAccountSelector:null,
           openLogin: () {
             if (mounted) setState(() => tab = 0);
           });
@@ -2817,12 +2899,12 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                       icon: const Icon(Icons.home_outlined, size: 18),
                       label: const Text('Home'))
                 else ...[
-                  if ((_agentApproved || _sellerAccount != null) &&
+                  if ((_agentApproved || _sellerAccount != null || _accountDirectoryKnown) &&
                       session.userId != null)
                     IconButton(
                         key: const ValueKey('teyza-mode-switch'),
                         tooltip: 'Switch role',
-                        onPressed: () => setState(() {
+                        onPressed: _accountDirectoryKnown?_openAccountSelector:()=>setState(() {
                               _accountFlowRequested = true;
                               _rolePicker = true;
                             }),

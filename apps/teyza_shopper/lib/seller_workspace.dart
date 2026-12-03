@@ -38,6 +38,7 @@ import 'shopper_design.dart';
 class SellerWorkspacePage extends StatefulWidget {
   final ShopperSession session;
   final VoidCallback openLogin;
+  final VoidCallback? onSwitchAccount;
   final SellerFirestore Function(String uid, String token)? apiFactory;
   final TeyzaMobileApi? mobileApi;
   final String? initialTarget;
@@ -47,6 +48,7 @@ class SellerWorkspacePage extends StatefulWidget {
       {super.key,
       required this.session,
       required this.openLogin,
+      this.onSwitchAccount,
       this.apiFactory,
       this.mobileApi,
       this.initialTarget,
@@ -1778,6 +1780,7 @@ class _SellerWorkspaceState extends State<SellerWorkspacePage>
                     : null,
                 actions: widget.sellerMode
                     ? [
+                        if(widget.onSwitchAccount!=null)IconButton(tooltip:'Switch account',onPressed:busy?null:widget.onSwitchAccount,icon:const Icon(Icons.switch_account_outlined)),
                         if (shop?.hasRegisteredCategory == true &&
                             session.idToken != null &&
                             (sellerTab == 0 || sellerTab == 4))

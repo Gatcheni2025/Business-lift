@@ -49,6 +49,38 @@ Future<void> start(WidgetTester t,RoutingSession session,RoutingApi api,
   await t.pumpAndSettle();
 }
 void main(){
+  for(final staff in [false,true]){
+    testWidgets('Account directory lists existing role and offers personal business application, staff=$staff',(t)async{
+      final session=RoutingSession(),api=DirectoryRoutingApi(session,staff:staff,hasShopper:!staff);
+      SharedPreferences.setMockInitialValues({});FlutterSecureStorage.setMockInitialValues({});
+      await t.pumpWidget(MaterialApp(home:ShopperHome(session:session,enableBackgroundServices:false,initialArea:areas.first,
+        sellerMobileApi:api,shopperProfileStore:ShopperDeliveryProfileStore(vault:MemoryStore()),catalogueLoader:()async=>[],directoryLoader:(_,__,___)async=>[])));
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('nav-home')),findsOneWidget);
+      await t.tap(find.byKey(const ValueKey('nav-account')));await t.pumpAndSettle();
+      expect(find.text('Select account'),findsOneWidget);
+      expect(find.byKey(ValueKey(staff?'mode-staff':'mode-shopper')),findsOneWidget);
+      expect(find.byKey(const ValueKey('mode-apply-seller')),findsOneWidget);
+      await t.tap(find.byKey(const ValueKey('mode-apply-seller')));await t.pumpAndSettle();
+      expect(find.text('Choose your business type'),findsOneWidget);
+      if(staff){expect(find.text('My business application'),findsOneWidget);expect(session.sellerWorkspace,false);}
+      await t.pumpWidget(const SizedBox.shrink());session.dispose();
+    });
+  }
+  testWidgets('Existing NBC personal seller record is offered without a duplicate application',(t)async{
+    final session=RoutingSession(),api=DirectoryRoutingApi(session,staff:true,hasSeller:true);
+    SharedPreferences.setMockInitialValues({});FlutterSecureStorage.setMockInitialValues({});
+    await t.pumpWidget(MaterialApp(home:ShopperHome(session:session,enableBackgroundServices:false,initialArea:areas.first,sellerMobileApi:api,
+      shopperProfileStore:ShopperDeliveryProfileStore(vault:MemoryStore()),catalogueLoader:()async=>[],directoryLoader:(_,__,___)async=>[])));
+    await t.pumpAndSettle();await t.tap(find.byKey(const ValueKey('nav-account')));await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('mode-staff')),findsOneWidget);
+    expect(find.byKey(const ValueKey('mode-seller')),findsOneWidget);
+    expect(find.byKey(const ValueKey('mode-apply-seller')),findsNothing);
+    await t.tap(find.byKey(const ValueKey('mode-seller')));await t.pumpAndSettle();
+    expect(find.text('My business application'),findsOneWidget);expect(find.text('Existing test business'),findsOneWidget);
+    expect(session.sellerWorkspace,false);
+    await t.pumpWidget(const SizedBox.shrink());session.dispose();
+  });
   for(final type in ['spaza','retail','wholesale']){
     testWidgets('Existing $type account launches to home and opens only after explicit role switch',(t)async{
       final session=RoutingSession(),api=RoutingApi(RoutingSession());
@@ -138,4 +170,18 @@ void main(){
     expect(find.text('Select account'),findsNothing);
     await t.pumpWidget(const SizedBox.shrink());session.dispose();api.session.dispose();
   });
+}
+
+class DirectoryRoutingApi extends RoutingApi {
+  final bool staff;
+  final bool hasSeller;
+  final bool hasShopper;
+  DirectoryRoutingApi(super.session,{this.staff=false,this.hasSeller=false,this.hasShopper=false});
+  @override Future<Map<String,dynamic>> call(String action,[Map<String,dynamic> data=const {}]) async {
+    if(action=='account_directory_read')return {'schema':1,'uid':session.userId,'staffRole':staff?'nbc':null,
+      'staffApplicationOnly':staff,'shopperAvailable':hasShopper&&!staff,'agentApproved':false,
+      'sellerAccount':hasSeller?{'uid':session.userId,'shopName':'Existing test business','category':'spaza','approvalStatus':'pending'}:null,
+      'sellerUsable':hasSeller,'canApplySeller':!hasSeller,'canUseShopper':!staff};
+    return super.call(action,data);
+  }
 }

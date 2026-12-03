@@ -76,7 +76,8 @@ abstract class PhoneCodeSender {
 }
 class FirebasePhoneCodeSender implements PhoneCodeSender {
   final ShopperSession session;
-  FirebasePhoneCodeSender(this.session);
+  final TeyzaMobileApi? api;
+  FirebasePhoneCodeSender(this.session,{this.api});
   @override Future<void> send(String phone,{int? resendToken,required void Function(String,int?) onSent,
     required void Function(Object) onError,required void Function(String,String) onAutomatic,void Function(Future<void> Function())? onInstant}) async {
     await NativeFirebase.ensure();
@@ -97,7 +98,7 @@ class FirebasePhoneCodeSender implements PhoneCodeSender {
   Future<void> linkInstant(String phone,PhoneAuthCredential credential) async {
     final uid=session.userId;
     if(uid==null)throw StateError('Sign in again.');
-    final result=await TeyzaMobileApi(session).call('seller_phone_session');
+    final result=await (api??TeyzaMobileApi(session)).call('seller_phone_session');
     if(uid!=session.userId||result['uid']!=uid)throw StateError('Your account changed. Close this page.');
     final native=FirebaseAuth.instance;
     try{

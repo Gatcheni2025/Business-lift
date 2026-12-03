@@ -1582,3 +1582,42 @@ test('Address match preview uses signed owner address, finds a genuine named bus
  assert.deepEqual(await service.execute(buyer,'seller_address_match',{...address,businessName:'Different Shop'}),{matched:false,claim:null});
  await rejects(service.execute(owner,'seller_address_match',{...address,businessName:'Corner Shop'}),422);
 });
+
+test('Account directory recognises a restricted NBC without treating the absent seller as a forbidden login',async()=>{
+ const uid='dual_owner_nbc',claims={teyzaNbcOnboarding:true},actor={uid,...claims,email_verified:true,email:'nbc@example.test',firebase:{sign_in_provider:'google.com'}};
+ const {service,db}=fixture({}, {rawAdminFixture:true,getAuthUser:async id=>({uid:id,emailVerified:true,customClaims:claims})});
+ const size=db.records.size;
+ const directory=await service.execute(actor,'account_directory_read',{uid:'seller1'});
+ assert.deepEqual(directory,{schema:1,uid,staffRole:'nbc',staffApplicationOnly:true,shopperAvailable:false,agentApproved:false,sellerAccount:null,sellerUsable:false,canApplySeller:true,canUseShopper:false});
+ assert.equal(db.records.size,size);
+ const normal=await service.execute(owner,'account_directory_read');
+ assert.equal(normal.sellerAccount.shopName,'Corner Shop');assert.equal(normal.canApplySeller,false);assert.equal(normal.staffApplicationOnly,false);
+ const apply=(operation,input={},session)=>service.execute(actor,'personal_owner_application',{operation,input},session);
+ await rejects(service.execute(actor,'seller_register',{}),403);
+ for(const action of ['ops_users','admin_seller_review','seller_identity_read','verification_read','billing_checkout','catalogue_add','seller_plan_select','shopper_profile_save','personal_owner_application'])
+  await rejects(apply(action),403);
+ await rejects(apply('seller_register',{sellerUid:'seller1'}),403);
+ await rejects(apply('seller_address_suggest',{},'f'.repeat(64)),403);
+ const result=await apply('seller_address_suggest',{query:'12 Main Road Durban',sessionToken:'11111111-1111-4111-8111-111111111111'});
+ const picked=await apply('seller_address_select',{predictionToken:result.suggestions[0].predictionToken});
+ const registration={category:'spaza',shopName:'My own test shop',phone:'0820000000',consent:true,locationConsent:true,addressSelection:picked.selection.addressSelection};
+ const created=await apply('seller_register',registration);assert.equal(created.registered,true);
+ assert.equal(db.records.get('teyzaSellerAccounts/'+uid).approvalStatus,'pending');
+ assert.equal(db.records.get('teyzaSellerAccounts/seller1').shopName,'Corner Shop');
+ const after=await service.execute(actor,'account_directory_read');assert.equal(after.canApplySeller,false);assert.equal(after.sellerAccount.uid,uid);
+ assert.equal((await apply('seller_register',registration)).alreadyRegistered,true);
+ assert.equal((await apply('seller_onboarding')).registrationProgress.submitted,false);
+ assert.equal((await apply('seller_summary')).verification.status,'not_submitted');
+ db.records.set('teyzaAccountDeletionRequests/'+uid,{status:'pending'});
+ await rejects(service.execute(actor,'account_directory_read'),403);await rejects(apply('seller_onboarding'),403);
+});
+test('Personal application is denied for revoked, conflicting or anonymous identities',async()=>{
+ const uid='restricted_staff',actor={uid,teyzaNbcOnboarding:true,email_verified:true};
+ let claims={teyzaNbcOnboarding:true},disabled=false;
+ const {service}=fixture({}, {rawAdminFixture:true,getAuthUser:async id=>({uid:id,emailVerified:true,disabled,customClaims:claims})});
+ await rejects(service.execute({...actor,teyzaAdmin:true},'account_directory_read'),403);
+ await rejects(service.execute(buyer,'personal_owner_application',{operation:'seller_register',input:{}}),403);
+ await rejects(service.execute({...buyer,firebase:{sign_in_provider:'anonymous'}},'account_directory_read'),403);
+ disabled=true;await rejects(service.execute(actor,'account_directory_read'),403);
+ disabled=false;claims={};await rejects(service.execute(actor,'personal_owner_application',{operation:'seller_register',input:{}}),403);
+});
