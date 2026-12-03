@@ -1,0 +1,27 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),{verifyEnvironment,createSession,validSession,proofForPost}=require('./durable-listing-acceptance.cjs');
+const L=require('../../services/teyza-mobile-v39/listing-payment-policy');
+test('Isolated acceptance rejects real projects, remote Firestore, live key and overrides',()=>{
+ const env={FIRESTORE_EMULATOR_HOST:'127.0.0.1:8787',TEYZA_LISTING_PAYSTACK_TEST_KEY:'sk_test_synthetic'};
+ assert.doesNotThrow(()=>verifyEnvironment(env));
+ for(const x of [{FIRESTORE_EMULATOR_HOST:'firestore.googleapis.com'},{GCLOUD_PROJECT:'business-lift-3c19c'},{TEYZA_LISTING_PAYSTACK_TEST_KEY:'sk_live_synthetic'},{FIREBASE_CONFIG:'{}'},{FIRESTORE_HOST:'other'}])assert.throws(()=>verifyEnvironment({...env,...x}));
+ const j=createSession(1000);assert(validSession(j));assert(!validSession({...j,project:'business-lift-3c19c'}));
+});
+test('Before real TEST POST the original persisted verification, refund and review leases must match',()=>{
+ const j=createSession(1000),ref='TZL-'+'a'.repeat(32),refund='TZLR-'+'b'.repeat(32),monthly='TZL-'+'c'.repeat(32),common={uid:j.uid,environment:'test',email:j.email,reference:ref,consentAt:1000,checkoutDispatchAt:1000};
+ const request={reference:ref,amount:1000,currency:'ZAR',email:j.email,metadata:JSON.stringify({ownerUid:j.uid,planId:L.PLAN,purpose:L.PURPOSE.verify})};
+ const v={...common,status:'verification_pending'};
+ assert(proofForPost('verification',request,v,null,j).recordedBeforeProvider);
+ assert.throws(()=>proofForPost('verification',request,{...v,checkoutDispatchAt:null},null,j));
+ const f={...common,status:'card_verified',verifiedAt:2000,refundStatus:'required',refundReference:refund,refundDispatchAt:3000};
+ assert(proofForPost('refund',{reference:refund,transaction:ref,amount:1000,currency:'ZAR'},f,null,j));
+ assert.throws(()=>proofForPost('refund',{reference:refund,transaction:monthly,amount:1000,currency:'ZAR'},f,null,j));
+ const r={...f,status:'monthly_pending',refundStatus:'processed',refundProcessedAt:4000,monthlyReference:monthly,monthlyDispatchAt:6000,monthlyRequestedAt:6000,monthlyDueAt:5000};
+ const a={sellerUid:j.uid,status:'approved',reviewedBy:j.reviewer,submissionId:j.submission,reviewedAt:5000};
+ const m={reference:monthly,amount:9900,currency:'ZAR',email:j.email,metadata:JSON.stringify({ownerUid:j.uid,planId:L.PLAN,purpose:L.PURPOSE.monthly})};
+ const p=proofForPost('monthly',m,r,a,j);assert.equal(p.reviewedAt,5000);assert.equal(p.monthlyRequestedAt,6000);
+ for(const bad of [{...r,monthlyRequestedAt:null},{...r,refundStatus:'required'},{...r,environment:'live'},{...r,monthlyDispatchAt:4000}])assert.throws(()=>proofForPost('monthly',m,bad,a,j));
+ assert.throws(()=>proofForPost('monthly',m,r,{...a,reviewedAt:1000},j));
+ assert.throws(()=>proofForPost('monthly',m,r,null,j));
+ assert(!JSON.stringify(p).includes(monthly));assert(!JSON.stringify(p).includes(j.email));
+});
