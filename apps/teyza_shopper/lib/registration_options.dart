@@ -6,14 +6,16 @@ import 'shopper_design.dart';
 class TeyzaRegistrationOptions extends StatefulWidget {
   final void Function(String role, String? category) onSelected;
   final ValueChanged<String>? onBusinessTypeSelected;
+  final bool businessOnly;
+  final VoidCallback? onBack;
   const TeyzaRegistrationOptions({super.key, required this.onSelected,
-    this.onBusinessTypeSelected});
+    this.onBusinessTypeSelected,this.businessOnly=false,this.onBack});
   @override
   State<TeyzaRegistrationOptions> createState() => _RegistrationOptionsState();
 }
 
 class _RegistrationOptionsState extends State<TeyzaRegistrationOptions> {
-  bool seller = false;
+  late bool seller = widget.businessOnly;
   String search = '',filter='all',group='all';
   void selectBusiness(TeyzaBusinessType type){
     widget.onBusinessTypeSelected?.call(type.id);
@@ -67,8 +69,8 @@ class _RegistrationOptionsState extends State<TeyzaRegistrationOptions> {
             teyzaDiscoveryCategoryLabel(type.discoveryGroup)+' · '+
               teyzaDiscoveryCategoryLabel(type.discoverySubcategory),
             ()=>selectBusiness(type)),
-        TextButton.icon(onPressed:()=>setState(() {seller=false;search='';filter='all';group='all';}),
-          icon:const Icon(Icons.arrow_back),label:const Text('Back to Shopper / Business owner')),
+        if(!widget.businessOnly||widget.onBack!=null)TextButton.icon(onPressed:widget.businessOnly?widget.onBack:()=>setState(() {seller=false;search='';filter='all';group='all';}),
+          icon:const Icon(Icons.arrow_back),label:Text(widget.businessOnly?'Back to accounts':'Back to Shopper / Business owner')),
       ],
     ]);
 

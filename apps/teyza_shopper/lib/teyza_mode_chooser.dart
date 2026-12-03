@@ -6,9 +6,14 @@ class TeyzaModeChooser extends StatelessWidget{
  final bool agentApproved,shopperAvailable,sellerAvailable;
  final String sellerLabel,sellerName;
  final VoidCallback onShopper,onAgent,onSeller;
+ final VoidCallback? onApplySeller,onStaff,onBrowse,onSignOut;
+ final String? staffLabel;
+ final bool applicationOnly;
+ final String sellerStatus;
  const TeyzaModeChooser({super.key,required this.agentApproved,required this.onShopper,
   required this.onAgent,required this.onSeller,this.shopperAvailable=true,
-  this.sellerAvailable=true,this.sellerLabel='Seller',this.sellerName=''});
+  this.sellerAvailable=true,this.sellerLabel='Seller',this.sellerName='',this.sellerStatus='',
+  this.onApplySeller,this.staffLabel,this.onStaff,this.onBrowse,this.onSignOut,this.applicationOnly=false});
  @override Widget build(BuildContext context){
   return Scaffold(backgroundColor:TeyzaDesign.ivory,
    body:SafeArea(child:LayoutBuilder(builder:(context,c)=>SingleChildScrollView(
@@ -21,6 +26,9 @@ class TeyzaModeChooser extends StatelessWidget{
      const SizedBox(height:8),
      const Text('Choose an account to continue.',style:TextStyle(fontSize:16,color:Color(0xFF536775))),
      const SizedBox(height:20),
+     if(staffLabel!=null&&onStaff!=null)_mode(Icons.badge_outlined,staffLabel!,
+      'Existing staff account · Open the authorised Admin workspace.',
+      TeyzaDesign.softOrange,const Color(0xFFB44D00),onStaff!,id:'staff'),
      if(shopperAvailable)_mode(Icons.shopping_basket_outlined,'Shopper',
       'Discover local shops, compare essentials and buy nearby.',
       TeyzaDesign.softMint,TeyzaDesign.leaf,onShopper),
@@ -28,18 +36,24 @@ class TeyzaModeChooser extends StatelessWidget{
       'Find shops on the map, visit owners, take photos and track verified R90 registrations.',
       TeyzaDesign.softOrange,const Color(0xFFB44D00),onAgent),
      if(sellerAvailable)_mode(Icons.storefront_outlined,sellerLabel,
-      sellerName.isNotEmpty?sellerName:'Manage your registered business.',
+      [sellerName.isNotEmpty?sellerName:'Manage your registered business.',if(sellerStatus.isNotEmpty)sellerStatus].join(' · '),
       const Color(0xFFE5F3F2),TeyzaDesign.forest,onSeller),
+     if(!sellerAvailable&&onApplySeller!=null)_mode(Icons.add_business_outlined,'Apply as a business owner',
+      'No business account found. Register and verify your own business using this sign-in.',
+      TeyzaDesign.softMint,TeyzaDesign.leaf,onApplySeller!,id:'apply-seller'),
+     if(applicationOnly)const Padding(padding:EdgeInsets.only(top:4,bottom:8),child:Text('Your NBC permissions remain separate. You may submit and track your own business application; selling and paid tools require separately authorised access.')),
+     if(onBrowse!=null)TextButton(onPressed:onBrowse,child:const Text('Continue browsing')),
+     if(onSignOut!=null)TextButton(onPressed:onSignOut,child:const Text('Sign out')),
      const SizedBox(height:20),
      const Row(children:[Icon(Icons.verified_user_outlined,color:Color(0xFF558A73),size:19),
       SizedBox(width:9),Expanded(child:Text('Your accounts use the same secure sign-in.',
         style:TextStyle(color:Color(0xFF526C66),fontSize:12)))]),
     ]))))));
  }
- Widget _mode(IconData icon,String title,String subtitle,Color bg,Color accent,VoidCallback callback){
+ Widget _mode(IconData icon,String title,String subtitle,Color bg,Color accent,VoidCallback callback,{String? id}){
   return Padding(padding:const EdgeInsets.only(bottom:13),child:Material(color:Colors.white,
    borderRadius:BorderRadius.circular(19),child:InkWell(
-    key:ValueKey('mode-'+(title.contains('Field Agent')?'agent':title=='Shopper'?'shopper':'seller')),
+    key:ValueKey('mode-'+(id??(title.contains('Field Agent')?'agent':title=='Shopper'?'shopper':'seller'))),
     onTap:callback,borderRadius:BorderRadius.circular(19),
     child:Container(padding:const EdgeInsets.all(17),decoration:BoxDecoration(
      borderRadius:BorderRadius.circular(19),border:Border.all(color:const Color(0xFFE5ECEB))),
