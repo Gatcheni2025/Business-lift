@@ -83,7 +83,7 @@ test('Direct owner invitation is independent of a saved prospect, is sender-boun
  const f=fixture(),policy={...I.OFFER,enabled:true,catalogPublished:true,termsPublished:true,artworkApproved:true,paidListingAvailable:true,claimLinkPublished:true,claimClientAccepted:true,directInvitationsEnabled:true,shortLinksPublished:true,termsVersion:'listing-v1',...I.MASTER_ARTWORK};
  f.rows.set(I.CONTROL,{enabled:true,listingOffer:policy});
  const args={db:f.db,tx:f.tx,auth:P.adapt({uid,teyzaNbcOnboarding:true},true),scope:{uid,reviewedProvinceOnly:true,provinces:[province]},channel:'whatsapp',recipient:'+27820000001',sender:'+27820000002',target:{name:f.p.name,address:f.p.address,province},note:'Synthetic owner permission and independent confirmation',ownerReply:{confirmed:true,actualResponseAt:now-1000,note:'Owner requested voucher in test reply'},clock:()=>now,getAuthUser:async id=>id===uid?{uid,emailVerified:true,customClaims:{teyzaNbcOnboarding:true}}:null};
- const intro=await I.prepareIntroduction(args);
+ const intro=(await I.prepareIntroduction(args)).draft;
  assert.equal(intro.purpose,'listing_introduction');assert(!Object.hasOwn(intro,'code'));assert(!intro.text.includes('claim.html'));assert(!f.rows.has(I.ROOT+'/direct_'+I.identity(f.p.name,f.p.address,province)));
  assert.match(intro.text,/Local Exposure.*R1,188.*reply to this message/s);
  for(const ownerReply of [undefined,{confirmed:false,actualResponseAt:now-1000,note:'Declined'},{confirmed:true,actualResponseAt:now+1,note:'Future'},{confirmed:true,actualResponseAt:now-1000,note:''}])await assert.rejects(I.prepareDirect({...args,ownerReply}),e=>e.status===422);
@@ -131,7 +131,7 @@ test('Restricted voucher acceptance permits only the selected consultant, busine
  await assert.rejects(I.prepareDirect({...args,recipient:'other@example.test'}),e=>e.status===503);
  await assert.rejects(I.prepareDirect({...args,target:{...target,address:'Different Road'}}),e=>e.status===503);
  await assert.rejects(I.prepareDirect({...args,channel:'whatsapp',recipient:'+27820000001'}),e=>e.status===503);
- const initial=await I.prepareIntroduction(args);assert(!Object.hasOwn(initial,'code'));assert(!initial.text.includes('claim.html'));assert(initial.text.includes('RESTRICTED TEYZA VOUCHER ACCEPTANCE TEST'));
+ const initial=(await I.prepareIntroduction(args)).draft;assert(!Object.hasOwn(initial,'code'));assert(!initial.text.includes('claim.html'));assert(initial.text.includes('RESTRICTED TEYZA VOUCHER ACCEPTANCE TEST'));
  await assert.rejects(I.prepareIntroduction({...args,recipient:'other@example.test'}),e=>e.status===503);
  await assert.rejects(I.prepareDirect({...args,ownerReply:undefined}),e=>e.status===422);
  const issued=await I.prepareDirect(args),link=C.LINK+issued.draft.code;
@@ -178,4 +178,37 @@ test('First introduction is code-free, and voucher follow-up retains actual priv
   assert(caption.includes('Android: '+I.SHORT.android)&&caption.includes('iPhone: '+I.SHORT.ios));assert(caption.includes('Reply STOP'));assert(!/R99|R29|thousands of people/i.test(caption));
  }
  assert(text.includes('Your Teyza consultant: Synthetic NBC'));assert(text.includes('No card payment or automatic renewal is required for this voucher.'));
+});
+
+
+test('First introduction is independently persisted, confirmed once, and precedes its voucher reply',async()=>{
+ const f=fixture(),policy={...I.OFFER,...I.MASTER_ARTWORK,enabled:true,catalogPublished:true,termsPublished:true,artworkApproved:true,paidListingAvailable:true,claimLinkPublished:true,claimClientAccepted:true,directInvitationsEnabled:true,shortLinksPublished:true,termsVersion:'listing-v1'};
+ f.rows.set(I.CONTROL,{enabled:true,listingOffer:policy});
+ f.rows.set(P.ROOT+'/'+uid,{...f.rows.get(P.ROOT+'/'+uid),displayName:'Synthetic NBC'});
+ let at=now;
+ const args={db:f.db,tx:f.tx,auth:P.adapt({uid,teyzaNbcOnboarding:true},true),scope:{uid,reviewedProvinceOnly:true,provinces:[province]},channel:'whatsapp',recipient:'+27820000001',sender:'+27820000002',target:{name:f.p.name,address:f.p.address,province,area:'Test area',category:'spaza'},note:'Owner consented to this channel in test',clock:()=>at,getAuthUser:async id=>id===uid?{uid,emailVerified:true,customClaims:{teyzaNbcOnboarding:true}}:null};
+ const prep=await I.prepareIntroduction(args);
+ assert(prep.newPreparation);assert(prep.draft.introductionId.startsWith('intro_'));assert(!Object.hasOwn(prep.draft,'code'));assert(!prep.draft.text.includes('claim.html'));assert(!Object.hasOwn(prep.record,'sentAt'));
+ assert.equal(prep.record.reporting.consultantName,'Synthetic NBC');assert.equal(prep.record.reporting.area,'Test area');
+ f.rows.set(prep.ref.path,prep.record);assert(!f.rows.has(I.ROOT+'/direct_'+I.identity(f.p.name,f.p.address,province)));
+ const again=await I.prepareIntroduction(args);assert(!again.newPreparation);assert.deepEqual(again.draft,prep.draft);
+ await assert.rejects(I.prepareIntroduction({...args,recipient:'+27820000003'}),e=>e.status===409);
+ at+=120000;
+ const reply={confirmed:true,actualResponseAt:at,note:'Please send my voucher'};
+ await assert.rejects(I.prepareDirect({...args,ownerReply:reply}),e=>e.status===409);
+ const data={introductionId:prep.draft.introductionId,captionHash:prep.draft.captionHash,actualSentAt:at-60000,sentConfirmed:true,imageConfirmed:true,artworkId:prep.draft.artworkId};
+ for(const patch of [{sentConfirmed:false},{imageConfirmed:false},{captionHash:'different'},{actualSentAt:at+1},{introductionId:'different'}])await assert.rejects(I.confirmIntroduction({...args,data:{...data,...patch}}),e=>e.status===403||e.status===422);
+ await assert.rejects(I.confirmIntroduction({...args,recipient:'+27820000003',data}),e=>e.status===403);
+ const sent=await I.confirmIntroduction({...args,data});assert(sent.newSend);assert.equal(sent.confirmation.sentByName,'Synthetic NBC');assert.equal(sent.record.sentAt,data.actualSentAt);assert.equal(sent.record.evidenceStatus,'staff_confirmed_unverified_delivery');
+ f.rows.set(sent.ref.path,sent.record);
+ const retry=await I.confirmIntroduction({...args,data:{...data,actualSentAt:at}});assert(!retry.newSend);assert.equal(retry.confirmation.sentAt,data.actualSentAt);
+ const recovered=await I.prepareIntroduction(args);assert(!recovered.newPreparation);assert(recovered.confirmation.recorded);assert(!Object.hasOwn(recovered,'draft'));
+ await assert.rejects(I.prepareDirect({...args,ownerReply:{...reply,actualResponseAt:data.actualSentAt-1}}),e=>e.status===409);
+ const issued=await I.prepareDirect({...args,ownerReply:reply});assert(issued.newIssue);assert.equal(issued.record.directChannels.whatsapp.ownerReply.source,'recorded_introduction');assert.equal(issued.record.directChannels.whatsapp.ownerReply.introductionId,prep.draft.introductionId);assert(issued.draft.text.includes('claim.html#'+issued.draft.code));
+ // Email confirmation uses its own actual sent evidence and no image flag.
+ const emailArgs={...args,channel:'email',recipient:'owner@example.test',sender:'nbc@teyza.co.za'};
+ const em=await I.prepareIntroduction(emailArgs);f.rows.set(em.ref.path,em.record);assert.notEqual(em.ref.path,prep.ref.path);
+ const emailData={introductionId:em.draft.introductionId,captionHash:em.draft.captionHash,actualSentAt:at,sentConfirmed:true};
+ await assert.rejects(I.confirmIntroduction({...emailArgs,data:emailData}),e=>e.status===422);
+ const emSent=await I.confirmIntroduction({...emailArgs,data:{...emailData,sentReference:'zoho-sent-qa'}});assert(emSent.newSend);assert.equal(emSent.record.sentReference,'zoho-sent-qa');
 });
