@@ -2,7 +2,8 @@
 const test=require('node:test'),assert=require('node:assert/strict'),crypto=require('node:crypto');
 const {expectedAsset,compareAsset}=require('./listing-link-verification.cjs');
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
-const png=Buffer.from('89504e470d0a1a0000000000','hex');
+// Real 1x1 PNG fixture, including the complete eight-byte PNG signature.
+const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64');
 const artwork={source:'untracked/approved.png',destination:'/assets/admin-benefits/approved.png',sha256:hash(png)};
 const absent=()=>{throw Error('Not tracked in Git');};
 test('Separately published approved PNG is verified against manifest without reading Git',()=>{
@@ -10,6 +11,9 @@ test('Separately published approved PNG is verified against manifest without rea
  assert.equal(result.expectedSource,'approved_manifest_sha256');assert(result.exact&&result.semantic);
  assert(!compareAsset(artwork,Buffer.concat([png,Buffer.from('modified')]),200,'image/png',absent).exact);
  assert(!compareAsset(artwork,png,404,'image/png',absent).exact);
+ const invalid=Buffer.from('89504e470d0a1a0000000000','hex');
+ const malformed=compareAsset({...artwork,sha256:hash(invalid)},invalid,200,'image/png',absent);
+ assert.equal(malformed.exact,true);assert.equal(malformed.semantic,false);
  assert.throws(()=>expectedAsset({...artwork,sha256:undefined},absent));
 });
 test('Text assets use exact signed Git bytes; Windows checkout CRLF cannot alter the expected digest',()=>{
