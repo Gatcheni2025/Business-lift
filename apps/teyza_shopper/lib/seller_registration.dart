@@ -43,6 +43,7 @@ class _RegistrationState extends State<SellerRegistrationPage> with WidgetsBindi
   int registrationStep=0;
   static const registrationSteps=['Business details','Shop address','Review & consent'];
   bool? listedOnGoogle;bool ownerAuthority=false,ownershipEvidence=false,contactEvidence=false;
+  bool matchingAddress=false,matchChecked=false;int matchGeneration=0;
   String get categoryExplanation=>switch(category){
     'wholesale'=>'I supply spaza shops: publish bulk stock, pack prices and delivery or collection terms after approval.',
     'retail'=>'I manufacture products or provide business and service enquiries through my public profile.',
@@ -132,6 +133,28 @@ class _RegistrationState extends State<SellerRegistrationPage> with WidgetsBindi
   @override void didChangeAppLifecycleState(AppLifecycleState state){
     if(state==AppLifecycleState.inactive||state==AppLifecycleState.paused)persistDraft();
   }
+  Future<void> checkAddressMatch() async{
+    final address=selectedAddress;
+    if(address==null||claim!=null||matchingAddress||uid!=widget.session.userId)return;
+    final generation=++matchGeneration,shopName=name.text.trim();
+    setState((){matchingAddress=true;matchChecked=false;error=null;listedOnGoogle=null;});
+    try{
+      final result=await (widget.api??TeyzaMobileApi(widget.session)).call('seller_address_match',{'addressSelection':address.receipt,'businessName':shopName});
+      if(!mounted||uid!=widget.session.userId||generation!=matchGeneration||selectedAddress!=address||name.text.trim()!=shopName)return;
+      if(result['matched']==true&&result['claim'] is Map){
+        final value=SellerClaimSelection.fromJson(Map<String,dynamic>.from(result['claim'] as Map));
+        setState((){claim=value;listedOnGoogle=true;matchChecked=true;ownerAuthority=false;ownershipEvidence=false;contactEvidence=false;});
+      }else if(result['matched']==false){
+        setState(()=>matchChecked=true);
+      }else{throw StateError('Google matching returned an incomplete result.');}
+    }catch(e){if(mounted&&generation==matchGeneration&&uid==widget.session.userId)setState(()=>error='Google business matching could not be completed. Retry the check or search for your existing business.');}
+    finally{if(mounted&&generation==matchGeneration)setState(()=>matchingAddress=false);}
+  }
+  void addressChanged(ShopAddressSelection? value){
+    matchGeneration++;setState((){selectedAddress=value;claim=null;matchChecked=false;matchingAddress=false;listedOnGoogle=null;ownerAuthority=false;ownershipEvidence=false;contactEvidence=false;consent=false;if(value!=null)draftAddress=value.address;});
+    scheduleDraftSave();
+    if(value!=null)unawaited(checkAddressMatch());
+  }
   Future<void> loadInitialClaim() async{
     setState((){busy=true;error=null;});
     try{final data=await (widget.api??TeyzaMobileApi(widget.session)).call('seller_claim_by_id',{'placeId':widget.initialGooglePlaceId});
@@ -158,17 +181,19 @@ class _RegistrationState extends State<SellerRegistrationPage> with WidgetsBindi
     phoneError(phone.text)==null&&
     (legalType!='company'||(company.text.trim().length>=2&&number.text.trim().length>=2));
   void nextStage(){
-    if(busy||restoringDraft||discardingDraft)return;
+    if(busy||matchingAddress||restoringDraft||discardingDraft)return;
     if(registrationStep==0){
       if(!form.currentState!.validate()||!firstStageReady)return;
     }else if(registrationStep==1){
       if(selectedAddress==null){setState(()=>error='Select your complete shop address from Google suggestions.');return;}
+      if(!matchChecked&&claim==null){setState(()=>error='Check this address for a Google business match before continuing.');return;}
       if(listedOnGoogle==null){setState(()=>error='Choose whether the business is listed on Google Maps.');return;}
       if(listedOnGoogle==true&&(claim==null||!ownerAuthority||!ownershipEvidence||!contactEvidence)){
         setState(()=>error='Select the existing Google business and confirm the three ownership checks.');return;
       }
     }
     showStep(registrationStep+1);
+    if(registrationStep==1&&selectedAddress!=null&&claim==null&&!matchChecked)unawaited(checkAddressMatch());
   }
   Future<void> save() async{
     if(busy||restoringDraft||discardingDraft||uid!=widget.session.userId||saved)return;
@@ -217,7 +242,7 @@ class _RegistrationState extends State<SellerRegistrationPage> with WidgetsBindi
       icon:const Icon(Icons.arrow_back),label:const Text('Back'));
     final next=FilledButton.icon(
       key:const ValueKey('teyza-registration-next'),
-      onPressed:busy||saved||discardingDraft?null:registrationStep==2?save:nextStage,
+      onPressed:busy||matchingAddress||saved||discardingDraft?null:registrationStep==2?save:nextStage,
       icon:Icon(registrationStep==2?Icons.verified_user_outlined:Icons.arrow_forward),
       label:Text(busy?'Saving shop…':registrationStep==2?'Submit & verify':'Next',textAlign:TextAlign.center));
     if(constraints.maxWidth<360||MediaQuery.textScalerOf(context).scale(14)>17){
@@ -266,9 +291,9 @@ class _RegistrationState extends State<SellerRegistrationPage> with WidgetsBindi
         if(claim!=null)Card(child:ListTile(leading:const Icon(Icons.storefront_outlined),title:Text('Google Maps: ${claim!.name}'),
           subtitle:const Text('Teyza will review your claim. Confirm the details below.'))),
         SellerClaimPicker(session:widget.session,api:widget.api,enabled:!busy,onChanged:(value){
-          if(mounted)setState((){claim=value;selectedAddress=value?.address;consent=false;
-            if(value!=null){name.text=value.name;listedOnGoogle=true;}
-          });}),
+          if(mounted){matchGeneration++;setState((){claim=value;selectedAddress=value?.address??selectedAddress;consent=false;matchingAddress=false;matchChecked=value!=null;ownerAuthority=false;ownershipEvidence=false;contactEvidence=false;
+            if(value!=null){name.text=value.name;listedOnGoogle=true;}else{listedOnGoogle=null;}
+          });if(value==null&&selectedAddress!=null)unawaited(checkAddressMatch());}}),
         ],
         if(registrationStep==0)...[
         const SizedBox(height:16),
@@ -304,7 +329,7 @@ class _RegistrationState extends State<SellerRegistrationPage> with WidgetsBindi
         for(final f in [(name,'Shop name',120,true),(phone,'Contact number',25,true),
           if(legalType=='company')(company,'Registered company name',160,true),if(legalType=='company')(number,'Company registration number',50,true)])Padding(padding:const EdgeInsets.only(bottom:16),
           child:TextFormField(controller:f.$1,maxLength:f.$3,enabled:!busy,keyboardType:f.$1==phone?TextInputType.phone:TextInputType.text,
-            onChanged:(_)=>setState((){consent=false;if(f.$1==phone)whatsappConsent=false;}),
+            onChanged:(_){setState((){consent=false;if(f.$1==phone)whatsappConsent=false;if(f.$1==name){matchGeneration++;matchingAddress=false;matchChecked=false;claim=null;listedOnGoogle=null;ownerAuthority=false;ownershipEvidence=false;contactEvidence=false;}});},
             decoration:InputDecoration(labelText:f.$2,counterText:'',filled:true,fillColor:Colors.white,
               border:OutlineInputBorder(borderRadius:BorderRadius.circular(16),borderSide:const BorderSide(color:Color(0xFFE0E7DD)))),
             validator:(v)=>f.$1==phone?phoneError(v):f.$4&&(v??'').trim().length<2?'Enter ${f.$2.toLowerCase()}':null)),
@@ -312,9 +337,13 @@ class _RegistrationState extends State<SellerRegistrationPage> with WidgetsBindi
         if(registrationStep==1)...[
         if(claim?.address!=null&&selectedAddress==claim?.address)
           Card(child:ListTile(leading:const Icon(Icons.location_on_outlined),title:const Text('Shop address from Google Maps'),
-            subtitle:Text(selectedAddress!.address),trailing:TextButton(onPressed:busy?null:()=>setState((){selectedAddress=null;consent=false;}),child:const Text('Change'))))
+            subtitle:Text(selectedAddress!.address),trailing:TextButton(onPressed:busy?null:()=>addressChanged(null),child:const Text('Change'))))
         else ShopAddressPicker(session:widget.session,api:widget.api,enabled:!busy,initialAddress:draftAddress,
-          onChanged:(value){if(mounted){setState((){selectedAddress=value;if(value!=null)draftAddress=value.address;consent=false;});scheduleDraftSave();}}),
+          onChanged:(value){if(mounted)addressChanged(value);}),
+        if(matchingAddress)const LinearProgressIndicator(),
+        if(selectedAddress!=null&&claim==null&&!matchingAddress&&!matchChecked)TextButton.icon(onPressed:busy?null:checkAddressMatch,icon:const Icon(Icons.search),label:const Text('Check Google business match')),
+        if(matchChecked&&claim==null)const ListTile(leading:Icon(Icons.info_outline),title:Text('No exact Google business match found'),subtitle:Text('You can search for a different spelling or continue as a new business.')),
+        if(claim!=null)const ListTile(leading:Icon(Icons.storefront_outlined),title:Text('Google business found'),subtitle:Text('Confirm your ownership to request a claim. Teyza Admin must still approve it.')),
         const SizedBox(height:16),
         Card(child:Column(children:[
           const ListTile(leading:Icon(Icons.map_outlined),title:Text('Is this business already listed on Google Maps?'),
@@ -323,7 +352,7 @@ class _RegistrationState extends State<SellerRegistrationPage> with WidgetsBindi
             title:const Text('Yes — claim my existing business'),value:true,groupValue:listedOnGoogle,
             onChanged:busy?null:(v)=>setState((){listedOnGoogle=v;consent=false;})),
           RadioListTile<bool>(title:const Text('No — this is a new business listing'),
-            value:false,groupValue:listedOnGoogle,onChanged:busy?null:(v)=>setState((){
+            value:false,groupValue:listedOnGoogle,onChanged:busy||matchingAddress||claim!=null||!matchChecked?null:(v)=>setState((){
               listedOnGoogle=v;claim=null;ownerAuthority=false;ownershipEvidence=false;contactEvidence=false;consent=false;})),
           if(listedOnGoogle==true)...[
             const Padding(padding:EdgeInsets.symmetric(horizontal:16,vertical:6),

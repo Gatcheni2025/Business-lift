@@ -45,6 +45,7 @@ class ExperienceApi extends TeyzaMobileApi{
   return switch(action){
    'seller_address_suggest'=>{'suggestions':[{'placeId':addressFixture['placeId'],'label':addressFixture['address'],'predictionToken':'prediction-receipt'}]},
    'seller_address_select'=>{'selection':addressFixture},
+   'seller_address_match'=>{'matched':false,'claim':null},
    'seller_claim_suggest'=>{'suggestions':[{'label':'Neighbourhood Market, Durban','predictionToken':'claim-prediction'}]},
    'seller_claim_select'=>{'claim':{'name':'Neighbourhood Market','displayAddress':addressFixture['address'],
     'claimSelection':'claim-receipt','addressSelection':addressFixture}},

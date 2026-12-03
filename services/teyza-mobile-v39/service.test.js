@@ -1570,3 +1570,15 @@ test('Owner account routing distinguishes confirmed absence from forbidden recor
  await rejects(service.execute({uid:'nbc',teyzaNbcOnboarding:true},'seller_account_read'),403);
  assert.equal(db.records.size,size);
 });
+
+test('Address match preview uses signed owner address, finds a genuine named business, and never creates a claim',async()=>{
+ const matching={...addressPlace,id:'place-match-1',displayName:{text:'Corner Shop'},businessStatus:'OPERATIONAL'};
+ const fetcher=async url=>url.includes('places:searchText')?{ok:true,json:async()=>({places:[matching]})}:url.includes('places/'+matching.id+'?')?{ok:true,json:async()=>matching}:addressFetch(url);
+ const {service,db}=fixture({}, {addressFetch:fetcher});
+ const address=await chosen(service,buyer);
+ const result=await service.execute(buyer,'seller_address_match',{...address,businessName:'Corner Shop'});
+ assert.equal(result.matched,true);assert.equal(result.claim.name,'Corner Shop');assert.equal(typeof result.claim.claimSelection,'string');
+ assert(!db.records.has('teyzaShopClaims/buyer1'));assert(!db.records.has('teyzaSellerAccounts/buyer1'));
+ assert.deepEqual(await service.execute(buyer,'seller_address_match',{...address,businessName:'Different Shop'}),{matched:false,claim:null});
+ await rejects(service.execute(owner,'seller_address_match',{...address,businessName:'Corner Shop'}),422);
+});
