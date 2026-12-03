@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {compatibleArchive,pureReader}=require('./paid-listing-worker-compat.cjs');
-const {safeNewWorkerSpec,scheduledEntrypoint,jobSpec,checkJob}=require('./paid-listing-final-infrastructure.cjs');
+const {safeNewWorkerSpec,scheduledEntrypoint,jobSpec,checkJob,closedRuntimeLog,safeRuntimeIssue}=require('./paid-listing-final-infrastructure.cjs');
 const source=path.join(__dirname,'../../services/teyza-mobile-v39'),read=n=>fs.readFileSync(path.join(source,n));
 const credit=read('listing-credit.js'),billing=read('enhanced-listing-paystack.js'),C=require('../../services/teyza-mobile-v39/listing-credit'),E=require('../../services/teyza-mobile-v39/enhanced-listing-paystack');
 const uid='synthetic_owner',now=Date.parse('2026-12-03T10:00:00Z');
@@ -65,4 +65,22 @@ test('Scheduler is a private OIDC POST every 15 minutes; never accepts alternate
  assert(!checkJob({...actual,httpTarget:{...actual.httpTarget,oidcToken:{serviceAccountEmail:'other@example.test',audience:actual.httpTarget.uri}}},spec));
  assert(!checkJob({...actual,retryConfig:{retryCount:1}},spec));assert(!checkJob({...actual,state:'PAUSED'},spec));
  assert.throws(()=>jobSpec('https://not-run.example/',sa));
+});
+
+test('Portal recovery accepts only a zero-charge log from the verified current private revision',()=>{
+ const scope={project:'business-lift-3c19c',service:'teyzaenhancedlistingsweep',revision:'teyzaenhancedlistingsweep-00001-abc',since:'2026-12-03T15:36:00Z'};
+ const labels={project_id:scope.project,location:'us-central1',service_name:scope.service,revision_name:scope.revision};
+ const entry={resource:{type:'cloud_run_revision',labels},timestamp:'2026-12-03T15:40:00Z',insertId:'zero-result',textPayload:'TEYZA_ENHANCED_LISTING_SWEEP 0 0 0\n'};
+ assert.deepEqual(closedRuntimeLog([entry],scope),{timestamp:entry.timestamp,insertId:'zero-result'});
+ assert(closedRuntimeLog([{...entry,textPayload:undefined,jsonPayload:{message:'TEYZA_ENHANCED_LISTING_SWEEP 0 0 0'}}],scope));
+ for(const wrong of [{...entry,textPayload:'TEYZA_ENHANCED_LISTING_SWEEP 0 1 0'},{...entry,textPayload:'TEYZA_ENHANCED_LISTING_SWEEP 0 0 0 extra'},{...entry,timestamp:'2026-12-03T15:35:00Z'},{...entry,resource:{...entry.resource,labels:{...labels,revision_name:'other'}}},{...entry,resource:{...entry.resource,labels:{...labels,project_id:'other'}}},{...entry,resource:{...entry.resource,labels:{...labels,service_name:'other'}}}])assert.equal(closedRuntimeLog([wrong],scope),null);
+ assert.equal(closedRuntimeLog([entry],{...scope,since:'invalid'}),null);
+});
+test('Runtime diagnostics categorize failures without reproducing raw log payloads',()=>{
+ const marker='private-value-must-not-be-emitted';
+ const issue=safeRuntimeIssue({textPayload:'Live worker payment configuration unavailable. '+marker,severity:'ERROR'});
+ assert.equal(issue.category,'LIVE_SECRET_CONFIGURATION');
+ assert(!JSON.stringify(issue).includes(marker));
+ assert.equal(safeRuntimeIssue({jsonPayload:{message:'PERMISSION_DENIED'}}).category,'FIRESTORE_PERMISSION');
+ assert.equal(safeRuntimeIssue({httpRequest:{status:403}}).httpStatus,403);
 });
