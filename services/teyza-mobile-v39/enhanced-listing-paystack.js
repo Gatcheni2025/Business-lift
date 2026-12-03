@@ -5,7 +5,7 @@
 const crypto=require('node:crypto'),D=require('./domain'),L=require('./listing-payment-policy'),C=require('./listing-credit'),Sign=require('./webhook-signature');
 const ROOT='teyzaEnhancedListingBilling',REFS='teyzaEnhancedListingReferences',CONTROL='teyzaEnhancedListingControl/rollout';
 const actions=new Set(['enhanced_listing_status','enhanced_listing_checkout','enhanced_listing_refresh','enhanced_listing_cancel']);
-const PROD='business-lift-3c19c',MAX_PILOT=20,URL='https://teyza.co.za/business-listing-pay.html?payment=return';
+const PROD='business-lift-3c19c',MAX_PILOT=20,RETURN_URL='https://teyza.co.za/business-listing-pay.html?payment=return';
 const sha=s=>crypto.createHash('sha256').update(s).digest('hex');
 const identity=a=>sha(JSON.stringify([a?.uid,a?.shopName,a?.address,a?.category].map(v=>String(v||'').normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' '))));
 const ms=v=>v instanceof Date?v.getTime():typeof v?.toMillis==='function'?v.toMillis():v;
@@ -92,7 +92,7 @@ function createEnhancedListing({db,clock=Date.now,getSecret=()=>'',getSigningSec
   const fresh=await bundle(uid),freshIdentity=await freshUser(uid);
   if(!required(fresh,uid,mode,clock())||fresh.record?.reference!==intent.record.reference||fresh.record.cancelledAt||fresh.account.approvalStatus!=='pending'||fresh.account.businessListingCredit||fresh.account.nbcRegistrationInviteId||identity(fresh.account)!==intent.record.businessIdentity||String(freshIdentity.email).toLowerCase()!==intent.record.email)D.fail(409,'The original payment request changed. Review it before continuing.');
   // The lease is persisted before this one call. A timeout is not a failed charge.
-  const response=await provider('/transaction/initialize','POST',{...intent.request,callback_url:URL,metadata:JSON.stringify(intent.request.metadata)});
+  const response=await provider('/transaction/initialize','POST',{...intent.request,callback_url:RETURN_URL,metadata:JSON.stringify(intent.request.metadata)});
   if(response.reference!==intent.record.reference||!checkoutUrl(response.authorization_url))D.fail(409,'Original checkout requires support review.');
   const url=response.authorization_url;
   await txRun(async tx=>{
