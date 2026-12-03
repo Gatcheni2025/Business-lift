@@ -15,6 +15,7 @@ const providerSecond=v=>Math.floor(v/1000)*1000;
 const validRef=v=>typeof v==='string'&&/^TZL-[a-f0-9]{32}$/.test(v);
 const validEnv=v=>v==='test'||v==='live';
 const validEmail=v=>typeof v==='string'&&v.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+const sameEmail=(a,b)=>validEmail(a)&&validEmail(b)&&a.toLowerCase()===b.toLowerCase();
 const authCode=v=>typeof v==='string'&&/^AUTH_[A-Za-z0-9_-]{5,100}$/.test(v);
 const customerCode=v=>typeof v==='string'&&/^CUS_[A-Za-z0-9_-]{5,100}$/.test(v);
 const sha=s=>crypto.createHash('sha256').update(s).digest('hex');
@@ -51,9 +52,9 @@ function createCardIntent({uid,account,user,consent,environment,now,nonce,requir
  // A prior pending/unknown/confirmed intent cannot be replaced blindly.
  assert(!previous,'Review the previous card request before starting another.');
  const businessIdentity=identity(account),reference=ref(uid,'verify',businessIdentity,nonce);
- const record={uid,businessIdentity,planId:PLAN,termsVersion:TERMS,environment,reference,email:user.email,
+ const record={uid,businessIdentity,planId:PLAN,termsVersion:TERMS,environment,reference,email:user.email.toLowerCase(),
   consentAt:now,status:'verification_pending',verificationCents:VERIFY,monthlyCents:MONTHLY,currency:CURRENCY,refundVerification:true,recurringAfterApproval:true};
- return {record,request:{reference,email:user.email,amount:VERIFY,currency:CURRENCY,channels:['card'],
+ return {record,request:{reference,email:record.email,amount:VERIFY,currency:CURRENCY,channels:['card'],
   metadata:{purpose:PURPOSE.verify,ownerUid:uid,planId:PLAN}}};
 }
 function verifiedCharge(record,tx,{reference,amount,purpose,now}){
@@ -61,7 +62,7 @@ function verifiedCharge(record,tx,{reference,amount,purpose,now}){
  // never a redirect, webhook body alone, client or Admin supplied value.
  const paidAt=Date.parse(tx?.paid_at||'');
  assert(tx?.status==='success'&&tx.reference===reference&&tx.domain===record.environment&&tx.amount===amount&&tx.currency===CURRENCY&&tx.channel==='card','Provider transaction does not match the listing request.');
- assert(tx.customer?.email===record.email&&customerCode(tx.customer?.customer_code),'Transaction customer does not match the verified account.');
+ assert(sameEmail(tx.customer?.email,record.email)&&customerCode(tx.customer?.customer_code),'Transaction customer does not match the verified account.');
  assert(tx.metadata?.purpose===purpose&&tx.metadata?.ownerUid===record.uid&&tx.metadata?.planId===PLAN,'Transaction metadata does not match listing purpose.');
  assert(validTime(paidAt)&&paidAt<=now,'Provider payment time is invalid.');
  return paidAt;
@@ -72,7 +73,7 @@ function acceptCardVerification({record,transaction,now}){
  const a=transaction.authorization;
  assert(paidAt>=providerSecond(record.consentAt)&&a?.reusable===true&&a.channel==='card'&&authCode(a.authorization_code),'A reusable, verified card authorization is required.');
  // These provider credentials belong only in a server-only collection.
- return {...record,status:'card_verified',verifiedAt:paidAt,authorizationCode:a.authorization_code,
+ return {...record,status:'card_verified',verifiedAt:paidAt,email:transaction.customer.email,authorizationCode:a.authorization_code,
   customerCode:transaction.customer.customer_code,refundStatus:'required',refundReference:'TZLR-'+sha(record.reference).slice(0,32)};
 }
 function refundRequest(record){
