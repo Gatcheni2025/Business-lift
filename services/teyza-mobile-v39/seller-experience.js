@@ -129,6 +129,7 @@ function createSellerExperience({db,clock=Date.now,rate,getAuthUser=async()=>nul
     sellerUid:r.id,evidenceId:identityReady?identity.evidenceId:null,evidenceKind:identityReady?identity.kind:null,missingCompliance,reviewNote:v.reviewNote||'',complianceRequestedAt:v.complianceRequestedAt||null,shopName:a.shopName||'Shop registration',category:a.category||'',businessType:a.businessType||'',address:a.address||'',
     phone:a.phone||'',ownerEmail:a.ownerEmail||'',companyName:a.companyName||'',registrationNumber:a.registrationNumber||'',
     googlePlaceId:claims[i].exists&&claims[i].data().ownerUid===r.id?claims[i].data().placeId:null,
+    businessListingCredit:Credit.state(r.id,a,clock()),
     approvalStatus:a.approvalStatus||'pending',listingStatus:a.listingStatus||'not_listed',
     phoneVerified,phoneVerificationRequired:onboardings[i].exists&&onboardings[i].data().requiredVersion===2,
     submissionId:v.submissionId||'legacy_'+v.submittedAt,submittedAt:v.submittedAt,expired};}),
@@ -200,7 +201,9 @@ function createSellerExperience({db,clock=Date.now,rate,getAuthUser=async()=>nul
       sellingStatus:data.status==='approved'&&setup.completedAt?'pending_approval':data.status==='approved'?'not_started':'paused'};
     const location=l.exists?{...l.data(),...(approved&&claim?{googleClaimPlaceId:claim.placeId,googleClaimApproved:true}:{})}:null;
     const listingOfferApproval=approved?await Invite.prepareOfferApproval({db,tx,account:existing,location,uid:sellerUid,at:clock()}):null;
-    if(listingOfferApproval)updatedAccount.businessListingCredit=listingOfferApproval.credit;
+    if(approved&&existing.businessListingCredit?.status==='pending_verification'&&!listingOfferApproval)
+       D.fail(409,'The listing voucher could not be verified against this business. Review the invitation evidence before approving.');
+     if(listingOfferApproval)updatedAccount.businessListingCredit=listingOfferApproval.credit;
     const next=P.project(sellerUid,{account:updatedAccount,setup:nextSetup,verification:updatedVerification,
       shop:s.exists?s.data():null,settings:c.exists?c.data():{},front:f.exists?f.data():null,
       location,billing:b.exists?b.data():null,drafts:drafts.docs.map(r=>({id:r.id,data:r.data()})),photos:photos.docs.map(r=>({id:r.id,data:r.data()})),now:clock()});
@@ -221,7 +224,7 @@ function createSellerExperience({db,clock=Date.now,rate,getAuthUser=async()=>nul
     if(setup.requiredVersion===2)tx.set(setupRef,{...nextSetup,
       sellingStatus:next?.status==='active'?'active':data.status!=='approved'?'paused':setup.completedAt?'pending_approval':'not_started',updatedAt:clock()});
     tx.set(doc('teyzaSellerReviewAudit/'+submissionId),{sellerUid,submissionId,status:data.status,reason,reviewedBy:uid,reviewedAt:clock()});
-    return {status:data.status,publicationStatus:next?.status||'not_listed',whatsappStatus:whatsappQueued?'queued':'not_requested'};
+    return {status:data.status,publicationStatus:next?.status||'not_listed',businessListingCredit:Credit.state(sellerUid,updatedAccount,clock()),whatsappStatus:whatsappQueued?'queued':'not_requested'};
    });
   }
   if(['notification_list','notification_read','notification_preferences',
