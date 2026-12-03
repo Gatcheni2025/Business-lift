@@ -116,7 +116,7 @@ function introductionMatches(record,{auth,channel,recipient,sender,target}){
  return record?.source==='direct_listing_introduction'&&record.identity===identity(target.name,target.address,target.province)&&record.province===target.province&&record.consultantUid===auth.uid&&record.channel===channel&&record.recipientHash===directContact(channel,recipient)&&record.sender===sender;
 }
 function introductionConfirmation(r){
- return {recorded:true,alreadyRecorded:true,sentAt:r.sentAt,sentByName:r.sentByName,communicationPurpose:'listing_introduction'};
+ return {recorded:true,alreadyRecorded:true,introductionId:introductionId(r.identity,r.channel),sentAt:r.sentAt,sentByName:r.sentByName,communicationPurpose:'listing_introduction'};
 }
 async function prepareIntroduction(args){
  const {at,businessIdentity,pilot,terms,user,profile}=await directContext(args);
