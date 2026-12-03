@@ -21,13 +21,18 @@ function metricFor(type,d={}){
  if(type==='commercial_interest')return [...(['advertising','both'].includes(d.interest)?['advertisingInterest']:[]),...(['selling','both'].includes(d.interest)?['sellingInterest']:[])];
  return [];
 }
+function reportSnapshot(v){
+ if(!v||typeof v!=='object')return null;
+ const str=(x,m)=>typeof x==='string'?x.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,m):'';
+ return {businessName:str(v.businessName,120),province:G.provinces.includes(v.province)?v.province:'',area:str(v.area,130),category:str(v.category,50),areaSource:v.areaSource==='registered_location'?'registered_location':'staff_confirmed',consultantName:str(v.consultantName,120)};
+}
 function recordActivity(db,tx,{uid,id,eventId,type,details={},at}){
  for(const metric of metricFor(type,details)){
   const stamp=metric==='emailStaff'?details.sentAt:(metric.endsWith('Accepted')||metric==='whatsappCentralIntroductions')?details.acceptedAt:['whatsappStaff','whatsappIntroductions'].includes(metric)?(details.actualSentAt??at):metric==='manualResponses'?details.actualResponseAt:at;
   if(!Number.isSafeInteger(stamp)||stamp<=0||stamp>at)continue;
   const date=day(stamp),unique=['responsesRecorded','manualResponses','centralHandoffOptIns','advertisingInterest','sellingInterest','downloadsConfirmed','registrationsLinked'].includes(metric);
   const key=crypto.createHash('sha256').update(JSON.stringify([uid,id,metric,unique?date:(metric.endsWith('Accepted')||metric==='whatsappCentralIntroductions')?details.providerId:metric==='emailStaff'?details.kind+':'+details.reference:['whatsappStaff','whatsappIntroductions'].includes(metric)?details.purpose:eventId])).digest('hex');
-  tx.set(db.doc('teyzaNbcActivityDays/'+date+'/items/'+key),{actorUid:uid,prospectId:id,metric,at:stamp});
+  tx.set(db.doc('teyzaNbcActivityDays/'+date+'/items/'+key),{actorUid:uid,prospectId:id,metric,at:stamp,...(reportSnapshot(details.listingReport)?{listingReport:reportSnapshot(details.listingReport)}:{})});
  }
 }
 
@@ -102,7 +107,7 @@ function createNbc({db,clock=Date.now,getAuthUser=async()=>null}){
     const v=row.data();if(!metrics.includes(v.metric)||typeof v.actorUid!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(v.actorUid))continue;
     byActor[v.actorUid]??=Object.fromEntries(metrics.map(k=>[k,0]));
     byActor[v.actorUid][v.metric]++;
-    if(data.includeRegister===true&&['whatsappStaff','manualResponses','centralHandoffOptIns','whatsappAccepted','whatsappInbound'].includes(v.metric)&&typeof v.prospectId==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(v.prospectId)&&Number.isSafeInteger(v.at))communicationRegister.push({id:row.id,actorUid:v.actorUid,prospectId:v.prospectId,metric:v.metric,at:v.at});
+    if(data.includeRegister===true&&['whatsappStaff','manualResponses','centralHandoffOptIns','whatsappAccepted','whatsappInbound','emailStaff','listingInvitesIssued','listingClaimSignups'].includes(v.metric)&&typeof v.prospectId==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(v.prospectId)&&Number.isSafeInteger(v.at))communicationRegister.push({id:row.id,actorUid:v.actorUid,prospectId:v.prospectId,metric:v.metric,at:v.at,...(reportSnapshot(v.listingReport)?{listingReport:reportSnapshot(v.listingReport)}:{})});
    }
    return {date,byActor,next:rows.length>300?rows[299].id:null,scanned:Math.min(rows.length,300),...(data.includeRegister===true?{communicationRegister}:{})};
   }

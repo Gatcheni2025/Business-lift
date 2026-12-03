@@ -24,6 +24,25 @@ const billingCheckout=require('./billing-paystack');
 const paystackRollout=require('./paystack-rollout');
 const orderPaystack=require('./order-paystack');
 const businessServices=require('./business-services');
+// A consultant's personal application is a separate, explicitly requested
+// self-only service context. It is not an acquisition session or a staff-role
+// removal. No catalogue, payment, other-user evidence or Admin operation is
+// available through this context.
+const PERSONAL_OWNER=Symbol('personal-owner-application');
+const personalOwnerActions=new Set([
+ 'seller_address_suggest','seller_address_select','seller_address_match',
+ 'seller_claim_suggest','seller_claim_select','seller_claim_by_id',
+ 'seller_register','seller_onboarding','seller_identity_submit',
+ 'seller_phone_session','seller_onboarding_complete','seller_location_read',
+ 'seller_location_save','shop_front_read','shop_front_submit',
+ 'verification_selfie','seller_whatsapp_preferences','seller_summary'
+]);
+function accountView(uid,account){
+ if(!account)return null;
+ if(account.uid!==uid)D.fail(403,'This seller account cannot be opened.');
+ const fields=['shopName','category','businessType','address','approvalStatus','listingStatus','phone','companyName','registrationNumber'];
+ return {uid,...Object.fromEntries(fields.map(k=>[k,typeof account[k]==='string'?account[k]:'']))};
+}
 
 function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getAuthUser=async()=>null,deleteAuthUser,disableAuthUser,revokeAuthTokens,revokeAppleToken,createPhoneToken,listAuthUsers,getAuthUserByEmail,createAuthUser,updateAuthUser,setAuthClaims,sendPasswordResetEmail,
   getPlacesKey=()=>'',getAddressSigningKey=()=>'',getPaystackSecret=()=>'',getPaystackWebhookSigningSecret=()=>'',getPaystackPlanCode=()=>'',paystackFetch=fetch,addressFetch=fetch,clock=Date.now}) {
@@ -243,9 +262,31 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
     return profile;
   }
   const adminSessions=createAdminSessions({db,clock,rate,getAuthUser});
-  async function execute(auth, action, data={}, adminSession) {
+  async function execute(auth, action, data={}, adminSession, context) {
     if(!auth?.uid)D.fail(401,'Sign in to continue.');
     const uid=D.id(auth.uid);
+    const staffRestricted=auth.teyzaNbcOnboarding===true||auth.teyzaAcquisitionAdmin===true;
+    async function currentAcquisitionIdentity(){
+      if(!staffRestricted||workspaceScope(auth)!=='acquisition'||auth.firebase?.sign_in_provider==='anonymous')D.fail(403,'A valid Business Acquisition identity is required.');
+      const user=await getAuthUser(uid);
+      const claims=user?.customClaims;
+      if(!user||user.uid!==uid||user.disabled===true||user.emailVerified!==true||
+        workspaceScope(claims)!=='acquisition'||Pilot.onboarding(auth)!==Pilot.onboarding(claims)||Pilot.legacy(auth)!==Pilot.legacy(claims))
+        D.fail(403,'Your staff account permissions have changed. Sign in again.');
+      return user;
+    }
+    // Explicit mobile-only dispatch; never accept an Admin session, a
+    // caller-selected UID, a nested role, or an arbitrary action.
+    if(action==='personal_owner_application'){
+      if(adminSession!==undefined||context!==undefined)D.fail(403,'Use your personal business application, not a staff session.');
+      await currentAcquisitionIdentity();
+      const op=data.operation,input=data.input??{};
+      if(!personalOwnerActions.has(op)||!input||typeof input!=='object'||Array.isArray(input)||
+        Object.keys(data).some(k=>!['operation','input'].includes(k))||
+        ['uid','sellerUid','ownerUid','targetUid','adminSession','auth','role','customClaims'].some(k=>Object.hasOwn(input,k)))
+        D.fail(403,'This operation is not available in your personal application.');
+      return execute(auth,op,input,undefined,PERSONAL_OWNER);
+    }
     if(action==='admin_session_start')return adminSessions.start(auth);
     if(action==='admin_session_end')return adminSessions.end(auth,adminSession);
     if(action==='admin_session_touch')return adminSessions.touch(auth,adminSession,data);
@@ -255,7 +296,9 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
     if(auth.teyzaNbcOnboarding===true||auth.teyzaAcquisitionAdmin===true){
       if(workspaceScope(auth)!=='acquisition')D.fail(403,'Conflicting administrator roles. Contact the project owner.');
       if(action==='admin_access')return {admin:false};
-      if(!acquisitionAction(action)&&!['admin_session_status','account_deletion_request','account_deletion_status','account_apple_revoke'].includes(action))
+      const personal=context===PERSONAL_OWNER&&personalOwnerActions.has(action)&&adminSession===undefined;
+      const directory=action==='account_directory_read'&&adminSession===undefined;
+      if(!personal&&!directory&&!acquisitionAction(action)&&!['admin_session_status','account_deletion_request','account_deletion_status','account_apple_revoke'].includes(action))
         D.fail(403,'This account has Business Acquisition access only.');
     }
     // Gate privileged actions BEFORE any dispatch, including legacy account closure,
@@ -284,12 +327,26 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
       D.fail(403,'Your account deletion is being processed. Save your deletion reference and contact Teyza support if you need assistance.');
     // Authenticated owner lookup is read-only. Explicit absence is distinct
     // from a transport failure and cannot silently open a new seller record.
-    if(action==='seller_account_read'){
-      const account=await read('teyzaSellerAccounts/'+uid);
-      if(!account)return {account:null};
-      if(account.uid!==uid)D.fail(403,'This seller account cannot be opened.');
-      const fields=['shopName','category','businessType','address','approvalStatus','listingStatus','phone','companyName','registrationNumber'];
-      return {account:{uid,...Object.fromEntries(fields.map(k=>[k,typeof account[k]==='string'?account[k]:'']))}};
+    if(action==='seller_account_read')return {account:accountView(uid,await read('teyzaSellerAccounts/'+uid))};
+    if(action==='account_directory_read'){
+      if(adminSession!==undefined)D.fail(403,'Open the personal mobile account selector.');
+      if(auth.firebase?.sign_in_provider==='anonymous')D.fail(403,'Sign in to check your accounts.');
+      if(staffRestricted)await currentAcquisitionIdentity();
+      const [account,profile,agent]=await Promise.all([read('teyzaSellerAccounts/'+uid),read('teyzaShopperProfiles/'+uid),read('teyzaFieldAgents/'+uid)]);
+      const seller=accountView(uid,account);
+      // Unknown categories are not treated as missing: preserve the record.
+      const sellerUsable=!!seller&&['spaza','retail','wholesale'].includes(seller.category);
+      return {schema:1,uid,staffRole:staffRestricted?'nbc':auth.teyzaAdmin===true?'admin':auth.teyzaSupportAgent===true?'support':null,
+        staffApplicationOnly:staffRestricted,shopperAvailable:!staffRestricted&&profile?.ownerUid===uid,
+        agentApproved:!staffRestricted&&agent?.uid===uid&&agent.status==='approved'&&!!(auth.email_verified||auth.phone_number),
+        sellerAccount:seller,sellerUsable,canApplySeller:!seller,canUseShopper:!staffRestricted};
+    }
+    if(context===PERSONAL_OWNER&&action==='seller_summary'){
+      // The verification camera needs a status, not a catalogue refresh,
+      // billing snapshot, or private seller/finance data.
+      await owner(uid);
+      const result=await sellerOnboarding.execute(auth,'seller_onboarding');
+      return {settings:{},verification:result.selfie??{status:'not_submitted'}};
     }
     if(action==='shopper_profile_read'){
       const profile=await read('teyzaShopperProfiles/'+uid);

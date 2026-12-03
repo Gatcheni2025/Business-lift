@@ -1,9 +1,9 @@
 'use strict';
 const crypto=require('node:crypto'),D=require('./domain'),P=require('./publication'),{createCommunication}=require('./business-communications');
-const Invite=require('./nbc-registration-invite');
+const Invite=require('./nbc-registration-invite'),InvitationStatus=require('./invitation-status');
 const G=require('./acquisition-geography'),R=require('./acquisition-report'),S=require('./acquisition-summary'),N=require('./nbc-management'),Pilot=require('./nbc-pilot-access');
 const collection='teyzaBusinessProspects',suppression='teyzaBusinessContactSuppression',links='teyzaBusinessProspectSellerLinks',placeLinks='teyzaBusinessProspectPlaceLinks',identityLinks='teyzaBusinessProspectIdentityKeys';
-const actions=new Set(['ops_acquisition_listing_invitation','ops_acquisition_nbc_registration_invite','ops_acquisition_registered_list','ops_acquisition_registered_detail','ops_acquisition_registered_attach','ops_acquisition_registered_sync_contact','ops_acquisition_registered_referral','ops_acquisition_list','ops_acquisition_create','ops_acquisition_place_matches','ops_acquisition_detail','ops_acquisition_event','ops_acquisition_link','ops_acquisition_send','ops_acquisition_localities','ops_acquisition_locality_browse','ops_acquisition_command_page','ops_acquisition_manual_whatsapp',...N.actions]);
+const actions=new Set(['ops_acquisition_listing_status','ops_acquisition_listing_invitation','ops_acquisition_nbc_registration_invite','ops_acquisition_registered_list','ops_acquisition_registered_detail','ops_acquisition_registered_attach','ops_acquisition_registered_sync_contact','ops_acquisition_registered_referral','ops_acquisition_list','ops_acquisition_create','ops_acquisition_place_matches','ops_acquisition_detail','ops_acquisition_event','ops_acquisition_link','ops_acquisition_send','ops_acquisition_localities','ops_acquisition_locality_browse','ops_acquisition_command_page','ops_acquisition_manual_whatsapp',...N.actions]);
 const provinces=G.provinces;
 const legacyProvince=Object.freeze({Durban:'KwaZulu-Natal',Johannesburg:'Gauteng'});
 const cities=Object.keys(legacyProvince);
@@ -438,6 +438,19 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
   if(N.actions.includes(action))return nbc.execute(auth,action,data);
   if(action.startsWith('ops_acquisition_registered_'))return registeredAction(auth,action,data);
   const scoped=await nbc.scope(auth);
+  if(action==='ops_acquisition_listing_status'){
+   if(!scoped?.reviewedProvinceOnly&&!(auth.teyzaAdmin===true&&auth.teyzaAcquisitionAdmin!==true))D.fail(403,'An approved operational NBC or full Admin is required.');
+   const province=choose(data.province,provinces,'province');
+   if(!Array.isArray(data.businesses)||data.businesses.length<1||data.businesses.length>10)D.fail(422,'Check at most ten visible businesses per request.');
+   const targets=data.businesses.map(b=>({name:clean(b?.name,'business name',120),address:clean(b?.address,'business address',250),placeId:placeId(b?.placeId),province}));
+   if(targets.some(b=>!b.placeId)||new Set(targets.map(b=>b.placeId)).size!==targets.length)D.fail(422,'Choose distinct displayed Google business references.');
+   return db.runTransaction(async tx=>{
+    const current=await nbc.scope(auth,tx);
+    if(auth.teyzaAcquisitionAdmin===true&&!current?.reviewedProvinceOnly)D.fail(403,'An approved operational NBC is required.');
+    nbc.checkProvince(current,province);
+    return {schema:1,statuses:await Promise.all(targets.map(async target=>({placeId:target.placeId,...await InvitationStatus.lookup({db,tx,target,now:clock(),viewer:current})})))};
+   },{readOnly:true});
+  }
   if(action==='ops_acquisition_listing_invitation'){
    if(!scoped?.reviewedProvinceOnly)D.fail(403,'An approved operational NBC is required.');
    const channel=choose(data.channel,['whatsapp','email'],'invitation channel'),recipient=channel==='whatsapp'?phone(data.recipient):email(data.recipient);
@@ -445,6 +458,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
    const operation=choose(data.operation??'prepare',['prepare','confirm'],'invitation action');
    return db.runTransaction(async tx=>{
     const current=await nbc.scope(auth,tx);
+    if(!current?.reviewedProvinceOnly)D.fail(403,'An approved operational NBC is required.');
     const sender=channel==='whatsapp'?current.manualSender:email((await getAuthUser(uid))?.email);
     if(!sender||sender===recipient)D.fail(403,'Use an authorised company sender.');
     if(channel==='whatsapp')await nbc.checkManualSender(auth,sender,tx);
@@ -454,23 +468,33 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
      if(typeof code!=='string'||!/^[A-Za-z0-9_-]{22}$/.test(code))D.fail(422,'Use the original invitation reference.');
      const key=hash(code),ref=doc(Invite.ROOT+'/'+key),inv=await read(ref.path,tx),entry=inv?.directChannels?.[channel],at=clock();
      if(inv?.source!=='direct_owner_invitation'||inv.consultantUid!==uid||!current.provinces.includes(inv.province)||!entry||entry.sender!==sender||entry.recipientHash!==Invite.directContact(channel,recipient))D.fail(403,'This is not your prepared invitation.');
-     if(entry.sentAt)return {recorded:true,alreadyRecorded:true};
-     if(data.sentConfirmed!==true||!Number.isSafeInteger(data.actualSentAt)||data.actualSentAt<entry.preparedAt-60000||data.actualSentAt>at||data.actualSentAt<at-7*86400000)D.fail(422,'Confirm the actual send time.');
+     const target={name:clean(data.name,'business name',120),address:clean(data.address,'business address',250),province:choose(data.province,provinces,'province')};
+     if(Invite.identity(target.name,target.address,target.province)!==inv.identity)D.fail(409,'The original reference belongs to another business.');
+     const lock=await read(Invite.ROOT+'/direct_'+inv.identity,tx);
+     if(lock?.inviteId!==key)D.fail(409,'The original invitation requires Admin review.');
+     if(entry.sentAt)return {recorded:true,alreadyRecorded:true,sentAt:entry.sentAt,sentByName:entry.sentByName||inv.consultantName||''};
+     if(data.sentConfirmed!==true||!Number.isSafeInteger(data.actualSentAt)||data.actualSentAt<entry.preparedAt-60000||data.actualSentAt>at||data.actualSentAt>inv.expiresAt||data.actualSentAt<at-7*86400000)D.fail(422,'Confirm the actual send time.');
      if(channel==='whatsapp'&&(data.imageConfirmed!==true||data.artworkId!==inv.listingOffer.artworkId))D.fail(422,'Confirm the exact picture and caption were sent together.');
      const reference=channel==='email'?clean(data.sentReference,'Zoho Sent reference',180):null;
-     tx.update(ref,{directChannels:{...inv.directChannels,[channel]:{...entry,sentAt:data.actualSentAt,sentBy:uid,recordedAt:at,evidenceStatus:'staff_confirmed_unverified_delivery',...(reference?{sentReference:reference}:{imageConfirmed:true})}}});
-     N.recordActivity(db,tx,{uid,id:inv.prospectId,eventId:key,type:channel==='email'?'email_sent':'manual_whatsapp_sent',details:channel==='email'?{status:'staff_confirmed_in_zoho_sent',reference,kind:'listing_offer',sentAt:data.actualSentAt}:{purpose:'listing_offer',format:'image_caption',imageConfirmed:true,actualSentAt:data.actualSentAt,evidenceStatus:'staff_confirmed_unverified_delivery'},at});
-     return {recorded:true};
+     const person=await read(Pilot.ROOT+'/'+uid,tx),sentByName=String(person?.displayName||inv.consultantName||'Teyza consultant').slice(0,120);
+     const listingReport={...(inv.reporting||Invite.reporting(target,inv.consultantName)),consultantName:sentByName};
+     tx.update(ref,{directChannels:{...inv.directChannels,[channel]:{...entry,sentAt:data.actualSentAt,sentBy:uid,sentByName,recordedAt:at,evidenceStatus:'staff_confirmed_unverified_delivery',...(reference?{sentReference:reference}:{imageConfirmed:true})}}});
+     N.recordActivity(db,tx,{uid,id:inv.prospectId,eventId:key,type:channel==='email'?'email_sent':'manual_whatsapp_sent',details:{listingReport,...(channel==='email'?{status:'staff_confirmed_in_zoho_sent',reference,kind:'listing_offer',sentAt:data.actualSentAt}:{purpose:'listing_offer',format:'image_caption',imageConfirmed:true,actualSentAt:data.actualSentAt,evidenceStatus:'staff_confirmed_unverified_delivery'})},at});
+     return {recorded:true,sentAt:data.actualSentAt,sentByName};
     }
     if(data.ownerOptIn!==true||data.independentConfirmed!==true)D.fail(422,'Record actual owner consent and independently confirmed business/contact details.');
     if(await suppressed(channel==='email'?{email:recipient}:{phone:recipient},tx))D.fail(409,'This recipient is suppressed. No invitation prepared.');
-    const target={name:clean(data.name,'business name',120),address:clean(data.address,'business address',250),province:choose(data.province,provinces,'province')};
+    const target={name:clean(data.name,'business name',120),address:clean(data.address,'business address',250),province:choose(data.province,provinces,'province'),placeId:placeId(data.placeId),area:clean(data.area,'confirmed business township or area',130),category:choose(data.category,categories,'business category')};
+    nbc.checkProvince(current,target.province);
+    const businessStatus=await InvitationStatus.lookup({db,tx,target,now:clock()});
+    if(businessStatus.state==='onboarded')D.fail(409,'This business is already on board. Do not issue another invitation.');
+    if(businessStatus.state==='review')D.fail(409,'Business registration or existing invitation needs Admin review. Do not issue another invitation.');
     const note=clean(data.consentNote,'owner permission and independent source evidence',300);
     if(data.code!==undefined&&(typeof data.code!=='string'||!/^[A-Za-z0-9_-]{22}$/.test(data.code)))D.fail(422,'Invalid original reference.');
     const result=await Invite.prepareDirect({db,tx,auth,scope:current,channel,recipient,sender,target,note,code:data.code,clock,getAuthUser});
     // No prospect/seller creation, no daily NBC cap and no external send.
     tx.set(result.ref,result.record);tx.set(result.lockRef,{inviteId:result.key});
-    if(result.newIssue)N.recordActivity(db,tx,{uid,id:result.record.prospectId,eventId:result.key,type:'listing_invite_issued',at:result.record.issuedAt});
+    if(result.newIssue)N.recordActivity(db,tx,{uid,id:result.record.prospectId,eventId:result.key,type:'listing_invite_issued',details:{listingReport:result.record.reporting},at:result.record.issuedAt});
     return {draft:result.draft};
    });
   }
@@ -525,7 +549,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
     const result=await tx.get(q),rows=result.docs.slice(0,30),visible=rows.filter(s=>nbc.allowed(current,s.data())),loader=await snapshotLoader(visible,tx,asOf);
     return {prospects:await Promise.all(visible.map(s=>view(s.id,s.data(),tx,asOf,loader))),next:result.docs.length>30?rows[29].id:null,...(current?{scope:current}:{})};
    },{readOnly:true}),communications.caps()]);
-   return {schema:1,...page,...(await (async()=>{const control=await read(Invite.CONTROL);return {directListingInvitationsSupported:true,directListingInvitationReady:Invite.directReady(control),listingOfferReady:Boolean(Invite.offerTerms(control)),...(Pilot.adapted(auth)?{registrationInvitationsEnabled:control?.enabled===true}:{})};})()),communications:Pilot.adapted(auth)?Object.fromEntries(Object.entries(caps).map(([c,items])=>[c,Object.fromEntries(Object.keys(items).map(k=>[k,false]))])):caps};
+   return {schema:1,...page,...(await (async()=>{const control=await read(Invite.CONTROL);return {directListingInvitationsSupported:true,directInvitationStatusSupported:true,directListingInvitationReady:Invite.directReady(control),listingOfferReady:Boolean(Invite.offerTerms(control)),...(Pilot.adapted(auth)?{registrationInvitationsEnabled:control?.enabled===true}:{})};})()),communications:Pilot.adapted(auth)?Object.fromEntries(Object.entries(caps).map(([c,items])=>[c,Object.fromEntries(Object.keys(items).map(k=>[k,false]))])):caps};
   }
   if(action==='ops_acquisition_place_matches'){
    if(!Array.isArray(data.placeIds)||data.placeIds.length>30)D.fail(422,'Check at most 30 displayed business references.');

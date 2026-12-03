@@ -218,3 +218,13 @@ test('Contact review supports bounded allowances and an uncapped workspace; atte
  assert.equal(uncapped.used,500);assert.equal(uncapped.remaining,Infinity);
  assert.equal(uncapped.setLimit(250),false);
 });
+
+test('Invitation controls distinguish prepared, manually sent, and onboarded states',async()=>{
+ const {invitationButtonState:s}=await import('./public/js/teyza-combined-coverage.mjs');
+ assert.equal(s(undefined,'whatsapp').disabled,true);
+ assert.equal(s({state:'prepared',whatsappSent:false},'whatsapp').tone,'available');
+ assert.deepEqual(s({state:'prepared',whatsappSent:true},'whatsapp'),{label:'WhatsApp sent',disabled:true,tone:'sent'});
+ assert.equal(s({state:'prepared',whatsappSent:true},'email').disabled,false);
+ assert.deepEqual(s({state:'onboarded',businessName:'Example shop'},'whatsapp'),{label:'Example shop on board',disabled:true,tone:'onboarded'});
+ assert.equal(s({state:'review'},'whatsapp').disabled,true);
+});
