@@ -1,9 +1,9 @@
 'use strict';
 const crypto=require('node:crypto'),D=require('./domain'),P=require('./publication'),{createCommunication}=require('./business-communications');
-const Invite=require('./nbc-registration-invite');
+const Invite=require('./nbc-registration-invite'),InvitationStatus=require('./invitation-status');
 const G=require('./acquisition-geography'),R=require('./acquisition-report'),S=require('./acquisition-summary'),N=require('./nbc-management'),Pilot=require('./nbc-pilot-access');
 const collection='teyzaBusinessProspects',suppression='teyzaBusinessContactSuppression',links='teyzaBusinessProspectSellerLinks',placeLinks='teyzaBusinessProspectPlaceLinks',identityLinks='teyzaBusinessProspectIdentityKeys';
-const actions=new Set(['ops_acquisition_listing_invitation','ops_acquisition_nbc_registration_invite','ops_acquisition_registered_list','ops_acquisition_registered_detail','ops_acquisition_registered_attach','ops_acquisition_registered_sync_contact','ops_acquisition_registered_referral','ops_acquisition_list','ops_acquisition_create','ops_acquisition_place_matches','ops_acquisition_detail','ops_acquisition_event','ops_acquisition_link','ops_acquisition_send','ops_acquisition_localities','ops_acquisition_locality_browse','ops_acquisition_command_page','ops_acquisition_manual_whatsapp',...N.actions]);
+const actions=new Set(['ops_acquisition_listing_status','ops_acquisition_listing_invitation','ops_acquisition_nbc_registration_invite','ops_acquisition_registered_list','ops_acquisition_registered_detail','ops_acquisition_registered_attach','ops_acquisition_registered_sync_contact','ops_acquisition_registered_referral','ops_acquisition_list','ops_acquisition_create','ops_acquisition_place_matches','ops_acquisition_detail','ops_acquisition_event','ops_acquisition_link','ops_acquisition_send','ops_acquisition_localities','ops_acquisition_locality_browse','ops_acquisition_command_page','ops_acquisition_manual_whatsapp',...N.actions]);
 const provinces=G.provinces;
 const legacyProvince=Object.freeze({Durban:'KwaZulu-Natal',Johannesburg:'Gauteng'});
 const cities=Object.keys(legacyProvince);
@@ -438,6 +438,19 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
   if(N.actions.includes(action))return nbc.execute(auth,action,data);
   if(action.startsWith('ops_acquisition_registered_'))return registeredAction(auth,action,data);
   const scoped=await nbc.scope(auth);
+  if(action==='ops_acquisition_listing_status'){
+   if(!scoped?.reviewedProvinceOnly&&!(auth.teyzaAdmin===true&&auth.teyzaAcquisitionAdmin!==true))D.fail(403,'An approved operational NBC or full Admin is required.');
+   const province=choose(data.province,provinces,'province');
+   if(!Array.isArray(data.businesses)||data.businesses.length<1||data.businesses.length>10)D.fail(422,'Check at most ten visible businesses per request.');
+   const targets=data.businesses.map(b=>({name:clean(b?.name,'business name',120),address:clean(b?.address,'business address',250),placeId:placeId(b?.placeId),province}));
+   if(targets.some(b=>!b.placeId)||new Set(targets.map(b=>b.placeId)).size!==targets.length)D.fail(422,'Choose distinct displayed Google business references.');
+   return db.runTransaction(async tx=>{
+    const current=await nbc.scope(auth,tx);
+    if(auth.teyzaAcquisitionAdmin===true&&!current?.reviewedProvinceOnly)D.fail(403,'An approved operational NBC is required.');
+    nbc.checkProvince(current,province);
+    return {schema:1,statuses:await Promise.all(targets.map(async target=>({placeId:target.placeId,...await InvitationStatus.lookup({db,tx,target,now:clock()})})))};
+   },{readOnly:true});
+  }
   if(action==='ops_acquisition_listing_invitation'){
    if(!scoped?.reviewedProvinceOnly)D.fail(403,'An approved operational NBC is required.');
    const channel=choose(data.channel,['whatsapp','email'],'invitation channel'),recipient=channel==='whatsapp'?phone(data.recipient):email(data.recipient);
@@ -464,7 +477,11 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
     }
     if(data.ownerOptIn!==true||data.independentConfirmed!==true)D.fail(422,'Record actual owner consent and independently confirmed business/contact details.');
     if(await suppressed(channel==='email'?{email:recipient}:{phone:recipient},tx))D.fail(409,'This recipient is suppressed. No invitation prepared.');
-    const target={name:clean(data.name,'business name',120),address:clean(data.address,'business address',250),province:choose(data.province,provinces,'province')};
+    const target={name:clean(data.name,'business name',120),address:clean(data.address,'business address',250),province:choose(data.province,provinces,'province'),placeId:placeId(data.placeId)};
+    nbc.checkProvince(current,target.province);
+    const businessStatus=await InvitationStatus.lookup({db,tx,target,now:clock()});
+    if(businessStatus.state==='onboarded')D.fail(409,'This business is already on board. Do not issue another invitation.');
+    if(businessStatus.state==='review')D.fail(409,'Business registration or existing invitation needs Admin review. Do not issue another invitation.');
     const note=clean(data.consentNote,'owner permission and independent source evidence',300);
     if(data.code!==undefined&&(typeof data.code!=='string'||!/^[A-Za-z0-9_-]{22}$/.test(data.code)))D.fail(422,'Invalid original reference.');
     const result=await Invite.prepareDirect({db,tx,auth,scope:current,channel,recipient,sender,target,note,code:data.code,clock,getAuthUser});
@@ -525,7 +542,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
     const result=await tx.get(q),rows=result.docs.slice(0,30),visible=rows.filter(s=>nbc.allowed(current,s.data())),loader=await snapshotLoader(visible,tx,asOf);
     return {prospects:await Promise.all(visible.map(s=>view(s.id,s.data(),tx,asOf,loader))),next:result.docs.length>30?rows[29].id:null,...(current?{scope:current}:{})};
    },{readOnly:true}),communications.caps()]);
-   return {schema:1,...page,...(await (async()=>{const control=await read(Invite.CONTROL);return {directListingInvitationsSupported:true,directListingInvitationReady:Invite.directReady(control),listingOfferReady:Boolean(Invite.offerTerms(control)),...(Pilot.adapted(auth)?{registrationInvitationsEnabled:control?.enabled===true}:{})};})()),communications:Pilot.adapted(auth)?Object.fromEntries(Object.entries(caps).map(([c,items])=>[c,Object.fromEntries(Object.keys(items).map(k=>[k,false]))])):caps};
+   return {schema:1,...page,...(await (async()=>{const control=await read(Invite.CONTROL);return {directListingInvitationsSupported:true,directInvitationStatusSupported:true,directListingInvitationReady:Invite.directReady(control),listingOfferReady:Boolean(Invite.offerTerms(control)),...(Pilot.adapted(auth)?{registrationInvitationsEnabled:control?.enabled===true}:{})};})()),communications:Pilot.adapted(auth)?Object.fromEntries(Object.entries(caps).map(([c,items])=>[c,Object.fromEntries(Object.keys(items).map(k=>[k,false]))])):caps};
   }
   if(action==='ops_acquisition_place_matches'){
    if(!Array.isArray(data.placeIds)||data.placeIds.length>30)D.fail(422,'Check at most 30 displayed business references.');
