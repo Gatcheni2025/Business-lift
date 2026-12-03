@@ -26,12 +26,15 @@ function validOffer(p){
  return !!p&&Object.keys(OFFER).every(k=>p[k]===OFFER[k])&&typeof p.termsVersion==='string'&&/^[A-Za-z0-9._-]{1,80}$/.test(p.termsVersion)&&[MASTER_ARTWORK,HISTORICAL_ARTWORK].some(a=>p.artworkId===a.artworkId&&p.artworkSha256===a.artworkSha256);
 }
 const SHORT=Object.freeze({android:'https://teyza.co.za/a.html',ios:'https://teyza.co.za/i.html'});
+const captionName=(v,fallback)=>String(v||fallback).replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,120);
+function introductionCaption(businessName,shortLinks=true){
+ const name=captionName(businessName,'your business'),stores=shortLinks?SHORT:STORE;
+ return ['Hi '+name+',','We are reaching out because we help businesses connect with more clients in your area. By joining *Teyza*, you get the following benefits:','1. *Local Exposure:* List your business on the Teyza App and reach more customers near you.\n2. *Direct Sales & Contact:* Customers can buy directly from you through the app where selling is enabled, or contact you straight away.\n3. *Brand Showcase:* Highlight and promote your business brand.\n4. *Easy Growth:* Stay competitive, get discovered, and grow your business with ease.\n5. *Added Support:* Explore additional benefits such as future business finance opportunities where available.','We are currently giving away *R1,188 in free credit* to help you get started!','If you are interested, reply to this message to receive your exclusive voucher and enjoy 12 months of enhanced business listing after approval.','Download the Teyza App:','Android: '+stores.android,'iPhone: '+stores.ios,'Reply STOP to opt out of promotional messages.'].join('\n\n');
+}
 function offerCaption({terms,code,businessName,consultantName,shortLinks=false}){
  if(!validOffer(terms)||typeof code!=='string'||!/^[A-Za-z0-9_-]{22}$/.test(code))D.fail(422,'A valid business listing offer is required.');
- const name=String(businessName||'your business').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,120);
- const consultant=String(consultantName||'Teyza Business Development Team').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,120);
- const stores=shortLinks?SHORT:STORE;
- return ['Hi '+name+',','We are reaching out because we help businesses connect with more clients in your area. By joining *Teyza*, you get the following benefits:','1. *Local Exposure:* List your business on the Teyza App and reach more customers near you.\n2. *Direct Sales & Contact:* Customers can buy directly from you through the app where selling is enabled, or contact you straight away.\n3. *Brand Showcase:* Highlight and promote your business brand.\n4. *Easy Growth:* Stay competitive, get discovered, and grow your business with ease.\n5. *Added Support:* Explore additional partner benefits, including future business finance opportunities where available.','We are currently giving away *R1,188 in free credit* to help you get started! Enjoy 12 months of enhanced business listing after verification and approval.','If you are interested, reply to this message and claim your free listing.','Your exclusive registration reference: Use ref *'+code+'* before your invitation expires.','Claim your free listing: '+Credit.LINK+code,'Download the Teyza App:','Android: '+stores.android,'iPhone: '+stores.ios,'Your Teyza consultant: '+consultant,'No payment or automatic renewal is required for this voucher. Terms and eligibility apply. Reply STOP to opt out of promotional messages.'].join('\n\n');
+ const name=captionName(businessName,'your business'),consultant=captionName(consultantName,'Teyza Business Development Team'),stores=shortLinks?SHORT:STORE;
+ return ['Hi '+name+',','Thank you for your interest in joining *Teyza*!','Here is your exclusive *R1,188 voucher*, giving your business 12 months of complimentary enhanced listing after successful verification and approval.','Your exclusive registration reference: Use ref *'+code+'* before your invitation expires.','Claim your free listing: '+Credit.LINK+code,'Use your reference when registering your business on the Teyza App.','Android: '+stores.android,'iPhone: '+stores.ios,'Your Teyza consultant: '+consultant,'No card payment or automatic renewal is required for this voucher. Terms and eligibility apply.','Welcome to Teyza!','Reply STOP to opt out of promotional messages.'].join('\n\n');
 }
 // Calendar-month calculation uses South African local dates, no 365-day
 // assumption; leap-day starts end on the last valid day of the target month.
@@ -97,7 +100,7 @@ function sentEvidence(inv,channel){
  const entry=inv?.directChannels?.[channel];
  return Number.isSafeInteger(entry?.sentAt)&&entry.sentAt>0&&entry.evidenceStatus==='staff_confirmed_unverified_delivery'?{sentAt:entry.sentAt,sentByName:reportText(entry.sentByName||inv.consultantName,120)}:null;
 }
-async function prepareDirect({db,tx,auth,scope,channel,recipient,sender,target,note,code,clock,getAuthUser}){
+async function directContext({db,tx,auth,scope,channel,recipient,target,clock,getAuthUser}){
  if(!Pilot.adapted(auth)||!scope?.reviewedProvinceOnly||scope.uid!==auth.uid||!scope.provinces.includes(target.province))D.fail(403,'An approved NBC in this province is required.');
  const control=await read(db,tx,CONTROL);
  const at=clock(),businessIdentity=identity(target.name,target.address,target.province),commercial=directReady(control);
@@ -105,6 +108,20 @@ async function prepareDirect({db,tx,auth,scope,channel,recipient,sender,target,n
  if(!commercial&&(!pilotReady(control,scope,at)||pilot.identity!==businessIdentity||pilot.province!==target.province||pilot.channel!==channel||pilot.recipientHash!==directContact(channel,recipient)))D.fail(503,'Public invitations are not active. Only the separately approved voucher acceptance business and recipient are eligible.');
  const terms=commercial?offerTerms(control):pilotTerms(pilot),user=await getAuthUser(auth.uid),profile=await read(db,tx,Pilot.ROOT+'/'+auth.uid);
  if(!await Pilot.staffEligible(db,user,profile,tx)||!profile.provinces.includes(target.province))D.fail(403,'Your operational province allocation is inactive.');
+ return {at,businessIdentity,pilot,terms,user,profile};
+}
+const pilotNotice='RESTRICTED TEYZA VOUCHER ACCEPTANCE TEST — for the consenting participant only. Do not forward. No paid listing or automatic billing is activated.\n\n';
+async function prepareIntroduction(args){
+ const {pilot,terms}=await directContext(args);
+ return {purpose:'listing_introduction',channel:args.channel,recipient:args.recipient,sender:args.sender,artworkId:terms.artworkId,artworkSha256:terms.artworkSha256,subject:'Teyza — R1,188 business listing offer',text:(pilot?pilotNotice:'')+introductionCaption(args.target.name,true)};
+}
+function ownerReplyEvidence(reply,at,uid){
+ if(reply?.confirmed!==true||!Number.isSafeInteger(reply.actualResponseAt)||reply.actualResponseAt<=0||reply.actualResponseAt>at||reply.actualResponseAt<at-14*86400000||typeof reply.note!=='string'||!reply.note.trim()||reply.note.length>300)D.fail(422,'Record the actual positive owner reply before preparing a voucher.');
+ return {actualResponseAt:reply.actualResponseAt,recordedAt:at,recordedBy:uid,note:reply.note.trim(),evidenceStatus:'staff_confirmed_unverified_reply'};
+}
+async function prepareDirect({db,tx,auth,scope,channel,recipient,sender,target,note,ownerReply,code,clock,getAuthUser}){
+ const {at,businessIdentity,pilot,terms,user,profile}=await directContext({db,tx,auth,scope,channel,recipient,target,clock,getAuthUser});
+ const reply=ownerReplyEvidence(ownerReply,at,auth.uid);
  const lockRef=db.doc(directLock(businessIdentity));
  const lock=await read(db,tx,lockRef.path),prior=lock?.inviteId,old=prior?await read(db,tx,ROOT+'/'+prior):null;
  if(old?.state==='claimed')D.fail(409,'This business already claimed its listing offer.');
@@ -120,10 +137,10 @@ async function prepareDirect({db,tx,auth,scope,channel,recipient,sender,target,n
  const to=directContact(channel,recipient),previous=existing?.directChannels?.[channel];
  if(previous?.sentAt)D.fail(409,'This channel already has a recorded send.');
  if(previous&&(previous.recipientHash!==to||previous.sender!==sender))D.fail(409,'Contact or sender changed. Ask Admin to review the original invitation.');
- const consent=previous||{recipientHash:to,sender,preparedAt:at,optIn:{granted:true,channel,recordedAt:at,recordedBy:auth.uid,evidence:note}};
+ const consent=previous?{...previous,ownerReply:previous.ownerReply||reply}:{recipientHash:to,sender,preparedAt:at,ownerReply:reply,optIn:{granted:true,channel,recordedAt:at,recordedBy:auth.uid,evidence:note}};
  const consultantName=existing?.consultantName||String(profile.displayName||user.displayName||'Teyza Business Development Team').slice(0,120);
  const record=existing?{...existing,directChannels:{...existing.directChannels,[channel]:consent}}:{state:'issued',source:'direct_owner_invitation',prospectId:'invite_'+businessIdentity,consultantUid:auth.uid,consultantName,identity:businessIdentity,province:target.province,reporting:reporting(target,consultantName),issuedAt:at,expiresAt:pilot?Math.min(at+TTL,pilot.endsAt):at+TTL,listingOffer:terms,...(pilot?{acceptancePilotId:pilot.id,pilotOwnerUid:pilot.ownerUid}:{}),directChannels:{[channel]:consent}};
- return {ref,record,lockRef,key,newIssue:!existing,draft:{purpose:'listing_offer',channel,recipient,sender,code:issuedCode,expiresAt:record.expiresAt,artworkId:terms.artworkId,artworkSha256:terms.artworkSha256,subject:pilot?'Teyza — restricted voucher acceptance test':'Teyza — R1,188 complimentary business listing',...(pilot?{acceptancePilot:true}:{}),text:(pilot?'RESTRICTED TEYZA VOUCHER ACCEPTANCE TEST — for the consenting participant only. Do not forward. No paid listing or automatic billing is activated.\n\n':'')+offerCaption({terms,code:issuedCode,businessName:target.name,consultantName,shortLinks:true})}};
+ return {ref,record,lockRef,key,newIssue:!existing,draft:{purpose:'listing_offer',channel,recipient,sender,code:issuedCode,expiresAt:record.expiresAt,artworkId:terms.artworkId,artworkSha256:terms.artworkSha256,subject:pilot?'Teyza — restricted voucher acceptance test':'Teyza — R1,188 complimentary business listing',...(pilot?{acceptancePilot:true}:{}),text:(pilot?pilotNotice:'')+offerCaption({terms,code:issuedCode,businessName:target.name,consultantName,shortLinks:true})}};
 }
 async function prepareClaim({db,tx,auth,data,account,location,clock,getAuthUser,verifiedSetup=null}){
  const supplied=data.nbcInviteCode;
@@ -215,4 +232,4 @@ function tracking(inv){
  if(!inv||!validOffer(inv.listingOffer))return null;
  return {consultantUid:inv.consultantUid,consultantName:inv.consultantName??null,issuedAt:inv.issuedAt,expiresAt:inv.expiresAt,state:inv.state,signupAt:inv.signupAt??inv.claimedAt??null,signupWhatsAppOptIn:inv.signupWhatsAppOptIn??null,listingOfferClaim:inv.listingOfferClaim??null,whatsappHandoff:inv.whatsappHandoff?{preparedAt:inv.whatsappHandoff.preparedAt,sentAt:inv.whatsappHandoff.sentAt??null,sentBy:inv.whatsappHandoff.sentBy??null,sender:inv.whatsappHandoff.sender,artworkId:inv.whatsappHandoff.artworkId,optIn:inv.whatsappHandoff.optIn}:null};
 }
-module.exports={CONTROL,ROOT,TTL,OFFER,MASTER_ARTWORK,STORE,SHORT,PILOT_TERMS,PILOT_MAX,acceptancePilot,pilotReady,directReady,directContact,reporting,sentEvidence,prepareDirect,identity,offerTerms,offerCaption,offerEnd,prepareIssue,prepareClaim,verifiedClaim,prepareOfferApproval,prepareOfferHandoff,tracking};
+module.exports={CONTROL,ROOT,TTL,OFFER,MASTER_ARTWORK,STORE,SHORT,PILOT_TERMS,PILOT_MAX,acceptancePilot,pilotReady,directReady,directContact,reporting,sentEvidence,prepareIntroduction,prepareDirect,introductionCaption,identity,offerTerms,offerCaption,offerEnd,prepareIssue,prepareClaim,verifiedClaim,prepareOfferApproval,prepareOfferHandoff,tracking};
