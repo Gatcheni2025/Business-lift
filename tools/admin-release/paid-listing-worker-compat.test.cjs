@@ -33,6 +33,23 @@ test('Archive patch preserves entrypoint and every unrelated original byte; reje
  assert.throws(()=>compatibleArchive(new Map([...prior,['publication.js',Buffer.from('module.exports={}')]]),credit,billing));
  assert.throws(()=>compatibleArchive(new Map([...prior,['listing-credit.js',Buffer.from('bad credit')]]),credit,billing));
 });
+test('Windows CRLF and Git LF produce the identical pure reader and preserve archived bytes',()=>{
+ const lf=b=>Buffer.from(b.toString().replace(/\r\n/g,'\n'));
+ const crlf=b=>Buffer.from(lf(b).toString().replace(/\n/g,'\r\n'));
+ assert.deepEqual(pureReader(lf(billing)),pureReader(crlf(billing)));
+ for(const ending of [lf,crlf]){
+  const prior=fixture();prior.set('publication.js',ending(prior.get('publication.js')));
+  // Archived credit may use a different newline convention; retain it.
+  prior.set('listing-credit.js',crlf(credit));
+  const v=compatibleArchive(prior,lf(credit),crlf(billing));
+  assert(v.files.get('listing-credit.js').equals(prior.get('listing-credit.js')));
+  for(const [n,raw] of prior)if(n!=='publication.js')assert(v.files.get(n).equals(raw),n);
+  const patched=v.files.get('publication.js');
+  assert(patched.equals(ending(patched)));
+  const reader=moduleFrom(v.files.get('enhanced-listing-projection.js'),n=>n==='./listing-credit'?C:require(n));
+  assert.deepEqual(reader.paidState(uid,paid,now),E.paidState(uid,paid,now));
+ }
+});
 test('Private renewal worker uses only existing Paystack binding and runtime identity, no broad secrets',()=>{
  const sa='983479810697-compute@developer.gserviceaccount.com',s={serviceConfig:{serviceAccountEmail:sa,environmentVariables:{FIREBASE_CONFIG:'{"projectId":"business-lift-3c19c"}',TEYZA_OTHER:'omit'},secretEnvironmentVariables:[{key:'TEYZA_PAYSTACK_SECRET_KEY',secret:'TEYZA_PAYSTACK_SECRET_KEY',projectId:'business-lift-3c19c',version:'3'},{key:'OTHER',secret:'OTHER',version:'1'}]}};
  const spec=safeNewWorkerSpec(s,s,{bucket:'test-bucket',object:'test.zip'});
