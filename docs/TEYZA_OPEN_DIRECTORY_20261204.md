@@ -86,3 +86,18 @@ All fixture records are synthetic. CI does not download live data or use cloud c
 ### National snapshot search and pagination
 
 The original 100-record shopper response remains bounded. Admin searches (`scope=admin-local-v1`) may request the next page with the returned `nextCursor`, bound to the search and immutable snapshot. The UI shows loaded versus matched results and does not automatically fetch subsequent pages. Contact status checks and local filters apply only to loaded results. The optional business name/search words field sends `q` to FTS5 on explicit search. The existing schema-2 national SQLite file can be reused; no import or database mutation is required. Spatial scans now read only row IDs and coordinates, and load display details for selected results. Measure actual runtime and memory again on the national snapshot; no performance guarantee is implied.
+
+
+### Local national package checkpoint (no deployment)
+
+```powershell
+& $Python services/teyza-places-v34/stage_open_directory.py directory-pilot/sa.sqlite --output "directory-pilot/release-candidate"
+```
+
+This verifies snapshot metadata, SQLite integrity, RTree coverage, source attribution inventory and exact database bytes in a local compressed candidate. It includes only the independent runtime files and the existing snapshot, not legacy Google provider code, Firebase secrets or production data exports. Do not upload the archive to GitHub. The manifest is aggregate-only and contains no phone numbers or email addresses. It is deliberately marked not deployable: legal review, full license texts and upstream notices, lockfile and production configuration checks remain necessary.
+
+The existing function is second-generation. Google documents no fixed source deployment size limit for second-generation functions (the 100 MB compressed / 500 MB expanded limits apply to first generation); real Cloud Build, upload and runtime acceptance still have to be measured. Prefer the existing function and URL if verified packaging works; a standalone Cloud Run service would require an endpoint compatibility plan. Do not alter Cloud Run resources managed by Cloud Functions directly.
+
+Attribution sources: https://docs.overturemaps.org/attribution/ ; https://opensource.foursquare.com/places-notice-txt/ ; https://cdla.dev/permissive-2-0/ ; https://www.apache.org/licenses/LICENSE-2.0 . Include full applicable license texts and source notices, not only links, before sharing the data. Verify source inventory against release-specific attribution.
+
+Cost recovery warning: seller address suggestions, address selection, Google claims and business-name matching in shop-address.js still call Places; field-agent flows and optional maps require separate review. The existing teyzaShopLocationRefresh schedule runs every six hours, renews up to 100 due shop locations per sweep and can clear expired/failed Google coordinates. Do not blindly disable the API while allowing that worker to keep running; first review and pause or replace the legacy refresh workflow, preserve provenance and obtain independently owner-confirmed address/pin data. Never relabel Google-derived coordinates as owner supplied. The old mobile builds may still depend on Google address selection. No address or worker changes, billing changes, quota changes or cloud deployment are made by this staging step.
