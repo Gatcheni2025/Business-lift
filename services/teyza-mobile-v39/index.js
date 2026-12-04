@@ -74,7 +74,8 @@ const service=createService({db,bucket,getAuthUser:uid=>admin.auth().getUser(uid
    updateAuthUser:(uid,values)=>admin.auth().updateUser(uid,values),
    setAuthClaims:(uid,claims)=>admin.auth().setCustomUserClaims(uid,claims),
    sendPasswordResetEmail:sendSetupEmail,
-  getPlacesKey:()=>placesKey.value(),getAddressSigningKey:()=>verificationKey.value(),
+  // Open-directory release: all legacy paid Places paths fail closed.
+  allowLegacyPlaces:false,getPlacesKey:()=>'',getAddressSigningKey:()=>verificationKey.value(),
    getPaystackSecret:()=>paystackKey.value(),getPaystackWebhookSigningSecret:()=>paystackSigningKey.value(),getPaystackPlanCode:()=>process.env.TEYZA_PAYSTACK_MONTHLY_PLAN_CODE||'',
   createPhoneToken:uid=>admin.auth().createCustomToken(uid,{teyzaPhoneBootstrap:true}),
   encryptSelfie:bytes=>selfieCrypto.encrypt(bytes,verificationKey.value()),

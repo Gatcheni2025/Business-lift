@@ -31,7 +31,7 @@ const businessServices=require('./business-services');
 const PERSONAL_OWNER=Symbol('personal-owner-application');
 const personalOwnerActions=new Set([
  'seller_address_suggest','seller_address_select','seller_address_match','seller_owner_address_preview',
- 'seller_claim_suggest','seller_claim_select','seller_claim_by_id',
+ 'seller_claim_suggest','seller_claim_select','seller_claim_by_id','seller_directory_claim_by_id',
  'seller_register','seller_onboarding','seller_identity_submit',
  'seller_phone_session','seller_onboarding_complete','seller_location_read',
  'seller_location_save','shop_front_read','shop_front_submit',
@@ -45,7 +45,7 @@ function accountView(uid,account){
 }
 
 function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getAuthUser=async()=>null,deleteAuthUser,disableAuthUser,revokeAuthTokens,revokeAppleToken,createPhoneToken,listAuthUsers,getAuthUserByEmail,createAuthUser,updateAuthUser,setAuthClaims,sendPasswordResetEmail,
-  getPlacesKey=()=>'',getAddressSigningKey=()=>'',getPaystackSecret=()=>'',getPaystackWebhookSigningSecret=()=>'',getPaystackPlanCode=()=>'',paystackFetch=fetch,addressFetch=fetch,clock=Date.now}) {
+  getPlacesKey=()=>'',getAddressSigningKey=()=>'',getPaystackSecret=()=>'',getPaystackWebhookSigningSecret=()=>'',getPaystackPlanCode=()=>'',paystackFetch=fetch,addressFetch=fetch,directoryFetch=fetch,allowLegacyPlaces=true,clock=Date.now}) {
   const doc = path => db.doc(path);
   const read = async path => { const snap = await doc(path).get(); return snap.exists?snap.data():null; };
   const owner = async uid => D.seller(await read('teyzaSellerAccounts/'+uid),uid);
@@ -215,10 +215,10 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
     });
   }
   const sellerMandate=mandate.createMandate({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getAuthUser,clock,rate,synchronize:synchronizeCatalogue});
-  const agentWorkspace=fieldAgents.createFieldAgents({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getPlacesKey,fetchImpl:addressFetch,clock,rate});
+  const agentWorkspace=fieldAgents.createFieldAgents({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getPlacesKey:allowLegacyPlaces?getPlacesKey:()=>'',fetchImpl:addressFetch,clock,rate});
   const shopRatings=ratings.createRatings({db,clock,rate});
-  const shopAddress=addresses.createShopAddress({getPlacesKey,getSigningKey:getAddressSigningKey,fetchImpl:addressFetch,clock,rate});
-  const shopLocation=locations.createShopLocation({db,clock,rate,synchronize:synchronizeCatalogue,shopAddress});
+  const shopAddress=addresses.createShopAddress({getPlacesKey,getSigningKey:getAddressSigningKey,fetchImpl:addressFetch,directoryFetch,allowLegacyPlaces,clock,rate});
+  const shopLocation=locations.createShopLocation({db,clock,rate,synchronize:synchronizeCatalogue,shopAddress,allowLegacyRefresh:allowLegacyPlaces});
   const adminOperations=operations.createOperations({db,clock,rate,getAuthUser,getAuthUserByEmail,getVoucherKey:getAddressSigningKey,
     getPaystackMode:()=>getPaystackSecret().startsWith('sk_live_')?'live':'test',
     synchronize:synchronizeCatalogue});
@@ -1026,7 +1026,7 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
         if((wholesaleOnly&&a?.category!=='wholesale') ||
            (shop.shopCategory && shop.shopCategory!==a.category) ||
            !P.state(uid,a,o||{},v,shop,b,clock()).live)return null;
-        const pin=P.locationFor(uid,a,l,shop,clock()),current=P.locationMatches(uid,a,l),projected={...shop,name:a.shopName,address:a.address||'',shopCategory:a.category,businessType:a.businessType||'',
+        const pin=P.publicLocationFor(uid,a,l,shop,clock()),current=P.locationMatches(uid,a,l),projected={...shop,name:a.shopName,address:a.address||'',shopCategory:a.category,businessType:a.businessType||'',
            sponsored:P.entitled(uid,a,b,clock())&&promo?.ownerUid===uid&&promo.status==='active'&&promo.endsAt>clock(),
           area:pin?.area||(current?l.area:null)||(shop.address&&shop.address!==a.address?a.address:shop.area)||a.address||'',
           city:pin?.city||(current?l.city:'')||(!l&&(!shop.address||shop.address===a.address)?shop.city||'':'')};

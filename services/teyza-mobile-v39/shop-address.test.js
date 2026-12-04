@@ -132,3 +132,20 @@ test('Independent owner address preview is signed, rate limited, and never conta
  }
  now+=31*60000;assert.throws(()=>api.ownerAddressPreview('owner',receipt),e=>e.status===422);
 });
+
+test('Independent owner registration accepts only UID-bound GPS and claim receipts; legacy provider is disabled',async()=>{
+ const id='ovt_'+'a'.repeat(64);let directoryCalls=0;
+ const api=createShopAddress({allowLegacyPlaces:false,getSigningKey:()=> 'private-signing-key',getPlacesKey:()=>{throw Error('Paid key read');},rate:async()=>{},fetchImpl:async()=>{throw Error('Paid request');},directoryFetch:async(url)=>{
+  const u=new URL(url);assert.equal(u.hostname,'us-central1-business-lift-3c19c.cloudfunctions.net');assert.equal(u.searchParams.get('placeId'),id);directoryCalls++;
+  return {ok:true,json:async()=>({ok:true,provider:'overture_maps',listing:{id,name:'Example Shop',address:'Example address'}})};
+ }});
+ const input={address:'Stand 12',area:'KwaMashu',city:'Durban',province:'KwaZulu-Natal',latitude:-29.74,longitude:30.99,accuracyMeters:15,confirmedOnSite:true,locationConsent:true};
+ const {selection}=await api.execute('owner','seller_owner_address_preview',input);
+ const data={ownerAddressReceipt:selection.ownerAddressReceipt,unit:'Shop A',latitude:0};
+ const saved=api.location('owner',data);assert.equal(saved.latitude,input.latitude);assert.equal(saved.locationVerified,false);assert.equal(saved.source,'owner_submitted_gps');assert(!saved.coordinatesExpireAt);
+ assert.throws(()=>api.location('other',data),e=>e.status===422);
+ const {claim}=await api.execute('owner','seller_directory_claim_by_id',{placeId:id});
+ assert.equal(directoryCalls,1);assert.equal(api.directoryClaim('owner',claim.claimSelection).placeId,id);
+ assert.throws(()=>api.claim('owner',claim.claimSelection),e=>e.status===422);
+ await assert.rejects(api.execute('owner','seller_address_suggest',{query:'12 Main Road',sessionToken:token}),e=>e.status===410);
+});

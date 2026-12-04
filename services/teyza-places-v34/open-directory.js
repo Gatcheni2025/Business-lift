@@ -52,6 +52,7 @@ function openDirectory(file=DEFAULT_DB,{requireNational=false}={}){
    }catch{throw error(400,'Page cursor does not match this search or directory snapshot. Start a new search.');}
   }
   const contact=db.prepare('SELECT id,phone,email,website FROM places WHERE id=?');
+  const listing=db.prepare('SELECT id,name,address FROM places WHERE id=?');
   function discover({lat,lon,radius,kind,scope,q='',pageCursor='',limit=100}){
    if(!Number.isFinite(lat)||!Number.isFinite(lon)||!Number.isFinite(radius)||lat< -35||lat> -22||lon<16||lon>34||radius<500||radius>50000||!KINDS.has(kind))throw error(400,'Confirm a valid South African locality and category.');
    if(!withinBox(lat,lon,bounds))throw error(422,'This locality is outside the imported directory coverage.');
@@ -102,6 +103,7 @@ function openDirectory(file=DEFAULT_DB,{requireNational=false}={}){
   }
   return {health:()=>({ok:true,service:'teyza-places',version:'4.0-open-preview',provider:PROVIDER,release:m.release,directoryScope:m.scope,rows,dataReady:true,wholesaleDiscovery:true,expandedBusinessDiscovery:true,adminLocalDiscovery:ADMIN_SCOPE,attributions:CREDIT}),
    discover,suggest,
+   listing(id){if(!ID.test(id))throw error(400,'Independent directory reference required.');const p=listing.get(id);if(!p)throw error(404,'Listing not in current directory.');return {ok:true,provider:PROVIDER,listing:p};},
    contact(id){if(!ID.test(id))throw error(410,'Legacy provider contact lookup is disabled; refresh the directory listing.');
     const r=contact.get(id);if(!r)throw error(404,'Listing not in the current directory.');
     return {ok:true,provider:PROVIDER,phone:r.phone,email:r.email,websiteUrl:website(r.website),whatsappVerified:false,permissionToMarket:false};},
@@ -125,6 +127,7 @@ function createHandler({file=DEFAULT_DB,origins=ORIGINS,requireNational=false}={
    if(p==='/'||p==='/health')return send(200,get().health());
    if(p==='/locality-suggest'){if(u.searchParams.getAll('q').length!==1||u.searchParams.getAll('province').length!==1)return send(400,{ok:false,error:'One locality and province required.'});return send(200,get().suggest(u.searchParams.get('q'),u.searchParams.get('province')));}
    if(['/shopper-place-photo','/shopper-place-photo.php'].includes(p))return send(410,{ok:false,error:'Independent directory does not supply Google photos.'});
+   if(p==='/listing'){if(u.searchParams.getAll('placeId').length!==1)return send(400,{ok:false,error:'One place reference required.'});return send(200,get().listing(u.searchParams.get('placeId')));}
    if(p==='/shopper-place-contact.php'){
     if(u.searchParams.getAll('placeId').length!==1)return send(400,{ok:false,error:'One place reference required.'});
     return send(200,get().contact(u.searchParams.get('placeId')));

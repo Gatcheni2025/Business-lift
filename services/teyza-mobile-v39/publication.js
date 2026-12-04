@@ -77,6 +77,10 @@ function locationFor(uid,account,location,shop,now=Date.now()){
    ...(shop.coordinateSource==='google_places'?{coordinateSource:'google_places',coordinatesExpireAt:shop.coordinatesExpireAt}:{})};
  return null;
 }
+function publicLocationFor(uid,account,location,shop,now=Date.now()){
+ if(location?.source==='owner_submitted_gps'&&location.locationVerified!==true)return null;
+ return locationFor(uid,account,location,shop,now);
+}
 function project(uid,{account,setup={},verification,shop,settings={},front,location,billing=null,drafts=[],photos=[],removedProductId=null,now=Date.now()}){
  if(shop&&shop.sellerUid!==uid)D.fail(409,'This shop listing needs Teyza support to restore it.');
  const result=state(uid,account,setup,verification,shop,billing,now);
@@ -107,8 +111,9 @@ function project(uid,{account,setup={},verification,shop,settings={},front,locat
   if(p.customPhotoApproved===true&&typeof p.imageUrl==='string')reviewed[p.id]=p.imageUrl;
  if(Object.keys(reviewed).length)next.reviewedProductPhotos=reviewed;
  if(!shop||['onboarding','owner_review','approval'].includes(shop.moderationSource))next.moderationSource='approval';
- const pin=locationFor(uid,account,location,shop,now);
- delete next.googlePlaceId;
+ const pin=publicLocationFor(uid,account,location,shop,now);
+ delete next.googlePlaceId;delete next.directoryPlaceId;
+ if(result.approved&&locationMatches(uid,account,location)&&location.directoryClaimApproved===true&&/^ovt_[a-f0-9]{64}$/.test(location.directoryClaimPlaceId||''))next.directoryPlaceId=location.directoryClaimPlaceId;
  if(result.approved&&locationMatches(uid,account,location)&&location.googleClaimApproved===true&&typeof location.googleClaimPlaceId==='string')
   next.googlePlaceId=location.googleClaimPlaceId;
  delete next.latitude;delete next.longitude;delete next.city;delete next.coordinateSource;delete next.coordinatesExpireAt;
@@ -121,7 +126,7 @@ function project(uid,{account,setup={},verification,shop,settings={},front,locat
 }
 function publicRow(uid,shop,now=Date.now()){
  return {id:uid,sellerUid:uid,name:shop.name,area:shop.area||'',city:shop.city||'',address:shop.address||'',
-  status:'active',approvalStatus:'approved',identityVerified:true,shopCategory:shop.shopCategory,businessType:shop.businessType||'',sponsored:shop.sponsored===true,googlePlaceId:shop.googlePlaceId||'',
+  status:'active',approvalStatus:'approved',identityVerified:true,shopCategory:shop.shopCategory,businessType:shop.businessType||'',sponsored:shop.sponsored===true,googlePlaceId:shop.googlePlaceId||'',directoryPlaceId:shop.directoryPlaceId||'',
   ...(Number.isSafeInteger(shop.enhancedListingUntil)&&shop.enhancedListingUntil>now&&shop.approvalStatus==='approved'&&shop.status==='active'?{enhancedListingUntil:shop.enhancedListingUntil,businessListingIntroduction:typeof shop.businessListingIntroduction==='string'?shop.businessListingIntroduction.slice(0,300):''}:{}),
   photoUrl:shop.photoUrl||'',latitude:coordinates(shop.latitude,shop.longitude)?shop.latitude:null,
   longitude:coordinates(shop.latitude,shop.longitude)?shop.longitude:null,
@@ -133,4 +138,4 @@ function publicRow(uid,shop,now=Date.now()){
   rating:shop.ratingSource==='teyza_completed_orders'?shop.rating:null,
   ratingCount:shop.ratingSource==='teyza_completed_orders'?shop.ratingCount:0,ratingSource:shop.ratingSource||''};
 }
-module.exports={state,assertLive,coordinates,locationFor,locationMatches,freshCoordinates,project,publicRow,held,period,entitled,eligible,complimentary,mandateAccess,trialActive,TRIAL_MS};
+module.exports={state,assertLive,coordinates,locationFor,publicLocationFor,locationMatches,freshCoordinates,project,publicRow,held,period,entitled,eligible,complimentary,mandateAccess,trialActive,TRIAL_MS};

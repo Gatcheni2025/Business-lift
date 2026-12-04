@@ -1621,3 +1621,16 @@ test('Personal application is denied for revoked, conflicting or anonymous ident
  disabled=true;await rejects(service.execute(actor,'account_directory_read'),403);
  disabled=false;claims={};await rejects(service.execute(actor,'personal_owner_application',{operation:'seller_register',input:{}}),403);
 });
+
+test('Open-directory owner registers pending with GPS, without a Places call; refresh disabled and public pin gated',async()=>{
+ const {service,db}=fixture({}, {allowLegacyPlaces:false,addressFetch:async()=>{throw Error('Paid lookup forbidden');}});
+ const selected=await service.execute(buyer,'seller_owner_address_preview',{address:'Stand 12',area:'KwaMashu',city:'Durban',province:'KwaZulu-Natal',latitude:-29.74,longitude:30.99,accuracyMeters:15,confirmedOnSite:true,locationConsent:true});
+ const ownerAddressReceipt=selected.selection.ownerAddressReceipt;
+ await service.execute(buyer,'seller_register',{category:'spaza',shopName:'New owner shop',phone:'0820000000',consent:true,locationConsent:true,ownerAddressReceipt});
+ const a=db.records.get('teyzaSellerAccounts/buyer1'),l=db.records.get('teyzaShopLocations/buyer1');
+ assert.equal(a.approvalStatus,'pending');assert.equal(l.locationVerified,false);assert.equal(l.source,'owner_submitted_gps');
+ assert(P.locationFor('buyer1',a,l,null,1000000));assert.equal(P.publicLocationFor('buyer1',a,l,null,1000000),null);
+ assert(P.publicLocationFor('buyer1',a,{...l,locationVerified:true},null,1000000));
+ assert.equal((await service.refreshShopLocations()).disabled,true);
+ assert(!db.records.has('teyzaPublicShops/buyer1'));
+});
