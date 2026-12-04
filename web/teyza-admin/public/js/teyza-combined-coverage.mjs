@@ -181,6 +181,8 @@ export function createContactReviewAllowance(initial=120){
   reserve(){if(used>=limit||!Number.isSafeInteger(used+1))return false;used++;return true;}};
 }
 // Server-confirmed statuses only; the contact check and handoff never imply a send.
+// Only durable, server-confirmed WhatsApp sends leave the acquisition queue.
+export function hideContactedWhatsApp(status){return status?.whatsappSent===true;}
 export function invitationButtonState(status,channel){
  if(!status)return {label:'Checking status…',disabled:channel!=='website',tone:'checking'};
  if(status.state==='onboarded'){
@@ -450,6 +452,15 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
   const q=businessFilter.value.trim().toLowerCase();visible=visible.filter(p=>!q||String(p.name||'').toLowerCase().includes(q));
   if(guided){const eligible=visible.filter(p=>chains.checked||!chainName(p)),stats={number:0,unchecked:0,missing:0,failed:0,loading:0};for(const p of eligible)stats[phoneState(p)]++;reviewUnchecked=stats.unchecked;syncReview();list.append(elt('p',stats.number+' with phone · '+stats.unchecked+' not checked · '+stats.loading+' checking · '+stats.failed+' check unavailable · '+stats.missing+' no listed phone · '+(visible.length-eligible.length)+' chain listings hidden'));visible=eligible.filter(p=>phoneFilter.value==='all'||phoneState(p)===phoneFilter.value).sort((a,b)=>rank[phoneState(a)]-rank[phoneState(b)]);}
   if(!visible.length){list.append(elt('p','No results match this view. Change the phone filter or check additional listings.'));return;}
+  if(simpleInvitations&&resolveInvitationStatuses){
+   const hidden=visible.filter(p=>hideContactedWhatsApp(invitationStatuses.get(p.placeId))).length;
+   visible=visible.filter(p=>!hideContactedWhatsApp(invitationStatuses.get(p.placeId)));
+   if(hidden)list.append(elt('p',hidden+' previously contacted '+(hidden===1?'business hidden':'businesses hidden')+'. View them in Sent WhatsApp.'));
+   if(!visible.length){
+    list.append(elt('p','All matching businesses have recorded WhatsApp sends. Open Sent WhatsApp for follow-up or search another area.'));
+    return;
+   }
+  }
   const savedRows=[],statusTargets=[];
   list.append(elt('p','Showing '+Math.min(pageSize,visible.length)+' of '+visible.length+' businesses. Contact information is optional; no business is excluded for missing contact details.'));
   for(const p of visible.slice(0,pageSize)){
@@ -532,7 +543,10 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
    for(const p of statusTargets)invitationPending.add(p.placeId);
    Promise.resolve().then(()=>resolveInvitationStatuses(statusTargets,area)).then(matches=>{
     if(stamp!==resultEpoch||activation!==epoch||!active)return;
-    for(const p of statusTargets){const value=matches?.get(p.placeId)||{state:'unavailable'};invitationPending.delete(p.placeId);invitationStatuses.set(p.placeId,value);invitationRows.get(p.placeId)?.(value);}
+    let removed=false;
+    for(const p of statusTargets){const value=matches?.get(p.placeId)||{state:'unavailable'};invitationPending.delete(p.placeId);invitationStatuses.set(p.placeId,value);if(simpleInvitations&&hideContactedWhatsApp(value)){removed=true;selectedContacts.delete(p.placeId);}else invitationRows.get(p.placeId)?.(value);}
+    // Refill the visible page from the existing Places results; never request a new Google search just to filter confirmed sends.
+    if(removed)render();
    }).catch(()=>{if(stamp!==resultEpoch||activation!==epoch||!active)return;for(const p of statusTargets){invitationPending.delete(p.placeId);const value={state:'unavailable'};invitationStatuses.set(p.placeId,value);invitationRows.get(p.placeId)?.(value);}});
   }
   if(resolveSavedPlaces&&savedRows.length){
@@ -728,5 +742,5 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
  search.onclick=()=>searchArea();
  showT.onchange=render;showG.onchange=render;
  for(const input of Object.values(layers))input.onchange=render;
- return {panel,activate:()=>startMap(),markInvitationSent(placeId,channel,confirmation){if(!active||!['whatsapp','email'].includes(channel)||confirmation?.recorded!==true)return;const old=invitationStatuses.get(placeId)||{state:'prepared'};const evidence={sentAt:confirmation.sentAt,sentByName:confirmation.sentByName};const intro=confirmation.communicationPurpose==='listing_introduction';const value={...old,[channel+'Sent']:true,[channel+'Send']:intro||!old[channel+'Introduction']?evidence:old[channel+'Introduction'],[channel+(intro?'Introduction':'VoucherSend')]:evidence,...(channel==='whatsapp'?{canConfirmWhatsApp:false}:{}),...(confirmation.registrationStatus?{registrationStatus:confirmation.registrationStatus,approvalStatus:confirmation.approvalStatus||null,signupAt:confirmation.signupAt||null}:{}),...(['approved','registered_pending','registered_review'].includes(confirmation.registrationStatus)?{state:'onboarded',businessName:old.businessName||places.find(p=>p.placeId===placeId)?.name||'Business'}:{})};invitationStatuses.set(placeId,value);invitationRows.get(placeId)?.(value);},markSaved(placeId,id){if(!active||!places.some(p=>p.placeId===placeId)||typeof id!=='string'||!id)return;confirmedSaved.set(placeId,id);visibleSaved.get(placeId)?.setSaved(id);},setShops(items){registered=Array.isArray(items)?items.filter(good):[];if(shown)render();},clear(){autocomplete?.clear();resetDirectory();browseCache.clear();searchedArea=null;epoch++;resultEpoch++;invitationStatuses.clear();invitationPending.clear();invitationRows.clear();contactCache.clear();selectedContacts.clear();confirmedSaved.clear();visibleSaved.clear();searchError='';center=null;searchPending=false;clearMarkers();registered=[];places=[];searchCompleted=false;onDiscovery?.({state:'not-searched',total:0,potential:0,matched:0});if(map){for(const m of markers)m.setMap(null);}map=null;google=null;googleLoading=null;shown=false;active=false;canvas.style.display='none';start.disabled=false;search.disabled=true;town.disabled=province.disabled=category.disabled=false;list.replaceChildren();canvas.replaceChildren();mapPanel.open=false;if(start.isConnected)start.remove();}};
+ return {panel,activate:()=>startMap(),markInvitationSent(placeId,channel,confirmation){if(!active||!['whatsapp','email'].includes(channel)||confirmation?.recorded!==true)return;const old=invitationStatuses.get(placeId)||{state:'prepared'};const evidence={sentAt:confirmation.sentAt,sentByName:confirmation.sentByName};const intro=confirmation.communicationPurpose==='listing_introduction';const value={...old,[channel+'Sent']:true,[channel+'Send']:intro||!old[channel+'Introduction']?evidence:old[channel+'Introduction'],[channel+(intro?'Introduction':'VoucherSend')]:evidence,...(channel==='whatsapp'?{canConfirmWhatsApp:false}:{}),...(confirmation.registrationStatus?{registrationStatus:confirmation.registrationStatus,approvalStatus:confirmation.approvalStatus||null,signupAt:confirmation.signupAt||null}:{}),...(['approved','registered_pending','registered_review'].includes(confirmation.registrationStatus)?{state:'onboarded',businessName:old.businessName||places.find(p=>p.placeId===placeId)?.name||'Business'}:{})};invitationStatuses.set(placeId,value);if(simpleInvitations&&hideContactedWhatsApp(value)){selectedContacts.delete(placeId);render();}else invitationRows.get(placeId)?.(value);},markSaved(placeId,id){if(!active||!places.some(p=>p.placeId===placeId)||typeof id!=='string'||!id)return;confirmedSaved.set(placeId,id);visibleSaved.get(placeId)?.setSaved(id);},setShops(items){registered=Array.isArray(items)?items.filter(good):[];if(shown)render();},clear(){autocomplete?.clear();resetDirectory();browseCache.clear();searchedArea=null;epoch++;resultEpoch++;invitationStatuses.clear();invitationPending.clear();invitationRows.clear();contactCache.clear();selectedContacts.clear();confirmedSaved.clear();visibleSaved.clear();searchError='';center=null;searchPending=false;clearMarkers();registered=[];places=[];searchCompleted=false;onDiscovery?.({state:'not-searched',total:0,potential:0,matched:0});if(map){for(const m of markers)m.setMap(null);}map=null;google=null;googleLoading=null;shown=false;active=false;canvas.style.display='none';start.disabled=false;search.disabled=true;town.disabled=province.disabled=category.disabled=false;list.replaceChildren();canvas.replaceChildren();mapPanel.open=false;if(start.isConnected)start.remove();}};
 }
