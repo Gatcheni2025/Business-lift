@@ -1221,6 +1221,11 @@ test('Manual voucher queue auto-fills only confirmed original WhatsApp introduct
  await call({...target,operation:'confirm_introduction',introductionId:id,captionHash:first.captionHash,sentConfirmed:true,actualSentAt:at-60000,imageConfirmed:true,artworkId:first.artworkId});
  const row=(await list()).businesses[0];assert.equal(row.id,id);assert.equal(row.businessName,name);assert.equal(row.address,address);assert.equal(row.recipient,recipient);assert.equal(row.state,'awaiting_reply');assert(row.canIssue);
  assert.equal(row.registrationStatus,'not_registered');
+ const selected=await call({operation:'voucher_queue',introductionId:id});
+ assert.equal(selected.businesses.length,1);assert.equal(selected.businesses[0].id,id);assert.equal(selected.next,null);
+ await rejects(call({operation:'voucher_queue',introductionId:id},otherActor),403);
+ await rejects(call({operation:'voucher_queue',introductionId:id,after:id}),422);
+
  // Actual app registration without a voucher is visible in Sent WhatsApp.
  db.records.set('teyzaSellerAccounts/'+owner,{uid:owner,shopName:name,address,category:'spaza',approvalStatus:'pending',createdAt:at});
  db.records.set('teyzaShopLocations/'+owner,{ownerUid:owner,address,province,area:'Test area'});
