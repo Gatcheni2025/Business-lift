@@ -30,12 +30,12 @@ export function registrationPayload(v,selected,claim){
  const shopName=String(v.shopName||'').trim(),companyName=String(v.companyName||'').trim(),registrationNumber=String(v.registrationNumber||'').trim(),unit=String(v.unit||'').trim();
  if(shopName.length<2||shopName.length>120)throw Error('Enter your exact business name.');
  if(v.legalType==='company'&&(!companyName||companyName.length>160||!registrationNumber||registrationNumber.length>50))throw Error('Enter your company name and registration number.');
- if(!selected?.addressSelection||!selected.address||selected.countryCode!=='ZA')throw Error('Select the full business address from Google Maps suggestions.');
+ if(!selected?.ownerAddressReceipt||!selected.address||selected.countryCode!=='ZA'||selected.source!=='owner_submitted_gps'||selected.locationVerified!==false||selected.reviewRequired!==true)throw Error('Capture your full business address and GPS location for review.');
  if(unit.length>80||unit.length+selected.address.length+(unit?2:0)>250)throw Error('The full business address is too long.');
  if(v.consent!==true||v.locationConsent!==true)throw Error('Confirm that this is your business and agree to publication of its address.');
- if(v.listedOnGoogle!=='yes'&&v.listedOnGoogle!=='no')throw Error('Confirm whether your business is already on Google Maps.');
- if(v.listedOnGoogle==='yes'&&(!claim?.claimSelection||v.authorized!==true||v.canProvideEvidence!==true||v.canVerifyContact!==true))throw Error('Select the Google business and confirm all three ownership checks.');
- return {category:v.category,businessType:v.businessType,legalType:v.legalType,shopName,phone:normalizePhone(v.phone),companyName:v.legalType==='company'?companyName:'',registrationNumber:v.legalType==='company'?registrationNumber:'',unit,addressSelection:selected.addressSelection,consent:true,locationConsent:true,whatsappConsent:v.whatsappConsent===true,...(v.listedOnGoogle==='yes'?{googleClaimSelection:claim.claimSelection,googleClaimAnswers:{authorized:true,canProvideEvidence:true,canVerifyContact:true}}:{})};
+ if(v.listedOnDirectory!=='yes'&&v.listedOnDirectory!=='no')throw Error('Confirm whether your business is already on the Teyza directory.');
+ if(v.listedOnDirectory==='yes'&&(!claim?.claimSelection||claim.provider!=='overture_maps'||v.authorized!==true||v.canProvideEvidence!==true||v.canVerifyContact!==true))throw Error('Select the Google business and confirm all three ownership checks.');
+ return {category:v.category,businessType:v.businessType,legalType:v.legalType,shopName,phone:normalizePhone(v.phone),companyName:v.legalType==='company'?companyName:'',registrationNumber:v.legalType==='company'?registrationNumber:'',unit,ownerAddressReceipt:selected.ownerAddressReceipt,consent:true,locationConsent:true,whatsappConsent:v.whatsappConsent===true,...(v.listedOnDirectory==='yes'?{directoryClaimSelection:claim.claimSelection,directoryClaimAnswers:{authorized:true,canProvideEvidence:true,canVerifyContact:true}}:{})};
 }
 export function registrationView(account,onboarding){
  if(!account||!onboarding?.registrationProgress||!Array.isArray(onboarding.registrationProgress.steps))return null;

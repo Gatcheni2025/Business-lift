@@ -3,8 +3,8 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const root=path.resolve(__dirname,'../..'),publicDir=path.join(root,'web/app-first/public');
 const core=()=>import('../../web/app-first/public/js/business-account-core.mjs');
 const uid='synthetic-owner',account={uid,category:'spaza',shopName:'Example Market',approvalStatus:'pending'};
-const form={category:'spaza',businessType:'spaza_shop',legalType:'individual',shopName:'Example Market',phone:'071 234 5678',unit:'2',listedOnGoogle:'no',consent:true,locationConsent:true,whatsappConsent:false};
-const address={countryCode:'ZA',address:'1 Test Road, Example, South Africa',addressSelection:'signed-receipt'};
+const form={category:'spaza',businessType:'spaza_shop',legalType:'individual',shopName:'Example Market',phone:'071 234 5678',unit:'2',listedOnDirectory:'no',consent:true,locationConsent:true,whatsappConsent:false};
+const address={countryCode:'ZA',source:'owner_submitted_gps',locationVerified:false,reviewRequired:true,address:'1 Test Road, Example, South Africa',ownerAddressReceipt:'signed-receipt'};
 test('Business account uses the existing exact category taxonomy and never treats account lookup failure or a staff role as a new owner',async()=>{
  const c=await core(),types=require('../../services/teyza-mobile-v39/business-types');
  assert.deepEqual(c.categories,types.categories);
@@ -14,12 +14,12 @@ test('Business account uses the existing exact category taxonomy and never treat
 });
 test('Registration requires signed address, exact business type and separate ownership and marketing permission; no billing field',async()=>{
  const c=await core(),data=c.registrationPayload(form,address);
- assert.equal(data.phone,'+27712345678');assert.equal(data.addressSelection,address.addressSelection);assert.equal(data.whatsappConsent,false);
+ assert.equal(data.phone,'+27712345678');assert.equal(data.ownerAddressReceipt,address.ownerAddressReceipt);assert.equal(data.whatsappConsent,false);
  assert(!Object.keys(data).some(k=>/paid|payment|billing|plan|uid|approval|voucher/i.test(k)));
- for(const patch of [{category:'retail'},{consent:false},{locationConsent:false},{listedOnGoogle:'yes'},{phone:'bad'},{legalType:'company'}])assert.throws(()=>c.registrationPayload({...form,...patch},address));
+ for(const patch of [{category:'retail'},{consent:false},{locationConsent:false},{listedOnDirectory:'yes'},{phone:'bad'},{legalType:'company'}])assert.throws(()=>c.registrationPayload({...form,...patch},address));
  assert.throws(()=>c.registrationPayload(form,null));assert.throws(()=>c.registrationPayload(form,{...address,countryCode:'GB'}));
- const claimed=c.registrationPayload({...form,listedOnGoogle:'yes',authorized:true,canProvideEvidence:true,canVerifyContact:true},address,{claimSelection:'signed-claim'});
- assert.deepEqual(claimed.googleClaimAnswers,{authorized:true,canProvideEvidence:true,canVerifyContact:true});
+ const claimed=c.registrationPayload({...form,listedOnDirectory:'yes',authorized:true,canProvideEvidence:true,canVerifyContact:true},address,{claimSelection:'signed-claim',provider:'overture_maps'});
+ assert.deepEqual(claimed.directoryClaimAnswers,{authorized:true,canProvideEvidence:true,canVerifyContact:true});
 });
 test('Only server-confirmed progress enables submission; approved owners cannot accidentally resubmit private evidence',async()=>{
  const c=await core(),steps=Object.keys(c.stepNames).map(id=>({id,complete:true}));
@@ -60,3 +60,5 @@ test('Voucher fragments and management links are exact; portal has no checkout c
  assert(js.includes('enhanced_listing_cancel')&&js.includes('seller_billing_statement'));
  assert(!html.includes('checkout.paystack.com'));
 });
+
+test('Account centre no longer requests legacy Places address and claim actions',()=>{const js=fs.readFileSync(path.join(publicDir,'js/business-account.mjs'),'utf8');for(const action of ['seller_address_suggest','seller_address_select','seller_address_match','seller_claim_suggest','seller_claim_select'])assert(!js.includes(action),action);assert(js.includes('navigator.geolocation.getCurrentPosition'));assert(js.includes('seller_owner_address_preview'));assert(js.includes('seller_directory_claim_by_id'));});
