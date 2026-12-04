@@ -89,6 +89,8 @@ test('Combined Google map filters claimed listings and preserves explicit unknow
  const independent={placeId:'ovt_'+'a'.repeat(64),origin:'overture_maps',latitude:-29.8,longitude:31};
  assert.equal(matchGoogle([independent],[{googlePlaceId:independent.placeId}]).linked.length,0);
  assert.equal(unmatchedGoogle([independent],[{googlePlaceId:independent.placeId}]).length,1);
+ assert.equal(matchGoogle([independent],[{directoryPlaceId:independent.placeId}]).linked.length,1);
+ assert.equal(unmatchedGoogle([independent],[{directoryPlaceId:independent.placeId}]).length,0);
  assert(code.includes("['Source',directorySourceLabel(p)]"));
  assert(code.includes("['WhatsApp opted in',p._googleOnly?'Unknown':human(p.whatsappOptIn)]"));
  assert(code.includes("componentRestrictions:{country:'ZA'}"));

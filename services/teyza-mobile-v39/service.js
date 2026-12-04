@@ -1045,6 +1045,8 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
         const credit=ListingCredit.state(uid,a,clock()),enhanced=credit?.active?credit:EnhancedListing.paidState(uid,a,clock());
         delete projected.enhancedListingUntil;delete projected.businessListingIntroduction;
         if(enhanced?.active){projected.enhancedListingUntil=enhanced.endsAt;projected.businessListingIntroduction=String(a.businessListingIntroduction||'').slice(0,300);}
+        delete projected.directoryPlaceId;
+        if(current&&l?.locationVerified===true&&l.directoryClaimApproved===true&&/^ovt_[a-f0-9]{64}$/.test(l.directoryClaimPlaceId||''))projected.directoryPlaceId=l.directoryClaimPlaceId;
         const publicItem=P.publicRow(uid,projected,clock());
         if(a.category==='wholesale'&&!wholesaleOnly){publicItem.products=[];publicItem.productHighlights=[];}
         return publicItem;

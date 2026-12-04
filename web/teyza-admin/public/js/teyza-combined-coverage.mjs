@@ -5,7 +5,7 @@ const CONFIG='/assets/teyza-maps-config.json';
 const LOCALITIES='https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaPlaces/locality-suggest';
 const independent=p=>p?.origin==='overture_maps'||p?.origin==='foursquare_os'||/^(ovt_|fsq_)/.test(String(p?.placeId||''));
 const sourceName=p=>p?.origin==='foursquare_os'?'Foursquare Open Source Places':p?.origin==='overture_maps'?'Overture Maps':p?.origin==='google_places'?'Google Maps':'Public directory';
-export function directorySourceLabel(p){return p?._googleOnly?sourceName(p)+' listing only':p?.googlePlaceId?'Google + Teyza':'Teyza registered';}
+export function directorySourceLabel(p){return p?._googleOnly?sourceName(p)+' listing only':p?.directoryPlaceId?'Teyza directory + registered':p?.googlePlaceId?'Google + Teyza':'Teyza registered';}
 const CONTACT='https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaPlaces/shopper-place-contact.php';
 const pageLength=30;
 const ADMIN_SCOPE='admin-local-v1';
@@ -39,13 +39,13 @@ const SA={lat:-28.8,lng:24.6};
 const good=p=>Number.isFinite(p?.latitude)&&Number.isFinite(p?.longitude)&&p.latitude>=-35&&p.latitude<=-22&&p.longitude>=16&&p.longitude<=34;
 const elt=(tag,txt)=>{const e=document.createElement(tag);if(txt!==undefined)e.textContent=txt;return e;};
 export function matchGoogle(places,registered){
- const ids=new Set(registered.map(p=>p.googlePlaceId).filter(Boolean));
+ const ids=new Set(registered.map(p=>p.googlePlaceId).filter(Boolean)),openIds=new Set(registered.map(p=>p.directoryPlaceId).filter(id=>/^ovt_[a-f0-9]{64}$/.test(id||'')));
  const seen=new Set();return places.filter(p=>{if(!good(p)||!p.placeId||seen.has(p.placeId))return false;seen.add(p.placeId);return true;})
- .reduce((group,p)=>{(!independent(p)&&ids.has(p.placeId)?group.linked:group.potential).push(p);return group;},{linked:[],potential:[]});
+ .reduce((group,p)=>{((independent(p)?openIds.has(p.placeId):ids.has(p.placeId))?group.linked:group.potential).push(p);return group;},{linked:[],potential:[]});
 }
 export function unmatchedGoogle(places,registered){
- const ids=new Set(registered.map(p=>p.googlePlaceId).filter(Boolean)),seen=new Set();
- return places.filter(p=>{if(!good(p)||!p.placeId||(!independent(p)&&ids.has(p.placeId))||seen.has(p.placeId))return false;seen.add(p.placeId);return true;});
+ const ids=new Set(registered.map(p=>p.googlePlaceId).filter(Boolean)),openIds=new Set(registered.map(p=>p.directoryPlaceId).filter(id=>/^ovt_[a-f0-9]{64}$/.test(id||''))),seen=new Set();
+ return places.filter(p=>{if(!good(p)||!p.placeId||(independent(p)?openIds.has(p.placeId):ids.has(p.placeId))||seen.has(p.placeId))return false;seen.add(p.placeId);return true;});
 }
 export function categoryCounts(places){
  const counts={spaza:0,variety:0,wholesale:0};
