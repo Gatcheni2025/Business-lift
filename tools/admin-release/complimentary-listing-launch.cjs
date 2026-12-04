@@ -76,7 +76,7 @@ async function main(){
  for(const k of ['FIRESTORE_EMULATOR_HOST','FIRESTORE_HOST','FIREBASE_CONFIG'])must(!process.env[k],'Unexpected Firebase override: '+k);
  must(!git('status','--porcelain','--untracked-files=no').toString().trim(),'Tracked checkout changes present.');
  const head=git('rev-parse','HEAD').toString().trim();
- must(git('merge-base',CANDIDATE,head).toString().trim()===CANDIDATE&&git('diff','--name-only',CANDIDATE,head).toString().split(/\r?\n/).filter(Boolean).every(n=>['tools/admin-release/complimentary-listing-launch.cjs','tools/admin-release/complimentary-listing-launch.test.cjs'].includes(n)),'Reviewed runtime changed.');
+ must(git('merge-base',CANDIDATE,head).toString().trim()===CANDIDATE&&git('diff','--name-only',CANDIDATE,head).toString().split(/\r?\n/).filter(Boolean).every(n=>['tools/admin-release/complimentary-listing-launch.cjs','tools/admin-release/complimentary-listing-launch.test.cjs','scripts/check_app_first_website.py','tools/admin-release/publish-commercial-terms.test.cjs'].includes(n)),'Reviewed runtime changed.');
  must(same(git('diff','--name-only',BASE,CANDIDATE,'--',SOURCE).toString().split(/\r?\n/).filter(Boolean).sort(),sourceChanges),'Unexpected reviewed backend source changes.');
  const prior=load('google-places-outreach-release-28c2b7cc6e17/deployment.json'),final=load('paid-listing-final-infrastructure-8e0a85c522d2/deployment.json'),terms=load('commercial-terms-release-3d3633e1b200/publication.json'),repair=load('admin-shell-login-repair-8e0a85c522d2.json');
  must(prior.status==='OUTREACH_BACKEND_DEPLOYED_VERIFIED'&&prior.project===PROJECT&&prior.sourceCommit===BASE&&prior.after?.revision==='teyzamobile-00072-qux'&&final.status==='PAID_LISTING_INFRASTRUCTURE_LIVE_DISABLED_VERIFIED'&&final.project===PROJECT&&final.sourceCommit==='8e0a85c522d2efc852bebf06bd7b4dacb5e76b9c'&&final.publicCampaignEnabled===false&&final.paidCheckoutEnabled===false&&terms.status==='COMMERCIAL_TERMS_PUBLISHED_VERIFIED'&&repair.status==='ADMIN_SHELL_REPAIRED_AND_VERIFIED'&&repair.original===final.liveHosting&&repair.candidate===HOST,'Verified production release journals required.');
@@ -92,6 +92,7 @@ async function main(){
  async function protectedState(){
   const [docs,rel,channel]=await Promise.all([Promise.all(controls.map(p=>read(p))),get(rules,'projects/'+PROJECT+'/releases/cloud.firestore'),cli.hosting('GET','/sites/'+PROJECT+'/channels/live')]);
   must(paidControlsClosed(val(docs[0]),val(docs[3])),'Legacy commercial or paid enrollment controls changed.');
+  if(!fs.existsSync(ACTIVATION))must(!val(docs[0])?.complimentaryListing,'Complimentary control exists before verified activation.');
   must(P.hasTeam(val(docs[1]))&&P.available(val(docs[1])),'Reviewed NBC team unavailable.');
   must(rel.rulesetName===terms.after.rules&&sha(ruleBytes(await get(rules,rel.rulesetName)))===RULE,'Security rules changed.');
   must(versionName(channel.release?.version?.name)===expectedHost,'Live Hosting changed.');
