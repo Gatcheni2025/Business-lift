@@ -39,7 +39,7 @@ for p in PUBLIC.glob('*.html'):
   assert page.headings==1 and '<form' not in text,p.name
   if p.name=='business-listing.html':
    assert '<script' not in text,p.name
-   assert all(v in text for v in ['R99 per month','R1,188','14 days','12 calendar months','listing-12m-complimentary-v1-20261204','enhanced-listing-card-verification-v1-20261203','complimentary enhanced-listing campaign and paid checkout are separate','New paid checkout is not yet open','No card or automatic paid renewal','Statutory cancellation']),p.name
+   assert all(v in text for v in ['R99 per month','R1,188','14 days','12 calendar months','listing-12m-complimentary-v1-20261204','enhanced-listing-card-verification-v1-20261203','complimentary enhanced-listing campaign and paid checkout are separate','Paid enrollment is available only to eligible verified new business owners when the paid intake is open','No card or automatic paid renewal','Statutory cancellation']),p.name
    assert not any(u in page.links for u in ('/pay','/business-listing-pay.html')),p.name
    assert 'checkout.paystack.com' not in text,p.name
   else:
