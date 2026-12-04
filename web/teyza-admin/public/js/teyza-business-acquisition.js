@@ -28,11 +28,24 @@ const oneLine=v=>String(v??'').replace(/[\u0000-\u001f\u007f]+/g,' ').replace(/\
 // Public illustration only: never create an invitation reference from Google
 // results, and never send this sample caption to an unverified recipient.
 export const listingCampaignPicture=Object.freeze({name:'R1,188 business listing offer — 12 months free',href:'/assets/admin-benefits/teyza-listing-offer-multibusiness.png'});
+// Google Places returns a formatted address and sometimes area "Nearby".
+// Suggest a locality from the actual listing, not the search centre.
+// The operator still confirms or corrects this before preparing the draft.
+function captionArea(v){
+ const a=oneLine(v).replace(/[*_~]/g,' ').replace(/\s+/g,' ').trim().slice(0,130);
+ return /^(?:nearby|unknown|unspecified|your area|service area(?: — check coverage)?)$/i.test(a)?'':a;
+}
+export function googleInvitationArea(p){
+ const supplied=captionArea(p?.area);if(supplied)return supplied;
+ const usable=v=>v&&/\p{L}/u.test(v)&&!/\d|^(?:south africa|za)$/i.test(v)&&!provinces.some(x=>oneLine(x).toLowerCase()===v.toLowerCase())&&!/\b(?:road|rd|street|st|avenue|ave|drive|dr|lane|ln|crescent|cres|highway|hwy|close|way|shop|unit|floor|mall|centre|center)\.?$/i.test(v);
+ const parts=String(p?.address||'').split(',').map(v=>captionArea(v).replace(/\s+\d{4}$/,'')).filter(usable);
+ return parts.length>1?parts.at(-2):parts[0]||'';
+}
 export function listingInvitationExample(p,shortLinks=false){
- const name=oneLine(p?.name||'your business').slice(0,120);
+ const name=oneLine(p?.name||'your business').slice(0,120),area=googleInvitationArea(p),firstArea=area||'your area',reach=area?'in '+area:'near you';
  const android=shortLinks?'https://teyza.co.za/a.html':'https://play.google.com/store/apps/details?id=com.asiyedriver.asiye';
  const ios=shortLinks?'https://teyza.co.za/i.html':'https://apps.apple.com/za/app/teyza/id6827037733';
- return ['Hi '+name+',','We are reaching out because we help businesses connect with more clients in your area. By joining *Teyza*, you get the following benefits:','1. *Local Exposure:* List your business on the Teyza App and reach more customers near you.\n2. *Direct Sales & Contact:* Customers can buy directly from you through the app where selling is enabled, or contact you straight away.\n3. *Brand Showcase:* Highlight and promote your business brand.\n4. *Easy Growth:* Stay competitive, get discovered, and grow your business with ease.\n5. *Added Support:* Explore additional benefits such as future business finance opportunities where available.','We are currently giving away *R1,188 in free credit* to help you get started!','If you are interested, reply to this message to receive your exclusive voucher and enjoy 12 months of enhanced business listing after approval.','Download the Teyza App:','Android: '+android,'iPhone: '+ios,'Reply STOP to opt out of promotional messages.'].join('\n\n');
+ return ['Hi '+name+',','We are reaching out because we help businesses connect with more clients in '+firstArea+'. By joining *Teyza*, you get the following benefits:','1. *Local Exposure:* List your business on the Teyza App and reach more customers '+reach+'.\n2. *Direct Sales & Contact:* Customers can buy directly from you through the app where selling is enabled, or contact you straight away.\n3. *Brand Showcase:* Highlight and promote your business brand.\n4. *Easy Growth:* Stay competitive, get discovered, and grow your business with ease.\n5. *Added Support:* Explore additional benefits such as future business finance opportunities where available.','We are currently giving away *R1,188 in free credit* to help you get started!','If you are interested, reply to this message to receive your exclusive voucher and enjoy 12 months of enhanced business listing after approval.','Download the Teyza App:','Android: '+android,'iPhone: '+ios,'Reply STOP to opt out of promotional messages.'].join('\n\n');
 }
 export function validatePreparedIntroduction(d,channel){
  const lines=typeof d?.text==='string'?d.text.split(/\r?\n/):[];
@@ -1054,7 +1067,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
    if(!matches.length)lookupResults.append(el('p','No saved businesses match yet. Select Search Google Places above to discover businesses in your chosen area.','acq-empty'));
   }
   areaInput.oninput=()=>{lookupSelection=null;lookupQuery=areaInput.value;showContacts();};
-  void import('/js/teyza-combined-coverage.mjs?v=20261204-uncontacted-search-v3').then(({attachAreaAutocomplete})=>{
+  void import('/js/teyza-combined-coverage.mjs?v=20261204-local-area-intro-v4').then(({attachAreaAutocomplete})=>{
    if(!active||root.querySelector('[data-acquisition]')!==workspace)return;
    attachAreaAutocomplete(areaInput,{api,initialArea:lookupSelection,onEdit:()=>{lookupSelection=null;lookupQuery=areaInput.value;showContacts();},onSelect:area=>{lookupSelection=area;lookupQuery=area.area;showContacts();}});
   }).catch(()=>{});
@@ -1279,7 +1292,12 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
    const exactProvince=areaInfo?.province;
    if(!nbcScope.provinces.includes(exactProvince)||!name.value.trim()||name.value.length>120||!address.value.trim()||address.value.length>250){host.append(el('p','This search result has no complete confirmed business identity in your allocated province. Ask Admin to review.','notice warning'));return host;}
    choice(form,'Province','province',[exactProvince]).value=exactProvince;
-   const verifiedArea=input(form,'Confirmed township or business area','area','text',true,130);verifiedArea.value=areaInfo?.area||'';
+   const verifiedArea=input(form,'Confirmed township or business area','area','text',true,130);
+   verifiedArea.value=p.manualVoucher===true?(areaInfo?.area||''):googleInvitationArea(p);
+   verifiedArea.placeholder='Confirm the actual locality shown in the business address';
+   form.append(el('p','The area in both invitation paragraphs comes from this confirmed field, not the search centre. Verify the suggested locality against Google Maps.','footnote'));
+   const updateSample=()=>{sample.value=listingInvitationExample({...p,area:verifiedArea.value,address:''},true);};
+   verifiedArea.addEventListener('input',updateSample);updateSample();
    const category=choice(form,'Confirmed business category','category',['spaza','retail','food','salon','service','wholesale','manufacturer','other']);category.value=p.shopCategory==='spaza'?'spaza':p.shopCategory==='wholesale'?'wholesale':/salon|barber/i.test(p.adminCategoryLabel||'')?'salon':/food|takeaway/i.test(p.adminCategoryLabel||'')?'food':/service/i.test(p.adminCategoryLabel||'')?'service':'other';
    if(!previous?.code)input(form,'Original claim reference (only if already prepared)','originalReference','text',false,22);
    form.append(el('p','Confirm the displayed business identity against an independent source. If the name, address or province is wrong, ask Admin to review rather than issue an invitation against a different business.','footnote'));
@@ -1302,14 +1320,15 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
     const recovery=el('details',undefined,'nbc-advanced');recovery.append(el('summary','Already sent the introduction? Confirm Sent WhatsApp'));
     const fields=el('div',undefined,'ops-form');const actual=input(fields,'Actual WhatsApp sent date and time (South Africa)','manualActualSentAt','datetime-local',false);
     actual.value=new Date(Date.now()+7200000).toISOString().slice(0,16);
+    const caption=choice(fields,'Original caption actually sent','manualCaptionVersion',['Choose caption version','Area-personalised caption','Previous generic caption']);
     const verified=check(fields,'I sent the approved first introduction picture and caption from my authorised company WhatsApp account, and the business owner had agreed to this communication.','manualSentConfirmed');verified.required=false;
     const confirm=button('Confirm Sent WhatsApp',async()=>{
      if(!valid()||confirm.disabled||!form.reportValidity())return;
-     if(!verified.checked||!actual.value){introStatus.textContent='Confirm the actual send and time first.';return;}
+     if(!verified.checked||!actual.value||!['Area-personalised caption','Previous generic caption'].includes(caption.value)){introStatus.textContent='Confirm the actual send time and original caption version first.';return;}
      confirm.disabled=true;
      try{
       const v=Object.fromEntries(new FormData(form));
-      const result=await api('ops_acquisition_listing_invitation',{...requestBase(v),operation:'record_manual_introduction',sentConfirmed:true,imageConfirmed:true,artworkId:'teyza-listing-offer-multibusiness.png',actualSentAt:Date.parse(actual.value+'+02:00')});
+      const result=await api('ops_acquisition_listing_invitation',{...requestBase(v),operation:'record_manual_introduction',captionVersion:caption.value==='Area-personalised caption'?'area_v1':'generic_v1',sentConfirmed:true,imageConfirmed:true,artworkId:'teyza-listing-offer-multibusiness.png',actualSentAt:Date.parse(actual.value+'+02:00')});
       if(valid())showRecorded(result);
      }catch(e){if(valid())introStatus.textContent=e.message||'Send confirmation failed.';}finally{confirm.disabled=false;}
     });
@@ -1448,7 +1467,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
   async function openDiscovery(guided=false){
    stopDiscovery();bindDiscovery();const stamp=++discoveryEpoch;open('discover');discoveryHost.replaceChildren(el('p','Loading the configured Google Maps explorer…','footnote'));
    try{
-    const {createCombinedCoverage,resolvePilotArea}=await import('/js/teyza-combined-coverage.mjs?v=20261204-uncontacted-search-v3');
+    const {createCombinedCoverage,resolvePilotArea}=await import('/js/teyza-combined-coverage.mjs?v=20261204-local-area-intro-v4');
     if(!active||stamp!==discoveryEpoch||modal!=='discover'||!dialog.open)return;
     const typed=oneLine(lookupQuery).slice(0,100);
     liveDiscovery=createCombinedCoverage({guided,autoSearch:!guided&&Boolean(lookupSelection||resolvePilotArea(typed)),compact:true,initialTown:typed||(guided||nbcScope?'':'Durban'),initialArea:lookupSelection,allowedProvinces:nbcScope?.provinces,initialProvince:nbcScope?.primary,areaApi:api,invitationDraft:listingInvitationExample,benefitsPreview:()=>publicListingOfferPreview(),listingOfferPreview:true,simpleInvitations,renderInvitationContact:directInvitationContact,
