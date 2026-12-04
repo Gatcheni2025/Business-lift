@@ -39,13 +39,13 @@ async function publicCheck(p,bytes){
  const res=await fetch(url,{redirect:'follow',cache:'no-store',signal:AbortSignal.timeout(60000)});
  must(res.ok&&new URL(res.url).origin===url.origin&&Buffer.from(await res.arrayBuffer()).equals(bytes),'Public file differs: '+p);
 }
-async function accepted(){
- const u='https://api.github.com/repos/Gatcheni2025/Business-lift/actions/runs?head_sha='+CANDIDATE+'&event=pull_request&per_page=50';
+async function accepted(head){
+ const u='https://api.github.com/repos/Gatcheni2025/Business-lift/actions/runs?head_sha='+head+'&event=pull_request&per_page=50';
  const r=await fetch(u,{headers:{'User-Agent':'Teyza-scoped-release','Accept':'application/vnd.github+json'},signal:AbortSignal.timeout(30000)});
  must(r.ok,'GitHub checks could not be verified.');
  const data=await r.json();
  for(const name of ['Teyza operations admin R319','Teyza national acquisition isolated validation','Teyza field work and search readiness','Teyza app-first website checks and deployment kit']){
-  const row=data.workflow_runs?.filter(x=>x.name===name&&x.head_sha===CANDIDATE).sort((a,b)=>b.run_number-a.run_number)[0];
+  const row=data.workflow_runs?.filter(x=>x.name===name&&x.head_sha===head).sort((a,b)=>b.run_number-a.run_number)[0];
   must(row?.status==='completed'&&row.conclusion==='success','Required validation is not green: '+name);
  }
 }
@@ -55,11 +55,11 @@ async function main(){
  must(!git('status','--porcelain','--untracked-files=no').toString().trim(),'Tracked checkout modifications present.');
  const head=git('rev-parse','HEAD').toString().trim();
  must(git('merge-base',CANDIDATE,head).toString().trim()===CANDIDATE,'Reviewed candidate is not checked out.');
- must(git('diff','--name-only',CANDIDATE,head,'--',SOURCE,ADMIN).length===0,'Candidate source changed.');
+ must(git('diff','--name-only',CANDIDATE,head).toString().split(/\r?\n/).filter(Boolean).every(p=>p==='tools/admin-release/contact-popup-release.cjs'),'Candidate source changed.');
  must(git('diff','--name-only',BASE,CANDIDATE,'--',SOURCE).toString().trim()===SOURCE+'business-acquisition.js','Unexpected backend change.');
  const oldRows=entries(BASE),newRows=entries(CANDIDATE);
  must(oldRows.size===newRows.size&&[...oldRows].every(([n,b])=>newRows.has(n)&&(n==='business-acquisition.js'||newRows.get(n).equals(b))),'Unexpected runtime source change.');
- if(mode==='--publish')await accepted();
+ if(mode==='--publish')await accepted(head);
  const cli=await connect(),{Client,getAccessToken}=require('firebase-tools/lib/apiv2');
  const make=(urlPrefix,apiVersion='v1')=>new Client({urlPrefix,apiVersion}),fn=make('https://cloudfunctions.googleapis.com','v2'),run=make('https://run.googleapis.com','v2'),rules=make('https://firebaserules.googleapis.com'),fire=make('https://firestore.googleapis.com');
  const req=(c,method,p,body,queryParams)=>c.request({method,path:'/'+p,body,queryParams,timeout:60000,skipLog:{reqBody:true,resBody:true}}).then(x=>x.body);
