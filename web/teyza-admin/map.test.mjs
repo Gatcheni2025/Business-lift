@@ -253,3 +253,12 @@ test('Area suggestion uses the actual Google business address rather than Nearby
  assert(message.includes('more customers in KwaMashu.'));
  assert(!message.includes('near you'));assert(message.includes('R1,188'));assert(message.includes('Reply STOP'));
 });
+
+test('Contact review queue separates unavailable WhatsApp from actual sends',async()=>{
+ const {contactReviewQueue}=await import('./public/js/teyza-combined-coverage.mjs');
+ assert.equal(contactReviewQueue(undefined),'active');
+ assert.equal(contactReviewQueue({contactReview:{emailUnavailable:true,websiteUnavailable:true}}),'active');
+ assert.equal(contactReviewQueue({contactReview:{whatsappUnavailable:true}}),'needs');
+ assert.equal(contactReviewQueue({contactReview:{whatsappUnavailable:false}}),'active');
+ assert.equal(contactReviewQueue({whatsappSent:true,contactReview:{whatsappUnavailable:true}}),'sent');
+});
