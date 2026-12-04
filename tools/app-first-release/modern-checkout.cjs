@@ -86,6 +86,8 @@ function render(root){
  const pay=seller(reviewed.get('/pay.html').raw.toString('utf8'));
  const raw=new Map([['/pay.html',pay],['/pay/index.html',pay],['/ads/index.html',ads(reviewed.get('/ads/index.html').raw.toString('utf8'))],['/business-listing-pay.html',listing(read('/business-listing-pay.html'))],['/js/ads-web-billing.mjs',adsScript(reviewed.get('/js/ads-web-billing.mjs').raw.toString('utf8'))],['/js/enhanced-listing-web.mjs',listingScript(read('/js/enhanced-listing-web.mjs'))]]);
  for(const p of FILES.filter(p=>p.endsWith('.html'))){const h=raw.get(p);if(!h.includes('class="mc-steps"')||!h.includes('class="mc-offer"')||!h.includes('mc-secure')||!h.includes('noindex,nofollow')||(h.match(/<h1>/g)||[]).length!==1)throw Error('Modern payment markup differs: '+p);}
+ // Bust cached presentation modules without changing their hosted path.
+ for(const [p,src] of [['/ads/index.html','ads-web-billing.mjs'],['/business-listing-pay.html','enhanced-listing-web.mjs']])raw.set(p,once(raw.get(p),'/js/'+src+'"','/js/'+src+'?v=20261204-modern-checkout"'));
  return raw;
 }
 module.exports={FILES,render,seller,ads,listing,adsScript,listingScript};
