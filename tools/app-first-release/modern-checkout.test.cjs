@@ -33,7 +33,7 @@ test('Modern checkout only adds presentation state to the original payment scrip
  assert(ad.includes("mcEligible?money(selected.amountCents):'—'"));
  assert(ad.includes("if(result.paid===true){\n    mcConfirmed=true;"));
  assert(ad.includes("generation++;ads=[];health=null;selectedId=null;busy=false;mcConfirmed=false;"));
- for(const marker of ["request('enhanced_listing_checkout'","state.checkoutAvailable!==true","consent","checkedCheckout(r.checkoutUrl)","getIdToken(true)","state.sellerUid===user.uid","verificationCents===1000","monthlyCents===9900","state.activePaidListing?.active===true","state.credit?.active===true"])assert(listing.includes(marker),marker);
+ for(const marker of ["request('enhanced_listing_checkout'","state.checkoutAvailable!==true","consent","checkedCheckout(r.checkoutUrl)","getIdToken(true)","matched=!!user&&state?.sellerUid===user.uid","if(result.sellerUid!==auth.currentUser?.uid)throw Error('Account mismatch.')","verificationCents===1000","monthlyCents===9900","state.activePaidListing?.active===true","state.credit?.active===true"])assert(listing.includes(marker),marker);
  assert(listing.includes("el('mcListingSummary').hidden=!(valid&&state.checkoutAvailable===true)"));
  assert(!files.has('/js/seller-web-billing.mjs'),'Seller billing logic is unchanged byte-for-byte');
 });
