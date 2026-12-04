@@ -53,3 +53,32 @@ For POPIA section 69: check the existing central suppression record before any p
 Addresses and township boundaries require a separate verified Divisions/Addresses import (or manual address plus confirmed pin). Business-locality averages are approximate and must never certify an address, delivery boundary or seller ownership. Any geocoder fallback must have a separately approved quota and commercial terms.
 
 Check quota settings in both business-lift-3c19c and teyza-maps before billing is restored. Do not assume an API budget alert is a hard spending cap. Keep legacy client compatibility until address, claim and discovery acceptance passes. No production quotas, billing or IAM settings are modified by this branch.
+
+
+### Phase 4 coverage report (before deployment)
+
+Rebuild the snapshot from the pinned Overture release. Then run locally, with no production credentials:
+
+```powershell
+& $Python services/teyza-places-v34/audit_open_directory.py directory-pilot/durban.sqlite
+```
+
+The report includes all nine provinces, unknown province labels, counts by category, public phone/email/website fill rates, and ten sample township/locality address labels. A pilot cannot establish national coverage. Exact locality labels are not certified boundaries. After national import run the same audit against the national SQLite file. Check coverage gaps and size before packaging.
+
+### Phase 2–3 Foursquare incremental-value assessment
+
+Obtain a local South African OS Places Parquet export via the official company Places Portal (https://docs.foursquare.com/data-products/docs/access-fsq-os-places); use the documented schema (https://docs.foursquare.com/data-products/docs/places-os-data-schema) and preserve the applicable Apache 2.0 license/NOTICE. Do not upload access tokens or raw contact data into GitHub. Keep the source file local.
+
+```powershell
+& $Python services/teyza-places-v34/audit_open_directory.py directory-pilot/durban.sqlite --fsq-parquet "C:\path\to\approved-fsq-sa.parquet"
+```
+
+This is a comparison report, not a production merge or a direct Portal importer. It measures records with no found match, ambiguous matches, conflicting contact/category fields and potential enrichment. It normalizes 0, 27, +27 and 0027 numbers; requires proximity under 75 metres AND strong name evidence (contact evidence can support a slightly lower name threshold). Shared mall coordinates, franchise website or switchboard alone never suffice. Multiple candidates are review-only; no source IDs or contacts are overwritten. No claim, consent or suppression state is changed. Overture already contains some Foursquare records: assess net-new value rather than adding source counts. Field-level provenance, stable alias registry and approved owner-data overlays still need to be implemented before a combined production snapshot.
+
+### Tests
+```powershell
+node --test services/teyza-places-v34/open-directory.test.js web/teyza-admin/map.test.mjs
+py -3 -m unittest discover -s services/teyza-places-v34 -p test_open_directory_review.py -v
+```
+
+All fixture records are synthetic. CI does not download live data or use cloud credentials. No benchmark claims are made before testing the actual national snapshot.

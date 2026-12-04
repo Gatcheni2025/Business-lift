@@ -1,0 +1,22 @@
+name: Teyza open directory audit
+on:
+  pull_request:
+    paths:
+      - 'services/teyza-places-v34/**'
+      - 'web/teyza-admin/map.test.mjs'
+      - '.github/workflows/teyza-open-directory-audit.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Offline SQLite, search and HTTP contract
+        run: node --test services/teyza-places-v34/open-directory.test.js web/teyza-admin/map.test.mjs
+      - name: Offline import and duplicate-review fixtures
+        working-directory: services/teyza-places-v34
+        run: python3 -m unittest -v test_open_directory_review.py
