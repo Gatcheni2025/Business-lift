@@ -7,7 +7,8 @@ class SellerLocationPage extends StatefulWidget {
   final ShopperSession session;
   final TeyzaMobileApi? api;
   final String shopAddress;
-  const SellerLocationPage({super.key,required this.session,this.api,this.shopAddress=''});
+  final OwnerGpsCapture? captureLocation;
+  const SellerLocationPage({super.key,required this.session,this.api,this.shopAddress='',this.captureLocation});
   @override State<SellerLocationPage> createState()=>_LocationState();
 }
 class _LocationState extends State<SellerLocationPage> {
@@ -48,7 +49,7 @@ class _LocationState extends State<SellerLocationPage> {
             const Text('Current business address',style:TextStyle(fontWeight:FontWeight.w700)),const SizedBox(height:6),Text(currentAddress),
             const SizedBox(height:6),const Text('Your submitted address and location must be reviewed.')])),
         if(approved)const Text('Contact Teyza support for changes to an approved business location. Your current address is preserved.') else ...[
-        OwnerGpsAddressPicker(session:widget.session,api:api,initialAddress:streetAddress,enabled:!working,
+        OwnerGpsAddressPicker(session:widget.session,api:api,initialAddress:streetAddress,enabled:!working,capture:widget.captureLocation,
           onChanged:(value){if(mounted)setState((){selection=value;consent=false;});}),
         const SizedBox(height:16),TextField(controller:unit,enabled:!working,maxLength:80,onChanged:(_)=>setState(()=>consent=false),
           decoration:const InputDecoration(labelText:'Shop / unit number (optional)',counterText:'',border:OutlineInputBorder())),

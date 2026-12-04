@@ -27,7 +27,8 @@ export async function linkWithCredential(u){u.phone=true;u.providerData.push({pr
 export async function updatePhoneNumber(u){u.phone=true;}
 `;
 const uid='fixture-owner',voucher='Abcdefghijklmnopqrstuv',now=Date.UTC(2026,11,4,10,0),stepIds=['photo','selfie','phone','identity','location'];
-const location={countryCode:'ZA',address:'12 Example Road, KwaMashu, Durban, South Africa',addressSelection:'fixture-signed-address'};
+const location={countryCode:'ZA',address:'12 Example Road, KwaMashu, Durban, South Africa',area:'KwaMashu',city:'Durban',province:'KwaZulu-Natal',latitude:-29.7402,longitude:30.992,accuracyMeters:15,source:'owner_submitted_gps',locationVerified:false,reviewRequired:true,ownerAddressReceipt:'fixture-signed-address'};
+const placeId='ovt_'+'a'.repeat(64);
 function fixture(approved=false){
  return {account:approved?{uid,category:'spaza',businessType:'spaza_shop',shopName:'Example General Dealer',address:location.address,phone:'+27712345678',approvalStatus:'approved',listingStatus:'active',companyName:'',registrationNumber:''}:null,
   completed:new Set(approved?stepIds:[]),submitted:approved,legalType:'individual',voucher:null,cancelled:false,requests:[],approved};
@@ -45,11 +46,10 @@ function actionResult(f,owner,action,data,token){
  if(owner!==uid){if(action==='account_directory_read')return {schema:1,uid:owner,sellerAccount:null,canApplySeller:true};throw Error('Other owner attempted account action: '+action);}
  switch(action){
  case 'account_directory_read':return {schema:1,uid:owner,sellerAccount:f.account,sellerUsable:!!f.account,canApplySeller:!f.account};
- case 'seller_address_suggest':assert(data.query&&data.sessionToken);return {suggestions:[{label:location.address,predictionToken:'fixture-address-prediction'}]};
- case 'seller_address_select':assert.equal(data.predictionToken,'fixture-address-prediction');return {selection:location};
- case 'seller_address_match':assert.equal(data.addressSelection,location.addressSelection);return {matched:true,claim:{name:'New Fixture Market',displayAddress:location.address,claimSelection:'fixture-signed-claim',addressSelection:location}};
+ case 'seller_owner_address_preview':assert.equal(data.confirmedOnSite,true);assert.equal(data.locationConsent,true);assert.equal(data.province,location.province);assert.equal(data.latitude,location.latitude);assert.equal(data.longitude,location.longitude);return {selection:location};
+ case 'seller_directory_claim_by_id':assert.equal(data.placeId,placeId);return {claim:{provider:'overture_maps',placeId,name:'New Fixture Market',displayAddress:location.address,claimSelection:'fixture-signed-claim'}};
  case 'seller_register':
-  assert(!f.account);assert.equal(data.category,'spaza');assert.equal(data.businessType,'spaza_shop');assert.equal(data.phone,'+27712345678');assert.equal(data.addressSelection,location.addressSelection);assert.equal(data.googleClaimSelection,'fixture-signed-claim');assert.deepEqual(data.googleClaimAnswers,{authorized:true,canProvideEvidence:true,canVerifyContact:true});
+  assert(!f.account);assert.equal(data.category,'spaza');assert.equal(data.businessType,'spaza_shop');assert.equal(data.phone,'+27712345678');assert.equal(data.ownerAddressReceipt,location.ownerAddressReceipt);assert.equal(data.directoryClaimSelection,'fixture-signed-claim');assert.deepEqual(data.directoryClaimAnswers,{authorized:true,canProvideEvidence:true,canVerifyContact:true});
   assert.equal(data.whatsappConsent,false);assert.equal(data.consent,true);assert.equal(data.locationConsent,true);
   f.account={uid:owner,category:data.category,businessType:data.businessType,shopName:data.shopName,address:location.address,phone:data.phone,approvalStatus:'pending',listingStatus:'not_listed',companyName:'',registrationNumber:''};f.completed.add('location');return {registered:true};
  case 'seller_onboarding':return {legalType:f.legalType,registrationProgress:registrationProgress(f),phoneVerified:f.completed.has('phone')};
@@ -65,7 +65,7 @@ function actionResult(f,owner,action,data,token){
  }
 }
 async function makePage(browser,origin,width,f){
- const ctx=await browser.newContext({viewport:{width,height:900},reducedMotion:'reduce',permissions:['camera']});
+ const ctx=await browser.newContext({viewport:{width,height:900},reducedMotion:'reduce',permissions:['camera','geolocation'],geolocation:{latitude:location.latitude,longitude:location.longitude,accuracy:15}});
  const page=await ctx.newPage(),errors=[];
  page.on('pageerror',e=>errors.push(e.message));
  await page.route('**/*',async route=>{
@@ -74,6 +74,9 @@ async function makePage(browser,origin,width,f){
   const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Allow-Methods':'POST, GET, OPTIONS'};
   if(url.startsWith('https://www.gstatic.com/firebasejs/')&&url.endsWith('/firebase-app.js'))return route.fulfill({status:200,headers,contentType:'application/javascript',body:appSource});
   if(url.startsWith('https://www.gstatic.com/firebasejs/')&&url.endsWith('/firebase-auth.js'))return route.fulfill({status:200,headers,contentType:'application/javascript',body:authSource});
+  if(url.startsWith('https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaPlaces/')){
+   const u=new URL(url);assert.equal(u.pathname,'/teyzaPlaces/shopper-discover.php');assert.equal(u.searchParams.get('q'),'New Fixture Market');return route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify({ok:true,provider:'overture_maps',entries:[{origin:'overture_maps',placeId,name:'New Fixture Market',address:location.address}]})});
+  }
   if(url==='https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaMobile'){
    if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
    try{const token=(req.headers().authorization||'').replace(/^Bearer /,''),owner=token.split(':')[0],{action,data}=req.postDataJSON();const result=actionResult(f,owner,action,data,token);return route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify({ok:true,...result})});}
@@ -113,10 +116,10 @@ async function main(){
   try{
    await page.goto(origin+'/business-register.html#'+voucher);await page.locator('#google').click();await page.locator('#newRegistration').waitFor();await waitReady(page);
    assert(!page.url().includes(voucher));await page.locator('#shopName').fill('New Fixture Market');await page.locator('#registerForm input[name=phone]').fill('0712345678');
-   await page.locator('#newAddress input').fill('12 Example Road KwaMashu');await page.locator('#newAddress .search-row button').click();await page.locator('#newAddress .suggestions button').click();await waitReady(page);
-   await page.locator('#registerForm input[name=listedOnGoogle][value=no]').check();await page.locator('#registerForm input[name=consent]').check();await page.locator('#registerForm input[name=locationConsent]').check();
+   const address=page.locator('#newAddress');await address.getByRole('textbox',{name:/Full business address/}).fill(location.address);await address.getByRole('textbox',{name:'Suburb or township'}).fill(location.area);await address.getByRole('textbox',{name:'Town or city'}).fill(location.city);await address.getByRole('combobox').selectOption(location.province);await address.getByRole('checkbox').check();await address.getByRole('button',{name:'Use my current shop location'}).click();await page.getByText(/Address and GPS captured for Admin review/).waitFor();await waitReady(page);
+   await page.locator('#registerForm input[name=listedOnDirectory][value=yes]').check();await page.locator('#registerForm input[name=consent]').check();await page.locator('#registerForm input[name=locationConsent]').check();
    await checkLayout(page,'New registration 390');await page.screenshot({path:path.join(output,'business-account-register-390.png'),fullPage:true,animations:'disabled'});
-   await page.locator('#registerSave').click();await page.locator('#claimSelection').waitFor();await waitReady(page);
+   await page.getByRole('button',{name:'Search Teyza directory'}).click();await page.getByRole('button',{name:/New Fixture Market/}).click();await page.locator('#claimSelection').waitFor();await waitReady(page);
    for(const name of ['authorized','canProvideEvidence','canVerifyContact'])await page.locator('#registerForm input[name='+name+']').check();
    await page.locator('#registerSave').click();await page.locator('#photoStep').waitFor();await waitReady(page);
    const image=Buffer.from(await page.evaluate(()=>{const c=document.createElement('canvas');c.width=80;c.height=80;const x=c.getContext('2d');x.fillStyle='green';x.fillRect(0,0,80,80);return c.toDataURL('image/png').split(',')[1];}),'base64');
@@ -128,7 +131,7 @@ async function main(){
    await page.locator('#complete').click();await page.waitForFunction(()=>document.getElementById('reviewStatus').textContent.includes('Submitted for Admin review'));assert(f.submitted);assert.equal(f.voucher,voucher);
    assert(!f.requests.some(x=>/billing_checkout|enhanced_listing_checkout|order_|chat_|catalogue_/.test(x.action)));assert.deepEqual(errors,[]);
   }finally{await ctx.close();}
-  console.log('Business portal passed desktop/mobile layout, account isolation, complete synthetic registration, Google claim, camera/OTP, voucher, cancellation and invoice checks. Zero live requests.');
+  console.log('Business portal passed desktop/mobile layout, account isolation, complete synthetic registration, independent directory claim, GPS, camera/OTP, voucher, cancellation and invoice checks. Zero live requests.');
  }finally{await browser.close();server.close();}
 }
 main().catch(e=>{server.close();console.error(e.stack||e.message);process.exitCode=1;});
