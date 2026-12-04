@@ -185,6 +185,27 @@ async function confirmIntroduction(args){
  const next={...record,state:'sent',sentAt:data.actualSentAt,sentBy:auth.uid,sentByName,recordedAt:at,evidenceStatus:'staff_confirmed_unverified_delivery',...(channel==='email'?{sentReference:data.sentReference.trim()}:{imageConfirmed:true})};
  return {ref,record:next,newSend:true,confirmation:{...introductionConfirmation(next),alreadyRecorded:false}};
 }
+// A manually sent first introduction may have been sent before the NBC
+// prepared a server draft. Record actual staff evidence, never fabricate
+// provider delivery, pre-send preparation, consent timestamps or a voucher.
+async function recordManualIntroduction(args){
+ const {db,tx,auth,scope,channel,recipient,sender,target,note,data,clock,getAuthUser}=args,at=clock();
+ if(channel!=='whatsapp'||!Pilot.adapted(auth)||scope?.reviewedProvinceOnly!==true||scope.uid!==auth.uid||!scope.provinces.includes(target.province))D.fail(403,'Use your allocated business and authorised WhatsApp account.');
+ const businessIdentity=identity(target.name,target.address,target.province),id=introductionId(businessIdentity,channel),ref=db.doc(ROOT+'/'+id),old=await read(db,tx,ref.path);
+ if(old&&!introductionMatches(old,args))D.fail(409,'Another contact or NBC already owns this introduction. Ask Admin to review.');
+ if(old?.state==='sent'&&Number.isSafeInteger(old.sentAt))return {ref,record:old,confirmation:introductionConfirmation(old),newSend:false};
+ const control=await read(db,tx,CONTROL),terms=complimentaryTerms(control);
+ if(!terms||control.complimentaryListing.startsAt>at)D.fail(503,'Manual send recording requires the live complimentary campaign.');
+ if(data.sentConfirmed!==true||data.imageConfirmed!==true||data.artworkId!==terms.artworkId||!Number.isSafeInteger(data.actualSentAt)||data.actualSentAt>at||data.actualSentAt<Math.max(control.complimentaryListing.startsAt,at-7*86400000))D.fail(422,'Confirm the actual send date/time and approved first introduction picture and caption.');
+ if(old&&(old.state!=='prepared'||old.acceptancePilotId||old.expiresAt<=at||data.actualSentAt>old.expiresAt))D.fail(409,'Original introduction requires Admin review.');
+ const user=await getAuthUser(auth.uid),profile=await read(db,tx,Pilot.ROOT+'/'+auth.uid);
+ if(!await Pilot.staffEligible(db,user,profile,tx)||!profile.provinces.includes(target.province))D.fail(403,'Your operational province allocation is inactive.');
+ const person=String(profile.displayName||user.displayName||'Teyza consultant').slice(0,120);
+ const captionHash=hash(JSON.stringify(['Teyza — R1,188 business listing offer',introductionCaption(target.name,true),terms.artworkId,terms.artworkSha256]));
+ if(old&&old.captionHash!==captionHash)D.fail(409,'Original caption differs; ask Admin to review.');
+ const record={...(old||{source:'direct_listing_introduction',identity:businessIdentity,province:target.province,prospectId:'invite_'+businessIdentity,consultantUid:auth.uid,consultantName:person,channel,recipientHash:directContact(channel,recipient),sender,expiresAt:data.actualSentAt+TTL,captionHash,artworkId:terms.artworkId,artworkSha256:terms.artworkSha256,acceptancePilotId:null,reporting:reporting(target,person),optIn:{granted:true,recordedAt:at,recordedBy:auth.uid,evidence:note}}),state:'sent',sentAt:data.actualSentAt,sentBy:auth.uid,sentByName:person,recordedAt:at,evidenceStatus:'staff_confirmed_unverified_delivery',imageConfirmed:true,manualRecovery:true,timestampBasis:'actual_send_time'};
+ return {ref,record,newSend:true,confirmation:{...introductionConfirmation(record),alreadyRecorded:false}};
+}
 function ownerReplyEvidence(reply,at,uid){
  // Confirmation-only is constructed by the server for a selected sent
  // introduction. It records attestation time, not an invented reply time.
@@ -334,4 +355,4 @@ function tracking(inv){
  if(!inv||!validOffer(inv.listingOffer))return null;
  return {consultantUid:inv.consultantUid,consultantName:inv.consultantName??null,issuedAt:inv.issuedAt,expiresAt:inv.expiresAt,state:inv.state,signupAt:inv.signupAt??inv.claimedAt??null,signupWhatsAppOptIn:inv.signupWhatsAppOptIn??null,listingOfferClaim:inv.listingOfferClaim??null,whatsappHandoff:inv.whatsappHandoff?{preparedAt:inv.whatsappHandoff.preparedAt,sentAt:inv.whatsappHandoff.sentAt??null,sentBy:inv.whatsappHandoff.sentBy??null,sender:inv.whatsappHandoff.sender,artworkId:inv.whatsappHandoff.artworkId,optIn:inv.whatsappHandoff.optIn}:null};
 }
-module.exports={CONTROL,ROOT,TTL,OFFER,MASTER_ARTWORK,STORE,SHORT,PILOT_TERMS,PILOT_MAX,OUTREACH_TERMS,COMPLIMENTARY_TERMS,complimentaryTerms,acceptancePilot,outreachPilots,pilotReady,directReady,directContact,reporting,sentEvidence,prepareIntroduction,confirmIntroduction,introductionId,prepareDirect,introductionCaption,identity,offerTerms,offerCaption,offerEnd,prepareIssue,prepareClaim,verifiedClaim,prepareOfferApproval,prepareOfferHandoff,tracking};
+module.exports={CONTROL,ROOT,TTL,OFFER,MASTER_ARTWORK,STORE,SHORT,PILOT_TERMS,PILOT_MAX,OUTREACH_TERMS,COMPLIMENTARY_TERMS,complimentaryTerms,acceptancePilot,outreachPilots,pilotReady,directReady,directContact,reporting,sentEvidence,prepareIntroduction,confirmIntroduction,recordManualIntroduction,introductionId,prepareDirect,introductionCaption,identity,offerTerms,offerCaption,offerEnd,prepareIssue,prepareClaim,verifiedClaim,prepareOfferApproval,prepareOfferHandoff,tracking};
