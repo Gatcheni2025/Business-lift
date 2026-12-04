@@ -95,3 +95,35 @@ test('Webhook rejects unsigned events and ignores unknown references',async()=>{
  await assert.rejects(f.api().webhook(raw,'bad',event));const signature=crypto.createHmac('sha512','sk_test_synthetic').update(raw).digest('hex');
  assert.deepEqual(await f.api().webhook(raw,signature,event),{accepted:true});assert.equal(f.calls.length,0);
 });
+
+
+test('Initial paid intake reserves a finite owner slot only with valid consent and keeps the existing worker scope',async()=>{
+ const f=fixture(),control={...f.rows.get(E.CONTROL),selfEnrollmentEnabled:true,allowedUids:[]};
+ f.rows.set(E.CONTROL,control);
+ assert(!E.scope(control,uid,'test',f.now()));assert(E.canSelfEnroll(control,uid,'test',f.now()));
+ assert((await f.execute('enhanced_listing_status')).checkoutAvailable);
+ assert.deepEqual(f.rows.get(E.CONTROL).allowedUids,[]);assert.equal(f.calls.length,0);
+ await assert.rejects(f.execute('enhanced_listing_checkout',{checkoutChannel:'web',consent:{...consent,accepted:false}}));
+ assert.deepEqual(f.rows.get(E.CONTROL).allowedUids,[]);assert(!f.getRecord());assert.equal(f.calls.length,0);
+ const checkout=await f.checkout(),r=f.getRecord();
+ assert.equal(r.selfEnrollment,true);assert.deepEqual(f.rows.get(E.CONTROL).allowedUids,[uid]);
+ assert(E.scope(f.rows.get(E.CONTROL),uid,'test',f.now()));assert(!E.canSelfEnroll(f.rows.get(E.CONTROL),uid,'test',f.now()));
+ assert.deepEqual(await f.checkout(),checkout);assert.equal(f.count('/transaction/initialize'),1);
+ assert(!E.paidRegistrationApprovalReady(uid,f.account,r,f.now()));
+ const ready={...r,status:'card_verified',refundStatus:'processed',verifiedAt:f.now(),authorizationCode:'AUTH_test1234'};
+ assert(E.paidRegistrationApprovalReady(uid,f.account,ready,f.now()));
+ for(const change of [{refundStatus:'required'},{reviewRequired:true},{authorizationCode:null},{uid:'other'},{verifiedAt:f.now()+1}])assert(!E.paidRegistrationApprovalReady(uid,f.account,{...ready,...change},f.now()));
+ assert(E.paidRegistrationApprovalReady(uid,f.account,{...r,cancelledAt:f.now()},f.now()));
+ assert(E.paidRegistrationApprovalReady(uid,{...f.account,nbcRegistrationInviteId:'a'.repeat(64)},r,f.now()));
+ assert(E.paidRegistrationApprovalReady(uid,f.account,null,f.now()));
+});
+test('Initial paid intake refuses full capacity, old registrations, vouchers and missing policy review without a provider request',async()=>{
+ for(const change of [{allowedUids:Array.from({length:20},(_,i)=>'owner_'+i)},{storePolicyReviewed:false},{selfEnrollmentEnabled:false},{allowedUids:['dup','dup']},{enabled:false}]){
+  const f=fixture();f.rows.set(E.CONTROL,{...f.rows.get(E.CONTROL),selfEnrollmentEnabled:true,allowedUids:[],...change});
+  assert(!(await f.execute('enhanced_listing_status')).checkoutAvailable);await assert.rejects(f.checkout());assert(!f.getRecord());assert.equal(f.calls.length,0);
+ }
+ for(const change of [{createdAt:new Date(start-9000)},{businessListingCredit:{status:'pending_verification'}},{nbcRegistrationInviteId:'a'.repeat(64)},{approvalStatus:'approved'}]){
+  const f=fixture();f.rows.set(E.CONTROL,{...f.rows.get(E.CONTROL),selfEnrollmentEnabled:true,allowedUids:[]});f.rows.set('teyzaSellerAccounts/'+uid,{...f.account,...change});
+  await assert.rejects(f.checkout());assert.deepEqual(f.rows.get(E.CONTROL).allowedUids,[]);assert.equal(f.calls.length,0);
+ }
+});
