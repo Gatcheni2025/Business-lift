@@ -19,6 +19,32 @@ const journal=p=>load(path.join(ROOT,p));
 const git=(ref,p)=>execFileSync('git',['show',ref+':'+p],{cwd:ROOT,maxBuffer:64*1024*1024,stdio:['ignore','pipe','pipe']});
 const isId=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
 const isHash=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
+// Operator-approved existing company numbers. Shared across provinces; this
+// local readiness audit does not provision numbers or change runtime policy.
+const NATIONAL_SENDERS=Object.freeze(['+27763063898','+27772636559']);
+const OFFER_FLAGS=['enabled','catalogPublished','termsPublished','artworkApproved','paidListingAvailable','claimLinkPublished','claimClientAccepted','directInvitationsEnabled','shortLinksPublished'];
+function closedCommercialControls(offer,paid){
+ return !!offer&&offer.enabled===false&&OFFER_FLAGS.every(k=>offer.listingOffer?.[k]!==true)&&!I.offerTerms(offer)&&!I.directReady(offer)&&paid===null;
+}
+function assessNationalTeam(scope,senders,accounts){
+ const ids=P.pilotIds(scope);
+ must(P.hasTeam(scope)&&P.available(scope)&&ids?.length>0,'Permanent reviewed-province NBC team unavailable.');
+ const eligible=accounts.filter(a=>!a.user.disabled&&a.user.emailVerified&&P.onboarding(a.user.customClaims)&&P.approved(a.user.uid,a.profile,a.provision,scope));
+ const assessment=assess(scope,senders,accounts),allocations={},eligibleIds=new Set(eligible.map(a=>a.user.uid));
+ for(const a of eligible)for(const p of a.profile.provinces)allocations[p]=(allocations[p]||0)+1;
+ const entries=senders?.entries||[],outsidePool=entries.filter(e=>!NATIONAL_SENDERS.includes(e.sender));
+ const active=entries.filter(e=>e.active===true),valid=active.filter(e=>eligibleIds.has(e.uid)&&Number.isSafeInteger(e.updatedAt)&&e.updatedAt>0&&typeof e.updatedBy==='string'&&e.updatedBy&&NATIONAL_SENDERS.includes(e.sender));
+ const covered=new Set(valid.map(e=>e.uid));
+ const withoutSender=eligible.filter(a=>!covered.has(a.user.uid));
+ const invalid=active.filter(e=>!valid.includes(e));
+ return {approvedAccounts:ids.length,eligibleAccounts:eligible.length,invalidAccounts:ids.length-eligible.length,allocatedByProvince:allocations,
+  authorisedWhatsAppSenders:valid.length,invalidActiveSenders:invalid.length,
+  senderCoverageByProvince:Object.fromEntries(Object.keys(allocations).map(p=>[p,eligible.filter(a=>covered.has(a.user.uid)&&a.profile.provinces.includes(p)).length])),
+  approvedCompanyNumberCount:NATIONAL_SENDERS.length,distinctNumbersInUse:new Set(valid.map(e=>e.sender)).size,numberPoolMatches:outsidePool.length===0,outsidePoolReservations:outsidePool.length,
+  consultantsWithoutAuthorisedSender:withoutSender.map(a=>({consultant:a.profile.displayName||a.user.uid,provinces:a.profile.provinces})),
+  invalidSenderAllocations:invalid.map(e=>({consultant:accounts.find(a=>a.user.uid===e.uid)?.profile?.displayName||e.uid,reason:!eligibleIds.has(e.uid)?'not an eligible approved consultant':!NATIONAL_SENDERS.includes(e.sender)?'outside existing company number pool':'missing sender authorisation audit'})),
+  manualSendersEnabled:assessment.enabled,ready:eligible.length===ids.length&&assessment.ready&&assessment.enabled&&outsidePool.length===0&&withoutSender.length===0};
+}
 const testKeys=['verificationPersisted','refundProcessed','approvalPersisted','monthlyLeasePersisted','monthlyPaymentVerified','duplicateBlocked','cancellationVerified','noLiveEntitlement'];
 function durablePassed(j){
  const a=j?.acceptance;
@@ -125,8 +151,10 @@ async function main(){
  step('Campaign controls and operating scope');
  const controlPaths=[I.CONTROL,P.CONTROL,N.SENDER_CONTROL,'teyzaEnhancedListingControl/rollout'];
  const docs=await Promise.all(controlPaths.map(fire)),[offer,scope,senders,paid]=docs.map(value);
- const controlsMatch=digest(docs)===terms.after.controlDigest;
- const closed=!!offer&&offer.enabled!==true&&offer.listingOffer?.enabled!==true&&offer.listingOffer?.paidListingAvailable!==true&&paid?.enabled!==true&&paid?.workerEnabled!==true;
+ // This historical digest includes mutable staff allocations. It is useful
+ // audit information, not a freeze on legitimate roster/sender management.
+ const originalControlFingerprintMatches=digest(docs)===terms.after.controlDigest;
+ const closed=closedCommercialControls(offer,paid);
  must(P.hasTeam(scope)&&P.available(scope),'Permanent reviewed-province NBC team unavailable.');
  const ids=P.pilotIds(scope);must(ids?.length>0,'No operational NBCs approved.');
  step('Approved NBC accounts and authorised senders');
@@ -134,10 +162,7 @@ async function main(){
  const list=auth.users||[];
  must(list.length===ids.length&&new Set(list.map(u=>u.localId)).size===ids.length&&list.every(u=>ids.includes(u.localId)),'Approved account directory incomplete.');
  const accounts=await Promise.all(list.map(async u=>({user:{uid:u.localId,disabled:u.disabled===true,emailVerified:u.emailVerified===true,customClaims:JSON.parse(u.customAttributes||'{}')},profile:await read(P.ROOT+'/'+u.localId),provision:await read(P.PROVISION+'/'+u.localId)})));
- const eligible=accounts.filter(a=>!a.user.disabled&&a.user.emailVerified&&P.onboarding(a.user.customClaims)&&P.approved(a.user.uid,a.profile,a.provision,scope));
- const senderAssessment=assess(scope,senders,accounts),allocations={};
- for(const a of eligible)for(const p of a.profile.provinces)allocations[p]=(allocations[p]||0)+1;
- const team={approvedAccounts:ids.length,eligibleAccounts:eligible.length,invalidAccounts:ids.length-eligible.length,allocatedByProvince:allocations,authorisedWhatsAppSenders:senderAssessment.approvedSenders,invalidActiveSenders:senderAssessment.invalidActiveSenders,senderCoverageByProvince:senderAssessment.byProvince,manualSendersEnabled:senderAssessment.enabled,ready:eligible.length===ids.length&&senderAssessment.ready&&senderAssessment.enabled};
+ const team=assessNationalTeam(scope,senders,accounts);
  console.log('NBC ROSTER CHECK '+JSON.stringify(team));
  step('Prior voucher pilot evidence');
  let pilot={configured:false,claimVerified:false};
@@ -151,10 +176,10 @@ async function main(){
  let durableTestAccepted=false;
  const testJournal=path.join(os.homedir(),'Teyza-Listing-Durable-Acceptance-20261203','session.json');
  try{durableTestAccepted=durablePassed(load(testJournal));}catch(e){if(e.code!=='ENOENT')throw e;}
- const readiness=backendMatches&&rulesMatch&&hostingMatches&&adminShellMatches&&termsAndPortalMatch&&assets.every(a=>a.match)&&controlsMatch&&closed&&team.ready;
- const result={status:readiness?'NBC_TEAM_READY_FOR_CAMPAIGN_ACCEPTANCE':'NBC_CAMPAIGN_REVIEW_REQUIRED',project:PROJECT,backendRevision:currentRevision(r),backendMatches,rulesMatch,hosting:live,hostingMatches,adminShellMatches,termsAndPortalMatch,assets,controlsMatchClosedRelease:controlsMatch&&closed,team,priorVoucherPilot:pilot,durableTestAccepted,storeRelease:'Operator screenshots: Android 1.0.54 (64) available; iOS 1.0.54 (64) submitted/waiting for review. Not an independent store API check.',publicCampaignEnabled:I.directReady(offer),paidEnrollmentEnabled:paid?.enabled===true,renewalWorkerEnabled:paid?.workerEnabled===true,commercialActivationAuthorized:false,next:['Confirm public Android installed-client voucher acceptance and later public iOS installed-client acceptance','Verify prior voucher credit evidence; if absent, reconcile the original pilot, not a duplicate send','Document applicable store billing-policy acceptance and approved actual listing catalog/terms','Only then prepare explicit allowlisted live paid pilot; keep vouchers non-billable','Review activation separately with evidence and write preconditions; no national scope expansion'],productionWrites:0,messagesSent:0,paymentsInitiated:0};
+ const readiness=backendMatches&&rulesMatch&&hostingMatches&&adminShellMatches&&termsAndPortalMatch&&assets.every(a=>a.match)&&closed&&team.ready;
+ const result={status:readiness?'NBC_TEAM_READY_FOR_CAMPAIGN_ACCEPTANCE':'NBC_CAMPAIGN_REVIEW_REQUIRED',project:PROJECT,backendRevision:currentRevision(r),backendMatches,rulesMatch,hosting:live,hostingMatches,adminShellMatches,termsAndPortalMatch,assets,originalControlFingerprintMatches,currentCommercialControlsClosed:closed,staffAllocationsAreDynamic:true,team,priorVoucherPilot:pilot,durableTestAccepted,storeRelease:'Operator screenshots: Android 1.0.54 (64) available; iOS 1.0.54 (64) submitted/waiting for review. Not an independent store API check.',publicCampaignEnabled:I.directReady(offer),paidEnrollmentEnabled:paid?.enabled===true,renewalWorkerEnabled:paid?.workerEnabled===true,commercialActivationAuthorized:false,next:['Confirm public Android installed-client voucher acceptance and later public iOS installed-client acceptance','Verify prior voucher credit evidence; if absent, reconcile the original pilot, not a duplicate send','Document applicable store billing-policy acceptance and approved actual listing catalog/terms','Only then prepare explicit allowlisted live paid pilot; keep vouchers non-billable','Review activation separately with evidence and write preconditions; no national scope expansion'],productionWrites:0,messagesSent:0,paymentsInitiated:0};
  console.log(JSON.stringify(result,null,2));
  if(!readiness)process.exitCode=2;
 }
-module.exports={durablePassed,inspectPilot,transientRead,readWithRetry};
+module.exports={durablePassed,inspectPilot,transientRead,readWithRetry,assessNationalTeam,closedCommercialControls,NATIONAL_SENDERS};
 if(require.main===module)main().catch(e=>{const detail=e.readLabel?e.readLabel+': '+e.readDetail:(e.name==='TimeoutError'||e.code===23||e.code? safeReadError(e):e.message);console.error('Campaign preflight stopped at '+stage+': '+detail);console.error('No campaign controls, messages or payments changed.');process.exitCode=1;});
