@@ -1252,3 +1252,70 @@ test('Manual voucher queue auto-fills only confirmed original WhatsApp introduct
  assert.equal(db.records.get(Q.path(uid,id)).sentAt,row.sentAt);
  assert(![...db.records.keys()].some(k=>/outbox/i.test(k)));
 });
+
+
+test('Google Places outreach: no seller account required; WhatsApp and Zoho create unique vouchers only after positive replies and record manual sends once',async()=>{
+ const P=require('./nbc-pilot-access'),I=require('./nbc-registration-invite'),{createAcquisition}=require('./business-acquisition');
+ const crypto=require('node:crypto'),{db}=setup(),uid='outreach_nbc',province='KwaZulu-Natal',sender='+27820000002',secret=Buffer.alloc(32,51).toString('base64');
+ const authLookups=[];
+ const getAuthUser=async id=>{authLookups.push(id);return id===uid?{uid,email:'qa-nbc@teyza.co.za',emailVerified:true,displayName:'Synthetic NBC',customClaims:{teyzaNbcOnboarding:true}}:null;};
+ db.records.set(P.ROOT+'/'+uid,{uid,displayName:'Synthetic NBC',active:true,provinces:[province]});
+ db.records.set(P.PROVISION+'/'+uid,{ownerUid:uid,requestedRole:'acquisition_admin',registrationOnly:true,requiresNbcAllocation:true,invitationStatus:'sent'});
+ db.records.set(P.CONTROL,{enforce:true,operationalTeam:{enabled:true,geographyPolicy:P.TEAM_POLICY,consultantUids:[uid]}});
+ db.records.set('teyzaNbcControl/manualSenders',{enabled:true,entries:[{uid,sender,active:true}]});
+ // In-memory commercial-ready configuration only. No Firebase connection.
+ db.records.set(I.CONTROL,{enabled:true,listingOffer:{...I.OFFER,...I.MASTER_ARTWORK,enabled:true,catalogPublished:true,termsPublished:true,artworkApproved:true,paidListingAvailable:true,claimLinkPublished:true,claimClientAccepted:true,directInvitationsEnabled:true,shortLinksPublished:true,termsVersion:'synthetic-listing-test-v1'}});
+ const sellerState=()=>JSON.stringify([...db.records].filter(([k])=>/^teyzaSellerAccounts\/|^teyzaShopLocations\/|^teyzaEnhancedListingBilling\/|^teyzaEnhancedListingReferences\/|^teyzaBusinessProspects\//.test(k)));
+ const before=sellerState();
+ let at=now;
+ const api=createAcquisition({db,clock:()=>at,getAuthUser,getVoucherKey:()=>secret}),actor=P.adapt({uid,teyzaNbcOnboarding:true},true);
+ const call=data=>api.execute(actor,'ops_acquisition_listing_invitation',data);
+ const base={province,area:'Synthetic township',category:'spaza',consentNote:'Synthetic independently confirmed Google Places contact and permission for this channel',independentConfirmed:true,ownerOptIn:true};
+ const wa={...base,channel:'whatsapp',recipient:'+27820000001',name:'Synthetic Places WhatsApp shop',address:'10 Synthetic Road, Durban',placeId:'SyntheticPlaceWA123'};
+ const em={...base,channel:'email',recipient:'owner@example.test',name:'Synthetic Places email shop',address:'20 Synthetic Road, Durban',placeId:'SyntheticPlaceEM123'};
+ const metric=k=>[...db.records.values()].filter(x=>x.metric===k).length;
+ const refs=[];
+ for(const target of [wa,em]){
+  const channel=target.channel,isWa=channel==='whatsapp';
+  await rejects(call({...target,operation:'prepare_introduction',ownerOptIn:false}),422);
+  const prep=(await call({...target,operation:'prepare_introduction'})).draft;
+  assert(!prep.code&&!prep.text.includes('claim.html'));
+  assert.equal(prep.recipient,target.recipient);assert.equal(prep.sender,isWa?sender:'qa-nbc@teyza.co.za');
+  assert.equal(metric('listingInvitesIssued'),refs.length);
+  assert.equal(metric(isWa?'listingIntroductionsWhatsapp':'listingIntroductionsEmail'),0);
+  at+=120000;
+  const introSend={...target,operation:'confirm_introduction',introductionId:prep.introductionId,captionHash:prep.captionHash,actualSentAt:at-60000,...(isWa?{imageConfirmed:true,artworkId:prep.artworkId}:{sentReference:'Synthetic Zoho introduction reference'})};
+  await rejects(call({...introSend,sentConfirmed:false}),422);
+  await call({...introSend,sentConfirmed:true});
+  await call({...introSend,sentConfirmed:true});
+  assert.equal(metric(isWa?'listingIntroductionsWhatsapp':'listingIntroductionsEmail'),1);
+  const issue=isWa?{operation:'issue_from_intro',introductionId:prep.introductionId}:{...target,operation:'prepare',actualResponseAt:at,replyNote:'Synthetic positive reply requesting voucher'};
+  await rejects(call({...issue,ownerRequested:false}),422);
+  const d=(await call({...issue,ownerRequested:true})).draft;
+  assert.match(d.code,/^[A-Za-z0-9_-]{22}$/);assert(d.text.includes('https://teyza.co.za/claim.html#'+d.code));assert(d.text.includes('R1,188'));assert(d.text.includes('No card payment or automatic renewal'));
+  assert.equal(d.recipient,target.recipient);assert.equal(d.sender,prep.sender);
+  const key=crypto.createHash('sha256').update(d.code).digest('hex'),inv=()=>db.records.get(I.ROOT+'/'+key);
+  assert.equal(inv().listingOffer.valueCents,118800);assert.equal(inv().listingOffer.months,12);assert.equal(inv().consultantUid,uid);
+  assert.equal(inv().directChannels[channel].sentAt,undefined);
+  refs.push(d.code);
+  const repeat=(await call({...issue,ownerRequested:true,...(isWa?{}:{code:d.code})})).draft;
+  assert.equal(repeat.code,d.code);assert.equal(metric('listingInvitesIssued'),refs.length);
+  at+=1000;
+  const confirm=isWa?{operation:'confirm_queued_voucher',introductionId:prep.introductionId}:{...target,operation:'confirm',code:d.code,actualSentAt:at,sentReference:'Synthetic Zoho voucher reference'};
+  await rejects(call({...confirm,sentConfirmed:false}),422);
+  assert.equal((await call({...confirm,sentConfirmed:true})).recorded,true);
+  assert.equal((await call({...confirm,sentConfirmed:true})).alreadyRecorded,true);
+  assert.equal(metric(isWa?'listingVoucherWhatsapp':'listingVoucherEmail'),1);
+  assert.equal(inv().directChannels[channel].evidenceStatus,'staff_confirmed_unverified_delivery');
+  if(!isWa)assert.equal(inv().directChannels.email.sentReference,'Synthetic Zoho voucher reference');
+  assert.equal(inv().state,'issued');assert.equal(inv().sellerUid,undefined);
+ }
+ assert.equal(new Set(refs).size,2);
+ assert.equal(metric('listingPositiveReplies'),2);
+ assert.equal(metric('listingInvitesIssued'),2);
+ assert.equal(metric('whatsappStaff'),2);
+ assert.equal(metric('emailStaff'),2);
+ assert.equal(sellerState(),before);
+ assert(authLookups.length>0&&authLookups.every(id=>id===uid),'Only consultant auth is consulted; no recipient Firebase account needed');
+ assert(![...db.records.keys()].some(k=>/outbox/i.test(k)));
+});
