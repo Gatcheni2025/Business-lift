@@ -18,6 +18,9 @@ const officialMetaSender='+27798261972';
 const stages=['identified','interested','registration_started','not_interested','closed'];
 const channels=['phone','email','whatsapp'];
 const hash=v=>crypto.createHash('sha256').update(v).digest('hex');
+const contactReviewChannels=['whatsapp','email','website'];
+const contactReviewPath=(province,id)=>'teyzaAcquisitionContactReview/'+hash(JSON.stringify([province,id]));
+const projectContactReview=row=>Object.fromEntries(contactReviewChannels.map(channel=>[channel+'Unavailable',row?.[channel+'Unavailable']===true]));
 const norm=v=>String(v||'').normalize('NFKC').toLowerCase().trim().replace(/\s+/g,' ');
 const clean=(v,label,max,required=true)=>D.text(v??'',label,max,required);
 const choose=(v,values,label)=>{if(!values.includes(v))D.fail(422,'Choose a valid '+label+'.');return v;};
@@ -441,6 +444,22 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
   if(action==='ops_acquisition_listing_status'){
    if(!scoped?.reviewedProvinceOnly&&!(auth.teyzaAdmin===true&&auth.teyzaAcquisitionAdmin!==true))D.fail(403,'An approved operational NBC or full Admin is required.');
    const province=choose(data.province,provinces,'province');
+   // Only staff-reviewed availability flags, not a saved business directory.
+   // No prospect creation, opt-in, message, voucher or billing operation.
+   if(data.operation==='contact_review'){
+    const id=placeId(data.placeId),channel=choose(data.channel,contactReviewChannels,'contact channel');
+    if(!id||typeof data.unavailable!=='boolean')D.fail(422,'Choose a business and explicit contact outcome.');
+    return db.runTransaction(async tx=>{
+     const current=await nbc.scope(auth,tx);
+     if(auth.teyzaAcquisitionAdmin===true&&!current?.reviewedProvinceOnly)D.fail(403,'An approved operational NBC is required.');
+     nbc.checkProvince(current,province);
+     const path=contactReviewPath(province,id),previous=await read(path,tx);
+     const review={...projectContactReview(previous),[channel+'Unavailable']:data.unavailable};
+     tx.set(doc(path),{placeId:id,province,...review,updatedBy:uid,updatedAt:clock()});
+     return {schema:1,recorded:true,placeId:id,contactReview:review};
+    });
+   }
+   if(data.operation!==undefined)D.fail(422,'Unknown listing status operation.');
    if(!Array.isArray(data.businesses)||data.businesses.length<1||data.businesses.length>10)D.fail(422,'Check at most ten visible businesses per request.');
    const targets=data.businesses.map(b=>({name:clean(b?.name,'business name',120),address:clean(b?.address,'business address',250),placeId:placeId(b?.placeId),province}));
    if(targets.some(b=>!b.placeId)||new Set(targets.map(b=>b.placeId)).size!==targets.length)D.fail(422,'Choose distinct displayed Google business references.');
@@ -448,7 +467,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
     const current=await nbc.scope(auth,tx);
     if(auth.teyzaAcquisitionAdmin===true&&!current?.reviewedProvinceOnly)D.fail(403,'An approved operational NBC is required.');
     nbc.checkProvince(current,province);
-    return {schema:1,statuses:await Promise.all(targets.map(async target=>({placeId:target.placeId,...await InvitationStatus.lookup({db,tx,target,now:clock(),viewer:current})})))};
+    return {schema:1,statuses:await Promise.all(targets.map(async target=>({placeId:target.placeId,...await InvitationStatus.lookup({db,tx,target,now:clock(),viewer:current}),contactReview:projectContactReview(await read(contactReviewPath(province,target.placeId),tx))})))};
    },{readOnly:true});
   }
   if(action==='ops_acquisition_listing_invitation'){
