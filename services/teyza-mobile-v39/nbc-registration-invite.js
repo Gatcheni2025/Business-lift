@@ -67,7 +67,20 @@ async function prepareIssue({db,tx,auth,p,id,clock,getAuthUser,requireListingOff
 }
 // Direct invitations do not create acquisition prospects or seller accounts.
 const directLock=identityKey=>ROOT+'/direct_'+identityKey;
-const directReady=control=>Boolean(offerTerms(control)&&control?.listingOffer?.directInvitationsEnabled===true&&control?.listingOffer?.shortLinksPublished===true);
+// The nationwide complimentary invitation programme is independent of paid
+// enrollment. Neither this flag nor a voucher authorises billing. Legacy
+// referrals and the original paid-commercial gate retain their old policy.
+const COMPLIMENTARY_TERMS='listing-12m-complimentary-v1-20261204';
+function complimentaryTerms(control,{issuing=true}={}){
+ const p=control?.complimentaryListing;
+ if(!p||(issuing?p.enabled!==true:typeof p.enabled!=='boolean')||p.termsVersion!==COMPLIMENTARY_TERMS||
+  p.termsPublished!==true||p.artworkApproved!==true||p.claimLinkPublished!==true||p.shortLinksPublished!==true||
+  !Number.isSafeInteger(p.startsAt)||p.startsAt<=0||!validOffer(p)||p.artworkId!==MASTER_ARTWORK.artworkId||p.artworkSha256!==MASTER_ARTWORK.artworkSha256)return null;
+ return {...OFFER,...MASTER_ARTWORK,termsVersion:COMPLIMENTARY_TERMS};
+}
+const commercialDirectTerms=control=>control?.listingOffer?.directInvitationsEnabled===true&&control?.listingOffer?.shortLinksPublished===true?offerTerms(control):null;
+const directTerms=control=>commercialDirectTerms(control)||complimentaryTerms(control);
+const directReady=control=>Boolean(directTerms(control));
 const directContact=(channel,value)=>hash(channel+':'+norm(value));
 const PILOT_TERMS='listing-voucher-acceptance-pilot-v1-20261203',PILOT_MAX=48*3600000;
 const pilotDigest=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
@@ -126,10 +139,15 @@ function sentEvidence(inv,channel){
 async function directContext({db,tx,auth,scope,channel,recipient,target,clock,getAuthUser}){
  if(!Pilot.adapted(auth)||!scope?.reviewedProvinceOnly||scope.uid!==auth.uid||!scope.provinces.includes(target.province))D.fail(403,'An approved NBC in this province is required.');
  const control=await read(db,tx,CONTROL);
- const at=clock(),businessIdentity=identity(target.name,target.address,target.province),commercial=directReady(control);
+ const at=clock(),businessIdentity=identity(target.name,target.address,target.province);
+ const commercial=commercialDirectTerms(control);
+ const complimentary=control?.complimentaryListing?.startsAt<=at?complimentaryTerms(control):null;
+ // Existing restricted exercises keep their exact binding. Otherwise a
+ // consented, unregistered business in any allocated province is eligible.
  const pilot=commercial?null:matchingPilot(control,scope,at,channel,recipient,businessIdentity,target.province);
- if(!commercial&&!pilot)D.fail(503,'Public invitations are not active. Only separately approved voucher acceptance businesses and recipients are eligible.');
- const terms=commercial?offerTerms(control):pilotTerms(pilot),user=await getAuthUser(auth.uid),profile=await read(db,tx,Pilot.ROOT+'/'+auth.uid);
+ const terms=commercial||(pilot?pilotTerms(pilot):complimentary);
+ if(!terms)D.fail(503,'Public invitations are not active. Only separately approved voucher acceptance businesses and recipients are eligible.');
+ const user=await getAuthUser(auth.uid),profile=await read(db,tx,Pilot.ROOT+'/'+auth.uid);
  if(!await Pilot.staffEligible(db,user,profile,tx)||!profile.provinces.includes(target.province))D.fail(403,'Your operational province allocation is inactive.');
  return {at,businessIdentity,pilot,terms,user,profile};
 }
@@ -211,7 +229,15 @@ async function prepareClaim({db,tx,auth,data,account,location,clock,getAuthUser,
  const control=await read(db,tx,CONTROL);
  const key=hash(code),ref=db.doc(ROOT+'/'+key),inv=await read(db,tx,ROOT+'/'+key),at=clock();
  if(!inv||inv.state!=='issued'||!valid(inv.prospectId)||!valid(inv.consultantUid)||inv.consultantUid===auth.uid||!Number.isSafeInteger(inv.issuedAt)||inv.issuedAt>at||!Number.isSafeInteger(inv.expiresAt)||inv.expiresAt<=at)bad();
- if(inv.listingOffer?.termsVersion===OUTREACH_TERMS){
+ if(inv.listingOffer?.termsVersion===COMPLIMENTARY_TERMS){
+  // Issuance can be paused without revoking previously issued references.
+  // Claim only via normal verified setup; do not accept an existing approved
+  // business, staff account, unconfirmed send or modified contact/identity.
+  const free=complimentaryTerms(control,{issuing:false});
+  if(!free||!verifiedSetup||inv.source!=='direct_owner_invitation'||inv.acceptancePilotId||inv.pilotOwnerUid||
+   inv.issuedAt<control.complimentaryListing.startsAt||inv.expiresAt!==inv.issuedAt+TTL||Pilot.restricted(auth)||auth.teyzaAdmin===true||auth.teyzaSupportAgent===true||
+   !Object.keys(free).every(k=>inv.listingOffer[k]===free[k]))bad();
+ }else if(inv.listingOffer?.termsVersion===OUTREACH_TERMS){
   // The intended owner may create an account AFTER receiving the voucher.
   // The normal verified-setup caller checks SMS phone ownership, identity,
   // shop-front and location. The exact invitation identity/contact and single
@@ -229,7 +255,13 @@ async function prepareClaim({db,tx,auth,data,account,location,clock,getAuthUser,
   if(lock?.inviteId!==key||inv.province!==location.province||inv.identity!==identity(account.shopName,location.address,location.province)||!validOffer(inv.listingOffer))bad();
   const channels=inv.directChannels||{},phone=String(account.phone||'').replace(/[\s().-]/g,'').replace(/^0(?=\d{9}$)/,'+27');
   const contactMatches=(channels.whatsapp?.optIn?.granted===true&&channels.whatsapp.recipientHash===directContact('whatsapp',phone))||(channels.email?.optIn?.granted===true&&auth.email_verified===true&&channels.email.recipientHash===directContact('email',account.ownerEmail));
-  if(!contactMatches)bad();province=inv.province;
+  if(!contactMatches)bad();
+  if(inv.listingOffer?.termsVersion===COMPLIMENTARY_TERMS){
+   const sentMatch=(channels.whatsapp?.optIn?.granted===true&&channels.whatsapp.recipientHash===directContact('whatsapp',phone)&&!!sentEvidence(inv,'whatsapp'))||
+    (channels.email?.optIn?.granted===true&&auth.email_verified===true&&channels.email.recipientHash===directContact('email',account.ownerEmail)&&!!sentEvidence(inv,'email'));
+   if(!sentMatch)bad();
+  }
+  province=inv.province;
  }else{
   const p=await read(db,tx,PROSPECT+'/'+inv.prospectId);
   if(!liveTarget(p)||p.registrationInviteId!==key||inv.identity!==targetIdentity(p)||inv.identity!==identity(account.shopName,location.address,location.province))bad();province=p.province;
@@ -302,4 +334,4 @@ function tracking(inv){
  if(!inv||!validOffer(inv.listingOffer))return null;
  return {consultantUid:inv.consultantUid,consultantName:inv.consultantName??null,issuedAt:inv.issuedAt,expiresAt:inv.expiresAt,state:inv.state,signupAt:inv.signupAt??inv.claimedAt??null,signupWhatsAppOptIn:inv.signupWhatsAppOptIn??null,listingOfferClaim:inv.listingOfferClaim??null,whatsappHandoff:inv.whatsappHandoff?{preparedAt:inv.whatsappHandoff.preparedAt,sentAt:inv.whatsappHandoff.sentAt??null,sentBy:inv.whatsappHandoff.sentBy??null,sender:inv.whatsappHandoff.sender,artworkId:inv.whatsappHandoff.artworkId,optIn:inv.whatsappHandoff.optIn}:null};
 }
-module.exports={CONTROL,ROOT,TTL,OFFER,MASTER_ARTWORK,STORE,SHORT,PILOT_TERMS,PILOT_MAX,OUTREACH_TERMS,acceptancePilot,outreachPilots,pilotReady,directReady,directContact,reporting,sentEvidence,prepareIntroduction,confirmIntroduction,introductionId,prepareDirect,introductionCaption,identity,offerTerms,offerCaption,offerEnd,prepareIssue,prepareClaim,verifiedClaim,prepareOfferApproval,prepareOfferHandoff,tracking};
+module.exports={CONTROL,ROOT,TTL,OFFER,MASTER_ARTWORK,STORE,SHORT,PILOT_TERMS,PILOT_MAX,OUTREACH_TERMS,COMPLIMENTARY_TERMS,complimentaryTerms,acceptancePilot,outreachPilots,pilotReady,directReady,directContact,reporting,sentEvidence,prepareIntroduction,confirmIntroduction,introductionId,prepareDirect,introductionCaption,identity,offerTerms,offerCaption,offerEnd,prepareIssue,prepareClaim,verifiedClaim,prepareOfferApproval,prepareOfferHandoff,tracking};
