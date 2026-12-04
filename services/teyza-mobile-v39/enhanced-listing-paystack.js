@@ -23,6 +23,16 @@ function scope(c,uid,environment,now){
 function canSelfEnroll(c,uid,environment,now){
  return c?.selfEnrollmentEnabled===true&&Array.isArray(c.allowedUids)&&!c.allowedUids.includes(uid)&&c.allowedUids.length<MAX_PILOT&&scope({...c,allowedUids:[...c.allowedUids,uid]},uid,environment,now);
 }
+// Once a real owner opted in, prevent premature approval from stranding the
+// existing charge-after-approval contract. Cancellation returns to free/basic
+// review; voucher holders never owe the verification fee or monthly charge.
+function paidRegistrationApprovalReady(uid,account,r,now){
+ if(!r||r.selfEnrollment!==true||r.cancelledAt||account?.businessListingCredit||account?.nbcRegistrationInviteId)return true;
+ return r.uid===uid&&r.businessIdentity===identity(account)&&r.planId===L.PLAN&&r.termsVersion===L.TERMS&&
+  ['card_verified','active'].includes(r.status)&&r.refundStatus==='processed'&&r.reviewRequired!==true&&
+  r.recurringAfterApproval===true&&r.verificationCents===L.VERIFY&&r.monthlyCents===L.MONTHLY&&r.currency===L.CURRENCY&&
+  typeof r.authorizationCode==='string'&&/^AUTH_[A-Za-z0-9_-]{5,100}$/.test(r.authorizationCode)&&stamp(r.verifiedAt)&&r.verifiedAt<=now;
+}
 function ownerEligible(user,uid){
  const c=user?.customClaims||{};
  return user?.uid===uid&&user.disabled!==true&&user.emailVerified===true&&typeof user.email==='string'&&!!user.email&&!c.teyzaAdmin&&!c.teyzaAcquisitionAdmin&&!c.teyzaNbcOnboarding&&!c.teyzaSupportAgent&&!c.teyzaPhoneBootstrap;
@@ -91,7 +101,7 @@ function createEnhancedListing({db,clock=Date.now,getSecret=()=>'',getSigningSec
    }
    const intent=L.createCardIntent({uid,account:x.account,user,consent:data.consent,environment:mode,now,nonce,requiredForNew:true});
    const rr=await read(REFS+'/'+intent.record.reference,tx);if(rr)D.fail(409,'Payment reference collision.');
-   const record={...intent.record,checkoutDispatchAt:now,createdAt:now,updatedAt:now,consentVersion:L.TERMS,consent:data.consent?{accepted:true,refundVerification:true,recurringAfterApproval:true,cancelFutureCharges:true}:null};
+   const record={...intent.record,...(!scope(x.control,uid,mode,now)?{selfEnrollment:true}:{}),checkoutDispatchAt:now,createdAt:now,updatedAt:now,consentVersion:L.TERMS,consent:data.consent?{accepted:true,refundVerification:true,recurringAfterApproval:true,cancelFutureCharges:true}:null};
    if(!scope(x.control,uid,mode,now)){
     if(!canSelfEnroll(x.control,uid,mode,now))D.fail(409,'Initial paid listing intake is full.');
     tx.update(doc(CONTROL),{allowedUids:[...x.control.allowedUids,uid]});
@@ -252,4 +262,4 @@ function createEnhancedListing({db,clock=Date.now,getSecret=()=>'',getSigningSec
  }
  return {execute,sweep,reconcile,chargeDue,webhook};
 }
-module.exports={ROOT,REFS,CONTROL,actions,scope,canSelfEnroll,reviewProof,paidState,publicEntitlement,createEnhancedListing};
+module.exports={ROOT,REFS,CONTROL,actions,scope,canSelfEnroll,paidRegistrationApprovalReady,reviewProof,paidState,publicEntitlement,createEnhancedListing};
