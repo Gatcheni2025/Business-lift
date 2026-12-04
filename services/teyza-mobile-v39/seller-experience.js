@@ -195,6 +195,11 @@ function createSellerExperience({db,clock=Date.now,rate,getAuthUser=async()=>nul
      if(!l.exists||l.data().ownerUid!==sellerUid)D.fail(409,'The seller must save their shop location before this claim can be approved.');
     }
     const existing=a.data();
+    if(approved){
+      const Paid=require('./enhanced-listing-paystack'),billing=await tx.get(doc(Paid.ROOT+'/'+sellerUid));
+      if(!Paid.paidRegistrationApprovalReady(sellerUid,existing,billing.exists?billing.data():null,clock()))
+        D.fail(409,'This owner chose R99 enhanced listing. Wait for their R10 card verification and processed refund, or ask the owner to cancel the paid enrollment before free/basic approval.');
+    }
     const updatedAccount={...existing,approvalStatus:data.status==='needs_new_photo'?'pending':data.status,
        listingPlan:existing.listingPlan==='trial'?'free':existing.listingPlan||'free'};
      const updatedVerification={...record,status:data.status};
