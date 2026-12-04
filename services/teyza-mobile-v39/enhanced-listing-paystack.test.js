@@ -177,6 +177,14 @@ test('National checkout admits 25 consenting owners without a shared UID list an
   assert.equal(f.count('/refund'),1);
  }
  assert.equal((await worker.sweep()).charged,0);
+ // Renew only at the paid-through date; cancellation of one owner does
+ // not block the other 24 from renewing after the original 20-owner limit.
+ await first.execute('enhanced_listing_cancel');
+ for(const f of owners.values())f.advance(f.getRecord().paidThrough-f.now());
+ const renewal=await worker.sweep();assert.equal(renewal.charged,24);assert.equal(renewal.needsReview,0);
+ assert.equal(first.count('/transaction/charge_authorization'),1);
+ for(const f of owners.values())if(f!==first)assert.equal(f.count('/transaction/charge_authorization'),2);
+ assert.equal((await worker.sweep()).charged,0);
  assert.deepEqual(shared.get(E.CONTROL),control);
 });
 test('National due queue drains more than one invocation, oldest first, even with enrollment paused; no fresh billing',async()=>{
