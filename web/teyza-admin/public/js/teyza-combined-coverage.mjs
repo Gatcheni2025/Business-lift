@@ -2,6 +2,9 @@
 // Results remain ephemeral, scoped to one searched area, and are never exported.
 const ENDPOINT='https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaPlaces/shopper-discover';
 const CONFIG='/assets/teyza-maps-config.json';
+const LOCALITIES='https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaPlaces/locality-suggest';
+const independent=p=>p?.origin==='overture_maps';
+const sourceName=p=>independent(p)?'Overture Maps':p?.origin==='google_places'?'Google Maps':'Public directory';
 const CONTACT='https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaPlaces/shopper-place-contact.php';
 const pageLength=30;
 const ADMIN_SCOPE='admin-local-v1';
@@ -79,7 +82,7 @@ export function attachAreaAutocomplete(input,{api,onSelect=()=>{},onEdit=()=>{},
  async function choose(item){
   const stamp=++serial;clearTimeout(timer);menu.hidden=true;status.textContent='Confirming selected area…';
   try{
-   const area=item.area|| (await api('admin_area_select',{predictionToken:item.predictionToken})).area;
+   const area=item.area;
    if(stamp!==serial||!input.isConnected)return;
    if(!area||!validProvince(area)||typeof area.label!=='string'||!Number.isFinite(area.lat)||!Number.isFinite(area.lng)||area.lat< -35||area.lat> -22||area.lng<16||area.lng>34||![5000,8000,10000,20000].includes(area.radius))throw Error('Choose a specific locality in the selected province.');
    selection=area;input.value=area.label;sessionToken=null;status.textContent='Selected: '+area.label;close();onSelect(area);
@@ -88,22 +91,23 @@ export function attachAreaAutocomplete(input,{api,onSelect=()=>{},onEdit=()=>{},
  function render(items,credit=false){
   menu.replaceChildren();buttons=[];index=-1;menu.hidden=!items.length;
   for(const item of items){const b=elt('button',item.label);b.type='button';b.className='acq-area-option';b.onclick=()=>void choose(item);menu.append(b);buttons.push(b);}
-  if(credit&&items.length)menu.append(elt('small','Area suggestions: Google Maps'));
+  if(credit&&items.length)menu.append(elt('small','Area suggestions: Overture business localities (approximate centres). Confirm the community.'));
  }
  function suggest(){
   close();selection=null;onEdit();status.textContent='';
   const q=input.value.trim(),stamp=serial;if(q.length<2)return;
   const local=pilotAreaSuggestions(q,province()).map(area=>({label:area.label,area}));
   render(local);
-  if(!api||q.length<3||resolvePilotArea(q,province()))return;
+  if(q.length<3||resolvePilotArea(q,province()))return;
   timer=setTimeout(async()=>{
    if(stamp!==serial||!input.isConnected)return;
    status.textContent='Finding South African areas…';
    try{
-    sessionToken||=crypto.randomUUID();
-    const r=await api('admin_area_suggest',{query:q,sessionToken});
+    const url=new URL(LOCALITIES);url.searchParams.set('q',q);url.searchParams.set('province',province());
+    const response=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(12000)});
+    if(!response.ok)throw Error('Independent locality directory unavailable.');const r=await response.json();
     if(stamp!==serial||!input.isConnected)return;
-    const remote=(Array.isArray(r.suggestions)?r.suggestions:[]).filter(x=>typeof x.label==='string'&&typeof x.predictionToken==='string');
+    const remote=(r.provider==='overture_maps'&&Array.isArray(r.suggestions)?r.suggestions:[]).filter(x=>typeof x.label==='string'&&x.area?.label===x.label&&validProvince(x.area));
     const labels=new Set(local.map(x=>areaKey(x.label)));
     const items=[...local,...remote.filter(x=>!labels.has(areaKey(x.label)))].slice(0,8);
     render(items,remote.length>0);status.textContent=items.length?'Select the correct town and province.':'No matching areas. Try a more specific name.';
@@ -322,7 +326,7 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
  phoneFilter.onchange=chains.onchange=()=>{pageSize=pageLength;render();};
  const businessFilter=elt('input');businessFilter.type='search';businessFilter.placeholder='Filter results by business name';businessFilter.setAttribute('aria-label','Filter live business names');
  const panel=elt('section');panel.className='tp-combined'+(compact?' acq-google-compact':'');
- const title=elt('h3',compact?'Google Places · live listings':'Google Places · shop registration opportunities');
+ const title=elt('h3',compact?'Teyza directory · local listings':'Teyza directory · shop registration opportunities');
  const note=elt('p',compact?'Search for local businesses by town and category. All current listings remain visible, even when contact information is missing. Select a business to look up its publicly listed phone and website.':'Choose a town or move the map, then search Google Places for potential Teyza registrations. Google-only means no matching published Teyza Place ID, not confirmed unregistered. Searches are local, not a national census.');
  const controls=elt('div');controls.className='tp-combined-controls';
 
@@ -332,7 +336,7 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
  const scopedChoices=Array.isArray(allowedProvinces)?provinceChoices.slice(1).filter(p=>allowedProvinces.includes(p)):null;
  if(scopedChoices&&!scopedChoices.length)throw Error('No permitted provinces.');
  for(const p of scopedChoices||provinceChoices){const o=elt('option',p);o.value=p;province.append(o);}
- const category=elt('select');category.setAttribute('aria-label','Google business type');
+ const category=elt('select');category.setAttribute('aria-label','Business type');
  for(const [id,t] of [['spaza','Spaza and local shops'],['variety','Other businesses (salons, services, retail)'],['wholesale','Wholesalers'],['all','All three categories (3 searches)']]){const o=elt('option',t);o.value=id;category.append(o);}
  const radiusField=elt('select');radiusField.setAttribute('aria-label','Business search radius');
  for(const [v,label] of [['recommended','Recommended area radius'],['5000','5 km — local community'],['10000','10 km — surrounding communities'],['20000','20 km — wider town'],['40000','40 km — wider rural area']]){const o=elt('option',label);o.value=v;radiusField.append(o);}
@@ -347,7 +351,7 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
   const item=elt('label');item.append(input,elt('span',' '+label));layerFilters.append(item);
  }
  const count=elt('div');count.className='tp-discovery-counts';count.setAttribute('aria-live','polite');
- const attribution=elt('p',compact?'Business information: Google Maps. Live results are not saved or exported.':'Business information © Google Maps; search results are shown only on this Google map and are not saved as a business directory.');attribution.className='tp-google-credit';
+ const attribution=elt('p','Public business information is unverified. Source credits appear with the search results.');attribution.className='tp-google-credit';
  const toggle=(input,label)=>{const item=elt('label');item.append(input,elt('span',' '+label));return item;};
  const status=elt('p',compact?'Ready to search local businesses.':'Loading the national shop map and checking Google Maps configuration…');status.setAttribute('role','status');
  const canvas=elt('div');canvas.className='tp-combined-map';canvas.style.cssText=compact?'display:none;height:260px;min-height:230px;border-radius:12px;overflow:hidden;margin-top:12px':'display:none;height:480px;min-height:340px;border-radius:15px;overflow:hidden;margin-top:12px';
@@ -399,7 +403,7 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
   const body=elt('div');body.append(elt('strong',p.name||'Shop'));
   if(p._googleOnly)body.append(elt('p',p.shopCategory==='wholesale'?'Wholesale supplier':p.shopCategory==='variety'?'Other local business':'Spaza / local shop'));
   const rows=[
-   ['Source',p._googleOnly?'Google listing only':p.googlePlaceId?'Google + Teyza':'Teyza registered'],
+   ['Source',p._googleOnly?sourceName(p)+' listing only':p.googlePlaceId?'Google + Teyza':'Teyza registered'],
    ['Address',[p.address,p.area,p.city,p.province].filter(Boolean).join(', ')||'Map location'],
    ['Registered on Teyza',p._googleOnly?(compact?'Not checked; verify separately':'No matching published Teyza record'): 'Yes'],
    ['Teyza verified',p._googleOnly?'Not established':human(p.verified)],
@@ -407,7 +411,7 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
    ['Registering agent',p._googleOnly?'Not applicable':p.agentName||'Not attributed']
   ];
   for(const [label,value] of rows){const line=elt('p');line.append(elt('strong',label+': '),document.createTextNode(String(value)));body.append(line);}
-  if(p.placeId||p.googlePlaceId){const a=elt('a','Open on Google Maps');a.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(p.name||'Shop')+'&query_place_id='+encodeURIComponent(p.placeId||p.googlePlaceId);a.target='_blank';a.rel='noopener noreferrer';body.append(a);}
+  if(independent(p)){body.append(elt('p','Overture Maps Foundation and contributors · public listing, not Google claim evidence'));}else if(p.placeId||p.googlePlaceId){const a=elt('a','Open on Google Maps');a.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(p.name||'Shop')+'&query_place_id='+encodeURIComponent(p.placeId||p.googlePlaceId);a.target='_blank';a.rel='noopener noreferrer';body.append(a);}
   return body;
  };
  const clearMarkers=()=>{for(const m of markers)m.setMap(null);markers=[];};
@@ -417,7 +421,7 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
  function publicWebsite(value){
   try{const url=new URL(value);return ['https:','http:'].includes(url.protocol)&&!url.username&&!url.password&&url.hostname.includes('.')?url.href:null;}catch{return null;}
  }
- function mapsLink(p){const a=elt('a','View on Google Maps');a.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(p.name||'Business')+'&query_place_id='+encodeURIComponent(p.placeId);a.target='_blank';a.rel='noopener noreferrer';return a;}
+ function mapsLink(p){if(independent(p)){const a=elt('a','View location');a.href='https://www.openstreetmap.org/?mlat='+encodeURIComponent(p.latitude)+'&mlon='+encodeURIComponent(p.longitude);a.target='_blank';a.rel='noopener noreferrer';return a;}const a=elt('a','View on Google Maps');a.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(p.name||'Business')+'&query_place_id='+encodeURIComponent(p.placeId);a.target='_blank';a.rel='noopener noreferrer';return a;}
  function paintContact(host,p,entry){
   if(simpleInvitations&&(host!==contactBody||activeContact?.placeId!==p.placeId))return;
   host.replaceChildren();
@@ -440,7 +444,7 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
    actions.append(no);host.append(actions,notice);
    return;
   }
-  host.append(elt('p','Email: not supplied by Google Maps'),elt('p','WhatsApp: not verified'));
+  host.append(elt('p',independent(p)?(entry?.email?'Public email: '+entry.email:'Email: not listed'):'Email: not supplied by Google Maps'),elt('p','WhatsApp: not verified'));
   if(entry?.state==='loading'){host.append(elt('p','Checking public phone and website…'));return;}
   if(entry?.state==='error'){
    host.append(elt('p','Contact lookup unavailable. '+(entry.issue||'The request did not complete.')+' This does not establish whether a phone is listed.'));
@@ -489,7 +493,7 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
    if(!r.ok){const e=Error('Contact lookup unavailable');e.contactIssue=contactLookupIssue(r.status);throw e;}
    const d=await r.json();if(d.ok!==true||typeof d.phone!=='string'||typeof d.websiteUrl!=='string'){const e=Error('Contact lookup unavailable');e.contactIssue=contactLookupIssue();throw e;}
    if(stamp!==resultEpoch||activation!==epoch||!active)return;
-   const entry={state:'ready',phone:d.phone.trim().slice(0,32),websiteUrl:publicWebsite(d.websiteUrl)||''};
+   const entry={state:'ready',phone:d.phone.trim().slice(0,32),email:typeof d.email==='string'&&d.email.length<=254?d.email:'',websiteUrl:publicWebsite(d.websiteUrl)||''};
    contactCache.set(p.placeId,entry);if(simpleInvitations){if(activeContact?.placeId===p.placeId)paintContact(contactBody,p,entry);if(guided)render();else updateStatus();}else if(guided)render();else if(host.isConnected){paintContact(host,p,entry);updateStatus();}else renderCompactList(matchGoogle(places,registered).potential.filter(p=>layers[p.shopCategory]?.checked!==false));
   }catch(e){
    if(stamp!==resultEpoch||activation!==epoch||!active)return;
@@ -539,7 +543,7 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
   for(const p of visible.slice(0,pageSize)){
    const item=elt('article');item.className='acq-live-result acq-business-card';
    const identity=elt('div');identity.className='acq-live-identity';
-   identity.append(elt('strong',p.name||'Google-listed business'),elt('span',p.address||p.area||'Location on Google Maps'),elt('small',p.adminCategoryLabel||(p.shopCategory==='spaza'?'Spaza / local shop':p.shopCategory==='wholesale'?'Wholesaler':'Other local business')));
+   identity.append(elt('strong',p.name||'Public directory business'),elt('span',p.address||p.area||'Location on map'),elt('small',p.adminCategoryLabel||(p.shopCategory==='spaza'?'Spaza / local shop':p.shopCategory==='wholesale'?'Wholesaler':'Other local business')));
    const state=elt('span',phoneLabels[phoneState(p)]);state.className='acq-manual-chip';state.dataset.phoneState=phoneState(p);state.setAttribute('role','status');
    const savedStatus=elt('span','');savedStatus.className='acq-status';savedStatus.hidden=true;
    const actions=elt('div');actions.className='acq-contact-actions';
@@ -649,7 +653,8 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
   const warnings=searchCompleted?' · Spaza/local '+breakdown.spaza+' · Other businesses '+breakdown.variety+' · Wholesalers '+breakdown.wholesale:'';
   if(!searchPending)onDiscovery?.({state:searchCompleted?'ready':'not-searched',total:places.length,potential:listed.length,matched:groups.linked.length,byCategory:breakdown});
   count.replaceChildren();
-  count.append(elt('strong',compact?(searchCompleted?places.length+' Google listings in current local search':'Google Places search not completed'):registered.length+' Teyza mapped · '+(searchCompleted?groups.linked.length+' Google listings matched · '+listed.length+' potential leads'+warnings:'Google Places search not completed')));
+  count.append(elt('strong',compact?(searchCompleted?places.length+' directory listings in current local search':'Directory search not completed'):registered.length+' Teyza mapped · '+(searchCompleted?groups.linked.length+' directory listings matched · '+listed.length+' potential leads'+warnings:'Directory search not completed')));
+  if(places.some(independent)){attribution.replaceChildren(document.createTextNode('Business information: Overture Maps Foundation and data contributors. Unverified public listings. '));const link=elt('a','Data licenses and attribution');link.href='https://docs.overturemaps.org/attribution/';link.target='_blank';link.rel='noopener noreferrer';attribution.append(link);}else if(places.length){attribution.textContent='Business information: public map provider. Verify independently before saving or contacting.';}
   if(compact){if(!markersOnly)renderCompactList(visible);}else{
   list.replaceChildren();
   const hint=elt('p',compact?(places.length?'Current Google listings. Email addresses are not available from Google; this list is not a saved contact directory. Registration status is not checked.':'Enter your town or township and search the area.'):(places.length?'Potential leads are Google-listed businesses without a matching published Teyza Place ID. Verify the shop and owner before contacting or assigning an agent.':'Search a town or the current Google map area to see Google-listed shops and businesses.'));
@@ -672,9 +677,9 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
   if(compact)return;
   for(const p of visible.slice(0,100)){
    const row=elt('button');row.type='button';row.className='tp-discovery-result';
-   row.append(elt('strong',p.name||'Google-listed business'));
+   row.append(elt('strong',p.name||'Public directory business'));
    row.append(elt('span',p.address||p.area||'Location on map'));
-   row.append(elt('small','Google Places · '+(p.shopCategory==='spaza'?'Spaza / local shop':p.shopCategory==='wholesale'?'Wholesaler':'Other business')+(compact?' · Email not supplied by Google':' · No matching published Teyza listing')));
+   row.append(elt('small',sourceName(p)+' · '+(p.shopCategory==='spaza'?'Spaza / local shop':p.shopCategory==='wholesale'?'Wholesaler':'Other business')+(compact?' · Email not supplied by Google':' · No matching published Teyza listing')));
    row.onclick=()=>{map.panTo(boundsFor(p));map.setZoom(Math.max(map.getZoom(),14));const m=placesById.get(p.placeId);m?.popup.open({map,anchor:m.marker});};
    list.append(row);
   }
@@ -760,7 +765,7 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
   if(guided&&(!guideArea||guideStep===1)){nextHint.textContent='Confirm a community first.';return;}
   const stamp=epoch;searchPending=true;if(compact){closeContact();contactView='active';resultEpoch++;invitationStatuses.clear();invitationPending.clear();invitationRows.clear();contactCache.clear();selectedContacts.clear();confirmedSaved.clear();visibleSaved.clear();businessFilter.value='';pageSize=pageLength;places=[];searchCompleted=false;searchError='';render();}
   search.disabled=true;if(compact){town.disabled=province.disabled=category.disabled=true;}radiusField.disabled=true;
-  status.textContent=compact?'Searching for businesses in the selected area…':'Searching Google Places around the selected map area…';
+  status.textContent=compact?'Searching for businesses in the selected area…':'Searching the directory around the selected map area…';
   onDiscovery?.({state:'loading',total:0,potential:0,matched:0});
   try{
    let located=guided?guideArea:skipGeocode?null:await locate();if(stamp!==epoch||!active||(!compact&&!map))return;
@@ -796,10 +801,10 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
    places=[...unique.values()];if(guided){guideStep=3;paintGuide();}searchCompleted=true;searchPending=false;render();
    const counts=matchGoogle(places,registered);
    const incomplete=successful.length<kinds.length||successful.some(r=>r.value.warning);
-   status.textContent='Google Places returned '+places.length+' nearby listings'+(compact?' within '+(radius/1000)+' km of '+located.label+'. Registration status and email availability are not established.':': '+counts.potential.length+' potential leads, '+counts.linked.length+' matched to Teyza.')+
+   status.textContent='Directory returned '+places.length+' nearby listings'+(compact?' within '+(radius/1000)+' km of '+located.label+'. Registration status and email availability are not established.':': '+counts.potential.length+' potential leads, '+counts.linked.length+' matched to Teyza.')+
     (incomplete?' Some searches were incomplete.':'')+(excluded?' '+excluded+' out-of-radius result(s) excluded by Admin.':'')+' Results are local and may not be exhaustive.';
    if(compact){const diagnostics=successful.map(r=>r.value.diagnostics).filter(Boolean);if(diagnostics.length===successful.length){const total=k=>diagnostics.reduce((sum,x)=>sum+x[k],0);status.textContent+=' Provider rows (including duplicates): '+total('providerRows')+' · outside radius: '+total('outsideRadius')+' · category excluded: '+total('categoryExcluded')+' · closed/unlocated: '+total('missingLocationOrClosed')+' · incomplete requests: '+total('queriesFailed')+' / '+total('queriesAttempted')+'.';}}
-  }catch(e){if(stamp!==epoch)return;searchPending=false;status.textContent='Google discovery failed: '+e.message;if(compact){searchError=e.message;render();}
+  }catch(e){if(stamp!==epoch)return;searchPending=false;status.textContent='Directory discovery failed: '+e.message;if(compact){searchError=e.message;render();}
    onDiscovery?.({state:'error',message:e.message,total:0,potential:0,matched:0});report?.(e);}
   finally{if(stamp===epoch){search.disabled=false;if(compact)town.disabled=province.disabled=category.disabled=false;radiusField.disabled=false;if(guided)paintGuide();}}
  }
