@@ -39,18 +39,37 @@ async function publicCheck(p,bytes){
  const res=await fetch(url,{redirect:'follow',cache:'no-store',signal:AbortSignal.timeout(60000)});
  must(res.ok&&new URL(res.url).origin===url.origin&&Buffer.from(await res.arrayBuffer()).equals(bytes),'Public file differs: '+p);
 }
-async function accepted(head){
- const u='https://api.github.com/repos/Gatcheni2025/Business-lift/actions/runs?head_sha='+head+'&event=pull_request&per_page=50';
- const r=await fetch(u,{headers:{'User-Agent':'Teyza-scoped-release','Accept':'application/vnd.github+json'},signal:AbortSignal.timeout(30000)});
- must(r.ok,'GitHub checks could not be verified.');
- const data=await r.json();
- for(const name of ['Teyza operations admin R319','Teyza national acquisition isolated validation','Teyza field work and search readiness','Teyza app-first website checks and deployment kit']){
-  const row=data.workflow_runs?.filter(x=>x.name===name&&x.head_sha===head).sort((a,b)=>b.run_number-a.run_number)[0];
+// Tests ran on this exact runtime and Admin candidate. Only this deployment
+// helper may change after the tested checkout; the diff guard below enforces it.
+const TESTED='d458482d67d59a4a466cfbd287e36790187646d9';
+async function github(path){
+ const r=await fetch('https://api.github.com/repos/Gatcheni2025/Business-lift'+path,{headers:{'User-Agent':'Teyza-scoped-release','Accept':'application/vnd.github+json'},signal:AbortSignal.timeout(30000)});
+ must(r.ok,'GitHub checks could not be verified.');return r.json();
+}
+async function accepted(contactOnly){
+ const data=await github('/actions/runs?head_sha='+TESTED+'&event=pull_request&per_page=50');
+ const selected={};
+ const find=name=>data.workflow_runs?.filter(x=>x.name===name&&x.head_sha===TESTED).sort((a,b)=>b.run_number-a.run_number)[0];
+ for(const name of ['Teyza operations admin R319','Teyza field work and search readiness','Teyza app-first website checks and deployment kit']){
+  const row=find(name);
   must(row?.status==='completed'&&row.conclusion==='success','Required validation is not green: '+name);
+  selected[name]=row.id;
  }
+ const name='Teyza national acquisition isolated validation',national=find(name);
+ must(national?.status==='completed'&&Number.isSafeInteger(national.id),'National validation is incomplete.');
+ selected[name]=national.id;
+ if(national.conclusion==='success')return {testedCommit:TESTED,workflowRuns:selected,governmentReference:'passed'};
+ must(contactOnly&&national.id===47340826258&&national.conclusion==='failure','National validation is not green. No release.');
+ const response=await github('/actions/runs/'+national.id+'/jobs?per_page=100');
+ const jobs=response.jobs||[],required=['firestore_emulator','province_pilot_reference','historical_reference_preview'];
+ must(jobs.length===4&&required.every(n=>jobs.filter(j=>j.name===n&&j.status==='completed'&&j.conclusion==='success').length===1),'National emulator or province/reference validation failed.');
+ const gov=jobs.find(j=>j.name==='government_reference');
+ must(gov?.status==='completed'&&gov.conclusion==='failure'&&gov.steps?.filter(s=>s.conclusion==='failure').length===1&&gov.steps.some(s=>s.name==='Read public government metadata and round-trip nine province samples'&&s.conclusion==='failure'),'Unexpected national validation failure.');
+ console.log('CONTACT-ONLY RELEASE: approved runtime/Admin checks passed. Government boundary audit failed separately; current boundary coverage is NOT certified. Geography source unchanged.');
+ return {testedCommit:TESTED,workflowRuns:selected,governmentReference:'failed_external_reference_not_certified',governmentJob:gov.id,scope:'contact-only'};
 }
 async function main(){
- const mode=process.argv[2];must(process.argv.length===3&&['--preflight','--publish'].includes(mode),'Use --preflight or --publish.');
+ const mode=process.argv[2];must(process.argv.length===3&&['--preflight','--publish','--publish-contact-only'].includes(mode),'Use --preflight, --publish or --publish-contact-only.');
  must(PROJECT==='business-lift-3c19c'&&!['FIRESTORE_EMULATOR_HOST','FIRESTORE_HOST','FIREBASE_CONFIG'].some(k=>process.env[k]),'Wrong project or emulator override.');
  must(!git('status','--porcelain','--untracked-files=no').toString().trim(),'Tracked checkout modifications present.');
  const head=git('rev-parse','HEAD').toString().trim();
@@ -59,7 +78,8 @@ async function main(){
  must(git('diff','--name-only',BASE,CANDIDATE,'--',SOURCE).toString().trim()===SOURCE+'business-acquisition.js','Unexpected backend change.');
  const oldRows=entries(BASE),newRows=entries(CANDIDATE);
  must(oldRows.size===newRows.size&&[...oldRows].every(([n,b])=>newRows.has(n)&&(n==='business-acquisition.js'||newRows.get(n).equals(b))),'Unexpected runtime source change.');
- if(mode==='--publish')await accepted(head);
+ must(git('merge-base',TESTED,head).toString().trim()===TESTED&&git('diff','--name-only',TESTED,head).toString().split(/\r?\n/).filter(Boolean).every(p=>p==='tools/admin-release/contact-popup-release.cjs'),'Tested runtime and Admin checkout required.');
+ const validation=mode==='--preflight'?null:await accepted(mode==='--publish-contact-only');
  const cli=await connect(),{Client,getAccessToken}=require('firebase-tools/lib/apiv2');
  const make=(urlPrefix,apiVersion='v1')=>new Client({urlPrefix,apiVersion}),fn=make('https://cloudfunctions.googleapis.com','v2'),run=make('https://run.googleapis.com','v2'),rules=make('https://firebaserules.googleapis.com'),fire=make('https://firestore.googleapis.com');
  const req=(c,method,p,body,queryParams)=>c.request({method,path:'/'+p,body,queryParams,timeout:60000,skipLog:{reqBody:true,resBody:true}}).then(x=>x.body);
@@ -88,7 +108,7 @@ async function main(){
  must(managedPaths.every(p=>old.has(p)),'Expected live Admin assets missing.');
  for(const p of ['/admin',...files])await publicCheck(p,git('show',BASE+':'+targetPath(p==='/admin'?'/admin.html':p)));
  const folder=fs.mkdtempSync(path.join(ROOT,'contact-popup-release-')),journal=path.join(folder,'journal.json');
- const saved={project:PROJECT,candidate:CANDIDATE,before,status:'PREFLIGHT_STARTED'};const save=()=>fs.writeFileSync(journal,JSON.stringify(saved,null,2),{mode:0o600});
+ const saved={project:PROJECT,candidate:CANDIDATE,before,validation,status:'PREFLIGHT_STARTED'};const save=()=>fs.writeFileSync(journal,JSON.stringify(saved,null,2),{mode:0o600});
  save();const oldFile=path.join(folder,'rollback.zip'),newFile=path.join(folder,'candidate.zip');
  fs.writeFileSync(oldFile,await sourceBytes(before.source),{flag:'wx',mode:0o600});verifyArchive(oldFile,oldRows);await pack(newFile,newRows);
  saved.rollbackSha256=sha(fs.readFileSync(oldFile));saved.candidateSha256=sha(fs.readFileSync(newFile));saved.status='PREFLIGHT_VERIFIED';save();
