@@ -47,19 +47,20 @@ class _Api extends TeyzaMobileApi {
       return {
         'profile': {'ownerUid': session.userId}
       };
-    if (action == 'seller_claim_by_id') {
+    if (action == 'seller_directory_claim_by_id') {
       claims.add(Map<String, dynamic>.from(data));
       return {
         'claim': {
           'name': 'Corner Shop',
           'displayAddress': '12 Main Road, Durban',
+          'provider': 'overture_maps', 'placeId': data['placeId'],
           'claimSelection': 'signed-claim',
           'addressSelection': {
             'address': '12 Main Road, Durban',
             'area': 'Durban',
             'city': 'Durban',
             'addressSelection': 'signed-address',
-            'placeId': 'place-123',
+            'placeId': 'ovt_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
             'latitude': -29.85,
             'longitude': 31.02
           }
@@ -76,7 +77,7 @@ void main() {
   // storage needs an in-memory platform implementation in widget tests.
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   testWidgets(
-      'Claiming an unlinked Google shop opens native registration with that listing',
+      'Claiming an unlinked directory shop opens native registration with that listing',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -84,8 +85,8 @@ void main() {
     final place = OnlineShop.fromJson({
       'id': 'google-1',
       'name': 'Corner Shop',
-      'placeId': 'place-123',
-      'origin': 'google_places',
+      'placeId': 'ovt_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      'origin': 'overture_maps',
       'shopCategory': 'spaza',
       'categorizationVerified': true,
       'latitude': -29.8587,
@@ -119,11 +120,11 @@ void main() {
     expect(claim.hitTestable(), findsOneWidget);
     await tester.tap(claim.hitTestable());
     await tester.pumpAndSettle();
-    expect(api.actions, contains('seller_claim_by_id'));
-    expect(api.claims.single['placeId'], 'place-123');
+    expect(api.actions, contains('seller_directory_claim_by_id'));
+    expect(api.claims.single['placeId'], 'ovt_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
     expect(find.text('Step 1 of 3 · Business details'), findsOneWidget);
-    expect(find.text('Google Maps: Corner Shop'), findsOneWidget);
-    expect(find.text('Shop address from Google Maps'), findsOneWidget);
+    expect(find.text('Teyza directory: Corner Shop'), findsOneWidget);
+    expect(find.text('Public listing · ownership not yet verified'), findsOneWidget);
     final phone = find.widgetWithText(TextFormField, 'Contact number');
     await tester.ensureVisible(phone);
     await tester.enterText(phone, '0712345678');
@@ -141,7 +142,7 @@ void main() {
     final ownershipChecks = tester
         .widgetList<CheckboxListTile>(find.byType(CheckboxListTile))
         .toList();
-    expect(ownershipChecks, hasLength(3));
+    expect(ownershipChecks, hasLength(4));
     expect(ownershipChecks.every((check) => check.value == false), isTrue);
     await tester.ensureVisible(next);
     await tester.pumpAndSettle();
@@ -149,7 +150,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
         find.text(
-            'Select the existing Google business and confirm the three ownership checks.'),
+            'Confirm your complete shop address and capture its GPS location.'),
         findsOneWidget);
     expect(find.text('Step 2 of 3 · Shop address'), findsOneWidget);
     expect(api.actions, isNot(contains('seller_register')));
@@ -158,7 +159,7 @@ void main() {
     session.dispose();
   });
   testWidgets(
-      'A guest retains the chosen Google listing when signing in as an owner',
+      'A guest retains the chosen directory listing when signing in as an owner',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -166,8 +167,8 @@ void main() {
     final place = OnlineShop.fromJson({
       'id': 'google-1',
       'name': 'Corner Shop',
-      'placeId': 'place-123',
-      'origin': 'google_places',
+      'placeId': 'ovt_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      'origin': 'overture_maps',
       'shopCategory': 'spaza',
       'categorizationVerified': true,
       'latitude': -29.8587,
@@ -203,9 +204,9 @@ void main() {
     expect(find.text('Sign in to Teyza'), findsOneWidget);
     session.signInAsOwner();
     await tester.pumpAndSettle();
-    expect(api.actions, contains('seller_claim_by_id'));
-    expect(find.text('Google Maps: Corner Shop'), findsOneWidget);
-    expect(api.claims.single['placeId'], 'place-123');
+    expect(api.actions, contains('seller_directory_claim_by_id'));
+    expect(find.text('Teyza directory: Corner Shop'), findsOneWidget);
+    expect(api.claims.single['placeId'], 'ovt_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
     expect(find.text('Step 1 of 3 · Business details'), findsOneWidget);
     expect(api.actions, isNot(contains('seller_register')));
     expect(tester.takeException(), isNull);

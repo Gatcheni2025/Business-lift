@@ -105,17 +105,16 @@ void main(){
     final drafts=SellerRegistrationDraftStore(store:memory);
     await drafts.save('owner',SellerRegistrationDraft(name:'Local Market',phone:'0712345678',
       addressText:fixtures.addressFixture['address'] as String));
-    await tester.pumpWidget(MaterialApp(home:SellerRegistrationPage(session:session,api:api,draftStore:drafts)));
+    await tester.pumpWidget(MaterialApp(home:SellerRegistrationPage(session:session,api:api,captureLocation:fixtures.testGps,draftStore:drafts)));
     await tester.pumpAndSettle();
     expect(find.text('Step 2 of 3 · Shop address'),findsOneWidget);
     expect(find.textContaining('saved business details are restored'),findsOneWidget);
-    expect(api.calls,isEmpty,reason:'A saved address must not replay expired signed Google receipts');
-    final address=find.byKey(const ValueKey('shop-address-search'));
+    expect(api.calls,isEmpty,reason:'A saved address must not replay expired signed address receipts');
+    final address=find.byKey(const ValueKey('owner-gps-address'));
     expect(tester.widget<TextFormField>(address).controller!.text,fixtures.addressFixture['address']);
     await fixtures.visibleTap(tester,find.byKey(const ValueKey('teyza-registration-next')));
-    expect(find.textContaining('Select your complete shop address'),findsOneWidget);
+    expect(find.textContaining('Confirm your complete shop address'),findsOneWidget);
     await fixtures.selectAddress(tester);
-    await fixtures.visibleTap(tester,find.text('No — this is a new business listing'));
     await fixtures.visibleTap(tester,find.byKey(const ValueKey('teyza-registration-next')));
     final checks=tester.widgetList<CheckboxListTile>(find.byType(CheckboxListTile)).toList();
     expect(checks.every((check)=>check.value==false),true);
@@ -132,7 +131,7 @@ void main(){
   testWidgets('Invalid phone explains the problem and failed draft storage can retry',(tester) async {
     final session=fixtures.Session(),api=fixtures.ExperienceApi(fixtures.Session());
     final memory=MemoryDraftStore()..failWrites=true;
-    await tester.pumpWidget(MaterialApp(home:SellerRegistrationPage(session:session,api:api,
+    await tester.pumpWidget(MaterialApp(home:SellerRegistrationPage(session:session,api:api,captureLocation:fixtures.testGps,
       draftStore:SellerRegistrationDraftStore(store:memory))));await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextFormField,'Shop name'),'Local Market');
     await tester.enterText(find.widgetWithText(TextFormField,'Contact number'),'letters123');
@@ -164,7 +163,7 @@ void main(){
       final api=fixtures.ExperienceApi(session);
       await tester.pumpWidget(MaterialApp(home:MediaQuery(
         data:const MediaQueryData(textScaler:TextScaler.linear(1.5)),
-        child:SellerRegistrationPage(session:session,api:api,
+        child:SellerRegistrationPage(session:session,api:api,captureLocation:fixtures.testGps,
           draftStore:SellerRegistrationDraftStore(store:MemoryDraftStore())))));
       await tester.pumpAndSettle();
       expect(tester.takeException(),isNull);
@@ -175,9 +174,8 @@ void main(){
         await tester.enterText(find.widgetWithText(TextFormField,'Contact number'),'0712345678');
         tester.testTextInput.hide();await tester.pumpAndSettle();
         await tap(find.byKey(const ValueKey('teyza-registration-next')));
-        await reveal(find.byKey(const ValueKey('shop-address-search')));
+        await reveal(find.byKey(const ValueKey('owner-gps-address')));
         await fixtures.selectAddress(tester);
-        await tap(find.text('No — this is a new business listing'));
         await tap(find.byKey(const ValueKey('teyza-registration-next')));
         await reveal(find.byKey(const ValueKey('teyza-registration-next')));
         await tester.pumpAndSettle();
