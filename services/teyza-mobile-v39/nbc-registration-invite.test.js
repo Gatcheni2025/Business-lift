@@ -178,6 +178,7 @@ test('First introduction is code-free, and voucher follow-up retains actual priv
   assert(caption.includes('Android: '+I.SHORT.android)&&caption.includes('iPhone: '+I.SHORT.ios));assert(caption.includes('Reply STOP'));assert(!/R99|R29|thousands of people/i.test(caption));
  }
  assert(text.includes('Your Teyza consultant: Synthetic NBC'));assert(text.includes('No card payment or automatic renewal is required for this voucher.'));
+ assert(text.includes('*Your benefits*'));assert(text.includes('*How to claim your voucher*'));assert(text.includes('phone OTP'));assert(text.includes('Select the voucher option'));assert(text.includes('Once approved, your 12 months of complimentary enhanced listing begins.'));
 });
 
 
