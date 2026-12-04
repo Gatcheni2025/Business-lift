@@ -27,3 +27,4 @@ CREATE TRIGGER places_delete AFTER DELETE ON places BEGIN
  DELETE FROM place_bounds WHERE rowid=old.rowid;
 END;
 CREATE INDEX places_category ON places(category);
+CREATE INDEX places_locality ON places(province,area);

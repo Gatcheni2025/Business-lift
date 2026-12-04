@@ -17,7 +17,7 @@ function distance(lat,lon,a,b){
 }
 function withinBox(lat,lon,b){return lon>=b[0]&&lat>=b[1]&&lon<=b[2]&&lat<=b[3];}
 function website(s){try{const u=new URL(s);return ['https:','http:'].includes(u.protocol)&&!u.username&&!u.password&&(!u.port||['443','80'].includes(u.port))?u.href:'';}catch{return '';}}
-function openDirectory(file=DEFAULT_DB){
+function openDirectory(file=DEFAULT_DB,{requireNational=false}={}){
  if(!fs.existsSync(file))throw error(503,'Open directory has not been imported. No paid provider fallback.');
  const db=new DatabaseSync(file,{readOnly:true});
  try{
@@ -26,6 +26,13 @@ function openDirectory(file=DEFAULT_DB){
   if(m.schema_version!=='1'||m.provider!==PROVIDER||m.country!=='ZA'||!['pilot','national'].includes(m.scope)||
      !Array.isArray(bounds)||bounds.length!==4||!bounds.every(Number.isFinite)||bounds[0]<16||bounds[1]<-35||bounds[2]>34||bounds[3]>-22||bounds[0]>=bounds[2]||bounds[1]>=bounds[3]||
      !Number.isSafeInteger(rows)||rows<=0||rows!==actual||!m.release)throw Error('Directory metadata invalid.');
+  if(requireNational&&(m.scope!=='national'||m.release!=='2026-11-18.0'))throw error(503,'A reviewed national snapshot is required; pilot data is not deployable.');
+  const locality=db.prepare("SELECT area,province,avg(latitude) AS lat,avg(longitude) AS lng,count(*) AS n FROM places WHERE area<>'' AND province<>'' AND (?='All provinces' OR province=?) AND instr(lower(area),lower(?))=1 GROUP BY area,province ORDER BY n DESC,area,province LIMIT 8");
+  function suggest(query,province){
+   const term=String(query||'').split(',')[0].trim();
+   if(term.length<2||term.length>100||!province||province.length>50)throw error(400,'Enter a town or township.');
+   return {ok:true,provider:PROVIDER,suggestions:locality.all(province,province,term).map(r=>({label:r.area+', '+r.province,area:{area:r.area,province:r.province,label:r.area+', '+r.province,lat:r.lat,lng:r.lng,radius:5000,source:'Overture business locality approximation',approximate:true}}))};
+  }
   const select=db.prepare('SELECT p.* FROM place_bounds b JOIN places p ON p.rowid=b.rowid WHERE b.max_lat>=? AND b.min_lat<=? AND b.max_lon>=? AND b.min_lon<=? AND p.category=?');
   const contact=db.prepare('SELECT id,phone,email,website FROM places WHERE id=?');
   function discover({lat,lon,radius,kind,scope}){
@@ -57,17 +64,17 @@ function openDirectory(file=DEFAULT_DB){
     coverageNotice:'Open source listings are incomplete and not verified merchants. Contacts, current hours and stock are not guaranteed.'};
   }
   return {health:()=>({ok:true,service:'teyza-places',version:'4.0-open-preview',provider:PROVIDER,release:m.release,directoryScope:m.scope,rows,dataReady:true,wholesaleDiscovery:true,expandedBusinessDiscovery:true,adminLocalDiscovery:ADMIN_SCOPE,attributions:CREDIT}),
-   discover,
+   discover,suggest,
    contact(id){if(!ID.test(id))throw error(410,'Legacy provider contact lookup is disabled; refresh the directory listing.');
     const r=contact.get(id);if(!r)throw error(404,'Listing not in the current directory.');
     return {ok:true,provider:PROVIDER,phone:r.phone,email:r.email,websiteUrl:website(r.website),whatsappVerified:false,permissionToMarket:false};},
    close(){db.close();}};
  }catch(e){db.close();throw e.status?e:error(503,'Open directory could not be loaded.');}
 }
-function createHandler({file=DEFAULT_DB,origins=ORIGINS}={}){
+function createHandler({file=DEFAULT_DB,origins=ORIGINS,requireNational=false}={}){
  let directory=null;
- const get=()=>directory||(directory=openDirectory(file));
- return (req,res)=>{
+ const get=()=>directory||(directory=openDirectory(file,{requireNational}));
+ const handle=(req,res)=>{
   const origin=req.headers.origin;
   if(origins.has(origin)){res.setHeader('Access-Control-Allow-Origin',origin);res.setHeader('Vary','Origin');}
   res.setHeader('X-Content-Type-Options','nosniff');
@@ -79,6 +86,7 @@ function createHandler({file=DEFAULT_DB,origins=ORIGINS}={}){
   try{
    const u=new URL(req.url,'https://teyza.co.za'),p=u.pathname.replace(/^\/teyzaPlaces(?=\/|$)/,'')||'/';
    if(p==='/'||p==='/health')return send(200,get().health());
+   if(p==='/locality-suggest'){if(u.searchParams.getAll('q').length!==1||u.searchParams.getAll('province').length!==1)return send(400,{ok:false,error:'One locality and province required.'});return send(200,get().suggest(u.searchParams.get('q'),u.searchParams.get('province')));}
    if(['/shopper-place-photo','/shopper-place-photo.php'].includes(p))return send(410,{ok:false,error:'Independent directory does not supply Google photos.'});
    if(p==='/shopper-place-contact.php'){
     if(u.searchParams.getAll('placeId').length!==1)return send(400,{ok:false,error:'One place reference required.'});
@@ -96,5 +104,6 @@ function createHandler({file=DEFAULT_DB,origins=ORIGINS}={}){
    return send(404,{ok:false,error:'Unknown directory route'});
   }catch(e){return send(e.status||503,{ok:false,error:e.status?e.message:'Directory temporarily unavailable.'});}
  };
+ handle.close=()=>{if(directory){directory.close();directory=null;}};return handle;
 }
 module.exports={openDirectory,createHandler,DEFAULT_DB,ADMIN_SCOPE,PROVIDER,ID,distance};
