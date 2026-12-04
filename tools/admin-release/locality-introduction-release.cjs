@@ -3,7 +3,7 @@
 // Preserve national billing worker, modern checkout and all commercial controls.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {execFileSync}=require('node:child_process'),zlib=require('node:zlib');
-const {connect,PROJECT,errorInfo}=require('./firebase-client.cjs');
+const {connect,PROJECT,errorInfo,retryable}=require('./firebase-client.cjs');
 const {sourceIdentity,sourcePath,archiveFiles}=require('./nbc-team-deployment-preview.cjs');
 const {stableFunction,stableRun,stableHealth,currentRevision,ruleBytes}=require('./nbc-registration-deploy.cjs');
 const {policySnapshot}=require('./nbc-team-final-admin-deploy.cjs');
@@ -49,10 +49,40 @@ async function pack(file,files){
  const done=new Promise((resolve,reject)=>{out.on('close',resolve);out.on('error',reject);a.on('error',reject);a.on('warning',reject);});a.pipe(out);
  for(const [n,b] of files)a.append(b,{name:n,date:new Date('2026-12-04T00:00:00Z'),mode:0o644});
  await a.finalize();await done;
+ verifyArchive(file,files);
+}
+function verifyArchive(file,files){
  const tar=(...args)=>execFileSync('tar',args,{maxBuffer:MAX,stdio:['ignore','pipe','pipe']});
  const names=tar('-tf',file).toString().split(/\r?\n/).filter(Boolean);
  must(names.length===files.size&&new Set(names).size===names.length&&names.every(n=>files.has(n)),'Source archive inventory differs.');
  for(const n of names)must(tar('-xOf',file,n).equals(files.get(n)),'Source archive member differs: '+n);
+}
+// Only unused upload reservations and uploads may be retried. Never retry PATCH.
+function checkpointCanResume(record){
+ return record?.status==='LOCALITY_ARCHIVE_VERIFIED'&&record.sourceCommit===CANDIDATE&&record.project===PROJECT&&record.before&&typeof record.before==='object'&&/^[a-f0-9]{64}$/.test(record.candidateArchiveSha256||'')&&/^[a-f0-9]{64}$/.test(record.rollbackArchiveSha256||'')&&!Object.hasOwn(record,'operation')&&!Object.hasOwn(record,'operationAfter')&&!Object.hasOwn(record,'after')&&record.messagesSent===0&&record.paymentsInitiated===0;
+}
+async function prepareUpload(request,send,bytes,{wait=ms=>new Promise(r=>setTimeout(r,ms)),log=console.log}={}){
+ for(let attempt=1;attempt<=4;attempt++){
+  try{
+   const upload=await request(),u=new URL(upload.uploadUrl||'');
+   must(u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&(u.hostname==='storage.googleapis.com'||u.hostname.endsWith('.storage.googleapis.com')),'Unexpected upload destination.');
+   sourcePatch(upload.storageSource);
+   const r=await send(u,bytes);
+   if(!r.ok){
+    const e=Error('Source archive upload returned HTTP '+r.status);e.context={response:{statusCode:r.status}};throw e;
+   }
+   return upload.storageSource;
+  }catch(e){
+   const info=errorInfo(e);
+   const transient=retryable(info)||info.http===null&&(e?.name==='TimeoutError'||e?.name==='AbortError'||e?.message==='fetch failed');
+   const detail=info.http!==null?'HTTP '+info.http:info.code||(transient?'network request interrupted':null);
+   if(!transient||attempt===4){
+    throw Error(detail?'Source preparation stopped ('+detail+'). The source update has not started; the archive checkpoint is retained.':e.message,{cause:e});
+   }
+   log('SOURCE UPLOAD RETRY '+(attempt+1)+'/4 ('+detail+'); no source update started.');
+   await wait(1000*2**(attempt-1));
+  }
+ }
 }
 function sameRuntime(a,b){
  const strip=({revision,source,updatedAt,...v})=>v;
@@ -147,10 +177,23 @@ async function main(){
  let record;
  if(fs.existsSync(JOURNAL)){
   record=load(JOURNAL);
-  must(record.status==='LOCALITY_BACKEND_VERIFIED'&&record.sourceCommit===CANDIDATE&&record.project===PROJECT,'Existing deployment is uncertain. Inspect journal; never repeat source patch.');
-  const live=await snapshot();
-  for(const k of ['revision','source','updatedAt','config','runtime','iam','invokerIamDisabled','unrelatedFunctions','otherFunctions','worker'])must(same(live[k],record.after[k]),'Verified deployment changed: '+k);
-  must(sha(await immutableBytes(live.source))===record.candidateArchiveSha256,'Deployed source archive differs.');
+  if(checkpointCanResume(record)){
+   must(!fs.existsSync(HOST_JOURNAL),'Unexpected Admin publication journal; inspect before resuming.');
+   const live=await snapshot();
+   must(same(live,record.before),'Production changed since the verified archive checkpoint. No retry performed.');
+   must(live.revision===prior.after.revision&&same(live.worker,prior.after.worker)&&live.protected.workerSchedule===prior.after.protected.workerSchedule,'Original national backend or worker differs.');
+   const target=path.join(FOLDER,'mobile.zip'),rollback=path.join(FOLDER,'rollback-mobile.zip');
+   must(sha(fs.readFileSync(target))===record.candidateArchiveSha256,'Saved candidate archive differs.');
+   must(sha(fs.readFileSync(rollback))===record.rollbackArchiveSha256&&record.rollbackArchiveSha256===prior.candidateArchiveSha256&&sha(await immutableBytes(live.source))===record.rollbackArchiveSha256,'Saved rollback or deployed original archive differs.');
+   must(sha(await immutableBytes(live.worker.source))===prior.workerArchiveSha256,'National worker archive differs.');
+   verifyArchive(target,entries(CANDIDATE));
+   console.log('RESUME LOCALITY_ARCHIVE_VERIFIED - original backend, archives, Hosting and payment controls unchanged');
+  }else{
+   must(record.status==='LOCALITY_BACKEND_VERIFIED'&&record.sourceCommit===CANDIDATE&&record.project===PROJECT,'Existing deployment is uncertain. Inspect journal; never repeat source patch.');
+   const live=await snapshot();
+   for(const k of ['revision','source','updatedAt','config','runtime','iam','invokerIamDisabled','unrelatedFunctions','otherFunctions','worker'])must(same(live[k],record.after[k]),'Verified deployment changed: '+k);
+   must(sha(await immutableBytes(live.source))===record.candidateArchiveSha256,'Deployed source archive differs.');
+  }
  }else{
   must(!fs.existsSync(FOLDER),'Release folder exists without a verified journal; inspect before retry.');
   const live=await snapshot();
@@ -161,13 +204,19 @@ async function main(){
   fs.mkdirSync(FOLDER);fs.writeFileSync(path.join(FOLDER,'rollback-mobile.zip'),oldBytes,{flag:'wx',mode:0o600});
   const target=path.join(FOLDER,'mobile.zip');await pack(target,entries(CANDIDATE));const bytes=fs.readFileSync(target);
   record={status:'LOCALITY_ARCHIVE_VERIFIED',project:PROJECT,sourceCommit:CANDIDATE,before:live,candidateArchiveSha256:sha(bytes),rollbackArchiveSha256:sha(oldBytes),messagesSent:0,paymentsInitiated:0};save(JOURNAL,record,true);
+ }
+ if(checkpointCanResume(record)){
+  const live=record.before,bytes=fs.readFileSync(path.join(FOLDER,'mobile.zip'));
+  must(sha(bytes)===record.candidateArchiveSha256,'Candidate archive changed.');
+  must(same(await snapshot(),live),'Production changed before source preparation.');
   console.log('UPLOAD exact reviewed source; teyzaMobile only');
-  const upload=await req(fn,'POST',REGION+'/functions:generateUploadUrl',{environment:'GEN_2'}),u=new URL(upload.uploadUrl||'');
-  must(u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&(u.hostname==='storage.googleapis.com'||u.hostname.endsWith('.storage.googleapis.com')),'Unexpected upload destination.');
-  must((await fetch(u,{method:'PUT',headers:{'Content-Type':'application/zip'},body:bytes,redirect:'error',signal:AbortSignal.timeout(180000)})).ok,'Source upload failed.');
+  const storageSource=await prepareUpload(
+   ()=>req(fn,'POST',REGION+'/functions:generateUploadUrl',{environment:'GEN_2'}),
+   (u,body)=>fetch(u,{method:'PUT',headers:{'Content-Type':'application/zip'},body,redirect:'error',signal:AbortSignal.timeout(180000)}),
+   bytes);
   must(same(await snapshot(),live),'Production changed before source update.');
   record.status='LOCALITY_SOURCE_UPDATE_STARTED';save(JOURNAL,record);
-  let op=await req(fn,'PATCH',FN,sourcePatch(upload.storageSource),{updateMask:'buildConfig.source'});
+  let op=await req(fn,'PATCH',FN,sourcePatch(storageSource),{updateMask:'buildConfig.source'});
   must(typeof op.name==='string'&&op.name.startsWith(REGION+'/operations/'),'Unexpected source update operation.');
   record.operation=op.name;save(JOURNAL,record);const began=Date.now();
   while(!op.done){must(Date.now()-began<25*60*1000,'Operation pending; inspect journal.');await new Promise(r=>setTimeout(r,5000));op=await get(fn,op.name);}
