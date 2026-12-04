@@ -7,8 +7,9 @@ import 'seller_push.dart';
 class SellerNotificationsPage extends StatefulWidget{
   final ShopperSession session;final TeyzaMobileApi? api;
   final ValueChanged<String>? onOpen;
+  final ValueChanged<ChatAlert>? onChatOpen;
   final bool asShopper;
-  const SellerNotificationsPage({super.key,required this.session,this.api,this.onOpen,this.asShopper=false});
+  const SellerNotificationsPage({super.key,required this.session,this.api,this.onOpen,this.onChatOpen,this.asShopper=false});
   @override State<SellerNotificationsPage> createState()=>_NotificationsState();
 }
 class _NotificationsState extends State<SellerNotificationsPage> with WidgetsBindingObserver{
@@ -78,11 +79,12 @@ class _NotificationsState extends State<SellerNotificationsPage> with WidgetsBin
       for(final row in rows)Card(color:row['read']==true?Colors.white:const Color(0xFFE7F5ED),elevation:0,
         shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(22),side:const BorderSide(color:Color(0xFFDCE8DC))),
         child:ListTile(contentPadding:const EdgeInsets.all(16),
-        leading:Icon(switch(row['target']){'orders'=>Icons.receipt_long_outlined,'chat'=>Icons.chat_bubble_outline,'products'=>Icons.inventory_2_outlined,_=>Icons.verified_user_outlined},color:const Color(0xFF169F68)),
+        leading:Icon(switch(row['target']){'orders'=>Icons.receipt_long_outlined,'support'=>Icons.support_agent,'chat'=>Icons.chat_bubble_outline,'products'=>Icons.inventory_2_outlined,_=>Icons.verified_user_outlined},color:const Color(0xFF169F68)),
         title:Text(row['title']?.toString()??'Shop update',style:TextStyle(fontWeight:row['read']==true?FontWeight.w600:FontWeight.w800)),
         subtitle:Padding(padding:const EdgeInsets.only(top:7),child:Text(row['body']?.toString()??'',style:const TextStyle(height:1.4))),
         trailing:row['read']==true?null:const Icon(Icons.circle,size:8,color:Color(0xFF3BB77E)),onTap:working?null:() async{
-          await mark([row['id'].toString()]);if(mounted&&uid==widget.session.userId&&widget.onOpen!=null){Navigator.pop(context);widget.onOpen!(row['target'].toString());}
+          await mark([row['id'].toString()]);if(mounted&&uid==widget.session.userId&&widget.onOpen!=null){final chat=ChatAlert.from(row,uid);Navigator.pop(context);
+            if(chat!=null&&widget.onChatOpen!=null){widget.onChatOpen!(chat);}else{widget.onOpen!(row['target'].toString());}}
         })),
       const SizedBox(height:14),const Text('Showing your latest 60 updates. Phone alerts depend on device permission; your private inbox remains available.',style:TextStyle(fontSize:12,color:Color(0xFF6C7880),height:1.5))
     ]))));

@@ -2,7 +2,7 @@
 const {onRequest}=require('firebase-functions/v2/https');
 const {onSchedule}=require('firebase-functions/v2/scheduler');
 const {onDocumentWritten,onDocumentCreated}=require('firebase-functions/v2/firestore');
-const {createNotifications,notificationFor}=require('./notifications');
+const {createNotifications,notificationFor,supportReply}=require('./notifications');
 const {createWorkRouting}=require('./nbc-work-routing');
 const {createLifecycleNotifications,createWhatsAppLifecycleSender}=require('./ads-lifecycle-notifications');
 const catalogue=require('./catalogue');
@@ -63,6 +63,22 @@ async function sendSetupEmail(email){
   });
   if(!response.ok)throw new Error('Firebase could not deliver the account setup email.');
 }
+const {createWhatsAppLogin,sendLoginCode}=require('./whatsapp-login');
+const loginConfig=()=>({token:whatsAppWebhookReplyToken.value(),
+ sender:process.env.TEYZA_WHATSAPP_PHONE_NUMBER_ID,template:process.env.TEYZA_WHATSAPP_LOGIN_TEMPLATE,
+ language:process.env.TEYZA_WHATSAPP_LOGIN_LANGUAGE||'en',version:process.env.TEYZA_WHATSAPP_API_VERSION||'v26.0'});
+const whatsAppLogin=createWhatsAppLogin({db,auth:admin.auth(),key:()=>process.env.TEYZA_WHATSAPP_LOGIN_KEY,
+ send:(phone,code)=>sendLoginCode(loginConfig(),phone,code)});
+exports.teyzaWhatsAppLogin=onRequest({region:'us-central1',invoker:'public',maxInstances:4,
+ cors:['https://teyza.co.za','https://www.teyza.co.za'],secrets:['TEYZA_WHATSAPP_LOGIN_KEY',whatsAppWebhookReplyToken]},async(req,res)=>{
+ res.set('Cache-Control','no-store');
+ if(req.method!=='POST'||!req.is('application/json'))return res.status(405).end();
+ const cfg=loginConfig();
+ if(!cfg.template||!cfg.sender||!cfg.token||Buffer.byteLength(process.env.TEYZA_WHATSAPP_LOGIN_KEY||'')<32)return res.status(503).json({error:'WhatsApp sign-in is awaiting activation. Please use Google or Apple.'});
+ try{const result=await whatsAppLogin(req.body,req.ip,(req.get('Authorization')||'').replace(/^Bearer /,''));
+  res.json(result);
+ }catch(e){res.status(e.status||503).json({error:e.status?e.message:'WhatsApp sign-in is temporarily unavailable.'});}
+});
 const service=createService({db,bucket,getAuthUser:uid=>admin.auth().getUser(uid),
    deleteAuthUser:uid=>admin.auth().deleteUser(uid),
    disableAuthUser:uid=>admin.auth().updateUser(uid,{disabled:true}),
@@ -290,7 +306,14 @@ exports.teyzaSellerMessageNotification=onDocumentCreated({...catalogueTrigger,
  if(sender!==t.shopperUid&&sender!==t.ownerUid)return;
  // Owner replies notify the shopper; shopper messages notify the seller.
  await notifications.queue(event.id,{...value,
-   ownerUid:sender===t.ownerUid?t.shopperUid:t.ownerUid});
+   asOwner:sender===t.shopperUid,ownerUid:sender===t.ownerUid?t.shopperUid:t.ownerUid});
+});
+exports.teyzaSupportChatNotification=onDocumentCreated({...catalogueTrigger,
+ document:'teyzaSupportTickets/{ticketId}/messages/{messageId}'},async event=>{
+ const message=event.data?.data();
+ if(message?.sender!=='admin')return;
+ const ticketId=event.params.ticketId,ticket=await db.doc('teyzaSupportTickets/'+ticketId).get();
+ await notifications.queue(event.id,supportReply(ticketId,ticket.data(),message));
 });
 exports.teyzaSellerPushNotification=onDocumentCreated({...catalogueTrigger,
  document:'teyzaSellerNotifications/{sellerUid}/items/{notificationId}'},event=>notifications.deliver(event.data.ref));

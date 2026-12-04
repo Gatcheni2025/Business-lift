@@ -385,6 +385,8 @@ class _SellerWorkspaceState extends State<SellerWorkspacePage>
             MaterialPageRoute(
                 builder: (_) =>
                     ShopperChatPage(session: widget.session, asOwner: true)));
+      case 'support':
+        openSellerSupport();
       case 'products':
         openProducts();
       case 'verification':
@@ -409,6 +411,12 @@ class _SellerWorkspaceState extends State<SellerWorkspacePage>
             builder: (_) => SellerNotificationsPage(
                 session: widget.session,
                 api: widget.mobileApi,
+                onChatOpen: (alert) {
+                  if (alert.ownerUid != widget.session.userId) return;
+                  if (alert.support) { openSellerSupport(); return; }
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => ShopperChatPage(
+                    session: widget.session, initialThreadId: alert.thread, asOwner: alert.asOwner)));
+                },
                 onOpen: openDestination)));
     if (mounted) {
       refreshActivity();

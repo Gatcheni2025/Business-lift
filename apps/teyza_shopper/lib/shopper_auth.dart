@@ -448,6 +448,39 @@ class ShopperSession extends ChangeNotifier {
     await _linkProvider('apple.com',identity,nonce:nonce);
   }
 
+  Future<Map<String,dynamic>> _whatsAppRequest(Map<String,String> data) async {
+    final response = await _client.post(
+      Uri.https('us-central1-business-lift-3c19c.cloudfunctions.net', '/teyzaWhatsAppLogin'),
+      headers: const {'Content-Type':'application/json'}, body: jsonEncode(data),
+    ).timeout(const Duration(seconds:25));
+    final reply = jsonDecode(response.body);
+    if (response.statusCode != 200 || reply is! Map<String,dynamic>) {
+      throw StateError(reply is Map && reply['error'] is String
+          ? reply['error'] : 'WhatsApp sign-in is temporarily unavailable.');
+    }
+    return reply;
+  }
+
+  Future<String> requestWhatsAppCode(String phone) async {
+    final result = await _whatsAppRequest({'action':'start','phone':phone});
+    return result['challenge'] as String;
+  }
+
+  Future<void> signInWithWhatsApp(String phone,String challenge,String code) async {
+    final version = ++_version;
+    isBusy = true; _changed();
+    try {
+      final checked = await _whatsAppRequest({'action':'verify','phone':phone,'challenge':challenge,'code':code});
+      if (version != _version || _disposed) return;
+      final result = await _post('signInWithCustomToken',{'token':checked['token'] as String,'returnSecureToken':true});
+      final profile = await _post('lookup',{'idToken':result['idToken'] as String});
+      final user = (profile['users'] as List).single as Map;
+      await _save({...result,'localId':user['localId']},user['email']?.toString()??'','',version);
+    } finally {
+      if (version == _version) { isBusy=false; isReady=true; _changed(); }
+    }
+  }
+
   Future<void> signInWithGoogle() async {
     if(!googleSignInAvailable||(!googleSignInConfigured&&googleRequest==null))throw StateError('Google sign-in is not configured');
     final version=++_version;

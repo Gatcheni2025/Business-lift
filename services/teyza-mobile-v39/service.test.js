@@ -1621,3 +1621,57 @@ test('Personal application is denied for revoked, conflicting or anonymous ident
  disabled=true;await rejects(service.execute(actor,'account_directory_read'),403);
  disabled=false;claims={};await rejects(service.execute(actor,'personal_owner_application',{operation:'seller_register',input:{}}),403);
 });
+
+test('WhatsApp login consumes a confirmed code once and reuses the same Firebase identity',async()=>{
+ const {createWhatsAppLogin}=require('./whatsapp-login');
+ const db=new FakeDB(),phone='+27712345678',users=new Map();
+ let now=1800000000000,sent,issued=0;
+ const auth={
+  getUserByPhoneNumber:async p=>{if(!users.has(p))throw Object.assign(Error(),{code:'auth/user-not-found'});return users.get(p);},
+  createUser:async u=>{users.set(u.phoneNumber,u);return u;},
+  createCustomToken:async(uid,claims)=>{assert.equal(claims.teyzaWhatsAppLogin,true);issued++;return uid;},
+  verifyIdToken:async()=>({uid:'existing',firebase:{sign_in_provider:'google.com'},auth_time:now/1000}),
+  getUser:async()=>users.get(phone)
+ };
+ const login=createWhatsAppLogin({db,auth,key:()=>Buffer.alloc(32,3),clock:()=>now,send:async(p,c)=>{assert.equal(p,phone);sent=c;}});
+ const start=async()=>{now+=61000;return (await login({action:'start',phone},'fixture-ip')).challenge;};
+ const verify=(challenge,code)=>login({action:'verify',phone,challenge,code},'fixture-ip');
+ const first=await start();
+ await rejects(login({action:'start',phone},'fixture-ip'),429);
+ const wrong=sent==='123456'?'654321':'123456';
+ for(let i=0;i<5;i++)await rejects(verify(first,wrong),400);
+ await rejects(verify(first,sent),400);assert.equal(issued,0);
+ const expired=await start();now+=300001;await rejects(verify(expired,sent),400);
+ const good=await start(),{token}=await verify(good,sent);
+ assert.match(token,/^wa_/);await rejects(verify(good,sent),400);
+ const again=await start();assert.equal((await verify(again,sent)).token,token);
+ assert.equal(users.size,1);
+ const existing={uid:'existing',phoneNumber:phone,providerData:[{providerId:'phone',phoneNumber:phone}]};
+ users.set(phone,existing);const unlinked=await start();await rejects(verify(unlinked,sent),403);
+ await login({action:'enable'},'fixture-ip','fixture-token');
+ const linked=await start();assert.equal((await verify(linked,sent)).token,'existing');
+ now+=86400000;
+ for(const patch of [{disabled:true},{customClaims:{teyzaAdmin:true}},{multiFactor:{enrolledFactors:[{}]}}]){
+  users.set(phone,{...existing,...patch});const c=await start();await rejects(verify(c,sent),403);
+ }
+ assert.equal(issued,3);
+});
+
+test('Support messages notify only the owner of the canonical seller conversation',async()=>{
+ const {supportReply,createNotifications}=require('./notifications'),uid='seller1',ticketId='seller_'+uid;
+ const ticket={ownerUid:uid,source:'seller_admin_chat'},msg={sender:'admin',senderUid:'support1',text:'private reply'};
+ for(const [id,t,m] of [[ticketId,ticket,{...msg,sender:'seller'}],[ticketId,ticket,{...msg,senderUid:uid}],['other',ticket,msg],[ticketId,{...ticket,source:'other'},msg]])
+  assert.equal(supportReply(id,t,m),null);
+ const {db}=fixture({'teyzaMobileDevices/d':{ownerUid:uid,token:'device',expiresAt:2000000}});
+ const pushes=[];const system=createNotifications({db,clock:()=>1000000,messaging:{sendEachForMulticast:async p=>{pushes.push(p);return {responses:[{success:true}]};}}});
+ const value=supportReply(ticketId,ticket,msg);
+ await system.queue('event',value);await system.queue('event',value);
+ const items=await db.collection('teyzaSellerNotifications/'+uid+'/items').get();assert.equal(items.size,1);
+ await system.deliver(items.docs[0].ref);assert.equal(pushes[0].data.target,'support');
+ assert.equal(pushes[0].android.notification.channelId,'teyza_messages');
+ assert(!JSON.stringify(pushes).includes(msg.text));
+ const chat={...value,target:'chat',reference:'a'.repeat(64),asOwner:true};
+ await system.queue('shopper-event',chat);
+ const chats=await db.collection('teyzaSellerNotifications/'+uid+'/items').where('target','==','chat').get();
+ await system.deliver(chats.docs[0].ref);assert.equal(pushes[1].data.threadId,chat.reference);assert.equal(pushes[1].data.asOwner,'true');
+});

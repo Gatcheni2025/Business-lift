@@ -21,6 +21,12 @@ function notificationFor(kind,before,after,reference){
   body:after.approvalStatus==='approved'?'Your owner account is approved. Your shop’s listing status is shown in your workspace.':'Open your workspace to check your shop registration status.'};
  return null;
 }
+function supportReply(ticketId,ticket,message){
+ if(!ticket?.ownerUid||ticket.source!=='seller_admin_chat'||ticketId!=='seller_'+ticket.ownerUid||
+    message?.sender!=='admin'||!message.senderUid||message.senderUid===ticket.ownerUid)return null;
+ return {ownerUid:ticket.ownerUid,category:'messages',target:'support',reference:ticketId,
+  title:'Teyza Support replied',body:'Open your support conversation to read the reply.'};
+}
 function createNotifications({db,messaging,clock=Date.now}){
  async function queue(eventId,value){
   if(!value||!value.ownerUid||!Object.hasOwn(defaults,value.category))return;
@@ -49,7 +55,8 @@ function createNotifications({db,messaging,clock=Date.now}){
   // Lock-screen text deliberately excludes shop names, messages, selfie results and customer details.
   const title=n.category==='orders'?(n.title==='New order request'?'New Teyza order':'Teyza order update'):n.category==='messages'?'New Teyza message':'Teyza update';
   const response=await messaging.sendEachForMulticast({tokens:devices.map(d=>d.data().token),notification:{title,body:n.category==='orders'?'Open Teyza to view and respond to your order.':'Open Teyza to read the new message or update.'},
-   data:{target:n.target,ownerUid:n.ownerUid,notificationId:ref.id},android:{priority:'high',notification:{tag:ref.id,sound:'default',defaultVibrateTimings:true}},
+   data:{target:n.target,ownerUid:n.ownerUid,notificationId:ref.id,
+    ...(n.target==='chat'?{threadId:n.reference,asOwner:String(n.asOwner===true)}:{})},android:{priority:'high',notification:{...(n.category==='messages'?{priority:'high',channelId:'teyza_messages'}:{}),tag:ref.id,sound:'default',defaultVibrateTimings:true}},
    apns:{headers:{'apns-collapse-id':ref.id},payload:{aps:{sound:'default'}}}});
   let retry=false;
   for(let i=0;i<response.responses.length;i++){
@@ -66,4 +73,4 @@ function createNotifications({db,messaging,clock=Date.now}){
  }
  return {queue,deliver};
 }
-module.exports={notificationFor,createNotifications};
+module.exports={notificationFor,createNotifications,supportReply};

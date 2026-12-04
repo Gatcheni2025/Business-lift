@@ -1,17 +1,9 @@
 # Teyza Business Account Centre — 4 December 2026
 
 ## Scope
-Independent route /business-register.html. This is the owner registration,
-verification, account classification, plans and billing-document portal. The
-existing Android/iOS seller and shopper journeys stay unchanged until a later
-explicitly reviewed mobile release. No customer products, customer chat, sales,
-orders, delivery or shopper payment setup belongs on this page. Support chat
-already exists in the app and is linked to Admin; the portal has a help-centre link.
+Sellers register at /business-register.html with Google, Apple or a code sent by WhatsApp. Existing Google and Apple owners can enable WhatsApp for their verified number from Overview after a recent sign-in. The portal and mobile app share the Firebase UID. New phone-first owners verify their contact email before registration. Facebook and password users can link a supported provider to their original account using the app.
 
-Same Firebase project and authenticated UID; Google primary with existing-account
-Apple/Facebook/email access retained so historical owners are not stranded.
-Restricted NBC/staff accounts must use their existing authorised workspace; the
-portal cannot create a duplicate seller if lookup is unavailable or inconsistent.
+The website holds registration, verification, plans and billing documents. A confirmed submission opens /business-app.html. On phones it tries teyza://open, then offers the official app store. Desktop shows both stores. The handoff carries no identifiers or credentials. The app holds orders, products, chat, sales, deliveries and shopper payment setup.
 
 Registration uses existing signed Google address and claim receipts, consent,
 private evidence service, current browser camera capture (manual review, not
@@ -48,13 +40,8 @@ Google claim, OTP/camera, voucher, cancellation and document display, and export
 screenshots under premium-site-previews. This is not evidence of real authentication,
 camera permissions, SMS delivery, provider cancellation or store approval.
 
-After successful candidate checks, publish ONLY the four new portal files with
-business-account-release.cjs --publish-portal. The script checks original locality
-release journals and live backend/worker revisions, preserves all 179 files and
-the original Hosting config, and reads back published bytes. No old route or app
-navigation changes. Then check real Google sign-in with an existing consenting
-business, real mobile browser camera and OTP with an eligible owner, Google claim
-and no-claim path, pending/approved/needs-correction states, voucher acceptance,
-and invoice display. Do not initiate paid transactions just for UI acceptance.
-Do not redirect /register.html or /claim.html until these checks are accepted.
-Do not mark the paid enrollment or store-policy review flags based on this release.
+The original four-file publisher is pinned to the earlier Google-first preview. This revision needs a coordinated backend, app and Hosting release. The Functions are teyzaWhatsAppLogin, teyzaSupportChatNotification, teyzaSellerMessageNotification and teyzaSellerPushNotification. WhatsApp uses the existing Meta phone number ID and access-token secret with TEYZA_WHATSAPP_LOGIN_TEMPLATE and TEYZA_WHATSAPP_LOGIN_LANGUAGE (default en). The template must be approved for authentication with a copy-code button. Bind a dedicated random secret of at least 32 bytes named TEYZA_WHATSAPP_LOGIN_KEY to the login function for challenge proofs and rate-limit keys. Set Firestore TTL on expiresAt for teyzaWhatsAppLoginChallenges and teyzaWhatsAppLoginLimits to clean up expired records. Expiry and attempt limits are enforced by the service itself.
+
+Run `node tools/app-first-release/business-account-rollout.cjs --check` for the file manifest. With the normal authenticated Firebase release environment, `--stage` publishes the six account and handoff files on the live domain for direct URL acceptance. After acceptance, `--activate` verifies those staged file hashes, publishes the five seller entry files and changes the existing Hosting registration redirects. The redirects take precedence over static HTML. The download page also has a direct registration link for browsers with a cached legacy redirect. Each phase records its own prior Hosting version. Use `--rollback-activate` or `--rollback-stage` to restore the corresponding prior version while its release is current.
+
+Use a consenting owner on Android and iPhone to verify real sign-in, the installation fallback, opening an installed app, camera access, and returning to the same business UID. Send a shopper message and a support reply to that owner. Check the in-app popup while Teyza is open, notification taps while backgrounded and after a cold start, and replies in the correct conversation. Phone alerts depend on notification permission and device settings.
