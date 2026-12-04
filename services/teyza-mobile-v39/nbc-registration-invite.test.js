@@ -191,8 +191,19 @@ test('First introduction is independently persisted, confirmed once, and precede
  const prep=await I.prepareIntroduction(args);
  assert(prep.newPreparation);assert(prep.draft.introductionId.startsWith('intro_'));assert(!Object.hasOwn(prep.draft,'code'));assert(!prep.draft.text.includes('claim.html'));assert(!Object.hasOwn(prep.record,'sentAt'));
  assert.equal(prep.record.reporting.consultantName,'Synthetic NBC');assert.equal(prep.record.reporting.area,'Test area');
+ assert.equal(prep.record.captionVersion,'area_v1');
+ assert(prep.draft.text.includes('more clients in Test area.'));
+ assert(prep.draft.text.includes('more customers in Test area.'));
+ assert(!prep.draft.text.includes('near you'));
  f.rows.set(prep.ref.path,prep.record);assert(!f.rows.has(I.ROOT+'/direct_'+I.identity(f.p.name,f.p.address,province)));
  const again=await I.prepareIntroduction(args);assert(!again.newPreparation);assert.deepEqual(again.draft,prep.draft);
+ const elsewhere=await I.prepareIntroduction({...args,target:{...args.target,area:'Different search area'}});
+ assert.deepEqual(elsewhere.draft,prep.draft);
+ const generic=await I.prepareIntroduction({...args,target:{...args.target,area:''},channel:'email',recipient:'legacy@example.test',sender:'nbc@teyza.co.za'});
+ const legacy={...generic.record};delete legacy.captionVersion;
+ f.rows.set(generic.ref.path,legacy);
+ const replay=await I.prepareIntroduction({...args,channel:'email',recipient:'legacy@example.test',sender:'nbc@teyza.co.za'});
+ assert.deepEqual(replay.draft,generic.draft);f.rows.delete(generic.ref.path);
  await assert.rejects(I.prepareIntroduction({...args,recipient:'+27820000003'}),e=>e.status===409);
  at+=120000;
  const reply={confirmed:true,actualResponseAt:at,note:'Please send my voucher'};
@@ -301,4 +312,12 @@ for(const channel of ['whatsapp','email'])test('Complimentary launch '+channel+'
  f.rows.set(result.ref.path,{...f.rows.get(result.ref.path),...approved.patch});
  const state=C.state(seller,{...pending,approvalStatus:'approved',businessListingCredit:approved.credit},approvalAt);
  assert(state.active);assert.equal(state.remainingMonths,12);assert.equal(state.automaticRenewal,false);
+});
+
+test('Area-personalised first introduction uses the confirmed locality twice and retains complimentary terms',()=>{
+ const m=I.introductionCaption('SA Mini Market',true,'KwaMashu');
+ assert(m.includes('more clients in KwaMashu.'));
+ assert(m.includes('more customers in KwaMashu.'));
+ assert(!m.includes('near you'));assert(!m.includes('your area'));assert(m.includes('R1,188'));assert(m.includes(I.SHORT.android));assert(m.includes(I.SHORT.ios));assert(m.includes('Reply STOP'));assert(!m.includes('claim.html'));
+ for(const a of ['','Nearby','unknown','Service area — check coverage'])assert.equal(I.introductionCaption('Shop',true,a),I.introductionCaption('Shop',true));
 });

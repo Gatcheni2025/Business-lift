@@ -242,3 +242,14 @@ test('Google Places hides only recorded WhatsApp sends, not preparations or emai
  assert.equal(hide(null),false);
  assert.equal(hide({whatsappSent:'true'}),false);
 });
+
+test('Area suggestion uses the actual Google business address rather than Nearby or the search centre',async()=>{
+ const {googleInvitationArea,listingInvitationExample}=await import('./public/js/teyza-business-acquisition.js');
+ assert.equal(googleInvitationArea({area:'Nearby',address:'984 Zazi Rd, Clermont, Durban, 3601, South Africa'}),'Clermont');
+ assert.equal(googleInvitationArea({area:'Nearby',address:'42 Test St, KwaMashu, Durban 4360, South Africa'}),'KwaMashu');
+ assert.equal(googleInvitationArea({area:'Nearby',address:'12 Test Rd, South Africa'}),'');
+ const message=listingInvitationExample({name:'SA Mini Market',area:'KwaMashu'},true);
+ assert(message.includes('more clients in KwaMashu.'));
+ assert(message.includes('more customers in KwaMashu.'));
+ assert(!message.includes('near you'));assert(message.includes('R1,188'));assert(message.includes('Reply STOP'));
+});

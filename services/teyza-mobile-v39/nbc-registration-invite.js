@@ -172,6 +172,7 @@ async function prepareIntroduction(args){
  if(old&&(!introductionMatches(old,args)||(old.acceptancePilotId||null)!==(pilot?.id||null)))D.fail(409,'An earlier introduction belongs to another NBC, contact or pilot. Ask Admin to review; do not send a duplicate.');
  if(old?.sentAt)return {ref,record:old,confirmation:introductionConfirmation(old),newPreparation:false};
  // Existing prepared messages must reproduce the original caption/hash.
+ if(!old&&target.placeId&&!captionArea(target.area))D.fail(422,'Confirm the actual locality from the Google business address.');
  const version=old?(old.captionVersion||INTRO_LEGACY_VERSION):(captionArea(target.area)?INTRO_AREA_VERSION:INTRO_LEGACY_VERSION);
  if(![INTRO_AREA_VERSION,INTRO_LEGACY_VERSION].includes(version))D.fail(409,'Original introduction caption requires review.');
  const area=version===INTRO_AREA_VERSION?captionArea(old?old.reporting?.area:target.area):'';
