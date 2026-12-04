@@ -70,7 +70,7 @@ async function main(){
  for(const k of ['FIRESTORE_EMULATOR_HOST','FIRESTORE_HOST','FIREBASE_CONFIG'])must(!process.env[k],'Unexpected Firebase override: '+k);
  must(!git('status','--porcelain','--untracked-files=no').toString().trim(),'Tracked checkout changes present.');
  const head=git('rev-parse','HEAD').toString().trim();
- must(git('merge-base',CANDIDATE,head).toString().trim()===CANDIDATE&&git('diff','--name-only',CANDIDATE,head).toString().split(/\r?\n/).filter(Boolean).every(n=>['tools/admin-release/national-listing-release.cjs'].includes(n)),'Reviewed runtime changed.');
+ must(git('merge-base',CANDIDATE,head).toString().trim()===CANDIDATE&&git('diff','--name-only',CANDIDATE,head).toString().split(/\r?\n/).filter(Boolean).every(n=>['tools/admin-release/national-listing-release.cjs','tools/app-first-release/modern-checkout.cjs','tools/app-first-release/modern-checkout.test.cjs','tools/app-first-release/modern-checkout-release.cjs','tools/app-first-release/modern-checkout.browser.cjs','.github/workflows/teyza-app-first-website.yml'].includes(n)),'Reviewed runtime changed.');
  must(same(git('diff','--name-only',BASE,CANDIDATE,'--',SOURCE).toString().split(/\r?\n/).filter(Boolean).sort(),sourceChanges),'Unexpected reviewed backend source changes.');
  const prior=load('registration-ready-release-98a2e838818f/deployment.json'),published=load('registration-ready-release-98a2e838818f/publication.json'),activation=load('complimentary-listing-launch-9e48cb4dee3a/campaign-activation.json'),final=load('paid-listing-final-infrastructure-8e0a85c522d2/deployment.json'),terms=load('commercial-terms-release-3d3633e1b200/publication.json');
  must(prior.status==='REGISTRATION_READY_BACKEND_VERIFIED'&&prior.project===PROJECT&&prior.sourceCommit===BASE&&prior.after?.revision==='teyzamobile-00076-meb'&&published.status==='REGISTRATION_READY_ADMIN_VERIFIED'&&published.sourceCommit===BASE&&published.candidate===HOST&&activation.status==='COMPLIMENTARY_CAMPAIGN_ACTIVE'&&final.status==='PAID_LISTING_INFRASTRUCTURE_LIVE_DISABLED_VERIFIED'&&terms.status==='COMMERCIAL_TERMS_PUBLISHED_VERIFIED','Exact verified active-campaign release journals required.');
@@ -99,8 +99,14 @@ async function main(){
  const maybe=async(c,p,q)=>{try{return await get(c,p,q);}catch(e){if(errorInfo(e).http===404)return null;throw e;}};
  const read=(p,tx)=>maybe(fire,DB+'/'+p,tx?{transaction:tx}:undefined);
  const controls=[I.CONTROL,P.CONTROL,N.SENDER_CONTROL,'teyzaEnhancedListingControl/rollout'];
- let expectedHost=HOST;
- if(fs.existsSync(HOST_JOURNAL)){const saved=load(HOST_JOURNAL);must(saved.status==='NATIONAL_TERMS_VERIFIED'&&saved.prior===HOST&&saved.sourceCommit===CANDIDATE,'Existing Admin publication is uncertain. Inspect its journal.');expectedHost=versionName(saved.candidate);}
+ let expectedHost=HOST,nationalTermsHost=null,modernCheckout=null;
+ if(fs.existsSync(HOST_JOURNAL)){const saved=load(HOST_JOURNAL);must(saved.status==='NATIONAL_TERMS_VERIFIED'&&saved.prior===HOST&&saved.sourceCommit===CANDIDATE,'Existing Admin publication is uncertain. Inspect its journal.');expectedHost=versionName(saved.candidate);nationalTermsHost=expectedHost;}
+ const modern=require('../app-first-release/modern-checkout-release.cjs');
+ if(fs.existsSync(modern.JOURNAL)){
+  must(nationalTermsHost,'Original national terms journal required.');
+  modernCheckout=await modern.verifyLiveModern(cli,ROOT);
+  must(modernCheckout.prior===nationalTermsHost,'Modern checkout predecessor differs.');expectedHost=modernCheckout.candidate;
+ }
  async function protectedState(){
   const [docs,rel,channel]=await Promise.all([Promise.all(controls.map(p=>read(p))),get(rules,'projects/'+PROJECT+'/releases/cloud.firestore'),cli.hosting('GET','/sites/'+PROJECT+'/channels/live')]);
   must(paidControlsClosed(val(docs[0]),val(docs[3])),'Legacy commercial or paid enrollment controls changed.');
@@ -262,7 +268,7 @@ async function main(){
   return [p,{bytes,hash:sha(bytes),plain:sha(raw)}];
  }));
  async function verifyPublic(){
-  for(const p of paths){
+  for(const p of paths.filter(p=>!modernCheckout||p!=='/business-listing-pay.html')){
    const u=new URL(p,'https://teyza.co.za'),f=managed.get(p==='/admin'?'/admin.html':p);
    u.searchParams.set('sentWhatsAppVerify',CANDIDATE.slice(0,12));
    const r=await fetch(u,{cache:'no-store',redirect:'follow',signal:AbortSignal.timeout(60000)});
@@ -271,7 +277,7 @@ async function main(){
  }
  if(fs.existsSync(HOST_JOURNAL)){
   const j=load(HOST_JOURNAL);
-  must(j.status==='NATIONAL_TERMS_VERIFIED'&&j.sourceCommit===CANDIDATE&&j.candidate===expectedHost,'Admin publication journal differs.');
+  must(j.status==='NATIONAL_TERMS_VERIFIED'&&j.sourceCommit===CANDIDATE&&j.candidate===(nationalTermsHost||expectedHost),'Admin publication journal differs.');
   await verifyPublic();
  }else{
   const before=await snapshot(),old=await allFiles(cli,HOST),config=async v=>(await cli.hosting('GET','/'+v)).config||{},oldConfig=await config(HOST);
