@@ -258,3 +258,46 @@ for(const channel of ['whatsapp','email'])test('Pre-registration outreach '+chan
  const state=C.state(seller,{...pending,approvalStatus:'approved',businessListingCredit:approved.credit},approvalAt);
  assert(state.active);assert.equal(state.remainingMonths,12);assert.equal(state.automaticRenewal,false);
 });
+
+
+test('Complimentary launch gate is independent of legacy referrals, paid enrollment and pilot readiness',()=>{
+ const p={...I.OFFER,...I.MASTER_ARTWORK,enabled:true,termsPublished:true,artworkApproved:true,claimLinkPublished:true,shortLinksPublished:true,termsVersion:I.COMPLIMENTARY_TERMS,startsAt:now-1000};
+ const control={enabled:false,listingOffer:{enabled:false,paidListingAvailable:false,claimClientAccepted:false},complimentaryListing:p};
+ assert(I.directReady(control));assert(I.complimentaryTerms(control));assert.equal(I.offerTerms(control),null);
+ assert(!I.pilotReady(control,{uid,reviewedProvinceOnly:true,provinces:[province]},now));
+ for(const change of [{termsPublished:false},{artworkApproved:false},{claimLinkPublished:false},{shortLinksPublished:false},{startsAt:0},{termsVersion:'other'},{valueCents:119800},{artworkSha256:'a'.repeat(64)}]){
+  assert(!I.directReady({...control,complimentaryListing:{...p,...change}}));
+ }
+ const paused={...control,complimentaryListing:{...p,enabled:false}};
+ assert(!I.directReady(paused));assert(I.complimentaryTerms(paused,{issuing:false}));
+});
+for(const channel of ['whatsapp','email'])test('Complimentary launch '+channel+' voucher is contact-bound, sent, one-time and redeemable after issuance pause with paid controls closed',async()=>{
+ const f=fixture(),C=require('./listing-credit'),recipient=channel==='whatsapp'?'+27820000001':'owner@example.test',sender=channel==='whatsapp'?'+27820000002':'nbc@teyza.co.za';
+ const target={name:f.p.name,address:f.p.address,province,area:'Test area',category:'spaza'};
+ const p={...I.OFFER,...I.MASTER_ARTWORK,enabled:true,termsPublished:true,artworkApproved:true,claimLinkPublished:true,shortLinksPublished:true,termsVersion:I.COMPLIMENTARY_TERMS,startsAt:now-1000};
+ const control={enabled:false,listingOffer:{enabled:false,paidListingAvailable:false},complimentaryListing:p};
+ f.rows.set(I.CONTROL,control);
+ const getAuthUser=async id=>id===uid?{uid,emailVerified:true,customClaims:{teyzaNbcOnboarding:true}}:null;
+ const args={db:f.db,tx:f.tx,auth:P.adapt({uid,teyzaNbcOnboarding:true},true),scope:{uid,reviewedProvinceOnly:true,provinces:[province]},channel,recipient,sender,target,note:'Synthetic permitted contact',ownerReply:{confirmed:true,actualResponseAt:now-500,note:'Synthetic owner requested voucher'},clock:()=>now,getAuthUser};
+ const issued=await I.prepareDirect(args);assert(!issued.draft.acceptancePilot);assert.equal(issued.record.listingOffer.termsVersion,I.COMPLIMENTARY_TERMS);assert.equal(issued.record.expiresAt,now+I.TTL);
+ f.rows.set(issued.ref.path,issued.record);f.rows.set(issued.lockRef.path,{inviteId:issued.key});
+ const signupAt=now+1000,claimAt=now+2000;
+ const owner={...f.account,uid:seller,phone:'+27820000001',ownerEmail:'owner@example.test',category:'spaza',approvalStatus:'pending',createdAt:signupAt};
+ const location={...f.location,ownerUid:seller};
+ const claim={db:f.db,tx:f.tx,auth:{uid:seller,email_verified:true},data:{nbcInviteCode:issued.draft.code,nbcReferralConfirmed:true},account:owner,location,clock:()=>claimAt,getAuthUser,verifiedSetup:{}};
+ await assert.rejects(I.prepareClaim(claim),e=>e.status===422);
+ f.rows.set(issued.ref.path,{...issued.record,directChannels:{[channel]:{...issued.record.directChannels[channel],sentAt:now+500,evidenceStatus:'staff_confirmed_unverified_delivery'}}});
+ for(const change of [{verifiedSetup:null},{account:{...owner,phone:'+27820000009',ownerEmail:'other@example.test'}},{account:{...owner,approvalStatus:'approved'}},{auth:{...claim.auth,teyzaAdmin:true}},{auth:{...claim.auth,teyzaNbcOnboarding:true}},{clock:()=>issued.record.expiresAt}]){
+  await assert.rejects(I.prepareClaim({...claim,...change}),e=>e.status===422);
+ }
+ f.rows.set(I.CONTROL,{...control,complimentaryListing:{...p,enabled:false}});
+ await assert.rejects(I.prepareDirect({...args,code:issued.draft.code}),e=>e.status===503);
+ const result=await I.prepareClaim(claim),pending={...owner,nbcRegistrationInviteId:result.key,businessListingCredit:result.credit};
+ f.rows.set(result.ref.path,{...f.rows.get(result.ref.path),...result.patch});
+ assert.equal(C.state(seller,pending,claimAt).status,'pending_verification');await assert.rejects(I.prepareClaim(claim),e=>e.status===422);
+ const approvalAt=claimAt+1000,approved=await I.prepareOfferApproval({db:f.db,tx:f.tx,account:pending,location,uid:seller,at:approvalAt});
+ assert.equal(approved.credit.valueCents,118800);assert.equal(approved.credit.endsAt,C.endAt(approvalAt));
+ f.rows.set(result.ref.path,{...f.rows.get(result.ref.path),...approved.patch});
+ const state=C.state(seller,{...pending,approvalStatus:'approved',businessListingCredit:approved.credit},approvalAt);
+ assert(state.active);assert.equal(state.remainingMonths,12);assert.equal(state.automaticRenewal,false);
+});
