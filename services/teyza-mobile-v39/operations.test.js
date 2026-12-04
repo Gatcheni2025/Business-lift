@@ -1254,7 +1254,7 @@ test('Manual voucher queue auto-fills only confirmed original WhatsApp introduct
 });
 
 
-test('Google Places outreach: no seller account required; WhatsApp and Zoho create unique vouchers only after positive replies and record manual sends once',async()=>{
+for(const acceptanceMode of ['ordinary-commercial','bounded-pre-registration'])test('Google Places outreach: '+acceptanceMode+' — no seller account required; WhatsApp and Zoho create unique vouchers only after positive replies and record manual sends once',async()=>{
  const P=require('./nbc-pilot-access'),I=require('./nbc-registration-invite'),{createAcquisition}=require('./business-acquisition');
  const crypto=require('node:crypto'),{db}=setup(),uid='outreach_nbc',province='KwaZulu-Natal',sender='+27820000002',secret=Buffer.alloc(32,51).toString('base64');
  const authLookups=[];
@@ -1264,7 +1264,8 @@ test('Google Places outreach: no seller account required; WhatsApp and Zoho crea
  db.records.set(P.CONTROL,{enforce:true,operationalTeam:{enabled:true,geographyPolicy:P.TEAM_POLICY,consultantUids:[uid]}});
  db.records.set('teyzaNbcControl/manualSenders',{enabled:true,entries:[{uid,sender,active:true}]});
  // In-memory commercial-ready configuration only. No Firebase connection.
- db.records.set(I.CONTROL,{enabled:true,listingOffer:{...I.OFFER,...I.MASTER_ARTWORK,enabled:true,catalogPublished:true,termsPublished:true,artworkApproved:true,paidListingAvailable:true,claimLinkPublished:true,claimClientAccepted:true,directInvitationsEnabled:true,shortLinksPublished:true,termsVersion:'synthetic-listing-test-v1'}});
+ const commercial={enabled:true,listingOffer:{...I.OFFER,...I.MASTER_ARTWORK,enabled:true,catalogPublished:true,termsPublished:true,artworkApproved:true,paidListingAvailable:true,claimLinkPublished:true,claimClientAccepted:true,directInvitationsEnabled:true,shortLinksPublished:true,termsVersion:'synthetic-listing-test-v1'}};
+ if(acceptanceMode==='ordinary-commercial')db.records.set(I.CONTROL,commercial);
  const sellerState=()=>JSON.stringify([...db.records].filter(([k])=>/^teyzaSellerAccounts\/|^teyzaShopLocations\/|^teyzaEnhancedListingBilling\/|^teyzaEnhancedListingReferences\/|^teyzaBusinessProspects\//.test(k)));
  const before=sellerState();
  let at=now;
@@ -1273,6 +1274,16 @@ test('Google Places outreach: no seller account required; WhatsApp and Zoho crea
  const base={province,area:'Synthetic township',category:'spaza',consentNote:'Synthetic independently confirmed Google Places contact and permission for this channel',independentConfirmed:true,ownerOptIn:true};
  const wa={...base,channel:'whatsapp',recipient:'+27820000001',name:'Synthetic Places WhatsApp shop',address:'10 Synthetic Road, Durban',placeId:'SyntheticPlaceWA123'};
  const em={...base,channel:'email',recipient:'owner@example.test',name:'Synthetic Places email shop',address:'20 Synthetic Road, Durban',placeId:'SyntheticPlaceEM123'};
+ if(acceptanceMode==='bounded-pre-registration'){
+  const entries=[wa,em].map((t,i)=>({id:'outreach_'+i,consultantUid:uid,province,channel:t.channel,identity:I.identity(t.name,t.address,province),recipientHash:I.directContact(t.channel,t.recipient),ownerConsented:true,termsAccepted:true,independentConfirmed:true}));
+  const control={outreachAcceptance:{enabled:true,termsVersion:I.OUTREACH_TERMS,startsAt:now-1000,endsAt:now+3600000,entries}};
+  db.records.set(I.CONTROL,control);
+  assert.equal(I.directReady(control),false);assert.equal(I.offerTerms(control),null);
+  assert(I.pilotReady(control,{uid,reviewedProvinceOnly:true,provinces:[province]},at));
+  await rejects(call({...wa,recipient:'+27820000005',operation:'prepare_introduction'}),503);
+  await rejects(call({...em,name:'Other business',operation:'prepare_introduction'}),503);
+ }
+
  const metric=k=>[...db.records.values()].filter(x=>x.metric===k).length;
  const refs=[];
  for(const target of [wa,em]){
@@ -1296,6 +1307,7 @@ test('Google Places outreach: no seller account required; WhatsApp and Zoho crea
   assert.equal(d.recipient,target.recipient);assert.equal(d.sender,prep.sender);
   const key=crypto.createHash('sha256').update(d.code).digest('hex'),inv=()=>db.records.get(I.ROOT+'/'+key);
   assert.equal(inv().listingOffer.valueCents,118800);assert.equal(inv().listingOffer.months,12);assert.equal(inv().consultantUid,uid);
+  if(acceptanceMode==='bounded-pre-registration'){assert.equal(inv().listingOffer.termsVersion,I.OUTREACH_TERMS);assert.equal(inv().pilotOwnerUid,null);assert(d.acceptancePilot);}
   assert.equal(inv().directChannels[channel].sentAt,undefined);
   refs.push(d.code);
   const repeat=(await call({...issue,ownerRequested:true,...(isWa?{}:{code:d.code})})).draft;
@@ -1318,4 +1330,5 @@ test('Google Places outreach: no seller account required; WhatsApp and Zoho crea
  assert.equal(sellerState(),before);
  assert(authLookups.length>0&&authLookups.every(id=>id===uid),'Only consultant auth is consulted; no recipient Firebase account needed');
  assert(![...db.records.keys()].some(k=>/outbox/i.test(k)));
+ if(acceptanceMode==='bounded-pre-registration')assert.equal(I.directReady(db.records.get(I.CONTROL)),false);
 });
