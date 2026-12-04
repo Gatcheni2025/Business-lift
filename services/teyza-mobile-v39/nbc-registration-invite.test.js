@@ -212,3 +212,49 @@ test('First introduction is independently persisted, confirmed once, and precede
  await assert.rejects(I.confirmIntroduction({...emailArgs,data:emailData}),e=>e.status===422);
  const emSent=await I.confirmIntroduction({...emailArgs,data:{...emailData,sentReference:'zoho-sent-qa'}});assert(emSent.newSend);assert.equal(emSent.record.sentReference,'zoho-sent-qa');
 });
+
+
+test('Pre-registration outreach acceptance binds only exact consented recipients and businesses and preserves closed public gates',()=>{
+ const entry={id:'outreach_wa',consultantUid:uid,province,identity:I.identity('Synthetic Google shop','12 Test Road',province),recipientHash:I.directContact('whatsapp','+27820000001'),channel:'whatsapp',ownerConsented:true,termsAccepted:true,independentConfirmed:true};
+ const p={enabled:true,termsVersion:I.OUTREACH_TERMS,startsAt:now-1000,endsAt:now+3600000,entries:[entry]};
+ const c={outreachAcceptance:p};
+ const scope={uid,reviewedProvinceOnly:true,provinces:[province]};
+ assert.equal(I.directReady(c),false);assert.equal(I.offerTerms(c),null);assert(I.pilotReady(c,scope,now));assert.equal(I.outreachPilots(c,now)[0].ownerUid,null);
+ for(const altered of [{...entry,ownerUid:seller},{...entry,ownerConsented:false},{...entry,independentConfirmed:false},{...entry,termsAccepted:false}]){
+  assert.deepEqual(I.outreachPilots({outreachAcceptance:{...p,entries:[altered]}},now),[]);
+ }
+ assert.deepEqual(I.outreachPilots({...c,enabled:true},now),[]);
+ assert.deepEqual(I.outreachPilots({...c,listingOffer:{paidListingAvailable:true}},now),[]);
+ assert.deepEqual(I.outreachPilots({...c,acceptancePilot:{identity:entry.identity}},now),[]);
+ assert.deepEqual(I.outreachPilots({outreachAcceptance:{...p,entries:[entry,{...entry,id:'outreach_duplicate',identity:'a'.repeat(64)}]}},now),[]);
+ assert.deepEqual(I.outreachPilots(c,p.endsAt),[]);
+ assert(!I.pilotReady(c,{...scope,uid:'other'},now));assert(!I.pilotReady(c,{...scope,provinces:['Gauteng']},now));
+});
+for(const channel of ['whatsapp','email'])test('Pre-registration outreach '+channel+' voucher claims only after actual send confirmation and verified new owner setup',async()=>{
+ const f=fixture(),C=require('./listing-credit'),recipient=channel==='whatsapp'?'+27820000001':'owner@example.test',sender=channel==='whatsapp'?'+27820000002':'nbc@teyza.co.za',target={name:f.p.name,address:f.p.address,province,area:'Test area',category:'spaza'};
+ const entry={id:'outreach_claim_'+channel,consultantUid:uid,province,identity:I.identity(target.name,target.address,province),recipientHash:I.directContact(channel,recipient),channel,ownerConsented:true,termsAccepted:true,independentConfirmed:true};
+ const control={outreachAcceptance:{enabled:true,termsVersion:I.OUTREACH_TERMS,startsAt:now-1000,endsAt:now+3600000,entries:[entry]}};
+ f.rows.set(I.CONTROL,control);
+ const getAuthUser=async id=>id===uid?{uid,emailVerified:true,customClaims:{teyzaNbcOnboarding:true}}:null;
+ const args={db:f.db,tx:f.tx,auth:P.adapt({uid,teyzaNbcOnboarding:true},true),scope:{uid,reviewedProvinceOnly:true,provinces:[province]},channel,recipient,sender,target,note:'Synthetic permitted contact',ownerReply:{confirmed:true,actualResponseAt:now-500,note:'Synthetic owner requested voucher'},clock:()=>now,getAuthUser};
+ const issued=await I.prepareDirect(args);assert.equal(issued.record.pilotOwnerUid,null);assert.equal(issued.record.listingOffer.termsVersion,I.OUTREACH_TERMS);assert(issued.draft.acceptancePilot);
+ f.rows.set(issued.ref.path,issued.record);f.rows.set(issued.lockRef.path,{inviteId:issued.key});
+ const signupAt=now+1000,claimAt=now+2000;
+ const owner={...f.account,uid:seller,phone:'+27820000001',ownerEmail:'owner@example.test',category:'spaza',approvalStatus:'pending',createdAt:signupAt};
+ const location={...f.location,ownerUid:seller};
+ const claim={db:f.db,tx:f.tx,auth:{uid:seller,email_verified:true},data:{nbcInviteCode:issued.draft.code,nbcReferralConfirmed:true},account:owner,location,clock:()=>claimAt,getAuthUser,verifiedSetup:{}};
+ await assert.rejects(I.prepareClaim(claim),e=>e.status===422);
+ f.rows.set(issued.ref.path,{...issued.record,directChannels:{[channel]:{...issued.record.directChannels[channel],sentAt:now+500,evidenceStatus:'staff_confirmed_unverified_delivery'}}});
+ for(const change of [{verifiedSetup:null},{account:{...owner,phone:'+27820000009',ownerEmail:'other@example.test'}},{account:{...owner,approvalStatus:'approved'}},{auth:{...claim.auth,teyzaAdmin:true}},{auth:{...claim.auth,teyzaNbcOnboarding:true}},{clock:()=>control.outreachAcceptance.endsAt}]){
+  await assert.rejects(I.prepareClaim({...claim,...change}),e=>e.status===422);
+ }
+ const result=await I.prepareClaim(claim),pending={...owner,nbcRegistrationInviteId:result.key,businessListingCredit:result.credit};
+ f.rows.set(result.ref.path,{...f.rows.get(result.ref.path),...result.patch});
+ assert.equal(C.state(seller,pending,claimAt).status,'pending_verification');await assert.rejects(I.prepareClaim(claim),e=>e.status===422);
+ f.rows.set(I.CONTROL,{outreachAcceptance:{...control.outreachAcceptance,enabled:false}});
+ const approvalAt=claimAt+1000,approved=await I.prepareOfferApproval({db:f.db,tx:f.tx,account:pending,location,uid:seller,at:approvalAt});
+ assert.equal(approved.credit.valueCents,118800);assert.equal(approved.credit.endsAt,C.endAt(approvalAt));
+ f.rows.set(result.ref.path,{...f.rows.get(result.ref.path),...approved.patch});
+ const state=C.state(seller,{...pending,approvalStatus:'approved',businessListingCredit:approved.credit},approvalAt);
+ assert(state.active);assert.equal(state.remainingMonths,12);assert.equal(state.automaticRenewal,false);
+});
