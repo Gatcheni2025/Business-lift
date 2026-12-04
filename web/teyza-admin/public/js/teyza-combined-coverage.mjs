@@ -806,7 +806,7 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
     for(const p of entries){unique.set(p.placeId,p);added++;}
     directoryPages.set(kind,paging);
    }
-   places=[...unique.values()];pageSize+=added;render();
+   places=[...unique.values()];pageSize+=Math.min(added,pageLength);render();
    if(failed)paintRemotePaging(added+' additional listings loaded; '+failed+' category page(s) failed. Retry the next page or run a new search.');
   }finally{if(stamp===resultEpoch&&activation===epoch&&pagePlan===plan){pageBusy=false;nextBatch.disabled=false;}}
  }
