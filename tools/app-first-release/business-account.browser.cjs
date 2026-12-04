@@ -16,10 +16,11 @@ const auth={currentUser:null};let listener;
 export function getAuth(){return auth;}export const browserSessionPersistence={};
 export async function setPersistence(){}
 export function onAuthStateChanged(a,fn){listener=fn;queueMicrotask(()=>fn(a.currentUser));return()=>{};}
-export class GoogleAuthProvider{} export class OAuthProvider{} export class FacebookAuthProvider{}
-function user(){const uid=globalThis.__fixtureNextUser||'fixture-owner';return {uid,email:uid+'@example.test',emailVerified:true,providerData:[{providerId:'google.com'}],phone:false,async reload(){},async getIdToken(){return this.uid+(this.phone?':phone':':email');}};}
-export async function signInWithPopup(a){a.currentUser=user();listener(a.currentUser);return {user:a.currentUser};}
-export async function signInWithEmailAndPassword(a){return signInWithPopup(a);}
+export class GoogleAuthProvider{} export class OAuthProvider{addScope(){}}
+export async function verifyBeforeUpdateEmail(){}
+function user(){const uid=globalThis.__fixtureNextUser||'fixture-owner';return {uid,email:uid+'@example.test',emailVerified:true,providerData:[{providerId:'google.com'}],phone:false,async reload(){},async getIdTokenResult(){return {signInProvider:this.provider,claims:{teyzaWhatsAppLogin:this.provider==='custom'}};},async getIdToken(){return this.uid+(this.phone?':phone':':email');}};}
+export async function signInWithPopup(a,p){a.currentUser=user();a.currentUser.provider=p==='custom'?'custom':p instanceof OAuthProvider?'apple.com':'google.com';listener(a.currentUser);return {user:a.currentUser};}
+export async function signInWithCustomToken(a,token){if(token!=='fixture-wa')throw Error('Unexpected token');return signInWithPopup(a,'custom');}
 export async function signOut(a){a.currentUser=null;listener(null);}
 export class RecaptchaVerifier{constructor(a,id){this.host=document.getElementById(id);this.host.textContent='Fixture captcha';}clear(){this.host.textContent='';}}
 export class PhoneAuthProvider{async verifyPhoneNumber(){return 'fixture-otp-id';}static credential(id,code){if(id!=='fixture-otp-id'||code!=='123456')throw Error('Fixture OTP mismatch');return {id,code};}}
@@ -74,6 +75,13 @@ async function makePage(browser,origin,width,f){
   const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Allow-Methods':'POST, GET, OPTIONS'};
   if(url.startsWith('https://www.gstatic.com/firebasejs/')&&url.endsWith('/firebase-app.js'))return route.fulfill({status:200,headers,contentType:'application/javascript',body:appSource});
   if(url.startsWith('https://www.gstatic.com/firebasejs/')&&url.endsWith('/firebase-auth.js'))return route.fulfill({status:200,headers,contentType:'application/javascript',body:authSource});
+  if(url.endsWith('.cloudfunctions.net/teyzaWhatsAppLogin')){
+   if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
+   const {action,phone,code,challenge}=req.postDataJSON();
+   assert.equal(phone,'+27712345678');
+   const success=action==='start'||(challenge==='fixture-challenge'&&code==='298412');
+   return route.fulfill({status:success?200:400,headers,contentType:'application/json',body:JSON.stringify(action==='start'?{challenge:'fixture-challenge'}:success?{token:'fixture-wa'}:{error:'The WhatsApp code is incorrect or expired.'})});
+  }
   if(url==='https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaMobile'){
    if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
    try{const token=(req.headers().authorization||'').replace(/^Bearer /,''),owner=token.split(':')[0],{action,data}=req.postDataJSON();const result=actionResult(f,owner,action,data,token);return route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify({ok:true,...result})});}
@@ -97,7 +105,13 @@ async function main(){
    const f=fixture(true),{page,ctx,errors}=await makePage(browser,origin,width,f);
    try{
     await page.goto(origin+'/business-register.html');await page.locator('#google').waitFor();await checkLayout(page,'Login '+width);await page.screenshot({path:path.join(output,'business-account-login-'+width+'.png'),fullPage:true,animations:'disabled'});
-    await page.locator('#google').click();await page.waitForFunction(()=>document.getElementById('overviewName').textContent==='Example General Dealer'&&document.getElementById('overviewSelling').textContent==='Paid selling membership');await waitReady(page);
+    assert.equal(await page.locator('#login button#facebook,#login input[type=password]').count(),0);
+    if(width===320){
+     await page.locator('#whatsapp').click();await page.locator('#waPhone').fill('0712345678');await page.locator('#waSend').click();
+     await page.locator('#waCode').fill('000000');await page.locator('#waContinue').click();await page.getByText('The WhatsApp code is incorrect or expired.').waitFor();
+     assert(await page.locator('#workspace').isHidden());await page.locator('#waCode').fill('298412');await page.locator('#waContinue').click();
+    }else{await page.locator(width===390?'#apple':'#google').click();}
+    await page.waitForFunction(()=>document.getElementById('overviewName').textContent==='Example General Dealer'&&document.getElementById('overviewSelling').textContent==='Paid selling membership');await waitReady(page);
     await checkLayout(page,'Overview '+width);await page.screenshot({path:path.join(output,'business-account-overview-'+width+'.png'),fullPage:true,animations:'disabled'});
     await nav(page,'registration');assert(await page.locator('#photoStep').isHidden());assert(await page.locator('#selfieStep').isHidden());assert(await page.locator('#submitStep').isHidden());
     await nav(page,'plans');assert(await page.locator('#listingUpgrade').isHidden());assert(await page.locator('#sellingManage').isVisible());assert(await page.locator('#listingCancel').isVisible());await checkLayout(page,'Plans '+width);await page.screenshot({path:path.join(output,'business-account-plans-'+width+'.png'),fullPage:true,animations:'disabled'});
@@ -111,7 +125,7 @@ async function main(){
   }
   const f=fixture(false),{page,ctx,errors}=await makePage(browser,origin,390,f);
   try{
-   await page.goto(origin+'/business-register.html#'+voucher);await page.locator('#google').click();await page.locator('#newRegistration').waitFor();await waitReady(page);
+   await page.goto(origin+'/claim.html#'+voucher);await page.locator('#registerClaim').click();await page.locator('#google').click();await page.locator('#newRegistration').waitFor();await waitReady(page);
    assert(!page.url().includes(voucher));await page.locator('#shopName').fill('New Fixture Market');await page.locator('#registerForm input[name=phone]').fill('0712345678');
    await page.locator('#newAddress input').fill('12 Example Road KwaMashu');await page.locator('#newAddress .search-row button').click();await page.locator('#newAddress .suggestions button').click();await waitReady(page);
    await page.locator('#registerForm input[name=listedOnGoogle][value=no]').check();await page.locator('#registerForm input[name=consent]').check();await page.locator('#registerForm input[name=locationConsent]').check();
@@ -125,10 +139,22 @@ async function main(){
    await page.locator('#sendOtp').click();await page.locator('#otpForm').waitFor();await waitReady(page);await page.locator('#otp').fill('123456');await page.locator('#otpForm button').click();await page.locator('#phoneStep').waitFor({state:'hidden'});await waitReady(page);
    await page.locator('#documentNumber').fill('fixture-id-number');await page.locator('#identityPhoto').setInputFiles({name:'fixture-id.png',mimeType:'image/png',buffer:image});await page.locator('#identityForm input[type=checkbox]').check();await page.locator('#identityForm button').click();await page.locator('#submitStep').waitFor();await waitReady(page);
    assert.equal(await page.locator('#voucher').inputValue(),voucher);await page.locator('#voucherConsent').check();await checkLayout(page,'Review 390');await page.screenshot({path:path.join(output,'business-account-review-390.png'),fullPage:true,animations:'disabled'});
-   await page.locator('#complete').click();await page.waitForFunction(()=>document.getElementById('reviewStatus').textContent.includes('Submitted for Admin review'));assert(f.submitted);assert.equal(f.voucher,voucher);
+   await page.locator('#complete').click();await page.waitForURL(origin+'/business-app.html');await page.locator('#openApp').waitFor();assert.equal(await page.locator('#openApp').getAttribute('href'),'teyza://open');await checkLayout(page,'App handoff');assert(f.submitted);assert.equal(f.voucher,voucher);
    assert(!f.requests.some(x=>/billing_checkout|enhanced_listing_checkout|order_|chat_|catalogue_/.test(x.action)));assert.deepEqual(errors,[]);
   }finally{await ctx.close();}
-  console.log('Business portal passed desktop/mobile layout, account isolation, complete synthetic registration, Google claim, camera/OTP, voucher, cancellation and invoice checks. Zero live requests.');
+  for(const [device,agent,store] of [
+   ['Android','Mozilla/5.0 (Linux; Android 15) Chrome Mobile','https://play.google.com/store/apps/details?id=com.asiyedriver.asiye'],
+   ['iPhone','Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile Safari','https://apps.apple.com/za/app/id6827037733']]){
+   const context=await browser.newContext({userAgent:agent,viewport:{width:390,height:844}});
+   try{
+    const page=await context.newPage();
+    await page.route('https://**/*',route=>route.fulfill({body:'Fixture store'}));
+    await page.goto(origin+'/business-app.html');
+    await page.waitForURL(store,{timeout:8000});
+    assert.equal(page.url(),store,device+' official store fallback');
+   }finally{await context.close();}
+  }
+  console.log('Business portal passed desktop/mobile layout, account isolation, Google/Apple/WhatsApp sign-in, complete synthetic registration, Android/iPhone app-store fallback, Google claim, camera/OTP, voucher, cancellation and invoice checks. Zero live requests.');
  }finally{await browser.close();server.close();}
 }
 main().catch(e=>{server.close();console.error(e.stack||e.message);process.exitCode=1;});

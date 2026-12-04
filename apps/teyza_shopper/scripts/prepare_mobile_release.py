@@ -147,6 +147,32 @@ def android(signing):
                 manifest.remove(existing)
         ET.SubElement(manifest, "uses-permission", {key + "name": name, tools + "node": "remove"})
     manifest.find("application").set(key + "label", "Teyza")
+    # Android 8+ displays heads-up alerts according to the channel's importance.
+    app = manifest.find("application")
+    app_class = ANDROID_TEMPLATE_ID + ".TeyzaApplication"
+    if app.get(key + "name") not in (None, "${applicationName}", app_class):
+        raise SystemExit("Unexpected Android application class.")
+    app.set(key + "name", app_class)
+    kotlin = ROOT / "android/app/src/main/kotlin" / ANDROID_TEMPLATE_ID.replace(".", "/") / "TeyzaApplication.kt"
+    kotlin.parent.mkdir(parents=True, exist_ok=True)
+    kotlin.write_text("package " + ANDROID_TEMPLATE_ID + """
+
+import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.os.Build
+
+class TeyzaApplication : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel("teyza_messages", "Chat messages", NotificationManager.IMPORTANCE_HIGH)
+            channel.enableVibration(true)
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+    }
+}
+""")
     # Google Maps Android SDK uses its own package/SHA-restricted mobile key.
     # A website HTTP-referrer key or Firebase Auth key must never be reused.
     maps_key = os.environ.get("TEYZA_GOOGLE_MAPS_ANDROID_KEY", "").strip()

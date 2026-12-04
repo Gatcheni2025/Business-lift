@@ -5,3 +5,17 @@
 @media(max-width:350px){.metrics{grid-template-columns:1fr}.hero-decor{display:none}.workspace-head{flex-wrap:wrap}.top-actions a{font-size:.72rem}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 @media print{body{background:white}body *{visibility:hidden}#printContent,#printContent *{visibility:visible}#printContent{position:absolute;inset:0 auto auto 0;width:100%;padding:24px;color:black;background:white}.global-status{display:none!important}}
+
+.apple-provider,.whatsapp-provider{margin-top:10px;min-height:52px}
+.apple-provider{background:#161c1a;color:white;border-color:#161c1a}
+.whatsapp-provider{background:#e7f6ed;color:#085d43;border-color:#acd6bc}
+#waPanel{margin-top:16px;padding:16px;border-radius:14px;background:var(--bg)}
+#waPanel form,#contactForm{display:grid;gap:12px}
+#waVerify,#contactChecked,#enableWhatsApp{margin-top:14px}
+.handoff{max-width:600px;margin:clamp(24px,9vh,100px) auto;padding:20px}
+.handoff h1{margin:12px 0}.handoff .row{margin:20px 0}
+@media(max-width:650px){
+ .login-grid{align-content:start}
+ .welcome-art,.feature-strip{display:none}
+ .welcome>p{margin-bottom:0}
+}

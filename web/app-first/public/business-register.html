@@ -4,7 +4,7 @@
 <meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#f4f8f6"><title>Business account | Teyza</title>
 <meta name="description" content="Register and verify your business, manage account plans and view billing documents securely.">
-<link rel="icon" href="/assets/app/icon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/business-account.css?v=20261204-1">
+<link rel="icon" href="/assets/app/icon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/business-account.css?v=20261204-2">
 </head>
 <body>
 <a href="#main" class="skip">Skip to main content</a>
@@ -13,15 +13,16 @@
 <section id="login" class="login-grid">
  <div class="welcome">
   <span class="eyebrow">YOUR BUSINESS, YOUR COMMUNITY</span><h1>Make your business<br><em>easier to discover.</em></h1>
-  <p>Register and verify your business, view your account and manage your subscriptions in one secure place.</p>
+  <p>Register your business here, then open Teyza on your phone to chat with shoppers and manage your shop.</p>
   <div class="welcome-art" aria-hidden="true"><svg viewBox="0 0 340 200" fill="none" xmlns="http://www.w3.org/2000/svg"><ellipse cx="170" cy="170" rx="130" ry="21" fill="#d6e8df"/><rect x="71" y="72" width="199" height="89" rx="14" fill="#fff" stroke="#abcdbb" stroke-width="2"/><rect x="91" y="94" width="72" height="48" rx="6" fill="#cbe9d9"/><path d="M127 95v47M91 118h72" stroke="#fff" stroke-width="3"/><rect x="186" y="91" width="51" height="70" rx="8" fill="#0d654c"/><circle cx="228" cy="127" r="3" fill="#fff"/><path d="M65 73l19-39h172l19 39H65z" fill="#0e7254"/><path d="M65 73h210v10q-21 26-42 0-21 26-42 0-21 26-42 0-21 26-42 0-21 26-42 0V73z" fill="#ff8c49"/><rect x="116" y="10" width="109" height="37" rx="10" fill="#fff"/><path d="M137 27h19m-9-9v18" stroke="#117a55" stroke-width="4" stroke-linecap="round"/><path d="M169 22h39m-39 10h26" stroke="#a5c4b3" stroke-width="4" stroke-linecap="round"/><circle cx="283" cy="53" r="28" fill="#e8fff0" stroke="#b4d6c1"/><path d="M272 53l8 8 15-16" stroke="#0b7251" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="53" cy="142" r="15" fill="#f6caa4"/></svg></div>
   <div class="feature-strip"><div><strong>Free</strong><span>Business registration</span></div><div><strong>Secure</strong><span>Owner verification</span></div><div><strong>In control</strong><span>Your account &amp; billing</span></div></div>
  </div>
- <div class="card auth-card"><span class="eyebrow">BUSINESS ACCOUNT</span><h2>Welcome to Teyza</h2><p class="muted">Continue with the same account you use in the Teyza app. New business owners can register after sign-in.</p>
+ <div class="card auth-card"><span class="eyebrow">BUSINESS ACCOUNT</span><h2>Welcome to Teyza</h2><p class="muted">Choose how to sign in. If you already use Teyza, choose the method linked to your business.</p>
   <button id="google" type="button" class="google" disabled><svg width="23" height="23" viewBox="0 0 48 48" aria-hidden="true"><path fill="#4285f4" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11a9.4 9.4 0 0 1-4.1 6.2l6.6 5.1c3.9-3.6 6.1-8.8 6.1-15z"/><path fill="#34a853" d="M24 44c5.5 0 10.1-1.8 13.5-4.9l-6.6-5.1a12 12 0 0 1-18-6.3l-6.8 5.3A20 20 0 0 0 24 44z"/><path fill="#fbbc05" d="M12.9 27.7a12 12 0 0 1 0-7.4l-6.8-5.3a20 20 0 0 0 0 18z"/><path fill="#ea4335" d="M24 11.9c3 0 5.7 1 7.8 3l5.9-5.9A20 20 0 0 0 6.1 15l6.8 5.3A12 12 0 0 1 24 11.9z"/></svg>Continue with Google</button>
-  <details id="existingProviders"><summary>Already use another sign-in method?</summary><p class="muted">Use your original provider to avoid a duplicate account.</p><div class="row"><button id="apple" type="button" class="secondary" disabled>Apple</button><button id="facebook" type="button" class="secondary" disabled>Facebook</button></div>
-   <form id="emailForm"><label>Email<input id="email" type="email" autocomplete="username" required></label><label>Password<input id="password" type="password" autocomplete="current-password" required></label><button type="submit" id="emailSignIn" class="secondary" disabled>Sign in to existing account</button></form>
-  </details>
+  <button id="apple" type="button" class="google apple-provider" disabled>Continue with Apple</button>
+  <button id="whatsapp" type="button" class="google whatsapp-provider" aria-expanded="false" aria-controls="waPanel" disabled>Continue with WhatsApp</button>
+  <div id="waPanel" hidden><form id="waStart"><label>WhatsApp number<input id="waPhone" type="tel" autocomplete="tel" placeholder="+27" maxlength="24" required></label><button class="secondary" id="waSend">Send WhatsApp code</button></form>
+   <form id="waVerify" hidden><label>Code from WhatsApp<input id="waCode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label><button class="primary" id="waContinue">Verify and sign in</button></form></div>
   <div class="notice" id="invited" hidden>Invitation received. Your reference will be checked during registration.</div>
   <p class="small-note">By continuing you can review our <a href="/privacy.html">privacy policy</a> and <a href="/terms.html">terms of service</a>. Registration does not authorise a subscription charge.</p>
  </div>
@@ -32,12 +33,13 @@
  <div class="side-help"><strong>Need assistance?</strong><p>Contact Teyza Support in the app or visit the help centre.</p><a href="/support.html">Get help</a></div></aside>
  <div class="main-content">
   <div class="workspace-head"><div><span class="eyebrow">BUSINESS ACCOUNT CENTRE</span><h1 id="pageTitle">Overview</h1><p id="signedEmail" class="muted"></p></div><button id="refresh" type="button" class="secondary small">Refresh account</button></div>
+  <div class="card" id="contactVerification" hidden><h2>Verify your contact email</h2><p>We use this address for business verification and account documents. Open the link we send, then return here.</p><form id="contactForm"><label>Contact email<input type="email" id="contactEmail" autocomplete="email" required></label><button class="secondary">Send verification link</button></form><button type="button" id="contactChecked" class="primary">I verified my email</button></div>
   <div id="accountError" class="notice danger" role="alert" hidden></div>
   <section id="overview" class="view">
    <div class="hero card"><div><span class="eyebrow">WELCOME TO TEYZA</span><h2 id="overviewName">Your business</h2><p id="overviewMessage">Checking your registration…</p><button type="button" id="primaryAction" data-view="registration" class="primary" disabled>Continue registration</button></div><div class="hero-decor" aria-hidden="true"><span>✓</span></div></div>
    <div class="metrics"><article class="card"><span>Registration</span><strong id="overviewStatus">Checking…</strong><small id="overviewProgress">Verified on the server</small></article><article class="card"><span>Selling membership</span><strong id="overviewSelling">Checking…</strong><small>Separate from listing</small></article><article class="card"><span>Enhanced listing</span><strong id="overviewListing">Checking…</strong><small>Basic directory listing is free</small></article></div>
-   <div class="card"><h2>Your business details</h2><dl class="facts" id="overviewDetails"></dl></div>
-   <div class="app-banner"><div><strong>Run your business in the Teyza app</strong><p>Products, orders, sales, customer chat, delivery and shopper payment settings stay in the app.</p></div><a class="secondary" href="/download.html">Open download options</a></div>
+   <div class="card"><h2>Your business details</h2><dl class="facts" id="overviewDetails"></dl><button class="secondary" type="button" id="enableWhatsApp" hidden>Enable WhatsApp sign-in for my verified number</button></div>
+   <div class="app-banner"><div><strong>Run your business in the Teyza app</strong><p>Products, orders, sales, customer chat, delivery and shopper payment settings stay in the app.</p></div><a class="secondary" href="/business-app.html">Open or download Teyza</a></div>
   </section>
   <section id="registration" class="view" hidden>
    <div class="card" id="newRegistration" hidden><span class="eyebrow">STEP 1 · BUSINESS DETAILS</span><h2>Register your business</h2><p class="muted">Choose your account type and confirm your actual Google Maps business address. Once you save these details, verification progress is saved to your account.</p>
@@ -71,5 +73,5 @@
 <div id="status" class="global-status" role="status" aria-live="polite">Preparing secure sign-in…</div>
 </main>
 <footer><span>TEYZA SA (PTY) LTD · South Africa</span><span><a href="/privacy.html">Privacy</a> · <a href="/terms.html">Terms</a> · <a href="/support.html">Support</a></span></footer>
-<script type="module" src="/js/business-account.mjs?v=20261204-1"></script>
+<script type="module" src="/js/business-account.mjs?v=20261204-2"></script>
 </body></html>

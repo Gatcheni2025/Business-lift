@@ -1,17 +1,9 @@
 # Teyza Business Account Centre — 4 December 2026
 
 ## Scope
-Independent route /business-register.html. This is the owner registration,
-verification, account classification, plans and billing-document portal. The
-existing Android/iOS seller and shopper journeys stay unchanged until a later
-explicitly reviewed mobile release. No customer products, customer chat, sales,
-orders, delivery or shopper payment setup belongs on this page. Support chat
-already exists in the app and is linked to Admin; the portal has a help-centre link.
+Sellers register at /business-register.html with Google, Apple or a code sent by WhatsApp. Existing Google and Apple owners can enable WhatsApp for their verified number from Overview after a recent sign-in. The portal and mobile app share the Firebase UID. New phone-first owners verify their contact email before registration. Facebook and password users can link a supported provider to their original account using the app.
 
-Same Firebase project and authenticated UID; Google primary with existing-account
-Apple/Facebook/email access retained so historical owners are not stranded.
-Restricted NBC/staff accounts must use their existing authorised workspace; the
-portal cannot create a duplicate seller if lookup is unavailable or inconsistent.
+The website holds registration, verification, plans and billing documents. A confirmed submission opens /business-app.html. On phones it tries teyza://open, then offers the official app store. Desktop shows both stores. The handoff carries no identifiers or credentials. The app holds orders, products, chat, sales, deliveries and shopper payment setup.
 
 Registration uses existing signed Google address and claim receipts, consent,
 private evidence service, current browser camera capture (manual review, not
@@ -48,13 +40,8 @@ Google claim, OTP/camera, voucher, cancellation and document display, and export
 screenshots under premium-site-previews. This is not evidence of real authentication,
 camera permissions, SMS delivery, provider cancellation or store approval.
 
-After successful candidate checks, publish ONLY the four new portal files with
-business-account-release.cjs --publish-portal. The script checks original locality
-release journals and live backend/worker revisions, preserves all 179 files and
-the original Hosting config, and reads back published bytes. No old route or app
-navigation changes. Then check real Google sign-in with an existing consenting
-business, real mobile browser camera and OTP with an eligible owner, Google claim
-and no-claim path, pending/approved/needs-correction states, voucher acceptance,
-and invoice display. Do not initiate paid transactions just for UI acceptance.
-Do not redirect /register.html or /claim.html until these checks are accepted.
-Do not mark the paid enrollment or store-policy review flags based on this release.
+The original four-file publisher is pinned to the earlier Google-first preview. This revision needs a coordinated backend, app and Hosting release. The Functions are teyzaWhatsAppLogin, teyzaSupportChatNotification, teyzaSellerMessageNotification and teyzaSellerPushNotification. WhatsApp uses the existing Meta phone number ID and access-token secret with TEYZA_WHATSAPP_LOGIN_TEMPLATE and TEYZA_WHATSAPP_LOGIN_LANGUAGE (default en). The template must be approved for authentication with a copy-code button. Set Firestore TTL on expiresAt for teyzaWhatsAppLoginChallenges and teyzaWhatsAppLoginLimits to clean up expired records. Expiry and attempt limits are enforced by the service itself.
+
+Stage business-register.html, business-app.html, assets/business-account.css, js/business-account-core.mjs, js/business-account.mjs and js/business-app.mjs together on the existing Hosting site. Use the direct portal address for live-domain acceptance. Release the register.html, for-shop-owners.html, claim.html and js/listing-claim.mjs entry points after acceptance. Keep the original Firebase Hosting configuration and other hosted files when applying the overlay.
+
+Use a consenting owner on Android and iPhone to verify real sign-in, the installation fallback, opening an installed app, camera access, and returning to the same business UID. Send a shopper message and a support reply to that owner. Check the in-app popup while Teyza is open, notification taps while backgrounded and after a cold start, and replies in the correct conversation. Phone alerts depend on notification permission and device settings.

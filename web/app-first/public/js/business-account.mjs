@@ -1,8 +1,8 @@
 // Teyza business account portal. No direct database writes, local document
 // cache, purchaser-controlled entitlement, or product/order/chat operations.
 import {initializeApp,getApps} from 'https://www.gstatic.com/firebasejs/12.17.1/firebase-app.js';
-import {getAuth,setPersistence,browserSessionPersistence,onAuthStateChanged,signInWithPopup,signInWithEmailAndPassword,signOut,GoogleAuthProvider,OAuthProvider,FacebookAuthProvider,RecaptchaVerifier,PhoneAuthProvider,linkWithCredential,updatePhoneNumber} from 'https://www.gstatic.com/firebasejs/12.17.1/firebase-auth.js';
-import {categories,accountNames,money,dateLabel,human,normalizePhone,claimReference,accountDirectory,registrationPayload,registrationView,planView,invoiceRecords,managementUrl} from './business-account-core.mjs?v=20261204-1';
+import {getAuth,setPersistence,browserSessionPersistence,onAuthStateChanged,signInWithPopup,signInWithCustomToken,signOut,GoogleAuthProvider,OAuthProvider,verifyBeforeUpdateEmail,RecaptchaVerifier,PhoneAuthProvider,linkWithCredential,updatePhoneNumber} from 'https://www.gstatic.com/firebasejs/12.17.1/firebase-auth.js';
+import {categories,accountNames,money,dateLabel,human,normalizePhone,claimReference,accountDirectory,registrationPayload,registrationView,planView,invoiceRecords,managementUrl} from './business-account-core.mjs?v=20261204-2';
 const config={apiKey:'AIzaSyC0dFsNcfwuYUbdCN6K2xrG3Ycx6tPvl_U',authDomain:'business-lift-3c19c.firebaseapp.com',projectId:'business-lift-3c19c',appId:'1:983479810697:web:bd021d86bbe6d787db2458'};
 const SERVICE='https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaMobile';
 const actions=new Set(['account_directory_read','seller_address_suggest','seller_address_select','seller_address_match','seller_claim_suggest','seller_claim_select','seller_register','seller_onboarding','shop_front_submit','verification_selfie','seller_identity_submit','seller_location_save','seller_onboarding_complete','seller_billing_overview','seller_billing_statement','enhanced_listing_status','enhanced_listing_cancel','billing_manage']);
@@ -64,7 +64,7 @@ function setBusy(on){
   else if(e.dataset.portalBusy==='1'){delete e.dataset.portalBusy;e.disabled=false;}
  }
  $('logout').disabled=on;
- for(const id of ['google','apple','facebook','emailSignIn'])$(id).disabled=on||!initialized;
+ for(const id of ['google','apple','whatsapp','waSend','waContinue','waPhone','waCode'])$(id).disabled=on||!initialized;
  for(const id of ['sellingUpgrade','listingUpgrade']){const e=$(id);if(on)e.setAttribute('aria-disabled','true');else e.removeAttribute('aria-disabled');}
 }
 async function work(fn){
@@ -97,6 +97,8 @@ function availableStep(id,progress){
 }
 function render(){
  const a=state.account,p=registrationView(a,state.onboarding),plans=planView(ownerUid,a,state.billing,state.listing),s=plans.selling,l=plans.listing;
+ show('contactVerification',Boolean(auth.currentUser && !auth.currentUser.emailVerified));
+ show('enableWhatsApp',Boolean(a && auth.currentUser?.phoneNumber && auth.currentUser.providerData.some(p=>['google.com','apple.com'].includes(p.providerId))));
  text('navShop',a?.shopName||'Business account');text('navType',a?accountNames[a.category]:state.canRegister?'New business':'Account verification');
  text('overviewName',a?.shopName||'Your business');
  text('overviewStatus',a?(p?human(p.status):human(a.approvalStatus)):state.canRegister?'Not registered':'Unavailable');
@@ -140,6 +142,7 @@ function render(){
 async function refreshAccount(c=stamp()){
  ensure(c);
  state={error:'',account:null,canRegister:false};documents=null;show('documentDetail',false);$('printContent').replaceChildren();$('documentList').replaceChildren();text('documentStatus','');
+ if(!auth.currentUser.emailVerified){render();notice('Verify your contact email to continue.');return;}
  try{
   const directory=accountDirectory(await api('account_directory_read',{},c),c.uid);ensure(c);
   state={...directory,error:''};render();
@@ -271,7 +274,7 @@ $('locationForm').onsubmit=e=>{e.preventDefault();void work(async c=>{requireSte
 $('completeForm').onsubmit=e=>{e.preventDefault();void work(async c=>{if(registrationView(state.account,state.onboarding)?.canSubmit!==true)throw Error('Complete all current verification steps first.');const code=claimReference($('voucher').value);if(code&&!$('voucherConsent').checked)throw Error('Confirm that this is your original business invitation.');
  const result=await api('seller_onboarding_complete',code?{nbcInviteCode:code,nbcReferralConfirmed:true}:{},c);
  if(result.registrationProgress?.submitted!==true&&result.alreadySubmitted!==true)throw Error('Registration submission is not yet verified. Refresh your account.');
- initialVoucher='';$('completeForm').reset();await refreshAccount(c);notice('Registration submitted for Teyza Admin review. No subscription payment was started.');});};
+ ensure(c);initialVoucher='';$('completeForm').reset();location.assign('/business-app.html');});};
 $('sellingManage').onclick=()=>{if(busy||!confirm('Open Paystack subscription management to change or cancel your selling renewal? Cancellation is confirmed by Paystack.'))return;void work(async c=>{
  if(planView(c.uid,state.account,state.billing,state.listing).selling?.manage!==true)throw Error('No manageable selling subscription is verified.');
  const result=await api('billing_manage',{},c),url=managementUrl(result.manageUrl);ensure(c);location.assign(url);
@@ -327,18 +330,68 @@ async function loginWith(provider){
  catch(e){notice(failMessage(e));setBusy(false);}
 }
 $('google').onclick=()=>void loginWith(new GoogleAuthProvider());
-$('apple').onclick=()=>void loginWith(new OAuthProvider('apple.com'));
-$('facebook').onclick=()=>void loginWith(new FacebookAuthProvider());
-$('emailForm').onsubmit=async e=>{e.preventDefault();if(busy)return;const email=$('email').value.trim(),password=$('password').value;setBusy(true);try{await signInWithEmailAndPassword(auth,email,password);}catch(err){notice(failMessage(err));setBusy(false);}finally{$('password').value='';}};
+$('apple').onclick=()=>{const apple=new OAuthProvider('apple.com');apple.addScope('email');void loginWith(apple);};
+let waChallenge=null;
+function clearWa(){
+ waChallenge=null;$('waStart').reset();$('waVerify').reset();show('waVerify',false);show('waPanel',false);
+ $('whatsapp').setAttribute('aria-expanded','false');
+}
+async function whatsAppRequest(body,token){
+ const r=await fetch('https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaWhatsAppLogin',{
+  method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},
+  credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(25000),body:JSON.stringify(body)});
+ const result=await r.json().catch(()=>({}));
+ if(!r.ok)throw Error(result.error||'WhatsApp is unavailable. Try again later.');
+ return result;
+}
+$('whatsapp').onclick=()=>{
+ const opening=$('waPanel').hidden;clearWa();show('waPanel',opening);
+ $('whatsapp').setAttribute('aria-expanded',String(opening));if(opening)$('waPhone').focus();
+};
+$('waPhone').oninput=()=>{waChallenge=null;show('waVerify',false);$('waCode').value='';};
+$('waStart').onsubmit=async e=>{
+ e.preventDefault();if(busy)return;setBusy(true);waChallenge=null;show('waVerify',false);
+ try{const phone=normalizePhone($('waPhone').value);
+  const {challenge}=await whatsAppRequest({action:'start',phone});
+  if(!challenge)throw Error('WhatsApp could not send a code.');
+  waChallenge={phone,challenge};$('waCode').value='';show('waVerify',true);notice('Enter the six-digit code sent to your WhatsApp.');
+ }catch(err){notice(failMessage(err));}finally{setBusy(false);if(waChallenge)$('waCode').focus();}
+};
+$('waVerify').onsubmit=async e=>{
+ e.preventDefault();if(!waChallenge||busy)return;setBusy(true);
+ try{const {token}=await whatsAppRequest({action:'verify',...waChallenge,code:$('waCode').value.trim()});
+  await signInWithCustomToken(auth,token);
+ }catch(err){notice(failMessage(err));setBusy(false);}
+};
+$('enableWhatsApp').onclick=()=>void work(async c=>{
+ const token=await auth.currentUser.getIdToken(true);ensure(c);
+ await whatsAppRequest({action:'enable'},token);ensure(c);notice('Your verified number is enabled for WhatsApp sign-in.');
+});
+$('contactForm').onsubmit=e=>{e.preventDefault();void work(async c=>{
+ await verifyBeforeUpdateEmail(auth.currentUser,$('contactEmail').value.trim());ensure(c);notice('Check your inbox for the verification link.');
+});};
+$('contactChecked').onclick=()=>void work(async c=>{
+ await auth.currentUser.reload();ensure(c);await refreshAccount(c);if(state.canRegister)setView('registration');
+});
 $('logout').onclick=async()=>{if(!busy)try{clearSelfie();resetOtp();await signOut(auth);}catch(e){notice(failMessage(e));}};
 window.addEventListener('pagehide',()=>{clearSelfie();resetOtp();});
 window.addEventListener('pageshow',e=>{if(e.persisted){resetPrivate();render();if(ownerUid&&!busy)void work(async c=>{await auth.currentUser.reload();ensure(c);await refreshAccount(c);});}});
 
 try{
  await setPersistence(auth,browserSessionPersistence);initialized=true;
- onAuthStateChanged(auth,user=>{
+ onAuthStateChanged(auth,async user=>{
+  if(user){
+   try{
+    const proof=await user.getIdTokenResult();
+    if(auth.currentUser!==user)return;
+    if(!['google.com','apple.com'].includes(proof.signInProvider)&&
+       !(proof.signInProvider==='custom'&&proof.claims.teyzaWhatsAppLogin===true)){
+      await signOut(auth);notice('Choose Google, Apple or WhatsApp to open your business account.');return;
+    }
+   }catch{if(auth.currentUser===user){await signOut(auth);notice('Sign in again to open your business account.');}return;}
+  }
   const previous=ownerUid;if(previous&&previous!==user?.uid)initialVoucher='';
-  generation++;ownerUid=user?.uid||null;setBusy(false);resetPrivate();render();text('signedEmail',user?.email||'');
+  clearWa();$('contactForm').reset();generation++;ownerUid=user?.uid||null;setBusy(false);resetPrivate();render();text('signedEmail',user?.email||'');
   show('login',!user);show('workspace',Boolean(user));show('logout',Boolean(user));show('invited',Boolean(initialVoucher));
   if(!user){notice('');return;}
   $('voucher').value=initialVoucher;setView('overview');

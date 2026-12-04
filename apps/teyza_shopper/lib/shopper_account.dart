@@ -341,6 +341,12 @@ class ShopperAccountPanelState extends State<ShopperAccountPanel> {
     }
   }
 
+  Future<void> whatsAppLogin() async {
+    final signedIn = await Navigator.push<bool>(context, MaterialPageRoute(
+        builder: (_) => _WhatsAppSignIn(session: widget.session)));
+    if (signedIn == true && mounted) completedSignIn();
+  }
+
   Future<void> googleLogin() async {
     setState(() {
       working = true;
@@ -1095,6 +1101,11 @@ class ShopperAccountPanelState extends State<ShopperAccountPanel> {
                                             label: const Text(
                                                 'Continue with Apple'))),
                                   ],
+                                  const SizedBox(height: 12),
+                                  OutlinedButton.icon(
+                                    onPressed: working ? null : whatsAppLogin,
+                                    icon: const Icon(Icons.chat_outlined),
+                                    label: const Text('Continue with WhatsApp')),
                                   if (widget
                                       .session.facebookSignInAvailable) ...[
                                     const SizedBox(height: 12),
@@ -1228,4 +1239,48 @@ class ShopperAccountPanelState extends State<ShopperAccountPanel> {
                       style: TextStyle(color: Color(0xFF657B72), fontSize: 12))
                 ]));
       });
+}
+
+class _WhatsAppSignIn extends StatefulWidget {
+  final ShopperSession session;
+  const _WhatsAppSignIn({required this.session});
+  @override State<_WhatsAppSignIn> createState() => _WhatsAppSignInState();
+}
+
+class _WhatsAppSignInState extends State<_WhatsAppSignIn> {
+  final phone = TextEditingController(), code = TextEditingController();
+  String? challenge, error;
+  bool busy = false;
+
+  @override void dispose() { phone.dispose(); code.dispose(); super.dispose(); }
+
+  Future<void> submit() async {
+    if (busy) return;
+    setState(() { busy=true; error=null; });
+    try {
+      if (challenge == null) {
+        final id = await widget.session.requestWhatsAppCode(phone.text.trim());
+        if (mounted) setState(() => challenge=id);
+      } else {
+        await widget.session.signInWithWhatsApp(phone.text.trim(), challenge!, code.text.trim());
+        if (mounted) Navigator.pop(context,true);
+      }
+    } catch (e) {
+      if (mounted) setState(() => error=e is StateError ? e.message.toString() : 'Connection interrupted. Try again.');
+    } finally { if (mounted) setState(() => busy=false); }
+  }
+
+  @override Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Sign in with WhatsApp')),
+    body: SafeArea(child: ListView(padding:const EdgeInsets.all(24), children:[
+      TextField(controller:phone,enabled:!busy && challenge==null,keyboardType:TextInputType.phone,
+        autofillHints:const [AutofillHints.telephoneNumber],decoration:const InputDecoration(labelText:'WhatsApp number',hintText:'+27')),
+      if(challenge!=null) TextField(controller:code,enabled:!busy,keyboardType:TextInputType.number,
+        maxLength:6,autofillHints:const [AutofillHints.oneTimeCode],decoration:const InputDecoration(labelText:'Code from WhatsApp')),
+      if(error!=null) Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+      const SizedBox(height:16),
+      FilledButton(onPressed:busy?null:submit, child:Text(busy?'Please wait…':challenge==null?'Send WhatsApp code':'Verify and sign in')),
+      if(challenge!=null) TextButton(onPressed:busy?null:()=>setState((){challenge=null;error=null;code.clear();}),
+        child:const Text('Change number or request a new code'))
+    ])));
 }

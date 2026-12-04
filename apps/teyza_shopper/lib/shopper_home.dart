@@ -19,6 +19,7 @@ import 'registration_options.dart';
 import 'shopper_discovery.dart';
 import 'firebase_public_directory.dart';
 import 'shopper_chat.dart';
+import 'seller_support_chat.dart';
 import 'shopper_splash.dart';
 import 'shopper_design.dart';
 import 'premium_navigation.dart';
@@ -487,6 +488,11 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
   SellerShop? _sellerAccount;
   SellerPush? sellerPush;
   StreamSubscription<void>? shopperMessageAlerts;
+  final _shownChatAlerts = <String>{};
+  String? _alertOwner;
+  DateTime _watchFrom = DateTime.now();
+  bool _checkingChat = false;
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? _chatPopup;
   List<OnlineShop> online = [];
   // Independent home preview: not limited to the currently selected shop tab.
   List<OnlineShop> otherBusinesses = [];
@@ -535,6 +541,15 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
     Future<void>? restoring;
     if (widget.enableBackgroundServices) {
       sellerPush = SellerPush(session)
+        ..onForegroundUpdate = (title, target) {
+          if (!mounted) return;
+          final uid = session.userId;
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(title),
+            action: SnackBarAction(label: 'View', onPressed: () {
+              if (uid != null && uid == session.userId) sellerPush?.onOpen?.call(target);
+            })));
+        }
+        ..onChat = handleChatAlert
         ..onOpen = (target) {
           if (!mounted) return;
           if (session.sellerWorkspace) {
@@ -555,7 +570,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
         if (mounted) unawaited(refreshUnread());
       });
       chatWatch =
-          Timer.periodic(const Duration(seconds: 25), (_) => refreshUnread());
+          Timer.periodic(const Duration(seconds: 25), (_) { refreshUnread(); pollChatAlerts(); });
       refreshUnread();
       restoring = session.restore();
       startCatalogueWatch();
@@ -573,6 +588,13 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
       return;
     }
     final uid = session.userId, seller = session.sellerWorkspace;
+    if (_alertOwner != uid) {
+      _alertOwner = uid;
+      _watchFrom = DateTime.now();
+      _shownChatAlerts.clear();
+      _chatPopup?.close();
+      _chatPopup = null;
+    }
     final previousUid = _observedUid;
     final previousAnonymous = _observedAnonymous;
     _observedAnonymous = session.anonymousShopper;
@@ -990,6 +1012,50 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
     catalogueWatch = Timer.periodic(const Duration(seconds: 30), (_) {
       if (!loading && !session.sellerWorkspace) load(silent: true);
     });
+  }
+
+  Future<void> pollChatAlerts() async {
+    final uid = session.userId;
+    if (_checkingChat || uid == null || session.anonymousShopper ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+    _checkingChat = true;
+    try {
+      final result = await TeyzaMobileApi(session).call('notification_list');
+      if (!mounted || uid != session.userId || result['preferences']?['messages'] == false) return;
+      for (final row in mobileRows(result['notifications']).reversed) {
+        final at = row['createdAt'];
+        if (row['read'] == true || at is! num || at < _watchFrom.millisecondsSinceEpoch) continue;
+        final alert = ChatAlert.from(row, uid);
+        if (alert != null) handleChatAlert(alert, opened: false);
+      }
+      // The inbox returns its latest 60 rows. Keep enough IDs to cover the full page.
+      while (_shownChatAlerts.length > 120) { _shownChatAlerts.remove(_shownChatAlerts.first); }
+    } catch (_) {
+      // The next foreground refresh retries when connectivity returns.
+    } finally {
+      _checkingChat = false;
+    }
+  }
+
+  void handleChatAlert(ChatAlert alert, {required bool opened}) {
+    if (!mounted || alert.ownerUid != session.userId) return;
+    void read() {
+      if (!mounted || alert.ownerUid != session.userId) return;
+      unawaited(TeyzaMobileApi(session).call('notification_read', {'ids':[alert.id]})
+          .then<void>((_) {}, onError: (Object _) {}));
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => alert.support
+          ? SellerSupportChatPage(session: session, api: widget.sellerMobileApi)
+          : ShopperChatPage(session: session, initialThreadId: alert.thread,
+              initialTitle: 'Teyza chat', asOwner: alert.asOwner)));
+    }
+    if (opened) { read(); return; }
+    if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
+        !_shownChatAlerts.add(alert.id)) return;
+    _chatPopup?.close();
+    _chatPopup = ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(alert.support ? 'Teyza Support replied' :
+            alert.asOwner ? 'New message from a shopper' : 'New message from a shop'),
+        action: SnackBarAction(label: 'Open chat', onPressed: read)));
   }
 
   Future<void> refreshUnread() async {
@@ -2486,6 +2552,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
         builder: (_) => SellerNotificationsPage(
             session: session,
             asShopper: true,
+            onChatOpen: (alert) => handleChatAlert(alert, opened: true),
             onOpen: (target) {
               if (target == 'chat')
                 openInbox();

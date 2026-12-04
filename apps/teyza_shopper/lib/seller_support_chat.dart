@@ -23,12 +23,18 @@ class _SellerSupportChatPageState extends State<SellerSupportChatPage>{
   Timer? refreshTimer;
   TeyzaMobileApi get api=>widget.api??TeyzaMobileApi(widget.session);
   @override void initState(){
-    super.initState();ownerUid=widget.session.userId;refresh();
+    super.initState();ownerUid=widget.session.userId;widget.session.addListener(accountChanged);refresh();
     refreshTimer=Timer.periodic(const Duration(seconds:25),(_){if(mounted)refresh();});
   }
-  @override void dispose(){refreshTimer?.cancel();input.dispose();super.dispose();}
+  void accountChanged(){
+    if(mounted&&ownerUid!=widget.session.userId){
+      refreshTimer?.cancel();input.clear();
+      setState((){messages=[];ticketId=null;error='Your account changed. Open support again.';});
+    }
+  }
+  @override void dispose(){widget.session.removeListener(accountChanged);refreshTimer?.cancel();input.dispose();super.dispose();}
   Future<void> refresh()async{
-    if(loading||ownerUid==null)return;
+    if(loading||ownerUid==null||widget.session.userId!=ownerUid)return;
     setState(()=>loading=true);
     try{
       final opened=await api.call('seller_support_open');
