@@ -458,14 +458,23 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
      const current=await nbc.scope(auth,tx),at=clock(),secret=getVoucherKey();
      if(!current?.reviewedProvinceOnly||current.uid!==uid)D.fail(403,'An approved operational NBC is required.');
      if(data.operation==='voucher_queue'){
-      let q=db.collection(Queue.collection(uid)).orderBy('recordedAt','desc').limit(31);
+      let page;
+      if(data.introductionId!==undefined){
+       if(data.after!==undefined||!Queue.ID.test(data.introductionId||''))D.fail(422,'Select one saved introduction to refresh.');
+       const row=await tx.get(doc(Queue.path(uid,data.introductionId)));
+       if(!row.exists||!current.provinces.includes(row.data()?.province))D.fail(403,'Choose one of your own recorded introductions.');
+       page={docs:[row]};
+      }else{
+       let q=db.collection(Queue.collection(uid)).orderBy('recordedAt','desc').limit(31);
       if(data.after!==undefined){
        if(!Queue.ID.test(data.after||''))D.fail(422,'Invalid queue cursor.');
        const cursor=await tx.get(doc(Queue.path(uid,data.after)));
        if(!cursor.exists)D.fail(409,'Reload your contacted businesses.');
        q=q.startAfter(cursor);
       }
-      const page=await tx.get(q),rows=page.docs.slice(0,30);
+       page=await tx.get(q);
+      }
+      const rows=page.docs.slice(0,30);
       const businesses=[],control=await read(Invite.CONTROL,tx),ready=Invite.directReady(control)||Invite.pilotReady(control,current,at);
       for(const row of rows){
        if(!current.provinces.includes(row.data()?.province))continue;
