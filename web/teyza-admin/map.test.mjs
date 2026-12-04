@@ -229,3 +229,16 @@ test('Invitation controls distinguish prepared, manually sent, and onboarded sta
  assert.deepEqual(s({state:'onboarded',businessName:'Example shop',registrationStatus:'registered_pending'},'whatsapp'),{label:'Registered — awaiting review',disabled:true,tone:'sent'});
  assert.equal(s({state:'review'},'whatsapp').disabled,true);
 });
+
+
+test('Google Places hides only recorded WhatsApp sends, not preparations or email-only contacts',async()=>{
+ const {hideContactedWhatsApp:hide}=await import('./public/js/teyza-combined-coverage.mjs');
+ assert.equal(hide({state:'prepared',whatsappSent:false}),false);
+ assert.equal(hide({state:'onboarded',whatsappSent:true}),true);
+ assert.equal(hide({state:'not_contacted',whatsappSent:true}),true);
+ assert.equal(hide({state:'prepared',whatsappSent:true}),true);
+ assert.equal(hide({emailSent:true}),false);
+ assert.equal(hide({state:'unavailable'}),false);
+ assert.equal(hide(null),false);
+ assert.equal(hide({whatsappSent:'true'}),false);
+});
