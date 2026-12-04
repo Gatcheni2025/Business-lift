@@ -29,6 +29,8 @@ jobs:
         run: |
           node --experimental-vm-modules --test tools/app-first-release/modern-checkout.test.cjs
           node tools/app-first-release/modern-checkout-release.cjs --check
+      - name: Verify independent business account portal contracts
+        run: node --test tools/app-first-release/business-account.test.cjs
       - name: Regression checks for independently hosted Ads Paystack website
         run: node --test tools/app-first-release/ads-web-billing.test.cjs
       - name: Verify operator-approved scoped payment portal publisher
@@ -144,6 +146,8 @@ jobs:
         run: node tools/app-first-release/premium-website.browser.cjs
       - name: Verify responsive checkout layout previews
         run: node tools/app-first-release/modern-checkout.browser.cjs
+      - name: Verify business registration and account portal with isolated browser fixtures
+        run: node tools/app-first-release/business-account.browser.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

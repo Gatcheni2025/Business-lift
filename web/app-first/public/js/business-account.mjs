@@ -217,16 +217,22 @@ rf.onsubmit=e=>{
    if(result.matched===true&&result.claim){setClaim(result.claim);throw Error('A matching Google Maps business was found. Confirm its ownership questions before saving.');}
   }
   const payload=registrationPayload(v,selected,claim);
-  await api('seller_register',payload,c);
+  const registered=await api('seller_register',payload,c);
+  if(registered.registered!==true)throw Error('Registration has not been confirmed. Refresh your account before retrying.');
   selected=null;clearClaim();newAddress.reset();claimPicker.reset();rf.reset();updateTypes();updateLegal();claimMode();
   await refreshAccount(c);setView('registration');notice('Business details saved. Complete the remaining verification steps.');
  });
 };
 async function imageFromFile(file){
  if(!file||!['image/jpeg','image/png'].includes(file.type)||file.size>16000000)throw Error('Choose a JPEG or PNG image smaller than 16 MB.');
- const bitmap=await createImageBitmap(file);
- try{const scale=Math.min(1,1600/Math.max(bitmap.width,bitmap.height)),canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);return canvasImage(canvas);}
- finally{bitmap.close();}
+ let bitmap,url=null;
+ try{
+  if(typeof createImageBitmap==='function')bitmap=await createImageBitmap(file);
+  else{url=URL.createObjectURL(file);bitmap=await new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>reject(Error('This photo cannot be read.'));img.src=url;});}
+  const w=bitmap.naturalWidth||bitmap.width,h=bitmap.naturalHeight||bitmap.height;
+  if(!w||!h)throw Error('This image cannot be read.');
+  const scale=Math.min(1,1600/Math.max(w,h)),canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);return canvasImage(canvas);
+ }finally{bitmap?.close?.();if(url)URL.revokeObjectURL(url);}
 }
 function canvasImage(canvas){
  const image=canvas.toDataURL('image/jpeg',.82).split(',')[1];
@@ -234,7 +240,7 @@ function canvasImage(canvas){
  return image;
 }
 function requireStep(id){if(!availableStep(id,registrationView(state.account,state.onboarding)))throw Error('This verification step is not currently required. Refresh your account.');}
-$('photoForm').onsubmit=e=>{e.preventDefault();void work(async c=>{requireStep('photo');const data=await imageFromFile($('shopPhoto').files[0]);ensure(c);await api('shop_front_submit',{imageBase64:data,consent:true},c);$('photoForm').reset();await refreshAccount(c);notice('Business photograph saved.');});};
+$('photoForm').onsubmit=e=>{e.preventDefault();void work(async c=>{requireStep('photo');const data=await imageFromFile($('shopPhoto').files[0]);ensure(c);if((await api('shop_front_submit',{imageBase64:data,consent:true},c)).saved!==true)throw Error('Photograph save not verified. Refresh before retrying.');$('photoForm').reset();await refreshAccount(c);notice('Business photograph saved.');});};
 $('openCamera').onclick=()=>void work(async c=>{
  requireStep('selfie');clearSelfie();if(!navigator.mediaDevices?.getUserMedia)throw Error('A secure browser camera is required. Open Teyza in a supported browser with camera access.');
  const media=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:1280},height:{ideal:960}},audio:false});
@@ -243,10 +249,10 @@ $('openCamera').onclick=()=>void work(async c=>{
 });
 $('capture').onclick=()=>{if(busy||!stream)return;const video=$('camera'),canvas=$('selfieCanvas');if(!video.videoWidth||!video.videoHeight){notice('Camera is still starting.');return;}try{const scale=Math.min(1,1600/Math.max(video.videoWidth,video.videoHeight));canvas.width=Math.round(video.videoWidth*scale);canvas.height=Math.round(video.videoHeight*scale);canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);selfieData=canvasImage(canvas);show('selfieCanvas',true);stopCamera();$('saveSelfie').disabled=false;notice('Selfie captured. Confirm consent and save.');}catch(e){notice(failMessage(e));}};
 $('stopCamera').onclick=clearSelfie;
-$('selfieForm').onsubmit=e=>{e.preventDefault();void work(async c=>{requireStep('selfie');if(!selfieData)throw Error('Capture your selfie first.');await api('verification_selfie',{imageBase64:selfieData,consent:true},c);clearSelfie();$('selfieForm').reset();await refreshAccount(c);notice('Selfie saved privately for Admin review.');});};
+$('selfieForm').onsubmit=e=>{e.preventDefault();void work(async c=>{requireStep('selfie');if(!selfieData)throw Error('Capture your selfie first.');if((await api('verification_selfie',{imageBase64:selfieData,consent:true},c)).status!=='pending_review')throw Error('Selfie submission not verified. Refresh before retrying.');clearSelfie();$('selfieForm').reset();await refreshAccount(c);notice('Selfie saved privately for Admin review.');});};
 $('identityForm').onsubmit=e=>{e.preventDefault();void work(async c=>{requireStep('identity');const a=state.account,legalType=state.onboarding.legalType,data=await imageFromFile($('identityPhoto').files[0]);ensure(c);
  const identity=legalType==='company'?{legalType,kind:'company',companyName:a.companyName,registrationNumber:a.registrationNumber}:{legalType,kind:$('documentKind').value,documentNumber:$('documentNumber').value.trim()};
- await api('seller_identity_submit',{...identity,imageBase64:data,consent:true},c);$('identityForm').reset();await refreshAccount(c);notice('Identity document saved privately.');});};
+ if((await api('seller_identity_submit',{...identity,imageBase64:data,consent:true},c)).saved!==true)throw Error('Document save not verified. Refresh before retrying.');$('identityForm').reset();await refreshAccount(c);notice('Identity document saved privately.');});};
 $('sendOtp').onclick=()=>void work(async c=>{
  requireStep('phone');resetOtp();const number=normalizePhone(state.account.phone);
  captcha=new RecaptchaVerifier(auth,'captcha',{size:'normal'});
@@ -261,7 +267,7 @@ $('otpForm').onsubmit=e=>{e.preventDefault();void work(async c=>{
  ensure(c);await auth.currentUser.getIdToken(true);resetOtp();await refreshAccount(c);
  notice(state.onboarding?.phoneVerified===true?'Mobile number verified.':'Phone verification status is not yet confirmed. Refresh your account.');
  });};
-$('locationForm').onsubmit=e=>{e.preventDefault();void work(async c=>{requireStep('location');if(!locationSelected?.addressSelection)throw Error('Select the full business street address first.');const unit=$('locationForm').elements.unit.value.trim();await api('seller_location_save',{addressSelection:locationSelected.addressSelection,unit,consent:true},c);locationSelected=null;existingAddress.reset();$('locationForm').reset();await refreshAccount(c);notice('Business address saved.');});};
+$('locationForm').onsubmit=e=>{e.preventDefault();void work(async c=>{requireStep('location');if(!locationSelected?.addressSelection)throw Error('Select the full business street address first.');const unit=$('locationForm').elements.unit.value.trim();if((await api('seller_location_save',{addressSelection:locationSelected.addressSelection,unit,consent:true},c)).saved!==true)throw Error('Location save not verified. Refresh before retrying.');locationSelected=null;existingAddress.reset();$('locationForm').reset();await refreshAccount(c);notice('Business address saved.');});};
 $('completeForm').onsubmit=e=>{e.preventDefault();void work(async c=>{if(registrationView(state.account,state.onboarding)?.canSubmit!==true)throw Error('Complete all current verification steps first.');const code=claimReference($('voucher').value);if(code&&!$('voucherConsent').checked)throw Error('Confirm that this is your original business invitation.');
  const result=await api('seller_onboarding_complete',code?{nbcInviteCode:code,nbcReferralConfirmed:true}:{},c);
  if(result.registrationProgress?.submitted!==true&&result.alreadySubmitted!==true)throw Error('Registration submission is not yet verified. Refresh your account.');
@@ -326,11 +332,13 @@ $('facebook').onclick=()=>void loginWith(new FacebookAuthProvider());
 $('emailForm').onsubmit=async e=>{e.preventDefault();if(busy)return;const email=$('email').value.trim(),password=$('password').value;setBusy(true);try{await signInWithEmailAndPassword(auth,email,password);}catch(err){notice(failMessage(err));setBusy(false);}finally{$('password').value='';}};
 $('logout').onclick=async()=>{if(!busy)try{clearSelfie();resetOtp();await signOut(auth);}catch(e){notice(failMessage(e));}};
 window.addEventListener('pagehide',()=>{clearSelfie();resetOtp();});
+window.addEventListener('pageshow',e=>{if(e.persisted){resetPrivate();render();if(ownerUid&&!busy)void work(async c=>{await auth.currentUser.reload();ensure(c);await refreshAccount(c);});}});
+
 try{
  await setPersistence(auth,browserSessionPersistence);initialized=true;
  onAuthStateChanged(auth,user=>{
   const previous=ownerUid;if(previous&&previous!==user?.uid)initialVoucher='';
-  generation++;ownerUid=user?.uid||null;setBusy(false);resetPrivate();text('signedEmail',user?.email||'');
+  generation++;ownerUid=user?.uid||null;setBusy(false);resetPrivate();render();text('signedEmail',user?.email||'');
   show('login',!user);show('workspace',Boolean(user));show('logout',Boolean(user));show('invited',Boolean(initialVoucher));
   if(!user){notice('');return;}
   $('voucher').value=initialVoucher;setView('overview');

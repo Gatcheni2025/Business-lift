@@ -50,6 +50,17 @@ for p in PUBLIC.glob('*.html'):
   for u in page.links:
    if u.startswith('/'):assert (PUBLIC/u.lstrip('/')).exists() or u in ['/privacy.html','/terms.html'],(p.name,u)
   continue
+ if p.name=='business-register.html':
+  # Independent business account candidate; do not replace app registration,
+  # marketing redirects or either original approved payment source.
+  assert page.meta.get('robots')=='noindex,nofollow' and page.meta.get('referrer')=='no-referrer',p.name
+  assert page.headings==2 and 'id="workspace" class="workspace" hidden' in text,p.name
+  assert all('id="'+x+'"' in text for x in ['registerForm','identityForm','otpForm','completeForm','listingCancel','sellingManage','documentList']),p.name
+  assert all(x not in text for x in ['checkout.paystack.com','<iframe','analytics']),p.name
+  for u in page.links:
+   route=urlsplit(u)
+   if u.startswith('/') and route.path!='/':assert (PUBLIC/route.path.lstrip('/')).exists() or route.path in ['/pay','/privacy.html','/terms.html','/data-deletion.html'],(p.name,u)
+  continue
  if p.name=='claim.html':
   assert page.meta.get('robots')=='noindex,nofollow' and page.meta.get('referrer')=='no-referrer',p.name
   assert page.headings==1 and '<form' not in text and 'type="module"' in text,p.name
@@ -120,7 +131,7 @@ for p in PUBLIC.rglob('*'):
   relative=p.relative_to(PUBLIC)
   # Dedicated /pay is deployed from the scoped Hosting overlay only.
   # All existing root-mirrored marketing pages remain parity checked.
-  if relative in [Path('pay.html'),Path('claim.html'),Path('business-listing.html'),Path('business-listing-pay.html'),Path('js/enhanced-listing-web.mjs'),Path('a.html'),Path('i.html'),Path('js/listing-claim.mjs')] or relative.parts[0]=='pay':continue
+  if relative in [Path('pay.html'),Path('claim.html'),Path('business-listing.html'),Path('business-listing-pay.html'),Path('js/enhanced-listing-web.mjs'),Path('a.html'),Path('i.html'),Path('js/listing-claim.mjs'),Path('business-register.html'),Path('assets/business-account.css'),Path('js/business-account.mjs'),Path('js/business-account-core.mjs')] or relative.parts[0]=='pay':continue
   if relative==Path('work.html'):
    # The public app-first Work overlay is deliberately map-enabled while the
    # root Work entry is independently managed. Do not force-copy either page:
