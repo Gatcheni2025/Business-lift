@@ -1,0 +1,42 @@
+# Teyza Open Directory — phase 1, isolated preview
+
+**Not a live release.** The existing Google billing suspension must be resolved before the existing Firebase authentication, Firestore and Cloud Run services can operate. This branch replaces the *discovery* provider, not the entire Firebase backend. No production service or billing setting has been changed.
+
+## Architecture
+
+- Overture Maps Places, pinned to release 2026-11-18.0 and schema v2 (taxonomy/basic_category).
+- Anonymous S3 read through DuckDB in a local build step. Store only the South African country-tagged extract in SQLite with a spatial RTree.
+- The existing teyzaPlaces search, contact and photo URLs remain compatible. Search and contact read the local database; the photo endpoint returns 410 instead of requesting a Google photo. No Google API key, request, public Overpass or Nominatim fallback is used by the new provider.
+- Prefix independent IDs with ovt_ and never use them as Google Place IDs or auto-approve merchant ownership.
+- Preserve original Overture source records. Before redistribution, review https://docs.overturemaps.org/attribution/ and include all applicable licenses and upstream notices (including Foursquare NOTICE when applicable). Do not import cached Google Places content.
+- Public contacts are unverified; existence of a phone/email is not marketing permission, WhatsApp verification or seller approval. Never issue vouchers on that basis.
+
+## Local pilot on Windows (PowerShell)
+
+From the repository root with Node 22.13+ and Python:
+
+```powershell
+py -m pip install "duckdb>=1.4,<2"
+py services/teyza-places-v34/build_open_directory.py --bbox "30.65,-30.15,31.25,-29.55" --output "directory-pilot/durban.sqlite"
+node --test services/teyza-places-v34/open-directory.test.js
+node services/teyza-places-v34/preview-open-directory.cjs "directory-pilot/durban.sqlite"
+```
+
+The importer prints real row counts, category/province coverage, and numbers with contact details. This pilot uses a deliberate bounding box around Durban; it cannot establish national coverage. In a second PowerShell window:
+
+```powershell
+Invoke-RestMethod "http://127.0.0.1:8787/health"
+Invoke-RestMethod "http://127.0.0.1:8787/shopper-discover.php?lat=-29.7416&lon=30.9902&radius=5000&category=spaza&scope=admin-local-v1"
+```
+
+After the pilot, choose a fresh output path and explicitly pass --national to obtain a national extract. Review file size and nine-province coverage before deciding how to package/host. A national SQLite file might exceed the practical Cloud Functions source archive limit; shard or use an independent host if necessary. No production deployment is authorized by this build command.
+
+## Remaining integration and release gates
+
+1. Review national data quality and contact completeness, including KwaMashu, Soweto, Mdantsane, Khayelitsha, Botshabelo, Seshego, KaNyamazane, Ikageng and Galeshewe. Do not infer a business is absent because open data has no record.
+2. Make Admin and app attribution source-aware, route contact popups to independent IDs, and verify existing Google claim and invitation deduplication. Never rewrite old claims or create false matches.
+3. Replace paid Google Places address autocomplete, geocoding and seller claim paths separately. Existing mobile versions may still use Google maps or address selection. Do not disable the API for both projects until those flows have a tested replacement or an explicit safe degraded mode.
+4. Restore existing Cloud Billing to healthy status, preserve authentication/payments/worker settings, and run local and CI tests. Only then deploy the tested provider with its licensed snapshot to the existing function (or a reviewed separate host); verify Admin + installed app and CORS. No automatic paid fallback.
+5. Disable or restrict legacy Places usage after acceptance, measure API usage and set explicit quotas. Never delete Google credentials or historical registration data as part of this migration.
+
+The local preview and test fixtures contain no production business registrations, no sends, and no payment operations.

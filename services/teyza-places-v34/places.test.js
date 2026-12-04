@@ -183,3 +183,6 @@ test('Admin pagination keeps its exact rectangle and reports partial and empty r
  assert.equal(calls.length,8);assert.equal(r.entries.length,0);assert.equal(r.diagnostics.providerRows,0);assert.equal(r.diagnostics.queriesFailed,1);assert(r.warning);
  for(const b of calls.filter(b=>b.pageToken)){const {pageToken,...rest}=b;assert.deepEqual(rest,calls.find(c=>c.textQuery===b.textQuery&&!c.pageToken));}
 });
+
+// The existing Admin CI runs this entrypoint. Include isolated open-directory regression tests.
+require('./open-directory.test');
