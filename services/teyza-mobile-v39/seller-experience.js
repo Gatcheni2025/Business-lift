@@ -74,10 +74,11 @@ function createSellerExperience({db,clock=Date.now,rate,getAuthUser=async()=>nul
     const accountRef=doc('teyzaSellerAccounts/'+uid),shopRef=doc('teyzaPublicShops/'+uid);
     const [a,s]=await Promise.all([tx.get(accountRef),tx.get(shopRef)]);
     const account=a.exists?a.data():null,shop=s.exists?s.data():null,now=clock();
-    if(!Credit.state(uid,account,now)?.active)D.fail(403,'An active enhanced listing entitlement is required.');
+    const credit=Credit.state(uid,account,now),paid=require('./enhanced-listing-paystack').paidState(uid,account,now),enhanced=credit?.active?credit:paid;
+    if(!enhanced?.active)D.fail(403,'An active enhanced listing entitlement is required.');
     tx.update(accountRef,{businessListingIntroduction:introduction,updatedAt:new Date(now)});
     if(shop?.sellerUid===uid&&shop.status==='active'&&shop.approvalStatus==='approved')
-     tx.update(shopRef,{businessListingIntroduction:introduction,enhancedListingUntil:account.businessListingCredit.endsAt,updatedAt:now});
+     tx.update(shopRef,{businessListingIntroduction:introduction,enhancedListingUntil:enhanced.endsAt,updatedAt:now});
     return {saved:true,introduction};
    });
   }
@@ -193,7 +194,14 @@ function createSellerExperience({db,clock=Date.now,rate,getAuthUser=async()=>nul
      if(claimed.exists&&claimed.data().sellerUid!==sellerUid)D.fail(409,'This Google business is already linked to another Teyza shop.');
      if(!l.exists||l.data().ownerUid!==sellerUid)D.fail(409,'The seller must save their shop location before this claim can be approved.');
     }
-    const existing=a.data();
+    const existing=a.data(),Paid=require('./enhanced-listing-paystack');
+    let paidRecord=null;
+    const paidRef=doc(Paid.ROOT+'/'+sellerUid);
+    if(approved){
+      const billing=await tx.get(paidRef);paidRecord=billing.exists?billing.data():null;
+      if(!Paid.paidRegistrationApprovalReady(sellerUid,existing,paidRecord,clock()))
+        D.fail(409,'This owner chose R99 enhanced listing. Wait for their R10 card verification and processed refund, or ask the owner to cancel the paid enrollment before free/basic approval.');
+    }
     const updatedAccount={...existing,approvalStatus:data.status==='needs_new_photo'?'pending':data.status,
        listingPlan:existing.listingPlan==='trial'?'free':existing.listingPlan||'free'};
      const updatedVerification={...record,status:data.status};
@@ -208,6 +216,9 @@ function createSellerExperience({db,clock=Date.now,rate,getAuthUser=async()=>nul
       shop:s.exists?s.data():null,settings:c.exists?c.data():{},front:f.exists?f.data():null,
       location,billing:b.exists?b.data():null,drafts:drafts.docs.map(r=>({id:r.id,data:r.data()})),photos:photos.docs.map(r=>({id:r.id,data:r.data()})),now:clock()});
     if(listingOfferApproval)tx.update(listingOfferApproval.ref,listingOfferApproval.patch);
+    // Expedite the approved owner's first R99 payment through the private
+    // scheduled queue, never by calling Paystack from an Admin review.
+    if(approved&&paidRecord?.nationalEnrollment===true&&paidRecord.uid===sellerUid&&paidRecord.status==='card_verified'&&paidRecord.refundStatus==='processed'&&!paidRecord.cancelledAt&&!paidRecord.reviewRequired&&!updatedAccount.businessListingCredit&&!updatedAccount.nbcRegistrationInviteId)tx.update(paidRef,{nextSweepAt:clock()});
     if(claim){
      tx.set(claimRef,{status:approved?'approved':data.status,reviewedAt:clock(),reviewedBy:uid},{merge:true});
      if(approved){tx.set(claimIndexRef,{sellerUid,placeId:claim.placeId,approvedAt:clock()});tx.set(doc('teyzaShopLocations/'+sellerUid),location);}

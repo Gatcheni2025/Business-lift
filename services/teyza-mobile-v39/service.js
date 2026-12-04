@@ -20,7 +20,7 @@ const P=require('./publication'),ListingCredit=require('./listing-credit');
 const locations=require('./shop-location');
 const addresses=require('./shop-address');
 const deletion=require('./account-deletion');
-const billingCheckout=require('./billing-paystack');
+const billingCheckout=require('./billing-paystack'),EnhancedListing=require('./enhanced-listing-paystack');
 const paystackRollout=require('./paystack-rollout');
 const orderPaystack=require('./order-paystack');
 const businessServices=require('./business-services');
@@ -227,6 +227,7 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
   const advertising=wholesaleAdvertising.createWholesaleAdvertising({db,clock,rate});
   const shopperAdCampaigns=shopperAds.createShopperAds({db,bucket,sanitizeImage,clock,rate,
     getSecret:getPaystackSecret,getSigningSecret:getPaystackWebhookSigningSecret,send:paystackFetch});
+  const enhancedListing=EnhancedListing.createEnhancedListing({db,clock,getSecret:getPaystackSecret,getSigningSecret:getPaystackWebhookSigningSecret,getAuthUser,send:paystackFetch,rate,refresh:synchronizeCatalogue});
   const sellerBilling=billingCheckout.createBilling({db,clock,getSecret:getPaystackSecret,
     getPlanCode:getPaystackPlanCode,getSigningSecret:getPaystackWebhookSigningSecret,send:paystackFetch,refresh:synchronizeCatalogue});
   const shopperOrderPayments=orderPaystack.createOrderPaystack({db,clock,getSecret:getPaystackSecret,
@@ -391,6 +392,7 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
     if(action==='billing_checkout' && data.checkoutChannel!=='web')
       D.fail(422,'Seller subscriptions can be purchased only through the approved Teyza website.');
     if(action==='promote_checkout')D.fail(410,'New paid promotions are not currently offered.');
+    if(EnhancedListing.actions.has(action))return enhancedListing.execute(auth,action,data);
     if(billingCheckout.actions.has(action))return sellerBilling.execute(auth,action,data);
     if(orderPaystack.actions.has(action))return shopperOrderPayments.execute(auth,action,data);
     // Netcash cannot collect the subscription. Preserve historic requests and
@@ -571,7 +573,8 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
       return {listingPlan:account.listingPlan==='trial'?'free':account.listingPlan||'free',
         listingPaid:P.entitled(uid,account,billing,clock()),
         businessListingCredit:ListingCredit.state(uid,account,clock()),
-        businessListingIntroduction:ListingCredit.state(uid,account,clock())?.active?String(account.businessListingIntroduction||'').slice(0,300):'',
+        enhancedListingPaid:EnhancedListing.paidState(uid,account,clock()),
+        businessListingIntroduction:(ListingCredit.state(uid,account,clock())?.active||EnhancedListing.paidState(uid,account,clock())?.active)?String(account.businessListingIntroduction||'').slice(0,300):'',
         pilotCheckoutEligible:paystackRollout.allowed(uid),
         complimentaryAccess:P.complimentary(uid,account,billing,clock()),
         mandateAccessActive:P.mandateAccess(uid,account,billing,clock()),
@@ -1037,6 +1040,11 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
           projected.products=[];projected.productHighlights=[];
           projected.catalogueEnabled=false;projected.sellingEnabled=false;
         }
+        // Recompute enhanced access from the current verified owner record;
+        // a stale shop projection or changed identity cannot retain paid access.
+        const credit=ListingCredit.state(uid,a,clock()),enhanced=credit?.active?credit:EnhancedListing.paidState(uid,a,clock());
+        delete projected.enhancedListingUntil;delete projected.businessListingIntroduction;
+        if(enhanced?.active){projected.enhancedListingUntil=enhanced.endsAt;projected.businessListingIntroduction=String(a.businessListingIntroduction||'').slice(0,300);}
         const publicItem=P.publicRow(uid,projected,clock());
         if(a.category==='wholesale'&&!wholesaleOnly){publicItem.products=[];publicItem.productHighlights=[];}
         return publicItem;
@@ -1060,13 +1068,14 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
     return {complete,checked:rows.docs.length};
   }
   async function paystackWebhook(raw,signature,event,modernSignature){
+    if(event?.event==='charge.success'&&/^TZL-[a-f0-9]{32}$/.test(event?.data?.reference||''))return enhancedListing.webhook(raw,signature,event,modernSignature);
     if(event?.event==='charge.success'&&/^TZO-[a-f0-9]{26}$/.test(event?.data?.reference||''))
       return shopperOrderPayments.webhook(raw,signature,event,modernSignature);
     if(event?.event==='charge.success'&&/^TZA-[a-f0-9]{26}$/.test(event?.data?.reference||''))
       return shopperAdCampaigns.webhook(raw,signature,event,modernSignature);
     return sellerBilling.webhook(raw,signature,event,modernSignature);
   }
-  return {execute,paystackWebhook,synchronizeCatalogue,publicDirectory,reconcilePublicationBatch,refreshShopLocations:shopLocation.refresh,
+  return {execute,paystackWebhook,synchronizeCatalogue,publicDirectory,reconcilePublicationBatch,sweepEnhancedListings:enhancedListing.sweep,refreshShopLocations:shopLocation.refresh,
     publicShopPhoto:shopFront.publicPhoto,publicShopperAds:shopperAdCampaigns.feed,
     publicShopperAdPhoto:shopperAdCampaigns.publicPhoto};
 }

@@ -1848,9 +1848,9 @@ async function main(){
    await f.page.evaluate(()=>{Object.defineProperty(document,'hidden',{get:()=>true,configurable:true});document.dispatchEvent(new Event('visibilitychange'));});
    assert.equal(await f.page.locator('#evidenceImage').getAttribute('src'),null);assert(await f.page.locator('#approveSeller').isDisabled());await f.context.close();
   });
-  await check('NBC voucher queue opens latest recorded introduction, issues by ID only and displays actual redemption',async()=>{
+  await check('Sent WhatsApp history is separate from searchable voucher preparation, issues by ID and displays actual redemption',async()=>{
    const uid='acq_voucher_queue',id='intro_'+'a'.repeat(64),older='intro_'+'b'.repeat(64),recipient='+27820000001',sender='+27820000002',stamp=Date.now(),code='Abcdefghijklmnopqrstuv',claim='https://teyza.co.za/claim.html#'+code;
-   let state='awaiting_reply',issued=0;
+   let state='awaiting_reply',issued=0,registrationStatus='not_registered';
    const row={id,businessName:'Latest confirmed shop',address:'12 Test Road',province:'KwaZulu-Natal',area:'Umlazi',category:'spaza',recipient,consultantName:'Test NBC',sentAt:stamp-60000,recordedAt:stamp-50000,expiresAt:stamp+3600000};
    const f=await pageFor({identity:{uid,claims:{teyzaAdmin:false,teyzaAcquisitionAdmin:true}},api:async(route,body)=>{
     let result;
@@ -1859,7 +1859,10 @@ async function main(){
     if(body.action==='ops_acquisition_command_page')result=await syntheticCommandPage(body);
     if(body.action==='ops_acquisition_listing_invitation'){
      const d=body.data;
-     if(d.operation==='voucher_queue')result={ok:true,schema:1,businesses:[{...row,state,canIssue:state==='awaiting_reply',canCopy:state==='voucher_issued',canConfirmSend:state==='voucher_issued',...(state==='redeemed'?{claimedAt:stamp}:{})},{...row,id:older,businessName:'Older shop',state:'awaiting_reply',canIssue:true}],next:null};
+     if(d.operation==='voucher_queue'){
+      const rows=[{...row,state,registrationStatus,canIssue:state==='awaiting_reply'&&registrationStatus==='not_registered',canCopy:state==='voucher_issued'&&registrationStatus==='not_registered',canConfirmSend:state==='voucher_issued',...(state==='redeemed'?{claimedAt:stamp}:{})},{...row,id:older,businessName:'Older shop',state:'awaiting_reply',registrationStatus:'not_registered',canIssue:true}];
+      result={ok:true,schema:1,businesses:d.introductionId?rows.filter(r=>r.id===d.introductionId):d.after===id?[rows[1]]:[rows[0]],next:d.introductionId||d.after?null:id};
+     }
      if(d.operation==='issue_from_intro'){
       assert.deepEqual(d,{operation:'issue_from_intro',introductionId:id,ownerRequested:true});issued++;state='voucher_issued';
       result={ok:true,recorded:true,issuedAt:stamp,draft:{purpose:'listing_offer',channel:'whatsapp',sender,recipient,code,expiresAt:stamp+3600000,subject:'Test',artworkId:'teyza-listing-offer-multibusiness.png',artworkSha256:'2cb3b0dc67e2a1f58129ea659ffe7df0de2a52e92d2b4e8e9886887890631260',text:['Hi Latest confirmed shop,','Use ref *'+code+'* before your invitation expires.','Claim your free listing: '+claim,'Android: https://teyza.co.za/a.html','iPhone: https://teyza.co.za/i.html'].join('\n\n')}};
@@ -1869,16 +1872,34 @@ async function main(){
    }});
    try{
     const page=f.page;await page.getByRole('heading',{name:'Business Acquisition Command Centre',exact:true}).waitFor();
-    await page.getByRole('button',{name:'Prepare manual voucher',exact:true}).click();
+    await page.getByRole('button',{name:'Sent WhatsApp',exact:true}).click();
     const dlg=page.getByRole('dialog');
-    await dlg.getByText('Latest confirmed shop',{exact:true}).waitFor();assert.equal(await dlg.getByLabel('Previously contacted business').inputValue(),id);
-    assert.equal(await dlg.locator('input').count(),0);
+    await dlg.getByRole('button',{name:'Latest confirmed shop',exact:true}).waitFor();
+    assert.equal(await dlg.getByRole('button',{name:'I received a positive reply — Create voucher',exact:true}).count(),0);
     assert.equal(issued,0);
+    registrationStatus='registered_pending';
+    await dlg.getByRole('button',{name:'Refresh registration status',exact:true}).click();
+    await dlg.getByText('Registered — awaiting approval',{exact:true}).first().waitFor();
+    registrationStatus='approved';
+    await dlg.getByRole('button',{name:'Refresh registration status',exact:true}).click();
+    await dlg.getByText('Approved — on board',{exact:true}).first().waitFor();
+    await dlg.getByRole('button',{name:'Close',exact:true}).click();
+    registrationStatus='not_registered';
+    await page.getByRole('button',{name:'Prepare manual voucher',exact:true}).click();
+    await dlg.getByRole('button',{name:'Latest confirmed shop',exact:true}).waitFor();
+    await dlg.getByLabel('Search business name').fill('Older shop');
+    await dlg.getByRole('button',{name:'Search',exact:true}).click();
+    await dlg.getByRole('button',{name:'Older shop',exact:true}).waitFor();
+    assert.equal(issued,0);
+    await dlg.getByLabel('Search business name').fill('Latest confirmed shop');
+    await dlg.getByRole('button',{name:'Search',exact:true}).click();
+    await dlg.getByRole('button',{name:'Latest confirmed shop',exact:true}).click();
+    await dlg.getByRole('button',{name:'I received a positive reply — Create voucher',exact:true}).waitFor();
     const refreshed=page.waitForResponse(response=>{try{return response.request().postDataJSON()?.data?.operation==='voucher_queue';}catch{return false;}});
-    await dlg.getByRole('button',{name:'I received a positive reply requesting this exclusive voucher.',exact:true}).click();
+    await dlg.getByRole('button',{name:'I received a positive reply — Create voucher',exact:true}).click();
     await dlg.getByRole('button',{name:'Copy voucher message',exact:true}).waitFor();assert.equal(issued,1);await refreshed;
-    state='redeemed';await dlg.getByRole('button',{name:'Refresh voucher status',exact:true}).click();
-    await dlg.getByText('Voucher redeemed — awaiting approval',{exact:true}).waitFor();
+    state='redeemed';await dlg.getByRole('button',{name:'Refresh registration status',exact:true}).click();
+    await dlg.getByText('Voucher redeemed — awaiting approval',{exact:true}).first().waitFor();
     assert.equal(await dlg.getByRole('button',{name:'Copy voucher message',exact:true}).count(),0);assert.equal(issued,1);assert.deepEqual(f.errors,[]);
    }finally{await f.context.close();}
   });

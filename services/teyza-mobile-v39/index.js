@@ -264,6 +264,8 @@ exports.teyzaSellerBillingChanged=onDocumentWritten({...catalogueTrigger,
 });
 // One bounded pass repairs historical premature live flags. Once complete this
 // schedule performs a single checkpoint read; normal writes use existing triggers.
+// Independently deployed scheduler. No charge without the explicit private listing rollout gate.
+exports.teyzaEnhancedListingSweep=onSchedule({schedule:'every 15 minutes',timeZone:'Africa/Johannesburg',region:'us-central1',maxInstances:1,concurrency:1,timeoutSeconds:540,memory:'256MiB',secrets:[paystackKey]},async()=>{const counts=await service.sweepEnhancedListings();console.log('TEYZA_ENHANCED_LISTING_SWEEP',counts.reconciled,counts.charged,counts.needsReview);});
 exports.teyzaPublicationRepair=onSchedule({schedule:'every 10 minutes',timeZone:'Africa/Johannesburg',region:'us-central1',maxInstances:1,memory:'512MiB',timeoutSeconds:180},
   async()=>{const result=await service.reconcilePublicationBatch();if(result.checked)console.log('TEYZA_PUBLICATION_REPAIR',result.checked,result.complete);});
 exports.teyzaShopLocationRefresh=onSchedule({schedule:'every 6 hours',timeZone:'Africa/Johannesburg',region:'us-central1',maxInstances:1,

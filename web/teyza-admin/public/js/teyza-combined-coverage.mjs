@@ -181,9 +181,14 @@ export function createContactReviewAllowance(initial=120){
   reserve(){if(used>=limit||!Number.isSafeInteger(used+1))return false;used++;return true;}};
 }
 // Server-confirmed statuses only; the contact check and handoff never imply a send.
+// Only durable, server-confirmed WhatsApp sends leave the acquisition queue.
+export function hideContactedWhatsApp(status){return status?.whatsappSent===true;}
 export function invitationButtonState(status,channel){
  if(!status)return {label:'Checking status…',disabled:channel!=='website',tone:'checking'};
- if(status.state==='onboarded')return {label:channel==='whatsapp'?status.businessName+' on board':channel==='email'?'Already on board':'View website',disabled:channel!=='website',tone:'onboarded'};
+ if(status.state==='onboarded'){
+  const approved=status.registrationStatus==='approved'||(!status.registrationStatus&&status.approvalStatus==='approved');
+  return {label:channel==='website'?'View website':approved?(channel==='whatsapp'?status.businessName+' on board':'Already on board'):'Registered — awaiting review',disabled:channel!=='website',tone:approved?'onboarded':'sent'};
+ }
  if(channel==='whatsapp'&&status.whatsappSent===true)return {label:'WhatsApp sent',disabled:true,tone:'sent'};
  if(channel==='email'&&status.emailSent===true)return {label:'Email sent',disabled:true,tone:'sent'};
  if(status.state==='review'||status.state==='unavailable')return {label:channel==='website'?'View website':'Status requires review',disabled:channel!=='website',tone:'review'};
@@ -399,7 +404,7 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
    const draft=elt('div');draft.className='acq-wa-draft';draft.hidden=true;
    const a=elt('a','Open WhatsApp — check number only');a.href=wa;a.target='_blank';a.rel='noopener noreferrer';
    draft.append(elt('strong','Number check — opens an empty conversation'),a,elt('p',listingOfferPreview?'WhatsApp registration and owner consent are not verified. Nothing is sent. Use Prepare R1,188 listing invitation to open the reviewed business record.':'WhatsApp registration and owner consent are not verified. Nothing is sent. For the reviewed message and matching picture, use Prepare WhatsApp message instead.'));
-   if(invitationDraft){const preview=elt('textarea');preview.readOnly=true;preview.rows=4;preview.value=invitationDraft({name:p.name,area:searchedArea?.area||p.area||town.value,city:''});preview.setAttribute('aria-label','Personalised WhatsApp invitation preview');draft.append(elt('strong',listingOfferPreview?'R1,188 listing invitation example — not for sending':'Invitation example — not yet approved for this recipient'),preview,elt('p','Confirm the business independently and record actual owner permission before preparing marketing material.'));}
+   if(invitationDraft){const preview=elt('textarea');preview.readOnly=true;preview.rows=4;preview.value=invitationDraft({...p,area:p.area||'',city:''});preview.setAttribute('aria-label','Personalised WhatsApp invitation preview');draft.append(elt('strong',listingOfferPreview?'R1,188 listing invitation example — not for sending':'Invitation example — not yet approved for this recipient'),preview,elt('p','Confirm the business independently and record actual owner permission before preparing marketing material.'));}
    check.onclick=()=>{draft.hidden=!draft.hidden;check.setAttribute('aria-expanded',String(!draft.hidden));};check.setAttribute('aria-expanded','false');host.append(check,draft);
    if(invitationDraft&&onAddBusiness){
     const prepare=elt('button',listingOfferPreview?'Prepare R1,188 listing invitation':'Prepare WhatsApp message');prepare.type='button';prepare.className='button primary acq-check-whatsapp';
@@ -447,6 +452,15 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
   const q=businessFilter.value.trim().toLowerCase();visible=visible.filter(p=>!q||String(p.name||'').toLowerCase().includes(q));
   if(guided){const eligible=visible.filter(p=>chains.checked||!chainName(p)),stats={number:0,unchecked:0,missing:0,failed:0,loading:0};for(const p of eligible)stats[phoneState(p)]++;reviewUnchecked=stats.unchecked;syncReview();list.append(elt('p',stats.number+' with phone · '+stats.unchecked+' not checked · '+stats.loading+' checking · '+stats.failed+' check unavailable · '+stats.missing+' no listed phone · '+(visible.length-eligible.length)+' chain listings hidden'));visible=eligible.filter(p=>phoneFilter.value==='all'||phoneState(p)===phoneFilter.value).sort((a,b)=>rank[phoneState(a)]-rank[phoneState(b)]);}
   if(!visible.length){list.append(elt('p','No results match this view. Change the phone filter or check additional listings.'));return;}
+  if(simpleInvitations&&resolveInvitationStatuses){
+   const hidden=visible.filter(p=>hideContactedWhatsApp(invitationStatuses.get(p.placeId))).length;
+   visible=visible.filter(p=>!hideContactedWhatsApp(invitationStatuses.get(p.placeId)));
+   if(hidden)list.append(elt('p',hidden+' previously contacted '+(hidden===1?'business hidden':'businesses hidden')+'. View them in Sent WhatsApp.'));
+   if(!visible.length){
+    list.append(elt('p','All matching businesses have recorded WhatsApp sends. Open Sent WhatsApp for follow-up or search another area.'));
+    return;
+   }
+  }
   const savedRows=[],statusTargets=[];
   list.append(elt('p','Showing '+Math.min(pageSize,visible.length)+' of '+visible.length+' businesses. Contact information is optional; no business is excluded for missing contact details.'));
   for(const p of visible.slice(0,pageSize)){
@@ -476,10 +490,11 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
       b.dataset.invitationState=v.tone;
       if(channel==='whatsapp'){b.style.backgroundColor=v.tone==='sent'?'#c87510':v.tone==='onboarded'?'#00565c':'';b.style.color=['sent','onboarded'].includes(v.tone)?'#fff':'';b.style.opacity=['sent','onboarded'].includes(v.tone)?'1':'';}
      }
-     badge.textContent=!value?'Checking business registration…':value.state==='onboarded'?'Business registered':value.whatsappSent?'WhatsApp sent · staff confirmed':value.state==='prepared'?'Invitation prepared':value.state==='review'||value.state==='unavailable'?'Status requires review':value.emailSent?'Email sent · staff confirmed':'No recorded invitation';
+     badge.textContent=!value?'Checking business registration…':value.state==='onboarded'?(value.registrationStatus==='approved'?'Approved — on board':value.registrationStatus==='registered_pending'?'Registered — awaiting approval':'Business registered — review required'):value.whatsappSent?'WhatsApp sent · staff confirmed':value.state==='prepared'?'Invitation prepared':value.state==='review'||value.state==='unavailable'?'Status requires review':value.emailSent?'Email sent · staff confirmed':'No recorded invitation';
      history.replaceChildren();
      const stamp=t=>Number.isSafeInteger(t)&&t>0?new Date(t).toLocaleString('en-ZA',{timeZone:'Africa/Johannesburg'}):'Not recorded';
      if(value?.whatsappSend)history.append(elt('p','WhatsApp sent by '+(value.whatsappSend.sentByName||'NBC')+' · '+stamp(value.whatsappSend.sentAt)));
+     if(value?.whatsappVoucherSend&&value.whatsappIntroduction)history.append(elt('p','Voucher sent by '+(value.whatsappVoucherSend.sentByName||'NBC')+' · '+stamp(value.whatsappVoucherSend.sentAt)));
      if(value?.emailSend)history.append(elt('p','Email sent by '+(value.emailSend.sentByName||'NBC')+' · '+stamp(value.emailSend.sentAt)));
      if(value?.state==='onboarded'){history.append(elt('p','Seller signed up: '+stamp(value.signupAt)+' · '+(value.approvalStatus||'Pending')));if(value.claimAt)history.append(elt('p','Invitation claimed: '+stamp(value.claimAt)+(value.invitedByName?' · Original NBC: '+value.invitedByName:'')));}
      const geo=value?.registeredReporting||value?.reporting;if(geo)history.append(elt('p',[geo.province,geo.area,geo.category].filter(Boolean).join(' · ')));
@@ -528,7 +543,10 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
    for(const p of statusTargets)invitationPending.add(p.placeId);
    Promise.resolve().then(()=>resolveInvitationStatuses(statusTargets,area)).then(matches=>{
     if(stamp!==resultEpoch||activation!==epoch||!active)return;
-    for(const p of statusTargets){const value=matches?.get(p.placeId)||{state:'unavailable'};invitationPending.delete(p.placeId);invitationStatuses.set(p.placeId,value);invitationRows.get(p.placeId)?.(value);}
+    let removed=false;
+    for(const p of statusTargets){const value=matches?.get(p.placeId)||{state:'unavailable'};invitationPending.delete(p.placeId);invitationStatuses.set(p.placeId,value);if(simpleInvitations&&hideContactedWhatsApp(value)){removed=true;selectedContacts.delete(p.placeId);}else invitationRows.get(p.placeId)?.(value);}
+    // Refill the visible page from the existing Places results; never request a new Google search just to filter confirmed sends.
+    if(removed)render();
    }).catch(()=>{if(stamp!==resultEpoch||activation!==epoch||!active)return;for(const p of statusTargets){invitationPending.delete(p.placeId);const value={state:'unavailable'};invitationStatuses.set(p.placeId,value);invitationRows.get(p.placeId)?.(value);}});
   }
   if(resolveSavedPlaces&&savedRows.length){
@@ -724,5 +742,5 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
  search.onclick=()=>searchArea();
  showT.onchange=render;showG.onchange=render;
  for(const input of Object.values(layers))input.onchange=render;
- return {panel,activate:()=>startMap(),markInvitationSent(placeId,channel,confirmation){if(!active||!['whatsapp','email'].includes(channel)||confirmation?.recorded!==true)return;const old=invitationStatuses.get(placeId)||{state:'prepared'};const value={...old,[channel==='whatsapp'?'whatsappSent':'emailSent']:true,[channel==='whatsapp'?'whatsappSend':'emailSend']:{sentAt:confirmation.sentAt,sentByName:confirmation.sentByName},...(channel==='whatsapp'?{canConfirmWhatsApp:false}:{})};invitationStatuses.set(placeId,value);invitationRows.get(placeId)?.(value);},markSaved(placeId,id){if(!active||!places.some(p=>p.placeId===placeId)||typeof id!=='string'||!id)return;confirmedSaved.set(placeId,id);visibleSaved.get(placeId)?.setSaved(id);},setShops(items){registered=Array.isArray(items)?items.filter(good):[];if(shown)render();},clear(){autocomplete?.clear();resetDirectory();browseCache.clear();searchedArea=null;epoch++;resultEpoch++;invitationStatuses.clear();invitationPending.clear();invitationRows.clear();contactCache.clear();selectedContacts.clear();confirmedSaved.clear();visibleSaved.clear();searchError='';center=null;searchPending=false;clearMarkers();registered=[];places=[];searchCompleted=false;onDiscovery?.({state:'not-searched',total:0,potential:0,matched:0});if(map){for(const m of markers)m.setMap(null);}map=null;google=null;googleLoading=null;shown=false;active=false;canvas.style.display='none';start.disabled=false;search.disabled=true;town.disabled=province.disabled=category.disabled=false;list.replaceChildren();canvas.replaceChildren();mapPanel.open=false;if(start.isConnected)start.remove();}};
+ return {panel,activate:()=>startMap(),markInvitationSent(placeId,channel,confirmation){if(!active||!['whatsapp','email'].includes(channel)||confirmation?.recorded!==true)return;const old=invitationStatuses.get(placeId)||{state:'prepared'};const evidence={sentAt:confirmation.sentAt,sentByName:confirmation.sentByName};const intro=confirmation.communicationPurpose==='listing_introduction';const value={...old,[channel+'Sent']:true,[channel+'Send']:intro||!old[channel+'Introduction']?evidence:old[channel+'Introduction'],[channel+(intro?'Introduction':'VoucherSend')]:evidence,...(channel==='whatsapp'?{canConfirmWhatsApp:false}:{}),...(confirmation.registrationStatus?{registrationStatus:confirmation.registrationStatus,approvalStatus:confirmation.approvalStatus||null,signupAt:confirmation.signupAt||null}:{}),...(['approved','registered_pending','registered_review'].includes(confirmation.registrationStatus)?{state:'onboarded',businessName:old.businessName||places.find(p=>p.placeId===placeId)?.name||'Business'}:{})};invitationStatuses.set(placeId,value);if(simpleInvitations&&hideContactedWhatsApp(value)){selectedContacts.delete(placeId);render();}else invitationRows.get(placeId)?.(value);},markSaved(placeId,id){if(!active||!places.some(p=>p.placeId===placeId)||typeof id!=='string'||!id)return;confirmedSaved.set(placeId,id);visibleSaved.get(placeId)?.setSaved(id);},setShops(items){registered=Array.isArray(items)?items.filter(good):[];if(shown)render();},clear(){autocomplete?.clear();resetDirectory();browseCache.clear();searchedArea=null;epoch++;resultEpoch++;invitationStatuses.clear();invitationPending.clear();invitationRows.clear();contactCache.clear();selectedContacts.clear();confirmedSaved.clear();visibleSaved.clear();searchError='';center=null;searchPending=false;clearMarkers();registered=[];places=[];searchCompleted=false;onDiscovery?.({state:'not-searched',total:0,potential:0,matched:0});if(map){for(const m of markers)m.setMap(null);}map=null;google=null;googleLoading=null;shown=false;active=false;canvas.style.display='none';start.disabled=false;search.disabled=true;town.disabled=province.disabled=category.disabled=false;list.replaceChildren();canvas.replaceChildren();mapPanel.open=false;if(start.isConnected)start.remove();}};
 }

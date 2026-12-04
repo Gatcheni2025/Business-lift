@@ -98,9 +98,9 @@ function project(uid,{account,setup={},verification,shop,settings={},front,locat
    payAndCollect:settings.pickupEnabled??shop?.pickupEnabled??true,
    liveChat:settings.liveChatEnabled??shop?.services?.liveChat??true},
   ...(settings.hours?{hours:settings.hours}:{})};
- const credit=Credit.state(uid,account,now);
+ const credit=Credit.state(uid,account,now),paid=require('./enhanced-listing-paystack').paidState(uid,account,now),enhanced=credit?.active?credit:paid;
  delete next.enhancedListingUntil;delete next.businessListingIntroduction;
- if(result.live&&credit?.active){next.enhancedListingUntil=credit.endsAt;next.businessListingIntroduction=typeof account.businessListingIntroduction==='string'?account.businessListingIntroduction.slice(0,300):'';}
+ if(result.live&&enhanced?.active){next.enhancedListingUntil=enhanced.endsAt;next.businessListingIntroduction=typeof account.businessListingIntroduction==='string'?account.businessListingIntroduction.slice(0,300):'';}
  Object.assign(next,offers.exposed(offers.effective(settings,shop)));
  const reviewed={...(shop?.reviewedProductPhotos||{})};
  for(const p of [...(shop?.products||[]),...(shop?.productHighlights||[])])

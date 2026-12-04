@@ -1220,6 +1220,20 @@ test('Manual voucher queue auto-fills only confirmed original WhatsApp introduct
  at+=120000;
  await call({...target,operation:'confirm_introduction',introductionId:id,captionHash:first.captionHash,sentConfirmed:true,actualSentAt:at-60000,imageConfirmed:true,artworkId:first.artworkId});
  const row=(await list()).businesses[0];assert.equal(row.id,id);assert.equal(row.businessName,name);assert.equal(row.address,address);assert.equal(row.recipient,recipient);assert.equal(row.state,'awaiting_reply');assert(row.canIssue);
+ assert.equal(row.registrationStatus,'not_registered');
+ const selected=await call({operation:'voucher_queue',introductionId:id});
+ assert.equal(selected.businesses.length,1);assert.equal(selected.businesses[0].id,id);assert.equal(selected.next,null);
+ await rejects(call({operation:'voucher_queue',introductionId:id},otherActor),403);
+ await rejects(call({operation:'voucher_queue',introductionId:id,after:id}),422);
+
+ // Actual app registration without a voucher is visible in Sent WhatsApp.
+ db.records.set('teyzaSellerAccounts/'+owner,{uid:owner,shopName:name,address,category:'spaza',approvalStatus:'pending',createdAt:at});
+ db.records.set('teyzaShopLocations/'+owner,{ownerUid:owner,address,province,area:'Test area'});
+ let matched=(await list()).businesses[0];assert.equal(matched.registrationStatus,'registered_pending');assert.equal(matched.signupAt,at);assert(!matched.canIssue);
+ db.records.set('teyzaSellerAccounts/'+owner,{...db.records.get('teyzaSellerAccounts/'+owner),approvalStatus:'approved'});
+ matched=(await list()).businesses[0];assert.equal(matched.registrationStatus,'approved');assert(!matched.canIssue);
+ await rejects(call({operation:'issue_from_intro',introductionId:id,ownerRequested:true}),409);
+ db.records.delete('teyzaSellerAccounts/'+owner);db.records.delete('teyzaShopLocations/'+owner);
  assert.deepEqual((await call({operation:'voucher_queue'},otherActor)).businesses,[]);
  await rejects(call({operation:'issue_from_intro',introductionId:id,ownerRequested:true},otherActor),403);
  await rejects(call({operation:'issue_from_intro',introductionId:id}),422);
@@ -1250,5 +1264,121 @@ test('Manual voucher queue auto-fills only confirmed original WhatsApp introduct
  db.records.set(I.ROOT+'/'+key,{...db.records.get(I.ROOT+'/'+key),listingOfferClaim:{status:'approved',claimedAt:at,startsAt:at,endsAt:I.offerEnd(at)}});
  assert.equal((await list()).businesses[0].state,'approved');await rejects(call(positive),409);
  assert.equal(db.records.get(Q.path(uid,id)).sentAt,row.sentAt);
+ assert(![...db.records.keys()].some(k=>/outbox/i.test(k)));
+});
+
+
+for(const acceptanceMode of ['ordinary-commercial','bounded-pre-registration','complimentary-live'])test('Google Places outreach: '+acceptanceMode+' — no seller account required; WhatsApp and Zoho create unique vouchers only after positive replies and record manual sends once',async()=>{
+ const P=require('./nbc-pilot-access'),I=require('./nbc-registration-invite'),{createAcquisition}=require('./business-acquisition');
+ const crypto=require('node:crypto'),{db}=setup(),uid='outreach_nbc',province='KwaZulu-Natal',sender='+27820000002',secret=Buffer.alloc(32,51).toString('base64');
+ const authLookups=[];
+ const getAuthUser=async id=>{authLookups.push(id);return id===uid?{uid,email:'qa-nbc@teyza.co.za',emailVerified:true,displayName:'Synthetic NBC',customClaims:{teyzaNbcOnboarding:true}}:null;};
+ db.records.set(P.ROOT+'/'+uid,{uid,displayName:'Synthetic NBC',active:true,provinces:[province]});
+ db.records.set(P.PROVISION+'/'+uid,{ownerUid:uid,requestedRole:'acquisition_admin',registrationOnly:true,requiresNbcAllocation:true,invitationStatus:'sent'});
+ db.records.set(P.CONTROL,{enforce:true,operationalTeam:{enabled:true,geographyPolicy:P.TEAM_POLICY,consultantUids:[uid]}});
+ db.records.set('teyzaNbcControl/manualSenders',{enabled:true,entries:[{uid,sender,active:true}]});
+ // In-memory commercial-ready configuration only. No Firebase connection.
+ const commercial={enabled:true,listingOffer:{...I.OFFER,...I.MASTER_ARTWORK,enabled:true,catalogPublished:true,termsPublished:true,artworkApproved:true,paidListingAvailable:true,claimLinkPublished:true,claimClientAccepted:true,directInvitationsEnabled:true,shortLinksPublished:true,termsVersion:'synthetic-listing-test-v1'}};
+ if(acceptanceMode==='ordinary-commercial')db.records.set(I.CONTROL,commercial);
+ if(acceptanceMode==='complimentary-live'){
+  const control={enabled:false,listingOffer:{enabled:false,paidListingAvailable:false},complimentaryListing:{...I.OFFER,...I.MASTER_ARTWORK,enabled:true,termsPublished:true,artworkApproved:true,claimLinkPublished:true,shortLinksPublished:true,termsVersion:I.COMPLIMENTARY_TERMS,startsAt:now-1000}};
+  db.records.set(I.CONTROL,control);assert(I.directReady(control));assert.equal(I.offerTerms(control),null);
+ }
+ const sellerState=()=>JSON.stringify([...db.records].filter(([k])=>/^teyzaSellerAccounts\/|^teyzaShopLocations\/|^teyzaEnhancedListingBilling\/|^teyzaEnhancedListingReferences\/|^teyzaBusinessProspects\//.test(k)));
+ const before=sellerState();
+ let at=now;
+ const api=createAcquisition({db,clock:()=>at,getAuthUser,getVoucherKey:()=>secret}),actor=P.adapt({uid,teyzaNbcOnboarding:true},true);
+ const call=data=>api.execute(actor,'ops_acquisition_listing_invitation',data);
+ const base={province,area:'Synthetic township',category:'spaza',consentNote:'Synthetic independently confirmed Google Places contact and permission for this channel',independentConfirmed:true,ownerOptIn:true};
+ const wa={...base,channel:'whatsapp',recipient:'+27820000001',name:'Synthetic Places WhatsApp shop',address:'10 Synthetic Road, Durban',placeId:'SyntheticPlaceWA123'};
+ const em={...base,channel:'email',recipient:'owner@example.test',name:'Synthetic Places email shop',address:'20 Synthetic Road, Durban',placeId:'SyntheticPlaceEM123'};
+ if(acceptanceMode==='bounded-pre-registration'){
+  const entries=[wa,em].map((t,i)=>({id:'outreach_'+i,consultantUid:uid,province,channel:t.channel,identity:I.identity(t.name,t.address,province),recipientHash:I.directContact(t.channel,t.recipient),ownerConsented:true,termsAccepted:true,independentConfirmed:true}));
+  const control={outreachAcceptance:{enabled:true,termsVersion:I.OUTREACH_TERMS,startsAt:now-1000,endsAt:now+3600000,entries}};
+  db.records.set(I.CONTROL,control);
+  assert.equal(I.directReady(control),false);assert.equal(I.offerTerms(control),null);
+  assert(I.pilotReady(control,{uid,reviewedProvinceOnly:true,provinces:[province]},at));
+  await rejects(call({...wa,recipient:'+27820000005',operation:'prepare_introduction'}),503);
+  await rejects(call({...em,name:'Other business',operation:'prepare_introduction'}),503);
+ }
+
+ const metric=k=>[...db.records.values()].filter(x=>x.metric===k).length;
+ const refs=[];
+ for(const target of [wa,em]){
+  const channel=target.channel,isWa=channel==='whatsapp';
+  await rejects(call({...target,operation:'prepare_introduction',ownerOptIn:false}),422);
+  const prep=(await call({...target,operation:'prepare_introduction'})).draft;
+  assert(!prep.code&&!prep.text.includes('claim.html'));
+  assert.equal(prep.recipient,target.recipient);assert.equal(prep.sender,isWa?sender:'qa-nbc@teyza.co.za');
+  assert.equal(metric('listingInvitesIssued'),refs.length);
+  assert.equal(metric(isWa?'listingIntroductionsWhatsapp':'listingIntroductionsEmail'),0);
+  at+=120000;
+  const introSend={...target,operation:'confirm_introduction',introductionId:prep.introductionId,captionHash:prep.captionHash,actualSentAt:at-60000,...(isWa?{imageConfirmed:true,artworkId:prep.artworkId}:{sentReference:'Synthetic Zoho introduction reference'})};
+  await rejects(call({...introSend,sentConfirmed:false}),422);
+  await call({...introSend,sentConfirmed:true});
+  await call({...introSend,sentConfirmed:true});
+  assert.equal(metric(isWa?'listingIntroductionsWhatsapp':'listingIntroductionsEmail'),1);
+  const issue=isWa?{operation:'issue_from_intro',introductionId:prep.introductionId}:{...target,operation:'prepare',actualResponseAt:at,replyNote:'Synthetic positive reply requesting voucher'};
+  await rejects(call({...issue,ownerRequested:false}),422);
+  const d=(await call({...issue,ownerRequested:true})).draft;
+  assert.match(d.code,/^[A-Za-z0-9_-]{22}$/);assert(d.text.includes('https://teyza.co.za/claim.html#'+d.code));assert(d.text.includes('R1,188'));assert(d.text.includes('No card payment or automatic renewal'));
+  assert.equal(d.recipient,target.recipient);assert.equal(d.sender,prep.sender);
+  const key=crypto.createHash('sha256').update(d.code).digest('hex'),inv=()=>db.records.get(I.ROOT+'/'+key);
+  assert.equal(inv().listingOffer.valueCents,118800);assert.equal(inv().listingOffer.months,12);assert.equal(inv().consultantUid,uid);
+  if(acceptanceMode==='bounded-pre-registration'){assert.equal(inv().listingOffer.termsVersion,I.OUTREACH_TERMS);assert.equal(inv().pilotOwnerUid,null);assert(d.acceptancePilot);}
+  if(acceptanceMode==='complimentary-live'){assert.equal(inv().listingOffer.termsVersion,I.COMPLIMENTARY_TERMS);assert(!d.acceptancePilot);assert(!d.text.includes('ACCEPTANCE TEST'));assert.equal(inv().expiresAt,inv().issuedAt+I.TTL);}
+  assert.equal(inv().directChannels[channel].sentAt,undefined);
+  refs.push(d.code);
+  const repeat=(await call({...issue,ownerRequested:true,...(isWa?{}:{code:d.code})})).draft;
+  assert.equal(repeat.code,d.code);assert.equal(metric('listingInvitesIssued'),refs.length);
+  at+=1000;
+  const confirm=isWa?{operation:'confirm_queued_voucher',introductionId:prep.introductionId}:{...target,operation:'confirm',code:d.code,actualSentAt:at,sentReference:'Synthetic Zoho voucher reference'};
+  await rejects(call({...confirm,sentConfirmed:false}),422);
+  assert.equal((await call({...confirm,sentConfirmed:true})).recorded,true);
+  assert.equal((await call({...confirm,sentConfirmed:true})).alreadyRecorded,true);
+  assert.equal(metric(isWa?'listingVoucherWhatsapp':'listingVoucherEmail'),1);
+  assert.equal(inv().directChannels[channel].evidenceStatus,'staff_confirmed_unverified_delivery');
+  if(!isWa)assert.equal(inv().directChannels.email.sentReference,'Synthetic Zoho voucher reference');
+  assert.equal(inv().state,'issued');assert.equal(inv().sellerUid,undefined);
+ }
+ assert.equal(new Set(refs).size,2);
+ assert.equal(metric('listingPositiveReplies'),2);
+ assert.equal(metric('listingInvitesIssued'),2);
+ assert.equal(metric('whatsappStaff'),2);
+ assert.equal(metric('emailStaff'),2);
+ assert.equal(sellerState(),before);
+ assert(authLookups.length>0&&authLookups.every(id=>id===uid),'Only consultant auth is consulted; no recipient Firebase account needed');
+ assert(![...db.records.keys()].some(k=>/outbox/i.test(k)));
+ if(acceptanceMode==='bounded-pre-registration')assert.equal(I.directReady(db.records.get(I.CONTROL)),false);
+});
+
+
+test('Sent WhatsApp records a previously sent complimentary introduction once, without issuing a voucher or fabricating preparation',async()=>{
+ const P=require('./nbc-pilot-access'),I=require('./nbc-registration-invite'),Q=require('./nbc-voucher-queue'),{createAcquisition}=require('./business-acquisition');
+ const {db}=setup(),uid='manual_nbc',province='KwaZulu-Natal',sender='+27820000002',recipient='+27820000001',secret=Buffer.alloc(32,55).toString('base64');
+ const getAuthUser=async id=>id===uid?{uid,emailVerified:true,email:'nbc@example.test',customClaims:{teyzaNbcOnboarding:true}}:null;
+ db.records.set(P.ROOT+'/'+uid,{uid,displayName:'Synthetic NBC',active:true,provinces:[province]});
+ db.records.set(P.PROVISION+'/'+uid,{ownerUid:uid,requestedRole:'acquisition_admin',registrationOnly:true,requiresNbcAllocation:true,invitationStatus:'sent'});
+ db.records.set(P.CONTROL,{enforce:true,operationalTeam:{enabled:true,geographyPolicy:P.TEAM_POLICY,consultantUids:[uid]}});
+ db.records.set('teyzaNbcControl/manualSenders',{enabled:true,entries:[{uid,sender,active:true}]});
+ db.records.set(I.CONTROL,{enabled:false,complimentaryListing:{...I.OFFER,...I.MASTER_ARTWORK,enabled:true,termsVersion:I.COMPLIMENTARY_TERMS,termsPublished:true,artworkApproved:true,claimLinkPublished:true,shortLinksPublished:true,startsAt:now-3600000}});
+ const target={name:'Synthetic manual shop',address:'45 Test Road',province,area:'Test area',category:'spaza',placeId:'SyntheticManualPlace123',channel:'whatsapp',recipient,ownerOptIn:true,independentConfirmed:true,consentNote:'Synthetic documented original owner permission'};
+ const api=createAcquisition({db,clock:()=>now,getAuthUser,getVoucherKey:()=>secret}),actor=P.adapt({uid,teyzaNbcOnboarding:true},true);
+ const call=data=>api.execute(actor,'ops_acquisition_listing_invitation',data);
+ const request={...target,operation:'record_manual_introduction',sentConfirmed:true,imageConfirmed:true,artworkId:I.MASTER_ARTWORK.artworkId,actualSentAt:now-120000};
+ for(const change of [{ownerOptIn:false},{sentConfirmed:false},{imageConfirmed:false},{actualSentAt:now+1000},{actualSentAt:now-86400000}])await rejects(call({...request,...change}),422);
+ const saved=await call(request);
+ assert(saved.recorded);assert.equal(saved.registrationStatus,'not_registered');assert.equal(saved.sentAt,request.actualSentAt);
+ const id=saved.introductionId,record=db.records.get(I.ROOT+'/'+id);
+ assert.equal(record.manualRecovery,true);assert.equal(record.preparedAt,undefined);assert.equal(record.sentAt,request.actualSentAt);assert.equal(record.recordedAt,now);
+ assert.equal(db.records.get(Q.path(uid,id)).sentAt,request.actualSentAt);
+ const list=()=>call({operation:'voucher_queue'});assert.equal((await list()).businesses[0].recipient,recipient);
+ assert.equal((await list()).businesses[0].registrationStatus,'not_registered');
+ const duplicate=await call(request);assert(duplicate.alreadyRecorded);
+ assert.equal((await list()).businesses.length,1);
+ assert.equal([...db.records.values()].filter(x=>x.metric==='listingIntroductionsWhatsapp').length,1);
+ assert.equal([...db.records.values()].filter(x=>x.metric==='listingInvitesIssued').length,0);
+ assert.equal([...db.records.values()].filter(x=>x.metric==='whatsappStaff').length,1);
+ assert(!db.records.has(I.ROOT+'/direct_'+I.identity(target.name,target.address,province)));
  assert(![...db.records.keys()].some(k=>/outbox/i.test(k)));
 });

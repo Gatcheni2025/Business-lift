@@ -225,6 +225,31 @@ test('Invitation controls distinguish prepared, manually sent, and onboarded sta
  assert.equal(s({state:'prepared',whatsappSent:false},'whatsapp').tone,'available');
  assert.deepEqual(s({state:'prepared',whatsappSent:true},'whatsapp'),{label:'WhatsApp sent',disabled:true,tone:'sent'});
  assert.equal(s({state:'prepared',whatsappSent:true},'email').disabled,false);
- assert.deepEqual(s({state:'onboarded',businessName:'Example shop'},'whatsapp'),{label:'Example shop on board',disabled:true,tone:'onboarded'});
+ assert.deepEqual(s({state:'onboarded',businessName:'Example shop',registrationStatus:'approved'},'whatsapp'),{label:'Example shop on board',disabled:true,tone:'onboarded'});
+ assert.deepEqual(s({state:'onboarded',businessName:'Example shop',registrationStatus:'registered_pending'},'whatsapp'),{label:'Registered — awaiting review',disabled:true,tone:'sent'});
  assert.equal(s({state:'review'},'whatsapp').disabled,true);
+});
+
+
+test('Google Places hides only recorded WhatsApp sends, not preparations or email-only contacts',async()=>{
+ const {hideContactedWhatsApp:hide}=await import('./public/js/teyza-combined-coverage.mjs');
+ assert.equal(hide({state:'prepared',whatsappSent:false}),false);
+ assert.equal(hide({state:'onboarded',whatsappSent:true}),true);
+ assert.equal(hide({state:'not_contacted',whatsappSent:true}),true);
+ assert.equal(hide({state:'prepared',whatsappSent:true}),true);
+ assert.equal(hide({emailSent:true}),false);
+ assert.equal(hide({state:'unavailable'}),false);
+ assert.equal(hide(null),false);
+ assert.equal(hide({whatsappSent:'true'}),false);
+});
+
+test('Area suggestion uses the actual Google business address rather than Nearby or the search centre',async()=>{
+ const {googleInvitationArea,listingInvitationExample}=await import('./public/js/teyza-business-acquisition.js');
+ assert.equal(googleInvitationArea({area:'Nearby',address:'984 Zazi Rd, Clermont, Durban, 3601, South Africa'}),'Clermont');
+ assert.equal(googleInvitationArea({area:'Nearby',address:'42 Test St, KwaMashu, Durban 4360, South Africa'}),'KwaMashu');
+ assert.equal(googleInvitationArea({area:'Nearby',address:'12 Test Rd, South Africa'}),'');
+ const message=listingInvitationExample({name:'SA Mini Market',area:'KwaMashu'},true);
+ assert(message.includes('more clients in KwaMashu.'));
+ assert(message.includes('more customers in KwaMashu.'));
+ assert(!message.includes('near you'));assert(message.includes('R1,188'));assert(message.includes('Reply STOP'));
 });
