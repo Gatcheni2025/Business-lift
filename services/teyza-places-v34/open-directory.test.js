@@ -43,3 +43,21 @@ test('Missing dataset fails closed instead of making a paid request',async t=>{
  const server=http.createServer(createHandler({file:path.join(folder,'missing.sqlite')}));await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>server.close(r)));
  const r=await fetch('http://127.0.0.1:'+server.address().port+'/health');assert.equal(r.status,503);assert.match((await r.json()).error,/No paid provider fallback/);
 });
+
+test('Admin paging covers a dense locality with stable ties, no overlap and query-bound cursors',t=>{
+ const {file,folder}=fixture(t),db=new DatabaseSync(file);
+ const ins=db.prepare('INSERT INTO places(id,source_id,name,address,area,province,latitude,longitude,category,types,phone,email,website,source_records) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+ for(let i=0;i<205;i++){
+  const id='ovt_'+i.toString(16).padStart(64,'0');
+  ins.run(id,'dense-'+i,'Synthetic Salon '+i,'Test address','Durban','KwaZulu-Natal',-29.86,31.03,'variety','[]','','','','[]');
+ }
+ db.prepare("UPDATE metadata SET value='209' WHERE key='rows'").run();db.close();
+ const d=openDirectory(file);t.after(()=>{d.close();fs.rmSync(folder,{recursive:true,force:true});});
+ const q={lat:-29.86,lon:31.03,radius:5000,kind:'variety',scope:ADMIN_SCOPE,q:'salon'};
+ let token='',found=[],pages=0;
+ do{const page=d.discover({...q,pageCursor:token});assert.equal(page.matched,205);assert.equal(page.hasMore,!!page.nextCursor);assert(page.entries.length<=100);found.push(...page.entries.map(p=>p.id));token=page.nextCursor||'';pages++;assert(pages<=3);}while(token);
+ assert.equal(pages,3);assert.equal(found.length,205);assert.equal(new Set(found).size,205);assert.deepEqual(found,[...found].sort());
+ const first=d.discover(q);assert(first.nextCursor);
+ for(const delta of [{q:'Synthetic'},{radius:10000},{kind:'spaza'},{limit:50},{pageCursor:'invalid'},{scope:undefined}])assert.throws(()=>d.discover({...q,pageCursor:first.nextCursor,...delta}),e=>e.status===400);
+ const shopper=d.discover({...q,scope:undefined});assert.equal(shopper.returned,100);assert.equal(shopper.nextCursor,undefined);
+});

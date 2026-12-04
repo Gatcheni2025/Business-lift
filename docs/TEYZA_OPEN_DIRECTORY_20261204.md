@@ -82,3 +82,7 @@ py -3 -m unittest discover -s services/teyza-places-v34 -p test_open_directory_r
 ```
 
 All fixture records are synthetic. CI does not download live data or use cloud credentials. No benchmark claims are made before testing the actual national snapshot.
+
+### National snapshot search and pagination
+
+The original 100-record shopper response remains bounded. Admin searches (`scope=admin-local-v1`) may request the next page with the returned `nextCursor`, bound to the search and immutable snapshot. The UI shows loaded versus matched results and does not automatically fetch subsequent pages. Contact status checks and local filters apply only to loaded results. The optional business name/search words field sends `q` to FTS5 on explicit search. The existing schema-2 national SQLite file can be reused; no import or database mutation is required. Spatial scans now read only row IDs and coordinates, and load display details for selected results. Measure actual runtime and memory again on the national snapshot; no performance guarantee is implied.

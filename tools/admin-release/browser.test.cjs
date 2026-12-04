@@ -1130,7 +1130,9 @@ async function main(){
     await page.getByLabel('Town, township or business name').fill('Durban');
     await page.route('https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaPlaces/shopper-discover?*',route=>{
      const q=new URL(route.request().url()).searchParams;
-     return route.fulfill({json:{ok:true,searchScope:'admin-local-v1',searchRadiusKm:20,entries:q.get('category')==='spaza'?[{placeId:'ovt_'+'a'.repeat(64),name:'Synthetic Direct Shop',origin:'overture_maps',address:'12 Test Road',latitude:-29.86,longitude:31.02,shopCategory:'spaza'}]:[]}});
+     const kind=q.get('category'),second=q.get('cursor')==='test_cursor';
+     const entries=kind==='spaza'?[{placeId:'ovt_'+(second?'b':'a').repeat(64),name:second?'Synthetic Next Shop':'Synthetic Direct Shop',origin:'overture_maps',address:'12 Test Road',latitude:-29.86,longitude:31.02,shopCategory:'spaza'}]:[];
+     return route.fulfill({json:{ok:true,provider:'overture_maps',category:kind,matched:kind==='spaza'?2:0,hasMore:kind==='spaza'&&!second,nextCursor:kind==='spaza'&&!second?'test_cursor':null,searchScope:'admin-local-v1',searchRadiusKm:20,entries}});
     });
     let lookups=0;
     await page.route('https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaPlaces/shopper-place-contact.php?*',route=>{lookups++;return route.fulfill({json:{ok:true,phone:'082 000 0001',websiteUrl:'https://example.test/'}});});
@@ -1160,6 +1162,9 @@ async function main(){
     await page.getByRole('button',{name:'Active contacts',exact:true}).click();await shop.waitFor();
     for(const label of ['Add Business','Show on map','View contact details'])assert.equal(await shop.getByRole('button',{name:label,exact:true}).count(),0);
     assert.equal(await shop.getByRole('link',{name:'View on Google Maps',exact:true}).count(),0);
+    await page.getByRole('button',{name:'Load next directory results',exact:true}).click();
+    await page.locator('.acq-business-card').filter({hasText:'Synthetic Next Shop'}).waitFor();
+    await shop.waitFor();assert.equal(await page.getByRole('button',{name:'Load next directory results',exact:true}).isVisible(),false);
     assert.equal(f.calls.filter(c=>['ops_acquisition_listing_invitation','ops_acquisition_create','ops_acquisition_send'].includes(c.action)).length,0);
     assert.deepEqual(f.errors,[]);
    }finally{await f.context.close();}
