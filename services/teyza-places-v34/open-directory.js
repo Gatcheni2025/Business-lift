@@ -21,9 +21,10 @@ function openDirectory(file=DEFAULT_DB,{requireNational=false}={}){
  if(!fs.existsSync(file))throw error(503,'Open directory has not been imported. No paid provider fallback.');
  const db=new DatabaseSync(file,{readOnly:true});
  try{
+  db.exec('PRAGMA query_only=ON');
   const m=Object.fromEntries(db.prepare('SELECT key,value FROM metadata').all().map(r=>[r.key,r.value]));
   const bounds=JSON.parse(m.bounds||'null'),rows=Number(m.rows),actual=db.prepare('SELECT count(*) AS count FROM places').get().count;
-  if(m.schema_version!=='1'||m.provider!==PROVIDER||m.country!=='ZA'||!['pilot','national'].includes(m.scope)||
+  if(m.schema_version!=='2'||m.provider!==PROVIDER||m.country!=='ZA'||!['pilot','national'].includes(m.scope)||
      !Array.isArray(bounds)||bounds.length!==4||!bounds.every(Number.isFinite)||bounds[0]<16||bounds[1]<-35||bounds[2]>34||bounds[3]>-22||bounds[0]>=bounds[2]||bounds[1]>=bounds[3]||
      !Number.isSafeInteger(rows)||rows<=0||rows!==actual||!m.release)throw Error('Directory metadata invalid.');
   if(requireNational&&(m.scope!=='national'||m.release!=='2026-11-18.0'))throw error(503,'A reviewed national snapshot is required; pilot data is not deployable.');
@@ -34,14 +35,22 @@ function openDirectory(file=DEFAULT_DB,{requireNational=false}={}){
    return {ok:true,provider:PROVIDER,suggestions:locality.all(province,province,term).map(r=>({label:r.area+', '+r.province,area:{area:r.area,province:r.province,label:r.area+', '+r.province,lat:r.lat,lng:r.lng,radius:5000,source:'Overture business locality approximation',approximate:true}}))};
   }
   const select=db.prepare('SELECT p.* FROM place_bounds b JOIN places p ON p.rowid=b.rowid WHERE b.max_lat>=? AND b.min_lat<=? AND b.max_lon>=? AND b.min_lon<=? AND p.category=?');
+  const textSelect=db.prepare('SELECT p.* FROM place_text JOIN places p ON p.rowid=place_text.rowid JOIN place_bounds b ON b.rowid=p.rowid WHERE place_text MATCH ? AND b.max_lat>=? AND b.min_lat<=? AND b.max_lon>=? AND b.min_lon<=? AND p.category=?');
   const contact=db.prepare('SELECT id,phone,email,website FROM places WHERE id=?');
-  function discover({lat,lon,radius,kind,scope}){
+  function discover({lat,lon,radius,kind,scope,q=''}){
    if(!Number.isFinite(lat)||!Number.isFinite(lon)||!Number.isFinite(radius)||lat< -35||lat> -22||lon<16||lon>34||radius<500||radius>50000||!KINDS.has(kind))throw error(400,'Confirm a valid South African locality and category.');
    if(!withinBox(lat,lon,bounds))throw error(422,'This locality is outside the imported directory coverage.');
    const km=radius/1000,dy=km/110,dx=km/(110*Math.cos(Math.min(89,Math.abs(lat)+dy)*rad));
    let inspected=0,outside=0,matched=0;
    const entries=[];
-   for(const r of select.iterate(lat-dy,lat+dy,lon-dx,lon+dx,kind)){
+   if(typeof q!=='string'||q.length>100)throw error(400,'Search text is too long.');
+   const words=q.normalize('NFKC').match(/[\p{L}\p{N}]+/gu)||[];
+   if(q.trim()&&(!words.length||words.length>10))throw error(400,'Enter a business name or search terms.');
+   // Only quoted literal tokens and prefix matching: no raw FTS operators.
+   const query=words.map(w=>'"'+w+'"*').join(' AND ');
+   const args=[lat-dy,lat+dy,lon-dx,lon+dx,kind];
+   const cursor=query?textSelect.iterate(query,...args):select.iterate(...args);
+   for(const r of cursor){
     inspected++;
     const d=distance(lat,lon,r.latitude,r.longitude);
     if(d>km){outside++;continue;}
@@ -93,13 +102,13 @@ function createHandler({file=DEFAULT_DB,origins=ORIGINS,requireNational=false}={
     return send(200,get().contact(u.searchParams.get('placeId')));
    }
    if(['/shopper-discover','/shopper-discover.php'].includes(p)){
-    if(['lat','lon','radius','category','scope'].some(k=>u.searchParams.getAll(k).length>1))return send(400,{ok:false,error:'Duplicate search parameter'});
+    if(['lat','lon','radius','category','scope','q'].some(k=>u.searchParams.getAll(k).length>1))return send(400,{ok:false,error:'Duplicate search parameter'});
     const lat=num(u.searchParams.get('lat'),-35,-22),lon=num(u.searchParams.get('lon'),16,34),
      raw=u.searchParams.get('category')||'spaza',kind=raw==='wholesaler'?'wholesale':raw==='retail'||raw==='other'?'variety':raw,
      requested=u.searchParams.get('radius'),radius=requested===null?(kind==='spaza'?22000:40000):num(requested,500,50000),
      scope=u.searchParams.get('scope');
     if(lat===null||lon===null||radius===null||!KINDS.has(kind)||(scope&&scope!==ADMIN_SCOPE))return send(400,{ok:false,error:'Confirm latitude, longitude, radius and category.'});
-    return send(200,get().discover({lat,lon,radius,kind,scope}));
+    return send(200,get().discover({lat,lon,radius,kind,scope,q:u.searchParams.get('q')||''}));
    }
    return send(404,{ok:false,error:'Unknown directory route'});
   }catch(e){return send(e.status||503,{ok:false,error:e.status?e.message:'Directory temporarily unavailable.'});}

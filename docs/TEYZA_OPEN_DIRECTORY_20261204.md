@@ -40,3 +40,16 @@ After the pilot, choose a fresh output path and explicitly pass --national to ob
 5. Disable or restrict legacy Places usage after acceptance, measure API usage and set explicit quotas. Never delete Google credentials or historical registration data as part of this migration.
 
 The local preview and test fixtures contain no production business registrations, no sends, and no payment operations.
+
+
+## Engineering review: immutable snapshots and controlled migration
+
+The directory now uses schema 2 (RTree + FTS5) and opens SQLite read-only with query_only enabled. Rebuild older pilot snapshots; do not modify them in a serving container. Optional q on the existing discovery URL provides literal prefix full-text matching within the radius and category, without raw FTS query syntax. The existing clients still need a text-search input wired to this parameter.
+
+Owner changes, NBC statuses, consent evidence, opt-outs and registration remain in Firestore, not the static directory. Only an independently reviewed source-to-owner identity link may overlay first-party details. Never infer an owner claim or permission from a matching public phone number. Maintain stable source aliases through releases and review conflicts rather than replacing good fields. Google historical claims are not rewritten.
+
+For POPIA section 69: check the existing central suppression record before any permitted consent request; the request must not be a marketing offer. Record an atomic cross-NBC request reservation, channel and evidence, and honour opt-outs across source aliases. Owner consent and voucher positive-reply requirements remain in place. Implement and independently review this consent-request workflow before enabling it; no automated contact operation is added here.
+
+Addresses and township boundaries require a separate verified Divisions/Addresses import (or manual address plus confirmed pin). Business-locality averages are approximate and must never certify an address, delivery boundary or seller ownership. Any geocoder fallback must have a separately approved quota and commercial terms.
+
+Check quota settings in both business-lift-3c19c and teyza-maps before billing is restored. Do not assume an API budget alert is a hard spending cap. Keep legacy client compatibility until address, claim and discovery acceptance passes. No production quotas, billing or IAM settings are modified by this branch.

@@ -3,8 +3,9 @@
 const ENDPOINT='https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaPlaces/shopper-discover';
 const CONFIG='/assets/teyza-maps-config.json';
 const LOCALITIES='https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaPlaces/locality-suggest';
-const independent=p=>p?.origin==='overture_maps';
-const sourceName=p=>independent(p)?'Overture Maps':p?.origin==='google_places'?'Google Maps':'Public directory';
+const independent=p=>p?.origin==='overture_maps'||p?.origin==='foursquare_os'||/^(ovt_|fsq_)/.test(String(p?.placeId||''));
+const sourceName=p=>p?.origin==='foursquare_os'?'Foursquare Open Source Places':p?.origin==='overture_maps'?'Overture Maps':p?.origin==='google_places'?'Google Maps':'Public directory';
+export function directorySourceLabel(p){return p?._googleOnly?sourceName(p)+' listing only':p?.googlePlaceId?'Google + Teyza':'Teyza registered';}
 const CONTACT='https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaPlaces/shopper-place-contact.php';
 const pageLength=30;
 const ADMIN_SCOPE='admin-local-v1';
@@ -40,11 +41,11 @@ const elt=(tag,txt)=>{const e=document.createElement(tag);if(txt!==undefined)e.t
 export function matchGoogle(places,registered){
  const ids=new Set(registered.map(p=>p.googlePlaceId).filter(Boolean));
  const seen=new Set();return places.filter(p=>{if(!good(p)||!p.placeId||seen.has(p.placeId))return false;seen.add(p.placeId);return true;})
- .reduce((group,p)=>{(ids.has(p.placeId)?group.linked:group.potential).push(p);return group;},{linked:[],potential:[]});
+ .reduce((group,p)=>{(!independent(p)&&ids.has(p.placeId)?group.linked:group.potential).push(p);return group;},{linked:[],potential:[]});
 }
 export function unmatchedGoogle(places,registered){
  const ids=new Set(registered.map(p=>p.googlePlaceId).filter(Boolean)),seen=new Set();
- return places.filter(p=>{if(!good(p)||!p.placeId||ids.has(p.placeId)||seen.has(p.placeId))return false;seen.add(p.placeId);return true;});
+ return places.filter(p=>{if(!good(p)||!p.placeId||(!independent(p)&&ids.has(p.placeId))||seen.has(p.placeId))return false;seen.add(p.placeId);return true;});
 }
 export function categoryCounts(places){
  const counts={spaza:0,variety:0,wholesale:0};
@@ -403,7 +404,7 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
   const body=elt('div');body.append(elt('strong',p.name||'Shop'));
   if(p._googleOnly)body.append(elt('p',p.shopCategory==='wholesale'?'Wholesale supplier':p.shopCategory==='variety'?'Other local business':'Spaza / local shop'));
   const rows=[
-   ['Source',p._googleOnly?sourceName(p)+' listing only':p.googlePlaceId?'Google + Teyza':'Teyza registered'],
+   ['Source',directorySourceLabel(p)],
    ['Address',[p.address,p.area,p.city,p.province].filter(Boolean).join(', ')||'Map location'],
    ['Registered on Teyza',p._googleOnly?(compact?'Not checked; verify separately':'No matching published Teyza record'): 'Yes'],
    ['Teyza verified',p._googleOnly?'Not established':human(p.verified)],
@@ -590,7 +591,7 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
    const cached=contactCache.get(p.placeId);
    if(cached)paintContact(details,p,cached);
    else if(p.phone||p.websiteUrl)paintContact(details,p,{phone:p.phone,websiteUrl:p.websiteUrl});
-   else details.append(elt('p','Phone / website: not yet checked. Email not supplied by Google; WhatsApp not verified.'));
+   else details.append(elt('p',independent(p)?'Contact details not yet checked. WhatsApp not verified.':'Phone / website: not yet checked. Email not supplied by Google; WhatsApp not verified.'));
    function updateStatus(){const entry=contactCache.get(p.placeId),value=phoneState(p);state.textContent=phoneLabels[value];state.dataset.phoneState=value;contact.textContent=entry?.state==='error'?'Retry contact check':entry?.state==='loading'?'Checking contact…':entry?.state==='ready'?'Contact details checked':'View contact details';contact.dataset.contactCheck='true';contact.dataset.contactState=entry?.state||'unchecked';contact.disabled=entry?.state==='loading'||entry?.state==='ready'||(guided&&(reviewBusy||reviewAllowance.remaining===0));}
    updateStatus();contact.onclick=()=>lookupContact(p,details,contact,updateStatus);
    actions.append(contact,mapsLink(p));
@@ -679,7 +680,7 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
    const row=elt('button');row.type='button';row.className='tp-discovery-result';
    row.append(elt('strong',p.name||'Public directory business'));
    row.append(elt('span',p.address||p.area||'Location on map'));
-   row.append(elt('small',sourceName(p)+' · '+(p.shopCategory==='spaza'?'Spaza / local shop':p.shopCategory==='wholesale'?'Wholesaler':'Other business')+(compact?' · Email not supplied by Google':' · No matching published Teyza listing')));
+   row.append(elt('small',sourceName(p)+' · '+(p.shopCategory==='spaza'?'Spaza / local shop':p.shopCategory==='wholesale'?'Wholesaler':'Other business')+(compact?(independent(p)?' · Contact details subject to verification':' · Email not supplied by Google'):' · No matching published Teyza listing')));
    row.onclick=()=>{map.panTo(boundsFor(p));map.setZoom(Math.max(map.getZoom(),14));const m=placesById.get(p.placeId);m?.popup.open({map,anchor:m.marker});};
    list.append(row);
   }

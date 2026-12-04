@@ -19,12 +19,15 @@ def j(v):
     return json.dumps(v,ensure_ascii=False,separators=(",",":"))
 def as_list(v):
     return v if isinstance(v,list) else []
+def normalize_phone(value):
+    if not isinstance(value,str): return ""
+    s=re.sub(r"[\s().-]","",value)
+    if re.fullmatch(r"0[1-9][0-9]{8}",s): s="+27"+s[1:]
+    elif re.fullmatch(r"27[1-9][0-9]{8}",s): s="+"+s
+    elif re.fullmatch(r"0027[1-9][0-9]{8}",s): s="+"+s[2:]
+    return s if re.fullmatch(r"\+27[1-9][0-9]{8}",s) else ""
 def phone(v):
-    for value in as_list(v):
-        s=re.sub(r"[\s().-]","",str(value))
-        if re.fullmatch(r"0\d{9}",s): s="+27"+s[1:]
-        if re.fullmatch(r"\+27\d{9}",s): return s
-    return ""
+    return next((n for value in as_list(v) if (n:=normalize_phone(value))),"")
 def email(v):
     for value in as_list(v):
         if isinstance(value,str) and len(value)<=254 and re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+",value): return value
@@ -41,6 +44,9 @@ def website(v):
     return ""
 def category(name,tax,basic):
     primary=clean(tax.get("primary"),100)
+    # v2 hierarchy and basic category are the main classification evidence.
+    # Alternate taxonomy labels may represent secondary activities; never use
+    # them alone to turn a fuel station, mall or restaurant into a spaza.
     tokens={primary,clean(basic,100),*(clean(x,100) for x in as_list(tax.get("hierarchy")))}
     if WHOLESALE.search(name) or any("wholesal" in t or t=="warehouse_store" for t in tokens):
         return "wholesale",["wholesaler"]
@@ -138,8 +144,9 @@ def main():
             for key,value in [("with_address",values[3]),("with_phone",values[10]),("with_email",values[11]),("with_website",values[12])]:
                 if value: stats[key]+=1
         if not stats["accepted"]: raise ValueError("No eligible directory rows; do not deploy an empty directory")
-        meta=dict(schema_version="1",provider="overture_maps",country="ZA",scope="pilot" if args.input or not args.national else "national",release="local-preview" if args.input else RELEASE,bounds=j(bounds),rows=str(stats["accepted"]),source_url="local-reviewed-preview" if args.input else SOURCE,generated_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),license_url="https://docs.overturemaps.org/attribution/")
+        meta=dict(schema_version="2",provider="overture_maps",country="ZA",scope="pilot" if args.input or not args.national else "national",release="local-preview" if args.input else RELEASE,bounds=j(bounds),rows=str(stats["accepted"]),source_url="local-reviewed-preview" if args.input else SOURCE,generated_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),license_url="https://docs.overturemaps.org/attribution/")
         db.executemany("INSERT INTO metadata VALUES(?,?)",meta.items());db.commit()
+        db.execute("INSERT INTO place_text(place_text) VALUES('integrity-check')");db.commit()
         if db.execute("PRAGMA integrity_check").fetchone()[0]!="ok": raise ValueError("SQLite integrity check failed")
         db.execute("VACUUM");db.close();os.replace(tmp,out)
     except BaseException:

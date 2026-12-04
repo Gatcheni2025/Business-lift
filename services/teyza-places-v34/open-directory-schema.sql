@@ -28,3 +28,16 @@ CREATE TRIGGER places_delete AFTER DELETE ON places BEGIN
 END;
 CREATE INDEX places_category ON places(category);
 CREATE INDEX places_locality ON places(province,area);
+
+-- Offline-built, immutable full-text index. Keep data and index in one snapshot.
+CREATE VIRTUAL TABLE place_text USING fts5(name,address,area,types,content='places',content_rowid='rowid',tokenize='unicode61 remove_diacritics 2');
+CREATE TRIGGER place_text_insert AFTER INSERT ON places BEGIN
+ INSERT INTO place_text(rowid,name,address,area,types) VALUES(new.rowid,new.name,new.address,new.area,new.types);
+END;
+CREATE TRIGGER place_text_delete AFTER DELETE ON places BEGIN
+ INSERT INTO place_text(place_text,rowid,name,address,area,types) VALUES('delete',old.rowid,old.name,old.address,old.area,old.types);
+END;
+CREATE TRIGGER place_text_update AFTER UPDATE OF name,address,area,types ON places BEGIN
+ INSERT INTO place_text(place_text,rowid,name,address,area,types) VALUES('delete',old.rowid,old.name,old.address,old.area,old.types);
+ INSERT INTO place_text(rowid,name,address,area,types) VALUES(new.rowid,new.name,new.address,new.area,new.types);
+END;

@@ -79,7 +79,17 @@ test('Combined Google map filters claimed listings and preserves explicit unknow
  assert.deepEqual(unmatchedGoogle(items,[{googlePlaceId:'linked'}]).map(p=>p.placeId),['unclaimed']);
  const {readFileSync}=await import('node:fs');
  const code=readFileSync(new URL('./public/js/teyza-combined-coverage.mjs',import.meta.url),'utf8');
- assert(code.includes('Google listing only'));
+ const {directorySourceLabel,matchGoogle}=await import('./public/js/teyza-combined-coverage.mjs');
+ assert.equal(directorySourceLabel({_googleOnly:true,origin:'google_places'}),'Google Maps listing only');
+ assert.equal(directorySourceLabel({_googleOnly:true,origin:'overture_maps'}),'Overture Maps listing only');
+ assert.equal(directorySourceLabel({_googleOnly:true,origin:'foursquare_os'}),'Foursquare Open Source Places listing only');
+ assert.equal(directorySourceLabel({_googleOnly:true}),'Public directory listing only');
+ assert.equal(directorySourceLabel({googlePlaceId:'legacy'}),'Google + Teyza');
+ assert.equal(directorySourceLabel({}),'Teyza registered');
+ const independent={placeId:'ovt_'+'a'.repeat(64),origin:'overture_maps',latitude:-29.8,longitude:31};
+ assert.equal(matchGoogle([independent],[{googlePlaceId:independent.placeId}]).linked.length,0);
+ assert.equal(unmatchedGoogle([independent],[{googlePlaceId:independent.placeId}]).length,1);
+ assert(code.includes("['Source',directorySourceLabel(p)]"));
  assert(code.includes("['WhatsApp opted in',p._googleOnly?'Unknown':human(p.whatsappOptIn)]"));
  assert(code.includes("componentRestrictions:{country:'ZA'}"));
  assert(code.includes("url.searchParams.set('radius','20000')"));
