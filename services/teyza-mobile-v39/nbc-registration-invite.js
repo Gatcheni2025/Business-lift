@@ -27,9 +27,15 @@ function validOffer(p){
 }
 const SHORT=Object.freeze({android:'https://teyza.co.za/a.html',ios:'https://teyza.co.za/i.html'});
 const captionName=(v,fallback)=>String(v||fallback).replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,120);
-function introductionCaption(businessName,shortLinks=true){
- const name=captionName(businessName,'your business'),stores=shortLinks?SHORT:STORE;
- return ['Hi '+name+',','We are reaching out because we help businesses connect with more clients in your area. By joining *Teyza*, you get the following benefits:','1. *Local Exposure:* List your business on the Teyza App and reach more customers near you.\n2. *Direct Sales & Contact:* Customers can buy directly from you through the app where selling is enabled, or contact you straight away.\n3. *Brand Showcase:* Highlight and promote your business brand.\n4. *Easy Growth:* Stay competitive, get discovered, and grow your business with ease.\n5. *Added Support:* Explore additional benefits such as future business finance opportunities where available.','We are currently giving away *R1,188 in free credit* to help you get started!','If you are interested, reply to this message to receive your exclusive voucher and enjoy 12 months of enhanced business listing after approval.','Download the Teyza App:','Android: '+stores.android,'iPhone: '+stores.ios,'Reply STOP to opt out of promotional messages.'].join('\n\n');
+const INTRO_AREA_VERSION='area_v1',INTRO_LEGACY_VERSION='generic_v1';
+function captionArea(v){
+ const area=typeof v==='string'?v.replace(/[\u0000-\u001f\u007f*_~]/g,' ').replace(/\s+/g,' ').trim().slice(0,130):'';
+ return /^(?:nearby|unknown|unspecified|your area|service area(?: — check coverage)?)$/i.test(area)?'':area;
+}
+function introductionCaption(businessName,shortLinks=true,area=''){
+ const name=captionName(businessName,'your business'),stores=shortLinks?SHORT:STORE,locality=captionArea(area);
+ const firstArea=locality||'your area',reach=locality?'in '+locality:'near you';
+ return ['Hi '+name+',','We are reaching out because we help businesses connect with more clients in '+firstArea+'. By joining *Teyza*, you get the following benefits:','1. *Local Exposure:* List your business on the Teyza App and reach more customers '+reach+'.\n2. *Direct Sales & Contact:* Customers can buy directly from you through the app where selling is enabled, or contact you straight away.\n3. *Brand Showcase:* Highlight and promote your business brand.\n4. *Easy Growth:* Stay competitive, get discovered, and grow your business with ease.\n5. *Added Support:* Explore additional benefits such as future business finance opportunities where available.','We are currently giving away *R1,188 in free credit* to help you get started!','If you are interested, reply to this message to receive your exclusive voucher and enjoy 12 months of enhanced business listing after approval.','Download the Teyza App:','Android: '+stores.android,'iPhone: '+stores.ios,'Reply STOP to opt out of promotional messages.'].join('\n\n');
 }
 function offerCaption({terms,code,businessName,consultantName,shortLinks=false}){
  if(!validOffer(terms)||typeof code!=='string'||!/^[A-Za-z0-9_-]{22}$/.test(code))D.fail(422,'A valid business listing offer is required.');
@@ -165,11 +171,16 @@ async function prepareIntroduction(args){
  const old=await read(db,tx,ref.path);
  if(old&&(!introductionMatches(old,args)||(old.acceptancePilotId||null)!==(pilot?.id||null)))D.fail(409,'An earlier introduction belongs to another NBC, contact or pilot. Ask Admin to review; do not send a duplicate.');
  if(old?.sentAt)return {ref,record:old,confirmation:introductionConfirmation(old),newPreparation:false};
- const draft={purpose:'listing_introduction',introductionId:id,channel,recipient,sender,artworkId:terms.artworkId,artworkSha256:terms.artworkSha256,subject:'Teyza — R1,188 business listing offer',text:(pilot?pilotNotice:'')+introductionCaption(target.name,true)};
+ // Existing prepared messages must reproduce the original caption/hash.
+ const version=old?(old.captionVersion||INTRO_LEGACY_VERSION):(captionArea(target.area)?INTRO_AREA_VERSION:INTRO_LEGACY_VERSION);
+ if(![INTRO_AREA_VERSION,INTRO_LEGACY_VERSION].includes(version))D.fail(409,'Original introduction caption requires review.');
+ const area=version===INTRO_AREA_VERSION?captionArea(old?old.reporting?.area:target.area):'';
+ if(version===INTRO_AREA_VERSION&&!area)D.fail(409,'Confirm the actual business area.');
+ const draft={purpose:'listing_introduction',introductionId:id,channel,recipient,sender,artworkId:terms.artworkId,artworkSha256:terms.artworkSha256,subject:'Teyza — R1,188 business listing offer',text:(pilot?pilotNotice:'')+introductionCaption(target.name,true,area)};
  const captionHash=hash(JSON.stringify([draft.subject,draft.text,draft.artworkId,draft.artworkSha256]));
  if(old&&(old.state!=='prepared'||old.expiresAt<=at||old.captionHash!==captionHash))D.fail(409,'The previous introduction expired or changed. Ask Admin to review before sending.');
  const consultantName=String(profile.displayName||user.displayName||'Teyza Business Development Team').slice(0,120);
- const record=old||{state:'prepared',source:'direct_listing_introduction',identity:businessIdentity,province:target.province,prospectId:'invite_'+businessIdentity,consultantUid:auth.uid,consultantName,channel,recipientHash:directContact(channel,recipient),sender,preparedAt:at,expiresAt:pilot?Math.min(at+TTL,pilot.endsAt):at+TTL,captionHash,artworkId:terms.artworkId,artworkSha256:terms.artworkSha256,acceptancePilotId:pilot?.id||null,reporting:reporting(target,consultantName),optIn:{granted:true,recordedAt:at,recordedBy:auth.uid,evidence:note}};
+ const record=old||{state:'prepared',source:'direct_listing_introduction',identity:businessIdentity,province:target.province,prospectId:'invite_'+businessIdentity,consultantUid:auth.uid,consultantName,channel,recipientHash:directContact(channel,recipient),sender,preparedAt:at,expiresAt:pilot?Math.min(at+TTL,pilot.endsAt):at+TTL,captionHash,captionVersion:version,artworkId:terms.artworkId,artworkSha256:terms.artworkSha256,acceptancePilotId:pilot?.id||null,reporting:reporting(target,consultantName),optIn:{granted:true,recordedAt:at,recordedBy:auth.uid,evidence:note}};
  return {ref,record,newPreparation:!old,draft:{...draft,captionHash,preparedAt:record.preparedAt,expiresAt:record.expiresAt}};
 }
 async function confirmIntroduction(args){
@@ -201,9 +212,15 @@ async function recordManualIntroduction(args){
  const user=await getAuthUser(auth.uid),profile=await read(db,tx,Pilot.ROOT+'/'+auth.uid);
  if(!await Pilot.staffEligible(db,user,profile,tx)||!profile.provinces.includes(target.province))D.fail(403,'Your operational province allocation is inactive.');
  const person=String(profile.displayName||user.displayName||'Teyza consultant').slice(0,120);
- const captionHash=hash(JSON.stringify(['Teyza — R1,188 business listing offer',introductionCaption(target.name,true),terms.artworkId,terms.artworkSha256]));
+ // Recover the actual original caption, including legacy generic sends.
+ const originalVersion=old?(old.captionVersion||INTRO_LEGACY_VERSION):null;
+ const version=data.captionVersion??originalVersion??INTRO_LEGACY_VERSION;
+ if(![INTRO_AREA_VERSION,INTRO_LEGACY_VERSION].includes(version)||originalVersion&&originalVersion!==version)D.fail(409,'Confirm the actual original caption version.');
+ const area=version===INTRO_AREA_VERSION?captionArea(old?old.reporting?.area:target.area):'';
+ if(version===INTRO_AREA_VERSION&&!area)D.fail(422,'Confirm the actual business area used in the original caption.');
+ const captionHash=hash(JSON.stringify(['Teyza — R1,188 business listing offer',introductionCaption(target.name,true,area),terms.artworkId,terms.artworkSha256]));
  if(old&&old.captionHash!==captionHash)D.fail(409,'Original caption differs; ask Admin to review.');
- const record={...(old||{source:'direct_listing_introduction',identity:businessIdentity,province:target.province,prospectId:'invite_'+businessIdentity,consultantUid:auth.uid,consultantName:person,channel,recipientHash:directContact(channel,recipient),sender,expiresAt:data.actualSentAt+TTL,captionHash,artworkId:terms.artworkId,artworkSha256:terms.artworkSha256,acceptancePilotId:null,reporting:reporting(target,person),optIn:{granted:true,recordedAt:at,recordedBy:auth.uid,evidence:note}}),state:'sent',sentAt:data.actualSentAt,sentBy:auth.uid,sentByName:person,recordedAt:at,evidenceStatus:'staff_confirmed_unverified_delivery',imageConfirmed:true,manualRecovery:true,timestampBasis:'actual_send_time'};
+ const record={...(old||{source:'direct_listing_introduction',identity:businessIdentity,province:target.province,prospectId:'invite_'+businessIdentity,consultantUid:auth.uid,consultantName:person,channel,recipientHash:directContact(channel,recipient),sender,expiresAt:data.actualSentAt+TTL,captionHash,captionVersion:version,artworkId:terms.artworkId,artworkSha256:terms.artworkSha256,acceptancePilotId:null,reporting:reporting(target,person),optIn:{granted:true,recordedAt:at,recordedBy:auth.uid,evidence:note}}),state:'sent',sentAt:data.actualSentAt,sentBy:auth.uid,sentByName:person,recordedAt:at,evidenceStatus:'staff_confirmed_unverified_delivery',imageConfirmed:true,manualRecovery:true,timestampBasis:'actual_send_time'};
  return {ref,record,newSend:true,confirmation:{...introductionConfirmation(record),alreadyRecorded:false}};
 }
 function ownerReplyEvidence(reply,at,uid){
