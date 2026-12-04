@@ -93,7 +93,7 @@ function accountFacts(a){
  return a?[['Business name',a.shopName],['Account type',accountNames[a.category]],['Business category',human(a.businessType)],['Legal entity',state.onboarding?.legalType==='company'||a.companyName?'Registered company':'Individual / sole proprietor'],['Business address',a.address],['Registered mobile',a.phone],...(a.companyName?[['Company name',a.companyName],['Registration number',a.registrationNumber]]:[])]:[['Account','No registered business yet']];
 }
 function availableStep(id,progress){
- return progress?.editable===true&&progress.steps.some(s=>s.id===id&&!s.complete);
+ return progress?.editable===true&&progress.steps.find(s=>!s.complete)?.id===id;
 }
 function render(){
  const a=state.account,p=registrationView(a,state.onboarding),plans=planView(ownerUid,a,state.billing,state.listing),s=plans.selling,l=plans.listing;
@@ -287,7 +287,7 @@ function showDocument(r){
  const div=$('printContent');div.replaceChildren();
  div.append(node('span','TEYZA SA (PTY) LTD','eyebrow'),node('h2',r.type==='invoice'?'Recorded subscription invoice':'Verified payment receipt summary'));
  const list=node('dl',undefined,'facts');
- const pairs=[['Business',state.account.shopName],['Business address',state.account.address],['Document reference',r.reference],['Date',dateLabel(r.date)],['Description',r.description],['Amount',money(r.amountCents)]];
+ const pairs=[['Business',state.account.shopName],['Current business address',state.account.address],['Document reference',r.reference],['Date',dateLabel(r.date)],['Description',r.description],['Amount',money(r.amountCents)]];
  if(r.type==='invoice')pairs.push(['Recorded paid amount',money(r.paidCents)]);
  else pairs.push(['Payment status','Verified live Paystack payment']);
  for(const [k,v] of pairs){const box=node('div');box.append(node('dt',k),node('dd',v||'Not available'));list.append(box);}div.append(list);
