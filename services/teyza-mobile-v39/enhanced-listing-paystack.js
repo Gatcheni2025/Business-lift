@@ -16,6 +16,13 @@ function checkoutUrl(v){try{const u=new URL(v);return u.origin==='https://checko
 function scope(c,uid,environment,now){
  return c?.enabled===true&&c.workerEnabled===true&&c.environment===environment&&c.termsVersion===L.TERMS&&c.catalogPublished===true&&c.termsPublished===true&&c.providerAccepted===true&&c.storePolicyReviewed===true&&stamp(c.enrollmentNotBefore)&&c.enrollmentNotBefore<=now&&Array.isArray(c.allowedUids)&&c.allowedUids.length>0&&c.allowedUids.length<=MAX_PILOT&&new Set(c.allowedUids).size===c.allowedUids.length&&c.allowedUids.every(id)&&c.allowedUids.includes(uid);
 }
+// Initial live intake admits at most the existing worker's finite 20 owners.
+// A read/status request does not reserve a slot. Explicit valid owner consent,
+// the original card intent and the slot reservation commit atomically.
+// The deployed worker uses the unchanged scope() and bounded sweep().
+function canSelfEnroll(c,uid,environment,now){
+ return c?.selfEnrollmentEnabled===true&&Array.isArray(c.allowedUids)&&!c.allowedUids.includes(uid)&&c.allowedUids.length<MAX_PILOT&&scope({...c,allowedUids:[...c.allowedUids,uid]},uid,environment,now);
+}
 function ownerEligible(user,uid){
  const c=user?.customClaims||{};
  return user?.uid===uid&&user.disabled!==true&&user.emailVerified===true&&typeof user.email==='string'&&!!user.email&&!c.teyzaAdmin&&!c.teyzaAcquisitionAdmin&&!c.teyzaNbcOnboarding&&!c.teyzaSupportAgent&&!c.teyzaPhoneBootstrap;
@@ -64,11 +71,11 @@ function createEnhancedListing({db,clock=Date.now,getSecret=()=>'',getSigningSec
   const audit=id(verification?.submissionId)?await read('teyzaSellerReviewAudit/'+verification.submissionId,tx):null;
   return {account,record,control,setup,verification,deletion,approval:reviewProof(uid,verification,audit,setup)};
  }
- const required=(x,uid,mode,now)=>scope(x.control,uid,mode,now)&&x.account?.uid===uid&&stamp(ms(x.account.createdAt))&&ms(x.account.createdAt)>=x.control.enrollmentNotBefore&&!x.deletion&&x.account.deletionPending!==true&&x.setup?.requiredVersion===2&&stamp(x.setup.completedAt)&&x.setup.moderationBlocked!==true;
+ const required=(x,uid,mode,now,allowIntake=false)=>(scope(x.control,uid,mode,now)||(allowIntake&&!x.record&&canSelfEnroll(x.control,uid,mode,now)))&&x.account?.uid===uid&&stamp(ms(x.account.createdAt))&&ms(x.account.createdAt)>=x.control.enrollmentNotBefore&&!x.deletion&&x.account.deletionPending!==true&&x.setup?.requiredVersion===2&&stamp(x.setup.completedAt)&&x.setup.moderationBlocked!==true;
  const ownerAccount=(a,uid)=>a?.uid===uid&&typeof a.shopName==='string'&&typeof a.address==='string';
  const put=(tx,uid,r)=>tx.set(doc(ROOT+'/'+uid),r);
  function status(uid,x,mode,now){
-  const {account,record,control}=x,ready=mode!==null&&required(x,uid,mode,now);
+  const {account,record,control}=x,ready=mode!==null&&required(x,uid,mode,now,true);
   return {sellerUid:uid,shopName:ownerAccount(account,uid)?account.shopName:'',approvalStatus:account?.approvalStatus||null,mode:ownerAccount(account,uid)?L.paymentMode({uid,account,now,requiredForNew:ready}):'account_review',checkoutAvailable:ready&&account.approvalStatus==='pending'&&!record&&L.paymentMode({uid,account,now,requiredForNew:ready})==='card_verification_required',termsVersion:L.TERMS,verificationCents:L.VERIFY,monthlyCents:L.MONTHLY,currency:L.CURRENCY,credit:C.state(uid,account,now),billing:record?{status:record.cancelledAt?'cancelled':record.status,refundStatus:record.refundStatus||null,checkoutPending:record.status==='verification_pending',paidThrough:L.publicState(uid,account,record,now)?.paidThrough||null,reviewRequired:record.reviewRequired===true||record.status==='monthly_pending',automaticRenewal:!record.cancelledAt&&scope(control,uid,record.environment,now)}:null,canCancel:!!record&&!record.cancelledAt,canResumeCheckout:ready&&account.approvalStatus==='pending'&&L.paymentMode({uid,account,now,requiredForNew:ready})==='card_verification_required'&&record?.environment===mode&&record?.businessIdentity===identity(account)&&record?.status==='verification_pending'&&!record.cancelledAt&&checkoutUrl(record.checkoutUrl),activePaidListing:paidState(uid,account,now)};
  }
  async function getStatus(uid){let mode=null;try{mode=environment();}catch{}return status(uid,await bundle(uid),mode,clock());}
@@ -77,7 +84,7 @@ function createEnhancedListing({db,clock=Date.now,getSecret=()=>'',getSigningSec
   const mode=environment(),user=await freshUser(uid),nonce=crypto.randomBytes(16).toString('hex');
   const result=await txRun(async tx=>{
    const x=await bundle(uid,tx),now=clock();
-   if(!required(x,uid,mode,now))D.fail(403,'Paid listing checkout is not enabled for this business.');
+   if(!required(x,uid,mode,now,true))D.fail(403,'Paid listing checkout is not enabled for this business or the initial intake is full.');
    if(x.record){
     if(x.account.approvalStatus==='pending'&&L.paymentMode({uid,account:x.account,now,requiredForNew:true})==='card_verification_required'&&x.record.environment===mode&&x.record.email.toLowerCase()===user.email.toLowerCase()&&x.record.status==='verification_pending'&&!x.record.cancelledAt&&x.record.businessIdentity===identity(x.account)&&checkoutUrl(x.record.checkoutUrl))return {existing:true,checkoutUrl:x.record.checkoutUrl};
     D.fail(409,'Review the existing payment request; do not initiate a second verification.');
@@ -85,6 +92,10 @@ function createEnhancedListing({db,clock=Date.now,getSecret=()=>'',getSigningSec
    const intent=L.createCardIntent({uid,account:x.account,user,consent:data.consent,environment:mode,now,nonce,requiredForNew:true});
    const rr=await read(REFS+'/'+intent.record.reference,tx);if(rr)D.fail(409,'Payment reference collision.');
    const record={...intent.record,checkoutDispatchAt:now,createdAt:now,updatedAt:now,consentVersion:L.TERMS,consent:data.consent?{accepted:true,refundVerification:true,recurringAfterApproval:true,cancelFutureCharges:true}:null};
+   if(!scope(x.control,uid,mode,now)){
+    if(!canSelfEnroll(x.control,uid,mode,now))D.fail(409,'Initial paid listing intake is full.');
+    tx.update(doc(CONTROL),{allowedUids:[...x.control.allowedUids,uid]});
+   }
    put(tx,uid,record);tx.set(doc(REFS+'/'+record.reference),{uid,kind:'verification',environment:mode});return {intent};
   });
   if(result.existing)return {checkoutUrl:result.checkoutUrl};
@@ -241,4 +252,4 @@ function createEnhancedListing({db,clock=Date.now,getSecret=()=>'',getSigningSec
  }
  return {execute,sweep,reconcile,chargeDue,webhook};
 }
-module.exports={ROOT,REFS,CONTROL,actions,scope,reviewProof,paidState,publicEntitlement,createEnhancedListing};
+module.exports={ROOT,REFS,CONTROL,actions,scope,canSelfEnroll,reviewProof,paidState,publicEntitlement,createEnhancedListing};
