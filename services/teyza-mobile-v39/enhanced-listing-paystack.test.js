@@ -2,12 +2,21 @@
 const test=require('node:test'),assert=require('node:assert/strict'),E=require('./enhanced-listing-paystack'),L=require('./listing-payment-policy'),C=require('./listing-credit'),crypto=require('node:crypto');
 const uid='owner1',email='owner@example.test',reviewer='admin2',submission='selfie1',start=Date.parse('2026-12-03T10:00:00Z');
 const consent={accepted:true,termsVersion:L.TERMS,planId:L.PLAN,verificationCents:1000,monthlyCents:9900,currency:'ZAR',refundVerification:true,recurringAfterApproval:true,cancelFutureCharges:true};
-function fixture({environment='test',project='isolated-test-project',enabled=true}={}){
+function fixture({environment='test',project='isolated-test-project',enabled=true,ownerUid='owner1',sharedRows=null}={}){
+ const uid=ownerUid,submission=uid==='owner1'?'selfie1':'selfie_'+uid;
  let now=start,verificationTx=null,monthlyTx=null,refunds=[],failInitialize=false,failMonthly=false,failRefund=false,refreshCount=0;
  const account={uid,shopName:'Synthetic shop',address:'Synthetic address',category:'spaza',approvalStatus:'pending',createdAt:new Date(start-1000)};
- const rows=new Map([['teyzaSellerAccounts/'+uid,account],['teyzaSellerOnboarding/'+uid,{requiredVersion:2,completedAt:start-100,selfieSubmissionId:submission}],['teyzaMobileVerification/'+uid,{ownerUid:uid,submissionId:submission,status:'pending_review'}],[E.CONTROL,{enabled,workerEnabled:true,environment,termsVersion:L.TERMS,catalogPublished:true,termsPublished:true,providerAccepted:true,storePolicyReviewed:true,enrollmentNotBefore:start-2000,allowedUids:[uid]}]]);
+ const rows=sharedRows||new Map();
+ rows.set('teyzaSellerAccounts/'+uid,account);
+ rows.set('teyzaSellerOnboarding/'+uid,{requiredVersion:2,completedAt:start-100,selfieSubmissionId:submission});
+ rows.set('teyzaMobileVerification/'+uid,{ownerUid:uid,submissionId:submission,status:'pending_review'});
+ if(!rows.has(E.CONTROL))rows.set(E.CONTROL,{enabled,workerEnabled:true,environment,termsVersion:L.TERMS,catalogPublished:true,termsPublished:true,providerAccepted:true,storePolicyReviewed:true,enrollmentNotBefore:start-2000,allowedUids:[uid]});
  const snap=p=>({exists:rows.has(p),data:()=>structuredClone(rows.get(p)),id:p.split('/').at(-1)});
- const db={doc:p=>({path:p,get:async()=>snap(p)}),collection:p=>({orderBy:()=>({limit:n=>({get:async()=>({docs:[...rows.keys()].filter(k=>k.startsWith(p+'/')).slice(0,n).map(snap)})})})}),runTransaction:async fn=>{
+ function query(p,filters=[],order='__name__',n=Infinity){
+  return {where:(field,op,value)=>{assert.equal(op,'<=');return query(p,[...filters,[field,value]],order,n);},orderBy:field=>query(p,filters,field,n),limit:limit=>query(p,filters,order,limit),
+   get:async()=>({docs:[...rows.keys()].filter(k=>k.startsWith(p+'/')&&k.split('/').length===p.split('/').length+1&&filters.every(([field,value])=>typeof rows.get(k)[field]==='number'&&rows.get(k)[field]<=value)).sort((a,b)=>order==='__name__'?a.localeCompare(b):rows.get(a)[order]-rows.get(b)[order]||a.localeCompare(b)).slice(0,n).map(snap)})};
+ }
+ const db={doc:p=>({path:p,get:async()=>snap(p)}),collection:p=>query(p),runTransaction:async fn=>{
   const writes=[];const result=await fn({get:async r=>snap(r.path),set:(r,v)=>writes.push([r.path,structuredClone(v),false]),update:(r,v)=>writes.push([r.path,structuredClone(v),true])});
   for(const [p,v,merge] of writes)rows.set(p,merge?{...rows.get(p),...v}:v);return result;
  }};
@@ -36,7 +45,7 @@ function fixture({environment='test',project='isolated-test-project',enabled=tru
  };
  const options={db,clock:()=>now,getSecret:()=>environment==='test'?'sk_test_synthetic':'sk_live_synthetic',getProjectId:()=>project,getAuthUser:async id=>({uid:id,email,emailVerified:true}),send,refresh:async()=>{refreshCount++;}};
  const api=()=>E.createEnhancedListing(options),execute=(action,data={})=>api().execute({uid},action,data);
- return {rows,account,calls,api,execute,getRecord,now:()=>now,advance:n=>{now+=n},checkout:()=>execute('enhanced_listing_checkout',{checkoutChannel:'web',consent}),pay:()=>{const r=getRecord();verificationTx={...common,id:123,amount:1000,status:'success',reference:r.reference,paid_at:new Date(now).toISOString(),metadata:{purpose:L.PURPOSE.verify,ownerUid:uid,planId:L.PLAN}};},refund:()=>{refunds[0].status='processed'},approve:()=>{rows.set('teyzaSellerAccounts/'+uid,{...rows.get('teyzaSellerAccounts/'+uid),approvalStatus:'approved'});rows.set('teyzaMobileVerification/'+uid,{ownerUid:uid,submissionId:submission,status:'approved',reviewedBy:reviewer,reviewedAt:now});rows.set('teyzaSellerReviewAudit/'+submission,{sellerUid:uid,submissionId:submission,status:'approved',reviewedBy:reviewer,reviewedAt:now});},failInitialize:()=>{failInitialize=true},failMonthly:()=>{failMonthly=true},failRefund:()=>{failRefund=true},count:p=>calls.filter(c=>c.method==='POST'&&c.path===p).length,refreshCount:()=>refreshCount};
+ return {rows,account,calls,api,options,execute,getRecord,now:()=>now,advance:n=>{now+=n},checkout:()=>execute('enhanced_listing_checkout',{checkoutChannel:'web',consent}),pay:()=>{const r=getRecord();verificationTx={...common,id:123,amount:1000,status:'success',reference:r.reference,paid_at:new Date(now).toISOString(),metadata:{purpose:L.PURPOSE.verify,ownerUid:uid,planId:L.PLAN}};},refund:()=>{refunds[0].status='processed'},approve:()=>{rows.set('teyzaSellerAccounts/'+uid,{...rows.get('teyzaSellerAccounts/'+uid),approvalStatus:'approved'});rows.set('teyzaMobileVerification/'+uid,{ownerUid:uid,submissionId:submission,status:'approved',reviewedBy:reviewer,reviewedAt:now});rows.set('teyzaSellerReviewAudit/'+submission,{sellerUid:uid,submissionId:submission,status:'approved',reviewedBy:reviewer,reviewedAt:now});},failInitialize:()=>{failInitialize=true},failMonthly:()=>{failMonthly=true},failRefund:()=>{failRefund=true},count:p=>calls.filter(c=>c.method==='POST'&&c.path===p).length,refreshCount:()=>refreshCount};
 }
 test('Disabled control, voucher, existing businesses, wrong project and absent consent never call Paystack',async()=>{
  for(const f of [fixture({enabled:false}),fixture({environment:'test',project:'business-lift-3c19c'}),fixture({environment:'live',project:'isolated-test-project'})]){
@@ -126,4 +135,75 @@ test('Initial paid intake refuses full capacity, old registrations, vouchers and
   const f=fixture();f.rows.set(E.CONTROL,{...f.rows.get(E.CONTROL),selfEnrollmentEnabled:true,allowedUids:[]});f.rows.set('teyzaSellerAccounts/'+uid,{...f.account,...change});
   await assert.rejects(f.checkout());assert.deepEqual(f.rows.get(E.CONTROL).allowedUids,[]);assert.equal(f.calls.length,0);
  }
+});
+
+
+function nationalControl(f){
+ const {allowedUids,...c}=f.rows.get(E.CONTROL);
+ return {...c,enrollmentMode:E.NATIONAL};
+}
+test('National checkout admits 25 consenting owners without a shared UID list and processes every due first monthly payment',async()=>{
+ const shared=new Map(),owners=new Map();
+ const first=fixture({ownerUid:'national_00',sharedRows:shared}),control=nationalControl(first);
+ shared.set(E.CONTROL,control);owners.set(first.account.uid,first);
+ for(let i=1;i<25;i++){const f=fixture({ownerUid:'national_'+String(i).padStart(2,'0'),sharedRows:shared});owners.set(f.account.uid,f);}
+ for(const f of owners.values()){
+  assert((await f.execute('enhanced_listing_status')).checkoutAvailable);
+  assert.equal(f.getRecord(),undefined);
+  assert.equal(f.calls.length,0);
+  await assert.rejects(f.execute('enhanced_listing_checkout',{checkoutChannel:'web',consent:{...consent,accepted:false}}));
+  assert.equal(f.getRecord(),undefined);assert.equal(f.calls.length,0);
+  await f.checkout();assert.equal(f.getRecord().nationalEnrollment,true);assert.equal(f.getRecord().nextSweepAt,start+900000);
+  assert(E.scope(control,f.account.uid,'test',f.now(),f.getRecord()));assert(!E.scope(control,f.account.uid,'test',f.now()));
+  await f.checkout();assert.equal(f.count('/transaction/initialize'),1);
+  f.advance(1000);f.pay();await f.api().reconcile(f.account.uid);f.refund();await f.api().reconcile(f.account.uid);
+  f.advance(1000);f.approve();
+  // The real independent approval transaction sets the indexed due date.
+  shared.set(E.ROOT+'/'+f.account.uid,{...f.getRecord(),nextSweepAt:f.now()});
+ }
+ assert.deepEqual(shared.get(E.CONTROL),control);assert(!Object.hasOwn(control,'allowedUids'));
+ // Use the actual worker, backed only by the shared in-memory test store.
+ const worker=E.createEnhancedListing({...first.options,send:async(url,opts)=>{
+  const u=new URL(url),body=opts.body?JSON.parse(opts.body):null;
+  const reference=body?.reference||u.pathname.split('/').at(-1);
+  const m=shared.get(E.REFS+'/'+reference);
+  assert(m&&owners.has(m.uid),'Worker used an original owner reference');
+  return owners.get(m.uid).options.send(url,opts);
+ }});
+ const swept=await worker.sweep();
+ assert.equal(swept.charged,25);assert.equal(swept.reconciled,25);assert.equal(swept.needsReview,0);assert.equal(swept.backlog,false);
+ for(const f of owners.values()){
+  assert.equal(f.count('/transaction/charge_authorization'),1);assert.equal(f.getRecord().status,'active');assert.equal(f.getRecord().nextSweepAt,f.getRecord().paidThrough);
+  assert.equal(f.count('/refund'),1);
+ }
+ assert.equal((await worker.sweep()).charged,0);
+ assert.deepEqual(shared.get(E.CONTROL),control);
+});
+test('National due queue drains more than one invocation, oldest first, even with enrollment paused; no fresh billing',async()=>{
+ const f=fixture(),control={...nationalControl(f),enabled:false};
+ f.rows.set(E.CONTROL,control);
+ const old=start-3600000;
+ for(let i=0;i<125;i++){
+  const id='pending_'+String(i).padStart(3,'0');
+  f.rows.set(E.ROOT+'/'+id,{uid:id,environment:'test',status:'verification_pending',reference:'TZL-'+crypto.createHash('md5').update(id).digest('hex'),consentAt:old,nextSweepAt:old+i,cancelledAt:old});
+ }
+ const result=await f.api().sweep();assert.equal(result.processed,120);assert.equal(result.reconciled,120);assert.equal(result.backlog,true);assert.equal(result.charged,0);
+ assert(f.rows.get(E.ROOT+'/pending_119').nextSweepAt>start);assert(f.rows.get(E.ROOT+'/pending_120').nextSweepAt<start);
+ const rest=await f.api().sweep();assert.equal(rest.processed,5);assert.equal(rest.backlog,false);assert.equal(rest.charged,0);
+ assert.equal(f.calls.filter(c=>c.method==='POST').length,0);
+ // Missing control must not strand an original pending refund/reference.
+ f.rows.delete(E.CONTROL);f.advance(3600000);
+ assert((await f.api().sweep()).reconciled>0);
+});
+test('National intake respects policy review, legacy conflict, voucher and prior approvals; cancellation removes final due record',async()=>{
+ for(const change of [{storePolicyReviewed:false},{allowedUids:[]},{selfEnrollmentEnabled:true},{enabled:false},{workerEnabled:false},{enrollmentMode:'unknown'}]){
+  const f=fixture();f.rows.set(E.CONTROL,{...nationalControl(f),...change});
+  assert(!(await f.execute('enhanced_listing_status')).checkoutAvailable);await assert.rejects(f.checkout());assert.equal(f.calls.length,0);
+ }
+ for(const change of [{createdAt:new Date(start-9000)},{approvalStatus:'approved'},{nbcRegistrationInviteId:'a'.repeat(64)},{businessListingCredit:{status:'pending_verification'}}]){
+  const f=fixture();f.rows.set(E.CONTROL,nationalControl(f));f.rows.set('teyzaSellerAccounts/'+uid,{...f.account,...change});await assert.rejects(f.checkout());assert.equal(f.calls.length,0);
+ }
+ const f=fixture();f.rows.set(E.CONTROL,nationalControl(f));await f.checkout();f.advance(1000);f.pay();await f.api().reconcile(uid);f.refund();await f.api().reconcile(uid);
+ await f.execute('enhanced_listing_cancel');assert.equal(f.getRecord().nextSweepAt,undefined);
+ f.approve();assert.equal(await f.api().chargeDue(uid),false);
 });
