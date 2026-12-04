@@ -25,6 +25,10 @@ jobs:
           node --test tools/app-first-release/publish-agents-only.test.cjs tools/app-first-release/publish-agent-communications-only.test.cjs tools/app-first-release/publish-business-acquisition-only.test.cjs
       - name: Verify operator-approved exact Ads website fingerprints and no app checkout redirect
         run: python3 scripts/audit_teyza_ads_operator_source.py
+      - name: Validate modern payment portal sources
+        run: |
+          node --experimental-vm-modules --test tools/app-first-release/modern-checkout.test.cjs
+          node tools/app-first-release/modern-checkout-release.cjs --check
       - name: Regression checks for independently hosted Ads Paystack website
         run: node --test tools/app-first-release/ads-web-billing.test.cjs
       - name: Verify operator-approved scoped payment portal publisher
@@ -138,6 +142,8 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Verify desktop and mobile marketing layouts
         run: node tools/app-first-release/premium-website.browser.cjs
+      - name: Verify responsive checkout layout previews
+        run: node tools/app-first-release/modern-checkout.browser.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
