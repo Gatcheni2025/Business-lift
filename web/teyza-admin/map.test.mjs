@@ -225,6 +225,7 @@ test('Invitation controls distinguish prepared, manually sent, and onboarded sta
  assert.equal(s({state:'prepared',whatsappSent:false},'whatsapp').tone,'available');
  assert.deepEqual(s({state:'prepared',whatsappSent:true},'whatsapp'),{label:'WhatsApp sent',disabled:true,tone:'sent'});
  assert.equal(s({state:'prepared',whatsappSent:true},'email').disabled,false);
- assert.deepEqual(s({state:'onboarded',businessName:'Example shop'},'whatsapp'),{label:'Example shop on board',disabled:true,tone:'onboarded'});
+ assert.deepEqual(s({state:'onboarded',businessName:'Example shop',registrationStatus:'approved'},'whatsapp'),{label:'Example shop on board',disabled:true,tone:'onboarded'});
+ assert.deepEqual(s({state:'onboarded',businessName:'Example shop',registrationStatus:'registered_pending'},'whatsapp'),{label:'Registered — awaiting review',disabled:true,tone:'sent'});
  assert.equal(s({state:'review'},'whatsapp').disabled,true);
 });
