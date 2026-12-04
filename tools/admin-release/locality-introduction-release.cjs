@@ -84,6 +84,46 @@ async function prepareUpload(request,send,bytes,{wait=ms=>new Promise(r=>setTime
   }
  }
 }
+// Read failures may be retried; no mutation is replayed by this wrapper.
+// This also covers the Hosting file inventory and operation polling.
+function retryRead(label,fn,options={}){
+ return readWithRetry(label,fn,{attempts:4,...options});
+}
+function withHostingReadRetries(client,options={}){
+ return {...client,hosting(method,p,body,queryParams){
+  const request=()=>client.hosting(method,p,body,queryParams);
+  if(method!=='GET')return request();
+  const label=p.endsWith('/channels/live')?'live channel':p.endsWith('/files')?'file inventory':p.includes('/operations/')?'operation status':'version metadata';
+  return retryRead('Firebase Hosting '+label,request,options);
+ }};
+}
+function expectResponse(r,status,label){
+ if(r.status===status||(status===null&&r.ok))return r;
+ const e=Error(label+' returned HTTP '+r.status);
+ e.readHttpStatus=r.status;throw e;
+}
+async function verifiedPublicFile(p,expected,query='localityVerify'){
+ return retryRead('Public file '+p,async()=>{
+  const u=new URL(p,'https://teyza.co.za');u.searchParams.set(query,expected.slice(0,12));
+  const r=expectResponse(await fetch(u,{cache:'no-store',redirect:'follow',signal:AbortSignal.timeout(60000)}),null,'Public file');
+  must(new URL(r.url).origin===u.origin&&sha(Buffer.from(await r.arrayBuffer()))===expected,'Published source differs: '+p);
+ });
+}
+async function verifyModernBaseline(cli,modern,j){
+ // Repeat the same exact journal, inventory, ServingConfig and public-byte
+ // checks as verifyLiveModern, but with individual safe read retries.
+ const files=modern.bundle(ROOT);
+ must(versionName((await cli.hosting('GET','/sites/'+PROJECT+'/channels/live')).release?.version?.name)===j.candidate,'Modern checkout no longer matches live Hosting.');
+ const before=await allFiles(cli,j.prior),after=await allFiles(cli,j.candidate);
+ must(before.size===179&&[...files.keys()].every(p=>before.has(p)),'Unexpected original Hosting inventory.');
+ preserved(before,after,files);
+ const config=async v=>(await cli.hosting('GET','/'+v)).config||{};
+ must(same(await config(j.prior),await config(j.candidate)),'Modern checkout changed ServingConfig.');
+ for(const p of ['/pay','/ads/',...files.keys()]){
+  const f=files.get(p==='/pay'?'/pay.html':p==='/ads/'?'/ads/index.html':p);
+  await verifiedPublicFile(p,f.plain,'checkoutDesignVerify');
+ }
+}
 function sameRuntime(a,b){
  const strip=({revision,source,updatedAt,...v})=>v;
  return same(strip(a),strip(b));
@@ -104,10 +144,10 @@ async function main(){
  must(same(git('diff','--name-only',BASE,CANDIDATE,'--',SOURCE).toString().split(/\r?\n/).filter(Boolean).sort(),sourceChanges),'Unexpected reviewed backend source changes.');
  const prior=load('national-listing-release-62bd21a5607f/deployment.json'),published=load('national-listing-release-62bd21a5607f/publication.json'),activation=load('complimentary-listing-launch-9e48cb4dee3a/campaign-activation.json'),final=load('paid-listing-final-infrastructure-8e0a85c522d2/deployment.json'),terms=load('commercial-terms-release-3d3633e1b200/publication.json');
  must(prior.status==='NATIONAL_BACKENDS_VERIFIED'&&prior.project===PROJECT&&prior.sourceCommit===BASE&&prior.after?.revision==='teyzamobile-00077-may'&&prior.after?.worker?.revision==='teyzaenhancedlistingsweep-00002-gur'&&prior.workerRuntimeProof?.revision===prior.after.worker.revision&&published.status==='NATIONAL_TERMS_VERIFIED'&&published.sourceCommit===BASE&&published.candidate==='sites/'+PROJECT+'/versions/9f6755e96e3bb9ee'&&activation.status==='COMPLIMENTARY_CAMPAIGN_ACTIVE'&&final.status==='PAID_LISTING_INFRASTRUCTURE_LIVE_DISABLED_VERIFIED'&&terms.status==='COMMERCIAL_TERMS_PUBLISHED_VERIFIED','Exact verified national release journals required.');
- const cli=await connect(),{Client,getAccessToken}=require('firebase-tools/lib/apiv2');
+ const cli=withHostingReadRetries(await connect()),{Client,getAccessToken}=require('firebase-tools/lib/apiv2');
  const make=(urlPrefix,apiVersion='v1')=>new Client({urlPrefix,apiVersion}),fn=make('https://cloudfunctions.googleapis.com','v2'),run=make('https://run.googleapis.com','v2'),rules=make('https://firebaserules.googleapis.com'),fire=make('https://firestore.googleapis.com'),auth=make('https://identitytoolkit.googleapis.com'),scheduler=make('https://cloudscheduler.googleapis.com'),logging=make('https://logging.googleapis.com','v2');
  const req=(client,method,p,body,queryParams)=>client.request({method,path:'/'+p,body,queryParams,timeout:60000,skipLog:{reqBody:true,resBody:true}}).then(x=>x.body);
- const get=(c,p,q)=>q?.transaction?req(c,'GET',p,undefined,q):readWithRetry('Production metadata '+(p.startsWith(DB)?'Firestore':p.split('/').slice(-1)[0]),()=>req(c,'GET',p,undefined,q));
+ const get=(c,p,q)=>q?.transaction?req(c,'GET',p,undefined,q):retryRead('Production metadata '+(p.startsWith(DB)?'Firestore':p.split('/').slice(-1)[0]),()=>req(c,'GET',p,undefined,q));
  const maybe=async(c,p,q)=>{try{return await get(c,p,q);}catch(e){if(errorInfo(e).http===404)return null;throw e;}};
  const read=(p,tx)=>maybe(fire,DB+'/'+p,tx?{transaction:tx}:undefined);
  const controls=[I.CONTROL,P.CONTROL,N.SENDER_CONTROL,'teyzaEnhancedListingControl/rollout'];
@@ -117,7 +157,10 @@ async function main(){
  if(fs.existsSync(HOST_JOURNAL)){
   const saved=load(HOST_JOURNAL);must(saved.status==='LOCALITY_ADMIN_VERIFIED'&&saved.prior===HOST&&saved.sourceCommit===CANDIDATE,'Existing Admin publication is uncertain. Inspect journal.');
   expectedHost=versionName(saved.candidate);
- }else await modern.verifyLiveModern(cli,ROOT);
+ }else{
+  console.log('VERIFY live modern checkout Hosting baseline (read-only)');
+  await verifyModernBaseline(cli,modern,modernJournal);
+ }
  async function protectedState(){
   const [docs,rel,channel]=await Promise.all([Promise.all(controls.map(p=>read(p))),get(rules,'projects/'+PROJECT+'/releases/cloud.firestore'),cli.hosting('GET','/sites/'+PROJECT+'/channels/live')]);
   must(paidControlsClosed(val(docs[0]),val(docs[3])),'Legacy commercial or paid enrollment controls changed.');
@@ -141,18 +184,25 @@ async function main(){
  }
  async function immutableBytes(s){
   const u=new URL('https://storage.googleapis.com/storage/v1/b/'+encodeURIComponent(s.bucket)+'/o/'+encodeURIComponent(s.object));u.search=new URLSearchParams({alt:'media',generation:String(s.generation)});
-  const res=await fetch(u,{headers:{Authorization:'Bearer '+await getAccessToken()},redirect:'error',signal:AbortSignal.timeout(120000)});
-  must(res.ok&&res.body,'Live immutable source unavailable.');
-  let size=0,parts=[];for await(const b of res.body){size+=b.length;must(size<=MAX,'Archive exceeds limit.');parts.push(Buffer.from(b));}
-  must(size>0,'Empty source archive.');return Buffer.concat(parts);
+  return retryRead('Immutable deployed source archive',async()=>{
+   const res=expectResponse(await fetch(u,{headers:{Authorization:'Bearer '+await getAccessToken()},redirect:'error',signal:AbortSignal.timeout(120000)}),null,'Immutable source');
+   must(res.body,'Live immutable source unavailable.');
+   let size=0,parts=[];for await(const b of res.body){size+=b.length;must(size<=MAX,'Archive exceeds limit.');parts.push(Buffer.from(b));}
+   must(size>0,'Empty source archive.');return Buffer.concat(parts);
+  });
  }
  async function health(){
   const u='https://us-central1-'+PROJECT+'.cloudfunctions.net/teyzaMobile';
-  const res=await fetch(u,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(30000)});must(res.ok,'Backend health failed.');
-  const h=await res.json();must(h.ok===true&&h.version==='3.26.0'&&h.adminUsers===true&&h.adminAcquisitionOnlyUsers===true&&h.adminSessionRequired===true,'Backend readiness differs.');
+  const h=await retryRead('Backend health',async()=>{
+   const res=expectResponse(await fetch(u,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(30000)}),null,'Backend health');
+   return res.json();
+  });must(h.ok===true&&h.version==='3.26.0'&&h.adminUsers===true&&h.adminAcquisitionOnlyUsers===true&&h.adminSessionRequired===true,'Backend readiness differs.');
   for(const action of ['ops_acquisition_list','ops_acquisition_listing_invitation','seller_account_read','enhanced_listing_checkout']){
-   const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,data:{}}),redirect:'error',signal:AbortSignal.timeout(30000)});
-   must(r.status===401,'Unauthenticated action not denied: '+action);
+   // These deliberately unauthenticated probes cannot authorise a write.
+   await retryRead('Unauthenticated denial '+action,async()=>{
+    const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,data:{}}),redirect:'error',signal:AbortSignal.timeout(30000)});
+    expectResponse(r,401,'Unauthenticated action denial: '+action);
+   });
   }
   return digest(stableHealth(h));
  }
@@ -234,10 +284,8 @@ async function main(){
  }));
  async function verifyPublic(){
   for(const p of ['/admin',...paths]){
-   const u=new URL(p,'https://teyza.co.za'),f=managed.get(p==='/admin'?'/admin.html':p);
-   u.searchParams.set('sentWhatsAppVerify',CANDIDATE.slice(0,12));
-   const r=await fetch(u,{cache:'no-store',redirect:'follow',signal:AbortSignal.timeout(60000)});
-   must(r.ok&&new URL(r.url).origin===u.origin&&sha(Buffer.from(await r.arrayBuffer()))===f.plain,'Published Admin file differs: '+p);
+   const f=managed.get(p==='/admin'?'/admin.html':p);
+   await verifiedPublicFile(p,f.plain,'sentWhatsAppVerify');
   }
  }
  if(fs.existsSync(HOST_JOURNAL)){
