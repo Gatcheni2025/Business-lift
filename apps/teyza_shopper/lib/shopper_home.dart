@@ -1041,11 +1041,12 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
     if (!mounted || alert.ownerUid != session.userId) return;
     void read() {
       if (!mounted || alert.ownerUid != session.userId) return;
-      unawaited(TeyzaMobileApi(session).call('notification_read', {'ids':[alert.id]})
+      final api = widget.sellerMobileApi ?? TeyzaMobileApi(session);
+      unawaited(api.call('notification_read', {'ids':[alert.id]})
           .then<void>((_) {}, onError: (Object _) {}));
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => alert.support
-          ? SellerSupportChatPage(session: session, api: widget.sellerMobileApi)
-          : ShopperChatPage(session: session, initialThreadId: alert.thread,
+          ? SellerSupportChatPage(session: session, api: api)
+          : ShopperChatPage(session: session, api: api, initialThreadId: alert.thread,
               initialTitle: 'Teyza chat', asOwner: alert.asOwner)));
     }
     if (opened) { read(); return; }

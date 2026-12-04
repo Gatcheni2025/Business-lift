@@ -66,7 +66,7 @@ function createWhatsAppLogin({db, auth, key, send, clock = Date.now}) {
     }
     personal(user);
     if (user.phoneNumber !== phone || (!newAccount.test(user.uid) &&
-        (await binding(user.uid).get()).data()?.number !== digest('binding', phone))) original();
+        (await binding(user.uid).get()).data()?.phone !== phone)) original();
     return {token: await auth.createCustomToken(user.uid,{teyzaWhatsAppLogin:true})};
   }
 
@@ -78,7 +78,7 @@ function createWhatsAppLogin({db, auth, key, send, clock = Date.now}) {
       const user = await auth.getUser(identity.uid);
       personal(user);
       if (!user.phoneNumber || !user.providerData?.some(p => p.providerId === 'phone' && p.phoneNumber === user.phoneNumber)) original();
-      await binding(user.uid).set({number: digest('binding', user.phoneNumber)});
+      await binding(user.uid).set({phone: user.phoneNumber});
       return {enabled: true};
     }
     const phone = normalizePhone(body?.phone);

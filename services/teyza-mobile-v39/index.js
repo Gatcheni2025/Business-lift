@@ -67,14 +67,14 @@ const {createWhatsAppLogin,sendLoginCode}=require('./whatsapp-login');
 const loginConfig=()=>({token:whatsAppWebhookReplyToken.value(),
  sender:process.env.TEYZA_WHATSAPP_PHONE_NUMBER_ID,template:process.env.TEYZA_WHATSAPP_LOGIN_TEMPLATE,
  language:process.env.TEYZA_WHATSAPP_LOGIN_LANGUAGE||'en',version:process.env.TEYZA_WHATSAPP_API_VERSION||'v26.0'});
-const whatsAppLogin=createWhatsAppLogin({db,auth:admin.auth(),key:()=>verificationKey.value(),
+const whatsAppLogin=createWhatsAppLogin({db,auth:admin.auth(),key:()=>process.env.TEYZA_WHATSAPP_LOGIN_KEY,
  send:(phone,code)=>sendLoginCode(loginConfig(),phone,code)});
 exports.teyzaWhatsAppLogin=onRequest({region:'us-central1',invoker:'public',maxInstances:4,
- cors:['https://teyza.co.za','https://www.teyza.co.za'],secrets:[verificationKey,whatsAppWebhookReplyToken]},async(req,res)=>{
+ cors:['https://teyza.co.za','https://www.teyza.co.za'],secrets:['TEYZA_WHATSAPP_LOGIN_KEY',whatsAppWebhookReplyToken]},async(req,res)=>{
  res.set('Cache-Control','no-store');
  if(req.method!=='POST'||!req.is('application/json'))return res.status(405).end();
  const cfg=loginConfig();
- if(!cfg.template||!cfg.sender||!cfg.token)return res.status(503).json({error:'WhatsApp sign-in is awaiting activation. Please use Google or Apple.'});
+ if(!cfg.template||!cfg.sender||!cfg.token||Buffer.byteLength(process.env.TEYZA_WHATSAPP_LOGIN_KEY||'')<32)return res.status(503).json({error:'WhatsApp sign-in is awaiting activation. Please use Google or Apple.'});
  try{const result=await whatsAppLogin(req.body,req.ip,(req.get('Authorization')||'').replace(/^Bearer /,''));
   res.json(result);
  }catch(e){res.status(e.status||503).json({error:e.status?e.message:'WhatsApp sign-in is temporarily unavailable.'});}
