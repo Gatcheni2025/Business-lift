@@ -137,12 +137,12 @@ bool teyzaMatchesShopCategory(OnlineShop shop, String category) {
 
 // One shared discovery endpoint. No automatic public Overpass fallback.
 Future<List<OnlineShop>> findOnlineShops({String area='',double? latitude,
-  double? longitude,String category='spaza',int? radiusKm,http.Client? client}) async {
+  double? longitude,String category='spaza',int? radiusKm,String query='',http.Client? client}) async {
   if(latitude==null||longitude==null)return <OnlineShop>[];
   final lat=latitude,lon=longitude;
   final kind=category=='wholesale'?'wholesale':category=='variety'?'variety':'spaza';
   final uri=teyzaPlacesUrl('shopper-discover.php',{
-    if(area.isNotEmpty)'area':area,'category':kind,
+    if(area.isNotEmpty)'area':area,'category':kind,if(query.trim().isNotEmpty)'q':query.trim(),
     'lat':lat.toStringAsFixed(4),'lon':lon.toStringAsFixed(4),
     'radius':((radiusKm??(kind=='wholesale'?50:kind=='variety'?40:22)).clamp(1,50)*1000).toString(),
   });
