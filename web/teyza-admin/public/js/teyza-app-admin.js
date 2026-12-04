@@ -1,4 +1,4 @@
-import {createOperations} from '/js/teyza-operations.js?v=20261204-open-directory-v2';
+import {createOperations} from '/js/teyza-operations.js?v=20261204-open-directory-v3';
 import {auth} from '/js/teyza-app-admin-firebase.mjs?v=R323';
 import {createApi,ReviewState,filteredRows,photoBlob} from '/js/teyza-app-admin-model.mjs?v=20261127-idle-area';
 import {onAuthStateChanged,signInWithEmailAndPassword,sendEmailVerification,signOut,setPersistence,browserSessionPersistence}
@@ -37,8 +37,8 @@ function clearPhoto(){
   $('imageHint').hidden=false;$('imageHint').textContent='Choose a document or selfie above.';
   $('identityDetails').replaceChildren();$('identityDetails').hidden=true;
 }
-function clearViews(){state.views.clear();clearPhoto();$('reviewConfirmed').checked=false;$('claimConfirmed').checked=false;updateControls();}
-function resetDetails(){clearPhoto();$('sellerDetail').hidden=true;$('emptyDetail').hidden=false;$('reviewConfirmed').checked=false;$('claimConfirmed').checked=false;$('claimReview').hidden=true;$('reason').value='';}
+function clearViews(){state.views.clear();clearPhoto();$('reviewConfirmed').checked=false;$('claimConfirmed').checked=false;$('locationConfirmed').checked=false;updateControls();}
+function resetDetails(){clearPhoto();$('sellerDetail').hidden=true;$('emptyDetail').hidden=false;$('reviewConfirmed').checked=false;$('claimConfirmed').checked=false;$('claimReview').hidden=true;$('ownerGpsReview').hidden=true;$('locationConfirmed').checked=false;$('reason').value='';}
 function savedSession(user){
   try{const row=JSON.parse(sessionStorage.getItem(STORAGE_KEY)||'null');
     return row?.uid===user.uid&&/^[a-f0-9]{64}$/.test(row.token)&&Number.isFinite(row.lastActivity)?row:null;
@@ -157,6 +157,8 @@ function approvalHint(){
   if(!state.views.has('selfie'))return 'Step 2 of 3: Open and inspect the current owner selfie above.';
   if(!$('reviewConfirmed').checked)return 'Step 3 of 3: Confirm that you compared both documents with the shop owner.';
   if(s.googlePlaceId&&!$('claimConfirmed').checked)return 'Confirm the Google Maps business claim before approval.';
+  if(s.directoryClaim&&!$('claimConfirmed').checked)return 'Confirm the Teyza directory business claim before approval.';
+  if(s.ownerGps&&!$('locationConfirmed').checked)return 'Independently review the submitted shop address and GPS pin before approval.';
   if(!state.canApprove())return 'The five-minute evidence review period expired. Open both documents again.';
   return 'All review checks are complete. You may approve this seller.';
 }
@@ -169,7 +171,7 @@ function updateControls(){
   $('requestPhoto').disabled||=!s||own;
   $('requestCompliance').disabled||=!s||own;
   $('approveSeller').disabled||=!state.canApprove()||!$('reviewConfirmed').checked||
-    (s?.phoneVerificationRequired===true&&s?.phoneVerified===false)||(Boolean(s?.googlePlaceId)&&!$('claimConfirmed').checked);
+    (s?.phoneVerificationRequired===true&&s?.phoneVerified===false)||(Boolean(s?.googlePlaceId||s?.directoryClaim)&&!$('claimConfirmed').checked)||(Boolean(s?.ownerGps)&&!$('locationConfirmed').checked);
   $('loadMore').hidden=!state.next;
   if(s){$('decisionHint').textContent=approvalHint();$('approveSeller').title=$('approveSeller').disabled?approvalHint():'Approve the verified seller';drawCompliance();}
   for(const [key,id] of [['identity','Identity'],['selfie','Selfie']]){
@@ -217,9 +219,15 @@ function selectSeller(row){
   set('sellerCompany',[row.companyName,row.registrationNumber].filter(Boolean).join(' · ')||'Individual shop owner');
   const credit=row.businessListingCredit;
   set('sellerVoucher',credit?.status==='pending_verification'?'R1,188 · 12 months · pending approval':credit?.status==='active'?'R1,188 listing credit active':credit?.status==='expired'?'Listing credit expired':credit?'Listing credit requires review':'Not claimed');
-  $('approveSeller').textContent=row.googlePlaceId?'Approve Google match & business':'Approve business';
+  $('approveSeller').textContent=row.googlePlaceId?'Approve Google match & business':row.directoryClaim?'Approve directory claim & business':'Approve business';
   $('reason').value=row.reviewNote|| (missingItems(row).length?correctionMessage(row):'');
-  $('claimReview').hidden=!row.googlePlaceId;
+  $('claimReview').hidden=!(row.googlePlaceId||row.directoryClaim);
+  $('claimProvider').textContent=row.directoryClaim?'Teyza directory business claim':'Google Maps business claim';
+  $('claimListingDetails').textContent=row.directoryClaim?[row.directoryClaim.name,row.directoryClaim.address,row.directoryClaim.placeId].filter(Boolean).join(' · '):'';
+  $('claimMapLink').hidden=!!row.directoryClaim;
+  $('ownerGpsReview').hidden=!row.ownerGps;
+  $('ownerGpsDetails').textContent=row.ownerGps?['Owner submitted',row.ownerGps.province,'Latitude '+row.ownerGps.latitude,'Longitude '+row.ownerGps.longitude,'Reported accuracy '+row.ownerGps.accuracyMeters+' m'].join(' · '):'';
+  if(row.ownerGps){const p=row.ownerGps;const u=new URL('https://www.openstreetmap.org/');u.searchParams.set('mlat',p.latitude);u.searchParams.set('mlon',p.longitude);$('ownerGpsMapLink').href=u.href;}
   if(row.googlePlaceId){const u=new URL('https://www.google.com/maps/search/');u.searchParams.set('api','1');u.searchParams.set('query',row.shopName||'Shop');u.searchParams.set('query_place_id',row.googlePlaceId);$('claimMapLink').href=u.href;}
   set('identityLabel',row.evidenceKind==='company'?'Company registration':row.evidenceKind==='passport'?'Passport':'ID / passport');
   $('selfReview').hidden=row.sellerUid!==state.uid;
@@ -257,7 +265,8 @@ async function viewEvidence(kind){
 async function decide(status){
   if(busy||!authorised)return;let data;
   try{data=state.decision(status,$('reason').value);}catch(error){failed(error);return;}
-  if(status==='approved'&&state.selected.googlePlaceId){if(!$('claimConfirmed').checked){notice('Review the Google Maps claim first.','error');return;}data.claimConfirmed=true;}
+  if(status==='approved'&&(state.selected.googlePlaceId||state.selected.directoryClaim)){if(!$('claimConfirmed').checked){notice('Review the business claim first.','error');return;}data.claimConfirmed=true;}
+  if(status==='approved'&&state.selected.ownerGps){if(!$('locationConfirmed').checked){notice('Review the owner-submitted shop location first.','error');return;}data.locationConfirmed=true;data.locationReviewDigest=state.selected.ownerGps.reviewDigest;}
   if(status==='approved'&&!$('reviewConfirmed').checked){notice('Confirm that you inspected both verification photos.','error');return;}
   const name=state.selected.shopName;
   if(!window.confirm(status==='approved'?`Approve ${name} and grant the verified owner badge?`:
@@ -338,7 +347,7 @@ $('refreshQueue').addEventListener('click',()=>loadQueue());$('loadMore').addEve
 $('search').addEventListener('input',drawQueue);$('category').addEventListener('change',drawQueue);
 $('viewIdentity').addEventListener('click',()=>viewEvidence('identity'));$('viewSelfie').addEventListener('click',()=>viewEvidence('selfie'));
 $('reviewConfirmed').addEventListener('change',updateControls);
-$('claimConfirmed').addEventListener('change',updateControls);
+$('claimConfirmed').addEventListener('change',updateControls);$('locationConfirmed').addEventListener('change',updateControls);
 $('approveSeller').addEventListener('click',()=>decide('approved'));$('rejectSeller').addEventListener('click',()=>decide('rejected'));
 $('requestPhoto').addEventListener('click',()=>decide('needs_new_photo'));
 $('requestCompliance').addEventListener('click',()=>decide('needs_correction'));

@@ -183,7 +183,7 @@ function createShopAddress({getPlacesKey=()=>'',getSigningKey=()=>'',fetchImpl=f
    if(data.addressSelection)D.fail(422,'Choose only one address source.');
    const selected=open(data.ownerAddressReceipt,uid,'owner_address_preview');
    const unit=D.text(data.unit||'','shop or unit number',80,false);
-   const address=D.text([unit,selected.address,selected.area,selected.city,selected.province].filter(Boolean).join(', '),'shop address',250);
+   const address=D.text([unit,selected.address].filter(Boolean).join(', '),'shop address',250);
    return {ownerUid:uid,address,streetAddress:selected.address,unit,area:selected.area,city:selected.city,province:selected.province,postalCode:selected.postalCode,countryCode:'ZA',source:'owner_submitted_gps',latitude:selected.latitude,longitude:selected.longitude,accuracyMeters:selected.accuracyMeters,locationVerified:false,reviewRequired:true,resolvedAt:selected.issuedAt,consentAt:clock(),updatedAt:clock()};
   }
   if(!allowLegacyPlaces)D.fail(410,'Update Teyza to confirm your address with GPS.');

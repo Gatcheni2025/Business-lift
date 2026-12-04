@@ -5,6 +5,7 @@ const {hasIdleSession,adminPasswordIdentity}=require('./admin-session');
 const actions=new Set(['seller_register','seller_plan_select','admin_access','admin_seller_queue','admin_seller_review',
   'notification_list','notification_read','notification_preferences','notification_device_save','notification_device_delete','seller_whatsapp_preferences','seller_listing_intro_save']);
 const defaults={orders:true,messages:true,stock:true,reviews:true};
+const pinReviewDigest=l=>crypto.createHash('sha256').update(JSON.stringify([l.ownerUid,l.address,l.area,l.city,l.province,l.latitude,l.longitude,l.accuracyMeters,l.updatedAt])).digest('hex');
 function recentAdmin(auth,clock){
   adminPasswordIdentity(auth);
   if(!hasIdleSession(auth,clock))D.fail(401,'An active Admin session is required. Sign in again with your password.');
@@ -134,7 +135,7 @@ function createSellerExperience({db,clock=Date.now,rate,getAuthUser=async()=>nul
     phone:a.phone||'',ownerEmail:a.ownerEmail||'',companyName:a.companyName||'',registrationNumber:a.registrationNumber||'',
     googlePlaceId:claims[i].exists&&claims[i].data().ownerUid===r.id&&claims[i].data().provider!=='overture_maps'?claims[i].data().placeId:null,
     directoryClaim:claims[i].exists&&claims[i].data().ownerUid===r.id&&claims[i].data().provider==='overture_maps'?{placeId:claims[i].data().placeId,name:claims[i].data().listingName,address:claims[i].data().listingAddress}:null,
-    ownerGps:locations[i].exists&&locations[i].data().ownerUid===r.id&&locations[i].data().source==='owner_submitted_gps'?{latitude:locations[i].data().latitude,longitude:locations[i].data().longitude,accuracyMeters:locations[i].data().accuracyMeters,province:locations[i].data().province}:null,
+    ownerGps:locations[i].exists&&locations[i].data().ownerUid===r.id&&locations[i].data().source==='owner_submitted_gps'?{latitude:locations[i].data().latitude,longitude:locations[i].data().longitude,accuracyMeters:locations[i].data().accuracyMeters,province:locations[i].data().province,reviewDigest:pinReviewDigest(locations[i].data())}:null,
     businessListingCredit:Credit.state(r.id,a,clock()),
     approvalStatus:a.approvalStatus||'pending',listingStatus:a.listingStatus||'not_listed',
     phoneVerified,phoneVerificationRequired:onboardings[i].exists&&onboardings[i].data().requiredVersion===2,
@@ -195,10 +196,10 @@ function createSellerExperience({db,clock=Date.now,rate,getAuthUser=async()=>nul
     }
     const approved=data.status==='approved';
     const ownerGps=l.exists&&l.data().source==='owner_submitted_gps';
-    if(approved&&ownerGps&&(data.locationConfirmed!==true||!P.locationFor(sellerUid,a.data(),l.data(),null,clock())))D.fail(409,'Independently review the owner-submitted business address and GPS pin before approval.');
+    if(approved&&ownerGps&&(data.locationConfirmed!==true||data.locationReviewDigest!==pinReviewDigest(l.data())||!P.locationFor(sellerUid,a.data(),l.data(),null,clock())))D.fail(409,'Independently review the owner-submitted business address and GPS pin before approval.');
     if(approved&&claim){
      if(data.claimConfirmed!==true)D.fail(409,'Review the public listing and confirm the applicant is authorised to claim this business.');
-     if(claimed.exists&&claimed.data().sellerUid!==sellerUid)D.fail(409,'This Google business is already linked to another Teyza shop.');
+     if(claimed.exists&&claimed.data().sellerUid!==sellerUid)D.fail(409,'This business listing is already linked to another Teyza shop.');
      if(!l.exists||l.data().ownerUid!==sellerUid)D.fail(409,'The seller must save their shop location before this claim can be approved.');
     }
     const existing=a.data(),Paid=require('./enhanced-listing-paystack');
