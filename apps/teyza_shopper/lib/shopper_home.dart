@@ -283,7 +283,7 @@ List<NearbyListing> mergeNearbyListings(
         ((shop.origin == 'google_places' &&
                 shop.placeId.isNotEmpty &&
                 entry.merchant!.googlePlaceId == shop.placeId) ||
-            (normal(entry.name) == normal(shop.name) &&
+            (shop.origin != 'overture_maps' && normal(entry.name) == normal(shop.name) &&
                 entry.lat != null &&
                 entry.lng != null &&
                 shop.lat != null &&
@@ -1857,7 +1857,9 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
       : Text(
           shop.origin == 'openstreetmap'
               ? 'OpenStreetMap · Public listing'
-              : 'Public directory listing',
+              : shop.origin == 'overture_maps'
+                  ? 'Overture Maps · Public listing'
+                  : 'Public directory listing',
           style: const TextStyle(color: muted, fontSize: 12));
 
   Widget onlinePhoto(OnlineShop shop, {double width = 86, double height = 86}) {
@@ -3524,7 +3526,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
           publicPlace.origin == 'google_places' &&
           publicPlace.placeId.isNotEmpty &&
           merchant.googlePlaceId == publicPlace.placeId) return merchant;
-      if (!merchant.identityVerified ||
+      if (publicPlace.origin == 'overture_maps' || !merchant.identityVerified ||
           normalized(merchant.name) != normalized(publicPlace.name)) continue;
       // Verified listings with no pin can still match the shop address/city.
       if (merchant.latitude != null &&
@@ -4165,7 +4167,9 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
               const Text(
                   'Google Maps · Business information supplied by Google.',
                   style: TextStyle(color: muted, fontSize: 10))
-            else
+            else if (online.any((shop) => shop.origin == 'overture_maps'))
+              const Text('Overture Maps Foundation and data contributors · docs.overturemaps.org/attribution/', style: TextStyle(color: muted, fontSize: 10))
+            else if (online.any((shop) => shop.origin == 'openstreetmap'))
               const Text(
                   'Public shop data · © OpenStreetMap contributors (ODbL).',
                   style: TextStyle(color: muted, fontSize: 10)),
@@ -4417,7 +4421,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(color: muted, fontSize: 11))),
               Text(
-                  s.origin == 'google_places' ? 'Google Maps' : 'OpenStreetMap',
+                  s.origin == 'google_places' ? 'Google Maps' : s.origin == 'overture_maps' ? 'Overture Maps' : s.origin == 'openstreetmap' ? 'OpenStreetMap' : 'Public directory',
                   style: const TextStyle(fontSize: 9, color: muted))
             ]),
             if (s.hasPhoto && s.photoAttributions.isNotEmpty)
@@ -4769,8 +4773,9 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                           publicPlace?.shopCategory ??
                           'spaza')))),
               if (publicPlace?.origin == 'google_places')
-                const Text('Google Maps',
-                    style: TextStyle(color: muted, fontSize: 10)),
+                const Text('Google Maps', style: TextStyle(color: muted, fontSize: 10)),
+              if (publicPlace?.origin == 'overture_maps')
+                const Text('Overture Maps Foundation and contributors', style: TextStyle(color: muted, fontSize: 10)),
             ])));
   }
 
@@ -4897,7 +4902,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                           visualDensity: VisualDensity.compact),
                   ])),
             const SizedBox(height: 12),
-            if (shop.origin == 'google_places' &&
+            if (['google_places','overture_maps'].contains(shop.origin) &&
                 verifiedMerchantFor(shop) == null)
               Container(
                   padding: const EdgeInsets.all(13),
@@ -4909,7 +4914,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                     SizedBox(width: 9),
                     Expanded(
                         child: Text(
-                            'Listed on Google Maps. Product prices and availability are not provided by this listing. Contact the business or visit its website for current stock.',
+                            'Public directory listing. Product prices and availability are not provided by this listing. Contact the business or visit its website for current stock.',
                             style: TextStyle(fontSize: 12, color: ink))),
                   ])),
             if (shop.shopCategory == 'variety') ...[
@@ -6364,7 +6369,7 @@ class _NearbySpazaPickerState extends State<_NearbySpazaPicker> {
                                 padding: EdgeInsets.only(top: 12),
                                 child: Text(
                                     'Public directory information may be incomplete. '
-                                    '© OpenStreetMap contributors (ODbL) for OpenStreetMap results.',
+                                    'Overture Maps Foundation and contributors (docs.overturemaps.org/attribution/) for Overture results. © OpenStreetMap contributors (ODbL) for OpenStreetMap results.',
                                     style:
                                         TextStyle(color: muted, fontSize: 11))),
                         ])),

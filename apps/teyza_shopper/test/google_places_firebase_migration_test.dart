@@ -92,22 +92,21 @@ void main(){
       'categorizationVerified':true,'shopCategory':'variety'});
     expect(teyzaMatchesShopCategory(shop,'spaza'),isFalse);
   });
-  test('Unavailable Firebase Places feed falls back to attributed live OSM map data',() async {
+  test('Independent directory failures do not invoke a paid or public Overpass fallback',() async {
+    var requests=0;
     final client=MockClient((req) async {
-      if(req.url.host=='us-central1-business-lift-3c19c.cloudfunctions.net'){
-        return http.Response('Missing endpoint',404);
-      }
-      expect(req.url.host,'overpass-api.de');
-      expect(req.bodyFields['data'],contains('around:12000'));
-      return http.Response(jsonEncode({'elements':[{
-        'type':'node','id':12345,'lat':-29.80,'lon':30.97,
-        'tags':{'name':'Observed Tuckshop','shop':'convenience'}
-      }]}),200);
+      requests++;
+      expect(req.url.host,'us-central1-business-lift-3c19c.cloudfunctions.net');
+      return http.Response('Missing endpoint',404);
     });
-    final shops=await findOnlineShops(latitude:-29.80,longitude:30.97,client:client);
-    expect(shops,hasLength(1));
-    expect(shops.single.origin,'openstreetmap');
-    expect(shops.single.source,contains('openstreetmap.org'));
-    expect(shops.single.photoRef,isNull);
+    await expectLater(findOnlineShops(latitude:-29.80,longitude:30.97,client:client),throwsStateError);
+    expect(requests,1);
   });
+  test('Overture entries preserve source and public contact without inventing photos or verification',() async {
+    final client=MockClient((req) async => http.Response(jsonEncode({'ok':true,'provider':'overture_maps','entries':[{'id':'ovt_fixture','placeId':'ovt_fixture','name':'Test Spaza','origin':'overture_maps','shopCategory':'spaza','primaryType':'convenience_store','phone':'+27820000001','latitude':-29.80,'longitude':30.97,'attributions':[{'name':'Overture Maps Foundation and contributors','url':'https://docs.overturemaps.org/attribution/'}]}]}),200));
+    final shops=await findOnlineShops(latitude:-29.80,longitude:30.97,client:client);
+    expect(shops.single.origin,'overture_maps');expect(shops.single.phone,'+27820000001');expect(shops.single.hasPhoto,isFalse);expect(shops.single.rating,isNull);
+    expect(shops.single.providerAttributions.single['name'],contains('Overture'));
+  });
+
 }

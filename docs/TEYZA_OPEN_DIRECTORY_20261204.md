@@ -34,7 +34,7 @@ After the pilot, choose a fresh output path and explicitly pass --national to ob
 ## Remaining integration and release gates
 
 1. Review national data quality and contact completeness, including KwaMashu, Soweto, Mdantsane, Khayelitsha, Botshabelo, Seshego, KaNyamazane, Ikageng and Galeshewe. Do not infer a business is absent because open data has no record.
-2. Make Admin and app attribution source-aware, route contact popups to independent IDs, and verify existing Google claim and invitation deduplication. Never rewrite old claims or create false matches.
+2. Admin and app source labels and contact popups are adapted in this branch; verify existing Google claim and invitation deduplication with real data. Independent entries do not auto-claim Google records. The new shopper client no longer calls public Overpass automatically; old installed releases need separate acceptance. Never rewrite old claims or create false matches.
 3. Replace paid Google Places address autocomplete, geocoding and seller claim paths separately. Existing mobile versions may still use Google maps or address selection. Do not disable the API for both projects until those flows have a tested replacement or an explicit safe degraded mode.
 4. Restore existing Cloud Billing to healthy status, preserve authentication/payments/worker settings, and run local and CI tests. Only then deploy the tested provider with its licensed snapshot to the existing function (or a reviewed separate host); verify Admin + installed app and CORS. No automatic paid fallback.
 5. Disable or restrict legacy Places usage after acceptance, measure API usage and set explicit quotas. Never delete Google credentials or historical registration data as part of this migration.
