@@ -23,8 +23,22 @@ const isHash=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 // local readiness audit does not provision numbers or change runtime policy.
 const NATIONAL_SENDERS=Object.freeze(['+27763063898','+27772636559']);
 const OFFER_FLAGS=['enabled','catalogPublished','termsPublished','artworkApproved','paidListingAvailable','claimLinkPublished','claimClientAccepted','directInvitationsEnabled','shortLinksPublished'];
+// The deployed gate treats absent flags as disabled. Accept only absent,
+// null or explicit false; reject true and malformed flag values. The separate
+// restricted acceptance pilot is not the public campaign.
+function commercialControlChecks(offer,paid){
+ const disabled=v=>v===undefined||v===null||v===false;
+ const map=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
+ return {registrationControlPresent:map(offer),
+  registrationInvitationsDisabled:map(offer)&&disabled(offer.enabled),
+  listingOfferMapValid:offer?.listingOffer==null||map(offer.listingOffer),
+  nonClosedOfferFlags:OFFER_FLAGS.filter(k=>!disabled(offer?.listingOffer?.[k])),
+  commercialOfferUnavailable:!I.offerTerms(offer)&&!I.directReady(offer),
+  paidRolloutAbsent:paid===null};
+}
 function closedCommercialControls(offer,paid){
- return !!offer&&offer.enabled===false&&OFFER_FLAGS.every(k=>offer.listingOffer?.[k]!==true)&&!I.offerTerms(offer)&&!I.directReady(offer)&&paid===null;
+ const c=commercialControlChecks(offer,paid);
+ return c.registrationControlPresent&&c.registrationInvitationsDisabled&&c.listingOfferMapValid&&c.nonClosedOfferFlags.length===0&&c.commercialOfferUnavailable&&c.paidRolloutAbsent;
 }
 function assessNationalTeam(scope,senders,accounts){
  const ids=P.pilotIds(scope);
@@ -177,9 +191,9 @@ async function main(){
  const testJournal=path.join(os.homedir(),'Teyza-Listing-Durable-Acceptance-20261203','session.json');
  try{durableTestAccepted=durablePassed(load(testJournal));}catch(e){if(e.code!=='ENOENT')throw e;}
  const readiness=backendMatches&&rulesMatch&&hostingMatches&&adminShellMatches&&termsAndPortalMatch&&assets.every(a=>a.match)&&closed&&team.ready;
- const result={status:readiness?'NBC_TEAM_READY_FOR_CAMPAIGN_ACCEPTANCE':'NBC_CAMPAIGN_REVIEW_REQUIRED',project:PROJECT,backendRevision:currentRevision(r),backendMatches,rulesMatch,hosting:live,hostingMatches,adminShellMatches,termsAndPortalMatch,assets,originalControlFingerprintMatches,currentCommercialControlsClosed:closed,staffAllocationsAreDynamic:true,team,priorVoucherPilot:pilot,durableTestAccepted,storeRelease:'Operator screenshots: Android 1.0.54 (64) available; iOS 1.0.54 (64) submitted/waiting for review. Not an independent store API check.',publicCampaignEnabled:I.directReady(offer),paidEnrollmentEnabled:paid?.enabled===true,renewalWorkerEnabled:paid?.workerEnabled===true,commercialActivationAuthorized:false,next:['Confirm public Android installed-client voucher acceptance and later public iOS installed-client acceptance','Verify prior voucher credit evidence; if absent, reconcile the original pilot, not a duplicate send','Document applicable store billing-policy acceptance and approved actual listing catalog/terms','Only then prepare explicit allowlisted live paid pilot; keep vouchers non-billable','Review activation separately with evidence and write preconditions; no national scope expansion'],productionWrites:0,messagesSent:0,paymentsInitiated:0};
+ const result={status:readiness?'NBC_TEAM_READY_FOR_CAMPAIGN_ACCEPTANCE':'NBC_CAMPAIGN_REVIEW_REQUIRED',project:PROJECT,backendRevision:currentRevision(r),backendMatches,rulesMatch,hosting:live,hostingMatches,adminShellMatches,termsAndPortalMatch,assets,originalControlFingerprintMatches,currentCommercialControlsClosed:closed,commercialControlChecks:commercialControlChecks(offer,paid),staffAllocationsAreDynamic:true,team,priorVoucherPilot:pilot,durableTestAccepted,storeRelease:'Operator screenshots: Android 1.0.54 (64) available; iOS 1.0.54 (64) submitted/waiting for review. Not an independent store API check.',publicCampaignEnabled:I.directReady(offer),paidEnrollmentEnabled:paid?.enabled===true,renewalWorkerEnabled:paid?.workerEnabled===true,commercialActivationAuthorized:false,next:['Confirm public Android installed-client voucher acceptance and later public iOS installed-client acceptance','Verify prior voucher credit evidence; if absent, reconcile the original pilot, not a duplicate send','Document applicable store billing-policy acceptance and approved actual listing catalog/terms','Only then prepare explicit allowlisted live paid pilot; keep vouchers non-billable','Review activation separately with evidence and write preconditions; no national scope expansion'],productionWrites:0,messagesSent:0,paymentsInitiated:0};
  console.log(JSON.stringify(result,null,2));
  if(!readiness)process.exitCode=2;
 }
-module.exports={durablePassed,inspectPilot,transientRead,readWithRetry,assessNationalTeam,closedCommercialControls,NATIONAL_SENDERS};
+module.exports={durablePassed,inspectPilot,transientRead,readWithRetry,assessNationalTeam,closedCommercialControls,commercialControlChecks,NATIONAL_SENDERS};
 if(require.main===module)main().catch(e=>{const detail=e.readLabel?e.readLabel+': '+e.readDetail:(e.name==='TimeoutError'||e.code===23||e.code? safeReadError(e):e.message);console.error('Campaign preflight stopped at '+stage+': '+detail);console.error('No campaign controls, messages or payments changed.');process.exitCode=1;});
