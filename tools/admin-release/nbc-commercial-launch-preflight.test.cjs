@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {durablePassed,inspectPilot,transientRead,readWithRetry}=require('./nbc-commercial-launch-preflight.cjs');
+const {durablePassed,inspectPilot,transientRead,readWithRetry,assessNationalTeam,closedCommercialControls,NATIONAL_SENDERS}=require('./nbc-commercial-launch-preflight.cjs');
 const I=require('../../services/teyza-mobile-v39/nbc-registration-invite'),C=require('../../services/teyza-mobile-v39/listing-credit');
 const acceptance={status:'DURABLE_LISTING_TEST_ACCEPTANCE_VERIFIED',environment:'test',syntheticReview:true,verificationPersisted:true,refundProcessed:true,approvalPersisted:true,monthlyLeasePersisted:true,monthlyPaymentVerified:true,duplicateBlocked:true,cancellationVerified:true,noLiveEntitlement:true,providerPosts:3,productionWrites:0,livePayments:0,storePolicyAccepted:false,completedAt:'2026-12-03T16:43:19.214Z'};
 test('Only the completed isolated billing evidence is accepted, not live or partial records',()=>{
@@ -48,4 +48,43 @@ test('Permanent read errors stop without retries and exhausted reads retain a sa
  assert.equal(count,1);count=0;
  await assert.rejects(readWithRetry('public asset /a.html',async()=>{count++;throw new DOMException('private details','TimeoutError');},{wait:async()=>{},log:()=>{}}),e=>e.readLabel==='public asset /a.html'&&e.readDetail==='request timed out');
  assert.equal(count,3);
+});
+
+function teamFixture(){
+ const accounts=['staffA','staffB','staffC'].map((uid,i)=>({user:{uid,disabled:false,emailVerified:true,customClaims:{teyzaNbcOnboarding:true}},profile:{uid,active:true,displayName:'Synthetic NBC '+i,provinces:[['KwaZulu-Natal','Western Cape','Limpopo'][i]]},provision:{ownerUid:uid,requestedRole:'acquisition_admin',registrationOnly:true,requiresNbcAllocation:true,invitationStatus:'sent'}}));
+ const scope={enforce:true,operationalTeam:{enabled:true,geographyPolicy:'admin-reviewed-provinces-v2',consultantUids:accounts.map(a=>a.user.uid)}};
+ const entries=accounts.map((a,i)=>({uid:a.user.uid,sender:NATIONAL_SENDERS[i===2?0:1],active:true,shared:true,updatedAt:12345,updatedBy:'admin'}));
+ return {scope,accounts,senders:{enabled:true,entries}};
+}
+test('Two shared company numbers cover multiple provinces and legitimate staff allocation changes',()=>{
+ const {scope,accounts,senders}=teamFixture();
+ let report=assessNationalTeam(scope,senders,accounts);
+ assert.equal(report.ready,true);assert.equal(report.authorisedWhatsAppSenders,3);assert.equal(report.distinctNumbersInUse,2);
+ accounts[2].profile.provinces=['Limpopo','Gauteng'];
+ report=assessNationalTeam(scope,senders,accounts);
+ assert.equal(report.ready,true);assert.equal(report.senderCoverageByProvince.Gauteng,1);
+ scope.operationalTeam.consultantUids.pop();accounts.pop();senders.entries[2].active=false;
+ report=assessNationalTeam(scope,senders,accounts);
+ assert.equal(report.ready,true);assert.equal(report.approvedAccounts,2);assert.equal(report.distinctNumbersInUse,1);
+});
+test('An inactive former consultant is harmless only after its sender is deactivated',()=>{
+ const {scope,accounts,senders}=teamFixture();
+ senders.entries.push({uid:'former',sender:NATIONAL_SENDERS[1],active:true,shared:true,updatedAt:12345,updatedBy:'admin'});
+ assert.equal(assessNationalTeam(scope,senders,accounts).invalidActiveSenders,1);
+ assert.equal(assessNationalTeam(scope,senders,accounts).ready,false);
+ senders.entries[3].active=false;assert.equal(assessNationalTeam(scope,senders,accounts).ready,true);
+ senders.entries[2].active=false;
+ const report=assessNationalTeam(scope,senders,accounts);
+ assert.equal(report.ready,false);assert.equal(report.consultantsWithoutAuthorisedSender.length,1);
+});
+test('No third company number is accepted and no payment or invitation control may be enabled',()=>{
+ const {scope,accounts,senders}=teamFixture();
+ senders.entries[2].sender='+27700000001';
+ let report=assessNationalTeam(scope,senders,accounts);assert.equal(report.numberPoolMatches,false);assert.equal(report.ready,false);
+ senders.entries[2].active=false;report=assessNationalTeam(scope,senders,accounts);assert.equal(report.numberPoolMatches,false);
+ const offer={enabled:false,listingOffer:{enabled:false,paidListingAvailable:false}};
+ assert.equal(closedCommercialControls(offer,null),true);
+ assert.equal(closedCommercialControls({...offer,enabled:true},null),false);
+ assert.equal(closedCommercialControls({...offer,listingOffer:{...offer.listingOffer,claimClientAccepted:true}},null),false);
+ assert.equal(closedCommercialControls(offer,{enabled:false}),false);
 });
