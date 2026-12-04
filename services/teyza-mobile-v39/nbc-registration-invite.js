@@ -82,9 +82,32 @@ function acceptancePilot(control,at){
   !Number.isSafeInteger(at)||at<p.startsAt||at>=p.endsAt||p.ownerConsented!==true||p.termsAccepted!==true)return null;
  return p;
 }
-function pilotReady(control,scope,at){
- const p=acceptancePilot(control,at);
+// A distinct, bounded pre-registration acceptance exercise. Public campaign
+// and payment flags remain closed. The original owner-bound pilot is unchanged.
+// Only exact independently reviewed, consented recipients can be prepared.
+// One WhatsApp business and one email business; no recipient Auth lookup at issue.
+const OUTREACH_TERMS='listing-voucher-outreach-acceptance-v1-20261204';
+function outreachPilots(control,at){
+ const p=control?.outreachAcceptance;
+ if(control?.enabled===true||['enabled','paidListingAvailable','claimClientAccepted','directInvitationsEnabled'].some(k=>control?.listingOffer?.[k]===true)||
+  p?.enabled!==true||p.termsVersion!==OUTREACH_TERMS||!Number.isSafeInteger(at)||!Number.isSafeInteger(p.startsAt)||!Number.isSafeInteger(p.endsAt)||p.startsAt<=0||p.endsAt<=p.startsAt||p.endsAt-p.startsAt>PILOT_MAX||at<p.startsAt||at>=p.endsAt)return [];
+ const entries=p.entries;
+ if(!Array.isArray(entries)||entries.length<1||entries.length>2||entries.some(e=>!e||!valid(e.id)||!valid(e.consultantUid)||!G.provinces.includes(e.province)||!pilotDigest(e.identity)||!pilotDigest(e.recipientHash)||!['whatsapp','email'].includes(e.channel)||e.ownerConsented!==true||e.termsAccepted!==true||e.independentConfirmed!==true||Object.hasOwn(e,'ownerUid'))||
+  new Set(entries.map(e=>e.id)).size!==entries.length||new Set(entries.map(e=>e.identity)).size!==entries.length||new Set(entries.map(e=>e.channel)).size!==entries.length)return [];
+ // Never shadow or replace the original pilot's business, recipient or ID.
+ const old=control?.acceptancePilot;
+ if(old&&entries.some(e=>e.id===old.id||e.identity===old.identity||(e.channel===old.channel&&e.recipientHash===old.recipientHash)))return [];
+ return entries.map(e=>({...e,ownerUid:null,termsVersion:OUTREACH_TERMS,startsAt:p.startsAt,endsAt:p.endsAt}));
+}
+function scopedPilot(p,scope){
  return !!p&&scope?.reviewedProvinceOnly===true&&scope.uid===p.consultantUid&&Array.isArray(scope.provinces)&&scope.provinces.includes(p.province);
+}
+function pilotReady(control,scope,at){
+ return scopedPilot(acceptancePilot(control,at),scope)||outreachPilots(control,at).some(p=>scopedPilot(p,scope));
+}
+function matchingPilot(control,scope,at,channel,recipient,businessIdentity,province){
+ const match=p=>scopedPilot(p,scope)&&p.identity===businessIdentity&&p.province===province&&p.channel===channel&&p.recipientHash===directContact(channel,recipient);
+ return [acceptancePilot(control,at),...outreachPilots(control,at)].find(match)||null;
 }
 function pilotTerms(p){return {...OFFER,...MASTER_ARTWORK,termsVersion:p.termsVersion};}
 function pilotClaimMatches(p,inv,auth,account,location){
@@ -104,8 +127,8 @@ async function directContext({db,tx,auth,scope,channel,recipient,target,clock,ge
  if(!Pilot.adapted(auth)||!scope?.reviewedProvinceOnly||scope.uid!==auth.uid||!scope.provinces.includes(target.province))D.fail(403,'An approved NBC in this province is required.');
  const control=await read(db,tx,CONTROL);
  const at=clock(),businessIdentity=identity(target.name,target.address,target.province),commercial=directReady(control);
- const pilot=commercial?null:acceptancePilot(control,at);
- if(!commercial&&(!pilotReady(control,scope,at)||pilot.identity!==businessIdentity||pilot.province!==target.province||pilot.channel!==channel||pilot.recipientHash!==directContact(channel,recipient)))D.fail(503,'Public invitations are not active. Only the separately approved voucher acceptance business and recipient are eligible.');
+ const pilot=commercial?null:matchingPilot(control,scope,at,channel,recipient,businessIdentity,target.province);
+ if(!commercial&&!pilot)D.fail(503,'Public invitations are not active. Only separately approved voucher acceptance businesses and recipients are eligible.');
  const terms=commercial?offerTerms(control):pilotTerms(pilot),user=await getAuthUser(auth.uid),profile=await read(db,tx,Pilot.ROOT+'/'+auth.uid);
  if(!await Pilot.staffEligible(db,user,profile,tx)||!profile.provinces.includes(target.province))D.fail(403,'Your operational province allocation is inactive.');
  return {at,businessIdentity,pilot,terms,user,profile};
@@ -188,7 +211,16 @@ async function prepareClaim({db,tx,auth,data,account,location,clock,getAuthUser,
  const control=await read(db,tx,CONTROL);
  const key=hash(code),ref=db.doc(ROOT+'/'+key),inv=await read(db,tx,ROOT+'/'+key),at=clock();
  if(!inv||inv.state!=='issued'||!valid(inv.prospectId)||!valid(inv.consultantUid)||inv.consultantUid===auth.uid||!Number.isSafeInteger(inv.issuedAt)||inv.issuedAt>at||!Number.isSafeInteger(inv.expiresAt)||inv.expiresAt<=at)bad();
- if(inv.acceptancePilotId||inv.listingOffer?.termsVersion===PILOT_TERMS){
+ if(inv.listingOffer?.termsVersion===OUTREACH_TERMS){
+  // The intended owner may create an account AFTER receiving the voucher.
+  // The normal verified-setup caller checks SMS phone ownership, identity,
+  // shop-front and location. The exact invitation identity/contact and single
+  // business lock below still apply. Do not allow staff to claim test offers.
+  const p=outreachPilots(control,at).find(v=>v.id===inv.acceptancePilotId);
+  if(!verifiedSetup||!p||inv.source!=='direct_owner_invitation'||inv.pilotOwnerUid!==null||Pilot.restricted(auth)||auth.teyzaAdmin===true||auth.teyzaSupportAgent===true||
+   inv.consultantUid!==p.consultantUid||inv.identity!==p.identity||inv.province!==p.province||location.province!==p.province||identity(account.shopName,location.address,location.province)!==p.identity||
+   inv.directChannels?.[p.channel]?.recipientHash!==p.recipientHash||Object.keys(inv.directChannels||{}).length!==1||!sentEvidence(inv,p.channel))bad();
+ }else if(inv.acceptancePilotId||inv.listingOffer?.termsVersion===PILOT_TERMS){
   if(!verifiedSetup||inv.source!=='direct_owner_invitation'||!pilotClaimMatches(acceptancePilot(control,at),inv,auth,account,location))bad();
  }else if(control?.enabled!==true)bad();
  let province;
@@ -270,4 +302,4 @@ function tracking(inv){
  if(!inv||!validOffer(inv.listingOffer))return null;
  return {consultantUid:inv.consultantUid,consultantName:inv.consultantName??null,issuedAt:inv.issuedAt,expiresAt:inv.expiresAt,state:inv.state,signupAt:inv.signupAt??inv.claimedAt??null,signupWhatsAppOptIn:inv.signupWhatsAppOptIn??null,listingOfferClaim:inv.listingOfferClaim??null,whatsappHandoff:inv.whatsappHandoff?{preparedAt:inv.whatsappHandoff.preparedAt,sentAt:inv.whatsappHandoff.sentAt??null,sentBy:inv.whatsappHandoff.sentBy??null,sender:inv.whatsappHandoff.sender,artworkId:inv.whatsappHandoff.artworkId,optIn:inv.whatsappHandoff.optIn}:null};
 }
-module.exports={CONTROL,ROOT,TTL,OFFER,MASTER_ARTWORK,STORE,SHORT,PILOT_TERMS,PILOT_MAX,acceptancePilot,pilotReady,directReady,directContact,reporting,sentEvidence,prepareIntroduction,confirmIntroduction,introductionId,prepareDirect,introductionCaption,identity,offerTerms,offerCaption,offerEnd,prepareIssue,prepareClaim,verifiedClaim,prepareOfferApproval,prepareOfferHandoff,tracking};
+module.exports={CONTROL,ROOT,TTL,OFFER,MASTER_ARTWORK,STORE,SHORT,PILOT_TERMS,PILOT_MAX,OUTREACH_TERMS,acceptancePilot,outreachPilots,pilotReady,directReady,directContact,reporting,sentEvidence,prepareIntroduction,confirmIntroduction,introductionId,prepareDirect,introductionCaption,identity,offerTerms,offerCaption,offerEnd,prepareIssue,prepareClaim,verifiedClaim,prepareOfferApproval,prepareOfferHandoff,tracking};
