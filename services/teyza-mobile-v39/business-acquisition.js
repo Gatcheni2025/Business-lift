@@ -472,10 +472,12 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
        try{
         const x=await Queue.load({db,tx,scope:current,id:row.id,secret});
         const v=Queue.project(x,row.id,at);
-        businesses.push({...v,canIssue:ready&&v.state==='awaiting_reply'&&current.manualSenderEnabled===true&&current.manualSender===x.record.sender,canCopy:ready&&v.state==='voucher_issued'&&current.manualSenderEnabled===true&&current.manualSender===x.record.sender,canConfirmSend:['voucher_issued','redeemed','approved'].includes(v.state)&&x.record.voucherKey===x.inviteKey&&!!x.inv?.directChannels?.whatsapp&&!x.inv.directChannels.whatsapp.sentAt&&current.manualSenderEnabled===true&&current.manualSender===x.record.sender});
+        const registration=await InvitationStatus.lookup({db,tx,target:x.saved.target,now:at,viewer:current});
+        const canProceed=registration.state!=='onboarded'&&registration.state!=='review';
+        businesses.push({...v,registrationStatus:registration.registrationStatus||'review',approvalStatus:registration.approvalStatus||null,signupAt:registration.signupAt||null,canIssue:canProceed&&ready&&v.state==='awaiting_reply'&&current.manualSenderEnabled===true&&current.manualSender===x.record.sender,canCopy:canProceed&&ready&&v.state==='voucher_issued'&&current.manualSenderEnabled===true&&current.manualSender===x.record.sender,canConfirmSend:['voucher_issued','redeemed','approved'].includes(v.state)&&x.record.voucherKey===x.inviteKey&&!!x.inv?.directChannels?.whatsapp&&!x.inv.directChannels.whatsapp.sentAt&&current.manualSenderEnabled===true&&current.manualSender===x.record.sender});
        }catch(e){
         if(![403,409].includes(e.status))throw e;
-        businesses.push({id:row.id,businessName:'Saved introduction — Admin review',province:row.data().province,state:'review',canIssue:false,canCopy:false});
+        businesses.push({id:row.id,businessName:'Saved introduction — Admin review',province:row.data().province,state:'review',registrationStatus:'review',canIssue:false,canCopy:false});
        }
       }
       return {schema:1,businesses,next:page.docs.length>30?rows.at(-1).id:null};
@@ -517,7 +519,7 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
    }
    const channel=choose(data.channel,['whatsapp','email'],'invitation channel'),recipient=channel==='whatsapp'?phone(data.recipient):email(data.recipient);
    if(!recipient)D.fail(422,'Enter the independently confirmed recipient.');
-   const operation=choose(data.operation??'prepare',['prepare_introduction','confirm_introduction','prepare','confirm'],'invitation action');
+   const operation=choose(data.operation??'prepare',['prepare_introduction','confirm_introduction','record_manual_introduction','prepare','confirm'],'invitation action');
    return db.runTransaction(async tx=>{
     const current=await nbc.scope(auth,tx);
     if(!current?.reviewedProvinceOnly)D.fail(403,'An approved operational NBC is required.');
@@ -525,18 +527,37 @@ function createAcquisition({db,clock=Date.now,geographyLookup=G.createConfigured
     if(!sender||sender===recipient)D.fail(403,'Use an authorised company sender.');
     if(channel==='whatsapp')await nbc.checkManualSender(auth,sender,tx);
     if(channel==='email'&&!sender.endsWith('@teyza.co.za'))D.fail(403,'Use your verified Teyza company email account.');
+    if(operation==='record_manual_introduction'){
+     // Recover an actual manual first introduction, not a voucher send.
+     // The operator must attest the exact approved caption, artwork, sender,
+     // original consent and actual send time; no synthetic preparation time.
+     if(channel!=='whatsapp'||data.code!==undefined||data.sentConfirmed!==true||data.imageConfirmed!==true||data.ownerOptIn!==true||data.independentConfirmed!==true)D.fail(422,'Confirm the actual first introduction, original permission and independently verified details.');
+     const target={name:clean(data.name,'business name',120),address:clean(data.address,'business address',250),province:choose(data.province,provinces,'province'),placeId:placeId(data.placeId),area:clean(data.area,'confirmed business township or area',130),category:choose(data.category,categories,'business category')};
+     nbc.checkProvince(current,target.province);
+     const note=clean(data.consentNote,'owner permission and independent source evidence',300);
+     const result=await Invite.recordManualIntroduction({db,tx,auth,scope:current,channel,recipient,sender,target,note,data,clock,getAuthUser});
+     const id=result.confirmation.introductionId,x=Queue.attach(getVoucherKey(),result.record,uid,id,target,recipient);
+     // Read status before any transaction writes. Registration can happen
+     // between the original send and its recording; preserve that history.
+     const registration=await InvitationStatus.lookup({db,tx,target,now:clock(),viewer:current});
+     if(result.newSend||x!==result.record)tx.set(result.ref,x);
+     tx.set(doc(Queue.path(uid,id)),Queue.index(x,id));
+     if(result.newSend)N.recordActivity(db,tx,{uid,id:x.prospectId,eventId:id,type:'manual_whatsapp_sent',details:{listingReport:{...x.reporting,consultantName:x.sentByName},purpose:'listing_introduction',format:'image_caption',imageConfirmed:true,actualSentAt:x.sentAt,evidenceStatus:'staff_confirmed_unverified_delivery'},at:x.recordedAt});
+     return {...result.confirmation,registrationStatus:registration.registrationStatus||'review',approvalStatus:registration.approvalStatus||null,signupAt:registration.signupAt||null};
+    }
     if(operation==='confirm_introduction'){
      if(data.code!==undefined)D.fail(422,'An initial introduction must not contain a voucher.');
      const target={name:clean(data.name,'business name',120),address:clean(data.address,'business address',250),province:choose(data.province,provinces,'province')};
      nbc.checkProvince(current,target.province);
      const result=await Invite.confirmIntroduction({db,tx,auth,scope:current,channel,recipient,sender,target,data,clock});
+     const registration=await InvitationStatus.lookup({db,tx,target:{...target,placeId:placeId(data.placeId)},now:clock(),viewer:current});
      if(result.newSend){
       tx.set(result.ref,result.record);
       if(channel==='whatsapp'&&result.record.contactCipher)tx.set(doc(Queue.path(uid,data.introductionId)),Queue.index(result.record,data.introductionId));
       const x=result.record,listingReport={...x.reporting,consultantName:x.sentByName};
       N.recordActivity(db,tx,{uid,id:x.prospectId,eventId:data.introductionId,type:channel==='email'?'email_sent':'manual_whatsapp_sent',details:{listingReport,...(channel==='email'?{status:'staff_confirmed_in_zoho_sent',reference:x.sentReference,kind:'listing_introduction',sentAt:x.sentAt}:{purpose:'listing_introduction',format:'image_caption',imageConfirmed:true,actualSentAt:x.sentAt,evidenceStatus:'staff_confirmed_unverified_delivery'})},at:x.recordedAt});
      }
-     return result.confirmation;
+     return {...result.confirmation,registrationStatus:registration.registrationStatus||'review',approvalStatus:registration.approvalStatus||null,signupAt:registration.signupAt||null};
     }
     if(operation==='confirm'){
      const code=data.code;
