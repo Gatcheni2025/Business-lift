@@ -1,11 +1,23 @@
 'use strict';
 const crypto=require('node:crypto'),D=require('./domain'),P=require('./publication');
 const DAY=86400000,COORDINATE_TTL=30*DAY,SELECTION_TTL=30*60000;
-const actions=new Set(['seller_address_suggest','seller_address_select','seller_claim_suggest','seller_claim_select','seller_claim_by_id','seller_address_match']);
+const actions=new Set(['seller_address_suggest','seller_address_select','seller_claim_suggest','seller_claim_select','seller_claim_by_id','seller_address_match','seller_owner_address_preview']);
 const adminAreaActions=new Set(['admin_area_suggest','admin_area_select']);
 const validPlaceId=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{4,256}$/.test(value);
 const session=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 const DETAILS='id,formattedAddress,addressComponents,location,types';
+const PROVINCES=new Set(['Eastern Cape','Free State','Gauteng','KwaZulu-Natal','Limpopo','Mpumalanga','North West','Northern Cape','Western Cape']);
+// A first-party submission, not independent geocoding, GPS attestation or
+// proof of ownership. Bounding-box validation is not a country boundary test.
+function ownerAddress(data){
+ if(data.confirmedOnSite!==true||data.locationConsent!==true)D.fail(422,'Confirm that you are at the shop and that the location may be published after review.');
+ const address=D.text(data.address,'street address or shop stand/landmark',250),area=D.text(data.area,'suburb or township',100),city=D.text(data.city,'town',100);
+ if(address.length<5||area.length<2||city.length<2||!PROVINCES.has(data.province))D.fail(422,'Enter the full business address, township, town and province.');
+ const {latitude,longitude,accuracyMeters}=data;
+ if(!Number.isFinite(latitude)||!Number.isFinite(longitude)||latitude< -35||latitude> -22||longitude<16||longitude>34||!Number.isFinite(accuracyMeters)||accuracyMeters<=0||accuracyMeters>100)
+  D.fail(422,'Capture your shop location again with reported accuracy of 100 metres or better.');
+ return {address,area,city,province:data.province,postalCode:D.text(data.postalCode||'','postal code',12,false),countryCode:'ZA',countryConfirmed:false,latitude,longitude,accuracyMeters,source:'owner_submitted_gps',locationVerified:false,reviewRequired:true};
+}
 function addressDetails(place){
  const parts=Array.isArray(place.addressComponents)?place.addressComponents:[];
  const component=(...types)=>{
@@ -70,6 +82,13 @@ function createShopAddress({getPlacesKey=()=>'',getSigningKey=()=>'',fetchImpl=f
   return claim||area?place:addressDetails(place);
  }
  async function execute(uid,action,data){
+  if(action==='seller_owner_address_preview'){
+   await rate(uid,'owner-address-preview',20,3600000);
+   const selection=ownerAddress(data),issuedAt=clock();
+   // Separate purpose: it cannot be used as a legacy address or claim receipt.
+   // Activation requires the new client and explicit Admin review integration.
+   return {selection:{...selection,ownerAddressReceipt:seal({v:1,purpose:'owner_address_preview',uid,issuedAt,expiresAt:issuedAt+SELECTION_TTL,...selection})},previewOnly:true};
+  }
   if(action==='seller_address_match'){
    await rate(uid,'address-business-match',30,3600000);
    const match=await matchingBusiness(uid,data.addressSelection,data.businessName);
@@ -151,6 +170,6 @@ function createShopAddress({getPlacesKey=()=>'',getSigningKey=()=>'',fetchImpl=f
    latitude:selected.latitude,longitude:selected.longitude,resolvedAt:selected.issuedAt,
    coordinatesExpireAt:selected.issuedAt+COORDINATE_TTL,coordinatesRefreshAt:selected.issuedAt+27*DAY,consentAt:clock(),updatedAt:clock()};
  }
- return {execute,location,claim,matchingBusiness,refresh:placeId=>details(placeId)};
+ return {execute,location,claim,matchingBusiness,ownerAddressPreview:(uid,receipt)=>open(receipt,uid,'owner_address_preview'),refresh:placeId=>details(placeId)};
 }
-module.exports={actions,adminAreaActions,createShopAddress,addressDetails,adminAreaDetails,COORDINATE_TTL,DAY};
+module.exports={actions,adminAreaActions,createShopAddress,addressDetails,adminAreaDetails,ownerAddress,COORDINATE_TTL,DAY};

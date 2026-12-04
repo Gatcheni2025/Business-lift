@@ -30,7 +30,7 @@ const businessServices=require('./business-services');
 // available through this context.
 const PERSONAL_OWNER=Symbol('personal-owner-application');
 const personalOwnerActions=new Set([
- 'seller_address_suggest','seller_address_select','seller_address_match',
+ 'seller_address_suggest','seller_address_select','seller_address_match','seller_owner_address_preview',
  'seller_claim_suggest','seller_claim_select','seller_claim_by_id',
  'seller_register','seller_onboarding','seller_identity_submit',
  'seller_phone_session','seller_onboarding_complete','seller_location_read',

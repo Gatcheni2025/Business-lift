@@ -111,3 +111,24 @@ test('Admin area details accept specific South African localities and reject unr
  assert(adminAreaActions.has('admin_area_suggest'));assert(!actions.has('admin_area_suggest'));
  for(const bad of [{...place,types:['country']},{...place,location:{latitude:0,longitude:0}},{...place,addressComponents:place.addressComponents.map(x=>x.types.includes('country')?{...x,shortText:'US'}:x)}])assert.throws(()=>adminAreaDetails(bad),e=>e.status===422);
 });
+
+test('Independent owner address preview is signed, rate limited, and never contacts Google or grants a claim',async()=>{
+ const calls=[];let now=1000000;
+ const api=createShopAddress({getSigningKey:()=> 'private-signing-key',getPlacesKey:()=>{throw Error('Google key must not be used');},
+  clock:()=>now,rate:async(...args)=>calls.push(args),fetchImpl:async()=>{throw Error('No remote requests allowed');}});
+ const data={address:'Stand 12 near the community hall',area:'KwaMashu',city:'Durban',province:'KwaZulu-Natal',latitude:-29.7416,longitude:30.9902,accuracyMeters:18,confirmedOnSite:true,locationConsent:true};
+ const r=await api.execute('owner','seller_owner_address_preview',data);
+ assert.equal(r.previewOnly,true);assert.equal(r.selection.source,'owner_submitted_gps');assert.equal(r.selection.locationVerified,false);
+ assert.equal(r.selection.reviewRequired,true);assert.equal(r.selection.countryConfirmed,false);assert.equal(calls[0][1],'owner-address-preview');
+ const receipt=r.selection.ownerAddressReceipt;
+ assert.equal(api.ownerAddressPreview('owner',receipt).latitude,data.latitude);
+ assert.throws(()=>api.ownerAddressPreview('other',receipt),e=>e.status===422);
+ assert.throws(()=>api.ownerAddressPreview('owner',receipt+'x'),e=>e.status===422);
+ assert.throws(()=>api.location('owner',{addressSelection:receipt}),e=>e.status===422);
+ assert.throws(()=>api.claim('owner',receipt),e=>e.status===422);
+ await assert.rejects(api.matchingBusiness('owner',receipt,'Example'),e=>e.status===422);
+ for(const delta of [{province:'Invalid'},{latitude:0},{accuracyMeters:101},{accuracyMeters:'18'},{confirmedOnSite:false},{locationConsent:false},{address:''}]){
+  await assert.rejects(api.execute('owner','seller_owner_address_preview',{...data,...delta}),e=>e.status===422);
+ }
+ now+=31*60000;assert.throws(()=>api.ownerAddressPreview('owner',receipt),e=>e.status===422);
+});
