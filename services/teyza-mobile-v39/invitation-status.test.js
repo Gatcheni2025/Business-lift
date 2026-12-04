@@ -30,3 +30,20 @@ test('An unrelated seller and invalid lock do not produce a false onboarded stat
  assert.equal((await S.lookup(fixture(unrelated))).state,'not_contacted');
  assert.equal((await S.lookup(fixture({...unrelated,[lock]:{inviteId:key}}))).state,'review');
 });
+
+
+test('Recorded first introduction survives refresh and identifies registration without a voucher, while a prepared introduction never counts as sent',async()=>{
+ const introKey=I.ROOT+'/'+I.introductionId(identity,'whatsapp');
+ const intro={source:'direct_listing_introduction',identity,province:target.province,channel:'whatsapp',state:'prepared',consultantUid:uid,reporting:issued.reporting};
+ const sent={...intro,state:'sent',sentAt:now-2000,sentByName:'Synthetic NBC',evidenceStatus:'staff_confirmed_unverified_delivery'};
+ assert.equal((await S.lookup(fixture({[introKey]:intro}))).whatsappSent,false);
+ const first=await S.lookup(fixture({[introKey]:sent}));assert.equal(first.whatsappSent,true);assert.equal(first.registrationStatus,'not_registered');assert.equal(first.whatsappIntroduction.sentAt,now-2000);assert.equal(first.whatsappVoucherSend,null);
+ const account={uid:'seller_3',shopName:target.name,address:target.address,approvalStatus:'pending',createdAt:now-1000,category:'retail'};
+ const location={ownerUid:'seller_3',address:target.address,province:target.province,area:'KwaMashu'};
+ const rows={[introKey]:sent,'teyzaSellerAccounts/seller_3':account,'teyzaShopLocations/seller_3':location};
+ const pending=await S.lookup(fixture(rows));assert.equal(pending.whatsappSent,true);assert.equal(pending.registrationStatus,'registered_pending');assert.equal(pending.claimAt,null);
+ const approved=await S.lookup(fixture({...rows,'teyzaSellerAccounts/seller_3':{...account,approvalStatus:'approved'}}));assert.equal(approved.registrationStatus,'approved');assert.equal(approved.whatsappSent,true);assert.equal(approved.claimAt,null);assert(!JSON.stringify(approved).includes('seller_3'));
+ const voucher={...issued,directChannels:{whatsapp:{...issued.directChannels.whatsapp,sentAt:now-1000,sentByName:'Synthetic NBC',evidenceStatus:'staff_confirmed_unverified_delivery'}}};
+ const both=await S.lookup(fixture({...rows,[lock]:{inviteId:key},[record]:voucher}));
+ assert.equal(both.whatsappIntroduction.sentAt,now-2000);assert.equal(both.whatsappVoucherSend.sentAt,now-1000);
+});
