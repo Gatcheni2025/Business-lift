@@ -24,8 +24,23 @@ const load=p=>JSON.parse(fs.readFileSync(path.join(ROOT,p),'utf8'));
 const value=d=>d?decode({mapValue:{fields:d.fields}}):null;
 function assetResult(expected,accepted,local,actual,http,isText){
  must(/^[a-f0-9]{64}$/.test(expected)&&expected===accepted,'Approved asset source and journal differ.');
- const workingCopyMatches=sha(local)===expected;
- return {http,match:http===200&&sha(actual)===expected,workingCopyMatches,windowsLineEndingsExplained:isText&&!workingCopyMatches&&sha(Buffer.from(local.toString('utf8').replace(/\r\n/g,'\n')))===expected};
+ const localFilePresent=Buffer.isBuffer(local);
+ const workingCopyMatches=localFilePresent?sha(local)===expected:null;
+ return {http,match:http===200&&sha(actual)===expected,localFilePresent,workingCopyMatches,windowsLineEndingsExplained:localFilePresent&&isText&&!workingCopyMatches&&sha(Buffer.from(local.toString('utf8').replace(/\r\n/g,'\n')))===expected};
+}
+// A missing generated artwork file is not a live checksum failure. The
+// immutable approved digest and accepted deployment journal remain mandatory.
+function localAsset(p){
+ try{return fs.readFileSync(p);}catch(e){if(e.code==='ENOENT')return null;throw e;}
+}
+function backendChecks(f,x,source,revision,after){
+ const checks={
+  revisionMatches:typeof revision==='string'&&revision===after?.revision,
+  sourceMatches:!!source&&!!after?.source&&same(source,after.source),
+  updateTimeMatches:typeof f?.updateTime==='string'&&f.updateTime===after?.updatedAt,
+  invokerSettingMatches:typeof after?.invokerIamDisabled==='boolean'&&(x?.invokerIamDisabled===undefined||typeof x.invokerIamDisabled==='boolean')&&(x?.invokerIamDisabled===true)===after.invokerIamDisabled
+ };
+ return {...checks,sourceAndRevisionMatch:Object.values(checks).every(v=>v===true)};
 }
 function hostingPreserved(before,after){
  return before.size===177&&after.size===179&&[...before].every(([p,h])=>after.get(p)===h)&&['/business-listing-pay.html','/js/enhanced-listing-web.mjs'].every(p=>!before.has(p)&&after.has(p));
@@ -56,7 +71,7 @@ async function main(){
  });
  r.backend=await probe('teyzaMobile',async()=>{
   const f=await fn('teyzaMobile'),x=await run(f.serviceConfig.service),source=sourceIdentity(f,'teyzaMobile'),revision=currentRevision(x);
-  return {state:f.state,revision,sourceGeneration:source.generation,sourceAndRevisionMatch:revision===api.after.revision&&same(source,api.after.source)&&f.updateTime===api.after.updatedAt&&x.invokerIamDisabled===api.after.invokerIamDisabled};
+  return {state:f.state,revision,sourceGeneration:source.generation,...backendChecks(f,x,source,revision,api.after)};
  });
  r.hosting=await probe('Hosting provenance',async()=>{
   const channel=await cli.hosting('GET','/sites/'+PROJECT+'/channels/live'),live=versionName(channel.release?.version?.name);
@@ -78,7 +93,7 @@ async function main(){
    const approved=prior.assets.find(x=>x.path===a.destination);
    const expected=a.sha256||sha(git(APPROVED_ASSETS,a.source));
    const res=await fetch('https://teyza.co.za'+a.destination,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(30000)});
-   return assetResult(expected,approved?.expected,fs.readFileSync(path.join(ROOT,a.source)),Buffer.from(await res.arrayBuffer()),res.status,!a.sha256);
+   return assetResult(expected,approved?.expected,localAsset(path.join(ROOT,a.source)),Buffer.from(await res.arrayBuffer()),res.status,!a.sha256);
   });
   r.liveAssets.push({path:a.destination,...result});
  }
@@ -123,5 +138,5 @@ async function main(){
  console.log(JSON.stringify(r,null,2));
  if(!r.adminReleaseVerified)process.exitCode=2;
 }
-module.exports={assetResult,hostingPreserved};
+module.exports={assetResult,hostingPreserved,backendChecks};
 if(require.main===module)main().catch(e=>{console.error('Readiness stopped: '+(errorInfo(e).http||errorInfo(e).code||e.message));process.exitCode=1;});
