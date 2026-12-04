@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {durablePassed,inspectPilot,transientRead,readWithRetry,assessNationalTeam,closedCommercialControls,NATIONAL_SENDERS}=require('./nbc-commercial-launch-preflight.cjs');
+const {durablePassed,inspectPilot,transientRead,readWithRetry,assessNationalTeam,closedCommercialControls,commercialControlChecks,NATIONAL_SENDERS}=require('./nbc-commercial-launch-preflight.cjs');
 const I=require('../../services/teyza-mobile-v39/nbc-registration-invite'),C=require('../../services/teyza-mobile-v39/listing-credit');
 const acceptance={status:'DURABLE_LISTING_TEST_ACCEPTANCE_VERIFIED',environment:'test',syntheticReview:true,verificationPersisted:true,refundProcessed:true,approvalPersisted:true,monthlyLeasePersisted:true,monthlyPaymentVerified:true,duplicateBlocked:true,cancellationVerified:true,noLiveEntitlement:true,providerPosts:3,productionWrites:0,livePayments:0,storePolicyAccepted:false,completedAt:'2026-12-03T16:43:19.214Z'};
 test('Only the completed isolated billing evidence is accepted, not live or partial records',()=>{
@@ -87,4 +87,18 @@ test('No third company number is accepted and no payment or invitation control m
  assert.equal(closedCommercialControls({...offer,enabled:true},null),false);
  assert.equal(closedCommercialControls({...offer,listingOffer:{...offer.listingOffer,claimClientAccepted:true}},null),false);
  assert.equal(closedCommercialControls(offer,{enabled:false}),false);
+});
+
+test('Closed campaign accepts the deployed absent disabled flags but rejects active or malformed gates',()=>{
+ assert.equal(closedCommercialControls({acceptancePilot:{enabled:true},listingOffer:{}},null),true);
+ assert.equal(closedCommercialControls({enabled:null},null),true);
+ assert.equal(closedCommercialControls(null,null),false);
+ assert.equal(closedCommercialControls({enabled:'false'},null),false);
+ assert.equal(closedCommercialControls({listingOffer:[]},null),false);
+ assert.equal(closedCommercialControls({listingOffer:{enabled:true}},null),false);
+ assert.equal(closedCommercialControls({listingOffer:{catalogPublished:'false'}},null),false);
+ assert.equal(closedCommercialControls({},{}),false);
+ const checks=commercialControlChecks({listingOffer:{claimClientAccepted:true}},null);
+ assert.deepEqual(checks.nonClosedOfferFlags,['claimClientAccepted']);
+ assert.equal(checks.registrationInvitationsDisabled,true);
 });
