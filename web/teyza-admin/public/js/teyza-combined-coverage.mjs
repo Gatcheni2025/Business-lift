@@ -435,7 +435,7 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
    if(channel==='recover-whatsapp')return;
    const notice=elt('p','');notice.setAttribute('role','status');
    const actions=elt('div');actions.className='acq-contact-actions';
-   const no=elt('button',channel==='whatsapp'?'No WhatsApp number':channel==='email'?'No email address':'No website');no.type='button';no.className='button quiet';tint(no,'#a33d34');
+   const no=elt('button',channel==='whatsapp'?'No WhatsApp number':channel==='email'?'No email address':'No website');no.disabled=!resolveInvitationStatuses;no.type='button';no.className='button quiet';tint(no,'#a33d34');
    no.onclick=()=>void saveContactOutcome(p,channel,true,no,notice);
    actions.append(no);host.append(actions,notice);
    return;
@@ -514,7 +514,7 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
  }
  function renderCompactList(visible){
   list.replaceChildren();visibleSaved.clear();invitationRows.clear();if(guided){reviewUnchecked=0;syncReview();}
-  queueBar.hidden=!simpleInvitations||!searchCompleted||searchPending;activeQueue.setAttribute('aria-pressed',String(contactView==='active'));needsQueue.setAttribute('aria-pressed',String(contactView==='needs'));
+  queueBar.hidden=!simpleInvitations||!resolveInvitationStatuses||!searchCompleted||searchPending;activeQueue.setAttribute('aria-pressed',String(contactView==='active'));needsQueue.setAttribute('aria-pressed',String(contactView==='needs'));
   if(searchPending){list.append(elt('p','Searching for businesses. Results will appear here.'));return;}
   if(searchError){list.append(elt('p','Search failed: '+searchError+' Check the town and try again.'));return;}
   if(!searchCompleted){list.append(elt('p','Enter a town or township and search to view businesses.'));return;}
@@ -524,7 +524,7 @@ export function createCombinedCoverage({report,onReady,onDiscovery,autoSearch=tr
   if(!visible.length){list.append(elt('p','No results match this view. Change the phone filter or check additional listings.'));return;}
   const savedRows=[],statusTargets=[];
   if(simpleInvitations&&resolveInvitationStatuses){
-   if(contactView==='needs')requestInvitationStatuses(visible.filter(p=>!invitationStatuses.has(p.placeId)&&!invitationPending.has(p.placeId)));
+   if(contactView==='needs')requestInvitationStatuses(visible.filter(p=>!invitationStatuses.has(p.placeId)&&!invitationPending.has(p.placeId)).slice(0,100));
    const hidden=visible.filter(p=>contactReviewQueue(invitationStatuses.get(p.placeId))==='sent').length;
    const needs=visible.filter(p=>contactReviewQueue(invitationStatuses.get(p.placeId))==='needs').length;
    visible=visible.filter(p=>contactReviewQueue(invitationStatuses.get(p.placeId))===contactView);
