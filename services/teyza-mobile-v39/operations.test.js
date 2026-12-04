@@ -1254,7 +1254,7 @@ test('Manual voucher queue auto-fills only confirmed original WhatsApp introduct
 });
 
 
-for(const acceptanceMode of ['ordinary-commercial','bounded-pre-registration'])test('Google Places outreach: '+acceptanceMode+' — no seller account required; WhatsApp and Zoho create unique vouchers only after positive replies and record manual sends once',async()=>{
+for(const acceptanceMode of ['ordinary-commercial','bounded-pre-registration','complimentary-live'])test('Google Places outreach: '+acceptanceMode+' — no seller account required; WhatsApp and Zoho create unique vouchers only after positive replies and record manual sends once',async()=>{
  const P=require('./nbc-pilot-access'),I=require('./nbc-registration-invite'),{createAcquisition}=require('./business-acquisition');
  const crypto=require('node:crypto'),{db}=setup(),uid='outreach_nbc',province='KwaZulu-Natal',sender='+27820000002',secret=Buffer.alloc(32,51).toString('base64');
  const authLookups=[];
@@ -1266,6 +1266,10 @@ for(const acceptanceMode of ['ordinary-commercial','bounded-pre-registration'])t
  // In-memory commercial-ready configuration only. No Firebase connection.
  const commercial={enabled:true,listingOffer:{...I.OFFER,...I.MASTER_ARTWORK,enabled:true,catalogPublished:true,termsPublished:true,artworkApproved:true,paidListingAvailable:true,claimLinkPublished:true,claimClientAccepted:true,directInvitationsEnabled:true,shortLinksPublished:true,termsVersion:'synthetic-listing-test-v1'}};
  if(acceptanceMode==='ordinary-commercial')db.records.set(I.CONTROL,commercial);
+ if(acceptanceMode==='complimentary-live'){
+  const control={enabled:false,listingOffer:{enabled:false,paidListingAvailable:false},complimentaryListing:{...I.OFFER,...I.MASTER_ARTWORK,enabled:true,termsPublished:true,artworkApproved:true,claimLinkPublished:true,shortLinksPublished:true,termsVersion:I.COMPLIMENTARY_TERMS,startsAt:now-1000}};
+  db.records.set(I.CONTROL,control);assert(I.directReady(control));assert.equal(I.offerTerms(control),null);
+ }
  const sellerState=()=>JSON.stringify([...db.records].filter(([k])=>/^teyzaSellerAccounts\/|^teyzaShopLocations\/|^teyzaEnhancedListingBilling\/|^teyzaEnhancedListingReferences\/|^teyzaBusinessProspects\//.test(k)));
  const before=sellerState();
  let at=now;
@@ -1308,6 +1312,7 @@ for(const acceptanceMode of ['ordinary-commercial','bounded-pre-registration'])t
   const key=crypto.createHash('sha256').update(d.code).digest('hex'),inv=()=>db.records.get(I.ROOT+'/'+key);
   assert.equal(inv().listingOffer.valueCents,118800);assert.equal(inv().listingOffer.months,12);assert.equal(inv().consultantUid,uid);
   if(acceptanceMode==='bounded-pre-registration'){assert.equal(inv().listingOffer.termsVersion,I.OUTREACH_TERMS);assert.equal(inv().pilotOwnerUid,null);assert(d.acceptancePilot);}
+  if(acceptanceMode==='complimentary-live'){assert.equal(inv().listingOffer.termsVersion,I.COMPLIMENTARY_TERMS);assert(!d.acceptancePilot);assert(!d.text.includes('ACCEPTANCE TEST'));assert.equal(inv().expiresAt,inv().issuedAt+I.TTL);}
   assert.equal(inv().directChannels[channel].sentAt,undefined);
   refs.push(d.code);
   const repeat=(await call({...issue,ownerRequested:true,...(isWa?{}:{code:d.code})})).draft;
