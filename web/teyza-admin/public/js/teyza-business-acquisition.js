@@ -1054,7 +1054,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
    if(!matches.length)lookupResults.append(el('p','No saved businesses match yet. Select Search Google Places above to discover businesses in your chosen area.','acq-empty'));
   }
   areaInput.oninput=()=>{lookupSelection=null;lookupQuery=areaInput.value;showContacts();};
-  void import('/js/teyza-combined-coverage.mjs?v=20261204-sent-whatsapp-v1').then(({attachAreaAutocomplete})=>{
+  void import('/js/teyza-combined-coverage.mjs?v=20261204-sent-voucher-v2').then(({attachAreaAutocomplete})=>{
    if(!active||root.querySelector('[data-acquisition]')!==workspace)return;
    attachAreaAutocomplete(areaInput,{api,initialArea:lookupSelection,onEdit:()=>{lookupSelection=null;lookupQuery=areaInput.value;showContacts();},onSelect:area=>{lookupSelection=area;lookupQuery=area.area;showContacts();}});
   }).catch(()=>{});
@@ -1159,7 +1159,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
    if(v.expiresAt&&['awaiting_reply','voucher_issued'].includes(v.state))queueDetail.append(el('p','Expires '+time(v.expiresAt),'footnote'));
    const chat=savedWhatsAppCheck(v.recipient);if(chat)queueDetail.append(assetLink('Open original WhatsApp chat',chat));
    if(sentMode){
-    if(v.canIssue||v.canCopy||v.canConfirmSend)queueDetail.append(button('Prepare voucher for this business',()=>{const id=v.id;open('manualVoucher');queueSelected=id;queueSearchInput.value=v.businessName;queueSearch=v.businessName;paintVoucherQueue();}));
+    if(v.canIssue||v.canCopy||v.canConfirmSend)queueDetail.append(button('Prepare voucher for this business',()=>{if(queueBusy)return;const id=v.id;modal='manualVoucher';queueSelected=id;queueSearchInput.value=v.businessName;queueSearch=v.businessName;queueDraft=null;mount();paintVoucherQueue();void loadVoucherQueue(false,false,id);}));
     return;
    }
    if(v.canIssue){
@@ -1178,17 +1178,17 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
     queueDetail.append(button('Copy voucher message',()=>void prepareQueuedVoucher(v.id,false,true)),el('p','Paste into the original WhatsApp conversation and press Send. Copying does not count as a send.','footnote'));
    }
    if(v.canConfirmSend)queueDetail.append(button('I sent the voucher in WhatsApp',async()=>{
-    if(queueBusy||!queueValid()||queueSelected!==v.id)return;queueBusy=true;
+    if(queueBusy||!queueValid()||modal!=='manualVoucher'||queueSelected!==v.id)return;queueBusy=true;
     try{
      const result=await api('ops_acquisition_listing_invitation',{operation:'confirm_queued_voucher',introductionId:v.id,sentConfirmed:true});
      if(!queueValid()||queueSelected!==v.id)return;
      if(result?.recorded!==true)throw Error('Send confirmation not recorded.');
      queueDraft=null;queueStatus.textContent='Voucher send confirmation recorded. Provider delivery is not independently verified.';
-    }catch(e){if(queueValid())queueStatus.textContent=e.message||'Send confirmation failed.';}finally{queueBusy=false;if(queueValid())void loadVoucherQueue(false,true);}
+    }catch(e){if(queueValid())queueStatus.textContent=e.message||'Send confirmation failed.';}finally{queueBusy=false;if(queueValid())void loadVoucherQueue(false,true,queueSelected);}
    }));
   }
   async function prepareQueuedVoucher(id,issue,copy=false){
-   if(!queueValid()||queueBusy||queueSelected!==id)return;
+   if(!queueValid()||queueBusy||modal!=='manualVoucher'||queueSelected!==id)return;
    queueBusy=true;queueStatus.textContent=issue?'Generating the exclusive voucher…':'Retrieving the original voucher…';
    try{
     const r=await api('ops_acquisition_listing_invitation',{operation:issue?'issue_from_intro':'get_queued_voucher',introductionId:id,...(issue?{ownerRequested:true}:{})});
@@ -1201,18 +1201,18 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
      catch{queueStatus.textContent='Voucher recovered. Select and copy the displayed message manually.';}
     }else queueStatus.textContent='Voucher issued and saved automatically. Copy the message to send it.';
    }catch(e){if(queueValid())queueStatus.textContent=e.message||'Voucher unavailable.';}
-   finally{queueBusy=false;if(queueValid())void loadVoucherQueue(false,true);}
+   finally{queueBusy=false;if(queueValid())void loadVoucherQueue(false,true,queueSelected);}
   }
-  async function loadVoucherQueue(more=false,quiet=false){
+  async function loadVoucherQueue(more=false,quiet=false,onlyId=null){
    if(!queueValid()||queueBusy)return;
    queueBusy=true;
    if(!quiet)queueStatus.textContent='Loading your recorded introductions…';
    try{
-    const r=await api('ops_acquisition_listing_invitation',{operation:'voucher_queue',...(more&&queueNext?{after:queueNext}:{})});
+    const r=await api('ops_acquisition_listing_invitation',{operation:'voucher_queue',...(onlyId?{introductionId:onlyId}:more&&queueNext?{after:queueNext}:{})});
     if(!queueValid())return;
     if(r.schema!==1||!Array.isArray(r.businesses))throw Error('Deploy the matching voucher queue backend.');
-    const merged=more?[...queueRows,...r.businesses]:r.businesses;
-    queueRows=[...new Map(merged.filter(v=>/^intro_[a-f0-9]{64}$/.test(v.id||'')).map(v=>[v.id,v])).values()];queueNext=r.next||null;
+    const merged=onlyId||more?[...queueRows,...r.businesses]:r.businesses;
+    queueRows=[...new Map(merged.filter(v=>/^intro_[a-f0-9]{64}$/.test(v.id||'')).map(v=>[v.id,v])).values()];if(!onlyId)queueNext=r.next||null;
     if(queueSelected===null&&modal==='sentWhatsapp'&&!queueSearch)queueSelected=preferredVoucherId||queueRows[0]?.id||'';
     if(queueDraft&&!queueRows.some(v=>v.id===queueDraft.id&&v.canCopy))queueDraft=null;
     paintVoucherQueue();if(!quiet)queueStatus.textContent='';
@@ -1229,7 +1229,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
    searchBox.append(button('Search',()=>void searchSentBusinesses()));
    searchBox.addEventListener('submit',e=>{e.preventDefault();void searchSentBusinesses();});
    queueStatus=el('p','','footnote');queueStatus.setAttribute('role','status');queueList=el('div');queueDetail=el('div',undefined,'acq-wa-draft');
-   queuePanel.append(queueDescription,searchBox,button('Refresh registration status',()=>void loadVoucherQueue()),queueStatus,queueList,queueDetail);
+   queuePanel.append(queueDescription,searchBox,button('Refresh registration status',()=>void loadVoucherQueue(false,false,queueSelected||null)),queueStatus,queueList,queueDetail);
    panels.sentWhatsapp=queuePanel;panels.manualVoucher=queuePanel;
   }
   function directInvitationContact(p,entry,selected,areaInfo){
@@ -1448,7 +1448,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
   async function openDiscovery(guided=false){
    stopDiscovery();bindDiscovery();const stamp=++discoveryEpoch;open('discover');discoveryHost.replaceChildren(el('p','Loading the configured Google Maps explorer…','footnote'));
    try{
-    const {createCombinedCoverage,resolvePilotArea}=await import('/js/teyza-combined-coverage.mjs?v=20261204-sent-whatsapp-v1');
+    const {createCombinedCoverage,resolvePilotArea}=await import('/js/teyza-combined-coverage.mjs?v=20261204-sent-voucher-v2');
     if(!active||stamp!==discoveryEpoch||modal!=='discover'||!dialog.open)return;
     const typed=oneLine(lookupQuery).slice(0,100);
     liveDiscovery=createCombinedCoverage({guided,autoSearch:!guided&&Boolean(lookupSelection||resolvePilotArea(typed)),compact:true,initialTown:typed||(guided||nbcScope?'':'Durban'),initialArea:lookupSelection,allowedProvinces:nbcScope?.provinces,initialProvince:nbcScope?.primary,areaApi:api,invitationDraft:listingInvitationExample,benefitsPreview:()=>publicListingOfferPreview(),listingOfferPreview:true,simpleInvitations,renderInvitationContact:directInvitationContact,
