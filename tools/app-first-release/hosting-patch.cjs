@@ -4,9 +4,9 @@ const {PROJECT}=require('./firebase-client.cjs');
 const SITE=PROJECT,BASE='sites/'+SITE;
 const overlayPaths=new Set(require('./paths.json'));
 const registrationRoutes=['/register','/register/','/register.html','/signup','/signup/','/signup.html','/seller-register','/seller-register.html'];
-function overlay(root){
+function overlay(root,paths=overlayPaths){
  const files=new Map();
- for(const publicPath of overlayPaths){
+ for(const publicPath of paths){
   const bytes=zlib.gzipSync(fs.readFileSync(path.join(root,publicPath.slice(1))),{level:9});
   files.set(publicPath,{hash:crypto.createHash('sha256').update(bytes).digest('hex'),bytes});
  }
@@ -18,7 +18,8 @@ function servingConfig(original,existingPaths=[]){
  const config=structuredClone(original||{});
  const pages=[...publicPaths.filter(p=>!['/robots.txt','/sitemap.xml'].includes(p)),...privateRoutes];
  const managed=[...overlayPaths,...pages,...registrationRoutes];
- config.redirects=[...registrationRoutes.map(glob=>({glob,location:'/download.html#sellers',statusCode:301})),
+ const businessRegistration=config.redirects?.some(r=>r.glob==='/register'&&r.location==='/business-register.html');
+ config.redirects=[...registrationRoutes.map(glob=>({glob,location:businessRegistration?'/business-register.html':'/download.html#sellers',statusCode:businessRegistration?302:301})),
   ...(config.redirects||[]).filter(r=>!managed.includes(r.glob))];
  const pageRewrites=pages.map(glob=>({glob,path:glob==='/'||glob==='/index.html'?'/index.html':'/'+glob.split('/')[1].replace(/\.html$/,'')+'.html'}));
  config.rewrites=[...pageRewrites,...[...overlayPaths].filter(p=>!p.endsWith('.html')).map(glob=>({glob,path:glob})),
@@ -44,7 +45,7 @@ async function allFiles(client,version){
  }while(token);return rows;
 }
 function preserved(before,after,files){
- for(const [p,hash] of before)if(!overlayPaths.has(p)&&after.get(p)!==hash)throw new Error('Existing website file was not preserved: '+p);
+ for(const [p,hash] of before)if(!files.has(p)&&after.get(p)!==hash)throw new Error('Existing website file was not preserved: '+p);
  for(const [p,file] of files)if(after.get(p)!==file.hash)throw new Error('Website file was not verified: '+p);
  if(after.size!==new Set([...before.keys(),...files.keys()]).size)throw new Error('Unexpected Hosting file count.');
 }
@@ -68,14 +69,15 @@ async function current(client,channel='live'){
  const r=await client.hosting('GET','/'+BASE+'/channels/'+channel);
  return versionName(r.release?.version?.name);
 }
-async function patch({client,root,backupPath,wait=pause,log=console.log}){
+async function patch({client,root,backupPath,wait=pause,log=console.log,buildFiles=root=>overlay(root),
+ configure=servingConfig,releaseLabel='WHOLESALE-WEBSITE-20261102',message='Teyza verified wholesale sourcing, spaza site and local shopping update'}){
  const domain=await client.hosting('GET','/projects/'+PROJECT+'/sites/'+SITE+'/customDomains/teyza.co.za');
  if(!domain.name?.endsWith('/customDomains/teyza.co.za'))throw new Error('teyza.co.za is not attached to the expected Firebase Hosting site.');
- const source=await current(client),original=await client.hosting('GET','/'+source),before=await allFiles(client,source),files=overlay(root);
+ const source=await current(client),original=await client.hosting('GET','/'+source),before=await allFiles(client,source),files=buildFiles(root,before);
  if(!before.has('/index.html'))throw new Error('The live version has no index.html. Stopping before changing Hosting.');
- const config=servingConfig(original.config,[...before.keys()]),version=await clone(client,source,wait);
+ const config=configure(original.config,[...before.keys()]),version=await clone(client,source,wait);
  // A local rollback record contains version metadata only; never tokens or seller evidence.
- const backup={release:'WHOLESALE-WEBSITE-20261102',site:SITE,sourceVersion:source,patchedVersion:version,createdAt:new Date().toISOString(),oldConfig:original.config};
+ const backup={release:releaseLabel,site:SITE,sourceVersion:source,patchedVersion:version,createdAt:new Date().toISOString(),oldConfig:original.config};
  const checkpoint=backupPath.replace(/\.json$/, '-'+version.split('/').at(-1)+'.json');
  fs.writeFileSync(checkpoint,JSON.stringify(backup,null,2),{mode:0o600});
  log('Cloned the active website. Uploading '+files.size+' app website files.');
@@ -97,10 +99,10 @@ async function patch({client,root,backupPath,wait=pause,log=console.log}){
  await client.hosting('PATCH','/'+version,{status:'FINALIZED'},{updateMask:'status'});
  // Refuse to overwrite a newer deployment published while this overlay was prepared.
  if(await current(client)!==source)throw new Error('The live website changed during preparation. Nothing was published. Run DEPLOY-WEBSITE again to use the new live version.');
- const release=await client.hosting('POST','/'+BASE+'/channels/live/releases',{message:'Teyza verified wholesale sourcing, spaza site and local shopping update'},{versionName:version});
+ const release=await client.hosting('POST','/'+BASE+'/channels/live/releases',{message},{versionName:version});
  if(await current(client)!==version)throw new Error('Hosting did not confirm the new live version. Check Firebase Hosting before retrying.');
  backup.releaseName=release.name;backup.publishedAt=new Date().toISOString();fs.writeFileSync(backupPath,JSON.stringify(backup,null,2),{mode:0o600});
- log('Website published: https://teyza.co.za/ · '+(before.size-[...before.keys()].filter(p=>overlayPaths.has(p)).length)+' existing files preserved.');
+ log('Website published: https://teyza.co.za/ · '+(before.size-[...before.keys()].filter(p=>files.has(p)).length)+' existing files preserved.');
  return backup;
 }
 async function rollback({client,backupPath,log=console.log}){

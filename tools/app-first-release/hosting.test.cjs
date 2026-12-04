@@ -71,3 +71,24 @@ test('Inherited noindex is removed from public pages while old private files and
  for(const page of ['/','/index.html','/how-it-works.html','/agents.html','/sitemap.xml'])assert(c.headers.some(h=>h.glob===page&&h.headers['X-Robots-Tag']?.startsWith('index')));
  for(const page of ['/work.html','/owner-confirm.html','/legacy-account.html'])assert(c.headers.some(h=>h.glob===page&&h.headers['X-Robots-Tag']==='noindex, nofollow'));
 });
+
+test('Business account staging preserves live routes; activation verifies portal files and replaces only seller redirects',async()=>{
+ const {phaseOptions}=require('./business-account-rollout.cjs');
+ const stage=setup(),staged=phaseOptions('stage');
+ await patch({...stage,...staged,backupPath:stage.backupPath});
+ assert.deepEqual(stage.config,stage.versions.get(stage.next).config);
+ const account=staged.buildFiles(root);assert.equal(account.size,6);
+ const activate=setup(),active=phaseOptions('activate');
+ await assert.rejects(patch({...activate,...active,backupPath:activate.backupPath}),/Stage and verify/);
+ assert(!activate.calls.some(c=>c.uri.endsWith('/versions:clone')));
+ for(const [p,f] of account)activate.existing.set(p,f.hash);
+ activate.config.redirects.unshift({glob:'/register.html',location:'/download.html#sellers',statusCode:301});
+ await patch({...activate,...active,backupPath:activate.backupPath});
+ const updated=activate.versions.get(activate.next).config;
+ for(const route of require('./hosting-patch.cjs').registrationRoutes){
+  assert.deepEqual(updated.redirects.filter(r=>r.glob===route),[{glob:route,location:'/business-register.html',statusCode:302}]);
+ }
+ assert.deepEqual(updated.headers,activate.config.headers);assert.deepEqual(updated.rewrites,activate.config.rewrites);
+ assert(updated.redirects.some(r=>r.glob==='/old-shop'));
+ assert(servingConfig(updated).redirects.some(r=>r.glob==='/register'&&r.location==='/business-register.html'));
+});

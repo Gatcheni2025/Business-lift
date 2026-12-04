@@ -46,9 +46,13 @@ void main() {
       await tester.pumpAndSettle();
       final thread = List.filled(64, 'a').join();
       // Deliver the same input the FCM and foreground-inbox callbacks deliver.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      expect(tester.binding.lifecycleState, AppLifecycleState.resumed);
+      expect(session.userId, 'shopper1');
       final dynamic home = tester.state(find.byType(ShopperHome));
       home.handleChatAlert(ChatAlert('notice1','shopper1',support,true,thread), opened:false);
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds:300));
       expect(find.text(support?'Teyza Support replied':'New message from a shopper'), findsOneWidget);
       await tester.tap(find.text('Open chat'));
       await tester.pumpAndSettle();
