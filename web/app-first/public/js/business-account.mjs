@@ -162,9 +162,11 @@ function updateLegal(){const c=$('legalType').value==='company';show('companyFie
 $('legalType').onchange=updateLegal;updateLegal();
 const rf=$('registerForm');
 function listedYes(){return rf.elements.listedOnDirectory.value==='yes';}
-function claimMode(){show('claimPanel',listedYes());if(!listedYes())clearClaim();}
+function invalidateClaim(){clearClaim();claimPicker.reset();}
+function claimMode(){show('claimPanel',listedYes());if(!listedYes())invalidateClaim();}
 for(const r of rf.querySelectorAll('[name=listedOnDirectory]'))r.addEventListener('change',claimMode);
-$('shopName').addEventListener('input',clearClaim);
+$('shopName').addEventListener('input',invalidateClaim);
+$('category').addEventListener('change',invalidateClaim);
 function setClaim(x){
  if(!x?.claimSelection||typeof x.name!=='string'||x.provider!=='overture_maps')throw Error('Choose an independent Teyza listing.');
  clearClaim();claim=x;rf.elements.listedOnDirectory.value='yes';show('claimPanel',true);
@@ -200,7 +202,7 @@ function gpsPicker(id,onSelect,onChange){
  });
  return {reset(){seq++;for(const e of Object.values(inputs))e.value='';province.value='';consent.checked=false;status.textContent='';}};
 }
-const newAddress=gpsPicker('newAddress',x=>{selected=x;clearClaim();},()=>{selected=null;clearClaim();});
+const newAddress=gpsPicker('newAddress',x=>{selected=x;invalidateClaim();},()=>{selected=null;invalidateClaim();});
 const existingAddress=gpsPicker('existingAddress',x=>{locationSelected=x;},()=>{locationSelected=null;});
 const claimPicker=(()=>{
  const host=$('claimSearch'),search=node('button','Find my existing business','secondary'),list=node('div',undefined,'suggestions'),status=node('p','','small-note');search.type='button';host.append(search,status,list);
