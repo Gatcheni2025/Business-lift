@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {durablePassed,inspectPilot}=require('./nbc-commercial-launch-preflight.cjs');
+const {durablePassed,inspectPilot,transientRead,readWithRetry}=require('./nbc-commercial-launch-preflight.cjs');
 const I=require('../../services/teyza-mobile-v39/nbc-registration-invite'),C=require('../../services/teyza-mobile-v39/listing-credit');
 const acceptance={status:'DURABLE_LISTING_TEST_ACCEPTANCE_VERIFIED',environment:'test',syntheticReview:true,verificationPersisted:true,refundProcessed:true,approvalPersisted:true,monthlyLeasePersisted:true,monthlyPaymentVerified:true,duplicateBlocked:true,cancellationVerified:true,noLiveEntitlement:true,providerPosts:3,productionWrites:0,livePayments:0,storePolicyAccepted:false,completedAt:'2026-12-03T16:43:19.214Z'};
 test('Only the completed isolated billing evidence is accepted, not live or partial records',()=>{
@@ -28,4 +28,24 @@ test('A completed historical pilot is recognized without reopening or sending an
  assert.equal(check(x.inv,x.owner,null,null).actualVoucherAcceptanceVerified,false);
  assert.equal(check({...x.inv,directChannels:{}}).actualVoucherAcceptanceVerified,false);
  assert.equal(inspectPilot(null,null,null,null,null,null,null,x.now).claimVerified,false);
+});
+
+test('Timeout code 23 is classified and a transient read recovers with bounded retries',async()=>{
+ const timeout=new DOMException('private request details','TimeoutError');
+ assert.equal(timeout.code,23);
+ assert.equal(transientRead(timeout),true);
+ let calls=0;const delays=[],logs=[];
+ const result=await readWithRetry('public asset /claim.html',async()=>{
+  if(++calls<3)throw timeout;
+  return 'verified';
+ },{wait:async n=>delays.push(n),log:s=>logs.push(s)});
+ assert.equal(result,'verified');assert.equal(calls,3);assert.deepEqual(delays,[1000,2000]);
+ assert.equal(logs.length,2);assert(logs.every(s=>s.includes('request timed out')&&!s.includes('private request details')));
+});
+test('Permanent read errors stop without retries and exhausted reads retain a safe label',async()=>{
+ let count=0;
+ await assert.rejects(readWithRetry('NBC directory',async()=>{count++;const e=Error('private payload');e.readHttpStatus=403;throw e;},{wait:async()=>{},log:()=>{}}),e=>e.readLabel==='NBC directory'&&e.readDetail==='HTTP 403'&&!e.message.includes('private payload'));
+ assert.equal(count,1);count=0;
+ await assert.rejects(readWithRetry('public asset /a.html',async()=>{count++;throw new DOMException('private details','TimeoutError');},{wait:async()=>{},log:()=>{}}),e=>e.readLabel==='public asset /a.html'&&e.readDetail==='request timed out');
+ assert.equal(count,3);
 });
