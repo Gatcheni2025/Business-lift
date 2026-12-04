@@ -5,7 +5,7 @@
 const crypto=require('node:crypto'),D=require('./domain'),L=require('./listing-payment-policy'),C=require('./listing-credit'),Sign=require('./webhook-signature');
 const ROOT='teyzaEnhancedListingBilling',REFS='teyzaEnhancedListingReferences',CONTROL='teyzaEnhancedListingControl/rollout';
 const actions=new Set(['enhanced_listing_status','enhanced_listing_checkout','enhanced_listing_refresh','enhanced_listing_cancel']);
-const PROD='business-lift-3c19c',MAX_PILOT=20,RETURN_URL='https://teyza.co.za/business-listing-pay.html?payment=return';
+const PROD='business-lift-3c19c',MAX_PILOT=20,NATIONAL='national_v1',MINUTE=60000,SWEEP_BATCH=24,SWEEP_MAX=120,SWEEP_BUDGET_MS=330000,RETURN_URL='https://teyza.co.za/business-listing-pay.html?payment=return';
 const sha=s=>crypto.createHash('sha256').update(s).digest('hex');
 const identity=a=>sha(JSON.stringify([a?.uid,a?.shopName,a?.address,a?.category].map(v=>String(v||'').normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' '))));
 const ms=v=>v instanceof Date?v.getTime():typeof v?.toMillis==='function'?v.toMillis():v;
@@ -13,15 +13,38 @@ const id=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
 const reference=v=>typeof v==='string'&&/^TZL-[a-f0-9]{32}$/.test(v);
 const stamp=v=>Number.isSafeInteger(v)&&v>0;
 function checkoutUrl(v){try{const u=new URL(v);return u.origin==='https://checkout.paystack.com'&&!u.username&&!u.password&&/^\/[A-Za-z0-9_-]+$/.test(u.pathname)&&!u.search&&!u.hash;}catch{return false;}}
-function scope(c,uid,environment,now){
- return c?.enabled===true&&c.workerEnabled===true&&c.environment===environment&&c.termsVersion===L.TERMS&&c.catalogPublished===true&&c.termsPublished===true&&c.providerAccepted===true&&c.storePolicyReviewed===true&&stamp(c.enrollmentNotBefore)&&c.enrollmentNotBefore<=now&&Array.isArray(c.allowedUids)&&c.allowedUids.length>0&&c.allowedUids.length<=MAX_PILOT&&new Set(c.allowedUids).size===c.allowedUids.length&&c.allowedUids.every(id)&&c.allowedUids.includes(uid);
+function rolloutReady(c,environment,now){
+ return c?.enabled===true&&c.workerEnabled===true&&c.environment===environment&&c.termsVersion===L.TERMS&&c.catalogPublished===true&&c.termsPublished===true&&c.providerAccepted===true&&c.storePolicyReviewed===true&&stamp(c.enrollmentNotBefore)&&c.enrollmentNotBefore<=now;
 }
-// Initial live intake admits at most the existing worker's finite 20 owners.
-// A read/status request does not reserve a slot. Explicit valid owner consent,
-// the original card intent and the slot reservation commit atomically.
-// The deployed worker uses the unchanged scope() and bounded sweep().
+function nationalMode(c){return c?.enrollmentMode===NATIONAL&&!Object.hasOwn(c,'allowedUids')&&!Object.hasOwn(c,'selfEnrollmentEnabled');}
+function nationalReady(c,environment,now){return nationalMode(c)&&rolloutReady(c,environment,now);}
+function enrolledNational(r,uid,environment){
+ return r?.nationalEnrollment===true&&r.selfEnrollment===true&&r.uid===uid&&r.environment===environment&&r.planId===L.PLAN&&r.termsVersion===L.TERMS&&r.consentVersion===L.TERMS&&r.verificationCents===L.VERIFY&&r.monthlyCents===L.MONTHLY&&r.currency===L.CURRENCY&&r.refundVerification===true&&r.recurringAfterApproval===true&&stamp(r.consentAt)&&r.consent?.accepted===true&&r.consent?.refundVerification===true&&r.consent?.recurringAfterApproval===true&&r.consent?.cancelFutureCharges===true;
+}
+function scope(c,uid,environment,now,record=null){
+ if(!id(uid)||!rolloutReady(c,environment,now))return false;
+ if(c.enrollmentMode!==undefined)return nationalMode(c)&&enrolledNational(record,uid,environment)&&record.consentAt>=c.enrollmentNotBefore&&record.consentAt<=now;
+ // The explicit legacy test/pilot mode remains bounded and fail-closed.
+ return Array.isArray(c.allowedUids)&&c.allowedUids.length>0&&c.allowedUids.length<=MAX_PILOT&&new Set(c.allowedUids).size===c.allowedUids.length&&c.allowedUids.every(id)&&c.allowedUids.includes(uid);
+}
 function canSelfEnroll(c,uid,environment,now){
+ if(c?.enrollmentMode!==undefined)return id(uid)&&nationalReady(c,environment,now);
  return c?.selfEnrollmentEnabled===true&&Array.isArray(c.allowedUids)&&!c.allowedUids.includes(uid)&&c.allowedUids.length<MAX_PILOT&&scope({...c,allowedUids:[...c.allowedUids,uid]},uid,environment,now);
+}
+// A single indexed due-time field keeps a nationwide inventory off the hot
+// path. Pending/uncertain provider references remain reconcilable even after
+// pause or cancellation. No scheduled replacement POST or second charge.
+function nextSweepAt(r,now){
+ if(!r||!stamp(now))return null;
+ if(r.status==='verification_pending'||r.status==='monthly_pending'||(r.status==='card_verified'&&r.refundStatus==='required')){
+  const since=r.status==='verification_pending'?r.consentAt:r.status==='monthly_pending'?r.monthlyRequestedAt:r.verifiedAt;
+  const age=stamp(since)?Math.max(0,now-since):0;
+  return now+(age>=86400000?24*60:age>=60*MINUTE?60:15)*MINUTE;
+ }
+ if(r.cancelledAt||r.reviewRequired===true)return null;
+ if(r.status==='card_verified'&&r.refundStatus==='processed')return now+60*MINUTE; // review transaction expedites approved owners
+ if(r.status==='active'&&stamp(r.paidThrough))return Math.max(now+15*MINUTE,r.paidThrough);
+ return null;
 }
 // Once a real owner opted in, prevent premature approval from stranding the
 // existing charge-after-approval contract. Cancellation returns to free/basic
@@ -81,12 +104,16 @@ function createEnhancedListing({db,clock=Date.now,getSecret=()=>'',getSigningSec
   const audit=id(verification?.submissionId)?await read('teyzaSellerReviewAudit/'+verification.submissionId,tx):null;
   return {account,record,control,setup,verification,deletion,approval:reviewProof(uid,verification,audit,setup)};
  }
- const required=(x,uid,mode,now,allowIntake=false)=>(scope(x.control,uid,mode,now)||(allowIntake&&!x.record&&canSelfEnroll(x.control,uid,mode,now)))&&x.account?.uid===uid&&stamp(ms(x.account.createdAt))&&ms(x.account.createdAt)>=x.control.enrollmentNotBefore&&!x.deletion&&x.account.deletionPending!==true&&x.setup?.requiredVersion===2&&stamp(x.setup.completedAt)&&x.setup.moderationBlocked!==true;
+ const required=(x,uid,mode,now,allowIntake=false)=>(scope(x.control,uid,mode,now,x.record)||(allowIntake&&!x.record&&canSelfEnroll(x.control,uid,mode,now)))&&x.account?.uid===uid&&stamp(ms(x.account.createdAt))&&ms(x.account.createdAt)>=x.control.enrollmentNotBefore&&!x.deletion&&x.account.deletionPending!==true&&x.setup?.requiredVersion===2&&stamp(x.setup.completedAt)&&x.setup.moderationBlocked!==true;
  const ownerAccount=(a,uid)=>a?.uid===uid&&typeof a.shopName==='string'&&typeof a.address==='string';
- const put=(tx,uid,r)=>tx.set(doc(ROOT+'/'+uid),r);
+ const put=(tx,uid,r)=>{
+  const {nextSweepAt:oldDue,...record}=r;
+  const due=nextSweepAt(record,clock());
+  tx.set(doc(ROOT+'/'+uid),{...record,...(due===null?{}:{nextSweepAt:due})});
+ };
  function status(uid,x,mode,now){
   const {account,record,control}=x,ready=mode!==null&&required(x,uid,mode,now,true);
-  return {sellerUid:uid,shopName:ownerAccount(account,uid)?account.shopName:'',approvalStatus:account?.approvalStatus||null,mode:ownerAccount(account,uid)?L.paymentMode({uid,account,now,requiredForNew:ready}):'account_review',checkoutAvailable:ready&&account.approvalStatus==='pending'&&!record&&L.paymentMode({uid,account,now,requiredForNew:ready})==='card_verification_required',termsVersion:L.TERMS,verificationCents:L.VERIFY,monthlyCents:L.MONTHLY,currency:L.CURRENCY,credit:C.state(uid,account,now),billing:record?{status:record.cancelledAt?'cancelled':record.status,refundStatus:record.refundStatus||null,checkoutPending:record.status==='verification_pending',paidThrough:L.publicState(uid,account,record,now)?.paidThrough||null,reviewRequired:record.reviewRequired===true||record.status==='monthly_pending',automaticRenewal:!record.cancelledAt&&scope(control,uid,record.environment,now)}:null,canCancel:!!record&&!record.cancelledAt,canResumeCheckout:ready&&account.approvalStatus==='pending'&&L.paymentMode({uid,account,now,requiredForNew:ready})==='card_verification_required'&&record?.environment===mode&&record?.businessIdentity===identity(account)&&record?.status==='verification_pending'&&!record.cancelledAt&&checkoutUrl(record.checkoutUrl),activePaidListing:paidState(uid,account,now)};
+  return {sellerUid:uid,shopName:ownerAccount(account,uid)?account.shopName:'',approvalStatus:account?.approvalStatus||null,mode:ownerAccount(account,uid)?L.paymentMode({uid,account,now,requiredForNew:ready}):'account_review',checkoutAvailable:ready&&account.approvalStatus==='pending'&&!record&&L.paymentMode({uid,account,now,requiredForNew:ready})==='card_verification_required',termsVersion:L.TERMS,verificationCents:L.VERIFY,monthlyCents:L.MONTHLY,currency:L.CURRENCY,credit:C.state(uid,account,now),billing:record?{status:record.cancelledAt?'cancelled':record.status,refundStatus:record.refundStatus||null,checkoutPending:record.status==='verification_pending',paidThrough:L.publicState(uid,account,record,now)?.paidThrough||null,reviewRequired:record.reviewRequired===true||record.status==='monthly_pending',automaticRenewal:!record.cancelledAt&&scope(control,uid,record.environment,now,record)}:null,canCancel:!!record&&!record.cancelledAt,canResumeCheckout:ready&&account.approvalStatus==='pending'&&L.paymentMode({uid,account,now,requiredForNew:ready})==='card_verification_required'&&record?.environment===mode&&record?.businessIdentity===identity(account)&&record?.status==='verification_pending'&&!record.cancelledAt&&checkoutUrl(record.checkoutUrl),activePaidListing:paidState(uid,account,now)};
  }
  async function getStatus(uid){let mode=null;try{mode=environment();}catch{}return status(uid,await bundle(uid),mode,clock());}
  async function freshUser(uid){const u=await getAuthUser(uid);if(!ownerEligible(u,uid))D.fail(403,'Sign in with the original verified business owner account.');return u;}
@@ -94,15 +121,19 @@ function createEnhancedListing({db,clock=Date.now,getSecret=()=>'',getSigningSec
   const mode=environment(),user=await freshUser(uid),nonce=crypto.randomBytes(16).toString('hex');
   const result=await txRun(async tx=>{
    const x=await bundle(uid,tx),now=clock();
-   if(!required(x,uid,mode,now,true))D.fail(403,'Paid listing checkout is not enabled for this business or the initial intake is full.');
+   if(!required(x,uid,mode,now,true))D.fail(403,'Paid listing checkout is not enabled for this business.');
    if(x.record){
     if(x.account.approvalStatus==='pending'&&L.paymentMode({uid,account:x.account,now,requiredForNew:true})==='card_verification_required'&&x.record.environment===mode&&x.record.email.toLowerCase()===user.email.toLowerCase()&&x.record.status==='verification_pending'&&!x.record.cancelledAt&&x.record.businessIdentity===identity(x.account)&&checkoutUrl(x.record.checkoutUrl))return {existing:true,checkoutUrl:x.record.checkoutUrl};
     D.fail(409,'Review the existing payment request; do not initiate a second verification.');
    }
    const intent=L.createCardIntent({uid,account:x.account,user,consent:data.consent,environment:mode,now,nonce,requiredForNew:true});
    const rr=await read(REFS+'/'+intent.record.reference,tx);if(rr)D.fail(409,'Payment reference collision.');
-   const record={...intent.record,...(!scope(x.control,uid,mode,now)?{selfEnrollment:true}:{}),checkoutDispatchAt:now,createdAt:now,updatedAt:now,consentVersion:L.TERMS,consent:data.consent?{accepted:true,refundVerification:true,recurringAfterApproval:true,cancelFutureCharges:true}:null};
-   if(!scope(x.control,uid,mode,now)){
+   const record={...intent.record,...(nationalMode(x.control)?{selfEnrollment:true,nationalEnrollment:true}:!scope(x.control,uid,mode,now)?{selfEnrollment:true}:{}),checkoutDispatchAt:now,createdAt:now,updatedAt:now,consentVersion:L.TERMS,consent:data.consent?{accepted:true,refundVerification:true,recurringAfterApproval:true,cancelFutureCharges:true}:null};
+   if(nationalMode(x.control)){
+    if(!nationalReady(x.control,mode,now))D.fail(409,'National enrollment is paused.');
+    // No global owner list and no shared capacity counter. The private
+    // per-owner intent and reference index are the enrollment lease.
+   }else if(!scope(x.control,uid,mode,now)){
     if(!canSelfEnroll(x.control,uid,mode,now))D.fail(409,'Initial paid listing intake is full.');
     tx.update(doc(CONTROL),{allowedUids:[...x.control.allowedUids,uid]});
    }
@@ -249,17 +280,60 @@ function createEnhancedListing({db,clock=Date.now,getSecret=()=>'',getSigningSec
   await reconcile(mapping.uid);return {accepted:true};
  }
  async function sweep(){
-  // Pilot-only finite audience. Include previously enrolled users even after
-  // disabling the gate so outstanding refunds and receipts can reconcile.
-  const rows=await db.collection(ROOT).orderBy('__name__').limit(MAX_PILOT+1).get();
-  if(rows.docs.length>MAX_PILOT)D.fail(409,'Pilot billing inventory exceeds reviewed scope; no automatic charges.');
-  let reconciled=0,charged=0,needsReview=0;
-  for(let i=0;i<rows.docs.length;i+=4)await Promise.all(rows.docs.slice(i,i+4).map(async row=>{
-   try{await reconcile(row.id);reconciled++;}catch{needsReview++;return;}
-   try{if(await chargeDue(row.id))charged++;}catch{needsReview++;}
-  }));
-  return {reconciled,charged,needsReview};
+  const control=await read(CONTROL);
+  let reconciled=0,charged=0,needsReview=0,processed=0;
+  const visit=async uid=>{
+   try{await reconcile(uid);reconciled++;}catch{needsReview++;return;}
+   try{
+    const r=await read(ROOT+'/'+uid);
+    // Avoid Auth lookups or monthly leases for refunds, incomplete
+    // verifications, paused campaigns and non-due subscriptions.
+    if(r&&!r.cancelledAt&&scope(control,uid,r.environment,clock(),r)&&
+      ((r.status==='card_verified'&&r.refundStatus==='processed')||(r.status==='active'&&stamp(r.paidThrough)&&r.paidThrough<=clock()))&&await chargeDue(uid))charged++;
+   }catch{needsReview++;}
+  };
+  if(control&&control.enrollmentMode===undefined&&Array.isArray(control.allowedUids)){
+   // Old explicit pilot remains supported for isolated evidence replay.
+   const rows=await db.collection(ROOT).orderBy('__name__').limit(MAX_PILOT+1).get();
+   if(rows.docs.length>MAX_PILOT)D.fail(409,'Pilot billing inventory exceeds reviewed scope; no automatic charges.');
+   for(let i=0;i<rows.docs.length;i+=4)await Promise.all(rows.docs.slice(i,i+4).map(row=>visit(row.id)));
+   return {reconciled,charged,needsReview};
+  }
+  // National due queue: oldest eligible records first, limited concurrency
+  // and wall-clock budget. A per-owner transaction reserves the next check
+  // before contacting the provider. A killed worker leaves a retryable due
+  // timestamp and existing financial leases; it never abandons the owner.
+  // A closed/missing control still allows pending refunds and reconciliation.
+  const cutoff=clock(),began=Date.now();
+  while(processed<SWEEP_MAX&&Date.now()-began<SWEEP_BUDGET_MS){
+   const rows=await db.collection(ROOT).where('nextSweepAt','<=',cutoff).orderBy('nextSweepAt','asc').limit(Math.min(SWEEP_BATCH,SWEEP_MAX-processed)).get();
+   if(!rows.docs.length)break;
+   let advanced=0;
+   for(let i=0;i<rows.docs.length&&Date.now()-began<SWEEP_BUDGET_MS;i+=4){
+    const group=rows.docs.slice(i,i+4);
+    processed+=group.length;
+    await Promise.all(group.map(async row=>{
+     try{
+      const claimed=await txRun(async tx=>{
+       const r=await read(ROOT+'/'+row.id,tx),now=clock();
+       if(!r||r.uid!==row.id||!stamp(r.nextSweepAt)||r.nextSweepAt>cutoff)return false;
+       const retry=nextSweepAt(r,now);
+       // Never leave the same due record at the front of the next batch.
+       // Cancelled/terminal records are removed from this index via set.
+       if(retry===null){put(tx,row.id,r);return false;}
+       tx.update(doc(ROOT+'/'+row.id),{nextSweepAt:Math.max(cutoff+MINUTE,now+15*MINUTE,retry)});
+       return true;
+      });
+      if(claimed){advanced++;await visit(row.id);}
+     }catch{needsReview++;}
+    }));
+   }
+   if(!advanced&&rows.docs.length===SWEEP_BATCH)break;
+   if(rows.docs.length<SWEEP_BATCH)break;
+  }
+  const backlog=await db.collection(ROOT).where('nextSweepAt','<=',cutoff).orderBy('nextSweepAt','asc').limit(1).get();
+  return {reconciled,charged,needsReview,processed,backlog:backlog.docs.length>0};
  }
  return {execute,sweep,reconcile,chargeDue,webhook};
 }
-module.exports={ROOT,REFS,CONTROL,actions,scope,canSelfEnroll,paidRegistrationApprovalReady,reviewProof,paidState,publicEntitlement,createEnhancedListing};
+module.exports={ROOT,REFS,CONTROL,NATIONAL,actions,scope,canSelfEnroll,nationalReady,nextSweepAt,paidRegistrationApprovalReady,reviewProof,paidState,publicEntitlement,createEnhancedListing};
