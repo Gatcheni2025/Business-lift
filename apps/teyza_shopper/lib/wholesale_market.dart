@@ -20,7 +20,7 @@ class _WholesaleMarketState extends State<WholesaleMarketPage> {
   String? uid,error;
   bool loading=true,busy=false;
   List<Map<String,dynamic>> suppliers=[];
-  List<OnlineShop> googleSuppliers=[];
+  List<OnlineShop> directorySuppliers=[];
   String? discoveryError,memberNotice;
   Map<String,dynamic>? selected;
   final quantities=<String,int>{};
@@ -32,7 +32,7 @@ class _WholesaleMarketState extends State<WholesaleMarketPage> {
   }
   @override void dispose(){widget.session.removeListener(accountChanged);super.dispose();}
   void accountChanged(){if(!mounted||uid==widget.session.userId)return;
-    setState((){uid=widget.session.userId;suppliers=[];googleSuppliers=[];selected=null;quantities.clear();
+    setState((){uid=widget.session.userId;suppliers=[];directorySuppliers=[];selected=null;quantities.clear();
       error='Account changed. Sign in as an approved spaza owner.';});}
   Future<void> load()async{
     if(uid==null||uid!=widget.session.userId){
@@ -40,7 +40,7 @@ class _WholesaleMarketState extends State<WholesaleMarketPage> {
     }
     final requestUid=uid;
     setState((){loading=true;error=null;memberNotice=null;discoveryError=null;
-      suppliers=[];googleSuppliers=[];selected=null;quantities.clear();});
+      suppliers=[];directorySuppliers=[];selected=null;quantities.clear();});
     // Public discovery and private B2B ordering are intentionally independent.
     try{
       final rows=<Map<String,dynamic>>[];
@@ -70,9 +70,9 @@ class _WholesaleMarketState extends State<WholesaleMarketPage> {
       });
       final results=await findOnlineShops(latitude:origin.latitude,longitude:origin.longitude,
         category:'wholesale',radiusKm:50);
-      if(mounted&&requestUid==widget.session.userId)googleSuppliers=results;
+      if(mounted&&requestUid==widget.session.userId)directorySuppliers=results;
     }catch(_){
-      discoveryError='Google-linked wholesale discovery is unavailable for this address. Check your shop address, connection and Places deployment.';
+      discoveryError='Nearby directory listings could not be loaded. Check your business address and try again.';
     }
     if(mounted&&requestUid==widget.session.userId)setState(()=>loading=false);
   }
@@ -125,7 +125,9 @@ class _WholesaleMarketState extends State<WholesaleMarketPage> {
     finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> openMaps(OnlineShop place)async{
-    final uri=Uri.tryParse(place.source);
+    final uri=place.origin=='overture_maps'&&place.lat!=null&&place.lng!=null
+      ?Uri.https('www.openstreetmap.org','/',{'mlat':place.lat.toString(),'mlon':place.lng.toString()})
+      :Uri.tryParse(place.source);
     if(uri!=null&&uri.scheme=='https')await launchUrl(uri,mode:LaunchMode.externalApplication);
   }
   List<Map<String,dynamic>> get products=>selected==null?[]:
@@ -174,7 +176,7 @@ class _WholesaleMarketState extends State<WholesaleMarketPage> {
         const SizedBox(height:7),
         const Text('Discover approved wholesalers near your spaza, request a connection and chat. Once the supplier approves, view their agreed discounts and delivery fee.'),
         const SizedBox(height:8),
-        const Text('Only approved Teyza wholesalers have orderable prices. Google-listed businesses must join Teyza before selling here.',
+        const Text('Only approved Teyza wholesalers have orderable prices. Businesses in the public directory must join Teyza before selling here.',
           style:TextStyle(color:Colors.black54,fontSize:12)),
         if(memberNotice!=null)Padding(padding:const EdgeInsets.symmetric(vertical:8),
           child:Text(memberNotice!,style:const TextStyle(color:Colors.deepOrange))),
@@ -219,12 +221,12 @@ class _WholesaleMarketState extends State<WholesaleMarketPage> {
               ]),
           ]))),
           const SizedBox(height:20),
-          const Text('Nearby Google-listed wholesalers',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),
-          const Text('These businesses are not automatically on Teyza. You can view their map listing or request that Teyza contact them to join.',
+          const Text('Nearby wholesalers in the Teyza directory',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),
+          const Text('These businesses are not automatically on Teyza. You can view their location or invite them to join.',
             style:TextStyle(fontSize:12,color:Colors.black54)),
-          if(googleSuppliers.isEmpty)const Padding(padding:EdgeInsets.all(14),
+          if(directorySuppliers.isEmpty)const Padding(padding:EdgeInsets.all(14),
             child:Text('No public wholesale suppliers were found. Check your business address or try another area.')),
-          for(final g in googleSuppliers.where((p)=>
+          for(final g in directorySuppliers.where((p)=>
               p.name.toLowerCase().contains(search.toLowerCase())))Card(child:Padding(
             padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               Text(g.name,style:const TextStyle(fontWeight:FontWeight.bold)),
@@ -235,7 +237,7 @@ class _WholesaleMarketState extends State<WholesaleMarketPage> {
                 OutlinedButton.icon(onPressed:()=>openMaps(g),
                   icon:const Icon(Icons.map_outlined),label:const Text('View on Maps')),
                 FilledButton.tonalIcon(onPressed:busy?null:()=>requestSupplierLink(g),
-                  icon:const Icon(Icons.add_link),label:const Text('Request supplier link')),
+                  icon:const Icon(Icons.add_link),label:Text(g.origin=='google_places'?'Request supplier link':'Invite wholesaler')),
               ]),
               const Text('Not yet connected to Teyza · Orders unavailable',
                 style:TextStyle(fontSize:11,color:Colors.black54))

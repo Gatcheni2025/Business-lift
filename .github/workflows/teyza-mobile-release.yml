@@ -222,6 +222,7 @@ jobs:
           import os, urllib.request, json
           from urllib.error import HTTPError, URLError
           from scripts.teyza_release_proration_gate import validate_billing_health
+          from scripts.teyza_directory_gate import verify_directory
           url='https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaMobile'
           try:
               with urllib.request.urlopen(url,timeout=30) as response:
@@ -229,16 +230,16 @@ jobs:
           except (HTTPError, URLError, TimeoutError, ValueError) as error:
               raise SystemExit('Firebase mobile health request failed: '+str(error))
           required_true=('verificationUploads','shopFrontPhotos','approvalRequired',
-                         'shopLocations','addressAutocomplete','shopServices',
+                         'shopLocations','ownerGpsRegistration','shopServices',
                          'orderQuotes','orderInboxAlways','accountDeletion','accountDeletionAuthLock',
                          'deletedUserReregister','shopperSavedAddresses','approvedFreeDiscovery','freeSellerPlans',
                          'paidAreaVisibility','wholesaleSourcing','protectedWholesalePrices','chatModeration',
                          'shopperDeletionProfileClear','appleRevocationServer','onceOnlyShopperIdentity',
                          'twoWayChatNotifications','wholesaleConnections','adminUsers','adminSellerDocuments',
                          'automaticProductPublication','adminComplimentaryAccess',
-                         'paystackCheckoutAvailable','sellerApprovalBeforeCheckout','googlePlaceClaims','whatsappApprovalOptIn',
+                         'paystackCheckoutAvailable','sellerApprovalBeforeCheckout','directoryClaims','whatsappApprovalOptIn',
                          'physicalGoodsPaystack','sellerPaystackSubaccounts','sellerOnlineShoppingControls','onlineOrderPaymentReadiness')
-          required_false=('sevenDayTrial','strictSevenDayMembership','adminProductReview','agentCommissionEnabled')
+          required_false=('googlePlaceClaims','addressAutocomplete','legacyPlacesRefresh','sevenDayTrial','strictSevenDayMembership','adminProductReview','agentCommissionEnabled')
           required_min={'catalogueRevision':2,'catalogueProducts':378,'cataloguePhotos':96}
           required_exact={'version':'3.26.0','billingMode':'paystack_checkout',
                           'subscriptionMonthlyCents':9900,'promotionSevenDaysCents':2900}
@@ -250,6 +251,7 @@ jobs:
           # Exact terms and calendar amount must agree with the live, SA-date-based
           # prorated R99 contract; never bypass the guard or switch billing off.
           failures.extend(validate_billing_health(health))
+          verify_directory()
           failures.extend(field+' (expected >='+str(minimum)+')' for field,minimum in required_min.items()
                           if not isinstance(health.get(field),int) or isinstance(health.get(field),bool)
                           or health[field]<minimum)

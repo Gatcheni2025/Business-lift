@@ -71,7 +71,7 @@ class _AgentWorkspaceState extends State<AgentWorkspacePage>{
  TeyzaMobileApi get service=>widget.mobileApi??TeyzaMobileApi(widget.session);
  final _phone=TextEditingController();
  Map<String,dynamic>? profile,visit;
- List<Map<String,dynamic>> registered=[],google=[],leads=[],visits=[];
+ List<Map<String,dynamic>> registered=[],directory=[],leads=[],visits=[];
  int page=4,request=0;
  String? nextVisit,nextReward;
  int rewardCount=0,rewardCents=0;
@@ -108,11 +108,11 @@ class _AgentWorkspaceState extends State<AgentWorkspacePage>{
  }
  Future<void> _search()async{
    final uid=widget.session.userId,ticket=++request;
-   final result=await service.call('agent_nearby',{
+   final result=await service.call('agent_directory_nearby',{
     'latitude':latitude,'longitude':longitude,'radiusMeters':5000,'category':category});
    if(!mounted||uid!=widget.session.userId||ticket!=request)return;
    setState((){
-    google=mobileRows(result['google']);registered=mobileRows(result['registered']);
+    directory=mobileRows(result['directory']);registered=mobileRows(result['registered']);
     leads=mobileRows(result['leads']);message=result['warning']?.toString()??'';
    });
  }
@@ -289,7 +289,7 @@ class _AgentWorkspaceState extends State<AgentWorkspacePage>{
   final uri=Uri.https('www.google.com','/maps/dir/',{'api':'1','destination':lat.toString()+','+lon.toString(),'travelmode':'driving'});
   await launchUrl(uri,mode:LaunchMode.externalApplication);
  }
- List<Map<String,dynamic>> get opportunities=>[...google,...leads];
+ List<Map<String,dynamic>> get opportunities=>[...directory,...leads];
  Color _pinColor(Map<String,dynamic> row)=>row['status']=='registered'?const Color(0xFF1B9E72):
  row['shopCategory']=='wholesale'?_violet:
  row['shopCategory']=='variety'||row['shopCategory']=='business'?const Color(0xFFFFA443):const Color(0xFF4A8DE0);
@@ -335,6 +335,7 @@ class _AgentWorkspaceState extends State<AgentWorkspacePage>{
        'Possible match — check with Admin':agentCategoryName(row['shopCategory']?.toString()??'spaza')+
        (distance==null?'':' · '+(distance/1000).toStringAsFixed(1)+' km'),
        style:TextStyle(fontSize:11,fontWeight:FontWeight.w700,color:alreadyRegistered?_forest:Colors.deepOrange)),
+     if(row['origin']=='overture_maps')const Text('Overture Maps · Public directory listing',style:TextStyle(fontSize:11)),
      Wrap(spacing:6,runSpacing:4,children:[
        TextButton.icon(onPressed:()=>_directions(row),icon:const Icon(Icons.directions_outlined,size:16),label:const Text('Directions')),
        if(!alreadyRegistered&&row['possibleTeyzaMatch']!=true)
@@ -438,7 +439,7 @@ class _AgentWorkspaceState extends State<AgentWorkspacePage>{
    const SizedBox(height:10),_mapPane(),const SizedBox(height:13),
    Row(children:[Expanded(child:Text(registeredOnly?'Registered on Teyza':'Potential onboarding leads',
      style:const TextStyle(fontSize:17,fontWeight:FontWeight.w800,color:_forest))),
-     TextButton(onPressed:()=>setState(()=>registeredOnly=!registeredOnly),child:Text(registeredOnly?'Show Google leads':'See registered'))]),
+     TextButton(onPressed:()=>setState(()=>registeredOnly=!registeredOnly),child:Text(registeredOnly?'Show nearby opportunities':'See registered'))]),
    if(message.isNotEmpty)Text(message,style:const TextStyle(fontSize:12,color:Colors.orange)),
    if(rows.isEmpty)const Padding(padding:EdgeInsets.all(22),child:Text('No shops loaded in this area. Try another town or refresh. This does not mean none exist.')),
    for(final row in rows.take(60))_shopCard(row,alreadyRegistered:registeredOnly),

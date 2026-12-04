@@ -1,57 +1,14 @@
-# Teyza Places R3.6 — deploy the photo and nearby-search update
+# Teyza national business directory
 
-The live service checked on 23 October 2026 still reported version 3.3. Its
-Durban Spaza response returned 13 places with no photo references or photo URLs.
-An APK update cannot fill in photo metadata that the service does not return.
+The existing public function is named `teyzaPlaces`. Its replacement serves an immutable South African Overture snapshot. Updated clients use `/directory-search` and `/directory-contact`. Existing installed clients can reach the independent data through the original discovery and contact URLs after the backend cutover.
 
-R3.6 requests actual Google Places photo resources, preserves contributor
-credits, and serves the image bytes through the existing Firebase endpoint.
-It searches six terms per category and, when first-page results overlap or are
-sparse, follows at most two additional page tokens. Results are deduplicated,
-filtered by store type and radius, and sorted by distance. The app can request
-a wider radius explicitly. Ratings and opening state are shown only when Google
-supplies them; merchant affiliation, stock and prices are never invented.
-
-## Deploy from the extracted folder or repository root
-
-Use your Firebase CLI session for **business-lift-3c19c**. This isolated config
-contains only the existing `teyza-places` Functions codebase. It does not deploy
-Hosting or Firestore rules.
+The GitHub artifact contains source and offline tests. It requires the reviewed national database and its release-specific notices before deployment. From the repository root, use Node 22.13+ to run:
 
 ```powershell
-npm install --prefix services/teyza-places-v34
+npm ci --prefix services/teyza-places-v34
 npm test --prefix services/teyza-places-v34
-firebase deploy --only functions:teyza-places --config firebase.teyza-places-v34.json --project business-lift-3c19c
-.\VERIFY-PLACES.ps1
 ```
 
-Keep the existing `TEYZA_GOOGLE_PLACES_KEY` secret. The key must be permitted to
-use Places API (New). No key belongs in the APK or repository. The selected
-field mask includes photos, ratings and current opening hours; API requests
-use the project's configured Google Maps billing.
+Place the original national snapshot at `services/teyza-places-v34/data/open-directory.sqlite` and its complete reviewed attribution, licence texts and upstream notices at `data/ATTRIBUTION.txt` in the same service. The directory service exposes that document at `/attribution`. Run `node services/teyza-places-v34/verify-package.cjs` locally. The Firebase predeploy hook runs the same check and stops if the database differs from the recorded SHA-256. The source-name check confirms presence only. The release owner must confirm the contents and Overture-signals attribution.
 
-If the CLI proposes deleting unrelated functions, decline and check the target
-project and codebase. The source directory retains its historical `v34` name
-so the existing configuration and workflow remain compatible; the health
-response after this update must report **3.6**.
-
-## Check the result
-
-`VERIFY-PLACES.ps1` checks the service version, Spaza and Other Retail responses,
-photo counts, and an actual photo response when a reference is available. A
-passing APK build alone is not proof that this backend has been deployed.
-
-Install the version **1.0.4 (14)** test APK and verify your current area, a wider
-shop search, shop photographs with credits, all five bottom destinations and
-both account choices. Shop Owner opens the merchant workspace; Shopper returns
-to Home. Google map listings remain separate from approved Teyza catalogues.
-
-A place with no published photo receives an illustrated shop placeholder.
-Online order tracking remains unavailable; order enquiries still use the
-existing participating-merchant flow.
-
-References:
-- https://developers.google.com/maps/documentation/places/web-service/place-photos
-- https://developers.google.com/maps/documentation/places/web-service/text-search
-
-This package is prepared source, not evidence of a completed live deployment.
+Before a coordinated release, confirm containment of the old refresh worker, Places cost controls in both projects and the availability of Firebase. See [the migration record](../../docs/TEYZA_OPEN_DIRECTORY_20261204.md). The existing provider compatibility URLs change behaviour only after the new function is deployed. Verify the directory with `./VERIFY-PLACES.ps1`, then verify authenticated Admin and NBC access, registration and nearby listings against the matching mobile backend. Retain the reviewed data package privately.

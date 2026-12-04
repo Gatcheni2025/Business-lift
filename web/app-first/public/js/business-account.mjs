@@ -1,12 +1,11 @@
 // Teyza business account portal. No direct database writes, local document
 // cache, purchaser-controlled entitlement, or product/order/chat operations.
-import {initializeApp,getApps} from 'https://www.gstatic.com/firebasejs/12.17.1/firebase-app.js';
-import {getAuth,setPersistence,browserSessionPersistence,onAuthStateChanged,signInWithPopup,signInWithEmailAndPassword,signOut,GoogleAuthProvider,OAuthProvider,FacebookAuthProvider,RecaptchaVerifier,PhoneAuthProvider,linkWithCredential,updatePhoneNumber} from 'https://www.gstatic.com/firebasejs/12.17.1/firebase-auth.js';
+import {auth,ready} from './work-auth.mjs';
+import {onAuthStateChanged,signInWithPopup,signInWithEmailAndPassword,signOut,GoogleAuthProvider,OAuthProvider,FacebookAuthProvider,RecaptchaVerifier,PhoneAuthProvider,linkWithCredential,updatePhoneNumber} from 'https://www.gstatic.com/firebasejs/12.17.1/firebase-auth.js';
 import {categories,accountNames,money,dateLabel,human,normalizePhone,claimReference,accountDirectory,registrationPayload,registrationView,planView,invoiceRecords,managementUrl} from './business-account-core.mjs?v=20261204-open-gps-1';
-const config={apiKey:'AIzaSyC0dFsNcfwuYUbdCN6K2xrG3Ycx6tPvl_U',authDomain:'business-lift-3c19c.firebaseapp.com',projectId:'business-lift-3c19c',appId:'1:983479810697:web:bd021d86bbe6d787db2458'};
 const SERVICE='https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaMobile';
 const actions=new Set(['account_directory_read','seller_owner_address_preview','seller_directory_claim_by_id','seller_register','seller_onboarding','shop_front_submit','verification_selfie','seller_identity_submit','seller_location_save','seller_onboarding_complete','seller_billing_overview','seller_billing_statement','enhanced_listing_status','enhanced_listing_cancel','billing_manage']);
-const $=id=>document.getElementById(id),auth=getAuth(getApps()[0]||initializeApp(config));
+const $=id=>document.getElementById(id);
 const text=(id,v)=>{$(id).textContent=v??'';};
 const show=(id,on)=>{$(id).hidden=!on;};
 const node=(tag,content,cls)=>{const e=document.createElement(tag);if(content!==undefined)e.textContent=String(content);if(cls)e.className=cls;return e;};
@@ -172,7 +171,7 @@ function setClaim(x){
  clearClaim();claim=x;rf.elements.listedOnDirectory.value='yes';show('claimPanel',true);
  text('claimSelection','Teyza directory listing selected: '+x.name+' · '+x.displayAddress);show('claimSelection',true);
 }
-const directoryEndpoint='https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaPlaces/shopper-discover.php';
+const directoryEndpoint='https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaPlaces/directory-search';
 function gpsPicker(id,onSelect,onChange){
  const root=$(id);root.className='address-search';let seq=0;
  const inputs={};
@@ -359,7 +358,7 @@ window.addEventListener('pagehide',()=>{clearSelfie();resetOtp();});
 window.addEventListener('pageshow',e=>{if(e.persisted){resetPrivate();render();if(ownerUid&&!busy)void work(async c=>{await auth.currentUser.reload();ensure(c);await refreshAccount(c);});}});
 
 try{
- await setPersistence(auth,browserSessionPersistence);initialized=true;
+ await ready;initialized=true;
  onAuthStateChanged(auth,user=>{
   const previous=ownerUid;if(previous&&previous!==user?.uid)initialVoucher='';
   generation++;ownerUid=user?.uid||null;setBusy(false);resetPrivate();render();text('signedEmail',user?.email||'');

@@ -127,3 +127,9 @@ Known limitations: existing approved shop owners must use support for reviewed a
 * Once release gates are met and billing is healthy, deploy the new directory at the existing teyzaPlaces endpoint, coordinated teyzaMobile and refresh candidate, web Admin and Business Account Centre, followed by signed mobile updates. Ensure old clients have a clear update message. Measure provider usage after cutover; no paid fallback. Do not release if any safety gate fails.
 
 No deployment script runs automatically from this branch. This document is a checklist, not a production authorisation or evidence of completed acceptance.
+
+### Directory cutover update
+
+Current Admin search, shopper discovery and website registration use the independent-only `directory-search` route. The original discovery and contact URLs remain compatible on the replacement service. Mobile and web field teams can search the same directory through their approved agent or reviewer account. The field view keeps registered, public and team-recorded records distinct. Field map display and directions are separate from business discovery. The mobile backend and its location refresh worker no longer bind a Places key.
+
+The current directory source kit includes locked dependencies and the package verifier. See [directory deployment](../services/teyza-places-v34/DEPLOY.md). Production signing now requires the independent registration capabilities, a healthy national database and a real directory search. A failed health check blocks signing. This describes the candidate and does not establish a production deployment.

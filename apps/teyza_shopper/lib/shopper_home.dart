@@ -1997,9 +1997,9 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
     var number = linked?.phone ?? directory?.phone ?? '';
     if (number.isEmpty &&
         directory != null &&
-        directory.origin == 'google_places' &&
+        directory.origin == 'overture_maps' &&
         directory.placeId.isNotEmpty) {
-      // Google Places details fetch is performed only when Contact is tapped.
+      // Read a missing public phone from the independent listing.
       number = await teyzaBusinessContact(directory.placeId);
     }
     if (!mounted) return;
@@ -2280,7 +2280,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
       if (changed) online = [];
     });
     if (changed) unawaited(reloadOnline());
-    if (shop.origin == 'google_places' && shop.placeId.isNotEmpty) {
+    if (shop.origin == 'overture_maps' && shop.phone.isEmpty && shop.placeId.isNotEmpty) {
       teyzaBusinessContact(shop.placeId).then((phone) {
         if (mounted &&
             request == _directoryContactRequest &&
@@ -3076,7 +3076,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
     try {
       if (phone.isEmpty &&
           directory != null &&
-          directory.origin == 'google_places' &&
+          directory.origin == 'overture_maps' &&
           directory.placeId.isNotEmpty)
         phone = await teyzaBusinessContact(directory.placeId);
       if (!mounted) return;

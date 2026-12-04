@@ -5,30 +5,20 @@ import 'package:http/testing.dart';
 import 'package:teyza_shopper/shopper_discovery.dart';
 
 void main(){
-  test('Google search and photo endpoints use Firebase Cloud Function with Google-managed HTTPS',(){
-    final search=teyzaPlacesUrl('shopper-discover.php',{'category':'spaza'});
+  test('Directory search uses its independent route on the existing function',(){
+    final search=teyzaPlacesUrl('directory-search',{'category':'spaza'});
     expect(search.scheme,'https');
     expect(search.host,'us-central1-business-lift-3c19c.cloudfunctions.net');
-    expect(search.path,'/teyzaPlaces/shopper-discover.php');
+    expect(search.path,'/teyzaPlaces/directory-search');
     expect(teyzaGooglePhotoUrl('places/test12345/photos/samplephoto123')
       .path,'/teyzaPlaces/shopper-place-photo.php');
   });
-  test('Live Places response retains Google photo reference and attributions',() async {
+  test('A legacy Google response cannot supply current discovery results',() async {
     final client=MockClient((req) async {
-      expect(req.url.host,'us-central1-business-lift-3c19c.cloudfunctions.net');
-      return http.Response(jsonEncode({'ok':true,'provider':'google_places','entries':[{
-        'id':'google-ChIJ0123456789','name':'Real Spaza',
-        'origin':'google_places','latitude':-29.74,'longitude':30.99,
-        'photoRef':'places/ChIJ0123456789/photos/Photo_123456789',
-        'photoAttributions':[{'name':'Shop photographer','url':'https://example.org/credit'}]
-      }]}),200);
+      expect(req.url.path,'/teyzaPlaces/directory-search');
+      return http.Response(jsonEncode({'ok':true,'provider':'google_places','entries':[]}),200);
     });
-    final shops=await findOnlineShops(
-      latitude:-29.74,longitude:30.99,client:client);
-    expect(shops.length,1);
-    expect(shops.single.origin,'google_places');
-    expect(shops.single.photoRef,contains('/photos/'));
-    expect(shops.single.photoAttributions.single['name'],'Shop photographer');
+    await expectLater(findOnlineShops(latitude:-29.74,longitude:30.99,client:client),throwsFormatException);
   });
   test('R3.4 Cloud Function photo URL and contributor credit survive parsing',(){
     final shop=OnlineShop.fromJson({
@@ -72,20 +62,20 @@ void main(){
     expect(teyzaMatchesShopCategory(example('Phoenix Group of Companies'),'spaza'),isFalse);
     expect(teyzaMatchesShopCategory(example('Shalom Spaza'),'spaza'),isTrue);
   });
-  test('Store types, wider radius and best duplicate photo remain available',() async {
+  test('Directory search retains the requested radius and deduplicates listings',() async {
     final client=MockClient((request) async {
       expect(request.url.queryParameters['radius'],'40000');
-      return http.Response(jsonEncode({'ok':true,'entries':[
-        {'id':'google-generic','name':'Village Corner Spaza','origin':'google_places',
+      return http.Response(jsonEncode({'ok':true,'provider':'overture_maps','entries':[
+        {'id':'google-generic','name':'Village Corner Spaza','origin':'overture_maps',
           'primaryType':'convenience_store','latitude':-29.74,'longitude':30.99},
-        {'id':'google-generic','name':'Village Corner Spaza','origin':'google_places',
+        {'id':'google-generic','name':'Village Corner Spaza','origin':'overture_maps',
           'primaryType':'convenience_store','latitude':-29.74,'longitude':30.99,
-          'photoRef':'places/ChIJ1234/photos/Photo_1234'},
-        {'id':'google-superette','name':'Penzance Superette','origin':'google_places'}
+          'shopCategory':'spaza'},
+        {'id':'google-superette','name':'Penzance Superette','origin':'overture_maps'}
       ]}),200);
     });
     final shops=await findOnlineShops(latitude:-29.74,longitude:30.99,radiusKm:40,client:client);
-    expect(shops,hasLength(2));expect(shops.first.hasPhoto,isTrue);
+    expect(shops,hasLength(2));expect(shops.first.hasPhoto,isFalse);
   });
   test('Verified category does not leak into another category',(){
     final shop=OnlineShop.fromJson({'id':'g','name':'Supermarket','origin':'google_places',

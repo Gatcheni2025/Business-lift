@@ -3,7 +3,7 @@
   "version": "3.6.0",
   "private": true,
   "main": "index.js",
-  "scripts": {"test": "node --test places.test.js"},
+  "scripts": {"test": "node --test places.test.js open-directory.test.js"},
   "engines": {
     "node": "22"
   },

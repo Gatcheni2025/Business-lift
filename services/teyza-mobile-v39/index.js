@@ -13,7 +13,6 @@ const sharp=require('sharp');
 const {defineSecret}=require('firebase-functions/params');
 const selfieCrypto=require('./selfie-crypto');
 const verificationKey=defineSecret('TEYZA_VERIFICATION_ENCRYPTION_KEY');
-const placesKey=defineSecret('TEYZA_GOOGLE_PLACES_KEY');
 const paystackKey=defineSecret('TEYZA_PAYSTACK_SECRET_KEY');
 const paystackSigningKey=defineSecret('TEYZA_PAYSTACK_WEBHOOK_SIGNING_SECRET');
 // Admin-only deployment must not register an optional WhatsApp secret.
@@ -36,6 +35,26 @@ async function readiness(){
  if(!readinessCache||Date.now()>readinessUntil){readinessUntil=Date.now()+30000;readinessCache=uploadReadiness(bucket,verificationKey.value());}
  return readinessCache;
 }
+let authClientKey;
+async function identityToolkitUrl(action){
+  if(!authClientKey){
+    let key=process.env.TEYZA_FIREBASE_WEB_API_KEY;
+    if(!key){
+      const config=await fetch('https://teyza.co.za/__/firebase/init.json',{
+        redirect:'error',signal:AbortSignal.timeout(8000),
+      });
+      if(!config.ok)throw new Error('Firebase Authentication configuration is unavailable.');
+      const client=await config.json();
+      if(client.projectId!=='business-lift-3c19c')throw new Error('Unexpected Firebase Authentication project.');
+      key=client.apiKey;
+    }
+    if(typeof key!=='string'||!/^AIza[\w-]{35}$/.test(key))throw new Error('Invalid Firebase Authentication configuration.');
+    authClientKey=key;
+  }
+  const url=new URL(action,'https://identitytoolkit.googleapis.com');
+  url.searchParams.set('key',authClientKey);
+  return url;
+}
 // Apple IdP revocation requires privileged OAuth scopes. Never put the
 // service account or an OAuth access token into a mobile application.
 async function revokeAppleCode(uid,authorizationCode,idToken){
@@ -45,7 +64,7 @@ async function revokeAppleCode(uid,authorizationCode,idToken){
   const grant=await credential.getAccessToken();
   if(!grant?.access_token)throw new Error('Apple revocation service credentials are unavailable.');
   const response=await fetch(
-    'https://identitytoolkit.googleapis.com/v2/accounts:revokeToken?key=AIzaSyC0dFsNcfwuYUbdCN6K2xrG3Ycx6tPvl_U',
+    await identityToolkitUrl('/v2/accounts:revokeToken'),
     {method:'POST',headers:{'Content-Type':'application/json',
       Authorization:'Bearer '+grant.access_token},
     body:JSON.stringify({providerId:'apple.com',tokenType:'CODE',
@@ -57,7 +76,7 @@ async function revokeAppleCode(uid,authorizationCode,idToken){
 // Admins do not see or choose that user's password and cannot mark emails
 // verified. This uses Firebase Authentication templates, not a fake email.
 async function sendSetupEmail(email){
-  const response=await fetch('https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=AIzaSyC0dFsNcfwuYUbdCN6K2xrG3Ycx6tPvl_U',{
+  const response=await fetch(await identityToolkitUrl('/v1/accounts:sendOobCode'),{
     method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({requestType:'PASSWORD_RESET',email}),
   });
@@ -127,7 +146,7 @@ exports.teyzaNbcWhatsAppReply=onDocumentCreated({
  document:'teyzaNbcWhatsAppOutbox/{jobId}',region:'us-central1',maxInstances:2,memory:'256MiB',timeoutSeconds:60,retry:true,
  secrets:[whatsAppWebhookReplyToken]
 },event=>nbcWhatsApp.process(event.params.jobId));
-exports.teyzaMobile=onRequest({region:'us-central1',invoker:'public',secrets:[verificationKey,placesKey,paystackKey,paystackSigningKey],cors:true,maxInstances:10,memory:'512MiB',timeoutSeconds:60},async(req,res)=>{
+exports.teyzaMobile=onRequest({region:'us-central1',invoker:'public',secrets:[verificationKey,paystackKey,paystackSigningKey],cors:true,maxInstances:10,memory:'512MiB',timeoutSeconds:60},async(req,res)=>{
   res.set('Cache-Control','no-store');
   if(req.path==='/paystack-webhook'){
     if(req.method!=='POST'){res.status(405).end();return;}
@@ -169,7 +188,7 @@ exports.teyzaMobile=onRequest({region:'us-central1',invoker:'public',secrets:[ve
       return;
     }
     const uploads=await readiness();
-    res.json({ok:true,...uploads,shopFrontPhotos:true,version:'3.26.0',marketplaceRelease:'20261126-v61',adminAgentRewardReview:true,adminAgentCommunications:true,agentRecruitmentSource:true,adminBusinessAcquisition:true,adminNationalAcquisition:true,adminNationalAcquisitionSchema:2,adminNationalAcquisitionSummarySchema:1,adminGuidedBusinessGrowthSchema:1,adminProvinceLocalityBrowse:true,adminAcquisitionReviewerFilter:true,adminBusinessCommunications:true,adminBusinessContactDiscovery:true,adminInactivitySession:true,adminSessionRequired:true,adminAreaAutocomplete:true,businessOfferTerms:true,agentRewardsPagination:true,sellerOnlineShoppingControls:true,onlineOrderPaymentReadiness:true,sellerOnboarding:true,sellerApprovalBeforeCheckout:true,googlePlaceClaims:true,whatsappApprovalOptIn:true,paystackCheckoutLock:true,paystackRenewalInvoiceVerification:true,paystackModernWebhookSignatureVerification:true,paystackDeletionCancellationSupport:true,catalogueProducts:catalogue.data.products.length,
+    res.json({ok:true,...uploads,shopFrontPhotos:true,version:'3.26.0',marketplaceRelease:'20261126-v61',adminAgentRewardReview:true,adminAgentCommunications:true,agentRecruitmentSource:true,adminBusinessAcquisition:true,adminNationalAcquisition:true,adminNationalAcquisitionSchema:2,adminNationalAcquisitionSummarySchema:1,adminGuidedBusinessGrowthSchema:1,adminProvinceLocalityBrowse:true,adminAcquisitionReviewerFilter:true,adminBusinessCommunications:true,adminBusinessContactDiscovery:true,adminInactivitySession:true,adminSessionRequired:true,adminAreaAutocomplete:true,businessOfferTerms:true,agentRewardsPagination:true,sellerOnlineShoppingControls:true,onlineOrderPaymentReadiness:true,sellerOnboarding:true,sellerApprovalBeforeCheckout:true,googlePlaceClaims:false,directoryClaims:true,whatsappApprovalOptIn:true,paystackCheckoutLock:true,paystackRenewalInvoiceVerification:true,paystackModernWebhookSignatureVerification:true,paystackDeletionCancellationSupport:true,catalogueProducts:catalogue.data.products.length,
       catalogueRevision:catalogue.data.version,cataloguePhotos:Object.keys(catalogue.data.photos).length,shopServices:true,orderQuotes:true,orderInboxAlways:true,
       service:'teyza-mobile',accountDeletion:true,accountDeletionAuthLock:true,deletedUserReregister:true,shopperSavedAddresses:true,approvedFreeDiscovery:true,freeSellerPlans:true,paidAreaVisibility:true,wholesaleSourcing:true,protectedWholesalePrices:true,chatModeration:true,sevenDayTrial:false,shopperDeletionProfileClear:true,appleRevocationServer:true,onceOnlyShopperIdentity:true,twoWayChatNotifications:true,wholesaleConnections:true,strictSevenDayMembership:false,fieldAgentWorkspace:true,fieldAgentDiscovery:true,fieldAgentDocuments:true,fieldAgentAdminAreas:true,fieldAgentAdminDocumentBackfill:true,agentEvidenceRetentionDays:90,agentRecruitmentEvidenceRetentionDays:180,agentCommissionEnabled:false,agentRewardReviewEnabled:true,agentRewardCents:9000,sellerNotifications:true,adminReview:true,sellerMandates:false,historicSellerMandatesReadOnly:true,
        sellerMandateRequestV3:false,adminMandatePdfExport:true,adminNetcashManualSubmission:false,
@@ -181,7 +200,7 @@ exports.teyzaMobile=onRequest({region:'us-central1',invoker:'public',secrets:[ve
         subscriptionTermsVersion:process.env.TEYZA_SELLER_PRORATION_ENABLED==='true'?
           'seller-r99-calendar-proration-2026-11':'seller-r99-monthly-2026-11',promotionSevenDaysCents:2900,shopperAdsRadiusPricing:true,shopperAdsSevenDays:true,
         shopperAdsWebPaystackEnabled:process.env.TEYZA_ADS_WEB_PAYSTACK_ENABLED==='true',
-        paystackCheckoutAvailable:sellerCheckoutRollout.hasEligibleAudience()&&sellerCheckoutConfigured(),paystackRolloutMode:sellerCheckoutRollout.mode(),adminProductReview:false,automaticProductPublication:true,adminPaystackVerify:true,manualReceiptsRetired:true,adminPhonePrecheck:true,adminComplimentaryAccess:true,physicalGoodsPaystack:true,sellerPaystackSubaccounts:true,stockFinanceReview:true,approvalRequired:true,shopLocations:true,addressAutocomplete:Boolean(placesKey.value())});return;
+        paystackCheckoutAvailable:sellerCheckoutRollout.hasEligibleAudience()&&sellerCheckoutConfigured(),paystackRolloutMode:sellerCheckoutRollout.mode(),adminProductReview:false,automaticProductPublication:true,adminPaystackVerify:true,manualReceiptsRetired:true,adminPhonePrecheck:true,adminComplimentaryAccess:true,physicalGoodsPaystack:true,sellerPaystackSubaccounts:true,stockFinanceReview:true,approvalRequired:true,shopLocations:true,addressAutocomplete:false,ownerGpsRegistration:Boolean(verificationKey.value()),legacyPlacesRefresh:false});return;
   }
   if(req.method!=='POST'){res.status(405).json({error:'Use POST.'});return;}
   try{
@@ -270,7 +289,7 @@ exports.teyzaEnhancedListingSweep=onSchedule({schedule:'every 15 minutes',timeZo
 exports.teyzaPublicationRepair=onSchedule({schedule:'every 10 minutes',timeZone:'Africa/Johannesburg',region:'us-central1',maxInstances:1,memory:'512MiB',timeoutSeconds:180},
   async()=>{const result=await service.reconcilePublicationBatch();if(result.checked)console.log('TEYZA_PUBLICATION_REPAIR',result.checked,result.complete);});
 exports.teyzaShopLocationRefresh=onSchedule({schedule:'every 6 hours',timeZone:'Africa/Johannesburg',region:'us-central1',maxInstances:1,
-  memory:'512MiB',timeoutSeconds:540,secrets:[placesKey]},async()=>{
+  memory:'512MiB',timeoutSeconds:540},async()=>{
   const result=await service.refreshShopLocations();if(result.checked)console.log('TEYZA_SHOP_LOCATION_REFRESH',result.checked,result.refreshed,result.cleared);
 });
 for(const [name,kind,document] of [

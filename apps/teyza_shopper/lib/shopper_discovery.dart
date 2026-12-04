@@ -12,7 +12,7 @@ Uri teyzaPlacesUrl(String path,[Map<String,String> params=const {}]) {
       base.host!='us-central1-business-lift-3c19c.cloudfunctions.net' ||
       base.path!='/teyzaPlaces' || base.userInfo.isNotEmpty ||
       base.hasQuery || base.hasFragment ||
-      !['shopper-discover.php','shopper-place-photo.php','shopper-place-contact.php'].contains(path)) {
+      !['directory-search','shopper-place-photo.php','directory-contact'].contains(path)) {
     throw const FormatException('Teyza directory Function URL is invalid.');
   }
   return base.replace(path:'/teyzaPlaces/$path',
@@ -20,15 +20,14 @@ Uri teyzaPlacesUrl(String path,[Map<String,String> params=const {}]) {
 }
 Uri teyzaGooglePhotoUrl(String ref)=>teyzaPlacesUrl('shopper-place-photo.php',{'ref':ref});
 Future<String> teyzaBusinessContact(String placeId,{http.Client? client})async{
-  if(placeId.length<10||placeId.length>200||
-      RegExp(r'^[A-Za-z0-9_-]+').stringMatch(placeId)!=placeId)return '';
+  if(!RegExp(r'^ovt_[a-f0-9]{64}$').hasMatch(placeId))return '';
   final remote=client??http.Client();
   try{
-    final response=await remote.get(teyzaPlacesUrl('shopper-place-contact.php',{'placeId':placeId}))
+    final response=await remote.get(teyzaPlacesUrl('directory-contact',{'placeId':placeId}))
       .timeout(const Duration(seconds:12));
     if(response.statusCode!=200)return '';
     final parsed=jsonDecode(response.body);
-    if(parsed is! Map||parsed['ok']!=true)return '';
+    if(parsed is! Map||parsed['ok']!=true||parsed['provider']!='overture_maps')return '';
     return parsed['phone'] is String?parsed['phone'] as String:'';
   }catch(_){return '';}finally{if(client==null)remote.close();}
 }
@@ -49,6 +48,7 @@ class OnlineShop {
   final bool? openNow;
   bool get hasPhoto => displayPhotoUrl != null;
   String? get displayPhotoUrl {
+    if(origin=='overture_maps')return null;
     final direct = photoUrl;
     final uri = direct == null ? null : Uri.tryParse(direct);
     if(uri != null && uri.scheme == 'https' &&
@@ -141,7 +141,7 @@ Future<List<OnlineShop>> findOnlineShops({String area='',double? latitude,
   if(latitude==null||longitude==null)return <OnlineShop>[];
   final lat=latitude,lon=longitude;
   final kind=category=='wholesale'?'wholesale':category=='variety'?'variety':'spaza';
-  final uri=teyzaPlacesUrl('shopper-discover.php',{
+  final uri=teyzaPlacesUrl('directory-search',{
     if(area.isNotEmpty)'area':area,'category':kind,if(query.trim().isNotEmpty)'q':query.trim(),
     'lat':lat.toStringAsFixed(4),'lon':lon.toStringAsFixed(4),
     'radius':((radiusKm??(kind=='wholesale'?50:kind=='variety'?40:22)).clamp(1,50)*1000).toString(),
@@ -154,12 +154,12 @@ Future<List<OnlineShop>> findOnlineShops({String area='',double? latitude,
       throw StateError('Shop discovery unavailable (HTTP '+response.statusCode.toString()+').');
     }
     final data=jsonDecode(utf8.decode(response.bodyBytes));
-    if(data is! Map||data['ok']!=true||data['entries'] is! List){
+    if(data is! Map||data['ok']!=true||data['provider']!='overture_maps'||data['entries'] is! List){
       throw const FormatException('Unexpected online directory response.');
     }
     final unique=<String,OnlineShop>{};
     for(final row in data['entries'] as List){
-      if(row is! Map)continue;
+      if(row is! Map||row['origin']!='overture_maps')continue;
       final s=OnlineShop.fromJson(Map<String,dynamic>.from(row));
       if(s.name.trim().isEmpty||s.id.trim().isEmpty||!teyzaMatchesShopCategory(s,kind))continue;
       final previous=unique[s.id];

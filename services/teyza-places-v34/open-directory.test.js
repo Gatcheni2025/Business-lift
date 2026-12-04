@@ -32,6 +32,10 @@ test('HTTP routes match existing clients and never fall back to Google or anothe
  const r=await fetch(base+'/shopper-discover.php?lat=-29.85&lon=31.02&radius=5000&category=spaza&scope=admin-local-v1',{headers:{Origin:'https://teyza.co.za'}});
  assert.equal(r.status,200);assert.equal(r.headers.get('access-control-allow-origin'),'https://teyza.co.za');const data=await r.json();assert.equal(data.returned,1);
  assert.equal((await fetch(base+'/shopper-place-contact.php?placeId='+data.entries[0].placeId)).status,200);
+ const current=await (await fetch(base+'/directory-search?lat=-29.85&lon=31.02&radius=5000&category=spaza&scope=admin-local-v1')).json();
+ assert.deepEqual(current,data);
+ const publicContact=await (await fetch(base+'/directory-contact?placeId='+current.entries[0].placeId)).json();
+ assert.equal(publicContact.provider,'overture_maps');assert.equal(publicContact.phone,'+27820000001');
  const listing=await (await fetch(base+'/listing?placeId='+data.entries[0].placeId)).json();assert.equal(listing.listing.id,data.entries[0].placeId);assert.equal(listing.listing.name,data.entries[0].name);assert.equal(listing.provider,'overture_maps');assert(!Object.hasOwn(listing.listing,'phone'));
  assert.equal((await fetch(base+'/listing?placeId=legacy')).status,400);
  assert.equal((await fetch(base+'/shopper-place-photo.php?ref=legacy')).status,410);

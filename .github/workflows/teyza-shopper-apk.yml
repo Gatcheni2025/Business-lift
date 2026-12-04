@@ -204,14 +204,14 @@ jobs:
           path: apps/teyza_shopper/build/ui-preview/*.png
           if-no-files-found: ignore
           retention-days: 14
-      - name: Package current Places backend
+      - name: Package independent directory source
         run: |
           python3 scripts/package_teyza_places.py
-      - name: Upload current Places backend
+      - name: Upload independent directory source
         uses: actions/upload-artifact@v4
         with:
-          name: teyza-places-r36-deploy-kit
-          path: TEYZA_PLACES_R36_DEPLOY_KIT.zip
+          name: teyza-open-directory-source
+          path: TEYZA_OPEN_DIRECTORY_SOURCE.zip
           retention-days: 14
       # The original test certificate was saved by PR #97 under this cache key.
       # Never create a new keystore: that breaks updates to existing tester installs.

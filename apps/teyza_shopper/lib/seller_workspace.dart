@@ -531,7 +531,7 @@ class _SellerWorkspaceState extends State<SellerWorkspacePage>
             else
               ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
                   content: Text(
-                      'This account already has a shop. Contact Teyza support to link a Google Maps business.')));
+                      'This account already has a shop. Contact Teyza support to link a directory listing.')));
           });
         }
 

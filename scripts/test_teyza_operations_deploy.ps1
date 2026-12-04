@@ -33,7 +33,7 @@ function Invoke-RestMethod { param($Uri,$Headers,$TimeoutSec,$Method)
     return @{status=$true;data=@{plan_code='PLN_test12345';domain=$domain;amount=$amount;currency='ZAR';interval='monthly';invoice_limit=$invoiceLimit}}
   }
   if ($global:operationsScenario -eq 'old-health') { return @{ok=$true;version='3.20.0'} }
-  return @{ok=$true;version='3.25.0';googlePlaceClaims=$true;sellerApprovalBeforeCheckout=$true;agentCommissionEnabled=$false;verificationUploads=$true;sellerOnboarding=$true;
+  return @{ok=$true;version='3.26.0';googlePlaceClaims=$false;ownerGpsRegistration=$true;directoryClaims=$true;legacyPlacesRefresh=$false;sellerApprovalBeforeCheckout=$true;agentCommissionEnabled=$false;verificationUploads=$true;sellerOnboarding=$true;
     paystackCheckoutLock=$true;paystackRenewalInvoiceVerification=$true;paystackDeletionCancellationSupport=$true;
     approvalRequired=$true;paystackCheckoutAvailable=$true;adminOperations=$true;adminReview=$true;
     adminProductReview=$false;automaticProductPublication=$true;adminComplimentaryAccess=$true;

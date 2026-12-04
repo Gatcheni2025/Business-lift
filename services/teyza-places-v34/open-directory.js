@@ -125,14 +125,18 @@ function createHandler({file=DEFAULT_DB,origins=ORIGINS,requireNational=false}={
   try{
    const u=new URL(req.url,'https://teyza.co.za'),p=u.pathname.replace(/^\/teyzaPlaces(?=\/|$)/,'')||'/';
    if(p==='/'||p==='/health')return send(200,get().health());
+   if(p==='/attribution'){
+    const notice=fs.readFileSync(path.join(path.dirname(file),'ATTRIBUTION.txt'),'utf8');
+    res.setHeader('Content-Type','text/plain; charset=utf-8');res.statusCode=200;return res.end(notice);
+   }
    if(p==='/locality-suggest'){if(u.searchParams.getAll('q').length!==1||u.searchParams.getAll('province').length!==1)return send(400,{ok:false,error:'One locality and province required.'});return send(200,get().suggest(u.searchParams.get('q'),u.searchParams.get('province')));}
    if(['/shopper-place-photo','/shopper-place-photo.php'].includes(p))return send(410,{ok:false,error:'Independent directory does not supply Google photos.'});
    if(p==='/listing'){if(u.searchParams.getAll('placeId').length!==1)return send(400,{ok:false,error:'One place reference required.'});return send(200,get().listing(u.searchParams.get('placeId')));}
-   if(p==='/shopper-place-contact.php'){
+   if(p==='/directory-contact'||p==='/shopper-place-contact.php'){
     if(u.searchParams.getAll('placeId').length!==1)return send(400,{ok:false,error:'One place reference required.'});
     return send(200,get().contact(u.searchParams.get('placeId')));
    }
-   if(['/shopper-discover','/shopper-discover.php'].includes(p)){
+   if(['/directory-search','/shopper-discover','/shopper-discover.php'].includes(p)){
     if(['lat','lon','radius','category','scope','q','cursor','limit'].some(k=>u.searchParams.getAll(k).length>1))return send(400,{ok:false,error:'Duplicate search parameter'});
     const lat=num(u.searchParams.get('lat'),-35,-22),lon=num(u.searchParams.get('lon'),16,34),
      raw=u.searchParams.get('category')||'spaza',kind=raw==='wholesaler'?'wholesale':raw==='retail'||raw==='other'?'variety':raw,

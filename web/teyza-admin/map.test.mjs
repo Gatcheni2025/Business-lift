@@ -1,45 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {groupGooglePlaces,mapCentreCoordinates} from './public/js/teyza-admin-map.mjs';
+import {readFileSync} from 'node:fs';
 
-test('Google-only nearby shops are not duplicated when the Google place ID is claimed by Teyza',()=>{
- const registered=[{googlePlaceId:'google12345',name:'Linked shop'},{name:'Unlinked'}];
- const places=[
-  {placeId:'google12345',latitude:-29.9,longitude:31.0,name:'Same Google listing'},
-  {placeId:'google99999',latitude:-29.8,longitude:31.1,name:'Google only'},
-  {placeId:'google99999',latitude:-29.8,longitude:31.1,name:'Duplicate page'},
-  {placeId:'invalid',latitude:null,longitude:31.2,name:'Missing pin'}
- ];
- assert.deepEqual(groupGooglePlaces(places,registered).map(p=>p.placeId),['google99999']);
-});
-
-test('Admin Google Maps browser loader reports actionable credential errors without exposing keys',async()=>{
- const {readFileSync}=await import('node:fs');
- const source=readFileSync(new URL('./public/js/teyza-admin-map.mjs',import.meta.url),'utf8');
- assert(source.includes('window.gm_authFailure'));
- assert(source.includes('Maps JavaScript API'));
- assert(source.includes('https://teyza.co.za/*'));
- assert(source.includes('AIza[A-Za-z0-9_-]{30,80}'));
- assert(source.includes('window.gm_authFailure=previousFailure'));
- assert(!source.includes('TEYZA_GOOGLE_PLACES_KEY'));
-});
-
-test('Google Maps centre is safely validated before a local Places search',()=>{
- assert.deepEqual(mapCentreCoordinates({getCenter:()=>({lat:()=>-29.85,lng:()=>31.02})}),{lat:-29.85,lon:31.02});
- assert.deepEqual(mapCentreCoordinates({getCenter:()=>({lat:-26.2,lng:28.05})}),{lat:-26.2,lon:28.05});
- assert.equal(mapCentreCoordinates({getCenter:()=>undefined}),null);
- assert.equal(mapCentreCoordinates({getCenter:()=>({lat:()=>undefined,lng:()=>31})}),null);
- assert.equal(mapCentreCoordinates({getCenter:()=>({lat:()=>40,lng:()=>31})}),null);
- assert.equal(mapCentreCoordinates(null),null);
-});
-test('Map persistence is opt-in and supports local removal of the restricted browser key',async()=>{
- const {readFileSync}=await import('node:fs');
- const source=readFileSync(new URL('./public/js/teyza-admin-map.mjs',import.meta.url),'utf8');
- assert(source.includes('remember.checked'));
- assert(source.includes('localStorage.setItem(KEY_STORAGE,value)'));
- assert(source.includes('localStorage.removeItem(KEY_STORAGE)'));
- assert(source.includes('mapCentreCoordinates(map)'));
- assert(!source.includes('localStorage.setItem(KEY_STORAGE,key.value)'));
+test('Admin discovery loads the independent directory without a Google map, geocoder or browser key',()=>{
+ for(const module of ['teyza-admin-map','teyza-premium-coverage','teyza-combined-coverage']){
+  const source=readFileSync(new URL('./public/js/'+module+'.mjs',import.meta.url),'utf8');
+  assert.doesNotMatch(source,/maps\.googleapis\.com|teyza-maps-config|google\.maps|shopper-discover/);
+ }
+ const coverage=readFileSync(new URL('./public/js/teyza-combined-coverage.mjs',import.meta.url),'utf8');
+ assert.match(coverage,/teyzaPlaces\/directory-search/);
+ assert.match(coverage,/teyzaPlaces\/directory-contact/);
 });
 
 test('Premium national map uses Teyza-hosted geography, never volunteer OSM tiles, and ignores credential autofill',async()=>{
@@ -66,7 +36,7 @@ test('National coverage details are sourced from real Teyza shop fields, without
  assert(source.includes("['Registered by agent',agentName(p)||'Not attributed']"));
  assert(source.includes("const readable=(v)=>v===true?'Yes':v===false?'No':'Not provided'"));
  assert(source.includes("counts.set(agentName(p)"));
- assert(source.includes("googleCount.textContent=result.state==='loading'"));
+ assert(source.includes("directoryCount.textContent=result.state==='loading'"));
  assert(source.includes("point.bindPopup(shopDetail(p))"));
 });
 
@@ -93,8 +63,8 @@ test('Combined Google map filters claimed listings and preserves explicit unknow
  assert.equal(unmatchedGoogle([independent],[{directoryPlaceId:independent.placeId}]).length,0);
  assert(code.includes("['Source',directorySourceLabel(p)]"));
  assert(code.includes("['WhatsApp opted in',p._googleOnly?'Unknown':human(p.whatsappOptIn)]"));
- assert(code.includes("componentRestrictions:{country:'ZA'}"));
- assert(code.includes("url.searchParams.set('radius','20000')"));
+ assert(code.includes('autocomplete.selected()||resolvePilotArea(q,p)'));
+ assert(code.includes("url.searchParams.set('radius',String(radius))"));
  assert(!code.includes('localStorage.setItem('));
  const premium=readFileSync(new URL('./public/js/teyza-premium-coverage.mjs',import.meta.url),'utf8');
  assert(premium.includes('combined.panel'));
@@ -106,7 +76,6 @@ test('National map loads automatically and has no visible manual API key field',
  const combined=readFileSync(new URL('./public/js/teyza-combined-coverage.mjs',import.meta.url),'utf8');
  const premium=readFileSync(new URL('./public/js/teyza-premium-coverage.mjs',import.meta.url),'utf8');
  const admin=readFileSync(new URL('./public/js/teyza-admin-map.mjs',import.meta.url),'utf8');
- assert(combined.includes("const CONFIG='/assets/teyza-maps-config.json'"));
  assert(combined.includes("void")===false || combined.includes('startMap'));
  assert(combined.includes('activate:()=>startMap()'));
  assert(!combined.includes("key.type='password'"));
@@ -143,10 +112,10 @@ test('Google listings KPI tracks local live results and failed searches without 
  assert(combined.includes("onDiscovery?.({state:'loading'"));
  assert(combined.includes("onDiscovery?.({state:'error'"));
  assert(combined.includes('searchCompleted=true;searchPending=false;render()'));
- assert(combined.includes('void searchArea(true)'));
- assert(combined.includes("map.setCenter({lat:-29.8587,lng:31.0218})"));
+ assert(combined.includes('void searchArea()'));
+ assert(combined.includes("map.setView(center,11)"));
  assert(premium.includes("result.state==='ready'?String(result.potential)"));
- assert(!premium.includes("googleCount.textContent='Search'"));
+ assert(!premium.includes("directoryCount.textContent='Search'"));
 });
 
 test('Google Places categories show independently counted spaza, business and wholesale markers',async()=>{

@@ -75,7 +75,7 @@ async function makePage(browser,origin,width,f){
   if(url.startsWith('https://www.gstatic.com/firebasejs/')&&url.endsWith('/firebase-app.js'))return route.fulfill({status:200,headers,contentType:'application/javascript',body:appSource});
   if(url.startsWith('https://www.gstatic.com/firebasejs/')&&url.endsWith('/firebase-auth.js'))return route.fulfill({status:200,headers,contentType:'application/javascript',body:authSource});
   if(url.startsWith('https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaPlaces/')){
-   const u=new URL(url);assert.equal(u.pathname,'/teyzaPlaces/shopper-discover.php');assert.equal(u.searchParams.get('q'),'New Fixture Market');return route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify({ok:true,provider:'overture_maps',entries:[{origin:'overture_maps',placeId,name:'New Fixture Market',address:location.address}]})});
+   const u=new URL(url);assert.equal(u.pathname,'/teyzaPlaces/directory-search');assert.equal(u.searchParams.get('q'),'New Fixture Market');return route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify({ok:true,provider:'overture_maps',entries:[{origin:'overture_maps',placeId,name:'New Fixture Market',address:location.address}]})});
   }
   if(url==='https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaMobile'){
    if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
