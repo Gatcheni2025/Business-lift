@@ -388,6 +388,7 @@ jobs:
         run: |
           python3 scripts/test_configure_gradle_download.py
           python3 scripts/configure_gradle_download.py
+          python3 scripts/prepare_ci_gradle_plugin.py
           # GitHub Releases currently returns 504 even when Maven Central
           # redirects Kotlin's compiler JAR. Install CI-only, group-scoped
           # mirror in the ephemeral runner; keep local developer builds intact.
@@ -685,6 +686,7 @@ jobs:
         run: |
           flutter create --platforms=android,ios --org za.co.teyza --project-name teyza_shopper .
           python3 scripts/configure_gradle_download.py
+          python3 scripts/prepare_ci_gradle_plugin.py
           mkdir -p "$HOME/.gradle/init.d"
           cp scripts/ci-kotlin-mirror.init.gradle "$HOME/.gradle/init.d/teyza-kotlin-mirror.init.gradle"
           rm -f test/widget_test.dart

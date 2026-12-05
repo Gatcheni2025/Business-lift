@@ -4,6 +4,17 @@
 // app source, signing materials and deployed Android packages are unchanged.
 gradle.beforeSettings { settings ->
     settings.pluginManagement.repositories {
+        def runnerTemp = System.getenv('RUNNER_TEMP')
+        if (runnerTemp) {
+            maven {
+                name = 'teyzaVerifiedGradlePlugin'
+                url = new File(runnerTemp, 'teyza-gradle-plugin').toURI()
+                content {
+                    includeVersion('org.gradle.kotlin.kotlin-dsl', 'org.gradle.kotlin.kotlin-dsl.gradle.plugin', '6.5.7')
+                    includeVersion('org.gradle.kotlin', 'gradle-kotlin-dsl-plugins', '6.5.7')
+                }
+            }
+        }
         maven {
             name = 'teyzaCIKotlinPluginMirror'
             url = uri('https://maven.aliyun.com/repository/central')
