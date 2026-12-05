@@ -12,13 +12,12 @@ Uri teyzaPlacesUrl(String path,[Map<String,String> params=const {}]) {
       base.host!='us-central1-business-lift-3c19c.cloudfunctions.net' ||
       base.path!='/teyzaPlaces' || base.userInfo.isNotEmpty ||
       base.hasQuery || base.hasFragment ||
-      !['directory-search','shopper-place-photo.php','directory-contact'].contains(path)) {
+      !['directory-search','directory-contact'].contains(path)) {
     throw const FormatException('Teyza directory Function URL is invalid.');
   }
   return base.replace(path:'/teyzaPlaces/$path',
     queryParameters:params.isEmpty?null:params);
 }
-Uri teyzaGooglePhotoUrl(String ref)=>teyzaPlacesUrl('shopper-place-photo.php',{'ref':ref});
 Future<String> teyzaBusinessContact(String placeId,{http.Client? client})async{
   if(!RegExp(r'^ovt_[a-f0-9]{64}$').hasMatch(placeId))return '';
   final remote=client??http.Client();
@@ -38,7 +37,7 @@ class OnlineShop {
   final List<Map<String,String>> providerAttributions;
   final List<Map<String,String>> photoAttributions;
   final String? photoRef;
-  // R3.4 backend returns a short-lived photo proxy URL; older releases send photoRef.
+  // Kept for reading historical source metadata.
   final String? photoUrl;
   final String shopCategory;
   final bool categorizationVerified;
@@ -47,20 +46,8 @@ class OnlineShop {
   final int? ratingCount;
   final bool? openNow;
   bool get hasPhoto => displayPhotoUrl != null;
-  String? get displayPhotoUrl {
-    if(origin=='overture_maps')return null;
-    final direct = photoUrl;
-    final uri = direct == null ? null : Uri.tryParse(direct);
-    if(uri != null && uri.scheme == 'https' &&
-      uri.host == 'us-central1-business-lift-3c19c.cloudfunctions.net' &&
-      uri.path == '/teyzaPlaces/shopper-place-photo.php' &&
-      uri.userInfo.isEmpty && !uri.hasFragment &&
-      (!uri.hasPort || uri.port == 443)) return direct;
-    if(photoRef != null && photoRef!.isNotEmpty) {
-      return teyzaGooglePhotoUrl(photoRef!).toString();
-    }
-    return null;
-  }
+  // Independent listings have no licensed image feed. Merchant uploads use the merchant model.
+  String? get displayPhotoUrl => null;
   const OnlineShop(this.id,this.name,this.area,this.address,this.source,
     this.origin,this.claimUrl,this.lat,this.lng,{
       this.phone='',this.websiteUrl='',this.placeId='',

@@ -10,8 +10,7 @@ void main(){
     expect(search.scheme,'https');
     expect(search.host,'us-central1-business-lift-3c19c.cloudfunctions.net');
     expect(search.path,'/teyzaPlaces/directory-search');
-    expect(teyzaGooglePhotoUrl('places/test12345/photos/samplephoto123')
-      .path,'/teyzaPlaces/shopper-place-photo.php');
+    expect(() => teyzaPlacesUrl('shopper-place-photo.php'), throwsFormatException);
   });
   test('A legacy Google response cannot supply current discovery results',() async {
     final client=MockClient((req) async {
@@ -20,19 +19,19 @@ void main(){
     });
     await expectLater(findOnlineShops(latitude:-29.74,longitude:30.99,client:client),throwsFormatException);
   });
-  test('R3.4 Cloud Function photo URL and contributor credit survive parsing',(){
+  test('Legacy photo metadata retains credit without generating a photo request',(){
     final shop=OnlineShop.fromJson({
       'id':'google-ChIJ9876','name':'China Mall','origin':'google_places',
       'shopCategory':'variety',
       'photoUrl':'https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaPlaces/shopper-place-photo.php?name=places%2FChIJ9876%2Fphotos%2FATabc',
       'photoAttributions':[{'name':'Store photo owner','url':''}]
     });
-    expect(shop.hasPhoto,isTrue);
-    expect(shop.displayPhotoUrl,contains('shopper-place-photo.php'));
+    expect(shop.hasPhoto,isFalse);
+    expect(shop.displayPhotoUrl,isNull);
     expect(shop.photoAttributions.single['name'],'Store photo owner');
     expect(teyzaMatchesShopCategory(shop,'variety'),isTrue);
   });
-  test('A fake photo host is rejected and old Google reference is supported',(){
+  test('External photo hosts and old Google photo references cannot trigger downloads',(){
     final external=OnlineShop.fromJson({
       'id':'google-1','name':'Spaza Shop','photoUrl':'https://untrusted.example/photo'
     });
@@ -40,7 +39,7 @@ void main(){
     final legacy=OnlineShop.fromJson({
       'id':'google-2','name':'Real Spaza','photoRef':'places/ChIJabc/photos/ATabc'
     });
-    expect(legacy.displayPhotoUrl,contains('ref='));
+    expect(legacy.displayPhotoUrl,isNull);
   });
   test('Generic Google grocery names are excluded from spaza-only search even when categorized',(){
     final shop=OnlineShop.fromJson({

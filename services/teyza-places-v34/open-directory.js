@@ -96,7 +96,7 @@ function openDirectory(file=DEFAULT_DB,{requireNational=false}={}){
      photoRef:null,photoUrl:null,photoAttributions:[],attributions:CREDIT,isTeyzaMerchant:false};
    });
    const partial=lat-dy<bounds[1]||lat+dy>bounds[3]||lon-dx<bounds[0]||lon+dx>bounds[2];
-   return {ok:true,version:'4.0-open-preview',provider:PROVIDER,release:m.release,directoryScope:m.scope,category:kind,entries,returned:entries.length,matched,photoCount:0,searchRadiusKm:km,
+   return {ok:true,version:'4.0-open-preview',provider:PROVIDER,release:m.release,directoryScope:m.scope,category:kind,entries,returned:entries.length,count:entries.length,matched,shopCategory:kind,photoCount:0,searchRadiusKm:km,areaSearchKm:km,
     ...(scope===ADMIN_SCOPE?{searchScope:ADMIN_SCOPE,hasMore,nextCursor,diagnostics:{queriesAttempted:1,queriesFailed:0,providerRows:inspected,outsideRadius:outside,categoryExcluded:0,missingLocationOrClosed:0}}:{}),
     attributions:CREDIT,warning:partial?'Search overlaps the edge of the imported directory.':null,
     coverageNotice:'Open source listings are incomplete and not verified merchants. Contacts, current hours and stock are not guaranteed.'};

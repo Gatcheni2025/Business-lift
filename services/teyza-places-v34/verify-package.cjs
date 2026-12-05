@@ -18,7 +18,7 @@ async function verifyPackage() {
   }
   // The release owner supplies the reviewed notice for this exact release.
   const notice = fs.readFileSync(path.join(__dirname, 'data', 'ATTRIBUTION.txt'), 'utf8');
-  for (const source of ['Overture', 'Foursquare', 'AllThePlaces', 'Microsoft', 'Meta', 'Uberall', 'PinMeTo', 'DAC']) {
+  for (const source of ['Overture', 'Overture-signals', 'Foursquare', 'AllThePlaces', 'Microsoft', 'Meta', 'Uberall', 'PinMeTo', 'DAC']) {
     if (!notice.toLowerCase().includes(source.toLowerCase())) throw Error('Release attribution missing ' + source);
   }
   console.log('Verified the national database checksum, listing count and presence of source credits.');
