@@ -1,7 +1,7 @@
 'use strict';
 const crypto=require('node:crypto'),D=require('./domain'),{recentAdmin}=require('./seller-experience'),{saveUpload}=require('./upload-storage'),discovery=require('./field-discovery');
 const provinces=['Eastern Cape','Free State','Gauteng','KwaZulu-Natal','Limpopo','Mpumalanga','North West','Northern Cape','Western Cape'];
-const actions=new Set(['agent_admin_communications','agent_admin_communications_recheck','agent_admin_area_assign','agent_admin_application_upload','agent_admin_application_evidence','agent_profile','agent_apply','agent_visits','agent_visit_start','agent_visit_get','agent_location','agent_capture_begin','agent_photo_submit','agent_owner_link','agent_owner_inspect','agent_owner_confirm','agent_visit_submit','agent_admin_profiles','agent_admin_profile_decide','agent_admin_visits','agent_admin_photo','agent_admin_visit_decide','agent_admin_commission_paid','agent_rewards','agent_admin_reward_status','agent_admin_reward_approve','agent_profile_update','agent_admin_nearby',...discovery.actions]);
+const actions=new Set(['agent_admin_communications','agent_admin_communications_recheck','agent_admin_area_assign','agent_admin_application_upload','agent_admin_application_evidence','agent_profile','agent_apply','agent_visits','agent_visit_start','agent_visit_get','agent_location','agent_capture_begin','agent_photo_submit','agent_owner_link','agent_owner_inspect','agent_owner_confirm','agent_visit_submit','agent_admin_profiles','agent_admin_profile_decide','agent_admin_visits','agent_admin_photo','agent_admin_visit_decide','agent_admin_commission_paid','agent_rewards','agent_admin_reward_status','agent_admin_reward_approve','agent_profile_update','agent_admin_nearby','agent_admin_directory_nearby',...discovery.actions]);
 const hash=x=>crypto.createHash('sha256').update(x).digest('hex'),DAY=86400000;
 const REWARD_CENTS=9000;
 const recruitmentSources=new Set(['meta_johannesburg','meta_durban','meta_cape_town']);
@@ -33,8 +33,8 @@ function identityDetails(data){
 function verified(auth){if(!auth?.uid)D.fail(401,'Sign in first.');if(auth.teyzaPhoneBootstrap||(!auth.email_verified&&!auth.phone_number))D.fail(403,'Verify your email or phone before using the work portal.');}
 function editable(v){if(!['draft','needs_changes'].includes(v.status))D.fail(409,'This visit is already submitted. Ask the reviewer to request changes.');}
 function gps(data,now){const {latitude,longitude,accuracy,capturedAt}=data;if(![latitude,longitude,accuracy,capturedAt].every(Number.isFinite)||latitude< -35.5||latitude> -22||longitude<16||longitude>33.5||accuracy<=0||accuracy>100||Math.abs(now-capturedAt)>60000)D.fail(422,'Capture a fresh shop location with accuracy of 100 metres or better.');return {latitude,longitude,accuracy,capturedAt,receivedAt:now,source:'device_reported'};}
-function createFieldAgents({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getPlacesKey=()=>'',fetchImpl=fetch,clock=Date.now,rate}){
- const nearby=discovery.createFieldDiscovery({db,getPlacesKey,fetchImpl,clock,rate});
+function createFieldAgents({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getPlacesKey=()=>'',fetchImpl=fetch,directoryFetch=fetch,clock=Date.now,rate}){
+ const nearby=discovery.createFieldDiscovery({db,getPlacesKey,fetchImpl,directoryFetch,clock,rate});
  const doc=p=>db.doc(p),read=async p=>{const s=await doc(p).get();return s.exists?s.data():null;};
  async function agent(uid){const p=await read('teyzaFieldAgents/'+uid);if(!p||p.uid!==uid||p.status!=='approved')D.fail(403,'An approved Teyza agent account is required.');return p;}
  function own(v,uid){if(!v||v.agentUid!==uid)D.fail(404,'Visit not found.');return v;}
@@ -142,6 +142,7 @@ function createFieldAgents({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,
    await agent(uid);const values={name:D.text(data.name,'full name',120),phone:require('./onboarding').phone(data.phone),address:D.text(data.address,'home address',350),area:D.text(data.area,'working town or area',120),province:data.province};if(!provinces.includes(values.province))D.fail(422,'Choose a South African province.');
    return db.runTransaction(async tx=>{const ref=doc('teyzaFieldAgents/'+uid),s=await tx.get(ref),old=s.data();if(!s.exists||old.status!=='approved')D.fail(403,'An approved agent account is required.');if(old.revision!==data.revision)D.fail(409,'Your details changed. Refresh first.');tx.update(ref,{...values,revision:old.revision+1,updatedAt:clock()});return {saved:true};});
   }
+  if(action==='agent_admin_directory_nearby')return nearby.execute(uid,'agent_directory_nearby',data);
   if(action==='agent_admin_nearby')return nearby.execute(uid,'agent_nearby',data);
   if(discovery.actions.has(action)){await agent(uid);return nearby.execute(uid,action,data);}
   if(action==='agent_admin_area_assign'){

@@ -1621,3 +1621,42 @@ test('Personal application is denied for revoked, conflicting or anonymous ident
  disabled=true;await rejects(service.execute(actor,'account_directory_read'),403);
  disabled=false;claims={};await rejects(service.execute(actor,'personal_owner_application',{operation:'seller_register',input:{}}),403);
 });
+
+test('Open-directory owner registers pending with GPS, without a Places call; refresh disabled and public pin gated',async()=>{
+ const {service,db}=fixture({}, {allowLegacyPlaces:false,addressFetch:async()=>{throw Error('Paid lookup forbidden');}});
+ const selected=await service.execute(buyer,'seller_owner_address_preview',{address:'Stand 12',area:'KwaMashu',city:'Durban',province:'KwaZulu-Natal',latitude:-29.74,longitude:30.99,accuracyMeters:15,confirmedOnSite:true,locationConsent:true});
+ const ownerAddressReceipt=selected.selection.ownerAddressReceipt;
+ await service.execute(buyer,'seller_register',{category:'spaza',shopName:'New owner shop',phone:'0820000000',consent:true,locationConsent:true,ownerAddressReceipt});
+ const a=db.records.get('teyzaSellerAccounts/buyer1'),l=db.records.get('teyzaShopLocations/buyer1');
+ assert.equal(a.approvalStatus,'pending');assert.equal(l.locationVerified,false);assert.equal(l.source,'owner_submitted_gps');
+ assert(P.locationFor('buyer1',a,l,null,1000000));assert.equal(P.publicLocationFor('buyer1',a,l,null,1000000),null);
+ assert(P.publicLocationFor('buyer1',a,{...l,locationVerified:true},null,1000000));
+ assert.equal((await service.refreshShopLocations()).disabled,true);
+ assert(!db.records.has('teyzaPublicShops/buyer1'));
+});
+
+test('Independent directory claim requires live verification, matching reviewed GPS and explicit claim confirmation before publication',async()=>{
+ const placeId='ovt_'+'b'.repeat(64);
+ const {service,db}=fixture({}, {getAuthUser:async()=>phoneUser,allowLegacyPlaces:false,addressFetch:async()=>{throw Error('Paid lookup forbidden');},directoryFetch:async()=>({ok:true,json:async()=>({ok:true,provider:'overture_maps',listing:{id:placeId,name:registration.shopName,address:registration.address}})})});
+ const {selection}=await service.execute(newOwner,'seller_owner_address_preview',{address:'Stand 12, KwaMashu, Durban',area:'KwaMashu',city:'Durban',province:'KwaZulu-Natal',latitude:-29.74,longitude:30.99,accuracyMeters:15,confirmedOnSite:true,locationConsent:true});
+ const {claim}=await service.execute(newOwner,'seller_directory_claim_by_id',{placeId});
+ const payload={...registration,ownerAddressReceipt:selection.ownerAddressReceipt,directoryClaimSelection:claim.claimSelection,locationConsent:true,directoryClaimAnswers:{authorized:true,canProvideEvidence:true,canVerifyContact:true}};
+ await rejects(service.execute(newOwner,'seller_register',{...payload,directoryClaimAnswers:{authorized:true}}),422);
+ await service.execute(newOwner,'seller_register',payload);
+ assert.equal(db.records.get('teyzaShopClaims/buyer1').provider,'overture_maps');
+ await service.execute(newOwner,'seller_identity_submit',personal);await service.execute(newOwner,'verification_selfie',{consent:true,imageBase64:jpeg});await service.execute(newOwner,'shop_front_submit',{consent:true,imageBase64:jpeg});await service.execute(newOwner,'seller_onboarding_complete');
+ const reviewer={...owner,teyzaAdmin:true,auth_time:1000};
+ const row=(await service.execute(reviewer,'admin_seller_queue')).sellers.find(x=>x.sellerUid==='buyer1');
+ assert.equal(row.googlePlaceId,null);assert.equal(row.directoryClaim.placeId,placeId);assert.match(row.ownerGps.reviewDigest,/^[a-f0-9]{64}$/);
+ const decision={sellerUid:'buyer1',submissionId:row.submissionId,evidenceId:row.evidenceId,status:'approved'};
+ await service.execute(reviewer,'verification_read',decision);await service.execute(reviewer,'seller_identity_read',decision);
+ await rejects(service.execute(reviewer,'admin_seller_review',{...decision,claimConfirmed:true}),409);
+ await rejects(service.execute(reviewer,'admin_seller_review',{...decision,claimConfirmed:true,locationConfirmed:true,locationReviewDigest:'wrong'}),409);
+ await rejects(service.execute(reviewer,'admin_seller_review',{...decision,locationConfirmed:true,locationReviewDigest:row.ownerGps.reviewDigest}),409);
+ assert.equal(db.records.get('teyzaShopLocations/buyer1').locationVerified,false);
+ const result=await service.execute(reviewer,'admin_seller_review',{...decision,claimConfirmed:true,locationConfirmed:true,locationReviewDigest:row.ownerGps.reviewDigest});
+ assert.equal(result.status,'approved');assert.equal(result.whatsappStatus,'not_requested');assert.equal(db.records.get('teyzaShopLocations/buyer1').locationVerified,true);
+ const shop=db.records.get('teyzaPublicShops/buyer1');assert.equal(shop.directoryPlaceId,placeId);assert.equal(shop.googlePlaceId,undefined);
+ assert.equal((await service.publicDirectory()).entries.find(x=>x.id==='buyer1').directoryPlaceId,placeId);
+ await rejects(service.execute(newOwner,'seller_location_save',{ownerAddressReceipt:selection.ownerAddressReceipt,consent:true}),409);
+});

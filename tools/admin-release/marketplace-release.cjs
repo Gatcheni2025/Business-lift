@@ -54,7 +54,8 @@ async function functionClient(){
 }
 async function preflight(){
  if(process.env.TEYZA_MAPS_BROWSER_KEY)throw Error('Unset the optional Maps browser-key override; this release preserves the existing map configuration.');
- const before=await json(healthUrl);assertAdminBackend(before);
+ await require('../../services/teyza-places-v34/verify-package.cjs').verifyPackage();
+ const before=await json(healthUrl);assertAdminBackend(before,{beforeDirectoryCutover:true});
  const envPath=path.join(mobileDir,'.env.'+PROJECT);
  if(!fs.existsSync(envPath))throw Error('Restore the exact existing '+path.basename(envPath)+' from the successful release. Never recreate payment settings.');
  for(const dir of [mobileDir,path.join(repo,'services/teyza-places-v34')]){
@@ -94,7 +95,7 @@ async function main(){
  run('firebase.teyza-mobile-v39.json',targets.map(n=>'functions:teyza-mobile:'+n).join(','));
  const after=await json(healthUrl);compareHealth(before,after);assertAdminBackend(after,{marketplace:true});
  run('firebase.teyza-places-v34.json','functions:teyza-places:teyzaPlaces');
- const places=await json(placesUrl);if(places.ok!==true||places.marketplaceRelease!=='20261126-v61'||places.expandedBusinessDiscovery!==true)throw Error('Places capability check failed. Hosting was not published.');
+ const places=await json(placesUrl);if(places.ok!==true||places.provider!=='overture_maps'||places.dataReady!==true||places.directoryScope!=='national'||places.release!=='2026-11-18.0'||places.rows!==398712||places.expandedBusinessDiscovery!==true)throw Error('Places capability check failed. Hosting was not published.');
  await patch({client,root:adminRoot,workRoot,backupPath});
  for(const [route,marker,priv] of [
   ['/admin','Marketplace control room',true],['/agents.html','Connect businesses.',false],

@@ -371,3 +371,25 @@ test('Admin visit coverage counts only a matching approved R90 ledger, never a m
  assert.equal((await f.call('agent_admin_visits',{},admin)).visits[0].registrationRewardApproved,true);
  assert.equal((await f.call('agent_visits',{},agent)).visits[0].registrationRewardApproved,undefined);
 });
+
+test('Approved field and Admin directory searches use only the independent route and preserve first-party results on outage',async()=>{
+ const center={latitude:-29.85,longitude:31.02,radiusMeters:5000,category:'all'},requests=[];
+ let offline=false;
+ const f=setup({getPlacesKey:()=>{throw Error('Unexpected Google key lookup');},directoryFetch:async url=>{
+  const kind=url.searchParams.get('category');requests.push(kind);
+  assert.equal(url.pathname,'/teyzaPlaces/directory-search');assert.equal(url.searchParams.get('radius'),'5000');
+  if(offline)return new Response(null,{status:503});
+  const placeId='ovt_'+({spaza:'a',variety:'b',wholesale:'c'})[kind].repeat(64);
+  return Response.json({ok:true,provider:'overture_maps',category:kind,entries:[
+   {...center,name:'Synthetic shop',shopCategory:kind,placeId,origin:'overture_maps'},
+   {...center,name:'Legacy item',shopCategory:kind,placeId:'google-fixture',origin:'google_places'}]});
+ }});
+ await rejects(f.call('agent_directory_nearby',center,{uid:'pending',email_verified:true}),403);
+ assert.equal(requests.length,0);
+ const first=await f.call('agent_directory_nearby',center);
+ assert.equal(first.directory.length,3);assert.deepEqual(first.google,[]);
+ assert(first.directory.every(x=>x.origin==='overture_maps'&&x.distanceMeters===0));
+ offline=true;
+ const next=await f.call('agent_admin_directory_nearby',center,admin);
+ assert.deepEqual(next.directory,[]);assert(Array.isArray(next.registered));assert.match(next.warning,/unavailable/);
+});

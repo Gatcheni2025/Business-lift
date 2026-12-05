@@ -906,7 +906,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
    }return panel;
   }
   panels.assets=renderAssets(message);panels.assets.prepend(button('Back to business record',()=>open('business')));
-  const areaDirectory=card('Businesses already on Teyza','View approved, verified mapped Teyza businesses in the selected neighbourhood. Google-only businesses remain in the coverage map’s current local search; no bulk extraction or contact list is retained.');
+  const areaDirectory=card('Businesses already on Teyza','View approved, verified mapped Teyza businesses in the selected neighbourhood. Public directory businesses appear in the current local search; no bulk extraction or contact list is retained.');
   const areaSearch=el('input');areaSearch.type='search';areaSearch.placeholder='City, township or business name';areaSearch.setAttribute('aria-label','Search mapped Teyza businesses');
   const areaRows=el('div'),loaded=el('p',registeredLoaded?'Loaded mapped businesses: '+registered.length+(registeredNext?' (more pages available)':''):'Load the existing Teyza map records to check coverage.','footnote');
   function showMapped(){const q=areaSearch.value.trim().toLowerCase();areaRows.replaceChildren();const found=registered.filter(s=>[s.name,s.area,s.city,s.category].join(' ').toLowerCase().includes(q));
@@ -1065,17 +1065,17 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
     const permission=el('span',p.optedOut?'Do not contact':allowed?'Permission recorded':!p.email&&!p.phone?'Field visit / manual enquiry':'Permission required','acq-status');permission.dataset.state=p.optedOut?'blocked':allowed?'interested':'identified';
     const added=el('span','Added','acq-status');added.dataset.state='interested';identity.append(permission,added);row.append(identity,contactActions(p));lookupResults.append(row);
    }
-   if(!matches.length)lookupResults.append(el('p','No saved businesses match yet. Select Search Google Places above to discover businesses in your chosen area.','acq-empty'));
+   if(!matches.length)lookupResults.append(el('p','No saved businesses match yet. Select Search Teyza directory above to discover businesses in your chosen area.','acq-empty'));
   }
   areaInput.oninput=()=>{lookupSelection=null;lookupQuery=areaInput.value;showContacts();};
-  void import('/js/teyza-combined-coverage.mjs?v=20261204-contact-popups-v1').then(({attachAreaAutocomplete})=>{
+  void import('/js/teyza-combined-coverage.mjs?v=20261204-open-directory-v5').then(({attachAreaAutocomplete})=>{
    if(!active||root.querySelector('[data-acquisition]')!==workspace)return;
    attachAreaAutocomplete(areaInput,{api,initialArea:lookupSelection,onEdit:()=>{lookupSelection=null;lookupQuery=areaInput.value;showContacts();},onSelect:area=>{lookupSelection=area;lookupQuery=area.area;showContacts();}});
   }).catch(()=>{});
   channelSelect.onchange=()=>{lookupChannel=channelSelect.value;showContacts();};
   onlyReady.onchange=()=>{lookupReady=onlyReady.checked;showContacts();};
   const lookupActions=el('div',undefined,'acq-contact-actions');
-  const googleButton=button('Search Google Places',()=>openDiscovery());
+  const googleButton=button('Search Teyza directory',()=>openDiscovery());
   googleButton.title='Search the entered town across all three business categories';
   areaInput.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.defaultPrevented){e.preventDefault();void openDiscovery();}});
   googleButton.classList.add('acq-send-email');
@@ -1083,7 +1083,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
   lookupActions.append(googleButton);if(voucherQueueSupported)lookupActions.append(button('Sent WhatsApp',()=>open('sentWhatsapp')),button('Prepare manual voucher',()=>open('manualVoucher')));if(manualVoucherReady)lookupActions.append(button('Start manual introduction',()=>open('manualIntroduction')));if(!simpleInvitations)lookupActions.append(manualAdd);if(liveDiscovery)lookupActions.append(button('Resume current search',()=>open('discover')));
   if(next)lookupActions.append(button('Load more saved contacts',()=>perform(root,null,async stamp=>{const r=await api('ops_acquisition_list',{after:next});if(stamp!==serial)return;records=[...new Map([...records,...r.prospects].map(p=>[p.id,p])).values()];next=r.next||null;communications=r.communications||communications;})));
   lookup.append(lookupForm,lookupActions,lookupCount,lookupResults);panels.lookup=lookup;showContacts();
-  const discoverPanel=card('Discover businesses with Google Places',simpleInvitations?'Choose WhatsApp or email to invite an interested business. The owner registers their own business on Teyza. No business account is created by this search.':'Live list first; the map is optional. Check public phone and website, open WhatsApp to check a number, or add a business. Google does not provide email or confirm WhatsApp registration. Save only independently confirmed details.');
+  const discoverPanel=card('Discover businesses with Teyza directory',simpleInvitations?'Choose WhatsApp or email to invite an interested business. The owner registers their own business on Teyza. No business account is created by this search.':'Live list first; the map is optional. Check public phone and website, open WhatsApp to check a number, or add a business. Check the business website for an email address and confirm WhatsApp availability separately. Save only independently confirmed details.');
   const discoveryHost=el('div'),back=button('Back to saved contacts',()=>open('lookup'));
   const confirmedAdd=button('Add confirmed business',()=>{const entered=discoveryHost.querySelector('[aria-label="Town or municipality"]')?.value;prepareManual(entered||lookupQuery);open('add');});
   const discoveryActions=el('div',undefined,'acq-contact-actions');discoveryActions.append(back,...(simpleInvitations?[]:[confirmedAdd]),button('Start new search',()=>{lookupQuery='';lookupSelection=null;void openDiscovery(true);}));if(voucherQueueSupported)discoveryActions.append(button('Sent WhatsApp',()=>open('sentWhatsapp')),button('Prepare manual voucher',()=>open('manualVoucher')));for(const b of discoveryActions.querySelectorAll('button')){if(b.textContent==='Sent WhatsApp')b.style.cssText='background:#a55209;color:white;border-color:#a55209';if(b.textContent==='Prepare manual voucher')b.style.cssText='background:#6747a2;color:white;border-color:#6747a2';}discoverPanel.append(discoveryActions,el('p','Your search stays available while you open WhatsApp or a business record. Start a new search only when you want to change the working area.','footnote'),discoveryHost);panels.discover=discoverPanel;
@@ -1093,7 +1093,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
   // One private draft per business/channel in the current authenticated
   // workspace. No raw reference in localStorage, URLs to Admin, or logs.
   if(manualVoucherReady){
-   const panel=card('Start manual introduction','For an independently verified pilot business not listed on Google Places. Enter its confirmed details once, before sending the first introduction.');
+   const panel=card('Start manual introduction','For an independently verified pilot business outside the public directory. Enter its confirmed details once, before sending the first introduction.');
    const selectBusiness=el('form',undefined,'ops-form'),draftHost=el('div'),status=el('p','','footnote');status.setAttribute('role','alert');
    input(selectBusiness,'Exact confirmed business name','name','text',true,120);
    input(selectBusiness,'Exact confirmed business address','address','text',true,250);
@@ -1270,9 +1270,9 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
    if(entry?.state==='loading'){host.append(el('p','Checking public contact details…'));return host;}
    if(entry?.state==='error'){host.append(el('p','Contact lookup failed. Retry or independently confirm the contact.'));return host;}
    const website=safeBusinessWebsite(entry?.websiteUrl||p.websiteUrl);
-   if(p.manualVoucher===true){host.append(el('p','No Google listing required. Independently verify the owner, exact business identity and consented contact. The backend restricts this voucher to the approved pilot.','footnote'));}
+   if(p.manualVoucher===true){host.append(el('p','A public listing is optional. Independently verify the owner, exact business identity and consented contact. The backend restricts this voucher to the approved pilot.','footnote'));}
    else if(channel==='email'){
-    host.append(el('p','Google does not supply verified business email addresses. Open the website to find the business contact email, then enter the confirmed address.','footnote'));
+    host.append(el('p',p.origin==='overture_maps'?(entry?.email?'Public email: '+entry.email+' — confirm before sending.':'No public email listed. Check the website or ask the owner.'):'Google does not supply verified business email addresses. Open the website to find the business contact email, then enter the confirmed address.','footnote'));
     if(website)host.append(assetLink('Open business website',website));else host.append(el('p','No website listed.'));
    }else{
     const number=entry?.phone||p.phone||'';
@@ -1283,12 +1283,12 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
    const sample=el('textarea');sample.hidden=true;sample.readOnly=true;sample.rows=8;sample.setAttribute('aria-label','Listing invitation preview — not for sending');
    sample.value=listingInvitationExample(p,true);
    const preview=publicListingOfferPreview(channel==='whatsapp');preview.hidden=true;host.append(sample,preview);
-   if(!directListingReady||!nbcScope?.reviewedProvinceOnly){if(channel==='email'){const previewEmail=input(host,'Confirmed business email','previewEmail','email',false,254);previewEmail.placeholder='Enter the address found on the business website';}host.append(el('p',!directListingReady?'Invitations are not yet enabled on the live backend. The claim link and reference are generated only when you prepare an eligible invitation.':'Sign in as an approved NBC to prepare your own tracked invitation.','notice warning'));return host;}
+   if(!directListingReady||!nbcScope?.reviewedProvinceOnly){if(channel==='email'){const previewEmail=input(host,'Confirmed business email','previewEmail','email',false,254);previewEmail.placeholder='Enter the confirmed business email';if(p.origin==='overture_maps')previewEmail.value=entry?.email||'';}host.append(el('p',!directListingReady?'Invitations are not yet enabled on the live backend. The claim link and reference are generated only when you prepare an eligible invitation.':'Sign in as an approved NBC to prepare your own tracked invitation.','notice warning'));return host;}
    const stamp=serial,discoveryStamp=discoveryEpoch,valid=()=>active&&stamp===serial&&discoveryStamp===discoveryEpoch&&host.isConnected;
    const key=p.manualVoucher===true?'manual:'+JSON.stringify([p.name,p.address,areaInfo?.province]):p.placeId,previous=directDrafts.get(key),form=el('form',undefined,'ops-form');
    if(previous?.sentChannels?.[channel]){host.append(el('p','This invitation was already recorded as sent. Reference '+previous.code,'notice success'));return host;}
    const recipient=input(form,channel==='email'?'Confirmed business email':'Confirmed WhatsApp number','recipient',channel==='email'?'email':'tel',true,channel==='email'?254:40);
-   recipient.value=channel==='whatsapp'?(entry?.phone||p.phone||''):'';
+   recipient.value=channel==='whatsapp'?(entry?.phone||p.phone||''):(p.origin==='overture_maps'?entry?.email||'':'');
    const name=input(form,'Confirmed business name','name','text',true,120);name.value=p.name||'';name.readOnly=true;
    const address=input(form,'Confirmed business address','address','text',true,250);address.value=p.address||'';address.readOnly=true;
    const exactProvince=areaInfo?.province;
@@ -1297,7 +1297,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
    const verifiedArea=input(form,'Confirmed township or business area','area','text',true,130);
    verifiedArea.value=p.manualVoucher===true?(areaInfo?.area||''):googleInvitationArea(p);
    verifiedArea.placeholder='Confirm the actual locality shown in the business address';
-   form.append(el('p','The area in both invitation paragraphs comes from this confirmed field, not the search centre. Verify the suggested locality against Google Maps.','footnote'));
+   form.append(el('p','The area in both invitation paragraphs comes from this confirmed field, not the search centre. Confirm the locality with the business owner.','footnote'));
    const updateSample=()=>{sample.value=listingInvitationExample({...p,area:verifiedArea.value,address:''},true);};
    verifiedArea.addEventListener('input',updateSample);updateSample();
    const category=choice(form,'Confirmed business category','category',['spaza','retail','food','salon','service','wholesale','manufacturer','other']);category.value=p.shopCategory==='spaza'?'spaza':p.shopCategory==='wholesale'?'wholesale':/salon|barber/i.test(p.adminCategoryLabel||'')?'salon':/food|takeaway/i.test(p.adminCategoryLabel||'')?'food':/service/i.test(p.adminCategoryLabel||'')?'service':'other';
@@ -1476,9 +1476,9 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
    return host;
   }
   async function openDiscovery(guided=false){
-   stopDiscovery();bindDiscovery();const stamp=++discoveryEpoch;open('discover');discoveryHost.replaceChildren(el('p','Loading the configured Google Maps explorer…','footnote'));
+   stopDiscovery();bindDiscovery();const stamp=++discoveryEpoch;open('discover');discoveryHost.replaceChildren(el('p','Loading the Teyza business directory…','footnote'));
    try{
-    const {createCombinedCoverage,resolvePilotArea}=await import('/js/teyza-combined-coverage.mjs?v=20261204-contact-popups-v1');
+    const {createCombinedCoverage,resolvePilotArea}=await import('/js/teyza-combined-coverage.mjs?v=20261204-open-directory-v5');
     if(!active||stamp!==discoveryEpoch||modal!=='discover'||!dialog.open)return;
     const typed=oneLine(lookupQuery).slice(0,100);
     liveDiscovery=createCombinedCoverage({guided,autoSearch:!guided&&Boolean(lookupSelection||resolvePilotArea(typed)),compact:true,initialTown:typed||(guided||nbcScope?'':'Durban'),initialArea:lookupSelection,allowedProvinces:nbcScope?.provinces,initialProvince:nbcScope?.primary,areaApi:api,invitationDraft:listingInvitationExample,benefitsPreview:()=>publicListingOfferPreview(),listingOfferPreview:true,simpleInvitations,renderInvitationContact:directInvitationContact,
@@ -1500,10 +1500,10 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
      },
      onAddBusiness:(p,contact,area,areaInfo)=>{if(stamp===discoveryEpoch&&active)discoveryBridge?.add(p,contact,area,areaInfo);},
      onContactBusiness:(id,prepareWhatsApp=false)=>{if(stamp===discoveryEpoch&&active)discoveryBridge?.contact(id,prepareWhatsApp);},
-     report:e=>{if(stamp===discoveryEpoch&&modal==='discover')message(e.message||'Google Places unavailable.','error');}});
+     report:e=>{if(stamp===discoveryEpoch&&modal==='discover')message(e.message||'Business directory unavailable.','error');}});
     discoveryHost.replaceChildren(liveDiscovery.panel);
     await liveDiscovery.activate();
-   }catch(e){if(stamp===discoveryEpoch&&modal==='discover')discoveryHost.replaceChildren(el('p','Google Places could not load. Use the national coverage map or search saved contacts.','footnote'));}
+   }catch(e){if(stamp===discoveryEpoch&&modal==='discover')discoveryHost.replaceChildren(el('p','Business directory could not load. Use the national coverage map or search saved contacts.','footnote'));}
   }
   const create=card('Add Business','Confirm the business using an independent permitted source, such as its own website or the owner. Only source-confirmed details are saved; public information does not grant marketing permission. Do not enter sensitive documents or credentials.');
   const listingReference=el('div',undefined,'acq-listing-reference');listingReference.hidden=true;create.append(listingReference);
@@ -1526,16 +1526,16 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
   const sourceField=choice(f,'Source','source',['owner_inquiry','partner_introduction','owner_provided','permitted_business_directory','in_person','other_permitted']);
   const sourceRef=input(f,'Source reference / authority to retain details','sourceReference','textarea',true,240);sourceRef.parentElement.classList.add('acq-full');
   const authorised=check(f,'I confirm Teyza may retain this information for onboarding.','authorisedSource');authorised.parentElement.classList.add('acq-full');
-  const independent=check(f,'I independently confirmed the business details using the named permitted source, not Google Maps alone.','independentSourceConfirmed');independent.parentElement.classList.add('acq-full');independent.parentElement.hidden=true;independent.disabled=true;independent.required=false;
+  const independent=check(f,'I confirmed the business details using the named independent source.','independentSourceConfirmed');independent.parentElement.classList.add('acq-full');independent.parentElement.hidden=true;independent.disabled=true;independent.required=false;
   function prepareManual(area,p=null,contact={}){
-   f.reset();if(nbcScope)provinceField.value=nbcScope.primary;resetLocality();syncConsent();selectedListing=p?{placeId:p.placeId}:null;
+   f.reset();if(nbcScope)provinceField.value=nbcScope.primary;resetLocality();syncConsent();selectedListing=p?{placeId:p.placeId,googlePlaceId:p.origin==='overture_maps'?'':p.placeId}:null;
    newArea=oneLine(area).slice(0,100);setManualArea();
    independent.disabled=!p;independent.required=!!p;independent.parentElement.hidden=!p;
    listingReference.replaceChildren();listingReference.hidden=!p;
    if(!p){showCategoryArtwork(categoryField.value);return;}
    showCategoryArtwork(suggestedSavedCategory(p));
    sourceField.value='other_permitted';
-   listingReference.append(el('strong',p.name||'Selected listing'),el('p',p.address||'No address listed','footnote'),el('p','Live Google reference only. Verify each value using the owner or another permitted independent source before saving. Enter missing or corrected details in the form.','footnote'));
+   listingReference.append(el('strong',p.name||'Selected listing'),el('p',p.address||'No address listed','footnote'),el('p',p.origin==='overture_maps'?'Overture public directory listing. Confirm the business details and ownership before saving.':'Live Google reference only. Verify each value using the owner or another permitted independent source before saving. Enter missing or corrected details in the form.','footnote'));
    const site=safeBusinessWebsite(contact?.websiteUrl);const phone=oneLine(contact?.phone);if(phone)listingReference.append(el('p','Public phone: '+phone,'footnote'));if(site)listingReference.append(assetLink('Open business website',site));
    const wa=savedWhatsAppCheck(phone);if(wa)listingReference.append(assetLink('Check WhatsApp',wa));
    const use=button('Use independently confirmed details',()=>{
@@ -1550,7 +1550,7 @@ export function createAcquisitionAdmin({api:request,onError,message,openSupport,
   const confirmConsent=check(consentBox,'I confirm the owner explicitly opted in to each selected channel.','initialConsentConfirmed');
   function syncConsent(){const on=emailOpt.checked||waOpt.checked;for(const field of [consentNote,confirmConsent]){field.parentElement.hidden=!on;field.disabled=!on;field.required=on;}}
   emailOpt.onchange=waOpt.onchange=syncConsent;syncConsent();f.append(consentBox);
-  submit(f,'Add Business',(d,b)=>perform(root,b,async stamp=>{const {initialEmail,initialWhatsApp,initialConsentNote,initialConsentConfirmed,independentSourceConfirmed,...rest}=d;const r=await api('ops_acquisition_create',{...rest,geographyConfirmed:d.geographyConfirmed==='on',googlePlaceId:selectedListing?.placeId||'',independentSourceConfirmed:independentSourceConfirmed==='on',authorisedSource:d.authorisedSource==='on',initialConsentChannels:[initialEmail==='on'?'email':null,initialWhatsApp==='on'?'whatsapp':null].filter(Boolean),initialConsentNote:initialConsentNote||'',initialConsentConfirmed:initialConsentConfirmed==='on'});if(serial!==stamp)return;if(r.submittedForReview){selectedListing=null;f.reset();if(nbcScope)provinceField.value=nbcScope.primary;syncConsent();open('lookup');message('Business submitted for full Admin address and province review. No message sent.','success');return;}if(selectedListing?.placeId&&r.prospect?.id)liveDiscovery?.markSaved(selectedListing.placeId,r.prospect.id);focusMessage=!r.prospect?.seller&&!r.prospect?.optedOut&&savedWhatsAppCheck(r.prospect?.phone)?{channel:'listing-offer',kind:'invitation'}:null;records=[r.prospect,...records.filter(x=>x.id!==r.prospect.id)];await readDetail(r.prospect.id,stamp);message('Business added. No message sent.','success');}));
+  submit(f,'Add Business',(d,b)=>perform(root,b,async stamp=>{const {initialEmail,initialWhatsApp,initialConsentNote,initialConsentConfirmed,independentSourceConfirmed,...rest}=d;const r=await api('ops_acquisition_create',{...rest,geographyConfirmed:d.geographyConfirmed==='on',googlePlaceId:selectedListing?.googlePlaceId||'',independentSourceConfirmed:independentSourceConfirmed==='on',authorisedSource:d.authorisedSource==='on',initialConsentChannels:[initialEmail==='on'?'email':null,initialWhatsApp==='on'?'whatsapp':null].filter(Boolean),initialConsentNote:initialConsentNote||'',initialConsentConfirmed:initialConsentConfirmed==='on'});if(serial!==stamp)return;if(r.submittedForReview){selectedListing=null;f.reset();if(nbcScope)provinceField.value=nbcScope.primary;syncConsent();open('lookup');message('Business submitted for full Admin address and province review. No message sent.','success');return;}if(selectedListing?.placeId&&r.prospect?.id)liveDiscovery?.markSaved(selectedListing.placeId,r.prospect.id);focusMessage=!r.prospect?.seller&&!r.prospect?.optedOut&&savedWhatsAppCheck(r.prospect?.phone)?{channel:'listing-offer',kind:'invitation'}:null;records=[r.prospect,...records.filter(x=>x.id!==r.prospect.id)];await readDetail(r.prospect.id,stamp);message('Business added. No message sent.','success');}));
   create.append(button('Back to search',()=>open('lookup')),f);panels.add=create;
   create.prepend(button('Back to current results',()=>{if(liveDiscovery)open('discover');else open('lookup');}));
   if(detail&&selected===detail.prospect.id){

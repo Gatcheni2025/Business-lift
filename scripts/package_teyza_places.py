@@ -1,17 +1,18 @@
-"""Package the isolated Places codebase without credentials or unrelated hosting."""
+"""Build the directory source kit. Production data and operator notices stay private."""
 from pathlib import Path
 import zipfile
 
 root = Path(__file__).resolve().parents[1]
-paths = [root / 'firebase.teyza-places-v34.json', root / 'VERIFY-PLACES.ps1']
-paths += [root / 'services/teyza-places-v34' / name for name in
-          ['index.js', 'places.js', 'places.test.js', 'package.json', 'DEPLOY.md']]
-target = root / 'TEYZA_PLACES_R36_DEPLOY_KIT.zip'
+service = root / 'services/teyza-places-v34'
+files = [root / 'firebase.teyza-places-v34.json', root / 'VERIFY-PLACES.ps1',
+         root / 'scripts/teyza_directory_gate.py', root / 'docs/TEYZA_OPEN_DIRECTORY_20261204.md']
+files.extend(service / name for name in (
+    'index.js', 'open-directory.js', 'open-directory-schema.sql', 'open-directory.test.js',
+    'places.js', 'places.test.js', 'package.json', 'package-lock.json', 'verify-package.cjs', 'DEPLOY.md'))
+target = root / 'TEYZA_OPEN_DIRECTORY_SOURCE.zip'
 with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as archive:
-    for path in paths:
-        archive.write(path, path.relative_to(root).as_posix())
-    archive.writestr('README-FIRST.md', (root / 'services/teyza-places-v34/DEPLOY.md').read_text())
+    for file in files:
+        archive.write(file, file.relative_to(root).as_posix())
 with zipfile.ZipFile(target) as archive:
-    assert archive.testzip() is None
-    assert 'services/teyza-places-v34/places.js' in archive.namelist()
+    assert archive.testzip() is None and len(archive.namelist()) == len(files)
 print(target.name)

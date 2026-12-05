@@ -69,6 +69,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  TEYZA_FLUTTER_VERSION: '3.50.1'
   TEYZA_FACEBOOK_APP_ID: ${{ vars.TEYZA_FACEBOOK_APP_ID }}
   TEYZA_FACEBOOK_CLIENT_TOKEN: ${{ secrets.TEYZA_FACEBOOK_CLIENT_TOKEN }}
   APP: apps/teyza_shopper
@@ -222,6 +223,7 @@ jobs:
           import os, urllib.request, json
           from urllib.error import HTTPError, URLError
           from scripts.teyza_release_proration_gate import validate_billing_health
+          from scripts.teyza_directory_gate import verify_directory
           url='https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaMobile'
           try:
               with urllib.request.urlopen(url,timeout=30) as response:
@@ -229,16 +231,16 @@ jobs:
           except (HTTPError, URLError, TimeoutError, ValueError) as error:
               raise SystemExit('Firebase mobile health request failed: '+str(error))
           required_true=('verificationUploads','shopFrontPhotos','approvalRequired',
-                         'shopLocations','addressAutocomplete','shopServices',
+                         'shopLocations','ownerGpsRegistration','shopServices',
                          'orderQuotes','orderInboxAlways','accountDeletion','accountDeletionAuthLock',
                          'deletedUserReregister','shopperSavedAddresses','approvedFreeDiscovery','freeSellerPlans',
                          'paidAreaVisibility','wholesaleSourcing','protectedWholesalePrices','chatModeration',
                          'shopperDeletionProfileClear','appleRevocationServer','onceOnlyShopperIdentity',
                          'twoWayChatNotifications','wholesaleConnections','adminUsers','adminSellerDocuments',
                          'automaticProductPublication','adminComplimentaryAccess',
-                         'paystackCheckoutAvailable','sellerApprovalBeforeCheckout','googlePlaceClaims','whatsappApprovalOptIn',
+                         'paystackCheckoutAvailable','sellerApprovalBeforeCheckout','directoryClaims','whatsappApprovalOptIn',
                          'physicalGoodsPaystack','sellerPaystackSubaccounts','sellerOnlineShoppingControls','onlineOrderPaymentReadiness')
-          required_false=('sevenDayTrial','strictSevenDayMembership','adminProductReview','agentCommissionEnabled')
+          required_false=('googlePlaceClaims','addressAutocomplete','legacyPlacesRefresh','sevenDayTrial','strictSevenDayMembership','adminProductReview','agentCommissionEnabled')
           required_min={'catalogueRevision':2,'catalogueProducts':378,'cataloguePhotos':96}
           required_exact={'version':'3.26.0','billingMode':'paystack_checkout',
                           'subscriptionMonthlyCents':9900,'promotionSevenDaysCents':2900}
@@ -250,6 +252,7 @@ jobs:
           # Exact terms and calendar amount must agree with the live, SA-date-based
           # prorated R99 contract; never bypass the guard or switch billing off.
           failures.extend(validate_billing_health(health))
+          verify_directory()
           failures.extend(field+' (expected >='+str(minimum)+')' for field,minimum in required_min.items()
                           if not isinstance(health.get(field),int) or isinstance(health.get(field),bool)
                           or health[field]<minimum)
@@ -332,6 +335,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.TEYZA_FLUTTER_VERSION }}
           cache: true
       - name: Resolve packages
         working-directory: apps/teyza_shopper
@@ -370,6 +374,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.TEYZA_FLUTTER_VERSION }}
           cache: true
       - uses: actions/setup-java@v4
         with:
@@ -383,6 +388,7 @@ jobs:
         run: |
           python3 scripts/test_configure_gradle_download.py
           python3 scripts/configure_gradle_download.py
+          python3 scripts/prepare_ci_gradle_plugin.py
           # GitHub Releases currently returns 504 even when Maven Central
           # redirects Kotlin's compiler JAR. Install CI-only, group-scoped
           # mirror in the ephemeral runner; keep local developer builds intact.
@@ -525,6 +531,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.TEYZA_FLUTTER_VERSION }}
           cache: true
       - name: Generate iOS platform
         working-directory: apps/teyza_shopper
@@ -668,6 +675,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.TEYZA_FLUTTER_VERSION }}
           cache: true
       - uses: actions/setup-java@v4
         with:
@@ -678,6 +686,7 @@ jobs:
         run: |
           flutter create --platforms=android,ios --org za.co.teyza --project-name teyza_shopper .
           python3 scripts/configure_gradle_download.py
+          python3 scripts/prepare_ci_gradle_plugin.py
           mkdir -p "$HOME/.gradle/init.d"
           cp scripts/ci-kotlin-mirror.init.gradle "$HOME/.gradle/init.d/teyza-kotlin-mirror.init.gradle"
           rm -f test/widget_test.dart

@@ -3,12 +3,18 @@
   "version": "3.6.0",
   "private": true,
   "main": "index.js",
-  "scripts": {"test": "node --test places.test.js"},
+  "scripts": {
+    "test": "node --test places.test.js open-directory.test.js"
+  },
   "engines": {
     "node": "22"
   },
   "dependencies": {
     "express": "^4.21.2",
     "firebase-functions": "^6.3.2"
+  },
+  "overrides": {
+    "@firebase/database": "1.1.5",
+    "@firebase/database-compat": "2.1.7"
   }
 }

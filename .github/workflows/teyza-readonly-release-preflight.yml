@@ -5,6 +5,8 @@ on:
       - '.github/workflows/teyza-readonly-release-preflight.yml'
       - 'scripts/teyza_release_proration_gate.py'
       - 'scripts/test_teyza_release_proration_gate.py'
+      - 'scripts/teyza_directory_gate.py'
+      - 'scripts/test_teyza_directory_gate.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,13 +22,16 @@ jobs:
         with:
           python-version: '3.12'
       - name: Test calendar proration validation
-        run: python3 scripts/test_teyza_release_proration_gate.py
+        run: |
+          python3 scripts/test_teyza_release_proration_gate.py
+          python3 scripts/test_teyza_directory_gate.py
       - name: Check production mobile service without credentials or writes
         run: |
           python3 - <<'PY'
           import json
           import urllib.request
           from scripts.teyza_release_proration_gate import validate_billing_health
+          from scripts.teyza_directory_gate import verify_directory
           url = 'https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaMobile'
           try:
               with urllib.request.urlopen(url, timeout=30) as response:
@@ -35,7 +40,7 @@ jobs:
               raise SystemExit('Production health could not be read: ' + str(error))
           print('Service:', health.get('service'), '| Version:', health.get('version'))
           required_true = ('verificationUploads','shopFrontPhotos','approvalRequired',
-              'shopLocations','addressAutocomplete','shopServices','orderQuotes',
+              'shopLocations','ownerGpsRegistration','shopServices','orderQuotes',
               'orderInboxAlways','accountDeletion','accountDeletionAuthLock',
               'deletedUserReregister','shopperSavedAddresses','approvedFreeDiscovery',
               'freeSellerPlans','paidAreaVisibility','wholesaleSourcing',
@@ -44,12 +49,12 @@ jobs:
               'wholesaleConnections','adminUsers','adminSellerDocuments',
               'automaticProductPublication','adminComplimentaryAccess',
               'paystackCheckoutAvailable','sellerApprovalBeforeCheckout',
-              'googlePlaceClaims','whatsappApprovalOptIn',
+              'directoryClaims','whatsappApprovalOptIn',
               'physicalGoodsPaystack','sellerPaystackSubaccounts',
               'sellerOnlineShoppingControls','onlineOrderPaymentReadiness',
               'adminBusinessAcquisition','adminBusinessCommunications',
               'adminBusinessContactDiscovery','agentRewardReviewEnabled')
-          required_false = ('sevenDayTrial','strictSevenDayMembership',
+          required_false = ('googlePlaceClaims','addressAutocomplete','legacyPlacesRefresh','sevenDayTrial','strictSevenDayMembership',
               'adminProductReview','agentCommissionEnabled','sellerPaystackNewCheckoutDisabled')
           required_exact = {'service':'teyza-mobile','version':'3.26.0',
               'marketplaceRelease':'20261126-v61',
@@ -66,6 +71,7 @@ jobs:
           failures += [f'{key}: expected at least {value}' for key,value in required_min.items()
               if not isinstance(health.get(key), int) or isinstance(health.get(key), bool) or health[key] < value]
           failures.extend(validate_billing_health(health))
+          verify_directory()
           if failures:
               for failure in failures:
                   print('BLOCKED:', failure)

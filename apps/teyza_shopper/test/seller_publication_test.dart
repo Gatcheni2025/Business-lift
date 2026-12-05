@@ -28,18 +28,18 @@ void main(){
   await tester.binding.setSurfaceSize(const Size(390,844));addTearDown(()=>tester.binding.setSurfaceSize(null));
   final session=fixtures.Session(),api=LocationApi(fixtures.Session());
   await tester.pumpWidget(MaterialApp(home:Builder(builder:(context)=>Scaffold(body:TextButton(onPressed:()=>Navigator.push(context,
-    MaterialPageRoute(builder:(_)=>SellerLocationPage(session:session,api:api))),child:const Text('Open location'))))));
+    MaterialPageRoute(builder:(_)=>SellerLocationPage(session:session,api:api,captureLocation:fixtures.testGps))),child:const Text('Open location'))))));
   await tester.tap(find.text('Open location'));await tester.pumpAndSettle();
   await fixtures.selectAddress(tester);
   final save=find.widgetWithText(FilledButton,'Save shop location');await tester.scrollUntilVisible(save,180,scrollable:find.byType(Scrollable).first);await fixtures.visibleTap(tester,save);expect(api.saved,isNull);
-  await fixtures.visibleTap(tester,find.byType(CheckboxListTile));await fixtures.visibleTap(tester,save);
-  expect(api.saved,{'addressSelection':'address-receipt','unit':'','consent':true});
+  await fixtures.visibleTap(tester,find.widgetWithText(CheckboxListTile,'This is my shop address. Show this business address and map location to shoppers after review.'));await fixtures.visibleTap(tester,save);
+  expect(api.saved,{'ownerAddressReceipt':'owner-gps-receipt','unit':'','consent':true});
   expect(api.saved!.containsKey('approvalStatus'),isFalse);expect(find.text('Open location'),findsOneWidget);
   expect(tester.takeException(),isNull);await tester.pumpWidget(const SizedBox.shrink());session.dispose();api.session.dispose();
  });
  testWidgets('Changing accounts clears a prepared shop location and prevents saving it',(tester) async {
   final session=fixtures.Session(),api=LocationApi(fixtures.Session());
-  await tester.pumpWidget(MaterialApp(home:SellerLocationPage(session:session,api:api)));
+  await tester.pumpWidget(MaterialApp(home:SellerLocationPage(session:session,api:api,captureLocation:fixtures.testGps)));
   await tester.pumpAndSettle();await fixtures.selectAddress(tester);
   session.switchAccount();await tester.pumpAndSettle();
   for(final field in tester.widgetList<TextField>(find.byType(TextField))){expect(field.controller!.text,isEmpty);}

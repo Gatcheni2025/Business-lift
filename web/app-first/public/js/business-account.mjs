@@ -1,12 +1,11 @@
 // Teyza business account portal. No direct database writes, local document
 // cache, purchaser-controlled entitlement, or product/order/chat operations.
-import {initializeApp,getApps} from 'https://www.gstatic.com/firebasejs/12.17.1/firebase-app.js';
-import {getAuth,setPersistence,browserSessionPersistence,onAuthStateChanged,signInWithPopup,signInWithEmailAndPassword,signOut,GoogleAuthProvider,OAuthProvider,FacebookAuthProvider,RecaptchaVerifier,PhoneAuthProvider,linkWithCredential,updatePhoneNumber} from 'https://www.gstatic.com/firebasejs/12.17.1/firebase-auth.js';
-import {categories,accountNames,money,dateLabel,human,normalizePhone,claimReference,accountDirectory,registrationPayload,registrationView,planView,invoiceRecords,managementUrl} from './business-account-core.mjs?v=20261204-1';
-const config={apiKey:'AIzaSyC0dFsNcfwuYUbdCN6K2xrG3Ycx6tPvl_U',authDomain:'business-lift-3c19c.firebaseapp.com',projectId:'business-lift-3c19c',appId:'1:983479810697:web:bd021d86bbe6d787db2458'};
+import {auth,ready} from './work-auth.mjs';
+import {onAuthStateChanged,signInWithPopup,signInWithEmailAndPassword,signOut,GoogleAuthProvider,OAuthProvider,FacebookAuthProvider,RecaptchaVerifier,PhoneAuthProvider,linkWithCredential,updatePhoneNumber} from 'https://www.gstatic.com/firebasejs/12.17.1/firebase-auth.js';
+import {categories,accountNames,money,dateLabel,human,normalizePhone,claimReference,accountDirectory,registrationPayload,registrationView,planView,invoiceRecords,managementUrl} from './business-account-core.mjs?v=20261204-open-gps-1';
 const SERVICE='https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaMobile';
-const actions=new Set(['account_directory_read','seller_address_suggest','seller_address_select','seller_address_match','seller_claim_suggest','seller_claim_select','seller_register','seller_onboarding','shop_front_submit','verification_selfie','seller_identity_submit','seller_location_save','seller_onboarding_complete','seller_billing_overview','seller_billing_statement','enhanced_listing_status','enhanced_listing_cancel','billing_manage']);
-const $=id=>document.getElementById(id),auth=getAuth(getApps()[0]||initializeApp(config));
+const actions=new Set(['account_directory_read','seller_owner_address_preview','seller_directory_claim_by_id','seller_register','seller_onboarding','shop_front_submit','verification_selfie','seller_identity_submit','seller_location_save','seller_onboarding_complete','seller_billing_overview','seller_billing_statement','enhanced_listing_status','enhanced_listing_cancel','billing_manage']);
+const $=id=>document.getElementById(id);
 const text=(id,v)=>{$(id).textContent=v??'';};
 const show=(id,on)=>{$(id).hidden=!on;};
 const node=(tag,content,cls)=>{const e=document.createElement(tag);if(content!==undefined)e.textContent=String(content);if(cls)e.className=cls;return e;};
@@ -161,61 +160,85 @@ updateTypes();$('category').onchange=updateTypes;
 function updateLegal(){const c=$('legalType').value==='company';show('companyFields',c);for(const k of ['companyName','registrationNumber'])$('registerForm').elements[k].required=c;}
 $('legalType').onchange=updateLegal;updateLegal();
 const rf=$('registerForm');
-function listedYes(){return rf.elements.listedOnGoogle.value==='yes';}
-function claimMode(){show('claimPanel',listedYes());if(!listedYes())clearClaim();}
-for(const r of rf.querySelectorAll('[name=listedOnGoogle]'))r.addEventListener('change',claimMode);
-$('shopName').addEventListener('input',clearClaim);
+function listedYes(){return rf.elements.listedOnDirectory.value==='yes';}
+function invalidateClaim(){clearClaim();claimPicker.reset();}
+function claimMode(){show('claimPanel',listedYes());if(!listedYes())invalidateClaim();}
+for(const r of rf.querySelectorAll('[name=listedOnDirectory]'))r.addEventListener('change',claimMode);
+$('shopName').addEventListener('input',invalidateClaim);
+$('category').addEventListener('change',invalidateClaim);
 function setClaim(x){
- if(!x?.claimSelection||typeof x.name!=='string')throw Error('Choose an existing Google business.');
- clearClaim();claim=x;rf.elements.listedOnGoogle.value='yes';show('claimPanel',true);
- text('claimSelection','Google listing selected: '+x.name+' · '+x.displayAddress);show('claimSelection',true);
+ if(!x?.claimSelection||typeof x.name!=='string'||x.provider!=='overture_maps')throw Error('Choose an independent Teyza listing.');
+ clearClaim();claim=x;rf.elements.listedOnDirectory.value='yes';show('claimPanel',true);
+ text('claimSelection','Teyza directory listing selected: '+x.name+' · '+x.displayAddress);show('claimSelection',true);
 }
-function addressPicker(id,kind,onSelect,onChange){
- const root=$(id);root.className='address-search';
- const label=node('label',kind==='claim'?'Search for your exact Google Maps business':'Find the street address on Google Maps'),query=node('input');
- query.type='search';query.maxLength=180;query.autocomplete='off';query.placeholder=kind==='claim'?'Business name and town':'Street number, road and suburb';
- label.append(query);const row=node('div',undefined,'search-row'),search=node('button','Search','secondary');
- search.type='button';row.append(label,search);const list=node('div',undefined,'suggestions'),status=node('p','', 'small-note');
- status.setAttribute('role','status');root.append(row,status,list);
- let token=null,seq=0;
- function reset(){seq++;token=null;query.value='';list.replaceChildren();status.textContent='';}
- query.addEventListener('input',()=>{seq++;token=null;list.replaceChildren();status.textContent='';onChange();});
+const directoryEndpoint='https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaPlaces/directory-search';
+function gpsPicker(id,onSelect,onChange){
+ const root=$(id);root.className='address-search';let seq=0;
+ const inputs={};
+ for(const [key,title,max] of [['address','Full business address including street or stand number, community and town',250],['area','Suburb or township',100],['city','Town or city',100]]){
+  const label=node('label',title),input=node('input');input.maxLength=max;input.autocomplete='off';inputs[key]=input;label.append(input);root.append(label);
+ }
+ const label=node('label','Province'),province=node('select');label.append(province);root.append(label);
+ addOptions(province,[['','Select province'],...['Eastern Cape','Free State','Gauteng','KwaZulu-Natal','Limpopo','Mpumalanga','North West','Northern Cape','Western Cape'].map(p=>[p,p])]);
+ const consent=node('input');consent.type='checkbox';const check=node('label',undefined,'check');check.append(consent,node('span','I am at the shop and agree to publication of the business location after review.'));
+ const capture=node('button','Use my current shop location','secondary');capture.type='button';
+ const status=node('p','','small-note');status.setAttribute('role','status');root.append(check,capture,status);
+ function invalidate(){seq++;status.textContent='';onChange();}
+ for(const e of [...Object.values(inputs),province])e.addEventListener('input',()=>{consent.checked=false;invalidate();});
+ consent.addEventListener('change',invalidate);
+ capture.onclick=()=>void work(async c=>{
+  const fields=Object.fromEntries(Object.entries(inputs).map(([k,e])=>[k,e.value.trim()]));
+  if(fields.address.length<5||fields.area.length<2||fields.city.length<2||!province.value||!consent.checked)throw Error('Enter your complete address and confirm that you are at the business.');
+  if(!navigator.geolocation)throw Error('GPS is unavailable in this browser. Open Teyza on your phone at the shop.');
+  const serial=++seq;onChange();status.textContent='Capturing GPS…';
+  const pos=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,()=>reject(Error('Allow location access and capture your location at the shop.')), {enableHighAccuracy:true,maximumAge:0,timeout:20000}));
+  ensure(c);if(serial!==seq)return;
+  if(!Number.isFinite(pos.coords.accuracy)||pos.coords.accuracy<=0||pos.coords.accuracy>100)throw Error('GPS accuracy must be 100 metres or better. Try outside the shop using your phone.');
+  const result=await api('seller_owner_address_preview',{...fields,province:province.value,latitude:pos.coords.latitude,longitude:pos.coords.longitude,accuracyMeters:pos.coords.accuracy,confirmedOnSite:true,locationConsent:true},c);
+  ensure(c);if(serial!==seq)return;
+  const s=result.selection;if(s?.source!=='owner_submitted_gps'||s.locationVerified!==false||s.reviewRequired!==true||typeof s.ownerAddressReceipt!=='string')throw Error('Location confirmation unavailable.');
+  onSelect(s);status.textContent='Address and GPS captured for Admin review. Reported accuracy '+Math.round(s.accuracyMeters)+' m.';notice('');
+ });
+ return {reset(){seq++;for(const e of Object.values(inputs))e.value='';province.value='';consent.checked=false;status.textContent='';}};
+}
+const newAddress=gpsPicker('newAddress',x=>{selected=x;invalidateClaim();},()=>{selected=null;invalidateClaim();});
+const existingAddress=gpsPicker('existingAddress',x=>{locationSelected=x;},()=>{locationSelected=null;});
+const claimPicker=(()=>{
+ const host=$('claimSearch'),search=node('button','Find my existing business','secondary'),list=node('div',undefined,'suggestions'),status=node('p','','small-note');search.type='button';host.append(search,status,list);
+ let seq=0;
  search.onclick=()=>void work(async c=>{
-  const value=query.value.trim();if(value.length<4)throw Error('Enter at least four characters to search.');
-  const serial=++seq;token=crypto.randomUUID();list.replaceChildren();status.textContent='Searching…';
-  const result=await api(kind==='claim'?'seller_claim_suggest':'seller_address_suggest',{query:value,sessionToken:token},c);
-  ensure(c);if(serial!==seq)return;status.textContent=result.suggestions?.length?'Select the matching result below.':'No matches. Refine your search.';
-  for(const item of result.suggestions||[]){
-   if(typeof item?.predictionToken!=='string'||typeof item.label!=='string')continue;
-   const btn=node('button',item.label);btn.type='button';btn.onclick=()=>void work(async ctx=>{
-    const selection=await api(kind==='claim'?'seller_claim_select':'seller_address_select',{predictionToken:item.predictionToken},ctx);ensure(ctx);
-    if(serial!==seq)return;
-    const value=kind==='claim'?selection.claim:selection.selection;if(!value)throw Error('Choose a valid Google result.');
-    onSelect(value);list.replaceChildren();query.value=kind==='claim'?value.name:value.address;
-    status.textContent='Selected: '+(kind==='claim'?value.displayAddress:value.address);notice('Google Maps selection confirmed.');
+  if(!selected?.ownerAddressReceipt)throw Error('Capture the business address and GPS location first.');
+  const name=$('shopName').value.trim();if(name.length<2)throw Error('Enter the business name.');
+  const serial=++seq,kind=$('category').value==='retail'?'variety':$('category').value;
+  const url=new URL(directoryEndpoint);for(const [key,value] of Object.entries({lat:selected.latitude,lon:selected.longitude,radius:5000,category:kind,q:name}))url.searchParams.set(key,String(value));
+  list.replaceChildren();status.textContent='Searching the Teyza directory…';
+  const response=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(20000)});if(!response.ok)throw Error('Directory search unavailable.');
+  const data=await response.json();ensure(c);if(serial!==seq)return;
+  if(data.provider!=='overture_maps'||!Array.isArray(data.entries))throw Error('Independent directory unavailable.');
+  status.textContent=data.entries.length?'Choose the listing to request a claim.':'No matching listing found. You can select No / not listed and continue.';
+  for(const p of data.entries.slice(0,10)){
+   if(p.origin!=='overture_maps'||!/^ovt_[a-f0-9]{64}$/.test(p.placeId||''))continue;
+   const btn=node('button',p.name+' · '+(p.address||''));btn.type='button';btn.onclick=()=>void work(async ctx=>{
+    if(serial!==seq||!selected?.ownerAddressReceipt||!listedYes())return;
+    const result=await api('seller_directory_claim_by_id',{placeId:p.placeId},ctx);ensure(ctx);
+    if(result.claim?.placeId!==p.placeId)throw Error('Listing changed. Search again.');
+    setClaim(result.claim);list.replaceChildren();status.textContent='Claim request selected; independent ownership review required.';notice('');
    });list.append(btn);
   }
   notice('');
  });
- return {reset,setSelection(x){seq++;token=null;query.value=x?.address||'';list.replaceChildren();status.textContent=x?.address?'Selected: '+x.address:'';}};
-}
-const newAddress=addressPicker('newAddress','address',x=>{selected=x;clearClaim();},()=>{selected=null;clearClaim();});
-const claimPicker=addressPicker('claimSearch','claim',x=>{setClaim(x);if(!selected&&x.addressSelection){selected=x.addressSelection;newAddress.setSelection(selected);}},clearClaim);
-const existingAddress=addressPicker('existingAddress','address',x=>{locationSelected=x;},()=>{locationSelected=null;});
+ return {reset(){seq++;list.replaceChildren();status.textContent='';}};
+})();
 rf.onsubmit=e=>{
  e.preventDefault();if(!rf.reportValidity())return;
  void work(async c=>{
   if(!state.canRegister||state.account)throw Error('Refresh your account before registering.');
-  if(!selected)throw Error('Select the full business street address first.');
+  if(!selected)throw Error('Capture the full business address and GPS location first.');
   const v=Object.fromEntries(new FormData(rf));
   // work disables controls; use the named controls directly rather than the
   // disabled controls being omitted by FormData.
-  for(const k of ['category','businessType','legalType','shopName','phone','unit','companyName','registrationNumber','listedOnGoogle'])v[k]=rf.elements[k].value;
+  for(const k of ['category','businessType','legalType','shopName','phone','unit','companyName','registrationNumber','listedOnDirectory'])v[k]=rf.elements[k].value;
   for(const k of ['consent','locationConsent','whatsappConsent','authorized','canProvideEvidence','canVerifyContact'])v[k]=rf.elements[k].checked;
-  if(!claim){
-   const result=await api('seller_address_match',{addressSelection:selected.addressSelection,businessName:v.shopName},c);
-   if(result.matched===true&&result.claim){setClaim(result.claim);throw Error('A matching Google Maps business was found. Confirm its ownership questions before saving.');}
-  }
   const payload=registrationPayload(v,selected,claim);
   const registered=await api('seller_register',payload,c);
   if(registered.registered!==true)throw Error('Registration has not been confirmed. Refresh your account before retrying.');
@@ -267,7 +290,7 @@ $('otpForm').onsubmit=e=>{e.preventDefault();void work(async c=>{
  ensure(c);await auth.currentUser.getIdToken(true);resetOtp();await refreshAccount(c);
  notice(state.onboarding?.phoneVerified===true?'Mobile number verified.':'Phone verification status is not yet confirmed. Refresh your account.');
  });};
-$('locationForm').onsubmit=e=>{e.preventDefault();void work(async c=>{requireStep('location');if(!locationSelected?.addressSelection)throw Error('Select the full business street address first.');const unit=$('locationForm').elements.unit.value.trim();if((await api('seller_location_save',{addressSelection:locationSelected.addressSelection,unit,consent:true},c)).saved!==true)throw Error('Location save not verified. Refresh before retrying.');locationSelected=null;existingAddress.reset();$('locationForm').reset();await refreshAccount(c);notice('Business address saved.');});};
+$('locationForm').onsubmit=e=>{e.preventDefault();void work(async c=>{requireStep('location');if(!locationSelected?.ownerAddressReceipt)throw Error('Capture the full business address and GPS location first.');const unit=$('locationForm').elements.unit.value.trim();if((await api('seller_location_save',{ownerAddressReceipt:locationSelected.ownerAddressReceipt,unit,consent:true},c)).saved!==true)throw Error('Location save not verified. Refresh before retrying.');locationSelected=null;existingAddress.reset();$('locationForm').reset();await refreshAccount(c);notice('Business address saved.');});};
 $('completeForm').onsubmit=e=>{e.preventDefault();void work(async c=>{if(registrationView(state.account,state.onboarding)?.canSubmit!==true)throw Error('Complete all current verification steps first.');const code=claimReference($('voucher').value);if(code&&!$('voucherConsent').checked)throw Error('Confirm that this is your original business invitation.');
  const result=await api('seller_onboarding_complete',code?{nbcInviteCode:code,nbcReferralConfirmed:true}:{},c);
  if(result.registrationProgress?.submitted!==true&&result.alreadySubmitted!==true)throw Error('Registration submission is not yet verified. Refresh your account.');
@@ -335,7 +358,7 @@ window.addEventListener('pagehide',()=>{clearSelfie();resetOtp();});
 window.addEventListener('pageshow',e=>{if(e.persisted){resetPrivate();render();if(ownerUid&&!busy)void work(async c=>{await auth.currentUser.reload();ensure(c);await refreshAccount(c);});}});
 
 try{
- await setPersistence(auth,browserSessionPersistence);initialized=true;
+ await ready;initialized=true;
  onAuthStateChanged(auth,user=>{
   const previous=ownerUid;if(previous&&previous!==user?.uid)initialVoucher='';
   generation++;ownerUid=user?.uid||null;setBusy(false);resetPrivate();render();text('signedEmail',user?.email||'');

@@ -1,5 +1,5 @@
 import {createAdminMap} from '/js/teyza-admin-map.mjs';
-import {createAcquisitionAdmin} from '/js/teyza-business-acquisition.js?v=20261204-contact-popups-v1';
+import {createAcquisitionAdmin} from '/js/teyza-business-acquisition.js?v=20261204-open-directory-v5';
 import {createFieldAdmin} from '/js/teyza-field-admin.js?v=20261126-rewards';
 import {photoBlob} from '/js/teyza-app-admin-model.mjs?v=20261127-idle-area';
 import {downloadMandateRequestPdf} from '/js/teyza-mandate-pdf.mjs';
@@ -163,7 +163,7 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
   deskHead.append(deskTitle,el('span','QUICK ACTIONS','overview-kicker'));desk.append(deskHead);
   const actions=el('div',undefined,'overview-actions');
   for(const [target,label,desc,number] of [
-   ['map','National business coverage map','Compare Teyza-verified shops with nearby Google business listings.','Open map'],
+   ['map','National business coverage map','Compare Teyza-verified shops with nearby public directory listings.','Open map'],
    ['sellers','Business accounts & approvals','One profile: verify the business and view what is missing.',review.loaded?String(review.count)+' loaded':'Open queue'],
    ['billing','Finance and membership','Check Paystack membership, settlement and archived mandates.',mandatesLoaded?String(mandates.length)+' loaded':'Open inbox'],
    ['support','Manage support requests','Follow up on the cases your team has recorded.','Open cases'],

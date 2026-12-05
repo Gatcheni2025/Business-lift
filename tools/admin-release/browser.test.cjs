@@ -754,18 +754,9 @@ async function main(){
    assert.deepEqual(f.errors,[]);await f.context.close();
   });
   await check('Business acquisition saves a consent-aware prospect and displays actual seller status',async()=>{
-   let prospect=null;
+   let prospect=null,areaRequests=[];
    const f=await pageFor({api:async(route,body)=>{
-    if(body.action==='admin_area_suggest'){
-     assert.match(body.adminSession,/^[a-f0-9]{64}$/);assert.match(body.data.sessionToken,/^[0-9a-f-]{36}$/i);
-     await route.fulfill({json:{ok:true,suggestions:body.data.query==='Synthetic Remote Township'?[{label:'Synthetic Remote Township, KwaZulu-Natal, South Africa',predictionToken:'synthetic-area-receipt'}]:body.data.query==='Synthetic Eastern Community, Buffalo City, Eastern Cape'?[{label:'Synthetic Eastern Community, Buffalo City, Eastern Cape, South Africa',predictionToken:'synthetic-eastern-receipt'}]:[]}});return true;
-    }
-    if(body.action==='admin_area_select'){
-     assert.match(body.adminSession,/^[a-f0-9]{64}$/);
-     if(body.data.predictionToken==='synthetic-eastern-receipt'){await route.fulfill({json:{ok:true,area:{area:'Synthetic Eastern Community',province:'Eastern Cape',label:'Synthetic Eastern Community, Buffalo City, Eastern Cape, South Africa',lat:-32.99,lng:27.9,radius:5000,source:'Google Maps'}}});return true;}
-     assert.equal(body.data.predictionToken,'synthetic-area-receipt');
-     await route.fulfill({json:{ok:true,area:{area:'Synthetic Remote Township',province:'KwaZulu-Natal',label:'Synthetic Remote Township, KwaZulu-Natal, South Africa',lat:-29.8579,lng:31.0292,radius:10000,source:'Google Maps'}}});return true;
-    }
+    if(['admin_area_suggest','admin_area_select'].includes(body.action))throw Error('Paid locality lookup must not run');
     if(!body.action.startsWith('ops_acquisition_'))return false;
     if(body.action==='ops_acquisition_command_page')await route.fulfill({json:await syntheticCommandPage(body)});
     else if(body.action==='ops_acquisition_locality_browse'){
@@ -792,6 +783,11 @@ async function main(){
     else await route.fulfill({json:{ok:true,schema:1,directListingInvitationsSupported:false,prospects:[{id:'manual-prospect',name:'Synthetic Saved Manual Shop',city:'Durban',area:'Umlazi',address:'Synthetic Manual Road',category:'spaza',stage:'identified',phone:'',email:'',permissions:{},optedOut:false,revision:0}],next:null,communications:{email:{invitation:true},whatsapp:{invitation:false}}}});
     return true;
    }});
+   await f.page.route('**/teyzaPlaces/locality-suggest?*',route=>{
+    const q=new URL(route.request().url()).searchParams.get('q');areaRequests.push(q);
+    const area=q==='Synthetic Remote Township'?{area:q,province:'KwaZulu-Natal',label:q+', KwaZulu-Natal, South Africa',lat:-29.8579,lng:31.0292,radius:10000,source:'Overture directory',approximate:true}:q==='Synthetic Eastern Community, Buffalo City, Eastern Cape'?{area:'Synthetic Eastern Community',province:'Eastern Cape',label:q+', South Africa',lat:-32.99,lng:27.9,radius:5000,source:'Overture directory',approximate:true}:null;
+    return route.fulfill({json:{ok:true,provider:'overture_maps',suggestions:area?[{label:area.label,area}]:[]}});
+   });
    await f.page.getByRole('button',{name:'Business acquisition',exact:true}).click();
    await f.page.getByRole('heading',{name:'Business Acquisition Command Centre'}).waitFor();
    assert.equal(await f.page.getByRole('button',{name:'Open national coverage map',exact:true}).count(),0);
@@ -807,11 +803,11 @@ async function main(){
    await wizard.getByText('Selected: Synthetic Eastern Community, Buffalo City, Eastern Cape, South Africa',{exact:true}).waitFor();
    await wizard.getByRole('button',{name:'Continue to business type'}).click();
    await wizard.getByText('Selected community: Synthetic Eastern Community, Buffalo City, Eastern Cape, South Africa',{exact:true}).waitFor();
-   const easternPattern='https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaPlaces/shopper-discover?*';
+   const easternPattern='https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaPlaces/directory-search?*';
    let easternSearches=0;await f.page.route(easternPattern,route=>{
     const q=new URL(route.request().url()).searchParams;easternSearches++;
     assert.equal(q.get('scope'),'admin-local-v1');assert.equal(q.get('lat'),'-32.99');assert.equal(q.get('lon'),'27.9');assert.equal(q.get('radius'),easternSearches===1?'5000':'20000');
-    return route.fulfill({json:{ok:true,searchScope:'admin-local-v1',searchRadiusKm:Number(q.get('radius'))/1000,entries:easternSearches===1?[]:[{placeId:'SyntheticEasternSpaza123',name:'Synthetic Eastern Local Shop',latitude:-32.99,longitude:27.9,shopCategory:'spaza'}],diagnostics:{queriesAttempted:6,queriesFailed:0,providerRows:easternSearches===1?0:1,outsideRadius:0,categoryExcluded:0,missingLocationOrClosed:0}}});
+    return route.fulfill({json:{ok:true,provider:'overture_maps',searchScope:'admin-local-v1',searchRadiusKm:Number(q.get('radius'))/1000,entries:easternSearches===1?[]:[{placeId:'SyntheticEasternSpaza123',name:'Synthetic Eastern Local Shop',latitude:-32.99,longitude:27.9,shopCategory:'spaza'}],diagnostics:{queriesAttempted:6,queriesFailed:0,providerRows:easternSearches===1?0:1,outsideRadius:0,categoryExcluded:0,missingLocationOrClosed:0}}});
    });
    await wizard.getByRole('button',{name:'Search this area',exact:true}).click();
    await wizard.getByText(/No matching mapped businesses were returned/).waitFor();assert.equal(easternSearches,1);
@@ -835,14 +831,14 @@ async function main(){
    await wizard.getByText('Selected: Durban, KwaZulu-Natal',{exact:true}).waitFor();
    await wizard.getByRole('button',{name:'Continue to business type'}).click();
    await wizard.getByText('Selected community: Durban, KwaZulu-Natal',{exact:true}).waitFor();
-   assert(await wizard.getByLabel('Google business type').isVisible());
+   assert(await wizard.getByLabel('Business type').isVisible());
    let guidedSearches=0,guidedContacts=0;
-   const guidedSearchPattern='https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaPlaces/shopper-discover?*';
-   const guidedContactPattern='https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaPlaces/shopper-place-contact.php?*';
+   const guidedSearchPattern='https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaPlaces/directory-search?*';
+   const guidedContactPattern='https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaPlaces/directory-contact?*';
    await f.page.route(guidedSearchPattern,route=>{
     guidedSearches++;
     const q=new URL(route.request().url()).searchParams,kind=q.get('category');assert.equal(q.get('scope'),'admin-local-v1');
-    return route.fulfill({json:{ok:true,searchScope:'admin-local-v1',searchRadiusKm:Number(q.get('radius'))/1000,entries:kind==='spaza'?[
+    return route.fulfill({json:{ok:true,provider:'overture_maps',searchScope:'admin-local-v1',searchRadiusKm:Number(q.get('radius'))/1000,entries:kind==='spaza'?[
      {placeId:'SyntheticFuel12345',name:"TotalEnergies Synthetic Service Station",latitude:-29.86,longitude:31.02,shopCategory:'spaza',primaryType:'gas_station',types:['gas_station','convenience_store']},
      {placeId:'SyntheticIndependent123',name:'Shalom Spaza',latitude:-29.86,longitude:31.02,shopCategory:'spaza'},
      {placeId:'SyntheticNoPhone123',name:'Independent Tuck Shop',latitude:-29.86,longitude:31.02,shopCategory:'spaza'}
@@ -884,31 +880,23 @@ async function main(){
    await findDialog.getByLabel('Contact channel filter').selectOption('email');assert.equal(await findDialog.getByText('Synthetic Saved Manual Shop',{exact:true}).count(),0);
    await findDialog.getByLabel('Contact channel filter').selectOption('contactable');
    await f.page.getByLabel('Town, township or business name').fill('Durban');
-   // Real popup behavior, mocked Google API: no live billable calls or prospect writes.
-   await f.page.evaluate(()=>{
-    class MapMock{constructor(_node,opts){if(window.__acqFailMap)throw Error('Synthetic map error');this.center=opts.center;this.zoom=opts.zoom;}
-     setCenter(p){this.center={lat:typeof p.lat==='function'?p.lat():p.lat,lng:typeof p.lng==='function'?p.lng():p.lng};}getCenter(){return {lat:()=>this.center.lat,lng:()=>this.center.lng};}
-     setZoom(z){this.zoom=z;}getZoom(){return this.zoom;}panTo(p){this.setCenter(p);}}
-    class MarkerMock{setMap(){}addListener(){}}
-    class InfoWindowMock{open(){}}
-    class GeocoderMock{geocode(args,cb){window.__acqGeocoded=args.address;cb([],'REQUEST_DENIED');}}
-    window.google={maps:{Map:MapMock,Marker:MarkerMock,InfoWindow:InfoWindowMock,Geocoder:GeocoderMock,SymbolPath:{CIRCLE:0}}};
-   });
+   // Simulate an unavailable optional basemap. Discovery must still work.
+   await f.page.evaluate(()=>{window.L={map(){throw Error('Synthetic map error');}};});
    let mapConfigRequests=0;
    await f.page.route('**/assets/teyza-maps-config.json',route=>{mapConfigRequests++;return route.fulfill({json:{browserKey:'AIza'+'A'.repeat(35)}});});
    let placesRequests=0,contactRequests=0,expectedRadius='20000',failNextContact=true;
-   await f.page.route('https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaPlaces/shopper-discover?*',route=>{
+   await f.page.route('https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaPlaces/directory-search?*',route=>{
     placesRequests++;const u=new URL(route.request().url());assert.equal(u.searchParams.get('lat'),'-29.8579');assert.equal(u.searchParams.get('lon'),'31.0292');assert.equal(u.searchParams.get('radius'),expectedRadius);
     const category=u.searchParams.get('category');assert(['spaza','variety','wholesale'].includes(category));assert.equal(u.searchParams.get('scope'),'admin-local-v1');
     const entries=category==='spaza'?[{placeId:'SyntheticPlace1234',name:'Synthetic Spaza',address:'Synthetic Local Road',latitude:-29.86,longitude:31.02,shopCategory:'spaza'},{placeId:'SyntheticPlace5678',name:'Synthetic No Contact',address:'Synthetic No Contact Road',latitude:-29.87,longitude:31.02,shopCategory:'spaza'},{placeId:'SyntheticWrongArea123',name:'Synthetic Soweto Outside Radius',latitude:-26.268,longitude:27.858,shopCategory:'spaza'}]:[];
-    return route.fulfill({json:{ok:true,searchScope:'admin-local-v1',searchRadiusKm:Number(expectedRadius)/1000,entries}});
+    return route.fulfill({json:{ok:true,provider:'overture_maps',searchScope:'admin-local-v1',searchRadiusKm:Number(expectedRadius)/1000,entries}});
    });
-   await f.page.route('https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaPlaces/shopper-place-contact.php?*',route=>{
+   await f.page.route('https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaPlaces/directory-contact?*',route=>{
     contactRequests++;const id=new URL(route.request().url()).searchParams.get('placeId');
     if(id==='SyntheticPlace1234'&&failNextContact){failNextContact=false;return route.fulfill({status:403,json:{ok:false,error:'Synthetic trial allowance'}});}
     return route.fulfill({json:id==='SyntheticPlace1234'?{ok:true,phone:'031 555 0100',websiteUrl:'https://example.test/'}:{ok:true,phone:'',websiteUrl:''}});
    });
-   await f.page.getByRole('button',{name:'Search Google Places',exact:true}).click();
+   await f.page.getByRole('button',{name:'Search Teyza directory',exact:true}).click();
    const live=f.page.getByRole('dialog');
    await live.getByText('Synthetic Spaza',{exact:true}).waitFor();
    await live.getByText('Synthetic No Contact',{exact:true}).waitFor();
@@ -965,12 +953,11 @@ async function main(){
    assert.equal(await noContact.getByRole('button',{name:'Check WhatsApp',exact:true}).count(),0);
    assert(await noContact.getByRole('button',{name:'Add Business',exact:true}).isVisible());
    assert.equal(contactRequests,3);assert.equal(await live.locator('.acq-business-card').count(),2);
-   await f.page.evaluate(()=>window.__acqFailMap=true);
    await shop.getByRole('button',{name:'Show on map',exact:true}).click();
-   await live.getByText('Map could not load. Business information remains available above.',{exact:true}).waitFor();
+   await live.getByText('Map unavailable. Business listings remain available.',{exact:true}).waitFor();
    assert.equal(await live.locator('.acq-business-card').count(),2);
    assert(await noContact.getByText('Phone: not listed',{exact:true}).isVisible());
-   assert.equal(mapConfigRequests,1);
+   assert.equal(mapConfigRequests,0);
    await live.getByLabel('Town or municipality').fill('Unknown Test Town');
    await live.getByRole('button',{name:'Search this area',exact:true}).click();
    await live.getByText(/Search failed: .*Select the correct South African area/).waitFor();assert.equal(placesRequests,3);
@@ -986,13 +973,12 @@ async function main(){
     await live.getByText('Synthetic Spaza',{exact:true}).waitFor();
     assert.equal(await live.getByText('Synthetic Soweto Outside Radius',{exact:true}).count(),0);
     assert.equal(placesRequests,6);
-    assert(f.calls.some(c=>c.action==='admin_area_suggest'&&c.data.query==='Synthetic Remote Township'));
-    assert(f.calls.some(c=>c.action==='admin_area_select'&&c.data.predictionToken==='synthetic-area-receipt'));
+    assert(areaRequests.includes('Synthetic Remote Township'));assert(!f.calls.some(c=>['admin_area_suggest','admin_area_select'].includes(c.action)));
     expectedRadius='20000';
     await live.getByRole('button',{name:'Back to saved contacts'}).click();
    assert.equal(await f.page.getByText('Synthetic Spaza',{exact:true}).count(),0);
    await f.page.getByLabel('Town, township or business name').fill('Durban');
-   await f.page.getByRole('button',{name:'Search Google Places',exact:true}).click();
+   await f.page.getByRole('button',{name:'Search Teyza directory',exact:true}).click();
    const chosen=f.page.locator('.acq-business-card').filter({hasText:'Synthetic Spaza'});
    await chosen.getByRole('button',{name:'View contact details'}).click();
    await chosen.getByText('Public phone: 031 555 0100',{exact:true}).waitFor();
@@ -1007,7 +993,7 @@ async function main(){
    assert.equal(await form.getByLabel('Business name',{exact:true}).inputValue(),'');
    await form.getByLabel('Source reference / authority to retain details').fill('Synthetic owner request');
    await form.getByLabel('I confirm Teyza may retain this information for onboarding.').check();
-   await form.getByLabel('I independently confirmed the business details using the named permitted source, not Google Maps alone.').check();
+   await form.getByLabel('I confirmed the business details using the named independent source.').check();
    await f.page.getByRole('button',{name:'Use independently confirmed details'}).click();
    assert.equal(await form.getByLabel('Business name',{exact:true}).inputValue(),'Synthetic Spaza');
    assert.equal(await form.getByLabel('Business website (optional)').inputValue(),'https://example.test/');
@@ -1018,10 +1004,10 @@ async function main(){
    await form.getByRole('button',{name:'Umlazi — eThekwini (ETH:123456789)'}).click();
    assert.equal(await form.getByLabel('Municipality',{exact:true}).inputValue(),'eThekwini');
    await form.getByLabel('I confirm the province, municipality, town and township for this business.').check();
-   await form.getByLabel('I independently confirmed the business details using the named permitted source, not Google Maps alone.').uncheck();
+   await form.getByLabel('I confirmed the business details using the named independent source.').uncheck();
    await form.getByRole('button',{name:'Add Business',exact:true}).click();
    assert.equal(f.calls.filter(c=>c.action==='ops_acquisition_create').length,0);
-   await form.getByLabel('I independently confirmed the business details using the named permitted source, not Google Maps alone.').check();
+   await form.getByLabel('I confirmed the business details using the named independent source.').check();
    await form.getByRole('button',{name:'Add Business',exact:true}).click();
    await f.page.getByRole('heading',{name:'Business: Synthetic Spaza'}).waitFor();
    await f.page.getByRole('dialog').getByText('Added',{exact:true}).waitFor();
@@ -1120,7 +1106,7 @@ async function main(){
     if(body.action==='ops_acquisition_listing_status'){
      const d=body.data;
      if(d.operation==='contact_review'){
-      assert.equal(d.placeId,'SyntheticDirectPlace123');assert.equal(d.channel,'whatsapp');assert.equal(d.province,'KwaZulu-Natal');
+      assert.equal(d.placeId,'ovt_'+'a'.repeat(64));assert.equal(d.channel,'whatsapp');assert.equal(d.province,'KwaZulu-Natal');
       review={...review,whatsappUnavailable:d.unavailable};
       await route.fulfill({json:{ok:true,schema:1,recorded:true,placeId:d.placeId,contactReview:review}});
      }else await route.fulfill({json:{ok:true,schema:1,statuses:d.businesses.map(p=>({placeId:p.placeId,state:'not_contacted',whatsappSent:false,emailSent:false,contactReview:review}))}});
@@ -1133,13 +1119,15 @@ async function main(){
     await page.getByRole('button',{name:'Business acquisition',exact:true}).click();
     await page.getByRole('button',{name:'Saved contacts',exact:true}).click();
     await page.getByLabel('Town, township or business name').fill('Durban');
-    await page.route('https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaPlaces/shopper-discover?*',route=>{
+    await page.route('https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaPlaces/directory-search?*',route=>{
      const q=new URL(route.request().url()).searchParams;
-     return route.fulfill({json:{ok:true,searchScope:'admin-local-v1',searchRadiusKm:20,entries:q.get('category')==='spaza'?[{placeId:'SyntheticDirectPlace123',name:'Synthetic Direct Shop',address:'12 Test Road',latitude:-29.86,longitude:31.02,shopCategory:'spaza'}]:[]}});
+     const kind=q.get('category'),second=q.get('cursor')==='test_cursor';
+     const entries=kind==='spaza'?[{placeId:'ovt_'+(second?'b':'a').repeat(64),name:second?'Synthetic Next Shop':'Synthetic Direct Shop',origin:'overture_maps',address:'12 Test Road',latitude:-29.86,longitude:31.02,shopCategory:'spaza'}]:[];
+     return route.fulfill({json:{ok:true,provider:'overture_maps',category:kind,matched:kind==='spaza'?2:0,hasMore:kind==='spaza'&&!second,nextCursor:kind==='spaza'&&!second?'test_cursor':null,searchScope:'admin-local-v1',searchRadiusKm:20,entries}});
     });
     let lookups=0;
-    await page.route('https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaPlaces/shopper-place-contact.php?*',route=>{lookups++;return route.fulfill({json:{ok:true,phone:'082 000 0001',websiteUrl:'https://example.test/'}});});
-    await page.getByRole('button',{name:'Search Google Places',exact:true}).click();
+    await page.route('https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaPlaces/directory-contact?*',route=>{lookups++;return route.fulfill({json:{ok:true,phone:'082 000 0001',websiteUrl:'https://example.test/'}});});
+    await page.getByRole('button',{name:'Search Teyza directory',exact:true}).click();
     const shop=page.locator('.acq-business-card').filter({hasText:'Synthetic Direct Shop'});
     const popup=page.locator('dialog[aria-label="Business contact details"]');
     await shop.getByRole('button',{name:'View WhatsApp number',exact:true}).click();
@@ -1165,6 +1153,9 @@ async function main(){
     await page.getByRole('button',{name:'Active contacts',exact:true}).click();await shop.waitFor();
     for(const label of ['Add Business','Show on map','View contact details'])assert.equal(await shop.getByRole('button',{name:label,exact:true}).count(),0);
     assert.equal(await shop.getByRole('link',{name:'View on Google Maps',exact:true}).count(),0);
+    await page.getByRole('button',{name:'Load next directory results',exact:true}).click();
+    await page.locator('.acq-business-card').filter({hasText:'Synthetic Next Shop'}).waitFor();
+    await shop.waitFor();assert.equal(await page.getByRole('button',{name:'Load next directory results',exact:true}).isVisible(),false);
     assert.equal(f.calls.filter(c=>['ops_acquisition_listing_invitation','ops_acquisition_create','ops_acquisition_send'].includes(c.action)).length,0);
     assert.deepEqual(f.errors,[]);
    }finally{await f.context.close();}

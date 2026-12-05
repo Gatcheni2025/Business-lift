@@ -1,11 +1,23 @@
 'use strict';
 const crypto=require('node:crypto'),D=require('./domain'),P=require('./publication');
 const DAY=86400000,COORDINATE_TTL=30*DAY,SELECTION_TTL=30*60000;
-const actions=new Set(['seller_address_suggest','seller_address_select','seller_claim_suggest','seller_claim_select','seller_claim_by_id','seller_address_match']);
+const actions=new Set(['seller_address_suggest','seller_address_select','seller_claim_suggest','seller_claim_select','seller_claim_by_id','seller_address_match','seller_owner_address_preview','seller_directory_claim_by_id']);
 const adminAreaActions=new Set(['admin_area_suggest','admin_area_select']);
 const validPlaceId=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{4,256}$/.test(value);
 const session=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 const DETAILS='id,formattedAddress,addressComponents,location,types';
+const PROVINCES=new Set(['Eastern Cape','Free State','Gauteng','KwaZulu-Natal','Limpopo','Mpumalanga','North West','Northern Cape','Western Cape']);
+// A first-party submission, not independent geocoding, GPS attestation or
+// proof of ownership. Bounding-box validation is not a country boundary test.
+function ownerAddress(data){
+ if(data.confirmedOnSite!==true||data.locationConsent!==true)D.fail(422,'Confirm that you are at the shop and that the location may be published after review.');
+ const address=D.text(data.address,'street address or shop stand/landmark',250),area=D.text(data.area,'suburb or township',100),city=D.text(data.city,'town',100);
+ if(address.length<5||area.length<2||city.length<2||!PROVINCES.has(data.province))D.fail(422,'Enter the full business address, township, town and province.');
+ const {latitude,longitude,accuracyMeters}=data;
+ if(!Number.isFinite(latitude)||!Number.isFinite(longitude)||latitude< -35||latitude> -22||longitude<16||longitude>34||!Number.isFinite(accuracyMeters)||accuracyMeters<=0||accuracyMeters>100)
+  D.fail(422,'Capture your shop location again with reported accuracy of 100 metres or better.');
+ return {address,area,city,province:data.province,postalCode:D.text(data.postalCode||'','postal code',12,false),countryCode:'ZA',countryConfirmed:false,latitude,longitude,accuracyMeters,source:'owner_submitted_gps',locationVerified:false,reviewRequired:true};
+}
 function addressDetails(place){
  const parts=Array.isArray(place.addressComponents)?place.addressComponents:[];
  const component=(...types)=>{
@@ -38,7 +50,9 @@ function adminAreaDetails(place){
   D.fail(422,'Select a specific South African town, township, suburb or municipality, not a street, province or country.');
  return {area:D.text(area,'selected area',100),province:D.text(province,'province',100),label:D.text(place.formattedAddress,'selected area label',250),lat,lng,radius:/sublocality|neighborhood/.test(type)?5000:10000,source:'Google Maps'};
 }
-function createShopAddress({getPlacesKey=()=>'',getSigningKey=()=>'',fetchImpl=fetch,clock=Date.now,rate}){
+const DIRECTORY_URL='https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaPlaces/listing';
+const DIRECTORY_ID=/^ovt_[a-f0-9]{64}$/;
+function createShopAddress({getPlacesKey=()=>'',getSigningKey=()=>'',fetchImpl=fetch,directoryFetch=fetch,allowLegacyPlaces=true,clock=Date.now,rate}){
  function signingKey(){const key=getSigningKey();if(!key)D.fail(503,'Address selection is temporarily unavailable. Please retry.');return key;}
  const signature=body=>crypto.createHmac('sha256',signingKey()).update('teyza-shop-address-v1\n'+body).digest();
  function seal(value){const body=Buffer.from(JSON.stringify(value)).toString('base64url');return body+'.'+signature(body).toString('base64url');}
@@ -53,6 +67,7 @@ function createShopAddress({getPlacesKey=()=>'',getSigningKey=()=>'',fetchImpl=f
   return value;
  }
  async function request(path,{body,fields}={}){
+  if(!allowLegacyPlaces)D.fail(410,'Google address lookup has been retired. Update Teyza and enter your business address with GPS.');
   const key=getPlacesKey();if(!key)D.fail(503,'Address search is temporarily unavailable. Please retry or contact Teyza support.');
   try{
    const response=await fetchImpl('https://places.googleapis.com/v1/'+path,{
@@ -70,6 +85,23 @@ function createShopAddress({getPlacesKey=()=>'',getSigningKey=()=>'',fetchImpl=f
   return claim||area?place:addressDetails(place);
  }
  async function execute(uid,action,data){
+  if(action==='seller_owner_address_preview'){
+   await rate(uid,'owner-address-preview',20,3600000);
+   const selection=ownerAddress(data),issuedAt=clock();
+   // Separate purpose: it cannot be used as a legacy address or claim receipt.
+   // Activation requires the new client and explicit Admin review integration.
+   return {selection:{...selection,ownerAddressReceipt:seal({v:1,purpose:'owner_address_preview',uid,issuedAt,expiresAt:issuedAt+SELECTION_TTL,...selection})},previewOnly:true};
+  }
+  if(action==='seller_directory_claim_by_id'){
+   await rate(uid,'directory-claim-preview',20,3600000);
+   if(typeof data.placeId!=='string'||!DIRECTORY_ID.test(data.placeId))D.fail(422,'Select an independent Teyza directory listing.');
+   const u=new URL(DIRECTORY_URL);u.searchParams.set('placeId',data.placeId);
+   let result;try{const response=await directoryFetch(u.href,{signal:AbortSignal.timeout(8500),redirect:'error'});if(!response.ok)throw Error('Listing unavailable');result=await response.json();}catch(_){D.fail(503,'The Teyza directory listing is unavailable. You can register a new business or retry.');}
+   const p=result?.listing;
+   if(result?.ok!==true||result.provider!=='overture_maps'||p?.id!==data.placeId||typeof p.name!=='string'||!p.name.trim()||p.name.length>120)D.fail(422,'The directory listing could not be confirmed.');
+   const name=p.name,displayAddress=typeof p.address==='string'?p.address.slice(0,250):'',issuedAt=clock();
+   return {claim:{name,displayAddress,provider:'overture_maps',placeId:p.id,claimSelection:seal({v:1,purpose:'directory_claim',uid,placeId:p.id,name,displayAddress,issuedAt,expiresAt:issuedAt+SELECTION_TTL})}};
+  }
   if(action==='seller_address_match'){
    await rate(uid,'address-business-match',30,3600000);
    const match=await matchingBusiness(uid,data.addressSelection,data.businessName);
@@ -141,7 +173,20 @@ function createShopAddress({getPlacesKey=()=>'',getSigningKey=()=>'',fetchImpl=f
   if(!validPlaceId(selection.placeId))D.fail(422,'Search for your business again.');
   return selection.placeId;
  }
+ function directoryClaim(uid,receipt){
+  const s=open(receipt,uid,'directory_claim');
+  if(!DIRECTORY_ID.test(s.placeId))D.fail(422,'Select your directory listing again.');
+  return s;
+ }
  function location(uid,data){
+  if(data.ownerAddressReceipt){
+   if(data.addressSelection)D.fail(422,'Choose only one address source.');
+   const selected=open(data.ownerAddressReceipt,uid,'owner_address_preview');
+   const unit=D.text(data.unit||'','shop or unit number',80,false);
+   const address=D.text([unit,selected.address].filter(Boolean).join(', '),'shop address',250);
+   return {ownerUid:uid,address,streetAddress:selected.address,unit,area:selected.area,city:selected.city,province:selected.province,postalCode:selected.postalCode,countryCode:'ZA',source:'owner_submitted_gps',latitude:selected.latitude,longitude:selected.longitude,accuracyMeters:selected.accuracyMeters,locationVerified:false,reviewRequired:true,resolvedAt:selected.issuedAt,consentAt:clock(),updatedAt:clock()};
+  }
+  if(!allowLegacyPlaces)D.fail(410,'Update Teyza to confirm your address with GPS.');
   const selected=open(data.addressSelection,uid,'selection');
   const unit=D.text(data.unit||'','shop or unit number',80,false);
   const address=D.text((unit?unit+', ':'')+selected.address,'shop address',250);
@@ -151,6 +196,6 @@ function createShopAddress({getPlacesKey=()=>'',getSigningKey=()=>'',fetchImpl=f
    latitude:selected.latitude,longitude:selected.longitude,resolvedAt:selected.issuedAt,
    coordinatesExpireAt:selected.issuedAt+COORDINATE_TTL,coordinatesRefreshAt:selected.issuedAt+27*DAY,consentAt:clock(),updatedAt:clock()};
  }
- return {execute,location,claim,matchingBusiness,refresh:placeId=>details(placeId)};
+ return {execute,location,claim,directoryClaim,matchingBusiness,ownerAddressPreview:(uid,receipt)=>open(receipt,uid,'owner_address_preview'),refresh:placeId=>details(placeId)};
 }
-module.exports={actions,adminAreaActions,createShopAddress,addressDetails,adminAreaDetails,COORDINATE_TTL,DAY};
+module.exports={actions,adminAreaActions,createShopAddress,addressDetails,adminAreaDetails,ownerAddress,COORDINATE_TTL,DAY};

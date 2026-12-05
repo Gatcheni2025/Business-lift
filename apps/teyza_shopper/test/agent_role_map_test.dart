@@ -18,9 +18,9 @@ class MockAgentService extends TeyzaMobileApi{
  @override Future<Map<String,dynamic>> call(String action,[Map<String,dynamic> data=const {}])async{
   return switch(action){
    'agent_profile'=>{'profile':{'uid':'verifiedAgent','name':'Test Field Agent','status':'approved'}},
-   'agent_nearby'=>{'registered':[{'name':'Published Teyza Shop','address':'1 Main Road, Durban',
+   'agent_directory_nearby'=>{'registered':[{'name':'Published Teyza Shop','address':'1 Main Road, Durban',
      'latitude':-29.857,'longitude':31.02,'status':'registered'}],
-      'google':[{'name':'Independent Spaza Shop','address':'10 Market Road, Durban',
+      'directory':[{'name':'Independent Spaza Shop','address':'10 Market Road, Durban',
        'latitude':-29.858,'longitude':31.021,'shopCategory':'spaza','distanceMeters':1200}],
       'leads':[]},
    'agent_visits'=>{'visits':[], 'next':null},

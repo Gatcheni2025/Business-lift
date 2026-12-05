@@ -4,7 +4,7 @@
 <meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#f4f8f6"><title>Business account | Teyza</title>
 <meta name="description" content="Register and verify your business, manage account plans and view billing documents securely.">
-<link rel="icon" href="/assets/app/icon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/business-account.css?v=20261204-1">
+<link rel="icon" href="/assets/app/icon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/business-account.css?v=20261204-open-gps-2">
 </head>
 <body>
 <a href="#main" class="skip">Skip to main content</a>
@@ -44,7 +44,7 @@
     <form id="registerForm"><div class="fields"><label>Account type<select id="category" name="category" required></select></label><label>Business category<select id="businessType" name="businessType" required></select></label><label>Business name<input name="shopName" id="shopName" required maxlength="120" autocomplete="organization"></label><label>Business mobile number<input name="phone" type="tel" required maxlength="30" autocomplete="tel" placeholder="+27"></label><label>Legal entity<select id="legalType" name="legalType"><option value="individual">Individual / sole proprietor</option><option value="company">Registered company</option></select></label><label>Shop or unit number (optional)<input name="unit" maxlength="80"></label></div>
      <div id="companyFields" class="fields" hidden><label>Registered company name<input name="companyName" maxlength="160"></label><label>Company registration number<input name="registrationNumber" maxlength="50"></label></div>
      <div class="divider"></div><h3>Business address</h3><div id="newAddress"></div>
-     <fieldset class="plain"><legend>Is this business already on Google Maps?</legend><div class="row"><label class="check"><input type="radio" name="listedOnGoogle" value="yes" required>Yes, claim an existing business</label><label class="check"><input type="radio" name="listedOnGoogle" value="no" required>No / not listed</label></div></fieldset>
+     <fieldset class="plain"><legend>Is this business already in the Teyza directory?</legend><div class="row"><label class="check"><input type="radio" name="listedOnDirectory" value="yes" required>Yes, claim an existing business</label><label class="check"><input type="radio" name="listedOnDirectory" value="no" required>No / not listed</label></div></fieldset>
      <div id="claimPanel" class="soft" hidden><h3>Claim your existing business</h3><div id="claimSearch"></div><div id="claimSelection" class="notice" hidden></div><label class="check"><input type="checkbox" name="authorized">I am authorised to represent this business.</label><label class="check"><input type="checkbox" name="canProvideEvidence">I can provide evidence of ownership.</label><label class="check"><input type="checkbox" name="canVerifyContact">I can verify this business's contact details.</label></div>
      <div class="divider"></div><label class="check"><input type="checkbox" name="consent" required>I confirm these details are mine and agree to the <a href="/terms.html" target="_blank" rel="noopener noreferrer">terms of service</a>.</label><label class="check"><input type="checkbox" name="locationConsent" required>I consent to showing my business address and location to shoppers after approval.</label><label class="check"><input type="checkbox" name="whatsappConsent">I would like to receive Teyza updates by WhatsApp (optional).</label><button type="submit" class="primary" id="registerSave" disabled>Save and continue to verification</button>
     </form>
@@ -71,5 +71,5 @@
 <div id="status" class="global-status" role="status" aria-live="polite">Preparing secure sign-in…</div>
 </main>
 <footer><span>TEYZA SA (PTY) LTD · South Africa</span><span><a href="/privacy.html">Privacy</a> · <a href="/terms.html">Terms</a> · <a href="/support.html">Support</a></span></footer>
-<script type="module" src="/js/business-account.mjs?v=20261204-1"></script>
+<script type="module" src="/js/business-account.mjs?v=20261204-open-gps-2"></script>
 </body></html>

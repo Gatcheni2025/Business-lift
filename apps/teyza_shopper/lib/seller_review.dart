@@ -50,6 +50,7 @@ class _ReviewState extends State<SellerReviewPage> with WidgetsBindingObserver{
   Future<void> decide(String status) async{
     final seller=selected;if(seller==null||busy||uid!=widget.session.userId)return;
     if(status=='approved'&&(!reviewed||photo==null||(documentRequired&&document==null))){setState(()=>error='View the current selfie and required identity document, then confirm your review.');return;}
+    if(status=='approved'&&(seller['ownerGps']!=null||seller['directoryClaim']!=null)){setState(()=>error='Use the Teyza web Admin to review this independent address and claim.');return;}
     if(status=='approved'&&seller['googlePlaceId']!=null&&!claimReviewed){setState(()=>error='Review the Google Maps listing and the applicant’s authority first.');return;}
     if(status!='approved'&&note.text.trim().length<10){setState(()=>error='Write a recommendation of at least 10 characters explaining what the seller should do next.');return;}
     final yes=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:Text(status=='approved'?'Approve this seller?':'Send this review outcome?'),
@@ -94,6 +95,7 @@ class _ReviewState extends State<SellerReviewPage> with WidgetsBindingObserver{
           for(final key in ['address','ownerEmail','phone','companyName','registrationNumber'])if(selected![key]?.toString().isNotEmpty==true)
             Padding(padding:const EdgeInsets.only(bottom:8),child:Text(selected![key].toString())),
           Text('Owner: ${selected!['approvalStatus']} · Listing: ${selected!['listingStatus']}')]))),
+        if(selected!['ownerGps']!=null||selected!['directoryClaim']!=null)const Card(child:Padding(padding:EdgeInsets.all(14),child:Text('Independent address and listing claims require the Teyza web Admin review desk.'))),
         if(selected!['googlePlaceId']!=null)Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(children:[
           const Text('Google Maps claim: independently confirm this applicant is authorised to represent the business.'),
           TextButton.icon(onPressed:() async{final link=Uri.https('www.google.com','/maps/search/',{'api':'1','query':selected!['shopName'].toString(),'query_place_id':selected!['googlePlaceId'].toString()});
@@ -112,7 +114,7 @@ class _ReviewState extends State<SellerReviewPage> with WidgetsBindingObserver{
         CheckboxListTile(contentPadding:EdgeInsets.zero,value:reviewed,onChanged:busy||photo==null||(documentRequired&&document==null)?null:(v)=>setState(()=>reviewed=v==true),
           title:const Text('I have reviewed this selfie and the shop registration.')),
         TextField(controller:note,maxLength:400,maxLines:3,enabled:!busy,decoration:const InputDecoration(labelText:'Recommendation to seller',border:OutlineInputBorder())),
-        const SizedBox(height:16),FilledButton.icon(onPressed:busy||!reviewed||photo==null||(documentRequired&&document==null)||(selected!['googlePlaceId']!=null&&!claimReviewed)?null:()=>decide('approved'),icon:const Icon(Icons.verified_user_outlined),label:const Text('Approve seller')),
+        const SizedBox(height:16),FilledButton.icon(onPressed:busy||!reviewed||photo==null||(documentRequired&&document==null)||(selected!['googlePlaceId']!=null&&!claimReviewed)||selected!['ownerGps']!=null||selected!['directoryClaim']!=null?null:()=>decide('approved'),icon:const Icon(Icons.verified_user_outlined),label:const Text('Approve seller')),
         OutlinedButton(onPressed:busy?null:()=>decide('needs_new_photo'),child:const Text('Request a new selfie')),
         TextButton(onPressed:busy?null:()=>decide('rejected'),child:const Text('Reject registration')),
         const SizedBox(height:12),const Text('Photos clear when the app leaves the foreground. Re-open the selfie and document before approving. This is a manual review, not an automated face match.',style:TextStyle(color:Color(0xFF6C7880),height:1.5))

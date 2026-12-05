@@ -4,7 +4,7 @@ const {patch,rollback,servingConfig,overlay,versionName}=require('./hosting-patc
 const {assertAdminBackend}=require('./run.cjs');
 const root=path.resolve(__dirname,'../../web/teyza-admin/public'),base='sites/business-lift-3c19c/versions/';
 test('Admin release accepts disabled checkout or strictly verified R99 prorated pilot/full rollout',()=>{
- const ready={ok:true,version:'3.26.0',googlePlaceClaims:true,sellerApprovalBeforeCheckout:true,
+ const ready={ok:true,version:'3.26.0',directoryClaims:true,ownerGpsRegistration:true,googlePlaceClaims:false,addressAutocomplete:false,legacyPlacesRefresh:false,sellerApprovalBeforeCheckout:true,
    agentCommissionEnabled:false,adminOperations:true,adminReview:true,adminProductReview:false,
    automaticProductPublication:true,adminPaystackVerify:true,adminComplimentaryAccess:true,
    manualReceiptsRetired:true,historicSellerMandatesReadOnly:true,sellerMandates:false,sellerMandateRequestV3:false,
@@ -25,7 +25,9 @@ test('Admin release accepts disabled checkout or strictly verified R99 prorated 
     {...full,subscriptionMonthlyCents:1000},
     {...full,subscriptionTermsVersion:'seller-r99-monthly-2026-11'}])assert.throws(()=>assertAdminBackend(unsafe));
 
- for(const stale of [{...ready,version:'3.20.0'},{...ready,agentCommissionEnabled:true},
+ const legacy={...ready,directoryClaims:false,ownerGpsRegistration:false,googlePlaceClaims:true};
+ assert.doesNotThrow(()=>assertAdminBackend(legacy,{beforeDirectoryCutover:true}));
+ for(const stale of [legacy,{...ready,legacyPlacesRefresh:true},{...ready,addressAutocomplete:true},{...ready,version:'3.20.0'},{...ready,agentCommissionEnabled:true},
    {...ready,adminProductReview:true},{...ready,automaticProductPublication:false},
    {...ready,adminComplimentaryAccess:false},{...ready,adminNetcashManualSubmission:true},
    {...ready,adminMandatePdfExport:false},{...ready,sellerMandateRequestV3:true},

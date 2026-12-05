@@ -15,11 +15,17 @@ import 'package:teyza_shopper/teyza_mobile_api.dart';
 
 const addressFixture={'address':'12 Main Road, KwaMashu, Durban, South Africa','area':'KwaMashu','city':'Durban',
   'latitude':-29.7402,'longitude':30.992,'placeId':'address-durban-1','addressSelection':'address-receipt'};
+const independentId='ovt_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+Future<({double latitude,double longitude,double accuracyMeters})> testGps() async=>(latitude:-29.7402,longitude:30.992,accuracyMeters:15.0);
 Future<void> selectAddress(WidgetTester tester) async {
-  final field=find.byKey(const ValueKey('shop-address-search'));await tester.ensureVisible(field);
-  await tester.enterText(field,'12 Main Road Durban');tester.testTextInput.hide();
-  await tester.pump(const Duration(milliseconds:500));await tester.pumpAndSettle();
-  await visibleTap(tester,find.widgetWithText(ListTile,addressFixture['address'] as String));
+  for(final f in [('owner-gps-address',addressFixture['address'] as String),('owner-gps-area','KwaMashu'),('owner-gps-city','Durban')]){
+    final field=find.byKey(ValueKey(f.$1));await tester.ensureVisible(field);await tester.enterText(field,f.$2);tester.testTextInput.hide();await tester.pumpAndSettle();
+  }
+  await visibleTap(tester,find.byKey(const ValueKey('owner-gps-province-')));
+  await visibleTap(tester,find.text('KwaZulu-Natal').last);
+  await visibleTap(tester,find.byKey(const ValueKey('owner-gps-consent')));
+  await visibleTap(tester,find.byKey(const ValueKey('owner-gps-capture')));
+  expect(find.text('Location captured for review'),findsOneWidget);
 }
 
 class Session extends ShopperSession{
@@ -43,6 +49,8 @@ class ExperienceApi extends TeyzaMobileApi{
   calls.add((action:action,data:data));
   if(denied)throw StateError('Teyza administrator access is required.');
   return switch(action){
+   'seller_owner_address_preview'=>{'selection':{...data,'source':'owner_submitted_gps','locationVerified':false,'reviewRequired':true,'ownerAddressReceipt':'owner-gps-receipt'}},
+   'seller_directory_claim_by_id'=>{'claim':{'name':'Neighbourhood Market','displayAddress':addressFixture['address'],'provider':'overture_maps','placeId':data['placeId'],'claimSelection':'directory-claim-receipt'}},
    'seller_address_suggest'=>{'suggestions':[{'placeId':addressFixture['placeId'],'label':addressFixture['address'],'predictionToken':'prediction-receipt'}]},
    'seller_address_select'=>{'selection':addressFixture},
    'seller_address_match'=>{'matched':false,'claim':null},
@@ -100,7 +108,7 @@ void main(){
  });
  testWidgets('Seller registration is native and cannot continue without required shop details',(tester) async{
   final session=Session(),api=ExperienceApi(Session());
-  await tester.pumpWidget(MaterialApp(home:SellerRegistrationPage(session:session,api:api,draftStore:registrationDraftStore())));await tester.pumpAndSettle();
+  await tester.pumpWidget(MaterialApp(home:SellerRegistrationPage(session:session,api:api,captureLocation:testGps,draftStore:registrationDraftStore())));await tester.pumpAndSettle();
   final next=find.byKey(const ValueKey('teyza-registration-next'));
   await tester.scrollUntilVisible(next,200,scrollable:find.byType(Scrollable).first);
   expect(tester.widget<FilledButton>(next).onPressed,isNotNull);
@@ -126,21 +134,20 @@ void main(){
  });
  testWidgets('A native registration opens the resumable document, selfie and OTP checklist',(tester) async{
   final session=Session(),api=ExperienceApi(Session());
-  await tester.pumpWidget(MaterialApp(home:SellerRegistrationPage(session:session,api:api,draftStore:registrationDraftStore())));await tester.pumpAndSettle();
+  await tester.pumpWidget(MaterialApp(home:SellerRegistrationPage(session:session,api:api,captureLocation:testGps,draftStore:registrationDraftStore())));await tester.pumpAndSettle();
   await tester.enterText(find.byType(TextFormField).at(0),'Neighbourhood Market');
   await tester.enterText(find.byType(TextFormField).at(1),'0712345678');
   await visibleTap(tester,find.byKey(const ValueKey('teyza-registration-next')));
   await tester.pumpAndSettle();
   await selectAddress(tester);
   tester.testTextInput.hide();await tester.pumpAndSettle();
-  await visibleTap(tester,find.text('No — this is a new business listing'));
   await visibleTap(tester,find.byKey(const ValueKey('teyza-registration-next')));
   await tester.pumpAndSettle();
   await visibleTap(tester,find.text('I confirm that these are my shop’s details and shoppers may see this business address and map location.'));
   await visibleTap(tester,find.byKey(const ValueKey('teyza-registration-next')));
   final request=api.calls.firstWhere((r)=>r.action=='seller_register');
   expect(request.data['category'],'spaza');expect(request.data['shopName'],'Neighbourhood Market');
-  expect(request.data['addressSelection'],'address-receipt');expect(request.data['locationConsent'],true);
+  expect(request.data['ownerAddressReceipt'],'owner-gps-receipt');expect(request.data['locationConsent'],true);
   expect(request.data.containsKey('approvalStatus'),false);
   expect(find.textContaining('7-day'),findsNothing);
   expect(api.calls.any((r)=>r.action=='seller_plan_select'),false,
@@ -151,20 +158,15 @@ void main(){
   expect(find.byKey(const ValueKey('teyza-onboarding-step-title')),findsOneWidget);
   await tester.pumpWidget(const SizedBox.shrink());session.dispose();api.session.dispose();
  });
- testWidgets('A Google business claim pre-fills the shop and address but still requires seller verification',(tester) async{
+ testWidgets('A directory claim requires fresh owner GPS and three ownership checks',(tester) async{
   final session=Session(),api=ExperienceApi(Session());
   await tester.binding.setSurfaceSize(const Size(390,844));addTearDown(()=>tester.binding.setSurfaceSize(null));
-  await tester.pumpWidget(MaterialApp(home:SellerRegistrationPage(session:session,api:api,draftStore:registrationDraftStore())));await tester.pumpAndSettle();
-  await tester.enterText(find.widgetWithText(TextFormField,'Shop name'),'Neighbourhood Market');
+  await tester.pumpWidget(MaterialApp(home:SellerRegistrationPage(session:session,api:api,captureLocation:testGps,draftStore:registrationDraftStore(),initialGooglePlaceId:independentId)));await tester.pumpAndSettle();
   await tester.enterText(find.widgetWithText(TextFormField,'Contact number'),'0712345678');
   await visibleTap(tester,find.byKey(const ValueKey('teyza-registration-next')));
   await tester.pumpAndSettle();
-  await visibleTap(tester,find.text('Already on Google Maps? Find your business'));
-  final search=find.byKey(const ValueKey('seller-claim-search'));await tester.enterText(search,'Neighbourhood Market');
-  tester.testTextInput.hide();await tester.pump(const Duration(milliseconds:500));await tester.pumpAndSettle();
-  await visibleTap(tester,find.widgetWithText(ListTile,'Neighbourhood Market, Durban'));
-  expect(find.text('Shop address from Google Maps'),findsOneWidget);
-  tester.testTextInput.hide();await tester.pumpAndSettle();
+  await selectAddress(tester);
+  expect(find.text('Teyza directory: Neighbourhood Market'),findsOneWidget);
   await visibleTap(tester,find.text('I own this business or have written authority to represent it.'));
   await visibleTap(tester,find.text('I can provide registration or ownership documents if requested.'));
   await visibleTap(tester,find.text('I can verify the business phone number or another official contact.'));
@@ -174,21 +176,21 @@ void main(){
   await visibleTap(tester,find.text('Send my approval update and getting-started link on WhatsApp'));
   await visibleTap(tester,find.byKey(const ValueKey('teyza-registration-next')));
   final request=api.calls.firstWhere((r)=>r.action=='seller_register');
-  expect(request.data['shopName'],'Neighbourhood Market');expect(request.data['googleClaimSelection'],'claim-receipt');
-  expect(request.data['addressSelection'],'address-receipt');expect(request.data['whatsappConsent'],true);
-  expect(request.data['googleClaimAnswers']['authorized'],true);
-  expect(request.data['googleClaimAnswers']['canProvideEvidence'],true);
+  expect(request.data['shopName'],'Neighbourhood Market');expect(request.data['directoryClaimSelection'],'directory-claim-receipt');
+  expect(request.data['ownerAddressReceipt'],'owner-gps-receipt');expect(request.data['whatsappConsent'],true);
+  expect(request.data['directoryClaimAnswers']['authorized'],true);
+  expect(request.data['directoryClaimAnswers']['canProvideEvidence'],true);
   await tester.scrollUntilVisible(find.text('Shop-front photo'),180,scrollable:find.byType(Scrollable).first);
   expect(find.text('Shop-front photo'),findsOneWidget);
   await tester.pumpWidget(const SizedBox.shrink());session.dispose();api.session.dispose();
  });
- testWidgets('Registration opened from a Google listing resolves it server-side before prefilling',(tester) async{
+ testWidgets('Registration opened from a directory listing resolves it server-side before prefilling',(tester) async{
   final session=Session(),api=ExperienceApi(Session());
-  await tester.pumpWidget(MaterialApp(home:SellerRegistrationPage(session:session,api:api,draftStore:registrationDraftStore(),initialGooglePlaceId:'place-123')));
+  await tester.pumpWidget(MaterialApp(home:SellerRegistrationPage(session:session,api:api,captureLocation:testGps,draftStore:registrationDraftStore(),initialGooglePlaceId:independentId)));
   await tester.pumpAndSettle();
-  expect(api.calls.first.action,'seller_claim_by_id');expect(api.calls.first.data['placeId'],'place-123');
-  expect(find.text('Google Maps: Neighbourhood Market'),findsOneWidget);
-  expect(find.text('Shop address from Google Maps'),findsOneWidget);
+  expect(api.calls.first.action,'seller_directory_claim_by_id');expect(api.calls.first.data['placeId'],independentId);
+  expect(find.text('Teyza directory: Neighbourhood Market'),findsOneWidget);
+  expect(find.text('Public listing · ownership not yet verified'),findsOneWidget);
   await tester.pumpWidget(const SizedBox.shrink());session.dispose();api.session.dispose();
  });
  testWidgets('Camera denial gives a recoverable permission message without submitting a selfie',(tester) async{

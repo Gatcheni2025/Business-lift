@@ -2,7 +2,10 @@
   "functions": [
     {
       "source": "services/teyza-places-v34",
-      "codebase": "teyza-places"
+      "codebase": "teyza-places",
+      "predeploy": [
+        "node \"$RESOURCE_DIR/verify-package.cjs\""
+      ]
     }
   ]
 }

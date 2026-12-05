@@ -5,6 +5,7 @@ const {hasIdleSession,adminPasswordIdentity}=require('./admin-session');
 const actions=new Set(['seller_register','seller_plan_select','admin_access','admin_seller_queue','admin_seller_review',
   'notification_list','notification_read','notification_preferences','notification_device_save','notification_device_delete','seller_whatsapp_preferences','seller_listing_intro_save']);
 const defaults={orders:true,messages:true,stock:true,reviews:true};
+const pinReviewDigest=l=>crypto.createHash('sha256').update(JSON.stringify([l.ownerUid,l.address,l.area,l.city,l.province,l.latitude,l.longitude,l.accuracyMeters,l.updatedAt])).digest('hex');
 function recentAdmin(auth,clock){
   adminPasswordIdentity(auth);
   if(!hasIdleSession(auth,clock))D.fail(401,'An active Admin session is required. Sign in again with your password.');
@@ -31,16 +32,19 @@ function createSellerExperience({db,clock=Date.now,rate,getAuthUser=async()=>nul
    if(values.shopName.length<2||values.phone.length<9)D.fail(422,'Enter your shop name and a valid contact number.');
    const existingRegistration=await doc('teyzaSellerAccounts/'+uid).get();
    if(existingRegistration.exists){D.seller(existingRegistration.data(),uid);return {registered:true,alreadyRegistered:true};}
-   const claimedPlaceId=data.googleClaimSelection?shopAddress.claim(uid,data.googleClaimSelection):null;
+   const independentAddress=Boolean(data.ownerAddressReceipt);
+   if((independentAddress&&(data.addressSelection||data.googleClaimSelection))||(!independentAddress&&data.directoryClaimSelection))D.fail(422,'Choose one address and listing source.');
+   const directoryClaim=data.directoryClaimSelection?shopAddress.directoryClaim(uid,data.directoryClaimSelection):null;
+   const claimedPlaceId=directoryClaim?.placeId||(data.googleClaimSelection?shopAddress.claim(uid,data.googleClaimSelection):null);
    // A location shared with a Google business does not automatically grant
    // ownership. Require an authenticated Google listing claim first.
-   const matchingPlaceId=await shopAddress.matchingBusiness(uid,data.addressSelection,values.shopName);
+   const matchingPlaceId=independentAddress?null:await shopAddress.matchingBusiness(uid,data.addressSelection,values.shopName);
    if(matchingPlaceId&&matchingPlaceId!==claimedPlaceId)
      D.fail(409,'A Google Maps business matches this name and address. Select Claim existing business, answer its verification questions, and submit evidence for review.');
    if(claimedPlaceId){
-     const q=data.googleClaimAnswers||{};
+     const q=(directoryClaim?data.directoryClaimAnswers:data.googleClaimAnswers)||{};
      if(q.authorized!==true||q.canProvideEvidence!==true||q.canVerifyContact!==true)
-       D.fail(422,'Confirm your authority, available ownership evidence and ability to verify the business contact before requesting a Google business claim.');
+       D.fail(422,'Confirm your authority, available ownership evidence and ability to verify the business contact before requesting a business claim.');
    }
    return db.runTransaction(async tx=>{
     const ref=doc('teyzaSellerAccounts/'+uid),snap=await tx.get(ref);
@@ -53,7 +57,7 @@ function createSellerExperience({db,clock=Date.now,rate,getAuthUser=async()=>nul
      if(existing.exists&&existing.data().sellerUid!==uid)D.fail(409,'This business is already linked to another Teyza shop. Contact Teyza support.');
      tx.set(doc('teyzaShopClaims/'+uid),{ownerUid:uid,placeId:claimedPlaceId,status:'pending',
        verificationAnswers:{authorized:true,canProvideEvidence:true,canVerifyContact:true},
-       verificationMethod:'manual_evidence_review',createdAt:clock()});
+       verificationMethod:'manual_evidence_review',...(directoryClaim?{provider:'overture_maps',listingName:directoryClaim.name,listingAddress:directoryClaim.displayAddress}:{}),createdAt:clock()});
     }
     if(data.whatsappConsent===true)tx.set(doc('teyzaWhatsAppPreferences/'+uid),{
       ownerUid:uid,phone:values.phone,optedIn:true,consentVersion:'seller-approval-v1',consentAt:clock()});
@@ -129,7 +133,9 @@ function createSellerExperience({db,clock=Date.now,rate,getAuthUser=async()=>nul
     return {
     sellerUid:r.id,evidenceId:identityReady?identity.evidenceId:null,evidenceKind:identityReady?identity.kind:null,missingCompliance,reviewNote:v.reviewNote||'',complianceRequestedAt:v.complianceRequestedAt||null,shopName:a.shopName||'Shop registration',category:a.category||'',businessType:a.businessType||'',address:a.address||'',
     phone:a.phone||'',ownerEmail:a.ownerEmail||'',companyName:a.companyName||'',registrationNumber:a.registrationNumber||'',
-    googlePlaceId:claims[i].exists&&claims[i].data().ownerUid===r.id?claims[i].data().placeId:null,
+    googlePlaceId:claims[i].exists&&claims[i].data().ownerUid===r.id&&claims[i].data().provider!=='overture_maps'?claims[i].data().placeId:null,
+    directoryClaim:claims[i].exists&&claims[i].data().ownerUid===r.id&&claims[i].data().provider==='overture_maps'?{placeId:claims[i].data().placeId,name:claims[i].data().listingName,address:claims[i].data().listingAddress}:null,
+    ownerGps:locations[i].exists&&locations[i].data().ownerUid===r.id&&locations[i].data().source==='owner_submitted_gps'?{latitude:locations[i].data().latitude,longitude:locations[i].data().longitude,accuracyMeters:locations[i].data().accuracyMeters,province:locations[i].data().province,reviewDigest:pinReviewDigest(locations[i].data())}:null,
     businessListingCredit:Credit.state(r.id,a,clock()),
     approvalStatus:a.approvalStatus||'pending',listingStatus:a.listingStatus||'not_listed',
     phoneVerified,phoneVerificationRequired:onboardings[i].exists&&onboardings[i].data().requiredVersion===2,
@@ -189,9 +195,11 @@ function createSellerExperience({db,clock=Date.now,rate,getAuthUser=async()=>nul
       return {status:'needs_correction',pendingReview:true,whatsappStatus:'not_requested'};
     }
     const approved=data.status==='approved';
+    const ownerGps=l.exists&&l.data().source==='owner_submitted_gps';
+    if(approved&&ownerGps&&(data.locationConfirmed!==true||data.locationReviewDigest!==pinReviewDigest(l.data())||!P.locationFor(sellerUid,a.data(),l.data(),null,clock())))D.fail(409,'Independently review the owner-submitted business address and GPS pin before approval.');
     if(approved&&claim){
-     if(data.claimConfirmed!==true)D.fail(409,'Review the Google Maps listing and confirm the applicant is authorised to claim this business.');
-     if(claimed.exists&&claimed.data().sellerUid!==sellerUid)D.fail(409,'This Google business is already linked to another Teyza shop.');
+     if(data.claimConfirmed!==true)D.fail(409,'Review the public listing and confirm the applicant is authorised to claim this business.');
+     if(claimed.exists&&claimed.data().sellerUid!==sellerUid)D.fail(409,'This business listing is already linked to another Teyza shop.');
      if(!l.exists||l.data().ownerUid!==sellerUid)D.fail(409,'The seller must save their shop location before this claim can be approved.');
     }
     const existing=a.data(),Paid=require('./enhanced-listing-paystack');
@@ -207,7 +215,7 @@ function createSellerExperience({db,clock=Date.now,rate,getAuthUser=async()=>nul
      const updatedVerification={...record,status:data.status};
     const nextSetup={...setup,moderationBlocked:data.status!=='approved',
       sellingStatus:data.status==='approved'&&setup.completedAt?'pending_approval':data.status==='approved'?'not_started':'paused'};
-    const location=l.exists?{...l.data(),...(approved&&claim?{googleClaimPlaceId:claim.placeId,googleClaimApproved:true}:{})}:null;
+    const location=l.exists?{...l.data(),...(approved&&ownerGps?{locationVerified:true,reviewRequired:false,locationReviewedBy:uid,locationReviewedAt:clock()}:{}),...(approved&&claim?(claim.provider==='overture_maps'?{directoryClaimPlaceId:claim.placeId,directoryClaimApproved:true}:{googleClaimPlaceId:claim.placeId,googleClaimApproved:true}):{})}:null;
     const listingOfferApproval=approved?await Invite.prepareOfferApproval({db,tx,account:existing,location,uid:sellerUid,at:clock()}):null;
     if(approved&&existing.businessListingCredit?.status==='pending_verification'&&!listingOfferApproval)
        D.fail(409,'The listing voucher could not be verified against this business. Review the invitation evidence before approving.');
@@ -223,6 +231,7 @@ function createSellerExperience({db,clock=Date.now,rate,getAuthUser=async()=>nul
      tx.set(claimRef,{status:approved?'approved':data.status,reviewedAt:clock(),reviewedBy:uid},{merge:true});
      if(approved){tx.set(claimIndexRef,{sellerUid,placeId:claim.placeId,approvedAt:clock()});tx.set(doc('teyzaShopLocations/'+sellerUid),location);}
     }
+    if(approved&&ownerGps&&!claim)tx.set(doc('teyzaShopLocations/'+sellerUid),location);
     const pref=prefSnap.exists?prefSnap.data():null;
     const whatsappQueued=approved&&pref?.ownerUid===sellerUid&&pref.optedIn===true&&pref.phone===existing.phone;
     if(whatsappQueued)tx.set(doc('teyzaWhatsAppApprovalOutbox/'+submissionId),{
