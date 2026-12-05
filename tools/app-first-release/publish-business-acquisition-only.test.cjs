@@ -143,7 +143,14 @@ test('Contact discovery filters recorded addresses by area and protects send sho
  assert.equal(next({...p,seller:{welcomeEmailEligible:true,membershipEligible:true},emailHistory:{welcome:{sentAt:1}}},'email',caps),'membership');
  assert(!allowed({...p,seller:{welcomeEmailEligible:false}},'email','welcome'));
  const m=fs.readFileSync(path.resolve(__dirname,'../../web/teyza-admin/public/js/teyza-combined-coverage.mjs'),'utf8');
- assert(m.includes('autoSearch=true,compact=false'));assert(m.includes('if(autoSearch)void searchArea(true)'));assert(m.includes('Email not supplied by Google'));assert(m.includes('renderCompactList(visible)'));assert(m.includes('if(autoSearch)void searchArea()'));assert(m.includes('shopper-place-contact.php'));assert(m.includes('pageSize+=pageLength'));assert(m.includes('stamp!==epoch'));
+ assert(m.includes('autoSearch=true,compact=false'));
+ assert(m.includes('else if(autoSearch)void searchArea()'));
+ assert(m.includes('Email: not listed'));
+ assert(m.includes('renderCompactList(visible)'));
+ assert(m.includes('/teyzaPlaces/directory-contact'));
+ assert(!m.includes('shopper-place-contact.php'));
+ assert(m.includes('pageSize+=pageLength'));
+ assert(m.includes('stamp!==epoch'));
 });
 
 test('Pilot area resolution uses independent, exact locality centres with bounded radii and no silent fallback',async()=>{
