@@ -69,6 +69,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  TEYZA_FLUTTER_VERSION: '3.50.1'
   TEYZA_FACEBOOK_APP_ID: ${{ vars.TEYZA_FACEBOOK_APP_ID }}
   TEYZA_FACEBOOK_CLIENT_TOKEN: ${{ secrets.TEYZA_FACEBOOK_CLIENT_TOKEN }}
   APP: apps/teyza_shopper
@@ -334,6 +335,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.TEYZA_FLUTTER_VERSION }}
           cache: true
       - name: Resolve packages
         working-directory: apps/teyza_shopper
@@ -372,6 +374,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.TEYZA_FLUTTER_VERSION }}
           cache: true
       - uses: actions/setup-java@v4
         with:
@@ -527,6 +530,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.TEYZA_FLUTTER_VERSION }}
           cache: true
       - name: Generate iOS platform
         working-directory: apps/teyza_shopper
@@ -670,6 +674,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.TEYZA_FLUTTER_VERSION }}
           cache: true
       - uses: actions/setup-java@v4
         with:
