@@ -1,0 +1,99 @@
+name: Teyza Nearby Marketplace APK preview
+
+on:
+  push:
+    branches:
+      - feature/teyza-nearby-map-20261205
+    paths:
+      - 'apps/teyza_shopper/lib/**'
+      - 'apps/teyza_shopper/test/**'
+      - 'apps/teyza_shopper/pubspec.yaml'
+      - 'apps/teyza_shopper/pubspec.lock'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: teyza-nearby-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    if: github.repository == 'Gatcheni2025/Business-lift' && github.ref == 'refs/heads/feature/teyza-nearby-map-20261205'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: apps/teyza_shopper
+    env:
+      TEYZA_FIREBASE_ANDROID_APP_ID: ${{ vars.TEYZA_FIREBASE_ANDROID_APP_ID }}
+      TEYZA_FIREBASE_IOS_APP_ID: ${{ vars.TEYZA_FIREBASE_IOS_APP_ID }}
+      TEYZA_GOOGLE_WEB_CLIENT_ID: ${{ vars.TEYZA_GOOGLE_WEB_CLIENT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify map and independent directory source
+        run: |
+          test -s lib/nearby_marketplace.dart
+          test -s test/nearby_marketplace_test.dart
+          grep -q 'TEYZA_NEARBY_MAP_ENABLED' lib/shopper_home.dart
+          grep -q 'api.teyza.co.za' lib/shopper_discovery.dart
+          grep -q '/v1/directory-search' lib/shopper_discovery.dart
+          grep -q 'flutter_map: 8.2.2' pubspec.yaml
+          python3 scripts/test_play_version_code.py
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Resolve locked dependencies
+        run: flutter pub get --enforce-lockfile
+      - name: Analyze Flutter source
+        run: flutter analyze --no-fatal-infos
+      - name: Verify nearby map behavior
+        run: flutter test test/nearby_marketplace_test.dart --reporter expanded
+      - name: Run complete Flutter regression suite
+        run: |
+          set -o pipefail
+          flutter test --reporter expanded 2>&1 | tee /tmp/teyza-nearby-regression.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: teyza-nearby-regression
+          path: /tmp/teyza-nearby-regression.log
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Generate Android project and original Teyza identity
+        run: |
+          had_test=false
+          if test -f test/widget_test.dart; then had_test=true; fi
+          flutter create --no-pub --platforms=android --org za.co.teyza --project-name teyza_shopper .
+          if [ "$had_test" = false ]; then rm -f test/widget_test.dart; fi
+          python3 scripts/configure_gradle_download.py
+          python3 scripts/prepare_ci_gradle_plugin.py
+          mkdir -p "$HOME/.gradle/init.d"
+          cp scripts/ci-kotlin-mirror.init.gradle "$HOME/.gradle/init.d/teyza-kotlin-mirror.init.gradle"
+          python3 scripts/prepare_mobile_release.py android --signing test
+          python3 -m pip install --quiet pillow cairosvg
+          python3 scripts/make_launcher_icon.py
+          grep -q 'applicationId = "com.asiyedriver.asiye"' android/app/build.gradle.kts
+      - name: Build map-first debug APK
+        run: |
+          flutter build apk --debug --dart-define=TEYZA_NEARBY_MAP_ENABLED=true --dart-define=TEYZA_NATIVE_MAPS_READY=false --dart-define=TEYZA_PAYMENT_CHANNEL=store --dart-define=TEYZA_GOOGLE_WEB_CLIENT_ID="$TEYZA_GOOGLE_WEB_CLIENT_ID" --dart-define=TEYZA_FIREBASE_ANDROID_APP_ID="$TEYZA_FIREBASE_ANDROID_APP_ID" --dart-define=TEYZA_FIREBASE_IOS_APP_ID="$TEYZA_FIREBASE_IOS_APP_ID"
+          python3 scripts/check_ad_permissions.py build/app/outputs/flutter-apk/app-debug.apk
+          mkdir -p build/nearby-preview
+          cp build/app/outputs/flutter-apk/app-debug.apk build/nearby-preview/teyza-nearby-debug.apk
+          cd build/nearby-preview
+          sha256sum teyza-nearby-debug.apk > SHA256SUMS
+          printf 'Source: %s\nDebug preview only. No street tiles configured. Not for Google Play.\n' "$GITHUB_SHA" > README.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: teyza-nearby-marketplace-debug-apk
+          path: apps/teyza_shopper/build/nearby-preview/
+          if-no-files-found: error
+          retention-days: 14
