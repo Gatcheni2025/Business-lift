@@ -150,4 +150,38 @@ async function readOwnerStatus(pool,actor,{checkHistoricalRegistration}={},now=D
   return {schema:1,status:'not_registered',registrationHistoryChecked:true};
  });
 }
-module.exports={createDraft,storeVerifiedStep,submit,adminQueue,review,readOwnerStatus};
+// Read-only gateway view. No locks or write privileges on the staff/account
+// schema are required. The role still needs narrowly reviewed read grants.
+async function readRegistration(pool,actor,{receipt=false}={},now=Date.now()){
+ if(actor?.kind!=='owner'||actor.sessionVerified!==true||actor.disabled!==false||
+    !Object.hasOwn(P.PROVIDERS,actor.provider)||typeof actor.identityIssuer!=='string'||
+    !cleanId(actor.providerSubject))throw error('Verified owner session required.',403);
+ const c=await pool.connect();
+ try{
+  await c.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+  const owners=await c.query(
+   'SELECT a.id::text AS id FROM teyza.accounts a JOIN teyza.identity_links l ON l.account_id=a.id WHERE a.id=$1::uuid AND l.issuer=$2 AND l.subject=$3 AND a.status=$4 AND a.email_verified',
+   [actor.ownerId,actor.identityIssuer,actor.providerSubject,'active']);
+  if(owners.rows.length!==1)throw error('Verified owner identity not found.',403);
+  const rows=await c.query('SELECT record FROM teyza_registration.applications WHERE owner_id=$1::uuid ORDER BY created_at DESC LIMIT 2',[owners.rows[0].id]);
+  if(rows.rows.length>1)throw error('Existing applications require support review.');
+  let result=null;
+  if(rows.rows.length===1){
+   const r=rows.rows[0].record;matchOwner(r,actor);
+   if(receipt)result=P.handoff(r,actor,now);
+   else{
+    const progress=P.wizardProgress(r,actor,now);
+    const phone=r.phone?.number;
+    result={registrationId:r.id,...progress,details:{
+     legalType:r.business?.legalType??null,
+     planMode:r.plan?.mode??null,
+     businessName:r.business?.name??null,
+     businessAddress:r.location?.address??null,
+     maskedPhone:typeof phone==='string'&&/^\+27\d{9}$/.test(phone)?'+27 ••• •• '+phone.slice(-4):null
+    }};
+   }
+  }
+  await c.query('COMMIT');return result;
+ }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
+}
+module.exports={createDraft,storeVerifiedStep,submit,adminQueue,review,readOwnerStatus,readRegistration};

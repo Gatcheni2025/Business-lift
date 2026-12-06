@@ -38,8 +38,10 @@ jobs:
           node --check web/app-first/public/js/registration-form.mjs
           node --check web/app-first/public/js/registration-firebase.mjs
           node --test web/app-first/public/js/registration-form-model.test.mjs
+      - name: Verify authenticated registration gateway isolation
+        run: node --test services/teyza-vps-registration/registration-gateway.test.cjs
       - name: Validate read-only VPS readiness script
-        run: python3 -m py_compile services/teyza-vps-registration/preflight.py services/teyza-vps-registration/deploy-admin-verification.py
+        run: python3 -m py_compile services/teyza-vps-registration/preflight.py services/teyza-vps-registration/deploy-admin-verification.py services/teyza-vps-registration/gateway-live-preflight.py
       - name: Resolve running Node runtime without PATH
         run: python3 services/teyza-vps-registration/test-deploy-admin-runtime.py
       - name: Verify isolated public website route

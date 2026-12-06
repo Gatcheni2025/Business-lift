@@ -37,7 +37,19 @@ test('real PostgreSQL registration submission, Admin-only queue, atomic review a
   assert.deepEqual(await S.readOwnerStatus(pool,owner,{checkHistoricalRegistration:async()=>({complete:true,hasRegistration:false})},now),{schema:1,status:'not_registered',registrationHistoryChecked:true});
   assert.deepEqual(await S.readOwnerStatus(pool,owner,{checkHistoricalRegistration:async()=>({complete:true,hasRegistration:true})},now),{schema:1,status:'account_review'});
   for(const token of [nbc,expired,Buffer.alloc(32,0x44)])assert.equal((await S.adminQueue(pool,token)).status,403);
+  assert.equal(await S.readRegistration(pool,owner),null);
   const a=await application(owner);
+  const projected=await S.readRegistration(pool,owner);
+  assert.equal(projected.registrationId,a.id);
+  assert.equal(projected.status,'pending_review');
+  assert.equal(projected.details.legalType,'individual');
+  assert.equal(projected.details.planMode,'voucher');
+  assert.equal(projected.details.maskedPhone,'+27 ••• •• 5678');
+  assert(!JSON.stringify(projected).includes('private/'));
+  assert(!JSON.stringify(projected).includes('+27712345678'));
+  assert.equal(await S.readRegistration(pool,owner2),null);
+  assert.equal((await S.readRegistration(pool,owner,{receipt:true})).submitted,true);
+  await assert.rejects(()=>S.readRegistration(pool,{...owner,providerSubject:'subject-2'}),e=>e.status===403);
   assert.deepEqual(await S.readOwnerStatus(pool,owner,{},now),{schema:1,status:'pending_review'});
   const view=await pool.connect();
   try {
