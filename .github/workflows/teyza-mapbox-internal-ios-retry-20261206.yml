@@ -1,10 +1,11 @@
-name: Teyza signed iOS internal Mapbox retry
+name: Teyza signed iOS internal Mapbox 1.0.55
 on:
   push:
     branches:
       - release/teyza-mapbox-internal-20261206
     paths:
       - '.github/workflows/teyza-mapbox-internal-ios-retry-20261206.yml'
+      - 'apps/teyza_shopper/pubspec.yaml'
 permissions:
   contents: read
 concurrency:
