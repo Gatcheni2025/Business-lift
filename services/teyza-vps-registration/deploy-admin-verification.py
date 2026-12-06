@@ -54,6 +54,24 @@ def run(args, **kw):
 def get(args):
     return subprocess.check_output(args,text=True,timeout=20).strip()
 
+def service_node():
+    # sudo can reset PATH. Resolve the actual executable of the running
+    # systemd service, not an unrelated Node installation or guessed path.
+    pid=get(['systemctl','show',SERVICE,'-p','MainPID','--value'])
+    if not pid.isdecimal() or int(pid)<=1:
+        raise RuntimeError('Staff service has no running main process.')
+    executable=Path(os.readlink('/proc/'+pid+'/exe'))
+    if (not executable.is_absolute() or executable.name not in ('node','nodejs')
+            or not executable.is_file() or not os.access(executable,os.X_OK)):
+        raise RuntimeError('Staff main process is not an accessible Node.js executable. No changes made.')
+    if get(['systemctl','show',SERVICE,'-p','MainPID','--value'])!=pid:
+        raise RuntimeError('Staff process changed during validation. Retry before modifying files.')
+    version=get([str(executable),'--version'])
+    if not re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?',version):
+        raise RuntimeError('Staff runtime is not a recognised Node.js version.')
+    print('STAFF NODE RUNTIME:',executable,version,flush=True)
+    return str(executable)
+
 def sql(text,query=False):
     cmd=['runuser','-u','postgres','--','psql','-X','-v','ON_ERROR_STOP=1','-d','teyza_staff']
     if query:return get(cmd+['-At','-c',text])
@@ -91,6 +109,7 @@ def main():
     root=Path(get(['systemctl','show',SERVICE,'-p','WorkingDirectory','--value']))
     if root!=EXPECTED_ROOT or get(['systemctl','is-active',SERVICE])!='active':
         raise RuntimeError('Installed permanent staff service does not match reviewed deployment.')
+    node=service_node()
     paths=[root/n for n in ['gateway.cjs','app.js','index.html']]
     if any(p.is_symlink() or not p.is_file() for p in paths) or any((root/n).exists() for n in ['verification.cjs','app-verification.js']):
         raise RuntimeError('Unexpected deployed files or verification already installed.')
@@ -100,7 +119,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='teyza-verify-validate-') as td:
         for name,source in updated.items():
             p=Path(td)/name;p.write_text(source)
-            if p.suffix in ('.js','.cjs'):run(['node','--check',str(p)])
+            if p.suffix in ('.js','.cjs'):run([node,'--check',str(p)],timeout=20)
     privilege=sql("""SELECT CASE WHEN
       NOT has_schema_privilege('teyza_staff_app','teyza_registration','USAGE')
       AND NOT has_function_privilege('teyza_staff_app','teyza_registration.admin_queue(bytea,text,integer)','EXECUTE')
