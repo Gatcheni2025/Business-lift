@@ -1,0 +1,147 @@
+// Separate real verification candidate. Never import from synthetic-only pilot.
+const prefix='/api/registration/v1/private-evidence';
+const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(x);
+const place=x=>typeof x==='string'&&/^ovt_[a-f0-9]{64}$/.test(x);
+const slots=['selfie','frontage','legal'];
+const MAX=10*1024*1024;
+export function checkedDraft(x){
+ if(x?.schema!==1||x.syntheticOnly!==false||x.status!=='private_verification_draft'||x.registrationCreated!==false||x.merchantAccess!==false||
+    !['company','individual'].includes(x.legalType)||typeof x.province!=='string'||!Array.isArray(x.assets)||x.assets.length>3||
+    new Set(x.assets.map(a=>a.slot)).size!==x.assets.length||
+    x.assets.some(a=>!a||!slots.includes(a.slot)||
+     !(a.slot==='selfie'?a.kind==='selfie':a.slot==='frontage'?a.kind==='shop_front':
+       x.legalType==='company'?a.kind==='company_registration':['id','passport'].includes(a.kind)))||
+    (x.location!==null&&(!x.location||x.location.reviewRequired!==true||!['existing','new'].includes(x.location.kind)||
+      (x.location.kind==='existing'?!place(x.location.placeId):x.location.placeId!==null)||x.assets.length!==3)))
+  throw Error('Private verification status unavailable.');
+ return x;
+}
+export function checkedSearch(x){
+ if(x?.schema!==1||x.status!=='directory_suggestions'||!uuid(x.searchId)||x.reviewRequired!==true||x.locationReviewRequired!==true||
+    !Array.isArray(x.candidates)||x.candidates.length>12||new Set(x.candidates.map(a=>a.placeId)).size!==x.candidates.length||
+    x.candidates.some(a=>!a||!place(a.placeId)||typeof a.name!=='string'||!a.name.trim()||a.name.length>250||
+      typeof a.address!=='string'||a.address.length>250||!Number.isInteger(a.distanceM)||a.distanceM<0||a.distanceM>1000||typeof a.suggested!=='boolean'))
+  throw Error('Directory search could not be confirmed.');
+ return x;
+}
+export function createRealEvidenceApi({fetchImpl=globalThis.fetch,session,invitation,clock=Date.now}={}){
+ let readyUntil=0;
+ async function call(action,body,upload=null){
+  const user=session?.(),key=invitation?.();
+  if(!user?.uid||!key||!/^[a-f0-9]{64}$/.test(key))throw Error('Sign in to the private pilot.');
+  const token=await user.getIdToken(),uid=user.uid;
+  if(session()?.uid!==uid||invitation?.()!==key)throw Error('Your session changed.');
+  const headers={'X-Teyza-Pilot-Key':key,Authorization:'Bearer '+token,Accept:'application/json'};
+  let init={method:action==='readiness'?'GET':'POST',cache:'no-store',credentials:'omit',redirect:'error',headers};
+  if(upload){
+   if(!['image/jpeg','image/png'].includes(upload.file?.type)||!Number.isSafeInteger(upload.file?.size)||upload.file.size<1||upload.file.size>MAX||
+      !slots.includes(upload.slot)||upload.consent!==true)throw Error('Choose a JPEG or PNG up to 10 MB.');
+   Object.assign(headers,{'Content-Type':upload.file.type,'X-Teyza-Evidence-Slot':upload.slot,'X-Teyza-Evidence-Kind':upload.kind,'X-Teyza-Evidence-Consent':'true'});
+   init.body=upload.file; // raw image only, no original filename
+  }else if(action!=='readiness'){headers['Content-Type']='application/json';init.body=JSON.stringify(body||{});}
+  const response=await fetchImpl(prefix+'/'+action,init);
+  if(session()?.uid!==uid||invitation?.()!==key)throw Error('Your session changed.');
+  if(!response.ok)throw Error(response.status===409?'Your draft changed. Refresh your progress.':response.status===429?'Too many requests. Try again later.':'Private verification is unavailable.');
+  return response.json();
+ }
+ async function readiness(){
+  readyUntil=0;
+  const r=await call('readiness');
+  if(r?.schema!==1||r.enabled!==true||r.syntheticOnly!==false||r.publicRegistrationEnabled!==false||
+     !Number.isSafeInteger(r.expiresAt)||r.expiresAt<=clock())throw Error('Private real verification is not open.');
+  readyUntil=r.expiresAt;return true;
+ }
+ // The server rechecks its current invitation and identity on every action. Do not permit real personal
+ // evidence on the candidate route even if the server later changes mode.
+ async function gated(action,body,upload){if(clock()>=readyUntil)throw Error('Private real verification is not open.');return call(action,body,upload);}
+ return {readiness,status:async()=>checkedDraft(await gated('status',{})),
+  upload:async(file,slot,kind,consent)=>checkedDraft(await gated('upload',null,{file,slot,kind,consent})),
+  search:async location=>checkedSearch(await gated('search',{location})),
+  saveClaim:async(searchId,kind,placeId,ownerAuthorityDeclared)=>checkedDraft(await gated('claim',{searchId,kind,placeId,ownerAuthorityDeclared})),
+  reviewStatus:async()=>checkedReview(await gated('review-status',{})),
+  submit:async()=>checkedReview(await gated('submit',{confirm:true})),
+  withdraw:async()=>{const r=await gated('withdraw',{confirm:true});if(r?.withdrawn!==true||r.businessApproved!==false)throw Error('Withdrawal not confirmed.');readyUntil=0;return r;}};
+}
+
+function checkedReview(x){
+ if(!x||!['draft','pending_review','evidence_accepted','needs_correction','rejected','context_changed'].includes(x.state)||
+ !Number.isSafeInteger(x.revision)||x.revision<0||x.businessApproved!==false)throw Error('Private review status unavailable.');
+ return x;
+}
+export async function mountRealEvidence(container,{api,geolocation=globalThis.navigator?.geolocation,onStage=()=>{}}={}){
+ if(!container||!api)throw Error('Private evidence dependencies required.');
+ container.replaceChildren();
+ await api.readiness();
+ let draft=checkedDraft(await api.status()),review=checkedReview(await api.reviewStatus()),busy=false;
+ const doc=container.ownerDocument;
+ function el(tag,text,parent=container){const n=doc.createElement(tag);if(text!==undefined)n.textContent=text;parent.append(n);return n;}
+ function check(label,parent){const l=el('label',undefined,parent),i=el('input',undefined,l);i.type='checkbox';l.append(doc.createTextNode(' '+label));return i;}
+ function button(label,parent,action){const b=el('button',label,parent);b.type='button';b.className='primary block';b.addEventListener('click',()=>void run(action));return b;}
+ let notice;
+ async function run(action){
+  if(busy)return;busy=true;
+  const controls=[...container.querySelectorAll('button,input,select')].map(n=>[n,n.disabled]);controls.forEach(([n])=>n.disabled=true);
+  try{await action();}catch{if(notice?.isConnected)notice.textContent='The request was not confirmed. Check your details or refresh progress. Do not upload documents in the chat.';}
+  finally{busy=false;controls.forEach(([n,disabled])=>{if(n.isConnected)n.disabled=disabled;});}
+ }
+ async function refresh(){draft=checkedDraft(await api.status());review=checkedReview(await api.reviewStatus());render();}
+ function render(){
+  container.replaceChildren();notice=el('p','');notice.setAttribute('role','status');
+  el('h3','Private business verification');
+  el('p','Your documents are for independent Teyza verification only. They are not public business photos. Nothing in this private stage approves a business or activates membership.');
+  if(['pending_review','evidence_accepted','rejected','context_changed'].includes(review.state)){
+   onStage(7);el('p',({pending_review:'Awaiting independent Admin evidence review.',evidence_accepted:'Evidence review accepted. Business registration and membership are not yet complete.',rejected:'Evidence review was rejected. Contact Teyza support.',context_changed:'Your verification context changed. Contact Teyza support before continuing.'})[review.state]);
+   button('Refresh review status',container,refresh);
+  }else{
+   onStage(draft.assets.length===3?5:4);
+   if(review.state==='needs_correction')el('p','Admin requested a correction. '+(typeof review.reason==='string'?review.reason:'Review your details.'));
+   el('h4','Photographs and verification documents');
+   for(const slot of slots){
+    const card=el('section',undefined);
+    el('h4',({selfie:'Owner selfie',frontage:'Business premises photograph',legal:draft.legalType==='company'?'Company registration document':'Identity document or passport'})[slot],card);
+    const saved=draft.assets.find(a=>a.slot===slot);el('p',saved?'Private image saved.':'Image required.',card);
+    let choice;
+    if(slot==='legal'&&draft.legalType==='individual'){
+     const l=el('label','Document type ',card);choice=el('select',undefined,l);
+     for(const [v,label] of [['id','Identity document'],['passport','Passport']]){const o=el('option',label,choice);o.value=v;}
+     if(saved)choice.value=saved.kind;
+    }
+    const file=el('input',undefined,card);file.type='file';file.accept='image/jpeg,image/png';
+    if(slot==='selfie')file.setAttribute('capture','user');if(slot==='frontage')file.setAttribute('capture','environment');
+    const consent=check('I agree to private storage and independent review of this image.',card);
+    button(saved?'Replace private image':'Upload private image',card,async()=>{
+     if(!consent.checked||!file.files?.[0]){notice.textContent='Choose an image and confirm consent.';return;}
+     const kind=slot==='selfie'?'selfie':slot==='frontage'?'shop_front':choice?.value||'company_registration';
+     draft=checkedDraft(await api.upload(file.files[0],slot,kind,true));file.value='';render();
+    });
+   }
+   if(draft.assets.length===3){
+    el('h3','Confirm business location');
+    if(draft.location)el('p','Location and '+(draft.location.kind==='existing'?'claim':'new listing request')+' saved for review.');
+    el('p','Province: '+draft.province+'. Use your current location only when you are at the business premises.');
+    const field=(label,max)=>{const l=el('label',label),n=el('input',undefined,l);n.type='text';n.maxLength=max;return n;};
+    const address=field('Street address',240),area=field('Area / township',100),city=field('City / town',100);
+    const onsite=check('I am at these business premises.',container),publication=check('I agree that this business location may be published after final approval.',container);
+    const results=el('section');
+    button('Use my location and find businesses',container,async()=>{
+     if(!onsite.checked||!publication.checked||!address.value.trim()||!area.value.trim()||!city.value.trim()||!geolocation){notice.textContent='Enter the business address and confirm location consent.';return;}
+     const pos=await new Promise((resolve,reject)=>geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,maximumAge:0,timeout:20000}));
+     const found=checkedSearch(await api.search({latitude:pos.coords.latitude,longitude:pos.coords.longitude,accuracyM:pos.coords.accuracy,capturedAt:Math.round(pos.timestamp),address:address.value.trim(),area:area.value.trim(),city:city.value.trim(),onSiteDeclared:true,locationPublicationConsent:true}));
+     results.replaceChildren();el('h4',found.candidates.length?'Is this your business?':'No matching business found nearby',results);
+     const authority=check('I am authorized to represent this business.',results);
+     function claim(kind,id){return async()=>{if(!authority.checked){notice.textContent='Confirm authority to represent the business.';return;}draft=checkedDraft(await api.saveClaim(found.searchId,kind,id,true));render();};}
+     for(const row of found.candidates){
+      const card=el('article',undefined,results);el('h4',row.name,card);el('p',[row.address,row.distanceM+' m away'].filter(Boolean).join(' · '),card);
+      button('Claim my business',card,claim('existing',row.placeId));
+     }
+     button('My business is not listed',results,claim('new',null));
+    });
+    if(draft.location){const confirm=check('I confirm the evidence is genuine and the business information is correct.',container);
+     button('Submit for private evidence review',container,async()=>{if(!confirm.checked){notice.textContent='Confirm your declaration.';return;}review=checkedReview(await api.submit());render();});}
+   }
+  }
+  const withdraw=check('I understand withdrawal removes this private pilot evidence and cancels its review.',container);
+  button('Withdraw private verification',container,async()=>{if(!withdraw.checked){notice.textContent='Confirm withdrawal.';return;}await api.withdraw();container.replaceChildren();el('p','Private verification withdrawal recorded. No business was approved.');});
+ }
+ render();
+}

@@ -117,6 +117,8 @@ jobs:
           python3 -m py_compile services/teyza-vps-registration/real-registration-vps-preflight.py services/teyza-vps-registration/real-evidence-worker.py
           node --check services/teyza-vps-registration/real-evidence-worker-client.cjs
           node --test services/teyza-vps-registration/real-evidence-gateway.test.cjs
+          node --test web/app-first/public/js/registration-real-evidence.test.mjs
+          python3 -m py_compile services/teyza-vps-registration/install-real-evidence-worker.py
       - name: Verify synthetic-only isolated evidence gateway
         run: node --test services/teyza-vps-registration/synthetic-evidence-pilot-gateway.test.cjs
       - name: Verify synthetic evidence and location browser contract
