@@ -1,5 +1,5 @@
 // Candidate addition to the existing full-Admin Business Verification view.
-let completionSeq=0;
+var completionSeq=0;
 function resetCompletionPilot(){++completionSeq;$('completion-pilot').hidden=true;$('completion-pilot-items').replaceChildren();}
 async function loadCompletionPilot(){
  if(!isVerificationAdmin()||$('business-verification').hidden)return;

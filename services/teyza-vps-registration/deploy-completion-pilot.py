@@ -167,6 +167,13 @@ def deploy(src,folder,mods,apply):
     stage='stop synthetic service and timer';installed=False;changed=False;admin_changed=False;stopped=False
     try:
         stopped=True;d.run(['systemctl','stop',TIMER]);d.run(['systemctl','stop',ES])
+        # Wait for any in-flight old cleanup unit before replacing its file.
+        # Do not interrupt a PostgreSQL cleanup transaction or start a second.
+        for _ in range(20):
+            state=d.run(['systemctl','show','teyza-evidence-pilot-cleanup.service','-p','ActiveState','--value'])
+            if state in ('inactive','failed'):break
+            time.sleep(1)
+        else:raise RuntimeError('Previous synthetic cleanup still running')
         for path,data in originals.items():need(path.read_bytes()==data,'Source changed during preflight: '+path.name)
         need(all(not path.exists() and not path.is_symlink() for path in new),'New file appeared during preflight')
         stage='add synthetic completion schema'
