@@ -1,19 +1,22 @@
 const prefix='/api/registration/v1/identity-pilot';
 const validKey=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
 export function createPilotApi({fetchImpl=globalThis.fetch,session,clock=Date.now}={}){
- let key=null,expiresAt=0;
+ let key=null,expiresAt=0,diagnostic='PILOT-NOT-UNLOCKED';
  function clear(){key=null;expiresAt=0;}
  async function unlock(value){
   clear();
+  diagnostic='PILOT-KEY-FORMAT';
   if(!validKey(value))return false;
   try{
    const r=await fetchImpl(prefix+'/readiness',{method:'GET',redirect:'error',cache:'no-store',credentials:'omit',headers:{'X-Teyza-Pilot-Key':value}});
-   if(!r.ok)return false;
-   const x=await r.json();
+   if(!r.ok){diagnostic='PILOT-HTTP-'+(Number.isInteger(r.status)?r.status:'UNKNOWN');return false;}
+   diagnostic='PILOT-INVALID-RESPONSE';
+   let x;try{x=await r.json();}catch{return false;}
    if(x?.schema!==1||x.enabled!==true||x.mode!=='identity_only'||x.publicRegistrationEnabled!==false||
-      !Number.isSafeInteger(x.expiresAt)||x.expiresAt<=clock())return false;
-   key=value;expiresAt=x.expiresAt;return true;
-  }catch{return false;}
+      !Number.isSafeInteger(x.expiresAt))return false;
+   if(x.expiresAt<=clock()){diagnostic='PILOT-CLIENT-CLOCK';return false;}
+   key=value;expiresAt=x.expiresAt;diagnostic='PILOT-OK';return true;
+  }catch{diagnostic='PILOT-NETWORK';return false;}
  }
  async function intake(intent){
   if(!key||clock()>=expiresAt||!['new_business','existing_business','unsure'].includes(intent))throw Error('Pilot access expired or invalid. Unlock the pilot again.');
@@ -30,5 +33,5 @@ export function createPilotApi({fetchImpl=globalThis.fetch,session,clock=Date.no
    throw Error('The review status could not be confirmed.');
   return x;
  }
- return {unlock,intake,clear};
+ return {unlock,intake,clear,diagnostic:()=>diagnostic};
 }

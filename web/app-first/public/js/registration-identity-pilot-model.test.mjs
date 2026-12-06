@@ -27,3 +27,15 @@ test('only intention is transmitted, never identity assertions; session changes 
  await assert.rejects(()=>api.intake('new_business'));assert.equal(calls.length,2);
  api.clear();await assert.rejects(()=>api.intake('new_business'));
 });
+
+test('safe pilot readiness diagnostic separates HTTP, network, response and clock failures',async()=>{
+ let result={ok:false,status:404};
+ const api=createPilotApi({clock:()=>1000,fetchImpl:async()=>{if(result instanceof Error)throw result;return result;}});
+ assert.equal(await api.unlock('not a code'),false);assert.equal(api.diagnostic(),'PILOT-KEY-FORMAT');
+ assert.equal(await api.unlock(key),false);assert.equal(api.diagnostic(),'PILOT-HTTP-404');
+ result={ok:false,status:429};assert.equal(await api.unlock(key),false);assert.equal(api.diagnostic(),'PILOT-HTTP-429');
+ result=new Error('private diagnostic detail');assert.equal(await api.unlock(key),false);assert.equal(api.diagnostic(),'PILOT-NETWORK');
+ result=response({...valid,expiresAt:999});assert.equal(await api.unlock(key),false);assert.equal(api.diagnostic(),'PILOT-CLIENT-CLOCK');
+ result=response({schema:2});assert.equal(await api.unlock(key),false);assert.equal(api.diagnostic(),'PILOT-INVALID-RESPONSE');
+ result=response(valid);assert.equal(await api.unlock(key),true);assert.equal(api.diagnostic(),'PILOT-OK');
+});

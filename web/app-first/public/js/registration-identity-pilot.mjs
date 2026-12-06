@@ -1,4 +1,4 @@
-import {createPilotApi} from './registration-identity-pilot-model.mjs';
+import {createPilotApi} from './registration-identity-pilot-model.mjs?v=2';
 const el=id=>document.getElementById(id);
 const gate=el('pilot-gate'),signin=el('pilot-signin'),intent=el('pilot-intent'),exit=el('pilot-exit'),notice=el('pilot-notice');
 let firebase=null,busy=false;
@@ -14,7 +14,20 @@ async function run(action){
 }
 gate.addEventListener('submit',e=>{e.preventDefault();void run(async()=>{
  const value=el('pilot-key').value.trim();el('pilot-key').value='';
- if(!await api.unlock(value)){message('The pilot code is invalid, expired or the service is unavailable.',true);return;}
+ if(!await api.unlock(value)){
+  const code=api.diagnostic();
+  const explanations={
+   'PILOT-KEY-FORMAT':'Enter the complete 64-character private invitation.',
+   'PILOT-HTTP-404':'The server rejected the invitation or it expired.',
+   'PILOT-HTTP-429':'Too many attempts. Try again in one minute.',
+   'PILOT-HTTP-403':'The website rejected the request.',
+   'PILOT-HTTP-503':'The VPS pilot service is unavailable.',
+   'PILOT-CLIENT-CLOCK':'The invitation expiry does not match this device clock. Check Windows date and time.',
+   'PILOT-INVALID-RESPONSE':'The website returned an unexpected readiness response.',
+   'PILOT-NETWORK':'The browser could not reach the secure readiness endpoint.'
+  };
+  message((explanations[code]||'Pilot readiness could not be verified.')+' Reference: '+code,true);return;
+ }
  // Do not import Firebase or collect identity until the invitation is accepted.
  firebase=await import('./registration-pilot-firebase.mjs');await firebase.ready;
  await firebase.signOut(firebase.auth);
