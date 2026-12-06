@@ -132,6 +132,30 @@ void main() {
     session.dispose();
   });
 
+  testWidgets('Location label fits at enlarged text scale without shifting the map dot', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(MaterialApp(home: MediaQuery(
+      data: const MediaQueryData(textScaler: TextScaler.linear(1.4)),
+      child: Scaffold(body: TeyzaNearbyMarketplace(origin: center,
+        locationLabel: 'Durban', originIsGps: true,
+        requestSpacing: Duration.zero, onChooseLocation: noop,
+        loadDirectory: (_, __, ___) async => <OnlineShop>[],
+        compose: (_) => [])),
+    )));
+    await tester.pumpAndSettle();
+    final marker = find.byKey(const ValueKey('nearby-origin-marker'));
+    expect(marker, findsOneWidget);
+    expect(find.descendant(of: marker, matching: find.text('You')), findsOneWidget);
+    final dot = find.descendant(of: marker, matching: find.byIcon(Icons.my_location));
+    expect(tester.getCenter(dot), tester.getCenter(marker));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   test('Radius is coordinate based, sorted, deduplicated and category filtered', () {
     final near = entry('near', center.latitude + .004);
     final middle = entry('middle', center.latitude + .025, category: 'beauty');
@@ -291,8 +315,11 @@ void main() {
     await tester.tap(add);
     await tester.pumpAndSettle();
     expect(find.text('Add more (1)'), findsOneWidget);
-    expect(find.text('1 item · R18.00'), findsOneWidget);
     final basket = find.byKey(const ValueKey('nearby-view-basket'));
+    expect(find.descendant(of: basket, matching: find.text('1 item · R18.00')), findsOneWidget);
+    expect(find.byKey(const ValueKey('floating-cart')), findsNothing);
+    // The item remains visible and usable; the cart is a reserved footer.
+    expect(tester.getBottomLeft(add).dy, lessThanOrEqualTo(tester.getTopLeft(basket).dy));
     await tester.ensureVisible(basket);
     await tester.tap(basket);
     await tester.pumpAndSettle();

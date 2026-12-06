@@ -403,14 +403,21 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
           radius: _radius * 1000.0, useRadiusInMeter: true,
           color: const Color(0x26008063), borderColor: const Color(0xAA008063), borderStrokeWidth: 2)]),
         if (widget.locationConfirmed) MarkerLayer(markers: [Marker(point: widget.origin,
-          width: 72, height: 52, child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Icon(Icons.my_location, color: Color(0xFF2868CC), size: 24),
-            Material(color: Colors.white, borderRadius: BorderRadius.circular(8),
-              child: Padding(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                child: Text(widget.originIsGps ? 'You' : 'Your area',
-                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800,
-                    color: Color(0xFF164C93))))),
-          ]))]),
+          width: 104, height: 88, child: Stack(
+            key: const ValueKey('nearby-origin-marker'),
+            alignment: Alignment.center, children: [
+              // Keep the dot at the geographic coordinate, with a separate
+              // constrained label below it rather than an overflowing Column.
+              const Icon(Icons.my_location, color: Color(0xFF2868CC), size: 24),
+              Positioned(left: 4, right: 4, top: 59, bottom: 0,
+                child: Center(child: FittedBox(fit: BoxFit.scaleDown,
+                  child: Material(color: Colors.white, borderRadius: BorderRadius.circular(8),
+                    child: Padding(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      child: Text(widget.originIsGps ? 'You' : 'Your area',
+                        maxLines: 1, style: const TextStyle(fontSize: 11,
+                          fontWeight: FontWeight.w800, color: Color(0xFF164C93))))))),
+              ),
+            ]))]),
         MarkerLayer(markers: [
           for (final item in items.where((b) => b.id != _selected)) _marker(item, false),
           for (final item in items.where((b) => b.id == _selected)) _marker(item, true),

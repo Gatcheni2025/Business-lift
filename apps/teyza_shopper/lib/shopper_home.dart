@@ -466,6 +466,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
       widget.shopperProfileStore ?? ShopperDeliveryProfileStore();
   int _deliveryProfileRequest = 0;
   bool _deliverySheetOpen = false;
+  bool _nearbyOfferOpen = false;
   String? deliveryProfileWarning;
   String locationName = 'Choose your area';
   String? locationWarning;
@@ -3038,11 +3039,11 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                                                       : homePage())
                                         ]),
           bottomNavigationBar: selected != null || directorySelected != null
-              ? count > 0
+              ? count > 0 && !_nearbyOfferOpen
                   ? SafeArea(top: false, child: floatingCart())
                   : null
               : Column(mainAxisSize: MainAxisSize.min, children: [
-                  if (count > 0 && tab != 2) floatingCart(),
+                  if (count > 0 && tab != 2 && !_nearbyOfferOpen) floatingCart(),
                   premiumNavigation(),
                 ]),
         ));
@@ -4119,8 +4120,10 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
     required String name, required String description, required String group,
     required String? merchantId, required LatLng point, required String address,
   }) async {
-    if (!mounted) return;
-    await showNearbyOffers(context, name, () async {
+    if (!mounted || _nearbyOfferOpen) return;
+    setState(() => _nearbyOfferOpen = true);
+    try {
+      await showNearbyOffers(context, name, () async {
       await Future<void>.delayed(Duration.zero);
       if (mounted && merchantId != null) await load(silent: true);
       if (!mounted) throw StateError('Business preview closed.');
@@ -4247,7 +4250,10 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
           ? count.toString() + (count == 1 ? ' item · ' : ' items · ') + rand(total)
           : '0 items',
         basket: canOrder ? openBasket : null);
-    });
+      });
+    } finally {
+      if (mounted) setState(() => _nearbyOfferOpen = false);
+    }
   }
 
   List<NearbyMapBusiness> _composeNearbyMapBusinesses(List<OnlineShop> places) {
