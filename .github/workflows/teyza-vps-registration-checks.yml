@@ -84,6 +84,20 @@ jobs:
             web/app-first/public/js/registration-identity-pilot-model.mjs \
             web/app-first/public/js/registration-pilot-firebase.mjs
           python3 services/teyza-vps-registration/deploy-twilio-pilot.py "$bundle" --expected-sha256 "$(sha256sum "$bundle" | cut -d ' ' -f 1)" --check-bundle
+      - name: Validate acknowledgement repair archive
+        run: |
+          python3 -m py_compile services/teyza-vps-registration/deploy-twilio-ack-recovery.py
+          bundle="$RUNNER_TEMP/teyza-twilio-ack.zip"
+          git archive --format=zip --output="$bundle" HEAD \
+            services/teyza-vps-registration/deploy-twilio-ack-recovery.py \
+            services/teyza-vps-registration/deploy-twilio-pilot.py \
+            services/teyza-vps-registration/fix-pilot-csp.py \
+            services/teyza-vps-registration/twilio-phone-service.cjs \
+            services/teyza-vps-registration/identity-pilot-gateway.cjs \
+            web/app-first/public/js/registration-identity-pilot-model.mjs \
+            web/app-first/public/js/registration-identity-pilot.mjs \
+            web/app-first/public/business-registration-pilot.html
+          python3 services/teyza-vps-registration/deploy-twilio-ack-recovery.py "$bundle" --expected-sha256 "$(sha256sum "$bundle" | cut -d ' ' -f 1)" --check-bundle
       - name: Verify exact private website pilot archive
         run: |
           python3 -m py_compile services/teyza-vps-registration/deploy-identity-pilot.py
