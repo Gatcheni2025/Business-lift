@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en-ZA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
+<title>Teyza | Private business registration pilot</title><link rel="stylesheet" href="/business-registration-pilot.css"></head>
+<body><header class="top"><a class="brand" href="/" aria-label="Teyza home">teyza<span>.</span></a><span>BUSINESS ACCOUNT CENTRE</span><a class="quiet" href="/business-register.html">Registration information</a></header>
+<main class="layout"><aside class="rail"><p class="eyebrow">GROW WITH TEYZA</p><h1>Put your business<br>on the map.</h1><p class="intro">Discover a better way to connect local businesses with nearby customers.</p>
+<div class="offer"><span>BUSINESS LISTING</span><strong>R99<small> / month</small></strong><p>Eligible listing vouchers provide R1,188 of listing credit for 12 months. No payment is collected in this pilot.</p></div>
+<div class="rail-steps"><h2>Registration journey</h2><ol><li aria-current="step">Secure sign-in — pilot</li><li>Mobile and WhatsApp verification</li><li>Business details and evidence</li><li>Location and business claim</li><li>Membership and Admin approval</li></ol></div><p class="fine">Private pilot only. The remaining registration steps are not yet open.</p></aside>
+<section class="panel" aria-labelledby="page-title"><div class="panel-head"><p class="eyebrow">STEP 1 · PRIVATE PILOT</p><span class="security">Invitation required</span></div><h2 id="page-title">Create your business account</h2>
+<div class="notice" id="pilot-notice" role="status" aria-live="polite">Enter the private pilot code issued by your Teyza administrator.</div>
+<form id="pilot-gate"><label class="field">Private pilot code<input id="pilot-key" type="password" autocomplete="off" spellcheck="false" required maxlength="64" pattern="[a-f0-9]{64}"></label><button class="primary block" type="submit">Unlock sign-in test</button></form>
+<section id="pilot-signin" hidden><p class="help">Use only an authorised test account. Social sign-in uses the existing authentication provider. No business registration or payment is created at this step.</p>
+<button type="button" class="secondary block provider" data-provider="google">Continue with Google</button><button type="button" class="secondary block provider" data-provider="apple">Continue with Apple</button><button type="button" class="secondary block provider" data-provider="facebook">Continue with Facebook</button></section>
+<form id="pilot-intent" hidden><label class="field">How would you like to continue?<select id="pilot-intent-choice" required><option value="">Select an option</option><option value="new_business">I am registering a new business</option><option value="existing_business">I already have a Teyza business</option><option value="unsure">I am not sure</option></select></label>
+<label class="check"><input id="pilot-consent" type="checkbox" required><span>I agree that Teyza may store my verified social identity and selected registration intention on its VPS for this private account-reconciliation test.</span></label><button type="submit" class="primary block">Send identity for review</button></form>
+<button id="pilot-exit" type="button" class="text-button block" hidden>Sign out and close pilot</button>
+<noscript><p>JavaScript is required. No registration information has been collected.</p></noscript>
+<div class="footer-note"><a href="/privacy.html">Privacy policy</a><a href="/terms.html">Terms of service</a><span>Private sign-in test</span></div></section></main><footer>Teyza SA (Pty) Ltd · Discover. Shop. Support local.</footer>
+<script type="module" src="/js/registration-identity-pilot.mjs"></script></body></html>
