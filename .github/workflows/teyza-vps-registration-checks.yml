@@ -67,6 +67,8 @@ jobs:
           python3 services/teyza-vps-registration/deploy-phone-pilot.py "$bundle" --expected-sha256 "$(sha256sum "$bundle" | cut -d ' ' -f 1)" --check-bundle
       - name: Verify Twilio server-only OTP and original owner binding
         run: node --test services/teyza-vps-registration/twilio-phone-service.test.cjs services/teyza-vps-registration/pilot-whatsapp-service.test.cjs web/app-first/public/js/registration-whatsapp-pilot.test.mjs
+      - name: Verify private business details service and browser transport
+        run: node --test services/teyza-vps-registration/pilot-business-service.test.cjs web/app-first/public/js/registration-business-pilot.test.mjs
       - name: Verify Twilio credential retries and secret redaction
         run: python3 services/teyza-vps-registration/test-twilio-credential-prompts.py
       - name: Verify private Twilio pilot deployment archive
@@ -113,7 +115,8 @@ jobs:
           python3 -m py_compile services/teyza-vps-registration/deploy-whatsapp-pilot.py
           bundle="$RUNNER_TEMP/teyza-whatsapp.zip"
           previous="$RUNNER_TEMP/teyza-whatsapp-previous.zip"
-          git archive --format=zip --output="$bundle" HEAD \
+          git fetch --no-tags --depth=1 origin 346bad4be489436c5b59cb9fee0ca8c2d1af28cb
+          git archive --format=zip --output="$bundle" 346bad4be489436c5b59cb9fee0ca8c2d1af28cb \
             services/teyza-vps-registration/deploy-whatsapp-pilot.py \
             services/teyza-vps-registration/009_pilot_whatsapp_preferences.sql \
             services/teyza-vps-registration/deploy-twilio-ack-recovery.py \
@@ -249,6 +252,8 @@ jobs:
           node --test twilio-phone-role.postgres.test.cjs
           psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 009_pilot_whatsapp_preferences.sql
           node --test pilot-whatsapp-role.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 010_pilot_business_details.sql
+          node --test pilot-business-details.postgres.test.cjs
 
   flutter_handoff:
     runs-on: ubuntu-latest

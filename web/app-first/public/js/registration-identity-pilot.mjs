@@ -1,14 +1,17 @@
-import {createPilotApi} from './registration-identity-pilot-model.mjs?v=6';
+import {createPilotApi} from './registration-identity-pilot-model.mjs?v=7';
 const el=id=>document.getElementById(id);
 const gate=el('pilot-gate'),signin=el('pilot-signin'),intent=el('pilot-intent'),exit=el('pilot-exit'),notice=el('pilot-notice');
 const phonePanel=el('pilot-phone'),sendForm=el('pilot-phone-send'),confirmForm=el('pilot-phone-confirm');
 const whatsappForm=el('pilot-whatsapp'),choice=el('pilot-whatsapp-choice'),contactConsent=el('pilot-whatsapp-contact');
+const businessForm=el('pilot-business'),category=el('pilot-business-category'),businessType=el('pilot-business-type'),legal=el('pilot-business-legal');
+const businessTypes={"spaza":["spaza_shop","tuck_shop","mini_market","general_dealer","small_grocery","fruit_vegetables","butchery","bakery","takeaway","restaurant","cafe","clothing_shop","hardware_store","cellphone_shop","furniture_store","electronics_shop","beauty_products_shop","household_goods_shop","sporting_goods_shop","stationery_shop","agricultural_products_shop","automotive_parts_shop","building_supplies_shop","food_products_shop","other_product_seller"],"retail":["manufacturing_food","manufacturing_clothing","manufacturing_furniture","manufacturing_building_materials","manufacturing_metal","manufacturing_packaging","manufacturing_household","manufacturing_other","salon","barber","beauty_nails","tailoring","laundry","upholstery","car_wash","mechanic","tyre_repair","phone_repair","printing","cleaning","plumber","electrician","building","photography","catering","professional_services","financial_services","tech_services","logistics","education_training","health_wellness","agriculture","events","accommodation","other_services"],"wholesale":["wholesale_supplier"]};
 let firebase=null,busy=false,challenge=null,phonePurpose='primary',whatsappProof=null;
-function progress(step){const items=[...document.querySelectorAll('.rail-steps li')];items.forEach((x,i)=>{if(i===Math.min(step,1))x.setAttribute('aria-current','step');else x.removeAttribute('aria-current');});el('pilot-step').textContent=step===0?'STEP 1 · PRIVATE PILOT':step===1?'STEP 2 · MOBILE VERIFICATION':'STEP 3 · WHATSAPP PREFERENCE';}
+function progress(step){const items=[...document.querySelectorAll('.rail-steps li')];items.forEach((x,i)=>{if(i===(step===3?2:Math.min(step,1)))x.setAttribute('aria-current','step');else x.removeAttribute('aria-current');});el('pilot-step').textContent=step===0?'STEP 1 · PRIVATE PILOT':step===1?'STEP 2 · MOBILE VERIFICATION':step===2?'STEP 3 · WHATSAPP PREFERENCE':'STEP 4 · BUSINESS DETAILS';}
 function updateChoice(){contactConsent.disabled=choice.value==='none';if(contactConsent.disabled)contactConsent.checked=false;}
 function resetWhatsapp(){whatsappForm.hidden=true;choice.value='';contactConsent.checked=false;whatsappProof=null;phonePurpose='primary';progress(0);}
-async function showWhatsapp(){
- whatsappProof=await api.whatsappStatus();resetPhone();whatsappForm.hidden=false;progress(2);
+async function showWhatsapp(resume=false){
+ whatsappProof=await api.whatsappStatus();resetPhone();
+ if(resume&&whatsappProof.choice&&api.businessEnabled()){await showBusiness();return;}whatsappForm.hidden=false;progress(2);
  el('pilot-whatsapp-primary').textContent=whatsappProof.primaryPhone;
  el('pilot-whatsapp-secondary').textContent=whatsappProof.secondaryPhone?'Different number already verified: '+whatsappProof.secondaryPhone:'';
  choice.value=whatsappProof.choice||'';contactConsent.checked=whatsappProof.serviceContactConsent;updateChoice();
@@ -16,7 +19,7 @@ async function showWhatsapp(){
 }
 function normalizePhone(value){const compact=value.trim().replace(/[\s()-]/g,'');const normalized=/^0[1-9]\d{8}$/.test(compact)?'+27'+compact.slice(1):compact;return /^\+27[1-9]\d{8}$/.test(normalized)?normalized:null;}
 function resetPhone(){challenge=null;el('pilot-phone-back').hidden=true;phonePanel.hidden=true;sendForm.hidden=false;confirmForm.hidden=true;el('pilot-otp').value='';el('pilot-phone-number').value='';el('pilot-phone-consent').checked=false;}
-async function finishPhone(result){const secondary=phonePurpose==='whatsapp';resetPhone();if(api.whatsappEnabled()){try{await showWhatsapp();if(secondary){choice.value='different';updateChoice();message('Different number verified. Review your WhatsApp preference and continue.');}return;}catch{api.clear();message('Number verified and recorded. Sign out, then reopen the pilot to resume your saved proof. Do not request another SMS.',true);try{await firebase.signOut(firebase.auth);}catch{}return;}}api.clear();message('Mobile number '+result.phone+' verified and recorded on the VPS. Business registration is not yet complete.');try{await firebase.signOut(firebase.auth);}catch{}}
+async function finishPhone(result){const secondary=phonePurpose==='whatsapp';resetPhone();if(api.whatsappEnabled()){try{await showWhatsapp(!secondary);if(secondary){choice.value='different';updateChoice();message('Different number verified. Review your WhatsApp preference and continue.');}return;}catch{api.clear();message('Number verified and recorded. Sign out, then reopen the pilot to resume your saved proof. Do not request another SMS.',true);try{await firebase.signOut(firebase.auth);}catch{}return;}}api.clear();message('Mobile number '+result.phone+' verified and recorded on the VPS. Business registration is not yet complete.');try{await firebase.signOut(firebase.auth);}catch{}}
 const api=createPilotApi({session:()=>firebase?.auth.currentUser});
 function message(text,error=false){notice.textContent=text;notice.dataset.error=String(error);}
 async function run(action){
@@ -25,7 +28,7 @@ async function run(action){
  controls.forEach(x=>x.disabled=true);
  try{await action();}
  catch(e){message('The private sign-in or submission could not be completed. Please try again or contact your Teyza administrator.',true);}
- finally{busy=false;controls.forEach(x=>x.disabled=false);if(!whatsappForm.hidden)updateChoice();}
+ finally{busy=false;controls.forEach(x=>x.disabled=false);if(!whatsappForm.hidden)updateChoice();if(!businessForm.hidden)updateLegal();}
 }
 gate.addEventListener('submit',e=>{e.preventDefault();void run(async()=>{
  const value=el('pilot-key').value.trim();el('pilot-key').value='';
@@ -70,7 +73,7 @@ intent.addEventListener('submit',e=>{e.preventDefault();void run(async()=>{
 });});
 exit.addEventListener('click',()=>void run(async()=>{
  api.clear();if(firebase)await firebase.signOut(firebase.auth);
- resetPhone();resetWhatsapp();signin.hidden=true;intent.hidden=true;exit.hidden=true;gate.hidden=false;el('phone-title').textContent='Verify your mobile number';el('pilot-phone-help').textContent='Use your own South African mobile number. Verification is part of the private registration test, not a business approval.';
+ resetPhone();resetWhatsapp();businessForm.hidden=true;businessForm.reset();populateTypes();updateLegal();signin.hidden=true;intent.hidden=true;exit.hidden=true;gate.hidden=false;el('phone-title').textContent='Verify your mobile number';el('pilot-phone-help').textContent='Use your own South African mobile number. Verification is part of the private registration test, not a business approval.';
  el('pilot-consent').checked=false;el('pilot-intent-choice').value='';
  message('Signed out. The private pilot code is required again.');
 }));
@@ -114,8 +117,40 @@ whatsappForm.addEventListener('submit',e=>{e.preventDefault();void run(async()=>
  }
  const result=await api.saveWhatsapp(selected,selected!=='none'&&contactConsent.checked);
  if(result.choice!==selected)throw Error('Preference not saved');
+ if(api.businessEnabled()){await showBusiness();return;}
  whatsappForm.hidden=true;api.clear();message('WhatsApp preference saved on the VPS. '+(selected==='none'?'You can continue without WhatsApp.':'Your contact preference has been recorded.')+' Business registration is not yet complete.');
  try{await firebase.signOut(firebase.auth);}catch{}
 });});
 
 el('pilot-phone-back').addEventListener('click',()=>void run(async()=>{if(phonePurpose==='whatsapp'&&!challenge)await showWhatsapp();}));
+
+function populateTypes(selected=''){
+ businessType.replaceChildren(new Option('Select your business type',''));
+ for(const t of businessTypes[category.value]||[]){const label=t.replaceAll('_',' ').replace(/^./,s=>s.toUpperCase());businessType.add(new Option(label,t));}
+ businessType.value=selected;
+}
+function updateLegal(){
+ const company=legal.value==='company';
+ el('pilot-company-fields').hidden=!company;
+ for(const id of ['pilot-company-name','pilot-registration-number']){el(id).required=company;el(id).disabled=!company;}
+}
+async function showBusiness(){
+ const r=await api.businessStatus();
+ whatsappForm.hidden=true;businessForm.hidden=false;progress(3);
+ businessForm.reset();
+ if(r.details){const b=r.details;el('pilot-business-name').value=b.name;category.value=b.category;populateTypes(b.businessType);
+ el('pilot-business-province').value=b.province;legal.value=b.legalType;el('pilot-company-name').value=b.companyName;el('pilot-registration-number').value=b.registrationNumber;}
+ else populateTypes();
+ updateLegal();message(r.details?'Review your saved business details.':'Contact preference saved. Tell us about your business.');
+}
+category.addEventListener('change',()=>populateTypes());legal.addEventListener('change',updateLegal);
+el('pilot-business-back').addEventListener('click',()=>void run(async()=>{await showWhatsapp();businessForm.hidden=true;}));
+businessForm.addEventListener('submit',e=>{e.preventDefault();void run(async()=>{
+ if(!el('pilot-business-consent').checked)return;
+ const details={name:el('pilot-business-name').value.trim(),category:category.value,businessType:businessType.value,province:el('pilot-business-province').value,
+ legalType:legal.value,companyName:legal.value==='company'?el('pilot-company-name').value.trim():'',registrationNumber:legal.value==='company'?el('pilot-registration-number').value.trim():''};
+ if(!(businessTypes[details.category]||[]).includes(details.businessType)||details.name.length<2){message('Enter a valid business name and type.',true);return;}
+ try{await api.saveBusiness(details);}catch{message('Business details could not be saved. Check the fields and your pilot session.',true);return;}
+ businessForm.hidden=true;businessForm.reset();api.clear();message('Business details saved privately on the VPS. Photographs, documents, location and final approval are not yet enabled.');
+ try{await firebase.signOut(firebase.auth);}catch{}
+});});

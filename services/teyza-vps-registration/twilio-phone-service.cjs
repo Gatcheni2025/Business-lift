@@ -87,7 +87,7 @@ function createTwilioVerify({accountSid,serviceSid,apiKey,apiSecret,fetchImpl=gl
   }
  };
 }
-function createTwilioPhone({db,verify,twilio,allowedUidHash,clock=Date.now,whatsappReady=false}={}){
+function createTwilioPhone({db,verify,twilio,allowedUidHash,clock=Date.now,whatsappReady=false,businessReady=false}={}){
  if(!db||typeof verify!=='function'||!twilio||typeof twilio.start!=='function'||typeof twilio.check!=='function'||
     !/^[a-f0-9]{64}$/.test(allowedUidHash||''))throw Error('Private Twilio pilot dependencies required');
  const sessions=new Map();
@@ -187,7 +187,21 @@ function createTwilioPhone({db,verify,twilio,allowedUidHash,clock=Date.now,whats
   return {schema:1,status:'whatsapp_preference',primaryPhone:'••••'+x.primaryLast4,secondaryPhone:x.secondaryLast4===null?null:'••••'+x.secondaryLast4,
     choice:x.choice,serviceContactConsent:x.serviceContactConsent,registrationCreated:false,merchantAccess:false};
  }
- return {send,confirm,status,provider:'twilio',...(whatsappReady?{whatsappEnabled:true,
+ async function businessDetails({idToken,details,consent},save=false){
+  if(!whatsappReady||!businessReady)throw fail(404);
+  const v=await identity(idToken);
+  const keys=['name','category','businessType','province','legalType','companyName','registrationNumber'];
+  if(save&&(consent!==true||!details||typeof details!=='object'||Array.isArray(details)||
+    Object.keys(details).length!==7||!keys.every(k=>typeof details[k]==='string')))throw fail(400);
+  const params=[v.firebaseUid,v.providerId,v.providerSubject,v.email,...(save?[JSON.stringify(details),true]:[])];
+  const q=save?'SELECT teyza_registration.pilot_business_save($1,$2,$3,$4,$5::jsonb,$6) AS response':'SELECT teyza_registration.pilot_business_status($1,$2,$3,$4) AS response';
+  const x=(await db.query(q,params)).rows[0]?.response;
+  if(x?.status!==200)throw fail([400,403,409].includes(x?.status)?x.status:503);
+  if((x.details!==null&&(!x.details||Object.keys(x.details).length!==7||!keys.every(k=>typeof x.details[k]==='string')))||
+    (save&&(!x.details||!keys.every(k=>x.details[k]===details[k]))))throw fail(503);
+  return {schema:1,status:'business_details',details:x.details,registrationCreated:false,merchantAccess:false};
+ }
+ return {send,confirm,status,provider:'twilio',...(businessReady&&whatsappReady?{businessEnabled:true,businessStatus:x=>businessDetails(x),businessSave:x=>businessDetails(x,true)}:{}),...(whatsappReady?{whatsappEnabled:true,
  whatsappStatus:x=>whatsappPreference(x),whatsappSave:x=>whatsappPreference(x,true),
  whatsappSend:x=>send(x,'whatsapp'),whatsappConfirm:x=>confirm(x,'whatsapp')}:{})};
 }

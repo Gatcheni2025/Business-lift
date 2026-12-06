@@ -38,7 +38,18 @@
 <p class="help">Choosing a number is a declaration of WhatsApp availability. SMS only confirms control of a number. No WhatsApp message is sent in this pilot.</p>
 <button type="submit" class="primary block">Continue</button>
 </form>
+<form id="pilot-business" hidden>
+<h3>Tell us about your business</h3><p class="help">Private test details only. This step does not create a public listing or approve your business. Do not enter personal identity numbers or upload documents here.</p>
+<label class="field">Trading / business name<input id="pilot-business-name" maxlength="120" minlength="2" required></label>
+<label class="field">Business account type<select id="pilot-business-category" required><option value="">Select account type</option><option value="spaza">Shop / product seller</option><option value="retail">Other local business / service</option><option value="wholesale">Wholesaler / supplier</option></select></label>
+<label class="field">Business type<select id="pilot-business-type" required><option value="">Select your business type</option></select></label>
+<label class="field">Province<select id="pilot-business-province" required><option value="">Select province</option><option>Eastern Cape</option><option>Free State</option><option>Gauteng</option><option>KwaZulu-Natal</option><option>Limpopo</option><option>Mpumalanga</option><option>North West</option><option>Northern Cape</option><option>Western Cape</option></select></label>
+<label class="field">Legal status<select id="pilot-business-legal" required><option value="">Select legal status</option><option value="individual">Individual / unregistered business</option><option value="company">Registered company</option></select></label>
+<div id="pilot-company-fields" hidden><label class="field">Registered company name<input id="pilot-company-name" maxlength="160" minlength="2"></label><label class="field">Company registration number<input id="pilot-registration-number" maxlength="50" minlength="2"></label></div>
+<label class="check"><input id="pilot-business-consent" type="checkbox" required><span>I agree that Teyza may store these test business details privately on its VPS. Nothing will be published or charged.</span></label>
+<button type="submit" class="primary block">Save business details</button><button type="button" id="pilot-business-back" class="secondary block">Back to WhatsApp preference</button>
+</form>
 <button id="pilot-exit" type="button" class="text-button block" hidden>Sign out and close pilot</button>
 <noscript><p>JavaScript is required. No registration information has been collected.</p></noscript>
 <div class="footer-note"><a href="/privacy.html">Privacy policy</a><a href="/terms.html">Terms of service</a><span>Private sign-in test</span></div></section></main><footer>Teyza SA (Pty) Ltd · Discover. Shop. Support local.</footer>
-<script type="module" src="/js/registration-identity-pilot.mjs?v=6"></script></body></html>
+<script type="module" src="/js/registration-identity-pilot.mjs?v=7"></script></body></html>

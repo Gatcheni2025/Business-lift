@@ -22,6 +22,12 @@ function createPilot({db,verify,keyHash,expiresAt,clock=Date.now,maxPerMinute=30
    routes.set(PREFIX+'/whatsapp/'+name,[action,fields]);
   }
  }
+ if(phone?.businessEnabled===true&&phone.whatsappEnabled===true){
+  for(const [name,action,fields] of [['status','businessStatus',[]],['save','businessSave',['details','consent']]]){
+   if(typeof phone[action]!=='function')throw Error('Invalid business pilot dependencies');
+   routes.set(PREFIX+'/business/'+name,[action,fields]);
+  }
+ }
  const limits=new Map();
  function permit(key,max=maxPerMinute){
   const now=clock();
@@ -54,7 +60,7 @@ function createPilot({db,verify,keyHash,expiresAt,clock=Date.now,maxPerMinute=30
     if(req.method!=='GET')return fail(405);
     if(req.headers?.origin!==undefined&&req.headers.origin!==ORIGIN)return fail(403);
     if(req.headers?.['transfer-encoding']!==undefined||Number(req.headers?.['content-length']||0)!==0)return fail(400);
-    return ok({schema:1,enabled:true,mode:'identity_only',publicRegistrationEnabled:false,expiresAt,...(phone?{phonePilotEnabled:true,phoneProvider:'twilio',...(phone.whatsappEnabled===true?{whatsappPilotEnabled:true}:{})}:{})});
+    return ok({schema:1,enabled:true,mode:'identity_only',publicRegistrationEnabled:false,expiresAt,...(phone?{phonePilotEnabled:true,phoneProvider:'twilio',...(phone.whatsappEnabled===true?{whatsappPilotEnabled:true,...(phone.businessEnabled===true?{businessPilotEnabled:true}:{})}:{})}:{})});
    }
    if(req.method!=='POST')return fail(405);
    if(req.headers?.origin!==ORIGIN)return fail(403);
@@ -122,7 +128,7 @@ if(require.main===module){
   const {createTwilioVerify,createTwilioPhone}=require('./twilio-phone-service.cjs');
   const twilio=createTwilioVerify({accountSid:process.env.TEYZA_TWILIO_ACCOUNT_SID,serviceSid:process.env.TEYZA_TWILIO_VERIFY_SERVICE_SID,
    apiKey:process.env.TEYZA_TWILIO_API_KEY_SID,apiSecret:process.env.TEYZA_TWILIO_API_KEY_SECRET});
-  phone=createTwilioPhone({db,verify,twilio,allowedUidHash:process.env.TEYZA_IDENTITY_PILOT_SMS_UID_SHA256,whatsappReady:process.env.TEYZA_IDENTITY_PILOT_WHATSAPP_READY==='true'});
+  phone=createTwilioPhone({db,verify,twilio,allowedUidHash:process.env.TEYZA_IDENTITY_PILOT_SMS_UID_SHA256,whatsappReady:process.env.TEYZA_IDENTITY_PILOT_WHATSAPP_READY==='true',businessReady:process.env.TEYZA_IDENTITY_PILOT_BUSINESS_READY==='true'});
  }
  const server=createServer(createPilot({db,verify,keyHash:Buffer.from(hash,'hex'),expiresAt,phone}));
  server.listen(8790,'127.0.0.1',()=>process.stdout.write('Teyza identity-only pilot: loopback, invitation required.\n'));
