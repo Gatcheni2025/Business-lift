@@ -72,7 +72,15 @@ function createGateway({verify,allowedUidHash,invitation,service,fixtures,clock=
     return ok({schema:1,syntheticOnly:true,slot:body.slot,mime:'image/png',base64:fixtures[body.slot].raw.toString('base64')});
    }
    if(action==='status')return ok(await service.status({idToken}));
-   if(action==='search')return ok(await service.search({idToken,location:body.location}));
+   if(action==='search'){
+    if(!body.location||Object.keys(body.location).length!==1||body.location.testFixture!==true)return denied(400);
+    const draft=await service.status({idToken});
+    if(draft.province!=='KwaZulu-Natal')return denied(409);
+    // Never receive actual coordinates or addresses in the synthetic-only pilot.
+    const location={latitude:-29.8587,longitude:31.0218,accuracyM:20,capturedAt:clock(),
+     address:'Synthetic acceptance address',area:'Synthetic test area',city:'Durban',onSiteDeclared:true,locationPublicationConsent:true};
+    return ok(await service.search({idToken,location}));
+   }
    return ok(await service.saveClaim({idToken,...body}));
   }catch(e){return denied([400,401,403,404,409,429].includes(e?.status)?e.status:503);}
   finally{if(locked)busy=false;}

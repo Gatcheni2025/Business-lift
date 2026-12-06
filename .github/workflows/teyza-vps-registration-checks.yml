@@ -163,12 +163,44 @@ jobs:
             web/app-first/public/js/registration-identity-pilot.mjs \
             web/app-first/public/business-registration-pilot.html
           python3 services/teyza-vps-registration/deploy-whatsapp-pilot.py "$bundle" --expected-sha256 "$(sha256sum "$bundle" | cut -d ' ' -f 1)" --previous-bundle "$previous" --previous-sha256 "$(sha256sum "$previous" | cut -d ' ' -f 1)" --check-bundle
+      - name: Validate synthetic evidence website release and previous source
+        run: |
+          bundle="$RUNNER_TEMP/teyza-synthetic-evidence.zip"
+          previous="$RUNNER_TEMP/teyza-synthetic-evidence-previous.zip"
+          git fetch --no-tags --depth=1 origin 738f8372c10535ff2edf2f2eb4c478ef394335ff
+          git archive --format=zip --output="$bundle" HEAD \
+            services/teyza-vps-registration/deploy-synthetic-evidence-pilot.py \
+            services/teyza-vps-registration/011_pilot_evidence_location.sql \
+            services/teyza-vps-registration/012_synthetic_evidence_pilot_role.sql \
+            web/app-first/public/business-registration-pilot.html \
+            web/app-first/public/js/registration-identity-pilot.mjs \
+            web/app-first/public/js/registration-identity-pilot-model.mjs \
+            web/app-first/public/js/registration-evidence-location-pilot.mjs \
+            services/teyza-vps-registration/synthetic-evidence-pilot-gateway.cjs \
+            services/teyza-vps-registration/pilot-evidence-location.cjs \
+            services/teyza-vps-registration/pilot-evidence-crypto.cjs \
+            services/teyza-vps-registration/directory-claim.cjs \
+            services/teyza-vps-registration/registration-policy.cjs \
+            services/teyza-vps-registration/owner-auth-compat.cjs \
+            services/teyza-vps-registration/pilot-evidence-image.py \
+            services/teyza-mobile-v39/business-types.js \
+            services/teyza-vps-registration/deploy-twilio-pilot.py \
+            services/teyza-vps-registration/deploy-twilio-ack-recovery.py \
+            services/teyza-vps-registration/fix-pilot-csp.py \
+            services/teyza-vps-registration/deploy-business-pilot.py \
+            services/teyza-vps-registration/run-evidence-location-vps-acceptance.py
+          git archive --format=zip --output="$previous" 738f8372c10535ff2edf2f2eb4c478ef394335ff \
+            web/app-first/public/business-registration-pilot.html \
+            web/app-first/public/js/registration-identity-pilot.mjs \
+            web/app-first/public/js/registration-identity-pilot-model.mjs
+          python3 services/teyza-vps-registration/deploy-synthetic-evidence-pilot.py "$bundle" --expected-sha256 "$(sha256sum "$bundle" | cut -d ' ' -f 1)" --previous-bundle "$previous" --previous-sha256 "$(sha256sum "$previous" | cut -d ' ' -f 1)" --check-bundle
       - name: Validate business details release and pinned previous source
         run: |
           python3 -m py_compile services/teyza-vps-registration/deploy-business-pilot.py
           bundle="$RUNNER_TEMP/teyza-business.zip"
           previous="$RUNNER_TEMP/teyza-business-previous.zip"
-          git archive --format=zip --output="$bundle" HEAD \
+          git fetch --no-tags --depth=1 origin 738f8372c10535ff2edf2f2eb4c478ef394335ff
+          git archive --format=zip --output="$bundle" 738f8372c10535ff2edf2f2eb4c478ef394335ff \
             services/teyza-vps-registration/deploy-business-pilot.py \
             services/teyza-vps-registration/010_pilot_business_details.sql \
             services/teyza-vps-registration/deploy-twilio-ack-recovery.py \

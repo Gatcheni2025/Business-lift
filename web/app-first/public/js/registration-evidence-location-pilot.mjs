@@ -27,6 +27,7 @@ export function checkedSearch(x){
  return x;
 }
 export function createEvidenceLocationApi({fetchImpl=globalThis.fetch,session,invitation,clock=Date.now}={}){
+ let readyUntil=0;
  async function call(action,body,upload=null){
   const user=session?.(),key=invitation?.();
   if(!user?.uid||!key||!/^[a-f0-9]{64}$/.test(key))throw Error('Sign in to the private pilot.');
@@ -49,11 +50,11 @@ export function createEvidenceLocationApi({fetchImpl=globalThis.fetch,session,in
   const r=await call('readiness');
   if(r?.schema!==1||r.enabled!==true||r.syntheticOnly!==true||r.publicRegistrationEnabled!==false||
      !Number.isSafeInteger(r.expiresAt)||r.expiresAt<=clock())throw Error('Private synthetic verification is not open.');
-  return true;
+  readyUntil=r.expiresAt;return true;
  }
- // Recheck server gate before each action. Do not permit real personal
+ // The server rechecks its current invitation and identity on every action. Do not permit real personal
  // evidence on the candidate route even if the server later changes mode.
- async function gated(action,body,upload){return call(action,body,upload);}
+ async function gated(action,body,upload){if(clock()>=readyUntil)throw Error('Private synthetic verification is not open.');return call(action,body,upload);}
  return {readiness,status:async()=>checkedDraft(await gated('status',{})),
   sample:async slot=>{const r=await gated('sample',{slot});if(r?.schema!==1||r.syntheticOnly!==true||r.slot!==slot||r.mime!=='image/png'||typeof r.base64!=='string'||r.base64.length>90000)throw Error('Test sample unavailable.');return new Blob([Uint8Array.from(atob(r.base64),c=>c.charCodeAt(0))],{type:r.mime});},
   upload:async(file,slot,kind,consent)=>checkedDraft(await gated('upload',null,{file,slot,kind,consent})),
@@ -103,31 +104,20 @@ export async function mountEvidenceLocationStage(container,{api,geolocation=glob
   }
   if(draft.assets.length!==3){el('p','Complete all three samples to continue to location.');return;}
   el('h3','Confirm your business location');
-  el('p','Be at the business premises, or use the fixed synthetic test location below. The address and GPS reading require independent Admin review. Do not enter a private home address for this test.');
-  if(draft.location)el('p','A '+(draft.location.kind==='existing'?'business claim':'new business location')+' request is recorded for review. It is not approved.');
+  el('p','This test uses a fixed public location in KwaZulu-Natal. No actual address or device GPS coordinates are collected. Nothing is published.');
+  if(draft.location)el('p','Your synthetic '+(draft.location.kind==='existing'?'business claim':'new listing')+' request is saved. This is not an actual claim or approval.');
   el('p','Province: '+draft.province);
-  const address=field(container,'Street address','text'),area=field(container,'Suburb / township','text'),city=field(container,'Town / city','text');
-  address.maxLength=240;area.maxLength=100;city.maxLength=100;
-  const onsite=field(container,'I confirm I am at the business premises.','checkbox');
-  const publication=field(container,'I consent to testing this location privately. Nothing will be published by this pilot.','checkbox');
-  const search=el('button','Use my location and find my business');search.type='button';
+  const consent=field(container,'I consent to the fixed-location test.','checkbox');
+  const test=el('button','Find nearby businesses at test location');test.type='button';test.className='primary block';
   const results=el('section',undefined);
-  const test=el('button','Use fixed synthetic test location');test.type='button';test.className='secondary block';
-  search.className='primary block';
-  async function find(useFixture){
-   if(!publication.checked){report('Confirm the location consent.');return;}
-   if(useFixture&&draft.province!=='KwaZulu-Natal'){report('The built-in test location is in KwaZulu-Natal. Use your business location instead.');return;}
-   if(!useFixture&&(!onsite.checked||[address,area,city].some(x=>x.value.trim().length<2))){report('Enter the address and confirm you are at your business.');return;}
-   if(!useFixture&&!geolocation)throw Error('Location unavailable');
-   const pos=useFixture?{coords:{latitude:-29.8587,longitude:31.0218,accuracy:20},timestamp:clock()}:await new Promise((resolve,reject)=>geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,maximumAge:0,timeout:20000}));
-   const c=pos.coords;
-   if(!Number.isFinite(c.accuracy)||c.accuracy<=0||c.accuracy>100){report('Location accuracy must be within 100 metres. Move to a clear area and try again.');return;}
-   const found=checkedSearch(await api.search({latitude:c.latitude,longitude:c.longitude,accuracyM:c.accuracy,capturedAt:Math.trunc(pos.timestamp||clock()),
-    address:useFixture?'Synthetic acceptance address':address.value.trim(),area:useFixture?'Synthetic test area':area.value.trim(),city:useFixture?'Durban':city.value.trim(),onSiteDeclared:true,locationPublicationConsent:true}));
+  async function find(){
+   if(!consent.checked){report('Confirm the test consent.');return;}
+   if(draft.province!=='KwaZulu-Natal'){report('This private test location is in KwaZulu-Natal. Your business details are unchanged.');return;}
+   const found=checkedSearch(await api.search({testFixture:true}));
    results.replaceChildren();
    el('h4',found.candidates.length?'Is this your business?':'No matching business found nearby',results);
    el('p','All claims and new businesses require Admin ownership and duplicate review. Test selections are not real claims or publishable registrations.',results);
-   const authority=field(results,useFixture?'I confirm this is a synthetic claim test only.':'I am authorised to represent this business.','checkbox');
+   const authority=field(results,'I confirm this is a synthetic claim test only.','checkbox');
    function select(kind,id){return run(async()=>{if(!authority.checked){report('Confirm your authority to represent the business first.');return;}
     draft=checkedDraft(await api.saveClaim(found.searchId,kind,id,true));render();});}
    for(const row of found.candidates){
@@ -137,8 +127,7 @@ export async function mountEvidenceLocationStage(container,{api,geolocation=glob
    }
    const fresh=el('button','My business is not listed',results);fresh.type='button';fresh.addEventListener('click',()=>void select('new',null));
   }
-  search.addEventListener('click',()=>void run(()=>find(false)));
-  test.addEventListener('click',()=>void run(()=>find(true)));
+  test.addEventListener('click',()=>void run(find));
  }
  render();
 }
