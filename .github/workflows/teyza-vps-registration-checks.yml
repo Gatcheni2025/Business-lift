@@ -58,6 +58,20 @@ jobs:
         run: python3 services/teyza-vps-registration/test-deploy-admin-runtime.py
       - name: Verify Admin identity queue patch and restricted route
         run: python3 services/teyza-vps-registration/test-patch-admin-owner-review.py
+      - name: Verify Admin owner review deployment archive
+        run: |
+          python3 -m py_compile services/teyza-vps-registration/deploy-admin-owner-review.py
+          bundle="$RUNNER_TEMP/teyza-admin-owner-review.zip"
+          git archive --format=zip --output="$bundle" HEAD \
+            services/teyza-vps-registration/deploy-admin-owner-review.py \
+            services/teyza-vps-registration/deploy-admin-verification.py \
+            services/teyza-vps-registration/patch-admin-owner-review.py \
+            services/teyza-vps-registration/004_vps_owner_identity_review.sql \
+            services/teyza-vps-registration/005_admin_owner_review_grants.sql \
+            services/teyza-vps-registration/owner-intake-service.cjs \
+            services/teyza-vps-registration/admin-owner-review-panel.html \
+            services/teyza-vps-registration/admin-owner-review-ui.js
+          python3 services/teyza-vps-registration/deploy-admin-owner-review.py "$bundle" --expected-sha256 "$(sha256sum "$bundle" | cut -d ' ' -f 1)" --check-bundle
       - name: Verify isolated public website route
         run: python3 services/teyza-vps-registration/test-deploy-registration-entry.py
       - name: Verify existing social identity tokens and account reconciliation
