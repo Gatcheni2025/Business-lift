@@ -151,7 +151,7 @@ function decide(r,actor,{expected,decision,checks={},reason=''},now=Date.now()){
  requireThat(['approve','needs_correction','reject'].includes(decision),'Invalid review decision.',422);
  if(decision!=='approve'){
   requireThat(clean(reason,3,500),'Enter a clear review reason.',422);
-  return {record:{...r,status:decision,revision:r.revision+1,review:{staffId:actor.staffId,decision,at:now,reason}},events:[]};
+  return {record:{...r,status:decision==='reject'?'rejected':decision,revision:r.revision+1,review:{staffId:actor.staffId,decision,at:now,reason}},events:[]};
  }
  const ready=readiness(r,now);requireThat(ready.ready,'Registration no longer satisfies the approval requirements: '+ready.missing.join(', '));
  requireThat(REVIEW_CHECKS.every(k=>checks[k]===true),'Complete all independent Admin review checks.');
