@@ -139,7 +139,7 @@ jobs:
           grep -q 'TEYZA_NEARBY_MAP_ENABLED' lib/shopper_home.dart
           grep -q 'api.teyza.co.za' lib/shopper_discovery.dart
           grep -q '/v1/directory-search' lib/shopper_discovery.dart
-          grep -q 'mapbox_maps_flutter: 2.31.3' pubspec.yaml
+          grep -q 'mapbox_maps_flutter: 3.36.1' pubspec.yaml
           test -s lib/teyza_native_map.dart
           grep -q 'clusterRadius:' lib/teyza_native_map.dart
           python3 scripts/test_play_version_code.py

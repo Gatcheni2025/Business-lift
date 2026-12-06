@@ -90,6 +90,9 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
   static const _pins = 'teyza-pins';
   static const _active = 'teyza-active';
   mb.MapboxMap? _map;
+  late final mb.CameraViewportState _initialViewport = mb.CameraViewportState(
+    center: _mbPoint(widget.center), zoom: widget.confirmed ? 11.0 : 5.3,
+    pitch: 0, bearing: 0);
   bool _ready = false, _failed = false, _updating = false, _dirty = false;
   int _generation = 0, _appliedCamera = -1, _retry = 0;
   final _lastData = <String, String>{};
@@ -114,7 +117,7 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
 
   Future<void> _layer(mb.MapboxMap map, String id, String type, String source,
       Map<String, Object?> paint, {List<Object>? filter, Map<String, Object?>? layout}) =>
-    map.style.addStyleLayer(jsonEncode({
+    map.addStyleLayer(jsonEncode({
       'id': id, 'type': type, 'source': source, 'paint': paint,
       if (filter != null) 'filter': filter,
       if (layout != null) 'layout': layout,
@@ -127,7 +130,7 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
     try {
       final data = _data();
       for (final entry in data.entries) {
-        await map.style.addSource(mb.GeoJsonSource(id: entry.key, data: entry.value,
+        await map.addSource(mb.GeoJsonSource(id: entry.key, data: entry.value,
           cluster: entry.key == _businesses ? true : null,
           clusterRadius: entry.key == _businesses ? 48.0 : null,
           clusterMaxZoom: entry.key == _businesses ? 18.0 : null,
@@ -227,7 +230,7 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
         final data = _data();
         for (final entry in data.entries) {
           if (entry.value == _lastData[entry.key]) continue;
-          await map.style.setStyleSourceProperty(entry.key, 'data', entry.value);
+          await map.setStyleSourceProperty(entry.key, 'data', entry.value);
           _lastData[entry.key] = entry.value;
         }
         final requested = widget.cameraRevision;
@@ -244,12 +247,13 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
     }
   }
 
-  Future<void> _tap(mb.MapContentGestureContext gesture) async {
+  Future<void> _tap(mb.Point point) async {
     final map = _map;
     if (map == null || !_ready) return;
     try {
+      final pixel = await map.pixelForCoordinate(point);
       final features = await map.queryRenderedFeatures(
-        mb.RenderedQueryGeometry.fromScreenCoordinate(gesture.touchPosition),
+        mb.RenderedQueryGeometry.fromScreenCoordinate(pixel),
         mb.RenderedQueryOptions(layerIds: [_active, _pins, _clusters]));
       if (!mounted) return;
       for (final hit in features) {
@@ -268,7 +272,7 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
           final target = coords is List && coords.length >= 2 &&
               coords[0] is num && coords[1] is num
             ? LatLng((coords[1] as num).toDouble(), (coords[0] as num).toDouble())
-            : _latLng(gesture.point);
+            : _latLng(point);
           final state = await map.getCameraState();
           if (state.zoom >= 18) {
             // Coincident pins remain accessible through the list.
@@ -302,10 +306,12 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
     Positioned.fill(child: mb.MapWidget(
       key: ValueKey('teyza-mapbox-$_retry'),
       styleUri: 'mapbox://styles/mapbox/streets-v12',
-      cameraOptions: mb.CameraOptions(center: _mbPoint(widget.center),
-        zoom: widget.confirmed ? 11.0 : 5.3, pitch: 0, bearing: 0),
+      viewport: _initialViewport,
       onMapCreated: (map) async {
         _map = map;
+        map.addInteraction(mb.TapInteraction.onMap((event) {
+          if (mounted && identical(_map, map)) unawaited(_tap(event.point));
+        }), interactionID: 'teyza-business-selection');
         // Keep required Mapbox logo and attribution visible above overlays.
         try {
           await map.logo.updateSettings(mb.LogoSettings(
@@ -321,7 +327,6 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
       onMapLoadErrorListener: (_) {
         if (mounted && !_ready) setState(() => _failed = true);
       },
-      onTapListener: (event) => unawaited(_tap(event)),
       onScrollListener: (_) => widget.onPan(),
       onMapIdleListener: (_) async {
         try {
