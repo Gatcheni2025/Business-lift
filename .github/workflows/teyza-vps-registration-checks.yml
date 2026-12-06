@@ -12,6 +12,9 @@ on:
       - 'web/app-first/public/js/registration-claim.mjs'
       - 'web/app-first/public/js/registration-claim.test.mjs'
       - 'web/app-first/public/business-registration-entry*'
+      - 'web/app-first/public/business-registration-form*'
+      - 'web/app-first/public/js/registration-form*.mjs'
+      - 'web/app-first/public/js/registration-firebase.mjs'
       - 'apps/teyza_shopper/lib/business_registration_link.dart'
       - 'apps/teyza_shopper/lib/shopper_home.dart'
       - 'apps/teyza_shopper/lib/shopper_account.dart'
@@ -30,6 +33,11 @@ jobs:
           node-version: '22'
       - name: Test website registration and Admin approval policy
         run: node --test services/teyza-vps-registration/registration-policy.test.cjs web/app-first/public/js/registration-wizard.test.mjs services/teyza-vps-registration/admin-verification.test.cjs services/teyza-vps-registration/directory-claim.test.cjs web/app-first/public/js/registration-claim.test.mjs
+      - name: Verify independent registration form and fail-closed browser transport
+        run: |
+          node --check web/app-first/public/js/registration-form.mjs
+          node --check web/app-first/public/js/registration-firebase.mjs
+          node --test web/app-first/public/js/registration-form-model.test.mjs
       - name: Validate read-only VPS readiness script
         run: python3 -m py_compile services/teyza-vps-registration/preflight.py services/teyza-vps-registration/deploy-admin-verification.py
       - name: Resolve running Node runtime without PATH

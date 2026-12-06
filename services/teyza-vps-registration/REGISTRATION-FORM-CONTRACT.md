@@ -1,0 +1,27 @@
+# Independent Business Account Centre — candidate browser/gateway contract
+
+The new HTML is a staging source only. Do not replace the existing /business-register.html information entry until the secure gateway and real provider tests have been accepted. Existing public and Admin routes, Firebase business services and billing settings remain unchanged.
+
+All proposed routes are same-origin under /api/registration/v1. Require HTTPS, no redirects, no-store, strict origin/CSRF checks where appropriate, Firebase bearer verification on each protected call, canonical provider-subject owner reconciliation, bounded bodies, per-owner/IP rate limiting and least-privilege database roles. Errors must be generic; never log tokens, OTPs, sessionInfo, private evidence or card authorizations. The UI does not assert any trusted proof values.
+
+## Readiness
+GET readiness is the only unauthenticated route. It returns schema:1, enabled:true and capabilities with all of identity, primarySms, secondarySms, privateEvidence, location, claim, voucher, cardVerification, adminReview, submission, ownerStatus set true only after the corresponding live acceptance. Any missing/false capability, network failure or invalid response keeps the page non-collecting. Protected routes must check their own readiness; this public response is not authorization.
+
+## Draft and steps
+POST draft resumes or creates a single draft only after historical identity reconciliation. GET progress returns a fresh owner-scoped registration-store wizardProgress with registrationId, and minimal details. Details must include legalType (individual/company) when document upload is current, and planMode (voucher/request_voucher/card) for the verification step. Do not include private asset paths or provider authorization data.
+POST step/{whatsapp,business,selfie,frontage,documents,location,services,membership} accepts registrationId and expected revision plus values; evidence steps use multipart with kind, file, privateEvidenceConsent and applicable publication consent. Validate input and construct server-issued evidence only. Return the complete fresh progress projection. Prior completed steps are read-only until the separately reviewed correction transaction invalidates dependent evidence. StoreVerifiedStep remains authoritative.
+
+## SMS
+POST phone/permit checks the authenticated owner, exact step/revision, verified +27 number format, rate limits, region policy and quota, and issues a short-lived challengeId. The browser uses Firebase PhoneAuthProvider.verifyPhoneNumber with reCAPTCHA without signing in to a new user, then POST phone/bind with the permitted challenge and sessionInfo. POST phone/confirm accepts challengeId and six-digit code. The primary adapter must atomically claim the challenge and call firebase-phone-confirmation.cjs with the original social ID token. The response must contain fresh wizard progress only; no OTP, provider session or returned Firebase token. The secondary WhatsApp path must independently verify possession without replacing the original linked phone or creating another owner; it returns a short-lived owner/revision-bound verificationReceiptId, consumed only by step/whatsapp. This secondary server adapter, challenge issuance and rate-limit storage are not yet implemented.
+
+## Location and claims
+POST location/search accepts an onsite declaration, address and fresh GPS coordinates, accuracy and timestamp. The gateway verifies geography and constructs a trusted short-lived location receipt. Call directory-claim.cjs using the trusted record/location. Return its candidate schema plus locationReceiptId and server-confirmed address. POST step/location accepts the receipt ID and deliberate claim choice; revalidate and construct both location/claim proofs atomically. Unavailable or partial directory searches cannot establish absence. Admin approval must independently verify ownership and duplicates, as already required by the store.
+
+## Listing verification
+POST voucher/redeem validates and reserves the owner's voucher; POST voucher/request is idempotent and holds the registration without auto-converting to billing. POST card/start requires exact plan/revision, explicit recurring-after-approval consent and termsVersion. Return only a real HTTPS checkout.paystack.com URL. POST card/reconcile verifies provider acknowledgement, live environment, R10 refund and current entitlement server-to-server; never accept a browser payment status as proof. Return fresh progress. No direct card input or automatic activation.
+
+## Submission
+POST submit checks the current revision, declaration and all persisted proofs and returns the actual policy handoff receipt. GET receipt returns the same owner-scoped receipt for already submitted applications only. App return uses the original sign-in provider and token-free deep link; retain manual iOS/Android links. Approval and merchant access remain independent. Only after the receipt is verified can the page say submitted.
+
+## Acceptance
+Run synthetic browser/model/policy and PostgreSQL tests first. Then validate actual Google, Apple and Facebook identity reconciliation, primary/secondary SMS including rate limits, scanned private evidence, GPS and directory claim, voucher reservation, Paystack R10 refund, Admin evidence review and approval, owner-status endpoint, welcome delivery and publication. The public entry stays non-collecting until all required live services are ready.
