@@ -1,74 +1,10 @@
-name: Teyza one-time signed Mapbox release request and Admin audit
+name: Retired one-time Mapbox release trigger
 on:
-  push:
-    branches:
-      - release/teyza-mapbox-signed-20261206
-    paths:
-      - '.github/workflows/teyza-request-mapbox-signed-20261206.yml'
+  workflow_dispatch:
 permissions:
   contents: read
-
 jobs:
-  request_signed_release:
-    if: github.repository == 'Gatcheni2025/Business-lift' && github.event.head_commit.message == 'ci: request guarded signed Mapbox release and read-only admin audit'
+  retired:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      actions: write
-      contents: read
     steps:
-      - name: Verify successful tested source and dispatch exact release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          repo=Gatcheni2025/Business-lift
-          branch=release/teyza-mapbox-signed-20261206
-          tested=22fed8595e870a65c0f3cb13ff17656a619110c4
-          run=47624150306
-          actual="$(gh api "repos/$repo/actions/runs/$run" --jq '.head_sha + ":" + .conclusion')"
-          test "$actual" = "$tested:success"
-          current="$(gh api "repos/$repo/git/ref/heads/$branch" --jq '.object.sha')"
-          test "$current" = "$GITHUB_SHA"
-          parent="$(gh api "repos/$repo/commits/$GITHUB_SHA" --jq '.parents[0].sha')"
-          test "$parent" = "$tested"
-          gh workflow run teyza-mobile-release.yml --repo "$repo" --ref "$branch" \
-            -f signed_release=true -f qa_signing_only=false -f platforms=all \
-            -f upload_to_testflight=true -f expected_source_sha="$GITHUB_SHA"
-          echo "Requested guarded signed APK, AAB and TestFlight for $GITHUB_SHA. Existing production gates remain enabled."
-
-  admin_readonly:
-    if: github.repository == 'Gatcheni2025/Business-lift'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Inspect public DNS, HTTPS and backend reachability without logging in
-        shell: bash
-        run: |
-          set -u
-          for host in admin.teyza.co.za teyza.co.za api.teyza.co.za; do
-            echo "=== DNS $host ==="
-            for type in A AAAA CNAME; do
-              echo "$type"; dig +time=4 +tries=1 +noall +comments +answer "$host" "$type"
-            done
-          done
-          for url in https://admin.teyza.co.za/ https://teyza.co.za/admin/ https://api.teyza.co.za/health https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaMobile; do
-            echo "=== HTTPS $url ==="
-            curl --silent --show-error --location --max-redirs 4 --connect-timeout 8 --max-time 25 --output /dev/null --write-out 'status=%{http_code} tls_verify=%{ssl_verify_result} remote_ip=%{remote_ip} redirects=%{num_redirects}\n' "$url" || true
-          done
-          echo '=== Admin TLS certificate, SNI ==='
-          timeout 12 openssl s_client -connect admin.teyza.co.za:443 -servername admin.teyza.co.za </dev/null 2>/dev/null | openssl x509 -noout -subject -dates -ext subjectAltName || true
-          python3 - <<'PY'
-          import urllib.request, urllib.error, urllib.parse, json
-          endpoint = 'https://api.teyza.co.za/v1/directory-search?' + urllib.parse.urlencode({
-              'category':'spaza','lat':'-29.7402','lon':'30.9920','radius':3000})
-          for origin in ['https://admin.teyza.co.za','https://teyza.co.za']:
-              try:
-                  req=urllib.request.Request(endpoint, headers={'Origin':origin,'Accept':'application/json'})
-                  with urllib.request.urlopen(req,timeout=20) as response:
-                      data=json.load(response)
-                      print(origin, 'directory HTTP',response.status,'CORS origin',response.headers.get('Access-Control-Allow-Origin','(absent)'),'provider',data.get('provider'),'entry_count',len(data.get('entries',[])))
-              except Exception as exc:
-                  print(origin,'directory test failed',type(exc).__name__,getattr(exc,'code',''))
-          PY
+      - run: echo 'Use Teyza Android and iOS Release on the reviewed release branch.'

@@ -1,0 +1,43 @@
+name: Teyza Admin public connectivity audit
+on:
+  push:
+    branches: ['release/teyza-mapbox-signed-20261206']
+    paths:
+      - '.github/workflows/teyza-admin-public-audit-20261206.yml'
+permissions:
+  contents: read
+jobs:
+  admin_readonly:
+    if: github.repository == 'Gatcheni2025/Business-lift'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Inspect public DNS, HTTPS and backend reachability without logging in
+        shell: bash
+        run: |
+          set -u
+          for host in admin.teyza.co.za teyza.co.za api.teyza.co.za; do
+            echo "=== DNS $host ==="
+            for type in A AAAA CNAME; do
+              echo "$type"; dig +time=4 +tries=1 +noall +comments +answer "$host" "$type"
+            done
+          done
+          for url in https://admin.teyza.co.za/ https://teyza.co.za/admin/ https://api.teyza.co.za/health https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaMobile; do
+            echo "=== HTTPS $url ==="
+            curl --silent --show-error --location --max-redirs 4 --connect-timeout 8 --max-time 25 --output /dev/null --write-out 'status=%{http_code} tls_verify=%{ssl_verify_result} remote_ip=%{remote_ip} redirects=%{num_redirects}\n' "$url" || true
+          done
+          echo '=== Admin TLS certificate, SNI ==='
+          timeout 12 openssl s_client -connect admin.teyza.co.za:443 -servername admin.teyza.co.za </dev/null 2>/dev/null | openssl x509 -noout -subject -dates -ext subjectAltName || true
+          python3 - <<'PY'
+          import urllib.request, urllib.error, urllib.parse, json
+          endpoint = 'https://api.teyza.co.za/v1/directory-search?' + urllib.parse.urlencode({
+              'category':'spaza','lat':'-29.7402','lon':'30.9920','radius':3000})
+          for origin in ['https://admin.teyza.co.za','https://teyza.co.za']:
+              try:
+                  req=urllib.request.Request(endpoint, headers={'Origin':origin,'Accept':'application/json'})
+                  with urllib.request.urlopen(req,timeout=20) as response:
+                      data=json.load(response)
+                      print(origin, 'directory HTTP',response.status,'CORS origin',response.headers.get('Access-Control-Allow-Origin','(absent)'),'provider',data.get('provider'),'entry_count',len(data.get('entries',[])))
+              except Exception as exc:
+                  print(origin,'directory test failed',type(exc).__name__,getattr(exc,'code',''))
+          PY
