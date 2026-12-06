@@ -77,6 +77,8 @@ jobs:
           python3 services/teyza-vps-registration/repair-pilot-access.py "$bundle" --expected-sha256 "$(sha256sum "$bundle" | cut -d ' ' -f 1)" --check-bundle
       - name: Verify isolated invitation diagnostic and HTTP response parser
         run: python3 services/teyza-vps-registration/test-verify-pilot-invitation.py
+      - name: Verify scoped pilot CSP and inherited security header preservation
+        run: python3 services/teyza-vps-registration/test-fix-pilot-csp.py
       - name: Validate read-only VPS readiness script
         run: python3 -m py_compile services/teyza-vps-registration/preflight.py services/teyza-vps-registration/deploy-admin-verification.py services/teyza-vps-registration/gateway-live-preflight.py services/teyza-vps-registration/install-gateway-stage1.py
       - name: Verify the exact VPS installation archive loads its dependencies
