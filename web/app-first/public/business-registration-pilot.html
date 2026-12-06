@@ -13,7 +13,19 @@
 <button type="button" class="secondary block provider" data-provider="google">Continue with Google</button><button type="button" class="secondary block provider" data-provider="apple">Continue with Apple</button><button type="button" class="secondary block provider" data-provider="facebook">Continue with Facebook</button></section>
 <form id="pilot-intent" hidden><label class="field">How would you like to continue?<select id="pilot-intent-choice" required><option value="">Select an option</option><option value="new_business">I am registering a new business</option><option value="existing_business">I already have a Teyza business</option><option value="unsure">I am not sure</option></select></label>
 <label class="check"><input id="pilot-consent" type="checkbox" required><span>I agree that Teyza may store my verified social identity and selected registration intention on its VPS for this private account-reconciliation test.</span></label><button type="submit" class="primary block">Send identity for review</button></form>
+<section id="pilot-phone" hidden aria-labelledby="phone-title">
+<h3 id="phone-title">Verify your mobile number</h3><p class="help">Use your own South African mobile number. Verification is part of the private registration test, not a business approval.</p>
+<form id="pilot-phone-send">
+<label class="field">Mobile number<input id="pilot-phone-number" type="tel" inputmode="tel" autocomplete="tel" maxlength="16" placeholder="071 234 5678" required></label>
+<label class="check"><input id="pilot-phone-consent" type="checkbox" required><span>I agree to receive a verification SMS and to link this number to my original sign-in account if it is not already linked. A different existing linked number cannot be replaced here.</span></label>
+<div id="pilot-recaptcha"></div>
+<button type="submit" class="primary block">Send SMS verification code</button></form>
+<form id="pilot-phone-confirm" hidden>
+<label class="field">6-digit SMS code<input id="pilot-otp" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
+<button type="submit" class="primary block">Verify mobile number</button>
+<button type="button" id="pilot-phone-retry" class="secondary block">Request another code</button>
+<p class="help">The code is valid for five minutes. A failed verification requires a fresh SMS; resend limits apply.</p></form></section>
 <button id="pilot-exit" type="button" class="text-button block" hidden>Sign out and close pilot</button>
 <noscript><p>JavaScript is required. No registration information has been collected.</p></noscript>
 <div class="footer-note"><a href="/privacy.html">Privacy policy</a><a href="/terms.html">Terms of service</a><span>Private sign-in test</span></div></section></main><footer>Teyza SA (Pty) Ltd · Discover. Shop. Support local.</footer>
-<script type="module" src="/js/registration-identity-pilot.mjs?v=2"></script></body></html>
+<script type="module" src="/js/registration-identity-pilot.mjs?v=3"></script></body></html>

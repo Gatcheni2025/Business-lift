@@ -48,3 +48,24 @@ test('actual HTTP transport validates request body and sends non-cacheable resul
   assert.equal(bad.status,400);
  }finally{await new Promise(r=>server.close(r));}
 });
+
+test('SMS routes remain disabled by default and enforce exact invitation, origin and body before dispatch',async()=>{
+ const disabled=fixture();
+ assert.equal((await disabled.handler(req(PREFIX+'/phone/send','POST'))).status,404);
+ let calls=0;
+ const f=fixture({phone:{
+  send:async x=>{calls++;assert.equal(x.idToken,token);return {schema:1,status:'sms_sent',challengeId:'synthetic',expiresAt:1234,phone:'masked'};},
+  confirm:async()=>{calls++;return {schema:1,status:'phone_verified'};},
+  status:async()=>{calls++;return {schema:1,status:'phone_required'};}
+ }});
+ const headers={'x-teyza-pilot-key':key,authorization:'Bearer '+token,origin:'https://teyza.co.za','content-type':'application/json','content-length':'90'};
+ const send=(h,b)=>req(PREFIX+'/phone/send','POST',h,b);
+ const body={phone:'+27712345678',captcha:'synthetic-captcha-token',consent:true};
+ assert.equal((await f.handler(send({...headers,'x-teyza-pilot-key':'a'.repeat(64)},body))).status,404);
+ assert.equal((await f.handler(send({...headers,origin:'https://example.invalid'},body))).status,403);
+ assert.equal((await f.handler(send(headers,{...body,idToken:'forged'}))).status,400);
+ assert.equal(calls,0);
+ assert.equal((await f.handler(req(PREFIX+'/readiness','GET',{'x-teyza-pilot-key':key}))).body.phonePilotEnabled,true);
+ assert.equal((await f.handler(send(headers,body))).body.status,'sms_sent');
+ assert.equal(calls,1);
+});

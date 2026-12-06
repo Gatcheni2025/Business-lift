@@ -1,7 +1,11 @@
-import {createPilotApi} from './registration-identity-pilot-model.mjs?v=2';
+import {createPilotApi} from './registration-identity-pilot-model.mjs?v=3';
 const el=id=>document.getElementById(id);
 const gate=el('pilot-gate'),signin=el('pilot-signin'),intent=el('pilot-intent'),exit=el('pilot-exit'),notice=el('pilot-notice');
-let firebase=null,busy=false;
+const phonePanel=el('pilot-phone'),sendForm=el('pilot-phone-send'),confirmForm=el('pilot-phone-confirm');
+let firebase=null,busy=false,challenge=null;
+function normalizePhone(value){const compact=value.trim().replace(/[\s()-]/g,'');const normalized=/^0[1-9]\d{8}$/.test(compact)?'+27'+compact.slice(1):compact;return /^\+27[1-9]\d{8}$/.test(normalized)?normalized:null;}
+function resetPhone(){challenge=null;phonePanel.hidden=true;sendForm.hidden=false;confirmForm.hidden=true;el('pilot-otp').value='';el('pilot-phone-number').value='';el('pilot-phone-consent').checked=false;}
+async function finishPhone(result){resetPhone();api.clear();message('Mobile number '+result.phone+' verified and recorded on the VPS. Business registration is not yet complete.');try{await firebase.signOut(firebase.auth);}catch{}}
 const api=createPilotApi({session:()=>firebase?.auth.currentUser});
 function message(text,error=false){notice.textContent=text;notice.dataset.error=String(error);}
 async function run(action){
@@ -29,7 +33,7 @@ gate.addEventListener('submit',e=>{e.preventDefault();void run(async()=>{
   message((explanations[code]||'Pilot readiness could not be verified.')+' Reference: '+code,true);return;
  }
  // Do not import Firebase or collect identity until the invitation is accepted.
- firebase=await import('./registration-pilot-firebase.mjs');await firebase.ready;
+ firebase=await import('./registration-pilot-firebase.mjs?v=3');await firebase.ready;
  await firebase.signOut(firebase.auth);
  gate.hidden=true;signin.hidden=false;exit.hidden=false;
  message('Choose your original sign-in provider.');
@@ -42,13 +46,40 @@ document.querySelectorAll('[data-provider]').forEach(button=>button.addEventList
 intent.addEventListener('submit',e=>{e.preventDefault();void run(async()=>{
  if(!el('pilot-consent').checked)return;
  const result=await api.intake(el('pilot-intent-choice').value);
- intent.hidden=true;signin.hidden=true;api.clear();
+ intent.hidden=true;signin.hidden=true;
+ if(result.status==='pending_identity_review'&&api.phoneEnabled()){
+  const status=await api.phoneStatus();
+  if(status.status==='phone_verified'){await finishPhone(status);return;}
+  phonePanel.hidden=false;message('Identity recorded. Verify your mobile number to continue.');return;
+ }
+ api.clear();
  message(result.status==='pending_identity_review'?'Your identity request has been recorded on the VPS and is waiting for independent Admin review. No business account, approval or payment has been created.':'Your linked identity was found on the VPS. Business registration and eligibility are not yet activated.');
  try{await firebase.signOut(firebase.auth);}catch{/* Intake succeeded; keep exit available. */}
 });});
 exit.addEventListener('click',()=>void run(async()=>{
  api.clear();if(firebase)await firebase.signOut(firebase.auth);
- signin.hidden=true;intent.hidden=true;exit.hidden=true;gate.hidden=false;
+ resetPhone();signin.hidden=true;intent.hidden=true;exit.hidden=true;gate.hidden=false;
  el('pilot-consent').checked=false;el('pilot-intent-choice').value='';
  message('Signed out. The private pilot code is required again.');
 }));
+
+sendForm.addEventListener('submit',e=>{e.preventDefault();void run(async()=>{
+ const phone=normalizePhone(el('pilot-phone-number').value);
+ if(!phone||!el('pilot-phone-consent').checked){message('Enter a valid South African number and confirm SMS consent.',true);return;}
+ try{
+  const captcha=await firebase.phoneCaptcha('pilot-recaptcha');
+  const result=await api.sendPhone(phone,captcha);
+  challenge={id:result.challengeId,phone,expiresAt:result.expiresAt};
+  sendForm.hidden=true;confirmForm.hidden=false;message('Verification SMS requested for '+result.phone+'. Enter the six-digit code.');
+ }catch(e){message(/^SMS verification unavailable\. Reference: SMS-HTTP-\d{3}$/.test(e?.message||'')?e.message:'SMS could not be requested. Check the number and try again after the cooldown.',true);}
+});});
+confirmForm.addEventListener('submit',e=>{e.preventDefault();void run(async()=>{
+ const code=el('pilot-otp').value.trim();el('pilot-otp').value='';
+ if(!challenge||Date.now()>=challenge.expiresAt){challenge=null;confirmForm.hidden=true;sendForm.hidden=false;message('The challenge expired. Request a new code.',true);return;}
+ try{await finishPhone(await api.confirmPhone(challenge.phone,challenge.id,code));}
+ catch(e){challenge=null;confirmForm.hidden=true;sendForm.hidden=false;message('Mobile verification was not confirmed. Request a fresh code after the cooldown.',true);}
+});});
+el('pilot-phone-retry').addEventListener('click',()=>{
+ if(busy)return;challenge=null;el('pilot-otp').value='';confirmForm.hidden=true;sendForm.hidden=false;
+ message('Request a fresh SMS when the previous challenge has expired and the cooldown has passed.');
+});

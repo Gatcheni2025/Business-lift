@@ -1,8 +1,8 @@
 const prefix='/api/registration/v1/identity-pilot';
 const validKey=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
 export function createPilotApi({fetchImpl=globalThis.fetch,session,clock=Date.now}={}){
- let key=null,expiresAt=0,diagnostic='PILOT-NOT-UNLOCKED';
- function clear(){key=null;expiresAt=0;}
+ let key=null,expiresAt=0,phoneEnabled=false,diagnostic='PILOT-NOT-UNLOCKED';
+ function clear(){key=null;expiresAt=0;phoneEnabled=false;}
  async function unlock(value){
   clear();
   diagnostic='PILOT-KEY-FORMAT';
@@ -15,7 +15,7 @@ export function createPilotApi({fetchImpl=globalThis.fetch,session,clock=Date.no
    if(x?.schema!==1||x.enabled!==true||x.mode!=='identity_only'||x.publicRegistrationEnabled!==false||
       !Number.isSafeInteger(x.expiresAt))return false;
    if(x.expiresAt<=clock()){diagnostic='PILOT-CLIENT-CLOCK';return false;}
-   key=value;expiresAt=x.expiresAt;diagnostic='PILOT-OK';return true;
+   key=value;expiresAt=x.expiresAt;phoneEnabled=x.phonePilotEnabled===true;diagnostic='PILOT-OK';return true;
   }catch{diagnostic='PILOT-NETWORK';return false;}
  }
  async function intake(intent){
@@ -33,5 +33,26 @@ export function createPilotApi({fetchImpl=globalThis.fetch,session,clock=Date.no
    throw Error('The review status could not be confirmed.');
   return x;
  }
- return {unlock,intake,clear,diagnostic:()=>diagnostic};
+ async function phoneRequest(action,body){
+  if(!phoneEnabled||!key||clock()>=expiresAt)throw Error('The private SMS pilot is not open.');
+  const user=session?.(),uid=user?.uid;
+  if(!uid)throw Error('Use your original social account.');
+  const invitation=key,token=await user.getIdToken();
+  if(session()?.uid!==uid||key!==invitation||clock()>=expiresAt)throw Error('Your session changed.');
+  const r=await fetchImpl(prefix+'/phone/'+action,{method:'POST',redirect:'error',cache:'no-store',credentials:'omit',
+    headers:{'X-Teyza-Pilot-Key':invitation,Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)});
+  if(session()?.uid!==uid||key!==invitation)throw Error('Your session changed.');
+  if(!r.ok)throw Error('SMS verification unavailable. Reference: SMS-HTTP-'+(Number.isInteger(r.status)?r.status:'UNKNOWN'));
+  const x=await r.json();
+  if(x?.schema!==1)throw Error('SMS response could not be verified.');
+  if(action==='send'){
+   if(x.status!=='sms_sent'||typeof x.challengeId!=='string'||!Number.isSafeInteger(x.expiresAt)||x.expiresAt<=clock())throw Error('SMS challenge could not be verified.');
+  }else if(!(action==='status'&&x.status==='phone_required')&&
+    !(x.status==='phone_verified'&&x.registrationCreated===false&&x.merchantAccess===false))throw Error('Phone proof could not be verified.');
+  return x;
+ }
+ return {unlock,intake,clear,diagnostic:()=>diagnostic,phoneEnabled:()=>phoneEnabled,
+  phoneStatus:()=>phoneRequest('status',{}),
+  sendPhone:(phone,captcha)=>phoneRequest('send',{phone,captcha,consent:true}),
+  confirmPhone:(phone,challengeId,code)=>phoneRequest('confirm',{phone,challengeId,code})};
 }

@@ -14,13 +14,13 @@ function createPilotPhone({db,verify,apiKey,fetchImpl=globalThis.fetch,clock=Dat
  const sessions=new Map();
  function prune(){for(const [k,v] of sessions)if(v.expiresAt<=clock())sessions.delete(k);}
  async function identity(idToken,phone){
-  if(!number(phone)||typeof idToken!=='string'||idToken.length>12000)throw fail(400,'Invalid phone request');
+  if((phone!==undefined&&!number(phone))||typeof idToken!=='string'||idToken.length>12000)throw fail(400,'Invalid phone request');
   const v=await verify(idToken);
   if(!v||!safe(v.firebaseUid)||!safe(v.providerSubject)||!Object.hasOwn(providers,v.providerId)||
      providers[v.providerId]!==v.provider||v.emailVerified!==true||typeof v.email!=='string'||
      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email)||v.email.length>254)
    throw fail(401,'Use the original verified social identity');
-  if(v.linkedPhone!==null&&v.linkedPhone!==phone)throw fail(409,'A different linked phone requires assisted recovery');
+  if(phone!==undefined&&v.linkedPhone!==null&&v.linkedPhone!==phone)throw fail(409,'A different linked phone requires assisted recovery');
   return v;
  }
  const args=(id,v,phone)=>[id,v.firebaseUid,v.providerId,v.providerSubject,v.email,phone];
@@ -51,7 +51,7 @@ function createPilotPhone({db,verify,apiKey,fetchImpl=globalThis.fetch,clock=Dat
  }
  async function send({idToken,phone,captcha,consent}){
   prune();
-  if(consent!==true||typeof captcha!=='string'||captcha.length<20||captcha.length>16000)throw fail(400,'Phone verification consent and CAPTCHA required');
+  if(!number(phone)||consent!==true||typeof captcha!=='string'||captcha.length<20||captcha.length>16000)throw fail(400,'Phone verification consent and CAPTCHA required');
   const v=await identity(idToken,phone),id=crypto.randomUUID(),parameters=args(id,v,phone);
   const reservation=await sql('reserve',parameters);
   const expiresAt=Number(reservation.expiresAt);
@@ -65,7 +65,7 @@ function createPilotPhone({db,verify,apiKey,fetchImpl=globalThis.fetch,clock=Dat
  }
  async function confirm({idToken,challengeId,phone,code}){
   prune();
-  if(!uuid(challengeId)||typeof code!=='string'||!/^\d{6}$/.test(code))throw fail(400,'Invalid SMS code');
+  if(!number(phone)||!uuid(challengeId)||typeof code!=='string'||!/^\d{6}$/.test(code))throw fail(400,'Invalid SMS code');
   const v=await identity(idToken,phone),s=sessions.get(challengeId);
   if(!s||s.uid!==v.firebaseUid||s.provider!==v.providerId||s.subject!==v.providerSubject||s.phone!==phone)throw fail(409,'Request a fresh challenge');
   const parameters=args(challengeId,v,phone);
@@ -80,6 +80,16 @@ function createPilotPhone({db,verify,apiKey,fetchImpl=globalThis.fetch,clock=Dat
    return {schema:1,status:'phone_verified',phone:'••••'+phone.slice(-4),registrationCreated:false,merchantAccess:false};
   }catch(e){try{await sql('finish',[...parameters,false]);}catch{}throw e;}
  }
- return {send,confirm};
+ async function status({idToken}){
+  const v=await identity(idToken);
+  const x=(await db.query('SELECT teyza_registration.pilot_phone_status($1,$2,$3,$4) AS response',
+    [v.firebaseUid,v.providerId,v.providerSubject,v.email])).rows[0]?.response;
+  if(x?.status!==200)throw fail(x?.status===403?403:503,'Phone status unavailable');
+  if(x.verified===false&&x.last4===null)return {schema:1,status:'phone_required'};
+  if(x.verified===true&&typeof x.last4==='string'&&/^\d{4}$/.test(x.last4))
+   return {schema:1,status:'phone_verified',phone:'••••'+x.last4,registrationCreated:false,merchantAccess:false};
+  throw fail(503,'Phone status unavailable');
+ }
+ return {send,confirm,status};
 }
 module.exports={createPilotPhone};

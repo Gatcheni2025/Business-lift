@@ -104,3 +104,19 @@ GRANT EXECUTE ON FUNCTION teyza_registration.pilot_phone_reserve(uuid,text,text,
 GRANT EXECUTE ON FUNCTION teyza_registration.pilot_phone_claim(uuid,text,text,text,text,text) TO teyza_registration_intake;
 GRANT EXECUTE ON FUNCTION teyza_registration.pilot_phone_finish(uuid,text,text,text,text,text,boolean) TO teyza_registration_intake;
 -- The current Admin queue is still read-only. No new staff permissions.
+
+-- Resume a verified phone step without creating another SMS reservation.
+CREATE FUNCTION teyza_registration.pilot_phone_status(p_uid text,p_provider text,p_subject text,p_email text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+SET search_path TO pg_catalog,teyza_registration,teyza,pg_temp
+AS $fn$
+DECLARE who uuid; tail text;
+BEGIN
+ who:=teyza_registration.pilot_phone_intake(p_uid,p_provider,p_subject,p_email);
+ IF who IS NULL THEN RETURN jsonb_build_object('status',403); END IF;
+ SELECT right(phone,4) INTO tail FROM teyza_registration.pilot_phone_challenges
+ WHERE intake_id=who AND state='verified' ORDER BY verified_at DESC LIMIT 1;
+ RETURN jsonb_build_object('status',200,'verified',tail IS NOT NULL,'last4',tail);
+END $fn$;
+REVOKE ALL ON FUNCTION teyza_registration.pilot_phone_status(text,text,text,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION teyza_registration.pilot_phone_status(text,text,text,text) TO teyza_registration_intake;

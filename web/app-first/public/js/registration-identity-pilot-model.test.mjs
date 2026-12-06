@@ -39,3 +39,22 @@ test('safe pilot readiness diagnostic separates HTTP, network, response and cloc
  result=response({schema:2});assert.equal(await api.unlock(key),false);assert.equal(api.diagnostic(),'PILOT-INVALID-RESPONSE');
  result=response(valid);assert.equal(await api.unlock(key),true);assert.equal(api.diagnostic(),'PILOT-OK');
 });
+
+test('phone pilot requires explicit readiness and sends only consented, authenticated requests',async()=>{
+ let ready=valid,calls=[];
+ const api=createPilotApi({clock:()=>1000,session:()=>({uid:'u',getIdToken:async()=> 'token'}),fetchImpl:async(url,options)=>{
+  calls.push({url,options});
+  if(url.endsWith('/readiness'))return response(ready);
+  if(url.endsWith('/phone/status'))return response({schema:1,status:'phone_required'});
+  if(url.endsWith('/phone/send'))return response({schema:1,status:'sms_sent',challengeId:'challenge',expiresAt:8000});
+  return response({schema:1,status:'phone_verified',registrationCreated:false,merchantAccess:false});
+ }});
+ await api.unlock(key);assert.equal(api.phoneEnabled(),false);
+ await assert.rejects(()=>api.phoneStatus());assert.equal(calls.length,1);
+ ready={...valid,phonePilotEnabled:true};await api.unlock(key);assert.equal(api.phoneEnabled(),true);
+ assert.equal((await api.phoneStatus()).status,'phone_required');
+ assert.equal((await api.sendPhone('+27712345678','synthetic-captcha')).status,'sms_sent');
+ assert.deepEqual(JSON.parse(calls.at(-1).options.body),{phone:'+27712345678',captcha:'synthetic-captcha',consent:true});
+ assert.equal((await api.confirmPhone('+27712345678','challenge','123456')).status,'phone_verified');
+ api.clear();await assert.rejects(()=>api.phoneStatus());
+});

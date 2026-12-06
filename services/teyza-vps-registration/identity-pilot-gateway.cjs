@@ -8,10 +8,12 @@ const PREFIX='/api/registration/v1/identity-pilot',ORIGIN='https://teyza.co.za';
 const intents=new Set(['new_business','existing_business','unsure']);
 const fail=(status)=>({status,body:{schema:1,status:'unavailable'}});
 const ok=body=>({status:200,body});
-function createPilot({db,verify,keyHash,expiresAt,clock=Date.now,maxPerMinute=30,maxClients=2048}={}){
+function createPilot({db,verify,keyHash,expiresAt,clock=Date.now,maxPerMinute=30,maxClients=2048,phone=null}={}){
  if(!db||typeof verify!=='function'||!Buffer.isBuffer(keyHash)||keyHash.length!==32||
     !Number.isSafeInteger(expiresAt)||!Number.isInteger(maxPerMinute)||maxPerMinute<1||
     !Number.isInteger(maxClients)||maxClients<1)throw Error('Identity pilot dependencies required');
+ if(phone&&['send','confirm','status'].some(k=>typeof phone[k]!=='function'))throw Error('Invalid phone pilot dependencies');
+ const phoneRoutes=new Set([PREFIX+'/phone/send',PREFIX+'/phone/confirm',PREFIX+'/phone/status']);
  const limits=new Map();
  function permit(key,max=maxPerMinute){
   const now=clock();
@@ -36,24 +38,34 @@ function createPilot({db,verify,keyHash,expiresAt,clock=Date.now,maxPerMinute=30
   try{
    const path=req.url;
    if(path==='/health'&&req.method==='GET')return ok({schema:1,service:'teyza-identity-pilot',mode:'identity_only',publicRegistrationEnabled:false});
-   if(path!==PREFIX+'/readiness'&&path!==PREFIX+'/intake')return fail(404);
+   const phoneRoute=phoneRoutes.has(path);
+   if(path!==PREFIX+'/readiness'&&path!==PREFIX+'/intake'&&!(phone&&phoneRoute))return fail(404);
    if(!permit('socket:'+String(req.remoteAddress??'local')))return fail(429);
    if(!allowed(req.headers?.['x-teyza-pilot-key']))return fail(404);
    if(path===PREFIX+'/readiness'){
     if(req.method!=='GET')return fail(405);
     if(req.headers?.origin!==undefined&&req.headers.origin!==ORIGIN)return fail(403);
     if(req.headers?.['transfer-encoding']!==undefined||Number(req.headers?.['content-length']||0)!==0)return fail(400);
-    return ok({schema:1,enabled:true,mode:'identity_only',publicRegistrationEnabled:false,expiresAt});
+    return ok({schema:1,enabled:true,mode:'identity_only',publicRegistrationEnabled:false,expiresAt,...(phone?{phonePilotEnabled:true}:{})});
    }
    if(req.method!=='POST')return fail(405);
    if(req.headers?.origin!==ORIGIN)return fail(403);
    const token=req.headers?.authorization;
    if(typeof token!=='string'||!/^Bearer [A-Za-z0-9_.-]{20,12000}$/.test(token))return fail(401);
    const len=Number(req.headers?.['content-length']);
-   if(req.headers?.['transfer-encoding']!==undefined||!Number.isSafeInteger(len)||len<1||len>512||
+   if(req.headers?.['transfer-encoding']!==undefined||!Number.isSafeInteger(len)||len<1||len>(phoneRoute?18000:512)||
       !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers?.['content-type']||''))return fail(400);
    const body=await req.readJson(len);
-   if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).length!==1||!intents.has(body.intent))return fail(400);
+   if(!body||typeof body!=='object'||Array.isArray(body))return fail(400);
+   if(phoneRoute){
+    if(!phone||clock()>=expiresAt)return fail(404);
+    const action=path.split('/').at(-1);
+    const fields={status:[],send:['phone','captcha','consent'],confirm:['phone','challengeId','code']}[action];
+    if(Object.keys(body).length!==fields.length||fields.some(k=>!Object.hasOwn(body,k)))return fail(400);
+    const data=await phone[action]({...body,idToken:token.slice(7)});
+    return ok(data);
+   }
+   if(Object.keys(body).length!==1||!intents.has(body.intent))return fail(400);
    const data=await intake({idToken:token.slice(7),intent:body.intent});
    if(data?.schema!==1||!['pending_identity_review','linked_identity'].includes(data.status)||
       data.registrationCreated!==false||data.merchantAccess!==false)return fail(503);
@@ -69,7 +81,7 @@ function createServer(handle){
     readJson:async expected=>{
      const chunks=[];let n=0;
      for await(const chunk of req){
-      n+=chunk.length;if(n>expected||n>512)throw Object.assign(Error('Invalid body'),{status:400});
+      n+=chunk.length;if(n>expected||n>18000)throw Object.assign(Error('Invalid body'),{status:400});
       chunks.push(chunk);
      }
      if(n!==expected)throw Object.assign(Error('Invalid body'),{status:400});
@@ -92,7 +104,12 @@ if(require.main===module){
     !process.env.TEYZA_IDENTITY_PILOT_DB_URL||!process.env.TEYZA_FIREBASE_WEB_API_KEY)
   throw Error('Private identity pilot configuration required');
  const db=new Pool({connectionString:process.env.TEYZA_IDENTITY_PILOT_DB_URL,max:2,connectionTimeoutMillis:5000,statement_timeout:5000});
- const server=createServer(createPilot({db,verify:createVerifier({apiKey:process.env.TEYZA_FIREBASE_WEB_API_KEY}),keyHash:Buffer.from(hash,'hex'),expiresAt}));
+ const verify=createVerifier({apiKey:process.env.TEYZA_FIREBASE_WEB_API_KEY});
+ // The old installation archive deliberately remains runnable with SMS off.
+ // New live routes are not mounted until the separate deployment is accepted.
+ const phone=process.env.TEYZA_IDENTITY_PILOT_SMS_READY==='true'
+  ?require('./pilot-phone-service.cjs').createPilotPhone({db,verify,apiKey:process.env.TEYZA_FIREBASE_WEB_API_KEY}):null;
+ const server=createServer(createPilot({db,verify,keyHash:Buffer.from(hash,'hex'),expiresAt,phone}));
  server.listen(8790,'127.0.0.1',()=>process.stdout.write('Teyza identity-only pilot: loopback, invitation required.\n'));
  function close(){server.close(()=>db.end().finally(()=>process.exit(0)));}
  process.once('SIGTERM',close);process.once('SIGINT',close);
