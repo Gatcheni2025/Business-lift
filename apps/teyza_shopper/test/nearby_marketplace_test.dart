@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
@@ -7,6 +8,7 @@ import 'package:teyza_shopper/shopper_home.dart' as app;
 import 'package:teyza_shopper/shopper_auth.dart';
 import 'session_test.dart' show MemoryStore;
 import 'package:teyza_shopper/nearby_marketplace.dart';
+import 'package:teyza_shopper/teyza_native_map.dart';
 import 'package:teyza_shopper/nearby_offer_sheet.dart';
 import 'package:teyza_shopper/shopper_discovery.dart';
 
@@ -24,6 +26,67 @@ NearbyMapBusiness entry(String id, double lat, {String category = 'spaza',
   offerLabel: nearbyOfferLabel(category, canShop: shop != null));
 
 void main() {
+  test('Mapbox GeoJSON retains actual coordinates, selection and category identity', () {
+    final points = [
+      const TeyzaMapPoint('one', center, 'spaza', true),
+      TeyzaMapPoint('two', LatLng(center.latitude + .01, center.longitude), 'food', false),
+    ];
+    final all = jsonDecode(teyzaMapPointsJson(points)) as Map;
+    final features = all['features'] as List;
+    expect(features, hasLength(2));
+    expect(features.first['geometry']['coordinates'], [center.longitude, center.latitude]);
+    expect(features.first['properties']['businessId'], 'one');
+    expect(features.first['properties']['verified'], isTrue);
+    final remaining = jsonDecode(teyzaMapPointsJson(points, selected: 'one')) as Map;
+    expect((remaining['features'] as List).single['properties']['businessId'], 'two');
+    final selected = jsonDecode(teyzaMapPointsJson(points, selected: 'one', selectionOnly: true)) as Map;
+    expect((selected['features'] as List).single['properties']['businessId'], 'one');
+  });
+
+  test('Mapbox search circle represents a closed geographic radius', () {
+    final decoded = jsonDecode(teyzaRadiusJson(center, 5, confirmed: true)) as Map;
+    final ring = (decoded['features'] as List).single['geometry']['coordinates'][0] as List;
+    expect(ring, hasLength(97));
+    expect(ring.first, ring.last);
+    for (final point in ring) {
+      expect(nearbyDistanceKm(center, LatLng(
+        (point[1] as num).toDouble(), (point[0] as num).toDouble())),
+        closeTo(5, .02));
+    }
+    final unknown = jsonDecode(teyzaRadiusJson(center, 5, confirmed: false)) as Map;
+    expect(unknown['features'], isEmpty);
+  });
+
+  testWidgets('Same map home stays mounted across location confirmation', (tester) async {
+    tester.view.physicalSize = const Size(440, 1250);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    var requests = 0;
+    Widget screen(bool confirmed) => MaterialApp(home: Scaffold(
+      body: TeyzaNearbyMarketplace(key: const ValueKey('single-home'),
+        origin: center, locationLabel: 'Durban', locationConfirmed: confirmed,
+        requestSpacing: Duration.zero, onChooseLocation: noop,
+        loadDirectory: (_, __, ___) async { requests++; return <OnlineShop>[]; },
+        compose: (_) => [entry('one', center.latitude + .004)]),
+    ));
+    await tester.pumpWidget(screen(false));
+    await tester.pumpAndSettle();
+    final home = find.byKey(const ValueKey('teyza-nearby-marketplace'));
+    final state = tester.state(find.byType(TeyzaNearbyMarketplace));
+    expect(home, findsOneWidget);
+    expect(requests, 0);
+    expect(find.byKey(const ValueKey('nearby-marker-one')), findsNothing);
+    await tester.pumpWidget(screen(true));
+    await tester.pumpAndSettle();
+    expect(tester.state(find.byType(TeyzaNearbyMarketplace)), same(state));
+    expect(requests, 3);
+    expect(find.byKey(const ValueKey('nearby-marker-one')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   test('Radius is coordinate based, sorted, deduplicated and category filtered', () {
     final near = entry('near', center.latitude + .004);
     final middle = entry('middle', center.latitude + .025, category: 'beauty');

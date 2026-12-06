@@ -21,6 +21,7 @@ import 'business_registration_link.dart';
 import 'shopper_discovery.dart';
 import 'nearby_marketplace.dart';
 import 'nearby_offer_sheet.dart';
+import 'teyza_native_map.dart';
 import 'firebase_public_directory.dart';
 import 'shopper_chat.dart';
 import 'shopper_splash.dart';
@@ -399,7 +400,11 @@ double km(double latA, double lngA, double latB, double lngB) {
       math.atan2(math.sqrt(v.toDouble()), math.sqrt(1 - v.toDouble()));
 }
 
-void main() => runApp(const TeyzaShopper());
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  configureTeyzaMapbox();
+  runApp(const TeyzaShopper());
+}
 
 class TeyzaShopper extends StatelessWidget {
   const TeyzaShopper({super.key});
@@ -2863,7 +2868,9 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
           if (!didPop && _canNavigateBack) _navigateBack();
         },
         child: Scaffold(
-          appBar: AppBar(
+          appBar: _nearbyHomeReady && tab == 0 && selected == null &&
+              directorySelected == null && !showAllShops && !showAllSellers
+              ? null : AppBar(
               backgroundColor: TeyzaDesign.deepTeal,
               foregroundColor: Colors.white,
               flexibleSpace: const DecoratedBox(
@@ -4255,15 +4262,21 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
     return result;
   }
 
-  Widget _nearbyMapSection() => TeyzaNearbyMarketplace(
-      origin: LatLng(area!.lat, area!.lng), locationLabel: locationName,
+  bool get _nearbyLocationConfirmed => area != null &&
+      validNearbyPoint(area!.lat, area!.lng);
+
+  Widget _nearbyMapSection() => SafeArea(bottom: false, child: TeyzaNearbyMarketplace(
+      origin: _nearbyLocationConfirmed ? LatLng(area!.lat, area!.lng) : const LatLng(-28.5, 25.0),
+      locationLabel: locationName, locationConfirmed: _nearbyLocationConfirmed,
+      nativeMap: widget.enableBackgroundServices && teyzaMapboxEnabled,
       loadDirectory: _loadNearbyMapDirectory, compose: _composeNearbyMapBusinesses,
       onChooseLocation: () => unawaited(areaSheet()),
+      onNotifications: () => unawaited(openBellNotifications()),
+      onAccount: () => navigateToTab(4),
       onRefreshMerchants: () => load(silent: true),
-      externalLauncher: widget.externalLauncher);
+      externalLauncher: widget.externalLauncher));
 
-  bool get _nearbyHomeReady => _showNearbyMarketplace && area != null &&
-      validNearbyPoint(area!.lat, area!.lng);
+  bool get _nearbyHomeReady => _showNearbyMarketplace;
 
   Widget homePage() => _nearbyHomeReady ? _nearbyMapSection() : RefreshIndicator(
       onRefresh: () async {

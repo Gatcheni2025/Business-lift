@@ -1,0 +1,340 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math' as math;
+import 'package:flutter/material.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' as mb;
+
+const _accessToken = String.fromEnvironment('TEYZA_MAPBOX_ACCESS_TOKEN');
+final teyzaMapboxEnabled = const bool.fromEnvironment('TEYZA_MAPBOX_ENABLED') &&
+    _accessToken.startsWith('pk.');
+
+void configureTeyzaMapbox() {
+  if (teyzaMapboxEnabled) mb.MapboxOptions.setAccessToken(_accessToken);
+}
+
+class TeyzaMapPoint {
+  final String id, category;
+  final LatLng coordinate;
+  final bool verified;
+  const TeyzaMapPoint(this.id, this.coordinate, this.category, this.verified);
+}
+
+Map<String, Object?> _collection(List<Map<String, Object?>> features) =>
+  {'type': 'FeatureCollection', 'features': features};
+
+Map<String, Object?> _point(LatLng p, Map<String, Object?> properties) => {
+  'type': 'Feature', 'properties': properties,
+  'geometry': {'type': 'Point', 'coordinates': [p.longitude, p.latitude]},
+};
+
+String teyzaMapPointsJson(Iterable<TeyzaMapPoint> points, {String? selected,
+    bool selectionOnly = false}) {
+  return jsonEncode(_collection([
+    for (final p in points)
+      if (selectionOnly ? p.id == selected : p.id != selected)
+        _point(p.coordinate, {
+          'businessId': p.id, 'category': p.category, 'verified': p.verified,
+        }),
+  ]));
+}
+
+/// A geodesic circle in metres, not an arbitrary number of map pixels.
+String teyzaRadiusJson(LatLng center, int radiusKm, {required bool confirmed}) {
+  if (!confirmed) return jsonEncode(_collection([]));
+  const radians = math.pi / 180;
+  final lat = center.latitude * radians, lon = center.longitude * radians;
+  final distance = radiusKm / 6371.0088;
+  List<double> vertex(int index) {
+    final angle = index * 2 * math.pi / 96;
+    final a = math.asin(math.sin(lat) * math.cos(distance) +
+      math.cos(lat) * math.sin(distance) * math.cos(angle));
+    final b = lon + math.atan2(math.sin(angle) * math.sin(distance) * math.cos(lat),
+      math.cos(distance) - math.sin(lat) * math.sin(a));
+    return [((b / radians + 540) % 360) - 180, a / radians];
+  }
+  return jsonEncode(_collection([
+    {'type': 'Feature', 'properties': <String, Object?>{},
+      'geometry': {'type': 'Polygon', 'coordinates': [
+        [for (var i = 0; i < 96; i++) vertex(i), vertex(0)],
+      ]}},
+  ]));
+}
+
+class TeyzaNativeMap extends StatefulWidget {
+  final LatLng center, origin;
+  final int radius, cameraRevision;
+  final bool confirmed;
+  final double topInset, bottomInset;
+  final List<TeyzaMapPoint> businesses;
+  final String? selected;
+  final LatLng? focus;
+  final ValueChanged<String> onSelect;
+  final ValueChanged<LatLng> onCenterChanged;
+  final VoidCallback onPan;
+  const TeyzaNativeMap({super.key, required this.center, required this.origin,
+    required this.radius, required this.confirmed, required this.businesses,
+    required this.cameraRevision, required this.topInset, required this.bottomInset,
+    required this.onSelect, required this.onCenterChanged, required this.onPan,
+    this.selected, this.focus});
+  @override
+  State<TeyzaNativeMap> createState() => _TeyzaNativeMapState();
+}
+
+class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
+  static const _businesses = 'teyza-businesses';
+  static const _selected = 'teyza-selected';
+  static const _radius = 'teyza-radius';
+  static const _origin = 'teyza-origin';
+  static const _clusters = 'teyza-clusters';
+  static const _pins = 'teyza-pins';
+  static const _active = 'teyza-active';
+  mb.MapboxMap? _map;
+  bool _ready = false, _failed = false, _updating = false, _dirty = false;
+  int _generation = 0, _appliedCamera = -1, _retry = 0;
+  final _lastData = <String, String>{};
+
+  mb.Point _mbPoint(LatLng point) =>
+    mb.Point(coordinates: mb.Position(point.longitude, point.latitude));
+  LatLng _latLng(mb.Point point) =>
+    LatLng(point.coordinates.lat.toDouble(), point.coordinates.lng.toDouble());
+
+  Map<String, String> _data() => {
+    _businesses: teyzaMapPointsJson(widget.businesses, selected: widget.selected),
+    _selected: teyzaMapPointsJson(widget.businesses, selected: widget.selected, selectionOnly: true),
+    _radius: teyzaRadiusJson(widget.center, widget.radius, confirmed: widget.confirmed),
+    _origin: jsonEncode(_collection(widget.confirmed ? [_point(widget.origin, {})] : [])),
+  };
+
+  @override
+  void didUpdateWidget(covariant TeyzaNativeMap oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _schedule();
+  }
+
+  Future<void> _layer(mb.MapboxMap map, String id, String type, String source,
+      Map<String, Object?> paint, {List<Object>? filter, Map<String, Object?>? layout}) =>
+    map.style.addStyleLayer(jsonEncode({
+      'id': id, 'type': type, 'source': source, 'paint': paint,
+      if (filter != null) 'filter': filter,
+      if (layout != null) 'layout': layout,
+    }), null);
+
+  Future<void> _install() async {
+    final map = _map;
+    if (map == null || _ready) return;
+    final gen = ++_generation;
+    try {
+      final data = _data();
+      for (final entry in data.entries) {
+        await map.style.addSource(mb.GeoJsonSource(id: entry.key, data: entry.value,
+          cluster: entry.key == _businesses ? true : null,
+          clusterRadius: entry.key == _businesses ? 48.0 : null,
+          clusterMaxZoom: entry.key == _businesses ? 18.0 : null,
+          maxzoom: entry.key == _businesses ? 20.0 : null));
+      }
+      await _layer(map, 'teyza-radius-fill', 'fill', _radius,
+        {'fill-color': '#00876b', 'fill-opacity': .13});
+      await _layer(map, 'teyza-radius-edge', 'line', _radius,
+        {'line-color': '#00876b', 'line-width': 2, 'line-dasharray': [2, 2]});
+      await _layer(map, _clusters, 'circle', _businesses, {
+        'circle-color': '#00654e',
+        'circle-radius': ['step', ['get', 'point_count'], 17, 15, 21, 50, 25],
+        'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2.5,
+      }, filter: ['has', 'point_count']);
+      await _layer(map, 'teyza-cluster-counts', 'symbol', _businesses,
+        {'text-color': '#ffffff'}, filter: ['has', 'point_count'],
+        layout: {'text-field': ['to-string', ['get', 'point_count_abbreviated']],
+          'text-size': 13, 'text-allow-overlap': true, 'text-ignore-placement': true});
+      const colors = ['match', ['get', 'category'], 'food', '#e68c21',
+        'beauty', '#874ab1', 'spaza', '#00654e', 'retail', '#00856d',
+        'wholesale', '#325b94', '#2675aa'];
+      await _layer(map, _pins, 'circle', _businesses, {
+        'circle-color': colors, 'circle-radius': 10,
+        'circle-stroke-color': ['case', ['get', 'verified'], '#e7ce83', '#ffffff'],
+        'circle-stroke-width': 2.5,
+      }, filter: ['!', ['has', 'point_count']]);
+      await _layer(map, 'teyza-pin-labels', 'symbol', _businesses, {'text-color': '#ffffff'},
+        filter: ['!', ['has', 'point_count']], layout: {
+          'text-field': ['match', ['get', 'category'], 'food', 'F', 'beauty', 'B',
+            'spaza', 'S', 'retail', 'S', 'wholesale', 'W', '•'],
+          'text-size': 10, 'text-allow-overlap': true, 'text-ignore-placement': true,
+        });
+      await _layer(map, 'teyza-location-halo', 'circle', _origin,
+        {'circle-color': '#2887ef', 'circle-radius': 18, 'circle-opacity': .20});
+      await _layer(map, 'teyza-location-dot', 'circle', _origin,
+        {'circle-color': '#1677ee', 'circle-radius': 7,
+          'circle-stroke-color': '#ffffff', 'circle-stroke-width': 3});
+      await _layer(map, 'teyza-selection-halo', 'circle', _selected,
+        {'circle-color': '#00876b', 'circle-radius': 26, 'circle-opacity': .18});
+      await _layer(map, _active, 'circle', _selected,
+        {'circle-color': colors, 'circle-radius': 17, 'circle-stroke-color': '#ffffff',
+          'circle-stroke-width': 3});
+      await _layer(map, 'teyza-active-label', 'symbol', _selected, {'text-color': '#ffffff'},
+        layout: {'text-field': ['match', ['get', 'category'], 'food', 'F', 'beauty', 'B', 'spaza', 'S', 'retail', 'S', 'wholesale', 'W', '•'], 'text-size': 15, 'text-allow-overlap': true,
+          'text-ignore-placement': true});
+      if (!mounted || gen != _generation) return;
+      _lastData.addAll(data);
+      _ready = true;
+      _appliedCamera = -1;
+      setState(() => _failed = false);
+      _schedule();
+    } catch (_) {
+      if (mounted && gen == _generation) setState(() => _failed = true);
+    }
+  }
+
+  Future<void> _fit(mb.MapboxMap map) async {
+    final padding = mb.MbxEdgeInsets(top: widget.topInset + 18,
+      bottom: widget.bottomInset + 16, left: 22, right: 22);
+    if (widget.focus != null) {
+      await map.flyTo(mb.CameraOptions(center: _mbPoint(widget.focus!), zoom: 16,
+        padding: padding, pitch: 0, bearing: 0), mb.MapAnimationOptions(duration: 450));
+      return;
+    }
+    if (!widget.confirmed) {
+      await map.setCamera(mb.CameraOptions(center: _mbPoint(widget.center), zoom: 5.3,
+        pitch: 0, bearing: 0));
+      return;
+    }
+    final lat = widget.radius / 111.195;
+    final lon = lat / math.max(.15, math.cos(widget.center.latitude * math.pi / 180));
+    final bounds = mb.CoordinateBounds(
+      southwest: _mbPoint(LatLng(
+        (widget.center.latitude - lat).clamp(-85.0, 85.0).toDouble(),
+        (widget.center.longitude - lon).clamp(-180.0, 180.0).toDouble())),
+      northeast: _mbPoint(LatLng(
+        (widget.center.latitude + lat).clamp(-85.0, 85.0).toDouble(),
+        (widget.center.longitude + lon).clamp(-180.0, 180.0).toDouble())),
+      infiniteBounds: false);
+    final camera = await map.cameraForCoordinateBounds(bounds, padding, 0, 0, 17, null);
+    await map.flyTo(camera, mb.MapAnimationOptions(duration: 450));
+  }
+
+  void _schedule() {
+    _dirty = true;
+    if (_ready && !_updating) unawaited(_sync());
+  }
+
+  Future<void> _sync() async {
+    final map = _map;
+    if (map == null || !_ready || _updating) return;
+    _updating = true;
+    final generation = _generation;
+    try {
+      while (mounted && _ready && generation == _generation && _dirty) {
+        _dirty = false;
+        final data = _data();
+        for (final entry in data.entries) {
+          if (entry.value == _lastData[entry.key]) continue;
+          await map.style.setStyleSourceProperty(entry.key, 'data', entry.value);
+          _lastData[entry.key] = entry.value;
+        }
+        final requested = widget.cameraRevision;
+        if (_appliedCamera != requested) {
+          await _fit(map);
+          _appliedCamera = requested;
+        }
+      }
+    } catch (_) {
+      if (mounted && generation == _generation) setState(() => _failed = true);
+    } finally {
+      _updating = false;
+      if (mounted && _ready && _dirty && !_failed) _schedule();
+    }
+  }
+
+  Future<void> _tap(mb.MapContentGestureContext gesture) async {
+    final map = _map;
+    if (map == null || !_ready) return;
+    try {
+      final features = await map.queryRenderedFeatures(
+        mb.RenderedQueryGeometry.fromScreenCoordinate(gesture.touchPosition),
+        mb.RenderedQueryOptions(layerIds: [_active, _pins, _clusters]));
+      if (!mounted) return;
+      for (final hit in features) {
+        if (hit == null) continue;
+        final feature = hit.queriedFeature.feature;
+        final properties = feature['properties'];
+        if (properties is! Map) continue;
+        final id = properties['businessId'];
+        if (id is String && widget.businesses.any((b) => b.id == id)) {
+          widget.onSelect(id);
+          return;
+        }
+        if (properties['point_count'] is num) {
+          final geometry = feature['geometry'];
+          final coords = geometry is Map ? geometry['coordinates'] : null;
+          final target = coords is List && coords.length >= 2 &&
+              coords[0] is num && coords[1] is num
+            ? LatLng((coords[1] as num).toDouble(), (coords[0] as num).toDouble())
+            : _latLng(gesture.point);
+          final state = await map.getCameraState();
+          if (state.zoom >= 18) {
+            // Coincident pins remain accessible through the list.
+            widget.onCenterChanged(target);
+            widget.onPan();
+            return;
+          }
+          await map.flyTo(mb.CameraOptions(center: _mbPoint(target),
+            zoom: math.min(18.0, state.zoom + 2.5),
+            padding: mb.MbxEdgeInsets(top: widget.topInset + 18, left: 22,
+              bottom: widget.bottomInset + 16, right: 22)),
+            mb.MapAnimationOptions(duration: 400));
+          return;
+        }
+      }
+    } catch (_) { /* The list remains usable even if feature queries fail. */ }
+  }
+
+  void _retryMap() {
+    setState(() {
+      ++_generation; ++_retry; _map = null; _ready = false; _failed = false;
+      _lastData.clear(); _appliedCamera = -1;
+    });
+  }
+
+  @override
+  void dispose() { ++_generation; _map = null; super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) => Stack(children: [
+    Positioned.fill(child: mb.MapWidget(
+      key: ValueKey('teyza-mapbox-$_retry'),
+      styleUri: 'mapbox://styles/mapbox/streets-v12',
+      cameraOptions: mb.CameraOptions(center: _mbPoint(widget.center),
+        zoom: widget.confirmed ? 11.0 : 5.3, pitch: 0, bearing: 0),
+      onMapCreated: (map) async {
+        _map = map;
+        // Keep required Mapbox logo and attribution visible above overlays.
+        try {
+          await map.logo.updateSettings(mb.LogoSettings(
+            position: mb.OrnamentPosition.TOP_LEFT, marginTop: widget.topInset + 6));
+          await map.attribution.updateSettings(mb.AttributionSettings(
+            position: mb.OrnamentPosition.TOP_LEFT, marginTop: widget.topInset + 6,
+            marginLeft: 90));
+          await map.compass.updateSettings(mb.CompassSettings(enabled: false));
+          await map.scaleBar.updateSettings(mb.ScaleBarSettings(enabled: false));
+        } catch (_) { /* Do not disable required attribution. */ }
+      },
+      onStyleLoadedListener: (_) => unawaited(_install()),
+      onMapLoadErrorListener: (_) {
+        if (mounted && !_ready) setState(() => _failed = true);
+      },
+      onTapListener: (event) => unawaited(_tap(event)),
+      onScrollListener: (_) => widget.onPan(),
+      onMapIdleListener: (_) async {
+        try {
+          final state = await _map?.getCameraState();
+          if (mounted && state != null) widget.onCenterChanged(_latLng(state.center));
+        } catch (_) { /* Ignore stale platform views. */ }
+      },
+    )),
+    if (_failed) Positioned(top: widget.topInset + 46, left: 16, right: 76,
+      child: Material(color: Colors.white, borderRadius: BorderRadius.circular(14),
+        child: Padding(padding: const EdgeInsets.all(9), child: Row(children: [
+          const Expanded(child: Text('Map could not load. Business list still available.')),
+          TextButton(onPressed: _retryMap, child: const Text('Retry')),
+        ])))),
+  ]);
+}

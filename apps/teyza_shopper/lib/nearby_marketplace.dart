@@ -7,6 +7,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'business_categories.dart';
 import 'discover_businesses.dart';
 import 'shopper_discovery.dart';
+import 'shopper_design.dart';
+import 'teyza_native_map.dart';
 
 const nearbyMapRadii = <int>[1, 3, 5, 10, 20];
 const _forest = Color(0xFF005D4C);
@@ -104,6 +106,9 @@ typedef NearbyBusinessComposer = List<NearbyMapBusiness> Function(
 class TeyzaNearbyMarketplace extends StatefulWidget {
   final LatLng origin;
   final String locationLabel;
+  final bool locationConfirmed;
+  final bool nativeMap;
+  final VoidCallback? onNotifications, onAccount;
   final NearbyDirectoryLoader loadDirectory;
   final NearbyBusinessComposer compose;
   final VoidCallback onChooseLocation;
@@ -114,6 +119,8 @@ class TeyzaNearbyMarketplace extends StatefulWidget {
     required this.locationLabel, required this.loadDirectory,
     required this.compose, required this.onChooseLocation,
     this.externalLauncher, this.onRefreshMerchants,
+    this.locationConfirmed = true, this.nativeMap = false,
+    this.onNotifications, this.onAccount,
     this.requestSpacing = const Duration(milliseconds: 850)});
   @override
   State<TeyzaNearbyMarketplace> createState() => _TeyzaNearbyMarketplaceState();
@@ -124,7 +131,10 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
   final _sheet = DraggableScrollableController();
   ScrollController? _list;
   double _mapHeight = 0;
-  static const _initialSheet = .47;
+  static const _initialSheet = .44;
+  static const _topInset = 194.0;
+  int _cameraRevision = 0;
+  LatLng? _nativeCenter, _nativeFocus;
   final _favorites = <String>{};
   bool _favoritesOnly = false, _verifiedFirst = false;
   static const _favoritesKey = 'teyza_nearby_favorites_v1';
@@ -138,6 +148,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
   List<String> _failed = [];
   bool get _tiles => nearbyTilesAllowed(_tileTemplate, _tileCredit);
   List<NearbyMapBusiness> get _results {
+    if (!widget.locationConfirmed) return [];
     final matches = filterNearbyMapBusinesses(widget.compose(_directory), _center, _radius,
       category: _category, query: _query);
     final result = _favoritesOnly ? matches.where((b) => _favorites.contains(b.id)).toList() : matches;
@@ -183,7 +194,8 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
   @override
   void didUpdateWidget(covariant TeyzaNearbyMarketplace oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.origin != widget.origin) {
+    if (oldWidget.origin != widget.origin ||
+        oldWidget.locationConfirmed != widget.locationConfirmed) {
       _center = widget.origin;
       _directory = [];
       _selected = null;
@@ -205,6 +217,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
   }
 
   Future<void> _refresh({bool force = false}) async {
+    if (!widget.locationConfirmed) return;
     final serial = ++_request, point = _center, radius = _radius;
     final key = _cacheKey(point, radius);
     final cached = _cache[key];
@@ -243,11 +256,17 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
     setState(() => _busy = false);
   }
 
-  EdgeInsets get _cameraPadding => EdgeInsets.fromLTRB(24, 30, 24,
-    math.max(30.0, _mapHeight * (_sheet.isAttached ? _sheet.size : _initialSheet) + 18));
+  double get _bottomInset => math.min(_mapHeight * _initialSheet,
+      math.max(0.0, _mapHeight - _topInset - 60));
+  EdgeInsets get _cameraPadding => EdgeInsets.fromLTRB(24, _topInset + 12, 24,
+    _bottomInset + 12);
 
   void _fitRadius() {
-    if (!_mapReady || _mapHeight < 110) return;
+    if (widget.nativeMap) {
+      if (mounted) setState(() { _nativeFocus = null; _cameraRevision++; });
+      return;
+    }
+    if (!_mapReady || _mapHeight < _topInset + 110 || !widget.locationConfirmed) return;
     final lat = _radius / 111.195;
     final lon = lat / math.max(.15, math.cos(_center.latitude * math.pi / 180));
     _map.fitCamera(CameraFit.bounds(bounds: LatLngBounds(
@@ -265,6 +284,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
   }
 
   void _changeCenter(LatLng center) {
+    if (!widget.locationConfirmed) { widget.onChooseLocation(); return; }
     if (!validNearbyPoint(center.latitude, center.longitude)) return;
     setState(() { _center = center; _selected = null; _mapMoved = false;
       _directory = []; _failed = []; });
@@ -290,7 +310,9 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
   void _select(NearbyMapBusiness item) {
     setState(() { _selected = item.id; _mapMoved = false; });
     if (_sheet.isAttached && _sheet.size > _initialSheet) _sheet.jumpTo(_initialSheet);
-    if (_mapReady && _mapHeight >= 110) {
+    if (widget.nativeMap) {
+      setState(() { _nativeFocus = item.point; _cameraRevision++; });
+    } else if (_mapReady && _mapHeight >= _topInset + 110) {
       _map.fitCamera(CameraFit.bounds(bounds: LatLngBounds(
         LatLng(item.point.latitude - .001, item.point.longitude - .001),
         LatLng(item.point.latitude + .001, item.point.longitude + .001)),
@@ -339,8 +361,28 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
           child: Icon(teyzaDiscoveryIcon(item.category), color: Colors.white,
             size: selected ? 26 : 19)))));
 
+  void _onPan() {
+    if (mounted && widget.locationConfirmed && !_mapMoved) setState(() => _mapMoved = true);
+  }
+
   Widget _mapView(List<NearbyMapBusiness> items, NearbyMapBusiness? selected) => Stack(children: [
-    Positioned.fill(child: FlutterMap(mapController: _map,
+    if (widget.nativeMap)
+      Positioned.fill(child: TeyzaNativeMap(
+        center: _center, origin: widget.origin, radius: _radius,
+        confirmed: widget.locationConfirmed, cameraRevision: _cameraRevision,
+        topInset: _topInset, bottomInset: _bottomInset,
+        businesses: [for (final item in items)
+          TeyzaMapPoint(item.id, item.point, item.category, item.verified)],
+        selected: selected?.id, focus: _nativeFocus,
+        onSelect: (id) {
+          for (final item in _results) {
+            if (item.id == id) { _select(item); break; }
+          }
+        },
+        onCenterChanged: (point) => _nativeCenter = point,
+        onPan: _onPan,
+      ))
+    else Positioned.fill(child: FlutterMap(mapController: _map,
       options: MapOptions(initialCenter: _center, initialZoom: _zoom,
         minZoom: 3, maxZoom: 18, backgroundColor: const Color(0xFFE1EDE4),
         onMapReady: () {
@@ -355,10 +397,10 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
       children: [
         if (_tiles) TileLayer(urlTemplate: _tileTemplate,
           userAgentPackageName: 'com.asiyedriver.asiye', maxNativeZoom: 18),
-        CircleLayer(circles: [CircleMarker(point: _center,
+        if (widget.locationConfirmed) CircleLayer(circles: [CircleMarker(point: _center,
           radius: _radius * 1000.0, useRadiusInMeter: true,
           color: const Color(0x26008063), borderColor: const Color(0xAA008063), borderStrokeWidth: 2)]),
-        MarkerLayer(markers: [Marker(point: widget.origin, width: 26, height: 26,
+        if (widget.locationConfirmed) MarkerLayer(markers: [Marker(point: widget.origin, width: 26, height: 26,
           child: const Tooltip(message: 'Confirmed shopping location',
             child: Icon(Icons.my_location, color: Color(0xFF2868CC), size: 24)))]),
         MarkerLayer(markers: [
@@ -366,32 +408,35 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
           for (final item in items.where((b) => b.id == _selected)) _marker(item, true),
         ]),
       ])),
-    Positioned(top: 8, left: 12, right: 64, child: Align(alignment: Alignment.topLeft,
+    if (!widget.nativeMap) Positioned(top: _topInset + 8, left: 12, right: 64, child: Align(alignment: Alignment.topLeft,
       child: Material(color: Colors.white, borderRadius: BorderRadius.circular(13),
         child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-          child: Text(_tiles ? _tileCredit : 'Street map not configured',
+          child: Text(_tiles ? _tileCredit : 'Coordinate-only test view',
             maxLines: 2, overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 10, color: Color(0xFF365D50))))))),
-    if (selected != null) Positioned(top: 40, left: 12, right: 64,
+    if (selected != null) Positioned(top: _topInset + 42, left: 12, right: 64,
       child: Align(alignment: Alignment.topCenter, child: Material(
         color: Colors.white, borderRadius: BorderRadius.circular(16), elevation: 2,
         child: Padding(padding: const EdgeInsets.all(9), child: Text(
           selected.name + ' · ' + _distance(selected),
           textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12)))))),
-    if (_mapMoved) Positioned(top: selected == null ? 42 : 86, left: 10, right: 64,
+    if (_mapMoved) Positioned(top: _topInset + (selected == null ? 42 : 86), left: 10, right: 64,
       child: Center(child: FilledButton.tonalIcon(
         key: const ValueKey('nearby-search-map-area'),
-        onPressed: () { if (_mapReady) _changeCenter(_map.camera.center); },
+        onPressed: () {
+          if (widget.nativeMap && _nativeCenter != null) _changeCenter(_nativeCenter!);
+          else if (_mapReady) _changeCenter(_map.camera.center);
+        },
         icon: const Icon(Icons.search), label: const Text('Search this area')))),
-    Positioned(top: 10, right: 12, child: Material(color: Colors.white,
+    Positioned(top: _topInset + 36, right: 12, child: Material(color: Colors.white,
       shape: const CircleBorder(), elevation: 2, child: IconButton(
         tooltip: 'Return to confirmed area', onPressed: () => _changeCenter(widget.origin),
         icon: const Icon(Icons.my_location, color: _forest)))),
-    Positioned(top: 64, right: 12, child: Material(color: Colors.white,
+    Positioned(top: _topInset + 89, right: 12, child: Material(color: Colors.white,
       shape: const CircleBorder(), elevation: 2, child: IconButton(
         tooltip: 'Fit search radius', onPressed: () {
-          setState(() => _selected = null);
+          setState(() { _selected = null; _mapMoved = false; });
           if (_sheet.isAttached) _sheet.jumpTo(_initialSheet);
           _fitRadius();
         }, icon: const Icon(Icons.zoom_out_map, color: _forest)))),
@@ -456,105 +501,163 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
 
   Widget _details(NearbyMapBusiness item) => Container(
     key: ValueKey('nearby-details-' + item.id),
-    margin: const EdgeInsets.fromLTRB(12, 0, 12, 11), padding: const EdgeInsets.all(12),
+    margin: const EdgeInsets.fromLTRB(0, 0, 0, 10),
     decoration: BoxDecoration(color: const Color(0xFFE9F5ED), borderRadius: BorderRadius.circular(18)),
-    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(children: [
-        const Icon(Icons.location_on_outlined, color: _forest), const SizedBox(width: 6),
-        Expanded(child: Text(item.name, style: const TextStyle(
-          color: _forest, fontSize: 16, fontWeight: FontWeight.w900))),
-        IconButton(tooltip: 'Close business details', onPressed: () => setState(() => _selected = null),
-          icon: const Icon(Icons.close)),
-      ]),
-      if (item.address.trim().isNotEmpty) Text(item.address, style: const TextStyle(fontSize: 12)),
-      Text(_distance(item), style: const TextStyle(fontSize: 12, color: _forest)),
-      Wrap(spacing: 7, runSpacing: 4, children: [
-        OutlinedButton.icon(key: const ValueKey('nearby-directions'), onPressed: item.onDirections,
-          icon: const Icon(Icons.directions_outlined, size: 18), label: const Text('Directions')),
-        TextButton(onPressed: item.onProfile, child: const Text('Business details')),
-      ]),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Padding(padding: const EdgeInsets.fromLTRB(14, 3, 7, 0), child: Row(children: [
+        const Icon(Icons.location_on_outlined, color: _forest, size: 18),
+        const SizedBox(width: 5),
+        const Expanded(child: Text('Selected business', style: TextStyle(
+          color: _forest, fontSize: 13, fontWeight: FontWeight.w800))),
+        IconButton(tooltip: 'Close business details', onPressed: () => setState(() {
+          _selected = null; _nativeFocus = null;
+        }), icon: const Icon(Icons.close, size: 20)),
+      ])),
+      _card(item),
+      Padding(padding: const EdgeInsets.fromLTRB(15, 0, 15, 10),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (item.address.trim().isNotEmpty) Text(item.address, style: const TextStyle(fontSize: 12)),
+          Wrap(spacing: 7, runSpacing: 4, children: [
+            OutlinedButton.icon(key: const ValueKey('nearby-directions'), onPressed: item.onDirections,
+              icon: const Icon(Icons.directions_outlined, size: 18), label: const Text('Directions')),
+            TextButton(onPressed: item.onProfile, child: const Text('Business details')),
+          ]),
+        ])),
     ]));
+
+  Widget _floatingControls() => Column(mainAxisSize: MainAxisSize.min, children: [
+    Padding(padding: const EdgeInsets.fromLTRB(14, 7, 10, 5),
+      child: Row(children: [
+        Material(color: Colors.white.withValues(alpha: .96), borderRadius: BorderRadius.circular(18),
+          elevation: 1, child: const Padding(padding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            child: TeyzaWordmark(width: 98))),
+        const Spacer(),
+        if (widget.onNotifications != null) Material(color: Colors.white, elevation: 1,
+          shape: const CircleBorder(), child: IconButton(
+            tooltip: 'Notifications', onPressed: widget.onNotifications,
+            icon: const Icon(Icons.notifications_none_rounded, color: _forest))),
+        const SizedBox(width: 8),
+        if (widget.onAccount != null) Material(color: Colors.white, elevation: 1,
+          shape: const CircleBorder(), child: IconButton(
+            tooltip: 'Account', onPressed: widget.onAccount,
+            icon: const Icon(Icons.person_outline_rounded, color: _forest))),
+      ])),
+    Padding(padding: const EdgeInsets.fromLTRB(12, 2, 12, 5),
+      child: Material(color: Colors.white, borderRadius: BorderRadius.circular(30),
+        elevation: 2, child: TextField(
+          key: const ValueKey('nearby-business-search'),
+          onChanged: (s) => _changeFilter(_category, s),
+          decoration: const InputDecoration(hintText: 'Find stores, shops, services',
+            prefixIcon: Icon(Icons.search_rounded, color: _forest),
+            filled: false, isDense: true, border: InputBorder.none,
+            contentPadding: EdgeInsets.symmetric(vertical: 14))))),
+    Padding(padding: const EdgeInsets.fromLTRB(12, 2, 12, 3), child: Row(children: [
+      Expanded(child: Material(color: Colors.white, elevation: 1, borderRadius: BorderRadius.circular(25),
+        child: InkWell(key: const ValueKey('nearby-choose-location'), onTap: widget.onChooseLocation,
+          borderRadius: BorderRadius.circular(25),
+          child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            child: Row(children: [
+              const Icon(Icons.location_on_outlined, color: _forest, size: 19),
+              const SizedBox(width: 4),
+              Expanded(child: Text(!widget.locationConfirmed ? 'Choose location' :
+                _center == widget.origin ? widget.locationLabel : 'Browsing map area',
+                maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13))),
+              const Icon(Icons.expand_more, size: 18, color: _forest),
+            ]))))),
+      const SizedBox(width: 7),
+      Material(color: Colors.white, elevation: 1, borderRadius: BorderRadius.circular(25),
+        child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: DropdownButton<int>(
+          key: const ValueKey('nearby-radius'), value: _radius, isDense: true,
+          underline: const SizedBox.shrink(),
+          items: nearbyMapRadii.map((r) => DropdownMenuItem(value: r,
+            child: Padding(padding: const EdgeInsets.symmetric(vertical: 9),
+              child: Text('$r km', style: const TextStyle(fontWeight: FontWeight.w700))))).toList(),
+          onChanged: _changeRadius))),
+    ])),
+    SizedBox(height: 47, child: ListView(scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 12), children: [
+        _filterChip('all', 'Nearby', Icons.near_me_outlined),
+        _filterChip('favorites', 'Favorites', Icons.favorite_border),
+        for (final id in ['spaza', 'food', 'beauty', 'services', 'retail', 'wholesale',
+          'manufacturing', 'home', 'auto', 'professional', 'logistics', 'events'])
+          _filterChip(id, id == 'spaza' ? 'Spaza' : id == 'food' ? 'Food' :
+            id == 'beauty' ? 'Beauty' : id == 'services' ? 'Services' :
+            id == 'retail' ? 'Shops' : id == 'wholesale' ? 'Wholesale' :
+            teyzaDiscoveryCategoryLabel(id), teyzaDiscoveryIcon(id)),
+      ])),
+  ]);
+
+  Widget _filterChip(String id, String label, IconData icon) {
+    final active = id == 'favorites' ? _favoritesOnly : _category == id && !_favoritesOnly;
+    return Padding(padding: const EdgeInsets.only(right: 7),
+      child: ChoiceChip(key: ValueKey('nearby-filter-' + id),
+        label: Text(label, style: TextStyle(color: active ? Colors.white : _forest,
+          fontWeight: FontWeight.w700, fontSize: 12)),
+        avatar: Icon(icon, size: 16, color: active ? Colors.white : _forest),
+        selected: active, selectedColor: _forest, backgroundColor: Colors.white,
+        showCheckmark: false, side: BorderSide.none, elevation: 1,
+        shape: const StadiumBorder(),
+        onSelected: (_) => _changeFilter(id == 'favorites' ? 'all' : id, _query,
+          favorites: id == 'favorites' && !_favoritesOnly)));
+  }
 
   @override
   Widget build(BuildContext context) {
     final items = _results;
     final matching = items.where((b) => b.id == _selected);
     final selected = matching.isEmpty ? null : matching.first;
-    return ColoredBox(color: const Color(0xFFF6F9F6), child: Column(
-      key: const ValueKey('teyza-nearby-marketplace'), crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 3), child: TextField(
-          key: const ValueKey('nearby-business-search'),
-          onChanged: (s) => _changeFilter(_category, s),
-          decoration: InputDecoration(hintText: 'Find stores, shops, services',
-            prefixIcon: const Icon(Icons.search_rounded, color: _forest),
-            filled: true, fillColor: Colors.white, isDense: true,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(28),
-              borderSide: const BorderSide(color: Color(0xFFDCE8E0)))))),
-        Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Row(children: [
-          Expanded(child: InkWell(onTap: widget.onChooseLocation,
-            child: Padding(padding: const EdgeInsets.symmetric(vertical: 9), child: Row(children: [
-              const Icon(Icons.location_on_outlined, color: _forest, size: 19),
-              const SizedBox(width: 4),
-              Expanded(child: Text(_center == widget.origin ? widget.locationLabel : 'Browsing map area',
-                maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13))),
-              const Icon(Icons.expand_more, size: 18, color: _forest),
-            ])))),
-          const SizedBox(width: 6),
-          DropdownButton<int>(key: const ValueKey('nearby-radius'), value: _radius,
-            underline: const SizedBox.shrink(),
-            items: nearbyMapRadii.map((r) => DropdownMenuItem(value: r,
-              child: Text('$r km', style: const TextStyle(fontWeight: FontWeight.w700)))).toList(),
-            onChanged: _changeRadius),
-        ])),
-        SizedBox(height: 47, child: ListView(scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 12), children: [
-            Padding(padding: const EdgeInsets.only(right: 7), child: ChoiceChip(
-              key: const ValueKey('nearby-filter-all'), label: const Text('Nearby'),
-              selected: _category == 'all' && !_favoritesOnly,
-              onSelected: (_) => _changeFilter('all', _query, favorites: false))),
-            Padding(padding: const EdgeInsets.only(right: 7), child: ChoiceChip(
-              key: const ValueKey('nearby-filter-favorites'), label: const Text('Favorites'),
-              avatar: const Icon(Icons.favorite_border, size: 17), selected: _favoritesOnly,
-              onSelected: (v) => _changeFilter('all', _query, favorites: v))),
-            for (final group in teyzaDiscoveryCategories.where((g) => g.id != 'all'))
-              Padding(padding: const EdgeInsets.only(right: 7), child: ChoiceChip(
-                key: ValueKey('nearby-filter-' + group.id),
-                label: Text(group.id == 'spaza' ? 'Spaza' : group.id == 'food' ? 'Food' :
-                  group.id == 'beauty' ? 'Beauty' : group.id == 'wholesale' ? 'Wholesale' : group.label),
-                selected: _category == group.id && !_favoritesOnly,
-                onSelected: (_) => _changeFilter(group.id, _query, favorites: false))),
-          ])),
-        Expanded(child: LayoutBuilder(builder: (context, constraints) {
-          _mapHeight = constraints.maxHeight;
-          return Stack(children: [
-            Positioned.fill(child: _mapView(items, selected)),
-            DraggableScrollableSheet(controller: _sheet, initialChildSize: _initialSheet,
-              minChildSize: .22, maxChildSize: .93,
-              builder: (context, scroll) {
-                _list = scroll;
-                return Material(color: const Color(0xFFF6F9F6), elevation: 8,
-                  shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
-                  clipBehavior: Clip.antiAlias, child: CustomScrollView(controller: scroll, slivers: [
-                    SliverToBoxAdapter(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      const SizedBox(height: 8),
-                      Center(child: Container(width: 44, height: 4, decoration: BoxDecoration(
-                        color: const Color(0xFFB6C4BD), borderRadius: BorderRadius.circular(8)))),
-                      Padding(padding: const EdgeInsets.fromLTRB(14, 5, 8, 3), child: Row(children: [
+    final other = selected == null ? items : items.where((b) => b.id != selected.id).toList();
+    return ColoredBox(key: const ValueKey('teyza-nearby-marketplace'),
+      color: const Color(0xFFF6F9F6), child: LayoutBuilder(builder: (context, constraints) {
+        _mapHeight = constraints.maxHeight;
+        return Stack(children: [
+          Positioned.fill(child: _mapView(items, selected)),
+          Positioned(top: 0, left: 0, right: 0, child: _floatingControls()),
+          DraggableScrollableSheet(controller: _sheet, initialChildSize: _initialSheet,
+            minChildSize: .22, maxChildSize: .92,
+            builder: (context, scroll) {
+              _list = scroll;
+              return Material(color: const Color(0xFFF6F9F6), elevation: 8,
+                shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
+                clipBehavior: Clip.antiAlias, child: CustomScrollView(controller: scroll, slivers: [
+                  SliverToBoxAdapter(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    GestureDetector(behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        if (_sheet.isAttached) _sheet.animateTo(_sheet.size > .6 ? _initialSheet : .88,
+                          duration: const Duration(milliseconds: 240), curve: Curves.easeOut);
+                      },
+                      child: Padding(padding: const EdgeInsets.symmetric(vertical: 9),
+                        child: Center(child: Container(width: 44, height: 4, decoration: BoxDecoration(
+                          color: const Color(0xFFB6C4BD), borderRadius: BorderRadius.circular(8)))))),
+                    if (!widget.locationConfirmed)
+                      Padding(padding: const EdgeInsets.fromLTRB(18, 4, 18, 22),
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          const Text('Discover your neighbourhood', style: TextStyle(
+                            fontSize: 21, color: _forest, fontWeight: FontWeight.w900)),
+                          const SizedBox(height: 7),
+                          const Text('Confirm your location to see shops and services nearby.'),
+                          const SizedBox(height: 12),
+                          FilledButton.icon(key: const ValueKey('home-choose-area'),
+                            onPressed: widget.onChooseLocation,
+                            icon: const Icon(Icons.my_location), label: const Text('Choose location')),
+                        ]))
+                    else ...[
+                      Padding(padding: const EdgeInsets.fromLTRB(14, 0, 8, 2), child: Row(children: [
                         Expanded(child: Text(items.length.toString() + ' businesses near you',
-                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFF142720)))),
-                        DropdownButton<bool>(value: _verifiedFirst, underline: const SizedBox.shrink(),
+                          maxLines: 2, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: Color(0xFF142720)))),
+                        DropdownButton<bool>(value: _verifiedFirst, isDense: true, underline: const SizedBox.shrink(),
                           items: const [DropdownMenuItem(value: false, child: Text('Nearest')),
                             DropdownMenuItem(value: true, child: Text('Verified first'))],
                           onChanged: (v) { if (v != null) setState(() => _verifiedFirst = v); }),
-                      ])),
-                      Padding(padding: const EdgeInsets.fromLTRB(14, 0, 8, 6), child: Row(children: [
-                        Expanded(child: Text('Within $_radius km · straight-line distance',
-                          style: const TextStyle(fontSize: 11, color: Color(0xFF53675D)))),
-                        IconButton(tooltip: 'Refresh nearby', onPressed: _busy ? null : () => unawaited(_refreshAll()),
+                        IconButton(tooltip: 'Refresh nearby', visualDensity: VisualDensity.compact,
+                          onPressed: _busy ? null : () => unawaited(_refreshAll()),
                           icon: const Icon(Icons.refresh, color: _forest, size: 19)),
                       ])),
+                      Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 9),
+                        child: Text('Within $_radius km · straight-line distance',
+                          style: const TextStyle(fontSize: 11, color: Color(0xFF53675D)))),
                       if (_busy) const LinearProgressIndicator(),
                       if (_failed.isNotEmpty) Padding(padding: const EdgeInsets.all(12), child: Row(children: [
                         const Expanded(child: Text('Some categories could not refresh. Other results remain available.')),
@@ -564,16 +667,16 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
                       if (items.isEmpty && !_busy) Padding(padding: const EdgeInsets.all(17), child: Text(
                         _favoritesOnly ? 'No saved businesses within this radius.' :
                         'No matching businesses within this radius. Try another category or distance.')),
-                    ])),
-                    SliverList(delegate: SliverChildBuilderDelegate(
-                      (_, i) => _card(items[i]), childCount: items.length)),
-                    const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.fromLTRB(14, 8, 14, 20),
-                      child: Text('Business directory: Overture Maps. Verified merchant details supplied by Teyza. Coverage varies.',
-                        style: TextStyle(fontSize: 11, color: Color(0xFF53675D))))),
-                  ]));
-              }),
-          ]);
-        })),
-      ]));
+                    ],
+                  ])),
+                  SliverList(delegate: SliverChildBuilderDelegate(
+                    (_, i) => _card(other[i]), childCount: other.length)),
+                  const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.fromLTRB(14, 8, 14, 20),
+                    child: Text('Business directory: Overture Maps. Verified merchant details supplied by Teyza. Coverage varies.',
+                      style: TextStyle(fontSize: 11, color: Color(0xFF53675D))))),
+                ]));
+            }),
+        ]);
+      }));
   }
 }

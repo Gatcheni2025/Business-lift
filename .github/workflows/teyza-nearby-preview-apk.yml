@@ -87,9 +87,37 @@ jobs:
           print('VPS PUBLIC DIRECTORY CONTRACT PASSED. No paid search fallback used.')
           PY
 
+  mapbox_contract:
+    if: github.repository == 'Gatcheni2025/Business-lift' && github.ref == 'refs/heads/feature/teyza-nearby-map-20261205'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify Mapbox public token and live Streets style
+        env:
+          TEYZA_MAPBOX_ACCESS_TOKEN: ${{ secrets.TEYZA_MAPBOX_ACCESS_TOKEN }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.parse, urllib.request
+          token = os.environ.get('TEYZA_MAPBOX_ACCESS_TOKEN', '').strip()
+          if not token.startswith('pk.'):
+              raise SystemExit('Mapbox public token missing or invalid. Configure TEYZA_MAPBOX_ACCESS_TOKEN in GitHub Actions.')
+          url = 'https://api.mapbox.com/styles/v1/mapbox/streets-v12?' + urllib.parse.urlencode({'access_token': token})
+          try:
+              with urllib.request.urlopen(url, timeout=30) as response:
+                  if response.status != 200:
+                      raise ValueError('HTTP status')
+                  style = json.loads(response.read(5000001))
+              if style.get('version') != 8 or not style.get('sources'):
+                  raise ValueError('Unexpected style response')
+          except Exception as exc:
+              raise SystemExit('Mapbox style preflight failed: ' + type(exc).__name__) from None
+          print('MAPBOX STREETS STYLE: HTTP 200; style contract passed. Token not printed.')
+          PY
+
   preview:
     if: github.repository == 'Gatcheni2025/Business-lift' && github.ref == 'refs/heads/feature/teyza-nearby-map-20261205'
-    needs: vps_contract
+    needs: [vps_contract, mapbox_contract]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     defaults:
@@ -111,7 +139,9 @@ jobs:
           grep -q 'TEYZA_NEARBY_MAP_ENABLED' lib/shopper_home.dart
           grep -q 'api.teyza.co.za' lib/shopper_discovery.dart
           grep -q '/v1/directory-search' lib/shopper_discovery.dart
-          grep -q 'flutter_map: 8.2.2' pubspec.yaml
+          grep -q 'mapbox_maps_flutter: 2.31.3' pubspec.yaml
+          test -s lib/teyza_native_map.dart
+          grep -q 'clusterRadius:' lib/teyza_native_map.dart
           python3 scripts/test_play_version_code.py
       - uses: subosito/flutter-action@v2
         with:
@@ -163,15 +193,18 @@ jobs:
           python3 -m pip install --quiet pillow cairosvg
           python3 scripts/make_launcher_icon.py
           grep -q 'applicationId = "com.asiyedriver.asiye"' android/app/build.gradle.kts
-      - name: Build map-first debug APK
+      - name: Build native Mapbox debug APK
+        env:
+          TEYZA_MAPBOX_ACCESS_TOKEN: ${{ secrets.TEYZA_MAPBOX_ACCESS_TOKEN }}
         run: |
-          flutter build apk --debug --dart-define=TEYZA_NEARBY_MAP_ENABLED=true --dart-define=TEYZA_DIRECTORY_BASE_URL="$TEYZA_DIRECTORY_BASE_URL" --dart-define=TEYZA_NATIVE_MAPS_READY=false --dart-define=TEYZA_PAYMENT_CHANNEL=store --dart-define=TEYZA_GOOGLE_WEB_CLIENT_ID="$TEYZA_GOOGLE_WEB_CLIENT_ID" --dart-define=TEYZA_FIREBASE_ANDROID_APP_ID="$TEYZA_FIREBASE_ANDROID_APP_ID" --dart-define=TEYZA_FIREBASE_IOS_APP_ID="$TEYZA_FIREBASE_IOS_APP_ID"
+          case "$TEYZA_MAPBOX_ACCESS_TOKEN" in pk.*) ;; *) echo 'Mapbox public token missing'; exit 1 ;; esac
+          flutter build apk --debug --dart-define=TEYZA_NEARBY_MAP_ENABLED=true --dart-define=TEYZA_MAPBOX_ENABLED=true --dart-define=TEYZA_MAPBOX_ACCESS_TOKEN="$TEYZA_MAPBOX_ACCESS_TOKEN" --dart-define=TEYZA_DIRECTORY_BASE_URL="$TEYZA_DIRECTORY_BASE_URL" --dart-define=TEYZA_NATIVE_MAPS_READY=false --dart-define=TEYZA_PAYMENT_CHANNEL=store --dart-define=TEYZA_GOOGLE_WEB_CLIENT_ID="$TEYZA_GOOGLE_WEB_CLIENT_ID" --dart-define=TEYZA_FIREBASE_ANDROID_APP_ID="$TEYZA_FIREBASE_ANDROID_APP_ID" --dart-define=TEYZA_FIREBASE_IOS_APP_ID="$TEYZA_FIREBASE_IOS_APP_ID"
           python3 scripts/check_ad_permissions.py build/app/outputs/flutter-apk/app-debug.apk
           mkdir -p build/nearby-preview
           cp build/app/outputs/flutter-apk/app-debug.apk build/nearby-preview/teyza-nearby-debug.apk
           cd build/nearby-preview
           sha256sum teyza-nearby-debug.apk > SHA256SUMS
-          printf 'Source: %s\nVPS public directory: https://api.teyza.co.za/v1/directory-search. Debug preview only. No street tiles configured. Merchant and account migration remains separate. Not for Google Play.\n' "$GITHUB_SHA" > README.txt
+          printf 'Source: %s\nVPS public directory: https://api.teyza.co.za/v1/directory-search. Debug preview only. Native Mapbox Streets renderer and VPS business directory. Merchant and account migration remains separate. Not for Google Play.\n' "$GITHUB_SHA" > README.txt
       - uses: actions/upload-artifact@v4
         with:
           name: teyza-nearby-marketplace-debug-apk
