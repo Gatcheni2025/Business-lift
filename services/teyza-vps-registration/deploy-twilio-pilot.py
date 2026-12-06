@@ -74,12 +74,15 @@ def smoke(source,folder,node='node'):
     print('TWILIO RELEASE ARCHIVE: PASSED',flush=True)
 def private_config():
     # Refuse to read secrets if the terminal cannot suppress echo.
-    with open('/dev/tty','r+') as terminal:
-        warnings.filterwarnings('error',category=getpass.GetPassWarning)
+    fd=os.open('/dev/tty',os.O_RDWR|os.O_NOCTTY)
+    try:need(os.isatty(fd),'A secure interactive SSH terminal is required')
+    finally:os.close(fd)
+    with warnings.catch_warnings():
+        warnings.simplefilter('error',getpass.GetPassWarning)
         print('Enter the four values from your dedicated Twilio Verify service. Input is hidden.',flush=True)
         values={}
         for name,(label,pattern) in KEYS.items():
-            value=getpass.getpass(label+': ',stream=terminal).strip()
+            value=getpass.getpass(label+': ').strip()
             need(re.fullmatch(pattern,value) is not None,'Invalid '+label)
             values[name]=value
         return values
