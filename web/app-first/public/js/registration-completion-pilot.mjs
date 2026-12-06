@@ -11,6 +11,7 @@ export async function mountCompletion(container,{api,onStage=()=>{}}){
  const el=(tag,text,parent=container)=>{const n=doc.createElement(tag);if(text!==undefined)n.textContent=text;parent.append(n);return n;};
  let state=checkedCompletion(await api.completionStatus()),busy=false;
  function render(){
+  if(!container.isConnected)return;
   container.replaceChildren();
   if(state.state==='location_required')return;
   onStage(6);
@@ -22,7 +23,7 @@ export async function mountCompletion(container,{api,onStage=()=>{}}){
    try{state=checkedCompletion(await fn());render();}catch{notice.textContent='Unable to complete the test. Refresh saved progress and try again.';}
    finally{busy=false;controls.forEach(n=>{if(n.isConnected)n.disabled=false;});}};
   const button=(text,fn)=>{const b=el('button',text);b.type='button';b.className='primary block';b.addEventListener('click',fn);return b;};
-  const labels={waiting_for_test_voucher:'Waiting for test voucher — not submitted',ready_for_test_submission:'Test membership ready',pending_test_review:'Waiting for independent Admin test review',test_accepted:'Admin test review accepted — not a real business approval',test_needs_correction:'Admin requested a test correction',test_rejected:'Admin test review rejected'};
+  const labels={waiting_for_test_voucher:'Test voucher request recorded — not submitted; no message sent',ready_for_test_submission:'Test membership ready',pending_test_review:'Waiting for independent Admin test review',test_accepted:'Admin test review accepted — not a real business approval',test_needs_correction:'Admin requested a test correction',test_rejected:'Admin test review rejected'};
   if(labels[state.state])el('p',labels[state.state]);
   if(['pending_test_review','test_accepted','test_rejected'].includes(state.state)){
    onStage(7);

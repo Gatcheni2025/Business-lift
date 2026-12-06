@@ -88,6 +88,29 @@ jobs:
           node --check web/app-first/public/js/registration-completion-pilot.mjs
           node --check services/teyza-vps-registration/admin-completion-pilot-ui.js
           python3 services/teyza-vps-registration/test-patch-completion-pilot.py
+      - name: Validate combined completion website and Admin installer
+        run: |
+          python3 services/teyza-vps-registration/test-deploy-completion-pilot.py
+          bundle="$RUNNER_TEMP/teyza-completion.zip"
+          git archive --format=zip --output="$bundle" HEAD \
+            services/teyza-vps-registration/deploy-completion-pilot.py \
+            services/teyza-vps-registration/synthetic-evidence-pilot-gateway.cjs \
+            web/app-first/public/js/registration-evidence-location-pilot.mjs \
+            web/app-first/public/js/registration-identity-pilot.mjs \
+            web/app-first/public/business-registration-pilot.html \
+            services/teyza-vps-registration/synthetic-completion-service.cjs \
+            web/app-first/public/js/registration-completion-pilot.mjs \
+            services/teyza-vps-registration/admin-completion-pilot-panel.html \
+            services/teyza-vps-registration/admin-completion-pilot-ui.js \
+            services/teyza-vps-registration/013_synthetic_membership_review.sql \
+            services/teyza-vps-registration/patch-completion-pilot.py \
+            services/teyza-vps-registration/deploy-admin-verification.py \
+            services/teyza-vps-registration/deploy-admin-owner-review.py \
+            services/teyza-vps-registration/deploy-twilio-pilot.py \
+            services/teyza-vps-registration/deploy-twilio-ack-recovery.py \
+            services/teyza-vps-registration/fix-pilot-csp.py \
+            services/teyza-vps-registration/deploy-synthetic-evidence-pilot.py
+          python3 services/teyza-vps-registration/run-verified-completion-bundle.py "$bundle" --expected-sha256 "$(sha256sum "$bundle" | cut -d ' ' -f 1)" --check-bundle
       - name: Verify synthetic-only isolated evidence gateway
         run: node --test services/teyza-vps-registration/synthetic-evidence-pilot-gateway.test.cjs
       - name: Verify synthetic evidence and location browser contract

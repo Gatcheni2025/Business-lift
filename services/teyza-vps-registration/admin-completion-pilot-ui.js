@@ -17,6 +17,7 @@ async function loadCompletionPilot(){
    const add=(tag,value,parent=card)=>{const e=document.createElement(tag);e.textContent=String(value);parent.append(e);return e;};
    add('h3',row.businessName+' — SYNTHETIC TEST');
    add('p',row.province+' · '+row.claimKind+' · '+row.mode+' · '+row.state);
+   if(row.placeId)add('p','Test directory reference: '+row.placeId);
    add('p','Three sample slots: '+row.sampleSlots.join(', ')+'. No actual ownership or membership proof.');
    if(row.state==='pending_test_review'){
     const checks={};
