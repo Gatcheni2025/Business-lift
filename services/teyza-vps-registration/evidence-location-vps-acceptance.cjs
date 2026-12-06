@@ -6,6 +6,7 @@ const assert=require('node:assert/strict'),crypto=require('node:crypto'),fs=requ
 const {Pool}=require('pg');
 const {createEvidenceLocation}=require('./pilot-evidence-location.cjs');
 const {openEvidence}=require('./pilot-evidence-crypto.cjs');
+let stage='INITIALIZATION';
 async function main(){
  const database=process.env.TEYZA_ACCEPTANCE_DB;
  if(!/^teyza_evidence_accept_[0-9a-f]{16}$/.test(database||''))throw Error('Disposable database required');
@@ -20,6 +21,7 @@ async function main(){
   for(const table of ['owner_intake','pilot_phone_challenges','pilot_business_details','pilot_evidence_assets','pilot_location_requests','applications']){
    assert.equal((await q('SELECT count(*)::int AS n FROM teyza_registration.'+table)).rows[0].n,0,'Acceptance DB must be empty');
   }
+  stage='SYNTHETIC IDENTITY AND CONTACT FIXTURES';
   const uid='synthetic-evidence-'+crypto.randomUUID(),who=crypto.randomUUID(),subject='fixture-subject',email='fixture@example.invalid',id=[uid,'google.com',subject,email];
   const proof=crypto.randomUUID(),token='synthetic-acceptance-token';
   await q("INSERT INTO teyza_registration.owner_intake(intake_id,auth_project,auth_uid,provider_id,provider_subject,verified_email,declared_intent) VALUES($1,'business-lift-3c19c',$2,$3,$4,$5,'new_business')",[who,...id]);
@@ -47,6 +49,7 @@ async function main(){
   const location=()=>({latitude:-29.8587,longitude:31.0218,accuracyM:20,capturedAt:Date.now(),
    address:'Synthetic acceptance address',area:'Synthetic test area',city:'Durban',onSiteDeclared:true,locationPublicationConsent:true});
   await assert.rejects(()=>service.search({idToken:token,location:location()}),e=>e.status===409);
+  stage='ENCRYPTED IMAGE STORAGE';
   for(const x of fixtures){
    const result=await service.upload({idToken:token,slot:x.slot,kind:x.kind,mime:'image/png',bytes:x.raw,consent:true});
    assert(result.assets.some(a=>a.slot===x.slot&&a.kind===x.kind));
@@ -63,17 +66,20 @@ async function main(){
    assert.throws(()=>openEvidence({version:1,iv:row.iv,tag:row.auth_tag,ciphertext:row.ciphertext,bytes:row.ciphertext.length},{...ctx,intakeId:crypto.randomUUID()},key));
   }
   console.log('THREE SYNTHETIC EVIDENCE SLOTS / ENCRYPTION / CONTEXT BINDING: PASSED');
+  stage='DATABASE ACCESS CONTROLS';
   for(const role of ['teyza_registration_intake','teyza_staff_app']){
    const rights=(await q("SELECT has_function_privilege($1,'teyza_registration.pilot_evidence_context(text,text,text,text)','EXECUTE') AS fn, has_table_privilege($1,'teyza_registration.pilot_evidence_assets','SELECT,INSERT,UPDATE,DELETE') AS evidence,has_table_privilege($1,'teyza_registration.pilot_location_requests','SELECT,INSERT,UPDATE,DELETE') AS location",[role])).rows[0];
    assert.deepEqual(rights,{fn:false,evidence:false,location:false});
   }
   console.log('EXISTING STAFF / INTAKE DIRECT EVIDENCE ACCESS: DENIED IN SANDBOX');
   // Public fixed geographic fixture, not the user's actual position.
+  stage='LIVE DIRECTORY LOOKUP';
   const found=await service.search({idToken:token,location:location()});
   assert.equal(found.status,'directory_suggestions');assert.equal(found.reviewRequired,true);assert.equal(lookupCount,3);
   console.log('LIVE VPS DIRECTORY: ALL THREE CATEGORY QUERIES PASSED');
   console.log('NEARBY CANDIDATES AT FIXED TEST LOCATION: '+found.candidates.length);
   if(found.candidates.length){
+   stage='EXISTING BUSINESS CLAIM RECHECK';
    const request={idToken:token,searchId:found.searchId,kind:'existing',placeId:found.candidates[0].placeId,ownerAuthorityDeclared:true};
    await assert.rejects(()=>service.saveClaim({...request,ownerAuthorityDeclared:false}),e=>e.status===400);
    const saved=await service.saveClaim(request);
@@ -82,15 +88,17 @@ async function main(){
   }else{
    console.log('EXISTING BUSINESS CLAIM: NO NEARBY CANDIDATE AT TEST POINT; LIVE PATH NOT EXERCISED');
   }
+  stage='NEW LISTING REQUEST';
   const fresh=await service.search({idToken:token,location:location()});
   const newListing=await service.saveClaim({idToken:token,searchId:fresh.searchId,kind:'new',placeId:null,ownerAuthorityDeclared:true});
   assert.equal(newListing.location.kind,'new');assert.equal(newListing.location.reviewRequired,true);
   assert.equal(newListing.registrationCreated,false);assert.equal(newListing.merchantAccess,false);
   console.log('NEW LISTING REQUEST / DUPLICATE REVIEW REQUIRED: PASSED IN DISPOSABLE DB');
+  stage='CONTEXT INVALIDATION';
   await fn('pilot_business_save',[...id,JSON.stringify({...b,name:'Revised synthetic fixture'}),true]);
   const revised=await service.status({idToken:token});assert.deepEqual(revised.assets,[]);assert.equal(revised.location,null);
   assert.equal((await q('SELECT count(*)::int AS n FROM teyza_registration.applications')).rows[0].n,0);
   console.log('CHANGED BUSINESS INVALIDATES PROOF; NO APPLICATION CREATED: PASSED');
  }finally{key.fill(0);client.release();await db.end();}
 }
-main().catch(()=>{console.error('DISPOSABLE EVIDENCE / DIRECTORY ACCEPTANCE FAILED');process.exitCode=1;});
+main().catch(()=>{console.error('ACCEPTANCE FAILED AT: '+stage);process.exitCode=1;});

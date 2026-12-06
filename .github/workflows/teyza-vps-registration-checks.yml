@@ -69,6 +69,7 @@ jobs:
         run: node --test services/teyza-vps-registration/twilio-phone-service.test.cjs services/teyza-vps-registration/pilot-whatsapp-service.test.cjs web/app-first/public/js/registration-whatsapp-pilot.test.mjs
       - name: Validate isolated VPS evidence acceptance archive
         run: |
+          python3 services/teyza-vps-registration/test-evidence-location-vps-acceptance.py
           bundle="$RUNNER_TEMP/teyza-evidence-accept.zip"
           git archive --format=zip --output="$bundle" HEAD \
             services/teyza-vps-registration/run-evidence-location-vps-acceptance.py \

@@ -41,6 +41,17 @@ def run(args,stage,data=None,timeout=60,env=None):
     result=subprocess.run([str(a) for a in args],input=data,stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE,env=env or BASE_ENV,timeout=timeout)
     if result.returncode:
+        if stage=='Evidence and directory acceptance':
+            for line in result.stdout.decode('utf-8','replace').splitlines():
+                if re.fullmatch(r'[A-Z0-9 /:;_().-]{1,160}',line):
+                    print(line,flush=True)
+            for line in result.stderr.decode('utf-8','replace').splitlines():
+                if re.fullmatch(r'ACCEPTANCE FAILED AT: [A-Z0-9 /:;_().-]{1,110}',line):
+                    print(line,flush=True)
+        elif stage.startswith('Isolated scanner for '):
+            for line in result.stderr.decode('utf-8','replace').splitlines():
+                if line in ('SCANNER_UNAVAILABLE','SCANNER_SIGNATURES_UNAVAILABLE','FILE_REJECTED','IMAGE_INVALID','EVIDENCE_WORKER_UNAVAILABLE'):
+                    print('WORKER: '+line,flush=True)
         raise RuntimeError(stage+' failed (exit '+str(result.returncode)+')')
     return result.stdout
 
@@ -129,7 +140,7 @@ def acceptance(source,folder):
         created=True
         psql('postgres','REVOKE ALL ON DATABASE '+database+' FROM PUBLIC;','Restrict disposable database')
         dump=postgres(['pg_dump','-h',PGSOCKET,'-U','postgres','--schema-only','--no-owner',
-                       '--no-publications','--no-subscriptions','--no-security-labels','--lock-wait-timeout=3s','teyza_staff'],
+                       '--schema=teyza','--schema=teyza_registration','--no-publications','--no-subscriptions','--no-security-labels','--lock-wait-timeout=3s','teyza_staff'],
                       'Read production schema only',timeout=90)
         need(0<len(dump)<20_000_000,'Unexpected schema dump size')
         postgres(['psql','-X','-q','-v','ON_ERROR_STOP=1','-h',PGSOCKET,'-U','postgres','-d',database,'-f','-'],
