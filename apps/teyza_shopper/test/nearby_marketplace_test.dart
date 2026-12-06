@@ -7,18 +7,21 @@ import 'package:teyza_shopper/shopper_home.dart' as app;
 import 'package:teyza_shopper/shopper_auth.dart';
 import 'session_test.dart' show MemoryStore;
 import 'package:teyza_shopper/nearby_marketplace.dart';
+import 'package:teyza_shopper/nearby_offer_sheet.dart';
 import 'package:teyza_shopper/shopper_discovery.dart';
 
 const center = LatLng(-29.8587, 31.0218);
 void noop() {}
 NearbyMapBusiness entry(String id, double lat, {String category = 'spaza',
     String phone = '', bool verified = false, VoidCallback? chat,
-    VoidCallback? shop, Future<String> Function()? resolvePhone}) => NearbyMapBusiness(
+    VoidCallback? shop, VoidCallback? offers, VoidCallback? directions,
+    Future<String> Function()? resolvePhone}) => NearbyMapBusiness(
   id: id, name: 'Business $id', category: category,
   description: category == 'beauty' ? 'Hair salon' : 'Local groceries',
-  point: LatLng(lat, center.longitude), onProfile: noop, onDirections: noop,
+  point: LatLng(lat, center.longitude), onProfile: noop, onDirections: directions ?? noop,
   phone: phone, verified: verified, onChat: chat, onShop: shop,
-  resolvePhone: resolvePhone);
+  resolvePhone: resolvePhone, onOffers: offers,
+  offerLabel: nearbyOfferLabel(category, canShop: shop != null));
 
 void main() {
   test('Radius is coordinate based, sorted, deduplicated and category filtered', () {
@@ -43,77 +46,186 @@ void main() {
     expect(nearbyPhone('+27 (31) 123-4567'), '+27311234567');
     expect(nearbyPhone('123;456'), isEmpty);
   });
-  testWidgets('Card, marker, contact permissions and swipe stay linked', (tester) async {
+  testWidgets('Business cards expose offers and selection reveals directions', (tester) async {
     tester.view.physicalSize = const Size(440, 1250);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    var chatted = false;
-    Uri? launched;
+    SharedPreferences.setMockInitialValues({});
+    var chatted = false, shopped = false, directed = false;
+    var phoneLookups = 0;
     final queries = <String>[];
     final a = entry('one', center.latitude + .004, verified: true,
-        phone: '+27311234567', chat: () => chatted = true);
+      phone: '+27311234567', chat: () => chatted = true,
+      shop: () => shopped = true, directions: () => directed = true,
+      resolvePhone: () async { phoneLookups++; return '+27311234567'; });
     final b = entry('two', center.latitude + .02, category: 'beauty');
     final outside = entry('outside', center.latitude + .12);
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(
-      child: TeyzaNearbyMarketplace(origin: center, locationLabel: 'Durban',
+    await tester.pumpWidget(MaterialApp(home: Scaffold(
+      body: TeyzaNearbyMarketplace(origin: center, locationLabel: 'Durban',
         requestSpacing: Duration.zero, onChooseLocation: noop,
         loadDirectory: (_, category, radius) async {
           queries.add('$category:$radius'); return <OnlineShop>[];
-        }, compose: (_) => [b, outside, a],
-        externalLauncher: (uri) async { launched = uri; return true; }),
-    ))));
+        }, compose: (_) => [b, outside, a]),
+    )));
     await tester.pumpAndSettle();
     expect(queries, ['spaza:5','variety:5','wholesale:5']);
     expect(find.byKey(const ValueKey('nearby-marker-outside')), findsNothing);
     expect(find.byKey(const ValueKey('nearby-marker-one')), findsOneWidget);
-    await tester.ensureVisible(find.byKey(const ValueKey('nearby-card-one')));
-    await tester.tap(find.byKey(const ValueKey('nearby-card-one')));
+    expect(find.byKey(const ValueKey('nearby-directions')), findsNothing);
+    expect(find.text('Call'), findsNothing);
+    final card = find.byKey(const ValueKey('nearby-card-one'));
+    await tester.ensureVisible(card);
+    await tester.tap(card);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('nearby-details-one')), findsOneWidget);
-    expect(find.byKey(const ValueKey('nearby-chat')), findsOneWidget);
-    expect(find.byKey(const ValueKey('nearby-shop')), findsNothing);
-    await tester.ensureVisible(find.byKey(const ValueKey('nearby-chat')));
-    await tester.tap(find.byKey(const ValueKey('nearby-chat')));
+    final directions = find.byKey(const ValueKey('nearby-directions'));
+    await tester.ensureVisible(directions);
+    await tester.tap(directions);
+    expect(directed, isTrue);
+    expect(phoneLookups, 0);
+    await tester.ensureVisible(find.byTooltip('Close business details'));
+    await tester.tap(find.byTooltip('Close business details'));
+    await tester.pumpAndSettle();
+    final action = find.byKey(const ValueKey('nearby-offers-one'));
+    await tester.ensureVisible(action);
+    await tester.tap(action);
+    expect(shopped, isTrue);
+    final chat = find.byKey(const ValueKey('nearby-card-chat-one'));
+    await tester.ensureVisible(chat);
+    await tester.tap(chat);
     expect(chatted, isTrue);
-    await tester.tap(find.byKey(const ValueKey('nearby-call')));
-    await tester.pumpAndSettle();
-    expect(launched, Uri(scheme: 'tel', path: '+27311234567'));
-    final pages = find.byKey(const ValueKey('nearby-swipe-cards'));
-    await tester.ensureVisible(pages);
-    await tester.drag(pages, const Offset(-340, 0));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('nearby-details-two')), findsOneWidget);
-    expect(find.byKey(const ValueKey('nearby-chat')), findsNothing);
-    expect(find.byKey(const ValueKey('nearby-call')), findsNothing);
-    expect(find.byKey(const ValueKey('nearby-shop')), findsNothing);
+    expect(find.text('Call'), findsNothing);
+    expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
-  testWidgets('Directory contact is resolved only after selecting a listing', (tester) async {
+
+  testWidgets('Directory-only service has no phone lookup or false commerce', (tester) async {
     tester.view.physicalSize = const Size(440, 1250);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    var resolved = 0;
-    final listing = entry('public', center.latitude + .003,
+    SharedPreferences.setMockInitialValues({});
+    var resolved = 0, offered = 0;
+    final listing = entry('public', center.latitude + .003, category: 'beauty',
+        offers: () => offered++,
         resolvePhone: () async { resolved++; return '+27311234567'; });
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(
-        child: TeyzaNearbyMarketplace(origin: center, locationLabel: 'Durban',
-          requestSpacing: Duration.zero, onChooseLocation: noop,
-          compose: (_) => [listing], loadDirectory: (_, __, ___) async => <OnlineShop>[],
-        )))));
+    await tester.pumpWidget(MaterialApp(home: Scaffold(
+      body: TeyzaNearbyMarketplace(origin: center, locationLabel: 'Durban',
+        requestSpacing: Duration.zero, onChooseLocation: noop,
+        compose: (_) => [listing], loadDirectory: (_, __, ___) async => <OnlineShop>[]),
+    )));
     await tester.pumpAndSettle();
     expect(resolved, 0);
+    expect(find.widgetWithText(FilledButton, 'Services'), findsOneWidget);
     final marker = find.byKey(const ValueKey('nearby-marker-public'));
-    await tester.ensureVisible(marker);
     await tester.tap(marker);
     await tester.pumpAndSettle();
-    expect(resolved, 1);
+    expect(resolved, 0);
     expect(find.byKey(const ValueKey('nearby-details-public')), findsOneWidget);
-    expect(find.byKey(const ValueKey('nearby-call')), findsOneWidget);
-    expect(find.byKey(const ValueKey('nearby-chat')), findsNothing);
+    expect(find.byKey(const ValueKey('nearby-directions')), findsOneWidget);
+    expect(find.text('Call'), findsNothing);
+    await tester.ensureVisible(find.byTooltip('Close business details'));
+    await tester.tap(find.byTooltip('Close business details'));
+    await tester.pumpAndSettle();
+    final services = find.byKey(const ValueKey('nearby-offers-public'));
+    await tester.ensureVisible(services);
+    await tester.tap(services);
+    expect(offered, 1);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  test('Product versus service actions retain the selling gate', () {
+    expect(nearbyOfferLabel('spaza', canShop: true), 'Shop');
+    expect(nearbyOfferLabel('spaza', canShop: false), 'View shop');
+    expect(nearbyOfferLabel('beauty', canShop: false), 'Services');
+    expect(nearbyOfferLabel('wholesale', canShop: false), 'Wholesale');
+  });
+
+  testWidgets('Shop popup adds only real published products and opens the existing basket', (tester) async {
+    tester.view.physicalSize = const Size(440, 1250);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
+    final session = ShopperSession(store: MemoryStore());
+    final chosen = app.areas.first;
+    final merchant = app.Shop.fromJson({
+      'id':'verified-shop','name':'Verified corner shop','shopCategory':'spaza',
+      'identityVerified':true,'latitude':chosen.lat+.002,'longitude':chosen.lng,
+      'pickupEnabled':true,'deliveryEnabled':true,
+      'commerce':{'onlineOrdersEnabled':true,'onlineOrdersReady':true},
+      'products':[{'id':'bread','name':'Fresh bread','category':'Bakery',
+        'priceCents':1800,'stock':3,'inStock':true}],
+      'services':{'onlineOrdersEnabled':true,'liveChat':false},
+    });
+    await tester.pumpWidget(MaterialApp(home: app.ShopperHome(
+      enableBackgroundServices:false, nearbyMarketplaceEnabled:true,
+      initialArea:chosen, session:session, catalogueLoader:() async => [merchant],
+      directoryLoader:(_, __, ___) async => [],
+    )));
+    await tester.pumpAndSettle();
+    final action = find.byKey(const ValueKey('nearby-offers-teyza-verified-shop'));
+    expect(action, findsOneWidget);
+    await tester.ensureVisible(action);
+    await tester.tap(action);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('nearby-offer-sheet')), findsOneWidget);
+    expect(find.text('Fresh bread'), findsOneWidget);
+    expect(find.text('R18.00'), findsOneWidget);
+    expect(find.text('Online shopping available'), findsOneWidget);
+    expect(find.textContaining('Delivery available'), findsOneWidget);
+    expect(find.text('Collection available'), findsOneWidget);
+    final add = find.byKey(const ValueKey('nearby-add-bread'));
+    await tester.ensureVisible(add);
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    expect(find.text('Add more (1)'), findsOneWidget);
+    final basket = find.byKey(const ValueKey('nearby-view-basket'));
+    await tester.ensureVisible(basket);
+    await tester.tap(basket);
+    await tester.pumpAndSettle();
+    expect(find.text('Your basket'), findsOneWidget);
+    expect(find.text('Fresh bread'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    session.dispose();
+  });
+
+  testWidgets('Service popup offers an enquiry rather than checkout', (tester) async {
+    tester.view.physicalSize = const Size(440, 1250);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: NearbyOfferSheet(
+      name: 'Salon', load: () async => const NearbyOfferData(
+        description:'Hair and beauty', heading:'Services & offerings',
+        online:'Online checkout not enabled', delivery:'Delivery not confirmed',
+        collection:'Collection not confirmed', payment:'Online card payment not confirmed',
+        empty:'No published services', offers:[
+          NearbyOffer(id:'braids',name:'Braids',price:'Request a quote',
+            detail:'Service · Braiding', enquire:noop),
+        ]),
+    ))));
+    await tester.pumpAndSettle();
+    expect(find.text('Braids'), findsOneWidget);
+    expect(find.text('Online checkout not enabled'), findsOneWidget);
+    expect(find.byKey(const ValueKey('nearby-add-braids')), findsNothing);
+    expect(find.byKey(const ValueKey('nearby-enquire-braids')), findsOneWidget);
+    expect(find.byKey(const ValueKey('nearby-view-basket')), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  test('Published service highlights survive public variety category normalization', () {
+    final shop = app.Shop.fromJson({
+      'id':'salon','name':'Salon','identityVerified':true,'shopCategory':'variety',
+      'serviceHighlights':[{'id':'braids','name':'Braids','kind':'service'}],
+    });
+    expect(shop.serviceHighlights.single['name'], 'Braids');
+    expect(shop.canShop, isFalse);
+  });
+
   testWidgets('Home mounts the new marketplace only for an explicitly enabled preview', (tester) async {
     tester.view.physicalSize = const Size(440, 1250);
     tester.view.devicePixelRatio = 1;
