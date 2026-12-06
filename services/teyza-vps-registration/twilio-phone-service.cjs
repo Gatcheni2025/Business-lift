@@ -87,7 +87,7 @@ function createTwilioVerify({accountSid,serviceSid,apiKey,apiSecret,fetchImpl=gl
   }
  };
 }
-function createTwilioPhone({db,verify,twilio,allowedUidHash,clock=Date.now}={}){
+function createTwilioPhone({db,verify,twilio,allowedUidHash,clock=Date.now,whatsappReady=false}={}){
  if(!db||typeof verify!=='function'||!twilio||typeof twilio.start!=='function'||typeof twilio.check!=='function'||
     !/^[a-f0-9]{64}$/.test(allowedUidHash||''))throw Error('Private Twilio pilot dependencies required');
  const sessions=new Map();
@@ -102,18 +102,20 @@ function createTwilioPhone({db,verify,twilio,allowedUidHash,clock=Date.now}={}){
   return v;
  }
  const args=(id,v,phone)=>[id,v.firebaseUid,v.providerId,v.providerSubject,v.email,phone];
- async function sql(action,params){
-  const names={reserve:'twilio_phone_reserve',claim:'twilio_phone_claim',finish:'twilio_phone_finish'};
+ async function sql(action,params,purpose='primary'){
+  const prefix=purpose==='whatsapp'?'twilio_whatsapp_':'twilio_phone_';
+  const names={reserve:prefix+'reserve',claim:prefix+'claim',finish:prefix+'finish'};
   const x=(await db.query('SELECT teyza_registration.'+names[action]+'($1::uuid,$2,$3,$4,$5,$6'+(action==='finish'?',$7':'')+') AS response',params)).rows[0]?.response;
   if(x?.status!==200)throw fail([400,403,409,429].includes(x?.status)?x.status:503,x?.status===429?'SMS-TWILIO-LOCAL-QUOTA':undefined);
   return x;
  }
  const proof=tail=>({schema:1,status:'phone_verified',phone:'••••'+tail,registrationCreated:false,merchantAccess:false});
- async function send({idToken,phone,consent}){
+ async function send({idToken,phone,consent},purpose='primary'){
+  if(purpose==='whatsapp'&&!whatsappReady)throw fail(404);
   prune();if(!number(phone)||consent!==true)throw fail(400);
   const v=await identity(idToken),id=crypto.randomUUID(),params=args(id,v,phone);
   // Existing durable per-identity/number and global quota remains intact.
-  const r=await sql('reserve',params),expiresAt=Number(r.expiresAt);
+  const r=await sql('reserve',params,purpose),expiresAt=Number(r.expiresAt);
   try{
    if(!Number.isSafeInteger(expiresAt)||expiresAt<=clock()||expiresAt>clock()+301000)throw fail(503);
    const startedAt=clock();
@@ -130,17 +132,18 @@ function createTwilioPhone({db,verify,twilio,allowedUidHash,clock=Date.now}={}){
     console.warn('Teyza SMS start acknowledgement uncertain: '+e.reference);
    }
    if(clock()>=expiresAt)throw fail(409,'SMS-TWILIO-CHALLENGE-EXPIRED');
-   sessions.set(id,{uid:v.firebaseUid,provider:v.providerId,subject:v.providerSubject,phone,expiresAt,startedAt,verificationSid});
+   sessions.set(id,{uid:v.firebaseUid,provider:v.providerId,subject:v.providerSubject,phone,expiresAt,startedAt,verificationSid,purpose});
    return {schema:1,status:uncertain?'sms_pending_confirmation':'sms_sent',challengeId:id,expiresAt,phone:'••••'+phone.slice(-4)};
   }catch(e){
    console.warn('Teyza SMS start failed: '+(typeof e?.reference==='string'&&/^SMS-TWILIO-[A-Z0-9_-]{3,48}$/.test(e.reference)?e.reference:'SMS-LOCAL-FAILURE'));
-   try{await sql('finish',[...params,false]);}catch{}throw e;
+   try{await sql('finish',[...params,false],purpose);}catch{}throw e;
   }
  }
- async function confirm({idToken,phone,challengeId,code}){
+ async function confirm({idToken,phone,challengeId,code},purpose='primary'){
+  if(purpose==='whatsapp'&&!whatsappReady)throw fail(404);
   prune();if(!number(phone)||!uuid(challengeId)||typeof code!=='string'||!/^\d{6}$/.test(code))throw fail(400);
   const v=await identity(idToken),s=sessions.get(challengeId);
-  if(!s||s.uid!==v.firebaseUid||s.provider!==v.providerId||s.subject!==v.providerSubject||s.phone!==phone)throw fail(409);
+  if(!s||s.uid!==v.firebaseUid||s.provider!==v.providerId||s.subject!==v.providerSubject||s.phone!==phone||s.purpose!==purpose)throw fail(409);
   // An unacknowledged send is resolved through read-only Twilio calls
   // before consuming the one-use SQL confirmation. Never check an OTP
   // against a guessed or client-supplied provider SID.
@@ -153,11 +156,11 @@ function createTwilioPhone({db,verify,twilio,allowedUidHash,clock=Date.now}={}){
    if(!sid('VE',s.verificationSid)||clock()>=s.expiresAt)throw fail(409,'SMS-TWILIO-CHALLENGE-EXPIRED');
   }
   const params=args(challengeId,v,phone);
-  await sql('claim',params);sessions.delete(challengeId);
+  await sql('claim',params,purpose);sessions.delete(challengeId);
   try{
    if(await twilio.check(phone,s.verificationSid,code)!==true||clock()>=s.expiresAt)throw fail(409);
-   await sql('finish',[...params,true]);return proof(phone.slice(-4));
-  }catch(e){try{await sql('finish',[...params,false]);}catch{}throw e;}
+   await sql('finish',[...params,true],purpose);return {...proof(phone.slice(-4)),...(purpose==='whatsapp'?{status:'whatsapp_number_verified'}:{})};
+  }catch(e){try{await sql('finish',[...params,false],purpose);}catch{}throw e;}
  }
  async function status({idToken}){
   const v=await identity(idToken);
@@ -168,6 +171,24 @@ function createTwilioPhone({db,verify,twilio,allowedUidHash,clock=Date.now}={}){
   if(x.verified===true&&typeof x.last4==='string'&&/^\d{4}$/.test(x.last4))return proof(x.last4);
   throw fail(503);
  }
- return {send,confirm,status,provider:'twilio'};
+ async function whatsappPreference({idToken,choice,serviceContactConsent},save=false){
+  if(!whatsappReady)throw fail(404);
+  const v=await identity(idToken);
+  if(save&&(!['same','different','none'].includes(choice)||typeof serviceContactConsent!=='boolean'||(choice==='none'&&serviceContactConsent)))throw fail(400);
+  const params=[v.firebaseUid,v.providerId,v.providerSubject,v.email,...(save?[choice,serviceContactConsent]:[])];
+  const query=save?'SELECT teyza_registration.pilot_whatsapp_save($1,$2,$3,$4,$5,$6) AS response':'SELECT teyza_registration.pilot_whatsapp_status($1,$2,$3,$4) AS response';
+  const x=(await db.query(query,params)).rows[0]?.response;
+  if(x?.status!==200)throw fail([400,403,409].includes(x?.status)?x.status:503);
+  const tail=t=>typeof t==='string'&&/^\d{4}$/.test(t);
+  if(!tail(x.primaryLast4)||(x.secondaryLast4!==null&&!tail(x.secondaryLast4))||
+     ![null,'same','different','none'].includes(x.choice)||typeof x.serviceContactConsent!=='boolean'||
+     (x.choice==='different'&&!tail(x.secondaryLast4))||((x.choice===null||x.choice==='none')&&x.serviceContactConsent)||
+     (save&&(x.choice!==choice||x.serviceContactConsent!==serviceContactConsent)))throw fail(503);
+  return {schema:1,status:'whatsapp_preference',primaryPhone:'••••'+x.primaryLast4,secondaryPhone:x.secondaryLast4===null?null:'••••'+x.secondaryLast4,
+    choice:x.choice,serviceContactConsent:x.serviceContactConsent,registrationCreated:false,merchantAccess:false};
+ }
+ return {send,confirm,status,provider:'twilio',...(whatsappReady?{whatsappEnabled:true,
+ whatsappStatus:x=>whatsappPreference(x),whatsappSave:x=>whatsappPreference(x,true),
+ whatsappSend:x=>send(x,'whatsapp'),whatsappConfirm:x=>confirm(x,'whatsapp')}:{})};
 }
 module.exports={createTwilioVerify,createTwilioPhone};

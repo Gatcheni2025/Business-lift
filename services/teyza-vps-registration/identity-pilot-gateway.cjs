@@ -13,7 +13,15 @@ function createPilot({db,verify,keyHash,expiresAt,clock=Date.now,maxPerMinute=30
     !Number.isSafeInteger(expiresAt)||!Number.isInteger(maxPerMinute)||maxPerMinute<1||
     !Number.isInteger(maxClients)||maxClients<1)throw Error('Identity pilot dependencies required');
  if(phone&&['send','confirm','status'].some(k=>typeof phone[k]!=='function'))throw Error('Invalid phone pilot dependencies');
- const phoneRoutes=new Set([PREFIX+'/phone/send',PREFIX+'/phone/confirm',PREFIX+'/phone/status']);
+ const routes=new Map([
+  [PREFIX+'/phone/send',['send',['phone','consent']]],[PREFIX+'/phone/confirm',['confirm',['phone','challengeId','code']]],[PREFIX+'/phone/status',['status',[]]]
+ ]);
+ if(phone?.whatsappEnabled===true){
+  for(const [name,action,fields] of [['status','whatsappStatus',[]],['save','whatsappSave',['choice','serviceContactConsent']],['send','whatsappSend',['phone','consent']],['confirm','whatsappConfirm',['phone','challengeId','code']]]){
+   if(typeof phone[action]!=='function')throw Error('Invalid WhatsApp pilot dependencies');
+   routes.set(PREFIX+'/whatsapp/'+name,[action,fields]);
+  }
+ }
  const limits=new Map();
  function permit(key,max=maxPerMinute){
   const now=clock();
@@ -38,7 +46,7 @@ function createPilot({db,verify,keyHash,expiresAt,clock=Date.now,maxPerMinute=30
   try{
    const path=req.url;
    if(path==='/health'&&req.method==='GET')return ok({schema:1,service:'teyza-identity-pilot',mode:'identity_only',publicRegistrationEnabled:false});
-   const phoneRoute=phoneRoutes.has(path);
+   const phoneRoute=routes.has(path);
    if(path!==PREFIX+'/readiness'&&path!==PREFIX+'/intake'&&!(phone&&phoneRoute))return fail(404);
    if(!permit('socket:'+String(req.remoteAddress??'local'))){const r=fail(429);if(phoneRoute)r.body.reference='SMS-TWILIO-GATEWAY-QUOTA';return r;}
    if(!allowed(req.headers?.['x-teyza-pilot-key']))return fail(404);
@@ -46,7 +54,7 @@ function createPilot({db,verify,keyHash,expiresAt,clock=Date.now,maxPerMinute=30
     if(req.method!=='GET')return fail(405);
     if(req.headers?.origin!==undefined&&req.headers.origin!==ORIGIN)return fail(403);
     if(req.headers?.['transfer-encoding']!==undefined||Number(req.headers?.['content-length']||0)!==0)return fail(400);
-    return ok({schema:1,enabled:true,mode:'identity_only',publicRegistrationEnabled:false,expiresAt,...(phone?{phonePilotEnabled:true,phoneProvider:'twilio'}:{})});
+    return ok({schema:1,enabled:true,mode:'identity_only',publicRegistrationEnabled:false,expiresAt,...(phone?{phonePilotEnabled:true,phoneProvider:'twilio',...(phone.whatsappEnabled===true?{whatsappPilotEnabled:true}:{})}:{})});
    }
    if(req.method!=='POST')return fail(405);
    if(req.headers?.origin!==ORIGIN)return fail(403);
@@ -59,8 +67,7 @@ function createPilot({db,verify,keyHash,expiresAt,clock=Date.now,maxPerMinute=30
    if(!body||typeof body!=='object'||Array.isArray(body))return fail(400);
    if(phoneRoute){
     if(!phone||clock()>=expiresAt)return fail(404);
-    const action=path.split('/').at(-1);
-    const fields={status:[],send:['phone','consent'],confirm:['phone','challengeId','code']}[action];
+    const [action,fields]=routes.get(path);
     if(Object.keys(body).length!==fields.length||fields.some(k=>!Object.hasOwn(body,k)))return fail(400);
     const data=await phone[action]({...body,idToken:token.slice(7)});
     return ok(data);
@@ -115,7 +122,7 @@ if(require.main===module){
   const {createTwilioVerify,createTwilioPhone}=require('./twilio-phone-service.cjs');
   const twilio=createTwilioVerify({accountSid:process.env.TEYZA_TWILIO_ACCOUNT_SID,serviceSid:process.env.TEYZA_TWILIO_VERIFY_SERVICE_SID,
    apiKey:process.env.TEYZA_TWILIO_API_KEY_SID,apiSecret:process.env.TEYZA_TWILIO_API_KEY_SECRET});
-  phone=createTwilioPhone({db,verify,twilio,allowedUidHash:process.env.TEYZA_IDENTITY_PILOT_SMS_UID_SHA256});
+  phone=createTwilioPhone({db,verify,twilio,allowedUidHash:process.env.TEYZA_IDENTITY_PILOT_SMS_UID_SHA256,whatsappReady:process.env.TEYZA_IDENTITY_PILOT_WHATSAPP_READY==='true'});
  }
  const server=createServer(createPilot({db,verify,keyHash:Buffer.from(hash,'hex'),expiresAt,phone}));
  server.listen(8790,'127.0.0.1',()=>process.stdout.write('Teyza identity-only pilot: loopback, invitation required.\n'));
