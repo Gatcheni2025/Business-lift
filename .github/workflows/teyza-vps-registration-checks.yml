@@ -67,6 +67,15 @@ jobs:
           python3 services/teyza-vps-registration/deploy-phone-pilot.py "$bundle" --expected-sha256 "$(sha256sum "$bundle" | cut -d ' ' -f 1)" --check-bundle
       - name: Verify Twilio server-only OTP and original owner binding
         run: node --test services/teyza-vps-registration/twilio-phone-service.test.cjs services/teyza-vps-registration/pilot-whatsapp-service.test.cjs web/app-first/public/js/registration-whatsapp-pilot.test.mjs
+      - name: Verify private evidence encryption and compile isolated image worker
+        run: |
+          node --test services/teyza-vps-registration/pilot-evidence-crypto.test.cjs
+          python3 -m py_compile services/teyza-vps-registration/pilot-evidence-image.py services/teyza-vps-registration/evidence-runtime-preflight.py
+      - name: Test image normalization with synthetic fixtures
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-pil
+          /usr/bin/python3 services/teyza-vps-registration/test-pilot-evidence-image.py
       - name: Verify private business details service and browser transport
         run: node --test services/teyza-vps-registration/pilot-business-service.test.cjs web/app-first/public/js/registration-business-pilot.test.mjs
       - name: Verify Twilio credential retries and secret redaction
