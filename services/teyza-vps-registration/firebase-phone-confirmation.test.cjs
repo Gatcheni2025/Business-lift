@@ -27,8 +27,16 @@ test('Fresh Firebase OTP links to original account and stores only a bound proof
  assert.equal(proof.number,f.challenge.number);assert.equal(proof.providerConfirmed,true);
  assert.equal(proof.ownerId,f.record.ownerId);assert.equal(proof.businessId,f.record.id);
  assert.equal(proof.verifiedAt,now);assert.equal(proof.revision,1);
- for(const value of [f.args.code,f.args.idToken,f.challenge.sessionInfo,f.provider.idToken,f.provider.refreshToken])
-  assert(!JSON.stringify(f.writes).includes(value));
+ // Compare the complete allowed proof rather than searching for six digits
+ // that may also occur in a valid phone number or timestamp.
+ assert.deepEqual(f.writes,[{a:f.actor,ts:now,request:{
+  id:f.record.id,step:'phone',expected:f.challenge.revision,
+  proofs:{phone:{ownerId:f.record.ownerId,businessId:f.record.id,
+   revision:f.record.evidenceRevision,recordedAt:now,verifiedAt:now,
+   channel:'sms',number:f.challenge.number,providerConfirmed:true,
+   provider:'firebase',challengeId:f.challenge.id}}
+ }}]);
+ assert.deepEqual(result,{currentStep:'whatsapp',canFinish:false});
 });
 test('Invalid, expired, foreign, stale, unclaimed and non-SA challenges cannot call Firebase',async()=>{
  for(const patch of [{purpose:'whatsapp'},{state:'issued'},{number:'+447123456789'},{expiresAt:now},
