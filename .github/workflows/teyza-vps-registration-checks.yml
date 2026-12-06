@@ -111,6 +111,9 @@ jobs:
             services/teyza-vps-registration/fix-pilot-csp.py \
             services/teyza-vps-registration/deploy-synthetic-evidence-pilot.py
           python3 services/teyza-vps-registration/run-verified-completion-bundle.py "$bundle" --expected-sha256 "$(sha256sum "$bundle" | cut -d ' ' -f 1)" --check-bundle
+      - name: Verify real evidence and protected Admin review adapters
+        run: |
+          node --test services/teyza-vps-registration/real-evidence-admin.test.cjs services/teyza-vps-registration/real-evidence-location.test.cjs
       - name: Verify synthetic-only isolated evidence gateway
         run: node --test services/teyza-vps-registration/synthetic-evidence-pilot-gateway.test.cjs
       - name: Verify synthetic evidence and location browser contract
@@ -375,6 +378,8 @@ jobs:
           node --test synthetic-evidence-role.postgres.test.cjs
           psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 013_synthetic_membership_review.sql
           node --test synthetic-completion.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 014_real_evidence_review.sql
+          node --test real-evidence-review.postgres.test.cjs
 
   flutter_handoff:
     runs-on: ubuntu-latest
