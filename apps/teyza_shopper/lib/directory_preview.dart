@@ -30,7 +30,7 @@ class TeyzaDirectoryPreview extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false, theme: TeyzaDesign.theme(),
     title: 'Teyza Internal Preview',
-    home: _DirectoryScreen(initialPoint: initialPoint, loader: loader,
+    home: TeyzaDirectoryScreen(initialPoint: initialPoint, loader: loader,
       nativeMap: nativeMap && teyzaMapboxEnabled, requestSpacing: requestSpacing));
 }
 
@@ -61,18 +61,20 @@ List<NearbyMapBusiness> composeDirectoryPreview(List<OnlineShop> records, {
   return result;
 }
 
-class _DirectoryScreen extends StatefulWidget {
+class TeyzaDirectoryScreen extends StatefulWidget {
   final LatLng? initialPoint;
   final NearbyDirectoryLoader? loader;
   final bool nativeMap;
   final Duration requestSpacing;
-  const _DirectoryScreen({this.initialPoint, this.loader, required this.nativeMap,
-    required this.requestSpacing});
+  final Widget? accountHeader;
+  final bool showPreviewBanner;
+  const TeyzaDirectoryScreen({super.key, this.initialPoint, this.loader, required this.nativeMap,
+    required this.requestSpacing, this.accountHeader, this.showPreviewBanner=true});
   @override
-  State<_DirectoryScreen> createState() => _DirectoryScreenState();
+  State<TeyzaDirectoryScreen> createState() => _DirectoryScreenState();
 }
 
-class _DirectoryScreenState extends State<_DirectoryScreen> {
+class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
   LatLng? _point;
   String _label = 'Choose your location';
   bool _gps = false, _locating = false, _choosing = false, _offerOpen = false;
@@ -188,8 +190,8 @@ class _DirectoryScreenState extends State<_DirectoryScreen> {
         heading: service ? 'Services & offerings' : 'Products & offerings',
         description: label, address: item.address, accent: teyzaMapCategoryColor(group),
         service: service, canBuy: false,
-        unavailable: 'Directory preview only. Live merchant services are not connected.',
-        online: 'Online orders unavailable in this preview',
+        unavailable: widget.showPreviewBanner ? 'Directory preview only. Live merchant services are not connected.' : 'This business has no verified online offerings available yet.',
+        online: 'Online orders not available',
         delivery: 'Delivery not connected', collection: 'Collection not connected',
         payment: 'Payments disabled', empty: 'No verified live offerings in this preview.',
         mapPreview: widget.nativeMap ? TeyzaNativeMap(
@@ -205,7 +207,8 @@ class _DirectoryScreenState extends State<_DirectoryScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     body: SafeArea(child: Column(children: [
-      Container(key: const ValueKey('internal-preview-banner'),
+      if(widget.accountHeader!=null) widget.accountHeader!,
+      if(widget.showPreviewBanner) Container(key: const ValueKey('internal-preview-banner'),
         width: double.infinity, color: const Color(0xFFFFE9BC),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         child: const Text('INTERNAL TEST · Directory only. Login, orders, chat and payments disabled.',
