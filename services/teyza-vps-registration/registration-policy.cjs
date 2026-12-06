@@ -218,9 +218,9 @@ function verifiedProvider(r){
  requireThat(r.account&&Object.hasOwn(PROVIDERS,r.account.provider),'Registration sign-in provider unavailable.');
  return r.account.provider;
 }
-function handoff(r,actor){
+function handoff(r,actor,now=Date.now()){
  ownerAuthorized(r,actor);
- requireThat(['pending_review','approved'].includes(r.status)&&time(r.submittedAt,Date.now())&&r.submittedEvidenceRevision===r.evidenceRevision,'Registration has not been submitted.');
+ requireThat(['pending_review','approved'].includes(r.status)&&time(r.submittedAt,now)&&r.submittedEvidenceRevision===r.evidenceRevision,'Registration has not been submitted.');
  const provider=verifiedProvider(r);
  return {submitted:true,status:r.status,provider,providerLabel:PROVIDERS[provider],
   loginUrl:'teyza://open/business-registration/login?provider='+provider,
@@ -228,11 +228,12 @@ function handoff(r,actor){
 }
 // A mobile adapter must derive the actor and the stable provider subject from
 // verified provider tokens and the account-link table. A URL hint is not proof.
-function ownerLoginStatus(r,actor){
+function ownerLoginStatus(r,actor,now=Date.now()){
  ownerAuthorized(r,actor);
+ requireThat(validAccount(r,now),'Verified registration identity unavailable.',403);
  const provider=verifiedProvider(r);
  requireThat(actor.provider===provider&&actor.providerSubject===r.account.subject,'Sign in with the same account you registered with.',403);
- const submitted=['pending_review','approved'].includes(r.status)&&r.submittedEvidenceRevision===r.evidenceRevision&&Number.isSafeInteger(r.submittedAt);
+ const submitted=['pending_review','approved'].includes(r.status)&&r.submittedEvidenceRevision===r.evidenceRevision&&time(r.submittedAt,now);
  const approved=submitted&&r.status==='approved'&&r.approval?.evidenceRevision===r.evidenceRevision;
  const pending=submitted&&r.status==='pending_review';
  const title=approved?'Business approved':pending?'Waiting for approval':r.status==='needs_correction'?'Registration needs correction':r.status==='rejected'?'Application not approved':'Complete your website registration';
