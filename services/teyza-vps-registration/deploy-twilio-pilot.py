@@ -72,6 +72,23 @@ def smoke(source,folder,node='node'):
     auth=source[W+'js/registration-pilot-firebase.mjs']
     need(b'Twilio Verify' in html and b'Firebase Authentication for SMS' not in html and b'pilot-recaptcha' not in html and b'RecaptchaVerifier' not in auth,'Unexpected browser SMS configuration')
     print('TWILIO RELEASE ARCHIVE: PASSED',flush=True)
+def prompt_credentials(read_value,notify):
+    """Retry only the malformed field. Never echo submitted credentials."""
+    values={}
+    for name,(label,pattern) in KEYS.items():
+        while True:
+            value=read_value(label+': ').strip()
+            if re.fullmatch(pattern,value) is not None:
+                values[name]=value
+                notify(label+' format accepted.')
+                break
+            if name.endswith('_SECRET'):
+                notify('Invalid API Key Secret format. Copy only the secret generated with this API key, not the Primary Auth Token. Try again (Ctrl+C cancels).')
+            else:
+                prefix=pattern[:2]
+                notify('Invalid '+label+'. Expected '+prefix+' followed by 32 hexadecimal characters (34 total). Copy only the SID, then paste into this prompt. Try again (Ctrl+C cancels).')
+    return values
+
 def private_config():
     # Refuse to read secrets if the terminal cannot suppress echo.
     fd=os.open('/dev/tty',os.O_RDWR|os.O_NOCTTY)
@@ -80,12 +97,8 @@ def private_config():
     with warnings.catch_warnings():
         warnings.simplefilter('error',getpass.GetPassWarning)
         print('Enter the four values from your dedicated Twilio Verify service. Input is hidden.',flush=True)
-        values={}
-        for name,(label,pattern) in KEYS.items():
-            value=getpass.getpass(label+': ').strip()
-            need(re.fullmatch(pattern,value) is not None,'Invalid '+label)
-            values[name]=value
-        return values
+        print('Paste only the requested value, not its label. Incorrect entries can be retried. Ctrl+C cancels.',flush=True)
+        return prompt_credentials(getpass.getpass,lambda message:print(message,flush=True))
 def preflight(node,folder,values):
     # Pass secrets over stdin, never a command-line argument or log.
     program="""const fs=require('node:fs');const m=require(process.argv[1]);const v=JSON.parse(fs.readFileSync(0,'utf8'));

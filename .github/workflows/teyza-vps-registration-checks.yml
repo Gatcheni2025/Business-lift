@@ -67,6 +67,8 @@ jobs:
           python3 services/teyza-vps-registration/deploy-phone-pilot.py "$bundle" --expected-sha256 "$(sha256sum "$bundle" | cut -d ' ' -f 1)" --check-bundle
       - name: Verify Twilio server-only OTP and original owner binding
         run: node --test services/teyza-vps-registration/twilio-phone-service.test.cjs
+      - name: Verify Twilio credential retries and secret redaction
+        run: python3 services/teyza-vps-registration/test-twilio-credential-prompts.py
       - name: Verify private Twilio pilot deployment archive
         run: |
           python3 -m py_compile services/teyza-vps-registration/deploy-twilio-pilot.py
