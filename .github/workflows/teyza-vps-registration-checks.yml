@@ -42,6 +42,18 @@ jobs:
         run: node --test services/teyza-vps-registration/registration-gateway.test.cjs
       - name: Validate read-only VPS readiness script
         run: python3 -m py_compile services/teyza-vps-registration/preflight.py services/teyza-vps-registration/deploy-admin-verification.py services/teyza-vps-registration/gateway-live-preflight.py services/teyza-vps-registration/install-gateway-stage1.py
+      - name: Verify the exact VPS installation archive loads its dependencies
+        run: |
+          bundle="$RUNNER_TEMP/teyza-registration-stage1.zip"
+          git archive --format=zip --output="$bundle" HEAD \
+            services/teyza-vps-registration/install-gateway-stage1.py \
+            services/teyza-vps-registration/registration-gateway.cjs \
+            services/teyza-vps-registration/registration-store.cjs \
+            services/teyza-vps-registration/registration-policy.cjs \
+            services/teyza-vps-registration/owner-auth-compat.cjs \
+            services/teyza-mobile-v39/business-types.js \
+            web/app-first/public/js/registration-firebase.mjs
+          python3 services/teyza-vps-registration/install-gateway-stage1.py "$bundle" --expected-sha256 "$(sha256sum "$bundle" | cut -d ' ' -f 1)" --check-bundle
       - name: Resolve running Node runtime without PATH
         run: python3 services/teyza-vps-registration/test-deploy-admin-runtime.py
       - name: Verify isolated public website route

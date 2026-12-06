@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import tempfile
 import time
 import zipfile
 
@@ -21,7 +22,8 @@ SERVICE='teyza-registration-stage1.service'
 ROOT=Path('/opt/teyza-registration-stage1')
 UNIT=Path('/etc/systemd/system')/SERVICE
 PREFIX='services/teyza-vps-registration/'
-SOURCE_FILES=('registration-gateway.cjs','registration-store.cjs','registration-policy.cjs','owner-auth-compat.cjs')
+SOURCE_FILES=tuple(PREFIX+n for n in ('registration-gateway.cjs','registration-store.cjs','registration-policy.cjs','owner-auth-compat.cjs'))+('services/teyza-mobile-v39/business-types.js',)
+GATEWAY_SOURCE=PREFIX+'registration-gateway.cjs'
 FIREBASE_SOURCE='web/app-first/public/js/registration-firebase.mjs'
 DB_URL='postgresql://'+ROLE+'@localhost/teyza_staff?host=%2Fvar%2Frun%2Fpostgresql'
 
@@ -49,15 +51,35 @@ def load_bundle(path,digest):
     check(path.is_file() and path.stat().st_size<=2_000_000,'Invalid bundle size')
     check(hashlib.sha256(path.read_bytes()).hexdigest()==digest,'Bundle digest mismatch')
     with zipfile.ZipFile(path) as z:
-        expected={PREFIX+n for n in SOURCE_FILES}|{FIREBASE_SOURCE,PREFIX+'install-gateway-stage1.py'}
+        expected=set(SOURCE_FILES)|{FIREBASE_SOURCE,PREFIX+'install-gateway-stage1.py'}
         names=[i.filename for i in z.infolist() if not i.is_dir()]
         check(set(names)==expected and len(names)==len(expected),'Unexpected bundle files')
         check(all(i.file_size<=250_000 for i in z.infolist()),'Unexpected source size')
-        source={n:z.read(PREFIX+n).decode('utf-8') for n in SOURCE_FILES}
+        source={n:z.read(n).decode('utf-8') for n in SOURCE_FILES}
         firebase=z.read(FIREBASE_SOURCE).decode('utf-8')
     key=re.search(r"apiKey:\s*['\"](AIza[A-Za-z0-9_-]{30,80})['\"]",firebase)
     check(key is not None,'Existing Firebase public web key not found')
     return source,key.group(1)
+
+def write_sources(root,source):
+    # Preserve the repository layout within the dedicated service directory.
+    # registration-policy.cjs imports ../teyza-mobile-v39/business-types.
+    for name,content in source.items():
+        dest=root/name
+        dest.parent.mkdir(parents=True,exist_ok=True,mode=0o755)
+        dest.write_text(content)
+        dest.chmod(0o644)
+
+def check_bundle(source):
+    # A syntax check alone does not resolve CommonJS dependencies. Verify
+    # the exact extracted archive independently of the repository tree.
+    with tempfile.TemporaryDirectory(prefix='teyza-gateway-bundle-') as folder:
+        root=Path(folder)
+        write_sources(root,source)
+        for name in SOURCE_FILES:
+            run(['node','--check',root/name])
+        run(['node','-e',"const g=require(process.argv[1]);if(typeof g.createGateway!=='function'||g.readiness().enabled!==false)process.exit(2)",root/GATEWAY_SOURCE],cwd=root)
+    print('ARCHIVE MODULE GRAPH: PASSED; public signup disabled',flush=True)
 
 def runtime():
     check(run(['systemctl','is-active','teyza-staff.service'])=='active','Existing staff service is not active')
@@ -134,10 +156,13 @@ def install(source,key,node,modules,before):
         created_user=True
         stage='isolated source directory'
         ROOT.mkdir(mode=0o755);created_root=True
-        for name,content in source.items():
-            dest=ROOT/name
-            dest.write_text(content);dest.chmod(0o644)
-            run(['runuser','-u',ROLE,'--',node,'--check',dest])
+        write_sources(ROOT,source)
+        for name in SOURCE_FILES:
+            run(['runuser','-u',ROLE,'--',node,'--check',ROOT/name])
+        stage='extracted archive module graph'
+        run(['runuser','-u',ROLE,'--',node,'-e',
+             "const g=require(process.argv[1]);if(typeof g.createGateway!=='function'||g.readiness().enabled!==false)process.exit(2)",ROOT/GATEWAY_SOURCE],cwd=ROOT)
+        print('ARCHIVE MODULE GRAPH: PASSED',flush=True)
         # Do not change permissions of the staff runtime or its modules.
         run(['runuser','-u',ROLE,'--','env','NODE_PATH='+str(modules),node,'-e',
              "if(require('pg/package.json').name!=='pg')process.exit(2);"],cwd=ROOT)
@@ -183,7 +208,7 @@ WorkingDirectory={ROOT}
 EnvironmentFile={envfile}
 Environment=NODE_PATH={modules}
 Environment=TEYZA_REGISTRATION_PORT=8789
-ExecStart={node} {ROOT}/registration-gateway.cjs
+ExecStart={node} {ROOT/GATEWAY_SOURCE}
 Restart=on-failure
 RestartSec=3s
 NoNewPrivileges=true
@@ -204,7 +229,7 @@ WantedBy=multi-user.target
         UNIT.chmod(0o644);created_unit=True
         run(['systemctl','daemon-reload'])
         run(['systemctl','start',SERVICE])
-        stage='loopback acceptance'
+        stage='loopback health'
         for attempt in range(15):
             try:
                 status,health=local_request('/health')
@@ -212,14 +237,19 @@ WantedBy=multi-user.target
             except Exception:pass
             time.sleep(1)
         else:raise RuntimeError('Loopback gateway health check failed')
+        print('LOOPBACK HEALTH: HTTP 200',flush=True)
+        stage='loopback readiness gate'
         status,ready=local_request('/api/registration/v1/readiness')
         check(status==200 and ready.get('enabled') is False and all(v is False for v in ready.get('capabilities',{}).values()),'Public signup gate is not disabled')
+        stage='unauthenticated route rejection'
         check(local_request('/v1/owner-registration-status')[0]==401,'Owner status accepts unauthenticated requests')
         check(local_request('/api/registration/v1/progress')[0]==401,'Progress accepts unauthenticated requests')
         check(local_request('/api/registration/v1/draft','POST')[0]==404,'Draft creation is not blocked')
         check(local_request('/api/registration/v1/submit','POST')[0]==404,'Submission is not blocked')
+        stage='loopback listener binding'
         listeners=run(['ss','-H','-ltn','sport = :8789'])
         check(len(listeners.splitlines())==1 and re.search(r'\b127\.0\.0\.1:8789\b',listeners) is not None,'Gateway is not exclusively loopback bound')
+        stage='final read-only privilege acceptance'
         ensure_permissions()
         stage='existing service preservation'
         check(baseline()==before,'Existing public endpoints changed')
@@ -231,8 +261,19 @@ WantedBy=multi-user.target
         print('PUBLIC REGISTRATION: DISABLED')
         print('EXISTING WEBSITE / DIRECTORY / ADMIN: UNCHANGED')
         print('STAGE 1 INSTALLATION PASSED. No SMS, payments or historical records changed.',flush=True)
-    except Exception:
+    except Exception as exc:
         print('INSTALLATION STOPPED AT:',stage,flush=True)
+        # Only emit our controlled diagnostic messages, never raw provider
+        # responses, environment values, stack traces or credential material.
+        print('FAILURE:',str(exc) if type(exc) is RuntimeError else type(exc).__name__,flush=True)
+        if created_unit:
+            try:
+                print('SERVICE STATE:',run(['systemctl','show',SERVICE,'-p','ActiveState','-p','SubState','-p','Result','-p','ExecMainStatus']).replace('\n',' | '),flush=True)
+                journal=run(['journalctl','-u',SERVICE,'-n','60','--no-pager','-o','cat'])
+                markers={'MODULE_NOT_FOUND':'MODULE_NOT_FOUND','Cannot find module':'MODULE_LOAD_FAILED','Permission denied':'PERMISSION_DENIED','EACCES':'EACCES','203/EXEC':'EXEC_FAILED','EADDRINUSE':'PORT_IN_USE','Registration staging credentials required':'ENVIRONMENT_MISSING','Existing Teyza web authentication key required':'FIREBASE_CONFIG_INVALID','status=203/EXEC':'EXEC_FAILED'}
+                print('STARTUP DIAGNOSTIC:',', '.join(sorted({v for k,v in markers.items() if k in journal})) or 'No recognised startup error marker',flush=True)
+            except Exception:
+                print('STARTUP DIAGNOSTIC: unavailable',flush=True)
         failures=[]
         def cleanup(label,action):
             try:action()
@@ -254,10 +295,15 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('bundle',type=Path)
     parser.add_argument('--expected-sha256',required=True)
-    parser.add_argument('--apply',action='store_true')
+    mode=parser.add_mutually_exclusive_group()
+    mode.add_argument('--apply',action='store_true')
+    mode.add_argument('--check-bundle',action='store_true')
     args=parser.parse_args()
-    check(os.geteuid()==0,'Run the installer with sudo')
     source,key=load_bundle(args.bundle,args.expected_sha256.lower())
+    if args.check_bundle:
+        check_bundle(source)
+        return
+    check(os.geteuid()==0,'Run the installer with sudo')
     check(not ROOT.exists() and not UNIT.exists(),'Existing stage 1 installation found; review instead of overwriting')
     check(absent(['getent','passwd',ROLE]) and absent(['getent','group',ROLE]),'Existing OS role or group found')
     check(sql("SELECT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='teyza_registration_reader')::text")=='false','Existing database role found')
