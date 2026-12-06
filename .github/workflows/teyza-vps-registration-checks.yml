@@ -82,6 +82,12 @@ jobs:
             services/teyza-vps-registration/registration-policy.cjs \
             services/teyza-mobile-v39/business-types.js
           python3 services/teyza-vps-registration/run-evidence-location-vps-acceptance.py "$bundle" --expected-sha256 "$(sha256sum "$bundle" | cut -d ' ' -f 1)" --check-bundle
+      - name: Verify combined synthetic membership and Admin review candidate
+        run: |
+          node --test services/teyza-vps-registration/synthetic-completion-service.test.cjs
+          node --check web/app-first/public/js/registration-completion-pilot.mjs
+          node --check services/teyza-vps-registration/admin-completion-pilot-ui.js
+          python3 services/teyza-vps-registration/test-patch-completion-pilot.py
       - name: Verify synthetic-only isolated evidence gateway
         run: node --test services/teyza-vps-registration/synthetic-evidence-pilot-gateway.test.cjs
       - name: Verify synthetic evidence and location browser contract
@@ -344,6 +350,8 @@ jobs:
           node --test pilot-evidence-location.postgres.test.cjs
           psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 012_synthetic_evidence_pilot_role.sql
           node --test synthetic-evidence-role.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 013_synthetic_membership_review.sql
+          node --test synthetic-completion.postgres.test.cjs
 
   flutter_handoff:
     runs-on: ubuntu-latest
