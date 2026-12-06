@@ -5,16 +5,16 @@ import 'package:http/testing.dart';
 import 'package:teyza_shopper/shopper_discovery.dart';
 
 void main(){
-  test('Directory search uses its independent route on the existing function',(){
+  test('Directory search uses the dedicated Teyza VPS route',(){
     final search=teyzaPlacesUrl('directory-search',{'category':'spaza'});
     expect(search.scheme,'https');
-    expect(search.host,'us-central1-business-lift-3c19c.cloudfunctions.net');
-    expect(search.path,'/teyzaPlaces/directory-search');
+    expect(search.host,'api.teyza.co.za');
+    expect(search.path,'/v1/directory-search');
     expect(() => teyzaPlacesUrl('shopper-place-photo.php'), throwsFormatException);
   });
   test('A legacy Google response cannot supply current discovery results',() async {
     final client=MockClient((req) async {
-      expect(req.url.path,'/teyzaPlaces/directory-search');
+      expect(req.url.path,'/v1/directory-search');
       return http.Response(jsonEncode({'ok':true,'provider':'google_places','entries':[]}),200);
     });
     await expectLater(findOnlineShops(latitude:-29.74,longitude:30.99,client:client),throwsFormatException);
@@ -85,17 +85,30 @@ void main(){
     var requests=0;
     final client=MockClient((req) async {
       requests++;
-      expect(req.url.host,'us-central1-business-lift-3c19c.cloudfunctions.net');
+      expect(req.url.host,'api.teyza.co.za');
       return http.Response('Missing endpoint',404);
     });
     await expectLater(findOnlineShops(latitude:-29.80,longitude:30.97,client:client),throwsStateError);
     expect(requests,1);
   });
-  test('Overture entries preserve source and public contact without inventing photos or verification',() async {
+  test('Overture entries preserve source but suppress unverified contacts and photos',() async {
     final client=MockClient((req) async => http.Response(jsonEncode({'ok':true,'provider':'overture_maps','entries':[{'id':'ovt_fixture','placeId':'ovt_fixture','name':'Test Spaza','origin':'overture_maps','shopCategory':'spaza','primaryType':'convenience_store','phone':'+27820000001','latitude':-29.80,'longitude':30.97,'attributions':[{'name':'Overture Maps Foundation and contributors','url':'https://docs.overturemaps.org/attribution/'}]}]}),200));
     final shops=await findOnlineShops(latitude:-29.80,longitude:30.97,client:client);
-    expect(shops.single.origin,'overture_maps');expect(shops.single.phone,'+27820000001');expect(shops.single.hasPhoto,isFalse);expect(shops.single.rating,isNull);
+    expect(shops.single.origin,'overture_maps');expect(shops.single.phone,isEmpty);expect(shops.single.hasPhoto,isFalse);expect(shops.single.rating,isNull);
     expect(shops.single.providerAttributions.single['name'],contains('Overture'));
   });
 
+  test('Private contact route and paid-provider fallback are unavailable',() async {
+    var requests=0;
+    final client=MockClient((_) async {requests++;return http.Response('Unexpected',500);});
+    expect(await teyzaBusinessContact('ovt_'+List.filled(64,'a').join(),client:client),isEmpty);
+    expect(requests,0);
+    expect(()=>teyzaPlacesUrl('directory-contact'),throwsFormatException);
+  });
+  test('Bank, telecom and freight listings cannot masquerade as spaza shops',(){
+    for(final name in ['TymeBank Kiosk','Telkom Kiosk','Image Freight and Logistics','Liebherr Africa']) {
+      final s=OnlineShop.fromJson({'id':'fixture','name':name,'origin':'overture_maps','shopCategory':'spaza','primaryType':'convenience_store'});
+      expect(teyzaMatchesShopCategory(s,'spaza'),isFalse);
+    }
+  });
 }

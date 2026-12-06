@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'shopper_auth.dart';
 import 'shopper_design.dart';
 import 'registration_options.dart';
+import 'business_registration_link.dart';
 import 'account_deletion_page.dart';
 import 'seller_review.dart';
 import 'chat_moderation_page.dart';
@@ -71,6 +72,10 @@ class ShopperAccountPanelState extends State<ShopperAccountPanel> {
       'shopper'; // Presentation only, never an auth permission.
   bool get ownerMode => registering && audience == 'seller';
   void registrationSelected(String role, String? category) {
+    if (role == 'seller') {
+      openTeyzaBusinessRegistration(context);
+      return;
+    }
     if (role == 'shopper') widget.session.requestedBusinessType = null;
     setState(() {
       audience = role;
@@ -1172,6 +1177,12 @@ class ShopperAccountPanelState extends State<ShopperAccountPanel> {
                                                   color: Color(0xFF087D5E),
                                                   fontWeight:
                                                       FontWeight.w800)))),
+                                  if (!registering)
+                                    TextButton.icon(
+                                      key: const ValueKey('teyza-register-business-website'),
+                                      onPressed: working ? null : () => openTeyzaBusinessRegistration(context),
+                                      icon: const Icon(Icons.language_rounded),
+                                      label: const Text('Register a business on the website')),
                                   if (ownerMode && registering)
                                     const Padding(
                                         padding: EdgeInsets.only(top: 8),

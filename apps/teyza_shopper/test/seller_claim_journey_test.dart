@@ -77,7 +77,7 @@ void main() {
   // storage needs an in-memory platform implementation in widget tests.
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   testWidgets(
-      'Claiming an unlinked directory shop opens native registration with that listing',
+      'Claiming a directory business opens the website registration handoff, not native registration',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -109,7 +109,7 @@ void main() {
     await revealShopperHome(tester, card);
     await tester.tap(card);
     await tester.pumpAndSettle();
-    final claim = find.text('Own this shop? Claim it on Teyza');
+    final claim = find.text('Own this shop? Register on the website');
     for (var i = 0; i < 12 && claim.evaluate().isEmpty; i++) {
       await tester.drag(find.byType(ListView).first, const Offset(0, -220));
       await tester.pumpAndSettle();
@@ -120,46 +120,18 @@ void main() {
     expect(claim.hitTestable(), findsOneWidget);
     await tester.tap(claim.hitTestable());
     await tester.pumpAndSettle();
-    expect(api.actions, contains('seller_directory_claim_by_id'));
-    expect(api.claims.single['placeId'], 'ovt_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
-    expect(find.text('Step 1 of 3 · Business details'), findsOneWidget);
-    expect(find.text('Teyza directory: Corner Shop'), findsOneWidget);
-    expect(find.text('Public listing · ownership not yet verified'), findsOneWidget);
-    final phone = find.widgetWithText(TextFormField, 'Contact number');
-    await tester.ensureVisible(phone);
-    await tester.enterText(phone, '0712345678');
-    tester.testTextInput.hide();
-    await tester.pumpAndSettle();
-    final next = find.byKey(const ValueKey('teyza-registration-next'));
-    await tester.ensureVisible(next);
-    await tester.pumpAndSettle();
-    await tester.tap(next);
-    await tester.pumpAndSettle();
-    expect(find.text('Step 2 of 3 · Shop address'), findsOneWidget);
-    expect(
-        find.text('Teyza will review your claim. Confirm the details below.'),
-        findsOneWidget);
-    final ownershipChecks = tester
-        .widgetList<CheckboxListTile>(find.byType(CheckboxListTile))
-        .toList();
-    expect(ownershipChecks, hasLength(4));
-    expect(ownershipChecks.every((check) => check.value == false), isTrue);
-    await tester.ensureVisible(next);
-    await tester.pumpAndSettle();
-    await tester.tap(next);
-    await tester.pumpAndSettle();
-    expect(
-        find.text(
-            'Confirm your complete shop address and capture its GPS location.'),
-        findsOneWidget);
-    expect(find.text('Step 2 of 3 · Shop address'), findsOneWidget);
+    expect(find.text('Register your business online'), findsOneWidget);
+    expect(find.text('Step 1 of 3 · Business details'), findsNothing);
+    expect(api.actions, isNot(contains('seller_directory_claim_by_id')));
     expect(api.actions, isNot(contains('seller_register')));
+    await tester.tap(find.text('Close').last);
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     session.dispose();
   });
   testWidgets(
-      'A guest retains the chosen directory listing when signing in as an owner',
+      'Guests can open the website handoff without an in-app business signup',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -191,7 +163,7 @@ void main() {
     await revealShopperHome(tester, card);
     await tester.tap(card);
     await tester.pumpAndSettle();
-    final claim = find.text('Own this shop? Claim it on Teyza');
+    final claim = find.text('Own this shop? Register on the website');
     for (var i = 0; i < 12 && claim.evaluate().isEmpty; i++) {
       await tester.drag(find.byType(ListView).first, const Offset(0, -220));
       await tester.pumpAndSettle();
@@ -201,14 +173,12 @@ void main() {
     expect(claim.hitTestable(), findsOneWidget);
     await tester.tap(claim.hitTestable());
     await tester.pumpAndSettle();
-    expect(find.text('Sign in to Teyza'), findsOneWidget);
-    session.signInAsOwner();
-    await tester.pumpAndSettle();
-    expect(api.actions, contains('seller_directory_claim_by_id'));
-    expect(find.text('Teyza directory: Corner Shop'), findsOneWidget);
-    expect(api.claims.single['placeId'], 'ovt_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
-    expect(find.text('Step 1 of 3 · Business details'), findsOneWidget);
+    expect(find.text('Register your business online'), findsOneWidget);
+    expect(find.text('Step 1 of 3 · Business details'), findsNothing);
+    expect(api.actions, isNot(contains('seller_directory_claim_by_id')));
     expect(api.actions, isNot(contains('seller_register')));
+    await tester.tap(find.text('Close').last);
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     session.dispose();

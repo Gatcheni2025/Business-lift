@@ -59,7 +59,7 @@ void main(){
   debugDefaultTargetPlatformOverride=null;
  });
 
- for(final owner in [false,true])testWidgets('New social registration hides email password entry', (t)async{
+ for(final owner in [false,true])testWidgets('New social registration hides email password entry; owner handoff=$owner', (t)async{
   debugDefaultTargetPlatformOverride=TargetPlatform.android;
   addTearDown(()=>debugDefaultTargetPlatformOverride=null);
   final session=FakeFacebookSession();
@@ -73,12 +73,20 @@ void main(){
   await t.tap(find.byKey(ValueKey(owner?'registration-seller':'registration-shopper')));
   await t.pumpAndSettle();
   if(owner){
-    final shops=find.widgetWithText(ChoiceChip,'Shops');
-    await t.ensureVisible(shops);await t.pumpAndSettle();
-    await t.tap(shops);await t.pumpAndSettle();
-    await t.ensureVisible(find.byKey(const ValueKey('registration-business-spaza_shop')));
+    expect(find.text('Register your business online'),findsOneWidget);
+    expect(find.byKey(const ValueKey('registration-business-spaza_shop')),findsNothing);
+    expect(find.byKey(const ValueKey('teyza-business-type-search')),findsNothing);
+    expect(find.byType(TextFormField),findsNothing);
+    expect(session.userId,isNull);
+    expect(session.sellerWorkspace,isFalse);
+    expect(session.requestedSellerCategory,isNull);
+    await t.tap(find.widgetWithText(TextButton,'Close').last);
     await t.pumpAndSettle();
-    await t.tap(find.byKey(const ValueKey('registration-business-spaza_shop')));
+    expect(find.byKey(const ValueKey('registration-shopper')),findsOneWidget);
+    expect(find.byKey(const ValueKey('registration-seller')),findsOneWidget);
+    // Closing the website handoff leaves the shopper signup and the existing
+    // owner sign-in path available, without creating a seller identity.
+    await t.tap(find.byKey(const ValueKey('registration-shopper')));
     await t.pumpAndSettle();
   }
   expect(find.byType(TextFormField),findsNothing);

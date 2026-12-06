@@ -34,7 +34,7 @@ class _RegistrationOptionsState extends State<TeyzaRegistrationOptions> {
           () => widget.onSelected('shopper', null)),
         option('seller', Icons.storefront_outlined, 'Business owner',
           'Spaza shops, manufacturers, product sellers, food outlets and service businesses.',
-          () => setState(() => seller = true)),
+          () => widget.onSelected('seller', null)),
       ] else ...[
         const Text('Choose Shops or Businesses, then the category that best describes what you offer.',
           style:TextStyle(color:Color(0xFF547363),height:1.4)),

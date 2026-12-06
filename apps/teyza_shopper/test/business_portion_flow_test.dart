@@ -15,7 +15,7 @@ void main(){
    expect(teyzaTypeFor('wholesale_supplier')?.accountCategory,'wholesale');
    expect(teyzaTypeFor('missing'),isNull);
  });
- testWidgets('Registration has only shopper and business owner, then searchable business types',(tester)async{
+ testWidgets('Registration offers shopper and website business handoff without native category selection',(tester)async{
    String? role,category,type;
    await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(
      child:TeyzaRegistrationOptions(onSelected:(r,c){role=r;category=c;},
@@ -23,16 +23,20 @@ void main(){
    expect(find.byKey(const ValueKey('registration-shopper')),findsOneWidget);
    expect(find.byKey(const ValueKey('registration-seller')),findsOneWidget);
    expect(find.text('Field agent'),findsNothing);
+   await tester.tap(find.byKey(const ValueKey('registration-shopper')));
+   await tester.pumpAndSettle();
+   expect(role,'shopper');
+   expect(category,isNull);
    await tester.tap(find.byKey(const ValueKey('registration-seller')));
    await tester.pumpAndSettle();
-   await tester.enterText(find.byKey(const ValueKey('teyza-business-type-search')),'plumber');
-   await tester.pumpAndSettle();
-   expect(find.byKey(const ValueKey('registration-business-plumber')),findsOneWidget);
-   await tester.ensureVisible(find.byKey(const ValueKey('registration-business-plumber')));
-   await tester.tap(find.byKey(const ValueKey('registration-business-plumber')));
+   // The owner choice signals the website handoff to the parent; it does
+   // not choose a business category or grant a seller account.
    expect(role,'seller');
-   expect(category,'retail');
-   expect(type,'plumber');
+   expect(category,isNull);
+   expect(type,isNull);
+   expect(find.byKey(const ValueKey('teyza-business-type-search')),findsNothing);
+   expect(find.byKey(const ValueKey('registration-business-plumber')),findsNothing);
+   expect(find.byKey(const ValueKey('registration-shopper')),findsOneWidget);
  });
  testWidgets('Agent option is hidden without an approved existing agent account',(tester)async{
    await tester.pumpWidget(MaterialApp(home:TeyzaModeChooser(

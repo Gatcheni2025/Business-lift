@@ -134,8 +134,15 @@ void main() {
         },
       ])
     ]);
-    expect(find.text('Everyday essentials'), findsOneWidget);
     final scroll = find.byType(ListView).first;
+    final essentials = find.text('Everyday essentials');
+    await tester.scrollUntilVisible(essentials, 180,
+        scrollable: find.descendant(
+          of: find.byKey(const PageStorageKey<String>('shopper-home')),
+          matching: find.byType(Scrollable)).first);
+    await tester.ensureVisible(essentials);
+    await tester.pumpAndSettle();
+    expect(essentials.hitTestable(), findsOneWidget);
     for (var attempt = 0;
         attempt < 12 && find.text('Shop by category').evaluate().isEmpty;
         attempt++) {

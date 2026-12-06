@@ -5,7 +5,7 @@ import 'shopper_design.dart';
 class TeyzaMerchantGridItem {
   final String id, name, subtitle;
   final Widget image;
-  final bool verified;
+  final bool verified, canShop;
   final VoidCallback onTap;
   const TeyzaMerchantGridItem(
       {required this.id,
@@ -13,6 +13,7 @@ class TeyzaMerchantGridItem {
       required this.image,
       required this.onTap,
       this.verified = false,
+      this.canShop = false,
       this.subtitle = ''});
 }
 
@@ -76,7 +77,7 @@ class TeyzaMerchantGrid extends StatelessWidget {
         button: true,
         label: 'Open ${item.name}',
         child: Material(
-            color: Colors.white,
+            color: item.verified ? const Color(0xFF075A58) : Colors.white,
             borderRadius: BorderRadius.circular(20),
             child: InkWell(
               key: ValueKey('nearby-${item.id}'),
@@ -87,7 +88,10 @@ class TeyzaMerchantGrid extends StatelessWidget {
                   clipBehavior: Clip.antiAlias,
                   decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: TeyzaDesign.border)),
+                      gradient: item.verified ? const LinearGradient(
+                        begin: Alignment.topLeft, end: Alignment.bottomRight,
+                        colors: [Color(0xFF085B56), Color(0xFF174438)]) : null,
+                      border: Border.all(color: item.verified ? const Color(0xFFD6BC61) : TeyzaDesign.border)),
                   child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -109,7 +113,7 @@ class TeyzaMerchantGrid extends StatelessWidget {
                                         padding: const EdgeInsets.symmetric(
                                             horizontal: 8, vertical: 5),
                                         decoration: BoxDecoration(
-                                            color: Colors.white,
+                                            color: const Color(0xFFF1DB8C),
                                             borderRadius:
                                                 BorderRadius.circular(10)),
                                         child: const Row(
@@ -138,8 +142,8 @@ class TeyzaMerchantGrid extends StatelessWidget {
                                       Text(item.name,
                                           maxLines: 2,
                                           overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                              color: TeyzaDesign.ink,
+                                          style: TextStyle(
+                                              color: item.verified ? Colors.white : TeyzaDesign.ink,
                                               fontWeight: FontWeight.w700,
                                               fontSize: 15,
                                               height: 1.15)),
@@ -150,22 +154,22 @@ class TeyzaMerchantGrid extends StatelessWidget {
                                               : item.subtitle,
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                              color: TeyzaDesign.muted,
+                                          style: TextStyle(
+                                              color: item.verified ? const Color(0xFFD0EADD) : TeyzaDesign.muted,
                                               fontSize: 11)),
                                       const Spacer(),
-                                      const Row(children: [
+                                      Row(children: [
                                         Expanded(
-                                            child: Text('Explore shop',
+                                            child: Text(item.canShop ? 'Shop' : 'View business',
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
                                                 style: TextStyle(
-                                                    color: TeyzaDesign.forest,
+                                                    color: item.verified ? const Color(0xFFF1DB8C) : TeyzaDesign.forest,
                                                     fontWeight: FontWeight.w700,
                                                     fontSize: 12))),
                                         SizedBox(width: 4),
                                         Icon(Icons.arrow_forward_rounded,
-                                            color: TeyzaDesign.forest,
+                                            color: item.verified ? const Color(0xFFF1DB8C) : TeyzaDesign.forest,
                                             size: 17),
                                       ]),
                                     ]))),

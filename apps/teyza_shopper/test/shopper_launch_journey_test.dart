@@ -74,6 +74,7 @@ class JourneyApi extends TeyzaMobileApi {
 
 final journeyShop = Shop.fromJson({
   'id': 'journey-shop',
+  'commerce': {'onlineOrdersEnabled': true, 'onlineOrdersReady': true},
   'name': 'Test Neighbourhood Market',
   'shopCategory': 'spaza',
   'latitude': -29.8587,
@@ -141,6 +142,8 @@ Future<void> addGuestBasket(WidgetTester t) async {
           .first);
   await t.ensureVisible(add);
   await t.pumpAndSettle();
+  expect(journeyShop.canShop, isTrue);
+  expect(find.descendant(of: add, matching: find.text('+ Add')), findsOneWidget);
   expect(t.widget<FilledButton>(add).onPressed, isNotNull,
       reason: 'A guest may add published stock before sign-in');
   await t.tap(add);
@@ -179,8 +182,11 @@ void main() {
     expect(find.byType(ShopperAccountPanel), findsNothing);
     expect(find.byType(ShopperDeliveryProfileSheet), findsNothing);
     await t.pump(const Duration(seconds: 16));
-    expect(
-        find.text('Live shops are temporarily unavailable.'), findsOneWidget);
+    final merchantNotice = find.text('Published Teyza stock could not refresh. Nearby directory listings use a separate service.');
+    await t.scrollUntilVisible(merchantNotice, 200,
+      scrollable: find.descendant(of: find.byKey(const PageStorageKey<String>('shopper-home')),
+        matching: find.byType(Scrollable)).first);
+    expect(merchantNotice, findsOneWidget);
     expect(find.text('Retry'), findsWidgets);
     await t.tap(find.byKey(const ValueKey('nav-shop')));
     await t.pump();

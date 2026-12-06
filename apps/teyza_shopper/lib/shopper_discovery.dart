@@ -2,34 +2,22 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'package:http/http.dart' as http;
 
-// Shared Teyza public directory URL. Existing clients keep their endpoint contract.
+// Dedicated read-only public shopper directory on Teyza's independent server.
+// Do not fall back to Firebase Places, Google Places, or a private contact route.
 const teyzaPlacesBackend = String.fromEnvironment(
-  'TEYZA_PLACES_FUNCTION_URL',
-  defaultValue:'https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaPlaces');
-Uri teyzaPlacesUrl(String path,[Map<String,String> params=const {}]) {
-  final base=Uri.tryParse(teyzaPlacesBackend.trim());
-  if(base==null || base.scheme!='https' ||
-      base.host!='us-central1-business-lift-3c19c.cloudfunctions.net' ||
-      base.path!='/teyzaPlaces' || base.userInfo.isNotEmpty ||
-      base.hasQuery || base.hasFragment ||
-      !['directory-search','directory-contact'].contains(path)) {
-    throw const FormatException('Teyza directory Function URL is invalid.');
+  'TEYZA_DIRECTORY_BASE_URL',
+  defaultValue: 'https://api.teyza.co.za/v1');
+Uri teyzaPlacesUrl(String path, [Map<String,String> params=const {}]) {
+  if (teyzaPlacesBackend.trim() != 'https://api.teyza.co.za/v1' ||
+      path != 'directory-search') {
+    throw const FormatException('Teyza public directory URL is invalid.');
   }
-  return base.replace(path:'/teyzaPlaces/$path',
-    queryParameters:params.isEmpty?null:params);
+  return Uri.https('api.teyza.co.za','/v1/directory-search',
+    params.isEmpty ? null : params);
 }
-Future<String> teyzaBusinessContact(String placeId,{http.Client? client})async{
-  if(!RegExp(r'^ovt_[a-f0-9]{64}$').hasMatch(placeId))return '';
-  final remote=client??http.Client();
-  try{
-    final response=await remote.get(teyzaPlacesUrl('directory-contact',{'placeId':placeId}))
-      .timeout(const Duration(seconds:12));
-    if(response.statusCode!=200)return '';
-    final parsed=jsonDecode(response.body);
-    if(parsed is! Map||parsed['ok']!=true||parsed['provider']!='overture_maps')return '';
-    return parsed['phone'] is String?parsed['phone'] as String:'';
-  }catch(_){return '';}finally{if(client==null)remote.close();}
-}
+// Independent listings have no public verified contact feed. Approved merchant
+// contact/chat remains handled by the merchant model. Never query Admin contacts.
+Future<String> teyzaBusinessContact(String placeId, {http.Client? client}) async => '';
 
 class OnlineShop {
   final String id, name, area, address, source, origin, claimUrl, phone, websiteUrl, placeId;
@@ -98,7 +86,9 @@ bool teyzaIsLargeRetailer(String name) => RegExp(
 
 bool teyzaMatchesShopCategory(OnlineShop shop, String category) {
   if(shop.shopCategory!=category)return false;
-  if(category=='spaza'&&teyzaIsLargeRetailer(shop.name))return false;
+  if(category=='spaza'&&(teyzaIsLargeRetailer(shop.name)||
+      RegExp(r'\b(tymebank|telkom|vodacom|capitec|nedbank|absa|fnb|standard bank|banking kiosk|cell c|freight|logistics|industrial equipment|liebherr)\b',caseSensitive:false).hasMatch(shop.name)||
+      shop.types.any(const {'bank','atm','telecommunications_service_provider','cell_phone_store','mobile_phone_shop','freight_forwarding_service','logistics_service','industrial_equipment_supplier'}.contains)))return false;
   if(!['google_places','openstreetmap','overture_maps'].contains(shop.origin))return true;
   final name=shop.name.toLowerCase();
   if(category=='spaza'){
@@ -147,7 +137,7 @@ Future<List<OnlineShop>> findOnlineShops({String area='',double? latitude,
     final unique=<String,OnlineShop>{};
     for(final row in data['entries'] as List){
       if(row is! Map||row['origin']!='overture_maps')continue;
-      final s=OnlineShop.fromJson(Map<String,dynamic>.from(row));
+      final s=OnlineShop.fromJson({...Map<String,dynamic>.from(row),'phone':''});
       if(s.name.trim().isEmpty||s.id.trim().isEmpty||!teyzaMatchesShopCategory(s,kind))continue;
       final previous=unique[s.id];
       if(previous==null||(!previous.hasPhoto&&s.hasPhoto))unique[s.id]=s;

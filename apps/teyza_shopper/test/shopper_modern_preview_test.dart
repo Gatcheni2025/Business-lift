@@ -176,8 +176,11 @@ void main() {
         reason: 'Static startup has no repeating pulse');
     key = await render(home(offline: true));
     await captureShopper(tester, key, 'shopper-home-offline-390');
-    expect(
-        find.text('Live shops are temporarily unavailable.'), findsOneWidget);
+    final merchantNotice = find.text('Published Teyza stock could not refresh. Nearby directory listings use a separate service.');
+    await tester.scrollUntilVisible(merchantNotice, 200,
+      scrollable: find.descendant(of: find.byKey(const PageStorageKey<String>('shopper-home')),
+        matching: find.byType(Scrollable)).first);
+    expect(merchantNotice, findsOneWidget);
     key = await render(account(), width: 320, scale: 1.8);
     await captureShopper(tester, key, 'shopper-account-modern-320-large-text');
     final scroll = find.byType(Scrollable).first;

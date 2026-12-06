@@ -19,7 +19,7 @@ import 'teyza_mobile_api.dart';
 import 'product_catalogue.dart';
 import 'seller_product_picker.dart';
 import 'selling_units.dart';
-import 'seller_registration.dart';
+import 'business_registration_link.dart';
 import 'seller_onboarding.dart';
 import 'seller_notifications.dart';
 import 'seller_premium.dart';
@@ -350,14 +350,7 @@ class _SellerWorkspaceState extends State<SellerWorkspacePage>
   }
 
   Future<void> registerShop() async {
-    await Navigator.push(
-        context,
-        MaterialPageRoute(
-            builder: (_) => SellerRegistrationPage(
-                session: widget.session,
-                api: widget.mobileApi,
-                initialGooglePlaceId: widget.initialClaimPlaceId)));
-    if (mounted) load();
+    await openTeyzaBusinessRegistration(context);
   }
 
   void openDestination(String target) {

@@ -1,5 +1,4 @@
-// Safe default: the Meta SDK is added by prepare_mobile_release.py only when
-// the real Meta app ID AND client token are configured. Never use dummy IDs.
+// Facebook is not configured in this build. Google, Apple and email remain available.
 import 'facebook_identity.dart';
 const facebookConfigured=false;
 Future<FacebookIdentity?> requestFacebookIdentity(String hashedNonce) async =>

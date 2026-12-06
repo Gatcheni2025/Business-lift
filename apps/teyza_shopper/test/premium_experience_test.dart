@@ -164,6 +164,8 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     var merchant = Shop.fromJson({
       'id': 'test-store',
+      'identityVerified': true,
+      'commerce': {'onlineOrdersEnabled': true, 'onlineOrdersReady': true},
       'name': 'Corner Grocer',
       'area': 'Durban',
       'pickupEnabled': true,
@@ -209,6 +211,8 @@ void main() {
     expect(find.text('Unit R18.00'), findsOneWidget);
     merchant = Shop.fromJson({
       'id': 'test-store',
+      'identityVerified': true,
+      'commerce': {'onlineOrdersEnabled': true, 'onlineOrdersReady': true},
       'name': 'Corner Grocer',
       'area': 'Durban',
       'pickupEnabled': true,
@@ -280,7 +284,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const PageStorageKey<String>('shopper-home')),
         findsOneWidget);
-    expect(find.text('Everyday essentials'), findsOneWidget);
     expect(tester.takeException(), isNull);
     Future<void> capture(String name) async {
       if (Platform.environment['TEYZA_CAPTURE_UI'] != '1') return;
@@ -297,6 +300,8 @@ void main() {
     }
 
     await capture('home');
+    await revealShopperHome(tester, find.text('Everyday essentials'));
+    expect(find.text('Everyday essentials'), findsOneWidget);
     // Directory-only fixtures provide places, never stock or prices. The
     // honest empty-home experience offers categories rather than invented goods.
     final bakery = find.byKey(const ValueKey('product-category-Bakery'));
@@ -478,9 +483,10 @@ void main() {
   });
   test('Discovery labels distinguish spaza, wholesalers and local businesses',
       () {
-    expect(teyzaListingAction('spaza'), 'Buy here');
-    expect(teyzaListingAction('wholesale'), 'More');
-    expect(teyzaListingAction('variety'), 'More');
+    expect(teyzaListingAction('spaza'), 'View business');
+    expect(teyzaListingAction('spaza', canShop: true), 'Shop');
+    expect(teyzaListingAction('wholesale'), 'View business');
+    expect(teyzaListingAction('variety'), 'View business');
     expect(teyzaBrowseLabel('spaza'), 'Browse all shops');
     expect(teyzaBrowseLabel('wholesale'), 'Browse wholesalers');
     expect(teyzaBrowseLabel('variety'), 'Browse local businesses');
@@ -685,6 +691,8 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final shop = Shop.fromJson({
       'id': 'corner',
+      'identityVerified': true,
+      'commerce': {'onlineOrdersEnabled': true, 'onlineOrdersReady': true},
       'name': 'Corner Spaza',
       'area': 'Durban',
       'latitude': -29.8587,
@@ -747,6 +755,8 @@ void main() {
     final shops = [
       Shop.fromJson({
         'id': 'one',
+        'identityVerified': true,
+        'commerce': {'onlineOrdersEnabled': true, 'onlineOrdersReady': true},
         'name': 'One Spaza',
         'area': 'Durban',
         'pickupEnabled': true,
@@ -758,6 +768,8 @@ void main() {
       }),
       Shop.fromJson({
         'id': 'two',
+        'identityVerified': true,
+        'commerce': {'onlineOrdersEnabled': true, 'onlineOrdersReady': true},
         'name': 'Two Spaza',
         'area': 'Durban',
         'pickupEnabled': true,

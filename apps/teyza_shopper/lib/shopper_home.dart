@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -16,7 +17,9 @@ import 'personal_owner_application.dart';
 import 'agent_workspace.dart';
 import 'teyza_mode_chooser.dart';
 import 'registration_options.dart';
+import 'business_registration_link.dart';
 import 'shopper_discovery.dart';
+import 'nearby_marketplace.dart';
 import 'firebase_public_directory.dart';
 import 'shopper_chat.dart';
 import 'shopper_splash.dart';
@@ -58,7 +61,7 @@ String teyzaCategoryHeading(String type) => type == 'wholesale'
     : type == 'variety'
         ? 'Local Businesses'
         : 'Nearby shops';
-String teyzaListingAction(String type) => type == 'spaza' ? 'Buy here' : 'More';
+String teyzaListingAction(String type, {bool canShop = false}) => canShop ? 'Shop' : 'View business';
 
 // Older listings used shorter category names. Keep them discoverable beside
 // the current catalogue categories without relabelling the seller's product.
@@ -94,6 +97,7 @@ class Product {
 class Shop {
   final String id, name, area, photo, phone;
   final String address, city, googlePlaceId, directoryPlaceId;
+  final String logo;
   final bool pickup, delivery;
   final bool onlineOrdersEnabled, onlineOrdersReady;
   final bool onlinePaymentsEnabled, onlinePaymentsReady;
@@ -109,6 +113,10 @@ class Shop {
   final int? enhancedListingUntil;
   final String businessListingIntroduction;
   bool get enhancedListingActive => identityVerified && (enhancedListingUntil??0)>DateTime.now().millisecondsSinceEpoch;
+  // The backend calculates commerce readiness from approval and active selling access.
+  // A public directory category, a photo, or a verification badge is not permission to sell.
+  bool get canShop => identityVerified && shopCategory == 'spaza' &&
+      onlineOrdersEnabled && onlineOrdersReady && (pickup || delivery);
   final bool liveChat;
   final double? rating;
   final int ratingCount;
@@ -129,6 +137,7 @@ class Shop {
       this.city = '',
       this.googlePlaceId = '',
       this.directoryPlaceId = '',
+      this.logo = '',
       this.onlineOrdersEnabled = true,
       this.onlineOrdersReady = true,
       this.onlinePaymentsEnabled = false,
@@ -174,16 +183,19 @@ class Shop {
       city: (x['city'] ?? '').toString(),
       googlePlaceId: (x['googlePlaceId'] ?? '').toString(),
       directoryPlaceId: (x['directoryPlaceId'] ?? '').toString(),
+      logo: x['identityVerified'] == true && (x['logoUrl'] ?? '').toString().startsWith('https://')
+          ? x['logoUrl'].toString() : '',
       shopCategory: x['shopCategory'] == 'wholesale'
           ? 'wholesale'
           : ['variety', 'retail'].contains(x['shopCategory'])
               ? 'variety'
               : 'spaza',
       businessType: (x['businessType'] ?? '').toString(),
-      onlineOrdersEnabled: x['services'] is! Map ||
-          (x['services'] as Map)['onlineOrdersEnabled'] != false,
-      onlineOrdersReady: x['commerce'] is! Map ||
-          (x['commerce'] as Map)['onlineOrdersReady'] != false,
+      onlineOrdersEnabled: x['identityVerified'] == true && x['commerce'] is Map &&
+          (x['commerce'] as Map)['onlineOrdersEnabled'] == true &&
+          (x['services'] is! Map || (x['services'] as Map)['onlineOrdersEnabled'] != false),
+      onlineOrdersReady: x['identityVerified'] == true && x['commerce'] is Map &&
+          (x['commerce'] as Map)['onlineOrdersReady'] == true,
       onlinePaymentsEnabled: x['services'] is Map &&
           (x['services'] as Map)['onlinePaymentsEnabled'] == true,
       onlinePaymentsReady: x['commerce'] is Map &&
@@ -403,6 +415,7 @@ class ShopperHome extends StatefulWidget {
   final Future<List<OnlineShop>> Function(Area, String, int)? directoryLoader;
   final Area? initialArea;
   final bool enableBackgroundServices;
+  final bool? nearbyMarketplaceEnabled;
   final ShopperSession? session;
   final ShopperDeliveryProfileStore? shopperProfileStore;
   final SellerFirestore Function(String uid, String token)? sellerApiFactory;
@@ -414,6 +427,7 @@ class ShopperHome extends StatefulWidget {
       this.directoryLoader,
       this.initialArea,
       this.enableBackgroundServices = true,
+      this.nearbyMarketplaceEnabled,
       this.session,
       this.shopperProfileStore,
       this.sellerApiFactory,
@@ -695,6 +709,10 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
     if (!mounted || session.userId == null || session.idToken == null) return;
     _accountFlowRequested = true;
     if (value == 'agent' && !_agentApproved) return;
+    if(value=='seller'&&_accountDirectoryKnown&&_sellerAccount==null){
+      unawaited(openTeyzaBusinessRegistration(context));return;
+    }
+    // Existing staff-owned business records must remain accessible without granting selling access.
     if(value=='seller'&&_staffApplicationOnly){
       setState((){_personalApplicationMode=true;_rolePicker=false;_needsRegistration=false;_agentMode=false;});return;
     }
@@ -722,8 +740,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
   }
   void _applySeller(){
     if(!_accountDirectoryKnown||!_canApplySeller||_sellerAccount!=null)return;
-    if(_staffApplicationOnly||session.requestedSellerCategory!=null){_chooseRole('seller');return;}
-    setState((){_rolePicker=false;_needsRegistration=true;_businessTypeOnly=true;});
+    unawaited(openTeyzaBusinessRegistration(context));
   }
   void _openStaffAccount(){
     showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
@@ -862,6 +879,10 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
   }
 
   void _registerAccount(String role, String? category) {
+    if (role == 'seller') {
+      unawaited(openTeyzaBusinessRegistration(context));
+      return;
+    }
     _accountFlowRequested = true;
     session.requestedRegistrationRole = role;
     session.requestedSellerCategory = category;
@@ -885,6 +906,27 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
         setState(() => locationWarning =
             'Your saved area could not be loaded. Choose an area to find nearby shops.');
     }
+    if (mounted && widget.enableBackgroundServices && widget.initialArea == null &&
+        !session.sellerWorkspace && !_accountFlowRequested) {
+      await _confirmLaunchLocation();
+    }
+  }
+
+  Future<void> _confirmLaunchLocation() async {
+    final choice = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
+      icon: const Icon(Icons.location_on_rounded, size: 42, color: green),
+      title: const Text('What is your shopping area?'),
+      content: Text(area == null ? 'Confirm your current location or choose an area to find nearby shops and businesses.' : 'Are you shopping near $locationName? You can confirm this area or choose a different location.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Not now')),
+        TextButton(onPressed: () => Navigator.pop(ctx, 'manual'), child: const Text('Choose area')),
+        TextButton(onPressed: () => Navigator.pop(ctx, 'gps'), child: const Text('Use my location')),
+        if (area != null) FilledButton(onPressed: () => Navigator.pop(ctx, 'confirm'), child: const Text('Confirm location')),
+      ],
+    ));
+    if (!mounted) return;
+    if (choice == 'manual') await areaSheet();
+    if (choice == 'gps') await useLocation();
   }
 
   bool get _signedIn =>
@@ -1398,7 +1440,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
       setState(() {
         loadingOtherBusinesses = false;
         otherBusinessesWarning =
-            'Local businesses are temporarily unavailable.';
+            'Could not refresh nearby businesses. Check your connection or change area.';
       });
     }
   }
@@ -1458,7 +1500,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
       setState(() {
         loadingOnline = false;
         onlineWarning =
-            'Online shop search is temporarily unavailable. Try again shortly.';
+            'Could not refresh nearby shops. Check your connection or change area.';
       });
     }
   }
@@ -1519,7 +1561,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
       if (!mounted || request != _catalogueRequest) return;
       setState(() {
         loading = false;
-        catalogueError = 'Live shops are temporarily unavailable.';
+        catalogueError = 'Published Teyza stock could not refresh. Nearby directory listings use a separate service.';
       });
     }
   }
@@ -2122,7 +2164,10 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
   int get count => cart.values.fold(0, (a, b) => a + b);
   int get total =>
       basketItems.fold(0, (v, p) => v + p.priceCents * (cart[p.id] ?? 0));
+  bool _merchantCanShop(Shop? shop) => catalogueError == null && shop?.canShop == true;
   bool canAddFromShop(Shop shop, Product product) =>
+      catalogueError == null &&
+      shop.shopCategory == 'spaza' &&
       shop.onlineOrdersEnabled &&
       shop.onlineOrdersReady &&
       (shop.pickup || shop.delivery) &&
@@ -2248,6 +2293,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
     final changed = discoveryType != shop.shopCategory;
     setState(() {
       shopProductSearch = '';
+      _showShopCatalogue = false;
       selected = shop;
       directorySelected = null;
       showAllShops = true;
@@ -2527,18 +2573,8 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
   }
 
   Future<void> claimDirectoryListing(OnlineShop listing) async {
-    _pendingClaimPlaceId =
-        listing.origin == 'overture_maps' && RegExp(r'^ovt_[a-f0-9]{64}$').hasMatch(listing.placeId)
-            ? listing.placeId
-            : null;
-    if (session.idToken == null || session.anonymousShopper) {
-      navigateToTab(4);
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content:
-              Text('Sign in or register to claim your business on Teyza.')));
-      return;
-    }
-    await openOwnerWorkspace();
+    // Do not grant a claim or create a seller record from unverified directory data.
+    await openTeyzaBusinessRegistration(context);
   }
 
   void browseNearby() => setState(() {
@@ -3714,7 +3750,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                                     child: Text(teyzaListingAction(
                                         merchant?.shopCategory ??
                                             directory?.shopCategory ??
-                                            'spaza'))))),
+                                            'spaza', canShop: _merchantCanShop(merchant)))))),
                         if (directory?.photoAttributions.isNotEmpty == true)
                           Text(
                               'Photo: ' +
@@ -3753,13 +3789,16 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
               ? '${merchant.serviceHighlights.length} published services'
               : listing?.origin == 'google_places'
                   ? 'Listed on Google Maps'
-                  : 'Explore this shop';
+                  : (entry.merchant?.area ?? entry.directory?.area ?? '').isNotEmpty
+                    ? (entry.merchant?.area ?? entry.directory?.area ?? '')
+                    : 'Local business';
       return TeyzaMerchantGridItem(
           id: merchant?.id ?? listing!.id,
           name: entry.name,
           subtitle: subtitle,
           image: photoWidget,
           verified: merchant?.identityVerified == true,
+          canShop: _merchantCanShop(merchant),
           onTap: () => merchant != null
               ? openShop(merchant)
               : selectDirectory(listing!));
@@ -4004,20 +4043,108 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
           TextButton(onPressed: onRetry, child: const Text('Retry')),
       ]));
 
-  Widget _homeWelcome() => const Padding(
-      padding: EdgeInsets.fromLTRB(0, 10, 0, 14),
-      child: TeyzaBrandPanel(
-        padding: EdgeInsets.fromLTRB(18, 17, 26, 17),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Good things, close to home.',
-              style: TextStyle(color: Colors.white, fontSize: 25, height: 1.12,
-                fontWeight: FontWeight.w800, letterSpacing: -.5)),
+  Widget _homeWelcome() => Padding(
+      padding: const EdgeInsets.fromLTRB(0, 10, 0, 14),
+      child: Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(24),
+          gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
+            colors: [Color(0xFF003A46), Color(0xFF0B7066), Color(0xFF315F3F)]),
+          boxShadow: const [BoxShadow(color: Color(0x22003A46), blurRadius: 18, offset: Offset(0, 8))]),
+        child: Row(children: [
+          const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('DISCOVER NEAR YOU', style: TextStyle(color: Color(0xFFF1DB8C), fontSize: 10, letterSpacing: 1.2, fontWeight: FontWeight.w800)),
+            SizedBox(height: 10),
+            Text('Good things, close to home.', style: TextStyle(color: Colors.white, fontSize: 25, height: 1.13, fontWeight: FontWeight.w900)),
             SizedBox(height: 8),
-            Text('Your local shops. Your local businesses.',
-              style: TextStyle(color: TeyzaDesign.mint, fontSize: 13, height: 1.4)),
-          ]),
+            Text('Your local shops. Your local businesses.', style: TextStyle(color: TeyzaDesign.mint, fontSize: 13, height: 1.4)),
+          ])),
+          if (MediaQuery.sizeOf(context).width >= 350) ...[
+            const SizedBox(width: 12),
+            Container(width: 62, height: 62, decoration: BoxDecoration(color: const Color(0x25FFFFFF), borderRadius: BorderRadius.circular(22)),
+              child: const Icon(Icons.storefront_rounded, color: Color(0xFFF1DB8C), size: 35)),
+          ],
+        ]),
       ));
+
+  bool get _showNearbyMarketplace => widget.nearbyMarketplaceEnabled ??
+      (widget.enableBackgroundServices && const bool.fromEnvironment(
+        'TEYZA_NEARBY_MAP_ENABLED', defaultValue: false));
+
+  Future<List<OnlineShop>> _loadNearbyMapDirectory(
+      LatLng center, String kind, int radius) async {
+    final current = area;
+    if (current == null) return [];
+    final requested = Area('Map search', current.city, center.latitude, center.longitude);
+    if (widget.directoryLoader != null) {
+      return widget.directoryLoader!(requested, kind, radius);
+    }
+    // The prepared candidate already uses the public Teyza VPS directory.
+    // Coordinates and radius are authoritative; a panned search does not
+    // change the saved delivery address or the confirmed shopping location.
+    return findOnlineShops(latitude: center.latitude, longitude: center.longitude,
+        category: kind, radiusKm: radius);
+  }
+
+  List<NearbyMapBusiness> _composeNearbyMapBusinesses(List<OnlineShop> places) {
+    final entries = mergeNearbyListings(live, places);
+    final result = <NearbyMapBusiness>[];
+    for (final item in entries) {
+      final merchant = item.merchant, directory = item.directory;
+      // Do not combine latitude from one record with longitude from another.
+      final merchantPoint = validNearbyPoint(merchant?.latitude, merchant?.longitude);
+      final lat = merchantPoint ? merchant!.latitude : directory?.lat;
+      final lng = merchantPoint ? merchant!.longitude : directory?.lng;
+      if (!validNearbyPoint(lat, lng)) continue;
+      final classification = teyzaDiscoveryClassification(
+          shopCategory: merchant?.shopCategory ?? directory?.shopCategory ?? 'variety',
+          businessType: merchant?.businessType ?? '',
+          placeTypes: directory?.types ?? const [], name: item.name);
+      final intro = merchant?.businessListingIntroduction.trim() ?? '';
+      final address = (merchant?.address.trim().isNotEmpty ?? false)
+          ? merchant!.address : (directory?.address ?? merchant?.area ?? '');
+      final ownerPhone = nearbyPhone(merchant?.phone ?? '');
+      final publicPhone = nearbyPhone(directory?.phone ?? '');
+      final canChat = catalogueError == null && merchant != null &&
+          merchant.identityVerified && merchant.liveChat && ShopperChatApi.isTeyzaShop(merchant.id);
+      final canShop = merchant != null && _merchantCanShop(merchant);
+      final photo = merchant != null && merchant.identityVerified
+          ? (merchant.photo.isNotEmpty ? merchant.photo : merchant.logo) : '';
+      result.add(NearbyMapBusiness(
+        id: merchant != null ? 'teyza-${merchant.id}' : 'directory-${directory!.id}',
+        name: item.name, category: classification.$1,
+        description: intro.isNotEmpty ? intro : teyzaDiscoveryCategoryLabel(classification.$2),
+        point: LatLng(lat!, lng!), address: address, photo: photo,
+        phone: ownerPhone.isNotEmpty ? ownerPhone : publicPhone,
+        verified: merchant?.identityVerified == true,
+        resolvePhone: directory != null && directory.origin == 'overture_maps' &&
+            directory.placeId.isNotEmpty ? () => teyzaBusinessContact(directory.placeId) : null,
+        onProfile: () => merchant != null ? openShop(merchant) : selectDirectory(directory!),
+        onDirections: () => unawaited(openDirections(name: item.name,
+            address: address, latitude: lat, longitude: lng)),
+        onChat: merchant != null && canChat ? () {
+          final matches = live.where((s) => catalogueError == null && s.id == merchant.id &&
+              s.identityVerified && s.liveChat && ShopperChatApi.isTeyzaShop(s.id));
+          if (matches.isNotEmpty) chatWithShop(matches.first);
+        } : null,
+        onShop: merchant != null && canShop ? () {
+          // Re-evaluate live commerce readiness at the point of use.
+          final matches = live.where((s) => s.id == merchant.id && _merchantCanShop(s));
+          if (matches.isNotEmpty) {
+            openShop(matches.first);
+            if (mounted) setState(() => _showShopCatalogue = true);
+          }
+        } : null,
+      ));
+    }
+    return result;
+  }
+
+  Widget _nearbyMapSection() => TeyzaNearbyMarketplace(
+      origin: LatLng(area!.lat, area!.lng), locationLabel: locationName,
+      loadDirectory: _loadNearbyMapDirectory, compose: _composeNearbyMapBusinesses,
+      onChooseLocation: () => unawaited(areaSheet()),
+      externalLauncher: widget.externalLauncher);
 
   Widget homePage() => RefreshIndicator(
       onRefresh: () async {
@@ -4033,7 +4160,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(18, 4, 18, 28),
           children: [
-            _homeWelcome(),
+            if (!_showNearbyMarketplace || area == null) _homeWelcome(),
             if (locationWarning != null)
               _homeNotice(locationWarning!, onRetry: areaSheet),
             if (deliveryProfileWarning != null)
@@ -4076,21 +4203,11 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                                 Icon(Icons.arrow_forward_rounded,
                                     color: Colors.white, size: 21),
                               ]))))),
+            if (_showNearbyMarketplace && area != null && validNearbyPoint(area!.lat, area!.lng))
+              _nearbyMapSection(),
             TeyzaMarketplaceHub(onDestination: openMarketplaceDestination),
             const SizedBox(height: 8),
-            if (catalogueError != null)
-              _homeNotice(catalogueError!, onRetry: () => load()),
-            section('Everyday essentials',
-                subtitle: homeGroceryProducts.isNotEmpty
-                    ? 'Published stock from shops near you'
-                    : 'Browse products by category',
-                action: TextButton(
-                    onPressed: () => navigateToTab(1),
-                    child: const Text('Shop all'))),
-            if (homeGroceryProducts.isNotEmpty)
-              productShelf(homeGroceryProducts)
-            else
-              TeyzaHomeProductCategories(onSelect: browseProductCategory),
+            if (!_showNearbyMarketplace) ...[
             section('Shop in your community',
                 subtitle: area == null
                     ? 'A local shop is just around the corner'
@@ -4124,6 +4241,20 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                   padding: const EdgeInsets.only(top: 12),
                   child: _homeNotice(otherBusinessesWarning!,
                       onRetry: reloadOtherBusinesses)),
+            ],
+            if (catalogueError != null)
+              _homeNotice(catalogueError!, onRetry: () => load()),
+            section('Everyday essentials',
+                subtitle: homeGroceryProducts.isNotEmpty
+                    ? 'Published stock from shops near you'
+                    : 'Browse products by category',
+                action: TextButton(
+                    onPressed: () => navigateToTab(1),
+                    child: const Text('Shop all'))),
+            if (homeGroceryProducts.isNotEmpty)
+              productShelf(homeGroceryProducts)
+            else
+              TeyzaHomeProductCategories(onSelect: browseProductCategory),
             if (homeGroceryProducts.isNotEmpty) ...[
               section('Shop by category',
                   subtitle: 'Find your everyday favourites'),
@@ -4775,7 +4906,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                           size: 17),
                       label: Text(teyzaListingAction(seller?.shopCategory ??
                           publicPlace?.shopCategory ??
-                          'spaza')))),
+                          'spaza', canShop: _merchantCanShop(seller))))),
               if (publicPlace?.origin == 'google_places')
                 const Text('Google Maps', style: TextStyle(color: muted, fontSize: 10)),
               if (publicPlace?.origin == 'overture_maps')
@@ -4844,10 +4975,14 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                 child: SizedBox(
                     width: double.infinity,
                     height: 248,
-                    child: onlinePhoto(shop, width: 450, height: 248))),
+                    child: shop.hasPhoto ? onlinePhoto(shop, width: 450, height: 248)
+                        : const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
+                            begin: Alignment.topLeft, end: Alignment.bottomRight,
+                            colors: [Color(0xFF003A46), Color(0xFF22756C), Color(0xFF456B48)])),
+                          child: Center(child: Icon(Icons.storefront_rounded, color: Color(0xFFD2EACB), size: 100))))),
             if (shop.hasPhoto) ...[
               const SizedBox(height: 6),
-              const Text('Photo · Google Maps',
+              const Text('Business photo',
                   style: TextStyle(color: muted, fontSize: 11)),
               for (final credit in shop.photoAttributions)
                 TextButton.icon(
@@ -5047,7 +5182,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                   onPressed: () => openShop(verifiedMerchantFor(shop)!),
                   icon: const Icon(Icons.storefront_outlined),
                   label: Text(shop.shopCategory == 'spaza'
-                      ? 'Open full shop catalogue'
+                      ? (_merchantCanShop(verifiedMerchantFor(shop)) ? 'Shop' : 'View business')
                       : 'Explore this business’s Teyza profile')),
             ],
             if (shop.shopCategory == 'wholesale')
@@ -5061,8 +5196,8 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                   icon: const Icon(Icons.add_business_outlined),
                   label: Text(
                       shop.origin == 'overture_maps' && shop.placeId.isNotEmpty
-                          ? 'Own this shop? Claim it on Teyza'
-                          : 'Register your business on Teyza')),
+                          ? 'Own this shop? Register on the website'
+                          : 'Register your business on the website')),
             const SizedBox(height: 13),
             const Text(
                 'Public listings do not imply a Teyza partnership. Ordering requires a verified participating merchant.',
@@ -5137,7 +5272,25 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
     if (chosen != null && mounted) openShop(chosen);
   }
 
-  Widget shopPage(Shop shop) => RefreshIndicator(
+  bool _showShopCatalogue = false;
+
+  Widget _shopCatalogueView(Shop shop) => ListView(
+    key: PageStorageKey<String>('shop-catalogue-${shop.id}'),
+    padding: const EdgeInsets.fromLTRB(16, 10, 16, 26),
+    children: [
+      Align(alignment: Alignment.centerLeft, child: TextButton.icon(
+        onPressed: () => setState(() => _showShopCatalogue = false),
+        icon: const Icon(Icons.arrow_back_rounded), label: const Text('Back to business'))),
+      section('Shop ${shop.name}', subtitle: 'Published products and current stock'),
+      TextField(onChanged: (value) => setState(() => shopProductSearch = value),
+        decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Find a product')),
+      const SizedBox(height: 12),
+      shopRangeGrid(shop),
+    ],
+  );
+
+  Widget shopPage(Shop shop) => _showShopCatalogue && _merchantCanShop(shop)
+      ? _shopCatalogueView(shop) : RefreshIndicator(
       onRefresh: () => load(silent: true),
       child: ListView(
           key: PageStorageKey<String>('shop-profile-${shop.id}'),
@@ -5150,7 +5303,11 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                     width: double.infinity,
                     height: 248,
                     child: Stack(fit: StackFit.expand, children: [
-                      photo(shop.photo, size: 420),
+                      if (shop.photo.isNotEmpty) photo(shop.photo, size: 420)
+                      else const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
+                        begin: Alignment.topLeft, end: Alignment.bottomRight,
+                        colors: [Color(0xFF003A46), Color(0xFF087780), Color(0xFF326847)])),
+                        child: Center(child: Icon(Icons.storefront_rounded, size: 94, color: Color(0xFFB6F0B6)))),
                       const DecoratedBox(
                           decoration: BoxDecoration(
                               gradient: LinearGradient(
@@ -5160,6 +5317,17 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                             Colors.transparent,
                             Color(0x99010F1C)
                           ]))),
+                      if (shop.logo.isNotEmpty)
+                        Positioned(top: 14, left: 14, child: Container(
+                          width: 62, height: 62, padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+                          child: Image.network(shop.logo, fit: BoxFit.contain,
+                            errorBuilder: (_, __, ___) => const Icon(Icons.storefront_rounded, color: green)))),
+                      if (shop.identityVerified)
+                        Positioned(top: 14, right: 12, child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+                          decoration: BoxDecoration(color: const Color(0xFFF3DB84), borderRadius: BorderRadius.circular(20)),
+                          child: const Text('Teyza Verified', style: TextStyle(color: Color(0xFF173D2E), fontSize: 11, fontWeight: FontWeight.w900)))),
                       Positioned(
                           left: 16,
                           bottom: 18,
@@ -5232,6 +5400,13 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                               fontWeight: FontWeight.w700,
                               fontSize: 12)),
                       const SizedBox(height: 13),
+                      if (_merchantCanShop(shop)) ...[
+                        SizedBox(width: double.infinity, child: FilledButton.icon(
+                          key: ValueKey('shop-selling-cta-${shop.id}'),
+                          onPressed: () => setState(() {shopProductSearch = ''; _showShopCatalogue = true;}),
+                          icon: const Icon(Icons.shopping_bag_outlined), label: const Text('Shop'))),
+                        const SizedBox(height: 10),
+                      ],
                       Wrap(spacing: 8, runSpacing: 8, children: [
                         if (shop.liveChat &&
                             ShopperChatApi.isTeyzaShop(shop.id))

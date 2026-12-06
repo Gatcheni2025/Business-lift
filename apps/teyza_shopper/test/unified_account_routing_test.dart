@@ -50,7 +50,7 @@ Future<void> start(WidgetTester t,RoutingSession session,RoutingApi api,
 }
 void main(){
   for(final staff in [false,true]){
-    testWidgets('Account directory lists existing role and offers personal business application, staff=$staff',(t)async{
+    testWidgets('Account directory lists existing role and offers website business registration, staff=$staff',(t)async{
       final session=RoutingSession(),api=DirectoryRoutingApi(session,staff:staff,hasShopper:!staff);
       SharedPreferences.setMockInitialValues({});FlutterSecureStorage.setMockInitialValues({});
       await t.pumpWidget(MaterialApp(home:ShopperHome(session:session,enableBackgroundServices:false,initialArea:areas.first,
@@ -62,8 +62,12 @@ void main(){
       expect(find.byKey(ValueKey(staff?'mode-staff':'mode-shopper')),findsOneWidget);
       expect(find.byKey(const ValueKey('mode-apply-seller')),findsOneWidget);
       await t.tap(find.byKey(const ValueKey('mode-apply-seller')));await t.pumpAndSettle();
-      expect(find.text('Choose your business type'),findsOneWidget);
-      if(staff){expect(find.text('My business application'),findsOneWidget);expect(session.sellerWorkspace,false);}
+      expect(find.text('Register your business online'),findsOneWidget);
+      expect(find.text('Choose your business type'),findsNothing);
+      expect(session.sellerWorkspace,false);
+      expect(session.userId,'existingUid');
+      await t.tap(find.widgetWithText(TextButton,'Close').last);await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('mode-apply-seller')),findsOneWidget);
       await t.pumpWidget(const SizedBox.shrink());session.dispose();
     });
   }
@@ -116,7 +120,7 @@ void main(){
       await t.pumpWidget(const SizedBox.shrink());session.dispose();api.session.dispose();
     });
   }
-  testWidgets('First social login opens home and offers Shopper / Business owner on account request',(t)async{
+  testWidgets('First social login opens home and offers Shopper / website business registration on account request',(t)async{
     final session=RoutingSession(),api=RoutingApi(RoutingSession());
     await start(t,session,api);
     expect(find.byKey(const ValueKey('nav-home')),findsOneWidget);
@@ -127,17 +131,15 @@ void main(){
     expect(find.byKey(const ValueKey('registration-seller')),findsOneWidget);
     expect(find.byKey(const ValueKey('registration-business-wholesale_supplier')),findsNothing);
     await t.tap(find.byKey(const ValueKey('registration-seller')));await t.pumpAndSettle();
-    final category=find.text('Wholesalers & distributors').first;
-    await t.ensureVisible(category);
-    await t.pumpAndSettle();
-    await t.tap(category);await t.pumpAndSettle();
-    await t.ensureVisible(find.byKey(const ValueKey('registration-business-wholesale_supplier')));
-    await t.tap(find.byKey(const ValueKey('registration-business-wholesale_supplier')));await t.pumpAndSettle();
-    expect(find.byKey(const ValueKey('teyza-registration-next')),findsOneWidget);
-    expect(session.requestedSellerCategory,'wholesale');
-    expect(session.requestedBusinessType,'wholesale_supplier');
+    expect(find.text('Register your business online'),findsOneWidget);
+    expect(find.byKey(const ValueKey('registration-business-wholesale_supplier')),findsNothing);
+    expect(find.byKey(const ValueKey('teyza-registration-next')),findsNothing);
+    expect(session.requestedSellerCategory,isNull);
+    expect(session.requestedBusinessType,isNull);
     expect(session.userId,'existingUid');
-    expect(session.sellerWorkspace,true);expect(session.hasAdminClaim,false);
+    expect(session.sellerWorkspace,false);expect(session.hasAdminClaim,false);
+    await t.tap(find.widgetWithText(TextButton,'Close').last);await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('registration-shopper')),findsOneWidget);
     await t.pumpWidget(const SizedBox.shrink());session.dispose();api.session.dispose();
   });
   testWidgets('Account lookup failure offers retry and does not start a new registration',(t)async{
