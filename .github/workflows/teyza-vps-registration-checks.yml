@@ -1,0 +1,24 @@
+name: Teyza independent registration policy checks
+on:
+  push:
+    branches:
+      - feature/teyza-vps-registration-approval-20261206
+    paths:
+      - 'services/teyza-vps-registration/**'
+      - '.github/workflows/teyza-vps-registration-checks.yml'
+permissions:
+  contents: read
+jobs:
+  policy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test website registration and Admin approval policy
+        run: node --test services/teyza-vps-registration/registration-policy.test.cjs
+      - name: Validate read-only VPS readiness script
+        run: python3 -m py_compile services/teyza-vps-registration/preflight.py
