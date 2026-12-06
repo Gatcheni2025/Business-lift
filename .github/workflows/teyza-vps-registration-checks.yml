@@ -114,7 +114,9 @@ jobs:
       - name: Verify real evidence and protected Admin review adapters
         run: |
           node --test services/teyza-vps-registration/real-evidence-admin.test.cjs services/teyza-vps-registration/real-evidence-location.test.cjs
-          python3 -m py_compile services/teyza-vps-registration/real-registration-vps-preflight.py
+          python3 -m py_compile services/teyza-vps-registration/real-registration-vps-preflight.py services/teyza-vps-registration/real-evidence-worker.py
+          node --check services/teyza-vps-registration/real-evidence-worker-client.cjs
+          node --test services/teyza-vps-registration/real-evidence-gateway.test.cjs
       - name: Verify synthetic-only isolated evidence gateway
         run: node --test services/teyza-vps-registration/synthetic-evidence-pilot-gateway.test.cjs
       - name: Verify synthetic evidence and location browser contract

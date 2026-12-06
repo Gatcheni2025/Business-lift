@@ -21,6 +21,8 @@ test('real capture requires separate permission and audited independent review; 
   assert.equal((await q('real_capture_grant',[admin,who,crypto.randomUUID(),false])).status,400);
   assert.equal((await q('real_capture_grant',[admin,who,crypto.randomUUID(),true])).status,200);
   const g=await q('real_evidence_context',id);assert.equal(g.status,200);assert.deepEqual(g.assets,[]);
+  assert.equal((await q('real_review_status',id)).result.state,'draft');
+  assert.equal((await q('real_evidence_context',[id[0],id[1],'wrong-subject',id[3]])).status,403);
   const save=(slot,kind)=>q('real_evidence_save',[...id,g.contextHash,crypto.randomUUID(),slot,kind,crypto.randomBytes(12),crypto.randomBytes(16),crypto.randomBytes(16),1,true]);
   await save('selfie','selfie');await save('frontage','shop_front');const all=await save('legal','id');assert.equal(all.assets.length,3);
   const loc={latitude:-29.85,longitude:31.02,accuracyM:25,capturedAt:Date.now(),address:'Private test-only address',area:'Test area',city:'Durban',province:'KwaZulu-Natal',locationReviewRequired:true,onSiteDeclared:true,locationPublicationConsent:true,ownerAuthorityDeclared:true,duplicateReviewRequired:true};
@@ -39,6 +41,7 @@ test('real capture requires separate permission and audited independent review; 
   }
   const done=(await view(admin,'review',sent.revision,null,'evidence_accepted',true,'All required review checks')).result;
   assert.equal(done.state,'evidence_accepted');assert.equal(done.businessApproved,false);
+  assert.equal((await q('real_review_status',id)).result.state,'evidence_accepted');
   assert.equal((await view(admin,'view',sent.revision,item.details.assets[0].assetId)).status,409);
   for(const role of ['teyza_registration_intake','teyza_staff_app','teyza_evidence_pilot']){
    assert.equal((await c.query("SELECT has_table_privilege($1,'teyza_registration.real_evidence_assets','SELECT,INSERT,UPDATE,DELETE') AS r",[role])).rows[0].r,false);
@@ -46,5 +49,7 @@ test('real capture requires separate permission and audited independent review; 
   }
   assert.equal((await q('real_capture_withdraw',[...id,true])).result.withdrawn,true);
   assert.equal((await c.query('SELECT count(*)::int AS n FROM teyza_registration.real_evidence_assets WHERE intake_id=$1',[who])).rows[0].n,0);
+  assert.equal((await c.query('SELECT count(*)::int AS n FROM teyza_registration.real_location_requests WHERE intake_id=$1',[who])).rows[0].n,0);
+  assert.equal((await q('real_evidence_context',id)).status,403);
  }finally{c.release();await pool.end();}
 });

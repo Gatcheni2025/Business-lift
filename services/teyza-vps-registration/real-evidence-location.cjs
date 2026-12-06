@@ -112,6 +112,12 @@ function createRealEvidenceLocation({db,verify,allowedUidHash,processImage,encry
   if(action==='withdraw')searchSessions.clear();
   return r.result;
  }
- return {status,upload,search,saveClaim,submit:({idToken,confirm})=>command('submit',idToken,confirm),withdraw:({idToken,confirm})=>command('withdraw',idToken,confirm)};
+ async function reviewStatus({idToken}){
+  const ids=await identity(idToken);
+  const r=(await db.query('SELECT teyza_registration.real_review_status($1,$2,$3,$4) AS response',ids)).rows[0]?.response;
+  if(r?.status!==200||r.result?.businessApproved!==false)throw fail([400,403,409,429].includes(r?.status)?r.status:503);
+  return r.result;
+ }
+ return {status,upload,search,saveClaim,reviewStatus,submit:({idToken,confirm})=>command('submit',idToken,confirm),withdraw:({idToken,confirm})=>command('withdraw',idToken,confirm)};
 }
 module.exports={createRealEvidenceLocation};

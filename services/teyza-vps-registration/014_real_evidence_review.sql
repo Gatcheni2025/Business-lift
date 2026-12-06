@@ -36,7 +36,7 @@ CREATE TABLE teyza_registration.real_evidence_access (
  PRIMARY KEY(intake_id,revision,asset_id,reviewer_id)
 );
 CREATE TABLE teyza_registration.real_evidence_assets (
- intake_id uuid NOT NULL REFERENCES teyza_registration.owner_intake(intake_id) ON DELETE RESTRICT,
+ intake_id uuid NOT NULL REFERENCES teyza_registration.real_capture_permits(intake_id) ON DELETE CASCADE,
  slot text NOT NULL CHECK(slot IN ('selfie','frontage','legal')),
  asset_id uuid NOT NULL UNIQUE,
  context_hash text NOT NULL CHECK(context_hash ~ '^[a-f0-9]{64}$'),
@@ -51,7 +51,7 @@ CREATE TABLE teyza_registration.real_evidence_assets (
  (slot='legal' AND kind IN ('company_registration','id','passport')))
 );
 CREATE TABLE teyza_registration.real_location_requests (
- intake_id uuid PRIMARY KEY REFERENCES teyza_registration.owner_intake(intake_id) ON DELETE RESTRICT,
+ intake_id uuid PRIMARY KEY REFERENCES teyza_registration.real_capture_permits(intake_id) ON DELETE CASCADE,
  context_hash text NOT NULL CHECK(context_hash ~ '^[a-f0-9]{64}$'),
  evidence_ids uuid[] NOT NULL CHECK(cardinality(evidence_ids)=3),
  location_data jsonb NOT NULL CHECK(jsonb_typeof(location_data)='object'),
@@ -66,15 +66,17 @@ REVOKE ALL ON TABLE teyza_registration.real_evidence_assets,teyza_registration.r
 CREATE FUNCTION teyza_registration.real_evidence_context(p_uid text,p_provider text,p_subject text,p_email text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog,teyza_registration,teyza,pg_temp AS $fn$
 DECLARE who uuid; b teyza_registration.pilot_business_details%ROWTYPE; w teyza_registration.pilot_whatsapp_preferences%ROWTYPE;
- gate jsonb; h text; assets jsonb; ids uuid[]; loc jsonb;
+ gate jsonb; h text; assets jsonb; ids uuid[]; loc jsonb; permit uuid;
 BEGIN
  gate:=teyza_registration.pilot_business_status(p_uid,p_provider,p_subject,p_email);
- IF gate->>'status' IS DISTINCT FROM '200' OR gate->>'details' IS NULL THEN RETURN jsonb_build_object('status',403); END IF;
+ IF gate->>'status' IS DISTINCT FROM '200' OR jsonb_typeof(gate->'details') IS DISTINCT FROM 'object' THEN RETURN jsonb_build_object('status',403); END IF;
  who:=teyza_registration.pilot_phone_intake(p_uid,p_provider,p_subject,p_email);
+ SELECT permit_id INTO permit FROM teyza_registration.real_capture_permits WHERE intake_id=who AND expires_at>clock_timestamp();
+ IF permit IS NULL THEN RETURN jsonb_build_object('status',403); END IF;
  SELECT * INTO b FROM teyza_registration.pilot_business_details WHERE intake_id=who;
  SELECT * INTO w FROM teyza_registration.pilot_whatsapp_preferences WHERE intake_id=who;
  IF b.intake_id IS NULL OR w.intake_id IS NULL THEN RETURN jsonb_build_object('status',403); END IF;
- h:=encode(sha256(convert_to(jsonb_build_array(to_jsonb(b),to_jsonb(w))::text,'UTF8')),'hex');
+ h:=encode(sha256(convert_to(jsonb_build_array(permit,to_jsonb(b),to_jsonb(w))::text,'UTF8')),'hex');
  SELECT coalesce(jsonb_agg(jsonb_build_object('slot',slot,'assetId',asset_id,'kind',kind) ORDER BY slot),'[]'::jsonb),
  coalesce(array_agg(asset_id ORDER BY slot),ARRAY[]::uuid[]) INTO assets,ids
  FROM teyza_registration.real_evidence_assets WHERE intake_id=who AND context_hash=h;
@@ -128,7 +130,19 @@ BEGIN
  OR p_location->>'locationReviewRequired' IS DISTINCT FROM 'true'
  OR p_location->>'onSiteDeclared' IS DISTINCT FROM 'true'
  OR p_location->>'locationPublicationConsent' IS DISTINCT FROM 'true'
+ OR p_location->>'ownerAuthorityDeclared' IS DISTINCT FROM 'true'
+ OR p_location->>'duplicateReviewRequired' IS DISTINCT FROM 'true'
+ OR coalesce(p_location->>'address','') IN ('','Synthetic acceptance address')
+ OR coalesce(p_location->>'area','') IN ('','Synthetic test area')
+ OR jsonb_typeof(p_location->'latitude') IS DISTINCT FROM 'number'
+ OR jsonb_typeof(p_location->'longitude') IS DISTINCT FROM 'number'
+ OR jsonb_typeof(p_location->'accuracyM') IS DISTINCT FROM 'number'
+ OR jsonb_typeof(p_location->'capturedAt') IS DISTINCT FROM 'number'
  OR p_kind IS NULL OR p_kind NOT IN ('existing','new') OR (p_kind='existing') IS DISTINCT FROM (p_place IS NOT NULL)
+ THEN RETURN jsonb_build_object('status',400); END IF;
+ IF (p_location->>'latitude')::numeric NOT BETWEEN -35 AND -22 OR (p_location->>'longitude')::numeric NOT BETWEEN 16 AND 33
+ OR (p_location->>'accuracyM')::numeric<=0 OR (p_location->>'accuracyM')::numeric>100
+ OR (p_location->>'capturedAt')::numeric NOT BETWEEN extract(epoch FROM clock_timestamp())*1000-600000 AND extract(epoch FROM clock_timestamp())*1000+30000
  THEN RETURN jsonb_build_object('status',400); END IF;
  BEGIN
  INSERT INTO teyza_registration.real_location_requests(intake_id,context_hash,evidence_ids,location_data,claim_kind,place_id)
@@ -269,3 +283,17 @@ REVOKE ALL ON FUNCTION teyza_registration.real_capture_withdraw(text,text,text,t
 REVOKE ALL ON FUNCTION teyza_registration.real_review_admin(bytea,text,uuid,integer,uuid,text,boolean,text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION teyza_registration.real_capture_purge_expired() FROM PUBLIC;
 -- No production service roles receive access at this stage.
+
+CREATE FUNCTION teyza_registration.real_review_status(p_uid text,p_provider text,p_subject text,p_email text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog,teyza_registration,teyza,pg_temp AS $fn$
+DECLARE g jsonb; s jsonb; r teyza_registration.real_review_requests%ROWTYPE;
+BEGIN
+ g:=teyza_registration.real_evidence_context(p_uid,p_provider,p_subject,p_email);
+ IF g->>'status' IS DISTINCT FROM '200' THEN RETURN jsonb_build_object('status',403); END IF;
+ SELECT * INTO r FROM teyza_registration.real_review_requests WHERE intake_id=(g->>'intakeId')::uuid;
+ IF NOT FOUND THEN RETURN jsonb_build_object('status',200,'result',jsonb_build_object('state','draft','revision',0,'businessApproved',false)); END IF;
+ s:=teyza_registration.real_review_snapshot((g->>'intakeId')::uuid);
+ IF s IS NULL OR s->>'hash' IS DISTINCT FROM r.snapshot_hash THEN RETURN jsonb_build_object('status',200,'result',jsonb_build_object('state','context_changed','revision',r.revision,'businessApproved',false)); END IF;
+ RETURN jsonb_build_object('status',200,'result',jsonb_build_object('state',r.state,'revision',r.revision,'reason',r.reason,'businessApproved',false));
+END $fn$;
+REVOKE ALL ON FUNCTION teyza_registration.real_review_status(text,text,text,text) FROM PUBLIC;
