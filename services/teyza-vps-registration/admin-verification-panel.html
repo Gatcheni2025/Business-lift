@@ -1,0 +1,14 @@
+<section class="card" id="business-verification" hidden>
+<div class="section-heading"><div><p class="eyebrow">BUSINESS ONBOARDING</p><h2>Business Verification</h2><p class="muted small">Submitted applications in the new VPS registration database only.</p></div><button id="verify-refresh" type="button">Refresh</button></div>
+<div class="metric-grid">
+<div class="dash-metric theme-indigo"><span>Submitted</span><strong id="verify-total">&mdash;</strong><small>New website registrations</small></div>
+<div class="dash-metric theme-amber"><span>Waiting for approval</span><strong id="verify-pending">&mdash;</strong><small>Pending independent review</small></div>
+<div class="dash-metric theme-green"><span>Approved</span><strong id="verify-approved">&mdash;</strong><small>Admin decisions</small></div>
+<div class="dash-metric theme-blue"><span>Needs correction</span><strong id="verify-correction">&mdash;</strong><small>Returned applications</small></div>
+</div>
+<p class="notice info">New registration storage is connected to this queue. Website submission, private evidence viewing and approval actions are not enabled until provider and evidence integration is accepted. Historical App registrations are shown separately on the Dashboard.</p>
+<div class="crm-toolbar"><div><label for="verify-filter">Application status</label><select id="verify-filter"><option value="all">All submitted</option><option value="pending_review">Waiting for approval</option><option value="approved">Approved</option><option value="needs_correction">Needs correction</option><option value="rejected">Rejected</option></select></div><p id="verify-status" role="status" class="small muted"></p></div>
+<div class="table-wrap"><table class="crm-table"><thead><tr><th>Business</th><th>Area / province</th><th>Source</th><th>Status</th><th>Submitted (SAST)</th><th>Action</th></tr></thead><tbody id="verify-rows"></tbody></table></div>
+<div class="inline"><button id="verify-prev" type="button" disabled>Previous</button><button id="verify-next" type="button" disabled>Next</button></div>
+<section id="verify-detail" hidden><div class="section-heading"><h3>Application details</h3><button id="verify-close" type="button">Close</button></div><dl id="verify-facts"></dl><p class="notice warn">Review actions are locked. Evidence metadata is not a substitute for inspecting the original verification documents.</p><p id="verify-detail-status" role="status" class="small muted"></p></section>
+</section>

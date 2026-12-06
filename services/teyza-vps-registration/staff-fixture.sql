@@ -26,3 +26,5 @@ INSERT INTO teyza.staff_sessions VALUES
 INSERT INTO teyza.identity_links(issuer,subject,account_id) VALUES
  ('synthetic-google','subject-1','00000000-0000-4000-8000-000000000003'),
  ('synthetic-google','subject-2','00000000-0000-4000-8000-000000000004');
+
+CREATE ROLE teyza_staff_app NOLOGIN;

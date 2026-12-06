@@ -35,6 +35,21 @@ test('real PostgreSQL registration submission, Admin-only queue, atomic review a
   assert.equal((await S.adminQueue(pool,admin)).result.counts.total,0);
   for(const token of [nbc,expired,Buffer.alloc(32,0x44)])assert.equal((await S.adminQueue(pool,token)).status,403);
   const a=await application(owner);
+  const view=await pool.connect();
+  try {
+   await view.query('SET ROLE teyza_staff_app');
+   const listed=await view.query("SELECT teyza_registration.admin_queue($1,'all',0) AS r",[admin]);
+   assert.equal(listed.rows[0].r.result.counts.pending,1);
+   const details=await view.query('SELECT teyza_registration.admin_detail($1,$2) AS r',[admin,a.id]);
+   assert.equal(details.rows[0].r.result.reviewEnabled,false);
+   assert.equal(details.rows[0].r.result.businessName,'Synthetic market');
+   assert.equal(details.rows[0].r.result.evidence.length,3);
+   assert(!JSON.stringify(details).includes('private/'));
+   const denied=await view.query('SELECT teyza_registration.admin_detail($1,$2) AS r',[nbc,a.id]);
+   assert.equal(denied.rows[0].r.status,403);
+   await assert.rejects(()=>view.query('SELECT * FROM teyza_registration.applications'),e=>e.code==='42501');
+   await assert.rejects(()=>view.query('SELECT * FROM teyza_registration.private_evidence'),e=>e.code==='42501');
+  }finally{await view.query('RESET ROLE');view.release();}
   const queue=await S.adminQueue(pool,admin);
   assert.equal(queue.result.counts.pending,1);
   assert.equal(queue.result.items[0].business_name,'Synthetic market');
