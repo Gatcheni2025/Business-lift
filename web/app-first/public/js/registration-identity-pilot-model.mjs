@@ -42,7 +42,7 @@ export function createPilotApi({fetchImpl=globalThis.fetch,session,clock=Date.no
   const r=await fetchImpl(prefix+'/phone/'+action,{method:'POST',redirect:'error',cache:'no-store',credentials:'omit',
     headers:{'X-Teyza-Pilot-Key':invitation,Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)});
   if(session()?.uid!==uid||key!==invitation)throw Error('Your session changed.');
-  if(!r.ok)throw Error('SMS verification unavailable. Reference: SMS-HTTP-'+(Number.isInteger(r.status)?r.status:'UNKNOWN'));
+  if(!r.ok){let ref='SMS-HTTP-'+(Number.isInteger(r.status)?r.status:'UNKNOWN');try{const e=await r.json();if(typeof e?.reference==='string'&&/^SMS-PROVIDER-[A-Z_]{3,48}$/.test(e.reference))ref=e.reference;}catch{}throw Error('SMS verification unavailable. Reference: '+ref);}
   const x=await r.json();
   if(x?.schema!==1)throw Error('SMS response could not be verified.');
   if(action==='send'){

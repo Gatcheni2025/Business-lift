@@ -50,6 +50,21 @@ jobs:
           node --test services/teyza-vps-registration/identity-pilot-gateway.test.cjs web/app-first/public/js/registration-identity-pilot-model.test.mjs
       - name: Verify server-controlled SMS challenge and original owner binding
         run: node --test services/teyza-vps-registration/pilot-phone-service.test.cjs
+      - name: Verify SMS pilot upgrade archive and scoped reCAPTCHA CSP
+        run: |
+          python3 -m py_compile services/teyza-vps-registration/deploy-phone-pilot.py
+          bundle="$RUNNER_TEMP/teyza-phone-pilot.zip"
+          git archive --format=zip --output="$bundle" HEAD \
+            services/teyza-vps-registration/deploy-phone-pilot.py \
+            services/teyza-vps-registration/fix-pilot-csp.py \
+            services/teyza-vps-registration/007_pilot_phone_verification.sql \
+            services/teyza-vps-registration/identity-pilot-gateway.cjs \
+            services/teyza-vps-registration/pilot-phone-service.cjs \
+            web/app-first/public/business-registration-pilot.html \
+            web/app-first/public/js/registration-identity-pilot.mjs \
+            web/app-first/public/js/registration-identity-pilot-model.mjs \
+            web/app-first/public/js/registration-pilot-firebase.mjs
+          python3 services/teyza-vps-registration/deploy-phone-pilot.py "$bundle" --expected-sha256 "$(sha256sum "$bundle" | cut -d ' ' -f 1)" --check-bundle
       - name: Verify exact private website pilot archive
         run: |
           python3 -m py_compile services/teyza-vps-registration/deploy-identity-pilot.py

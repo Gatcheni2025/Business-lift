@@ -44,3 +44,9 @@ test('mismatched provider result never writes a verified proof',async()=>{
   assert.equal(f.queries.at(-1).args[6],false);
  }
 });
+
+test('optional production identity restriction denies any other verified account before quota or provider',async()=>{
+ const db={query:async()=>{throw Error('must not query');}};
+ const f=createPilotPhone({db,apiKey,allowedUidHash:'a'.repeat(64),verify:async()=>({firebaseUid:'other',provider:'google',providerId:'google.com',providerSubject:'other',email:'other@example.invalid',emailVerified:true,linkedPhone:null}),fetchImpl:async()=>{throw Error('must not send');}});
+ await assert.rejects(()=>f.send({idToken:'original',phone,captcha:'synthetic-captcha-token',consent:true}),e=>e.status===403);
+});

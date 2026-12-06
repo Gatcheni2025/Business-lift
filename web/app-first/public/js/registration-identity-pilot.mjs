@@ -48,7 +48,8 @@ intent.addEventListener('submit',e=>{e.preventDefault();void run(async()=>{
  const result=await api.intake(el('pilot-intent-choice').value);
  intent.hidden=true;signin.hidden=true;
  if(result.status==='pending_identity_review'&&api.phoneEnabled()){
-  const status=await api.phoneStatus();
+  let status;
+  try{status=await api.phoneStatus();}catch(e){intent.hidden=false;message('Identity recorded, but mobile verification is unavailable for this session. Use the authorised test account.',true);return;}
   if(status.status==='phone_verified'){await finishPhone(status);return;}
   phonePanel.hidden=false;message('Identity recorded. Verify your mobile number to continue.');return;
  }
@@ -71,7 +72,7 @@ sendForm.addEventListener('submit',e=>{e.preventDefault();void run(async()=>{
   const result=await api.sendPhone(phone,captcha);
   challenge={id:result.challengeId,phone,expiresAt:result.expiresAt};
   sendForm.hidden=true;confirmForm.hidden=false;message('Verification SMS requested for '+result.phone+'. Enter the six-digit code.');
- }catch(e){message(/^SMS verification unavailable\. Reference: SMS-HTTP-\d{3}$/.test(e?.message||'')?e.message:'SMS could not be requested. Check the number and try again after the cooldown.',true);}
+ }catch(e){message(/^SMS verification unavailable\. Reference: SMS-(?:HTTP-\d{3}|PROVIDER-[A-Z_]{3,48})$/.test(e?.message||'')?e.message:'SMS could not be requested. Check the number and try again after the cooldown.',true);}
 });});
 confirmForm.addEventListener('submit',e=>{e.preventDefault();void run(async()=>{
  const code=el('pilot-otp').value.trim();el('pilot-otp').value='';
