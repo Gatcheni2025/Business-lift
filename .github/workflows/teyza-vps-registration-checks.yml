@@ -340,6 +340,8 @@ jobs:
           node --test pilot-business-details.postgres.test.cjs
           psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 011_pilot_evidence_location.sql
           node --test pilot-evidence-location.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 012_synthetic_evidence_pilot_role.sql
+          node --test synthetic-evidence-role.postgres.test.cjs
 
   flutter_handoff:
     runs-on: ubuntu-latest

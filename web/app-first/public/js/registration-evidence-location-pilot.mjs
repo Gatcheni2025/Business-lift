@@ -47,6 +47,7 @@ export function createEvidenceLocationApi({fetchImpl=globalThis.fetch,session,in
   return response.json();
  }
  async function readiness(){
+  readyUntil=0;
   const r=await call('readiness');
   if(r?.schema!==1||r.enabled!==true||r.syntheticOnly!==true||r.publicRegistrationEnabled!==false||
      !Number.isSafeInteger(r.expiresAt)||r.expiresAt<=clock())throw Error('Private synthetic verification is not open.');
@@ -118,7 +119,7 @@ export async function mountEvidenceLocationStage(container,{api,geolocation=glob
    el('h4',found.candidates.length?'Is this your business?':'No matching business found nearby',results);
    el('p','All claims and new businesses require Admin ownership and duplicate review. Test selections are not real claims or publishable registrations.',results);
    const authority=field(results,'I confirm this is a synthetic claim test only.','checkbox');
-   function select(kind,id){return run(async()=>{if(!authority.checked){report('Confirm your authority to represent the business first.');return;}
+   function select(kind,id){return run(async()=>{if(!authority.checked){report('Confirm that this is a test claim first.');return;}
     draft=checkedDraft(await api.saveClaim(found.searchId,kind,id,true));render();});}
    for(const row of found.candidates){
     const card=el('article',undefined,results);el('p',row.suggested?'Possible match nearby':'Nearby business',card);

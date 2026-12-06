@@ -58,6 +58,13 @@ SELECT (has_schema_privilege('teyza_evidence_pilot','teyza_registration','USAGE'
  AND NOT has_table_privilege('teyza_evidence_pilot','teyza_registration.pilot_evidence_assets','SELECT,INSERT,UPDATE,DELETE')
  AND NOT has_table_privilege('teyza_evidence_pilot','teyza_registration.owner_intake','SELECT,INSERT,UPDATE,DELETE')
  AND NOT has_table_privilege('teyza_evidence_pilot','teyza_registration.applications','SELECT,INSERT,UPDATE,DELETE')
+ AND NOT EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+  WHERE n.nspname IN ('teyza','teyza_registration') AND c.relkind IN ('r','p','v','m','f')
+    AND has_table_privilege('teyza_evidence_pilot',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'))
+ AND NOT EXISTS(SELECT 1 FROM pg_proc f JOIN pg_namespace n ON n.oid=f.pronamespace
+  WHERE n.nspname IN ('teyza','teyza_registration') AND f.prosecdef
+    AND NOT (n.nspname='teyza_registration' AND f.proname IN ('pilot_evidence_context','pilot_evidence_save','pilot_location_save'))
+    AND has_function_privilege('teyza_evidence_pilot',f.oid,'EXECUTE'))
  AND NOT has_function_privilege('teyza_evidence_pilot','teyza_registration.admin_release_new_owner(bytea,uuid,text,boolean,boolean)','EXECUTE')
  AND NOT has_function_privilege('teyza_registration_intake','teyza_registration.pilot_evidence_context(text,text,text,text)','EXECUTE')
  AND NOT has_function_privilege('teyza_staff_app','teyza_registration.pilot_evidence_context(text,text,text,text)','EXECUTE')
@@ -124,6 +131,7 @@ def deploy(src,prev,folder,d,a,h,b,worker):
         for n,dest in OLD.items():need((ROOT/dest).read_bytes()==original[n],'Browser source changed during preflight')
         d.run(['useradd','--system','--user-group','--no-create-home','--shell','/usr/sbin/nologin',ROLE]);created_os=True
         d.sql('BEGIN;\n'+migration+'\nCOMMIT;');created_role=True;permissions(d)
+        need(d.run(['runuser','-u',ROLE,'--','psql','-X','-qAt','-v','ON_ERROR_STOP=1','-h','/var/run/postgresql','-U',ROLE,'-d','teyza_staff','-c','SELECT current_user'])==ROLE,'Dedicated peer database login failed')
         stage='isolated service and fixture key'
         DEST.mkdir(mode=0o755);created_root=True
         for n in SERVER:
@@ -134,6 +142,7 @@ def deploy(src,prev,folder,d,a,h,b,worker):
         fd=os.open(secret,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
         with os.fdopen(fd,'w') as stream:
             stream.write('TEYZA_EVIDENCE_DB_URL='+DBURL+'\nTEYZA_EVIDENCE_UID_SHA256='+uid+'\nTEYZA_FIREBASE_WEB_API_KEY='+api+'\nTEYZA_EVIDENCE_KEY='+secrets.token_hex(32)+'\n')
+        units=True
         UNIT.write_text(f"""[Unit]
 Description=Teyza private synthetic evidence pilot
 After=postgresql.service teyza-identity-pilot.service network-online.target
@@ -163,7 +172,7 @@ WantedBy=multi-user.target
 """)
         # Only synthetic tables are cleaned. Delete the location first, then
         # image rows. No actual user images or GPS data can enter this pilot.
-        cleanup="DELETE FROM teyza_registration.pilot_location_requests WHERE synthetic_only AND recorded_at < now()-interval '24 hours'; DELETE FROM teyza_registration.pilot_evidence_assets WHERE synthetic_only AND recorded_at < now()-interval '24 hours';"
+        cleanup="BEGIN; SELECT pg_advisory_xact_lock(7348627,1); DELETE FROM teyza_registration.pilot_location_requests l WHERE synthetic_only AND (recorded_at < now()-interval '24 hours' OR EXISTS(SELECT 1 FROM teyza_registration.pilot_evidence_assets e WHERE e.intake_id=l.intake_id AND e.synthetic_only AND e.recorded_at < now()-interval '24 hours')); DELETE FROM teyza_registration.pilot_evidence_assets WHERE synthetic_only AND recorded_at < now()-interval '24 hours'; COMMIT;"
         CLEAN.write_text('[Unit]\nDescription=Remove expired synthetic Teyza evidence\n[Service]\nType=oneshot\nUser=postgres\nExecStart=/usr/bin/psql -X -q -v ON_ERROR_STOP=1 -d teyza_staff -c "'+cleanup+'"\nNoNewPrivileges=true\nProtectSystem=strict\nProtectHome=true\nPrivateTmp=true\n')
         TIMER.write_text('[Unit]\nDescription=Teyza synthetic pilot retention\n[Timer]\nOnBootSec=5min\nOnUnitActiveSec=15min\nPersistent=true\n[Install]\nWantedBy=timers.target\n')
         units=True
