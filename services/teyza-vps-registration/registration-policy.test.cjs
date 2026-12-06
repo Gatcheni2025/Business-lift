@@ -105,3 +105,49 @@ test('Public listing exposes only approved public derivatives and current entitl
  r.evidence.selfie.profilePublicationConsent=false;
  assert.equal(P.publicListing(r,entitlement,{ownerProfile:asset},now).ownerProfileImageId,null);
 });
+
+test('Wizard locks later steps until each earlier server proof is complete',()=>{
+ const {r}=fixture();delete r.phone;
+ let state=P.wizardProgress(r,owner,now);
+ assert.equal(state.currentStep,'phone');assert.equal(state.canFinish,false);
+ assert.equal(state.steps.find(s=>s.id==='account').complete,true);
+ for(const step of state.steps.slice(2))assert.equal(step.accessible,false);
+ assert.doesNotThrow(()=>P.authorizeStepWrite(r,owner,{step:'phone',expected:3},now));
+ assert.throws(()=>P.authorizeStepWrite(r,owner,{step:'selfie',expected:3},now));
+ assert.throws(()=>P.authorizeStepWrite(r,owner,{step:'phone',expected:2},now));
+ assert.throws(()=>P.authorizeStepWrite(r,{...owner,ownerId:'other'},{step:'phone',expected:3},now),e=>e.status===403);
+ assert.throws(()=>P.submit(r,owner,3,now));
+ const valid=fixture().r;state=P.wizardProgress(valid,owner,now);
+ assert.equal(state.currentStep,'review');assert.equal(state.canFinish,true);
+ const pending=P.submit(valid,owner,3,now);
+ assert.equal(P.wizardProgress(pending,owner,now).canFinish,false);
+ assert.throws(()=>P.authorizeStepWrite(pending,owner,{step:'phone',expected:4},now));
+});
+test('Google, Apple and Facebook identities keep the same provider and subject on return',()=>{
+ for(const provider of ['google','apple','facebook']){
+  const {r}=fixture();r.account.provider=provider;
+  const ready=P.wizardProgress(r,owner,now);
+  assert.equal(ready.canFinish,true);assert.equal(ready.loginProvider,provider);
+  assert.throws(()=>P.handoff(r,owner));
+  const pending=P.submit(r,owner,3,now);
+  const result=P.handoff(pending,owner);
+  assert.equal(result.provider,provider);assert.equal(result.title,'Waiting for approval');
+  assert.equal(result.loginUrl,'teyza://open/business-registration/login?provider='+provider);
+  assert.equal(result.downloads.ios,'https://teyza.co.za/i.html');
+  assert.equal(result.downloads.android,'https://teyza.co.za/a.html');
+  const actor={...owner,provider,providerSubject:r.account.subject};
+  const login=P.ownerLoginStatus(pending,actor);
+  assert.equal(login.title,'Waiting for approval');assert.equal(login.businessWorkspaceEligible,false);
+  assert.equal(login.sellingEnabled,false);assert.equal(login.advertisingEnabled,false);
+  assert.throws(()=>P.ownerLoginStatus(pending,{...actor,providerSubject:'different'}),e=>e.status===403);
+  assert.throws(()=>P.ownerLoginStatus(pending,{...actor,provider:provider==='google'?'apple':'google'}),e=>e.status===403);
+  assert.throws(()=>P.welcomeMessage(pending));
+  const approved=P.decide(pending,admin,{expected:4,decision:'approve',checks},now).record;
+  const msg=P.welcomeMessage(approved);
+  assert(msg.body.includes(result.providerLabel+' account'));
+  assert(msg.body.includes(result.downloads.ios)&&msg.body.includes(result.downloads.android));
+  assert.equal(P.ownerLoginStatus(approved,actor).businessWorkspaceEligible,true);
+ }
+ const {r}=fixture();r.account.provider='untrusted';
+ assert.equal(P.wizardProgress(r,owner,now).canFinish,false);
+});

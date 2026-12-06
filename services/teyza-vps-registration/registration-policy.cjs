@@ -5,6 +5,21 @@
 const types=require('../teyza-mobile-v39/business-types');
 const PROVINCES=Object.freeze(['Eastern Cape','Free State','Gauteng','KwaZulu-Natal','Limpopo','Mpumalanga','North West','Northern Cape','Western Cape']);
 const TERMS='enhanced-listing-card-verification-v1-20261203';
+const PROVIDERS=Object.freeze({google:'Google',apple:'Apple',facebook:'Facebook'});
+const APP_LINKS=Object.freeze({ios:'https://teyza.co.za/i.html',android:'https://teyza.co.za/a.html'});
+const WIZARD=Object.freeze([
+ ['account','Sign up or sign in',['account']],
+ ['phone','Verify mobile number',['phone']],
+ ['whatsapp','WhatsApp number',['whatsapp']],
+ ['business','Business details',['business']],
+ ['selfie','Owner selfie',['selfie']],
+ ['frontage','Business frontage',['shopFront']],
+ ['documents','Company registration / ID / passport',['legal']],
+ ['location','Confirm location and directory match',['location','claim']],
+ ['services','Select services',['services']],
+ ['membership','Choose listing and optional services',['plan']],
+ ['verification','Voucher or card verification',['billing']]
+].map(([id,title,keys])=>Object.freeze({id,title,keys:Object.freeze(keys)})));
 const PRICES=Object.freeze({listingMonthly:9900,sellingMonthly:9900,advertisingSevenDays:2900,verification:1000,voucher:118800,voucherMonths:12,currency:'ZAR'});
 const clean=(s,min,max)=>typeof s==='string'&&s.trim().length>=min&&s.trim().length<=max&&!/[\u0000-\u001f\u007f]/.test(s);
 const id=s=>clean(s,1,160)&&/^[A-Za-z0-9_.:-]+$/.test(s);
@@ -19,7 +34,7 @@ const bound=(proof,r)=>proof?.ownerId===r.ownerId&&proof?.businessId===r.id&&pro
 const recorded=(proof,r,now)=>bound(proof,r)&&time(proof.recordedAt,now);
 const privateAsset=(proof,r,now,kind)=>recorded(proof,r,now)&&proof.kind===kind&&proof.storage==='private'&&id(proof.assetId)&&['image/jpeg','image/png'].includes(proof.mime)&&Number.isSafeInteger(proof.bytes)&&proof.bytes>0&&proof.bytes<=10*1024*1024&&proof.scan==='accepted';
 function validAccount(r,now){
- const p=r.account;return recorded(p,r,now)&&p.provider==='google'&&p.emailVerified===true&&email(p.email)&&id(p.subject)&&p.disabled===false;
+ const p=r.account;return recorded(p,r,now)&&Object.hasOwn(PROVIDERS,p.provider)&&p.emailVerified===true&&email(p.email)&&id(p.subject)&&p.disabled===false;
 }
 function validPhone(r,now){
  const p=r.phone;return recorded(p,r,now)&&p.channel==='sms'&&phone(p.number)&&time(p.verifiedAt,now)&&p.verifiedAt<=p.recordedAt&&p.providerConfirmed===true;
@@ -101,7 +116,7 @@ function readiness(r,now=Date.now()){
  const cardPath=r.plan?.mode==='card';
  const voucherConflict=r.voucher!=null;
  const checks={
-  google:validAccount(r,now),phone:validPhone(r,now),whatsapp:validWhatsApp(r,now),
+  account:validAccount(r,now),phone:validPhone(r,now),whatsapp:validWhatsApp(r,now),
   business:validBusiness(r,now),
   selfie:privateAsset(r.evidence?.selfie,r,now,'selfie')&&typeof r.evidence.selfie.profilePublicationConsent==='boolean',
   shopFront:privateAsset(r.evidence?.shopFront,r,now,'shop_front')&&r.evidence.shopFront.publicationConsent===true,
@@ -168,4 +183,77 @@ function publicListing(r,entitlement,assets={},now=Date.now()){
   storefrontImageId:safeAsset(assets.shopFront),
   ownerProfileImageId:r.evidence.selfie.profilePublicationConsent===true?safeAsset(assets.ownerProfile):null};
 }
-module.exports={PRICES,TERMS,PROVINCES,REVIEW_CHECKS,readiness,submit,decide,publicListing};
+
+// Server-only projection. All completion values are derived from trusted evidence,
+// not from the browser's step number, checkboxes, redirects or local storage.
+function wizardProgress(r,actor,now=Date.now()){
+ ownerAuthorized(r,actor);
+ const ready=readiness(r,now),editable=['draft','needs_correction'].includes(r.status);
+ let prefix=true;
+ const steps=WIZARD.map(({id,title,keys})=>{
+  const evidenceComplete=keys.every(k=>ready.checks[k]===true);
+  const accessible=editable&&prefix;
+  const complete=prefix&&evidenceComplete;
+  prefix=prefix&&evidenceComplete;
+  return {id,title,complete,accessible};
+ });
+ const first=steps.findIndex(s=>!s.complete);
+ return {schema:1,revision:r.revision,status:r.status,
+  steps,currentStep:first===-1?'review':steps[first].id,
+  canFinish:editable&&ready.ready&&first===-1,
+  waitingForVoucher:ready.waitingForVoucher,
+  loginProvider:ready.checks.account?r.account.provider:null};
+}
+// Call inside the adapter's locked transaction BEFORE each evidence mutation,
+// upload receipt, OTP send or membership/card action. Editing an earlier step
+// requires an explicit correction transaction that invalidates dependants.
+function authorizeStepWrite(r,actor,{step,expected},now=Date.now()){
+ exactRevision(r,expected);
+ const progress=wizardProgress(r,actor,now);
+ requireThat(['draft','needs_correction'].includes(r.status),'Application is not editable.');
+ requireThat(WIZARD.some(x=>x.id===step)&&progress.currentStep===step,'Complete the previous steps first.');
+ return progress;
+}
+function verifiedProvider(r){
+ requireThat(r.account&&Object.hasOwn(PROVIDERS,r.account.provider),'Registration sign-in provider unavailable.');
+ return r.account.provider;
+}
+function handoff(r,actor){
+ ownerAuthorized(r,actor);
+ requireThat(['pending_review','approved'].includes(r.status)&&time(r.submittedAt,Date.now())&&r.submittedEvidenceRevision===r.evidenceRevision,'Registration has not been submitted.');
+ const provider=verifiedProvider(r);
+ return {submitted:true,status:r.status,provider,providerLabel:PROVIDERS[provider],
+  loginUrl:'teyza://open/business-registration/login?provider='+provider,
+  downloads:{...APP_LINKS},title:r.status==='pending_review'?'Waiting for approval':'Business approved'};
+}
+// A mobile adapter must derive the actor and the stable provider subject from
+// verified provider tokens and the account-link table. A URL hint is not proof.
+function ownerLoginStatus(r,actor){
+ ownerAuthorized(r,actor);
+ const provider=verifiedProvider(r);
+ requireThat(actor.provider===provider&&actor.providerSubject===r.account.subject,'Sign in with the same account you registered with.',403);
+ const submitted=['pending_review','approved'].includes(r.status)&&r.submittedEvidenceRevision===r.evidenceRevision&&Number.isSafeInteger(r.submittedAt);
+ const approved=submitted&&r.status==='approved'&&r.approval?.evidenceRevision===r.evidenceRevision;
+ const pending=submitted&&r.status==='pending_review';
+ const title=approved?'Business approved':pending?'Waiting for approval':r.status==='needs_correction'?'Registration needs correction':r.status==='rejected'?'Application not approved':'Complete your website registration';
+ return {status:approved?'approved':pending?'pending_review':r.status==='approved'?'account_review':r.status,title,
+  provider,registrationUrl:'https://teyza.co.za/business-register.html',
+  businessWorkspaceEligible:approved,requiresCurrentListingEntitlement:true,
+  sellingEnabled:false,advertisingEnabled:false};
+}
+function welcomeMessage(r){
+ requireThat(r.status==='approved'&&r.approval?.evidenceRevision===r.evidenceRevision,'Welcome is sent only after independent approval.');
+ const provider=PROVIDERS[verifiedProvider(r)];
+ return {subject:'Welcome to Teyza — your business has been approved',body:[
+  'Welcome to Teyza!',
+  'Congratulations! Your business has been verified and approved by Teyza.',
+  'Download the Teyza App:',
+  'iPhone / iOS: '+APP_LINKS.ios,
+  'Android / Google Play: '+APP_LINKS.android,
+  'Open Teyza and sign in with the same '+provider+' account you used during registration.',
+  'Open your business profile, update your products or services and explore ways to attract local customers.',
+  'Your listing becomes discoverable when its membership is active. Selling and advertising require separate activation.',
+  'TEYZA — Connecting local businesses with local customers.'
+ ].join('\n\n')};
+}
+module.exports={PRICES,TERMS,PROVINCES,REVIEW_CHECKS,PROVIDERS,APP_LINKS,WIZARD,readiness,wizardProgress,authorizeStepWrite,handoff,ownerLoginStatus,welcomeMessage,submit,decide,publicListing};

@@ -6,6 +6,8 @@ on:
     paths:
       - 'services/teyza-vps-registration/**'
       - '.github/workflows/teyza-vps-registration-checks.yml'
+      - 'web/app-first/public/js/registration-wizard.mjs'
+      - 'web/app-first/public/js/registration-wizard.test.mjs'
 permissions:
   contents: read
 jobs:
@@ -19,6 +21,6 @@ jobs:
         with:
           node-version: '22'
       - name: Test website registration and Admin approval policy
-        run: node --test services/teyza-vps-registration/registration-policy.test.cjs
+        run: node --test services/teyza-vps-registration/registration-policy.test.cjs web/app-first/public/js/registration-wizard.test.mjs
       - name: Validate read-only VPS readiness script
         run: python3 -m py_compile services/teyza-vps-registration/preflight.py
