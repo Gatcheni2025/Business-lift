@@ -4,19 +4,19 @@ const gate=el('pilot-gate'),signin=el('pilot-signin'),intent=el('pilot-intent'),
 const phonePanel=el('pilot-phone'),sendForm=el('pilot-phone-send'),confirmForm=el('pilot-phone-confirm');
 const whatsappForm=el('pilot-whatsapp'),choice=el('pilot-whatsapp-choice'),contactConsent=el('pilot-whatsapp-contact');
 let firebase=null,busy=false,challenge=null,phonePurpose='primary',whatsappProof=null;
-function progress(step){const items=[...document.querySelectorAll('.rail-steps li')];items.forEach((x,i)=>{if(i===step)x.setAttribute('aria-current','step');else x.removeAttribute('aria-current');});el('pilot-step').textContent=step===0?'STEP 1 · PRIVATE PILOT':'STEP '+(step+1)+' · MOBILE & WHATSAPP';}
+function progress(step){const items=[...document.querySelectorAll('.rail-steps li')];items.forEach((x,i)=>{if(i===Math.min(step,1))x.setAttribute('aria-current','step');else x.removeAttribute('aria-current');});el('pilot-step').textContent=step===0?'STEP 1 · PRIVATE PILOT':step===1?'STEP 2 · MOBILE VERIFICATION':'STEP 3 · WHATSAPP PREFERENCE';}
 function updateChoice(){contactConsent.disabled=choice.value==='none';if(contactConsent.disabled)contactConsent.checked=false;}
 function resetWhatsapp(){whatsappForm.hidden=true;choice.value='';contactConsent.checked=false;whatsappProof=null;phonePurpose='primary';progress(0);}
 async function showWhatsapp(){
- whatsappProof=await api.whatsappStatus();resetPhone();whatsappForm.hidden=false;progress(1);
+ whatsappProof=await api.whatsappStatus();resetPhone();whatsappForm.hidden=false;progress(2);
  el('pilot-whatsapp-primary').textContent=whatsappProof.primaryPhone;
  el('pilot-whatsapp-secondary').textContent=whatsappProof.secondaryPhone?'Different number already verified: '+whatsappProof.secondaryPhone:'';
  choice.value=whatsappProof.choice||'';contactConsent.checked=whatsappProof.serviceContactConsent;updateChoice();
  message(whatsappProof.choice?'Your saved WhatsApp preference is ready to review or update.':'Mobile number verified. Choose how Teyza may contact you.');
 }
 function normalizePhone(value){const compact=value.trim().replace(/[\s()-]/g,'');const normalized=/^0[1-9]\d{8}$/.test(compact)?'+27'+compact.slice(1):compact;return /^\+27[1-9]\d{8}$/.test(normalized)?normalized:null;}
-function resetPhone(){challenge=null;phonePanel.hidden=true;sendForm.hidden=false;confirmForm.hidden=true;el('pilot-otp').value='';el('pilot-phone-number').value='';el('pilot-phone-consent').checked=false;}
-async function finishPhone(result){resetPhone();if(api.whatsappEnabled()){await showWhatsapp();return;}api.clear();message('Mobile number '+result.phone+' verified and recorded on the VPS. Business registration is not yet complete.');try{await firebase.signOut(firebase.auth);}catch{}}
+function resetPhone(){challenge=null;el('pilot-phone-back').hidden=true;phonePanel.hidden=true;sendForm.hidden=false;confirmForm.hidden=true;el('pilot-otp').value='';el('pilot-phone-number').value='';el('pilot-phone-consent').checked=false;}
+async function finishPhone(result){const secondary=phonePurpose==='whatsapp';resetPhone();if(api.whatsappEnabled()){try{await showWhatsapp();if(secondary){choice.value='different';updateChoice();message('Different number verified. Review your WhatsApp preference and continue.');}return;}catch{api.clear();message('Number verified and recorded. Sign out, then reopen the pilot to resume your saved proof. Do not request another SMS.',true);try{await firebase.signOut(firebase.auth);}catch{}return;}}api.clear();message('Mobile number '+result.phone+' verified and recorded on the VPS. Business registration is not yet complete.');try{await firebase.signOut(firebase.auth);}catch{}}
 const api=createPilotApi({session:()=>firebase?.auth.currentUser});
 function message(text,error=false){notice.textContent=text;notice.dataset.error=String(error);}
 async function run(action){
@@ -81,7 +81,7 @@ sendForm.addEventListener('submit',e=>{e.preventDefault();void run(async()=>{
  try{
   const result=await (phonePurpose==='whatsapp'?api.sendWhatsapp(phone):api.sendPhone(phone));
   challenge={id:result.challengeId,phone,expiresAt:result.expiresAt};
-  sendForm.hidden=true;confirmForm.hidden=false;message(result.status==='sms_pending_confirmation'?'SMS delivery confirmation is pending. If you received the six-digit code, enter it below. Do not request another SMS.':'Verification SMS requested for '+result.phone+'. Enter the six-digit code.');
+  sendForm.hidden=true;confirmForm.hidden=false;el('pilot-phone-back').hidden=true;message(result.status==='sms_pending_confirmation'?'SMS delivery confirmation is pending. If you received the six-digit code, enter it below. Do not request another SMS.':'Verification SMS requested for '+result.phone+'. Enter the six-digit code.');
  }catch(e){message(/^SMS verification unavailable\. Reference: SMS-(?:HTTP-\d{3}|TWILIO-[A-Z0-9_-]{3,48})$/.test(e?.message||'')?e.message:'SMS could not be requested. Check the number and try again after the cooldown.',true);}
 });});
 confirmForm.addEventListener('submit',e=>{e.preventDefault();void run(async()=>{
@@ -107,7 +107,7 @@ whatsappForm.addEventListener('submit',e=>{e.preventDefault();void run(async()=>
  const selected=choice.value;
  if(!['same','different','none'].includes(selected))return;
  if(selected==='different'&&!whatsappProof?.secondaryPhone){
-  phonePurpose='whatsapp';whatsappForm.hidden=true;resetPhone();phonePanel.hidden=false;
+  phonePurpose='whatsapp';whatsappForm.hidden=true;resetPhone();phonePanel.hidden=false;el('pilot-phone-back').hidden=false;progress(2);
   el('phone-title').textContent='Verify your different WhatsApp number';
   el('pilot-phone-help').textContent='Use your own different South African number. SMS verifies number ownership only; it does not confirm that WhatsApp is installed.';
   message('Verify the different number via Twilio SMS. The existing daily send limit still applies.');return;
@@ -117,3 +117,5 @@ whatsappForm.addEventListener('submit',e=>{e.preventDefault();void run(async()=>
  whatsappForm.hidden=true;api.clear();message('WhatsApp preference saved on the VPS. '+(selected==='none'?'You can continue without WhatsApp.':'Your contact preference has been recorded.')+' Business registration is not yet complete.');
  try{await firebase.signOut(firebase.auth);}catch{}
 });});
+
+el('pilot-phone-back').addEventListener('click',()=>void run(async()=>{if(phonePurpose==='whatsapp'&&!challenge)await showWhatsapp();}));

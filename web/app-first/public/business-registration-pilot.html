@@ -18,7 +18,7 @@
 <form id="pilot-phone-send">
 <label class="field">Mobile number<input id="pilot-phone-number" type="tel" inputmode="tel" autocomplete="tel" maxlength="16" placeholder="071 234 5678" required></label>
 <label class="check"><input id="pilot-phone-consent" type="checkbox" required><span>I agree that Teyza may send my mobile number to Twilio Verify for a verification SMS and securely store the verified number on the Teyza VPS with my registration identity.</span></label>
-<button type="submit" class="primary block">Send SMS verification code</button></form>
+<button type="submit" class="primary block">Send SMS verification code</button><button type="button" id="pilot-phone-back" class="secondary block" hidden>Back to WhatsApp preference</button></form>
 <form id="pilot-phone-confirm" hidden>
 <label class="field">6-digit SMS code<input id="pilot-otp" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
 <button type="submit" class="primary block">Verify mobile number</button>

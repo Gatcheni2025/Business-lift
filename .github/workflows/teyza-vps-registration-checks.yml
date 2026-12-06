@@ -88,7 +88,8 @@ jobs:
         run: |
           python3 -m py_compile services/teyza-vps-registration/deploy-twilio-ack-recovery.py
           bundle="$RUNNER_TEMP/teyza-twilio-ack.zip"
-          git archive --format=zip --output="$bundle" HEAD \
+          git fetch --no-tags --depth=1 origin be1b051b18f5983a07c4f443edc6e9de79b5c35e
+          git archive --format=zip --output="$bundle" be1b051b18f5983a07c4f443edc6e9de79b5c35e \
             services/teyza-vps-registration/deploy-twilio-ack-recovery.py \
             services/teyza-vps-registration/deploy-twilio-pilot.py \
             services/teyza-vps-registration/fix-pilot-csp.py \
@@ -107,6 +108,29 @@ jobs:
             web/app-first/public/business-registration-pilot.html
           python3 services/teyza-vps-registration/deploy-twilio-ack-recovery.py "$bundle" --expected-sha256 "$(sha256sum "$bundle" | cut -d ' ' -f 1)" --previous-bundle "$previous" --previous-sha256 "$(sha256sum "$previous" | cut -d ' ' -f 1)" --check-bundle
           python3 services/teyza-vps-registration/test-twilio-ack-source-guard.py
+      - name: Validate WhatsApp pilot release and previous-source archive
+        run: |
+          python3 -m py_compile services/teyza-vps-registration/deploy-whatsapp-pilot.py
+          bundle="$RUNNER_TEMP/teyza-whatsapp.zip"
+          previous="$RUNNER_TEMP/teyza-whatsapp-previous.zip"
+          git archive --format=zip --output="$bundle" HEAD \
+            services/teyza-vps-registration/deploy-whatsapp-pilot.py \
+            services/teyza-vps-registration/009_pilot_whatsapp_preferences.sql \
+            services/teyza-vps-registration/deploy-twilio-ack-recovery.py \
+            services/teyza-vps-registration/deploy-twilio-pilot.py \
+            services/teyza-vps-registration/fix-pilot-csp.py \
+            services/teyza-vps-registration/twilio-phone-service.cjs \
+            services/teyza-vps-registration/identity-pilot-gateway.cjs \
+            web/app-first/public/js/registration-identity-pilot-model.mjs \
+            web/app-first/public/js/registration-identity-pilot.mjs \
+            web/app-first/public/business-registration-pilot.html
+          git archive --format=zip --output="$previous" be1b051b18f5983a07c4f443edc6e9de79b5c35e \
+            services/teyza-vps-registration/twilio-phone-service.cjs \
+            services/teyza-vps-registration/identity-pilot-gateway.cjs \
+            web/app-first/public/js/registration-identity-pilot-model.mjs \
+            web/app-first/public/js/registration-identity-pilot.mjs \
+            web/app-first/public/business-registration-pilot.html
+          python3 services/teyza-vps-registration/deploy-whatsapp-pilot.py "$bundle" --expected-sha256 "$(sha256sum "$bundle" | cut -d ' ' -f 1)" --previous-bundle "$previous" --previous-sha256 "$(sha256sum "$previous" | cut -d ' ' -f 1)" --check-bundle
       - name: Verify exact private website pilot archive
         run: |
           python3 -m py_compile services/teyza-vps-registration/deploy-identity-pilot.py

@@ -69,3 +69,16 @@ test('SMS routes remain disabled by default and enforce exact invitation, origin
  assert.equal((await f.handler(send(headers,body))).body.status,'sms_sent');
  assert.equal(calls,1);
 });
+
+test('WhatsApp routes are separately gated and accept only exact authenticated choice',async()=>{
+ const headers={'x-teyza-pilot-key':key,authorization:'Bearer '+token,origin:'https://teyza.co.za','content-type':'application/json','content-length':'60'};
+ const path=PREFIX+'/whatsapp/save',body={choice:'none',serviceContactConsent:false};
+ const phone={send:async()=>{},confirm:async()=>{},status:async()=>{}};
+ assert.equal((await fixture({phone}).handler(req(path,'POST',headers,body))).status,404);
+ let calls=0;
+ const f=fixture({phone:{...phone,whatsappEnabled:true,whatsappStatus:async()=>{},whatsappSend:async()=>{},whatsappConfirm:async()=>{},whatsappSave:async x=>{calls++;assert.equal(x.idToken,token);assert.equal(x.choice,'none');return {schema:1,status:'whatsapp_preference'};}}});
+ assert.equal((await f.handler(req(path,'POST',{...headers,authorization:''},body))).status,401);
+ assert.equal((await f.handler(req(path,'POST',headers,{...body,verified:true}))).status,400);
+ assert.equal((await f.handler(req(path,'POST',headers,body))).status,200);
+ assert.equal(calls,1);
+});
