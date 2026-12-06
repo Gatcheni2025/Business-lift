@@ -1,6 +1,42 @@
 import 'package:flutter/material.dart';
 import 'shopper_design.dart';
 
+/// Branded loading state. Animation is a short decorative sweep, never a
+/// fabricated progress percentage, and never delays the first usable frame.
+class TeyzaPreloader extends StatelessWidget {
+  final String message;
+  final bool darkSurface, showLogo, compact;
+  const TeyzaPreloader({super.key, required this.message, this.darkSurface = false,
+    this.showLogo = true, this.compact = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final track = darkSurface ? const Color(0x3379D91B) : const Color(0xFFE1ECE6);
+    final ink = darkSurface ? Colors.white : TeyzaDesign.forest;
+    Widget bar(double position) => Container(width: compact ? 78 : 144, height: 5,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(color: track, borderRadius: BorderRadius.circular(8)),
+      child: Align(alignment: Alignment(position, 0),
+        child: Container(width: compact ? 32 : 58, height: 5,
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(8),
+            gradient: const LinearGradient(colors: [TeyzaDesign.teal,
+              TeyzaDesign.lime, TeyzaDesign.gold])))));
+    return Semantics(liveRegion: true, label: message, child: Padding(
+      padding: EdgeInsets.symmetric(vertical: compact ? 8 : 16, horizontal: 12),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        if (showLogo) TeyzaWordmark(width: compact ? 86 : 132, darkSurface: darkSurface),
+        if (showLogo) const SizedBox(height: 12),
+        if (reduced) bar(0) else TweenAnimationBuilder<double>(
+          tween: Tween<double>(begin: -1, end: 1), duration: const Duration(milliseconds: 850),
+          curve: Curves.easeInOut, builder: (_, value, __) => bar(value)),
+        const SizedBox(height: 8),
+        Text(message, textAlign: TextAlign.center,
+          style: TextStyle(color: ink, fontSize: compact ? 11 : 13)),
+      ])));
+  }
+}
+
 /// A quiet first frame, never a gate on authentication, photos or location.
 /// The home shell replaces this after its first frame; data loads in the feed.
 class ShopperLaunchScreen extends StatelessWidget {
@@ -32,25 +68,7 @@ class ShopperLaunchScreen extends StatelessWidget {
                     style: TextStyle(color: TeyzaDesign.mint, fontSize: 14,
                       fontWeight: FontWeight.w700)),
                 const SizedBox(height: 44),
-                // Static progress respects reduced motion; no endless animation.
-                Container(
-                    width: 96,
-                    height: 4,
-                    decoration: BoxDecoration(
-                        color: const Color(0x3379D91B),
-                        borderRadius: BorderRadius.circular(4)),
-                    alignment: Alignment.centerLeft,
-                    child: Container(
-                        width: 38,
-                        height: 4,
-                        decoration: BoxDecoration(
-                            color: TeyzaDesign.lime,
-                            borderRadius: BorderRadius.circular(4)))),
-                const SizedBox(height: 16),
-                Text(message,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                        color: Colors.white, fontSize: 13)),
+                TeyzaPreloader(message: message, darkSurface: true, showLogo: false),
               ])),
         )))),
       );

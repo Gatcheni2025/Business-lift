@@ -52,6 +52,19 @@ const catalogUrl = 'https://teyza.co.za/api/shopper-catalog.php';
 const photos = 'https://teyza.co.za/assets/catalog-real/';
 String rand(int cents) => 'R' + (cents / 100).toStringAsFixed(2);
 
+/// Published trading hours are South African local time.
+String nearbyTradingHoursLabel(List<TradingDay> hours, {DateTime? now}) {
+  if (hours.length != 7) return '';
+  final local = (now ?? DateTime.now()).toUtc().add(const Duration(hours: 2));
+  final day = hours[local.weekday - 1];
+  if (day.closed) return 'Closed today';
+  final valid = RegExp(r'^(?:[01]\d|2[0-3]):[0-5]\d$');
+  if (!valid.hasMatch(day.open) || !valid.hasMatch(day.close) ||
+      day.open == day.close) return '';
+  return 'Today ' + day.open + '–' + day.close;
+}
+
+
 // Shopper, wholesaler and local-business journeys use separate actions.
 String teyzaBrowseLabel(String type) => type == 'wholesale'
     ? 'Browse wholesalers'
@@ -4104,19 +4117,17 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
 
   Future<void> _openNearbyOfferPreview({
     required String name, required String description, required String group,
-    required String? merchantId,
+    required String? merchantId, required LatLng point, required String address,
   }) async {
     if (!mounted) return;
     await showNearbyOffers(context, name, () async {
-      // Refresh linked merchant stock after the modal has mounted. Never
-      // obtain unverified products or contact details from the VPS directory.
       await Future<void>.delayed(Duration.zero);
       if (mounted && merchantId != null) await load(silent: true);
       if (!mounted) throw StateError('Business preview closed.');
       final merchant = _currentNearbyMerchant(merchantId);
       final canOrder = _merchantCanShop(merchant);
       final wholesale = group == 'wholesale';
-      final productBusiness = ['spaza','retail','food','manufacturing'].contains(group);
+      final service = !nearbyProductBusiness(group);
       VoidCallback? enquiry(String message) {
         if (merchant == null || !merchant.liveChat ||
             !ShopperChatApi.isTeyzaShop(merchant.id)) return null;
@@ -4128,34 +4139,35 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
           }
         };
       }
+      final chat = enquiry('Hi, I would like to know more about your business.');
+      final booking = service ? enquiry('Hi, I would like to request a booking. Please confirm availability and price.') : null;
       final offers = <NearbyOffer>[];
       if (merchant != null && merchant.shopCategory == 'spaza') {
         final stockById = {for (final p in merchant.products) p.id: p};
         for (final product in merchant.rangeProducts) {
           final stock = stockById[product.id];
           final canAdd = canOrder && stock != null && canAddFromShop(merchant, stock);
-          offers.add(NearbyOffer(
-            id: product.id, name: product.name, detail: product.category,
+          Future<int> adjust(int delta) async {
+            final current = _currentNearbyMerchant(merchantId);
+            if (!mounted || current == null || (delta > 0 && !_merchantCanShop(current))) {
+              throw StateError('Online ordering is not currently available.');
+            }
+            final matching = current.products.where((p) => p.id == product.id);
+            if (matching.isEmpty || (delta > 0 && !canAddFromShop(current, matching.first))) {
+              throw StateError('Published stock is no longer available.');
+            }
+            await quantityForShop(current, matching.first, delta);
+            return basketShop?.id == current.id ? (cart[product.id] ?? 0) : 0;
+          }
+          offers.add(NearbyOffer(id: product.id, name: product.name, detail: product.category,
             price: product.priceCents > 0 ? rand(product.priceCents) : 'Ask shop for price',
             availability: stock == null ? 'Confirm availability with the shop' :
-              stock.inStock && stock.stock > 0 ? 'Published stock: ' + stock.stock.toString() : 'Out of stock',
+              stock.inStock && stock.stock > 0 ? 'In stock: ' + stock.stock.toString() : 'Out of stock',
             image: photo(product.picture, size: 72, icon: Icons.shopping_bag_outlined),
             quantity: basketShop?.id == merchant.id ? (cart[product.id] ?? 0) : 0,
-            stock: stock?.stock ?? 0,
-            add: canAdd ? () async {
-              final current = _currentNearbyMerchant(merchantId);
-              if (!mounted || current == null || !_merchantCanShop(current)) {
-                throw StateError('Online ordering is not currently available.');
-              }
-              final matching = current.products.where((p) => p.id == product.id);
-              if (matching.isEmpty || !canAddFromShop(current, matching.first)) {
-                throw StateError('Published stock is no longer available.');
-              }
-              await quantityForShop(current, matching.first, 1);
-              return basketShop?.id == current.id ? (cart[product.id] ?? 0) : 0;
-            } : null,
-            enquire: !canAdd ? enquiry('Hi, is ' + product.name + ' available?') : null,
-          ));
+            stock: stock?.stock ?? 0, add: canAdd ? () => adjust(1) : null,
+            remove: canAdd ? () => adjust(-1) : null,
+            enquire: !canAdd ? enquiry('Hi, is ' + product.name + ' available?') : null));
         }
       }
       if (merchant != null && merchant.shopCategory == 'variety') {
@@ -4167,41 +4179,73 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
           final detail = (offer['description'] ?? '').toString().trim();
           offers.add(NearbyOffer(id: id, name: title,
             detail: detail.isEmpty ? kind : '$kind · $detail',
-            price: businessOfferTerms(offer),
-            availability: 'Confirm with the business',
+            price: businessOfferTerms(offer), availability: 'Confirm with the business',
             image: photo((offer['imageUrl'] ?? '').toString(), size: 72,
               icon: offer['kind'] == 'product' ? Icons.shopping_bag_outlined : Icons.design_services_outlined),
-            enquire: enquiry('Hi, I would like to enquire about $title.')));
+            enquire: enquiry(offer['kind'] == 'product'
+              ? 'Hi, I would like to enquire about $title.'
+              : 'Hi, I would like to request a booking for $title. Please confirm availability and price.')));
         }
       }
-      // Wholesale terms remain protected by the approved-owner workflow.
-      String delivery = 'Delivery not confirmed';
-      String collection = 'Collection not confirmed';
-      if (merchant != null) {
-        delivery = canOrder && merchant.delivery
-          ? 'Delivery available · coverage and fees checked at checkout'
-          : merchant.delivery ? 'Delivery by arrangement · confirm with the business'
-          : 'Delivery not enabled for online orders';
-        collection = canOrder && merchant.pickup ? 'Collection available'
-          : merchant.pickup ? 'Collection by arrangement · confirm with the business'
-          : 'Collection not enabled for online orders';
-      }
+      // Wholesale terms and retail/service enquiries retain the existing
+      // permissions. A directory entry alone is never a selling entitlement.
+      final accent = teyzaMapCategoryColor(group);
+      final today = merchant == null ? '' : nearbyTradingHoursLabel(merchant.hours);
+      final unavailable = wholesale ? 'Wholesale ordering requires approved business access.'
+        : service ? (booking == null
+          ? 'This business is not available for bookings right now. You can still find its location.'
+          : 'Booking requests are sent to the business for confirmation.')
+        : !canOrder
+          ? 'The shop is not available right now. Online buying has not been enabled or could not be verified.'
+          : !offers.any((offer) => offer.add != null)
+          ? 'No products are currently available to buy online.'
+          : '';
+      final picture = merchant == null ? '' : merchant.photo.isNotEmpty ? merchant.photo : merchant.logo;
+      final preview = widget.enableBackgroundServices && teyzaMapboxEnabled
+        ? TeyzaNativeMap(key: ValueKey('offer-map-' + group + '-' + point.toString()),
+            center: point, origin: point, radius: 1, confirmed: true,
+            preview: true, cameraRevision: 0, topInset: 0, bottomInset: 0,
+            businesses: [TeyzaMapPoint('selected-business', point, group, merchant != null)],
+            selected: 'selected-business', focus: point,
+            onSelect: (_) {}, onCenterChanged: (_) {}, onPan: () {})
+        : ColoredBox(color: accent.withValues(alpha: .08), child: Center(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Icon(Icons.location_on_outlined, color: accent, size: 32),
+              const SizedBox(height: 5),
+              const Text('Map preview unavailable', textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 11)),
+            ])));
       return NearbyOfferData(description: description,
         verified: merchant?.identityVerified == true,
+        accent: accent, service: service, canBuy: canOrder,
+        address: address, hours: today, unavailable: unavailable,
+        businessImage: picture.isNotEmpty ? photo(picture, size: 66)
+          : ColoredBox(color: accent.withValues(alpha: .10),
+              child: Icon(teyzaDiscoveryIcon(group), size: 32, color: accent)),
+        mapPreview: preview,
+        directions: () => unawaited(openDirections(name: name, address: address,
+          latitude: point.latitude, longitude: point.longitude)),
+        booking: booking,
         heading: wholesale ? 'Wholesale information' :
-          productBusiness ? 'Products & offerings' : 'Services & offerings',
-        online: canOrder ? 'Online shopping available' : merchant == null
-          ? 'Online shopping not confirmed' : wholesale
-          ? 'Wholesale ordering requires approved business access' : 'Online checkout not enabled',
-        delivery: delivery, collection: collection,
-        payment: canOrder && merchant != null && merchant.onlinePaymentsEnabled &&
-          merchant.onlinePaymentsReady ? 'Online card payment available' : 'Online card payment not confirmed',
-        empty: wholesale
-          ? 'Supplier catalogues and terms are available to eligible business accounts.'
+          service ? 'Services & offerings' : 'Products & offerings',
+        online: canOrder ? 'Online shopping available' : 'Online checkout not enabled',
+        delivery: canOrder && merchant?.delivery == true
+          ? 'Delivery available · coverage and fees checked at checkout'
+          : 'Delivery not enabled for online orders',
+        collection: canOrder && merchant?.pickup == true ? 'Collection available'
+          : 'Collection not enabled for online orders',
+        payment: canOrder && merchant?.onlinePaymentsEnabled == true &&
+          merchant?.onlinePaymentsReady == true ? 'Online card payment available'
+          : 'Online card payment not confirmed',
+        empty: wholesale ? 'Supplier catalogues and terms are available to eligible business accounts.'
           : merchantId != null && merchant == null
-          ? 'The verified business catalogue could not refresh. No purchase is available from this preview.'
+          ? 'The verified business catalogue could not refresh.'
           : 'No products or services have been published here yet.',
-        offers: offers, chat: enquiry('Hi, I would like to know more about your business.'),
+        offers: offers, chat: chat,
+        cartCount: () => basketShop?.id == merchantId ? count : 0,
+        cartSummary: () => basketShop?.id == merchantId
+          ? count.toString() + (count == 1 ? ' item · ' : ' items · ') + rand(total)
+          : '0 items',
         basket: canOrder ? openBasket : null);
     });
   }
@@ -4230,21 +4274,27 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
       final canShop = merchant != null && _merchantCanShop(merchant);
       final photo = merchant != null && merchant.identityVerified
           ? (merchant.photo.isNotEmpty ? merchant.photo : merchant.logo) : '';
+      final tradingHours = merchant != null && merchant.identityVerified
+          ? nearbyTradingHoursLabel(merchant.hours) : '';
+      final point = LatLng(lat!, lng!);
+      void showOffers() => unawaited(_openNearbyOfferPreview(name: item.name,
+        description: intro.isNotEmpty ? intro : teyzaDiscoveryCategoryLabel(classification.$2),
+        group: classification.$1, merchantId: merchant?.id, point: point, address: address));
       result.add(NearbyMapBusiness(
         id: merchant != null ? 'teyza-${merchant.id}' : 'directory-${directory!.id}',
         name: item.name, category: classification.$1,
         description: intro.isNotEmpty ? intro : teyzaDiscoveryCategoryLabel(classification.$2),
-        point: LatLng(lat!, lng!), address: address, photo: photo,
+        point: point, address: address, photo: photo,
         phone: ownerPhone.isNotEmpty ? ownerPhone : publicPhone,
         verified: merchant?.identityVerified == true,
-        hoursLabel: merchant != null && merchant.identityVerified && merchant.hours.length == 7
+        hoursLabel: merchant != null && tradingHours.isNotEmpty
             ? shopHoursLabel(merchant.hours) : '',
+        tradingHours: tradingHours,
         rating: merchant?.identityVerified == true ? merchant!.rating : null,
         ratingCount: merchant?.identityVerified == true ? merchant!.ratingCount : 0,
         offerLabel: nearbyOfferLabel(classification.$1, canShop: canShop),
-        onOffers: () => unawaited(_openNearbyOfferPreview(name: item.name,
-          description: intro.isNotEmpty ? intro : teyzaDiscoveryCategoryLabel(classification.$2),
-          group: classification.$1, merchantId: merchant?.id)),
+        onOffers: showOffers,
+        onOpenDetails: classification.$1 == 'wholesale' ? null : showOffers,
         onProfile: () => merchant != null ? openShop(merchant) : selectDirectory(directory!),
         onDirections: () => unawaited(openDirections(name: item.name,
             address: address, latitude: lat, longitude: lng)),
@@ -4253,10 +4303,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
               s.identityVerified && s.liveChat && ShopperChatApi.isTeyzaShop(s.id));
           if (matches.isNotEmpty) chatWithShop(matches.first);
         } : null,
-        onShop: merchant != null && canShop ? () => unawaited(_openNearbyOfferPreview(
-          name: item.name,
-          description: intro.isNotEmpty ? intro : teyzaDiscoveryCategoryLabel(classification.$2),
-          group: classification.$1, merchantId: merchant.id)) : null,
+        onShop: merchant != null && canShop ? showOffers : null,
       ));
     }
     return result;
@@ -4268,6 +4315,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
   Widget _nearbyMapSection() => SafeArea(bottom: false, child: TeyzaNearbyMarketplace(
       origin: _nearbyLocationConfirmed ? LatLng(area!.lat, area!.lng) : const LatLng(-28.5, 25.0),
       locationLabel: locationName, locationConfirmed: _nearbyLocationConfirmed,
+      originIsGps: _nearbyLocationConfirmed && _usingGps,
       nativeMap: widget.enableBackgroundServices && teyzaMapboxEnabled,
       loadDirectory: _loadNearbyMapDirectory, compose: _composeNearbyMapBusinesses,
       onChooseLocation: () => unawaited(areaSheet()),

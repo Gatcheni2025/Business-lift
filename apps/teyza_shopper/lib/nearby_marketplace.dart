@@ -9,11 +9,12 @@ import 'discover_businesses.dart';
 import 'shopper_discovery.dart';
 import 'shopper_design.dart';
 import 'teyza_native_map.dart';
+import 'shopper_splash.dart';
 
 const nearbyMapRadii = <int>[1, 3, 5, 10, 20];
+const nearbyDefaultRadius = 3;
 const _forest = Color(0xFF005D4C);
 const _gold = Color(0xFFE7CE83);
-const _mint = Color(0xFFE9F3EA);
 
 // Only an approved, first-party tile endpoint is accepted. Never fall back to
 // Google Places or an unrestricted community tile service. No URL or secret
@@ -48,11 +49,15 @@ String nearbyPhone(String raw) {
   return RegExp(r'^\+?[0-9]{7,15}$').hasMatch(s) ? s : '';
 }
 
+bool nearbyProductBusiness(String category) =>
+    ['spaza', 'retail', 'food', 'manufacturing', 'wholesale'].contains(category);
+
+// These discovery actions open information, not an order or confirmed booking.
+// Purchase and booking permissions are checked in the business preview.
 String nearbyOfferLabel(String category, {required bool canShop}) {
-  if (canShop) return 'Shop';
   if (category == 'wholesale') return 'Wholesale';
-  if (['spaza', 'retail', 'food', 'manufacturing'].contains(category)) return 'View shop';
-  return 'Services';
+  if (canShop || nearbyProductBusiness(category)) return 'Buy here';
+  return 'Book us';
 }
 
 class NearbyMapBusiness {
@@ -60,8 +65,8 @@ class NearbyMapBusiness {
   final LatLng point;
   final bool verified;
   final VoidCallback onProfile, onDirections;
-  final VoidCallback? onChat, onShop, onOffers;
-  final String offerLabel, hoursLabel;
+  final VoidCallback? onChat, onShop, onOffers, onOpenDetails;
+  final String offerLabel, hoursLabel, tradingHours;
   final double? rating;
   final int ratingCount;
   final Future<String> Function()? resolvePhone;
@@ -69,8 +74,8 @@ class NearbyMapBusiness {
     required this.category, required this.description, required this.point,
     required this.onProfile, required this.onDirections, this.address = '',
     this.photo = '', this.phone = '', this.verified = false, this.onChat,
-    this.onShop, this.onOffers, this.resolvePhone, this.offerLabel = 'View business',
-    this.hoursLabel = '', this.rating, this.ratingCount = 0});
+    this.onShop, this.onOffers, this.onOpenDetails, this.resolvePhone, this.offerLabel = 'View business',
+    this.hoursLabel = '', this.tradingHours = '', this.rating, this.ratingCount = 0});
 }
 
 /// Both marker and card layers consume this exact list. Coordinate-less
@@ -106,7 +111,7 @@ typedef NearbyBusinessComposer = List<NearbyMapBusiness> Function(
 class TeyzaNearbyMarketplace extends StatefulWidget {
   final LatLng origin;
   final String locationLabel;
-  final bool locationConfirmed;
+  final bool locationConfirmed, originIsGps;
   final bool nativeMap;
   final VoidCallback? onNotifications, onAccount;
   final NearbyDirectoryLoader loadDirectory;
@@ -119,7 +124,7 @@ class TeyzaNearbyMarketplace extends StatefulWidget {
     required this.locationLabel, required this.loadDirectory,
     required this.compose, required this.onChooseLocation,
     this.externalLauncher, this.onRefreshMerchants,
-    this.locationConfirmed = true, this.nativeMap = false,
+    this.locationConfirmed = true, this.originIsGps = false, this.nativeMap = false,
     this.onNotifications, this.onAccount,
     this.requestSpacing = const Duration(milliseconds: 850)});
   @override
@@ -141,7 +146,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
   final _cache = <String, (DateTime, List<OnlineShop>)>{};
   late LatLng _center;
   bool _mapReady = false, _busy = false, _mapMoved = false;
-  int _radius = 5, _request = 0;
+  int _radius = nearbyDefaultRadius, _request = 0;
   String _category = 'all', _query = '';
   String? _selected;
   List<OnlineShop> _directory = [];
@@ -333,21 +338,17 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
     return km < 1 ? '${(km * 1000).round()} m away' : '${km.toStringAsFixed(1)} km away';
   }
   Widget _businessImage(NearbyMapBusiness item) {
-    final fallback = ColoredBox(color: item.verified ? _forest : _mint,
+    final accent = teyzaMapCategoryColor(item.category);
+    final fallback = ColoredBox(color: accent.withValues(alpha: .11),
         child: Center(child: Icon(teyzaDiscoveryIcon(item.category), size: 40,
-            color: item.verified ? _gold : _forest)));
+            color: accent)));
     final uri = Uri.tryParse(item.photo);
     if (!item.verified || uri == null || uri.scheme != 'https' ||
         uri.host.isEmpty || uri.userInfo.isNotEmpty) return fallback;
     return Image.network(item.photo, fit: BoxFit.cover, width: double.infinity,
         errorBuilder: (_, __, ___) => fallback);
   }
-  Color _categoryColor(String category) {
-    if (category == 'food') return const Color(0xFFE08C22);
-    if (category == 'beauty') return const Color(0xFF8849B5);
-    if (category == 'spaza' || category == 'retail') return _forest;
-    return const Color(0xFF2868B8);
-  }
+  Color _categoryColor(String category) => teyzaMapCategoryColor(category);
 
   Marker _marker(NearbyMapBusiness item, bool selected) => Marker(
     point: item.point, width: selected ? 50 : 36, height: selected ? 50 : 36,
@@ -369,7 +370,8 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
     if (widget.nativeMap)
       Positioned.fill(child: TeyzaNativeMap(
         center: _center, origin: widget.origin, radius: _radius,
-        confirmed: widget.locationConfirmed, cameraRevision: _cameraRevision,
+        confirmed: widget.locationConfirmed, originIsGps: widget.originIsGps,
+        cameraRevision: _cameraRevision,
         topInset: _topInset, bottomInset: _bottomInset,
         businesses: [for (final item in items)
           TeyzaMapPoint(item.id, item.point, item.category, item.verified)],
@@ -400,9 +402,15 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
         if (widget.locationConfirmed) CircleLayer(circles: [CircleMarker(point: _center,
           radius: _radius * 1000.0, useRadiusInMeter: true,
           color: const Color(0x26008063), borderColor: const Color(0xAA008063), borderStrokeWidth: 2)]),
-        if (widget.locationConfirmed) MarkerLayer(markers: [Marker(point: widget.origin, width: 26, height: 26,
-          child: const Tooltip(message: 'Confirmed shopping location',
-            child: Icon(Icons.my_location, color: Color(0xFF2868CC), size: 24)))]),
+        if (widget.locationConfirmed) MarkerLayer(markers: [Marker(point: widget.origin,
+          width: 72, height: 52, child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.my_location, color: Color(0xFF2868CC), size: 24),
+            Material(color: Colors.white, borderRadius: BorderRadius.circular(8),
+              child: Padding(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                child: Text(widget.originIsGps ? 'You' : 'Your area',
+                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800,
+                    color: Color(0xFF164C93))))),
+          ]))]),
         MarkerLayer(markers: [
           for (final item in items.where((b) => b.id != _selected)) _marker(item, false),
           for (final item in items.where((b) => b.id == _selected)) _marker(item, true),
@@ -444,11 +452,12 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
 
   Widget _offerAction(NearbyMapBusiness item) => FilledButton.icon(
     key: ValueKey('nearby-offers-' + item.id),
-    style: FilledButton.styleFrom(backgroundColor: _forest, foregroundColor: Colors.white),
+    style: FilledButton.styleFrom(backgroundColor: _categoryColor(item.category),
+      foregroundColor: Colors.white),
     onPressed: item.onShop ?? item.onOffers ?? item.onProfile,
-    icon: Icon(item.onShop != null || item.offerLabel == 'View shop'
-      ? Icons.shopping_bag_outlined : Icons.storefront_outlined, size: 18),
-    label: Text(item.onShop != null ? 'Shop' : item.offerLabel));
+    icon: Icon(nearbyProductBusiness(item.category) || item.onShop != null
+      ? Icons.shopping_bag_outlined : Icons.event_available_outlined, size: 18),
+    label: Text(item.onShop != null ? 'Buy here' : item.offerLabel));
 
   Widget _card(NearbyMapBusiness item) => Card(
     elevation: 0, margin: const EdgeInsets.fromLTRB(12, 0, 12, 9), color: Colors.white,
@@ -458,7 +467,10 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
     clipBehavior: Clip.antiAlias,
     child: Padding(padding: const EdgeInsets.all(11), child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        InkWell(key: ValueKey('nearby-card-' + item.id), onTap: () => _select(item),
+        InkWell(key: ValueKey('nearby-card-' + item.id), onTap: () {
+          _select(item);
+          item.onOpenDetails?.call();
+        },
           borderRadius: BorderRadius.circular(12), child: Row(
             crossAxisAlignment: CrossAxisAlignment.start, children: [
               ClipRRect(borderRadius: BorderRadius.circular(13),
@@ -470,18 +482,27 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
                 Text(item.name, maxLines: 2, overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: Color(0xFF142720))),
                 Text(item.description, maxLines: 2, overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12, color: Color(0xFF52635A))),
+                  style: TextStyle(fontSize: 12, color: _categoryColor(item.category),
+                    fontWeight: FontWeight.w600)),
                 const SizedBox(height: 4),
                 Wrap(spacing: 8, runSpacing: 3, children: [
                   Text(_distance(item), style: const TextStyle(fontWeight: FontWeight.w700,
                     color: _forest, fontSize: 12)),
                   if (item.hoursLabel.isNotEmpty) Text(item.hoursLabel,
-                    style: TextStyle(fontSize: 11, color: item.hoursLabel.startsWith('Open now')
-                      ? _forest : const Color(0xFF695D54))),
-                  if (item.rating != null && item.ratingCount > 0)
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700,
+                      color: item.hoursLabel.startsWith('Open now')
+                        ? const Color(0xFF14743A) : item.hoursLabel.startsWith('Closed')
+                        ? const Color(0xFFAD392E) : const Color(0xFF695D54))),
+                  if (item.rating != null && item.rating!.isFinite &&
+                      item.rating! >= 0 && item.rating! <= 5 && item.ratingCount > 0)
                     Text('★ ' + item.rating!.toStringAsFixed(1) + ' (' + item.ratingCount.toString() + ')',
-                      style: const TextStyle(fontSize: 11, color: Color(0xFF98661E))),
+                      style: const TextStyle(fontSize: 11, color: Color(0xFF98661E)))
+                  else const Tooltip(message: 'No ratings yet',
+                    child: Icon(Icons.star_border_rounded, size: 18, color: Color(0xFFB68013))),
                 ]),
+                if (item.tradingHours != item.hoursLabel || item.hoursLabel.isEmpty)
+                  Text(item.tradingHours.isNotEmpty ? item.tradingHours : 'Hours not listed',
+                    style: const TextStyle(fontSize: 11, color: Color(0xFF53675D))),
               ])),
               const Icon(Icons.chevron_right_rounded, color: _forest, size: 20),
             ])),
@@ -494,7 +515,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
             icon: Icon(_favorites.contains(item.id) ? Icons.favorite : Icons.favorite_border, color: _forest)),
           if (item.onChat != null) OutlinedButton.icon(
             key: ValueKey('nearby-card-chat-' + item.id), onPressed: item.onChat,
-            icon: const Icon(Icons.chat_bubble_outline, size: 17), label: const Text('Chat')),
+            icon: const Icon(Icons.chat_bubble_outline, size: 17), label: const Text('Talk to us')),
           _offerAction(item),
         ]),
       ])));
@@ -520,7 +541,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
           Wrap(spacing: 7, runSpacing: 4, children: [
             OutlinedButton.icon(key: const ValueKey('nearby-directions'), onPressed: item.onDirections,
               icon: const Icon(Icons.directions_outlined, size: 18), label: const Text('Directions')),
-            TextButton(onPressed: item.onProfile, child: const Text('Business details')),
+            TextButton(onPressed: item.onOpenDetails ?? item.onProfile, child: const Text('Business details')),
           ]),
         ])),
     ]));
@@ -590,12 +611,14 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
 
   Widget _filterChip(String id, String label, IconData icon) {
     final active = id == 'favorites' ? _favoritesOnly : _category == id && !_favoritesOnly;
+    final accent = id == 'all' ? _forest : id == 'favorites'
+      ? const Color(0xFFB13266) : _categoryColor(id);
     return Padding(padding: const EdgeInsets.only(right: 7),
       child: ChoiceChip(key: ValueKey('nearby-filter-' + id),
-        label: Text(label, style: TextStyle(color: active ? Colors.white : _forest,
+        label: Text(label, style: TextStyle(color: active ? Colors.white : accent,
           fontWeight: FontWeight.w700, fontSize: 12)),
-        avatar: Icon(icon, size: 16, color: active ? Colors.white : _forest),
-        selected: active, selectedColor: _forest, backgroundColor: Colors.white,
+        avatar: Icon(icon, size: 16, color: active ? Colors.white : accent),
+        selected: active, selectedColor: accent, backgroundColor: Colors.white,
         showCheckmark: false, side: BorderSide.none, elevation: 1,
         shape: const StadiumBorder(),
         onSelected: (_) => _changeFilter(id == 'favorites' ? 'all' : id, _query,
@@ -658,7 +681,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
                       Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 9),
                         child: Text('Within $_radius km · straight-line distance',
                           style: const TextStyle(fontSize: 11, color: Color(0xFF53675D)))),
-                      if (_busy) const LinearProgressIndicator(),
+                      if (_busy) const TeyzaPreloader(message: 'Finding nearby businesses…', compact: true),
                       if (_failed.isNotEmpty) Padding(padding: const EdgeInsets.all(12), child: Row(children: [
                         const Expanded(child: Text('Some categories could not refresh. Other results remain available.')),
                         TextButton(onPressed: _busy ? null : () => unawaited(_refreshAll()), child: const Text('Retry')),

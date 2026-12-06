@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' as mb;
+import 'shopper_splash.dart';
 
 const _accessToken = String.fromEnvironment('TEYZA_MAPBOX_ACCESS_TOKEN');
 final teyzaMapboxEnabled = const bool.fromEnvironment('TEYZA_MAPBOX_ENABLED') &&
@@ -12,6 +13,27 @@ final teyzaMapboxEnabled = const bool.fromEnvironment('TEYZA_MAPBOX_ENABLED') &&
 void configureTeyzaMapbox() {
   if (teyzaMapboxEnabled) mb.MapboxOptions.setAccessToken(_accessToken);
 }
+
+// Shared palette for Mapbox layers, filter chips and category labels.
+const teyzaMapCategoryColors = <String, String>{
+  'spaza': '#16743a', 'retail': '#007c83', 'food': '#bc5100',
+  'beauty': '#983daf', 'wholesale': '#274eb2', 'manufacturing': '#7151b8',
+  'home': '#a36613', 'auto': '#455a64', 'professional': '#3447a4',
+  'logistics': '#1475b8', 'events': '#bb326b', 'services': '#087b68',
+};
+Color teyzaMapCategoryColor(String category) => Color(int.parse(
+  'FF' + (teyzaMapCategoryColors[category] ?? '#005d4c').substring(1), radix: 16));
+List<Object> teyzaMapColorExpression() => [
+  'match', ['get', 'category'],
+  for (final entry in teyzaMapCategoryColors.entries) ...[entry.key, entry.value],
+  '#005d4c',
+];
+const _categoryLetters = <Object>[
+  'match', ['get', 'category'], 'spaza', 'S', 'retail', 'R', 'food', 'F',
+  'beauty', 'B', 'wholesale', 'W', 'manufacturing', 'M', 'home', 'H',
+  'auto', 'A', 'professional', 'P', 'logistics', 'L', 'events', 'E',
+  'services', 'V', '•',
+];
 
 class TeyzaMapPoint {
   final String id, category;
@@ -64,7 +86,7 @@ String teyzaRadiusJson(LatLng center, int radiusKm, {required bool confirmed}) {
 class TeyzaNativeMap extends StatefulWidget {
   final LatLng center, origin;
   final int radius, cameraRevision;
-  final bool confirmed;
+  final bool confirmed, originIsGps, preview;
   final double topInset, bottomInset;
   final List<TeyzaMapPoint> businesses;
   final String? selected;
@@ -76,7 +98,7 @@ class TeyzaNativeMap extends StatefulWidget {
     required this.radius, required this.confirmed, required this.businesses,
     required this.cameraRevision, required this.topInset, required this.bottomInset,
     required this.onSelect, required this.onCenterChanged, required this.onPan,
-    this.selected, this.focus});
+    this.selected, this.focus, this.originIsGps = false, this.preview = false});
   @override
   State<TeyzaNativeMap> createState() => _TeyzaNativeMapState();
 }
@@ -91,7 +113,7 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
   static const _active = 'teyza-active';
   mb.MapboxMap? _map;
   late final mb.CameraViewportState _initialViewport = mb.CameraViewportState(
-    center: _mbPoint(widget.center), zoom: widget.confirmed ? 11.0 : 5.3,
+    center: _mbPoint(widget.center), zoom: widget.preview ? 15.5 : widget.confirmed ? 11.0 : 5.3,
     pitch: 0, bearing: 0);
   bool _ready = false, _failed = false, _updating = false, _dirty = false;
   int _generation = 0, _appliedCamera = -1, _retry = 0;
@@ -105,8 +127,10 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
   Map<String, String> _data() => {
     _businesses: teyzaMapPointsJson(widget.businesses, selected: widget.selected),
     _selected: teyzaMapPointsJson(widget.businesses, selected: widget.selected, selectionOnly: true),
-    _radius: teyzaRadiusJson(widget.center, widget.radius, confirmed: widget.confirmed),
-    _origin: jsonEncode(_collection(widget.confirmed ? [_point(widget.origin, {})] : [])),
+    _radius: teyzaRadiusJson(widget.center, widget.radius, confirmed: widget.confirmed && !widget.preview),
+    _origin: jsonEncode(_collection(widget.confirmed && !widget.preview ? [
+      _point(widget.origin, {'label': widget.originIsGps ? 'You' : 'Your area'}),
+    ] : [])),
   };
 
   @override
@@ -149,9 +173,7 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
         {'text-color': '#ffffff'}, filter: ['has', 'point_count'],
         layout: {'text-field': ['to-string', ['get', 'point_count_abbreviated']],
           'text-size': 13, 'text-allow-overlap': true, 'text-ignore-placement': true});
-      const colors = ['match', ['get', 'category'], 'food', '#e68c21',
-        'beauty', '#874ab1', 'spaza', '#00654e', 'retail', '#00856d',
-        'wholesale', '#325b94', '#2675aa'];
+      final colors = teyzaMapColorExpression();
       await _layer(map, _pins, 'circle', _businesses, {
         'circle-color': colors, 'circle-radius': 10,
         'circle-stroke-color': ['case', ['get', 'verified'], '#e7ce83', '#ffffff'],
@@ -159,8 +181,7 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
       }, filter: ['!', ['has', 'point_count']]);
       await _layer(map, 'teyza-pin-labels', 'symbol', _businesses, {'text-color': '#ffffff'},
         filter: ['!', ['has', 'point_count']], layout: {
-          'text-field': ['match', ['get', 'category'], 'food', 'F', 'beauty', 'B',
-            'spaza', 'S', 'retail', 'S', 'wholesale', 'W', '•'],
+          'text-field': _categoryLetters,
           'text-size': 10, 'text-allow-overlap': true, 'text-ignore-placement': true,
         });
       await _layer(map, 'teyza-location-halo', 'circle', _origin,
@@ -174,8 +195,15 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
         {'circle-color': colors, 'circle-radius': 17, 'circle-stroke-color': '#ffffff',
           'circle-stroke-width': 3});
       await _layer(map, 'teyza-active-label', 'symbol', _selected, {'text-color': '#ffffff'},
-        layout: {'text-field': ['match', ['get', 'category'], 'food', 'F', 'beauty', 'B', 'spaza', 'S', 'retail', 'S', 'wholesale', 'W', '•'], 'text-size': 15, 'text-allow-overlap': true,
+        layout: {'text-field': _categoryLetters, 'text-size': 15, 'text-allow-overlap': true,
           'text-ignore-placement': true});
+      await _layer(map, 'teyza-location-label', 'symbol', _origin, {
+        'text-color': '#164c93', 'text-halo-color': '#ffffff',
+        'text-halo-width': 2,
+      }, layout: {
+        'text-field': ['get', 'label'], 'text-size': 13, 'text-offset': [0, 1.3],
+        'text-anchor': 'top', 'text-allow-overlap': true, 'text-ignore-placement': true,
+      });
       if (!mounted || gen != _generation) return;
       _lastData.addAll(data);
       _ready = true;
@@ -188,6 +216,11 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
   }
 
   Future<void> _fit(mb.MapboxMap map) async {
+    if (widget.preview) {
+      await map.setCamera(mb.CameraOptions(center: _mbPoint(widget.focus ?? widget.center),
+        zoom: 15.5, pitch: 0, bearing: 0));
+      return;
+    }
     final padding = mb.MbxEdgeInsets(top: widget.topInset + 18,
       bottom: widget.bottomInset + 16, left: 22, right: 22);
     if (widget.focus != null) {
@@ -314,11 +347,16 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
         }), interactionID: 'teyza-business-selection');
         // Keep required Mapbox logo and attribution visible above overlays.
         try {
-          await map.logo.updateSettings(mb.LogoSettings(
-            position: mb.OrnamentPosition.TOP_LEFT, marginTop: widget.topInset + 6));
-          await map.attribution.updateSettings(mb.AttributionSettings(
-            position: mb.OrnamentPosition.TOP_LEFT, marginTop: widget.topInset + 6,
-            marginLeft: 90));
+          if (widget.preview) {
+            await map.logo.updateSettings(mb.LogoSettings(position: mb.OrnamentPosition.BOTTOM_LEFT));
+            await map.attribution.updateSettings(mb.AttributionSettings(position: mb.OrnamentPosition.BOTTOM_RIGHT));
+          } else {
+            await map.logo.updateSettings(mb.LogoSettings(
+              position: mb.OrnamentPosition.TOP_LEFT, marginTop: widget.topInset + 6));
+            await map.attribution.updateSettings(mb.AttributionSettings(
+              position: mb.OrnamentPosition.TOP_LEFT, marginTop: widget.topInset + 6,
+              marginLeft: 90));
+          }
           await map.compass.updateSettings(mb.CompassSettings(enabled: false));
           await map.scaleBar.updateSettings(mb.ScaleBarSettings(enabled: false));
         } catch (_) { /* Do not disable required attribution. */ }
@@ -335,7 +373,15 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
         } catch (_) { /* Ignore stale platform views. */ }
       },
     )),
-    if (_failed) Positioned(top: widget.topInset + 46, left: 16, right: 76,
+    if (!_ready && !_failed && !widget.preview)
+      Positioned(top: widget.topInset + 72, left: 12, right: 76,
+        child: IgnorePointer(child: Material(color: Colors.white.withValues(alpha: .94),
+          borderRadius: BorderRadius.circular(18), child: const TeyzaPreloader(
+            message: 'Opening the map…', compact: true)))),
+    if (_failed && widget.preview) Positioned.fill(child: Material(color: const Color(0xFFF4F8F4),
+      child: Center(child: TextButton.icon(onPressed: _retryMap,
+        icon: const Icon(Icons.map_outlined), label: const Text('Retry map'))))),
+    if (_failed && !widget.preview) Positioned(top: widget.topInset + 46, left: 16, right: 76,
       child: Material(color: Colors.white, borderRadius: BorderRadius.circular(14),
         child: Padding(padding: const EdgeInsets.all(9), child: Row(children: [
           const Expanded(child: Text('Map could not load. Business list still available.')),
