@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$Commit)
+param([Parameter(Mandatory=$true)][string]$Commit,[switch]$Recover)
 $ErrorActionPreference = "Stop"
 $Server = "ydguvhdz@102.202.44.226"
 $PreviousCommit = "738f8372c10535ff2edf2f2eb4c478ef394335ff"
@@ -45,7 +45,8 @@ try {
     $Encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($Source -join "`n") + "`n"))
     scp $Archive $PreviousArchive "${Server}:"
     if ($LASTEXITCODE -ne 0) { throw "Upload failed" }
-    $Result = @(ssh -tt $Server "printf '%s' '$Encoded' | base64 -d | sudo /usr/bin/python3 - '$Remote' --expected-sha256 '$Hash' --previous-bundle '$PreviousRemote' --previous-sha256 '$PreviousHash' --apply")
+    $Mode = if ($Recover) { '--apply --recover' } else { '--apply' }
+    $Result = @(ssh -tt $Server "printf '%s' '$Encoded' | base64 -d | sudo /usr/bin/python3 - '$Remote' --expected-sha256 '$Hash' --previous-bundle '$PreviousRemote' --previous-sha256 '$PreviousHash' $Mode")
     $Exit = $LASTEXITCODE
     $Code = $null
     foreach ($Line in $Result) {

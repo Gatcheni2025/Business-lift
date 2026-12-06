@@ -165,6 +165,7 @@ jobs:
           python3 services/teyza-vps-registration/deploy-whatsapp-pilot.py "$bundle" --expected-sha256 "$(sha256sum "$bundle" | cut -d ' ' -f 1)" --previous-bundle "$previous" --previous-sha256 "$(sha256sum "$previous" | cut -d ' ' -f 1)" --check-bundle
       - name: Validate synthetic evidence website release and previous source
         run: |
+          python3 services/teyza-vps-registration/test-synthetic-evidence-recovery.py
           bundle="$RUNNER_TEMP/teyza-synthetic-evidence.zip"
           previous="$RUNNER_TEMP/teyza-synthetic-evidence-previous.zip"
           git fetch --no-tags --depth=1 origin 738f8372c10535ff2edf2f2eb4c478ef394335ff
