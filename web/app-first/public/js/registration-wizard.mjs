@@ -37,3 +37,13 @@ export function registrationComplete(receipt){
   message:'Open Teyza and log in using the same '+providers[receipt.provider]+' account.',
   loginUrl:expected,ios,android};
 }
+
+// Call only after the authenticated submit API returns its confirmed receipt.
+// The actual form must invoke this inside its submission flow. Store fallback
+// links remain visible if the OS blocks automatic custom-scheme navigation.
+export function returnToApp(receipt,navigate){
+ const result=registrationComplete(receipt);
+ if(typeof navigate!=='function')throw Error('App navigation unavailable.');
+ navigate(result.loginUrl);
+ return result;
+}

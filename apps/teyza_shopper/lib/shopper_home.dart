@@ -419,14 +419,38 @@ void main() {
   runApp(const TeyzaShopper());
 }
 
-class TeyzaShopper extends StatelessWidget {
+class TeyzaShopper extends StatefulWidget {
   const TeyzaShopper({super.key});
+  @override
+  State<TeyzaShopper> createState() => _TeyzaShopperState();
+}
+class _TeyzaShopperState extends State<TeyzaShopper> {
+  final _homeKey=GlobalKey<_ShopperHomeState>();
+  final _navigator=GlobalKey<NavigatorState>();
+  Route<dynamic> _homeRoute() => MaterialPageRoute<void>(
+    settings:const RouteSettings(name:'/'),
+    builder:(_)=>ShopperHome(key:_homeKey));
+  Route<dynamic>? _registrationRoute(RouteSettings settings) {
+    final provider=registrationReturnProvider(settings.name??'');
+    if(provider==null)return null;
+    return MaterialPageRoute<void>(settings:settings,builder:(_)=>
+      BusinessRegistrationReturnPage(provider:provider,onContinue:(){
+        _navigator.currentState?.popUntil((route)=>route.isFirst);
+        _homeKey.currentState?.openRegistrationLogin(provider);
+      }));
+  }
   @override
   Widget build(BuildContext context) => MaterialApp(
       title: 'Teyza Shopper',
       debugShowCheckedModeBanner: false,
       theme: TeyzaDesign.theme(),
-      home: const ShopperHome());
+      navigatorKey:_navigator,
+      home: ShopperHome(key:_homeKey),
+      onGenerateRoute:_registrationRoute,
+      onGenerateInitialRoutes:(route){
+        final returned=_registrationRoute(RouteSettings(name:route));
+        return [_homeRoute(),if(returned!=null)returned];
+      });
 }
 
 class ShopperHome extends StatefulWidget {
@@ -504,6 +528,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
   bool _wasSeller = false;
   String? _sellerInitialTarget;
   String? _pendingClaimPlaceId;
+  String? _registrationReturnProvider;
   int _sellerEntry = 0;
   _ShopperAction? _pendingShopperAction;
   Shop? _pendingChatShop;
@@ -2605,12 +2630,31 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
         showAllShops = true;
         showAllSellers = false;
       });
+  Future<void> openRegistrationLogin(String provider) async {
+    if(!teyzaBusinessRegistrationReady||!mounted)return;
+    // A returned website link is an explicit login choice, not an account
+    // switch credential. Never use a cached different identity for approval.
+    if(_signedIn){
+      final confirm=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+        title:const Text('Sign in to your business account'),
+        content:Text('Sign out of the current account and use the same ${registrationProviderLabel(provider)} account you registered with?'),
+        actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
+          FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Sign out and continue'))]));
+      if(confirm!=true||!mounted)return;
+      await session.signOut();
+      if(!mounted)return;
+    }
+    setState(()=>_registrationReturnProvider=provider);
+    navigateToTab(4);
+  }
+
   void navigateToTab(int index) {
     if (index == 3 && !_signedIn) {
       _requestShopperSignIn(_ShopperAction.orders);
       return;
     }
     if (index != 4) {
+      _registrationReturnProvider=null;
       _pendingShopperAction = null;
       _pendingChatShop = null;
       _pendingChatMessage = null;
@@ -2996,6 +3040,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                               key: _accountPanelKey,
                               session: session,
                               signInReason: _signInReason,
+                              registrationProvider: _registrationReturnProvider,
                               onOpenOwner: openOwnerWorkspace,
                               onAuthenticated: _resumeShopperAction,
                               onShopperSignedIn: () => navigateToTab(0),

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {stepControls,registrationComplete} from './registration-wizard.mjs';
+import {stepControls,registrationComplete,returnToApp} from './registration-wizard.mjs';
 const ids=['account','phone','whatsapp','business','selfie','frontage','documents','location','services','membership','verification'];
 function progress(first,status='draft'){
  const editable=['draft','needs_correction'].includes(status);
@@ -28,4 +28,15 @@ test('Only server-confirmed submitted registrations have the same-provider retur
   assert.throws(()=>registrationComplete({...receipt,submitted:false}));
   assert.throws(()=>registrationComplete({...receipt,loginUrl:'https://other.example'}));
  }
+});
+
+test('App navigation occurs only after a confirmed submitted receipt',()=>{
+ const receipt={submitted:true,status:'pending_review',provider:'google',
+  loginUrl:'teyza://open/business-registration/login?provider=google',
+  downloads:{ios:'https://teyza.co.za/i.html',android:'https://teyza.co.za/a.html'}};
+ let opened=[];
+ assert.throws(()=>returnToApp({...receipt,submitted:false},url=>opened.push(url)));
+ assert.deepEqual(opened,[]);
+ assert.equal(returnToApp(receipt,url=>opened.push(url)).title,'Waiting for approval');
+ assert.deepEqual(opened,[receipt.loginUrl]);
 });

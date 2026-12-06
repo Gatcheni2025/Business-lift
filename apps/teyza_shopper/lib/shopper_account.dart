@@ -17,6 +17,7 @@ class ShopperAccountPanel extends StatefulWidget {
   final VoidCallback? onMessages, onOrders, onBrowse, onChangeDeliveryAddress;
   final String? savedDeliveryAddress;
   final String? signInReason;
+  final String? registrationProvider;
   final ShopperDeliveryProfile? savedProfile;
   final ShopperDeliveryProfileStore? deliveryStore;
   final ShopperPaymentPreferenceStore? paymentStore;
@@ -31,6 +32,7 @@ class ShopperAccountPanel extends StatefulWidget {
       this.onBrowse,
       this.onChangeDeliveryAddress,
       this.signInReason,
+      this.registrationProvider,
       this.savedDeliveryAddress,
       this.savedProfile,
       this.deliveryStore,
@@ -147,6 +149,7 @@ class ShopperAccountPanelState extends State<ShopperAccountPanel> {
   @override
   void initState() {
     super.initState();
+    if(widget.registrationProvider!=null)signInAudience='seller';
     loadedUid = widget.session.userId;
     widget.session.addListener(_sessionChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -984,6 +987,10 @@ class ShopperAccountPanelState extends State<ShopperAccountPanel> {
                                                   height: 1.4))),
                                   ],
                                   const SizedBox(height: 12),
+                                  if(widget.registrationProvider!=null)
+                                    Padding(padding:const EdgeInsets.only(bottom:8),
+                                      child:Text('Sign in using the same ${registrationProviderLabel(widget.registrationProvider!)} account you registered with.',
+                                        textAlign:TextAlign.center)),
                                   const Text('Choose a secure sign-in method',
                                       textAlign: TextAlign.center,
                                       style: TextStyle(
