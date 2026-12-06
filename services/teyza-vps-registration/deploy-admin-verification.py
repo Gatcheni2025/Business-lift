@@ -29,10 +29,10 @@ def patch_sources(gateway,app,index,panel,ui):
     gateway=one(gateway,"const {makeRegistrations}=require('./registrations.cjs');",
       "const {makeRegistrations}=require('./registrations.cjs');\nconst {makeVerification}=require('./verification.cjs');")
     gateway=one(gateway," const searches=new Set();"," const verification=makeVerification(db);\n const searches=new Set();")
-    gateway=one(gateway,"    }else if(req.method==='POST'&&req.url==='/admin/crm/list'){",
+    gateway=one(gateway,"   }else if(req.method==='POST'&&req.url==='/admin/crm/list'){",
       "    }else if(req.method==='POST'&&['/admin/registrations/verification/list','/admin/registrations/verification/detail'].includes(req.url)){\n"
       "      const id=await auth.session(token);requireAdmin(id);result=await verification(id,token,req.url.split('/').pop(),await jsonBody(req));if(!same(await auth.session(token),id))throw err(403,'Session changed.');\n"
-      "    }else if(req.method==='POST'&&req.url==='/admin/crm/list'){")
+      "   }else if(req.method==='POST'&&req.url==='/admin/crm/list'){")
     app=one(app,"resetCrm();resetRegistrations();resetDashCrm();","resetCrm();resetRegistrations();resetDashCrm();resetVerification();")
     app=one(app,"for(const id of ['overview','roster','directory','restricted','nbc-management','operations','performance','email-centre','crm'])",
       "for(const id of ['overview','roster','directory','restricted','nbc-management','operations','performance','email-centre','crm','business-verification'])")
@@ -42,13 +42,11 @@ def patch_sources(gateway,app,index,panel,ui):
     app=one(app,"[['overview','Dashboard'],['roster','Staff accounts']",
       "[['overview','Dashboard'],['business-verification','Business Verification'],['roster','Staff accounts']")
     index=one(index,'<section class="card" id="roster" hidden>',panel+'\n<section class="card" id="roster" hidden>')
-    # Cache bust the UI without introducing a new asset or CSP rule.
-    gateway=one(gateway,"'/admin/staff-v72.js':['app.js'","'/admin/staff-v72-verification.js':['app.js'")
+    # Preserve the old JS asset for tabs that loaded the previous HTML.
+    gateway=one(gateway,"'/admin/staff-v72.js':['app.js','text/javascript; charset=utf-8']",
+      "'/admin/staff-v72.js':['app.js','text/javascript; charset=utf-8'],'/admin/staff-v72-verification.js':['app-verification.js','text/javascript; charset=utf-8']")
     index=one(index,'src="/admin/staff-v72.js"','src="/admin/staff-v72-verification.js"')
-    # Retain the older asset route for already open browser sessions.
-    gateway=one(gateway,"'/admin/staff-v72-verification.js':['app.js','text/javascript; charset=utf-8']",
-      "'/admin/staff-v72.js':['app.js','text/javascript; charset=utf-8'],'/admin/staff-v72-verification.js':['app.js','text/javascript; charset=utf-8']")
-    return {'gateway.cjs':gateway,'app.js':app+'\n'+ui,'index.html':index}
+    return {'gateway.cjs':gateway,'app-verification.js':app+'\n'+ui,'index.html':index}
 
 def run(args, **kw):
     return subprocess.run(args,check=True,**kw)
@@ -94,7 +92,7 @@ def main():
     if root!=EXPECTED_ROOT or get(['systemctl','is-active',SERVICE])!='active':
         raise RuntimeError('Installed permanent staff service does not match reviewed deployment.')
     paths=[root/n for n in ['gateway.cjs','app.js','index.html']]
-    if any(p.is_symlink() or not p.is_file() for p in paths) or (root/'verification.cjs').exists():
+    if any(p.is_symlink() or not p.is_file() for p in paths) or any((root/n).exists() for n in ['verification.cjs','app-verification.js']):
         raise RuntimeError('Unexpected deployed files or verification already installed.')
     original={p.name:p.read_bytes() for p in paths};meta={p.name:p.stat() for p in paths}
     updated=patch_sources(*(original[n].decode('utf-8') for n in ['gateway.cjs','app.js','index.html']),bundle['panel'],bundle['ui'])
@@ -103,13 +101,14 @@ def main():
         for name,source in updated.items():
             p=Path(td)/name;p.write_text(source)
             if p.suffix in ('.js','.cjs'):run(['node','--check',str(p)])
-    privilege=sql("""SELECT concat_ws('|',
-      has_schema_privilege('teyza_staff_app','teyza_registration','USAGE'),
-      has_function_privilege('teyza_staff_app','teyza_registration.admin_queue(bytea,text,integer)','EXECUTE'),
-      to_regprocedure('teyza_registration.admin_detail(bytea,text)') IS NOT NULL,
-      has_table_privilege('teyza_staff_app','teyza_registration.applications','SELECT'),
-      has_table_privilege('teyza_staff_app','teyza_registration.private_evidence','SELECT'))""",True)
-    if privilege!='false|false|false|false|false':
+    privilege=sql("""SELECT CASE WHEN
+      NOT has_schema_privilege('teyza_staff_app','teyza_registration','USAGE')
+      AND NOT has_function_privilege('teyza_staff_app','teyza_registration.admin_queue(bytea,text,integer)','EXECUTE')
+      AND to_regprocedure('teyza_registration.admin_detail(bytea,text)') IS NULL
+      AND NOT has_table_privilege('teyza_staff_app','teyza_registration.applications','SELECT')
+      AND NOT has_table_privilege('teyza_staff_app','teyza_registration.private_evidence','SELECT')
+      THEN 'ready' ELSE 'unsafe' END""",True)
+    if privilege!='ready':
         raise RuntimeError('Unexpected registration grants or schema state: '+privilege)
     if curl_status('/admin/')!=200 or curl_status('/admin/registrations/list',True)!=401:
         raise RuntimeError('Existing public Admin baseline failed.')
@@ -126,24 +125,26 @@ def main():
         sql('BEGIN;\n'+bundle['sql']+'\nCOMMIT;');installed_sql=True
         changed=True
         for name,source in updated.items():
-            atom(root/name,source.encode('utf-8'),meta.get(name,meta['gateway.cjs']))
+            atom(root/name,source.encode('utf-8'),meta.get(name,meta['app.js'] if name=='app-verification.js' else meta['gateway.cjs']))
         run(['systemctl','restart',SERVICE],timeout=40)
         wait_health()
         for route,want,post in [('/admin/',200,False),('/admin/staff-v72-verification.js',200,False),('/admin/registrations/list',401,True),('/admin/registrations/verification/list',401,True),('/admin/registrations/verification/detail',401,True)]:
             actual=curl_status(route,post);print(route,actual,flush=True)
             if actual!=want:raise RuntimeError('Admin route acceptance failed: '+route)
-        direct=sql("""SELECT concat_ws('|',
-          has_table_privilege('teyza_staff_app','teyza_registration.applications','SELECT'),
-          has_table_privilege('teyza_staff_app','teyza_registration.private_evidence','SELECT'),
-          has_function_privilege('teyza_staff_app','teyza_registration.admin_queue(bytea,text,integer)','EXECUTE'),
-          has_function_privilege('teyza_staff_app','teyza_registration.admin_detail(bytea,text)','EXECUTE'))""",True)
-        if direct!='false|false|true|true':raise RuntimeError('Unexpected final grants.')
+        direct=sql("""SELECT CASE WHEN
+          NOT has_table_privilege('teyza_staff_app','teyza_registration.applications','SELECT')
+          AND NOT has_table_privilege('teyza_staff_app','teyza_registration.private_evidence','SELECT')
+          AND has_function_privilege('teyza_staff_app','teyza_registration.admin_queue(bytea,text,integer)','EXECUTE')
+          AND has_function_privilege('teyza_staff_app','teyza_registration.admin_detail(bytea,text)','EXECUTE')
+          THEN 'ready' ELSE 'unsafe' END""",True)
+        if direct!='ready':raise RuntimeError('Unexpected final grants.')
         print('BUSINESS VERIFICATION QUEUE INSTALLED; REVIEW ACTIONS LOCKED',flush=True)
     except Exception:
         print('Deployment failed; restoring previous Admin files and grants.',flush=True)
         if changed:
             for name,data in original.items():atom(root/name,data,meta[name])
             (root/'verification.cjs').unlink(missing_ok=True)
+            (root/'app-verification.js').unlink(missing_ok=True)
             run(['systemctl','restart',SERVICE],timeout=40)
             wait_health()
         if installed_sql:
