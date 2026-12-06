@@ -69,6 +69,7 @@ jobs:
         run: node --test services/teyza-vps-registration/twilio-phone-service.test.cjs services/teyza-vps-registration/pilot-whatsapp-service.test.cjs web/app-first/public/js/registration-whatsapp-pilot.test.mjs
       - name: Verify private evidence encryption and compile isolated image worker
         run: |
+          node --test services/teyza-vps-registration/pilot-evidence-location.test.cjs
           node --test services/teyza-vps-registration/pilot-evidence-crypto.test.cjs
           python3 -m py_compile services/teyza-vps-registration/pilot-evidence-image.py services/teyza-vps-registration/evidence-runtime-preflight.py
       - name: Test image normalization with synthetic fixtures
@@ -286,6 +287,8 @@ jobs:
           node --test pilot-whatsapp-role.postgres.test.cjs
           psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 010_pilot_business_details.sql
           node --test pilot-business-details.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 011_pilot_evidence_location.sql
+          node --test pilot-evidence-location.postgres.test.cjs
 
   flutter_handoff:
     runs-on: ubuntu-latest

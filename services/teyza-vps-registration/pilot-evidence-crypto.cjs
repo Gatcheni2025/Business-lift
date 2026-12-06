@@ -6,7 +6,7 @@ const crypto=require('node:crypto');
 const MAX=10*1024*1024;
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(x);
 const hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
-const kinds=new Set(['selfie','shop_front','company_registration','identity_document','passport']);
+const kinds=new Set(['selfie','shop_front','company_registration','identity_document','id','passport']);
 function aad(context){
  if(!context||!uuid(context.intakeId)||!uuid(context.assetId)||!hex(context.contextHash)||
     !kinds.has(context.kind)||!Number.isSafeInteger(context.keyVersion)||context.keyVersion<1)

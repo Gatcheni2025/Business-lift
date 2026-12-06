@@ -50,6 +50,12 @@ async function readDirectory(fetchImpl,category,location){
 }
 async function findClaimCandidates(record,location,{fetchImpl=globalThis.fetch,now=Date.now()}={}){
  validateContext(record,location,now);
+ return searchDirectoryCandidates(record.business.name,location,{fetchImpl});
+}
+// Also usable for an explicitly unverified private pilot location. This
+// function returns suggestions only; it cannot issue a location/claim proof.
+async function searchDirectoryCandidates(name,location,{fetchImpl=globalThis.fetch}={}){
+ if(!bounded(name,250)||!coord(location?.latitude,location?.longitude))throw fail('Invalid location search.',400);
  // All three categories must return a valid result. Partial failure cannot
  // establish absence; new listings still always require duplicate review.
  let groups;try{groups=await Promise.all(categories.map(c=>readDirectory(fetchImpl,c,location)));}
@@ -60,7 +66,7 @@ async function findClaimCandidates(record,location,{fetchImpl=globalThis.fetch,n
     !coord(row.latitude,row.longitude))continue;
   const metres=Math.round(distanceM(location.latitude,location.longitude,row.latitude,row.longitude));
   if(metres>radius)continue;
-  const nameMatched=matchName(record.business.name,row.name);
+  const nameMatched=matchName(name,row.name);
   // Show plausible name matches and nearby listings for manual recognition.
   if(!nameMatched&&metres>250)continue;
   const item={placeId:row.id,name:row.name.trim(),address:bounded(row.address,250)?row.address.trim():'',
@@ -85,4 +91,4 @@ async function prepareClaimProof(record,location,choice,options={}){
   serverLookupVerified:true,ownerAuthorityDeclared:true,
   manualLocationReviewRequired:!match.suggested||match.distanceM>250};
 }
-module.exports={findClaimCandidates,prepareClaimProof,matchName,distanceM};
+module.exports={findClaimCandidates,prepareClaimProof,searchDirectoryCandidates,matchName,distanceM};

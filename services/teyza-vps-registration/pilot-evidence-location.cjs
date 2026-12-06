@@ -1,0 +1,102 @@
+'use strict';
+// Candidate service: not mounted in the live gateway. Requires a dedicated
+// trusted worker and DB role, protected key, current identity and invitation.
+// Never call processImage supplied by a request; it is a server dependency.
+const crypto=require('node:crypto');
+const {sealNormalizedImage}=require('./pilot-evidence-crypto.cjs');
+const {searchDirectoryCandidates}=require('./directory-claim.cjs');
+const MAX=10*1024*1024;
+const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(x);
+const hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
+const place=x=>typeof x==='string'&&/^ovt_[a-f0-9]{64}$/.test(x);
+const clean=(x,n)=>typeof x==='string'&&x===x.trim()&&x.length>=2&&x.length<=n&&!/[\u0000-\u001f\u007f]/.test(x);
+const fail=status=>Object.assign(Error('Private verification unavailable'),{status});
+const providers=new Set(['google.com','apple.com','facebook.com']);
+function createEvidenceLocation({db,verify,allowedUidHash,processImage,encryptionKey,keyVersion=1,fetchImpl=globalThis.fetch,clock=Date.now}={}){
+ if(!db||typeof verify!=='function'||!hex(allowedUidHash)||typeof processImage!=='function'||
+    !Buffer.isBuffer(encryptionKey)||encryptionKey.length!==32||!Number.isSafeInteger(keyVersion)||keyVersion<1)
+  throw Error('Private evidence service dependencies required');
+ let uploading=false; // One isolated image job at a time in private pilot.
+ const searchSessions=new Map();
+ async function identity(idToken){
+  if(typeof idToken!=='string'||idToken.length<1||idToken.length>12000)throw fail(401);
+  const v=await verify(idToken);
+  if(!v||typeof v.firebaseUid!=='string'||!providers.has(v.providerId)||!clean(v.providerSubject,128)||
+     !clean(v.email,254)||v.emailVerified!==true)throw fail(401);
+  if(!crypto.timingSafeEqual(crypto.createHash('sha256').update(v.firebaseUid).digest(),Buffer.from(allowedUidHash,'hex')))throw fail(403);
+  return [v.firebaseUid,v.providerId,v.providerSubject,v.email];
+ }
+ async function query(sql,params){
+  const g=(await db.query(sql,params)).rows[0]?.response;
+  if(g?.status!==200)throw fail([400,403,409,429].includes(g?.status)?g.status:503);
+  if(!uuid(g.intakeId)||!hex(g.contextHash)||!clean(g.name,120)||!clean(g.province,60)||
+     !['company','individual'].includes(g.legalType)||!Array.isArray(g.assets)||g.assets.length>3||
+     new Set(g.assets.map(a=>a.slot)).size!==g.assets.length||
+     g.assets.some(a=>!uuid(a.assetId)||!['selfie','frontage','legal'].includes(a.slot)))throw fail(503);
+  return g;
+ }
+ const context=ids=>query('SELECT teyza_registration.pilot_evidence_context($1,$2,$3,$4) AS response',ids);
+ function summary(g){return {schema:1,status:'private_verification_draft',assets:g.assets.map(a=>({slot:a.slot,kind:a.kind})),
+  legalType:g.legalType,province:g.province,location:g.location?{kind:g.location.kind,placeId:g.location.placeId,reviewRequired:true}:null,
+  registrationCreated:false,merchantAccess:false};}
+ const evidenceIds=g=>[...g.assets].sort((a,b)=>a.slot.localeCompare(b.slot)).map(a=>a.assetId);
+ async function status({idToken}){return summary(await context(await identity(idToken)));}
+ async function upload({idToken,slot,kind,mime,bytes,consent}){
+  if(consent!==true||!Buffer.isBuffer(bytes)||!bytes.length||bytes.length>MAX||
+     !['image/jpeg','image/png'].includes(mime)||!['selfie','frontage','legal'].includes(slot))throw fail(400);
+  if(uploading)throw fail(429);
+  uploading=true;
+  try{
+   const ids=await identity(idToken),g=await context(ids);
+   const valid=slot==='selfie'?kind==='selfie':slot==='frontage'?kind==='shop_front':
+     g.legalType==='company'?kind==='company_registration':['id','passport'].includes(kind);
+   if(!valid)throw fail(400);
+   const normalized=await processImage(bytes,mime);
+   const c={intakeId:g.intakeId,assetId:crypto.randomUUID(),contextHash:g.contextHash,kind,keyVersion};
+   const sealed=sealNormalizedImage(normalized,c,encryptionKey);
+   const next=await query('SELECT teyza_registration.pilot_evidence_save($1,$2,$3,$4,$5,$6::uuid,$7,$8,$9,$10,$11,$12,$13) AS response',
+    [...ids,g.contextHash,c.assetId,slot,kind,sealed.iv,sealed.tag,sealed.ciphertext,keyVersion,true]);
+   if(!next.assets.some(a=>a.slot===slot&&a.assetId===c.assetId))throw fail(503);
+   searchSessions.delete(g.intakeId);
+   return summary(next);
+  }finally{uploading=false;}
+ }
+ function validatedLocation(location,g,now){
+  if(!location||Object.keys(location).length!==9||
+   !['latitude','longitude','accuracyM','capturedAt','address','area','city','onSiteDeclared','locationPublicationConsent'].every(k=>Object.hasOwn(location,k)))throw fail(400);
+  const {latitude,longitude,accuracyM,capturedAt,address,area,city,onSiteDeclared,locationPublicationConsent}=location;
+  // Coarse sanity bounds only, NOT country/province polygon validation.
+  if(!Number.isFinite(latitude)||latitude< -35||latitude> -22||!Number.isFinite(longitude)||longitude<16||longitude>33||
+   !Number.isFinite(accuracyM)||accuracyM<=0||accuracyM>100||!Number.isSafeInteger(capturedAt)||capturedAt>now+30000||now-capturedAt>600000||
+   !clean(address,240)||!clean(area,100)||!clean(city,100)||onSiteDeclared!==true||locationPublicationConsent!==true)throw fail(400);
+  return {latitude,longitude,accuracyM,capturedAt,address,area,city,onSiteDeclared:true,locationPublicationConsent:true,
+   province:g.province,locationReviewRequired:true};
+ }
+ async function search({idToken,location}){
+  const ids=await identity(idToken),g=await context(ids),now=clock();
+  if(g.assets.length!==3)throw fail(409);
+  const loc=validatedLocation(location,g,now),result=await searchDirectoryCandidates(g.name,loc,{fetchImpl});
+  const searchId=crypto.randomUUID();
+  searchSessions.set(g.intakeId,{searchId,contextHash:g.contextHash,ids:evidenceIds(g),location:loc,expiresAt:now+300000,
+   choices:result.candidates.map(x=>x.placeId)});
+  return {schema:1,status:'directory_suggestions',searchId,candidates:result.candidates,reviewRequired:true,locationReviewRequired:true};
+ }
+ async function saveClaim({idToken,searchId,kind,placeId,ownerAuthorityDeclared}){
+  const ids=await identity(idToken),g=await context(ids),s=searchSessions.get(g.intakeId),now=clock();
+  if(!s||s.searchId!==searchId||now>=s.expiresAt||g.assets.length!==3||s.contextHash!==g.contextHash||
+    JSON.stringify(s.ids)!==JSON.stringify(evidenceIds(g)))throw fail(409);
+  if(!['existing','new'].includes(kind)||ownerAuthorityDeclared!==true||
+    (kind==='existing'?(!place(placeId)||!s.choices.includes(placeId)):placeId!==null))throw fail(400);
+  // Recheck the actual directory. A failed lookup never proves absence.
+  const latest=await searchDirectoryCandidates(g.name,s.location,{fetchImpl});
+  if(kind==='existing'&&!latest.candidates.some(c=>c.placeId===placeId))throw fail(409);
+  if(clock()>=s.expiresAt||clock()-s.location.capturedAt>600000)throw fail(409);
+  const next=await query('SELECT teyza_registration.pilot_location_save($1,$2,$3,$4,$5,$6::uuid[],$7::jsonb,$8,$9) AS response',
+   [...ids,g.contextHash,s.ids,JSON.stringify({...s.location,ownerAuthorityDeclared:true,duplicateReviewRequired:true}),kind,placeId]);
+  if(next.location?.kind!==kind||next.location?.placeId!==placeId)throw fail(503);
+  searchSessions.delete(g.intakeId);
+  return summary(next);
+ }
+ return {status,upload,search,saveClaim};
+}
+module.exports={createEvidenceLocation};
