@@ -1,6 +1,5 @@
 'use strict';
 const crypto=require('node:crypto');
-const {PROJECT}=require('./owner-auth-compat.cjs');
 const intents=new Set(['new_business','existing_business','unsure']);
 const fail=(status,message)=>Object.assign(Error(message),{status});
 const safe=v=>typeof v==='string'&&/^[A-Za-z0-9_.:-]{1,128}$/.test(v);
