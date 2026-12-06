@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/teyza-accounts-standard-beta.yml'
       - 'apps/teyza_shopper/lib/directory_accounts.dart'
+      - 'apps/teyza_shopper/lib/directory_owner_status.dart'
+      - 'apps/teyza_shopper/scripts/prepare_mobile_release.py'
       - 'apps/teyza_shopper/lib/shopper_home.dart'
       - 'apps/teyza_shopper/test/directory_accounts_test.dart'
       - 'apps/teyza_shopper/lib/directory_preview.dart'
@@ -112,7 +114,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Verify Mapbox public token and live Streets and Satellite styles
+      - name: Verify Mapbox public token and live light Streets style
         env:
           TEYZA_MAPBOX_ACCESS_TOKEN: ${{ secrets.TEYZA_MAPBOX_ACCESS_TOKEN }}
         shell: bash
@@ -122,7 +124,7 @@ jobs:
           token = os.environ.get('TEYZA_MAPBOX_ACCESS_TOKEN', '').strip()
           if not token.startswith('pk.'):
               raise SystemExit('Mapbox public token missing or invalid. Configure TEYZA_MAPBOX_ACCESS_TOKEN in GitHub Actions.')
-          for name in ('streets-v12', 'satellite-streets-v12'):
+          for name in ('streets-v12',):
               url = 'https://api.mapbox.com/styles/v1/mapbox/' + name + '?' + urllib.parse.urlencode({'access_token': token})
               try:
                   with urllib.request.urlopen(url, timeout=30) as response:
@@ -190,6 +192,7 @@ jobs:
       TEYZA_ANDROID_KEY_PASSWORD: ${{ secrets.TEYZA_ANDROID_KEY_PASSWORD }}
       TEYZA_ANDROID_GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.TEYZA_ANDROID_GOOGLE_SERVICES_JSON_BASE64 }}
       TEYZA_PLAY_UPLOAD_CERT_SHA256: ${{ vars.TEYZA_PLAY_UPLOAD_CERT_SHA256 }}
+      TEYZA_PLAY_APP_SIGNING_CERT_SHA1: ${{ vars.TEYZA_PLAY_APP_SIGNING_CERT_SHA1 }}
     steps:
       - uses: actions/checkout@v4
         with:

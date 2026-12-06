@@ -14,6 +14,13 @@ import 'premium_discovery_ui.dart';
 
 const nearbyMapRadii = <int>[1, 3, 5, 10, 20];
 const nearbyDefaultRadius = 3;
+
+int? nextNearbyRadius(int radius) {
+  for (final candidate in nearbyMapRadii) {
+    if (candidate > radius) return candidate;
+  }
+  return null;
+}
 const _forest = Color(0xFF005D4C);
 const _gold = Color(0xFFE7CE83);
 
@@ -141,7 +148,9 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
   double get _initialSheet => widget.premiumDiscovery ? .34 : .44;
   double get _topInset => widget.premiumDiscovery ? (widget.premiumHeader == null ? 112.0 : 172.0) : 194.0;
   double get _navInset => widget.premiumDiscovery ? 80.0 : 0.0;
-  bool _satellite = true;
+  // Start at street level on the confirmed GPS point. Explicit radius
+  // selections use geographic bounds, including tapping the current radius.
+  bool _closeUserView = true;
   final _searchController = TextEditingController();
   int _tab = 0;
   int _cameraRevision = 0;
@@ -193,7 +202,8 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
   }
   String _cacheKey(LatLng point, int radius) =>
       '${point.latitude.toStringAsFixed(5)},${point.longitude.toStringAsFixed(5)},$radius';
-  double get _zoom => 11.5 - math.log(_radius / 5) / math.ln2;
+  double get _zoom => widget.premiumDiscovery && _closeUserView && widget.locationConfirmed
+      ? 15.5 : 11.5 - math.log(_radius / 5) / math.ln2;
 
   @override
   void initState() {
@@ -216,6 +226,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
       _cancelDirectoryWait?.call();
       _busy = false;
       _mapMoved = false;
+      _closeUserView = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         _fitRadius();
@@ -319,7 +330,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
   }
 
   double get _bottomInset => math.min(_navInset + math.max(0.0, _mapHeight - _navInset) * _initialSheet,
-      math.max(0.0, _mapHeight - _topInset - 60));
+      math.max(0.0, _mapHeight - _topInset - 100));
   EdgeInsets get _cameraPadding => EdgeInsets.fromLTRB(24, _topInset + 12, 24,
     _bottomInset + 12);
 
@@ -329,7 +340,8 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
       return;
     }
     if (!_mapReady || _mapHeight < _topInset + 110 || !widget.locationConfirmed) return;
-    final lat = _radius / 111.195;
+    final fitKm = widget.premiumDiscovery && _closeUserView ? .20 : _radius.toDouble();
+    final lat = fitKm / 111.195;
     final lon = lat / math.max(.15, math.cos(_center.latitude * math.pi / 180));
     _map.fitCamera(CameraFit.bounds(bounds: LatLngBounds(
       LatLng((_center.latitude - lat).clamp(-85.0, 85.0).toDouble(),
@@ -345,20 +357,25 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
     });
   }
 
-  void _changeCenter(LatLng center) {
+  void _changeCenter(LatLng center, {bool closeUser = false}) {
     if (!widget.locationConfirmed) { widget.onChooseLocation(); return; }
     if (!validNearbyPoint(center.latitude, center.longitude)) return;
     setState(() { _center = center; _selected = null; _mapMoved = false;
-      _directory = []; _failed = []; });
+      _closeUserView = closeUser; _directory = []; _failed = []; });
     if (_sheet.isAttached) _sheet.jumpTo(_initialSheet);
     _scrollTop(); _fitRadius(); unawaited(_refresh());
   }
 
   void _changeRadius(int? value) {
-    if (value == null || value == _radius || !nearbyMapRadii.contains(value)) return;
-    setState(() { _radius = value; _selected = null; _directory = []; _mapMoved = false; });
+    if (value == null || !nearbyMapRadii.contains(value)) return;
+    final changed = _radius != value;
+    setState(() { _radius = value; _selected = null; _mapMoved = false;
+      _closeUserView = false;
+      if (changed) { _directory = []; _failed = []; }
+    });
     if (_sheet.isAttached) _sheet.jumpTo(_initialSheet);
-    _scrollTop(); _fitRadius(); unawaited(_refresh());
+    _scrollTop(); _fitRadius();
+    if (changed) unawaited(_refresh());
   }
 
   void _changeFilter(String category, String query, {bool? favorites}) {
@@ -437,8 +454,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
   Widget _mapView(List<NearbyMapBusiness> items, NearbyMapBusiness? selected) => Stack(children: [
     if (widget.nativeMap)
       Positioned.fill(child: TeyzaNativeMap(
-        key: widget.premiumDiscovery ? ValueKey('explore-map-$_satellite') : null,
-        satellite: widget.premiumDiscovery && _satellite,
+        closeUserView: widget.premiumDiscovery && _closeUserView,
         center: _center, origin: widget.origin, radius: _radius,
         confirmed: widget.locationConfirmed, originIsGps: widget.originIsGps,
         cameraRevision: _cameraRevision, namedPins: widget.premiumDiscovery,
@@ -516,21 +532,15 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
         icon: const Icon(Icons.search), label: const Text('Search this area')))),
     Positioned(top: _topInset + 36, right: 12, child: Material(color: Colors.white,
       shape: const CircleBorder(), elevation: 2, child: IconButton(
-        tooltip: 'Return to confirmed area', onPressed: () => _changeCenter(widget.origin),
+        tooltip: 'Return to confirmed area', onPressed: () => _changeCenter(widget.origin, closeUser: widget.premiumDiscovery),
         icon: const Icon(Icons.my_location, color: _forest)))),
     Positioned(top: _topInset + 89, right: 12, child: Material(color: Colors.white,
       shape: const CircleBorder(), elevation: 2, child: IconButton(
         tooltip: 'Fit search radius', onPressed: () {
-          setState(() { _selected = null; _mapMoved = false; });
+          setState(() { _selected = null; _mapMoved = false; _closeUserView = false; });
           if (_sheet.isAttached) _sheet.jumpTo(_initialSheet);
           _fitRadius();
         }, icon: const Icon(Icons.zoom_out_map, color: _forest)))),
-    if (widget.premiumDiscovery && widget.nativeMap) Positioned(top: _topInset + 142, right: 12,
-      child: Material(color: Colors.white, shape: const CircleBorder(), elevation: 3,
-        child: IconButton(key: const ValueKey('explore-map-style'),
-          tooltip: _satellite ? 'Street map' : 'Satellite map',
-          onPressed: () => setState(() { _satellite = !_satellite; _mapMoved = false; _cameraRevision++; }),
-          icon: Icon(_satellite ? Icons.map_outlined : Icons.layers_outlined, color: _forest)))),
   ]);
 
   Widget _offerAction(NearbyMapBusiness item) => FilledButton.icon(
@@ -725,6 +735,32 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
           favorites: id == 'favorites' && !_favoritesOnly)));
   }
 
+  Widget _emptyResults() {
+    final next = nextNearbyRadius(_radius);
+    final hasFilters = _category != 'all' || _query.isNotEmpty || _favoritesOnly;
+    return Padding(padding: const EdgeInsets.fromLTRB(14, 2, 14, 14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(_failed.isNotEmpty ? 'Search incomplete. Some businesses may not be displayed.'
+          : _favoritesOnly ? 'No saved businesses within this radius.'
+          : 'No matching businesses within this radius.',
+          style: const TextStyle(fontSize: 12, color: Color(0xFF53675D))),
+        const SizedBox(height: 7),
+        if (next != null) FilledButton.icon(
+          key: const ValueKey('nearby-increase-radius'),
+          onPressed: () => _changeRadius(next),
+          icon: const Icon(Icons.zoom_out_map, size: 17),
+          label: Text('Increase radius to $next km'))
+        else ...[
+          const Text('Maximum search radius: 20 km.', style: TextStyle(fontSize: 11)),
+          if (hasFilters) OutlinedButton(
+            key: const ValueKey('nearby-clear-filters'),
+            onPressed: () { _searchController.clear(); _changeFilter('all', '', favorites: false); },
+            child: const Text('Clear filters'))
+          else TextButton(onPressed: () => unawaited(_refreshAll()), child: const Text('Search again')),
+        ],
+      ]));
+  }
+
   Widget _resultsHeader(int count) => Padding(
     padding: const EdgeInsets.fromLTRB(14, 0, 8, 2),
     child: LayoutBuilder(builder: (context, constraints) {
@@ -901,9 +937,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
                             TextButton(onPressed: () { if (_sheet.isAttached) _sheet.animateTo(.88,
                               duration: const Duration(milliseconds: 240), curve: Curves.easeOut); }, child: const Text('See all'))])),
                       ] else if (selected != null) _details(selected),
-                      if (items.isEmpty && !_busy) Padding(padding: const EdgeInsets.all(17), child: Text(
-                        _favoritesOnly ? 'No saved businesses within this radius.' :
-                        'No matching businesses within this radius. Try another category or distance.')),
+                      if (items.isEmpty && !_busy) _emptyResults(),
                     ],
                   ])),
                   SliverList(delegate: SliverChildBuilderDelegate(

@@ -303,6 +303,15 @@ def verify_android_google_oauth_for_signed_release(encoded):
     sha1 = hashlib.sha1(certificate).hexdigest()
     validate_android_google_oauth(encoded, os.environ.get('TEYZA_GOOGLE_WEB_CLIENT_ID'), sha1)
     print('Signed Teyza Google login identity matched Firebase Android app, Web OAuth client, and upload certificate SHA-1.')
+    # Public fingerprints are safe to compare with Firebase; never print the
+    # keystore, private key, access tokens, or saved SDK credential contents.
+    print('Teyza upload certificate SHA-1: ' + ':'.join(sha1[i:i+2].upper() for i in range(0, 40, 2)))
+    play_sha1 = os.environ.get('TEYZA_PLAY_APP_SIGNING_CERT_SHA1', '').strip()
+    if play_sha1:
+        validate_android_google_oauth(encoded, os.environ.get('TEYZA_GOOGLE_WEB_CLIENT_ID'), play_sha1)
+        print('Google Play app-signing SHA-1 also matches the Firebase Android OAuth clients.')
+    else:
+        print('Google Play-distributed Google sign-in is not certified: compare the Play app-signing SHA-1 with Firebase and set TEYZA_PLAY_APP_SIGNING_CERT_SHA1.')
 
 
 def validate_ios_google_oauth(signing):

@@ -33,8 +33,12 @@ async function application(actor){
 test('real PostgreSQL registration submission, Admin-only queue, atomic review and duplicate rollback',async()=>{
  try{
   assert.equal((await S.adminQueue(pool,admin)).result.counts.total,0);
+  assert.deepEqual(await S.readOwnerStatus(pool,owner,{},now),{schema:1,status:'unavailable'});
+  assert.deepEqual(await S.readOwnerStatus(pool,owner,{checkHistoricalRegistration:async()=>({complete:true,hasRegistration:false})},now),{schema:1,status:'not_registered',registrationHistoryChecked:true});
+  assert.deepEqual(await S.readOwnerStatus(pool,owner,{checkHistoricalRegistration:async()=>({complete:true,hasRegistration:true})},now),{schema:1,status:'account_review'});
   for(const token of [nbc,expired,Buffer.alloc(32,0x44)])assert.equal((await S.adminQueue(pool,token)).status,403);
   const a=await application(owner);
+  assert.deepEqual(await S.readOwnerStatus(pool,owner,{},now),{schema:1,status:'pending_review'});
   const view=await pool.connect();
   try {
    await view.query('SET ROLE teyza_staff_app');
@@ -59,6 +63,7 @@ test('real PostgreSQL registration submission, Admin-only queue, atomic review a
   await assert.rejects(()=>S.review(pool,admin,{...a,decision:'approve',checks:{}},now));
   const approved=await S.review(pool,admin,{...a,decision:'approve',checks},now);
   assert.equal(approved.status,'approved');assert.equal(approved.eventsHeld,3);
+  assert.deepEqual(await S.readOwnerStatus(pool,owner,{},now),{schema:1,status:'approved'});
   const second=await application(owner2);
   await assert.rejects(()=>S.review(pool,admin,{...second,decision:'approve',checks},now),e=>e.code==='23505');
   assert.equal((await S.adminQueue(pool,admin)).result.counts.pending,1);

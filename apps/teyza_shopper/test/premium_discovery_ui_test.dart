@@ -4,9 +4,13 @@ import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:teyza_shopper/directory_preview.dart';
 import 'package:teyza_shopper/nearby_offer_sheet.dart';
+import 'package:teyza_shopper/nearby_marketplace.dart';
 import 'package:teyza_shopper/shopper_discovery.dart';
 
 void main() {
+  test('Radius expansion follows the exact supported sequence', () {
+    expect([1, 3, 5, 10, 20].map(nextNearbyRadius).toList(), [3, 5, 10, 20, null]);
+  });
   testWidgets('Premium navigation explores real categories, cart and orders without enabling commerce', (t) async {
     SharedPreferences.setMockInitialValues({});
     t.view.physicalSize = const Size(390, 844);
@@ -32,6 +36,32 @@ void main() {
     await t.tap(find.byKey(const ValueKey('nav-orders')));
     await t.pumpAndSettle();
     expect(find.text('No orders to display'), findsOneWidget);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('Empty results can expand the geographic search radius', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    t.view.physicalSize = const Size(440, 1050);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final requests = <int>[];
+    await t.pumpWidget(MaterialApp(home: TeyzaDirectoryScreen(
+      initialPoint: const LatLng(-29.7402, 30.9920), nativeMap: false,
+      requestSpacing: Duration.zero, showPreviewBanner: false,
+      loader: (_, __, radius) async { requests.add(radius); return <OnlineShop>[]; })));
+    await t.pumpAndSettle();
+    final increase = find.byKey(const ValueKey('nearby-increase-radius'));
+    expect(requests, contains(1));
+    for (final radius in [3, 5, 10, 20]) {
+      await t.ensureVisible(increase);
+      await t.tap(increase);
+      await t.pumpAndSettle();
+      expect(requests, contains(radius));
+      expect(find.text('Within $radius km · straight-line distance'), findsOneWidget);
+    }
+    expect(increase, findsNothing);
     expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox.shrink());
   });

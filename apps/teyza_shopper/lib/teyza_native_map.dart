@@ -86,7 +86,7 @@ String teyzaRadiusJson(LatLng center, int radiusKm, {required bool confirmed}) {
 class TeyzaNativeMap extends StatefulWidget {
   final LatLng center, origin;
   final int radius, cameraRevision;
-  final bool confirmed, originIsGps, preview, namedPins, satellite;
+  final bool confirmed, originIsGps, preview, namedPins, closeUserView;
   final double topInset, bottomInset;
   final List<TeyzaMapPoint> businesses;
   final String? selected;
@@ -98,7 +98,8 @@ class TeyzaNativeMap extends StatefulWidget {
     required this.radius, required this.confirmed, required this.businesses,
     required this.cameraRevision, required this.topInset, required this.bottomInset,
     required this.onSelect, required this.onCenterChanged, required this.onPan,
-    this.selected, this.focus, this.originIsGps = false, this.preview = false, this.namedPins = false, this.satellite = false});
+    this.selected, this.focus, this.originIsGps = false, this.preview = false, this.namedPins = false,
+    this.closeUserView = false});
   @override
   State<TeyzaNativeMap> createState() => _TeyzaNativeMapState();
 }
@@ -113,7 +114,8 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
   static const _active = 'teyza-active';
   mb.MapboxMap? _map;
   late final mb.CameraViewportState _initialViewport = mb.CameraViewportState(
-    center: _mbPoint(widget.center), zoom: widget.preview ? 15.5 : widget.confirmed ? (widget.namedPins ? 14.0 : 11.0) : 5.3,
+    center: _mbPoint(widget.center), zoom: widget.preview ? 15.5 : widget.confirmed ?
+      (widget.closeUserView ? 15.5 : widget.namedPins ? 14.0 : 11.0) : 5.3,
     pitch: 0, bearing: 0);
   bool _ready = false, _failed = false, _updating = false, _dirty = false;
   int _generation = 0, _appliedCamera = -1, _retry = 0;
@@ -242,6 +244,11 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
         pitch: 0, bearing: 0));
       return;
     }
+    if (widget.closeUserView) {
+      await map.flyTo(mb.CameraOptions(center: _mbPoint(widget.center), zoom: 15.5,
+        padding: padding, pitch: 0, bearing: 0), mb.MapAnimationOptions(duration: 450));
+      return;
+    }
     final lat = widget.radius / 111.195;
     final lon = lat / math.max(.15, math.cos(widget.center.latitude * math.pi / 180));
     final bounds = mb.CoordinateBounds(
@@ -348,7 +355,7 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
   Widget build(BuildContext context) => Stack(children: [
     Positioned.fill(child: mb.MapWidget(
       key: ValueKey('teyza-mapbox-$_retry'),
-      styleUri: widget.satellite ? 'mapbox://styles/mapbox/satellite-streets-v12' : 'mapbox://styles/mapbox/streets-v12',
+      styleUri: 'mapbox://styles/mapbox/streets-v12',
       viewport: _initialViewport,
       onMapCreated: (map) async {
         _map = map;

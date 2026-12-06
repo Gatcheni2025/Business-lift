@@ -4,9 +4,33 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:teyza_shopper/directory_accounts.dart';
+import 'package:teyza_shopper/directory_owner_status.dart';
 import 'package:teyza_shopper/shopper_auth.dart';
 
 void main(){
+ test('Missing or unverified registration lookup never becomes a new business',(){
+  expect(parseDirectoryOwnerStatus({'schema':1,'status':'not_registered'}),DirectoryOwnerStatus.unavailable);
+  expect(parseDirectoryOwnerStatus({'schema':1,'status':'not_registered','registrationHistoryChecked':true}),DirectoryOwnerStatus.notRegistered);
+  expect(parseDirectoryOwnerStatus({'schema':1,'status':'pending_review'}),DirectoryOwnerStatus.pendingReview);
+  expect(parseDirectoryOwnerStatus({'schema':1,'status':'approved'}),DirectoryOwnerStatus.approved);
+ });
+ testWidgets('Shopper can continue and an explicit no-registration status opens website',(t)async{
+  t.view.physicalSize=const Size(440,1050);t.view.devicePixelRatio=1;
+  addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
+  final session=ShopperSession()..isReady=true..idToken='fixture-token'..userId='fixture-uid';
+  addTearDown(session.dispose);
+  var signups=0;
+  await t.pumpWidget(MaterialApp(home:DirectoryAccountPage(session:session,onSignup:()async{signups++;},
+    statusLookup:(_)async=>DirectoryOwnerStatus.notRegistered)));
+  await t.pumpAndSettle();
+  expect(find.text('Your business is not registered'),findsOneWidget);
+  expect(find.byKey(const ValueKey('directory-continue-shopper')),findsOneWidget);
+  final signup=find.byKey(const ValueKey('business-signup-website'));
+  await t.ensureVisible(signup);await t.tap(signup);await t.pumpAndSettle();
+  expect(signups,1);
+  expect(find.text('Waiting for approval'),findsNothing);
+  await t.pumpWidget(const SizedBox.shrink());
+ });
  testWidgets('Signed account discovery has signup and native sign-in, not internal banner',(t)async{
   debugDefaultTargetPlatformOverride=TargetPlatform.iOS;
   addTearDown(()=>debugDefaultTargetPlatformOverride=null);

@@ -11,7 +11,7 @@ import re
 import unittest
 
 PUBSPEC = Path(__file__).resolve().parents[1] / "pubspec.yaml"
-PREVIOUS_PLAY_CODE = 68
+PREVIOUS_PLAY_CODE = 69
 
 def parse_version(source):
     matches = re.findall(r"(?m)^version:\s*(\d+)\.(\d+)\.(\d+)\+(\d+)\s*$", source)

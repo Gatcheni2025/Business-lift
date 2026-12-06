@@ -6,6 +6,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'business_registration_link.dart';
 import 'directory_preview.dart';
+import 'directory_owner_status.dart';
 import 'nearby_marketplace.dart';
 import 'shopper_auth.dart';
 import 'shopper_design.dart';
@@ -91,7 +92,8 @@ class DirectoryAccountPage extends StatefulWidget{
   final ShopperSession session;
   final String? provider;
   final Future<void> Function() onSignup;
-  const DirectoryAccountPage({super.key,required this.session,required this.onSignup,this.provider});
+  final DirectoryOwnerStatusLookup? statusLookup;
+  const DirectoryAccountPage({super.key,required this.session,required this.onSignup,this.provider,this.statusLookup});
   @override
   State<DirectoryAccountPage> createState()=>_DirectoryAccountPageState();
 }
@@ -99,8 +101,82 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage>{
   String? error;
   bool running=false;
   String? selectedProvider;
+  late bool businessIntent = widget.provider != null;
+  DirectoryOwnerStatus? ownerStatus;
+  bool checkingOwner = false;
+  String? checkedUid;
+  int statusGeneration = 0;
   ShopperSession get session=>widget.session;
   bool get signedIn=>session.idToken!=null&&session.userId!=null&&!session.anonymousShopper;
+
+  @override
+  void initState() {
+    super.initState();
+    session.addListener(_sessionChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _sessionChanged(); });
+  }
+  @override
+  void dispose() {
+    statusGeneration++;
+    session.removeListener(_sessionChanged);
+    super.dispose();
+  }
+  void _sessionChanged() {
+    if (!mounted) return;
+    if (!signedIn) {
+      if (checkedUid != null || ownerStatus != null || checkingOwner) {
+        statusGeneration++;
+        setState(() { checkedUid = null; ownerStatus = null; checkingOwner = false; });
+      }
+      return;
+    }
+    if (session.isBusy || checkedUid == session.userId) return;
+    unawaited(_checkOwner());
+  }
+  Future<void> _checkOwner() async {
+    if (!signedIn || checkingOwner) return;
+    final uid = session.userId;
+    final generation = ++statusGeneration;
+    setState(() { checkedUid = uid; checkingOwner = true; ownerStatus = null; });
+    var status = DirectoryOwnerStatus.unavailable;
+    try {
+      status = await (widget.statusLookup ?? fetchDirectoryOwnerStatus)(session);
+    } catch (_) { /* A lookup error never means the business is unregistered. */ }
+    if (!mounted || generation != statusGeneration || !signedIn || uid != session.userId) return;
+    setState(() { ownerStatus = status; checkingOwner = false; });
+  }
+  Widget _ownerStatusCard() {
+    final status = ownerStatus ?? DirectoryOwnerStatus.unavailable;
+    final title = checkingOwner ? 'Checking business registration…' : switch (status) {
+      DirectoryOwnerStatus.notRegistered => 'Your business is not registered',
+      DirectoryOwnerStatus.draft => 'Complete your website registration',
+      DirectoryOwnerStatus.pendingReview => 'Waiting for approval',
+      DirectoryOwnerStatus.approved => 'Business approved',
+      DirectoryOwnerStatus.needsCorrection => 'Registration needs correction',
+      DirectoryOwnerStatus.rejected => 'Application not approved',
+      DirectoryOwnerStatus.accountReview => 'Business account requires review',
+      DirectoryOwnerStatus.unavailable => 'Business registration status unavailable',
+    };
+    final detail = checkingOwner ? 'Your shopper account is still available.' : switch (status) {
+      DirectoryOwnerStatus.notRegistered => 'You can shop with this account. Click below to register your business.',
+      DirectoryOwnerStatus.pendingReview => 'Teyza Admin must review your registration and ownership evidence.',
+      DirectoryOwnerStatus.approved => 'Your registration is approved. Selling access still requires an active entitlement and a connected merchant service.',
+      DirectoryOwnerStatus.draft || DirectoryOwnerStatus.needsCorrection => 'Continue the secure website registration using the same sign-in account.',
+      DirectoryOwnerStatus.rejected || DirectoryOwnerStatus.accountReview => 'Contact Teyza support or check your registration on the website.',
+      DirectoryOwnerStatus.unavailable => 'We could not verify your business registration. You can continue as a shopper. If you own a business, use the registration website to check or register it.',
+    };
+    return Container(key: const ValueKey('directory-owner-status'),
+      padding: const EdgeInsets.all(15), decoration: BoxDecoration(
+        color: TeyzaDesign.softMint, borderRadius: BorderRadius.circular(18)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+        const SizedBox(height: 6), Text(detail),
+        if (checkingOwner) const LinearProgressIndicator()
+        else Align(alignment: Alignment.centerLeft, child: TextButton.icon(
+          key: const ValueKey('directory-refresh-owner-status'),
+          onPressed: _checkOwner, icon: const Icon(Icons.refresh), label: const Text('Refresh status'))),
+      ]));
+  }
   Future<void> perform(Future<void> Function() action,{String? provider})async{
     if(running||session.isBusy)return;
     setState((){running=true;error=null;});
@@ -108,7 +184,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage>{
       await action();
       if(mounted&&provider!=null&&signedIn)setState(()=>selectedProvider=provider);
     }catch(e){
-      if(mounted)setState(()=>error=authMessage(e));
+      if(mounted)setState(()=>error=directorySignInMessage(e,provider));
     }finally{if(mounted)setState(()=>running=false);}
   }
   Widget providerButton(String provider,IconData icon,Future<void> Function() action,bool available){
@@ -128,7 +204,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage>{
       return ListView(padding:const EdgeInsets.all(20),children:[
         const Center(child:TeyzaWordmark(width:158)),
         const SizedBox(height:24),
-        Text(signedIn?'Welcome to Teyza':'Sign in to Teyza',style:Theme.of(context).textTheme.headlineSmall),
+        Text(signedIn?'Welcome to Teyza':businessIntent?'Business owner sign-in':'Shopper sign-in',style:Theme.of(context).textTheme.headlineSmall),
         const SizedBox(height:8),
         if(hint!=null)Text('Use the same '+registrationProviderLabel(hint)+' account you used on the registration website.'),
         if(busy||!session.isReady)const LinearProgressIndicator(),
@@ -141,15 +217,28 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage>{
             subtitle:Text(session.email??'Signed in')),
           if(hint!=null&&selectedProvider!=hint)
             const Text('To continue with your original registration account, sign out and sign in again using the requested provider.'),
+          const SizedBox(height:12),
+          FilledButton.icon(key: const ValueKey('directory-continue-shopper'),
+            onPressed: busy ? null : () => Navigator.of(context).popUntil((r)=>r.isFirst),
+            icon: const Icon(Icons.shopping_bag_outlined), label: const Text('Continue as shopper')),
           const Divider(height:32),
-          Text('Business registration',style:Theme.of(context).textTheme.titleLarge),
+          Text('Business account',style:Theme.of(context).textTheme.titleLarge),
           const SizedBox(height:8),
-          const Text('Business approval status is not connected yet. Signing in does not confirm registration or approval.'),
+          _ownerStatusCard(),
           const SizedBox(height:12),
           OutlinedButton(onPressed:busy?null:()=>perform(session.signOut),
             child:const Text('Sign out')),
         ]else...[
-          const Text('Use your existing Teyza sign-in account, or create your shopper sign-in with a supported provider.'),
+          if (hint == null) Wrap(spacing: 8, runSpacing: 6, children: [
+            ChoiceChip(key: const ValueKey('directory-shopper-intent'), label: const Text('Shopper'),
+              selected: !businessIntent, onSelected: busy ? null : (_) => setState(() => businessIntent = false)),
+            ChoiceChip(key: const ValueKey('directory-business-intent'), label: const Text('Business owner'),
+              selected: businessIntent, onSelected: busy ? null : (_) => setState(() => businessIntent = true)),
+          ]),
+          const SizedBox(height:8),
+          Text(businessIntent
+            ? 'Use the same account you registered with. If you have not registered your business, sign in or use the registration website below. Business approval is checked separately.'
+            : 'Sign in with Google, Apple or Facebook to use Teyza as a shopper. No business registration is required.'),
           const SizedBox(height:16),
           if(session.googleSignInAvailable)providerButton('google',Icons.account_circle_outlined,
             session.signInWithGoogle,session.googleSignInConfigured||session.googleRequest!=null),
@@ -161,11 +250,12 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage>{
           const Text('Browse nearby businesses without signing in.'),
         ],
         const SizedBox(height:24),
-        FilledButton.icon(key:const ValueKey('business-signup-website'),onPressed:widget.onSignup,
-          icon:const Icon(Icons.storefront_outlined),label:const Padding(
-            padding:EdgeInsets.symmetric(vertical:12),child:Text('Register your business'))),
+        if (!signedIn || ownerStatus != DirectoryOwnerStatus.approved) FilledButton.icon(key:const ValueKey('business-signup-website'),onPressed:widget.onSignup,
+          icon:const Icon(Icons.storefront_outlined),label:Padding(
+            padding:const EdgeInsets.symmetric(vertical:12),child:Text(ownerStatus == DirectoryOwnerStatus.draft || ownerStatus == DirectoryOwnerStatus.needsCorrection
+              ? 'Continue business registration' : 'Register your business'))),
         const SizedBox(height:8),
-        const Text('Business signup and verification take place on the website. The online form is being connected.'),
+        const Text('Business signup and verification take place on the website. Sign-in alone never grants business approval.'),
         TextButton(onPressed:()=>Navigator.of(context).popUntil((r)=>r.isFirst),child:const Text('Back to businesses'))
       ]);
     })));

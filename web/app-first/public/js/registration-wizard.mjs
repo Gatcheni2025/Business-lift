@@ -4,6 +4,7 @@
 const ids=Object.freeze(['account','phone','whatsapp','business','selfie','frontage','documents','location','services','membership','verification']);
 const providers=Object.freeze({google:'Google',apple:'Apple',facebook:'Facebook'});
 const ios='https://teyza.co.za/i.html',android='https://teyza.co.za/a.html';
+export {claimChoices,claimSelection,renderClaimChoices} from './registration-claim.mjs';
 export function stepControls(snapshot,selected){
  if(snapshot?.schema!==1||!Number.isSafeInteger(snapshot.revision)||
     !Array.isArray(snapshot.steps)||snapshot.steps.length!==ids.length||

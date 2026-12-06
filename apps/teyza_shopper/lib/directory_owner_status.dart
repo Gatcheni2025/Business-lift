@@ -1,0 +1,83 @@
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import 'shopper_auth.dart';
+
+// Enable only after the authenticated VPS read route and historical owner
+// reconciliation have passed live acceptance. A missing route is not a
+// missing registration, and Firebase sign-in is not merchant approval.
+const directoryOwnerStatusReady = bool.fromEnvironment('TEYZA_OWNER_STATUS_READY');
+const directoryOwnerStatusUrl = 'https://api.teyza.co.za/v1/owner-registration-status';
+
+enum DirectoryOwnerStatus {
+  unavailable, notRegistered, draft, pendingReview, approved, needsCorrection, rejected, accountReview,
+}
+typedef DirectoryOwnerStatusLookup = Future<DirectoryOwnerStatus> Function(ShopperSession session);
+
+DirectoryOwnerStatus parseDirectoryOwnerStatus(Object? data) {
+  if (data is! Map || data['schema'] != 1) return DirectoryOwnerStatus.unavailable;
+  return switch (data['status']) {
+    'not_registered' when data['registrationHistoryChecked'] == true => DirectoryOwnerStatus.notRegistered,
+    'draft' => DirectoryOwnerStatus.draft,
+    'pending_review' => DirectoryOwnerStatus.pendingReview,
+    'approved' => DirectoryOwnerStatus.approved,
+    'needs_correction' => DirectoryOwnerStatus.needsCorrection,
+    'rejected' => DirectoryOwnerStatus.rejected,
+    'account_review' => DirectoryOwnerStatus.accountReview,
+    _ => DirectoryOwnerStatus.unavailable,
+  };
+}
+
+Future<DirectoryOwnerStatus> fetchDirectoryOwnerStatus(ShopperSession session) async {
+  if (!directoryOwnerStatusReady || session.userId == null || session.idToken == null ||
+      session.anonymousShopper) return DirectoryOwnerStatus.unavailable;
+  final uid = session.userId;
+  final client = http.Client();
+  try {
+    final token = await session.freshIdToken();
+    if (session.userId != uid) return DirectoryOwnerStatus.unavailable;
+    final request = http.Request('GET', Uri.parse(directoryOwnerStatusUrl))
+      ..followRedirects = false
+      ..headers.addAll({'Authorization': 'Bearer $token', 'Accept': 'application/json'});
+    final response = await client.send(request).timeout(const Duration(seconds: 12));
+    if (response.statusCode != 200) return DirectoryOwnerStatus.unavailable;
+    final bytes = <int>[];
+    await for (final part in response.stream.timeout(const Duration(seconds: 8))) {
+      if (bytes.length + part.length > 16384) return DirectoryOwnerStatus.unavailable;
+      bytes.addAll(part);
+    }
+    if (session.userId != uid) return DirectoryOwnerStatus.unavailable;
+    return parseDirectoryOwnerStatus(jsonDecode(utf8.decode(bytes)));
+  } catch (_) {
+    return DirectoryOwnerStatus.unavailable;
+  } finally { client.close(); }
+}
+
+// Never display a raw OAuth exception, credential or provider response.
+// Map known setup failures to useful, non-sensitive diagnostic references.
+String directorySignInMessage(Object error, String? provider) {
+  final value = error.toString();
+  if (value.contains('DEVELOPER_ERROR') || RegExp(r'ApiException:\s*10\b').hasMatch(value) ||
+      value.contains('sign_in_failed, 10')) {
+    return authMessage(error) + ' (Ref: AUTH-GOOGLE-10)';
+  }
+  if (value.contains('INVALID_IDP_RESPONSE') || value.contains('INVALID_OAUTH_CLIENT_ID') ||
+      value.contains('INVALID_CERT_HASH')) {
+    return authMessage(error) + ' (Ref: AUTH-PROVIDER-CONFIG)';
+  }
+  if (value.contains('OPERATION_NOT_ALLOWED') || value.contains('API_KEY_SERVICE_BLOCKED') ||
+      value.contains('CONFIGURATION_NOT_FOUND')) {
+    return 'This sign-in provider is not ready. Try another available provider or contact Teyza support. (Ref: AUTH-CONFIG)';
+  }
+  if (value.contains('sign-in is not configured')) {
+    return 'This sign-in provider is not configured for this build. Try another available provider. (Ref: AUTH-SETUP)';
+  }
+  if (value.contains('ACCOUNT_EXISTS_WITH_DIFFERENT_CREDENTIAL')) {
+    return 'This account uses another sign-in method. Continue with your original Google, Apple or Facebook account.';
+  }
+  final message = authMessage(error);
+  if (message.contains('email login') || message.contains('email or contact')) {
+    return 'Sign-in could not be completed. Use another available provider or contact Teyza support. (Ref: AUTH-PROVIDER)';
+  }
+  return message + (message == 'Could not complete sign-in. Please try again.'
+      ? ' (Ref: AUTH-${(provider ?? 'LOGIN').toUpperCase()})' : '');
+}

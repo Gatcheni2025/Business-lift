@@ -121,4 +121,33 @@ async function review(pool,tokenHash,{id,expected,decision,checks,reason},now=Da
   return {registrationId:r.id,status:record.status,revision:record.revision,eventsHeld:events.length};
  });
 }
-module.exports={createDraft,storeVerifiedStep,submit,adminQueue,review};
+// This lookup never creates an account or application. Historical status
+// must be supplied by a trusted, reconciled server-side source, not the client.
+async function readOwnerStatus(pool,actor,{checkHistoricalRegistration}={},now=Date.now()){
+ const result=await tx(pool,async c=>{
+  const owner=await activeOwner(c,actor);
+  const out=await c.query('SELECT record FROM teyza_registration.applications WHERE owner_id=$1::uuid ORDER BY created_at DESC LIMIT 2',[owner.id]);
+  if(out.rows.length>1)return {schema:1,status:'account_review'};
+  if(out.rows.length===1){
+   const r=out.rows[0].record;matchOwner(r,actor);
+   return {schema:1,status:P.ownerLoginStatus(r,actor,now).status};
+  }
+  return null;
+ });
+ if(result)return result;
+ if(typeof checkHistoricalRegistration!=='function')return {schema:1,status:'unavailable'};
+ const history=await checkHistoricalRegistration(actor);
+ if(history?.complete!==true||typeof history.hasRegistration!=='boolean')return {schema:1,status:'unavailable'};
+ if(history.hasRegistration)return {schema:1,status:'account_review'};
+ // Recheck after the separate historical lookup to avoid a false negative
+ // if a draft was created while that lookup was running.
+ return tx(pool,async c=>{
+  const owner=await activeOwner(c,actor);
+  const out=await c.query('SELECT record FROM teyza_registration.applications WHERE owner_id=$1::uuid ORDER BY created_at DESC LIMIT 2',[owner.id]);
+  if(out.rows.length>1)return {schema:1,status:'account_review'};
+  if(out.rows.length===1){const r=out.rows[0].record;matchOwner(r,actor);
+   return {schema:1,status:P.ownerLoginStatus(r,actor,now).status};}
+  return {schema:1,status:'not_registered',registrationHistoryChecked:true};
+ });
+}
+module.exports={createDraft,storeVerifiedStep,submit,adminQueue,review,readOwnerStatus};
