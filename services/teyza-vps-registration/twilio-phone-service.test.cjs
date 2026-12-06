@@ -54,3 +54,39 @@ test('Twilio errors are sanitized and failed provider attempts consume reservati
  assert.equal(f.queries.at(-1).args[6],false);
  const g=fixture();g.patch({code_length:4});await assert.rejects(()=>g.twilio.preflight(),e=>e.reference==='SMS-TWILIO-SERVICE-CONFIG');
 });
+
+test('lost send acknowledgement preserves one reservation and recovers exact pending Twilio attempt',async()=>{
+ const calls=[],queries=[],attemptSid='VL'+'f'.repeat(32);
+ const identity={firebaseUid:'recover-fixture',provider:'google',providerId:'google.com',providerSubject:'subject',email:'fixture@example.invalid',emailVerified:true};
+ let matches=true,duplicate=false;
+ const twilio=createTwilioVerify({accountSid,serviceSid,apiKey,apiSecret,fetchImpl:async(url,init)=>{
+  calls.push({url,method:init.method});
+  if(url.endsWith('/Verifications'))throw Error('connection lost after dispatch');
+  if(url.startsWith('https://verify.twilio.com/v2/Attempts?')){
+   const q=new URL(url).searchParams;assert.equal(q.get('VerifyServiceSid'),serviceSid);assert.equal(q.get('ChannelData.To'),phone);
+   const a={sid:attemptSid,account_sid:accountSid,service_sid:serviceSid,verification_sid:verificationSid,channel:'sms',conversion_status:'unconverted',date_created:new Date(now).toISOString(),channel_data:{to:matches?phone:'+27820000002',verification_sid:verificationSid}};
+   return new Response(JSON.stringify({attempts:duplicate?[a,a]:[a],meta:{next_page_url:null}}));
+  }
+  if(url.endsWith('/Verifications/'+verificationSid))return new Response(JSON.stringify({sid:verificationSid,account_sid:accountSid,service_sid:serviceSid,to:phone,channel:'sms',status:'pending',send_code_attempts:[{attempt_sid:attemptSid,channel:'SMS'}]}));
+  assert(url.endsWith('/VerificationCheck'));
+  return new Response(JSON.stringify({sid:verificationSid,account_sid:accountSid,service_sid:serviceSid,to:phone,channel:'sms',status:'approved'}));
+ }});
+ const service=createTwilioPhone({twilio,verify:async()=>identity,allowedUidHash:crypto.createHash('sha256').update(identity.firebaseUid).digest('hex'),clock:()=>now,
+ db:{query:async(sql,args)=>{queries.push({sql,args});return {rows:[{response:{status:200,expiresAt:now+300000}}]};}}});
+ const input={idToken:'original-social-token',phone,consent:true};
+ const sent=await service.send(input);
+ assert.equal(sent.status,'sms_pending_confirmation');assert.equal(queries.length,1);assert.equal(calls.length,1);
+ const confirm={...input,challengeId:sent.challengeId,code:'123456'};
+ matches=false;await assert.rejects(()=>service.confirm(confirm),e=>e.reference==='SMS-TWILIO-AWAITING-ACK');assert.equal(queries.length,1);
+ matches=true;duplicate=true;await assert.rejects(()=>service.confirm(confirm),e=>e.reference==='SMS-TWILIO-AWAITING-ACK');assert.equal(queries.length,1);
+ duplicate=false;assert.equal((await service.confirm(confirm)).status,'phone_verified');
+ assert.equal(calls.filter(x=>x.url.endsWith('/Verifications')&&x.method==='POST').length,1);
+ assert.equal(calls.filter(x=>x.url.endsWith('/VerificationCheck')).length,1);
+ assert.equal(queries.at(-1).args[6],true);
+});
+test('explicit provider 429 never opens a recoverable challenge',async()=>{
+ const f=fixture();f.http(429);
+ await assert.rejects(()=>f.service.send(f.input),e=>e.status===429&&e.reference==='SMS-TWILIO-60203');
+ assert.equal(f.queries.at(-1).args[6],false);
+ assert.equal(f.calls.length,1);
+});

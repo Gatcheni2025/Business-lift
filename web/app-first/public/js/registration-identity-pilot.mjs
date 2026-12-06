@@ -1,4 +1,4 @@
-import {createPilotApi} from './registration-identity-pilot-model.mjs?v=4';
+import {createPilotApi} from './registration-identity-pilot-model.mjs?v=5';
 const el=id=>document.getElementById(id);
 const gate=el('pilot-gate'),signin=el('pilot-signin'),intent=el('pilot-intent'),exit=el('pilot-exit'),notice=el('pilot-notice');
 const phonePanel=el('pilot-phone'),sendForm=el('pilot-phone-send'),confirmForm=el('pilot-phone-confirm');
@@ -70,16 +70,23 @@ sendForm.addEventListener('submit',e=>{e.preventDefault();void run(async()=>{
  try{
   const result=await api.sendPhone(phone);
   challenge={id:result.challengeId,phone,expiresAt:result.expiresAt};
-  sendForm.hidden=true;confirmForm.hidden=false;message('Verification SMS requested for '+result.phone+'. Enter the six-digit code.');
+  sendForm.hidden=true;confirmForm.hidden=false;message(result.status==='sms_pending_confirmation'?'SMS delivery confirmation is pending. If you received the six-digit code, enter it below. Do not request another SMS.':'Verification SMS requested for '+result.phone+'. Enter the six-digit code.');
  }catch(e){message(/^SMS verification unavailable\. Reference: SMS-(?:HTTP-\d{3}|TWILIO-[A-Z0-9_-]{3,48})$/.test(e?.message||'')?e.message:'SMS could not be requested. Check the number and try again after the cooldown.',true);}
 });});
 confirmForm.addEventListener('submit',e=>{e.preventDefault();void run(async()=>{
  const code=el('pilot-otp').value.trim();el('pilot-otp').value='';
  if(!challenge||Date.now()>=challenge.expiresAt){challenge=null;confirmForm.hidden=true;sendForm.hidden=false;message('The challenge expired. Request a new code.',true);return;}
  try{await finishPhone(await api.confirmPhone(challenge.phone,challenge.id,code));}
- catch(e){challenge=null;confirmForm.hidden=true;sendForm.hidden=false;message(/^SMS verification unavailable\. Reference: SMS-(?:HTTP-\d{3}|TWILIO-[A-Z0-9_-]{3,48})$/.test(e?.message||'')?e.message:'Mobile verification was not confirmed. Request a fresh code after the cooldown.',true);}
+ catch(e){
+  if(e?.message==='SMS verification unavailable. Reference: SMS-TWILIO-AWAITING-ACK'&&challenge&&Date.now()<challenge.expiresAt){
+   message('Twilio has not yet confirmed the matching SMS attempt. Keep this page open and try the same code again shortly. Do not request another SMS.',true);return;
+  }
+  challenge=null;confirmForm.hidden=true;sendForm.hidden=false;message(/^SMS verification unavailable\. Reference: SMS-(?:HTTP-\d{3}|TWILIO-[A-Z0-9_-]{3,48})$/.test(e?.message||'')?e.message:'Mobile verification was not confirmed. Request a fresh code after the cooldown.',true);
+ }
 });});
 el('pilot-phone-retry').addEventListener('click',()=>{
- if(busy)return;challenge=null;el('pilot-otp').value='';confirmForm.hidden=true;sendForm.hidden=false;
+ if(busy)return;
+ if(challenge&&Date.now()<challenge.expiresAt){message('A verification challenge is still active. Enter the existing code, or request another after it expires.',true);return;}
+ challenge=null;el('pilot-otp').value='';confirmForm.hidden=true;sendForm.hidden=false;
  message('Request a fresh SMS when the previous challenge has expired and the cooldown has passed.');
 });

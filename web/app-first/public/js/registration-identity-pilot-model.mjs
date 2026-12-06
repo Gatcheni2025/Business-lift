@@ -46,7 +46,7 @@ export function createPilotApi({fetchImpl=globalThis.fetch,session,clock=Date.no
   const x=await r.json();
   if(x?.schema!==1)throw Error('SMS response could not be verified.');
   if(action==='send'){
-   if(x.status!=='sms_sent'||typeof x.challengeId!=='string'||!Number.isSafeInteger(x.expiresAt)||x.expiresAt<=clock())throw Error('SMS challenge could not be verified.');
+   if(!['sms_sent','sms_pending_confirmation'].includes(x.status)||typeof x.challengeId!=='string'||!Number.isSafeInteger(x.expiresAt)||x.expiresAt<=clock())throw Error('SMS challenge could not be verified.');
   }else if(!(action==='status'&&x.status==='phone_required')&&
     !(x.status==='phone_verified'&&x.registrationCreated===false&&x.merchantAccess===false))throw Error('Phone proof could not be verified.');
   return x;

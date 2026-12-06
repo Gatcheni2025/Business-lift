@@ -14,11 +14,11 @@ function createTwilioVerify({accountSid,serviceSid,apiKey,apiSecret,fetchImpl=gl
     typeof apiSecret!=='string'||! /^[A-Za-z0-9_-]{20,128}$/.test(apiSecret))throw Error('Twilio Verify configuration required');
  const root='https://verify.twilio.com/v2/Services/'+serviceSid;
  const auth='Basic '+Buffer.from(apiKey+':'+apiSecret).toString('base64');
- async function request(path,fields){
+ async function request(path,fields,{attempts=false,timeout=15000}={}){
   let response;
   try{
-   response=await fetchImpl(root+path,{method:fields?'POST':'GET',redirect:'error',cache:'no-store',
-    signal:AbortSignal.timeout(15000),headers:{Authorization:auth,Accept:'application/json',...(fields?{'Content-Type':'application/x-www-form-urlencoded'}:{})},
+   response=await fetchImpl((attempts?'https://verify.twilio.com/v2/Attempts':root)+path,{method:fields?'POST':'GET',redirect:'error',cache:'no-store',
+    signal:AbortSignal.timeout(timeout),headers:{Authorization:auth,Accept:'application/json',...(fields?{'Content-Type':'application/x-www-form-urlencoded'}:{})},
     ...(fields?{body:new URLSearchParams(fields).toString()}:{})});
   }catch{throw fail(503,'SMS-TWILIO-NETWORK');}
   const reader=response.body?.getReader();if(!reader)throw fail(503,'SMS-TWILIO-RESPONSE');
@@ -52,9 +52,36 @@ function createTwilioVerify({accountSid,serviceSid,apiKey,apiSecret,fetchImpl=gl
    if(!matches(r,phone)||r.status!=='pending')throw fail(503,'SMS-TWILIO-UNEXPECTED-START');
    return r.sid;
   },
+  // Only recover an unacknowledged send from a uniquely matched, recent
+  // provider attempt. No second send and no proof from delivery alone.
+  async recover(phone,startedAt,expiresAt,now){
+   if(!number(phone)||!Number.isSafeInteger(startedAt)||!Number.isSafeInteger(now)||
+      !Number.isSafeInteger(expiresAt)||now>=expiresAt||startedAt>now)throw fail(409,'SMS-TWILIO-CHALLENGE-EXPIRED');
+   const lower=Math.floor(startedAt/1000)*1000,upper=Math.min(expiresAt,startedAt+30000,now+1000);
+   const format=t=>new Date(t).toISOString().replace(/\.\d{3}Z$/,'Z');
+   const query=new URLSearchParams({VerifyServiceSid:serviceSid,'ChannelData.To':phone,Channel:'sms',
+     DateCreatedAfter:format(lower-1000),DateCreatedBefore:format(upper+1000),PageSize:'20'});
+   const a=await request('?'+query.toString(),null,{attempts:true,timeout:4000});
+   if(!Array.isArray(a.attempts)||a.attempts.length>20||a.meta?.next_page_url!==null)
+    throw fail(409,'SMS-TWILIO-AWAITING-ACK');
+   const candidates=a.attempts.filter(x=>{
+    const date=Date.parse(x?.date_created);
+    return x?.account_sid===accountSid&&x.service_sid===serviceSid&&sid('VL',x.sid)&&
+     sid('VE',x.verification_sid)&&x.channel==='sms'&&x.conversion_status==='unconverted'&&
+     x.channel_data?.to===phone&&x.channel_data.verification_sid===x.verification_sid&&
+     Number.isFinite(date)&&date>=lower&&date<=upper;
+   });
+   if(candidates.length!==1)throw fail(409,'SMS-TWILIO-AWAITING-ACK');
+   const attempt=candidates[0];
+   const v=await request('/Verifications/'+attempt.verification_sid,null,{timeout:4000});
+   if(!matches(v,phone,attempt.verification_sid)||v.status!=='pending'||
+     !Array.isArray(v.send_code_attempts)||!v.send_code_attempts.some(x=>x?.attempt_sid===attempt.sid&&String(x.channel).toLowerCase()==='sms'))
+    throw fail(409,'SMS-TWILIO-AWAITING-ACK');
+   return attempt.verification_sid;
+  },
   async check(phone,verificationSid,code){
    if(!number(phone)||!sid('VE',verificationSid)||!/^\d{6}$/.test(code))throw fail(400);
-   const r=await request('/VerificationCheck',{VerificationSid:verificationSid,Code:code});
+   const r=await request('/VerificationCheck',{VerificationSid:verificationSid,Code:code},{timeout:10000});
    if(!matches(r,phone,verificationSid)||r.status!=='approved')throw fail(409,'SMS-TWILIO-NOT-APPROVED');
    return true;
   }
@@ -78,7 +105,7 @@ function createTwilioPhone({db,verify,twilio,allowedUidHash,clock=Date.now}={}){
  async function sql(action,params){
   const names={reserve:'twilio_phone_reserve',claim:'twilio_phone_claim',finish:'twilio_phone_finish'};
   const x=(await db.query('SELECT teyza_registration.'+names[action]+'($1::uuid,$2,$3,$4,$5,$6'+(action==='finish'?',$7':'')+') AS response',params)).rows[0]?.response;
-  if(x?.status!==200)throw fail([400,403,409,429].includes(x?.status)?x.status:503);
+  if(x?.status!==200)throw fail([400,403,409,429].includes(x?.status)?x.status:503,x?.status===429?'SMS-TWILIO-LOCAL-QUOTA':undefined);
   return x;
  }
  const proof=tail=>({schema:1,status:'phone_verified',phone:'••••'+tail,registrationCreated:false,merchantAccess:false});
@@ -89,16 +116,42 @@ function createTwilioPhone({db,verify,twilio,allowedUidHash,clock=Date.now}={}){
   const r=await sql('reserve',params),expiresAt=Number(r.expiresAt);
   try{
    if(!Number.isSafeInteger(expiresAt)||expiresAt<=clock()||expiresAt>clock()+301000)throw fail(503);
-   const verificationSid=await twilio.start(phone);
-   if(!sid('VE',verificationSid)||clock()>=expiresAt)throw fail(503);
-   sessions.set(id,{uid:v.firebaseUid,provider:v.providerId,subject:v.providerSubject,phone,expiresAt,verificationSid});
-   return {schema:1,status:'sms_sent',challengeId:id,expiresAt,phone:'••••'+phone.slice(-4)};
-  }catch(e){try{await sql('finish',[...params,false]);}catch{}throw e;}
+   const startedAt=clock();
+   let verificationSid=null,uncertain=false;
+   try{
+    verificationSid=await twilio.start(phone);
+    if(!sid('VE',verificationSid))throw fail(503,'SMS-TWILIO-UNEXPECTED-START');
+   }catch(e){
+    // A dispatched request can deliver an SMS even when its response is
+    // lost, truncated or unexpected. Preserve the reservation rather than
+    // waste another send. Explicit provider rejections remain failures.
+    if(!['SMS-TWILIO-NETWORK','SMS-TWILIO-RESPONSE','SMS-TWILIO-UNEXPECTED-START'].includes(e?.reference)||typeof twilio.recover!=='function')throw e;
+    uncertain=true;verificationSid=null;
+    console.warn('Teyza SMS start acknowledgement uncertain: '+e.reference);
+   }
+   if(clock()>=expiresAt)throw fail(409,'SMS-TWILIO-CHALLENGE-EXPIRED');
+   sessions.set(id,{uid:v.firebaseUid,provider:v.providerId,subject:v.providerSubject,phone,expiresAt,startedAt,verificationSid});
+   return {schema:1,status:uncertain?'sms_pending_confirmation':'sms_sent',challengeId:id,expiresAt,phone:'••••'+phone.slice(-4)};
+  }catch(e){
+   console.warn('Teyza SMS start failed: '+(typeof e?.reference==='string'&&/^SMS-TWILIO-[A-Z0-9_-]{3,48}$/.test(e.reference)?e.reference:'SMS-LOCAL-FAILURE'));
+   try{await sql('finish',[...params,false]);}catch{}throw e;
+  }
  }
  async function confirm({idToken,phone,challengeId,code}){
   prune();if(!number(phone)||!uuid(challengeId)||typeof code!=='string'||!/^\d{6}$/.test(code))throw fail(400);
   const v=await identity(idToken),s=sessions.get(challengeId);
   if(!s||s.uid!==v.firebaseUid||s.provider!==v.providerId||s.subject!==v.providerSubject||s.phone!==phone)throw fail(409);
+  // An unacknowledged send is resolved through read-only Twilio calls
+  // before consuming the one-use SQL confirmation. Never check an OTP
+  // against a guessed or client-supplied provider SID.
+  if(!s.verificationSid){
+   if(s.recovering)throw fail(409,'SMS-TWILIO-AWAITING-ACK');
+   s.recovering=true;
+   try{s.verificationSid=await twilio.recover(phone,s.startedAt,s.expiresAt,clock());}
+   catch{throw fail(409,'SMS-TWILIO-AWAITING-ACK');}
+   finally{s.recovering=false;}
+   if(!sid('VE',s.verificationSid)||clock()>=s.expiresAt)throw fail(409,'SMS-TWILIO-CHALLENGE-EXPIRED');
+  }
   const params=args(challengeId,v,phone);
   await sql('claim',params);sessions.delete(challengeId);
   try{

@@ -58,3 +58,13 @@ test('phone pilot requires explicit readiness and sends only consented, authenti
  assert.equal((await api.confirmPhone('+27712345678','challenge','123456')).status,'phone_verified');
  api.clear();await assert.rejects(()=>api.phoneStatus());
 });
+
+test('browser accepts pending acknowledgement only as a challenge, never a verified phone',async()=>{
+ const ready={...valid,phonePilotEnabled:true,phoneProvider:'twilio'};
+ const api=createPilotApi({clock:()=>1000,session:()=>({uid:'u',getIdToken:async()=> 'token'}),fetchImpl:async(url)=>{
+  if(url.endsWith('/readiness'))return response(ready);
+  return response({schema:1,status:'sms_pending_confirmation',challengeId:'challenge',expiresAt:8000});
+ }});
+ assert(await api.unlock(key));assert.equal((await api.sendPhone('+27712345678')).status,'sms_pending_confirmation');
+ await assert.rejects(()=>api.confirmPhone('+27712345678','challenge','123456'));
+});

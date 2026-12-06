@@ -40,7 +40,7 @@ function createPilot({db,verify,keyHash,expiresAt,clock=Date.now,maxPerMinute=30
    if(path==='/health'&&req.method==='GET')return ok({schema:1,service:'teyza-identity-pilot',mode:'identity_only',publicRegistrationEnabled:false});
    const phoneRoute=phoneRoutes.has(path);
    if(path!==PREFIX+'/readiness'&&path!==PREFIX+'/intake'&&!(phone&&phoneRoute))return fail(404);
-   if(!permit('socket:'+String(req.remoteAddress??'local')))return fail(429);
+   if(!permit('socket:'+String(req.remoteAddress??'local'))){const r=fail(429);if(phoneRoute)r.body.reference='SMS-TWILIO-GATEWAY-QUOTA';return r;}
    if(!allowed(req.headers?.['x-teyza-pilot-key']))return fail(404);
    if(path===PREFIX+'/readiness'){
     if(req.method!=='GET')return fail(405);
