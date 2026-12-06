@@ -134,6 +134,29 @@ jobs:
             web/app-first/public/js/registration-identity-pilot.mjs \
             web/app-first/public/business-registration-pilot.html
           python3 services/teyza-vps-registration/deploy-whatsapp-pilot.py "$bundle" --expected-sha256 "$(sha256sum "$bundle" | cut -d ' ' -f 1)" --previous-bundle "$previous" --previous-sha256 "$(sha256sum "$previous" | cut -d ' ' -f 1)" --check-bundle
+      - name: Validate business details release and pinned previous source
+        run: |
+          python3 -m py_compile services/teyza-vps-registration/deploy-business-pilot.py
+          bundle="$RUNNER_TEMP/teyza-business.zip"
+          previous="$RUNNER_TEMP/teyza-business-previous.zip"
+          git archive --format=zip --output="$bundle" HEAD \
+            services/teyza-vps-registration/deploy-business-pilot.py \
+            services/teyza-vps-registration/010_pilot_business_details.sql \
+            services/teyza-vps-registration/deploy-twilio-ack-recovery.py \
+            services/teyza-vps-registration/deploy-twilio-pilot.py \
+            services/teyza-vps-registration/fix-pilot-csp.py \
+            services/teyza-vps-registration/twilio-phone-service.cjs \
+            services/teyza-vps-registration/identity-pilot-gateway.cjs \
+            web/app-first/public/js/registration-identity-pilot-model.mjs \
+            web/app-first/public/js/registration-identity-pilot.mjs \
+            web/app-first/public/business-registration-pilot.html
+          git archive --format=zip --output="$previous" 346bad4be489436c5b59cb9fee0ca8c2d1af28cb \
+            services/teyza-vps-registration/twilio-phone-service.cjs \
+            services/teyza-vps-registration/identity-pilot-gateway.cjs \
+            web/app-first/public/js/registration-identity-pilot-model.mjs \
+            web/app-first/public/js/registration-identity-pilot.mjs \
+            web/app-first/public/business-registration-pilot.html
+          python3 services/teyza-vps-registration/deploy-business-pilot.py "$bundle" --expected-sha256 "$(sha256sum "$bundle" | cut -d ' ' -f 1)" --previous-bundle "$previous" --previous-sha256 "$(sha256sum "$previous" | cut -d ' ' -f 1)" --check-bundle
       - name: Verify exact private website pilot archive
         run: |
           python3 -m py_compile services/teyza-vps-registration/deploy-identity-pilot.py
