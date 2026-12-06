@@ -32,7 +32,7 @@ async function main(){
   assert.equal((await fn('pilot_business_save',[...id,JSON.stringify(b),true])).status,200);
   const slots=[['selfie','selfie'],['frontage','shop_front'],['legal','id']];
   const fixtures=slots.map(([slot,kind])=>({slot,kind,raw:fs.readFileSync(path.join(folder,slot+'.png')),clean:fs.readFileSync(path.join(folder,slot+'.jpg'))}));
-  let lookupCount=0,scanReceiptsUsed=0;
+  let lookupCount=0,scanReceiptsUsed=0,lastRequestAt=0,queue=Promise.resolve();
   const service=createEvidenceLocation({db:client,allowedUidHash:crypto.createHash('sha256').update(uid).digest('hex'),encryptionKey:key,
    verify:async t=>{if(t!==token)throw Object.assign(Error('Synthetic identity mismatch'),{status:401});return {firebaseUid:uid,providerId:'google.com',providerSubject:subject,email,emailVerified:true};},
    processImage:async(bytes,mime)=>{
@@ -43,8 +43,20 @@ async function main(){
    fetchImpl:async(url,init)=>{
     assert.equal(url.origin,'https://api.teyza.co.za');assert.equal(url.pathname,'/v1/directory-search');
     assert(['spaza','variety','wholesale'].includes(url.searchParams.get('category')));
-    lookupCount++;
-    return fetch(url,init);
+    // Pace the diagnostic harness so it does not burst repeated queries
+    // against the public directory. No quota overrides or blind retries.
+    const task=queue.then(async()=>{
+     if(init.signal?.aborted)throw Error('Directory request expired');
+     const delay=Math.max(0,1250-(Date.now()-lastRequestAt));
+     if(delay)await new Promise(resolve=>setTimeout(resolve,delay));
+     if(init.signal?.aborted)throw Error('Directory request expired');
+     lastRequestAt=Date.now();lookupCount++;
+     const response=await fetch(url,init);
+     if(!response.ok)console.error('DIRECTORY HTTP STATUS: '+response.status+' CATEGORY '+url.searchParams.get('category').toUpperCase());
+     return response;
+    });
+    queue=task.then(()=>{},()=>{});
+    return task;
    }});
   const location=()=>({latitude:-29.8587,longitude:31.0218,accuracyM:20,capturedAt:Date.now(),
    address:'Synthetic acceptance address',area:'Synthetic test area',city:'Durban',onSiteDeclared:true,locationPublicationConsent:true});
@@ -88,10 +100,22 @@ async function main(){
   }else{
    console.log('EXISTING BUSINESS CLAIM: NO NEARBY CANDIDATE AT TEST POINT; LIVE PATH NOT EXERCISED');
   }
-  stage='NEW LISTING REQUEST';
+  stage='NEW LISTING DIRECTORY SEARCH';
   const fresh=await service.search({idToken:token,location:location()});
+  assert.equal(fresh.status,'directory_suggestions');assert.equal(fresh.reviewRequired,true);
+  console.log('NEW LISTING DIRECTORY SEARCH: PASSED');
+  const beforeSave=lookupCount;
+  stage='NEW LISTING DATABASE SAVE';
   const newListing=await service.saveClaim({idToken:token,searchId:fresh.searchId,kind:'new',placeId:null,ownerAuthorityDeclared:true});
-  assert.equal(newListing.location.kind,'new');assert.equal(newListing.location.reviewRequired,true);
+  assert.equal(newListing.location.kind,'new');assert.equal(newListing.location.placeId,null);assert.equal(newListing.location.reviewRequired,true);
+  assert.equal(lookupCount,beforeSave,'New listing must not repeat the successful directory search');
+  stage='NEW LISTING DATABASE READBACK';
+  const readback=await service.status({idToken:token});
+  assert.deepEqual(readback.location,newListing.location);
+  const storedLocation=(await q('SELECT claim_kind,place_id,location_data FROM teyza_registration.pilot_location_requests WHERE intake_id=$1',[who])).rows;
+  assert.equal(storedLocation.length,1);assert.equal(storedLocation[0].claim_kind,'new');assert.equal(storedLocation[0].place_id,null);
+  assert.equal(storedLocation[0].location_data.duplicateReviewRequired,true);
+  assert.equal(storedLocation[0].location_data.ownerAuthorityDeclared,true);
   assert.equal(newListing.registrationCreated,false);assert.equal(newListing.merchantAccess,false);
   console.log('NEW LISTING REQUEST / DUPLICATE REVIEW REQUIRED: PASSED IN DISPOSABLE DB');
   stage='CONTEXT INVALIDATION';
@@ -101,4 +125,10 @@ async function main(){
   console.log('CHANGED BUSINESS INVALIDATES PROOF; NO APPLICATION CREATED: PASSED');
  }finally{key.fill(0);client.release();await db.end();}
 }
-main().catch(()=>{console.error('ACCEPTANCE FAILED AT: '+stage);process.exitCode=1;});
+main().catch(error=>{
+ console.error('ACCEPTANCE FAILED AT: '+stage);
+ if([400,401,403,409,429,503].includes(error?.status))console.error('SERVICE ERROR STATUS: '+error.status);
+ if(typeof error?.code==='string'&&/^[0-9A-Z]{5}$/.test(error.code))console.error('DATABASE ERROR CODE: '+error.code);
+ if(error?.code==='ERR_ASSERTION')console.error('ASSERTION FAILED: '+stage);
+ process.exitCode=1;
+});

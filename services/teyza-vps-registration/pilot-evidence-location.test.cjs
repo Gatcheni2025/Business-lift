@@ -5,11 +5,11 @@ const now=Date.now(),uid='fixture-owner',token='synthetic-token',key=crypto.rand
 const identity={firebaseUid:uid,providerId:'google.com',providerSubject:'fixture-subject',email:'fixture@example.invalid',emailVerified:true};
 const image=Buffer.from([255,216,255,1,2,255,217]);
 function fixture(){
- let contextHash='b'.repeat(64),assets=[],location=null,scans=0,lookups=0,failed=false;
+ let contextHash='b'.repeat(64),assets=[],location=null,scans=0,lookups=0,failed=false,directoryDown=false;
  const intakeId=crypto.randomUUID(),queries=[];
  const service=createEvidenceLocation({clock:()=>now,verify:async()=>identity,allowedUidHash:crypto.createHash('sha256').update(uid).digest('hex'),
   encryptionKey:key,processImage:async()=>{scans++;if(failed)throw Error('scanner unavailable');return image;},
-  fetchImpl:async url=>{lookups++;assert.equal(url.host,'api.teyza.co.za');return new Response(JSON.stringify({ok:true,provider:'overture_maps',entries:[{id:placeId,origin:'overture_maps',name:'Fixture Market',latitude:-29.8588,longitude:31.0218,address:'1 Example Road'}]}));},
+  fetchImpl:async url=>{lookups++;assert.equal(url.host,'api.teyza.co.za');if(directoryDown)return new Response('',{status:429});return new Response(JSON.stringify({ok:true,provider:'overture_maps',entries:[{id:placeId,origin:'overture_maps',name:'Fixture Market',latitude:-29.8588,longitude:31.0218,address:'1 Example Road'}]}));},
   db:{query:async(sql,params)=>{queries.push({sql,params});
    if(sql.includes('pilot_evidence_save')){
     assert.equal(params[4],contextHash);assert(!params[10].equals(image));assets=assets.filter(a=>a.slot!==params[6]);assets.push({slot:params[6],assetId:params[5],kind:params[7]});location=null;
@@ -17,7 +17,7 @@ function fixture(){
    if(sql.includes('pilot_location_save'))location={kind:params[7],placeId:params[8],reviewRequired:true};
    return {rows:[{response:{status:200,intakeId,contextHash,name:'Fixture Market',province:'KwaZulu-Natal',legalType:'individual',assets,location}}]};
   }}});
- return {service,queries,counts:()=>({scans,lookups}),fail:()=>{failed=true;},change:()=>{contextHash='c'.repeat(64);}};
+ return {service,queries,counts:()=>({scans,lookups}),fail:()=>{failed=true;},change:()=>{contextHash='c'.repeat(64);},directoryDown:()=>{directoryDown=true;}};
 }
 const location={latitude:-29.8587,longitude:31.0218,accuracyM:20,capturedAt:now,address:'1 Example Road',area:'Example area',city:'Durban',onSiteDeclared:true,locationPublicationConsent:true};
 const upload=(s,slot,kind)=>s.upload({idToken:token,slot,kind,mime:'image/jpeg',bytes:image,consent:true});
@@ -45,4 +45,34 @@ test('scanner failure persists no asset; stale search cannot be saved after chan
  await assert.rejects(()=>s.saveClaim({idToken:token,searchId:result.searchId,kind:'new',placeId:null,ownerAuthorityDeclared:true}),e=>e.status===409);
  f.fail();await assert.rejects(()=>upload(s,'selfie','selfie'));
  assert.equal(f.queries.filter(q=>q.sql.includes('pilot_evidence_save')).length,3);
+});
+
+test('new listing after existing claim requires a new successful search, retains review, and does not duplicate lookup',async()=>{
+ const f=fixture(),s=f.service;
+ await upload(s,'selfie','selfie');await upload(s,'frontage','shop_front');await upload(s,'legal','id');
+ const first=await s.search({idToken:token,location});
+ await s.saveClaim({idToken:token,searchId:first.searchId,kind:'existing',placeId,ownerAuthorityDeclared:true});
+ await assert.rejects(()=>s.saveClaim({idToken:token,searchId:first.searchId,kind:'new',placeId:null,ownerAuthorityDeclared:true}),e=>e.status===409);
+ const next=await s.search({idToken:token,location});
+ assert.equal(f.counts().lookups,9);
+ const request={idToken:token,searchId:next.searchId,kind:'new',placeId:null,ownerAuthorityDeclared:true};
+ await assert.rejects(()=>s.saveClaim({...request,placeId}),e=>e.status===400);
+ await assert.rejects(()=>s.saveClaim({...request,ownerAuthorityDeclared:false}),e=>e.status===400);
+ const result=await s.saveClaim(request);
+ assert.deepEqual(result.location,{kind:'new',placeId:null,reviewRequired:true});
+ assert.equal(result.registrationCreated,false);assert.equal(result.merchantAccess,false);
+ assert.equal(f.counts().lookups,9);
+ const writes=f.queries.filter(q=>q.sql.includes('pilot_location_save'));
+ assert.equal(writes.length,2);assert.equal(JSON.parse(writes[1].params[6]).duplicateReviewRequired,true);
+ await assert.rejects(()=>s.saveClaim(request),e=>e.status===409);
+ f.directoryDown();await assert.rejects(()=>s.search({idToken:token,location}),e=>e.status===503);
+ assert.equal(f.queries.filter(q=>q.sql.includes('pilot_location_save')).length,2);
+});
+test('existing claims still require fresh directory recheck and fail closed on upstream rate limiting',async()=>{
+ const f=fixture(),s=f.service;
+ await upload(s,'selfie','selfie');await upload(s,'frontage','shop_front');await upload(s,'legal','id');
+ const result=await s.search({idToken:token,location});
+ f.directoryDown();
+ await assert.rejects(()=>s.saveClaim({idToken:token,searchId:result.searchId,kind:'existing',placeId,ownerAuthorityDeclared:true}),e=>e.status===503);
+ assert.equal(f.queries.filter(q=>q.sql.includes('pilot_location_save')).length,0);
 });

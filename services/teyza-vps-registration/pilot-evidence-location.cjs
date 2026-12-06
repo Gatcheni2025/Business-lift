@@ -87,9 +87,15 @@ function createEvidenceLocation({db,verify,allowedUidHash,processImage,encryptio
     JSON.stringify(s.ids)!==JSON.stringify(evidenceIds(g)))throw fail(409);
   if(!['existing','new'].includes(kind)||ownerAuthorityDeclared!==true||
     (kind==='existing'?(!place(placeId)||!s.choices.includes(placeId)):placeId!==null))throw fail(400);
-  // Recheck the actual directory. A failed lookup never proves absence.
-  const latest=await searchDirectoryCandidates(g.name,s.location,{fetchImpl});
-  if(kind==='existing'&&!latest.candidates.some(c=>c.placeId===placeId))throw fail(409);
+  // An existing claim must recheck the exact directory entry. A new
+  // listing is only a request for duplicate/ownership review, not an
+  // assertion of absence. Its recent successful all-category search,
+  // current context and exact evidence IDs are already required above.
+  // Do not repeat an identical directory lookup merely to save a new draft.
+  if(kind==='existing'){
+   const latest=await searchDirectoryCandidates(g.name,s.location,{fetchImpl});
+   if(!latest.candidates.some(c=>c.placeId===placeId))throw fail(409);
+  }
   if(clock()>=s.expiresAt||clock()-s.location.capturedAt>600000)throw fail(409);
   const next=await query('SELECT teyza_registration.pilot_location_save($1,$2,$3,$4,$5,$6::uuid[],$7::jsonb,$8,$9) AS response',
    [...ids,g.contextHash,s.ids,JSON.stringify({...s.location,ownerAuthorityDeclared:true,duplicateReviewRequired:true}),kind,placeId]);

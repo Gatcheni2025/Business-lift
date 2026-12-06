@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shutil
 import stat
 import subprocess
 import tempfile
@@ -46,7 +47,7 @@ def run(args,stage,data=None,timeout=60,env=None):
                 if re.fullmatch(r'[A-Z0-9 /:;_().-]{1,160}',line):
                     print(line,flush=True)
             for line in result.stderr.decode('utf-8','replace').splitlines():
-                if re.fullmatch(r'ACCEPTANCE FAILED AT: [A-Z0-9 /:;_().-]{1,110}',line):
+                if re.fullmatch(r'(?:ACCEPTANCE FAILED AT: [A-Z0-9 /:;_().-]{1,110}|DIRECTORY HTTP STATUS: [0-9]{3} CATEGORY (?:SPAZA|VARIETY|WHOLESALE)|SERVICE ERROR STATUS: [0-9]{3}|DATABASE ERROR CODE: [0-9A-Z]{5}|ASSERTION FAILED: [A-Z0-9 /:;_().-]{1,110})',line):
                     print(line,flush=True)
         elif stage.startswith('Isolated scanner for '):
             for line in result.stderr.decode('utf-8','replace').splitlines():
@@ -79,7 +80,11 @@ def unpack(source,folder):
     for root,dirs,files in os.walk(folder):
         Path(root).chmod(0o755)
 
-def smoke(source,folder,node='node'):
+def smoke(source,folder,node=None):
+    # CI installs Node in a tool-cache outside the deliberately restricted
+    # subprocess PATH. Resolve the executable before sanitizing the child env.
+    node=Path(node or shutil.which('node') or '/nonexistent/node').resolve()
+    need(node.is_file() and os.access(node,os.X_OK),'Node runtime not found')
     for name in FILES:
         f=folder/name
         if f.suffix in ('.cjs','.js'):run([node,'--check',f],'Node source check')

@@ -22,7 +22,12 @@ test('candidate storage remains private; evidence is context-bound and claim req
   await save('selfie','selfie');await save('frontage','shop_front');const all=await save('legal','id');
   assert.equal(all.assets.length,3);
   const ids=all.assets.map(a=>a.assetId);
-  assert.equal((await claim(ids)).location.kind,'new');
+  const place='ovt_'+'a'.repeat(64);
+  const existing=await q('pilot_location_save',[...id,g.contextHash,ids,JSON.stringify(loc),'existing',place]);
+  assert.deepEqual(existing.location,{kind:'existing',placeId:place,reviewRequired:true});
+  const fresh=await claim(ids);
+  assert.deepEqual(fresh.location,{kind:'new',placeId:null,reviewRequired:true});
+  assert.equal((await c.query('SELECT count(*)::int AS n FROM teyza_registration.pilot_location_requests WHERE intake_id=$1',[who])).rows[0].n,1);
   assert.equal((await save('selfie','selfie')).location,null);
   await q('pilot_business_save',[...id,JSON.stringify({...b,name:'Changed business'}),true]);
   assert.deepEqual((await q('pilot_evidence_context',id)).assets,[]);
