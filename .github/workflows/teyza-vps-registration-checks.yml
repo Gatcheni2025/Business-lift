@@ -48,6 +48,23 @@ jobs:
           node --check web/app-first/public/js/registration-pilot-firebase.mjs
           node --check web/app-first/public/js/registration-identity-pilot.mjs
           node --test services/teyza-vps-registration/identity-pilot-gateway.test.cjs web/app-first/public/js/registration-identity-pilot-model.test.mjs
+      - name: Verify exact private website pilot archive
+        run: |
+          python3 -m py_compile services/teyza-vps-registration/deploy-identity-pilot.py
+          bundle="$RUNNER_TEMP/teyza-identity-pilot.zip"
+          git archive --format=zip --output="$bundle" HEAD \
+            services/teyza-vps-registration/deploy-identity-pilot.py \
+            services/teyza-vps-registration/deploy-registration-entry.py \
+            services/teyza-vps-registration/006_identity_pilot_role.sql \
+            services/teyza-vps-registration/identity-pilot-gateway.cjs \
+            services/teyza-vps-registration/owner-auth-compat.cjs \
+            services/teyza-vps-registration/owner-intake-service.cjs \
+            web/app-first/public/business-registration-pilot.html \
+            web/app-first/public/business-registration-form.css \
+            web/app-first/public/js/registration-identity-pilot.mjs \
+            web/app-first/public/js/registration-identity-pilot-model.mjs \
+            web/app-first/public/js/registration-pilot-firebase.mjs
+          python3 services/teyza-vps-registration/deploy-identity-pilot.py "$bundle" --expected-sha256 "$(sha256sum "$bundle" | cut -d ' ' -f 1)" --check-bundle
       - name: Validate read-only VPS readiness script
         run: python3 -m py_compile services/teyza-vps-registration/preflight.py services/teyza-vps-registration/deploy-admin-verification.py services/teyza-vps-registration/gateway-live-preflight.py services/teyza-vps-registration/install-gateway-stage1.py
       - name: Verify the exact VPS installation archive loads its dependencies
