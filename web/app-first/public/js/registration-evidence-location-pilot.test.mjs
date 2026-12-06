@@ -9,9 +9,9 @@ test('synthetic-only readiness required; evidence upload transmits raw body, not
  const api=createEvidenceLocationApi({clock:()=>1000,session:()=>user,invitation:()=>id,fetchImpl:async(url,init)=>{
   calls.push({url,init});return new Response(JSON.stringify(url.endsWith('/readiness')?{...ready,enabled:allowed}:draft));
  }});
- await assert.rejects(()=>api.status());assert.equal(calls.length,1);
- allowed=true;assert.deepEqual(await api.status(),draft);
- const file=new Blob(['synthetic only'],{type:'image/jpeg'});
+ await assert.rejects(()=>api.readiness());assert.equal(calls.length,1);
+ allowed=true;await api.readiness();assert.deepEqual(await api.status(),draft);
+ const file=new Blob(['synthetic only'],{type:'image/png'});
  await api.upload(file,'selfie','selfie',true);
  const request=calls.at(-1);assert(request.url.endsWith('/upload'));assert.equal(request.init.body,file);
  assert.equal(request.init.headers['X-Teyza-Evidence-Slot'],'selfie');assert.equal(request.init.redirect,'error');

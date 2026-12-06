@@ -82,6 +82,8 @@ jobs:
             services/teyza-vps-registration/registration-policy.cjs \
             services/teyza-mobile-v39/business-types.js
           python3 services/teyza-vps-registration/run-evidence-location-vps-acceptance.py "$bundle" --expected-sha256 "$(sha256sum "$bundle" | cut -d ' ' -f 1)" --check-bundle
+      - name: Verify synthetic-only isolated evidence gateway
+        run: node --test services/teyza-vps-registration/synthetic-evidence-pilot-gateway.test.cjs
       - name: Verify synthetic evidence and location browser contract
         run: node --test web/app-first/public/js/registration-evidence-location-pilot.test.mjs
       - name: Verify private evidence encryption and compile isolated image worker

@@ -65,6 +65,7 @@ export function createPilotApi({fetchImpl=globalThis.fetch,session,clock=Date.no
   return x;
  }
  return {unlock,intake,clear,diagnostic:()=>diagnostic,phoneEnabled:()=>phoneEnabled,
+  evidenceInvitation:()=>key&&clock()<expiresAt&&businessEnabled?key:null,
   phoneStatus:()=>phoneRequest('status',{}),
   sendPhone:phone=>phoneRequest('send',{phone,consent:true}),
   confirmPhone:(phone,challengeId,code)=>phoneRequest('confirm',{phone,challengeId,code}),

@@ -1,12 +1,14 @@
-import {createPilotApi} from './registration-identity-pilot-model.mjs?v=7';
+import {createPilotApi} from './registration-identity-pilot-model.mjs?v=8';
+import {createEvidenceLocationApi,mountEvidenceLocationStage} from './registration-evidence-location-pilot.mjs?v=8';
 const el=id=>document.getElementById(id);
 const gate=el('pilot-gate'),signin=el('pilot-signin'),intent=el('pilot-intent'),exit=el('pilot-exit'),notice=el('pilot-notice');
 const phonePanel=el('pilot-phone'),sendForm=el('pilot-phone-send'),confirmForm=el('pilot-phone-confirm');
 const whatsappForm=el('pilot-whatsapp'),choice=el('pilot-whatsapp-choice'),contactConsent=el('pilot-whatsapp-contact');
 const businessForm=el('pilot-business'),category=el('pilot-business-category'),businessType=el('pilot-business-type'),legal=el('pilot-business-legal');
 const businessTypes={"spaza":["spaza_shop","tuck_shop","mini_market","general_dealer","small_grocery","fruit_vegetables","butchery","bakery","takeaway","restaurant","cafe","clothing_shop","hardware_store","cellphone_shop","furniture_store","electronics_shop","beauty_products_shop","household_goods_shop","sporting_goods_shop","stationery_shop","agricultural_products_shop","automotive_parts_shop","building_supplies_shop","food_products_shop","other_product_seller"],"retail":["manufacturing_food","manufacturing_clothing","manufacturing_furniture","manufacturing_building_materials","manufacturing_metal","manufacturing_packaging","manufacturing_household","manufacturing_other","salon","barber","beauty_nails","tailoring","laundry","upholstery","car_wash","mechanic","tyre_repair","phone_repair","printing","cleaning","plumber","electrician","building","photography","catering","professional_services","financial_services","tech_services","logistics","education_training","health_wellness","agriculture","events","accommodation","other_services"],"wholesale":["wholesale_supplier"]};
+const evidencePanel=el('pilot-evidence-location');
 let firebase=null,busy=false,challenge=null,phonePurpose='primary',whatsappProof=null;
-function progress(step){const items=[...document.querySelectorAll('.rail-steps li')];items.forEach((x,i)=>{if(i===(step===3?2:Math.min(step,1)))x.setAttribute('aria-current','step');else x.removeAttribute('aria-current');});el('pilot-step').textContent=step===0?'STEP 1 · PRIVATE PILOT':step===1?'STEP 2 · MOBILE VERIFICATION':step===2?'STEP 3 · WHATSAPP PREFERENCE':'STEP 4 · BUSINESS DETAILS';}
+function progress(step){const items=[...document.querySelectorAll('.rail-steps li')];items.forEach((x,i)=>{if(i===(step>=5?3:step>=3?2:Math.min(step,1)))x.setAttribute('aria-current','step');else x.removeAttribute('aria-current');});el('pilot-step').textContent=step===0?'STEP 1 · PRIVATE PILOT':step===1?'STEP 2 · MOBILE VERIFICATION':step===2?'STEP 3 · WHATSAPP PREFERENCE':step===3?'STEP 4 · BUSINESS DETAILS':step===4?'STEP 5 · PHOTOGRAPHS AND DOCUMENTS':'STEP 6 · LOCATION AND BUSINESS CLAIM';}
 function updateChoice(){contactConsent.disabled=choice.value==='none';if(contactConsent.disabled)contactConsent.checked=false;}
 function resetWhatsapp(){whatsappForm.hidden=true;choice.value='';contactConsent.checked=false;whatsappProof=null;phonePurpose='primary';progress(0);}
 async function showWhatsapp(resume=false){
@@ -73,7 +75,7 @@ intent.addEventListener('submit',e=>{e.preventDefault();void run(async()=>{
 });});
 exit.addEventListener('click',()=>void run(async()=>{
  api.clear();if(firebase)await firebase.signOut(firebase.auth);
- resetPhone();resetWhatsapp();businessForm.hidden=true;businessForm.reset();populateTypes();updateLegal();signin.hidden=true;intent.hidden=true;exit.hidden=true;gate.hidden=false;el('phone-title').textContent='Verify your mobile number';el('pilot-phone-help').textContent='Use your own South African mobile number. Verification is part of the private registration test, not a business approval.';
+ resetPhone();resetWhatsapp();evidencePanel.hidden=true;evidencePanel.replaceChildren();businessForm.hidden=true;businessForm.reset();populateTypes();updateLegal();signin.hidden=true;intent.hidden=true;exit.hidden=true;gate.hidden=false;el('phone-title').textContent='Verify your mobile number';el('pilot-phone-help').textContent='Use your own South African mobile number. Verification is part of the private registration test, not a business approval.';
  el('pilot-consent').checked=false;el('pilot-intent-choice').value='';
  message('Signed out. The private pilot code is required again.');
 }));
@@ -136,6 +138,7 @@ function updateLegal(){
 }
 async function showBusiness(){
  const r=await api.businessStatus();
+ if(r.details&&await showEvidence())return;
  whatsappForm.hidden=true;businessForm.hidden=false;progress(3);
  businessForm.reset();
  if(r.details){const b=r.details;el('pilot-business-name').value=b.name;category.value=b.category;populateTypes(b.businessType);
@@ -151,6 +154,16 @@ businessForm.addEventListener('submit',e=>{e.preventDefault();void run(async()=>
  legalType:legal.value,companyName:legal.value==='company'?el('pilot-company-name').value.trim():'',registrationNumber:legal.value==='company'?el('pilot-registration-number').value.trim():''};
  if(!(businessTypes[details.category]||[]).includes(details.businessType)||details.name.length<2){message('Enter a valid business name and type.',true);return;}
  try{await api.saveBusiness(details);}catch{message('Business details could not be saved. Check the fields and your pilot session.',true);return;}
+ if(await showEvidence())return;
  businessForm.hidden=true;businessForm.reset();api.clear();message('Business details saved privately on the VPS. Photographs, documents, location and final approval are not yet enabled.');
  try{await firebase.signOut(firebase.auth);}catch{}
 });});
+
+async function showEvidence(){
+ const client=createEvidenceLocationApi({session:()=>firebase?.auth.currentUser,invitation:api.evidenceInvitation});
+ try{await client.readiness();}catch{return false;}
+ whatsappForm.hidden=true;businessForm.hidden=true;evidencePanel.hidden=false;
+ try{await mountEvidenceLocationStage(evidencePanel,{api:client,onStage:progress});message('Your business details are saved. Complete the private synthetic evidence and location test.');}
+ catch{evidencePanel.hidden=true;evidencePanel.replaceChildren();businessForm.hidden=false;progress(3);message('The private evidence stage is unavailable. Your business details are preserved.',true);}
+ return true;
+}
