@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -154,6 +155,52 @@ void main() {
     expect(tester.getCenter(dot), tester.getCenter(marker));
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('Disposing nearby cancels a pending directory pacing timer', (tester) async {
+    tester.view.physicalSize = const Size(440, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    var requests = 0;
+    await tester.pumpWidget(MaterialApp(home: Scaffold(
+      body: TeyzaNearbyMarketplace(origin: center, locationLabel: 'Durban',
+        onChooseLocation: noop,
+        loadDirectory: (_, __, ___) async { requests++; return <OnlineShop>[]; },
+        compose: (_) => []),
+    )));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(requests, 0);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    expect(requests, 0);
+    expect(tester.takeException(), isNull);
+    // Flutter's teardown additionally verifies that no timer survives.
+  });
+
+  testWidgets('Disposing nearby cancels the active request timeout and ignores its late response', (tester) async {
+    tester.view.physicalSize = const Size(440, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    var requests = 0;
+    final response = Completer<List<OnlineShop>>();
+    await tester.pumpWidget(MaterialApp(home: Scaffold(
+      body: TeyzaNearbyMarketplace(origin: center, locationLabel: 'Durban',
+        requestSpacing: Duration.zero, onChooseLocation: noop,
+        loadDirectory: (_, __, ___) { requests++; return response.future; },
+        compose: (_) => []),
+    )));
+    await tester.pump();
+    expect(requests, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    response.completeError(StateError('Retired request failed'));
+    await tester.pump();
+    expect(requests, 1);
+    expect(tester.takeException(), isNull);
   });
 
   test('Radius is coordinate based, sorted, deduplicated and category filtered', () {

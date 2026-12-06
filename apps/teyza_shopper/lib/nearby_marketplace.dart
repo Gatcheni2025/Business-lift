@@ -147,6 +147,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
   late LatLng _center;
   bool _mapReady = false, _busy = false, _mapMoved = false;
   int _radius = nearbyDefaultRadius, _request = 0;
+  VoidCallback? _cancelDirectoryWait;
   String _category = 'all', _query = '';
   String? _selected;
   List<OnlineShop> _directory = [];
@@ -205,6 +206,8 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
       _directory = [];
       _selected = null;
       ++_request;
+      _cancelDirectoryWait?.call();
+      _busy = false;
       _mapMoved = false;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -217,13 +220,56 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
   @override
   void dispose() {
     ++_request;
+    _cancelDirectoryWait?.call();
     _sheet.dispose(); _map.dispose();
     super.dispose();
   }
 
+  /// Each refresh owns one cancellable wait at a time. A retired search cannot
+  /// schedule another request, leave a pacing/timeout timer behind, or update
+  /// the UI when its already-started network response eventually arrives.
+  Future<T?> _awaitDirectory<T>(Duration duration, {
+    Future<T> Function()? operation, T? elapsedValue,
+  }) {
+    final result = Completer<T?>();
+    late final Timer timer;
+    void finish(T? value) {
+      if (result.isCompleted) return;
+      timer.cancel();
+      result.complete(value);
+    }
+    void fail(Object error, StackTrace stack) {
+      if (result.isCompleted) return;
+      timer.cancel();
+      result.completeError(error, stack);
+    }
+    void cancel() => finish(null);
+    timer = Timer(duration, () {
+      if (operation == null) {
+        finish(elapsedValue);
+      } else {
+        fail(TimeoutException('Nearby directory request timed out', duration),
+          StackTrace.current);
+      }
+    });
+    _cancelDirectoryWait = cancel;
+    if (operation != null) {
+      // A cancelled HTTP call may still finish. Consume its result or error
+      // without starting another request or retaining the local timeout.
+      unawaited(Future<T>.sync(operation).then<void>(
+        (value) => finish(value), onError: (Object error, StackTrace stack) {
+          fail(error, stack);
+        }));
+    }
+    return result.future.whenComplete(() {
+      if (identical(_cancelDirectoryWait, cancel)) _cancelDirectoryWait = null;
+    });
+  }
+
   Future<void> _refresh({bool force = false}) async {
-    if (!widget.locationConfirmed) return;
+    if (!mounted || !widget.locationConfirmed) return;
     final serial = ++_request, point = _center, radius = _radius;
+    _cancelDirectoryWait?.call();
     final key = _cacheKey(point, radius);
     final cached = _cache[key];
     if (!force && cached != null && DateTime.now().difference(cached.$1) < const Duration(minutes: 5)) {
@@ -235,15 +281,18 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
     const types = ['spaza', 'variety', 'wholesale'];
     for (var i = 0; i < types.length; i++) {
       // Keep the new requests sequential, not a three-request burst.
-      if (i != 0 || widget.requestSpacing != Duration.zero) {
-        await Future<void>.delayed(widget.requestSpacing);
+      if (widget.requestSpacing != Duration.zero) {
+        final elapsed = await _awaitDirectory<bool>(
+          widget.requestSpacing, elapsedValue: true);
+        if (elapsed != true) return;
       }
       if (!mounted || serial != _request) return;
       final type = types[i];
       try {
-        final rows = await widget.loadDirectory(point, type, radius)
-            .timeout(const Duration(seconds: 25));
-        if (!mounted || serial != _request) return;
+        final rows = await _awaitDirectory<List<OnlineShop>>(
+          const Duration(seconds: 25),
+          operation: () => widget.loadDirectory(point, type, radius));
+        if (rows == null || !mounted || serial != _request) return;
         results.addAll(rows.where((p) => p.origin == 'overture_maps' &&
             p.id.isNotEmpty && teyzaMatchesShopCategory(p, type) &&
             validNearbyPoint(p.lat, p.lng)));
@@ -632,6 +681,48 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
           favorites: id == 'favorites' && !_favoritesOnly)));
   }
 
+  Widget _resultsHeader(int count) => Padding(
+    padding: const EdgeInsets.fromLTRB(14, 0, 8, 2),
+    child: LayoutBuilder(builder: (context, constraints) {
+      final compact = constraints.maxWidth < 340 ||
+        MediaQuery.textScalerOf(context).scale(17) > 21;
+      final heading = Text('$count businesses near you',
+        maxLines: compact ? 3 : 2, overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900,
+          color: Color(0xFF142720)));
+      // Constrain the dropdown itself, including the width of its longest
+      // alternative; the menu can be wider than the closed control.
+      final sort = DropdownButton<bool>(
+        key: const ValueKey('nearby-sort'), value: _verifiedFirst,
+        isDense: true, isExpanded: true, underline: const SizedBox.shrink(),
+        menuWidth: math.max(176.0, math.min(300.0, constraints.maxWidth)),
+        selectedItemBuilder: (_) => const [
+          Align(alignment: Alignment.centerLeft,
+            child: Text('Nearest', maxLines: 1, overflow: TextOverflow.ellipsis)),
+          Align(alignment: Alignment.centerLeft,
+            child: Text('Verified first', maxLines: 1, overflow: TextOverflow.ellipsis)),
+        ],
+        items: const [
+          DropdownMenuItem(value: false, child: Text('Nearest')),
+          DropdownMenuItem(value: true, child: Text('Verified first')),
+        ],
+        onChanged: (v) { if (v != null) setState(() => _verifiedFirst = v); });
+      final refresh = IconButton(tooltip: 'Refresh nearby',
+        visualDensity: VisualDensity.compact,
+        onPressed: _busy ? null : () => unawaited(_refreshAll()),
+        icon: const Icon(Icons.refresh, color: _forest, size: 19));
+      if (compact) {
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          heading,
+          Row(children: [Expanded(child: sort), refresh]),
+        ]);
+      }
+      return Row(children: [
+        Expanded(child: heading), const SizedBox(width: 8),
+        SizedBox(width: 128, child: sort), refresh,
+      ]);
+    }));
+
   @override
   Widget build(BuildContext context) {
     final items = _results;
@@ -673,18 +764,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
                             icon: const Icon(Icons.my_location), label: const Text('Choose location')),
                         ]))
                     else ...[
-                      Padding(padding: const EdgeInsets.fromLTRB(14, 0, 8, 2), child: Row(children: [
-                        Expanded(child: Text(items.length.toString() + ' businesses near you',
-                          maxLines: 2, overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: Color(0xFF142720)))),
-                        DropdownButton<bool>(value: _verifiedFirst, isDense: true, underline: const SizedBox.shrink(),
-                          items: const [DropdownMenuItem(value: false, child: Text('Nearest')),
-                            DropdownMenuItem(value: true, child: Text('Verified first'))],
-                          onChanged: (v) { if (v != null) setState(() => _verifiedFirst = v); }),
-                        IconButton(tooltip: 'Refresh nearby', visualDensity: VisualDensity.compact,
-                          onPressed: _busy ? null : () => unawaited(_refreshAll()),
-                          icon: const Icon(Icons.refresh, color: _forest, size: 19)),
-                      ])),
+                      _resultsHeader(items.length),
                       Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 9),
                         child: Text('Within $_radius km · straight-line distance',
                           style: const TextStyle(fontSize: 11, color: Color(0xFF53675D)))),
