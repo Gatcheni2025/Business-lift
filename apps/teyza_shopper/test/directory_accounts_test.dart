@@ -22,16 +22,17 @@ void main(){
     loader:(_,__,___)async=>[],openWebsite:(uri)async{opened.add(uri);return true;}));
   await t.pumpAndSettle();
   expect(find.byKey(const ValueKey('internal-preview-banner')),findsNothing);
-  await t.tap(find.text('Register business'));await t.pumpAndSettle();
-  expect(opened.single.toString(),'https://teyza.co.za/business-register.html');
-  await t.tap(find.byTooltip('Account'));await t.pumpAndSettle();
+  expect(find.text('Register business'),findsNothing);
+  expect(find.byKey(const ValueKey('nav-home')),findsOneWidget);
+  expect(find.byKey(const ValueKey('nav-account')),findsOneWidget);
+  await t.tap(find.byKey(const ValueKey('directory-header-login')));await t.pumpAndSettle();
   for(final provider in ['google','apple','facebook']){
    final b=t.widget<OutlinedButton>(find.byKey(ValueKey('directory-login-'+provider)));
    expect(b.onPressed,isNotNull);
   }
   await t.ensureVisible(find.byKey(const ValueKey('business-signup-website')));
   await t.tap(find.byKey(const ValueKey('business-signup-website')));await t.pumpAndSettle();
-  expect(opened.length,2);
+  expect(opened.single.toString(),'https://teyza.co.za/business-register.html');
   expect(find.text('Waiting for approval'),findsNothing);
   expect(t.takeException(),isNull);
   await t.pumpWidget(const SizedBox.shrink());

@@ -67,15 +67,14 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
     initialPoint:widget.initialPoint,loader:widget.loader,
     nativeMap:widget.nativeMap&&teyzaMapboxEnabled,
     requestSpacing:widget.requestSpacing,showPreviewBanner:false,
-    accountHeader:Material(color:Colors.white,child:Padding(
-      padding:const EdgeInsets.symmetric(horizontal:12,vertical:6),
-      child:Row(children:[
-        const TeyzaWordmark(width:104),
-        const Spacer(),
-        TextButton(onPressed:signup,child:const Text('Register business')),
-        IconButton(tooltip:'Account',icon:const Icon(Icons.account_circle_outlined),
-          onPressed:()=>navigator.currentState?.push(accountRoute()))
-      ]))));
+    onAccount:()=>navigator.currentState?.push(accountRoute()),
+    accountAction:ListenableBuilder(listenable:session,builder:(context,_){
+      final signedIn=session.idToken!=null&&session.userId!=null&&!session.anonymousShopper;
+      return TextButton.icon(key:const ValueKey('directory-header-login'),
+        onPressed:()=>navigator.currentState?.push(accountRoute()),
+        icon:const Icon(Icons.person_outline_rounded,size:19),
+        label:Text(signedIn?'Account':'Login'));
+    }));
   @override
   Widget build(BuildContext context)=>MaterialApp(
     title:'Teyza',debugShowCheckedModeBanner:false,theme:TeyzaDesign.theme(),

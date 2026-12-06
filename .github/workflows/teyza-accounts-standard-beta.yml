@@ -8,6 +8,12 @@ on:
       - 'apps/teyza_shopper/lib/directory_accounts.dart'
       - 'apps/teyza_shopper/lib/shopper_home.dart'
       - 'apps/teyza_shopper/test/directory_accounts_test.dart'
+      - 'apps/teyza_shopper/lib/directory_preview.dart'
+      - 'apps/teyza_shopper/lib/directory_location.dart'
+      - 'apps/teyza_shopper/lib/nearby_marketplace.dart'
+      - 'apps/teyza_shopper/lib/teyza_native_map.dart'
+      - 'apps/teyza_shopper/test/directory_location_test.dart'
+      - 'apps/teyza_shopper/pubspec.yaml'
 permissions:
   contents: read
 concurrency:
@@ -164,7 +170,7 @@ jobs:
       - name: Verify account and directory isolation and complete regressions
         working-directory: apps/teyza_shopper
         run: |
-          flutter test test/directory_accounts_test.dart test/directory_preview_test.dart test/nearby_marketplace_test.dart test/business_registration_return_test.dart --reporter expanded
+          flutter test test/directory_accounts_test.dart test/directory_location_test.dart test/directory_preview_test.dart test/nearby_marketplace_test.dart test/business_registration_return_test.dart --reporter expanded
           flutter test --reporter expanded
 
   android:

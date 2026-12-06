@@ -6,6 +6,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'business_categories.dart';
+import 'directory_location.dart';
 import 'nearby_marketplace.dart';
 import 'nearby_offer_sheet.dart';
 import 'shop_directions.dart';
@@ -66,16 +67,21 @@ class TeyzaDirectoryScreen extends StatefulWidget {
   final NearbyDirectoryLoader? loader;
   final bool nativeMap;
   final Duration requestSpacing;
-  final Widget? accountHeader;
+  final Widget? accountHeader, accountAction;
+  final VoidCallback? onAccount;
+  final Future<DirectoryLocation> Function()? locationCapture;
   final bool showPreviewBanner;
   const TeyzaDirectoryScreen({super.key, this.initialPoint, this.loader, required this.nativeMap,
-    required this.requestSpacing, this.accountHeader, this.showPreviewBanner=true});
+    required this.requestSpacing, this.accountHeader, this.accountAction, this.onAccount,
+    this.locationCapture, this.showPreviewBanner=true});
   @override
   State<TeyzaDirectoryScreen> createState() => _DirectoryScreenState();
 }
 
 class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
   LatLng? _point;
+  int _locationGeneration = 0;
+  bool get _premium => !widget.showPreviewBanner;
   String _label = 'Choose your location';
   bool _gps = false, _locating = false, _choosing = false, _offerOpen = false;
   static const _areas = <String, LatLng>{
@@ -103,14 +109,50 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
     _point = widget.initialPoint;
     if (_point != null) _label = 'Selected area';
     else WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_choose());
+      if (mounted) unawaited(_premium ? _restoreLocation() : _choose());
     });
+  }
+
+  void _applyLocation(DirectoryLocation location) {
+    setState(() { _point = location.point; _label = location.displayAddress; _gps = true; });
+  }
+
+  Future<void> _restoreLocation() async {
+    final generation = ++_locationGeneration;
+    final saved = await restoreDirectoryLocation();
+    if (!mounted || generation != _locationGeneration) return;
+    if (saved == null) { await _choose(); return; }
+    _applyLocation(saved);
+    // Refresh silently only with existing OS permission.
+    if (widget.locationCapture != null) return;
+    try {
+      final fresh = await captureDirectoryLocation(requestPermission: false);
+      if (!mounted || generation != _locationGeneration) return;
+      if (nearbyDistanceKm(saved.point, fresh.point) < .05 && (saved.address.isNotEmpty || fresh.address.isEmpty)) return;
+      _applyLocation(fresh);
+      await saveDirectoryLocation(fresh);
+    } catch (_) { /* Last confirmed location remains usable. */ }
+  }
+
+  Future<void> _confirmGps() async {
+    ++_locationGeneration;
+    final location = await showModalBottomSheet<DirectoryLocation>(context: context,
+      useSafeArea: true, isScrollControlled: true, showDragHandle: true,
+      backgroundColor: Colors.white,
+      builder: (_) => DirectoryLocationConfirmation(
+        capture: widget.locationCapture ?? () => captureDirectoryLocation()));
+    if (!mounted || location == null) return;
+    _applyLocation(location);
+    final saved = await saveDirectoryLocation(location);
+    if (!saved && mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      content: Text('Location confirmed for this session. It could not be saved on this device.')));
   }
 
   Future<void> _choose() async {
     if (_choosing || _locating) return;
     _choosing = true;
     try {
+      if (_premium) { await _confirmGps(); return; }
       final selected = await showModalBottomSheet<String>(context: context,
         isScrollControlled: true, useSafeArea: true,
         builder: (ctx) => FractionallySizedBox(heightFactor: .7,
@@ -197,17 +239,36 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
         mapPreview: widget.nativeMap ? TeyzaNativeMap(
           center: point, origin: point, radius: 1, confirmed: true,
           preview: true, cameraRevision: 0, topInset: 0, bottomInset: 0,
-          businesses: [TeyzaMapPoint('selected-business', point, group, false)],
+          businesses: [TeyzaMapPoint('selected-business', point, group, false, name: item.name)],
           selected: 'selected-business', focus: point,
           onSelect: (_) {}, onCenterChanged: (_) {}, onPan: () {}) : null,
         directions: () => unawaited(_directions(item, point))));
     } finally { _offerOpen = false; }
   }
 
+  Widget _premiumHeader() => Material(color: Colors.white, child: Padding(
+    padding: const EdgeInsets.fromLTRB(12, 5, 8, 5), child: Row(children: [
+      const TeyzaWordmark(width: 88),
+      const SizedBox(width: 10),
+      Expanded(child: InkWell(key: const ValueKey('directory-header-location'),
+        onTap: () => unawaited(_choose()), borderRadius: BorderRadius.circular(12),
+        child: Padding(padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 3),
+          child: Row(children: [
+            const Icon(Icons.location_on_outlined, color: Color(0xFF005D4C), size: 18),
+            const SizedBox(width: 4),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              const Text('YOUR LOCATION', maxLines: 1, style: TextStyle(fontSize: 9, letterSpacing: .6, color: Color(0xFF53675D), fontWeight: FontWeight.w700)),
+              Text(_point == null ? 'Confirm location' : _label, maxLines: 2, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF005D4C))),
+            ])),
+          ])))),
+      if (widget.accountAction != null) widget.accountAction!,
+    ])));
+
   @override
   Widget build(BuildContext context) => Scaffold(
     body: SafeArea(child: Column(children: [
-      if(widget.accountHeader!=null) widget.accountHeader!,
+      if (_premium) _premiumHeader() else if(widget.accountHeader!=null) widget.accountHeader!,
       if(widget.showPreviewBanner) Container(key: const ValueKey('internal-preview-banner'),
         width: double.infinity, color: const Color(0xFFFFE9BC),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -219,6 +280,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
         origin: _point ?? const LatLng(-28.5, 25),
         locationLabel: _label, locationConfirmed: _point != null,
         originIsGps: _gps, nativeMap: widget.nativeMap,
+        premiumDiscovery: _premium, onAccount: widget.onAccount,
         requestSpacing: widget.requestSpacing,
         onChooseLocation: () => unawaited(_choose()),
         loadDirectory: widget.loader ?? (point, kind, radius) => findOnlineShops(

@@ -36,10 +36,10 @@ const _categoryLetters = <Object>[
 ];
 
 class TeyzaMapPoint {
-  final String id, category;
+  final String id, category, name;
   final LatLng coordinate;
   final bool verified;
-  const TeyzaMapPoint(this.id, this.coordinate, this.category, this.verified);
+  const TeyzaMapPoint(this.id, this.coordinate, this.category, this.verified, {this.name = ''});
 }
 
 Map<String, Object?> _collection(List<Map<String, Object?>> features) =>
@@ -56,7 +56,7 @@ String teyzaMapPointsJson(Iterable<TeyzaMapPoint> points, {String? selected,
     for (final p in points)
       if (selectionOnly ? p.id == selected : p.id != selected)
         _point(p.coordinate, {
-          'businessId': p.id, 'category': p.category, 'verified': p.verified,
+          'businessId': p.id, 'category': p.category, 'verified': p.verified, 'name': p.name,
         }),
   ]));
 }
@@ -86,7 +86,7 @@ String teyzaRadiusJson(LatLng center, int radiusKm, {required bool confirmed}) {
 class TeyzaNativeMap extends StatefulWidget {
   final LatLng center, origin;
   final int radius, cameraRevision;
-  final bool confirmed, originIsGps, preview;
+  final bool confirmed, originIsGps, preview, namedPins;
   final double topInset, bottomInset;
   final List<TeyzaMapPoint> businesses;
   final String? selected;
@@ -98,7 +98,7 @@ class TeyzaNativeMap extends StatefulWidget {
     required this.radius, required this.confirmed, required this.businesses,
     required this.cameraRevision, required this.topInset, required this.bottomInset,
     required this.onSelect, required this.onCenterChanged, required this.onPan,
-    this.selected, this.focus, this.originIsGps = false, this.preview = false});
+    this.selected, this.focus, this.originIsGps = false, this.preview = false, this.namedPins = false});
   @override
   State<TeyzaNativeMap> createState() => _TeyzaNativeMapState();
 }
@@ -113,7 +113,7 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
   static const _active = 'teyza-active';
   mb.MapboxMap? _map;
   late final mb.CameraViewportState _initialViewport = mb.CameraViewportState(
-    center: _mbPoint(widget.center), zoom: widget.preview ? 15.5 : widget.confirmed ? 11.0 : 5.3,
+    center: _mbPoint(widget.center), zoom: widget.preview ? 15.5 : widget.confirmed ? (widget.namedPins ? 14.0 : 11.0) : 5.3,
     pitch: 0, bearing: 0);
   bool _ready = false, _failed = false, _updating = false, _dirty = false;
   int _generation = 0, _appliedCamera = -1, _retry = 0;
@@ -155,35 +155,40 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
       final data = _data();
       for (final entry in data.entries) {
         await map.addSource(mb.GeoJsonSource(id: entry.key, data: entry.value,
-          cluster: entry.key == _businesses ? true : null,
-          clusterRadius: entry.key == _businesses ? 48.0 : null,
-          clusterMaxZoom: entry.key == _businesses ? 18.0 : null,
+          cluster: entry.key == _businesses ? !widget.namedPins : null,
+          clusterRadius: entry.key == _businesses && !widget.namedPins ? 48.0 : null,
+          clusterMaxZoom: entry.key == _businesses && !widget.namedPins ? 18.0 : null,
           maxzoom: entry.key == _businesses ? 20.0 : null));
       }
       await _layer(map, 'teyza-radius-fill', 'fill', _radius,
-        {'fill-color': '#00876b', 'fill-opacity': .13});
+        {'fill-color': '#00876b', 'fill-opacity': widget.namedPins ? .035 : .13});
       await _layer(map, 'teyza-radius-edge', 'line', _radius,
-        {'line-color': '#00876b', 'line-width': 2, 'line-dasharray': [2, 2]});
-      await _layer(map, _clusters, 'circle', _businesses, {
+        {'line-color': '#00876b', 'line-opacity': widget.namedPins ? .45 : 1.0, 'line-width': 2, 'line-dasharray': [2, 2]});
+      if (!widget.namedPins) await _layer(map, _clusters, 'circle', _businesses, {
         'circle-color': '#00654e',
         'circle-radius': ['step', ['get', 'point_count'], 17, 15, 21, 50, 25],
         'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2.5,
       }, filter: ['has', 'point_count']);
-      await _layer(map, 'teyza-cluster-counts', 'symbol', _businesses,
+      if (!widget.namedPins) await _layer(map, 'teyza-cluster-counts', 'symbol', _businesses,
         {'text-color': '#ffffff'}, filter: ['has', 'point_count'],
         layout: {'text-field': ['to-string', ['get', 'point_count_abbreviated']],
           'text-size': 13, 'text-allow-overlap': true, 'text-ignore-placement': true});
       final colors = teyzaMapColorExpression();
       await _layer(map, _pins, 'circle', _businesses, {
-        'circle-color': colors, 'circle-radius': 10,
+        'circle-color': colors, 'circle-radius': widget.namedPins ? 9 : 10,
         'circle-stroke-color': ['case', ['get', 'verified'], '#e7ce83', '#ffffff'],
         'circle-stroke-width': 2.5,
       }, filter: ['!', ['has', 'point_count']]);
       await _layer(map, 'teyza-pin-labels', 'symbol', _businesses, {'text-color': '#ffffff'},
         filter: ['!', ['has', 'point_count']], layout: {
-          'text-field': _categoryLetters,
-          'text-size': 10, 'text-allow-overlap': true, 'text-ignore-placement': true,
+          'text-field': widget.namedPins ? '⚑' : _categoryLetters,
+          'text-size': widget.namedPins ? 12 : 10, 'text-allow-overlap': true, 'text-ignore-placement': true,
         });
+      if (widget.namedPins) await _layer(map, 'teyza-business-names', 'symbol', _businesses, {
+        'text-color': colors, 'text-halo-color': '#ffffff', 'text-halo-width': 2,
+      }, layout: {'text-field': ['get', 'name'], 'text-size': 11,
+        'text-offset': [0, 1.25], 'text-anchor': 'top', 'text-max-width': 12,
+        'text-allow-overlap': false, 'text-ignore-placement': false});
       await _layer(map, 'teyza-location-halo', 'circle', _origin,
         {'circle-color': '#2887ef', 'circle-radius': 18, 'circle-opacity': .20});
       await _layer(map, 'teyza-location-dot', 'circle', _origin,
@@ -195,8 +200,12 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
         {'circle-color': colors, 'circle-radius': 17, 'circle-stroke-color': '#ffffff',
           'circle-stroke-width': 3});
       await _layer(map, 'teyza-active-label', 'symbol', _selected, {'text-color': '#ffffff'},
-        layout: {'text-field': _categoryLetters, 'text-size': 15, 'text-allow-overlap': true,
+        layout: {'text-field': widget.namedPins ? '⚑' : _categoryLetters, 'text-size': 15, 'text-allow-overlap': true,
           'text-ignore-placement': true});
+      if (widget.namedPins) await _layer(map, 'teyza-active-name', 'symbol', _selected, {
+        'text-color': colors, 'text-halo-color': '#ffffff', 'text-halo-width': 2,
+      }, layout: {'text-field': ['get', 'name'], 'text-size': 13, 'text-offset': [0, 1.8],
+        'text-anchor': 'top', 'text-max-width': 16, 'text-allow-overlap': true});
       await _layer(map, 'teyza-location-label', 'symbol', _origin, {
         'text-color': '#164c93', 'text-halo-color': '#ffffff',
         'text-halo-width': 2,
@@ -287,7 +296,8 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
       final pixel = await map.pixelForCoordinate(point);
       final features = await map.queryRenderedFeatures(
         mb.RenderedQueryGeometry.fromScreenCoordinate(pixel),
-        mb.RenderedQueryOptions(layerIds: [_active, _pins, _clusters]));
+        mb.RenderedQueryOptions(layerIds: [_active, _pins,
+          if (widget.namedPins) ...['teyza-active-name', 'teyza-business-names'] else _clusters]));
       if (!mounted) return;
       for (final hit in features) {
         if (hit == null) continue;
