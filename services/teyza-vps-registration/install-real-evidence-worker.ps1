@@ -17,6 +17,7 @@ try {
     scp $Installer "${Server}:$Remote.py"
     if ($LASTEXITCODE -ne 0) { throw "Installer upload failed" }
     $Bootstrap = "import hashlib,sys; p=sys.argv[1]; b=open(p,'rb').read(100001); assert len(b)<100000 and hashlib.sha256(b).hexdigest()==sys.argv[2]; sys.argv=[p,sys.argv[3],'--sha256',sys.argv[4]]; exec(compile(b,p,'exec'),{'__name__':'__main__','__file__':p})"
-    ssh -tt $Server "sudo /usr/bin/python3 -I -c `"$Bootstrap`" '$Remote.py' '$ScriptHash' '$Remote' '$Hash'"
+    $Bootstrap64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Bootstrap + "`n"))
+    ssh -tt $Server "printf '%s' '$Bootstrap64' | base64 -d | sudo /usr/bin/python3 -I - '$Remote.py' '$ScriptHash' '$Remote' '$Hash'"
     if ($LASTEXITCODE -ne 0) { throw "Worker installation stopped; see diagnostic above." }
 } finally { Remove-Item $Archive,$Installer -ErrorAction SilentlyContinue }
