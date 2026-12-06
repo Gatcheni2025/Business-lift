@@ -117,7 +117,7 @@ def build_patch(old,headers):
             require(name not in ('set-cookie','location','content-disposition','authorization','www-authenticate'),
                     'Unexpected sensitive or stateful header on static pilot')
             declarations.append('add_header '+name+' '+header_value(value)+' always;')
-    updated=LOCATION[:-1]+'\n        '+'\n        '.join(declarations)+'\n    }'
+    updated=LOCATION[:-1]+'\n        expires off;\n        '+'\n        '.join(declarations)+'\n    }'
     return old.replace(LOCATION,updated,1),target
 
 def atomic(path,data):
@@ -151,7 +151,13 @@ def baseline():
     for host,path,method in PROTECTED:
         status,h=headers(host,path,method)
         # Compare protection-related headers; transport/date may vary.
-        result[(host,path,method)]=(status,effective_headers(h))
+        protection={name:values for name,values in h.items() if name in (
+            CSP,'content-security-policy-report-only','strict-transport-security',
+            'x-frame-options','x-content-type-options','referrer-policy',
+            'permissions-policy','cross-origin-opener-policy',
+            'cross-origin-embedder-policy','cross-origin-resource-policy',
+            'cache-control','x-xss-protection','x-permitted-cross-domain-policies')}
+        result[(host,path,method)]=(status,protection)
     require(result[('teyza.co.za','/api/registration/v1/readiness','GET')][0]==503 and
             result[('teyza.co.za',READINESS,'GET')][0]==404 and
             result[('teyza.co.za','/api/registration/v1/draft','POST')][0]==503,

@@ -19,6 +19,7 @@ class Tests(unittest.TestCase):
         original='server { add_header Content-Security-Policy "'+BASE+'" always;\n'+m.LOCATION+'\nlocation / { try_files $uri =404; } }'
         headers={'content-security-policy':[BASE],'x-frame-options':['DENY'],'strict-transport-security':['max-age=31536000'],'cross-origin-opener-policy':['same-origin'],'content-type':['text/html'],'date':['today']}
         updated,target=m.build_patch(original,headers)
+        self.assertIn('expires off;',updated)
         self.assertIn('add_header x-frame-options "DENY" always;',updated)
         self.assertIn('add_header strict-transport-security "max-age=31536000" always;',updated)
         self.assertIn('add_header cross-origin-opener-policy "same-origin-allow-popups" always;',updated)
