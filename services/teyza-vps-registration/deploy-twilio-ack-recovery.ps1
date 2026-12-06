@@ -3,6 +3,16 @@ $ErrorActionPreference = "Stop"
 $Server = "ydguvhdz@102.202.44.226"
 $Remote = "teyza-twilio-ack-" + (Get-Date -Format "yyyyMMddHHmmss") + ".zip"
 $Archive = Join-Path $env:TEMP $Remote
+$PreviousCommit = "de8fd04a869a41de81d6de803f8a44cd7d6ba737"
+$PreviousRemote = $Remote.Replace(".zip", "-previous.zip")
+$PreviousArchive = Join-Path $env:TEMP $PreviousRemote
+$PreviousPaths = @(
+    "services/teyza-vps-registration/twilio-phone-service.cjs"
+    "services/teyza-vps-registration/identity-pilot-gateway.cjs"
+    "web/app-first/public/js/registration-identity-pilot-model.mjs"
+    "web/app-first/public/js/registration-identity-pilot.mjs"
+    "web/app-first/public/business-registration-pilot.html"
+)
 $Paths = @(
     "services/teyza-vps-registration/deploy-twilio-ack-recovery.py"
     "services/teyza-vps-registration/deploy-twilio-pilot.py"
@@ -17,12 +27,17 @@ try {
     git archive --format=zip "--output=$Archive" $Commit @Paths
     if ($LASTEXITCODE -ne 0) { throw "Packaging failed" }
     $Hash = (Get-FileHash $Archive -Algorithm SHA256).Hash.ToLowerInvariant()
+    git archive --format=zip "--output=$PreviousArchive" $PreviousCommit @PreviousPaths
+    if ($LASTEXITCODE -ne 0) { throw "Pinned previous release packaging failed" }
+    $PreviousHash = (Get-FileHash $PreviousArchive -Algorithm SHA256).Hash.ToLowerInvariant()
     $Source = git show "${Commit}:services/teyza-vps-registration/deploy-twilio-ack-recovery.py"
     if ($LASTEXITCODE -ne 0) { throw "Repair unavailable" }
     $Encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($Source -join "`n") + "`n"))
     scp $Archive "${Server}:$Remote"
     if ($LASTEXITCODE -ne 0) { throw "Upload failed" }
-    $Result = @(ssh -tt $Server "printf '%s' '$Encoded' | base64 -d | sudo python3 - '$Remote' --expected-sha256 '$Hash' --apply")
+    scp $PreviousArchive "${Server}:$PreviousRemote"
+    if ($LASTEXITCODE -ne 0) { throw "Previous archive upload failed" }
+    $Result = @(ssh -tt $Server "printf '%s' '$Encoded' | base64 -d | sudo python3 - '$Remote' --expected-sha256 '$Hash' --previous-bundle '$PreviousRemote' --previous-sha256 '$PreviousHash' --apply")
     $Exit = $LASTEXITCODE
     $Code = $null
     foreach ($Line in $Result) {
@@ -41,5 +56,5 @@ try {
 }
 finally {
     Remove-Variable Code,Result,Matches -ErrorAction SilentlyContinue
-    Remove-Item $Archive -ErrorAction SilentlyContinue
+    Remove-Item $Archive,$PreviousArchive -ErrorAction SilentlyContinue
 }
