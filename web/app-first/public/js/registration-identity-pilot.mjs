@@ -1,4 +1,4 @@
-import {createPilotApi} from './registration-identity-pilot-model.mjs?v=3';
+import {createPilotApi} from './registration-identity-pilot-model.mjs?v=4';
 const el=id=>document.getElementById(id);
 const gate=el('pilot-gate'),signin=el('pilot-signin'),intent=el('pilot-intent'),exit=el('pilot-exit'),notice=el('pilot-notice');
 const phonePanel=el('pilot-phone'),sendForm=el('pilot-phone-send'),confirmForm=el('pilot-phone-confirm');
@@ -33,7 +33,7 @@ gate.addEventListener('submit',e=>{e.preventDefault();void run(async()=>{
   message((explanations[code]||'Pilot readiness could not be verified.')+' Reference: '+code,true);return;
  }
  // Do not import Firebase or collect identity until the invitation is accepted.
- firebase=await import('./registration-pilot-firebase.mjs?v=3');await firebase.ready;
+ firebase=await import('./registration-pilot-firebase.mjs?v=4');await firebase.ready;
  await firebase.signOut(firebase.auth);
  gate.hidden=true;signin.hidden=false;exit.hidden=false;
  message('Choose your original sign-in provider.');
@@ -68,17 +68,16 @@ sendForm.addEventListener('submit',e=>{e.preventDefault();void run(async()=>{
  const phone=normalizePhone(el('pilot-phone-number').value);
  if(!phone||!el('pilot-phone-consent').checked){message('Enter a valid South African number and confirm SMS consent.',true);return;}
  try{
-  const captcha=await firebase.phoneCaptcha('pilot-recaptcha');
-  const result=await api.sendPhone(phone,captcha);
+  const result=await api.sendPhone(phone);
   challenge={id:result.challengeId,phone,expiresAt:result.expiresAt};
   sendForm.hidden=true;confirmForm.hidden=false;message('Verification SMS requested for '+result.phone+'. Enter the six-digit code.');
- }catch(e){message(/^SMS verification unavailable\. Reference: SMS-(?:HTTP-\d{3}|PROVIDER-[A-Z_]{3,48})$/.test(e?.message||'')?e.message:'SMS could not be requested. Check the number and try again after the cooldown.',true);}
+ }catch(e){message(/^SMS verification unavailable\. Reference: SMS-(?:HTTP-\d{3}|TWILIO-[A-Z0-9_-]{3,48})$/.test(e?.message||'')?e.message:'SMS could not be requested. Check the number and try again after the cooldown.',true);}
 });});
 confirmForm.addEventListener('submit',e=>{e.preventDefault();void run(async()=>{
  const code=el('pilot-otp').value.trim();el('pilot-otp').value='';
  if(!challenge||Date.now()>=challenge.expiresAt){challenge=null;confirmForm.hidden=true;sendForm.hidden=false;message('The challenge expired. Request a new code.',true);return;}
  try{await finishPhone(await api.confirmPhone(challenge.phone,challenge.id,code));}
- catch(e){challenge=null;confirmForm.hidden=true;sendForm.hidden=false;message('Mobile verification was not confirmed. Request a fresh code after the cooldown.',true);}
+ catch(e){challenge=null;confirmForm.hidden=true;sendForm.hidden=false;message(/^SMS verification unavailable\. Reference: SMS-(?:HTTP-\d{3}|TWILIO-[A-Z0-9_-]{3,48})$/.test(e?.message||'')?e.message:'Mobile verification was not confirmed. Request a fresh code after the cooldown.',true);}
 });});
 el('pilot-phone-retry').addEventListener('click',()=>{
  if(busy)return;challenge=null;el('pilot-otp').value='';confirmForm.hidden=true;sendForm.hidden=false;

@@ -1,6 +1,6 @@
 'use strict';
 // Independent, invitation-gated identity pilot. Never exposes the full
-// registration API, draft creation, approval, SMS sends or payment actions.
+// registration API, draft creation, approval or payment actions.
 const http=require('node:http'),crypto=require('node:crypto');
 const {createVerifier}=require('./owner-auth-compat.cjs');
 const {createIntakeService}=require('./owner-intake-service.cjs');
@@ -46,7 +46,7 @@ function createPilot({db,verify,keyHash,expiresAt,clock=Date.now,maxPerMinute=30
     if(req.method!=='GET')return fail(405);
     if(req.headers?.origin!==undefined&&req.headers.origin!==ORIGIN)return fail(403);
     if(req.headers?.['transfer-encoding']!==undefined||Number(req.headers?.['content-length']||0)!==0)return fail(400);
-    return ok({schema:1,enabled:true,mode:'identity_only',publicRegistrationEnabled:false,expiresAt,...(phone?{phonePilotEnabled:true}:{})});
+    return ok({schema:1,enabled:true,mode:'identity_only',publicRegistrationEnabled:false,expiresAt,...(phone?{phonePilotEnabled:true,phoneProvider:'twilio'}:{})});
    }
    if(req.method!=='POST')return fail(405);
    if(req.headers?.origin!==ORIGIN)return fail(403);
@@ -60,7 +60,7 @@ function createPilot({db,verify,keyHash,expiresAt,clock=Date.now,maxPerMinute=30
    if(phoneRoute){
     if(!phone||clock()>=expiresAt)return fail(404);
     const action=path.split('/').at(-1);
-    const fields={status:[],send:['phone','captcha','consent'],confirm:['phone','challengeId','code']}[action];
+    const fields={status:[],send:['phone','consent'],confirm:['phone','challengeId','code']}[action];
     if(Object.keys(body).length!==fields.length||fields.some(k=>!Object.hasOwn(body,k)))return fail(400);
     const data=await phone[action]({...body,idToken:token.slice(7)});
     return ok(data);
@@ -70,7 +70,7 @@ function createPilot({db,verify,keyHash,expiresAt,clock=Date.now,maxPerMinute=30
    if(data?.schema!==1||!['pending_identity_review','linked_identity'].includes(data.status)||
       data.registrationCreated!==false||data.merchantAccess!==false)return fail(503);
    return ok({schema:1,status:data.status,registrationCreated:false,merchantAccess:false,requiresIndependentReview:true});
-  }catch(e){const result=fail([400,401,403,409,429].includes(e?.status)?e.status:503);if(typeof e?.reference==='string'&&/^SMS-PROVIDER-[A-Z_]{3,48}$/.test(e.reference))result.body.reference=e.reference;return result;}
+  }catch(e){const result=fail([400,401,403,409,429].includes(e?.status)?e.status:503);if(typeof e?.reference==='string'&&/^SMS-TWILIO-(?:[A-Z0-9_-]{3,48})$/.test(e.reference))result.body.reference=e.reference;return result;}
  };
 }
 function createServer(handle){
@@ -109,8 +109,14 @@ if(require.main===module){
  // New live routes are not mounted until the separate deployment is accepted.
  const smsReady=process.env.TEYZA_IDENTITY_PILOT_SMS_READY==='true';
  if(smsReady&&!/^[a-f0-9]{64}$/.test(process.env.TEYZA_IDENTITY_PILOT_SMS_UID_SHA256||''))throw Error('Private SMS pilot identity restriction required');
- const phone=smsReady
-  ?require('./pilot-phone-service.cjs').createPilotPhone({db,verify,apiKey:process.env.TEYZA_FIREBASE_WEB_API_KEY,allowedUidHash:process.env.TEYZA_IDENTITY_PILOT_SMS_UID_SHA256}):null;
+ // No Firebase SMS fallback. Only explicitly configured Twilio can send.
+ let phone=null;
+ if(smsReady&&process.env.TEYZA_IDENTITY_PILOT_SMS_PROVIDER==='twilio'){
+  const {createTwilioVerify,createTwilioPhone}=require('./twilio-phone-service.cjs');
+  const twilio=createTwilioVerify({accountSid:process.env.TEYZA_TWILIO_ACCOUNT_SID,serviceSid:process.env.TEYZA_TWILIO_VERIFY_SERVICE_SID,
+   apiKey:process.env.TEYZA_TWILIO_API_KEY_SID,apiSecret:process.env.TEYZA_TWILIO_API_KEY_SECRET});
+  phone=createTwilioPhone({db,verify,twilio,allowedUidHash:process.env.TEYZA_IDENTITY_PILOT_SMS_UID_SHA256});
+ }
  const server=createServer(createPilot({db,verify,keyHash:Buffer.from(hash,'hex'),expiresAt,phone}));
  server.listen(8790,'127.0.0.1',()=>process.stdout.write('Teyza identity-only pilot: loopback, invitation required.\n'));
  function close(){server.close(()=>db.end().finally(()=>process.exit(0)));}

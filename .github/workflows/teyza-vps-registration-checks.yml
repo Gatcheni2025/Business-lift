@@ -65,6 +65,8 @@ jobs:
             web/app-first/public/js/registration-identity-pilot-model.mjs \
             web/app-first/public/js/registration-pilot-firebase.mjs
           python3 services/teyza-vps-registration/deploy-phone-pilot.py "$bundle" --expected-sha256 "$(sha256sum "$bundle" | cut -d ' ' -f 1)" --check-bundle
+      - name: Verify Twilio server-only OTP and original owner binding
+        run: node --test services/teyza-vps-registration/twilio-phone-service.test.cjs
       - name: Verify exact private website pilot archive
         run: |
           python3 -m py_compile services/teyza-vps-registration/deploy-identity-pilot.py
@@ -179,6 +181,8 @@ jobs:
           node --test identity-pilot-role.postgres.test.cjs
           psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 007_pilot_phone_verification.sql
           node --test pilot-phone-role.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 008_twilio_phone_verification.sql
+          node --test twilio-phone-role.postgres.test.cjs
 
   flutter_handoff:
     runs-on: ubuntu-latest

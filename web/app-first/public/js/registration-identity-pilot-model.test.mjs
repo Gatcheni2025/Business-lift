@@ -51,10 +51,10 @@ test('phone pilot requires explicit readiness and sends only consented, authenti
  }});
  await api.unlock(key);assert.equal(api.phoneEnabled(),false);
  await assert.rejects(()=>api.phoneStatus());assert.equal(calls.length,1);
- ready={...valid,phonePilotEnabled:true};await api.unlock(key);assert.equal(api.phoneEnabled(),true);
+ ready={...valid,phonePilotEnabled:true,phoneProvider:'twilio'};await api.unlock(key);assert.equal(api.phoneEnabled(),true);
  assert.equal((await api.phoneStatus()).status,'phone_required');
- assert.equal((await api.sendPhone('+27712345678','synthetic-captcha')).status,'sms_sent');
- assert.deepEqual(JSON.parse(calls.at(-1).options.body),{phone:'+27712345678',captcha:'synthetic-captcha',consent:true});
+ assert.equal((await api.sendPhone('+27712345678')).status,'sms_sent');
+ assert.deepEqual(JSON.parse(calls.at(-1).options.body),{phone:'+27712345678',consent:true});
  assert.equal((await api.confirmPhone('+27712345678','challenge','123456')).status,'phone_verified');
  api.clear();await assert.rejects(()=>api.phoneStatus());
 });

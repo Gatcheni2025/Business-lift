@@ -60,7 +60,7 @@ test('SMS routes remain disabled by default and enforce exact invitation, origin
  }});
  const headers={'x-teyza-pilot-key':key,authorization:'Bearer '+token,origin:'https://teyza.co.za','content-type':'application/json','content-length':'90'};
  const send=(h,b)=>req(PREFIX+'/phone/send','POST',h,b);
- const body={phone:'+27712345678',captcha:'synthetic-captcha-token',consent:true};
+ const body={phone:'+27712345678',consent:true};
  assert.equal((await f.handler(send({...headers,'x-teyza-pilot-key':'a'.repeat(64)},body))).status,404);
  assert.equal((await f.handler(send({...headers,origin:'https://example.invalid'},body))).status,403);
  assert.equal((await f.handler(send(headers,{...body,idToken:'forged'}))).status,400);
