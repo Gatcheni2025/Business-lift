@@ -445,7 +445,7 @@ class _TeyzaShopperState extends State<TeyzaShopper> {
       debugShowCheckedModeBanner: false,
       theme: TeyzaDesign.theme(),
       navigatorKey:_navigator,
-      home: ShopperHome(key:_homeKey),
+      routes: {'/':(_)=>ShopperHome(key:_homeKey)},
       onGenerateRoute:_registrationRoute,
       onGenerateInitialRoutes:(route){
         final returned=_registrationRoute(RouteSettings(name:route));

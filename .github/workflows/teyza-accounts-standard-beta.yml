@@ -5,6 +5,9 @@ on:
       - release/teyza-accounts-standard-beta-20261206
     paths:
       - '.github/workflows/teyza-accounts-standard-beta.yml'
+      - 'apps/teyza_shopper/lib/directory_accounts.dart'
+      - 'apps/teyza_shopper/lib/shopper_home.dart'
+      - 'apps/teyza_shopper/test/directory_accounts_test.dart'
 permissions:
   contents: read
 concurrency:

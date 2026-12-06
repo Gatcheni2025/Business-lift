@@ -24,9 +24,10 @@ class TeyzaAccountsApp extends StatefulWidget {
   final bool nativeMap;
   final Duration requestSpacing;
   final Future<bool> Function(Uri)? openWebsite;
+  final String? initialRoute;
   const TeyzaAccountsApp({super.key,this.session,this.initialPoint,this.loader,
     this.nativeMap=true,this.requestSpacing=const Duration(milliseconds:850),
-    this.openWebsite});
+    this.openWebsite,this.initialRoute});
   @override
   State<TeyzaAccountsApp> createState()=>_TeyzaAccountsAppState();
 }
@@ -78,7 +79,8 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
   @override
   Widget build(BuildContext context)=>MaterialApp(
     title:'Teyza',debugShowCheckedModeBanner:false,theme:TeyzaDesign.theme(),
-    navigatorKey:navigator,home:directory(),onGenerateRoute:returnRoute,
+    navigatorKey:navigator,initialRoute:widget.initialRoute,
+    routes:{'/':(_)=>directory()},onGenerateRoute:returnRoute,
     onGenerateInitialRoutes:(name){
       final returned=returnRoute(RouteSettings(name:name));
       return [MaterialPageRoute<void>(settings:const RouteSettings(name:'/'),

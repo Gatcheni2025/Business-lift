@@ -29,9 +29,39 @@ void main(){
    final b=t.widget<OutlinedButton>(find.byKey(ValueKey('directory-login-'+provider)));
    expect(b.onPressed,isNotNull);
   }
+  await t.ensureVisible(find.byKey(const ValueKey('business-signup-website')));
   await t.tap(find.byKey(const ValueKey('business-signup-website')));await t.pumpAndSettle();
   expect(opened.length,2);
   expect(find.text('Waiting for approval'),findsNothing);
+  expect(t.takeException(),isNull);
+  await t.pumpWidget(const SizedBox.shrink());
+ });
+ testWidgets('Cold and warm return links open the account screen without replacing the directory',(t)async{
+  debugDefaultTargetPlatformOverride=TargetPlatform.iOS;
+  addTearDown(()=>debugDefaultTargetPlatformOverride=null);
+  t.view.physicalSize=const Size(440,1050);t.view.devicePixelRatio=1;
+  addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
+  SharedPreferences.setMockInitialValues({});
+  final session=ShopperSession(googleRequest:()async=>null,
+    facebookRequest:(_)async=>null,appleRequest:(_)async=>null)..isReady=true;
+  addTearDown(session.dispose);
+  await t.pumpWidget(TeyzaAccountsApp(session:session,nativeMap:false,
+    initialRoute:'teyza://open/business-registration/login?provider=apple',
+    initialPoint:const LatLng(-29.8587,31.0218),requestSpacing:Duration.zero,
+    loader:(_,__,___)async=>[],openWebsite:(_)async=>true));
+  await t.pumpAndSettle();
+  expect(find.text('Use the same Apple account you used on the registration website.'),findsOneWidget);
+  expect(t.widget<OutlinedButton>(find.byKey(const ValueKey('directory-login-google'))).onPressed,isNull);
+  final nav=t.state<NavigatorState>(find.byType(Navigator));
+  nav.pop();await t.pumpAndSettle();
+  expect(find.byKey(const ValueKey('teyza-nearby-marketplace')),findsOneWidget);
+  nav.pushNamed('/business-registration/login?provider=google');
+  await t.pumpAndSettle();
+  expect(find.text('Use the same Google account you used on the registration website.'),findsOneWidget);
+  expect(t.widget<OutlinedButton>(find.byKey(const ValueKey('directory-login-google'))).onPressed,isNotNull);
+  expect(find.text('Waiting for approval'),findsNothing);
+  nav.pop();await t.pumpAndSettle();
+  expect(find.byKey(const ValueKey('teyza-nearby-marketplace')),findsOneWidget);
   expect(t.takeException(),isNull);
   await t.pumpWidget(const SizedBox.shrink());
  });
