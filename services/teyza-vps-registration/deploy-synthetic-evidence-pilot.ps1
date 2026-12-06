@@ -40,13 +40,17 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Previous archive unavailable" }
     $Hash = (Get-FileHash $Archive -Algorithm SHA256).Hash.ToLowerInvariant()
     $PreviousHash = (Get-FileHash $PreviousArchive -Algorithm SHA256).Hash.ToLowerInvariant()
-    $Source = git show "${Commit}:services/teyza-vps-registration/deploy-synthetic-evidence-pilot.py"
-    if ($LASTEXITCODE -ne 0) { throw "Installer unavailable" }
+    # Send only a small pinned bootstrap, not the full growing installer.
+    # The installer is already inside the SHA-256 verified uploaded ZIP.
+    $Source = git show "${Commit}:services/teyza-vps-registration/run-verified-evidence-bundle.py"
+    if ($LASTEXITCODE -ne 0) { throw "Verified transport bootstrap unavailable" }
     $Encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($Source -join "`n") + "`n"))
     scp $Archive $PreviousArchive "${Server}:"
     if ($LASTEXITCODE -ne 0) { throw "Upload failed" }
     $Mode = if ($Recover) { '--apply --recover' } else { '--apply' }
-    $Result = @(ssh -tt $Server "printf '%s' '$Encoded' | base64 -d | sudo /usr/bin/python3 - '$Remote' --expected-sha256 '$Hash' --previous-bundle '$PreviousRemote' --previous-sha256 '$PreviousHash' $Mode")
+    $RemoteCommand = "printf '%s' '$Encoded' | base64 -d | sudo /usr/bin/python3 -I - '$Remote' --expected-sha256 '$Hash' --previous-bundle '$PreviousRemote' --previous-sha256 '$PreviousHash' $Mode"
+    if ($RemoteCommand.Length -gt 8000) { throw "Verified bootstrap exceeds safe Windows command length" }
+    $Result = @(ssh -tt $Server $RemoteCommand)
     $Exit = $LASTEXITCODE
     $Code = $null
     foreach ($Line in $Result) {

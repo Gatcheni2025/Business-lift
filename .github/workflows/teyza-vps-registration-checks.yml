@@ -166,6 +166,7 @@ jobs:
       - name: Validate synthetic evidence website release and previous source
         run: |
           python3 services/teyza-vps-registration/test-synthetic-evidence-recovery.py
+          python3 services/teyza-vps-registration/test-verified-evidence-bundle.py
           bundle="$RUNNER_TEMP/teyza-synthetic-evidence.zip"
           previous="$RUNNER_TEMP/teyza-synthetic-evidence-previous.zip"
           git fetch --no-tags --depth=1 origin 738f8372c10535ff2edf2f2eb4c478ef394335ff
@@ -194,7 +195,7 @@ jobs:
             web/app-first/public/business-registration-pilot.html \
             web/app-first/public/js/registration-identity-pilot.mjs \
             web/app-first/public/js/registration-identity-pilot-model.mjs
-          python3 services/teyza-vps-registration/deploy-synthetic-evidence-pilot.py "$bundle" --expected-sha256 "$(sha256sum "$bundle" | cut -d ' ' -f 1)" --previous-bundle "$previous" --previous-sha256 "$(sha256sum "$previous" | cut -d ' ' -f 1)" --check-bundle
+          python3 services/teyza-vps-registration/run-verified-evidence-bundle.py "$bundle" --expected-sha256 "$(sha256sum "$bundle" | cut -d ' ' -f 1)" --previous-bundle "$previous" --previous-sha256 "$(sha256sum "$previous" | cut -d ' ' -f 1)" --check-bundle
       - name: Validate business details release and pinned previous source
         run: |
           python3 -m py_compile services/teyza-vps-registration/deploy-business-pilot.py
