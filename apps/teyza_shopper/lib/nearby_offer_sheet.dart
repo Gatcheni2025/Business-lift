@@ -17,7 +17,7 @@ class NearbyOffer {
 
 class NearbyOfferData {
   final String heading, description, online, delivery, collection, payment, empty;
-  final String address, hours, unavailable;
+  final String address, hours, unavailable, distance;
   final bool verified, service, canBuy;
   final Color accent;
   final Widget? mapPreview, businessImage;
@@ -28,7 +28,7 @@ class NearbyOfferData {
   const NearbyOfferData({required this.heading, required this.description,
     required this.online, required this.delivery, required this.collection,
     required this.payment, required this.empty, this.verified = false,
-    this.service = false, this.canBuy = false, this.address = '',
+    this.service = false, this.canBuy = false, this.address = '', this.distance = '',
     this.hours = '', this.unavailable = '', this.accent = _forest,
     this.mapPreview, this.businessImage, this.offers = const [],
     this.basket, this.chat, this.booking, this.directions,
@@ -36,17 +36,18 @@ class NearbyOfferData {
 }
 
 Future<void> showNearbyOffers(BuildContext context, String name,
-    Future<NearbyOfferData> Function() load) async {
+    Future<NearbyOfferData> Function() load, {bool premium = false}) async {
   await showModalBottomSheet<void>(context: context, isScrollControlled: true,
     useSafeArea: true, backgroundColor: Colors.transparent,
     builder: (_) => FractionallySizedBox(heightFactor: .88,
-      child: NearbyOfferSheet(name: name, load: load)));
+      child: NearbyOfferSheet(name: name, load: load, premium: premium)));
 }
 
 class NearbyOfferSheet extends StatefulWidget {
   final String name;
   final Future<NearbyOfferData> Function() load;
-  const NearbyOfferSheet({super.key, required this.name, required this.load});
+  final bool premium;
+  const NearbyOfferSheet({super.key, required this.name, required this.load, this.premium = false});
   @override
   State<NearbyOfferSheet> createState() => _NearbyOfferSheetState();
 }
@@ -56,6 +57,7 @@ class _NearbyOfferSheetState extends State<NearbyOfferSheet> {
   final _counts = <String, int>{};
   final _productsKey = GlobalKey();
   bool _adding = false;
+  int _section = 0;
   @override
   void initState() {
     super.initState();
@@ -116,7 +118,7 @@ class _NearbyOfferSheetState extends State<NearbyOfferSheet> {
             if (item.availability.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6),
               child: Text(item.availability, style: const TextStyle(fontSize: 11, color: Color(0xFF53675D)))),
             if (item.add != null || item.enquire != null) const SizedBox(height: 6),
-            if (data.canBuy && item.add != null) Wrap(spacing: 5, runSpacing: 3, crossAxisAlignment: WrapCrossAlignment.center,
+            if (data.canBuy && (!widget.premium || data.verified) && item.add != null) Wrap(spacing: 5, runSpacing: 3, crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 if (count > 0 && item.remove != null)
                   IconButton(tooltip: 'Remove one', key: ValueKey('nearby-remove-' + item.id),
@@ -167,6 +169,83 @@ class _NearbyOfferSheetState extends State<NearbyOfferSheet> {
             icon: const Icon(Icons.directions_outlined, size: 17),
             label: const Text('Directions', style: TextStyle(fontSize: 11)))),
       ]));
+  }
+
+  Widget _premiumContent(NearbyOfferData data) {
+    final canBuy = data.verified && data.canBuy && data.offers.any((item) => item.add != null);
+    final hasLocation = data.mapPreview != null || data.address.isNotEmpty || data.directions != null;
+    final tabs = ['Overview', data.service ? 'Services' : 'Products', 'Reviews', 'Info'];
+    Widget offerings() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text(data.service ? 'Services & offerings' : 'Featured products', key: _productsKey,
+        style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+      const SizedBox(height: 9),
+      if (data.offers.isEmpty) Text(data.empty, style: const TextStyle(color: Color(0xFF53675D)))
+      else if (_section == 0) SingleChildScrollView(scrollDirection: Axis.horizontal,
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          for (final item in data.offers.take(6)) SizedBox(width: 180, child: Padding(
+            padding: const EdgeInsets.only(right: 8), child: _offer(item, data))),
+        ]))
+      else for (final item in data.offers) _offer(item, data),
+    ]);
+    return ListView(padding: const EdgeInsets.fromLTRB(14, 3, 14, 22), children: [
+      ClipRRect(borderRadius: BorderRadius.circular(20), child: SizedBox(height: 158,
+        child: data.businessImage ?? ColoredBox(color: data.accent.withValues(alpha: .10),
+          child: Icon(Icons.storefront_outlined, color: data.accent, size: 62)))),
+      const SizedBox(height: 13),
+      if (data.verified) const Row(children: [
+        Icon(Icons.verified, color: Color(0xFFB78200), size: 19), SizedBox(width: 5),
+        Text('Teyza Verified', style: TextStyle(fontWeight: FontWeight.w800, color: _forest)),
+      ]),
+      if (data.description.isNotEmpty) Text(data.description,
+        style: TextStyle(fontSize: 15, color: data.accent, fontWeight: FontWeight.w700)),
+      const SizedBox(height: 6),
+      Wrap(spacing: 7, runSpacing: 5, children: [
+        if (data.distance.isNotEmpty) _pill(Icons.location_on_outlined, data.distance, data.accent),
+        if (data.hours.isNotEmpty) _pill(Icons.schedule, data.hours, data.accent),
+      ]),
+      const SizedBox(height: 11),
+      Wrap(spacing: 7, runSpacing: 7, children: [
+        if (canBuy) FilledButton.icon(key: const ValueKey('nearby-primary-action'),
+          onPressed: () => setState(() => _section = 1),
+          icon: const Icon(Icons.shopping_cart_outlined), label: const Text('Shop now')),
+        if (data.service && data.verified && data.booking != null) FilledButton.icon(
+          key: const ValueKey('nearby-primary-action'), onPressed: () => _closeThen(data.booking!),
+          icon: const Icon(Icons.event_available_outlined), label: const Text('Enquire')),
+        if (data.verified && data.chat != null) OutlinedButton.icon(key: const ValueKey('nearby-talk-to-us'),
+          onPressed: () => _closeThen(data.chat!), icon: const Icon(Icons.chat_bubble_outline),
+          label: const Text('Chat')),
+        if (data.directions != null) OutlinedButton.icon(key: const ValueKey('premium-profile-directions'),
+          onPressed: data.directions, icon: const Icon(Icons.directions_outlined), label: const Text('Directions')),
+      ]),
+      if (data.unavailable.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12),
+        child: Text(data.unavailable, key: const ValueKey('nearby-unavailable'),
+          style: const TextStyle(color: Color(0xFF53675D), fontSize: 13))),
+      const SizedBox(height: 12),
+      SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
+        for (var i = 0; i < tabs.length; i++) Padding(padding: const EdgeInsets.only(right: 7),
+          child: ChoiceChip(key: ValueKey('premium-business-tab-' + i.toString()),
+            label: Text(tabs[i]), selected: _section == i, showCheckmark: false,
+            onSelected: (_) => setState(() => _section = i))),
+      ])),
+      const Divider(height: 20),
+      if (_section == 0) ...[
+        if (data.canBuy && data.verified) Wrap(spacing: 6, runSpacing: 6, children: [
+          _pill(Icons.shopping_bag_outlined, data.online, data.accent),
+          _pill(Icons.local_shipping_outlined, data.delivery, data.accent),
+          _pill(Icons.storefront_outlined, data.collection, data.accent),
+          _pill(Icons.credit_card_outlined, data.payment, data.accent),
+        ]),
+        const SizedBox(height: 14),
+        offerings(),
+        if (data.offers.length > 6) TextButton(onPressed: () => setState(() => _section = 1),
+          child: const Text('View all offerings')),
+        if (hasLocation) ...[const SizedBox(height: 14), _location(data, compact: false)],
+      ] else if (_section == 1) offerings()
+      else if (_section == 2) const Padding(padding: EdgeInsets.symmetric(vertical: 16),
+        child: Text('No verified reviews are available to display.'))
+      else if (hasLocation) _location(data, compact: false)
+      else const Text('No additional business information has been published.'),
+    ]);
   }
 
   Widget _content(NearbyOfferData data) {
@@ -285,10 +364,10 @@ class _NearbyOfferSheetState extends State<NearbyOfferSheet> {
         final count = data.cartCount?.call() ??
           data.offers.fold<int>(0, (sum, o) => sum + (_counts[o.id] ?? o.quantity));
         return Column(children: [
-          Expanded(child: _content(data)),
+          Expanded(child: widget.premium ? _premiumContent(data) : _content(data)),
           // A real, reserved footer: appearing after adding an item resizes the
           // scrollable content, never paints a cart over a product or its button.
-          if (data.canBuy && data.basket != null && count > 0)
+          if (data.canBuy && (!widget.premium || data.verified) && data.basket != null && count > 0)
             Padding(padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
               child: Material(color: data.accent, borderRadius: BorderRadius.circular(20),
                 elevation: 2, child: InkWell(key: const ValueKey('nearby-view-basket'),

@@ -86,7 +86,7 @@ String teyzaRadiusJson(LatLng center, int radiusKm, {required bool confirmed}) {
 class TeyzaNativeMap extends StatefulWidget {
   final LatLng center, origin;
   final int radius, cameraRevision;
-  final bool confirmed, originIsGps, preview, namedPins;
+  final bool confirmed, originIsGps, preview, namedPins, satellite;
   final double topInset, bottomInset;
   final List<TeyzaMapPoint> businesses;
   final String? selected;
@@ -98,7 +98,7 @@ class TeyzaNativeMap extends StatefulWidget {
     required this.radius, required this.confirmed, required this.businesses,
     required this.cameraRevision, required this.topInset, required this.bottomInset,
     required this.onSelect, required this.onCenterChanged, required this.onPan,
-    this.selected, this.focus, this.originIsGps = false, this.preview = false, this.namedPins = false});
+    this.selected, this.focus, this.originIsGps = false, this.preview = false, this.namedPins = false, this.satellite = false});
   @override
   State<TeyzaNativeMap> createState() => _TeyzaNativeMapState();
 }
@@ -175,19 +175,19 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
           'text-size': 13, 'text-allow-overlap': true, 'text-ignore-placement': true});
       final colors = teyzaMapColorExpression();
       await _layer(map, _pins, 'circle', _businesses, {
-        'circle-color': colors, 'circle-radius': widget.namedPins ? 9 : 10,
+        'circle-color': colors, 'circle-radius': widget.namedPins ? 14 : 10,
         'circle-stroke-color': ['case', ['get', 'verified'], '#e7ce83', '#ffffff'],
         'circle-stroke-width': 2.5,
       }, filter: ['!', ['has', 'point_count']]);
       await _layer(map, 'teyza-pin-labels', 'symbol', _businesses, {'text-color': '#ffffff'},
         filter: ['!', ['has', 'point_count']], layout: {
           'text-field': widget.namedPins ? '⚑' : _categoryLetters,
-          'text-size': widget.namedPins ? 12 : 10, 'text-allow-overlap': true, 'text-ignore-placement': true,
+          'text-size': widget.namedPins ? 16 : 10, 'text-allow-overlap': true, 'text-ignore-placement': true,
         });
       if (widget.namedPins) await _layer(map, 'teyza-business-names', 'symbol', _businesses, {
-        'text-color': colors, 'text-halo-color': '#ffffff', 'text-halo-width': 2,
+        'text-color': '#173A3A', 'text-halo-color': '#ffffff', 'text-halo-width': 2.5,
       }, layout: {'text-field': ['get', 'name'], 'text-size': 11,
-        'text-offset': [0, 1.25], 'text-anchor': 'top', 'text-max-width': 12,
+        'text-offset': [0, 1.65], 'text-anchor': 'top', 'text-max-width': 12,
         'text-allow-overlap': false, 'text-ignore-placement': false});
       await _layer(map, 'teyza-location-halo', 'circle', _origin,
         {'circle-color': '#2887ef', 'circle-radius': 18, 'circle-opacity': .20});
@@ -348,7 +348,7 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
   Widget build(BuildContext context) => Stack(children: [
     Positioned.fill(child: mb.MapWidget(
       key: ValueKey('teyza-mapbox-$_retry'),
-      styleUri: 'mapbox://styles/mapbox/streets-v12',
+      styleUri: widget.satellite ? 'mapbox://styles/mapbox/satellite-streets-v12' : 'mapbox://styles/mapbox/streets-v12',
       viewport: _initialViewport,
       onMapCreated: (map) async {
         _map = map;

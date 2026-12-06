@@ -6,6 +6,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'nearby_marketplace.dart';
+import 'shopper_design.dart';
 
 const directoryLocationKey = 'teyza_confirmed_discovery_location_v1';
 
@@ -103,7 +104,11 @@ class _DirectoryLocationConfirmationState extends State<DirectoryLocationConfirm
   Widget build(BuildContext context) => SafeArea(top: false,
     child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const Center(child: Icon(Icons.location_on_rounded, size: 42, color: Color(0xFF005D4C))),
+        const Center(child: TeyzaWordmark(width: 135)),
+        const SizedBox(height: 16),
+        Center(child: Container(width: 86, height: 86, decoration: BoxDecoration(
+          gradient: TeyzaDesign.brandGradient, borderRadius: BorderRadius.circular(30)),
+          child: const Icon(Icons.location_on_rounded, size: 47, color: Colors.white))),
         const SizedBox(height: 12),
         Text('Confirm your location', textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineSmall),
         const SizedBox(height: 12),

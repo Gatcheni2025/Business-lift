@@ -9,6 +9,7 @@ import 'business_categories.dart';
 import 'directory_location.dart';
 import 'nearby_marketplace.dart';
 import 'nearby_offer_sheet.dart';
+import 'premium_discovery_ui.dart';
 import 'shop_directions.dart';
 import 'shopper_design.dart';
 import 'shopper_discovery.dart';
@@ -57,7 +58,7 @@ List<NearbyMapBusiness> composeDirectoryPreview(List<OnlineShop> records, {
       category: category.$1, description: label, address: item.address,
       point: point, onProfile: open, onOffers: open, onOpenDetails: open,
       onDirections: () => directions(item, point),
-      offerLabel: nearbyOfferLabel(category.$1, canShop: false)));
+      offerLabel: 'View business'));
   }
   return result;
 }
@@ -231,6 +232,8 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
       await showNearbyOffers(context, item.name, () async => NearbyOfferData(
         heading: service ? 'Services & offerings' : 'Products & offerings',
         description: label, address: item.address, accent: teyzaMapCategoryColor(group),
+        distance: _point == null ? '' : '${nearbyDistanceKm(_point!, point).toStringAsFixed(1)} km away',
+        businessImage: ExploreCategoryArt(category: group, light: true),
         service: service, canBuy: false,
         unavailable: widget.showPreviewBanner ? 'Directory preview only. Live merchant services are not connected.' : 'This business has no verified online offerings available yet.',
         online: 'Online orders not available',
@@ -242,11 +245,12 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
           businesses: [TeyzaMapPoint('selected-business', point, group, false, name: item.name)],
           selected: 'selected-business', focus: point,
           onSelect: (_) {}, onCenterChanged: (_) {}, onPan: () {}) : null,
-        directions: () => unawaited(_directions(item, point))));
+        directions: () => unawaited(_directions(item, point))), premium: _premium);
     } finally { _offerOpen = false; }
   }
 
-  Widget _premiumHeader() => Material(color: Colors.white, child: Padding(
+  Widget _premiumHeader() => Material(color: Colors.white.withValues(alpha: .98),
+    elevation: 4, borderRadius: BorderRadius.circular(21), clipBehavior: Clip.antiAlias, child: Padding(
     padding: const EdgeInsets.fromLTRB(12, 5, 8, 5), child: Row(children: [
       const TeyzaWordmark(width: 88),
       const SizedBox(width: 10),
@@ -268,7 +272,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     body: SafeArea(child: Column(children: [
-      if (_premium) _premiumHeader() else if(widget.accountHeader!=null) widget.accountHeader!,
+      if (!_premium && widget.accountHeader!=null) widget.accountHeader!,
       if(widget.showPreviewBanner) Container(key: const ValueKey('internal-preview-banner'),
         width: double.infinity, color: const Color(0xFFFFE9BC),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -280,7 +284,8 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
         origin: _point ?? const LatLng(-28.5, 25),
         locationLabel: _label, locationConfirmed: _point != null,
         originIsGps: _gps, nativeMap: widget.nativeMap,
-        premiumDiscovery: _premium, onAccount: widget.onAccount,
+        premiumDiscovery: _premium, premiumHeader: _premium ? _premiumHeader() : null,
+        onAccount: widget.onAccount,
         requestSpacing: widget.requestSpacing,
         onChooseLocation: () => unawaited(_choose()),
         loadDirectory: widget.loader ?? (point, kind, radius) => findOnlineShops(
