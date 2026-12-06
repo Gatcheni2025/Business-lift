@@ -34,7 +34,7 @@ jobs:
       - name: Verify isolated public website route
         run: python3 services/teyza-vps-registration/test-deploy-registration-entry.py
       - name: Verify existing social identity tokens and account reconciliation
-        run: node --test services/teyza-vps-registration/owner-auth-compat.test.cjs
+        run: node --test services/teyza-vps-registration/owner-auth-compat.test.cjs services/teyza-vps-registration/firebase-phone-confirmation.test.cjs
       - name: Inspect existing public authentication project configuration (read-only)
         run: python3 services/teyza-vps-registration/probe-auth-config.py
 

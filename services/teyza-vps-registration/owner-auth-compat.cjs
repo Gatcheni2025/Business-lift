@@ -111,7 +111,9 @@ function createVerifier({apiKey,fetchImpl=globalThis.fetch,clock=Date.now}={}){
      !Array.isArray(u.providerUserInfo)||
      u.providerUserInfo.filter(p=>p?.providerId===providerId&&p.federatedId===identities[0]).length!==1)throw deny();
   return Object.freeze({firebaseUid:claims.sub,provider:providers[providerId],providerId,
-   providerSubject:identities[0],email:u.email,emailVerified:true,authTime:claims.auth_time});
+   providerSubject:identities[0],email:u.email,emailVerified:true,authTime:claims.auth_time,
+   // This is current linked-account metadata, NOT evidence of a newly entered OTP.
+   linkedPhone:typeof u.phoneNumber==='string'?u.phoneNumber:null});
  };
 }
 // Explicit, project-scoped provider namespace for the future identity import.
