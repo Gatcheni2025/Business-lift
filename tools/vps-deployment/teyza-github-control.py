@@ -78,7 +78,8 @@ def install(pub, old, new):
         pass
     else:
         raise RuntimeError("Deployment group already exists")
-    raw=Path(pub).read_text().strip()
+    pub,old,new=(Path(p).resolve(strict=True) for p in (pub,old,new))
+    raw=pub.read_text().strip()
     fields=raw.split()
     need(len(fields) in (2,3) and fields[0]=="ssh-ed25519" and
          re.fullmatch(r"[A-Za-z0-9+/=]+",fields[1]) is not None,"Expected a single ED25519 public key")
@@ -108,7 +109,7 @@ def install(pub, old, new):
             for i,b in enumerate(values):
                 exclusive(STATE/(side+"-"+str(i)),b,0o600)
         # This script was supplied by the existing administrator from a pinned Git commit.
-        exclusive(CONTROL,Path(__file__).read_bytes(),0o755)
+        exclusive(CONTROL,norm(Path(__file__).read_bytes()),0o755)
         created.append(CONTROL)
         gateway='#!/bin/sh\ncase "$SSH_ORIGINAL_COMMAND" in\n  check|deploy-guided) exec /usr/bin/sudo -n '+str(CONTROL)+' "$SSH_ORIGINAL_COMMAND" ;;\n  *) echo "Operation denied" >&2; exit 126 ;;\nesac\n'
         exclusive(GATEWAY,gateway.encode(),0o755)
@@ -171,6 +172,25 @@ def readiness():
     print("AUTOMATIC LISTING BILLING: INACTIVE",flush=True)
     return hashlib.sha256(nginx).hexdigest()
 
+def identity_pilot_variants(old,new):
+    # The observed VPS identity file is the exact earlier owner-final-status
+    # revision, before the later billing interface. Keep that pilot surface
+    # unchanged apart from the guided progress labels in the approved release.
+    start=b"   if(f.state==='approved'){\n"
+    end=b"   return;\n  }\n }catch"
+    def split(data):
+        need(data.count(start)==1 and data.count(end)==1,
+             "Unexpected identity billing block")
+        a=data.index(start)
+        z=data.index(end,a)
+        return data[:a]+data[z:],data[a:z]
+    prior,prior_block=split(old)
+    updated,updated_block=split(new)
+    need(prior_block==updated_block and
+         blob(prior+b"\n")=="52a7c80582a32285f19544b7d400bd68f770b355",
+         "Earlier pilot identity baseline not verified")
+    return prior,updated
+
 def plan():
     staff=Path(run(["systemctl","show","teyza-staff.service","-p","WorkingDirectory","--value"]).decode().strip())
     need(staff==STAFF,"Admin installation differs from approved target")
@@ -202,6 +222,13 @@ def plan():
         else:
             current=norm(live).rstrip(b"\n")
             updated=live if current==new else new+b"\n" if current==old else None
+            if i==2 and updated is None:
+                prior,pilot_updated=identity_pilot_variants(old,new)
+                if current==prior and blob(norm(live))=="52a7c80582a32285f19544b7d400bd68f770b355":
+                    updated=pilot_updated+b"\n"
+                    print("EARLIER PILOT IDENTITY SOURCE: VERIFIED; BILLING UI UNCHANGED",flush=True)
+                elif current==pilot_updated:
+                    updated=live
         if updated is None:
             print("UNKNOWN BASELINE:",dest.name,"NORMALIZED GIT BLOB:",blob(norm(live)),flush=True)
             bad.append(dest.name)
