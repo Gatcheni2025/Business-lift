@@ -34,8 +34,8 @@ async function loadRealReview(offset=0){
   next.onclick=()=>{if(index<panels.length-1&&!requirements[index]().length)show(index+1);else sync();};
   return {panels,sync,start:()=>show(0),require:(i,fn)=>{requirements[i]=fn;},missing:()=>requirements.flatMap(fn=>fn())};
  }
- function reviewCard(parent,title){const outer=el('details',undefined,parent);outer.className='panel';el('summary',title,outer);const card=el('div',undefined,outer);outer.addEventListener('toggle',()=>{if(outer.open){for(const sibling of parent.children)if(sibling!==outer&&sibling.tagName==='DETAILS')sibling.open=false;}});if(!parent.querySelector('details[open]'))outer.open=true;return card;}
- function resultNotice(text){if(g===generation&&isVerificationAdmin()&&!$('business-verification').hidden)notice.textContent=text;}
+ function reviewCard(parent,title){const outer=el('details',undefined,parent);outer.className='panel';el('summary',title,outer);const card=el('div',undefined,outer);outer.addEventListener('toggle',()=>{if(outer.open){for(const sibling of parent.children)if(sibling!==outer&&sibling.tagName==='DETAILS')sibling.open=false;}else if(outer.contains($('real-review-viewer')))clearRealViewer();});if(!parent.querySelector('details[open]'))outer.open=true;return card;}
+ function resultNotice(text){if(g===generation&&isVerificationAdmin()&&!$('business-verification').hidden){notice.textContent=text;notice.scrollIntoView({block:'nearest'});}}
  const all=c=>Object.values(c).every(x=>x.checked);
  const missingChecks=(c,items)=>items.filter(([k])=>!c[k].checked).map(([,label])=>label);
  const values=c=>Object.fromEntries(Object.keys(c).map(k=>[k,c[k].checked]));

@@ -1,0 +1,91 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
+class Element{
+ constructor(tag,doc){this.tagName=tag.toUpperCase();this.ownerDocument=doc;this.children=[];this.parentNode=null;this.hidden=false;this.disabled=false;this.checked=false;this.open=false;this.style={};this.attrs={};this.events={};this.value='';this._text='';}
+ set textContent(v){this.replaceChildren();this._text=String(v??'');}
+ get textContent(){return this._text+this.children.map(c=>c.textContent).join('');}
+ get parentElement(){return this.parentNode;}
+ get previousElementSibling(){const a=this.parentNode?.children||[],i=a.indexOf(this);return i>0?a[i-1]:null;}
+ get isConnected(){return this===this.ownerDocument.root||!!this.parentNode?.isConnected;}
+ append(...nodes){for(const n of nodes){if(n.parentNode)n.parentNode.children.splice(n.parentNode.children.indexOf(n),1);n.parentNode=this;this.children.push(n);}}
+ prepend(n){this.append(n);this.children.unshift(this.children.pop());}
+ replaceChildren(...nodes){for(const n of this.children)n.parentNode=null;this.children=[];this._text='';this.append(...nodes);}
+ insertBefore(n,b){this.append(n);this.children.pop();this.children.splice(this.children.indexOf(b),0,n);}
+ setAttribute(k,v){this.attrs[k]=String(v);}
+ removeAttribute(k){delete this.attrs[k];}
+ addEventListener(k,f){(this.events[k]||=[]).push(f);}
+ dispatch(k){for(const f of this.events[k]||[])f();}
+ contains(n){return this===n||this.children.some(c=>c.contains(n));}
+ querySelectorAll(sel){const parts=sel.split(',');const match=e=>parts.some(p=>p==='details[open]'?e.tagName==='DETAILS'&&e.open:e.tagName===p.toUpperCase());return walk(this).slice(1).filter(match);}
+ querySelector(sel){return this.querySelectorAll(sel)[0]||null;}
+ getContext(){return {drawImage(){}};}
+ scrollIntoView(){}
+ async click(){if(this.disabled)return;if(this.onclick)await this.onclick();for(const f of this.events.click||[])await f();}
+}
+function walk(n){return [n,...n.children.flatMap(walk)];}
+function document(){const doc={createElement:t=>new Element(t,doc),createTextNode:t=>{const n=new Element('#text',doc);n._text=String(t);return n;}};doc.root=doc.createElement('main');doc.getElementById=id=>walk(doc.root).find(n=>n.id===id)||null;return doc;}
+function visible(n){for(let p=n;p;p=p.parentNode)if(p.hidden||(p.tagName==='DETAILS'&&!p.open&&n.tagName!=='SUMMARY'))return false;return true;}
+function button(root,label){const b=walk(root).find(n=>n.tagName==='BUTTON'&&n.textContent===label&&visible(n));assert.ok(b,'Missing visible button: '+label);return b;}
+function selectChecks(root){for(const n of walk(root).filter(n=>n.tagName==='INPUT'&&n.type==='checkbox'&&visible(n))){n.checked=true;n.dispatch('change');}}
+function tick(){return new Promise(resolve=>setImmediate(resolve));}
+async function adminFixture(pending=false){
+ const doc=document(),root=doc.root,add=(tag,id,parent=root)=>{const n=doc.createElement(tag);n.id=id;parent.append(n);return n;};
+ add('section','business-verification');const panel=add('section','real-business-review');add('p','real-review-status',panel);add('button','real-review-refresh',panel);
+ for(const n of ['declarations','evidence','final']){add('h4',n+'-heading',panel);add('div','real-review-'+n,panel);}
+ for(const n of ['prev','next'])add('button','real-review-'+n,panel);const viewer=add('section','real-review-viewer',panel);add('h4','real-review-viewer-title',viewer);add('button','real-review-close',viewer);add('canvas','real-review-canvas',viewer);
+ const assets=['selfie','shop_front','id'].map((kind,i)=>({kind,assetId:'asset-'+i}));
+ let state='pending_review';const decisions=[],viewed=[];
+ const context=vm.createContext({document:doc,$:id=>doc.getElementById(id),generation:1,isVerificationAdmin:()=>true,handleError:e=>{throw e;},window:{confirm:()=>true},Blob,Uint8Array,atob,createImageBitmap:async()=>({width:1,height:1,close(){}}),api:async(action,input)=>{
+  const n=action.split('/').pop();
+  if(n==='attestations')return {items:[]};
+  if(n==='list')return {items:[{id:'owner',state,revision:1,details:{name:'Fixture business',verifiedEmail:'fixture@example.invalid',primaryLast4:'0000',province:'KwaZulu-Natal',assets,location:{latitude:pending?null:-29.8,longitude:pending?null:31,directorySearchPending:pending},claimKind:'new'}}]};
+  if(n==='final-list')return {items:[],offset:0,total:0};
+  if(n==='view'){viewed.push(input.assetId);return {mime:'image/jpeg',base64:'AQID'};}
+  if(n==='review'){decisions.push(input);state=input.decision;return {state,businessApproved:false};}
+  throw Error(n);
+ }});
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'admin-public-review-ui.js'),'utf8'),context);await context.loadRealReview(0);
+ return {doc,root,panel,decisions,viewed};
+}
+test('Admin wizard will not advance without checks and opened documents, and accepts only the complete review',async()=>{
+ const f=await adminFixture(),r=f.root;
+ assert.equal(button(r,'Next').disabled,true);assert.match(r.textContent,/Required: Owner identity verified/);
+ selectChecks(r);await button(r,'Next').click();assert.equal(button(r,'Next').disabled,true);
+ selectChecks(r);assert.equal(button(r,'Next').disabled,true);
+ assert.equal(f.decisions.length,0);
+ await button(r,'View private owner selfie').click();assert.equal(button(r,'Next').disabled,false);await button(r,'Next').click();
+ await button(r,'View private business premises').click();selectChecks(r);await button(r,'Next').click();
+ await button(r,'View private legal document').click();selectChecks(r);await button(r,'Next').click();
+ selectChecks(r);await button(r,'Next').click();selectChecks(r);await button(r,'Next').click();
+ const reason=walk(r).find(n=>n.tagName==='TEXTAREA'&&visible(n));reason.value='All fixture requirements reviewed';reason.dispatch('input');
+ await button(r,'Accept verification evidence').click();
+ assert.deepEqual(f.viewed,['asset-0','asset-1','asset-2']);assert.equal(f.decisions.length,1);assert.equal(f.decisions[0].decision,'evidence_accepted');assert.equal(Object.values(f.decisions[0].checks).every(Boolean),true);
+ assert.match(f.root.textContent,/Verification evidence accepted/);
+});
+test('Admin cannot advance past an unresolved location, but can request correction without false checks',async()=>{
+ const f=await adminFixture(true),r=f.root;
+ selectChecks(r);await button(r,'Next').click();
+ for(const label of ['View private owner selfie','View private business premises','View private legal document']){await button(r,label).click();selectChecks(r);await button(r,'Next').click();}
+ selectChecks(r);assert.equal(button(r,'Next').disabled,true);assert.match(r.textContent,/Location or directory verification must be completed/);assert.equal(f.decisions.length,0);
+ const details=walk(r).find(n=>n.tagName==='DETAILS'&&n.children[0]?.textContent==='Request correction or reject');details.open=true;
+ const note=walk(details).find(n=>n.tagName==='TEXTAREA');note.value='Please provide a verified map location';await button(r,'Request evidence correction').click();
+ assert.equal(f.decisions.length,1);assert.equal(f.decisions[0].decision,'needs_correction');assert.equal(f.decisions[0].checks.duplicateReview,false);
+});
+test('Applicant uploads in order, resumes saved evidence and cannot submit until the location is saved',async()=>{
+ const {mountRealEvidence}=await import('../../web/app-first/public/js/registration-real-evidence.mjs');
+ const doc=document(),r=doc.root,stages=[],uploads=[];let submitted=0;
+ let draft={schema:1,syntheticOnly:false,status:'private_verification_draft',registrationCreated:false,merchantAccess:false,legalType:'individual',province:'KwaZulu-Natal',assets:[{slot:'selfie',kind:'selfie'}],location:null};
+ let review={state:'draft',revision:0,businessApproved:false};
+ const api={manualLocation:true,readiness:async()=>true,status:async()=>draft,reviewStatus:async()=>review,upload:async(file,slot,kind)=>{uploads.push(slot);draft={...draft,assets:[...draft.assets,{slot,kind}]};return draft;},search:async()=>({schema:1,status:'directory_suggestions',searchId:'12345678-1234-4123-8123-123456789abc',reviewRequired:true,locationReviewRequired:true,directorySearchPending:true,candidates:[]}),saveClaim:async()=>{draft={...draft,location:{kind:'new',placeId:null,reviewRequired:true,details:{directorySearchPending:true}}};return draft;},submit:async()=>{submitted++;review={state:'pending_review',revision:1,businessApproved:false};return review;},withdraw:async()=>{throw Error('unexpected withdraw');}};
+ await mountRealEvidence(r,{api,onStage:i=>stages.push(i)});
+ assert.match(r.textContent,/Verification step 2 of 5/);assert.equal(walk(r).filter(n=>n.tagName==='INPUT'&&n.type==='file'&&visible(n)).length,1);
+ for(const slot of ['frontage','legal']){
+  const file=walk(r).find(n=>n.tagName==='INPUT'&&n.type==='file'&&visible(n));file.files=[new Blob(['image'],{type:'image/png'})];selectChecks(r);
+  await button(r,'Upload private image').click();await tick();assert.equal(uploads.at(-1),slot);
+ }
+ assert.match(r.textContent,/Verification step 4 of 5/);assert.equal(stages.at(-1),5);assert.equal(submitted,0);
+ const fields=walk(r).filter(n=>n.tagName==='INPUT'&&n.type==='text'&&visible(n));fields[0].value='Fixture street';fields[1].value='Fixture area';fields[2].value='Fixture city';selectChecks(r);
+ await button(r,'Save or find business using manual location').click();await tick();selectChecks(r);await button(r,'Save address for review').click();await tick();
+ assert.match(r.textContent,/Verification step 5 of 5/);assert.match(r.textContent,/membership cannot proceed/);assert.equal(submitted,0);
+ selectChecks(r);await button(r,'Submit for private evidence review').click();await tick();assert.equal(submitted,1);assert.match(r.textContent,/Awaiting independent Admin evidence review/);
+});
