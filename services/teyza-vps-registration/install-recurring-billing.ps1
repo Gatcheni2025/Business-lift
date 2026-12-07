@@ -82,7 +82,7 @@ $Installer = Join-Path $env:TEMP ($Remote + ".py")
 $Paths = @(
     "services/teyza-vps-registration/023_listing_billing.sql"
     "services/teyza-vps-registration/listing-billing-worker.cjs"
-    "services/teyza-vps-registration/paystack-reconciliation-worker.cjs"
+    "services/teyza-vps-registration/listing-billing-runtime.cjs"
     "services/teyza-vps-registration/install-publication-and-refunds.py"
     "services/teyza-vps-registration/fix-pilot-csp.py"
 )

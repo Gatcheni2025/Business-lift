@@ -19,7 +19,7 @@ function git {
     $global:LASTEXITCODE = 0
     $Base = "services/teyza-vps-registration/"
     if ($args[0] -eq "archive") {
-        $Expected = @("023_listing_billing.sql","listing-billing-worker.cjs","paystack-reconciliation-worker.cjs","install-publication-and-refunds.py","fix-pilot-csp.py") | ForEach-Object { $Base + $_ }
+        $Expected = @("023_listing_billing.sql","listing-billing-worker.cjs","listing-billing-runtime.cjs","install-publication-and-refunds.py","fix-pilot-csp.py") | ForEach-Object { $Base + $_ }
         $Actual = @($args | Where-Object { $_ -like "$Base*" })
         if (($Actual -join "|") -cne ($Expected -join "|")) { throw "Unexpected archive contents" }
         $Output = @($args | Where-Object { $_ -like "--output=*" })[0].Substring(9)

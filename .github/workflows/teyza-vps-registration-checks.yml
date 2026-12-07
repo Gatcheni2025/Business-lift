@@ -148,6 +148,7 @@ jobs:
           node --test services/teyza-vps-registration/public-review-transport.test.cjs
           node --test services/teyza-vps-registration/paystack-reconciliation-worker.test.cjs
           node --test services/teyza-vps-registration/listing-billing-worker.test.cjs
+          node --test services/teyza-vps-registration/listing-billing-runtime.test.cjs
           node --test services/teyza-vps-registration/export-legacy-business-history.test.cjs
           node --test services/teyza-vps-registration/reconcile-legacy-history.test.cjs
           node --test services/teyza-vps-registration/public-evidence-runtime.test.cjs
