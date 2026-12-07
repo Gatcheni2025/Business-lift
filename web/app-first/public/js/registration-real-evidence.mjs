@@ -88,7 +88,7 @@ export async function mountRealEvidence(container,{api,geolocation=globalThis.na
  function render(){
   container.replaceChildren();notice=el('p','');notice.setAttribute('role','status');
   el('h3','Private business verification');
-  el('p','Your documents are for independent Teyza verification only. They are not public business photos. Nothing in this private stage approves a business or activates membership.');
+  el('p','Your documents are for independent Teyza verification only. They are not public business photos. Evidence acceptance alone does not approve a business or activate membership.');
   if(['pending_review','evidence_accepted','rejected','context_changed'].includes(review.state)){
    onStage(7);el('p',({pending_review:'Awaiting independent Admin evidence review.',evidence_accepted:'Evidence review accepted. Business registration and membership are not yet complete.',rejected:'Evidence review was rejected. Contact Teyza support.',context_changed:'Your verification context changed. Contact Teyza support before continuing.'})[review.state]);
    button('Refresh review status',container,refresh);

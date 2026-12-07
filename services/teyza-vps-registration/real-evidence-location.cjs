@@ -12,8 +12,8 @@ const place=x=>typeof x==='string'&&/^ovt_[a-f0-9]{64}$/.test(x);
 const clean=(x,n)=>typeof x==='string'&&x===x.trim()&&x.length>=2&&x.length<=n&&!/[\u0000-\u001f\u007f]/.test(x);
 const fail=status=>Object.assign(Error('Private verification unavailable'),{status});
 const providers=new Set(['google.com','apple.com','facebook.com']);
-function createRealEvidenceLocation({db,verify,allowedUidHash,processImage,encryptionKey,keyVersion=1,fetchImpl=globalThis.fetch,clock=Date.now}={}){
- if(!db||typeof verify!=='function'||!hex(allowedUidHash)||typeof processImage!=='function'||
+function createRealEvidenceLocation({db,verify,allowedUidHash,publicAdmission=false,processImage,encryptionKey,keyVersion=1,fetchImpl=globalThis.fetch,clock=Date.now}={}){
+ if(!db||typeof verify!=='function'||(publicAdmission===true?allowedUidHash!==undefined:publicAdmission!==false||!hex(allowedUidHash))||typeof processImage!=='function'||
     !Buffer.isBuffer(encryptionKey)||encryptionKey.length!==32||!Number.isSafeInteger(keyVersion)||keyVersion<1)
   throw Error('Private evidence service dependencies required');
  let uploading=false; // One isolated image job at a time in private pilot.
@@ -23,11 +23,12 @@ function createRealEvidenceLocation({db,verify,allowedUidHash,processImage,encry
   const v=await verify(idToken);
   if(!v||typeof v.firebaseUid!=='string'||!providers.has(v.providerId)||!clean(v.providerSubject,128)||
      !clean(v.email,254)||v.emailVerified!==true)throw fail(401);
-  if(!crypto.timingSafeEqual(crypto.createHash('sha256').update(v.firebaseUid).digest(),Buffer.from(allowedUidHash,'hex')))throw fail(403);
+  if(publicAdmission!==true&&!crypto.timingSafeEqual(crypto.createHash('sha256').update(v.firebaseUid).digest(),Buffer.from(allowedUidHash,'hex')))throw fail(403);
   return [v.firebaseUid,v.providerId,v.providerSubject,v.email];
  }
+ const scopedSql=sql=>publicAdmission===true?sql.replace('teyza_registration.real_','teyza_registration.public_real_'):sql;
  async function query(sql,params){
-  const g=(await db.query(sql,params)).rows[0]?.response;
+  const g=(await db.query(scopedSql(sql),params)).rows[0]?.response;
   if(g?.status!==200)throw fail([400,403,409,429].includes(g?.status)?g.status:503);
   if(!uuid(g.intakeId)||!hex(g.contextHash)||!clean(g.name,120)||!clean(g.province,60)||
      !['company','individual'].includes(g.legalType)||!Array.isArray(g.assets)||g.assets.length>3||
@@ -74,6 +75,8 @@ function createRealEvidenceLocation({db,verify,allowedUidHash,processImage,encry
  }
  async function search({idToken,location}){
   const ids=await identity(idToken),g=await context(ids),now=clock();
+  for(const [id,value] of searchSessions)if(value.expiresAt<=now)searchSessions.delete(id);
+  if(searchSessions.size>=128&&!searchSessions.has(g.intakeId))throw fail(429);
   if(g.assets.length!==3)throw fail(409);
   const loc=validatedLocation(location,g,now),result=await searchDirectoryCandidates(g.name,loc,{fetchImpl});
   const searchId=crypto.randomUUID();
@@ -107,14 +110,15 @@ function createRealEvidenceLocation({db,verify,allowedUidHash,processImage,encry
   if(confirm!==true)throw fail(400);
   const ids=await identity(idToken);
   const sql=action==='submit'?'SELECT teyza_registration.real_review_submit($1,$2,$3,$4,$5) AS response':'SELECT teyza_registration.real_capture_withdraw($1,$2,$3,$4,$5) AS response';
-  const r=(await db.query(sql,[...ids,confirm])).rows[0]?.response;
+  const r=(await db.query(scopedSql(sql),[...ids,confirm])).rows[0]?.response;
   if(r?.status!==200||r.result?.businessApproved!==false)throw fail([400,403,409,429].includes(r?.status)?r.status:503);
-  if(action==='withdraw')searchSessions.clear();
+  if(action==='withdraw'&&publicAdmission!==true)searchSessions.clear();
+  // Public search sessions are owner-bound and expired sessions are pruned below.
   return r.result;
  }
  async function reviewStatus({idToken}){
   const ids=await identity(idToken);
-  const r=(await db.query('SELECT teyza_registration.real_review_status($1,$2,$3,$4) AS response',ids)).rows[0]?.response;
+  const r=(await db.query(scopedSql('SELECT teyza_registration.real_review_status($1,$2,$3,$4) AS response'),ids)).rows[0]?.response;
   if(r?.status!==200||r.result?.businessApproved!==false)throw fail([400,403,409,429].includes(r?.status)?r.status:503);
   return r.result;
  }

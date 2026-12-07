@@ -1,3 +1,4 @@
+import {mountPublicEvidence} from './registration-public-evidence.mjs';
 import {createPublicContactApi} from './registration-public-contact.mjs';
 const el=id=>document.getElementById(id);
 const gate=el('pilot-gate'),signin=el('pilot-signin'),intent=el('pilot-intent'),exit=el('pilot-exit'),notice=el('pilot-notice');
@@ -111,6 +112,13 @@ el('pilot-phone-back').addEventListener('click',()=>void run(async()=>{if(phoneP
 
 async function showBusiness(){
  whatsappForm.hidden=true;phonePanel.hidden=true;evidencePanel.hidden=false;progress(3);evidencePanel.replaceChildren();
- const p=document.createElement('p');p.textContent='Your contact verification is saved on the VPS. The remaining business information, document, membership and approval steps are not open yet. No business application has been submitted.';
- evidencePanel.append(p);message('Contact verification complete. Sign in with the same account to resume when full registration is available.');
+ try{
+  await mountPublicEvidence(evidencePanel,{session:()=>firebase?.auth.currentUser,onStage:progress});
+  message('Contact verification saved. Continue with your genuine business details.');
+ }catch{
+  evidencePanel.replaceChildren();
+  const p=document.createElement('p');p.textContent='Your contact verification is saved on the VPS. Secure business verification is not available yet. No business application has been submitted.';
+  const retry=document.createElement('button');retry.type='button';retry.className='secondary block';retry.textContent='Retry secure verification';retry.onclick=()=>void run(showBusiness);
+  evidencePanel.append(p,retry);message('Contact verification saved. You can resume using the same account.');
+ }
 }

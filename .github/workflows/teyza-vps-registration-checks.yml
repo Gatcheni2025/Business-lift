@@ -123,6 +123,7 @@ jobs:
           node --test services/teyza-vps-registration/real-business-attestation.test.cjs
           node --test services/teyza-vps-registration/public-contact-gateway.test.cjs web/app-first/public/js/registration-public-contact.test.mjs
           node --check web/app-first/public/js/registration-public-identity.mjs
+          node --test services/teyza-vps-registration/public-evidence-gateway.test.cjs web/app-first/public/js/registration-public-evidence.test.mjs
           python3 -m py_compile services/teyza-vps-registration/install-real-evidence-worker.py services/teyza-vps-registration/install-real-registration-storage.py
           node --check services/teyza-vps-registration/real-evidence-runtime.cjs
           python3 services/teyza-vps-registration/test-real-registration-storage.py
@@ -398,6 +399,8 @@ jobs:
           node --test real-business-attestation.postgres.test.cjs
           psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 017_public_contact_admission.sql
           node --test public-contact-admission.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 018_public_evidence_integration.sql
+          node --test public-evidence-integration.postgres.test.cjs
 
   flutter_handoff:
     runs-on: ubuntu-latest

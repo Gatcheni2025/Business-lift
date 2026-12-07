@@ -43,8 +43,8 @@ export function createRealEntryApi({session,invitation,fetchImpl=globalThis.fetc
  }
  return {readiness,status:()=>run('entry-status',{}),save:(details,genuine,consent)=>run('entry-save',{details,noticeVersion,genuine,consent}),withdraw:()=>run('entry-withdraw',{confirm:true})};
 }
-export async function mountRealEntry(root,{session,invitation,fetchImpl=globalThis.fetch,onStage=()=>{}}={}){
- const api=createRealEntryApi({session,invitation,fetchImpl});
+export async function mountRealEntry(root,{session,invitation,fetchImpl=globalThis.fetch,onStage=()=>{},entryApi=null,evidenceApi=null,publicMode=false}={}){
+ const api=entryApi||createRealEntryApi({session,invitation,fetchImpl});
  root.replaceChildren();await api.readiness();let busy=false;
  const doc=root.ownerDocument;
  const add=(tag,txt,parent=root)=>{const n=doc.createElement(tag);if(txt!==undefined)n.textContent=txt;parent.append(n);return n;};
@@ -53,9 +53,9 @@ export async function mountRealEntry(root,{session,invitation,fetchImpl=globalTh
  async function render(){
   const r=await api.status();root.replaceChildren();message=add('p','');message.setAttribute('role','status');
   onStage(3);
-  add('h3','Real business registration — private verification');
+  add('h3',publicMode?'Business information and secure verification':'Real business registration — private verification');
   if(r.state==='capture_permitted'){
-   const evidence=createRealEvidenceApi({session,invitation,fetchImpl});const panel=add('section');
+   const evidence=evidenceApi||createRealEvidenceApi({session,invitation,fetchImpl});const panel=add('section');
    await mountRealEvidence(panel,{api:evidence,onStage});return;
   }
   if(r.state==='awaiting_review'){
@@ -75,7 +75,7 @@ export async function mountRealEntry(root,{session,invitation,fetchImpl=globalTh
    function update(){company.parentElement.hidden=number.parentElement.hidden=legal.value!=='company';}
    legal.onchange=update;update();category.onchange=()=>{type.replaceChildren();for(const v of [' ',...(businessTypes[category.value]||[])]){const o=add('option',v.trim()?v.replaceAll('_',' '):'Select business type',type);o.value=v.trim();}};
    const genuine=check('I confirm that these are genuine business details and I am authorized to represent this business.');
-   add('p','This restricted pilot stores the declaration and requested verification evidence for up to seven days for independent review. You can withdraw it. It does not approve or publish your business, collect payment or activate membership.');
+   add('p',publicMode?'Your declaration and verification evidence are stored privately for up to seven days for independent review. You can withdraw it. Evidence acceptance alone does not approve or publish your business, collect payment or activate membership.':'This restricted pilot stores the declaration and requested verification evidence for up to seven days for independent review. You can withdraw it. It does not approve or publish your business, collect payment or activate membership.');
    const consent=check('I consent to private verification and the stated retention period. No marketing consent is granted.');
    button('Request permission to upload verification documents',async()=>{
     const details={name:name.value.trim(),category:category.value,businessType:type.value,province:province.value,legalType:legal.value,companyName:legal.value==='company'?company.value.trim():'',registrationNumber:legal.value==='company'?number.value.trim():''};

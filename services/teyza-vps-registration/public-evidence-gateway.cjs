@@ -1,0 +1,82 @@
+'use strict';
+// Separate invitation-free gateway. The existing pilot transport is unchanged.
+// This is a candidate handler only, not a listener or deployment.
+const {AsyncLocalStorage}=require('node:async_hooks');
+const {createAttestation,NOTICE}=require('./real-business-attestation.cjs');
+const {createRealEvidenceLocation}=require('./real-evidence-location.cjs');
+const {createServer}=require('./real-evidence-gateway.cjs');
+const PREFIX='/api/registration/v1/public-evidence',ORIGIN='https://teyza.co.za',MAX=10*1024*1024;
+const exact=(o,keys)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===keys.length&&keys.every(k=>Object.hasOwn(o,k));
+const safe=x=>typeof x==='string'&&/^[A-Za-z0-9_.:-]{1,128}$/.test(x);
+const providers={'google.com':'google','apple.com':'apple','facebook.com':'facebook'};
+const deny=status=>({status,body:{schema:1,status:'unavailable'}});
+const ok=body=>({status:200,body});
+const fail=status=>Object.assign(Error('Secure registration unavailable'),{status});
+function createPublicEvidence({db,verify,processImage,encryptionKey,fetchImpl,clock=Date.now,enabled=false,retentionReady=false,adminReviewReady=false}={}){
+ if(!db||typeof verify!=='function')throw Error('Public evidence dependencies required');
+ const context=new AsyncLocalStorage();
+ const verified=async token=>{
+  const s=context.getStore();if(!s||s.token!==token)throw fail(401);return s.identity;
+ };
+ const attestation=createAttestation({db,verify:verified,publicAdmission:true,enabled:true});
+ const service=createRealEvidenceLocation({db,verify:verified,publicAdmission:true,processImage,encryptionKey,fetchImpl,clock});
+ const entries={'entry-status':[],'entry-save':['details','noticeVersion','genuine','consent'],'entry-withdraw':['confirm']};
+ const methods={status:['status',[]],'review-status':['reviewStatus',[]],search:['search',['location']],claim:['saveClaim',['searchId','kind','placeId','ownerAuthorityDeclared']],submit:['submit',['confirm']],withdraw:['withdraw',['confirm']]};
+ let minute=0,total=0,inflight=0;const limits=new Map();
+ function quota(uid,now){
+  for(const [k,v] of limits)if(v.until<=now)limits.delete(k);
+  let b=limits.get(uid);if(!b){if(limits.size>=1024)return false;b={n:0,until:now+60000};limits.set(uid,b);}
+  return ++b.n<=20;
+ }
+ return async req=>{
+  let active=false;
+  try{
+   const action=typeof req.url==='string'&&req.url.startsWith(PREFIX+'/')?req.url.slice(PREFIX.length+1):'';
+   if(enabled!==true||retentionReady!==true||adminReviewReady!==true||(!Object.hasOwn(entries,action)&&!Object.hasOwn(methods,action)&&!['entry-readiness','readiness','upload'].includes(action)))return deny(404);
+   const read=['entry-readiness','readiness'].includes(action),h=req.headers||{};
+   if(req.method!==(read?'GET':'POST'))return deny(405);
+   if(read?h.origin!==undefined&&h.origin!==ORIGIN:h.origin!==ORIGIN)return deny(403);
+   if(typeof h.authorization!=='string'||!/^Bearer [A-Za-z0-9_.-]{20,12000}$/.test(h.authorization))return deny(401);
+   if(h['transfer-encoding']!==undefined)return deny(400);
+   const len=Number(h['content-length']||0);if(!Number.isSafeInteger(len)||(read?len!==0:len<1||len>(action==='upload'?MAX:4096)))return deny(400);
+   const now=clock();if(now>=minute+60000){minute=now;total=0;}
+   if(++total>60||inflight>=3)return deny(429);
+   inflight++;active=true;
+   const token=h.authorization.slice(7),v=await verify(token);
+   if(!v||!safe(v.firebaseUid)||!safe(v.providerSubject)||!Object.hasOwn(providers,v.providerId)||providers[v.providerId]!==v.provider||v.emailVerified!==true||typeof v.email!=='string'||v.email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email))return deny(401);
+   if(!quota(v.firebaseUid,now))return deny(429);
+   const admitted=(await db.query('SELECT teyza_registration.public_contact_admitted($1,$2,$3,$4) AS admitted',[v.firebaseUid,v.providerId,v.providerSubject,v.email])).rows[0]?.admitted;
+   if(admitted!==true)return deny(403);
+   return await context.run({token,identity:v},async()=>{
+    if(action==='entry-readiness'){
+     const status=await attestation('status',token,{});
+     if(status.schema!==1||status.businessApproved!==false)return deny(503);
+     return ok({schema:1,enabled:true,syntheticOnly:false,publicRegistrationEnabled:false,noticeVersion:NOTICE,retentionDays:7,expiresAt:clock()+300000});
+    }
+    if(action==='readiness'){
+     if((await service.status({idToken:token})).syntheticOnly!==false)return deny(403);
+     return ok({schema:1,enabled:true,syntheticOnly:false,publicRegistrationEnabled:false,expiresAt:clock()+300000});
+    }
+    if(action==='upload'){
+     const draft=await service.status({idToken:token});
+     if(draft.syntheticOnly!==false)return deny(403);
+     const slot=h['x-teyza-evidence-slot'],kind=h['x-teyza-evidence-kind'],mime=h['content-type'];
+     if(!['selfie','frontage','legal'].includes(slot)||typeof kind!=='string'||h['x-teyza-evidence-consent']!=='true'||!['image/jpeg','image/png'].includes(mime))return deny(400);
+     const bytes=await req.readBytes(len);
+     if(!Buffer.isBuffer(bytes))return deny(400);
+     try{if(bytes.length!==len)return deny(400);return ok(await service.upload({idToken:token,slot,kind,mime,bytes,consent:true}));}finally{bytes.fill(0);}
+    }
+    if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(h['content-type']||''))return deny(400);
+    let body;try{const bytes=await req.readBytes(len);if(!Buffer.isBuffer(bytes)||bytes.length!==len)return deny(400);body=JSON.parse(bytes.toString('utf8'));}catch{return deny(400);}
+    if(Object.hasOwn(entries,action)){
+     if(!exact(body,entries[action]))return deny(400);
+     return ok(await attestation(action.slice(6),token,body));
+    }
+    const [method,keys]=methods[action];if(!exact(body,keys))return deny(400);
+    return ok(await service[method]({idToken:token,...body}));
+   });
+  }catch(e){return deny([400,401,403,404,409,429].includes(e?.status)?e.status:503);}
+  finally{if(active)inflight--;}
+ };
+}
+module.exports={createPublicEvidence,createServer,PREFIX};

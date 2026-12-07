@@ -6,12 +6,12 @@ const fail=status=>Object.assign(Error('Private verification unavailable'),{stat
 const exact=(o,k)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===k.length&&k.every(x=>Object.hasOwn(o,x));
 const text=(v,n)=>typeof v==='string'&&v.length<=n&&v.trim()===v&&!/[\x00-\x1f\x7f]/.test(v);
 const hash=v=>crypto.createHash('sha256').update(v).digest();
-function createAttestation({db,verify,allowedUidHash,enabled=false}){
- if(!db||typeof verify!=='function'||!/^[a-f0-9]{64}$/.test(allowedUidHash||''))throw Error('Private declaration dependencies required');
+function createAttestation({db,verify,allowedUidHash,enabled=false,publicAdmission=false}){
+ if(!db||typeof verify!=='function'||(publicAdmission===true?allowedUidHash!==undefined:publicAdmission!==false||!/^[a-f0-9]{64}$/.test(allowedUidHash||'')))throw Error('Private declaration dependencies required');
  return async(action,idToken,input)=>{
   if(!enabled)throw fail(404);
   const v=await verify(idToken);
-  if(typeof v?.firebaseUid!=='string'||v.emailVerified!==true||!['google.com','apple.com','facebook.com'].includes(v.providerId)||!text(v.providerSubject,128)||!text(v.email,254)||!crypto.timingSafeEqual(hash(v.firebaseUid),Buffer.from(allowedUidHash,'hex')))throw fail(403);
+  if(typeof v?.firebaseUid!=='string'||v.emailVerified!==true||!['google.com','apple.com','facebook.com'].includes(v.providerId)||!text(v.providerSubject,128)||!text(v.email,254)||(publicAdmission!==true&&!crypto.timingSafeEqual(hash(v.firebaseUid),Buffer.from(allowedUidHash,'hex'))))throw fail(403);
   const ids=[v.firebaseUid,v.providerId,v.providerSubject,v.email];
   let query,args;
   if(action==='status'&&exact(input,[])){
@@ -24,6 +24,7 @@ function createAttestation({db,verify,allowedUidHash,enabled=false}){
   }else if(action==='withdraw'&&exact(input,['confirm'])&&input.confirm===true){
    query='SELECT teyza_registration.real_capture_withdraw($1,$2,$3,$4,$5) AS response';args=[...ids,true];
   }else throw fail(400);
+  if(publicAdmission===true)query=query.replace('teyza_registration.real_','teyza_registration.public_real_');
   const r=(await db.query(query,args)).rows[0]?.response;
   if(r?.status!==200||r.result?.businessApproved!==false)throw fail([400,403,409].includes(r?.status)?r.status:503);
   return r.result;
