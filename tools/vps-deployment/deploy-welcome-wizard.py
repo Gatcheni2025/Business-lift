@@ -21,7 +21,12 @@ def need(ok,msg):
     if not ok: raise RuntimeError(msg)
 def run(args,data=None,timeout=45):
     r=subprocess.run([str(a) for a in args],input=data,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout)
-    need(r.returncode==0,"Command failed: "+str(args[0])+" (exit "+str(r.returncode)+")")
+    if r.returncode!=0:
+        if args[0]=="runuser" and "psql" in args:
+            # Report SQLSTATE, not SQL text, credentials or customer records.
+            codes=re.findall(r"(?:ERROR|FATAL|PANIC):\s*([0-9A-Z]{5})\b",r.stderr.decode(errors="replace"))
+            if codes:print("POSTGRESQL SQLSTATE:",",".join(codes),file=sys.stderr,flush=True)
+        raise RuntimeError("Command failed: "+str(args[0])+" (exit "+str(r.returncode)+")")
     return r.stdout
 def blob(b):return hashlib.sha1(b"blob "+str(len(b)).encode()+b"\0"+b).hexdigest()
 def norm(b):return b.replace(b"\r\n",b"\n")
@@ -40,9 +45,9 @@ def load(path,expected):
             result[x.filename]=b
         return result
 def psql(sql):
-    return run(["runuser","-u","postgres","--","psql","-X","-w","-qAt","-v","ON_ERROR_STOP=1","-d","teyza_staff","-c",sql],timeout=45).decode().strip()
+    return run(["runuser","-u","postgres","--","psql","-X","-w","-qAt","-v","ON_ERROR_STOP=1","-v","VERBOSITY=sqlstate","-d","teyza_staff","-c",sql],timeout=45).decode().strip()
 def apply(sql):
-    run(["runuser","-u","postgres","--","psql","-X","-w","-q","-1","-v","ON_ERROR_STOP=1","-d","teyza_staff","-f","-"],sql,timeout=60)
+    run(["runuser","-u","postgres","--","psql","-X","-w","-q","-1","-v","ON_ERROR_STOP=1","-v","VERBOSITY=sqlstate","-d","teyza_staff","-f","-"],sql,timeout=60)
 # Compare only reviewed function sources, preserving each existing privilege.
 FUNCTIONS=[
  ("public_membership_projection(uuid,jsonb)","019_public_membership_selection.sql",False,None),
@@ -92,7 +97,7 @@ def voucher_acl():
     for table in ("welcome_listing_vouchers","public_membership_intents"):
         for role in ("teyza_staff_app","teyza_real_review","teyza_public_evidence"):
             need(psql("SELECT (NOT has_table_privilege('"+role+"','teyza_registration."+table+"','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'))::text")=="true","Unexpected voucher table grants")
-    need(psql("SELECT NOT EXISTS(SELECT 1 FROM pg_class c CROSS JOIN LATERAL aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a WHERE c.oid='teyza_registration.welcome_listing_vouchers'::regclass AND a.grantee=0)::text")=="true","Public voucher table grants")
+    need(psql("SELECT (NOT EXISTS(SELECT 1 FROM pg_class c CROSS JOIN LATERAL aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a WHERE c.oid='teyza_registration.welcome_listing_vouchers'::regclass AND a.grantee=0))::text")=="true","Public voucher table grants")
 def original_constraint():
     rows=json.loads(psql("SELECT coalesce(jsonb_agg(jsonb_build_object('name',conname,'definition',pg_get_constraintdef(oid))),'[]'::jsonb) FROM pg_constraint WHERE conrelid='teyza_registration.public_membership_intents'::regclass AND contype='c' AND pg_get_constraintdef(oid) LIKE '%voucher_reference IS NOT NULL%voucher_place_id IS NOT NULL%voucher_consultant IS NOT NULL%'"))
     need(len(rows)==1,"Original voucher constraint differs")
@@ -228,12 +233,17 @@ def main():
         audit_acl()
         constraint=None if installed else original_constraint()
         def verify_database():
+            print("VERIFYING WELCOME VOUCHER SCHEMA",flush=True)
             need(schema_present(),"Welcome voucher schema missing")
             for sig,source,definer,role in FUNCTIONS:
+                print("VERIFYING UPDATED FUNCTION:",sig,flush=True)
                 need(db_body(sig)==expected[sig] and acl(sig,definer,role)==privileges[sig],"Migration verification failed: "+sig)
             for sig,definer,role in ADDED:
+                print("VERIFYING NEW FUNCTION:",sig,flush=True)
                 need(db_body(sig)==body(migration,sig),"New function differs: "+sig);acl(sig,definer,role)
+            print("VERIFYING VOUCHER TABLE PERMISSIONS",flush=True)
             voucher_acl();audit_acl()
+            print("DATABASE SECURITY CHECKS: PASSED",flush=True)
         if installed:verify_database()
         backup=Path(tempfile.mkdtemp(prefix="teyza-welcome-wizard-",dir="/root"))
         for path in targets:
@@ -265,7 +275,9 @@ def main():
             run(["systemctl","stop",*SERVICES],timeout=60)
             need(all(path.read_bytes()==before[path] for path in targets) and all(db_body(sig)==initial[sig] for sig in initial) and schema_present()==installed,"Concurrent change detected")
             if not installed:
+                print("APPLYING DATABASE MIGRATION 029",flush=True)
                 apply(b"SET LOCAL lock_timeout='5s';\nSET LOCAL statement_timeout='30s';\n"+migration);migrated=True
+                print("MIGRATION 029 TRANSACTION COMMITTED; VERIFYING BEFORE PUBLISHING",flush=True)
             verify_database()
             for path in targets:
                 if before[path]!=after[path]:atomic(path,after[path])
