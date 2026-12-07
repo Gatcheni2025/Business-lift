@@ -148,6 +148,34 @@ def published(source,data):
         old=b'url("/business-registration-pilot.css")';need(data.count(old)==1,"Unexpected CSS route anchor")
         data=data.replace(old,b'url("/registration-release/business-registration-form.css")')
     return data
+def identity_variants(old,new):
+    # The restricted guided deployment supported an exact earlier identity
+    # variant without the approved-account billing interface. Preserve it.
+    start=b"   if(f.state==='approved'){\n"
+    end=b"   return;\n  }\n }catch"
+    def split(data):
+        need(data.count(start)==1 and data.count(end)==1,"Unexpected identity billing block")
+        a=data.index(start);z=data.index(end,a)
+        return data[:a]+data[z:],data[a:z]
+    old_variant,old_block=split(old)
+    new_variant,new_block=split(new)
+    need(old_block==new_block,"Identity billing block changed; cannot preserve earlier interface safely")
+    return old_variant,new_variant
+def file_plan(source,live,old,new):
+    baseline=published(source,old).rstrip(b"\n")
+    candidate=published(source,new).rstrip(b"\n")
+    current=norm(live).rstrip(b"\n")
+    if current==candidate:return live
+    if current==baseline:return candidate+b"\n"
+    if source==W+"js/registration-public-identity.mjs":
+        prior,updated=identity_variants(baseline,candidate)
+        if current==updated:
+            print("EARLIER IDENTITY VARIANT ALREADY UPDATED; BILLING UI UNCHANGED",flush=True)
+            return live
+        if current==prior:
+            print("EARLIER IDENTITY VARIANT VERIFIED; BILLING UI UNCHANGED",flush=True)
+            return updated+b"\n"
+    raise RuntimeError("Unknown baseline: "+Path(source).name+"; normalized blob: "+blob(norm(live)))
 def targets_and_routes():
     targets={ADMIN:P+"admin-public-review-ui.js"}
     routes={ADMIN:("admin.teyza.co.za","/admin/staff-v72-real-review.js")}
@@ -186,10 +214,7 @@ def main():
                 host,route=routes[path];need(curl(host,route)==before[path],"Live asset differs: "+path.name)
             if path==ADMIN:after[path]=ui_plan(before[path],old[source],new[source])
             else:
-                baseline=published(source,old[source]);candidate=published(source,new[source])
-                live=norm(before[path]).rstrip(b"\n")
-                need(live in (baseline.rstrip(b"\n"),candidate.rstrip(b"\n")),"Unknown baseline: "+path.name)
-                after[path]=before[path] if live==candidate.rstrip(b"\n") else candidate
+                after[path]=file_plan(source,before[path],old[source],new[source])
             print("FILE BASELINE VERIFIED:",path.name,flush=True)
         migration=new[P+"029_welcome_listing_voucher.sql"]
         installed=schema_present()
