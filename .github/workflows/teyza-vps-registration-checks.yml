@@ -51,6 +51,13 @@ jobs:
           $null=[System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path './services/teyza-vps-registration/prepare-combined-production.ps1').Path,[ref]$t,[ref]$e)
           if($e.Count){throw ($e | Out-String)}
 
+      - name: Build and verify the actual combined manifest on Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          $commit = (git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0) { throw "Commit lookup failed" }
+          & ./services/teyza-vps-registration/prepare-combined-production.ps1 -Commit $commit -RunId 0 -ValidatePackageOnly
+
   policy:
     runs-on: ubuntu-latest
     steps:
