@@ -85,7 +85,45 @@ test('Applicant uploads in order, resumes saved evidence and cannot submit until
  }
  assert.match(r.textContent,/Verification step 4 of 5/);assert.equal(stages.at(-1),5);assert.equal(submitted,0);
  const fields=walk(r).filter(n=>n.tagName==='INPUT'&&n.type==='text'&&visible(n));fields[0].value='Fixture street';fields[1].value='Fixture area';fields[2].value='Fixture city';selectChecks(r);
- await button(r,'Save or find business using manual location').click();await tick();selectChecks(r);await button(r,'Save address for review').click();await tick();
+ await button(r,'Save address for Admin assistance').click();await tick();selectChecks(r);await button(r,'Save address for review').click();await tick();
  assert.match(r.textContent,/Verification step 5 of 5/);assert.match(r.textContent,/membership cannot proceed/);assert.equal(submitted,0);
  selectChecks(r);await button(r,'Submit for private evidence review').click();await tick();assert.equal(submitted,1);assert.match(r.textContent,/Awaiting independent Admin evidence review/);
+});
+
+async function gpsFixture(accuracy,denied=false){
+ const {mountRealEvidence}=await import('../../web/app-first/public/js/registration-real-evidence.mjs');
+ const doc=document(),r=doc.root,locations=[],claims=[];
+ let draft={schema:1,syntheticOnly:false,status:'private_verification_draft',registrationCreated:false,merchantAccess:false,legalType:'individual',province:'Gauteng',assets:[{slot:'selfie',kind:'selfie'},{slot:'frontage',kind:'shop_front'},{slot:'legal',kind:'id'}],location:null};
+ const api={manualLocation:true,readiness:async()=>true,status:async()=>draft,reviewStatus:async()=>({state:'draft',revision:0,businessApproved:false}),search:async loc=>{locations.push(loc);return {schema:1,status:'directory_suggestions',searchId:'12345678-1234-4123-8123-123456789abc',reviewRequired:true,locationReviewRequired:true,directorySearchPending:loc.latitude===null,candidates:[]};},saveClaim:async(...args)=>{claims.push(args);draft={...draft,location:{kind:'new',placeId:null,reviewRequired:true,details:locations.at(-1)}};return draft;}};
+ const geolocation={getCurrentPosition:(ok,bad)=>denied?bad({code:1}):ok({coords:{latitude:-29.8,longitude:31,accuracy},timestamp:Date.now()})};
+ await mountRealEvidence(r,{api,geolocation});
+ const fields=walk(r).filter(n=>n.tagName==='INPUT'&&n.type==='text'&&visible(n));
+ assert.equal(fields.length,3);assert.doesNotMatch(r.textContent,/Latitude \(optional\)|Longitude \(optional\)/);
+ fields[0].value='Fixture street';fields[1].value='Fixture area';fields[2].value='Fixture city';walk(r).find(n=>n.tagName==='SELECT').value='KwaZulu-Natal';selectChecks(r);
+ return {r,locations,claims,fields};
+}
+test('Accurate device GPS fills the pin and corrected province without coordinate inputs',async()=>{
+ const {r,locations,claims}=await gpsFixture(20);
+ await button(r,'Use my location and find businesses').click();await tick();
+ assert.equal(locations.length,1);assert.equal(locations[0].latitude,-29.8);assert.equal(locations[0].longitude,31);assert.equal(locations[0].locationSource,'gps');assert.equal(locations[0].province,'KwaZulu-Natal');assert.equal(locations[0].accuracyM,20);
+ selectChecks(r);await button(r,'My business is not listed').click();await tick();assert.equal(claims.length,1);assert.match(r.textContent,/Verification step 5 of 5/);
+});
+test('Approximate GPS requires explicit review confirmation and never claims GPS accuracy',async()=>{
+ const {r,locations}=await gpsFixture(150);
+ await button(r,'Use my location and find businesses').click();await tick();assert.equal(locations.length,0);
+ await button(r,'Use approximate pin for Admin review').click();await tick();
+ assert.equal(locations.length,1);assert.equal(locations[0].locationSource,'manual');assert.equal(locations[0].accuracyM,null);assert.equal(locations[0].latitude,-29.8);
+});
+test('Denied or very inaccurate GPS cannot invent a pin and offers address fallback',async()=>{
+ for(const [accuracy,denied] of [[20,true],[900,false]]){
+  const {r,locations}=await gpsFixture(accuracy,denied);
+  await button(r,'Use my location and find businesses').click();await tick();assert.equal(locations.length,0);
+  await button(r,'Save address for Admin assistance').click();await tick();assert.equal(locations[0].latitude,null);assert.equal(locations[0].longitude,null);assert.equal(locations[0].locationSource,'manual');
+ }
+});
+test('Changing location fields invalidates old search choices',async()=>{
+ const {r,locations,fields}=await gpsFixture(20);
+ await button(r,'Use my location and find businesses').click();await tick();assert.equal(locations.length,1);
+ fields[0].value='Changed street';fields[0].dispatch('input');
+ assert.equal(walk(r).some(n=>n.tagName==='BUTTON'&&n.textContent==='My business is not listed'),false);
 });
