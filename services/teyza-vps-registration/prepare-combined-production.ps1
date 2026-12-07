@@ -26,13 +26,24 @@ try {
     }
     $Raw = git show "${Commit}:$Manifest"
     if ($LASTEXITCODE -ne 0) { throw "Combined source manifest unavailable." }
-    # Windows PowerShell 5.1 emits a JSON array as a single pipeline
-    # object. Assign first, then explicitly enumerate it as path strings.
+    # PowerShell 5.1 emits a JSON array as one pipeline object.
+    # Assign the decoded array first and enumerate its elements explicitly.
     $Parsed = ConvertFrom-Json -InputObject ($Raw -join "`n")
     $ManifestPaths = New-Object 'System.Collections.Generic.List[string]'
     foreach ($Entry in $Parsed) {
-        if ($Entry -isnot [string] -or
-            $Entry -cnotmatch '^(services/teyza-vps-registration/|services/teyza-mobile-v39/|web/app-first/public/)[A-Za-z0-9_./-]+
+        if ($Entry -isnot [string]) { throw "Non-string release path." }
+        if ($Entry -cnotmatch '^(services/teyza-vps-registration/|services/teyza-mobile-v39/|web/app-first/public/)[A-Za-z0-9_./-]+$' -or
+            ($Entry.Split('/') -contains '.') -or
+            ($Entry.Split('/') -contains '..') -or
+            $ManifestPaths.Contains($Entry)) {
+            throw "Invalid or duplicate combined release path."
+        }
+        $ManifestPaths.Add($Entry)
+    }
+    [string[]]$Paths = $ManifestPaths.ToArray()
+    if ($Paths.Count -lt 50 -or $Paths.Count -gt 100) { throw "Unexpected combined release manifest count: $($Paths.Count)." }
+    Write-Host "COMBINED RELEASE MANIFEST: $($Paths.Count) FILES"
+    git archive --format=zip "--output=$Archive" $Commit -- @Paths
     if ($LASTEXITCODE -ne 0) { throw "Combined release archive failed." }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $Zip = [IO.Compression.ZipFile]::OpenRead($Archive)
@@ -49,29 +60,6 @@ try {
         Write-Host "WINDOWS RELEASE ARCHIVE VERIFIED; NO NETWORK OR PRODUCTION OPERATIONS"
         return
     }
-    scp $Archive "${Server}:$Remote"
-    if ($LASTEXITCODE -ne 0) { throw "Combined release upload failed." }
-    $Bootstrap = "import hashlib,io,sys,zipfile; p=sys.argv[1]; b=open(p,'rb').read(4000001); assert len(b)<=4000000 and hashlib.sha256(b).hexdigest()==sys.argv[2]; z=zipfile.ZipFile(io.BytesIO(b)); name='services/teyza-vps-registration/stage-combined-production.py'; assert z.getinfo(name).file_size<100000; s=z.read(name); sys.argv=[name,p,'--sha256',sys.argv[2],'--commit',sys.argv[3]]; exec(compile(s,name,'exec'),{'__name__':'__main__','__file__':name})"
-    $Bootstrap64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Bootstrap + "`n"))
-    ssh -tt $Server "printf '%s' '$Bootstrap64' | base64 -d | sudo /usr/bin/python3 -I - '$Remote' '$Hash' '$Commit'"
-    if ($LASTEXITCODE -ne 0) { throw "Combined production staging stopped. Review the diagnostic." }
-} finally {
-    Remove-Item $Archive -ErrorAction SilentlyContinue
-}
- -or
-            $Entry -match '(^|/)\.\.?(/|$)' -or
-            $ManifestPaths.Contains($Entry)) {
-            throw "Invalid or duplicate combined release path."
-        }
-        $ManifestPaths.Add($Entry)
-    }
-    [string[]]$Paths = $ManifestPaths.ToArray()
-    if ($Paths.Count -lt 50 -or $Paths.Count -gt 100) { throw "Unexpected combined release manifest count: $($Paths.Count)." }
-    Write-Host "COMBINED RELEASE MANIFEST: $($Paths.Count) FILES"
-    git archive --format=zip "--output=$Archive" $Commit -- @Paths
-    if ($LASTEXITCODE -ne 0) { throw "Combined release archive failed." }
-    $Hash = (Get-FileHash $Archive -Algorithm SHA256).Hash.ToLowerInvariant()
-    Write-Host "COMBINED RELEASE ARCHIVE SHA256: $Hash"
     scp $Archive "${Server}:$Remote"
     if ($LASTEXITCODE -ne 0) { throw "Combined release upload failed." }
     $Bootstrap = "import hashlib,io,sys,zipfile; p=sys.argv[1]; b=open(p,'rb').read(4000001); assert len(b)<=4000000 and hashlib.sha256(b).hexdigest()==sys.argv[2]; z=zipfile.ZipFile(io.BytesIO(b)); name='services/teyza-vps-registration/stage-combined-production.py'; assert z.getinfo(name).file_size<100000; s=z.read(name); sys.argv=[name,p,'--sha256',sys.argv[2],'--commit',sys.argv[3]]; exec(compile(s,name,'exec'),{'__name__':'__main__','__file__':name})"

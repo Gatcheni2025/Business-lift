@@ -43,13 +43,13 @@ jobs:
         run: |
           $t=$null; $e=$null
           $null=[System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path './services/teyza-vps-registration/install-history-finance.ps1').Path,[ref]$t,[ref]$e)
-          if($e.Count){throw ($e | Out-String)}
+          if($e.Count){throw ($e | Format-List Message,Extent,ErrorId | Out-String)}
           $t=$null; $e=$null
           $null=[System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path './services/teyza-vps-registration/patch-finance-reader.ps1').Path,[ref]$t,[ref]$e)
-          if($e.Count){throw ($e | Out-String)}
+          if($e.Count){throw ($e | Format-List Message,Extent,ErrorId | Out-String)}
           $t=$null; $e=$null
           $null=[System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path './services/teyza-vps-registration/prepare-combined-production.ps1').Path,[ref]$t,[ref]$e)
-          if($e.Count){throw ($e | Out-String)}
+          if($e.Count){throw ($e | Format-List Message,Extent,ErrorId | Out-String)}
 
       - name: Build and verify the actual combined manifest on Windows PowerShell 5.1
         shell: powershell
