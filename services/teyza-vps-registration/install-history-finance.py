@@ -65,8 +65,9 @@ def main():
         before=h.baseline()
         live_review=LIVE/P/'public-review-runtime.cjs';live_transport=LIVE/P/'public-review-transport.cjs';staff_transport=STAFF/'public-review-transport.cjs'
         gateway=STAFF/'gateway.cjs';app=STAFF/'app-real-review.js';index=STAFF/'index.html'
-        old={f:f.read_bytes() for f in (live_review,live_transport,staff_transport,gateway,app,index)}
-        need(all(f.is_file() and not f.is_symlink() for f in old),'Unexpected Admin or review source')
+        files=(live_review,live_transport,staff_transport,gateway,app,index)
+        need(all(f.is_file() and not f.is_symlink() for f in files),'Unexpected Admin or review source')
+        old={f:f.read_bytes() for f in files}
         expected={live_review:src[P+'public-review-runtime.cjs'],live_transport:src[P+'public-review-transport.cjs'],staff_transport:src[P+'public-review-transport.cjs']}
         already_ui='id="teyza-finance-panel"' in old[index].decode()
         if already_ui:
@@ -93,7 +94,8 @@ def main():
         else:
             need(d.sql("SELECT source_sha256 FROM teyza_registration.legacy_review_registry WHERE singleton;")==registry['sourceSha256'],'Existing registry uses a different historical source')
             # Verify full exact imported projection without outputting records.
-            need(d.sql("SELECT (data=convert_from(decode('"+raw.hex()+"','hex'),'UTF8')::jsonb)::text FROM teyza_registration.legacy_review_registry WHERE singleton;")=='true','Existing registry projection differs')
+            probe=("SELECT (data=convert_from(decode('"+raw.hex()+"','hex'),'UTF8')::jsonb)::text FROM teyza_registration.legacy_review_registry WHERE singleton;\n").encode()
+            need(psql(probe).strip()==b'true','Existing registry projection differs')
         need(d.sql("SELECT count(*) FROM pg_trigger WHERE tgname IN ('guard_live_card_history','guard_final_history','guard_renewal_history') AND tgenabled='O'")=='3','Database duplicate guards not installed')
         need(d.sql("SELECT (NOT coverage_accepted AND NOT source_freeze_accepted)::text FROM teyza_registration.legacy_review_registry WHERE singleton")=='true','Unexpected historical acceptance state')
         print('PRIVATE HISTORICAL REVIEW REGISTRY IMPORTED; SELLER RECORDS='+str(len(registry['accounts'])),flush=True)

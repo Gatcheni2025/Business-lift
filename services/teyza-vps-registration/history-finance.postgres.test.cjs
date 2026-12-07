@@ -21,6 +21,10 @@ test('legacy match is fail closed, live payment guard installed, finance restric
   await c.query('RESET ROLE');
   await c.query('UPDATE teyza_registration.legacy_review_registry SET coverage_accepted=true,source_freeze_accepted=true');
   assert.equal((await check('new-owner','new@example.invalid')).complete,true);
+  await c.query("UPDATE teyza_registration.finance_provider_snapshot SET observed_at=clock_timestamp()-interval '2 hours'");
+  assert.equal((await check('new-owner','new@example.invalid')).complete,false);
+  await c.query("UPDATE teyza_registration.finance_provider_snapshot SET observed_at=clock_timestamp(),data=jsonb_set(data,'{subscriptions}','[]')");
+  assert.equal((await check('new-owner','new@example.invalid')).complete,false);
   assert.equal(await q("SELECT count(*)::int AS r FROM pg_trigger WHERE tgname IN ('guard_live_card_history','guard_final_history','guard_renewal_history') AND tgenabled='O'"),3);
   const staff=crypto.randomUUID(),token=crypto.randomBytes(32);
   await c.query("INSERT INTO teyza.accounts(id,email,email_verified,display_name,status) VALUES($1,'finance-test@example.invalid',true,'Finance fixture','active')",[staff]);
