@@ -1,5 +1,14 @@
 
 // Read-only Admin finance panel. No card or provider credentials exposed.
+// Keep provider lifecycle state separate from actual receipt totals.
+function summarizeR99Subscriptions(rows){
+ const all=rows.filter(x=>x.currency==='ZAR'&&x.interval==='monthly'&&x.amount===9900);
+ const n=state=>all.filter(x=>x.status===state).length;
+ const renewing=n('active'),attention=n('attention'),nonRenewing=n('non-renewing'),cancelled=n('cancelled'),completed=n('completed');
+ return {total:all.length,renewing,attention,nonRenewing,cancelled,completed,
+  other:all.length-renewing-attention-nonRenewing-cancelled-completed,
+  scheduledCents:renewing*9900,atRiskCents:attention*9900};
+}
 var financeSeq=0;
 function clearTeyzaFinance(){++financeSeq;$('teyza-finance-body').replaceChildren();$('teyza-finance-status').textContent='';}
 async function loadTeyzaFinance(){
@@ -20,10 +29,11 @@ async function loadTeyzaFinance(){
   if(d?.schema!==1||!Array.isArray(d.accounts)||!Array.isArray(d.vpsMemberships))throw Error('Finance response unavailable');
   const p=d.provider,r=p?.receipts;
   if(r&&Array.isArray(p.subscriptions)){
-   const monthly=p.subscriptions.filter(x=>x.currency==='ZAR'&&x.interval==='monthly'&&x.amount===9900&&x.status==='active');
+   const monthly=summarizeR99Subscriptions(p.subscriptions);
    el('h4','Paystack revenue and subscriptions',body);
-   for(const [label,val] of [['Successful receipts this month',rand(r.monthGrossCents)],['Historical successful receipts',rand(r.allTimeGrossCents)],['R99 payments this month',rand(r.monthR99GrossCents)],['Known processing fees',rand(r.knownFeesCents)],['Active R99 monthly subscriptions',monthly.length],['Expected monthly R99 subscription value',rand(monthly.length*9900)]]){const card=el('div',undefined,body);card.className='panel';el('p',label,card);el('h3',val,card);}
+   for(const [label,val] of [['Successful receipts this month',rand(r.monthGrossCents)],['Historical successful receipts',rand(r.allTimeGrossCents)],['R99 payments this month',rand(r.monthR99GrossCents)],['Known processing fees',rand(r.knownFeesCents)],['Total recorded R99 subscriptions',monthly.total],['Active — renewing',monthly.renewing],['Payment attention required',monthly.attention],['Active — non-renewing',monthly.nonRenewing],['Cancelled subscriptions',monthly.cancelled],['Completed subscriptions',monthly.completed],['Other provider statuses',monthly.other],['Scheduled monthly R99 value',rand(monthly.scheduledCents)],['Monthly R99 value at risk',rand(monthly.atRiskCents)]]){const card=el('div',undefined,body);card.className='panel';el('p',label,card);el('h3',val,card);}
    el('p','Gross merchant receipts currently marked successful in ZAR, excluding R10 amounts and verification references. Not net profit, settlement totals or a complete refund ledger. R99 receipts can include different services.',body);
+   el('p','Attention means the subscription remains open but a payment attempt failed. Scheduled and at-risk values are not confirmed receipts. Cancelled subscriptions do not renew.',body);
    el('p','Provider updated: '+date(d.providerObservedAt)+(d.providerFresh?'':' · Stale; refresh after sync'),body);
    table(['Plan','Subscriber','Amount','Status','Next payment','Reference'],p.subscriptions.map(s=>[s.plan,s.email,s.currency==='ZAR'?rand(s.amount):s.currency+' '+s.amount/100,s.status,date(s.nextPaymentAt),s.code]));
   }else el('p','Paystack sync not available yet. No revenue estimate substituted.',body);

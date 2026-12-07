@@ -160,7 +160,7 @@ jobs:
           node --test services/teyza-vps-registration/listing-billing-runtime.test.cjs
           node --test services/teyza-vps-registration/public-payment-transport.test.cjs
           node --test services/teyza-vps-registration/legacy-registration-guard.test.cjs
-          node --test services/teyza-vps-registration/finance-provider-sync.test.cjs services/teyza-vps-registration/prepare-history-registry.test.cjs
+          node --test services/teyza-vps-registration/finance-provider-sync.test.cjs services/teyza-vps-registration/prepare-history-registry.test.cjs services/teyza-vps-registration/admin-finance-ui.test.cjs
           python3 services/teyza-vps-registration/test-install-history-finance.py
           node --test services/teyza-vps-registration/export-legacy-business-history.test.cjs
           node --test services/teyza-vps-registration/reconcile-legacy-history.test.cjs
