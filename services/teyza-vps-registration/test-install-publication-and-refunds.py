@@ -1,4 +1,5 @@
-import hashlib,importlib.util,pathlib,subprocess,tempfile,unittest
+import hashlib,importlib.util,pathlib,subprocess,tempfile,unittest,io,json,urllib.error,ssl,socket
+from contextlib import redirect_stdout
 from unittest.mock import patch
 ROOT=pathlib.Path(__file__).resolve().parent
 s=importlib.util.spec_from_file_location('m',ROOT/'install-publication-and-refunds.py');m=importlib.util.module_from_spec(s);s.loader.exec_module(m)
@@ -42,4 +43,43 @@ class Deploy(unittest.TestCase):
     with patch.object(m,'wait_ready'),patch.object(m,'curl',return_value=(503,None)) as call,patch.object(m,'reader_diagnostics'):
         with self.assertRaisesRegex(RuntimeError,'LOOPBACK FAILED.*HTTP=503'):m.check_loopback()
         self.assertTrue(call.call_args.args[0].startswith('http://127.0.0.1:8794'))
+ def test_paystack_read_and_sanitized_errors(self):
+    key='sk_live_'+'a'*32
+    class Response(io.BytesIO):
+        status=200
+    cases=[
+      (200,{'status':True,'data':[]},None),
+      (200,{'status':True,'data':[{'domain':'live','private':'fixture-secret'}]},None),
+      (200,{'status':True,'data':[{'domain':'test'}]},'TRANSACTION_DOMAIN_NOT_LIVE'),
+      (200,{'status':False,'data':[]},'RESPONSE_CONTRACT_INVALID'),
+      (401,{'message':'Invalid key fixture-secret'},'KEY_UNAUTHORIZED'),
+      (403,{'message':'IP address not whitelisted fixture-secret'},'SOURCE_IP_REJECTED'),
+      (403,{'message':'Forbidden fixture-secret'},'ACCESS_FORBIDDEN'),
+      (429,{'message':'Too many requests'},'RATE_LIMITED'),
+      (302,{'message':'Redirect'},'REDIRECT_DENIED'),
+      (503,{'message':'Unavailable'},'PROVIDER_UNAVAILABLE')]
+    for status,body,error in cases:
+        with self.subTest(status=status,error=error),patch.object(m.urllib.request,'build_opener') as factory,redirect_stdout(io.StringIO()) as out:
+            call=factory.return_value.open
+            raw=json.dumps(body).encode()
+            if status==200:call.return_value=Response(raw)
+            else:call.side_effect=urllib.error.HTTPError('https://api.paystack.co/transaction',status,'secret raw error',{},io.BytesIO(raw))
+            if error:
+                with self.assertRaisesRegex(RuntimeError,error) as ctx:m.verify_key(key)
+                self.assertNotIn(key,str(ctx.exception));self.assertNotIn('fixture-secret',str(ctx.exception));self.assertNotIn('secret raw error',str(ctx.exception))
+            else:m.verify_key(key)
+            self.assertNotIn(key,out.getvalue());self.assertNotIn('fixture-secret',out.getvalue())
+            req=call.call_args.args[0]
+            self.assertEqual(req.get_method(),'GET')
+            self.assertEqual(req.full_url,'https://api.paystack.co/transaction?perPage=1&page=1')
+    with patch.object(m.urllib.request,'build_opener') as factory:
+        factory.return_value.open.side_effect=urllib.error.URLError(socket.gaierror(-2,'fixture-secret'))
+        with self.assertRaisesRegex(RuntimeError,'DNS_FAILURE'):m.verify_key(key)
+        factory.return_value.open.side_effect=urllib.error.URLError(ssl.SSLError('fixture-secret'))
+        with self.assertRaisesRegex(RuntimeError,'TLS_CERTIFICATE'):m.verify_key(key)
+        factory.return_value.open.side_effect=urllib.error.URLError(TimeoutError('fixture-secret'))
+        with self.assertRaisesRegex(RuntimeError,'CONNECTION_TIMEOUT'):m.verify_key(key)
+    with patch.object(m.urllib.request,'build_opener') as factory:
+        with self.assertRaisesRegex(RuntimeError,'KEY_FORMAT_INVALID'):m.verify_key('sk_test_'+'a'*32)
+        factory.assert_not_called()
 if __name__=='__main__':unittest.main()

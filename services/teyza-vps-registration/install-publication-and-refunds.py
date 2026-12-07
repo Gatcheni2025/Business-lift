@@ -3,7 +3,7 @@
 No new card checkout, monthly charge, or business approval is activated.
 Secrets are read only via the VPS terminal or protected credential files.
 """
-import argparse, getpass, hashlib, importlib.util, io, json, os, pwd, re, secrets, shutil, stat, subprocess, sys, tempfile, time, urllib.request, zipfile
+import argparse, getpass, hashlib, importlib.util, io, json, os, pwd, re, secrets, shutil, stat, subprocess, sys, tempfile, time, urllib.request, urllib.error, ssl, socket, zipfile
 from pathlib import Path
 P='services/teyza-vps-registration/'
 FILES=set(["services/teyza-vps-registration/022_approved_nearby.sql","services/teyza-vps-registration/approved-listings-runtime.cjs","services/teyza-vps-registration/real-evidence-gateway.cjs","services/teyza-vps-registration/fix-pilot-csp.py","services/teyza-vps-registration/paystack-vps-verification.cjs","services/teyza-vps-registration/paystack-reconciliation-worker.cjs"])
@@ -151,20 +151,51 @@ def check_listing():
 def absent(p):return not p.exists() and not p.is_symlink()
 def safe_secret(p):
     need(p.is_file() and not p.is_symlink() and p.stat().st_uid==0 and stat.S_IMODE(p.stat().st_mode)==0o600,'Unprotected credential file')
+def paystack_http_error(e):
+    # Classify the response without printing the provider body, request
+    # headers, merchant data, or exception text (which can contain secrets).
+    message=''
+    try:
+        raw=e.read(8193)
+        if len(raw)<=8192:
+            x=json.loads(raw)
+            if isinstance(x,dict) and isinstance(x.get('message'),str):message=x['message'].lower()
+    except (OSError,ValueError):pass
+    finally:e.close()
+    if ('ip address' in message or 'ip whitelist' in message or 'ip allowlist' in message) and any(w in message for w in ('whitelist','allowlist','blocked','not allowed','not authorized','not authorised','unauthorized','forbidden')):
+        reason='SOURCE_IP_REJECTED'
+    elif e.code==401:reason='KEY_UNAUTHORIZED'
+    elif e.code==403:reason='ACCESS_FORBIDDEN'
+    elif e.code==429:reason='RATE_LIMITED'
+    elif 300<=e.code<400:reason='REDIRECT_DENIED'
+    elif e.code>=500:reason='PROVIDER_UNAVAILABLE'
+    else:reason='REQUEST_REJECTED'
+    return 'PAYSTACK HTTP='+str(e.code)+' '+reason
 def verify_key(key):
-    need(re.fullmatch(r'sk_live_[A-Za-z0-9]{20,128}',key),'A live Paystack secret key is required')
-    request=urllib.request.Request('https://api.paystack.co/transaction?perPage=1',headers={'Authorization':'Bearer '+key,'Accept':'application/json'})
-    # Do not follow redirects with an Authorization header.
+    need(re.fullmatch(r'sk_live_[A-Za-z0-9]{20,128}',key),'PAYSTACK KEY_FORMAT_INVALID: use the existing live secret key')
+    request=urllib.request.Request('https://api.paystack.co/transaction?perPage=1&page=1',headers={'Authorization':'Bearer '+key,'Accept':'application/json','User-Agent':'Teyza-VPS-Registration/1.0','Cache-Control':'no-cache'},method='GET')
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self,*args,**kwargs):return None
     opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
     try:
-        with opener.open(request,timeout=12) as r:
+        with opener.open(request,timeout=20) as r:
+            need(r.status==200,'PAYSTACK UNEXPECTED_HTTP_STATUS: '+str(r.status))
             b=r.read(512001)
-            need(r.status==200 and len(b)<=512000,'Paystack credential check failed')
-            x=json.loads(b)
-            need(x.get('status') is True and isinstance(x.get('data'),list) and all(t.get('domain')=='live' for t in x['data']),'Paystack live account check failed')
-    except Exception:raise RuntimeError('Paystack live read-only credential check failed') from None
+            need(len(b)<=512000,'PAYSTACK RESPONSE_TOO_LARGE')
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(paystack_http_error(e)) from None
+    except urllib.error.URLError as e:
+        reason=e.reason
+        kind=('TLS_CERTIFICATE' if isinstance(reason,ssl.SSLError) else 'DNS_FAILURE' if isinstance(reason,socket.gaierror) else 'CONNECTION_TIMEOUT' if isinstance(reason,TimeoutError) else 'NETWORK_FAILURE')
+        raise RuntimeError('PAYSTACK '+kind) from None
+    except (TimeoutError,ssl.SSLError,OSError) as e:
+        kind=('TLS_CERTIFICATE' if isinstance(e,ssl.SSLError) else 'CONNECTION_TIMEOUT' if isinstance(e,TimeoutError) else 'NETWORK_FAILURE')
+        raise RuntimeError('PAYSTACK '+kind) from None
+    try:x=json.loads(b)
+    except (ValueError,UnicodeError):raise RuntimeError('PAYSTACK HTTP=200 NON_JSON_RESPONSE') from None
+    need(isinstance(x,dict) and x.get('status') is True and isinstance(x.get('data'),list),'PAYSTACK HTTP=200 RESPONSE_CONTRACT_INVALID')
+    need(all(isinstance(t,dict) and t.get('domain')=='live' for t in x['data']),'PAYSTACK HTTP=200 TRANSACTION_DOMAIN_NOT_LIVE')
+    print('PAYSTACK LIVE TRANSACTION READ: VERIFIED (NO TRANSACTION DATA PRINTED)',flush=True)
 def install_listing(src,h,node,modules):
     config=CONFIG.resolve(strict=True);before=h.baseline();check_locks(h)
     if not absent(LIST):
@@ -289,13 +320,16 @@ def main():
         check_locks(h);h.baseline()
         if not a.apply:history_inventory();print('NO CHANGES; USE APPLY FOR ACTUAL INSTALLATION');return
         install_listing(src,h,node,modules)
+        payment_failed=False
         try:install_payment(src,node,modules)
         except (RuntimeError,ValueError,OSError,EOFError,subprocess.SubprocessError) as e:
+            payment_failed=True
             print('PAYSTACK INSTALLATION NOT COMPLETED: '+(str(e) if type(e) is RuntimeError else type(e).__name__),flush=True)
         history_inventory()
         check_locks(h)
         print('NEW CHECKOUT / R99 RENEWALS / FINAL PUBLIC REGISTRATION: CLOSED',flush=True)
         print('NO GOOGLE CLOUD BILLING CHANGES',flush=True)
+        if payment_failed:raise RuntimeError('PAYMENT INSTALLATION INCOMPLETE; EXISTING LISTING SERVICE RETAINED')
 if __name__=='__main__':
     try:main()
     except (RuntimeError,OSError,ValueError,subprocess.SubprocessError,zipfile.BadZipFile) as e:raise SystemExit(str(e) if type(e) is RuntimeError else type(e).__name__)
