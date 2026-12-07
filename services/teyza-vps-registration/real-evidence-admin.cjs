@@ -2,6 +2,7 @@
 const crypto=require('node:crypto');
 const {openEvidence}=require('./real-evidence-crypto.cjs');
 const {searchDirectoryCandidates}=require('./directory-claim.cjs');
+const {PROVINCES}=require('./registration-policy.cjs');
 const fail=status=>Object.assign(Error('Private evidence review unavailable'),{status});
 const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[a-f0-9]{12}$/.test(x);
 const exact=(o,keys)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===keys.length&&keys.every(k=>Object.hasOwn(o,k));
@@ -39,6 +40,12 @@ function createRealAdmin({db,keyForVersion,searchDirectory=searchDirectoryCandid
    }else if(found.candidates.some(c=>c.suggested))throw fail(409);
    const data={latitude:input.latitude,longitude:input.longitude,kind:input.kind,placeId:input.placeId,ownerConfirmedClaim:input.ownerConfirmedClaim,reason:input.reason.trim(),snapshotHash:ctx.snapshotHash};
    return command(tokenHash,'resolve_location',input.id,input.revision,null,null,true,JSON.stringify(data));
+  }
+  if(action==='review'&&input?.decision==='accept_saved_address'){
+   if(!exact(input,['id','revision','decision','checks','province','note'])||!uuid(input.id)||!revision(input.revision)||
+    !exact(input.checks,checks)||checks.some(k=>input.checks[k]!==true)||!PROVINCES.includes(input.province)||
+    typeof input.note!=='string'||input.note.trim().length<8||input.note.length>500||/[\x00-\x1f\x7f]/.test(input.note))throw fail(400);
+   return command(tokenHash,'accept_saved_address',input.id,input.revision,null,'evidence_accepted',true,JSON.stringify({province:input.province,note:input.note.trim()}));
   }
   let id=null,rev=null,asset=null,decision=null,complete=false,reason=null;
   if(action==='list'){if(!exact(input,[]))throw fail(400);}

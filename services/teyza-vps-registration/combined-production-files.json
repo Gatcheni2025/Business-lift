@@ -12,6 +12,7 @@
   "services/teyza-vps-registration/025_combined_registration_readiness.sql",
   "services/teyza-vps-registration/026_manual_location_review.sql",
   "services/teyza-vps-registration/027_admin_location_assistance.sql",
+  "services/teyza-vps-registration/028_saved_address_review.sql",
   "services/teyza-vps-registration/README.md",
   "services/teyza-vps-registration/REGISTRATION-FORM-CONTRACT.md",
   "services/teyza-vps-registration/admin-finance-panel.html",

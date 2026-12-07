@@ -45,7 +45,7 @@ async function adminFixture(pending=false){
    decisions.push(input);
    if(input.decision==='location_lookup')return {candidates:[],claimKind:'new',placeId:null,businessApproved:false};
    if(input.decision==='location_resolve'){pending=false;revision++;return {state,revision,locationResolved:true,businessApproved:false};}
-   state=input.decision;return {state,businessApproved:false};
+   state=input.decision==='accept_saved_address'?'evidence_accepted':input.decision;return {state,businessApproved:false};
   }
   throw Error(n);
  }});
@@ -67,26 +67,18 @@ test('Admin wizard will not advance without checks and opened documents, and acc
  assert.deepEqual(f.viewed,['asset-0','asset-1','asset-2']);assert.equal(f.decisions.length,1);assert.equal(f.decisions[0].decision,'evidence_accepted');assert.equal(Object.values(f.decisions[0].checks).every(Boolean),true);
  assert.match(f.root.textContent,/Verification evidence accepted/);
 });
-test('Admin cannot advance past an unresolved location, but can request correction without false checks',async()=>{
- const f=await adminFixture(true),r=f.root;
- selectChecks(r);await button(r,'Next').click();
- for(const label of ['View private owner selfie','View private business premises','View private legal document']){await button(r,label).click();selectChecks(r);await button(r,'Next').click();}
- selectChecks(r);assert.equal(button(r,'Next').disabled,true);assert.match(r.textContent,/Location or directory verification must be completed/);assert.equal(f.decisions.length,0);
- const details=walk(r).find(n=>n.tagName==='DETAILS'&&n.children[0]?.textContent==='Request correction or reject');details.open=true;
- const note=walk(details).find(n=>n.tagName==='TEXTAREA');note.value='Please provide a verified map location';await button(r,'Request evidence correction').click();
- assert.equal(f.decisions.length,1);assert.equal(f.decisions[0].decision,'needs_correction');assert.equal(f.decisions[0].checks.duplicateReview,false);
-});
-test('Admin sees saved address and resolves the same application without applicant GPS',async()=>{
+test('Admin accepts a saved address with a note without re-entering a pin',async()=>{
  const f=await adminFixture(true),r=f.root;
  assert.match(r.textContent,/Saved business address: Fixture street/);
- const pin=walk(r).find(n=>n.tagName==='INPUT'&&n.type==='text');pin.value='https://www.openstreetmap.org/#map=19/-29.85/31.02';
- const help=walk(r).find(n=>n.tagName==='SECTION'&&n.children[0]?.textContent==='Resolve saved business location');
- const note=walk(help).find(n=>n.tagName==='TEXTAREA');note.value='Verified actual premises with the owner';
- await button(r,'Check Teyza directory for this pin').click();
- const select=walk(help).find(n=>n.tagName==='SELECT');select.value='new';
- selectChecks(help);await button(r,'Save verified location for review').click();
- assert.equal(f.decisions.length,2);assert.equal(f.decisions[1].decision,'location_resolve');assert.equal(f.decisions[1].latitude,-29.85);
- assert.match(r.textContent,/Verified location saved/);assert.doesNotMatch(r.textContent,/Resolve saved business location/);
+ assert.doesNotMatch(r.textContent,/Verified map pin|Check Teyza directory for this pin/);
+ selectChecks(r);await button(r,'Next').click();
+ for(const label of ['View private owner selfie','View private business premises','View private legal document']){await button(r,label).click();selectChecks(r);await button(r,'Next').click();}
+ selectChecks(r);assert.equal(button(r,'Next').disabled,true);
+ const note=walk(r).find(n=>n.tagName==='TEXTAREA'&&visible(n));note.value='Verified saved business address with owner';note.dispatch('input');
+ assert.equal(button(r,'Next').disabled,false);await button(r,'Next').click();selectChecks(r);await button(r,'Next').click();
+ await button(r,'Accept verification evidence').click();
+ assert.equal(f.decisions.length,1);assert.equal(f.decisions[0].decision,'accept_saved_address');assert.equal(f.decisions[0].province,'KwaZulu-Natal');assert.equal(f.decisions[0].note,note.value);assert(!Object.hasOwn(f.decisions[0],'latitude'));
+ assert.match(r.textContent,/Verification evidence accepted/);
 });
 test('Applicant uploads in order, resumes saved evidence and cannot submit until the location is saved',async()=>{
  const {mountRealEvidence}=await import('../../web/app-first/public/js/registration-real-evidence.mjs');
@@ -103,7 +95,7 @@ test('Applicant uploads in order, resumes saved evidence and cannot submit until
  assert.match(r.textContent,/Verification step 4 of 5/);assert.equal(stages.at(-1),5);assert.equal(submitted,0);
  const fields=walk(r).filter(n=>n.tagName==='INPUT'&&n.type==='text'&&visible(n));fields[0].value='Fixture street';fields[1].value='Fixture area';fields[2].value='Fixture city';selectChecks(r);
  await button(r,'Save address for Admin assistance').click();await tick();selectChecks(r);await button(r,'Save address for review').click();await tick();
- assert.match(r.textContent,/Verification step 5 of 5/);assert.match(r.textContent,/membership cannot proceed/);assert.equal(submitted,0);
+ assert.match(r.textContent,/Verification step 5 of 5/);assert.match(r.textContent,/Admin will review the saved address/);assert.equal(submitted,0);
  selectChecks(r);await button(r,'Submit for private evidence review').click();await tick();assert.equal(submitted,1);assert.match(r.textContent,/Awaiting independent Admin evidence review/);
 });
 

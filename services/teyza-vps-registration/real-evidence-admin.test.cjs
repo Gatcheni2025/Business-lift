@@ -42,3 +42,10 @@ test('Admin assistance binds pin and directory result to a pending revision; doe
  assert.equal(done.businessApproved,false);assert.equal(done.revision,2);
  const args=calls.at(-1);assert.equal(args[1],'resolve_location');assert.equal(args[6],true);assert.equal(JSON.parse(args[7]).snapshotHash,'a'.repeat(64));
 });
+
+test('saved address acceptance requires all checks and a valid province and note',async()=>{
+ const a=fixture();const x={id,revision:1,decision:'accept_saved_address',checks:Object.fromEntries(checks.map(k=>[k,true])),province:'KwaZulu-Natal',note:'Confirmed the saved business address'};
+ await assert.rejects(()=>a.run(token,'review',{...x,note:'short'}),e=>e.status===400);
+ await assert.rejects(()=>a.run(token,'review',{...x,checks:{...x.checks,location:false}}),e=>e.status===400);
+ assert.equal(a.calls.length,0);await a.run(token,'review',x);assert.equal(a.calls[0][1],'accept_saved_address');assert.equal(JSON.parse(a.calls[0][7]).province,x.province);
+});

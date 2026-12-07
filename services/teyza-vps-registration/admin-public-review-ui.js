@@ -67,7 +67,7 @@ async function loadRealReview(offset=0){
     if(row.state!=='pending_review'){el('p',row.state==='evidence_accepted'?'Evidence accepted. The owner can proceed to membership.':row.state.replaceAll('_',' '),card);for(const [label,v] of [['Province',d.province],['Address',d.location?.address],['Business type',d.businessType],['Directory claim',d.claimKind]])if(v)el('p',label+': '+v,card);continue;}
     if(!Array.isArray(d.assets)||d.assets.length!==3){el('p','Evidence set incomplete. Refresh this application before reviewing.',card);continue;}
     // The owner's saved address is visible immediately, even if GPS failed.
-    if(d.location?.address)el('p','Saved business address: '+[d.location.address,d.location.area,d.location.city,d.province].filter(Boolean).join(', '),card);
+    if(d.location?.address)el('p','Saved business address: '+[...new Set([d.location.address,d.location.area,d.location.city,d.province].filter(Boolean))].join(', '),card);
     const opened=new Set(),pendingLocation=d.location?.directorySearchPending===true||d.location?.latitude==null||d.location?.longitude==null;
     const guide=wizard(card,['Identity and contact','Owner selfie','Business premises','Legal evidence','Business location','Ownership and duplicate check','Review decision']);
     const [identity,selfie,frontage,legal,location,ownership,decisionPanel]=guide.panels;
@@ -76,58 +76,19 @@ async function loadRealReview(offset=0){
     function details(parent,rows){for(const [label,v] of rows)if(v!==null&&v!==undefined&&v!=='')el('p',label+': '+v,parent);}
     details(identity,[['Verified email',d.verifiedEmail],['Mobile ending',d.primaryLast4],['Business',d.name],['Business type',d.businessType]]);
     details(legal,[['Legal type',d.legalType],['Registered company',d.companyName],['Registration number',d.registrationNumber]]);
-    details(location,[['Province',d.province],['Address',d.location?.address],['Area',d.location?.area],['City',d.location?.city],['Coordinates',pendingLocation&&d.location?.latitude==null?'Not supplied':[d.location?.latitude,d.location?.longitude].join(', ')]]);
-    if(d.declaredProvince&&d.declaredProvince!==d.province)el('p','Original declaration province: '+d.declaredProvince+'. Confirm the corrected province independently.',location);
-    if(d.location?.locationSource==='manual')el('p','Owner-entered location, not GPS. Independently check the map pin and address.',location);
-    if(pendingLocation){
-     const help=el('section',undefined,card);help.className='panel';
-     // Before the wizard so a new review does not have to reopen documents twice.
-     card.insertBefore(help,guide.panels[0]);
-     el('h4','Resolve saved business location',help);
-     el('p','GPS is unavailable or the directory check is pending. Confirm the saved address independently, locate the actual premises, and copy its map pin. Never use the Admin device location unless it is at the premises.',help);
-     const addressText=[d.location?.address,d.location?.area,d.location?.city,d.province,'South Africa'].filter(Boolean).join(', ');
-     if(d.location?.address){const a=el('a','Search saved address on OpenStreetMap (opens new tab)',help);a.href='https://www.openstreetmap.org/search?query='+encodeURIComponent(addressText);a.target='_blank';a.rel='noopener noreferrer';}
-     const pin=el('input',undefined,el('label','Verified map pin (latitude, longitude or OpenStreetMap share URL)',help));pin.type='text';
-     if(Number.isFinite(d.location?.latitude)&&Number.isFinite(d.location?.longitude))pin.value=d.location.latitude+', '+d.location.longitude;
-     const explanation=el('textarea',undefined,el('label','How did you independently verify this address and pin?',help));explanation.maxLength=500;
-     const feedback=localNotice(help),choices=el('div',undefined,help);
-     function readPin(){
-      const raw=pin.value.trim();let a,b;
-      const pair=raw.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
-      if(pair){a=Number(pair[1]);b=Number(pair[2]);}
-      else {try{const u=new URL(raw);if(u.protocol!=='https:'||!['www.openstreetmap.org','openstreetmap.org'].includes(u.hostname))return null;
-       const m=u.hash.match(/^#map=\d+\/(-?\d+(?:\.\d+)?)\/(-?\d+(?:\.\d+)?)/);
-       if(u.searchParams.has('mlat')&&u.searchParams.has('mlon')){a=Number(u.searchParams.get('mlat'));b=Number(u.searchParams.get('mlon'));}else if(m){a=Number(m[1]);b=Number(m[2]);}
-      }catch{return null;}}
-      return Number.isFinite(a)&&Number.isFinite(b)&&a>=-35&&a<=-22&&b>=16&&b<=33?{latitude:a,longitude:b}:null;
-     }
-     pin.addEventListener('input',()=>{choices.replaceChildren();feedback.textContent='';});
-     button('Check Teyza directory for this pin',help,async()=>{
-      const coords=readPin();if(!coords){feedback.textContent='Enter a valid South African map pin.';return;}
-      choices.replaceChildren();feedback.textContent='Checking nearby Teyza businesses…';
-      const result=await apiReview('review',{id:row.id,revision:row.revision,decision:'location_lookup',...coords});
-      if(!current()||JSON.stringify(readPin())!==JSON.stringify(coords))return;
-      if(result?.businessApproved!==false||!Array.isArray(result.candidates))throw Error('Directory check unavailable.');
-      feedback.textContent='Directory check complete. Confirm the correct business before saving.';
-      const selected=el('select',undefined,el('label','Directory claim',choices));
-      const option=(value,label)=>{const o=el('option',label,selected);o.value=value;return o;};
-      option('','Select verified business or new listing');
-      if(result.claimKind==='new'&&!result.candidates.some(x=>x.suggested))option('new','No matching business — new listing');
-      for(const candidate of result.candidates){if(result.claimKind==='new'||candidate.placeId===result.placeId)option(candidate.placeId,[candidate.name,candidate.address,candidate.distanceM+' m'].filter(Boolean).join(' · '));}
-      if(selected.children.length===1){feedback.textContent='The recorded claim cannot be verified at this pin. Check the location or request correction.';return;}
-      const confirmed=checks([['location','I independently confirmed that this pin is the actual business premises.'],['owner','If changing a new listing to an existing business, I confirmed the claim with the owner.']],choices);
-      button('Save verified location for review',choices,async()=>{
-       if(!selected.value||!confirmed.location.checked||explanation.value.trim().length<8){feedback.textContent='Select the claim, confirm the premises and explain the verification.';return;}
-       if(JSON.stringify(readPin())!==JSON.stringify(coords)){feedback.textContent='The map pin changed. Check the directory again.';return;}
-       const kind=selected.value==='new'?'new':'existing';
-       if(kind==='existing'&&result.claimKind==='new'&&!confirmed.owner.checked){feedback.textContent='Confirm the existing business claim with the owner first.';return;}
-       const saved=await apiReview('review',{id:row.id,revision:row.revision,decision:'location_resolve',...coords,kind,placeId:kind==='new'?null:selected.value,ownerConfirmedClaim:confirmed.owner.checked,reason:explanation.value.trim()});
-       if(saved?.state!=='pending_review'||saved.locationResolved!==true||saved.businessApproved!==false||saved.revision!==row.revision+1)throw Error('Location update not confirmed.');
-       if(current()){await loadRealReview(offset);resultNotice('Verified location saved. Continue independent evidence review on the same application.');}
-      },feedback);
-     },feedback);
-     el('p','Resolve the saved address above before accepting evidence. If the premises cannot be independently located, request correction.',location);
-    }
+    details(location,[['Address',d.location?.address],['Area',d.location?.area],['City',d.location?.city],['Province supplied',d.province]]);
+    const addressOnly=pendingLocation&&d.claimKind==='new'&&typeof d.location?.address==='string'&&d.location.address.trim().length>=5&&typeof d.location?.area==='string'&&d.location.area.trim().length>=2&&typeof d.location?.city==='string'&&d.location.city.trim().length>=2;
+    let locationNote=null,province=null;
+    if(d.declaredProvince&&d.declaredProvince!==d.province)el('p','Original declaration province: '+d.declaredProvince+'.',location);
+    if(addressOnly){
+     el('p','GPS or directory match unavailable. Use the saved business address. Confirm the address and add a short verification note. Map publication will remain pending until a valid pin and directory check are available.',location);
+     province=el('select',undefined,el('label','Confirm province (change only if incorrect)',location));
+     for(const name of ['Eastern Cape','Free State','Gauteng','KwaZulu-Natal','Limpopo','Mpumalanga','North West','Northern Cape','Western Cape']){const o=el('option',name,province);o.value=name;}
+     province.value=d.province||'';
+     locationNote=el('textarea',undefined,el('label','Location verification note',location));locationNote.maxLength=500;
+     locationNote.addEventListener('input',guide.sync);province.addEventListener('change',guide.sync);
+    }else if(pendingLocation)el('p','The saved address or existing directory claim needs correction before it can be accepted.',location);
+    else el('p',d.location?.locationSource==='manual'?'Saved map location available for review.':'Device location supplied with the business address.',location);
     details(ownership,[['Directory claim',d.claimKind],['Directory ID',d.placeId]]);
     const docKinds={1:['selfie'],2:['shop_front'],3:['id','passport','company_registration']};
     const assetFor=i=>d.assets.find(a=>docKinds[i]?.includes(a.kind));
@@ -159,16 +120,18 @@ async function loadRealReview(offset=0){
      guide.require(i,()=>[
       ...missingChecks(c,items),
       ...(i>=1&&i<=3&&(!asset||!opened.has(asset.assetId))?['Open and inspect the required private document']:[]),
-      ...(i===4&&pendingLocation?['Location or directory verification must be completed']:[])
+      ...(i===4&&pendingLocation&&!addressOnly?['Location or directory verification must be completed']:[]),
+      ...(i===4&&addressOnly&&(!province.value||locationNote.value.trim().length<8)?['Confirm the province and add a location verification note (at least 8 characters)']:[])
      ]);
     }
     el('p','All preceding checks must be completed before accepting evidence. This does not approve the business or activate membership.',decisionPanel);
     const note=reason(decisionPanel),feedback=localNotice(decisionPanel);
-    guide.require(6,()=>note.value.trim().length<3?['Enter a review reason (at least 3 characters)']:[]);
+    if(addressOnly){note.parentNode.hidden=true;el('p','Your saved location verification note will be recorded with this review.',decisionPanel);}
+    guide.require(6,()=>!addressOnly&&note.value.trim().length<3?['Enter a review reason (at least 3 characters)']:[]);
     note.addEventListener('input',guide.sync);
     button('Accept verification evidence',decisionPanel,async()=>{
-     const missing=guide.missing();if(missing.length||opened.size!==3||pendingLocation){feedback.textContent='Cannot accept: '+(missing.join('; ')||'Complete document and location verification.');return;}
-     const r=await apiReview('review',{id:row.id,revision:row.revision,decision:'evidence_accepted',checks:values(c),reason:note.value.trim()});
+     const missing=guide.missing();if(missing.length||opened.size!==3||(pendingLocation&&!addressOnly)){feedback.textContent='Cannot accept: '+(missing.join('; ')||'Complete document and location verification.');return;}
+     const r=await apiReview('review',addressOnly?{id:row.id,revision:row.revision,decision:'accept_saved_address',checks:values(c),province:province.value,note:locationNote.value.trim()}:{id:row.id,revision:row.revision,decision:'evidence_accepted',checks:values(c),reason:note.value.trim()});
      if(r?.state!=='evidence_accepted'||r.businessApproved!==false)throw Error('Evidence acceptance not confirmed.');
      if(current()){await loadRealReview(offset);resultNotice('Verification evidence accepted. The business owner may continue to membership.');}
     },feedback);
@@ -195,6 +158,7 @@ async function loadRealReview(offset=0){
     const prior=valid(evidence)?evidence.value.items.find(x=>x.id===row.id&&x.state==='evidence_accepted'):null,d=prior?.details;
     if(d){for(const [i,lines] of [[0,[['Email',d.verifiedEmail],['Mobile ending',d.primaryLast4]]],[1,[['Evidence status','Accepted'],['Legal type',d.legalType]]],[2,[['Province',d.province],['Address',d.location?.address],['Area',d.location?.area],['City',d.location?.city],['Directory claim',d.claimKind]]]])for(const [label,value] of lines)if(value)el('p',label+': '+value,guide.panels[i]);}
     else el('p','Earlier evidence summary is not in this loaded queue. Check the accepted review before confirming evidence.',guide.panels[1]);
+    if(d?.location?.mapPublicationPending===true)el('p','Saved address verified by Admin. Map placement and paid listing charges remain pending until location and directory verification is completed.',guide.panels[2]);
     el('p',row.mode==='voucher'?'Voucher membership: verify the reserved voucher and listing entitlement.':row.mode==='card'?'Card membership: verify the required completed card verification and refund.':'Verify the recorded membership selection.',guide.panels[3]);
     for(let i=0;i<groups.length;i++){
      el('p',i===1?'Confirm the accepted independent evidence review for this application.':'Confirm each requirement against the submitted application.',guide.panels[i]);

@@ -8,7 +8,8 @@ test('only an independently reviewed matching business can reserve an existing N
  const q=async(name,args)=>(await c.query('SELECT teyza_registration.'+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') AS r',args)).rows[0].r;
  const choose=(id,mode,code)=>q('public_membership_choose',[...id,mode,code,terms,true]);
  async function reviewOwner(n,place){
-  const manual=process.env.TEYZA_TEST_MANUAL_LOCATION==='1'&&n===3;
+  const addressOnly=process.env.TEYZA_TEST_ADDRESS_ONLY==='1'&&n===4;
+  const manual=addressOnly||(process.env.TEYZA_TEST_MANUAL_LOCATION==='1'&&n===3);
   const who=crypto.randomUUID(),id=['membership-fixture-'+n,'google.com','membership-sub-'+n,'membership-'+n+'@example.invalid'];
   assert.equal((await q('public_contact_admit',[who,...id,'new_business','public-contact-v1',true])).status,200);
   await c.query("INSERT INTO teyza_registration.pilot_phone_challenges(id,intake_id,phone,state,created_at,expires_at,verified_at,verification_provider,consent_recorded_at) VALUES($1,$2,$3,'verified',now()-interval '3 minutes',now()+interval '2 minutes',now()-interval '2 minutes','twilio',now()-interval '3 minutes')",[crypto.randomUUID(),who,'+2782000060'+n]);
@@ -29,7 +30,16 @@ test('only an independently reviewed matching business can reserve an existing N
    assert.equal((await q('public_real_location_save',[...id,g.contextHash,result.assets.map(a=>a.assetId),JSON.stringify(loc),'new',null])).status,200);
    const pending=(await q('public_real_review_submit',[...id,true])).result;
    assert.equal((await q('real_review_admin',[admin,'review',who,pending.revision,null,'evidence_accepted',true,'Cannot accept pending location'])).status,409);
-   if(process.env.TEYZA_TEST_ADMIN_LOCATION==='1'){
+   if(addressOnly){
+    const args=[admin,'accept_saved_address',who,pending.revision,null,'evidence_accepted',true,JSON.stringify({province:'KwaZulu-Natal',note:'Confirmed the saved address with the owner'})];
+    assert.equal((await q('real_review_admin',args)).status,409);
+    for(const asset of result.assets)assert.equal((await q('real_review_admin',[admin,'ack_view',who,pending.revision,asset.assetId,null,false,null])).status,200);
+    assert.equal((await q('real_review_admin',[nbc,...args.slice(1)])).status,403);
+    const accepted=await q('real_review_admin',args);assert.equal(accepted.status,200,JSON.stringify(accepted));assert.equal(accepted.result.mapPublicationPending,true);
+    assert.equal((await q('public_real_evidence_context',id)).location.details.address,loc.address);
+    assert.equal((await q('public_real_evidence_context',id)).location.details.latitude,null);
+    return {who,id,reviewRevision:accepted.result.revision};
+   }else if(process.env.TEYZA_TEST_ADMIN_LOCATION==='1'){
     const context=await q('real_review_admin',[admin,'location_context',who,pending.revision,null,null,false,null]);
     assert.equal(context.status,200);assert.equal(context.result.location.address,loc.address);
     assert.equal((await q('real_review_admin',[nbc,'location_context',who,pending.revision,null,null,false,null])).status,403);
@@ -79,6 +89,7 @@ test('only an independently reviewed matching business can reserve an existing N
   await c.query('INSERT INTO teyza.fixture_directory_places VALUES($1),($2)',[p1,p2]);
   await c.query("INSERT INTO teyza.nbc_voucher_reservations(place_id,reference,consultant,reserved_by,value_cents,months) VALUES($1,$2,'00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000001',118800,12)",[p1,voucher]);
   const a=await reviewOwner(1,p1),b=await reviewOwner(2,p2),d=await reviewOwner(3,p1);
+  const unpinned=process.env.TEYZA_TEST_ADDRESS_ONLY==='1'?await reviewOwner(4,null):null;
   await c.query('SET LOCAL ROLE teyza_public_evidence');
   assert.equal((await q('public_membership_status',a.id)).result.state,'choose_membership');
   assert.equal((await choose(b.id,'voucher',voucher)).status,409);
@@ -109,6 +120,24 @@ test('only an independently reviewed matching business can reserve an existing N
   const submit=(x)=>q('public_final_submit',[...x.id,x.reviewRevision,JSON.stringify(['Groceries']),'public-final-v1',true]);
   const checks=Object.fromEntries(P.REVIEW_CHECKS.map(k=>[k,true]));
   const decide=(token,x,rev,decision,history,snapshot,distance=25)=>q('public_final_admin_review',[token,x.who,rev,decision,JSON.stringify(checks),'Verified ownership and historical records',history,snapshot,distance]);
+  if(unpinned){
+   assert.equal((await choose(unpinned.id,'voucher',voucher)).status,409);
+   assert.equal((await choose(unpinned.id,'card',null)).result.state,'card_selected');
+   const id=crypto.randomUUID(),payment=(await q('card_begin',[...unpinned.id,id,'live',terms,true,true,true])).result;
+   assert.equal(await q('card_record_paid',[id,payment.reference,'65432',new Date().toISOString(),Buffer.alloc(40,3),1]),true);
+   assert.equal(await q('card_claim_refund',[id,payment.refundReference,'65432']),true);
+   assert.equal(await q('card_record_refunded',[id,payment.refundReference,'65432']),true);
+   assert.equal((await submit(unpinned)).result.state,'pending_review');
+   const ctx=(await q('public_final_admin_context',[admin,unpinned.who,1])).result;
+   assert.equal(ctx.location.mapPublicationPending,true);
+   assert.equal((await decide(admin,unpinned,1,'approve',true,ctx.snapshotHash,null)).status,200);
+   const record=(await c.query('SELECT record FROM teyza_registration.applications WHERE registration_id=$1',[unpinned.who])).rows[0].record;
+   assert.equal(record.location.latitude,null);assert.equal(record.location.geographyChecked,false);assert.equal(record.location.mapPublicationPending,true);assert.equal(record.claim.directorySearchCompleted,false);
+   assert.equal(P.readiness(record,Date.now()).ready,true,P.readiness(record,Date.now()).missing.join(','));
+   assert.equal((await q('public_approved_nearby',[-29.85,31.02,3000,'spaza'])).result.entries.some(x=>x.id===unpinned.who),false);
+   assert(!(await c.query('SELECT teyza_registration.listing_billing_candidates() AS r')).rows.some(x=>x.r===unpinned.who));
+   assert.equal(await q('listing_billing_claim',[unpinned.who,crypto.randomUUID()]),null);
+  }
   // Card selection alone never completes submission; TEST refunds cannot approve.
   assert.equal((await submit(b)).status,409);
   const paymentId=crypto.randomUUID(),card=(await q('card_begin',[...b.id,paymentId,'test',terms,true,true,true])).result;

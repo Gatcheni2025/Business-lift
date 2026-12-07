@@ -33,11 +33,16 @@ function createFinalReview({db,checkHistoricalRegistration,fetchImpl=globalThis.
    if(ctx?.id!==input.id||ctx.revision!==input.revision||ctx.evidenceReviewerMatches!==true||typeof ctx.snapshotHash!=='string'||!/^[a-f0-9]{64}$/.test(ctx.snapshotHash))throw fail(409);
    const h=await checkHistoricalRegistration({firebaseUid:ctx.firebaseUid,providerId:ctx.provider,providerSubject:ctx.providerSubject,email:ctx.verifiedEmail,placeId:ctx.placeId});
    if(h?.complete!==true||h.hasRegistration!==false||h.identityConflict!==false)throw fail(409);
-   const found=await searchDirectoryCandidates(ctx.name,ctx.location,{fetchImpl});
-   if(ctx.claimKind==='existing'){
-    const match=found.candidates.find(x=>x.placeId===ctx.placeId);
-    if(!match)throw fail(409);distance=match.distanceM;
-   }else if(ctx.claimKind!=='new'||ctx.placeId!==null||found.candidates.some(x=>x.suggested))throw fail(409);
+   const addressOnly=ctx.location?.addressReviewAccepted===true&&ctx.location?.mapPublicationPending===true;
+   if(addressOnly){
+    if(ctx.claimKind!=='new'||ctx.placeId!==null||ctx.mode!=='card')throw fail(409);
+   }else{
+    const found=await searchDirectoryCandidates(ctx.name,ctx.location,{fetchImpl});
+    if(ctx.claimKind==='existing'){
+     const match=found.candidates.find(x=>x.placeId===ctx.placeId);
+     if(!match)throw fail(409);distance=match.distanceM;
+    }else if(ctx.claimKind!=='new'||ctx.placeId!==null||found.candidates.some(x=>x.suggested))throw fail(409);
+   }
    history=true;snapshot=ctx.snapshotHash;
   }
   return query('SELECT teyza_registration.public_final_admin_review($1,$2::uuid,$3,$4,$5::jsonb,$6,$7,$8,$9) AS response',

@@ -239,7 +239,7 @@ export async function mountRealEvidence(container,{api,geolocation=globalThis.na
      }
     });
     if(flexible){
-     el('h4','Location unavailable?');el('p','You can save your street address and submit it for Admin assistance. No map pin is invented; membership and publication remain blocked until the location is resolved.');
+     el('h4','Location unavailable?');el('p','You can save your street address and submit it for Admin assistance. Admin can verify the saved address without GPS. A map pin will be added only after the location is independently established.');
      button('Save address for Admin assistance',container,async()=>{
       clearResults();
       if(!addressReady()){notice.textContent='Enter your business address and confirm publication consent.';return;}
@@ -252,7 +252,7 @@ export async function mountRealEvidence(container,{api,geolocation=globalThis.na
    }
    if(page===4){
     el('p','All three required documents and the business location have been saved. Confirm the details before submitting.');
-    if(draft.location?.details?.directorySearchPending===true)el('p','The location or directory check is pending. Submit for Admin assistance; membership cannot proceed until it is resolved.');
+    if(draft.location?.details?.directorySearchPending===true)el('p','Admin will review the saved address. You can continue to membership after evidence acceptance; map publication may still be pending.');
     const confirm=check('I confirm the evidence is genuine and the business information is correct.',container);
     button('Submit for private evidence review',container,async()=>{if(!confirm.checked){notice.textContent='Confirm your declaration.';return;}review=checkedReview(await api.submit());render();});
    }

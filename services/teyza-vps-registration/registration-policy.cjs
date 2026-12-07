@@ -62,6 +62,8 @@ function validLegal(r,now){
 }
 function validLocation(r,now){
  const p=r.location;
+ if(p?.source==='address_only')return r.status==='approved'&&r.approval?.checks?.location===true&&recorded(p,r,now)&&p.countryCode==='ZA'&&p.province===r.business?.province&&PROVINCES.includes(p.province)&&
+  clean(p.address,5,250)&&clean(p.area,2,100)&&clean(p.city,2,100)&&p.latitude===null&&p.longitude===null&&p.accuracyM===null&&p.capturedAt===null&&p.geographyChecked===false&&p.addressConfirmed===true&&p.mapPublicationPending===true&&p.reviewMethod==='independent_admin_address'&&id(p.receiptId);
  if(p?.source==='manual')return recorded(p,r,now)&&p.countryCode==='ZA'&&p.province===r.business?.province&&PROVINCES.includes(p.province)&&
   clean(p.address,5,250)&&clean(p.area,2,100)&&clean(p.city,2,100)&&within(p.latitude,-35,-22)&&within(p.longitude,16,33)&&
   p.accuracyM===null&&p.capturedAt===null&&typeof p.onSiteDeclared==='boolean'&&p.geographyChecked===true&&p.reviewMethod==='independent_admin'&&id(p.receiptId);
@@ -76,6 +78,7 @@ function validLocation(r,now){
 }
 function validClaim(r,now){
  const p=r.claim;
+ if(r.location?.source==='address_only')return r.status==='approved'&&r.approval?.checks?.noDuplicateBusiness===true&&r.approval?.checks?.claimOwnership===true&&recorded(p,r,now)&&p.kind==='new'&&p.placeId===null&&p.provider==='overture_maps'&&p.locationReceiptId===r.location.receiptId&&p.directorySearchCompleted===false&&p.serverLookupVerified===false&&p.addressOnlyReview===true&&p.duplicateReviewRequired===true&&p.ownerAuthorityDeclared===true;
  if(!recorded(p,r,now)||p.directorySearchCompleted!==true||p.provider!=='overture_maps'||p.locationReceiptId!==r.location?.receiptId)return false;
  if(p.kind==='new')return p.placeId===null&&p.duplicateReviewRequired===true;
  // Far-away/ambiguous matches remain manual review, not auto-approved.
@@ -177,7 +180,7 @@ function publicListing(r,entitlement,assets={},now=Date.now()){
   entitlement?.ownerId!==r.ownerId||entitlement?.businessId!==r.id||
   entitlement?.active!==true||entitlement?.plan!=='listing'||entitlement?.source!==r.plan?.mode||
   !time(entitlement.startsAt,now)||!Number.isSafeInteger(entitlement.endsAt)||entitlement.endsAt<=now||
-  r.business?.locationPublicationConsent!==true)return null;
+  r.business?.locationPublicationConsent!==true||r.location?.mapPublicationPending===true)return null;
  const safeAsset=p=>p?.businessId===r.id&&p?.revision===r.evidenceRevision&&p?.approved===true&&p?.publicDerivative===true&&id(p.publicId)?p.publicId:null;
  return {id:r.id,name:r.business.name,category:r.business.category,businessType:r.business.businessType,
   province:r.business.province,area:r.location.area,city:r.location.city,address:r.location.address,
