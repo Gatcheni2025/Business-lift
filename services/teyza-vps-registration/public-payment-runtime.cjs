@@ -38,10 +38,8 @@ async function main(){
   const verify=createVerifier({apiKey:process.env.TEYZA_FIREBASE_WEB_API_KEY});
   const {Pool}=require('pg');db=new Pool({connectionString:DB,max:2,connectionTimeoutMillis:4000,statement_timeout:8000});
   db.on('error',()=>process.stderr.write('Payment database interrupted.\n'));
-  // The final VPS installer must supply the accepted private history
-  // adapter. Do not substitute a constant false or bypass it in this
-  // candidate entry point; enabled startup remains closed until wired.
-  const h=await createPaymentRuntime({db,verify,secret:secretBytes.toString('utf8').trim(),key,enabled,liveAccepted});
+  const checkHistoricalRegistration=async v=>(await db.query('SELECT teyza_registration.legacy_registration_verdict($1,$2,$3,$4,$5) AS response',[v.firebaseUid,v.providerId,v.providerSubject,v.email,v.placeId??null])).rows[0]?.response;
+  const h=await createPaymentRuntime({db,verify,secret:secretBytes.toString('utf8').trim(),key,enabled,liveAccepted,checkHistoricalRegistration});
   if(fs.existsSync(SOCKET))throw Error('Unexpected payment socket');
   const server=createServer(h);
   server.on('error',()=>{key.fill(0);secretBytes.fill(0);db.end().finally(()=>process.exit(1));});

@@ -1,7 +1,7 @@
 'use strict';
 // Isolated real review runtime. Evidence key is a systemd credential, not
 // an environment variable or a file readable by the ordinary staff gateway.
-const fs=require('node:fs'),path=require('node:path');
+const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {createAdminBridge}=require('./real-business-attestation.cjs');
 const {createReviewHandler,SOCKET}=require('./public-review-transport.cjs');
 const {createServer}=require('./real-evidence-gateway.cjs');
@@ -11,7 +11,15 @@ async function createReviewRuntime({db,key,enabled=false,membershipReady=false,f
  const r=(await db.query("SELECT current_user AS role,teyza_registration.real_attestation_queue($1) AS denied",[Buffer.alloc(32)])).rows[0];
  if(r?.role!=='teyza_real_review'||r.denied?.status!==403)throw Error('Review database role not verified');
  const bridge=createAdminBridge({db,keyForVersion:v=>{if(v!==1)throw Error('Unsupported evidence key');return key;},enabled,membershipReady,finalReview});
- return createReviewHandler({bridge,enabled});
+ const financeBridge=async(id,token,action,input)=>{
+  if(action!=='finance')return bridge(id,token,action,input);
+  if(!enabled||id?.role!=='admin'||id.scope!=='full'||!/^[a-f0-9]{64}$/.test(token))throw Object.assign(Error('Finance access denied'),{status:403});
+  if(!input||Object.keys(input).length!==0)throw Object.assign(Error('Invalid finance request'),{status:400});
+  const r=(await db.query('SELECT teyza_registration.finance_admin_view($1) AS response',[crypto.createHash('sha256').update(token).digest()])).rows[0]?.response;
+  if(r?.status!==200||r.result?.schema!==1)throw Object.assign(Error('Finance unavailable'),{status:r?.status===403?403:503});
+  return r.result;
+ };
+ return createReviewHandler({bridge:financeBridge,enabled});
 }
 async function main(){
  const {Pool}=require('pg');
