@@ -1,7 +1,7 @@
 'use strict';
 // One-shot reconciliation for durable VPS card verification records.
-// This process never initializes a transaction, charges an authorization,
-// approves a business, or serves HTTP. Run from a non-overlapping systemd timer.
+// Refund reconciliation is independent of optional, explicitly enabled
+// listing renewals. This timer never initializes R10 checkout or approves a business.
 const fs=require('node:fs'),path=require('node:path');
 const {createPaystackVerification}=require('./paystack-vps-verification.cjs');
 const DB='postgresql://teyza_registration_payment@localhost/teyza_staff?host=%2Fvar%2Frun%2Fpostgresql';
@@ -37,6 +37,13 @@ async function main(){
   // response or payment authorization is ever written to the journal.
   process.stdout.write('PAYSTACK_RECONCILE '+JSON.stringify(r)+'\n');
   if(r.needsReview>0)process.stderr.write('PAYSTACK_RECONCILE_REVIEW_REQUIRED: '+r.needsReview+'\n');
+  if(process.env.TEYZA_LISTING_BILLING_ENABLED==='true'){
+   if(environment!=='live'||process.env.TEYZA_LISTING_BILLING_LIVE_ACCEPTED!=='true')throw Error('Listing billing activation not accepted');
+   const {createListingBilling}=require('./listing-billing-worker.cjs');
+   const billing=await createListingBilling({db,secret,authorizationKey:key,keyVersion,enabled:true,liveAccepted:true}).sweep();
+   process.stdout.write('LISTING_BILLING '+JSON.stringify(billing)+'\n');
+   if(billing.needsReview>0)process.stderr.write('LISTING_BILLING_REVIEW_REQUIRED: '+billing.needsReview+'\n');
+  }
  }catch{process.stderr.write('Payment reconciliation failed; inspect restricted service configuration.\n');process.exitCode=1;}
  finally{key?.fill(0);secretBytes?.fill(0);if(db)await db.end();}
 }

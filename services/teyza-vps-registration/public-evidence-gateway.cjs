@@ -12,10 +12,11 @@ const providers={'google.com':'google','apple.com':'apple','facebook.com':'faceb
 const deny=status=>({status,body:{schema:1,status:'unavailable'}});
 const ok=body=>({status:200,body});
 const fail=status=>Object.assign(Error('Secure registration unavailable'),{status});
-function createPublicEvidence({db,verify,processImage,encryptionKey,fetchImpl,clock=Date.now,enabled=false,retentionReady=false,adminReviewReady=false,membershipReady=false,finalReady=false,paymentsReady=false,paymentService=null}={}){
+function createPublicEvidence({db,verify,processImage,encryptionKey,fetchImpl,clock=Date.now,enabled=false,retentionReady=false,adminReviewReady=false,membershipReady=false,finalReady=false,paymentsReady=false,paymentService=null,billingReady=false}={}){
  if(!db||typeof verify!=='function')throw Error('Public evidence dependencies required');
  if((finalReady===true||paymentsReady===true)&&(membershipReady!==true||finalReady!==true||paymentsReady!==true||!paymentService||typeof paymentService.start!=='function'||typeof paymentService.lookup!=='function'))throw Error('Complete live final registration dependencies required');
- const finalActions={'final-status':[],'final-submit':['reviewRevision','services','termsVersion','confirm'],'card-status':[],'card-start':['termsVersion','refundVerification','recurringAfterApproval','cancelFutureCharges']};
+ const finalActions={'final-status':[],'final-submit':['reviewRevision','services','termsVersion','confirm'],'card-status':[],'card-start':['termsVersion','refundVerification','recurringAfterApproval','cancelFutureCharges'],...(billingReady===true?{'billing-status':[],'billing-cancel':['confirm']}: {})};
+ if(billingReady===true&&finalReady!==true)throw Error('Billing requires final registration readiness');
  const context=new AsyncLocalStorage();
  const verified=async token=>{
   const s=context.getStore();if(!s||s.token!==token)throw fail(401);return s.identity;
@@ -48,7 +49,7 @@ function createPublicEvidence({db,verify,processImage,encryptionKey,fetchImpl,cl
    const token=h.authorization.slice(7),v=await verify(token);
    if(!v||!safe(v.firebaseUid)||!safe(v.providerSubject)||!Object.hasOwn(providers,v.providerId)||providers[v.providerId]!==v.provider||v.emailVerified!==true||typeof v.email!=='string'||v.email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email))return deny(401);
    if(!quota(v.firebaseUid,now))return deny(429);
-   if(!['final-status','card-status'].includes(action)){
+   if(!['final-status','card-status','billing-status','billing-cancel'].includes(action)){
     const admitted=(await db.query('SELECT teyza_registration.public_contact_admitted($1,$2,$3,$4) AS admitted',[v.firebaseUid,v.providerId,v.providerSubject,v.email])).rows[0]?.admitted;
     if(admitted!==true)return deny(403);
    }
@@ -76,6 +77,15 @@ function createPublicEvidence({db,verify,processImage,encryptionKey,fetchImpl,cl
     if(finalReady===true&&Object.hasOwn(finalActions,action)){
      if(!exact(body,finalActions[action]))return deny(400);
      const ids=[v.firebaseUid,v.providerId,v.providerSubject,v.email];
+     if(['billing-status','billing-cancel'].includes(action)){
+      const cancelling=action==='billing-cancel';if(cancelling&&body.confirm!==true)return deny(400);
+      const r=(await db.query(cancelling?'SELECT teyza_registration.public_listing_billing_cancel($1,$2,$3,$4,$5) AS response':'SELECT teyza_registration.public_listing_billing_status($1,$2,$3,$4) AS response',cancelling?[...ids,true]:ids)).rows[0]?.response;
+      if(r?.status!==200)return deny([400,403,409].includes(r?.status)?r.status:503);
+      const x=r.result;
+      if(x?.schema!==1||!['voucher','card'].includes(x.mode)||x.monthlyCents!==9900||x.currency!=='ZAR'||typeof x.automaticRenewal!=='boolean'||typeof x.active!=='boolean'||typeof x.chargeInProgress!=='boolean'||(x.mode==='voucher'&&x.automaticRenewal)||
+       ![x.paidUntil,x.nextChargeAt].every(n=>n===null||Number.isSafeInteger(n))||(x.authorizationUrl!==null&&(typeof x.authorizationUrl!=='string'||!/^https:\/\/checkout\.paystack\.com\/resume\/[A-Za-z0-9_-]+$/.test(x.authorizationUrl))))return deny(503);
+      return ok(x);
+     }
      if(action==='card-start')return ok(await paymentService.start(v,body));
      if(action==='card-status')return ok(await paymentService.lookup(v));
      const submitting=action==='final-submit';

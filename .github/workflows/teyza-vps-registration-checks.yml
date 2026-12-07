@@ -133,6 +133,7 @@ jobs:
           node --test services/teyza-vps-registration/public-contact-runtime.test.cjs
           node --test services/teyza-vps-registration/public-review-transport.test.cjs
           node --test services/teyza-vps-registration/paystack-reconciliation-worker.test.cjs
+          node --test services/teyza-vps-registration/listing-billing-worker.test.cjs
           node --test services/teyza-vps-registration/public-evidence-runtime.test.cjs
           node --test services/teyza-vps-registration/approved-listings-runtime.test.cjs
           python3 services/teyza-vps-registration/test-install-registration-live-services.py
@@ -423,6 +424,7 @@ jobs:
           psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 020_vps_paystack_verification.sql
           psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 021_public_final_approval.sql
           psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 022_approved_nearby.sql
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 023_listing_billing.sql
           node --test public-final-approval.postgres.test.cjs
 
   flutter_handoff:

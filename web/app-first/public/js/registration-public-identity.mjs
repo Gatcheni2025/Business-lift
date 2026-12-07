@@ -51,6 +51,27 @@ document.querySelectorAll('[data-provider]').forEach(button=>button.addEventList
    intent.hidden=true;evidencePanel.hidden=false;evidencePanel.replaceChildren();progress(7);
    const p=document.createElement('p');p.textContent=({approved:f.membershipActive?'Your business is approved and membership is active.':'Your business is approved. Listing activation is pending.',pending_review:'Your application is waiting for independent Admin approval.',rejected:'Your application was not approved. Contact Teyza support.',verification_expired:'Your verification expired. Contact Teyza support before restarting.'})[f.state];
    evidencePanel.append(p);message('Signed in. Your registration status was loaded.');
+   if(f.state==='approved'){
+    const owner=firebase.auth.currentUser.uid,billingApi=createPublicEvidenceApi({session:()=>firebase?.auth.currentUser});
+    const section=document.createElement('section');evidencePanel.append(section);
+    const status=document.createElement('p');section.append(status);
+    const current=()=>section.isConnected&&firebase?.auth.currentUser?.uid===owner;
+    const date=t=>new Intl.DateTimeFormat('en-ZA',{dateStyle:'medium',timeZone:'Africa/Johannesburg'}).format(t);
+    const render=b=>{
+     if(!current())return;section.replaceChildren(status);
+     status.textContent=b.mode==='voucher'?'Voucher listing. No automatic monthly charges.':b.automaticRenewal?'R99 monthly listing membership.':'Automatic renewal cancelled.';
+     if(b.paidUntil!==null)status.textContent+=' Paid or credited until '+date(b.paidUntil)+'.';
+     if(b.nextChargeAt!==null)status.textContent+=' Next charge: '+date(b.nextChargeAt)+'.';
+     if(b.chargeInProgress)status.textContent+=' A previously dispatched charge is awaiting confirmation; contact support if unresolved.';
+     if(b.authorizationUrl){const a=document.createElement('a');a.href=b.authorizationUrl;a.textContent='Complete secure Paystack authorization';a.className='secondary block';section.append(a);}
+     if(b.mode==='card'&&b.automaticRenewal){
+      const button=document.createElement('button');button.type='button';button.textContent='Cancel future R99 renewals';section.append(button);
+      button.onclick=()=>void run(async()=>{if(!current()||!window.confirm('Stop future monthly charges? Your current paid period remains available. A charge already dispatched may still complete.'))return;
+       button.disabled=true;try{const r=await billingApi.cancelBilling();if(r.automaticRenewal)throw Error('Cancellation was not confirmed.');render(r);}finally{if(current())button.disabled=false;}});
+     }
+    };
+    try{render(await billingApi.billingStatus());}catch{if(current())status.textContent='Membership billing status is temporarily unavailable. Contact Teyza support.';}
+   }
    return;
   }
  }catch{/* admission still enforces existing account checks */}

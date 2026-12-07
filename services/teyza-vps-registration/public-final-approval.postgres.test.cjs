@@ -108,6 +108,47 @@ test('only an independently reviewed matching business can reserve an existing N
   assert.equal((await c.query('SELECT count(*)::int AS n FROM teyza_registration.consumed_vouchers WHERE reservation_id=$1',[voucher])).rows[0].n,1);
   assert.equal((await c.query('SELECT count(*)::int AS n FROM teyza_registration.public_listing_entitlements WHERE registration_id=$1',[d.who])).rows[0].n,1);
   assert.equal((await c.query('SELECT count(*)::int AS n FROM teyza_registration.applications WHERE registration_id=$1',[d.who])).rows[0].n,1);
+  // The actual approval path enrolls a live, refunded card once. No
+  // provider is contacted in this disposable PostgreSQL test.
+  const livePayment=crypto.randomUUID(),live=(await q('card_begin',[...b.id,livePayment,'live',terms,true,true,true])).result;
+  assert.equal(await q('card_record_paid',[livePayment,live.reference,'54321',new Date().toISOString(),Buffer.alloc(40,2),1]),true);
+  assert.equal(await q('card_claim_refund',[livePayment,live.refundReference,'54321']),true);
+  assert.equal(await q('card_record_refunded',[livePayment,live.refundReference,'54321']),true);
+  assert.equal((await submit(b)).result.state,'pending_review');
+  const bc=(await q('public_final_admin_context',[admin,b.who,1])).result;
+  await c.query('SET LOCAL ROLE teyza_real_review');
+  assert.equal((await decide(admin,b,1,'approve',true,bc.snapshotHash)).result.membershipActive,false);
+  await c.query('SET LOCAL ROLE teyza_approved_listing_reader');
+  assert.equal((await q('public_approved_nearby',[-29.85,31.02,3000,'spaza'])).result.entries.some(x=>x.id===b.who),false);
+  await c.query('SET LOCAL ROLE teyza_registration_payment');
+  const due=(await c.query('SELECT teyza_registration.listing_billing_candidates() AS r')).rows.map(x=>x.r);
+  assert(due.includes(b.who));assert(!due.includes(d.who));
+  const charge=await q('listing_billing_claim',[b.who,crypto.randomUUID()]);
+  assert(charge);assert.equal(charge.paymentId,livePayment);
+  assert.equal(await q('listing_billing_claim',[b.who,crypto.randomUUID()]),null);
+  assert.equal(await q('listing_billing_paid',[charge.reference,'54322',new Date().toISOString(),1000,'ZAR','live']),false);
+  assert.equal(await q('listing_billing_paid',[charge.reference,'54322',new Date().toISOString(),9900,'ZAR','test']),false);
+  await c.query('SET LOCAL ROLE teyza_public_evidence');
+  assert.equal((await q('public_listing_billing_status',[...b.id])).result.chargeInProgress,true);
+  assert.equal((await q('public_listing_billing_cancel',[...d.id,true])).status,409);
+  assert.equal((await q('public_listing_billing_cancel',[b.id[0],b.id[1],d.id[2],b.id[3],true])).status,403);
+  // Cancel while a charge is already dispatched; reconcile that charge
+  // but never dispatch another, and preserve the confirmed paid period.
+  const cancelled=(await q('public_listing_billing_cancel',[...b.id,true])).result;
+  assert.equal(cancelled.automaticRenewal,false);assert.equal(cancelled.chargeInProgress,true);
+  await c.query('SET LOCAL ROLE teyza_registration_payment');
+  assert.equal(await q('listing_billing_paid',[charge.reference,'54322',new Date().toISOString(),9900,'ZAR','live']),true);
+  assert.equal(await q('listing_billing_paid',[charge.reference,'54322',new Date().toISOString(),9900,'ZAR','live']),true);
+  assert.equal(await q('listing_billing_claim',[b.who,crypto.randomUUID()]),null);
+  await c.query('SET LOCAL ROLE teyza_public_evidence');
+  const paid=(await q('public_listing_billing_status',[...b.id])).result;
+  assert.equal(paid.active,true);assert.equal(paid.automaticRenewal,false);assert.equal(paid.nextChargeAt,null);
+  assert.equal((await q('public_listing_billing_status',[...d.id])).result.automaticRenewal,false);
+  await c.query('SET LOCAL ROLE teyza_approved_listing_reader');
+  assert((await q('public_approved_nearby',[-29.85,31.02,3000,'spaza'])).result.entries.some(x=>x.id===b.who&&x.teyzaVerified&&!x.sellingEnabled));
+  await c.query('RESET ROLE');
+  assert.equal((await c.query("SELECT count(*)::int AS n FROM teyza_registration.public_listing_charges WHERE registration_id=$1",[b.who])).rows[0].n,1);
+  assert.equal((await c.query("SELECT has_table_privilege('teyza_registration_payment','teyza_registration.public_listing_charges','SELECT,INSERT,UPDATE,DELETE') AS ok")).rows[0].ok,false);
   // Purging private evidence does not remove the approved listing or durable status.
   await c.query('DELETE FROM teyza_registration.real_capture_permits WHERE intake_id=$1',[d.who]);
   assert.equal((await q('public_final_status',d.id)).result.membershipActive,true);
