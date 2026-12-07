@@ -1,10 +1,26 @@
 param([Parameter(Mandatory=$true)][string]$Commit)
 $ErrorActionPreference = "Stop"
 $Project = "business-lift-3c19c"
-$Billing = (& gcloud billing projects describe $Project "--format=value(billingEnabled)" --quiet | Out-String).Trim()
-if ($LASTEXITCODE -ne 0 -or $Billing -notmatch '^(?i:false)$') {
-    throw "Google billing-disabled status could not be confirmed. No source export attempted."
+# Use the typed project billing response, not CLI scalar formatting.
+$RawBilling = (& gcloud billing projects describe $Project "--format=json" --quiet | Out-String).Trim()
+$BillingExit = $LASTEXITCODE
+if ($BillingExit -ne 0 -or -not $RawBilling) {
+    throw "BILLING STATUS UNAVAILABLE (gcloud exit $BillingExit). No source export attempted."
 }
+try { $Billing = ConvertFrom-Json -InputObject $RawBilling -ErrorAction Stop }
+catch { throw "BILLING STATUS INVALID JSON. No source export attempted." }
+if ($Billing.projectId -cne $Project -or $Billing.name -cne "projects/$Project/billingInfo") {
+    throw "BILLING STATUS PROJECT MISMATCH. No source export attempted."
+}
+if ($Billing.billingEnabled -isnot [bool]) {
+    throw "BILLING STATUS MISSING OR NOT BOOLEAN. No source export attempted."
+}
+Write-Host "Project: $Project"
+Write-Host "Google Cloud billing enabled: $($Billing.billingEnabled)"
+if ($Billing.billingEnabled) {
+    throw "GOOGLE BILLING IS ENABLED. No source export attempted; no billing settings changed."
+}
+Write-Host "Google Cloud billing disabled: VERIFIED" -ForegroundColor Green
 $Token = (& gcloud auth print-access-token --quiet | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or -not $Token) { throw "Google read-only credentials unavailable." }
 $Folder = Join-Path $env:LOCALAPPDATA ("TeyzaHistory-" + [Guid]::NewGuid().ToString("N"))
