@@ -4,6 +4,7 @@ on:
     branches:
       - feature/teyza-vps-registration-approval-20261206
       - feature/teyza-manual-registration-location-20261207
+      - feature/teyza-guided-registration-review-20261207
       - release/teyza-accounts-standard-beta-20261206
     paths:
       - 'services/teyza-vps-registration/**'
@@ -15,6 +16,8 @@ on:
       - 'web/app-first/public/business-registration-entry*'
       - 'web/app-first/public/business-registration-form*'
       - 'web/app-first/public/js/registration-form*.mjs'
+      - 'web/app-first/public/js/registration-real-evidence*.mjs'
+      - 'web/app-first/public/js/registration-public-identity.mjs'
       - 'web/app-first/public/js/registration-firebase.mjs'
       - 'web/app-first/public/business-registration-pilot.html'
       - 'web/app-first/public/js/registration-identity-pilot*.mjs'

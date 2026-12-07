@@ -68,11 +68,12 @@ function checkedReview(x){
  !Number.isSafeInteger(x.revision)||x.revision<0||x.businessApproved!==false)throw Error('Private review status unavailable.');
  return x;
 }
+export function evidenceNextPage(draft){const i=slots.findIndex(slot=>!draft.assets.some(a=>a.slot===slot));return i>=0?i:draft.location?4:3;}
 export async function mountRealEvidence(container,{api,geolocation=globalThis.navigator?.geolocation,onStage=()=>{}}={}){
  if(!container||!api)throw Error('Private evidence dependencies required.');
  container.replaceChildren();
  await api.readiness();
- let draft=checkedDraft(await api.status()),review=checkedReview(await api.reviewStatus()),busy=false;
+ let draft=checkedDraft(await api.status()),review=checkedReview(await api.reviewStatus()),busy=false,page=review.state==='needs_correction'&&evidenceNextPage(draft)===4?3:evidenceNextPage(draft);
  const doc=container.ownerDocument;
  function el(tag,text,parent=container){const n=doc.createElement(tag);if(text!==undefined)n.textContent=text;parent.append(n);return n;}
  function check(label,parent){const l=el('label',undefined,parent),i=el('input',undefined,l);i.type='checkbox';l.append(doc.createTextNode(' '+label));return i;}
@@ -84,20 +85,21 @@ export async function mountRealEvidence(container,{api,geolocation=globalThis.na
   try{await action();}catch{if(notice?.isConnected)notice.textContent='The request was not confirmed. Check your details or refresh progress. Do not upload documents in the chat.';}
   finally{busy=false;controls.forEach(([n,disabled])=>{if(n.isConnected)n.disabled=disabled;});}
  }
- async function refresh(){draft=checkedDraft(await api.status());review=checkedReview(await api.reviewStatus());render();}
+ async function refresh(){draft=checkedDraft(await api.status());review=checkedReview(await api.reviewStatus());page=review.state==='needs_correction'&&evidenceNextPage(draft)===4?3:evidenceNextPage(draft);render();}
+ function stepPage(n){page=Math.max(0,Math.min(n,evidenceNextPage(draft)));render();}
  function render(){
   container.replaceChildren();notice=el('p','');notice.setAttribute('role','status');
   el('h3','Private business verification');
   el('p','Your documents are for independent Teyza verification only. They are not public business photos. Evidence acceptance alone does not approve a business or activate membership.');
   if(['pending_review','evidence_accepted','rejected','context_changed'].includes(review.state)){
-   onStage(7);el('p',({pending_review:'Awaiting independent Admin evidence review.',evidence_accepted:'Evidence review accepted. Business registration and membership are not yet complete.',rejected:'Evidence review was rejected. Contact Teyza support.',context_changed:'Your verification context changed. Contact Teyza support before continuing.'})[review.state]);
+   onStage(review.state==='evidence_accepted'?8:7);el('p',({pending_review:'Awaiting independent Admin evidence review.',evidence_accepted:'Evidence review accepted. Business registration and membership are not yet complete.',rejected:'Evidence review was rejected. Contact Teyza support.',context_changed:'Your verification context changed. Contact Teyza support before continuing.'})[review.state]);
    button('Refresh review status',container,refresh);
    if(review.state==='evidence_accepted'&&typeof api.membershipStatus==='function'&&typeof api.chooseMembership==='function'){
     const panel=el('section');el('h4','Choose your business listing',panel);
     const message=el('p','Checking membership availability.',panel);message.setAttribute('role','status');
     const choices=el('div',undefined,panel);
     function renderFinalForm(){
-     el('h4','Complete your application',choices);
+     onStage(9);el('h4','Complete your application',choices);
      const l=el('label','Products or services (separate with commas)',choices),names=el('input',undefined,l);names.type='text';names.maxLength=1600;
      const agree=check('I accept the listing terms and confirm the business details are correct. Verification images stay private.',choices);
      button('Submit business application',choices,async()=>{
@@ -107,7 +109,7 @@ export async function mountRealEvidence(container,{api,geolocation=globalThis.na
      });
     }
     function showFinal(r){
-     choices.replaceChildren();
+     onStage(r.state==='approved'?10:9);choices.replaceChildren();
      message.textContent=({pending_review:'Application submitted. Waiting for independent final Admin approval.',approved:r.membershipActive?'Approved. Your listing membership is active.':'Approved. Listing activation is still pending.',needs_correction:'Admin requested a correction. '+(r.reason||''),rejected:'Application not approved. Contact Teyza support.',verification_expired:'Verification expired. Contact Teyza before restarting.',withdrawn:'Application withdrawn.',not_submitted:'No final application has been submitted.'})[r.state];
      if(r.state==='approved'||r.state==='pending_review'){for(const [label,url] of [['Download for Android','https://teyza.co.za/a.html'],['Download for iPhone','https://teyza.co.za/i.html']]){const a=el('a',label,choices);a.href=url;a.className='secondary block';}}
      button('Refresh application status',choices,async()=>showFinal(await api.finalStatus()));
@@ -118,7 +120,7 @@ export async function mountRealEvidence(container,{api,geolocation=globalThis.na
      message.textContent=p.state==='refund_required'?'Refund is being processed. Refresh status before submitting.':p.state==='refunded_card_not_eligible'?'Refund completed, but this card requires support review.':'Verification is not yet confirmed. Resume the original checkout only.';
     }
     function showMembership(m){
-     if(!panel.isConnected)return;choices.replaceChildren();
+     if(!panel.isConnected)return;onStage(8);choices.replaceChildren();
      if(m.state==='voucher_reserved'){message.textContent='Your R1,188 voucher is reserved against this verified business. Listing is not active until approval.';if(m.finalSubmissionEnabled)renderFinalForm();return;}
      if(m.state==='card_selected'){
       if(!m.paymentsEnabled){message.textContent='Your card verification option is saved. Paystack checkout is not enabled. You have not been charged.';return;}
@@ -145,10 +147,12 @@ export async function mountRealEvidence(container,{api,geolocation=globalThis.na
     message.textContent='Load your available membership options. No payment will be collected at this stage.';
    }
   }else{
-   onStage(draft.assets.length===3?5:4);
+   page=Math.min(page,evidenceNextPage(draft));onStage(page<3?4:page===3?5:7);
    if(review.state==='needs_correction')el('p','Admin requested a correction. '+(typeof review.reason==='string'?review.reason:'Review your details.'));
-   el('h4','Photographs and verification documents');
-   for(const slot of slots){
+   const titles=['Owner selfie','Business premises photograph','Legal document','Business location and claim','Confirm and submit evidence'];
+   el('h4','Verification step '+(page+1)+' of 5 · '+titles[page]);const progress=el('progress');progress.max=5;progress.value=page+1;progress.style.width='100%';progress.setAttribute('aria-label','Verification progress');
+   el('p',draft.assets.length+' of 3 required documents saved. '+(draft.location?'Business location saved.':'Business location not yet saved.'));
+   if(page<3){const slot=slots[page];
     const card=el('section',undefined);
     el('h4',({selfie:'Owner selfie',frontage:'Business premises photograph',legal:draft.legalType==='company'?'Company registration document':'Identity document or passport'})[slot],card);
     const saved=draft.assets.find(a=>a.slot===slot);el('p',saved?'Private image saved.':'Image required.',card);
@@ -164,10 +168,12 @@ export async function mountRealEvidence(container,{api,geolocation=globalThis.na
     button(saved?'Replace private image':'Upload private image',card,async()=>{
      if(!consent.checked||!file.files?.[0]){notice.textContent='Choose an image and confirm consent.';return;}
      const kind=slot==='selfie'?'selfie':slot==='frontage'?'shop_front':choice?.value||'company_registration';
-     draft=checkedDraft(await api.upload(file.files[0],slot,kind,true));file.value='';render();
+     draft=checkedDraft(await api.upload(file.files[0],slot,kind,true));file.value='';stepPage(page+1);
     });
+    if(saved)button('Continue with saved document',card,()=>stepPage(page+1));
+    else el('p','Upload this required document before continuing.',card);
    }
-   if(draft.assets.length===3){
+   if(page===3){
     el('h3','Confirm business location');
     if(draft.location)el('p','Location and '+(draft.location.kind==='existing'?'claim':'new listing request')+' saved for review.');
     const flexible=api.manualLocation===true, savedLocation=draft.location?.details;
@@ -186,7 +192,7 @@ export async function mountRealEvidence(container,{api,geolocation=globalThis.na
      const found=checkedSearch(await api.search(loc));
      results.replaceChildren();el('h4',found.directorySearchPending===true?'Location saved only after confirmation; directory check pending':found.candidates.length?'Is this your business?':'No matching business found nearby',results);
      const authority=check('I am authorized to represent this business.',results);
-     function claim(kind,id){return async()=>{if(!authority.checked){notice.textContent='Confirm authority to represent the business.';return;}draft=checkedDraft(await api.saveClaim(found.searchId,kind,id,true));render();};}
+     function claim(kind,id){return async()=>{if(!authority.checked){notice.textContent='Confirm authority to represent the business.';return;}draft=checkedDraft(await api.saveClaim(found.searchId,kind,id,true));stepPage(4);};}
      for(const row of found.candidates){
       const card=el('article',undefined,results);el('h4',row.name,card);el('p',[row.address,row.distanceM+' m away'].filter(Boolean).join(' · '),card);
       button('Claim my business',card,claim('existing',row.placeId));
@@ -211,13 +217,22 @@ export async function mountRealEvidence(container,{api,geolocation=globalThis.na
       await displaySearch(requestLocation({latitude,longitude,accuracyM:null,capturedAt:null},'manual'));
      });
     }
+    container.append(results);
     if(savedLocation?.directorySearchPending===true)el('p','Address saved; location/directory verification is pending. You can retry the search or submit the draft for Admin assistance.');
-    if(draft.location){const confirm=check('I confirm the evidence is genuine and the business information is correct.',container);
-     button('Submit for private evidence review',container,async()=>{if(!confirm.checked){notice.textContent='Confirm your declaration.';return;}review=checkedReview(await api.submit());render();});}
+    if(draft.location)button('Continue with saved location',container,()=>stepPage(4));
    }
+   if(page===4){
+    el('p','All three required documents and the business location have been saved. Confirm the details before submitting.');
+    if(draft.location?.details?.directorySearchPending===true)el('p','The location or directory check is pending. Submit for Admin assistance; membership cannot proceed until it is resolved.');
+    const confirm=check('I confirm the evidence is genuine and the business information is correct.',container);
+    button('Submit for private evidence review',container,async()=>{if(!confirm.checked){notice.textContent='Confirm your declaration.';return;}review=checkedReview(await api.submit());render();});
+   }
+   if(page>0)button('Previous step',container,()=>stepPage(page-1));
   }
-  const withdraw=check('I understand withdrawal removes this private pilot evidence and cancels its review.',container);
-  button('Withdraw private verification',container,async()=>{if(!withdraw.checked){notice.textContent='Confirm withdrawal.';return;}await api.withdraw();container.replaceChildren();el('p','Private verification withdrawal recorded. No business was approved.');});
+  container.append(notice);
+  const withdrawal=el('details');el('summary','Withdraw registration evidence',withdrawal);
+  const withdraw=check('I understand withdrawal removes this private pilot evidence and cancels its review.',withdrawal);
+  button('Withdraw private verification',withdrawal,async()=>{if(!withdraw.checked){notice.textContent='Confirm withdrawal.';return;}await api.withdraw();container.replaceChildren();el('p','Private verification withdrawal recorded. No business was approved.');});
  }
  render();
 }

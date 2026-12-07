@@ -6,7 +6,7 @@ const phonePanel=el('pilot-phone'),sendForm=el('pilot-phone-send'),confirmForm=e
 const whatsappForm=el('pilot-whatsapp'),choice=el('pilot-whatsapp-choice'),contactConsent=el('pilot-whatsapp-contact');
 const evidencePanel=el('pilot-evidence-location');
 let firebase=null,busy=false,challenge=null,phonePurpose='primary',whatsappProof=null;
-function progress(step){const items=[...document.querySelectorAll('.rail-steps li')];items.forEach((x,i)=>{if(i===(step>=7?4:step>=5?3:step>=3?2:Math.min(step,1)))x.setAttribute('aria-current','step');else x.removeAttribute('aria-current');});el('pilot-step').textContent=step===0?'STEP 1 · SECURE REGISTRATION':step===1?'STEP 2 · MOBILE VERIFICATION':step===2?'STEP 3 · WHATSAPP PREFERENCE':step===3?'STEP 4 · BUSINESS DETAILS':step===4?'STEP 5 · PHOTOGRAPHS AND DOCUMENTS':step>=7?'STEP 7 · INDEPENDENT EVIDENCE REVIEW':'STEP 6 · LOCATION AND BUSINESS CLAIM';}
+function progress(step){const labels={0:'STEP 1 · SECURE REGISTRATION',1:'STEP 2 · MOBILE VERIFICATION',2:'STEP 3 · WHATSAPP PREFERENCE',3:'STEP 4 · BUSINESS DETAILS',4:'STEP 5 · PHOTOGRAPHS AND DOCUMENTS',5:'STEP 6 · LOCATION AND BUSINESS CLAIM',7:'STEP 7 · INDEPENDENT EVIDENCE REVIEW',8:'STEP 8 · MEMBERSHIP AND VOUCHER',9:'STEP 9 · FINAL APPLICATION AND ADMIN APPROVAL',10:'REGISTRATION APPROVED'};const items=[...document.querySelectorAll('.rail-steps li')];items.forEach((x,i)=>{if(i===(step>=7?4:step>=5?3:step>=3?2:Math.min(step,1)))x.setAttribute('aria-current','step');else x.removeAttribute('aria-current');});el('pilot-step').textContent=labels[step]||labels[0];}
 function updateChoice(){contactConsent.disabled=choice.value==='none';if(contactConsent.disabled)contactConsent.checked=false;}
 function resetWhatsapp(){whatsappForm.hidden=true;choice.value='';contactConsent.checked=false;whatsappProof=null;phonePurpose='primary';progress(0);}
 async function showWhatsapp(resume=false){
@@ -48,7 +48,7 @@ document.querySelectorAll('[data-provider]').forEach(button=>button.addEventList
  try{
   const f=await createPublicEvidenceApi({session:()=>firebase?.auth.currentUser}).finalStatus();
   if(['approved','pending_review','rejected','verification_expired'].includes(f.state)){
-   intent.hidden=true;evidencePanel.hidden=false;evidencePanel.replaceChildren();progress(7);
+   intent.hidden=true;evidencePanel.hidden=false;evidencePanel.replaceChildren();progress(f.state==='approved'?10:9);
    const p=document.createElement('p');p.textContent=({approved:f.membershipActive?'Your business is approved and membership is active.':'Your business is approved. Listing activation is pending.',pending_review:'Your application is waiting for independent Admin approval.',rejected:'Your application was not approved. Contact Teyza support.',verification_expired:'Your verification expired. Contact Teyza support before restarting.'})[f.state];
    evidencePanel.append(p);message('Signed in. Your registration status was loaded.');
    if(f.state==='approved'){
