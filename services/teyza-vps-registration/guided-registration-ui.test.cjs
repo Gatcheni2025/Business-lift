@@ -31,18 +31,22 @@ function visible(n){for(let p=n;p;p=p.parentNode)if(p.hidden||(p.tagName==='DIAL
 function button(root,label){const b=walk(root).find(n=>n.tagName==='BUTTON'&&n.textContent===label&&visible(n));assert.ok(b,'Missing visible button: '+label);return b;}
 function selectChecks(root){for(const n of walk(root).filter(n=>n.tagName==='INPUT'&&n.type==='checkbox'&&visible(n))){n.checked=true;n.dispatch('change');}}
 function tick(){return new Promise(resolve=>setImmediate(resolve));}
-async function adminFixture(pending=false,count=1){
+async function adminFixture(pending=false,count=1,{submitted=false,accepted=false,legacyShell=false}={}){
  const doc=document(),root=doc.root,add=(tag,id,parent=root)=>{const n=doc.createElement(tag);n.id=id;parent.append(n);return n;};
- add('section','business-verification');const panel=add('section','real-business-review');add('p','real-review-status',panel);add('button','real-review-refresh',panel);
+ const workspace=add('section','business-verification');
+ const shell=legacyShell?add('section','legacy-wrapper',workspace):root;
+ if(legacyShell)add('section','owner-identity-only',workspace);
+ const panel=add('section','real-business-review',shell);add('h3','real-review-title',panel);add('p','real-review-status',panel);add('button','real-review-refresh',panel);
  for(const n of ['declarations','evidence','final']){add('h4',n+'-heading',panel);add('div','real-review-'+n,panel);}
  for(const n of ['prev','next'])add('button','real-review-'+n,panel);const viewer=add('section','real-review-viewer',panel);add('h4','real-review-viewer-title',viewer);add('button','real-review-close',viewer);add('canvas','real-review-canvas',viewer);
  const assets=['selfie','shop_front','id'].map((kind,i)=>({kind,assetId:'asset-'+i}));
- let state='pending_review',revision=1;const decisions=[],viewed=[];
+ let state=accepted?'evidence_accepted':'pending_review',revision=1,finalState='pending_review';const decisions=[],viewed=[];
  const context=vm.createContext({URL,document:doc,$:id=>doc.getElementById(id),generation:1,isVerificationAdmin:()=>true,handleError:e=>{throw e;},window:{confirm:()=>true},Blob,Uint8Array,atob,createImageBitmap:async()=>({width:1,height:1,close(){}}),api:async(action,input)=>{
   const n=action.split('/').pop();
   if(n==='attestations')return {items:[]};
   if(n==='list')return {items:Array.from({length:count},(_,i)=>({id:i===0?'owner':'owner-'+i,state,revision,details:{name:i===0?'Fixture business':'Fixture business '+i,verifiedEmail:'fixture@example.invalid',primaryLast4:'0000',province:'KwaZulu-Natal',assets,location:{address:'Fixture street',area:'Fixture area',city:'Durban',latitude:pending?null:-29.8,longitude:pending?null:31,directorySearchPending:pending},claimKind:'new'}}))};
-  if(n==='final-list')return {items:[],offset:0,total:0};
+  if(n==='final-list')return submitted?{items:[{id:'owner',revision,state:finalState,name:'Fixture business',province:'KwaZulu-Natal',mode:'voucher',evidenceState:state,requestedTeyzaServices:['teyza:listing']}],offset:0,total:1}:{items:[],offset:0,total:0};
+  if(n==='final-decide'){decisions.push(input);finalState=input.decision==='approve'?'approved':input.decision;return {state:finalState,businessApproved:input.decision==='approve'};}
   if(n==='view'){viewed.push(input.assetId);return {mime:'image/jpeg',base64:'AQID'};}
   if(n==='review'){
    decisions.push(input);
@@ -209,4 +213,31 @@ test('Public applicant completes membership and service selection before any Adm
  await button(r,'Submit business application').click();await tick();
  assert.deepEqual(calls,[['voucher',code],[1,['teyza:listing']]]);assert.match(r.textContent,/Registration submitted successfully/);
  assert.doesNotMatch(r.textContent,/Download for Android/);assert.match(r.textContent,/Registration complete!/);assert.equal(handoffs.length,1);assert.equal(handoffs[0].automatic,true);
+});
+
+test('Submitted business is prioritized in an older Admin shell and exposes Approve without bypassing checks',async()=>{
+ const f=await adminFixture(false,1,{submitted:true,accepted:true,legacyShell:true}),r=f.root;
+ assert.equal(f.doc.getElementById('business-verification').children[0],f.panel);
+ assert.equal(f.doc.getElementById('real-review-title').textContent,'Business approvals');
+ assert.equal(f.doc.getElementById('real-review-refresh').textContent,'Refresh applications');
+ const launch=button(r,'Approve');assert.match(launch.attrs['aria-label'],/open verification and approval/);
+ await launch.click();
+ assert.equal(f.decisions.length,0);
+ assert.equal(button(r,'Next').disabled,true);
+ const dialog=walk(r).find(n=>n.tagName==='DIALOG'&&n.open);
+ for(let i=0;i<4;i++){selectChecks(dialog);await button(dialog,'Next').click();}
+ await button(dialog,'Approve').click();assert.equal(f.decisions.length,0);
+ const note=walk(dialog).find(n=>n.tagName==='TEXTAREA'&&visible(n));note.value='All nine required checks independently verified';note.dispatch('input');
+ await button(dialog,'Approve').click();
+ assert.equal(f.decisions.length,1);assert.equal(f.decisions[0].decision,'approve');
+ assert.equal(Object.keys(f.decisions[0].checks).length,9);assert(Object.values(f.decisions[0].checks).every(Boolean));
+});
+test('Submitted application with unreviewed evidence opens verification, not final approval',async()=>{
+ const f=await adminFixture(false,1,{submitted:true,legacyShell:true}),r=f.root;
+ await button(r,'Approve').click();
+ assert.equal(f.decisions.length,0);
+ await button(r,'Review submitted documents').click();
+ const dialog=walk(r).find(n=>n.tagName==='DIALOG'&&n.open);
+ assert.ok(dialog);assert.match(dialog.textContent,/Step 1 of 7/);
+ assert.equal(button(dialog,'Next').disabled,true);assert.equal(f.decisions.length,0);
 });

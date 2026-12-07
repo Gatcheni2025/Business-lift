@@ -9,14 +9,23 @@ function closeRealReviewDialog(){
 }
 function organizeRealReviewWorkspace(){
  const live=$('real-business-review'),workspace=$('business-verification');
- if(!live||!workspace||live.parentNode!==workspace||$('real-review-support-tools'))return;
- const children=Array.from(workspace.children),heading=children[0];
- if(!heading?.classList?.contains('section-heading'))return;
+ if(!live||!workspace||!workspace.contains(live))return;
+ const heading=Array.from(workspace.children).find(n=>n.classList?.contains('section-heading'));
+ const title=live.querySelector('h3');if(title)title.textContent='Business approvals';
+ $('real-review-refresh').textContent='Refresh applications';
+ live.setAttribute('aria-label','Submitted business applications and approvals');
+ // Always prioritize the genuine queue, even when an older installed Admin
+ // shell wraps it in a different container or has no recognizable heading.
+ if(!heading){if(workspace.children[0]!==live)workspace.prepend(live);return;}
+ const after=Array.from(workspace.children)[Array.from(workspace.children).indexOf(heading)+1];
+ if(after!==live){if(after)workspace.insertBefore(live,after);else workspace.append(live);}
+ if($('real-review-support-tools'))return;
+ const children=Array.from(workspace.children);
  const tools=document.createElement('details');tools.id='real-review-support-tools';tools.className='panel';
- const title=document.createElement('summary');title.textContent='Subscriptions, account reconciliation and legacy tools';tools.append(title);
+ const summary=document.createElement('summary');summary.textContent='Account identity, subscriptions and legacy tools';tools.append(summary);
  for(const child of children)if(child!==heading&&child!==live)tools.append(child);
  const finance=$('teyza-finance-panel');if(finance)tools.append(finance);
- workspace.append(live,tools);
+ workspace.append(tools);
 }
 function resetRealReview(){
  closeRealReviewDialog();realReviewObserver?.disconnect();realReviewObserver=null;
@@ -58,7 +67,7 @@ async function loadRealReview(offset=0,pageHint=0,focusApplication=null){
   next.onclick=()=>{if(index<panels.length-1&&!requirements[index]().length)show(index+1);else sync();};
   return {panels,sync,start:()=>show(0),require:(i,fn)=>{requirements[i]=fn;},missing:()=>requirements.flatMap(fn=>fn())};
  }
- function reviewCard(parent,title,meta,state,applicationId=null){
+ function reviewCard(parent,title,meta,state,applicationId=null,actionLabel=null){
   const item=el('section',undefined,parent);item.className='panel';
   Object.assign(item.style,{display:'grid',gridTemplateColumns:'minmax(0,1fr) auto',alignItems:'center',gap:'12px',margin:'8px 0',padding:'14px',border:'1px solid #dbe8e1',borderRadius:'12px'});
   const summary=el('div',undefined,item),name=el('strong',title,summary);name.style.overflowWrap='anywhere';
@@ -68,7 +77,8 @@ async function loadRealReview(offset=0,pageHint=0,focusApplication=null){
   const top=el('div',undefined,dialog);Object.assign(top.style,{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'12px',position:'sticky',top:'-20px',background:'#fff',zIndex:'2',padding:'10px 0',borderBottom:'1px solid #e0eae5'});
   el('h3',title,top);const close=el('button','Close',top);close.type='button';
   const card=el('div',undefined,dialog);
-  const launch=el('button',state==='evidence_accepted'?'Open membership':state==='pending_review'?'Review':'Open',item);launch.type='button';
+  const launch=el('button',actionLabel||(state==='evidence_accepted'?'Open membership':state==='pending_review'?'Review':'Open'),item);launch.type='button';
+  if(actionLabel==='Approve'){Object.assign(launch.style,{background:'#075b4c',color:'#fff',borderColor:'#075b4c',fontWeight:'700',minHeight:'44px'});launch.setAttribute('aria-label','Approve '+title+' — open verification and approval');}
   const open=()=>{if(!current())return;closeRealReviewDialog();realReviewDialog=dialog;dialog.showModal();dialog.scrollTop=0;close.focus();};launch.onclick=open;
   close.onclick=()=>{if(realReviewDialog===dialog)closeRealReviewDialog();};
   dialog.addEventListener('cancel',event=>{event.preventDefault();if(realReviewDialog===dialog)closeRealReviewDialog();});
@@ -200,7 +210,11 @@ async function loadRealReview(offset=0,pageHint=0,focusApplication=null){
   if(valid(final)&&Number.isSafeInteger(final.value.total)&&final.value.offset===offset){
    realFinalOffset=offset;
    for(const row of final.value.items){
-    const card=reviewCard(lists[2],row.name||'Business application',[row.province,row.mode,row.state.replaceAll('_',' ')].filter(Boolean).join(' · '),row.state,row.id);
+    const matchingEvidence=valid(evidence)?evidence.value.items.find(x=>x.id===row.id):null;
+    const ready=row.state==='pending_review'&&row.evidenceState==='evidence_accepted';
+    const canStart=row.state==='pending_review'&&['pending_review','evidence_accepted'].includes(row.evidenceState);
+    const summary=[matchingEvidence?.details?.verifiedEmail,row.province,row.mode==='voucher'?'12 months free':row.mode,row.state==='pending_review'?(ready?'Ready for final verification and approval':'Verification required before approval'):row.state.replaceAll('_',' ')].filter(Boolean).join(' · ');
+    const card=reviewCard(lists[2],row.name||'Business application',summary,row.state,row.id,canStart?'Approve':null);
     el('h4',row.name||'Business application',card);el('p',[row.province,row.mode,row.state].filter(Boolean).join(' · '),card);
     const requested=Array.isArray(row.requestedTeyzaServices)?row.requestedTeyzaServices:null;
     function showRequestedServices(parent){
@@ -217,7 +231,7 @@ async function loadRealReview(offset=0,pageHint=0,focusApplication=null){
      button('Review submitted documents',card,()=>openApplication(1,row.id));
      continue;
     }
-    if(row.evidenceState&&row.evidenceState!=='evidence_accepted'){el('p','Current verification is unavailable. Refresh or request assistance; approval is locked.',card);continue;}
+    if(row.evidenceState!=='evidence_accepted'){el('p','Current verification is unavailable. Refresh or request assistance; approval is locked.',card);continue;}
     const guide=wizard(card,['Identity and contact','Verification evidence','Location and ownership','Membership','Final approval']);
     const groups=[realFinalChecks.slice(0,2),realFinalChecks.slice(2,5),realFinalChecks.slice(5,8),realFinalChecks.slice(8)],c={};
     const prior=valid(evidence)?evidence.value.items.find(x=>x.id===row.id&&x.state==='evidence_accepted'):null,d=prior?.details;
@@ -233,13 +247,15 @@ async function loadRealReview(offset=0,pageHint=0,focusApplication=null){
     }
     const decision=guide.panels[4],note=reason(decision),feedback=localNotice(decision);
     guide.require(4,()=>note.value.trim().length<8?['Enter an approval reason (at least 8 characters)']:[]);note.addEventListener('input',guide.sync);
-    button('Approve business',decision,async()=>{
+    el('p','Approve only after all nine checks and the approval reason are complete. This activates the accepted listing membership; publication and notification status are checked separately.',decision);
+    const approveButton=button('Approve',decision,async()=>{
      const missing=guide.missing();if(missing.length){feedback.textContent='Cannot approve: '+missing.join('; ');return;}
      if(!window.confirm('Approve this business application?'))return;
      const r=await apiReview('final-decide',{id:row.id,revision:row.revision,decision:'approve',checks:values(c),reason:note.value.trim()});
      if(r.businessApproved!==true)throw Error('Approval not confirmed.');
      if(current()){await loadRealReview(offset);resultNotice('Business approval confirmed. The decision has been recorded for welcome notification delivery.');}
     },feedback);
+    Object.assign(approveButton.style,{background:'#075b4c',color:'#fff',borderColor:'#075b4c',fontWeight:'700',minHeight:'44px'});
     const resolve=el('details',undefined,card);el('summary','Request correction or reject',resolve);const correction=reason(resolve),resolution=localNotice(resolve);el('p','Enter a clear, actionable reason for the owner. Do not include ID numbers or other private document details.',resolve);
     for(const [decision,label] of [['needs_correction','Request correction'],['reject','Reject application']])button(label,resolve,async()=>{
      if(correction.value.trim().length<8){resolution.textContent='Enter a review reason (at least 8 characters).';return;}
@@ -287,7 +303,7 @@ async function loadRealReview(offset=0,pageHint=0,focusApplication=null){
    if(realReviewQueue===null||!groups[realReviewQueue]?.length)realReviewQueue=groups[3].some(r=>r.state==='pending_review')?3:groups[1].some(r=>r.state==='pending_review')?1:groups[0].length?0:groups[2].length?2:groups[3].length?3:1;
    selectQueue(realReviewQueue);
   }
-  notice.textContent='Select a business to open its review in a popup. Older records and test tools are separate.';
+  notice.textContent=valid(final)?(groups[3].some(r=>r.state==='pending_review')?'Open Final approval and select Approve beside a submitted business. Verification checks must be completed before the final decision.':'No pending applications on this page. Incomplete registrations and account identity requests are not ready for approval.'):'Final approval queue unavailable. Refresh applications; do not approve from the identity-only list.';
  }catch(e){if(current()){lists.forEach(x=>x.replaceChildren());handleError(e,'real-review-status');}}
 }
 $('real-review-close').onclick=clearRealViewer;
