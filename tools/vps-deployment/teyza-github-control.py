@@ -1,6 +1,6 @@
 #!/usr/bin/python3 -I
 """Root-installed, fixed-operation deployment gateway. No remote file or command input."""
-import os, sys, re, pwd, grp, json, hashlib, zipfile, shutil, tempfile, stat, subprocess, fcntl
+import os, sys, re, pwd, grp, json, hashlib, zipfile, shutil, tempfile, stat, subprocess, fcntl, time
 from pathlib import Path
 
 USER = "teyza-deploy"
@@ -253,6 +253,44 @@ def atomic(dest,data):
         if os.path.exists(tmp):
             os.unlink(tmp)
 
+def verify_published(changes, restoring=False):
+    # Atomic replacement can leave a web server's cached file descriptor
+    # serving the previous inode. Require actual bytes from the ordinary URL;
+    # do not bypass caching, reload nginx, or relax the equality check.
+    deadline=time.monotonic()+90
+    label="Rollback" if restoring else "Published asset"
+    pending=[c for c in changes]
+    reported=set()
+    while pending:
+        retry=[]
+        for dest,host,route,live,updated in pending:
+            expected=live if restoring else updated
+            need(dest.read_bytes()==expected,label+" disk mismatch: "+dest.name)
+            try:
+                served=curl(host,route)
+            except RuntimeError:
+                served=None
+            if served==expected:
+                print(label.upper()+" VERIFIED:",dest.name,flush=True)
+                continue
+            if dest.name not in reported:
+                print(label.upper()+" HTTP CONVERGENCE PENDING:",dest.name,
+                      "EXPECTED SHA256:",hashlib.sha256(expected).hexdigest(),
+                      "SERVED SHA256:",hashlib.sha256(served).hexdigest() if served is not None else "unavailable",
+                      flush=True)
+                reported.add(dest.name)
+            retry.append((dest,host,route,live,updated))
+        if not retry:
+            # Recheck every asset together before accepting the release.
+            for dest,host,route,live,updated in changes:
+                expected=live if restoring else updated
+                need(dest.read_bytes()==expected and curl(host,route)==expected,
+                     label+" final verification failed: "+dest.name)
+            return
+        need(time.monotonic()<deadline,label+" HTTP verification timed out: "+", ".join(c[0].name for c in retry))
+        pending=retry
+        time.sleep(2)
+
 def deploy(changes,nginx_hash):
     backup=Path(tempfile.mkdtemp(prefix="teyza-github-guided-",dir="/root"))
     for dest,host,route,live,updated in changes:
@@ -271,16 +309,12 @@ def deploy(changes,nginx_hash):
             if live!=updated:
                 changed.append((dest,live))
                 atomic(dest,updated)
-        for dest,host,route,live,updated in changes:
-            need(dest.read_bytes()==updated and curl(host,route)==updated,
-                 "Published asset verification failed: "+dest.name)
+        verify_published(changes)
         need(readiness()==nginx_hash,"NGINX configuration changed during deployment")
     except BaseException:
         for dest,live in reversed(changed):
             atomic(dest,live)
-        for dest,host,route,live,updated in changes:
-            need(dest.read_bytes()==live and curl(host,route)==live,
-                 "Rollback verification failed: "+dest.name)
+        verify_published(changes, restoring=True)
         print("ORIGINAL INTERFACES RESTORED",flush=True)
         raise
     print("TEYZA GUIDED REGISTRATION: DEPLOYED")
