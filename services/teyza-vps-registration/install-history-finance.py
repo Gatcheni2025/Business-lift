@@ -108,7 +108,9 @@ def main():
         except KeyError:
             d.run(['useradd','--system','--user-group','--no-create-home','--shell','/usr/sbin/nologin',ROLE]);usr=pwd.getpwnam(ROLE)
         need(usr.pw_uid!=0 and usr.pw_shell=='/usr/sbin/nologin','Unexpected finance operating system identity')
-        d.sql('ALTER ROLE teyza_finance_sync LOGIN')
+        d.sql('GRANT CONNECT ON DATABASE teyza_staff TO teyza_finance_sync; ALTER ROLE teyza_finance_sync LOGIN;')
+        need(d.value(['runuser','-u',ROLE,'--','psql','-X','-w','-qAt','-h','/var/run/postgresql','-U',ROLE,'-d','teyza_staff','-c','SELECT current_user'])==ROLE,'Finance peer login failed')
+        print('FINANCE DATABASE PEER LOGIN: VERIFIED',flush=True)
         extra='LoadCredential=paystack-secret:'+str(SECRET)+'\n'
         service=p.unit(ROLE,ROOT,node,modules,'finance-provider-sync.cjs',extra,True).encode()
         timer=('[Unit]\nDescription=Teyza read-only Paystack finance refresh\n[Timer]\nOnBootSec=3min\nOnUnitInactiveSec=15min\nAccuracySec=30s\nUnit='+SVC+'\n[Install]\nWantedBy=timers.target\n').encode()

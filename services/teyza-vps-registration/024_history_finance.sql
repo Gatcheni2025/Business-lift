@@ -1,6 +1,8 @@
 -- Private historical review registry, read-only Paystack reporting, durable payment guard.
 -- Historical rows are NOT canonical owners, active businesses or entitlements.
 CREATE ROLE teyza_finance_sync NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
+-- Explicit CONNECT is required on the hardened production database.
+GRANT CONNECT ON DATABASE teyza_staff TO teyza_finance_sync;
 GRANT USAGE ON SCHEMA teyza_registration TO teyza_finance_sync;
 CREATE TABLE teyza_registration.legacy_review_registry(
  singleton boolean PRIMARY KEY CHECK(singleton),

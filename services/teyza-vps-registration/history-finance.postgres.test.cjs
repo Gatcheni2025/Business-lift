@@ -6,6 +6,10 @@ test('legacy match is fail closed, live payment guard installed, finance restric
  const q=async(sql,args=[])=>(await c.query(sql,args)).rows[0]?.r;
  try{
   await c.query('BEGIN');
+  // Simulate the hardened production database with no PUBLIC CONNECT.
+  await c.query('REVOKE CONNECT ON DATABASE teyza_staff FROM PUBLIC');
+  assert.equal(await q("SELECT has_database_privilege('teyza_finance_sync','teyza_staff','CONNECT') AS r"),true);
+  assert.equal(await q("SELECT EXISTS(SELECT 1 FROM pg_database d CROSS JOIN LATERAL aclexplode(d.datacl) a JOIN pg_roles r ON r.oid=a.grantee WHERE d.datname='teyza_staff' AND r.rolname='teyza_finance_sync' AND a.privilege_type='CONNECT' AND NOT a.is_grantable) AS r"),true);
   const data={ownerIds:['old-owner'],emails:['old@example.invalid'],subjects:['google.com:old-subject'],places:['old-place'],subscriptionCodes:['SUB_fixture'],accounts:[],totals:{}};
   await c.query("INSERT INTO teyza_registration.legacy_review_registry(singleton,source_sha256,data) VALUES(true,$1,$2)",['a'.repeat(64),JSON.stringify(data)]);
   await c.query('SET LOCAL ROLE teyza_finance_sync');
