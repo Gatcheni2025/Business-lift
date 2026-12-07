@@ -222,6 +222,15 @@ def plan():
         else:
             current=norm(live).rstrip(b"\n")
             updated=live if current==new else new+b"\n" if current==old else None
+            if i==1:
+                gps_path=STATE/"gps-1"
+                m=gps_path.lstat()
+                need(stat.S_ISREG(m.st_mode) and m.st_uid==0 and not m.st_mode & 0o022,
+                     "GPS release payload permissions invalid")
+                gps=norm(verify(gps_path.read_bytes(),"22775a1fe13a014557df0622da6cb34202824de2")).rstrip(b"\n")
+                if current in (old,new,gps):
+                    updated=live if current==gps else gps+b"\n"
+                    print("GPS REGISTRATION RELEASE: VERIFIED",flush=True)
             if i==2 and updated is None:
                 prior,pilot_updated=identity_pilot_variants(old,new)
                 if current==prior and blob(norm(live))=="52a7c80582a32285f19544b7d400bd68f770b355":
