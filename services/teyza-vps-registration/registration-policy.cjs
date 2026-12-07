@@ -119,7 +119,7 @@ function readiness(r,now=Date.now()){
   account:validAccount(r,now),phone:validPhone(r,now),whatsapp:validWhatsApp(r,now),
   business:validBusiness(r,now),
   selfie:privateAsset(r.evidence?.selfie,r,now,'selfie')&&typeof r.evidence.selfie.profilePublicationConsent==='boolean',
-  shopFront:privateAsset(r.evidence?.shopFront,r,now,'shop_front')&&r.evidence.shopFront.publicationConsent===true,
+  shopFront:privateAsset(r.evidence?.shopFront,r,now,'shop_front')&&typeof r.evidence.shopFront.publicationConsent==='boolean',
   legal:validLegal(r,now),location:validLocation(r,now),claim:validClaim(r,now),
   services:validServices(r,now),plan:base,
   billing:base&&(voucherPath?validVoucher(r,now)&&r.card==null:cardPath&&!voucherConflict&&validCard(r,now))
@@ -180,7 +180,7 @@ function publicListing(r,entitlement,assets={},now=Date.now()){
   province:r.business.province,area:r.location.area,city:r.location.city,address:r.location.address,
   latitude:r.location.latitude,longitude:r.location.longitude,services:r.services.names.map(v=>v.trim()),
   teyzaVerified:true,directoryPlaceId:r.claim.kind==='existing'?r.claim.placeId:null,
-  storefrontImageId:safeAsset(assets.shopFront),
+  storefrontImageId:r.evidence.shopFront.publicationConsent===true?safeAsset(assets.shopFront):null,
   ownerProfileImageId:r.evidence.selfie.profilePublicationConsent===true?safeAsset(assets.ownerProfile):null};
 }
 

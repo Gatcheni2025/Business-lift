@@ -1,0 +1,47 @@
+'use strict';
+// Trusted server-side bridge; no caller-supplied proof, payment or owner ID.
+// Historical reconciliation must be backed by a complete accepted source.
+const crypto=require('node:crypto');
+const {searchDirectoryCandidates}=require('./directory-claim.cjs');
+const P=require('./registration-policy.cjs');
+const fail=status=>Object.assign(Error('Final registration review unavailable'),{status});
+const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(x);
+const exact=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
+function createFinalReview({db,checkHistoricalRegistration,fetchImpl=globalThis.fetch,enabled=false}={}){
+ if(!db||typeof checkHistoricalRegistration!=='function')throw Error('Final review dependencies required');
+ async function query(sql,args){
+  const r=(await db.query(sql,args)).rows[0]?.response;
+  if(r?.status!==200)throw fail([400,403,404,409,429].includes(r?.status)?r.status:503);
+  return r.result;
+ }
+ return async function review(identity,token,action,input){
+  if(enabled!==true)throw fail(404);
+  if(identity?.role!=='admin'||identity.scope!=='full'||typeof token!=='string'||!/^[a-f0-9]{64}$/.test(token))throw fail(403);
+  const digest=crypto.createHash('sha256').update(token).digest();
+  if(action==='list'){
+   if(!exact(input,['offset'])||!Number.isSafeInteger(input.offset)||input.offset<0||input.offset>1000000)throw fail(400);
+   return query('SELECT teyza_registration.public_final_admin_queue($1,$2) AS response',[digest,input.offset]);
+  }
+  if(action!=='decide'||!exact(input,['id','revision','decision','checks','reason'])||!uuid(input.id)||!Number.isSafeInteger(input.revision)||input.revision<1||
+   !['approve','needs_correction','reject'].includes(input.decision)||typeof input.reason!=='string'||input.reason.trim().length<8||input.reason.length>500||/[\x00-\x1f\x7f]/.test(input.reason))throw fail(400);
+  const approve=input.decision==='approve';
+  if(approve&&(!exact(input.checks,P.REVIEW_CHECKS)||P.REVIEW_CHECKS.some(k=>input.checks[k]!==true)))throw fail(400);
+  if(!approve&&!exact(input.checks,[]))throw fail(400);
+  let snapshot=null,distance=null,history=false;
+  if(approve){
+   const ctx=await query('SELECT teyza_registration.public_final_admin_context($1,$2::uuid,$3) AS response',[digest,input.id,input.revision]);
+   if(ctx?.id!==input.id||ctx.revision!==input.revision||ctx.evidenceReviewerMatches!==true||typeof ctx.snapshotHash!=='string'||!/^[a-f0-9]{64}$/.test(ctx.snapshotHash))throw fail(409);
+   const h=await checkHistoricalRegistration({firebaseUid:ctx.firebaseUid,providerId:ctx.provider,providerSubject:ctx.providerSubject,email:ctx.verifiedEmail,placeId:ctx.placeId});
+   if(h?.complete!==true||h.hasRegistration!==false||h.identityConflict!==false)throw fail(409);
+   const found=await searchDirectoryCandidates(ctx.name,ctx.location,{fetchImpl});
+   if(ctx.claimKind==='existing'){
+    const match=found.candidates.find(x=>x.placeId===ctx.placeId);
+    if(!match)throw fail(409);distance=match.distanceM;
+   }else if(ctx.claimKind!=='new'||ctx.placeId!==null||found.candidates.some(x=>x.suggested))throw fail(409);
+   history=true;snapshot=ctx.snapshotHash;
+  }
+  return query('SELECT teyza_registration.public_final_admin_review($1,$2::uuid,$3,$4,$5::jsonb,$6,$7,$8,$9) AS response',
+   [digest,input.id,input.revision,input.decision,JSON.stringify(input.checks),input.reason.trim(),history,snapshot,distance]);
+ };
+}
+module.exports={createFinalReview};

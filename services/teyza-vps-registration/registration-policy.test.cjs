@@ -103,7 +103,10 @@ test('Public listing exposes only approved public derivatives and current entitl
  assert.equal(P.publicListing(r,{...entitlement,endsAt:now},{},now),null);
  assert.equal(P.publicListing(r,{...entitlement,source:'card'},{},now),null);
  r.evidence.selfie.profilePublicationConsent=false;
+ r.evidence.shopFront.publicationConsent=false;
+ assert.equal(P.readiness(r,now).ready,true);
  assert.equal(P.publicListing(r,entitlement,{ownerProfile:asset},now).ownerProfileImageId,null);
+ assert.equal(P.publicListing(r,entitlement,{shopFront:asset},now).storefrontImageId,null);
 });
 
 test('Wizard locks later steps until each earlier server proof is complete',()=>{
