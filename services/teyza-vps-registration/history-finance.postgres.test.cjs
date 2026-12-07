@@ -16,6 +16,10 @@ test('legacy match is fail closed, live payment guard installed, finance restric
   assert.equal(await q("SELECT teyza_registration.finance_snapshot_store($1::jsonb) AS r",[JSON.stringify({schema:1,currency:'ZAR',subscriptions:[{code:'SUB_fixture',email:'paid@example.invalid'}],receipts:{}})]),true);
   assert.equal(await q("SELECT has_function_privilege(current_user,'teyza_registration.finance_admin_view(bytea)','EXECUTE') AS r"),false);
   assert.equal(await q("SELECT has_function_privilege(current_user,'teyza_registration.card_begin(text,text,text,text,uuid,text,text,boolean,boolean,boolean)','EXECUTE') AS r"),false);
+  await c.query('SET LOCAL ROLE teyza_public_evidence');
+  assert.equal(await q('SELECT teyza_registration.combined_history_ready() AS r'),false);
+  assert.equal(await q("SELECT has_table_privilege(current_user,'teyza_registration.legacy_review_registry','SELECT') AS r"),false);
+  assert.equal(await q("SELECT has_function_privilege(current_user,'teyza_registration.legacy_registration_verdict(text,text,text,text,text)','EXECUTE') AS r"),false);
   await c.query('SET LOCAL ROLE teyza_registration_payment');
   const check=(uid,email)=>q('SELECT teyza_registration.legacy_registration_verdict($1,$2,$3,$4,$5) AS r',[uid,'google.com','new-subject',email,null]);
   assert.equal((await check('old-owner','new@example.invalid')).hasRegistration,true);
@@ -25,8 +29,10 @@ test('legacy match is fail closed, live payment guard installed, finance restric
   await c.query('RESET ROLE');
   await c.query('UPDATE teyza_registration.legacy_review_registry SET coverage_accepted=true,source_freeze_accepted=true');
   assert.equal((await check('new-owner','new@example.invalid')).complete,true);
+  assert.equal(await q('SELECT teyza_registration.combined_history_ready() AS r'),true);
   await c.query("UPDATE teyza_registration.finance_provider_snapshot SET observed_at=clock_timestamp()-interval '2 hours'");
   assert.equal((await check('new-owner','new@example.invalid')).complete,false);
+  assert.equal(await q('SELECT teyza_registration.combined_history_ready() AS r'),false);
   await c.query("UPDATE teyza_registration.finance_provider_snapshot SET observed_at=clock_timestamp(),data=jsonb_set(data,'{subscriptions}','[]')");
   assert.equal((await check('new-owner','new@example.invalid')).complete,false);
   assert.equal(await q("SELECT count(*)::int AS r FROM pg_trigger WHERE tgname IN ('guard_live_card_history','guard_final_history','guard_renewal_history') AND tgenabled='O'"),3);

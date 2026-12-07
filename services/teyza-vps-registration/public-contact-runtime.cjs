@@ -20,7 +20,14 @@ async function main(){
  try{
   const verify=createVerifier({apiKey:process.env.TEYZA_FIREBASE_WEB_API_KEY});
   const twilio=createTwilioVerify({accountSid:process.env.TEYZA_TWILIO_ACCOUNT_SID,serviceSid:process.env.TEYZA_TWILIO_VERIFY_SERVICE_SID,apiKey:process.env.TEYZA_TWILIO_API_KEY_SID,apiSecret:process.env.TEYZA_TWILIO_API_KEY_SECRET});
-  const handle=await createRuntime({db,verify,twilio,enabled:process.env.TEYZA_PUBLIC_CONTACT_ENABLED==='true'});
+  const enabled=process.env.TEYZA_PUBLIC_CONTACT_ENABLED==='true';
+  if(process.env.TEYZA_PUBLIC_COMBINED_RELEASE_ACCEPTED==='true'){
+   const gate=require('./combined-registration-gate.cjs');
+   gate.combinedRequested();
+   if(!enabled)throw Error('Combined contact intake not enabled');
+   await gate.assertHistoryReady(db);
+  }
+  const handle=await createRuntime({db,verify,twilio,enabled});
   const server=createServer(handle);
   server.on('error',()=>{process.stderr.write('Public contact listener failed.\n');db.end().finally(()=>process.exit(1));});
   server.listen(8793,'127.0.0.1',()=>process.stdout.write('Public contact runtime: loopback only; full registration disabled.\n'));

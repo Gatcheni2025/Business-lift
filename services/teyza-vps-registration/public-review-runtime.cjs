@@ -47,6 +47,12 @@ async function main(){
   key=fs.readFileSync(path.join(dir,'evidence-key'));
   const finalReady=process.env.TEYZA_PUBLIC_FINAL_REVIEW_ACCEPTED==='true';
   const membershipReady=process.env.TEYZA_PUBLIC_MEMBERSHIP_REVIEW_ACCEPTED==='true';
+  if(process.env.TEYZA_PUBLIC_COMBINED_RELEASE_ACCEPTED==='true'){
+   const gate=require('./combined-registration-gate.cjs');
+   gate.combinedRequested();
+   if(!membershipReady||!finalReady)throw Error('Combined final review not enabled');
+   await gate.assertHistoryReady(db);
+  }
   const handle=await createConfiguredReviewRuntime({db,key,enabled:process.env.TEYZA_PUBLIC_REVIEW_ENABLED==='true',membershipReady,finalReady});
   if(fs.existsSync(SOCKET))throw Error('Unexpected review socket');
   const s=createServer(handle);
