@@ -20,6 +20,12 @@ async function createEvidenceRuntime({db,verify,processImage,key,combinedAccepte
  const handler=createPublicEvidence({db,verify,processImage,encryptionKey:key,enabled:active,retentionReady:active,adminReviewReady:active,membershipReady:active,finalReady:active,paymentsReady:active,paymentService,billingReady:active});
  return req=>req.method==='GET'&&req.url==='/health'?Promise.resolve({status:200,body:{schema:1,evidenceRuntimeReady:true,publicRegistrationEnabled:false,paymentsEnabled:active}}):handler(req);
 }
+// The public proxy never receives payment-socket membership or key access.
+// Keep the existing owner-only socket until the full release is accepted.
+function evidenceSocketMode({combinedAccepted=false,proxyAccepted=false}={}){
+ if(proxyAccepted===true&&combinedAccepted!==true)throw Error('Evidence proxy requires combined release acceptance');
+ return combinedAccepted===true&&proxyAccepted===true?0o660:0o600;
+}
 async function main(){
  const {Pool}=require('pg');
  const db=new Pool({connectionString:DB,max:2,connectionTimeoutMillis:4000,statement_timeout:8000});
@@ -39,6 +45,7 @@ async function main(){
   }
   // The previous locked service does not require the new modules.
   const requested=process.env.TEYZA_PUBLIC_COMBINED_RELEASE_ACCEPTED==='true';
+  const socketMode=evidenceSocketMode({combinedAccepted:requested,proxyAccepted:process.env.TEYZA_PUBLIC_EVIDENCE_PROXY_ACCEPTED==='true'});
   let paymentService=null,checkPaymentReady=null;
   if(requested){
    const gate=require('./combined-registration-gate.cjs');
@@ -50,10 +57,10 @@ async function main(){
   if(fs.existsSync(SOCKET))throw Error('Unexpected socket');
   const server=createServer(handler);
   server.on('error',()=>{key.fill(0);db.end().finally(()=>process.exit(1));});
-  server.listen(SOCKET,()=>{fs.chmodSync(SOCKET,0o600);process.stdout.write(requested?'Combined evidence, membership and final-submission handlers configured.\n':'Public evidence runtime installed; collection disabled.\n');});
+  server.listen(SOCKET,()=>{fs.chmodSync(SOCKET,socketMode);process.stdout.write(requested?'Combined evidence, membership and final-submission handlers configured.\n':'Public evidence runtime installed; collection disabled.\n');});
   const stop=()=>server.close(()=>{key.fill(0);db.end().finally(()=>process.exit(0));});
   process.once('SIGTERM',stop);process.once('SIGINT',stop);
  }catch{key?.fill(0);process.stderr.write('Evidence startup check failed.\n');await db.end();process.exitCode=1;}
 }
 if(require.main===module)void main();
-module.exports={createEvidenceRuntime,SOCKET};
+module.exports={createEvidenceRuntime,evidenceSocketMode,SOCKET};

@@ -35,3 +35,11 @@ test('combined flags are all or none',()=>{
  assert.throws(()=>combinedRequested({[FLAGS[0]]:'true'}),/incomplete/);
  assert.equal(combinedRequested(Object.fromEntries(FLAGS.map(k=>[k,'true']))),true);
 });
+
+test('evidence socket remains owner-only until both combined release and proxy access are accepted',()=>{
+ const {evidenceSocketMode}=require('./public-evidence-runtime.cjs');
+ assert.equal(evidenceSocketMode(),0o600);
+ assert.equal(evidenceSocketMode({combinedAccepted:true}),0o600);
+ assert.throws(()=>evidenceSocketMode({proxyAccepted:true}),/combined release acceptance/);
+ assert.equal(evidenceSocketMode({combinedAccepted:true,proxyAccepted:true}),0o660);
+});
