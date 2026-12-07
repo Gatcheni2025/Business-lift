@@ -96,10 +96,37 @@ export async function mountRealEvidence(container,{api,geolocation=globalThis.na
     const panel=el('section');el('h4','Choose your business listing',panel);
     const message=el('p','Checking membership availability.',panel);message.setAttribute('role','status');
     const choices=el('div',undefined,panel);
+    function renderFinalForm(){
+     el('h4','Complete your application',choices);
+     const l=el('label','Products or services (separate with commas)',choices),names=el('input',undefined,l);names.type='text';names.maxLength=1600;
+     const agree=check('I accept the listing terms and confirm the business details are correct. Verification images stay private.',choices);
+     button('Submit business application',choices,async()=>{
+      const services=names.value.split(',').map(x=>x.trim()).filter(Boolean);
+      if(!agree.checked||!services.length){message.textContent='Enter your services and confirm the declaration.';return;}
+      const r=await api.finalSubmit(review.revision,services);showFinal(r);
+     });
+    }
+    function showFinal(r){
+     choices.replaceChildren();
+     message.textContent=({pending_review:'Application submitted. Waiting for independent final Admin approval.',approved:r.membershipActive?'Approved. Your listing membership is active.':'Approved. Listing activation is still pending.',needs_correction:'Admin requested a correction. '+(r.reason||''),rejected:'Application not approved. Contact Teyza support.',verification_expired:'Verification expired. Contact Teyza before restarting.',withdrawn:'Application withdrawn.',not_submitted:'No final application has been submitted.'})[r.state];
+     if(r.state==='approved'||r.state==='pending_review'){for(const [label,url] of [['Download for Android','https://teyza.co.za/a.html'],['Download for iPhone','https://teyza.co.za/i.html']]){const a=el('a',label,choices);a.href=url;a.className='secondary block';}}
+     button('Refresh application status',choices,async()=>showFinal(await api.finalStatus()));
+    }
+    function showCard(p){
+     if(p.state==='verification_refunded'){message.textContent='R10 verification refund confirmed. You can submit your application.';choices.replaceChildren();renderFinalForm();return;}
+     if(p.checkoutUrl){const a=el('a','Continue to secure Paystack checkout',choices);a.href=p.checkoutUrl;a.className='primary block';message.textContent='Complete the original R10 verification checkout.';return;}
+     message.textContent=p.state==='refund_required'?'Refund is being processed. Refresh status before submitting.':p.state==='refunded_card_not_eligible'?'Refund completed, but this card requires support review.':'Verification is not yet confirmed. Resume the original checkout only.';
+    }
     function showMembership(m){
      if(!panel.isConnected)return;choices.replaceChildren();
-     if(m.state==='voucher_reserved'){message.textContent='Your R1,188 voucher is reserved against this verified business. Listing is not active. Final submission and approval are not yet available.';return;}
-     if(m.state==='card_selected'){message.textContent='Your card verification option is saved. Paystack checkout is not enabled. You have not been charged.';return;}
+     if(m.state==='voucher_reserved'){message.textContent='Your R1,188 voucher is reserved against this verified business. Listing is not active until approval.';if(m.finalSubmissionEnabled)renderFinalForm();return;}
+     if(m.state==='card_selected'){
+      if(!m.paymentsEnabled){message.textContent='Your card verification option is saved. Paystack checkout is not enabled. You have not been charged.';return;}
+      message.textContent='Verify your card with Paystack. The R10 is refundable. R99 monthly billing starts only after approval.';
+      const agree=check('I authorize the refundable R10 verification, recurring R99 only after approval, and understand I can cancel future charges.',choices);
+      button('Start or resume R10 verification',choices,async()=>{if(!agree.checked){message.textContent='Confirm the payment terms first.';return;}showCard(await api.cardStart());});
+      button('Check payment and refund status',choices,async()=>showCard(await api.cardStatus()));return;
+     }
      if(m.state==='needs_support'){message.textContent='Your previous selection needs Teyza support review. No payment has been made.';return;}
      message.textContent='A voucher is optional. Choose the listing option that applies to your business.';
      el('p','Valid voucher: 12 months free listing (R1,188). Without a voucher: R99 per month, with R10 refundable card verification and recurring billing only after approval.',choices);
@@ -114,7 +141,7 @@ export async function mountRealEvidence(container,{api,geolocation=globalThis.na
       showMembership(await api.chooseMembership('card',null));
      });
     }
-    button('Load membership options',panel,async()=>{try{showMembership(await api.membershipStatus());}catch{message.textContent='Membership selection is not open yet. Your evidence review is saved.';}});
+    button('Load membership options',panel,async()=>{try{const m=await api.membershipStatus();if(m.finalSubmissionEnabled){const f=await api.finalStatus();if(!['not_submitted','withdrawn','needs_correction'].includes(f.state)){showFinal(f);return;}}showMembership(m);}catch{message.textContent='Membership selection is not open yet. Your evidence review is saved.';}});
     message.textContent='Load your available membership options. No payment will be collected at this stage.';
    }
   }else{

@@ -126,6 +126,8 @@ jobs:
           node --test services/teyza-vps-registration/public-evidence-gateway.test.cjs web/app-first/public/js/registration-public-evidence.test.mjs
           node --test services/teyza-vps-registration/paystack-vps-verification.test.cjs
           node --check services/teyza-vps-registration/public-final-review.cjs
+          node --check web/app-first/public/js/registration-real-evidence.mjs
+          node --check web/app-first/public/js/registration-public-evidence.mjs
           python3 services/teyza-vps-registration/test-preflight-combined-registration.py
           python3 -m py_compile services/teyza-vps-registration/install-real-evidence-worker.py services/teyza-vps-registration/install-real-registration-storage.py
           node --check services/teyza-vps-registration/real-evidence-runtime.cjs

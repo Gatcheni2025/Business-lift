@@ -196,7 +196,7 @@ DECLARE staff uuid; owner uuid; f teyza_registration.public_final_submissions%RO
  r teyza_registration.real_review_requests%ROWTYPE; m teyza_registration.public_membership_intents%ROWTYPE; l teyza_registration.real_location_requests%ROWTYPE;
  w teyza_registration.pilot_whatsapp_preferences%ROWTYPE; primary_phone teyza_registration.pilot_phone_challenges%ROWTYPE; secondary_phone teyza_registration.pilot_phone_challenges%ROWTYPE;
  asset teyza_registration.real_evidence_assets%ROWTYPE; card teyza_registration.public_card_verifications%ROWTYPE;
- g jsonb; snap jsonb; evidence jsonb:='{}'::jsonb; record jsonb; base jsonb; proof jsonb; release_result jsonb; identity_key text;
+ g jsonb; snap jsonb; evidence jsonb:='{}'::jsonb; record jsonb; base jsonb; proof jsonb; release_result jsonb; claim_identity_hash text;
  reg text; provider text; chosen_number text; verified_at timestamptz; now_at timestamptz; submitted_ms bigint; now_ms bigint;
  names text[]:=ARRAY['ownerIdentity','phone','selfie','shopFront','legalDocument','location','claimOwnership','noDuplicateBusiness','billing'];
 BEGIN
@@ -256,10 +256,10 @@ BEGIN
  END IF;
  reg:=p_intake::text;
  -- Match the existing registration-store identity hash serialization.
- identity_key:=encode(sha256(convert_to('['||to_json(lower(regexp_replace(btrim(normalize(snap->>'province',NFKC)),'[[:space:]]+',' ','g')))::text||','||
+ claim_identity_hash:=encode(sha256(convert_to('['||to_json(lower(regexp_replace(btrim(normalize(snap->>'province',NFKC)),'[[:space:]]+',' ','g')))::text||','||
  to_json(lower(regexp_replace(btrim(normalize(snap->>'name',NFKC)),'[[:space:]]+',' ','g')))::text||','||
  to_json(lower(regexp_replace(btrim(normalize(l.location_data->>'address',NFKC)),'[[:space:]]+',' ','g')))::text||']','UTF8')),'hex');
- IF EXISTS(SELECT 1 FROM teyza_registration.approved_claims c WHERE c.identity_key=identity_key OR (l.place_id IS NOT NULL AND c.directory_place_id=l.place_id))
+ IF EXISTS(SELECT 1 FROM teyza_registration.approved_claims c WHERE c.identity_key=claim_identity_hash OR (l.place_id IS NOT NULL AND c.directory_place_id=l.place_id))
  THEN RETURN jsonb_build_object('status',409); END IF;
  BEGIN
   -- A single transaction releases only a new reviewed canonical identity,
@@ -306,11 +306,11 @@ BEGIN
    record:=record||jsonb_build_object('card',base||jsonb_build_object('provider','paystack','environment','live','serverVerified',true,'status','card_verified',
     'currency','ZAR','verificationCents',1000,'monthlyCents',9900,'termsVersion',card.terms_version,'refundStatus','processed','recurringAfterApproval',true,'reusable',true,
     'verificationReference',card.reference,'privateAuthorizationRef',card.payment_id,'consentAt',teyza_registration.final_epoch(card.consent_at),
-    'verifiedAt',teyza_registration.final_epoch(card.paid_at),'refundProcessedAt',teyza_registration.final_epoch(card.refund_processed_at)));
+    'verifiedAt',teyza_registration.final_epoch(card.verified_at),'refundProcessedAt',teyza_registration.final_epoch(card.refund_processed_at)));
   END IF;
   INSERT INTO teyza_registration.applications(registration_id,owner_id,revision,evidence_revision,status,source,consultant_id,submitted_at,record)
   VALUES(reg,owner,2,1,'approved',CASE WHEN m.mode='voucher' THEN 'nbc_referral' ELSE 'self_registered' END,m.voucher_consultant,f.submitted_at,record);
-  INSERT INTO teyza_registration.approved_claims(registration_id,directory_place_id,identity_key) VALUES(reg,l.place_id,identity_key);
+  INSERT INTO teyza_registration.approved_claims(registration_id,directory_place_id,identity_key) VALUES(reg,l.place_id,claim_identity_hash);
   INSERT INTO teyza_registration.review_audit(registration_id,actor_id,revision,decision,review_checks,reason)
   VALUES(reg,staff,2,'approve',p_checks,btrim(p_reason));
   -- Metadata references the actual encrypted image; no copy of evidence bytes.
@@ -321,7 +321,7 @@ BEGIN
   IF m.mode='voucher' THEN
    INSERT INTO teyza_registration.consumed_vouchers(reservation_id,registration_id) VALUES(m.voucher_reference,reg);
    INSERT INTO teyza_registration.public_listing_entitlements(registration_id,source,starts_at,ends_at,voucher_reference)
-   VALUES(reg,'voucher',now_at,(now_at AT TIME ZONE 'Africa/Johannesburg'+interval '12 months') AT TIME ZONE 'Africa/Johannesburg',m.voucher_reference);
+   VALUES(reg,'voucher',now_at,((now_at AT TIME ZONE 'Africa/Johannesburg')+interval '12 months') AT TIME ZONE 'Africa/Johannesburg',m.voucher_reference);
   END IF;
   INSERT INTO teyza_registration.outbox(event_key,registration_id,kind,payload) VALUES
    ('registration:'||reg||':2:listing',reg,'activate_listing_after_approval',jsonb_build_object('businessId',reg,'mode',m.mode)),

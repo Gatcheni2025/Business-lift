@@ -1,4 +1,4 @@
-import {mountPublicEvidence} from './registration-public-evidence.mjs';
+import {mountPublicEvidence,createPublicEvidenceApi} from './registration-public-evidence.mjs';
 import {createPublicContactApi} from './registration-public-contact.mjs';
 const el=id=>document.getElementById(id);
 const gate=el('pilot-gate'),signin=el('pilot-signin'),intent=el('pilot-intent'),exit=el('pilot-exit'),notice=el('pilot-notice');
@@ -42,7 +42,19 @@ void run(startRegistration);
 document.querySelectorAll('[data-provider]').forEach(button=>button.addEventListener('click',()=>void run(async()=>{
  const result=await firebase.social(button.dataset.provider);
  if(!result?.user?.uid)throw Error('No verified session');
- signin.hidden=true;intent.hidden=false;message('Signed in. Select your registration intention.');
+ signin.hidden=true;
+ // Final status is a separate, owner-bound lookup that survives evidence expiry.
+ // Failure is not proof of absence: the original admission service still checks identity.
+ try{
+  const f=await createPublicEvidenceApi({session:()=>firebase?.auth.currentUser}).finalStatus();
+  if(['approved','pending_review','rejected','verification_expired'].includes(f.state)){
+   intent.hidden=true;evidencePanel.hidden=false;evidencePanel.replaceChildren();progress(7);
+   const p=document.createElement('p');p.textContent=({approved:f.membershipActive?'Your business is approved and membership is active.':'Your business is approved. Listing activation is pending.',pending_review:'Your application is waiting for independent Admin approval.',rejected:'Your application was not approved. Contact Teyza support.',verification_expired:'Your verification expired. Contact Teyza support before restarting.'})[f.state];
+   evidencePanel.append(p);message('Signed in. Your registration status was loaded.');
+   return;
+  }
+ }catch{/* admission still enforces existing account checks */}
+ intent.hidden=false;message('Signed in. Select your registration intention.');
 })));
 intent.addEventListener('submit',e=>{e.preventDefault();void run(async()=>{
  if(!el('pilot-consent').checked)return;

@@ -26,6 +26,7 @@ CREATE TABLE teyza_registration.public_card_verifications (
  checkout_url text CHECK(checkout_url ~ '^https://checkout[.]paystack[.]com/[A-Za-z0-9_-]+$' AND length(checkout_url)<=300),
  provider_transaction_id text UNIQUE CHECK(provider_transaction_id ~ '^[0-9]{1,20}$'),
  paid_at timestamptz,
+ verified_at timestamptz,
  refund_dispatched_at timestamptz,
  refund_processed_at timestamptz,
  -- Encrypted reusable authorization only, never PAN/CVV/card expiry.
@@ -37,7 +38,7 @@ CREATE TABLE teyza_registration.public_card_verifications (
  UNIQUE(intake_id,environment),
  CHECK((authorization_sealed IS NOT NULL)=(key_version IS NOT NULL)),
  CHECK(eligible=(authorization_sealed IS NOT NULL)),
- CHECK((state IN ('refund_required','refunded'))=(provider_transaction_id IS NOT NULL AND paid_at IS NOT NULL)),
+ CHECK((state IN ('refund_required','refunded'))=(provider_transaction_id IS NOT NULL AND paid_at IS NOT NULL AND verified_at IS NOT NULL)),
  CHECK((state='refunded')=(refund_processed_at IS NOT NULL)),
  CHECK(refund_processed_at IS NULL OR refund_dispatched_at IS NOT NULL)
 );
@@ -130,7 +131,7 @@ RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog,
 BEGIN
  IF p_tx IS NULL OR p_tx !~ '^[0-9]{1,20}$' OR p_paid IS NULL OR p_paid>clock_timestamp()+interval '30 seconds'
  OR (p_sealed IS NULL)<>(p_version IS NULL) THEN RETURN false; END IF;
- UPDATE teyza_registration.public_card_verifications SET state='refund_required',provider_transaction_id=p_tx,paid_at=p_paid,
+ UPDATE teyza_registration.public_card_verifications SET state='refund_required',provider_transaction_id=p_tx,paid_at=p_paid,verified_at=clock_timestamp(),
   authorization_sealed=p_sealed,key_version=p_version,eligible=(p_sealed IS NOT NULL),checkout_url=NULL
  WHERE payment_id=p_id AND reference=p_ref AND state IN ('initializing','checkout')
  AND p_paid>=date_trunc('second',consent_at);

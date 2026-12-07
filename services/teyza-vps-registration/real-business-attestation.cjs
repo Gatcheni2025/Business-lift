@@ -30,12 +30,13 @@ function createAttestation({db,verify,allowedUidHash,enabled=false,publicAdmissi
   return r.result;
  };
 }
-function createAdminBridge({db,keyForVersion,enabled=false,membershipReady=false}){
+function createAdminBridge({db,keyForVersion,enabled=false,membershipReady=false,finalReview=null}){
  const admin=createRealAdmin({db,keyForVersion});
  return async(id,token,action,input)=>{
   if(!enabled)throw fail(404);
   if(id?.role!=='admin'||id.scope!=='full'||typeof token!=='string'||!/^[a-f0-9]{64}$/.test(token))throw fail(403);
   const digest=hash(token);
+  if(['final-list','final-decide'].includes(action)){if(typeof finalReview!=='function')throw fail(404);return finalReview(id,token,action==='final-list'?'list':'decide',input);}
   if(action==='membership-status'){
    if(membershipReady!==true)throw fail(404);
    if(!exact(input,['id'])||typeof input.id!=='string'||! /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(input.id))throw fail(400);

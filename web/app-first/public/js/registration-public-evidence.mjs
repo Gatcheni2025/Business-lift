@@ -41,17 +41,28 @@ export function createPublicEvidenceApi({session,fetchImpl=globalThis.fetch,cloc
   return call(action,body,upload);
  }
  function membership(r){
-  if(r?.schema!==1||!['choose_membership','voucher_reserved','card_selected','needs_support'].includes(r.state)||r.listingMonthlyCents!==9900||r.verificationCents!==1000||r.voucherValueCents!==118800||r.voucherMonths!==12||r.currency!=='ZAR'||r.businessApproved!==false||r.membershipActive!==false||r.paymentsEnabled!==false||r.finalSubmissionEnabled!==false)throw Error('Membership status unavailable.');
+  if(r?.schema!==1||!['choose_membership','voucher_reserved','card_selected','needs_support'].includes(r.state)||r.listingMonthlyCents!==9900||r.verificationCents!==1000||r.voucherValueCents!==118800||r.voucherMonths!==12||r.currency!=='ZAR'||r.businessApproved!==false||r.membershipActive!==false||typeof r.paymentsEnabled!=='boolean'||typeof r.finalSubmissionEnabled!=='boolean'||r.paymentsEnabled!==r.finalSubmissionEnabled)throw Error('Membership status unavailable.');
+  return r;
+ }
+ function final(r){
+  if(r?.schema!==1||!['not_submitted','pending_review','needs_correction','rejected','withdrawn','approved','verification_expired'].includes(r.state)||!Number.isSafeInteger(r.revision)||r.businessApproved!==(r.state==='approved')||typeof r.membershipActive!=='boolean'||(r.membershipActive&&!r.businessApproved))throw Error('Final application status unavailable.');
+  return r;
+ }
+ function card(r){
+  if(r?.schema!==1||!['initializing','checkout','refund_required','verification_refunded','refunded_card_not_eligible'].includes(r.state)||r.verificationCents!==1000||r.monthlyCents!==9900||r.currency!=='ZAR'||r.businessApproved!==false||r.membershipActive!==false||
+   (r.checkoutUrl!==undefined&&(r.state!=='checkout'||!/^https:\/\/checkout\.paystack\.com\/[A-Za-z0-9_-]+$/.test(r.checkoutUrl))))throw Error('Payment status unavailable.');
   return r;
  }
  function review(r){
   if(!r||!['draft','pending_review','evidence_accepted','needs_correction','rejected','context_changed'].includes(r.state)||!Number.isSafeInteger(r.revision)||r.revision<0||r.businessApproved!==false)throw Error('Review not confirmed.');
   return r;
  }
- return {entry:{readiness:()=>readiness(true),status:()=>entry('entry-status',{}),save:(details,genuine,consent)=>entry('entry-save',{details,noticeVersion,genuine,consent}),withdraw:()=>entry('entry-withdraw',{confirm:true})},
+ return {finalStatus:async()=>final(await call('final-status',{})),entry:{readiness:()=>readiness(true),status:()=>entry('entry-status',{}),save:(details,genuine,consent)=>entry('entry-save',{details,noticeVersion,genuine,consent}),withdraw:()=>entry('entry-withdraw',{confirm:true})},
  evidence:{readiness:()=>readiness(false),status:async()=>checkedDraft(await verified('status',{})),upload:async(file,slot,kind,consent)=>checkedDraft(await verified('upload',null,{file,slot,kind,consent})),
  search:async location=>checkedSearch(await verified('search',{location})),saveClaim:async(searchId,kind,placeId,ownerAuthorityDeclared)=>checkedDraft(await verified('claim',{searchId,kind,placeId,ownerAuthorityDeclared})),
  reviewStatus:async()=>review(await verified('review-status',{})),submit:async()=>review(await verified('submit',{confirm:true})),
+ finalStatus:async()=>final(await call('final-status',{})),finalSubmit:async(reviewRevision,services)=>final(await verified('final-submit',{reviewRevision,services,termsVersion:'public-final-v1',confirm:true})),
+ cardStatus:async()=>card(await call('card-status',{})),cardStart:async()=>card(await verified('card-start',{termsVersion:'enhanced-listing-card-verification-v1-20261203',refundVerification:true,recurringAfterApproval:true,cancelFutureCharges:true})),
  membershipStatus:async()=>membership(await verified('membership-status',{})),chooseMembership:async(mode,reference)=>membership(await verified('membership-choose',{mode,reference,termsVersion:'enhanced-listing-card-verification-v1-20261203',confirm:true})),
  withdraw:async()=>{const r=await verified('withdraw',{confirm:true});if(r?.withdrawn!==true||r.businessApproved!==false)throw Error('Withdrawal not confirmed.');entryUntil=evidenceUntil=0;return r;}}};
 }
