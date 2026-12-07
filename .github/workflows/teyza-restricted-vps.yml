@@ -1,0 +1,48 @@
+name: Teyza restricted VPS production
+run-name: Teyza VPS - ${{ inputs.operation }}
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Check access first, then deploy the server-approved guided interface
+        required: true
+        type: choice
+        default: check
+        options:
+          - check
+          - deploy-guided
+permissions: {}
+concurrency:
+  group: teyza-vps-production
+  cancel-in-progress: false
+jobs:
+  restricted-ssh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    environment: teyza-production
+    steps:
+      - name: Verify restricted SSH and run fixed operation
+        shell: bash
+        env:
+          VPS_HOST: ${{ secrets.TEYZA_VPS_HOST }}
+          VPS_KEY: ${{ secrets.TEYZA_VPS_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.TEYZA_VPS_KNOWN_HOSTS }}
+          OPERATION: ${{ inputs.operation }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          [[ -n "$VPS_KEY" && -n "$KNOWN_HOSTS" ]]
+          case "$OPERATION" in check|deploy-guided) ;; *) exit 1;; esac
+          tmp="$(mktemp -d)"
+          trap 'rm -rf -- "$tmp"' EXIT
+          printf '%s\n' "$VPS_KEY" > "$tmp/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$tmp/known_hosts"
+          unset VPS_KEY KNOWN_HOSTS
+          opts=(-T -i "$tmp/key" -o BatchMode=yes -o IdentitiesOnly=yes -o IdentityAgent=none -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" -o GlobalKnownHostsFile=/dev/null -o HostKeyAlgorithms=ssh-ed25519 -o ConnectTimeout=15 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 -o LogLevel=ERROR)
+          denied=0
+          ssh "${opts[@]}" -- "teyza-deploy@$VPS_HOST" unsupported-operation || denied=$?
+          [[ "$denied" == 126 ]] || { echo 'Restricted gateway denial not verified'; exit 1; }
+          echo 'Unapproved SSH operation: denied'
+          ssh "${opts[@]}" -- "teyza-deploy@$VPS_HOST" "$OPERATION"

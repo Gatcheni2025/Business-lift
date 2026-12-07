@@ -1,0 +1,288 @@
+#!/usr/bin/python3 -I
+"""Root-installed, fixed-operation deployment gateway. No remote file or command input."""
+import os, sys, re, pwd, grp, json, hashlib, zipfile, shutil, tempfile, stat, subprocess, fcntl
+from pathlib import Path
+
+USER = "teyza-deploy"
+HOME = Path("/var/lib/teyza-github-deploy")
+STATE = Path("/etc/teyza-github-deploy")
+CONTROL = Path("/usr/local/sbin/teyza-github-control")
+GATEWAY = Path("/usr/local/bin/teyza-github-gateway")
+SUDOERS = Path("/etc/sudoers.d/teyza-github-deploy")
+SITE = Path("/opt/teyza-public-registration-site/registration-release/js")
+STAFF = Path("/opt/teyza-staff-v72-email-411566186bb8da63")
+NODE = "/opt/teyza/runtime/node-v22.23.5-linux-x64/bin/node"
+RELEASE = "a1ed0ba95d6ed15e691271c466aa69706565a049"
+P = "services/teyza-vps-registration/"
+W = "web/app-first/public/js/"
+FILES = (
+    (P+"admin-public-review-ui.js", STAFF/"app-real-review.js", "admin.teyza.co.za", "/admin/staff-v72-real-review.js", "618ca4901f0b7fc7f738619af25efaee613f34e4", "5211f075f02109babc9edc8c9af0b773e51a5c83"),
+    (W+"registration-real-evidence.mjs", SITE/"registration-real-evidence.mjs", "teyza.co.za", "/registration-release/js/registration-real-evidence.mjs", "62537a4308a05d8bcf0a09e1cd865a1d33ca278c", "095f5bec49b5156ea31f8a617125034993f6e0a5"),
+    (W+"registration-public-identity.mjs", SITE/"registration-public-identity.mjs", "teyza.co.za", "/registration-release/js/registration-public-identity.mjs", "7f1d4e14a059ab335bbc9579d967475491e22f90", "a36a7551a08ea2bfa299e4051d55d236ae796b2b"),
+)
+ENV = {"PATH":"/usr/sbin:/usr/bin:/sbin:/bin","LC_ALL":"C"}
+os.umask(0o077)
+
+def need(ok, msg):
+    if not ok:
+        raise RuntimeError(msg)
+
+def run(args, timeout=30):
+    r = subprocess.run([str(a) for a in args], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                       stdin=subprocess.DEVNULL, timeout=timeout, env=ENV, cwd="/")
+    need(r.returncode==0, Path(args[0]).name+" failed (exit "+str(r.returncode)+")")
+    return r.stdout
+
+def norm(b):
+    return b.replace(b"\r\n", b"\n")
+
+def blob(b):
+    return hashlib.sha1(b"blob "+str(len(b)).encode()+b"\0"+b).hexdigest()
+
+def verify(b, sha):
+    need(sha in (blob(b),blob(norm(b))), "Approved release source mismatch")
+    return b
+
+def exclusive(path,data,mode):
+    fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,mode)
+    with os.fdopen(fd,"wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.chmod(path,mode)
+
+def archive(path, column):
+    with zipfile.ZipFile(path) as z:
+        entries=[i.filename for i in z.infolist() if not i.is_dir()]
+        need(sorted(entries)==sorted(f[0] for f in FILES),"Unexpected archive contents")
+        out=[]
+        for f in FILES:
+            info=z.getinfo(f[0])
+            need(info.file_size<2_000_000,"Unexpected release asset size")
+            out.append(verify(z.read(info),f[column]))
+        return out
+
+def install(pub, old, new):
+    need(os.geteuid()==0 and os.environ.get("SUDO_USER")!=USER, "Existing administrator required")
+    for path in (HOME,STATE,CONTROL,GATEWAY,SUDOERS):
+        need(not os.path.lexists(path),"Deployment setup already exists; inspect before retrying")
+    try:
+        pwd.getpwnam(USER)
+    except KeyError:
+        pass
+    else:
+        raise RuntimeError("Deployment user already exists")
+    try:
+        grp.getgrnam(USER)
+    except KeyError:
+        pass
+    else:
+        raise RuntimeError("Deployment group already exists")
+    raw=Path(pub).read_text().strip()
+    fields=raw.split()
+    need(len(fields) in (2,3) and fields[0]=="ssh-ed25519" and
+         re.fullmatch(r"[A-Za-z0-9+/=]+",fields[1]) is not None,"Expected a single ED25519 public key")
+    run(["ssh-keygen","-l","-f",pub])
+    sources=[archive(old,4),archive(new,5)]
+    sshd=run(["sshd","-T","-C","user="+USER+",host=localhost,addr=127.0.0.1"]).decode()
+    need("pubkeyauthentication yes" in sshd and re.search(r"^authorizedkeysfile .*(?:^|[ /])\.ssh/authorized_keys(?:\s|$)",sshd,re.M) is not None,
+         "Server SSH public-key configuration requires manual review")
+    # User cannot write the home, SSH key configuration, gateway, sudoers, or approved payload.
+    created=[]
+    account=False
+    try:
+        run(["useradd","--system","--user-group","--no-create-home","--home-dir",HOME,"--shell","/bin/sh",USER])
+        account=True
+        run(["passwd","-l",USER])
+        HOME.mkdir(mode=0o755)
+        created.append(HOME)
+        HOME.chmod(0o755)
+        (HOME/".ssh").mkdir(mode=0o755)
+        (HOME/".ssh").chmod(0o755)
+        exclusive(HOME/".ssh/authorized_keys",
+                  ('restrict,command="'+str(GATEWAY)+'" '+fields[0]+' '+fields[1]+"\n").encode(),0o644)
+        STATE.mkdir(mode=0o700)
+        created.append(STATE)
+        for side,values in zip(("old","new"),sources):
+            for i,b in enumerate(values):
+                exclusive(STATE/(side+"-"+str(i)),b,0o600)
+        # This script was supplied by the existing administrator from a pinned Git commit.
+        exclusive(CONTROL,Path(__file__).read_bytes(),0o755)
+        created.append(CONTROL)
+        gateway='#!/bin/sh\ncase "$SSH_ORIGINAL_COMMAND" in\n  check|deploy-guided) exec /usr/bin/sudo -n '+str(CONTROL)+' "$SSH_ORIGINAL_COMMAND" ;;\n  *) echo "Operation denied" >&2; exit 126 ;;\nesac\n'
+        exclusive(GATEWAY,gateway.encode(),0o755)
+        created.append(GATEWAY)
+        policy=USER+" ALL=(root) NOPASSWD: NOSETENV: "+str(CONTROL)+" check, "+str(CONTROL)+" deploy-guided\n"
+        with tempfile.TemporaryDirectory(dir="/root") as d:
+            tmp=Path(d)/"sudoers"
+            exclusive(tmp,policy.encode(),0o440)
+            run(["visudo","-cf",tmp])
+        exclusive(SUDOERS,policy.encode(),0o440)
+        created.append(SUDOERS)
+        run(["visudo","-c"])
+    except BaseException:
+        for path in reversed(created):
+            if path.is_dir():
+                shutil.rmtree(path)
+            else:
+                path.unlink(missing_ok=True)
+        if account:
+            run(["userdel",USER])
+        raise
+    print("RESTRICTED GITHUB SSH ACCOUNT: CREATED")
+    print("ALLOWED OPERATIONS: check, deploy-guided")
+    print("APPROVED INTERFACE RELEASE:",RELEASE)
+    print("NO PRODUCTION APPLICATION, NGINX, DATABASE OR PAYMENT SETTINGS CHANGED")
+
+def curl(host,path,method="GET",status=False):
+    args=["curl","--disable","--noproxy","*","--resolve",host+":443:127.0.0.1",
+          "--request",method,"-sS","--max-time","10"]
+    args+=["-o","/dev/null","-w","%{http_code}"] if status else ["-f"]
+    return run(args+["https://"+host+path])
+
+def socket_health(socket):
+    return json.loads(run(["curl","--disable","--noproxy","*","--unix-socket",socket,
+                           "-fsS","--max-time","8","http://localhost/health"]))
+
+def readiness():
+    nginx=run(["nginx","-T"])
+    card="/api/registration/v1/public-evidence/card-start"
+    intake="/api/registration/v1/public-intake/readiness"
+    get=curl("teyza.co.za",card,status=True).decode()
+    # Never probe POST unless unauthenticated GET confirms the closed route.
+    post=curl("teyza.co.za",card,"POST",True).decode() if get=="503" else "not-tested"
+    admission=curl("teyza.co.za",intake,status=True).decode()
+    print("CARD CHECKOUT LOOPBACK GET:",get,flush=True)
+    print("CARD CHECKOUT LOOPBACK POST:",post,flush=True)
+    print("INTAKE LOOPBACK:",admission,flush=True)
+    print("NGINX CARD ROUTE REFERENCES:",nginx.count(card.encode()),flush=True)
+    e=socket_health("/run/teyza-public-evidence/evidence.sock")
+    r=socket_health("/run/teyza-public-review/review.sock")
+    p=socket_health("/run/teyza-public-payment/payment.sock")
+    need(e.get("evidenceRuntimeReady") is True and e.get("paymentsEnabled") is True,
+         "Private evidence runtime not ready")
+    need(r.get("reviewReady") is True and p.get("paymentReady") is True,"Review or payment runtime not ready")
+    need(get==post=="503" and admission=="403","Pilot route restrictions not confirmed from loopback")
+    timer=run(["systemctl","show","teyza-listing-billing.timer","-p","ActiveState","--value"]).strip()
+    need(timer==b"inactive","Automatic listing billing is not inactive")
+    print("EVIDENCE, REVIEW AND PRIVATE PAYMENT HEALTH: PASSED",flush=True)
+    print("PILOT LOOPBACK RESTRICTIONS: PASSED",flush=True)
+    print("AUTOMATIC LISTING BILLING: INACTIVE",flush=True)
+    return hashlib.sha256(nginx).hexdigest()
+
+def plan():
+    staff=Path(run(["systemctl","show","teyza-staff.service","-p","WorkingDirectory","--value"]).decode().strip())
+    need(staff==STAFF,"Admin installation differs from approved target")
+    need(Path(NODE).is_file(),"Approved Node runtime unavailable")
+    changes=[]
+    bad=[]
+    for i,(source,dest,host,route,oldsha,newsha) in enumerate(FILES):
+        old=norm(verify((STATE/("old-"+str(i))).read_bytes(),oldsha)).rstrip(b"\n")
+        new=norm(verify((STATE/("new-"+str(i))).read_bytes(),newsha)).rstrip(b"\n")
+        need(dest.is_file() and not dest.is_symlink() and dest.resolve()==dest,"Unexpected live target")
+        live=dest.read_bytes()
+        need(curl(host,route)==live,"HTTP asset differs from installed file: "+dest.name)
+        if i==0:
+            anchor=b"function resetRealReview(){"
+            finance=anchor+b"\n clearTeyzaFinance();"
+            pairs=[(old,new)]
+            if old.count(anchor)==new.count(anchor)==1:
+                pairs.append((old.replace(anchor,finance,1),new.replace(anchor,finance,1)))
+            variants=[(a,b) for a,b in pairs]+[(a.replace(b"\n",b"\r\n"),b.replace(b"\n",b"\r\n")) for a,b in pairs]
+            matched=[(a,b) for a,b in variants if live.count(a)==1]
+            installed=[b for a,b in variants if live.count(b)==1]
+            if len(matched)==1 and not installed:
+                a,b=matched[0]
+                updated=live.replace(a,b,1)
+            elif not matched and len(installed)==1:
+                updated=live
+            else:
+                updated=None
+        else:
+            current=norm(live).rstrip(b"\n")
+            updated=live if current==new else new+b"\n" if current==old else None
+        if updated is None:
+            print("UNKNOWN BASELINE:",dest.name,"NORMALIZED GIT BLOB:",blob(norm(live)),flush=True)
+            bad.append(dest.name)
+        else:
+            print("BASELINE VERIFIED:",dest.name,flush=True)
+            changes.append((dest,host,route,live,updated))
+    need(not bad,"Unknown interface baseline; no changes permitted")
+    return changes
+
+def atomic(dest,data):
+    m=dest.stat()
+    fd,tmp=tempfile.mkstemp(prefix=".teyza-guided-",dir=dest.parent)
+    try:
+        with os.fdopen(fd,"wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chown(tmp,m.st_uid,m.st_gid)
+        os.chmod(tmp,stat.S_IMODE(m.st_mode))
+        os.replace(tmp,dest)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+def deploy(changes,nginx_hash):
+    backup=Path(tempfile.mkdtemp(prefix="teyza-github-guided-",dir="/root"))
+    for dest,host,route,live,updated in changes:
+        shutil.copy2(dest,backup/dest.name)
+        need((backup/dest.name).read_bytes()==live,"Backup verification failed")
+        with tempfile.TemporaryDirectory(dir=backup) as folder:
+            staged=Path(folder)/dest.name
+            staged.write_bytes(updated)
+            run([NODE,"--check",staged])
+    print("INTERFACE BACKUP AND SYNTAX: VERIFIED",flush=True)
+    print("ROLLBACK BACKUP:",backup,flush=True)
+    changed=[]
+    try:
+        for dest,host,route,live,updated in changes:
+            need(dest.read_bytes()==live,"Concurrent release change detected")
+            if live!=updated:
+                changed.append((dest,live))
+                atomic(dest,updated)
+        for dest,host,route,live,updated in changes:
+            need(dest.read_bytes()==updated and curl(host,route)==updated,
+                 "Published asset verification failed: "+dest.name)
+        need(readiness()==nginx_hash,"NGINX configuration changed during deployment")
+    except BaseException:
+        for dest,live in reversed(changed):
+            atomic(dest,live)
+        for dest,host,route,live,updated in changes:
+            need(dest.read_bytes()==live and curl(host,route)==live,
+                 "Rollback verification failed: "+dest.name)
+        print("ORIGINAL INTERFACES RESTORED",flush=True)
+        raise
+    print("TEYZA GUIDED REGISTRATION: DEPLOYED")
+    print("NO DATABASE, PAYMENT OR NGINX SETTINGS CHANGED")
+
+def main():
+    need(os.geteuid()==0,"Root required")
+    args=sys.argv[1:]
+    if len(args)==4 and args[0]=="install":
+        install(*args[1:])
+        return
+    need(len(args)==1 and args[0] in ("check","deploy-guided"),"Unsupported operation")
+    with open(STATE/"operation.lock","a") as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        print("RESTRICTED VPS CONNECTION: VERIFIED",flush=True)
+        baseline=readiness()
+        changes=plan()
+        if args[0]=="deploy-guided":
+            deploy(changes,baseline)
+        else:
+            print("GUIDED RELEASE PREFLIGHT: PASSED")
+            print("NO PRODUCTION APPLICATION FILES OR PAYMENT SETTINGS CHANGED")
+
+if __name__=="__main__":
+    try:
+        main()
+    except RuntimeError as e:
+        print("STOPPED:",str(e),file=sys.stderr,flush=True)
+        sys.exit(1)
+    except Exception as e:
+        # No traceback or subprocess stderr in the public repository's Actions logs.
+        print("STOPPED:",type(e).__name__,file=sys.stderr,flush=True)
+        sys.exit(1)
