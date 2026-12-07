@@ -87,9 +87,9 @@ function createTwilioVerify({accountSid,serviceSid,apiKey,apiSecret,fetchImpl=gl
   }
  };
 }
-function createTwilioPhone({db,verify,twilio,allowedUidHash,clock=Date.now,whatsappReady=false,businessReady=false}={}){
+function createTwilioPhone({db,verify,twilio,allowedUidHash,publicAdmission=false,clock=Date.now,whatsappReady=false,businessReady=false}={}){
  if(!db||typeof verify!=='function'||!twilio||typeof twilio.start!=='function'||typeof twilio.check!=='function'||
-    !/^[a-f0-9]{64}$/.test(allowedUidHash||''))throw Error('Private Twilio pilot dependencies required');
+    (publicAdmission===true?(allowedUidHash!==undefined||businessReady!==false):publicAdmission!==false||!/^[a-f0-9]{64}$/.test(allowedUidHash||'')))throw Error('Twilio contact dependencies required');
  const sessions=new Map();
  function prune(){for(const [k,v] of sessions)if(v.expiresAt<=clock())sessions.delete(k);}
  async function identity(idToken){
@@ -98,12 +98,15 @@ function createTwilioPhone({db,verify,twilio,allowedUidHash,clock=Date.now,whats
   if(!v||!safe(v.firebaseUid)||!safe(v.providerSubject)||!Object.hasOwn(providers,v.providerId)||
      providers[v.providerId]!==v.provider||v.emailVerified!==true||typeof v.email!=='string'||v.email.length>254||
      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email))throw fail(401);
-  if(!crypto.timingSafeEqual(crypto.createHash('sha256').update(v.firebaseUid).digest(),Buffer.from(allowedUidHash,'hex')))throw fail(403);
+  if(publicAdmission===true){
+   const admission=(await db.query('SELECT teyza_registration.public_contact_admitted($1,$2,$3,$4) AS admitted',[v.firebaseUid,v.providerId,v.providerSubject,v.email])).rows[0]?.admitted;
+   if(admission!==true)throw fail(403);
+  }else if(!crypto.timingSafeEqual(crypto.createHash('sha256').update(v.firebaseUid).digest(),Buffer.from(allowedUidHash,'hex')))throw fail(403);
   return v;
  }
  const args=(id,v,phone)=>[id,v.firebaseUid,v.providerId,v.providerSubject,v.email,phone];
  async function sql(action,params,purpose='primary'){
-  const prefix=purpose==='whatsapp'?'twilio_whatsapp_':'twilio_phone_';
+  const prefix=(publicAdmission===true?'public_':'twilio_')+(purpose==='whatsapp'?'whatsapp_':'phone_');
   const names={reserve:prefix+'reserve',claim:prefix+'claim',finish:prefix+'finish'};
   const x=(await db.query('SELECT teyza_registration.'+names[action]+'($1::uuid,$2,$3,$4,$5,$6'+(action==='finish'?',$7':'')+') AS response',params)).rows[0]?.response;
   if(x?.status!==200)throw fail([400,403,409,429].includes(x?.status)?x.status:503,x?.status===429?'SMS-TWILIO-LOCAL-QUOTA':undefined);
@@ -164,7 +167,7 @@ function createTwilioPhone({db,verify,twilio,allowedUidHash,clock=Date.now,whats
  }
  async function status({idToken}){
   const v=await identity(idToken);
-  const x=(await db.query('SELECT teyza_registration.pilot_phone_status($1,$2,$3,$4) AS response',
+  const x=(await db.query('SELECT teyza_registration.'+(publicAdmission===true?'public_phone_status':'pilot_phone_status')+'($1,$2,$3,$4) AS response',
    [v.firebaseUid,v.providerId,v.providerSubject,v.email])).rows[0]?.response;
   if(x?.status!==200)throw fail(x?.status===403?403:503);
   if(x.verified===false&&x.last4===null)return {schema:1,status:'phone_required'};
@@ -176,7 +179,7 @@ function createTwilioPhone({db,verify,twilio,allowedUidHash,clock=Date.now,whats
   const v=await identity(idToken);
   if(save&&(!['same','different','none'].includes(choice)||typeof serviceContactConsent!=='boolean'||(choice==='none'&&serviceContactConsent)))throw fail(400);
   const params=[v.firebaseUid,v.providerId,v.providerSubject,v.email,...(save?[choice,serviceContactConsent]:[])];
-  const query=save?'SELECT teyza_registration.pilot_whatsapp_save($1,$2,$3,$4,$5,$6) AS response':'SELECT teyza_registration.pilot_whatsapp_status($1,$2,$3,$4) AS response';
+  const query='SELECT teyza_registration.'+(publicAdmission===true?'public_':'pilot_')+(save?'whatsapp_save($1,$2,$3,$4,$5,$6) AS response':'whatsapp_status($1,$2,$3,$4) AS response');
   const x=(await db.query(query,params)).rows[0]?.response;
   if(x?.status!==200)throw fail([400,403,409].includes(x?.status)?x.status:503);
   const tail=t=>typeof t==='string'&&/^\d{4}$/.test(t);
