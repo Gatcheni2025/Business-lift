@@ -1,0 +1,82 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),crypto=require('node:crypto'),{Pool}=require('pg'),P=require('./registration-policy.cjs');
+if(process.env.TEST_DATABASE_URL!=='postgresql://postgres:synthetic-ci-only@127.0.0.1:5432/teyza_staff')throw Error('Disposable CI only');
+test('complete the free public registration before Admin review; preserve the voucher and queue final decisions',async()=>{
+ const pool=new Pool({connectionString:process.env.TEST_DATABASE_URL}),c=await pool.connect();
+ // Unique fixture claims: an earlier canonical-store test already approved ovt_aaaa... .
+ const p1='ovt_'+crypto.randomBytes(32).toString('hex'),p2='ovt_'+crypto.randomBytes(32).toString('hex'),voucher='FIXTURE-NBC-VOUCHER-01',admin=crypto.randomBytes(32),nbc=crypto.randomBytes(32),adminId=crypto.randomUUID(),nbcId=crypto.randomUUID(),terms='enhanced-listing-card-verification-v1-20261203';
+ const q=async(name,args)=>(await c.query('SELECT teyza_registration.'+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') AS r',args)).rows[0].r;
+ const choose=(id,mode,code)=>q('public_membership_choose',[...id,mode,code,terms,true]);
+
+ async function applicant(n,whatsapp){
+  const who=crypto.randomUUID(),id=['final-only-'+n,'google.com','final-only-sub-'+n,'final-only-'+n+'@example.invalid'];
+  assert.equal((await q('public_contact_admit',[who,...id,'new_business','public-contact-v1',true])).status,200);
+  await c.query("INSERT INTO teyza_registration.pilot_phone_challenges(id,intake_id,phone,state,created_at,expires_at,verified_at,verification_provider,consent_recorded_at) VALUES($1,$2,$3,'verified',now()-interval '3 minutes',now()+interval '2 minutes',now()-interval '2 minutes','twilio',now()-interval '3 minutes')",[crypto.randomUUID(),who,'+2782000070'+n]);
+  assert.equal((await q('public_whatsapp_save',[...id,whatsapp?'same':'none',whatsapp])).status,200);
+  assert.equal((await q('public_real_attestation_save',[...id,crypto.randomUUID(),JSON.stringify({name:'Final workflow fixture '+n,category:'spaza',businessType:'spaza_shop',province:'KwaZulu-Natal',legalType:'individual',companyName:'',registrationNumber:''}),'real-evidence-pilot-v1',true,true])).status,200);
+  const status=(await q('public_real_attestation_status',id)).result;assert.equal(status.state,'capture_permitted');
+  const permit=(await c.query('SELECT auto_issued,reviewer_id FROM teyza_registration.real_capture_permits WHERE intake_id=$1',[who])).rows[0];
+  assert.equal(permit.auto_issued,true);assert.equal(permit.reviewer_id,null);
+  const g=await q('public_real_evidence_context',id);let result;
+  for(const [slot,kind] of [['selfie','selfie'],['frontage','shop_front'],['legal','id']]){
+   result=await q('public_real_evidence_save',[...id,g.contextHash,crypto.randomUUID(),slot,kind,crypto.randomBytes(12),crypto.randomBytes(16),crypto.randomBytes(16),1,true]);assert.equal(result.status,200);
+  }
+  const loc={locationSource:'manual',directorySearchPending:true,latitude:null,longitude:null,accuracyM:null,capturedAt:null,address:'Final workflow premises '+n,area:'Test area',city:'Durban',province:'KwaZulu-Natal',locationReviewRequired:true,onSiteDeclared:false,locationPublicationConsent:true,ownerAuthorityDeclared:true,duplicateReviewRequired:true};
+  assert.equal((await q('public_real_location_save',[...id,g.contextHash,result.assets.map(a=>a.assetId),JSON.stringify(loc),'new',null])).status,200);
+  const review=(await q('public_real_review_submit',[...id,true])).result;assert.equal(review.state,'pending_review');
+  assert.equal((await q('real_review_admin',[admin,'ack_view',who,review.revision,result.assets[0].assetId,null,false,null])).status,409);
+  assert.equal((await q('real_review_admin',[admin,'list',null,null,null,null,false,null])).result.items.some(x=>x.id===who),false);
+  const offer=(await q('public_membership_status',id)).result;assert.match(offer.welcomeReference,/^TZ-WELCOME-[a-f0-9]{32}$/);
+  assert.equal((await choose(id,'card',null)).status,409);
+  assert.equal((await choose(id,'voucher',offer.welcomeReference)).result.state,'voucher_reserved');
+  const submission=(await q('public_final_submit',[...id,review.revision,JSON.stringify(['teyza:listing','teyza:selling']),'public-final-v1',true])).result;assert.equal(submission.state,'pending_review');
+  assert.equal(submission.membershipActive,false);
+  assert.equal((await q('public_final_admin_context',[admin,who,submission.revision])).status,409);
+  assert.equal((await q('real_review_admin',[admin,'list',null,null,null,null,false,null])).result.items.some(x=>x.id===who),true);
+  for(const a of result.assets)assert.equal((await q('real_review_admin',[admin,'ack_view',who,review.revision,a.assetId,null,false,null])).status,200);
+  return {who,id,review,assets:result.assets,code:offer.welcomeReference,g,loc};
+ }
+ try{
+  await c.query('BEGIN');
+  // Only in the disposable post-026 CI replay: provide a fresh empty historical
+  // registry and finance snapshot. Keep all three history triggers enabled.
+  if(true){
+   await c.query("INSERT INTO teyza_registration.legacy_review_registry(singleton,source_sha256,data,coverage_accepted,source_freeze_accepted) VALUES(true,$1,$2,true,true)",['a'.repeat(64),JSON.stringify({ownerIds:[],emails:[],subjects:[],places:[],subscriptionCodes:[],accounts:[],totals:{}})]);
+   assert.equal(await q('finance_snapshot_store',[JSON.stringify({schema:1,currency:'ZAR',subscriptions:[],receipts:{}})]),true);
+   assert.equal(await q('combined_history_ready',[]),true);
+   assert.equal((await c.query("SELECT count(*)::int AS n FROM pg_trigger WHERE tgname IN ('guard_live_card_history','guard_final_history','guard_renewal_history') AND tgenabled='O'")).rows[0].n,3);
+  }
+  // Isolated reviewers: registration-store tests deliberately revoke the shared fixture admin.
+  await c.query("INSERT INTO teyza.accounts(id,email,email_verified,display_name,status) VALUES($1,'membership-admin@example.invalid',true,'Membership admin','active'),($2,'membership-nbc@example.invalid',true,'Membership NBC','active')",[adminId,nbcId]);
+  await c.query("INSERT INTO teyza.staff_credentials(account_id,login_email,enabled) VALUES($1,'membership-admin@example.invalid',true),($2,'membership-nbc@example.invalid',true)",[adminId,nbcId]);
+  await c.query("INSERT INTO teyza.staff_assignments(account_id,role,province,status) VALUES($1,'admin',NULL,'active'),($2,'nbc','KwaZulu-Natal','active')",[adminId,nbcId]);
+  await c.query("INSERT INTO teyza.staff_sessions(account_id,token_hash,role,province,created_at,last_activity_at,activity_seq,absolute_expires_at) VALUES($1,$3,'admin',NULL,now(),now(),1,now()+interval '1 hour'),($2,$4,'nbc','KwaZulu-Natal',now(),now(),1,now()+interval '1 hour')",[adminId,nbcId,admin,nbc]);
+  await c.query('INSERT INTO teyza.fixture_directory_places VALUES($1),($2)',[p1,p2]);
+  await c.query("INSERT INTO teyza.nbc_voucher_reservations(place_id,reference,consultant,reserved_by,value_cents,months) VALUES($1,$2,'00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000001',118800,12)",[p1,voucher]);
+
+  const a=await applicant(5,true),b=await applicant(6,false);
+  const noEvents=async(x)=>(await c.query('SELECT count(*)::int AS n FROM teyza_registration.decision_notification_outbox WHERE intake_id=$1',[x.who])).rows[0].n;
+  assert.equal(await noEvents(a),0);
+  const accepted=await q('real_review_admin',[admin,'accept_saved_address',a.who,a.review.revision,null,'evidence_accepted',true,JSON.stringify({province:'KwaZulu-Natal',note:'Verified saved address with owner'})]);
+  assert.equal(accepted.status,200,JSON.stringify(accepted));assert.equal(await noEvents(a),0);
+  const pending=(await q('public_final_status',a.id)).result;assert.equal(pending.state,'pending_review');assert.equal(pending.revision,2);
+  const ctx=(await q('public_final_admin_context',[admin,a.who,pending.revision])).result;
+  assert.equal(ctx.evidenceReviewerMatches,true);
+  const checks=Object.fromEntries(P.REVIEW_CHECKS.map(k=>[k,true]));
+  const approved=await q('public_final_admin_review',[admin,a.who,pending.revision,'approve',JSON.stringify(checks),'Verified all evidence and ownership',true,ctx.snapshotHash,null]);
+  assert.equal(approved.status,200,JSON.stringify(approved));assert.equal(approved.result.membershipActive,true);assert.equal(approved.result.mapPublicationPending,true);
+  const events=(await c.query('SELECT channel,decision,status,payload FROM teyza_registration.decision_notification_outbox WHERE intake_id=$1 ORDER BY channel',[a.who])).rows;
+  assert.deepEqual(events.map(x=>x.channel),['email','whatsapp']);assert(events.every(x=>x.decision==='approved'&&x.status==='held'&&x.payload.mapPublicationPending===true&&x.payload.freeListingActive===true));
+  assert.equal((await c.query('SELECT count(*)::int AS n FROM teyza_registration.consumed_vouchers WHERE reservation_id=$1',[a.code])).rows[0].n,1);
+  const correction=await q('real_review_admin',[admin,'review',b.who,b.review.revision,null,'needs_correction',false,'Please upload a clearer premises photograph']);
+  assert.equal(correction.status,200);
+  const status=(await q('public_final_status',b.id)).result;assert.equal(status.state,'needs_correction');assert.equal(status.reason,'Please upload a clearer premises photograph');
+  const rejectedEvents=(await c.query('SELECT channel,decision,reason FROM teyza_registration.decision_notification_outbox WHERE intake_id=$1',[b.who])).rows;
+  assert.deepEqual(rejectedEvents,[{channel:'email',decision:'needs_correction',reason:status.reason}]);
+  assert.equal((await c.query('SELECT count(*)::int AS n FROM teyza_registration.public_membership_intents WHERE intake_id=$1',[b.who])).rows[0].n,0);
+  assert.equal((await q('public_real_evidence_save',[...b.id,b.g.contextHash,crypto.randomUUID(),'frontage','shop_front',crypto.randomBytes(12),crypto.randomBytes(16),crypto.randomBytes(16),1,true])).status,200);
+  assert.equal((await q('public_real_review_status',b.id)).result.state,'needs_correction');
+  assert.equal((await c.query('SELECT reference FROM teyza_registration.welcome_listing_vouchers WHERE intake_id=$1',[b.who])).rows[0].reference,b.code);
+  for(const role of ['teyza_public_evidence','teyza_real_review','teyza_staff_app'])assert.equal((await c.query("SELECT has_table_privilege($1,'teyza_registration.decision_notification_outbox','SELECT,INSERT,UPDATE,DELETE') AS ok",[role])).rows[0].ok,false);
+ }finally{await c.query('ROLLBACK');c.release();await pool.end();}
+});
