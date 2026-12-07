@@ -26,7 +26,12 @@ async function loadRealReview(offset=0){
  const reason=parent=>{const l=el('label','Review reason',parent),r=el('textarea',undefined,l);r.maxLength=500;return r;};
  const apiReview=(action,input)=>api('registrations/real/'+action,input);
  try{
-  const [declarations,evidence,final]=await Promise.allSettled([apiReview('attestations',{}),apiReview('list',{}),apiReview('final-list',{offset})]);
+  // The isolated review runtime admits only two concurrent operations.
+  // Read the three queues in sequence rather than throttling its own request.
+  const settled=async(action,input)=>{try{return {status:'fulfilled',value:await apiReview(action,input)};}catch(error){return {status:'rejected',reason:error};}};
+  const declarations=await settled('attestations',{});if(!current())return;
+  const evidence=await settled('list',{});if(!current())return;
+  const final=await settled('final-list',{offset});
   if(!current())return;
   const valid=x=>x.status==='fulfilled'&&Array.isArray(x.value?.items)&&x.value.items.length<=50;
   if(valid(declarations)){

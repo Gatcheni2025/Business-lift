@@ -106,9 +106,12 @@ function createPaystackVerification({db,secret,authorizationKey,keyVersion=1,env
      merchant_note:'Teyza listing verification refund'});
     list=await provider(path);
    }
-   if(!Array.isArray(list)||list.length!==1)return false;
+   // A dispatch recorded locally but not found at the provider must be
+   // surfaced for reconciliation, never silently retried with a new reference.
+   if(!Array.isArray(list)||list.length!==1)throw fail(409);
    const f=list[0],tx=numeric(typeof f.transaction==='object'?f.transaction?.id:f.transaction);
    if(f.reference!==p.refundReference||f.domain!==environment||f.amount!==1000||f.currency!=='ZAR'||tx!==p.transactionId)throw fail(409);
+   if(['failed','needs-attention','needs_attention'].includes(f.status))throw fail(409);
    if(f.status!=='processed')return false;
    return await call('SELECT teyza_registration.card_record_refunded($1::uuid,$2,$3) AS response',[p.paymentId,p.refundReference,p.transactionId])===true;
   }

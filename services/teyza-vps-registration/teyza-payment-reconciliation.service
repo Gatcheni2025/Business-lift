@@ -1,0 +1,26 @@
+[Unit]
+Description=Teyza VPS verification refund reconciliation
+After=postgresql.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=teyza_registration_payment
+Group=teyza_registration_payment
+WorkingDirectory=/opt/teyza-registration-payment
+EnvironmentFile=/opt/teyza-registration-payment/private/runtime.env
+LoadCredential=authorization-key:/opt/teyza-registration-payment/private/authorization-key.v1
+LoadCredential=paystack-secret:/opt/teyza-registration-payment/private/paystack-secret
+ExecStart=/usr/bin/node /opt/teyza-registration-payment/paystack-reconciliation-worker.cjs
+TimeoutStartSec=420
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+CapabilityBoundingSet=
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0077
+MemoryMax=256M
+TasksMax=32
