@@ -38,6 +38,12 @@ jobs:
       - name: Verify combined reconciliation and billing wrapper
         shell: powershell
         run: ./services/teyza-vps-registration/test-recurring-billing-windows.ps1
+      - name: Parse private finance deployment wrapper
+        shell: powershell
+        run: |
+          $t=$null; $e=$null
+          $null=[System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path './services/teyza-vps-registration/install-history-finance.ps1').Path,[ref]$t,[ref]$e)
+          if($e.Count){throw ($e | Out-String)}
 
   policy:
     runs-on: ubuntu-latest
@@ -151,6 +157,8 @@ jobs:
           node --test services/teyza-vps-registration/listing-billing-runtime.test.cjs
           node --test services/teyza-vps-registration/public-payment-transport.test.cjs
           node --test services/teyza-vps-registration/legacy-registration-guard.test.cjs
+          node --test services/teyza-vps-registration/finance-provider-sync.test.cjs
+          python3 services/teyza-vps-registration/test-install-history-finance.py
           node --test services/teyza-vps-registration/export-legacy-business-history.test.cjs
           node --test services/teyza-vps-registration/reconcile-legacy-history.test.cjs
           node --test services/teyza-vps-registration/public-evidence-runtime.test.cjs
@@ -446,6 +454,8 @@ jobs:
           psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 022_approved_nearby.sql
           psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 023_listing_billing.sql
           node --test public-final-approval.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 024_history_finance.sql
+          node --test history-finance.postgres.test.cjs
 
   flutter_handoff:
     runs-on: ubuntu-latest
