@@ -25,6 +25,17 @@ on:
 permissions:
   contents: read
 jobs:
+  windows_history_resume:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify Windows PowerShell checkpoint privacy and read-only resume
+        shell: powershell
+        run: ./services/teyza-vps-registration/test-history-resume-windows.ps1
+
   policy:
     runs-on: ubuntu-latest
     steps:

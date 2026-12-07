@@ -3,6 +3,46 @@ $AccountArgs = @()
 if ($Account) { $AccountArgs = @("--account=$Account") }
 $ErrorActionPreference = "Stop"
 $Project = "business-lift-3c19c"
+
+function Assert-PrivateHistoryPath {
+    param([string]$Path, [bool]$Directory)
+    $Item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    if ($Item.PSIsContainer -ne $Directory -or
+        $Item.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {
+        throw "Checkpoint contains an unexpected file type or reparse point."
+    }
+    # Inspect the existing discretionary ACL, never reapply it on resume.
+    # Windows may require SeSecurityPrivilege when Set-Acl re-applies a
+    # descriptor read from an existing directory. No such privilege is needed.
+    $Acl = Get-Acl -LiteralPath $Path -ErrorAction Stop
+    $Sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $Trusted = @($Sid, "S-1-5-18", "S-1-5-32-544")
+    if ($Directory -and -not $Acl.AreAccessRulesProtected) {
+        throw "Checkpoint directory is not protected from inherited permissions."
+    }
+    if ($Trusted -notcontains $Acl.GetOwner([Security.Principal.SecurityIdentifier]).Value) {
+        throw "Checkpoint owner is not trusted."
+    }
+    $Rules = @($Acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]))
+    $Full = [Security.AccessControl.FileSystemRights]::FullControl
+    $Allow = [Security.AccessControl.AccessControlType]::Allow
+    $UserFull = $false
+    foreach ($Rule in $Rules) {
+        if ($Rule.AccessControlType -eq $Allow) {
+            if ($Trusted -notcontains $Rule.IdentityReference.Value) {
+                throw "Checkpoint has an access grant to an unexpected principal."
+            }
+            if ($Rule.IdentityReference.Value -eq $Sid -and
+                ($Rule.FileSystemRights -band $Full) -eq $Full -and
+                -not $Rule.PropagationFlags.HasFlag([Security.AccessControl.PropagationFlags]::InheritOnly)) {
+                $UserFull = $true
+            }
+        }
+    }
+    if (-not $UserFull) {
+        throw "Checkpoint does not grant the current Windows user full control."
+    }
+}
 # Use the typed project billing response, not CLI scalar formatting.
 $RawBilling = (& gcloud billing projects describe $Project "--format=json" --quiet @AccountArgs | Out-String).Trim()
 $BillingExit = $LASTEXITCODE
@@ -40,13 +80,22 @@ if ($ResumeFolder) {
 }
 $TempScript = Join-Path $env:TEMP ("teyza-legacy-export-" + [Guid]::NewGuid().ToString("N") + ".cjs")
 try {
-    if (-not $ResumeFolder) { $null = New-Item -ItemType Directory -Path $Folder }
-    $Acl = Get-Acl -LiteralPath $Folder
-    $Acl.SetAccessRuleProtection($true, $false)
-    $UserSid = [Security.Principal.WindowsIdentity]::GetCurrent().User
-    $Rule = New-Object Security.AccessControl.FileSystemAccessRule($UserSid, "FullControl", "ContainerInherit,ObjectInherit", "None", "Allow")
-    $Acl.SetAccessRule($Rule)
-    Set-Acl -LiteralPath $Folder -AclObject $Acl
+    if ($ResumeFolder) {
+        Assert-PrivateHistoryPath -Path $Folder -Directory $true
+        foreach ($Name in @("legacy-firestore-checkpoint.json", "firestore-checkpoint-manifest.json")) {
+            Assert-PrivateHistoryPath -Path (Join-Path $Folder $Name) -Directory $false
+        }
+        Write-Host "PRIVATE CHECKPOINT PERMISSIONS: VERIFIED; UNCHANGED" -ForegroundColor Green
+    } else {
+        $null = New-Item -ItemType Directory -Path $Folder
+        $Acl = Get-Acl -LiteralPath $Folder
+        $Acl.SetAccessRuleProtection($true, $false)
+        $UserSid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+        $Rule = New-Object Security.AccessControl.FileSystemAccessRule($UserSid, "FullControl", "ContainerInherit,ObjectInherit", "None", "Allow")
+        $Acl.SetAccessRule($Rule)
+        Set-Acl -LiteralPath $Folder -AclObject $Acl
+        Assert-PrivateHistoryPath -Path $Folder -Directory $true
+    }
     $Script = git show "${Commit}:services/teyza-vps-registration/export-legacy-business-history.cjs"
     if ($LASTEXITCODE -ne 0) { throw "Legacy export source unavailable." }
     [IO.File]::WriteAllText($TempScript, ($Script -join "`n"), (New-Object Text.UTF8Encoding($false)))
