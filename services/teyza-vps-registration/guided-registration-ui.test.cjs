@@ -34,14 +34,19 @@ async function adminFixture(pending=false){
  for(const n of ['declarations','evidence','final']){add('h4',n+'-heading',panel);add('div','real-review-'+n,panel);}
  for(const n of ['prev','next'])add('button','real-review-'+n,panel);const viewer=add('section','real-review-viewer',panel);add('h4','real-review-viewer-title',viewer);add('button','real-review-close',viewer);add('canvas','real-review-canvas',viewer);
  const assets=['selfie','shop_front','id'].map((kind,i)=>({kind,assetId:'asset-'+i}));
- let state='pending_review';const decisions=[],viewed=[];
- const context=vm.createContext({document:doc,$:id=>doc.getElementById(id),generation:1,isVerificationAdmin:()=>true,handleError:e=>{throw e;},window:{confirm:()=>true},Blob,Uint8Array,atob,createImageBitmap:async()=>({width:1,height:1,close(){}}),api:async(action,input)=>{
+ let state='pending_review',revision=1;const decisions=[],viewed=[];
+ const context=vm.createContext({URL,document:doc,$:id=>doc.getElementById(id),generation:1,isVerificationAdmin:()=>true,handleError:e=>{throw e;},window:{confirm:()=>true},Blob,Uint8Array,atob,createImageBitmap:async()=>({width:1,height:1,close(){}}),api:async(action,input)=>{
   const n=action.split('/').pop();
   if(n==='attestations')return {items:[]};
-  if(n==='list')return {items:[{id:'owner',state,revision:1,details:{name:'Fixture business',verifiedEmail:'fixture@example.invalid',primaryLast4:'0000',province:'KwaZulu-Natal',assets,location:{latitude:pending?null:-29.8,longitude:pending?null:31,directorySearchPending:pending},claimKind:'new'}}]};
+  if(n==='list')return {items:[{id:'owner',state,revision,details:{name:'Fixture business',verifiedEmail:'fixture@example.invalid',primaryLast4:'0000',province:'KwaZulu-Natal',assets,location:{address:'Fixture street',area:'Fixture area',city:'Durban',latitude:pending?null:-29.8,longitude:pending?null:31,directorySearchPending:pending},claimKind:'new'}}]};
   if(n==='final-list')return {items:[],offset:0,total:0};
   if(n==='view'){viewed.push(input.assetId);return {mime:'image/jpeg',base64:'AQID'};}
-  if(n==='review'){decisions.push(input);state=input.decision;return {state,businessApproved:false};}
+  if(n==='review'){
+   decisions.push(input);
+   if(input.decision==='location_lookup')return {candidates:[],claimKind:'new',placeId:null,businessApproved:false};
+   if(input.decision==='location_resolve'){pending=false;revision++;return {state,revision,locationResolved:true,businessApproved:false};}
+   state=input.decision;return {state,businessApproved:false};
+  }
   throw Error(n);
  }});
  vm.runInContext(fs.readFileSync(path.join(__dirname,'admin-public-review-ui.js'),'utf8'),context);await context.loadRealReview(0);
@@ -70,6 +75,18 @@ test('Admin cannot advance past an unresolved location, but can request correcti
  const details=walk(r).find(n=>n.tagName==='DETAILS'&&n.children[0]?.textContent==='Request correction or reject');details.open=true;
  const note=walk(details).find(n=>n.tagName==='TEXTAREA');note.value='Please provide a verified map location';await button(r,'Request evidence correction').click();
  assert.equal(f.decisions.length,1);assert.equal(f.decisions[0].decision,'needs_correction');assert.equal(f.decisions[0].checks.duplicateReview,false);
+});
+test('Admin sees saved address and resolves the same application without applicant GPS',async()=>{
+ const f=await adminFixture(true),r=f.root;
+ assert.match(r.textContent,/Saved business address: Fixture street/);
+ const pin=walk(r).find(n=>n.tagName==='INPUT'&&n.type==='text');pin.value='https://www.openstreetmap.org/#map=19/-29.85/31.02';
+ const help=walk(r).find(n=>n.tagName==='SECTION'&&n.children[0]?.textContent==='Resolve saved business location');
+ const note=walk(help).find(n=>n.tagName==='TEXTAREA');note.value='Verified actual premises with the owner';
+ await button(r,'Check Teyza directory for this pin').click();
+ const select=walk(help).find(n=>n.tagName==='SELECT');select.value='new';
+ selectChecks(help);await button(r,'Save verified location for review').click();
+ assert.equal(f.decisions.length,2);assert.equal(f.decisions[1].decision,'location_resolve');assert.equal(f.decisions[1].latitude,-29.85);
+ assert.match(r.textContent,/Verified location saved/);assert.doesNotMatch(r.textContent,/Resolve saved business location/);
 });
 test('Applicant uploads in order, resumes saved evidence and cannot submit until the location is saved',async()=>{
  const {mountRealEvidence}=await import('../../web/app-first/public/js/registration-real-evidence.mjs');

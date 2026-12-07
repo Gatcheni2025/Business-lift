@@ -23,16 +23,38 @@ test('only an independently reviewed matching business can reserve an existing N
    assert.equal(result.status,200);
   }
   const loc={latitude:-29.85,longitude:31.02,accuracyM:25,capturedAt:Date.now(),address:'Fixture premises '+n,area:'Test area',city:'Durban',province:'KwaZulu-Natal',locationReviewRequired:true,onSiteDeclared:true,locationPublicationConsent:true,ownerAuthorityDeclared:true,duplicateReviewRequired:true};
+  let submitted;
   if(manual){
    Object.assign(loc,{locationSource:'manual',directorySearchPending:true,latitude:null,longitude:null,accuracyM:null,capturedAt:null,onSiteDeclared:false});
    assert.equal((await q('public_real_location_save',[...id,g.contextHash,result.assets.map(a=>a.assetId),JSON.stringify(loc),'new',null])).status,200);
    const pending=(await q('public_real_review_submit',[...id,true])).result;
    assert.equal((await q('real_review_admin',[admin,'review',who,pending.revision,null,'evidence_accepted',true,'Cannot accept pending location'])).status,409);
-   assert.equal((await q('real_review_admin',[admin,'review',who,pending.revision,null,'needs_correction',false,'Provide a pin and retry the directory'])).status,200);
-   Object.assign(loc,{directorySearchPending:false,latitude:-29.85,longitude:31.02});
+   if(process.env.TEYZA_TEST_ADMIN_LOCATION==='1'){
+    const context=await q('real_review_admin',[admin,'location_context',who,pending.revision,null,null,false,null]);
+    assert.equal(context.status,200);assert.equal(context.result.location.address,loc.address);
+    assert.equal((await q('real_review_admin',[nbc,'location_context',who,pending.revision,null,null,false,null])).status,403);
+    const data={latitude:-29.85,longitude:31.02,kind:'existing',placeId:place,ownerConfirmedClaim:true,reason:'Independently verified fixture premises',snapshotHash:context.result.snapshotHash};
+    const resolve=(token,revision,proof,payload)=>q('real_review_admin',[token,'resolve_location',who,revision,null,null,proof,JSON.stringify(payload)]);
+    assert.equal((await resolve(nbc,pending.revision,true,data)).status,403);
+    assert.equal((await resolve(admin,pending.revision,false,data)).status,400);
+    assert.equal((await resolve(admin,pending.revision,true,{...data,ownerConfirmedClaim:false})).status,409);
+    assert.equal((await resolve(admin,pending.revision,true,{...data,latitude:0})).status,400);
+    const result=await resolve(admin,pending.revision,true,data);assert.equal(result.status,200,JSON.stringify(result));submitted=result.result;
+    assert.equal(submitted.businessApproved,false);assert.equal(submitted.revision,pending.revision+1);
+    assert.equal((await resolve(admin,pending.revision,true,data)).status,409);
+    const audit=(await c.query('SELECT original_location,resolved_location,reviewer_id FROM teyza_registration.admin_location_resolutions WHERE intake_id=$1',[who])).rows[0];
+    assert.equal(audit.original_location.latitude,null);assert.equal(audit.resolved_location.latitude,-29.85);assert.equal(audit.reviewer_id,adminId);
+    assert.equal((await q('public_real_review_status',id)).result.state,'pending_review');
+    assert.equal((await q('public_real_evidence_context',id)).location.details.address,loc.address);
+   }else{
+    assert.equal((await q('real_review_admin',[admin,'review',who,pending.revision,null,'needs_correction',false,'Provide a pin and retry the directory'])).status,200);
+    Object.assign(loc,{directorySearchPending:false,latitude:-29.85,longitude:31.02});
+   }
   }
-  assert.equal((await q('public_real_location_save',[...id,g.contextHash,result.assets.map(a=>a.assetId),JSON.stringify(loc),'existing',place])).status,200);
-  const submitted=(await q('public_real_review_submit',[...id,true])).result;
+  if(!submitted){
+   assert.equal((await q('public_real_location_save',[...id,g.contextHash,result.assets.map(a=>a.assetId),JSON.stringify(loc),'existing',place])).status,200);
+   submitted=(await q('public_real_review_submit',[...id,true])).result;
+  }
   assert.equal(submitted.state,'pending_review');
   assert.equal((await choose(id,'voucher',voucher)).status,409);
   for(const asset of result.assets)assert.equal((await q('real_review_admin',[admin,'ack_view',who,submitted.revision,asset.assetId,null,false,null])).status,200);

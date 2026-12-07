@@ -489,6 +489,8 @@ jobs:
           node --test history-finance.postgres.test.cjs
           psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 026_manual_location_review.sql
           TEYZA_TEST_MANUAL_LOCATION=1 node --test public-final-approval.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 027_admin_location_assistance.sql
+          TEYZA_TEST_MANUAL_LOCATION=1 TEYZA_TEST_ADMIN_LOCATION=1 node --test public-final-approval.postgres.test.cjs
 
   flutter_handoff:
     runs-on: ubuntu-latest

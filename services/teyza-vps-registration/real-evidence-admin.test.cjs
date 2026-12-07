@@ -24,3 +24,21 @@ test('evidence review never grants business approval',async()=>{
  await assert.rejects(()=>a.run(token,'review',{...input,decision:'evidence_accepted',checks:{...input.checks,legal:false}}),e=>e.status===400);
  assert.equal(a.calls.length,0);
 });
+
+test('Admin assistance binds pin and directory result to a pending revision; does not approve evidence',async()=>{
+ const calls=[],placeId='ovt_'+'b'.repeat(64);let candidates=[],available=true;
+ const db={query:async(sql,args)=>{calls.push(args);return {rows:[{response:args[1]==='location_context'?{status:200,result:{id,revision:1,snapshotHash:'a'.repeat(64),name:'Fixture',claimKind:'new',placeId:null}}:{status:200,result:{state:'pending_review',revision:2,locationResolved:true,businessApproved:false}}}]};}};
+ const run=createRealAdmin({db,keyForVersion:()=>key,searchDirectory:async()=>{if(!available)throw Object.assign(Error('Unavailable'),{status:503});return {searchCompleted:true,candidates};}});
+ const lookup={id,revision:1,decision:'location_lookup',latitude:-29.85,longitude:31.02};
+ const save={...lookup,decision:'location_resolve',kind:'new',placeId:null,ownerConfirmedClaim:false,reason:'Verified actual premises'};
+ await assert.rejects(()=>run(token,'review',{...save,latitude:0}),e=>e.status===400);
+ assert.equal(calls.length,0);
+ assert.deepEqual((await run(token,'review',lookup)).candidates,[]);
+ available=false;await assert.rejects(()=>run(token,'review',save),e=>e.status===503);available=true;
+ candidates=[{placeId,suggested:true}];await assert.rejects(()=>run(token,'review',save),e=>e.status===409);
+ await assert.rejects(()=>run(token,'review',{...save,kind:'existing',placeId}),e=>e.status===409);
+ assert.equal(calls.filter(c=>c[1]==='resolve_location').length,0);
+ const done=await run(token,'review',{...save,kind:'existing',placeId,ownerConfirmedClaim:true});
+ assert.equal(done.businessApproved,false);assert.equal(done.revision,2);
+ const args=calls.at(-1);assert.equal(args[1],'resolve_location');assert.equal(args[6],true);assert.equal(JSON.parse(args[7]).snapshotHash,'a'.repeat(64));
+});
