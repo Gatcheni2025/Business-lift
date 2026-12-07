@@ -49,14 +49,21 @@ FUNCTIONS=[
  ("listing_billing_candidates()","023_listing_billing.sql","teyza_registration_payment"),
  ("listing_billing_claim(text,uuid)","023_listing_billing.sql","teyza_registration_payment")
 ]
+def canonical_sql_body(value):
+    # Git/Windows SQL archives and the live PostgreSQL catalog may use
+    # different line endings. Do not ignore indentation or SQL changes.
+    return value.replace("\r\n","\n").strip()
 def body(sql,signature):
     name=signature.split("(",1)[0]
     pattern=r"CREATE (?:OR REPLACE )?FUNCTION teyza_registration\."+re.escape(name)+r"\([\s\S]*?AS \$fn\$([\s\S]*?)\$fn\$;"
     matches=re.findall(pattern,sql.decode())
     need(len(matches)==1,"Unexpected SQL function source: "+name)
-    return matches[0].strip()
+    return canonical_sql_body(matches[0])
 def db_body(sig):
-    return bytes.fromhex(psql("SELECT encode(convert_to(prosrc,'UTF8'),'hex') FROM pg_proc WHERE oid='teyza_registration."+sig+"'::regprocedure")).decode().strip()
+    raw=bytes.fromhex(psql("SELECT encode(convert_to(prosrc,'UTF8'),'hex') FROM pg_proc WHERE oid='teyza_registration."+sig+"'::regprocedure")).decode()
+    canonical=canonical_sql_body(raw)
+    if "\r\n" in raw:print("DATABASE LINE ENDINGS NORMALIZED:",sig,flush=True)
+    return canonical
 def acl(sig,role):
     oid="'teyza_registration."+sig+"'::regprocedure"
     result=psql("SELECT jsonb_build_object('owner',pg_get_userbyid(proowner),'definer',prosecdef,'config',proconfig,'acl',proacl,'language',prolang,'allowed',has_function_privilege('"+role+"',oid,'EXECUTE'),'public',EXISTS (SELECT 1 FROM aclexplode(coalesce(proacl,acldefault('f',proowner))) a WHERE a.grantee=0 AND a.privilege_type='EXECUTE'),'staff',has_function_privilege('teyza_staff_app',oid,'EXECUTE'),'ownerRole',has_function_privilege('teyza_public_evidence',oid,'EXECUTE')) FROM pg_proc WHERE oid="+oid)
@@ -144,6 +151,7 @@ def main():
             initial[sig]=db_body(sig);expected[sig]=body(migration,sig)
             need(initial[sig] in (body(old[P+source],sig),expected[sig]),"Unknown database baseline: "+sig)
             privileges[sig]=acl(sig,role)
+            print("DATABASE BASELINE VERIFIED:",sig,flush=True)
             definitions.append(psql("SELECT pg_get_functiondef('teyza_registration."+sig+"'::regprocedure)")+"\n;\n")
         audit_acl()
         backup=Path(tempfile.mkdtemp(prefix="teyza-saved-address-",dir="/root"))
