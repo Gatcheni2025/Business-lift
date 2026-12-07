@@ -35,6 +35,9 @@ jobs:
       - name: Verify Windows PowerShell checkpoint privacy and read-only resume
         shell: powershell
         run: ./services/teyza-vps-registration/test-history-resume-windows.ps1
+      - name: Verify combined reconciliation and billing wrapper
+        shell: powershell
+        run: ./services/teyza-vps-registration/test-recurring-billing-windows.ps1
 
   policy:
     runs-on: ubuntu-latest

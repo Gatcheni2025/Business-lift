@@ -50,41 +50,15 @@ if ($Billing.projectId -cne $Project -or $Billing.billingEnabled -isnot [bool] -
 Write-Host "GOOGLE CLOUD BILLING DISABLED: VERIFIED"
 $HistoryFolder = [IO.Path]::GetFullPath($HistoryFolder)
 $Item = Get-Item -LiteralPath $HistoryFolder
-if (-not $Item.PSIsContainer -or $Item.Parent.FullName -ine [IO.Path]::GetFullPath($env:LOCALAPPDATA) -or $Item.Name -notmatch '^TeyzaHistory-[a-f0-9]{32}"ydguvhdz@102.202.44.226"
-$Remote = "teyza-recurring-billing-" + ([Guid]::NewGuid().ToString("N")) + ".zip"
-$Archive = Join-Path $env:TEMP $Remote
-$Installer = Join-Path $env:TEMP ($Remote + ".py")
-$Paths = @(
-    "services/teyza-vps-registration/023_listing_billing.sql"
-    "services/teyza-vps-registration/listing-billing-worker.cjs"
-    "services/teyza-vps-registration/paystack-reconciliation-worker.cjs"
-    "services/teyza-vps-registration/install-recurring-billing.py"
-    "services/teyza-vps-registration/fix-pilot-csp.py"
-)
-try {
-    git archive --format=zip "--output=$Archive" $Commit @Paths
-    if ($LASTEXITCODE -ne 0) { throw "Website packaging failed" }
-    $Hash = (Get-FileHash $Archive -Algorithm SHA256).Hash.ToLowerInvariant()
-    $Source = git show "${Commit}:services/teyza-vps-registration/install-publication-and-refunds.py"
-    if ($LASTEXITCODE -ne 0) { throw "Website staging installer unavailable" }
-    [IO.File]::WriteAllText($Installer, ($Source -join "`n") + "`n", (New-Object Text.UTF8Encoding($false)))
-    $ScriptHash = (Get-FileHash $Installer -Algorithm SHA256).Hash.ToLowerInvariant()
-    scp $Archive "${Server}:$Remote"
-    if ($LASTEXITCODE -ne 0) { throw "Website upload failed" }
-    scp $Installer "${Server}:$Remote.py"
-    if ($LASTEXITCODE -ne 0) { throw "Installer upload failed" }
-    $Mode = if ($Apply) { "apply" } else { "preflight" }
-    $Bootstrap = "import hashlib,sys; p=sys.argv[1]; b=open(p,'rb').read(100001); assert len(b)<100000 and hashlib.sha256(b).hexdigest()==sys.argv[2] and sys.argv[5] in ('preflight','apply'); sys.argv=[p,sys.argv[3],'--sha256',sys.argv[4]]+(['--apply'] if sys.argv[5]=='apply' else []); exec(compile(b,p,'exec'),{'__name__':'__main__','__file__':p})"
-    $Bootstrap64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Bootstrap + "`n"))
-    ssh -tt $Server "printf '%s' '$Bootstrap64' | base64 -d | sudo /usr/bin/python3 -I - '$Remote.py' '$ScriptHash' '$Remote' '$Hash' '$Mode'"
-    if ($LASTEXITCODE -ne 0) { throw "Recurring billing installation stopped; review the diagnostic." }
-} finally { Remove-Item $Archive,$Installer -ErrorAction SilentlyContinue }
-) {
+if (-not $Item.PSIsContainer -or $Item.Parent.FullName -ine [IO.Path]::GetFullPath($env:LOCALAPPDATA) -or $Item.Name -notmatch '^TeyzaHistory-[a-f0-9]{32}$') {
     throw "Use the original protected history folder."
 }
 Assert-PrivateHistoryPath -Path $HistoryFolder -Directory $true
 foreach ($Name in @("legacy-firestore-checkpoint.json","firestore-checkpoint-manifest.json","legacy-business-history.json","manifest.json")) {
     Assert-PrivateHistoryPath -Path (Join-Path $HistoryFolder $Name) -Directory $false
+}
+foreach ($Existing in @(Get-ChildItem -LiteralPath $HistoryFolder -Filter "reconciliation-*.json" -File)) {
+    Assert-PrivateHistoryPath -Path $Existing.FullName -Directory $false
 }
 $ReportFolder = Join-Path $env:TEMP ("Teyza-Reconcile-" + [Guid]::NewGuid().ToString("N"))
 try {
@@ -96,6 +70,9 @@ try {
     }
     & node (Join-Path $ReportFolder "reconcile-legacy-history.cjs") $HistoryFolder
     if ($LASTEXITCODE -ne 0) { throw "Historical reconciliation stopped." }
+    foreach ($Existing in @(Get-ChildItem -LiteralPath $HistoryFolder -Filter "reconciliation-*.json" -File)) {
+        Assert-PrivateHistoryPath -Path $Existing.FullName -Directory $false
+    }
 } finally { Remove-Item -LiteralPath $ReportFolder -Recurse -Force -ErrorAction SilentlyContinue }
 
 $Server = "ydguvhdz@102.202.44.226"
@@ -106,14 +83,14 @@ $Paths = @(
     "services/teyza-vps-registration/023_listing_billing.sql"
     "services/teyza-vps-registration/listing-billing-worker.cjs"
     "services/teyza-vps-registration/paystack-reconciliation-worker.cjs"
-    "services/teyza-vps-registration/install-recurring-billing.py"
+    "services/teyza-vps-registration/install-publication-and-refunds.py"
     "services/teyza-vps-registration/fix-pilot-csp.py"
 )
 try {
     git archive --format=zip "--output=$Archive" $Commit @Paths
     if ($LASTEXITCODE -ne 0) { throw "Website packaging failed" }
     $Hash = (Get-FileHash $Archive -Algorithm SHA256).Hash.ToLowerInvariant()
-    $Source = git show "${Commit}:services/teyza-vps-registration/install-publication-and-refunds.py"
+    $Source = git show "${Commit}:services/teyza-vps-registration/install-recurring-billing.py"
     if ($LASTEXITCODE -ne 0) { throw "Website staging installer unavailable" }
     [IO.File]::WriteAllText($Installer, ($Source -join "`n") + "`n", (New-Object Text.UTF8Encoding($false)))
     $ScriptHash = (Get-FileHash $Installer -Algorithm SHA256).Hash.ToLowerInvariant()
