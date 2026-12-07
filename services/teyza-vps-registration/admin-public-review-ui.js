@@ -26,7 +26,7 @@ function resetRealReview(){
 }
 const realEvidenceChecks=[['ownerIdentity','Owner identity verified'],['phone','Mobile number verified'],['selfie','Owner selfie inspected'],['frontage','Business premises inspected'],['legal','Legal evidence inspected'],['location','Location confirmed'],['claimAuthority','Ownership authority confirmed'],['duplicateReview','Duplicate business check completed']];
 const realFinalChecks=[['ownerIdentity','Owner identity'],['phone','Mobile number'],['selfie','Owner selfie'],['shopFront','Business photographs'],['legalDocument','Legal documents'],['location','Location'],['claimOwnership','Business ownership'],['noDuplicateBusiness','No duplicate business'],['billing','Membership verification']];
-async function loadRealReview(offset=0,pageHint=0){
+async function loadRealReview(offset=0,pageHint=0,focusApplication=null){
  if(!isVerificationAdmin()||$('business-verification').hidden)return;
  closeRealReviewDialog();organizeRealReviewWorkspace();
  const g=generation,seq=++realReviewSeq,notice=$('real-review-status');
@@ -58,7 +58,7 @@ async function loadRealReview(offset=0,pageHint=0){
   next.onclick=()=>{if(index<panels.length-1&&!requirements[index]().length)show(index+1);else sync();};
   return {panels,sync,start:()=>show(0),require:(i,fn)=>{requirements[i]=fn;},missing:()=>requirements.flatMap(fn=>fn())};
  }
- function reviewCard(parent,title,meta,state){
+ function reviewCard(parent,title,meta,state,applicationId=null){
   const item=el('section',undefined,parent);item.className='panel';
   Object.assign(item.style,{display:'grid',gridTemplateColumns:'minmax(0,1fr) auto',alignItems:'center',gap:'12px',margin:'8px 0',padding:'14px',border:'1px solid #dbe8e1',borderRadius:'12px'});
   const summary=el('div',undefined,item),name=el('strong',title,summary);name.style.overflowWrap='anywhere';
@@ -69,11 +69,11 @@ async function loadRealReview(offset=0,pageHint=0){
   el('h3',title,top);const close=el('button','Close',top);close.type='button';
   const card=el('div',undefined,dialog);
   const launch=el('button',state==='evidence_accepted'?'Open membership':state==='pending_review'?'Review':'Open',item);launch.type='button';
-  launch.onclick=()=>{if(!current())return;closeRealReviewDialog();realReviewDialog=dialog;dialog.showModal();dialog.scrollTop=0;close.focus();};
+  const open=()=>{if(!current())return;closeRealReviewDialog();realReviewDialog=dialog;dialog.showModal();dialog.scrollTop=0;close.focus();};launch.onclick=open;
   close.onclick=()=>{if(realReviewDialog===dialog)closeRealReviewDialog();};
   dialog.addEventListener('cancel',event=>{event.preventDefault();if(realReviewDialog===dialog)closeRealReviewDialog();});
   dialog.addEventListener('close',()=>{if(realReviewDialog===dialog)closeRealReviewDialog();if(current()&&!realReviewDialog)launch.focus();});
-  records[lists.indexOf(parent)].push({item,state});
+  records[lists.indexOf(parent)].push({item,state,applicationId,open});
   return card;
  }
  function resultNotice(text){if(g===generation&&isVerificationAdmin()&&!$('business-verification').hidden){notice.textContent=text;notice.scrollIntoView({block:'nearest'});}}
@@ -103,7 +103,7 @@ async function loadRealReview(offset=0,pageHint=0){
   }else el('p','Declaration review unavailable.',lists[0]);
   if(valid(evidence)){
    for(const row of evidence.value.items){
-    const d=row.details||{},card=reviewCard(lists[1],d.name||'Business',[d.province,d.businessType,row.state.replaceAll('_',' ')].filter(Boolean).join(' · '),row.state);
+    const d=row.details||{},card=reviewCard(lists[1],d.name||'Business',[d.province,d.businessType,row.state.replaceAll('_',' ')].filter(Boolean).join(' · '),row.state,row.id);
     el('h4',d.name,card);el('p',[d.province,d.businessType,d.legalType,row.state].filter(Boolean).join(' · '),card);
     if(row.state!=='pending_review'){el('p',row.state==='evidence_accepted'?'Evidence accepted. The owner can proceed to membership.':row.state.replaceAll('_',' '),card);for(const [label,v] of [['Province',d.province],['Address',d.location?.address],['Business type',d.businessType],['Directory claim',d.claimKind]])if(v)el('p',label+': '+v,card);
      if(row.state==='evidence_accepted'){
@@ -174,7 +174,7 @@ async function loadRealReview(offset=0,pageHint=0){
       ...(i===4&&addressOnly&&(!province.value||locationNote.value.trim().length<8)?['Confirm the province and add a location verification note (at least 8 characters)']:[])
      ]);
     }
-    el('p','All preceding checks must be completed before accepting evidence. This does not approve the business or activate membership.',decisionPanel);
+    el('p','Confirm the evidence checks. The owner does not need to return to the form; final approval is the next Admin action.',decisionPanel);
     const note=reason(decisionPanel),feedback=localNotice(decisionPanel);
     if(addressOnly){note.parentNode.hidden=true;el('p','Your saved location verification note will be recorded with this review.',decisionPanel);}
     guide.require(6,()=>!addressOnly&&note.value.trim().length<3?['Enter a review reason (at least 3 characters)']:[]);
@@ -183,7 +183,7 @@ async function loadRealReview(offset=0,pageHint=0){
      const missing=guide.missing();if(missing.length||opened.size!==3||(pendingLocation&&!addressOnly)){feedback.textContent='Cannot accept: '+(missing.join('; ')||'Complete document and location verification.');return;}
      const r=await apiReview('review',addressOnly?{id:row.id,revision:row.revision,decision:'accept_saved_address',checks:values(c),province:province.value,note:locationNote.value.trim()}:{id:row.id,revision:row.revision,decision:'evidence_accepted',checks:values(c),reason:note.value.trim()});
      if(r?.state!=='evidence_accepted'||r.businessApproved!==false)throw Error('Evidence acceptance not confirmed.');
-     if(current()){await loadRealReview(offset);resultNotice('Verification evidence accepted. The business owner may continue to membership.');}
+     if(current()){await loadRealReview(offset,0,row.id);resultNotice('Verification evidence accepted. Continue to final approval if the complete application is submitted.');}
     },feedback);
     const resolve=el('details',undefined,card);el('summary','Request correction or reject',resolve);el('p','If any requirement cannot be verified, explain what the business owner must correct. No need to complete unrelated checks.',resolve);
     const correction=reason(resolve),resolution=localNotice(resolve);
@@ -200,7 +200,7 @@ async function loadRealReview(offset=0,pageHint=0){
   if(valid(final)&&Number.isSafeInteger(final.value.total)&&final.value.offset===offset){
    realFinalOffset=offset;
    for(const row of final.value.items){
-    const card=reviewCard(lists[2],row.name||'Business application',[row.province,row.mode,row.state.replaceAll('_',' ')].filter(Boolean).join(' · '),row.state);
+    const card=reviewCard(lists[2],row.name||'Business application',[row.province,row.mode,row.state.replaceAll('_',' ')].filter(Boolean).join(' · '),row.state,row.id);
     el('h4',row.name||'Business application',card);el('p',[row.province,row.mode,row.state].filter(Boolean).join(' · '),card);
     const requested=Array.isArray(row.requestedTeyzaServices)?row.requestedTeyzaServices:null;
     function showRequestedServices(parent){
@@ -210,7 +210,14 @@ async function loadRealReview(offset=0,pageHint=0){
      for(const key of requested)if(Object.hasOwn(names,key))el('p',names[key]+(key==='teyza:listing'?' — '+(row.mode==='voucher'?'12 months free':'listing membership'):' — interest only; separate activation required'),parent);
      el('p','No selling or advertising charges are authorised by this application.',parent);
     }
-    if(row.state!=='pending_review'){showRequestedServices(card);continue;}
+    if(row.state!=='pending_review'){showRequestedServices(card);if(row.reason)el('p','Decision reason: '+row.reason,card);continue;}
+    if(row.evidenceState==='pending_review'){
+     showRequestedServices(card);
+     el('p','The owner has completed registration. Review the submitted documents and location before making the final approval decision.',card);
+     button('Review submitted documents',card,()=>openApplication(1,row.id));
+     continue;
+    }
+    if(row.evidenceState&&row.evidenceState!=='evidence_accepted'){el('p','Current verification is unavailable. Refresh or request assistance; approval is locked.',card);continue;}
     const guide=wizard(card,['Identity and contact','Verification evidence','Location and ownership','Membership','Final approval']);
     const groups=[realFinalChecks.slice(0,2),realFinalChecks.slice(2,5),realFinalChecks.slice(5,8),realFinalChecks.slice(8)],c={};
     const prior=valid(evidence)?evidence.value.items.find(x=>x.id===row.id&&x.state==='evidence_accepted'):null,d=prior?.details;
@@ -231,21 +238,21 @@ async function loadRealReview(offset=0,pageHint=0){
      if(!window.confirm('Approve this business application?'))return;
      const r=await apiReview('final-decide',{id:row.id,revision:row.revision,decision:'approve',checks:values(c),reason:note.value.trim()});
      if(r.businessApproved!==true)throw Error('Approval not confirmed.');
-     if(current()){await loadRealReview(offset);resultNotice('Business approval confirmed by the server.');}
+     if(current()){await loadRealReview(offset);resultNotice('Business approval confirmed. The decision has been recorded for welcome notification delivery.');}
     },feedback);
-    const resolve=el('details',undefined,card);el('summary','Request correction or reject',resolve);const correction=reason(resolve),resolution=localNotice(resolve);
+    const resolve=el('details',undefined,card);el('summary','Request correction or reject',resolve);const correction=reason(resolve),resolution=localNotice(resolve);el('p','Enter a clear, actionable reason for the owner. Do not include ID numbers or other private document details.',resolve);
     for(const [decision,label] of [['needs_correction','Request correction'],['reject','Reject application']])button(label,resolve,async()=>{
      if(correction.value.trim().length<8){resolution.textContent='Enter a review reason (at least 8 characters).';return;}
      if(!window.confirm(label+' for this application?'))return;
      await apiReview('final-decide',{id:row.id,revision:row.revision,decision,checks:{},reason:correction.value.trim()});
-     if(current()){await loadRealReview(offset);resultNotice('Final application decision recorded.');}
+     if(current()){await loadRealReview(offset);resultNotice('Final decision and the reason have been recorded for applicant notification.');}
     },resolution);
     guide.start();
    }
    $('real-review-prev').disabled=offset===0;$('real-review-next').disabled=offset+final.value.items.length>=final.value.total||!final.value.items.length;
    if(!final.value.items.length)el('p','No final applications.',lists[2]);
   }else el('p','Final approval is not enabled.',lists[2]);
-  const queueData=[declarations,evidence,evidence,final],queueNames=['Document access','Evidence review','Membership & vouchers','Final approval'];
+  const queueData=[declarations,evidence,evidence,final],queueNames=['Document access','Evidence checks','Membership & vouchers','Final approval'];
   const groups=[records[0],records[1].filter(r=>r.state!=='evidence_accepted'),records[1].filter(r=>r.state==='evidence_accepted'),records[2]];
   const listIndex=[0,1,1,2],pages=[0,0,0,0],pageSize=8;
   if(pageHint>0)pages[3]=Math.min(Math.floor(Math.max(0,groups[3].length-1)/pageSize),pageHint);
@@ -269,8 +276,17 @@ async function loadRealReview(offset=0,pageHint=0){
    prev.onclick=()=>{if(page>0){pages[i]--;selectQueue(i);}else if(i===3&&!finalPrev)void loadRealReview(Math.max(0,offset-50),Infinity);};
    next.onclick=()=>{if(end<group.length){pages[i]++;selectQueue(i);}else if(i===3&&!finalNext)void loadRealReview(offset+50);};
   }
-  if(realReviewQueue===null||!groups[realReviewQueue]?.length)realReviewQueue=groups[1].some(r=>r.state==='pending_review')?1:groups[0].length?0:groups[2].length?2:groups[3].length?3:1;
-  selectQueue(realReviewQueue);
+  function openApplication(queue,id){
+   const position=groups[queue].findIndex(r=>r.applicationId===id);
+   if(position<0){resultNotice('The requested review is not in this loaded page. Refresh the application queues.');return;}
+   pages[queue]=Math.floor(position/pageSize);selectQueue(queue);groups[queue][position].open();
+  }
+  if(focusApplication&&groups[3].some(r=>r.applicationId===focusApplication)){
+   openApplication(3,focusApplication);
+  }else{
+   if(realReviewQueue===null||!groups[realReviewQueue]?.length)realReviewQueue=groups[3].some(r=>r.state==='pending_review')?3:groups[1].some(r=>r.state==='pending_review')?1:groups[0].length?0:groups[2].length?2:groups[3].length?3:1;
+   selectQueue(realReviewQueue);
+  }
   notice.textContent='Select a business to open its review in a popup. Older records and test tools are separate.';
  }catch(e){if(current()){lists.forEach(x=>x.replaceChildren());handleError(e,'real-review-status');}}
 }

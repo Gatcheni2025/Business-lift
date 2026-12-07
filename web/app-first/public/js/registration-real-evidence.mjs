@@ -89,12 +89,16 @@ export async function mountRealEvidence(container,{api,geolocation=globalThis.na
  function stepPage(n){page=Math.max(0,Math.min(n,evidenceNextPage(draft)));render();}
  function render(){
   container.replaceChildren();notice=el('p','');notice.setAttribute('role','status');
-  el('h3','Private business verification');
-  el('p','Your documents are for independent Teyza verification only. They are not public business photos. Evidence acceptance alone does not approve a business or activate membership.');
+  const finalOnly=api.finalApprovalOnly===true;
+  if(!finalOnly||!['pending_review','evidence_accepted'].includes(review.state)){el('h3','Private business verification');el('p','Your documents stay private and are used only to verify your business.');}
   if(['pending_review','evidence_accepted','rejected','context_changed'].includes(review.state)){
-   onStage(review.state==='evidence_accepted'?8:7);el('p',({pending_review:'Awaiting independent Admin evidence review.',evidence_accepted:'Evidence review accepted. Business registration and membership are not yet complete.',rejected:'Evidence review was rejected. Contact Teyza support.',context_changed:'Your verification context changed. Contact Teyza support before continuing.'})[review.state]);
-   button('Refresh review status',container,refresh);
-   if(review.state==='evidence_accepted'&&typeof api.membershipStatus==='function'&&typeof api.chooseMembership==='function'){
+   const readyForMembership=review.state==='evidence_accepted'||(finalOnly&&review.state==='pending_review');
+   onStage(readyForMembership?8:7);
+   if(!finalOnly||!readyForMembership){
+    el('p',({pending_review:'Awaiting independent Admin evidence review.',evidence_accepted:'Evidence review accepted. Business registration and membership are not yet complete.',rejected:'Your application was not approved. '+(review.reason||'Contact Teyza support.'),context_changed:'Your verification context changed. Contact Teyza support before continuing.'})[review.state]);
+    button('Refresh review status',container,refresh);
+   }
+   if(readyForMembership&&typeof api.membershipStatus==='function'&&typeof api.chooseMembership==='function'){
     const panel=el('section'),panelTitle=el('h4','Choose your business listing',panel);
     const message=el('p','Checking membership availability.',panel);message.setAttribute('role','status');
     const choices=el('div',undefined,panel);
@@ -143,8 +147,10 @@ export async function mountRealEvidence(container,{api,geolocation=globalThis.na
     }
     function showFinal(r){
      onStage(r.state==='approved'?10:9,'status');panelTitle.textContent='Application status';choices.replaceChildren();
-     message.textContent=({pending_review:'Application submitted. Waiting for independent final Admin approval.',approved:r.membershipActive?'Approved. Your listing membership is active.':'Approved. Listing activation is still pending.',needs_correction:'Admin requested a correction. '+(r.reason||''),rejected:'Application not approved. Contact Teyza support.',verification_expired:'Verification expired. Contact Teyza before restarting.',withdrawn:'Application withdrawn.',not_submitted:'No final application has been submitted.'})[r.state];
-     if(r.state==='approved'||r.state==='pending_review'){for(const [label,url] of [['Download for Android','https://teyza.co.za/a.html'],['Download for iPhone','https://teyza.co.za/i.html']]){const a=el('a',label,choices);a.href=url;a.className='secondary block';}}
+     message.textContent=({pending_review:finalOnly?'Registration submitted successfully. You have completed all registration steps. Teyza will review your application and notify you of the decision.':'Application submitted. Waiting for independent final Admin approval.',approved:r.membershipActive?(r.mapPublicationPending?'Your business is approved and your listing membership is active. Map placement still needs verification.':'Your business is approved and your listing membership is active.'):'Approved. Listing activation is still pending.',needs_correction:'Admin requested a correction. '+(r.reason||''),rejected:'Application not approved. '+(r.reason||'Contact Teyza support.'),verification_expired:'Verification expired. Contact Teyza before restarting.',withdrawn:'Application withdrawn.',not_submitted:'No final application has been submitted.'})[r.state];
+     if(finalOnly){panelTitle.textContent=r.state==='pending_review'?'Registration complete':r.state==='approved'?'Welcome to Teyza':r.state==='needs_correction'?'Action required':'Application status';message.className='teyza-decision-status';}
+     if(r.state==='needs_correction'&&finalOnly)button('Update your application',choices,refresh);
+     if(r.state==='approved'||(!finalOnly&&r.state==='pending_review')){for(const [label,url] of [['Download for Android','https://teyza.co.za/a.html'],['Download for iPhone','https://teyza.co.za/i.html']]){const a=el('a',label,choices);a.href=url;a.className='secondary block';}}
      button('Refresh application status',choices,async()=>showFinal(await api.finalStatus()));
     }
     function showCard(p){
@@ -181,14 +187,14 @@ export async function mountRealEvidence(container,{api,geolocation=globalThis.na
       try{showMembership(await api.chooseMembership('voucher',alt.value.trim()));}catch{message.textContent='This voucher could not be matched. Your welcome voucher remains available.';}
      });
     }
-    async function loadMembership(){try{const m=await api.membershipStatus();if(!panel.isConnected)return;if(m.finalSubmissionEnabled){const f=await api.finalStatus();if(!panel.isConnected)return;if(!['not_submitted','withdrawn','needs_correction'].includes(f.state)){showFinal(f);return;}}showMembership(m);}catch{if(panel.isConnected)message.textContent='Membership options are temporarily unavailable. Your evidence review is saved.';}}
-    button('Refresh membership options',panel,loadMembership);
+    async function loadMembership(){try{if(finalOnly){const f=await api.finalStatus();if(!panel.isConnected)return;if(!['not_submitted','withdrawn','needs_correction'].includes(f.state)){showFinal(f);return;}}const m=await api.membershipStatus();if(!panel.isConnected)return;if(!finalOnly&&m.finalSubmissionEnabled){const f=await api.finalStatus();if(!panel.isConnected)return;if(!['not_submitted','withdrawn','needs_correction'].includes(f.state)){showFinal(f);return;}}showMembership(m);}catch{if(panel.isConnected)message.textContent='Membership options are temporarily unavailable. Your registration details are saved.';}}
+    const refreshOptions=button('Refresh membership options',panel,loadMembership);if(finalOnly)refreshOptions.className='secondary block wizard-back';
     message.textContent='Retrieving your free listing offer. No payment will be collected.';
     void loadMembership();
    }
   }else{
    page=Math.min(page,evidenceNextPage(draft));onStage(page<3?4:page===3?5:7,page<3?page:page===4?'submit':undefined);
-   if(review.state==='needs_correction')el('p','Admin requested a correction. '+(typeof review.reason==='string'?review.reason:'Review your details.'));
+   if(review.state==='needs_correction'){const action=el('p','Action required: '+(typeof review.reason==='string'?review.reason:'Review your details.'));action.className='teyza-decision-status';}
    const titles=['Owner selfie','Business premises photograph','Legal document','Business location and claim','Confirm and submit evidence'];
    el('h4','Verification step '+(page+1)+' of 5 · '+titles[page]);const progress=el('progress');progress.max=5;progress.value=page+1;progress.style.width='100%';progress.setAttribute('aria-label','Verification progress');
    el('p',draft.assets.length+' of 3 required documents saved. '+(draft.location?'Business location saved.':'Business location not yet saved.'));
@@ -292,9 +298,9 @@ export async function mountRealEvidence(container,{api,geolocation=globalThis.na
    }
    if(page===4){
     el('p','All three required documents and the business location have been saved. Confirm the details before submitting.');
-    if(draft.location?.details?.directorySearchPending===true)el('p','Admin will review the saved address. You can continue to membership after evidence acceptance; map publication may still be pending.');
+    if(draft.location?.details?.directorySearchPending===true)el('p',finalOnly?'Your saved address will be reviewed after you submit the complete application. A verified map pin is needed for map publication.':'Admin will review the saved address. You can continue to membership after evidence acceptance; map publication may still be pending.');
     const confirm=check('I confirm the evidence is genuine and the business information is correct.',container);
-    button('Submit for private evidence review',container,async()=>{if(!confirm.checked){notice.textContent='Confirm your declaration.';return;}review=checkedReview(await api.submit());render();});
+    button(finalOnly?'Save details and continue':'Submit for private evidence review',container,async()=>{if(!confirm.checked){notice.textContent='Confirm your declaration.';return;}review=checkedReview(await api.submit());render();});
    }
    if(page>0){const back=button('Previous step',container,()=>stepPage(page-1));back.className='secondary block wizard-back';}
   }

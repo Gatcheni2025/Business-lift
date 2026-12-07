@@ -47,3 +47,49 @@
 .teyza-registration-wizard .teyza-service-usual-price{color:#687c75;font-size:13px}
 .teyza-registration-wizard .teyza-service-benefit{font-size:13px;line-height:1.45;color:#45635b}
 .teyza-registration-wizard .teyza-service-summary{padding:12px;background:#f0f7f3;border-radius:10px;color:#14553f;font-size:13px;font-weight:650}
+
+/* Final-only public wizard: horizontal milestones, centered responsive page. */
+.teyza-registration-wizard{background:linear-gradient(140deg,#0b4948 0%,#116a60 100%);min-height:100vh}
+.teyza-registration-wizard .top{max-width:1080px;margin-inline:auto;color:#fff;padding-inline:22px}
+.teyza-registration-wizard .top .brand,.teyza-registration-wizard .top .quiet{color:#fff}
+.teyza-registration-wizard .layout{display:flex;flex-direction:column;align-items:stretch;gap:16px;max-width:860px;padding:12px 20px 36px;margin:0 auto;box-sizing:border-box}
+.teyza-registration-wizard .rail-steps{margin:0;color:#fff;padding:4px 0 8px}
+.teyza-registration-wizard .rail-steps ol{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));list-style:none;counter-reset:milestone;margin:0;padding:0}
+.teyza-registration-wizard .rail-steps li{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:8px;text-align:center;font-size:12px;line-height:1.25;padding:0 2px;margin:0;color:#e4f3ed;font-weight:600}
+.teyza-registration-wizard .rail-steps li::before{counter-increment:milestone;content:counter(milestone);display:grid;place-items:center;position:relative;z-index:1;width:30px;height:30px;border-radius:50%;background:#fff;color:#0b4948;font-size:13px;font-weight:750;border:2px solid #fff;box-sizing:border-box}
+.teyza-registration-wizard .rail-steps li:not(:last-child)::after{content:"";position:absolute;height:2px;top:14px;left:calc(50% + 15px);width:calc(100% - 30px);background:#c2e0d5;z-index:0}
+.teyza-registration-wizard .rail-steps li[aria-current="step"]::before{background:#f8d775;border-color:#f8d775;color:#153c35}
+.teyza-registration-wizard .rail-steps li[data-complete="true"]{opacity:1}
+.teyza-registration-wizard .rail-steps li[data-complete="true"]::before{content:"✓";counter-increment:milestone;background:#bce5cb;border-color:#bce5cb}
+.teyza-registration-wizard .rail{position:static;display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,1fr);align-items:center;gap:20px;padding:18px 22px;margin:0;border-radius:16px;background:#ffffff12;box-shadow:none;color:#fff;border:1px solid #ffffff30}
+.teyza-registration-wizard .rail .offer-intro{min-width:0}
+.teyza-registration-wizard .rail h1{font-size:clamp(21px,3vw,30px);line-height:1.1;margin:6px 0}
+.teyza-registration-wizard .rail .intro{font-size:13px;margin:8px 0 0}
+.teyza-registration-wizard .rail .offer{margin:0;padding:13px 16px;border-radius:12px;background:#fff}
+.teyza-registration-wizard .rail .offer strong{font-size:31px;line-height:1}
+.teyza-registration-wizard .rail .offer p{font-size:12px;line-height:1.45;margin:4px 0}
+.teyza-registration-wizard .layout>.panel{width:100%;min-width:0;max-width:none;box-sizing:border-box;padding:clamp(18px,4vw,40px);border:0;border-radius:18px;box-shadow:0 20px 56px #062f3655;scroll-margin-top:12px}
+.teyza-registration-wizard #page-title{text-align:center;font-size:clamp(23px,4vw,30px);line-height:1.2;letter-spacing:-.02em;margin:14px 0 12px}
+.teyza-registration-wizard .panel-head{justify-content:space-between;gap:10px}
+.teyza-registration-wizard .registration-progress{margin-bottom:20px}
+.teyza-registration-wizard .registration-progress span{text-align:center}
+.teyza-registration-wizard #pilot-evidence-location section{min-width:0;max-width:100%;box-sizing:border-box}
+.teyza-registration-wizard .primary.block{border-radius:11px;min-height:48px}
+.teyza-registration-wizard .secondary.block{min-height:44px}
+.teyza-registration-wizard .teyza-decision-status{padding:16px;background:#eef7f2;border:1px solid #d4e9df;border-radius:12px;line-height:1.6;color:#124e3e}
+.teyza-registration-wizard footer{color:#e4f3ed}
+@media(max-width:600px){
+ .teyza-registration-wizard .layout{padding:8px 12px 24px;gap:12px}
+ .teyza-registration-wizard .top{padding:12px;gap:6px}
+ .teyza-registration-wizard .top>span{font-size:10px;max-width:48%;line-height:1.2}
+ .teyza-registration-wizard .rail{display:block;padding:10px}
+ .teyza-registration-wizard .offer-intro{display:none}
+ .teyza-registration-wizard .rail .offer{padding:11px 13px}
+ .teyza-registration-wizard .rail-steps li{font-size:10px;gap:6px;word-break:normal}
+ .teyza-registration-wizard .rail-steps li::before{width:27px;height:27px}
+ .teyza-registration-wizard .rail-steps li:not(:last-child)::after{top:13px;left:calc(50% + 13.5px);width:calc(100% - 27px)}
+ .teyza-registration-wizard .layout>.panel{padding:18px 16px;border-radius:14px}
+ .teyza-registration-wizard .panel-head .security{font-size:10px}
+ .teyza-registration-wizard .teyza-service-option{padding:11px}
+ .teyza-registration-wizard #pilot-evidence-location input,.teyza-registration-wizard select{font-size:16px}
+}

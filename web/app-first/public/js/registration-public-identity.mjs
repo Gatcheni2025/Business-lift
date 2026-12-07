@@ -8,7 +8,7 @@ const evidencePanel=el('pilot-evidence-location');
 let firebase=null,busy=false,challenge=null,phonePurpose='primary',whatsappProof=null;
 let currentRegistrationPage=0;
 function progress(step,detail){
- const stages={0:[1,'Secure sign-in'],1:[2,'Mobile verification'],2:[3,'WhatsApp preference'],3:[4,'Business details'],4:[5+(Number.isInteger(detail)?Math.max(0,Math.min(2,detail)):0),['Owner selfie','Business premises','Legal document'][Number.isInteger(detail)?detail:0]||'Verification documents'],5:[8,'Business location'],7:[9,detail==='submit'?'Confirm and submit evidence':'Evidence review'],8:[10,'Free listing and voucher'],9:detail==='status'?[12,'Application status']:[11,'Choose Teyza services'],10:[12,'Registration approved']};
+ const stages={0:[1,'Secure sign-in'],1:[2,'Mobile verification'],2:[3,'WhatsApp preference'],3:[4,'Business details'],4:[5+(Number.isInteger(detail)?Math.max(0,Math.min(2,detail)):0),['Owner selfie','Business premises','Legal document'][Number.isInteger(detail)?detail:0]||'Verification documents'],5:[8,'Business location'],7:[9,detail==='submit'?'Confirm business details':'Verification status'],8:[10,'Free listing and voucher'],9:detail==='status'?[12,'Registration status']:[11,'Choose Teyza services'],10:[12,'Registration approved']};
  const [number,title]=stages[step]||stages[0],changed=number!==currentRegistrationPage;
  const items=[...document.querySelectorAll('.rail-steps li')],group=number<=1?0:number<=3?1:number<=7?2:number===8?3:4;
  items.forEach((x,i)=>{if(i===group)x.setAttribute('aria-current','step');else x.removeAttribute('aria-current');x.dataset.complete=String(i<group);});
@@ -60,8 +60,9 @@ document.querySelectorAll('[data-provider]').forEach(button=>button.addEventList
   const f=await createPublicEvidenceApi({session:()=>firebase?.auth.currentUser}).finalStatus();
   if(['approved','pending_review','rejected','verification_expired'].includes(f.state)){
    intent.hidden=true;evidencePanel.hidden=false;evidencePanel.replaceChildren();progress(f.state==='approved'?10:9,'status');
-   const p=document.createElement('p');p.textContent=({approved:f.membershipActive?'Your business is approved and membership is active.':'Your business is approved. Listing activation is pending.',pending_review:'Your application is waiting for independent Admin approval.',rejected:'Your application was not approved. Contact Teyza support.',verification_expired:'Your verification expired. Contact Teyza support before restarting.'})[f.state];
-   evidencePanel.append(p);message('Signed in. Your registration status was loaded.');
+   const p=document.createElement('p');p.textContent=({approved:f.membershipActive?(f.mapPublicationPending?'Your business is approved and membership is active. Map placement is pending verification.':'Your business is approved and membership is active.'):'Your business is approved. Listing activation is pending.',pending_review:'Registration submitted successfully. You have completed all steps. Teyza will notify you after final review.',rejected:'Your application was not approved. '+(f.reason||'Contact Teyza support.'),verification_expired:'Your verification expired. Contact Teyza support before restarting.'})[f.state];
+   p.className='teyza-decision-status';evidencePanel.append(p);message('Signed in. Your registration status was loaded.');
+   if(f.state==='approved'){for(const [label,url] of [['Download for Android','https://teyza.co.za/a.html'],['Download for iPhone','https://teyza.co.za/i.html']]){const a=document.createElement('a');a.href=url;a.textContent=label;a.className='secondary block';evidencePanel.append(a);}}
    if(f.state==='approved'){
     const owner=firebase.auth.currentUser.uid,billingApi=createPublicEvidenceApi({session:()=>firebase?.auth.currentUser});
     const section=document.createElement('section');evidencePanel.append(section);

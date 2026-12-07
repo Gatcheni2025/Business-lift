@@ -53,13 +53,13 @@ export async function mountRealEntry(root,{session,invitation,fetchImpl=globalTh
  async function render(){
   const r=await api.status();root.replaceChildren();message=add('p','');message.setAttribute('role','status');
   onStage(3);
-  add('h3',publicMode?'Business information and secure verification':'Real business registration — private verification');
+  if(!publicMode||r.state!=='capture_permitted')add('h3',publicMode?'Business information':'Real business registration — private verification');
   if(r.state==='capture_permitted'){
    const evidence=evidenceApi||createRealEvidenceApi({session,invitation,fetchImpl});const panel=add('section');
    await mountRealEvidence(panel,{api:evidence,onStage});return;
   }
   if(r.state==='awaiting_review'){
-   add('p','Your real business details for '+r.businessName+' are awaiting independent permission to upload documents.');
+   add('p',publicMode?'Your business details are saved. Refresh secure document upload availability.':'Your real business details for '+r.businessName+' are awaiting independent permission to upload documents.');
    button('Refresh status',render);
   }else if(r.state==='context_changed'){
    add('p','Your declaration expired or your contact details changed. Withdraw this private declaration before restarting.');
@@ -77,7 +77,7 @@ export async function mountRealEntry(root,{session,invitation,fetchImpl=globalTh
    const genuine=check('I confirm that these are genuine business details and I am authorized to represent this business.');
    add('p',publicMode?'Your declaration and verification evidence are stored privately for up to seven days for independent review. You can withdraw it. Evidence acceptance alone does not approve or publish your business, collect payment or activate membership.':'This restricted pilot stores the declaration and requested verification evidence for up to seven days for independent review. You can withdraw it. It does not approve or publish your business, collect payment or activate membership.');
    const consent=check('I consent to private verification and the stated retention period. No marketing consent is granted.');
-   button('Request permission to upload verification documents',async()=>{
+   button(publicMode?'Continue to document upload':'Request permission to upload verification documents',async()=>{
     const details={name:name.value.trim(),category:category.value,businessType:type.value,province:province.value,legalType:legal.value,companyName:legal.value==='company'?company.value.trim():'',registrationNumber:legal.value==='company'?number.value.trim():''};
     if(!genuine.checked||!consent.checked||details.name.length<2||!(businessTypes[details.category]||[]).includes(details.businessType)||!provinces.includes(details.province)||(details.legalType==='company'&&(!details.companyName||!details.registrationNumber))){message.textContent='Complete the real business details and both declarations.';return;}
     await api.save(details,true,true);await render();
