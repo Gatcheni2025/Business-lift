@@ -35,12 +35,18 @@ function git {
 }
 function node {
     $global:LASTEXITCODE = 0
-    if ($args.Count -ne 2 -or $args[1] -ne $Folder) { throw "Unexpected history input" }
+    if ($args.Count -ne 2) { throw "Unexpected history argument count: $($args.Count)" }
+    $Expected = @(Get-ChildItem -LiteralPath $env:LOCALAPPDATA -Directory -Filter "TeyzaHistory-*")
+    if ($Expected.Count -ne 1 -or
+        (Resolve-Path -LiteralPath $args[1]).ProviderPath -ine (Resolve-Path -LiteralPath $Expected[0].FullName).ProviderPath -or
+        [IO.Path]::GetFileName($args[0]) -cne "reconcile-legacy-history.cjs") {
+        throw "Unexpected history input path"
+    }
     [IO.File]::WriteAllText((Join-Path $env:LOCALAPPDATA "report-marker"),"correct")
 }
 function scp {
     $global:LASTEXITCODE = 0
-    if ($args.Count -ne 2 -or $args[0] -notlike "$env:TEMP\teyza-recurring-billing-*") { throw "Unexpected file upload" }
+    if ($args.Count -ne 2 -or [IO.Path]::GetFileName($args[0]) -notlike "teyza-recurring-billing-*" -or (Resolve-Path -LiteralPath ([IO.Path]::GetDirectoryName($args[0]))).ProviderPath -ine (Resolve-Path -LiteralPath $env:TEMP).ProviderPath) { throw "Unexpected file upload" }
     [IO.File]::AppendAllText((Join-Path $env:LOCALAPPDATA "uploads"),"code"+[Environment]::NewLine)
 }
 function ssh {
