@@ -291,7 +291,26 @@ def verify_published(changes, restoring=False):
         pending=retry
         time.sleep(2)
 
+def restart_admin():
+    # The original staff installer restarts this fixed service to refresh
+    # its in-memory JavaScript assets. No arbitrary service is accepted.
+    run(["systemctl","restart","teyza-staff.service"],timeout=45)
+    deadline=time.monotonic()+30
+    while True:
+        try:
+            if (run(["systemctl","is-active","teyza-staff.service"]).strip()==b"active"
+                    and curl("admin.teyza.co.za","/admin/",status=True)==b"200"):
+                print("ADMIN GATEWAY RESTART AND HEALTH: PASSED",flush=True)
+                return
+        except RuntimeError:
+            pass
+        need(time.monotonic()<deadline,"Admin gateway did not recover")
+        time.sleep(1)
+
 def deploy(changes,nginx_hash):
+    need(run(["systemctl","is-active","teyza-staff.service"]).strip()==b"active"
+         and curl("admin.teyza.co.za","/admin/",status=True)==b"200",
+         "Existing Admin gateway not healthy")
     backup=Path(tempfile.mkdtemp(prefix="teyza-github-guided-",dir="/root"))
     for dest,host,route,live,updated in changes:
         shutil.copy2(dest,backup/dest.name)
@@ -309,11 +328,15 @@ def deploy(changes,nginx_hash):
             if live!=updated:
                 changed.append((dest,live))
                 atomic(dest,updated)
+        if any(dest==FILES[0][1] for dest,live in changed):
+            restart_admin()
         verify_published(changes)
         need(readiness()==nginx_hash,"NGINX configuration changed during deployment")
     except BaseException:
         for dest,live in reversed(changed):
             atomic(dest,live)
+        if any(dest==FILES[0][1] for dest,live in changed):
+            restart_admin()
         verify_published(changes, restoring=True)
         print("ORIGINAL INTERFACES RESTORED",flush=True)
         raise
