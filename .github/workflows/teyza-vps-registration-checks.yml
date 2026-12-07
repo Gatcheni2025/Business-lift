@@ -47,6 +47,9 @@ jobs:
           $t=$null; $e=$null
           $null=[System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path './services/teyza-vps-registration/patch-finance-reader.ps1').Path,[ref]$t,[ref]$e)
           if($e.Count){throw ($e | Out-String)}
+          $t=$null; $e=$null
+          $null=[System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path './services/teyza-vps-registration/prepare-combined-production.ps1').Path,[ref]$t,[ref]$e)
+          if($e.Count){throw ($e | Out-String)}
 
   policy:
     runs-on: ubuntu-latest
@@ -165,6 +168,7 @@ jobs:
           node --test services/teyza-vps-registration/export-legacy-business-history.test.cjs
           node --test services/teyza-vps-registration/reconcile-legacy-history.test.cjs
           node --test services/teyza-vps-registration/public-evidence-runtime.test.cjs
+
           node --test services/teyza-vps-registration/approved-listings-runtime.test.cjs
           python3 services/teyza-vps-registration/test-install-registration-live-services.py
           python3 services/teyza-vps-registration/test-install-publication-and-refunds.py
@@ -176,6 +180,14 @@ jobs:
           python3 -m py_compile services/teyza-vps-registration/install-real-evidence-worker.py services/teyza-vps-registration/install-real-registration-storage.py
           node --check services/teyza-vps-registration/real-evidence-runtime.cjs
           python3 services/teyza-vps-registration/test-real-registration-storage.py
+      - name: Verify exact combined production source bundle (no deployment)
+        shell: bash
+        run: |
+          root=services/teyza-vps-registration
+          bundle="$RUNNER_TEMP/teyza-combined-source.zip"
+          mapfile -t paths < <(node -e "for(const p of require('./$root/combined-production-files.json'))console.log(p)")
+          git archive --format=zip --output="$bundle" HEAD "${paths[@]}"
+          python3 "$root/stage-combined-production.py" "$bundle" --sha256 "$(sha256sum "$bundle" | cut -d ' ' -f 1)" --commit "$(git rev-parse HEAD)" --check-bundle
       - name: Verify synthetic-only isolated evidence gateway
         run: node --test services/teyza-vps-registration/synthetic-evidence-pilot-gateway.test.cjs
       - name: Verify synthetic evidence and location browser contract
