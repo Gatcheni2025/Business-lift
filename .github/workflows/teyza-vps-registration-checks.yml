@@ -131,6 +131,9 @@ jobs:
           python3 services/teyza-vps-registration/test-preflight-combined-registration.py
           python3 services/teyza-vps-registration/test-install-public-registration-stage.py
           node --test services/teyza-vps-registration/public-contact-runtime.test.cjs
+          node --test services/teyza-vps-registration/public-review-transport.test.cjs
+          node --check services/teyza-vps-registration/admin-public-review-ui.js
+          python3 services/teyza-vps-registration/test-patch-public-review-admin.py
           python3 services/teyza-vps-registration/test-install-public-contact-runtime.py
           python3 -m py_compile services/teyza-vps-registration/install-real-evidence-worker.py services/teyza-vps-registration/install-real-registration-storage.py
           node --check services/teyza-vps-registration/real-evidence-runtime.cjs
