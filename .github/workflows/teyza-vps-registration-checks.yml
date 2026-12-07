@@ -133,6 +133,8 @@ jobs:
           node --test services/teyza-vps-registration/public-contact-runtime.test.cjs
           node --test services/teyza-vps-registration/public-review-transport.test.cjs
           node --test services/teyza-vps-registration/paystack-reconciliation-worker.test.cjs
+          node --test services/teyza-vps-registration/public-evidence-runtime.test.cjs
+          python3 services/teyza-vps-registration/test-install-registration-live-services.py
           node --check services/teyza-vps-registration/paystack-reconciliation-worker.cjs
           node --check services/teyza-vps-registration/admin-public-review-ui.js
           python3 services/teyza-vps-registration/test-patch-public-review-admin.py
