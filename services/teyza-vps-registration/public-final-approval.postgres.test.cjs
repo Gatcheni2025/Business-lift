@@ -41,6 +41,14 @@ test('only an independently reviewed matching business can reserve an existing N
  }
  try{
   await c.query('BEGIN');
+  // Only in the disposable post-026 CI replay: provide a fresh empty historical
+  // registry and finance snapshot. Keep all three history triggers enabled.
+  if(process.env.TEYZA_TEST_MANUAL_LOCATION==='1'){
+   await c.query("INSERT INTO teyza_registration.legacy_review_registry(singleton,source_sha256,data,coverage_accepted,source_freeze_accepted) VALUES(true,$1,$2,true,true)",['a'.repeat(64),JSON.stringify({ownerIds:[],emails:[],subjects:[],places:[],subscriptionCodes:[],accounts:[],totals:{}})]);
+   assert.equal(await q('finance_snapshot_store',[JSON.stringify({schema:1,currency:'ZAR',subscriptions:[],receipts:{}})]),true);
+   assert.equal(await q('combined_history_ready',[]),true);
+   assert.equal((await c.query("SELECT count(*)::int AS n FROM pg_trigger WHERE tgname IN ('guard_live_card_history','guard_final_history','guard_renewal_history') AND tgenabled='O'")).rows[0].n,3);
+  }
   // Isolated reviewers: registration-store tests deliberately revoke the shared fixture admin.
   await c.query("INSERT INTO teyza.accounts(id,email,email_verified,display_name,status) VALUES($1,'membership-admin@example.invalid',true,'Membership admin','active'),($2,'membership-nbc@example.invalid',true,'Membership NBC','active')",[adminId,nbcId]);
   await c.query("INSERT INTO teyza.staff_credentials(account_id,login_email,enabled) VALUES($1,'membership-admin@example.invalid',true),($2,'membership-nbc@example.invalid',true)",[adminId,nbcId]);
