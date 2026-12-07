@@ -7,6 +7,7 @@ import 'shopper_auth.dart';
 // missing registration, and Firebase sign-in is not merchant approval.
 const directoryOwnerStatusReady = bool.fromEnvironment('TEYZA_OWNER_STATUS_READY');
 const directoryOwnerStatusUrl = 'https://api.teyza.co.za/v1/owner-registration-status';
+const publicFinalStatusUrl = 'https://teyza.co.za/api/registration/v1/public-evidence/final-status';
 
 enum DirectoryOwnerStatus {
   unavailable, notRegistered, draft, pendingReview, approved, needsCorrection, rejected, accountReview,
@@ -27,29 +28,68 @@ DirectoryOwnerStatus parseDirectoryOwnerStatus(Object? data) {
   };
 }
 
-Future<DirectoryOwnerStatus> fetchDirectoryOwnerStatus(ShopperSession session) async {
-  if (!directoryOwnerStatusReady || session.userId == null || session.idToken == null ||
+// Public website applicants are checked directly against the authenticated VPS
+// final-submission record. No deep-link hint can confer a business status.
+DirectoryOwnerStatus parsePublicFinalStatus(Object? data) {
+  if (data is! Map || data['schema'] != 1 || data['revision'] is! int ||
+      (data['revision'] as int) < 0 || data['businessApproved'] is! bool ||
+      data['membershipActive'] is! bool ||
+      data['businessApproved'] != (data['state'] == 'approved') ||
+      (data['membershipActive'] == true && data['businessApproved'] != true)) {
+    return DirectoryOwnerStatus.unavailable;
+  }
+  if (data['state'] != 'not_submitted' && (data['revision'] as int) == 0) {
+    return DirectoryOwnerStatus.unavailable;
+  }
+  return switch (data['state']) {
+    'pending_review' => DirectoryOwnerStatus.pendingReview,
+    'approved' => DirectoryOwnerStatus.approved,
+    'needs_correction' => DirectoryOwnerStatus.needsCorrection,
+    'rejected' => DirectoryOwnerStatus.rejected,
+    'not_submitted' || 'withdrawn' => DirectoryOwnerStatus.draft,
+    'verification_expired' => DirectoryOwnerStatus.accountReview,
+    _ => DirectoryOwnerStatus.unavailable,
+  };
+}
+Future<DirectoryOwnerStatus> fetchDirectoryOwnerStatus(ShopperSession session,
+    {http.Client? httpClient}) async {
+  if (session.userId == null || session.idToken == null ||
       session.anonymousShopper) return DirectoryOwnerStatus.unavailable;
   final uid = session.userId;
-  final client = http.Client();
+  final client = httpClient ?? http.Client();
   try {
     final token = await session.freshIdToken();
     if (session.userId != uid) return DirectoryOwnerStatus.unavailable;
-    final request = http.Request('GET', Uri.parse(directoryOwnerStatusUrl))
-      ..followRedirects = false
-      ..headers.addAll({'Authorization': 'Bearer $token', 'Accept': 'application/json'});
-    final response = await client.send(request).timeout(const Duration(seconds: 12));
-    if (response.statusCode != 200) return DirectoryOwnerStatus.unavailable;
-    final bytes = <int>[];
-    await for (final part in response.stream.timeout(const Duration(seconds: 8))) {
-      if (bytes.length + part.length > 16384) return DirectoryOwnerStatus.unavailable;
-      bytes.addAll(part);
+    Future<http.StreamedResponse> get(String url) => client.send(
+      http.Request('GET', Uri.parse(url))..followRedirects = false
+        ..headers.addAll({'Authorization': 'Bearer $token', 'Accept': 'application/json'}))
+      .timeout(const Duration(seconds: 12));
+    Future<Object?> read(http.StreamedResponse response) async {
+      final bytes = <int>[];
+      await for (final part in response.stream.timeout(const Duration(seconds: 8))) {
+        if (bytes.length + part.length > 16384) return null;
+        bytes.addAll(part);
+      }
+      if (session.userId != uid) return null;
+      return jsonDecode(utf8.decode(bytes));
     }
+    final response = await get(publicFinalStatusUrl);
+    if (response.statusCode == 200) return parsePublicFinalStatus(await read(response));
+    // Older reconciled accounts may have no public intake. Only the separately
+    // accepted legacy lookup can establish that a business is not registered.
+    if (response.statusCode != 403 || !directoryOwnerStatusReady) {
+      return DirectoryOwnerStatus.unavailable;
+    }
+    await response.stream.drain<void>().timeout(const Duration(seconds: 8));
     if (session.userId != uid) return DirectoryOwnerStatus.unavailable;
-    return parseDirectoryOwnerStatus(jsonDecode(utf8.decode(bytes)));
+    final legacy = await get(directoryOwnerStatusUrl);
+    if (legacy.statusCode != 200) return DirectoryOwnerStatus.unavailable;
+    return parseDirectoryOwnerStatus(await read(legacy));
   } catch (_) {
     return DirectoryOwnerStatus.unavailable;
-  } finally { client.close(); }
+  } finally {
+    if (httpClient == null) client.close();
+  }
 }
 
 // Never display a raw OAuth exception, credential or provider response.

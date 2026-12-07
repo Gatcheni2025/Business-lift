@@ -150,7 +150,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage>{
     final title = checkingOwner ? 'Checking business registration…' : switch (status) {
       DirectoryOwnerStatus.notRegistered => 'Your business is not registered',
       DirectoryOwnerStatus.draft => 'Complete your website registration',
-      DirectoryOwnerStatus.pendingReview => 'Waiting for approval',
+      DirectoryOwnerStatus.pendingReview => 'Waiting for Approval',
       DirectoryOwnerStatus.approved => 'Business approved',
       DirectoryOwnerStatus.needsCorrection => 'Registration needs correction',
       DirectoryOwnerStatus.rejected => 'Application not approved',
@@ -159,7 +159,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage>{
     };
     final detail = checkingOwner ? 'Your shopper account is still available.' : switch (status) {
       DirectoryOwnerStatus.notRegistered => 'You can shop with this account. Click below to register your business.',
-      DirectoryOwnerStatus.pendingReview => 'Teyza Admin must review your registration and ownership evidence.',
+      DirectoryOwnerStatus.pendingReview => 'Your business registration has been submitted successfully. Teyza Admin is reviewing your application. We will notify you after the decision. You can refresh your status here.',
       DirectoryOwnerStatus.approved => 'Your registration is approved. Selling access still requires an active entitlement and a connected merchant service.',
       DirectoryOwnerStatus.draft || DirectoryOwnerStatus.needsCorrection => 'Continue the secure website registration using the same sign-in account.',
       DirectoryOwnerStatus.rejected || DirectoryOwnerStatus.accountReview => 'Contact Teyza support or check your registration on the website.',
@@ -250,10 +250,11 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage>{
           const Text('Browse nearby businesses without signing in.'),
         ],
         const SizedBox(height:24),
-        if (!signedIn || ownerStatus != DirectoryOwnerStatus.approved) FilledButton.icon(key:const ValueKey('business-signup-website'),onPressed:widget.onSignup,
+        if (!signedIn || (ownerStatus != DirectoryOwnerStatus.approved && ownerStatus != DirectoryOwnerStatus.pendingReview && !checkingOwner)) FilledButton.icon(key:const ValueKey('business-signup-website'),onPressed:widget.onSignup,
           icon:const Icon(Icons.storefront_outlined),label:Padding(
             padding:const EdgeInsets.symmetric(vertical:12),child:Text(ownerStatus == DirectoryOwnerStatus.draft || ownerStatus == DirectoryOwnerStatus.needsCorrection
               ? 'Continue business registration' : 'Register your business'))),
+        if (signedIn && ownerStatus == DirectoryOwnerStatus.pendingReview) TextButton(onPressed: widget.onSignup,child: const Text('View submitted application on website')),
         const SizedBox(height:8),
         const Text('Business signup and verification take place on the website. Sign-in alone never grants business approval.'),
         TextButton(onPressed:()=>Navigator.of(context).popUntil((r)=>r.isFirst),child:const Text('Back to businesses'))

@@ -21,7 +21,7 @@ void main(){
   await t.pumpWidget(MaterialApp(home:BusinessRegistrationReturnPage(
     provider:'google',loginReady:false,onContinue:()=>calls++)));
   expect(find.text('Sign in with Google'),findsOneWidget);
-  expect(find.text('Waiting for approval'),findsNothing);
+  expect(find.text('Waiting for Approval'),findsNothing);
   final button=t.widget<FilledButton>(find.widgetWithText(FilledButton,'Continue to login'));
   expect(button.onPressed,isNull);expect(calls,0);
  });
