@@ -6,8 +6,47 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:teyza_shopper/directory_accounts.dart';
 import 'package:teyza_shopper/directory_owner_status.dart';
 import 'package:teyza_shopper/shopper_auth.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'dart:convert';
+
+class PublicStatusSession extends ShopperSession {
+ PublicStatusSession(){isReady=true;userId='fixture-uid';idToken='fixture-token';}
+ @override Future<String> freshIdToken() async=>'fixture-token';
+}
 
 void main(){
+ test('Native public final status is identity-bound and fail-closed',()async{
+  final session=PublicStatusSession();addTearDown(session.dispose);
+  final pending={'schema':1,'state':'pending_review','revision':1,'businessApproved':false,'membershipActive':false};
+  final client=MockClient((request)async{
+   expect(request.method,'GET');expect(request.url.toString(),publicFinalStatusUrl);
+   expect(request.headers['authorization'],'Bearer fixture-token');expect(request.body,isEmpty);
+   return http.Response(jsonEncode(pending),200);
+  });addTearDown(client.close);
+  expect(await fetchDirectoryOwnerStatus(session,httpClient:client),DirectoryOwnerStatus.pendingReview);
+  expect(parsePublicFinalStatus({...pending,'businessApproved':true}),DirectoryOwnerStatus.unavailable);
+  expect(parsePublicFinalStatus({...pending,'state':'approved'}),DirectoryOwnerStatus.unavailable);
+  expect(parsePublicFinalStatus({...pending,'state':'approved','businessApproved':true}),DirectoryOwnerStatus.approved);
+  final offline=MockClient((_)async=>http.Response('{}',503));addTearDown(offline.close);
+  expect(await fetchDirectoryOwnerStatus(session,httpClient:offline),DirectoryOwnerStatus.unavailable);
+ });
+ testWidgets('A submitted business sees Waiting for Approval and can refresh without re-registering',(t)async{
+  t.view.physicalSize=const Size(440,1050);t.view.devicePixelRatio=1;
+  addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
+  final session=PublicStatusSession();addTearDown(session.dispose);
+  var status=DirectoryOwnerStatus.pendingReview;
+  await t.pumpWidget(MaterialApp(home:DirectoryAccountPage(session:session,provider:'google',onSignup:()async{},statusLookup:(_)async=>status)));
+  await t.pumpAndSettle();
+  expect(find.text('Waiting for Approval'),findsOneWidget);
+  expect(find.byKey(const ValueKey('business-signup-website')),findsNothing);
+  expect(find.byKey(const ValueKey('directory-continue-shopper')),findsOneWidget);
+  status=DirectoryOwnerStatus.approved;
+  await t.tap(find.byKey(const ValueKey('directory-refresh-owner-status')));await t.pumpAndSettle();
+  expect(find.text('Business approved'),findsOneWidget);expect(find.text('Waiting for Approval'),findsNothing);
+  await t.pumpWidget(const SizedBox.shrink());
+ });
+
  test('Missing or unverified registration lookup never becomes a new business',(){
   expect(parseDirectoryOwnerStatus({'schema':1,'status':'not_registered'}),DirectoryOwnerStatus.unavailable);
   expect(parseDirectoryOwnerStatus({'schema':1,'status':'not_registered','registrationHistoryChecked':true}),DirectoryOwnerStatus.notRegistered);
@@ -28,7 +67,7 @@ void main(){
   final signup=find.byKey(const ValueKey('business-signup-website'));
   await t.ensureVisible(signup);await t.tap(signup);await t.pumpAndSettle();
   expect(signups,1);
-  expect(find.text('Waiting for approval'),findsNothing);
+  expect(find.text('Waiting for Approval'),findsNothing);
   await t.pumpWidget(const SizedBox.shrink());
  });
  testWidgets('Signed account discovery has signup and native sign-in, not internal banner',(t)async{
@@ -57,7 +96,7 @@ void main(){
   await t.ensureVisible(find.byKey(const ValueKey('business-signup-website')));
   await t.tap(find.byKey(const ValueKey('business-signup-website')));await t.pumpAndSettle();
   expect(opened.single.toString(),'https://teyza.co.za/business-registration-public.html');
-  expect(find.text('Waiting for approval'),findsNothing);
+  expect(find.text('Waiting for Approval'),findsNothing);
   expect(t.takeException(),isNull);
   await t.pumpWidget(const SizedBox.shrink());
  });
@@ -84,7 +123,7 @@ void main(){
   await t.pumpAndSettle();
   expect(find.text('Use the same Google account you used on the registration website.'),findsOneWidget);
   expect(t.widget<OutlinedButton>(find.byKey(const ValueKey('directory-login-google'))).onPressed,isNotNull);
-  expect(find.text('Waiting for approval'),findsNothing);
+  expect(find.text('Waiting for Approval'),findsNothing);
   nav.pop();await t.pumpAndSettle();
   expect(find.byKey(const ValueKey('teyza-nearby-marketplace')),findsOneWidget);
   expect(t.takeException(),isNull);
@@ -100,7 +139,7 @@ void main(){
     provider:'apple',onSignup:()async{})));
   expect(t.widget<OutlinedButton>(find.byKey(const ValueKey('directory-login-apple'))).onPressed,isNotNull);
   expect(t.widget<OutlinedButton>(find.byKey(const ValueKey('directory-login-google'))).onPressed,isNull);
-  expect(find.text('Waiting for approval'),findsNothing);
+  expect(find.text('Waiting for Approval'),findsNothing);
   await t.pumpWidget(const SizedBox.shrink());
  });
 }

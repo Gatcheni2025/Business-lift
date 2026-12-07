@@ -72,7 +72,7 @@ export function createPublicEvidenceApi({session,fetchImpl=globalThis.fetch,cloc
  membershipStatus:async()=>membership(await verified('membership-status',{})),chooseMembership:async(mode,reference)=>membership(await verified('membership-choose',{mode,reference,termsVersion:'enhanced-listing-card-verification-v1-20261203',confirm:true})),
  withdraw:async()=>{const r=await verified('withdraw',{confirm:true});if(r?.withdrawn!==true||r.businessApproved!==false)throw Error('Withdrawal not confirmed.');entryUntil=evidenceUntil=0;return r;}}};
 }
-export async function mountPublicEvidence(root,{session,fetchImpl=globalThis.fetch,onStage=()=>{}}={}){
+export async function mountPublicEvidence(root,{session,fetchImpl=globalThis.fetch,onStage=()=>{},onHandoff=()=>{}}={}){
  const a=createPublicEvidenceApi({session,fetchImpl});
- return mountRealEntry(root,{session,entryApi:a.entry,evidenceApi:a.evidence,publicMode:true,onStage});
+ return mountRealEntry(root,{session,entryApi:a.entry,evidenceApi:a.evidence,publicMode:true,onStage,onHandoff});
 }

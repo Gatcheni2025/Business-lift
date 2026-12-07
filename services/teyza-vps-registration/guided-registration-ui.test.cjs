@@ -201,12 +201,12 @@ test('Public applicant completes membership and service selection before any Adm
  const doc=document(),r=doc.root,calls=[];
  const code='TZ-WELCOME-'+'a'.repeat(32),draft={schema:1,syntheticOnly:false,status:'private_verification_draft',registrationCreated:false,merchantAccess:false,legalType:'individual',province:'KwaZulu-Natal',assets:[{slot:'selfie',kind:'selfie'},{slot:'frontage',kind:'shop_front'},{slot:'legal',kind:'id'}],location:{kind:'new',placeId:null,reviewRequired:true}};
  const api={finalApprovalOnly:true,readiness:async()=>true,status:async()=>draft,reviewStatus:async()=>({state:'pending_review',revision:1,businessApproved:false}),membershipStatus:async()=>({state:'choose_membership',welcomeReference:code,finalSubmissionEnabled:true}),finalStatus:async()=>({state:'not_submitted'}),chooseMembership:async(mode,ref)=>{calls.push([mode,ref]);return {state:'voucher_reserved',welcomeReference:code,finalSubmissionEnabled:true};},finalSubmit:async(revision,services)=>{calls.push([revision,services]);return {state:'pending_review'};}};
- await mountRealEvidence(r,{api});await tick();
+ const handoffs=[];await mountRealEvidence(r,{api,onHandoff:(parent,automatic)=>handoffs.push({parent,automatic})});await tick();assert.equal(handoffs.length,0);
  assert.doesNotMatch(r.textContent,/Awaiting independent Admin evidence review/);
  selectChecks(r);await button(r,'Apply free voucher and continue').click();await tick();
  assert.deepEqual(calls,[['voucher',code]]);assert.match(r.textContent,/Complete your application/);
  const declaration=walk(r).find(n=>n.tagName==='INPUT'&&n.type==='checkbox'&&!n.attrs['aria-label']&&visible(n));declaration.checked=true;
  await button(r,'Submit business application').click();await tick();
  assert.deepEqual(calls,[['voucher',code],[1,['teyza:listing']]]);assert.match(r.textContent,/Registration submitted successfully/);
- assert.doesNotMatch(r.textContent,/Download for Android/);
+ assert.doesNotMatch(r.textContent,/Download for Android/);assert.match(r.textContent,/Registration complete!/);assert.equal(handoffs.length,1);assert.equal(handoffs[0].automatic,true);
 });

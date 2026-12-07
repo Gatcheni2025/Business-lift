@@ -37,7 +37,8 @@ function createPublicEvidence({db,verify,processImage,encryptionKey,fetchImpl,cl
   try{
    const action=typeof req.url==='string'&&req.url.startsWith(PREFIX+'/')?req.url.slice(PREFIX.length+1):'';
    if(enabled!==true||retentionReady!==true||adminReviewReady!==true||(!Object.hasOwn(entries,action)&&!Object.hasOwn(methods,action)&&!(membershipReady===true&&Object.hasOwn(membership,action))&&!(finalReady===true&&Object.hasOwn(finalActions,action))&&!['entry-readiness','readiness','upload'].includes(action)))return deny(404);
-   const read=['entry-readiness','readiness'].includes(action),h=req.headers||{};
+   const nativeFinalStatus=action==='final-status'&&req.method==='GET';
+   const read=nativeFinalStatus||['entry-readiness','readiness'].includes(action),h=req.headers||{};
    if(req.method!==(read?'GET':'POST'))return deny(405);
    if(read?h.origin!==undefined&&h.origin!==ORIGIN:h.origin!==ORIGIN)return deny(403);
    if(typeof h.authorization!=='string'||!/^Bearer [A-Za-z0-9_.-]{20,12000}$/.test(h.authorization))return deny(401);
@@ -54,6 +55,16 @@ function createPublicEvidence({db,verify,processImage,encryptionKey,fetchImpl,cl
     if(admitted!==true)return deny(403);
    }
    return await context.run({token,identity:v},async()=>{
+    if(nativeFinalStatus){
+     // Read-only mobile lookup. Same verified provider identity as the website.
+     // No request body, no account creation, no proof or approval from a link.
+     const ids=[v.firebaseUid,v.providerId,v.providerSubject,v.email];
+     const r=(await db.query('SELECT teyza_registration.public_final_status($1,$2,$3,$4) AS response',ids)).rows[0]?.response;
+     if(r?.status!==200)return deny([403,404,409,429].includes(r?.status)?r.status:503);
+     const x=r.result;
+     if(x?.schema!==1||!['not_submitted','pending_review','needs_correction','rejected','withdrawn','approved','verification_expired'].includes(x.state)||!Number.isSafeInteger(x.revision)||x.revision<0||x.businessApproved!==(x.state==='approved')||typeof x.membershipActive!=='boolean'||(x.membershipActive&&!x.businessApproved))return deny(503);
+     return ok({schema:1,state:x.state,revision:x.revision,businessApproved:x.businessApproved,membershipActive:x.membershipActive});
+    }
     if(action==='entry-readiness'){
      const status=await attestation('status',token,{});
      if(status.schema!==1||status.businessApproved!==false)return deny(503);

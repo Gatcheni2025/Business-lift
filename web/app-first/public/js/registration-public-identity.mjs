@@ -1,12 +1,29 @@
 import {mountPublicEvidence,createPublicEvidenceApi} from './registration-public-evidence.mjs';
 import {createPublicContactApi} from './registration-public-contact.mjs';
+import {registrationHandoffLinks,startRegistrationHandoff} from './registration-form-model.mjs';
 const el=id=>document.getElementById(id);
 const gate=el('pilot-gate'),signin=el('pilot-signin'),intent=el('pilot-intent'),exit=el('pilot-exit'),notice=el('pilot-notice');
 const phonePanel=el('pilot-phone'),sendForm=el('pilot-phone-send'),confirmForm=el('pilot-phone-confirm');
 const whatsappForm=el('pilot-whatsapp'),choice=el('pilot-whatsapp-choice'),contactConsent=el('pilot-whatsapp-contact');
 const evidencePanel=el('pilot-evidence-location');
 let firebase=null,busy=false,challenge=null,phonePurpose='primary',whatsappProof=null;
-let currentRegistrationPage=0;
+let currentRegistrationPage=0,registrationProvider=null,cancelHandoff=()=>{};
+function presentHandoff(parent,automatic=false){
+ cancelHandoff();
+ const links=registrationHandoffLinks(registrationProvider,navigator);
+ const owner=firebase?.auth.currentUser?.uid;
+ if(!links||!owner||!parent.isConnected)return;
+ const root=document.createElement('section');root.className='teyza-app-handoff';parent.append(root);
+ const h=document.createElement('h3');h.textContent='Continue in the Teyza app';root.append(h);
+ const info=document.createElement('p');info.textContent=links.store?'Opening Teyza. If the app is not installed or the browser cannot open it, use your app store. Sign in with the same account.':'Registration is complete. On your phone, open or install Teyza and sign in with the same account.';root.append(info);
+ const link=(label,url,primary=false)=>{
+  const node=document.createElement('a');node.textContent=label;node.href=url;node.className=(primary?'primary':'secondary')+' block';
+  node.addEventListener('click',()=>cancelHandoff());root.append(node);
+ };
+ if(links.store){link('Open Teyza app',links.manualApp,true);link(links.device==='android'?'Download from Google Play':'Download from the App Store',links.store);}
+ else{link('Google Play',links.android);link('App Store',links.iphone);}
+ if(automatic&&links.store)cancelHandoff=startRegistrationHandoff(links,{stillCurrent:()=>root.isConnected&&firebase?.auth.currentUser?.uid===owner});
+}
 function progress(step,detail){
  const stages={0:[1,'Secure sign-in'],1:[2,'Mobile verification'],2:[3,'WhatsApp preference'],3:[4,'Business details'],4:[5+(Number.isInteger(detail)?Math.max(0,Math.min(2,detail)):0),['Owner selfie','Business premises','Legal document'][Number.isInteger(detail)?detail:0]||'Verification documents'],5:[8,'Business location'],7:[9,detail==='submit'?'Confirm business details':'Verification status'],8:[10,'Free listing and voucher'],9:detail==='status'?[12,'Registration status']:[11,'Choose Teyza services'],10:[12,'Registration approved']};
  const [number,title]=stages[step]||stages[0],changed=number!==currentRegistrationPage;
@@ -53,6 +70,7 @@ void run(startRegistration);
 document.querySelectorAll('[data-provider]').forEach(button=>button.addEventListener('click',()=>void run(async()=>{
  const result=await firebase.social(button.dataset.provider);
  if(!result?.user?.uid)throw Error('No verified session');
+ registrationProvider=button.dataset.provider;
  signin.hidden=true;
  // Final status is a separate, owner-bound lookup that survives evidence expiry.
  // Failure is not proof of absence: the original admission service still checks identity.
@@ -62,6 +80,7 @@ document.querySelectorAll('[data-provider]').forEach(button=>button.addEventList
    intent.hidden=true;evidencePanel.hidden=false;evidencePanel.replaceChildren();progress(f.state==='approved'?10:9,'status');
    const p=document.createElement('p');p.textContent=({approved:f.membershipActive?(f.mapPublicationPending?'Your business is approved and membership is active. Map placement is pending verification.':'Your business is approved and membership is active.'):'Your business is approved. Listing activation is pending.',pending_review:'Registration submitted successfully. You have completed all steps. Teyza will notify you after final review.',rejected:'Your application was not approved. '+(f.reason||'Contact Teyza support.'),verification_expired:'Your verification expired. Contact Teyza support before restarting.'})[f.state];
    p.className='teyza-decision-status';evidencePanel.append(p);message('Signed in. Your registration status was loaded.');
+   if(f.state==='pending_review'){el('page-title').textContent='Registration complete!';presentHandoff(evidencePanel,false);}
    if(f.state==='approved'){for(const [label,url] of [['Download for Android','https://teyza.co.za/a.html'],['Download for iPhone','https://teyza.co.za/i.html']]){const a=document.createElement('a');a.href=url;a.textContent=label;a.className='secondary block';evidencePanel.append(a);}}
    if(f.state==='approved'){
     const owner=firebase.auth.currentUser.uid,billingApi=createPublicEvidenceApi({session:()=>firebase?.auth.currentUser});
@@ -104,7 +123,7 @@ intent.addEventListener('submit',e=>{e.preventDefault();void run(async()=>{
  try{await firebase.signOut(firebase.auth);}catch{/* Intake succeeded; keep exit available. */}
 });});
 exit.addEventListener('click',()=>void run(async()=>{
- api.clear();if(firebase)await firebase.signOut(firebase.auth);
+ cancelHandoff();registrationProvider=null;api.clear();if(firebase)await firebase.signOut(firebase.auth);
  resetPhone();resetWhatsapp();evidencePanel.hidden=true;evidencePanel.replaceChildren();signin.hidden=true;intent.hidden=true;exit.hidden=true;gate.hidden=false;el('phone-title').textContent='Verify your mobile number';el('pilot-phone-help').textContent='Use your own South African mobile number. Verification is part of the secure registration, not a business approval.';
  el('pilot-consent').checked=false;el('pilot-intent-choice').value='';
  message('Signed out. Use the same social account to resume.');
@@ -158,7 +177,7 @@ el('pilot-phone-back').addEventListener('click',()=>void run(async()=>{if(phoneP
 async function showBusiness(){
  whatsappForm.hidden=true;phonePanel.hidden=true;evidencePanel.hidden=false;progress(3);evidencePanel.replaceChildren();
  try{
-  await mountPublicEvidence(evidencePanel,{session:()=>firebase?.auth.currentUser,onStage:progress});
+  await mountPublicEvidence(evidencePanel,{session:()=>firebase?.auth.currentUser,onStage:progress,onHandoff:(parent,automatic)=>{el('page-title').textContent='Registration complete!';presentHandoff(parent,automatic);}});
   message('Contact verification saved. Continue with your genuine business details.');
  }catch{
   evidencePanel.replaceChildren();

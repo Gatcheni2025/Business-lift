@@ -37,3 +37,31 @@ test('Card verification uses only the real hosted Paystack checkout',()=>{
  assert.equal(safeCheckout('https://checkout.paystack.com/example'),'https://checkout.paystack.com/example');
  for(const url of ['http://checkout.paystack.com/example','https://checkout.paystack.com.evil.example/example','https://evil.example','https://user@checkout.paystack.com/example','javascript:alert(1)'])assert.equal(safeCheckout(url),null);
 });
+
+test('Registration handoff carries only the provider and selects the correct official store',async()=>{
+ const {registrationHandoffLinks:links}=await import('./registration-form-model.mjs');
+ const android=links('google',{userAgent:'Mozilla Android'});
+ assert.equal(android.app,'teyza://open/business-registration/login?provider=google');
+ assert.equal(android.store,'https://teyza.co.za/a.html');
+ assert.match(android.manualApp,/package=com\.asiyedriver\.asiye/);
+ assert.equal(links('apple',{userAgent:'iPhone'}).store,'https://teyza.co.za/i.html');
+ assert.equal(links('apple',{platform:'MacIntel',maxTouchPoints:5}).device,'ios');
+ assert.equal(links('facebook',{userAgent:'Windows'}).store,null);
+ assert.equal(links('google&approved=true',{userAgent:'Android'}),null);
+});
+test('Automatic handoff tries app, falls back only while visible, and stops when session changes',async()=>{
+ const {registrationHandoffLinks,startRegistrationHandoff}=await import('./registration-form-model.mjs');
+ function fixture(){
+  const doc=new EventTarget(),win=new EventTarget(),calls=[],timers=new Map();
+  doc.visibilityState='visible';let t=0,id=0,current=true;
+  const options={doc,win,navigate:u=>calls.push(u),stillCurrent:()=>current,now:()=>t,
+   schedule:(fn,ms)=>{timers.set(++id,{fn,ms});return id;},clear:key=>timers.delete(key)};
+  const tick=()=>{const next=timers.entries().next().value;if(!next)return;const [key,task]=next;timers.delete(key);t+=task.ms;task.fn();};
+  return {doc,win,calls,options,tick,stopSession:()=>{current=false;}};
+ }
+ const links=registrationHandoffLinks('google',{userAgent:'Android'});
+ let f=fixture();startRegistrationHandoff(links,f.options);f.tick();f.tick();assert.deepEqual(f.calls,[links.app,links.store]);
+ f=fixture();startRegistrationHandoff(links,f.options);f.tick();f.doc.visibilityState='hidden';f.doc.dispatchEvent(new Event('visibilitychange'));f.doc.visibilityState='visible';f.tick();assert.deepEqual(f.calls,[links.app]);
+ f=fixture();startRegistrationHandoff(links,f.options);f.stopSession();f.tick();assert.deepEqual(f.calls,[]);
+ f=fixture();startRegistrationHandoff(registrationHandoffLinks('google',{userAgent:'Windows'}),f.options);f.tick();assert.deepEqual(f.calls,[]);
+});

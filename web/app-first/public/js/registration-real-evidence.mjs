@@ -69,7 +69,7 @@ function checkedReview(x){
  return x;
 }
 export function evidenceNextPage(draft){const i=slots.findIndex(slot=>!draft.assets.some(a=>a.slot===slot));return i>=0?i:draft.location?4:3;}
-export async function mountRealEvidence(container,{api,geolocation=globalThis.navigator?.geolocation,onStage=()=>{}}={}){
+export async function mountRealEvidence(container,{api,geolocation=globalThis.navigator?.geolocation,onStage=()=>{},onHandoff=()=>{}}={}){
  if(!container||!api)throw Error('Private evidence dependencies required.');
  container.replaceChildren();
  await api.readiness();
@@ -141,16 +141,17 @@ export async function mountRealEvidence(container,{api,geolocation=globalThis.na
       if(!agree.checked){message.textContent='Confirm the declaration before submitting.';return;}
       sync();
       const services=['teyza:listing',...(serviceDraft.selling?['teyza:selling']:[]),...(serviceDraft.advertising?['teyza:advertising']:[])];
-      const r=await api.finalSubmit(review.revision,services);showFinal(r);
+      const r=await api.finalSubmit(review.revision,services);showFinal(r,true);
      });
      if(free){const back=button('Previous step',choices,()=>{sync();showMembership(savedMembership,true);});back.className='secondary block wizard-back';}
     }
-    function showFinal(r){
+    function showFinal(r,newSubmission=false){
      onStage(r.state==='approved'?10:9,'status');panelTitle.textContent='Application status';choices.replaceChildren();
      message.textContent=({pending_review:finalOnly?'Registration submitted successfully. You have completed all registration steps. Teyza will review your application and notify you of the decision.':'Application submitted. Waiting for independent final Admin approval.',approved:r.membershipActive?(r.mapPublicationPending?'Your business is approved and your listing membership is active. Map placement still needs verification.':'Your business is approved and your listing membership is active.'):'Approved. Listing activation is still pending.',needs_correction:'Admin requested a correction. '+(r.reason||''),rejected:'Application not approved. '+(r.reason||'Contact Teyza support.'),verification_expired:'Verification expired. Contact Teyza before restarting.',withdrawn:'Application withdrawn.',not_submitted:'No final application has been submitted.'})[r.state];
-     if(finalOnly){panelTitle.textContent=r.state==='pending_review'?'Registration complete':r.state==='approved'?'Welcome to Teyza':r.state==='needs_correction'?'Action required':'Application status';message.className='teyza-decision-status';}
+     if(finalOnly){panelTitle.textContent=r.state==='pending_review'?'Registration complete!':r.state==='approved'?'Welcome to Teyza':r.state==='needs_correction'?'Action required':'Application status';message.className='teyza-decision-status';}
      if(r.state==='needs_correction'&&finalOnly)button('Update your application',choices,refresh);
      if(r.state==='approved'||(!finalOnly&&r.state==='pending_review')){for(const [label,url] of [['Download for Android','https://teyza.co.za/a.html'],['Download for iPhone','https://teyza.co.za/i.html']]){const a=el('a',label,choices);a.href=url;a.className='secondary block';}}
+     if(finalOnly&&r.state==='pending_review')onHandoff(choices,newSubmission);
      button('Refresh application status',choices,async()=>showFinal(await api.finalStatus()));
     }
     function showCard(p){

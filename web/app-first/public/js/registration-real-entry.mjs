@@ -43,7 +43,7 @@ export function createRealEntryApi({session,invitation,fetchImpl=globalThis.fetc
  }
  return {readiness,status:()=>run('entry-status',{}),save:(details,genuine,consent)=>run('entry-save',{details,noticeVersion,genuine,consent}),withdraw:()=>run('entry-withdraw',{confirm:true})};
 }
-export async function mountRealEntry(root,{session,invitation,fetchImpl=globalThis.fetch,onStage=()=>{},entryApi=null,evidenceApi=null,publicMode=false}={}){
+export async function mountRealEntry(root,{session,invitation,fetchImpl=globalThis.fetch,onStage=()=>{},entryApi=null,evidenceApi=null,publicMode=false,onHandoff=()=>{}}={}){
  const api=entryApi||createRealEntryApi({session,invitation,fetchImpl});
  root.replaceChildren();await api.readiness();let busy=false;
  const doc=root.ownerDocument;
@@ -56,7 +56,7 @@ export async function mountRealEntry(root,{session,invitation,fetchImpl=globalTh
   if(!publicMode||r.state!=='capture_permitted')add('h3',publicMode?'Business information':'Real business registration — private verification');
   if(r.state==='capture_permitted'){
    const evidence=evidenceApi||createRealEvidenceApi({session,invitation,fetchImpl});const panel=add('section');
-   await mountRealEvidence(panel,{api:evidence,onStage});return;
+   await mountRealEvidence(panel,{api:evidence,onStage,onHandoff});return;
   }
   if(r.state==='awaiting_review'){
    add('p',publicMode?'Your business details are saved. Refresh secure document upload availability.':'Your real business details for '+r.businessName+' are awaiting independent permission to upload documents.');

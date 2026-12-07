@@ -83,3 +83,45 @@ export function createRegistrationApi({fetchImpl=globalThis.fetch,getSession}={}
  }
  return {gate,request};
 }
+
+// Only the original provider is carried across the app handoff. No token,
+// owner identifier, approval status, voucher or document is in the URL.
+export function registrationHandoffLinks(provider,{userAgent='',platform='',maxTouchPoints=0}={}){
+ if(!['google','apple','facebook'].includes(provider))return null;
+ const app='teyza://open/business-registration/login?provider='+provider;
+ const android='https://teyza.co.za/a.html',iphone='https://teyza.co.za/i.html';
+ const device=/Android/i.test(userAgent)?'android':/iPhone|iPad|iPod/i.test(userAgent)||(platform==='MacIntel'&&maxTouchPoints>1)?'ios':'desktop';
+ const store=device==='android'?android:device==='ios'?iphone:null;
+ const manualApp=device==='android'?'intent://open/business-registration/login?provider='+provider+'#Intent;scheme=teyza;package=com.asiyedriver.asiye;S.browser_fallback_url='+encodeURIComponent(android)+';end':app;
+ return {device,app,manualApp,store,android,iphone};
+}
+// Browsers cannot reliably inspect installed apps. Try the registered scheme,
+// then fall back only if this page stayed visible. A real user-gesture link
+// remains available when a browser blocks automatic scheme navigation.
+export function startRegistrationHandoff(links,{doc=globalThis.document,win=globalThis.window,stillCurrent=()=>true,navigate=url=>win.location.assign(url),schedule=(fn,ms)=>win.setTimeout(fn,ms),clear=id=>win.clearTimeout(id),now=Date.now,delay=750,fallbackDelay=3000}={}){
+ if(!links?.store||!doc||!win)return ()=>{};
+ let stopped=false,launchTimer=null,fallbackTimer=null;
+ const cancel=()=>{
+  if(stopped)return;
+  stopped=true;
+  if(launchTimer!==null)clear(launchTimer);
+  if(fallbackTimer!==null)clear(fallbackTimer);
+  doc.removeEventListener('visibilitychange',visibility);
+  win.removeEventListener('pagehide',cancel);
+ };
+ function visibility(){if(doc.visibilityState!=='visible')cancel();}
+ function valid(){return !stopped&&doc.visibilityState==='visible'&&stillCurrent();}
+ doc.addEventListener('visibilitychange',visibility);win.addEventListener('pagehide',cancel);
+ launchTimer=schedule(()=>{
+  if(!valid()){cancel();return;}
+  const started=now();
+  fallbackTimer=schedule(()=>{
+   // A throttled timer that runs after the owner returns from another app
+   // must not open a store. Require a current, uninterrupted page.
+   if(!valid()||now()-started>fallbackDelay+1500){cancel();return;}
+   cancel();navigate(links.store);
+  },fallbackDelay);
+  try{navigate(links.app);}catch{/* Continue to the official store fallback. */}
+ },delay);
+ return cancel;
+}

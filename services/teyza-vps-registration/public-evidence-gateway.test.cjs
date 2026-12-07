@@ -32,3 +32,18 @@ test('entry readiness requires all live gates, current identity and public admis
  assert.equal(f.counts().scans,0);
  assert(f.queries.every(x=>x.q.includes('teyza_registration.public_')));
 });
+
+test('Native final status uses verified owner identity and no body; never grants approval',async()=>{
+ const queries=[],db={query:async(q,args)=>{queries.push({q,args});return {rows:[{response:args[0]===a.firebaseUid?{status:200,result:{schema:1,state:'pending_review',revision:1,businessApproved:false,membershipActive:false,reason:'private'}}:{status:403}}]};}};
+ const f=fixture({db,finalReady:true,membershipReady:true,paymentsReady:true,paymentService:{start:async()=>{throw Error('unexpected payment');},lookup:async()=>{throw Error('unexpected payment');}}});
+ const get=(t,origin)=>f.req('final-status',t,undefined,{method:'GET',headers:{...(t?{authorization:'Bearer '+t}:{}),...(origin?{origin}:{})}});
+ assert.equal((await get(null)).status,401);
+ assert.equal((await get(token,'https://other.example')).status,403);
+ assert.equal((await get(tokenB)).status,403);
+ assert.deepEqual((await get(token)).body,{schema:1,state:'pending_review',revision:1,businessApproved:false,membershipActive:false});
+ assert(queries.every(q=>q.q.includes('public_final_status')));
+ assert.deepEqual(queries.at(-1).args,[a.firebaseUid,a.providerId,a.providerSubject,a.email]);
+ assert.equal(f.counts().reads,0);
+ assert.equal((await f.req('final-submit',token,undefined,{method:'GET',headers:{authorization:'Bearer '+token}})).status,405);
+ assert.equal((await fixture().req('final-status',token,undefined,{method:'GET'})).status,404);
+});
