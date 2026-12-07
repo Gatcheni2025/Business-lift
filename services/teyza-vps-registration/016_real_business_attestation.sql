@@ -145,7 +145,7 @@ BEGIN
  PERFORM pg_advisory_xact_lock(7348627,1);
  SELECT * INTO o FROM teyza_registration.owner_intake WHERE intake_id=p_intake;
  IF NOT FOUND OR o.state<>'pending_identity_review' OR o.declared_intent<>'new_business'
- OR o.canonical_owner_id=reviewer OR EXISTS(SELECT 1 FROM teyza.accounts a WHERE a.id=reviewer AND lower(btrim(a.email))=lower(btrim(o.verified_email)))
+ OR o.canonical_owner_id=reviewer OR EXISTS(SELECT 1 FROM teyza.accounts reviewer_account WHERE reviewer_account.id=reviewer AND lower(btrim(reviewer_account.email))=lower(btrim(o.verified_email)))
  THEN RETURN jsonb_build_object('status',403); END IF;
  g:=teyza_registration.real_contact_context(o.auth_uid,o.provider_id,o.provider_subject,o.verified_email);
  SELECT * INTO a FROM teyza_registration.real_business_attestations WHERE intake_id=p_intake AND expires_at>clock_timestamp();
