@@ -40,6 +40,6 @@ void main() {
   });
   test('Website registration targets the separate account centre', () {
     expect(teyzaBusinessRegistrationReady, isFalse);
-    expect(teyzaBusinessRegistrationUrl, 'https://teyza.co.za/business-register.html');
+    expect(teyzaBusinessRegistrationUrl, 'https://teyza.co.za/business-registration-public.html');
   });
 }
