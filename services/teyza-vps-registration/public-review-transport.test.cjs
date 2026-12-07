@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {createReviewHandler,makeReviewClient,PREFIX}=require('./public-review-transport.cjs');
-const {createReviewRuntime}=require('./public-review-runtime.cjs');
+const {createReviewRuntime,createConfiguredReviewRuntime}=require('./public-review-runtime.cjs');
 const {createServer}=require('./real-evidence-gateway.cjs');
 const staff={role:'admin',scope:'full'},nbc={role:'nbc',scope:'restricted'},token='a'.repeat(64);
 test('disabled and missing session stop before reading body',async()=>{
@@ -42,4 +42,39 @@ test('runtime refuses a broad database role; DB rejects invalid staff session',a
  const h=await createReviewRuntime({db:db('teyza_real_review'),key,enabled:true});
  const r=await h({method:'POST',url:PREFIX+'attestations',headers:{authorization:'Bearer '+token,'content-type':'application/json','content-length':'2'},readBytes:async()=>Buffer.from('{}')});
  assert.equal(r.status,403);
+});
+
+test('configured final review is disabled by default and requires both explicit flags',async()=>{
+ const db={query:async()=>({rows:[{role:'teyza_real_review',denied:{status:403}}]})},key=Buffer.alloc(32);
+ const request=action=>({method:'POST',url:PREFIX+action,headers:{authorization:'Bearer '+token,'content-type':'application/json','content-length':'2'},readBytes:async()=>Buffer.from('{}')});
+ const h=await createConfiguredReviewRuntime({db,key,enabled:true});
+ assert.equal((await h(request('final-list'))).status,404);
+ assert.equal((await h(request('membership-status'))).status,404);
+ await assert.rejects(()=>createConfiguredReviewRuntime({db,key,enabled:true,finalReady:true}));
+ await assert.rejects(()=>createConfiguredReviewRuntime({db,key,enabled:true,membershipReady:true}));
+ await assert.rejects(()=>createConfiguredReviewRuntime({db,key,enabled:false,finalReady:true,membershipReady:true}));
+});
+test('configured review uses the database history verdict and never approves incomplete or legacy identities',async()=>{
+ const id='12345678-1234-1234-1234-123456789abc',key=Buffer.alloc(32);
+ const {REVIEW_CHECKS}=require('./registration-policy.cjs');
+ const ctx={id,revision:1,evidenceReviewerMatches:true,snapshotHash:'b'.repeat(64),firebaseUid:'fixture-owner',provider:'google.com',providerSubject:'fixture-subject',verifiedEmail:'fixture@example.invalid',placeId:null};
+ let verdict={complete:false,hasRegistration:false,identityConflict:false},writes=0,directoryCalls=0,historyCalls=0;
+ const db={query:async(sql,args)=>{
+  if(sql.includes('current_user AS role'))return {rows:[{role:'teyza_real_review',denied:{status:403}}]};
+  if(sql.includes('public_final_admin_queue'))return {rows:[{response:{status:200,result:{items:[]}}}]};
+  if(sql.includes('public_final_admin_context'))return {rows:[{response:{status:200,result:ctx}}]};
+  if(sql.includes('legacy_registration_verdict')){historyCalls++;assert.deepEqual(args,['fixture-owner','google.com','fixture-subject','fixture@example.invalid',null]);return {rows:[{response:verdict}]};}
+  if(sql.includes('public_final_admin_review')){writes++;throw Error('Unexpected approval write');}
+  throw Error('Unexpected query');
+ }};
+ const h=await createConfiguredReviewRuntime({db,key,enabled:true,membershipReady:true,finalReady:true,fetchImpl:async()=>{directoryCalls++;throw Error('Unexpected directory request');}});
+ const request=(action,input)=>{const s=JSON.stringify(input);return {method:'POST',url:PREFIX+action,headers:{authorization:'Bearer '+token,'content-type':'application/json','content-length':String(Buffer.byteLength(s))},readBytes:async()=>Buffer.from(s)};};
+ assert.deepEqual((await h(request('final-list',{offset:0}))).body,{items:[]});
+ const input={id,revision:1,decision:'approve',checks:Object.fromEntries(REVIEW_CHECKS.map(k=>[k,true])),reason:'Fixture review only'};
+ assert.equal((await h(request('final-decide',input))).status,409);
+ verdict={complete:true,hasRegistration:true,identityConflict:false};
+ assert.equal((await h(request('final-decide',input))).status,409);
+ verdict={complete:true,hasRegistration:false,identityConflict:true};
+ assert.equal((await h(request('final-decide',input))).status,409);
+ assert.deepEqual([historyCalls,directoryCalls,writes],[3,0,0]);
 });

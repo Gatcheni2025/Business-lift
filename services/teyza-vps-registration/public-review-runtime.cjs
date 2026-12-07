@@ -21,6 +21,21 @@ async function createReviewRuntime({db,key,enabled=false,membershipReady=false,f
  };
  return createReviewHandler({bridge:financeBridge,enabled});
 }
+// Candidate final-review wiring. Default production configuration remains
+// evidence/finance-only. Both explicit release flags must be accepted together.
+// The existing installer intentionally does not enable or package this path.
+async function createConfiguredReviewRuntime({db,key,enabled=false,membershipReady=false,finalReady=false,fetchImpl=globalThis.fetch}={}){
+ if(membershipReady!==finalReady||((membershipReady||finalReady)&&enabled!==true))throw Error('Complete review release flags required');
+ if(finalReady!==true)return createReviewRuntime({db,key,enabled});
+ // Lazy import keeps the previous locked installation compatible. A complete
+ // release bundle must include the final adapter before the flags are enabled.
+ const {createFinalReview}=require('./public-final-review.cjs');
+ const checkHistoricalRegistration=async v=>(await db.query(
+  'SELECT teyza_registration.legacy_registration_verdict($1,$2,$3,$4,$5) AS response',
+  [v.firebaseUid,v.providerId,v.providerSubject,v.email,v.placeId??null])).rows[0]?.response;
+ const finalReview=createFinalReview({db,checkHistoricalRegistration,fetchImpl,enabled:true});
+ return createReviewRuntime({db,key,enabled,membershipReady:true,finalReview});
+}
 async function main(){
  const {Pool}=require('pg');
  const db=new Pool({connectionString:DB,max:2,connectionTimeoutMillis:4000,statement_timeout:8000});
@@ -30,16 +45,16 @@ async function main(){
   const dir=process.env.CREDENTIALS_DIRECTORY;
   if(!dir||!path.isAbsolute(dir))throw Error('Evidence credential unavailable');
   key=fs.readFileSync(path.join(dir,'evidence-key'));
-  // This entry point does not supply the historical reconciliation or final
-  // approval adapter. It cannot be used for complete registration launch.
-  const handle=await createReviewRuntime({db,key,enabled:process.env.TEYZA_PUBLIC_REVIEW_ENABLED==='true'});
+  const finalReady=process.env.TEYZA_PUBLIC_FINAL_REVIEW_ACCEPTED==='true';
+  const membershipReady=process.env.TEYZA_PUBLIC_MEMBERSHIP_REVIEW_ACCEPTED==='true';
+  const handle=await createConfiguredReviewRuntime({db,key,enabled:process.env.TEYZA_PUBLIC_REVIEW_ENABLED==='true',membershipReady,finalReady});
   if(fs.existsSync(SOCKET))throw Error('Unexpected review socket');
   const s=createServer(handle);
   s.on('error',()=>{key.fill(0);db.end().finally(()=>process.exit(1));});
-  s.listen(SOCKET,()=>{fs.chmodSync(SOCKET,0o660);process.stdout.write('Isolated review socket; final approval disabled.\n');});
+  s.listen(SOCKET,()=>{fs.chmodSync(SOCKET,0o660);process.stdout.write(finalReady?'Isolated review socket; final adapter configured, historical checks enforced.\n':'Isolated review socket; final approval disabled.\n');});
   const stop=()=>s.close(()=>{key.fill(0);db.end().finally(()=>process.exit(0));});
   process.once('SIGTERM',stop);process.once('SIGINT',stop);
  }catch{key?.fill(0);process.stderr.write('Review runtime startup check failed.\n');await db.end();process.exitCode=1;}
 }
 if(require.main===module)void main();
-module.exports={createReviewRuntime};
+module.exports={createReviewRuntime,createConfiguredReviewRuntime};
