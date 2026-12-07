@@ -166,3 +166,32 @@ test('Admin lists eight applications per page; review popup opens only on demand
  assert.equal(f.decisions.length,0);await button(r,'Next page').click();assert.equal(reviews().length,2);
  assert.match(r.textContent,/Showing 9–10 of 10/);await button(r,'Previous page').click();assert.equal(reviews().length,8);
 });
+
+test('Teyza service selection requires only listing, supports all, and saves optional interest without payment',async()=>{
+ const {mountRealEvidence}=await import('../../web/app-first/public/js/registration-real-evidence.mjs');
+ const draft={schema:1,syntheticOnly:false,status:'private_verification_draft',registrationCreated:false,merchantAccess:false,legalType:'individual',province:'KwaZulu-Natal',assets:[{slot:'selfie',kind:'selfie'},{slot:'frontage',kind:'shop_front'},{slot:'legal',kind:'id'}],location:{kind:'new',placeId:null,reviewRequired:true}};
+ for(const variant of ['listing','selling','advertising','all']){
+  const doc=document(),r=doc.root,calls=[];
+  const api={readiness:async()=>true,status:async()=>draft,reviewStatus:async()=>({state:'evidence_accepted',revision:2,businessApproved:false}),membershipStatus:async()=>({state:'voucher_reserved',welcomeReference:'TZ-WELCOME-'+'a'.repeat(32),finalSubmissionEnabled:true}),finalStatus:async()=>({state:'not_submitted'}),chooseMembership:async()=>{throw Error('Unexpected membership change');},finalSubmit:async(revision,services)=>{calls.push({revision,services});return {state:'pending_review'};}};
+  await mountRealEvidence(r,{api});await tick();
+  const find=label=>walk(r).find(n=>n.tagName==='INPUT'&&n.attrs['aria-label']===label&&visible(n));
+  const listing=find('Shop listing'),selling=find('Sell on Teyza'),ads=find('Advertise on Teyza'),all=find('All of the above');
+  assert.equal(listing.checked,true);assert.equal(listing.disabled,true);assert.equal(selling.checked,false);assert.equal(ads.checked,false);
+  assert.match(r.textContent,/FREE for 12 months/);assert.match(r.textContent,/R99 \/ month · optional/);assert.match(r.textContent,/R29 \/ 7 days · optional/);
+  assert.doesNotMatch(r.textContent,/separate with commas/);
+  if(variant==='selling'){selling.checked=true;selling.dispatch('change');}
+  if(variant==='advertising'){ads.checked=true;ads.dispatch('change');}
+  if(variant==='all'){
+   all.checked=true;all.dispatch('change');assert.equal(selling.checked,true);assert.equal(ads.checked,true);
+   ads.checked=false;ads.dispatch('change');assert.equal(all.checked,false);
+   all.checked=true;all.dispatch('change');assert.equal(ads.checked,true);
+   await button(r,'Previous step').click();await tick();await button(r,'Continue to Teyza services').click();await tick();
+   assert.equal(find('All of the above').checked,true);
+  }
+  await button(r,'Submit business application').click();await tick();assert.equal(calls.length,0);
+  const declaration=walk(r).find(n=>n.tagName==='INPUT'&&n.type==='checkbox'&&!n.attrs['aria-label']&&visible(n));
+  declaration.checked=true;await button(r,'Submit business application').click();await tick();
+  assert.deepEqual(calls,[{revision:2,services:['teyza:listing',...(['selling','all'].includes(variant)?['teyza:selling']:[]),...(['advertising','all'].includes(variant)?['teyza:advertising']:[])]}]);
+  assert.match(r.textContent,/Waiting for independent final Admin approval/);
+ }
+});

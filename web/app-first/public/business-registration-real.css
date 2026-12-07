@@ -33,3 +33,17 @@
  .teyza-registration-wizard .layout>.panel{width:100%;box-sizing:border-box;padding:18px;border-radius:16px}
  .teyza-registration-wizard .top>.quiet{display:none}
 }
+
+/* Teyza plan selection: an accessible, responsive choice rather than product entry. */
+.teyza-registration-wizard .teyza-service-options{margin:16px 0;padding:0;border:0;min-width:0;display:grid;gap:10px}
+.teyza-registration-wizard .teyza-service-options legend{font-size:15px;font-weight:750;margin-bottom:12px;color:#103e39}
+.teyza-registration-wizard .teyza-service-option{display:grid!important;grid-template-columns:22px minmax(0,1fr);gap:12px;align-items:start;padding:14px;border:1px solid #d7e5df;border-radius:12px;background:#fff;margin:0!important;cursor:pointer}
+.teyza-registration-wizard .teyza-service-option[data-selected="true"]{background:#eff8f2;border-color:#80b99f}
+.teyza-registration-wizard .teyza-service-option input[type="checkbox"]{appearance:auto;width:18px!important;height:18px!important;margin:4px 0 0;accent-color:#08795d}
+.teyza-registration-wizard .teyza-service-option:focus-within{outline:2px solid #08795d;outline-offset:2px}
+.teyza-registration-wizard .teyza-service-copy{display:grid;gap:4px;min-width:0}
+.teyza-registration-wizard .teyza-service-copy strong{color:#103e39;font-size:16px}
+.teyza-registration-wizard .teyza-service-price{color:#14634c;font-weight:650;font-size:13px}
+.teyza-registration-wizard .teyza-service-usual-price{color:#687c75;font-size:13px}
+.teyza-registration-wizard .teyza-service-benefit{font-size:13px;line-height:1.45;color:#45635b}
+.teyza-registration-wizard .teyza-service-summary{padding:12px;background:#f0f7f3;border-radius:10px;color:#14553f;font-size:13px;font-weight:650}

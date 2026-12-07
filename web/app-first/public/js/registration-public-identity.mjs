@@ -8,7 +8,7 @@ const evidencePanel=el('pilot-evidence-location');
 let firebase=null,busy=false,challenge=null,phonePurpose='primary',whatsappProof=null;
 let currentRegistrationPage=0;
 function progress(step,detail){
- const stages={0:[1,'Secure sign-in'],1:[2,'Mobile verification'],2:[3,'WhatsApp preference'],3:[4,'Business details'],4:[5+(Number.isInteger(detail)?Math.max(0,Math.min(2,detail)):0),['Owner selfie','Business premises','Legal document'][Number.isInteger(detail)?detail:0]||'Verification documents'],5:[8,'Business location'],7:[9,detail==='submit'?'Confirm and submit evidence':'Evidence review'],8:[10,'Free listing and voucher'],9:detail==='status'?[12,'Application status']:[11,'Products and services'],10:[12,'Registration approved']};
+ const stages={0:[1,'Secure sign-in'],1:[2,'Mobile verification'],2:[3,'WhatsApp preference'],3:[4,'Business details'],4:[5+(Number.isInteger(detail)?Math.max(0,Math.min(2,detail)):0),['Owner selfie','Business premises','Legal document'][Number.isInteger(detail)?detail:0]||'Verification documents'],5:[8,'Business location'],7:[9,detail==='submit'?'Confirm and submit evidence':'Evidence review'],8:[10,'Free listing and voucher'],9:detail==='status'?[12,'Application status']:[11,'Choose Teyza services'],10:[12,'Registration approved']};
  const [number,title]=stages[step]||stages[0],changed=number!==currentRegistrationPage;
  const items=[...document.querySelectorAll('.rail-steps li')],group=number<=1?0:number<=3?1:number<=7?2:number===8?3:4;
  items.forEach((x,i)=>{if(i===group)x.setAttribute('aria-current','step');else x.removeAttribute('aria-current');x.dataset.complete=String(i<group);});

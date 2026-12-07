@@ -495,6 +495,8 @@ jobs:
           TEYZA_TEST_MANUAL_LOCATION=1 TEYZA_TEST_ADMIN_LOCATION=1 TEYZA_TEST_ADDRESS_ONLY=1 node --test public-final-approval.postgres.test.cjs
           psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 029_welcome_listing_voucher.sql
           TEYZA_TEST_MANUAL_LOCATION=1 TEYZA_TEST_ADMIN_LOCATION=1 TEYZA_TEST_ADDRESS_ONLY=1 TEYZA_TEST_WELCOME=1 node --test public-final-approval.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 030_teyza_service_selection.sql
+          TEYZA_TEST_MANUAL_LOCATION=1 TEYZA_TEST_ADMIN_LOCATION=1 TEYZA_TEST_ADDRESS_ONLY=1 TEYZA_TEST_WELCOME=1 TEYZA_TEST_SERVICE_SELECTION=1 node --test public-final-approval.postgres.test.cjs
 
   flutter_handoff:
     runs-on: ubuntu-latest

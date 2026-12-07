@@ -154,3 +154,17 @@ test('Google, Apple and Facebook identities keep the same provider and subject o
  const {r}=fixture();r.account.provider='untrusted';
  assert.equal(P.wizardProgress(r,owner,now).canFinish,false);
 });
+
+test('Teyza service interest is valid without declaring customer-facing product names',()=>{
+ const {r,proof}=fixture();
+ r.services=proof({names:[],selectionSource:'teyza_plan_selection'});
+ r.plan.requestedServices=['teyza:listing','teyza:selling','teyza:advertising'];
+ assert.equal(P.readiness(r,now).ready,true);
+ const approved=P.decide(P.submit(r,owner,3,now),admin,{expected:4,decision:'approve',checks},now);
+ assert.deepEqual(approved.events.map(e=>e.kind),['activate_listing_after_approval','welcome_email','welcome_whatsapp']);
+ const listing=P.publicListing(approved.record,{ownerId:r.ownerId,businessId:r.id,active:true,plan:'listing',source:'voucher',startsAt:now,endsAt:now+86400000},{},now);
+ assert.deepEqual(listing.services,[]);
+ r.plan.requestedServices=['teyza:listing','teyza:advertising'];assert.equal(P.readiness(r,now).checks.services,false);
+ r.plan.sellingInterest=false;assert.equal(P.readiness(r,now).ready,true);
+ r.services.names=['Sell on Teyza'];assert.equal(P.readiness(r,now).checks.services,false);
+});

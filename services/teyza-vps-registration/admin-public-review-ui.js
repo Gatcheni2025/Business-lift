@@ -202,7 +202,15 @@ async function loadRealReview(offset=0,pageHint=0){
    for(const row of final.value.items){
     const card=reviewCard(lists[2],row.name||'Business application',[row.province,row.mode,row.state.replaceAll('_',' ')].filter(Boolean).join(' · '),row.state);
     el('h4',row.name||'Business application',card);el('p',[row.province,row.mode,row.state].filter(Boolean).join(' · '),card);
-    if(row.state!=='pending_review')continue;
+    const requested=Array.isArray(row.requestedTeyzaServices)?row.requestedTeyzaServices:null;
+    function showRequestedServices(parent){
+     if(!requested)return;
+     const names={'teyza:listing':'Shop listing','teyza:selling':'Sell on Teyza','teyza:advertising':'Advertise on Teyza'};
+     el('h4','Requested Teyza services',parent);
+     for(const key of requested)if(Object.hasOwn(names,key))el('p',names[key]+(key==='teyza:listing'?' — '+(row.mode==='voucher'?'12 months free':'listing membership'):' — interest only; separate activation required'),parent);
+     el('p','No selling or advertising charges are authorised by this application.',parent);
+    }
+    if(row.state!=='pending_review'){showRequestedServices(card);continue;}
     const guide=wizard(card,['Identity and contact','Verification evidence','Location and ownership','Membership','Final approval']);
     const groups=[realFinalChecks.slice(0,2),realFinalChecks.slice(2,5),realFinalChecks.slice(5,8),realFinalChecks.slice(8)],c={};
     const prior=valid(evidence)?evidence.value.items.find(x=>x.id===row.id&&x.state==='evidence_accepted'):null,d=prior?.details;
@@ -210,6 +218,7 @@ async function loadRealReview(offset=0,pageHint=0){
     else el('p','Earlier evidence summary is not in this loaded queue. Check the accepted review before confirming evidence.',guide.panels[1]);
     if(d?.location?.mapPublicationPending===true)el('p','Saved address verified by Admin. Map placement and paid listing charges remain pending until location and directory verification is completed.',guide.panels[2]);
     el('p',row.mode==='voucher'?'Voucher membership: verify the reserved voucher and listing entitlement.':row.mode==='card'?'Card membership: verify the required completed card verification and refund.':'Verify the recorded membership selection.',guide.panels[3]);
+    showRequestedServices(guide.panels[3]);
     for(let i=0;i<groups.length;i++){
      el('p',i===1?'Confirm the accepted independent evidence review for this application.':'Confirm each requirement against the submitted application.',guide.panels[i]);
      Object.assign(c,checks(groups[i],guide.panels[i]));

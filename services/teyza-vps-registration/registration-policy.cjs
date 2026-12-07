@@ -88,6 +88,11 @@ function validClaim(r,now){
 }
 function validServices(r,now){
  const p=r.services;
+ if(p?.selectionSource==='teyza_plan_selection'){
+  if(!recorded(p,r,now)||!Array.isArray(p.names)||p.names.length!==0||!validPlan(r,now))return false;
+  const expected=['teyza:listing',...(r.plan.sellingInterest?['teyza:selling']:[]),...(r.plan.advertisingInterest?['teyza:advertising']:[])];
+  return Array.isArray(r.plan.requestedServices)&&JSON.stringify(r.plan.requestedServices)===JSON.stringify(expected);
+ }
  return recorded(p,r,now)&&Array.isArray(p.names)&&p.names.length>=1&&p.names.length<=20&&p.names.every(v=>clean(v,2,80))&&
  new Set(p.names.map(v=>v.trim().toLowerCase())).size===p.names.length;
 }

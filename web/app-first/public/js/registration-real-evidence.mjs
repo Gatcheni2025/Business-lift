@@ -98,18 +98,48 @@ export async function mountRealEvidence(container,{api,geolocation=globalThis.na
     const panel=el('section'),panelTitle=el('h4','Choose your business listing',panel);
     const message=el('p','Checking membership availability.',panel);message.setAttribute('role','status');
     const choices=el('div',undefined,panel);
-    let serviceDraft='',savedMembership=null;
+    const serviceDraft={selling:false,advertising:false};let savedMembership=null;
     function renderFinalForm(){
-     choices.replaceChildren();panelTitle.textContent='Complete your application';message.textContent='Add your products or services, then submit your application for final approval.';
+     choices.replaceChildren();panelTitle.textContent='Complete your application';message.textContent='Choose the Teyza services you would like to use. Your business listing is included; selling and advertising are optional.';
      onStage(9);
-     const l=el('label','Products or services (separate with commas)',choices),names=el('input',undefined,l);names.type='text';names.maxLength=1600;names.value=serviceDraft;names.addEventListener('input',()=>{serviceDraft=names.value;});
+     const free=savedMembership?.state==='voucher_reserved';
+     const options=el('fieldset',undefined,choices);options.className='teyza-service-options';
+     el('legend','Choose your Teyza services',options);
+     function option(title,price,benefits){
+      const label=el('label',undefined,options);label.className='teyza-service-option';
+      const box=el('input',undefined,label);box.type='checkbox';box.setAttribute('aria-label',title);
+      const copy=el('span',undefined,label);copy.className='teyza-service-copy';
+      el('strong',title,copy);const priceEl=el('span',price,copy);priceEl.className='teyza-service-price';
+      for(const benefit of benefits){const detail=el('span',benefit,copy);detail.className='teyza-service-benefit';}
+      return {label,box};
+     }
+     const listing=option('Shop listing',free?'FREE for 12 months · R1,188 voucher':'R99 / month · selected listing plan',['Be discoverable by customers in your local area.','Show your business profile, contact details and verified location.']);
+     if(free){const usual=el('s','R99 / month',listing.label.children[1]);usual.className='teyza-service-usual-price';}
+     listing.box.checked=true;listing.box.disabled=true;
+     const selling=option('Sell on Teyza','R99 / month · optional',['Add your own products, photos and prices in the Teyza App.','Receive customer orders and manage your sales.']);
+     const advertising=option('Advertise on Teyza','R29 / 7 days · optional',['Promote your business, products and special offers.','Reach customers in your area and attract attention to your business.']);
+     const all=option('All of the above','Listing + selling + advertising',['Use all three Teyza services to help customers discover, shop with and learn about your business.']);
+     const summary=el('p','',choices);summary.className='teyza-service-summary';summary.setAttribute('role','status');
+     selling.box.checked=serviceDraft.selling;advertising.box.checked=serviceDraft.advertising;
+     function sync(){
+      serviceDraft.selling=selling.box.checked;serviceDraft.advertising=advertising.box.checked;
+      all.box.checked=serviceDraft.selling&&serviceDraft.advertising;
+      for(const option of [listing,selling,advertising,all])option.label.setAttribute('data-selected',String(option.box.checked));
+      const selected=['Shop listing',...(serviceDraft.selling?['Sell on Teyza']:[]),...(serviceDraft.advertising?['Advertise on Teyza']:[])];
+      summary.textContent='Selected: '+selected.join(' · ')+(free?' | Due today for listing: R0.':' | Existing listing payment terms apply.');
+     }
+     selling.box.addEventListener('change',sync);advertising.box.addEventListener('change',sync);
+     all.box.addEventListener('change',()=>{selling.box.checked=advertising.box.checked=all.box.checked;sync();});
+     sync();
+     el('p','Optional services are requests only. Selling and advertising require separate activation and payment approval after registration. No additional charge is authorised here.',choices);
      const agree=check('I accept the listing terms and confirm the business details are correct. Verification images stay private.',choices);
      button('Submit business application',choices,async()=>{
-      const services=names.value.split(',').map(x=>x.trim()).filter(Boolean);
-      if(!agree.checked||!services.length){message.textContent='Enter your services and confirm the declaration.';return;}
+      if(!agree.checked){message.textContent='Confirm the declaration before submitting.';return;}
+      sync();
+      const services=['teyza:listing',...(serviceDraft.selling?['teyza:selling']:[]),...(serviceDraft.advertising?['teyza:advertising']:[])];
       const r=await api.finalSubmit(review.revision,services);showFinal(r);
      });
-     if(savedMembership?.state==='voucher_reserved'){const back=button('Previous step',choices,()=>{serviceDraft=names.value;showMembership(savedMembership,true);});back.className='secondary block wizard-back';}
+     if(free){const back=button('Previous step',choices,()=>{sync();showMembership(savedMembership,true);});back.className='secondary block wizard-back';}
     }
     function showFinal(r){
      onStage(r.state==='approved'?10:9,'status');panelTitle.textContent='Application status';choices.replaceChildren();
@@ -124,7 +154,7 @@ export async function mountRealEvidence(container,{api,geolocation=globalThis.na
     }
     function showMembership(m,stay=false){
      if(!panel.isConnected)return;savedMembership=m;onStage(8);panelTitle.textContent='Choose your business listing';choices.replaceChildren();
-     if(m.state==='voucher_reserved'){message.textContent='Your R1,188 voucher is reserved. Enjoy 12 months free listing from final approval. No card is required and no automatic renewal is authorised.';if(m.welcomeReference)el('p','Your voucher: '+m.welcomeReference,choices);if(m.finalSubmissionEnabled){if(stay){panelTitle.textContent='Your reserved voucher';button('Continue to products and services',choices,renderFinalForm);}else renderFinalForm();}return;}
+     if(m.state==='voucher_reserved'){message.textContent='Your R1,188 voucher is reserved. Enjoy 12 months free listing from final approval. No card is required and no automatic renewal is authorised.';if(m.welcomeReference)el('p','Your voucher: '+m.welcomeReference,choices);if(m.finalSubmissionEnabled){if(stay){panelTitle.textContent='Your reserved voucher';button('Continue to Teyza services',choices,renderFinalForm);}else renderFinalForm();}return;}
      if(m.state==='card_selected'){
       if(!m.paymentsEnabled){message.textContent='Your card verification option is saved. Paystack checkout is not enabled. You have not been charged.';return;}
       message.textContent='Verify your card with Paystack. The R10 is refundable. R99 monthly billing starts only after approval.';

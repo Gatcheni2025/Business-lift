@@ -123,7 +123,8 @@ test('only an independently reviewed matching business can reserve an existing N
   // Final approval candidate runs only after the new migration is installed.
   // The same evidence reviewer and accepted voucher are required.
   const context=await q('public_final_admin_context',[admin,d.who,1]);assert.equal(context.status,409);
-  const submit=(x)=>q('public_final_submit',[...x.id,x.reviewRevision,JSON.stringify(['Groceries']),'public-final-v1',true]);
+  const planSelection=process.env.TEYZA_TEST_SERVICE_SELECTION==='1';
+  const submit=(x,services=planSelection?(x===unpinned?['teyza:listing','teyza:selling','teyza:advertising']:x===b?['teyza:listing','teyza:advertising']:['teyza:listing']):['Groceries'])=>q('public_final_submit',[...x.id,x.reviewRevision,JSON.stringify(services),'public-final-v1',true]);
   const checks=Object.fromEntries(P.REVIEW_CHECKS.map(k=>[k,true]));
   const decide=(token,x,rev,decision,history,snapshot,distance=25)=>q('public_final_admin_review',[token,x.who,rev,decision,JSON.stringify(checks),'Verified ownership and historical records',history,snapshot,distance]);
   if(unpinned){
@@ -148,11 +149,14 @@ test('only an independently reviewed matching business can reserve an existing N
    assert.equal(await q('card_claim_refund',[id,payment.refundReference,'65432']),true);
    assert.equal(await q('card_record_refunded',[id,payment.refundReference,'65432']),true);
    }
+   if(planSelection)for(const bad of [['teyza:selling'],['teyza:listing','teyza:selling','teyza:selling'],['teyza:listing','teyza:unknown'],['teyza:listing','Groceries'],['TEYZA:LISTING']])assert.equal((await submit(unpinned,bad)).status,400);
    assert.equal((await submit(unpinned)).result.state,'pending_review');
    const ctx=(await q('public_final_admin_context',[admin,unpinned.who,1])).result;
    assert.equal(ctx.location.mapPublicationPending,true);
+   if(planSelection){const row=(await q('public_final_admin_queue',[admin,0])).result.items.find(x=>x.id===unpinned.who);assert.deepEqual(row.requestedTeyzaServices,['teyza:listing','teyza:selling','teyza:advertising']);}
    assert.equal((await decide(admin,unpinned,1,'approve',true,ctx.snapshotHash,null)).status,200);
    const record=(await c.query('SELECT record FROM teyza_registration.applications WHERE registration_id=$1',[unpinned.who])).rows[0].record;
+   if(planSelection){assert.deepEqual(record.services.names,[]);assert.equal(record.services.selectionSource,'teyza_plan_selection');assert.deepEqual(record.plan.requestedServices,['teyza:listing','teyza:selling','teyza:advertising']);assert.equal(record.plan.sellingInterest,true);assert.equal(record.plan.advertisingInterest,true);}
    assert.equal(record.location.latitude,null);assert.equal(record.location.geographyChecked,false);assert.equal(record.location.mapPublicationPending,true);assert.equal(record.claim.directorySearchCompleted,false);
    assert.equal(P.readiness(record,Date.now()).ready,true,P.readiness(record,Date.now()).missing.join(','));
    assert.equal((await q('public_approved_nearby',[-29.85,31.02,3000,'spaza'])).result.entries.some(x=>x.id===unpinned.who),false);
@@ -196,7 +200,7 @@ test('only an independently reviewed matching business can reserve an existing N
   assert.equal((await q('public_final_status',[d.id[0],d.id[1],b.id[2],d.id[3]])).status,403);
   await c.query('SET LOCAL ROLE teyza_approved_listing_reader');
   const listing=(await q('public_approved_listing_page',[0])).result.items.find(x=>x.id===d.who);
-  assert(listing);assert.equal(listing.teyzaVerified,true);assert.equal(listing.sellingEnabled,false);assert(!JSON.stringify(listing).includes(d.id[3]));
+  assert(listing);if(planSelection)assert.deepEqual(listing.services,[]);assert.equal(listing.teyzaVerified,true);assert.equal(listing.sellingEnabled,false);assert(!JSON.stringify(listing).includes(d.id[3]));
   const nearby=await q('public_approved_nearby',[-29.85,31.02,3000,'spaza']);
   assert.equal(nearby.status,200);assert(nearby.result.entries.some(x=>x.id===d.who&&x.teyzaVerified&&!x.sellingEnabled));
   assert.equal((await q('public_approved_nearby',[-33.92,18.42,3000,'spaza'])).result.entries.some(x=>x.id===d.who),false);
@@ -204,6 +208,7 @@ test('only an independently reviewed matching business can reserve an existing N
   await c.query('RESET ROLE');
   const record=(await c.query('SELECT record FROM teyza_registration.applications WHERE registration_id=$1',[d.who])).rows[0].record;
   assert.equal(P.readiness(record,Date.now()).ready,true,P.readiness(record,Date.now()).missing.join(','));
+  if(planSelection){assert.deepEqual(record.plan.requestedServices,['teyza:listing']);assert.equal(record.plan.sellingInterest,false);assert.equal(record.plan.advertisingInterest,false);}
   if(process.env.TEYZA_TEST_MANUAL_LOCATION==='1'){assert.equal(record.business.province,'KwaZulu-Natal');assert.equal(record.location.declaredProvince,'Gauteng');assert.equal(record.location.source,'manual');assert.equal(record.location.accuracyM,null);assert.equal(record.location.capturedAt,null);assert.equal(record.location.onSiteDeclared,false);}
   assert.equal(record.evidence.shopFront.publicationConsent,false);assert.equal(record.evidence.selfie.profilePublicationConsent,false);
   assert.equal((await c.query('SELECT count(*)::int AS n FROM teyza_registration.consumed_vouchers WHERE reservation_id=$1',[voucher])).rows[0].n,1);
