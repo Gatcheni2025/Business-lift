@@ -7,7 +7,7 @@ $OriginalTemp = $env:TEMP
 $Root = Join-Path $OriginalTemp ("TeyzaAclTest-" + [Guid]::NewGuid().ToString("N"))
 $Folder = Join-Path $Root ("TeyzaHistory-" + [Guid]::NewGuid().ToString("N"))
 $UserSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-$script:NodeCalls = 0
+$Marker = Join-Path $Root "node-invocations.log"
 
 function gcloud {
     $global:LASTEXITCODE = 0
@@ -25,10 +25,14 @@ function git {
 function node {
     $global:LASTEXITCODE = 0
     if ($args.Count -ne 3 -or $args[1] -ne $Folder -or $args[2] -ne "--resume" -or
-        $env:TEYZA_HISTORY_BILLING_DISABLED -ne "verified") {
+        $env:TEYZA_HISTORY_BILLING_DISABLED -ne "verified" -or
+        $env:TEYZA_HISTORY_OAUTH -ne "synthetic-fixture-token-not-real") {
         throw "Invalid resume invocation"
     }
-    $script:NodeCalls++
+    # A file marker outside the checkpoint survives nested PowerShell script
+    # scopes, unlike a script-scoped variable in this mocked command.
+    $InvocationLog = Join-Path $env:LOCALAPPDATA "node-invocations.log"
+    [IO.File]::AppendAllText($InvocationLog, "invoked" + [Environment]::NewLine)
 }
 function Set-Acl { throw "Recovery must never write an existing ACL." }
 
@@ -44,7 +48,8 @@ try {
     $Paths = @($Folder) + @($Files | ForEach-Object { Join-Path $Folder $_ })
     $Before = @($Paths | ForEach-Object { (Get-Acl -LiteralPath $_).Sddl })
     & $Wrapper -Commit ("a" * 40) -ResumeFolder $Folder
-    if ($script:NodeCalls -ne 1) { throw "Resume did not reach Auth export" }
+    if (-not (Test-Path -LiteralPath $Marker -PathType Leaf) -or
+        @(Get-Content -LiteralPath $Marker).Count -ne 1) { throw "Resume did not reach Auth export exactly once" }
     $After = @($Paths | ForEach-Object { (Get-Acl -LiteralPath $_).Sddl })
     if (($Before -join "|") -cne ($After -join "|")) { throw "Resume changed a checkpoint ACL" }
     if (Test-Path Env:TEYZA_HISTORY_OAUTH) { throw "Token environment not cleared" }
@@ -59,7 +64,7 @@ try {
         if ($_.Exception.Message -notlike "*unexpected principal*") { throw }
         $Rejected = $true
     }
-    if (-not $Rejected -or $script:NodeCalls -ne 1) { throw "Unsafe file was accepted" }
+    if (-not $Rejected -or @(Get-Content -LiteralPath $Marker).Count -ne 1) { throw "Unsafe file was accepted" }
     Write-Host "WINDOWS CHECKPOINT RESUME: PASSED; ACL UNCHANGED; UNSAFE ACCESS REJECTED"
 } finally {
     $env:LOCALAPPDATA = $OriginalLocal
