@@ -118,6 +118,8 @@ jobs:
           node --check services/teyza-vps-registration/real-evidence-worker-client.cjs
           node --test services/teyza-vps-registration/real-evidence-gateway.test.cjs
           node --test web/app-first/public/js/registration-real-evidence.test.mjs web/app-first/public/js/registration-real-entry.test.mjs
+          node --check web/app-first/public/js/registration-real-identity.mjs
+          python3 services/teyza-vps-registration/test-stage-real-registration-site.py
           node --test services/teyza-vps-registration/real-business-attestation.test.cjs
           python3 -m py_compile services/teyza-vps-registration/install-real-evidence-worker.py services/teyza-vps-registration/install-real-registration-storage.py
           node --check services/teyza-vps-registration/real-evidence-runtime.cjs
