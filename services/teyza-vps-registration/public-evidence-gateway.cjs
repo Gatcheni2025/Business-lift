@@ -12,7 +12,7 @@ const providers={'google.com':'google','apple.com':'apple','facebook.com':'faceb
 const deny=status=>({status,body:{schema:1,status:'unavailable'}});
 const ok=body=>({status:200,body});
 const fail=status=>Object.assign(Error('Secure registration unavailable'),{status});
-function createPublicEvidence({db,verify,processImage,encryptionKey,fetchImpl,clock=Date.now,enabled=false,retentionReady=false,adminReviewReady=false}={}){
+function createPublicEvidence({db,verify,processImage,encryptionKey,fetchImpl,clock=Date.now,enabled=false,retentionReady=false,adminReviewReady=false,membershipReady=false}={}){
  if(!db||typeof verify!=='function')throw Error('Public evidence dependencies required');
  const context=new AsyncLocalStorage();
  const verified=async token=>{
@@ -20,6 +20,7 @@ function createPublicEvidence({db,verify,processImage,encryptionKey,fetchImpl,cl
  };
  const attestation=createAttestation({db,verify:verified,publicAdmission:true,enabled:true});
  const service=createRealEvidenceLocation({db,verify:verified,publicAdmission:true,processImage,encryptionKey,fetchImpl,clock});
+ const membership={'membership-status':[],'membership-choose':['mode','reference','termsVersion','confirm']};
  const entries={'entry-status':[],'entry-save':['details','noticeVersion','genuine','consent'],'entry-withdraw':['confirm']};
  const methods={status:['status',[]],'review-status':['reviewStatus',[]],search:['search',['location']],claim:['saveClaim',['searchId','kind','placeId','ownerAuthorityDeclared']],submit:['submit',['confirm']],withdraw:['withdraw',['confirm']]};
  let minute=0,total=0,inflight=0;const limits=new Map();
@@ -32,7 +33,7 @@ function createPublicEvidence({db,verify,processImage,encryptionKey,fetchImpl,cl
   let active=false;
   try{
    const action=typeof req.url==='string'&&req.url.startsWith(PREFIX+'/')?req.url.slice(PREFIX.length+1):'';
-   if(enabled!==true||retentionReady!==true||adminReviewReady!==true||(!Object.hasOwn(entries,action)&&!Object.hasOwn(methods,action)&&!['entry-readiness','readiness','upload'].includes(action)))return deny(404);
+   if(enabled!==true||retentionReady!==true||adminReviewReady!==true||(!Object.hasOwn(entries,action)&&!Object.hasOwn(methods,action)&&!(membershipReady===true&&Object.hasOwn(membership,action))&&!['entry-readiness','readiness','upload'].includes(action)))return deny(404);
    const read=['entry-readiness','readiness'].includes(action),h=req.headers||{};
    if(req.method!==(read?'GET':'POST'))return deny(405);
    if(read?h.origin!==undefined&&h.origin!==ORIGIN:h.origin!==ORIGIN)return deny(403);
@@ -68,6 +69,20 @@ function createPublicEvidence({db,verify,processImage,encryptionKey,fetchImpl,cl
     }
     if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(h['content-type']||''))return deny(400);
     let body;try{const bytes=await req.readBytes(len);if(!Buffer.isBuffer(bytes)||bytes.length!==len)return deny(400);body=JSON.parse(bytes.toString('utf8'));}catch{return deny(400);}
+    if(membershipReady===true&&Object.hasOwn(membership,action)){
+     if(!exact(body,membership[action]))return deny(400);
+     const ids=[v.firebaseUid,v.providerId,v.providerSubject,v.email];
+     const choosing=action==='membership-choose';
+     if(choosing&&(!['voucher','card'].includes(body.mode)||body.confirm!==true||body.termsVersion!=='enhanced-listing-card-verification-v1-20261203'||
+       (body.mode==='voucher'?(typeof body.reference!=='string'||body.reference.length<1||body.reference.length>160||/[\s\x00-\x1f\x7f]/.test(body.reference)):body.reference!==null)))return deny(400);
+     const result=(await db.query(choosing?'SELECT teyza_registration.public_membership_choose($1,$2,$3,$4,$5,$6,$7,$8) AS response':'SELECT teyza_registration.public_membership_status($1,$2,$3,$4) AS response',
+      choosing?[...ids,body.mode,body.reference,body.termsVersion,true]:ids)).rows[0]?.response;
+     if(result?.status!==200)return deny([400,403,409,429].includes(result?.status)?result.status:503);
+     const x=result.result;
+     if(x?.schema!==1||!['choose_membership','voucher_reserved','card_selected','needs_support'].includes(x.state)||x.businessApproved!==false||x.membershipActive!==false||x.paymentsEnabled!==false||x.finalSubmissionEnabled!==false||
+       x.listingMonthlyCents!==9900||x.verificationCents!==1000||x.voucherValueCents!==118800||x.voucherMonths!==12||x.currency!=='ZAR')return deny(503);
+     return ok({schema:1,state:x.state,listingMonthlyCents:9900,verificationCents:1000,voucherValueCents:118800,voucherMonths:12,currency:'ZAR',businessApproved:false,membershipActive:false,paymentsEnabled:false,finalSubmissionEnabled:false});
+    }
     if(Object.hasOwn(entries,action)){
      if(!exact(body,entries[action]))return deny(400);
      return ok(await attestation(action.slice(6),token,body));

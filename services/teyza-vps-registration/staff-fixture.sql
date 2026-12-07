@@ -28,3 +28,12 @@ INSERT INTO teyza.identity_links(issuer,subject,account_id) VALUES
  ('synthetic-google','subject-2','00000000-0000-4000-8000-000000000004');
 
 CREATE ROLE teyza_staff_app NOLOGIN;
+
+-- CI-only replica of the confirmed VPS NBC voucher column/key contract.
+-- No live vouchers or directory data are copied.
+CREATE TABLE teyza.fixture_directory_places(place_id text PRIMARY KEY);
+CREATE TABLE teyza.nbc_voucher_reservations (
+ place_id text PRIMARY KEY REFERENCES teyza.fixture_directory_places(place_id),reference text NOT NULL UNIQUE,
+ consultant uuid NOT NULL REFERENCES teyza.accounts(id),reserved_by uuid NOT NULL REFERENCES teyza.accounts(id),
+ value_cents integer NOT NULL,months integer NOT NULL,reserved_at timestamptz NOT NULL DEFAULT now()
+);

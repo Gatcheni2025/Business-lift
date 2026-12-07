@@ -30,12 +30,19 @@ function createAttestation({db,verify,allowedUidHash,enabled=false,publicAdmissi
   return r.result;
  };
 }
-function createAdminBridge({db,keyForVersion,enabled=false}){
+function createAdminBridge({db,keyForVersion,enabled=false,membershipReady=false}){
  const admin=createRealAdmin({db,keyForVersion});
  return async(id,token,action,input)=>{
   if(!enabled)throw fail(404);
   if(id?.role!=='admin'||id.scope!=='full'||typeof token!=='string'||!/^[a-f0-9]{64}$/.test(token))throw fail(403);
   const digest=hash(token);
+  if(action==='membership-status'){
+   if(membershipReady!==true)throw fail(404);
+   if(!exact(input,['id'])||typeof input.id!=='string'||! /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(input.id))throw fail(400);
+   const r=(await db.query('SELECT teyza_registration.public_membership_admin_status($1,$2::uuid) AS response',[digest,input.id])).rows[0]?.response;
+   if(r?.status!==200||r.result?.businessApproved!==false||r.result?.membershipActive!==false||r.result?.paymentsEnabled!==false)throw fail([403,409].includes(r?.status)?r.status:503);
+   return r.result;
+  }
   if(action==='attestations'){
    if(!exact(input,[]))throw fail(400);
    const r=(await db.query('SELECT teyza_registration.real_attestation_queue($1) AS response',[digest])).rows[0]?.response;

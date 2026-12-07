@@ -92,6 +92,31 @@ export async function mountRealEvidence(container,{api,geolocation=globalThis.na
   if(['pending_review','evidence_accepted','rejected','context_changed'].includes(review.state)){
    onStage(7);el('p',({pending_review:'Awaiting independent Admin evidence review.',evidence_accepted:'Evidence review accepted. Business registration and membership are not yet complete.',rejected:'Evidence review was rejected. Contact Teyza support.',context_changed:'Your verification context changed. Contact Teyza support before continuing.'})[review.state]);
    button('Refresh review status',container,refresh);
+   if(review.state==='evidence_accepted'&&typeof api.membershipStatus==='function'&&typeof api.chooseMembership==='function'){
+    const panel=el('section');el('h4','Choose your business listing',panel);
+    const message=el('p','Checking membership availability.',panel);message.setAttribute('role','status');
+    const choices=el('div',undefined,panel);
+    function showMembership(m){
+     if(!panel.isConnected)return;choices.replaceChildren();
+     if(m.state==='voucher_reserved'){message.textContent='Your R1,188 voucher is reserved against this verified business. Listing is not active. Final submission and approval are not yet available.';return;}
+     if(m.state==='card_selected'){message.textContent='Your card verification option is saved. Paystack checkout is not enabled. You have not been charged.';return;}
+     if(m.state==='needs_support'){message.textContent='Your previous selection needs Teyza support review. No payment has been made.';return;}
+     message.textContent='A voucher is optional. Choose the listing option that applies to your business.';
+     el('p','Valid voucher: 12 months free listing (R1,188). Without a voucher: R99 per month, with R10 refundable card verification and recurring billing only after approval.',choices);
+     const label=el('label','Optional NBC voucher reference',choices),reference=el('input',undefined,label);reference.type='text';reference.maxLength=160;reference.autocomplete='off';reference.spellcheck=false;
+     const consent=check('I confirm my selection. This does not authorise payment or activate membership.',choices);
+     button('Reserve my voucher',choices,async()=>{
+      if(!consent.checked||!reference.value.trim()){message.textContent='Enter your voucher reference and confirm the selection.';return;}
+      const code=reference.value.trim();reference.value='';try{showMembership(await api.chooseMembership('voucher',code));}catch{message.textContent='Voucher could not be reserved. Check it matches this verified business, or contact Teyza support. No card payment was started.';}
+     });
+     button('Continue without a voucher',choices,async()=>{
+      if(!consent.checked){message.textContent='Confirm your selection first.';return;}
+      showMembership(await api.chooseMembership('card',null));
+     });
+    }
+    button('Load membership options',panel,async()=>{try{showMembership(await api.membershipStatus());}catch{message.textContent='Membership selection is not open yet. Your evidence review is saved.';}});
+    message.textContent='Load your available membership options. No payment will be collected at this stage.';
+   }
   }else{
    onStage(draft.assets.length===3?5:4);
    if(review.state==='needs_correction')el('p','Admin requested a correction. '+(typeof review.reason==='string'?review.reason:'Review your details.'));
