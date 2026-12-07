@@ -4,28 +4,48 @@ const PREFIX='/api/registration/v1/private-evidence',ORIGIN='https://teyza.co.za
 const deny=status=>({status,body:{schema:1,status:'unavailable'}}),ok=body=>({status:200,body});
 const hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const fields=(o,k)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===k.length&&k.every(x=>Object.hasOwn(o,x));
-function createGateway({verify,allowedUidHash,invitation,service,clock=Date.now,enabled=false}={}){
+function createGateway({verify,allowedUidHash,invitation,service,clock=Date.now,enabled=false,entryEnabled=false,attestation=null}={}){
  if(typeof verify!=='function'||!hex(allowedUidHash)||typeof invitation!=='function'||!service||['status','reviewStatus','upload','search','saveClaim','submit','withdraw'].some(k=>typeof service[k]!=='function'))throw Error('Missing real evidence dependencies');
+ if(entryEnabled===true&&typeof attestation!=='function')throw Error('Missing real attestation dependency');
  let until=0,count=0,busy=false;
  return async req=>{
   let locked=false;
   try{
    const action=req.url?.startsWith(PREFIX+'/')?req.url.slice(PREFIX.length+1):'';
-   if(!enabled||!['readiness','status','review-status','upload','search','claim','submit','withdraw'].includes(action))return deny(404);
+   const entry=['entry-availability','entry-readiness','entry-status','entry-save','entry-withdraw'].includes(action);
+   const availability=action==='entry-availability';
+   const readOnly=availability||action==='entry-readiness'||action==='readiness';
+   if(entry?entryEnabled!==true:(!enabled||!['readiness','status','review-status','upload','search','claim','submit','withdraw'].includes(action)))return deny(404);
    const h=req.headers||{},key=h['x-teyza-pilot-key'];
    if(!hex(key))return deny(404);
-   if(req.method!==(action==='readiness'?'GET':'POST'))return deny(405);
-   if(action==='readiness'?h.origin!==undefined&&h.origin!==ORIGIN:h.origin!==ORIGIN)return deny(403);
+   if(req.method!==(readOnly?'GET':'POST'))return deny(405);
+   if(readOnly?h.origin!==undefined&&h.origin!==ORIGIN:h.origin!==ORIGIN)return deny(403);
    if(h['transfer-encoding']!==undefined)return deny(400);
    const len=Number(h['content-length']||0);
-   if(!Number.isSafeInteger(len)||len<0||len>(action==='upload'?MAX:4096)|| (action==='readiness'?len!==0:len===0))return deny(400);
-   const bearer=h.authorization;if(typeof bearer!=='string'||!/^Bearer [A-Za-z0-9_.-]{20,12000}$/.test(bearer))return deny(401);
+   if(!Number.isSafeInteger(len)||len<0||len>(action==='upload'?MAX:4096)|| (readOnly?len!==0:len===0))return deny(400);
+   const bearer=h.authorization;if(!availability&&(typeof bearer!=='string'||!/^Bearer [A-Za-z0-9_.-]{20,12000}$/.test(bearer)))return deny(401);
    const now=clock();if(now>=until){until=now+60000;count=0;}if(++count>24||busy)return deny(429);
    busy=true;locked=true;
    const ready=await invitation(key);
    if(ready?.schema!==1||ready.enabled!==true||ready.businessPilotEnabled!==true||ready.publicRegistrationEnabled!==false||!Number.isSafeInteger(ready.expiresAt)||ready.expiresAt<=clock())return deny(404);
+   if(entry&&(ready.phonePilotEnabled!==true||ready.phoneProvider!=='twilio'||ready.whatsappPilotEnabled!==true))return deny(404);
+   const entryReady={schema:1,enabled:true,syntheticOnly:false,publicRegistrationEnabled:false,noticeVersion:'real-evidence-pilot-v1',retentionDays:7,phoneProvider:'twilio',expiresAt:ready.expiresAt};
+   if(availability)return ok(entryReady);
    const idToken=bearer.slice(7),v=await verify(idToken);
    if(typeof v?.firebaseUid!=='string'||v.emailVerified!==true||!crypto.timingSafeEqual(crypto.createHash('sha256').update(v.firebaseUid).digest(),Buffer.from(allowedUidHash,'hex')))return deny(403);
+   if(entry){
+    if(clock()>=ready.expiresAt)return deny(404);
+    if(action==='entry-readiness'){
+     const status=await attestation('status',idToken,{});
+     if(status?.schema!==1||status.businessApproved!==false||status.publicRegistrationEnabled!==false)return deny(503);
+     return ok(entryReady);
+    }
+    if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(h['content-type']||''))return deny(400);
+    let body;try{const bytes=await req.readBytes(len);if(!Buffer.isBuffer(bytes)||bytes.length!==len)return deny(400);body=JSON.parse(bytes.toString('utf8'));}catch{return deny(400);}
+    const expected={'entry-status':[],'entry-save':['details','noticeVersion','genuine','consent'],'entry-withdraw':['confirm']}[action];
+    if(!fields(body,expected)||clock()>=ready.expiresAt)return deny(400);
+    return ok(await attestation(action.slice(6),idToken,body));
+   }
    if(action==='readiness'){
     // This requires the real DB permit; an accepted synthetic test does not grant it.
     const draft=await service.status({idToken});

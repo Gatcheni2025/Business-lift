@@ -1,0 +1,7 @@
+@import url("/business-registration-pilot.css");
+#pilot-evidence-location label:not(.field):not(.check){display:block;margin:12px 0}
+#pilot-evidence-location label:not(.check)>input:not([type=checkbox]),#pilot-evidence-location label:not(.check)>select{display:block;width:100%;max-width:100%;padding:12px;border:1px solid #c7d9cf;border-radius:12px;background:white;font:inherit}
+#pilot-evidence-location input[type=checkbox]{width:20px;height:20px;accent-color:#08795d;vertical-align:middle;flex:none}
+#pilot-evidence-location section,#pilot-evidence-location article{border:1px solid #d9e6de;border-radius:14px;padding:15px;margin:12px 0}
+#pilot-evidence-location input[type=file]{width:100%;max-width:100%;font:inherit}
+#pilot-evidence-location [role=status]:empty{display:none}

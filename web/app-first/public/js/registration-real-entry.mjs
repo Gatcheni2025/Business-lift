@@ -3,6 +3,16 @@ import {businessTypes,provinces} from './registration-form-model.mjs';
 import {createRealEvidenceApi,mountRealEvidence} from './registration-real-evidence.mjs';
 export const noticeVersion='real-evidence-pilot-v1';
 const prefix='/api/registration/v1/private-evidence';
+// Check invitation and explicit real-mode readiness before importing social authentication.
+export async function checkRealEntryAvailability(key,{fetchImpl=globalThis.fetch,clock=Date.now}={}){
+ if(typeof key!=='string'||!/^[a-f0-9]{64}$/.test(key))return false;
+ try{
+  const response=await fetchImpl(prefix+'/entry-availability',{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',headers:{'X-Teyza-Pilot-Key':key,Accept:'application/json'}});
+  if(!response.ok)return false;
+  const r=await response.json();
+  return r?.schema===1&&r.enabled===true&&r.syntheticOnly===false&&r.publicRegistrationEnabled===false&&r.noticeVersion===noticeVersion&&r.retentionDays===7&&r.phoneProvider==='twilio'&&Number.isSafeInteger(r.expiresAt)&&r.expiresAt>clock();
+ }catch{return false;}
+}
 export function createRealEntryApi({session,invitation,fetchImpl=globalThis.fetch,clock=Date.now}={}){
  let until=0,uid=null;
  async function call(action,body){
@@ -55,9 +65,9 @@ export async function mountRealEntry(root,{session,invitation,fetchImpl=globalTh
    add('p','Your declaration expired or your contact details changed. Withdraw this private declaration before restarting.');
   }else{
    add('p','Enter your real business information. Previous synthetic test information is not copied.');
-   const field=(label,max)=>{const l=add('label',label),n=add('input',undefined,l);n.maxLength=max;n.type='text';return n;};
-   const select=(label,options)=>{const l=add('label',label),n=add('select',undefined,l);for(const [v,t] of options){const o=add('option',t,n);o.value=v;}return n;};
-   const check=label=>{const l=add('label',''),n=add('input',undefined,l);n.type='checkbox';l.append(doc.createTextNode(' '+label));return n;};
+   const field=(label,max)=>{const l=add('label',label),n=add('input',undefined,l);l.className='field';n.maxLength=max;n.type='text';return n;};
+   const select=(label,options)=>{const l=add('label',label),n=add('select',undefined,l);l.className='field';for(const [v,t] of options){const o=add('option',t,n);o.value=v;}return n;};
+   const check=label=>{const l=add('label',''),n=add('input',undefined,l);l.className='check';n.type='checkbox';const span=add('span',label,l);return n;};
    const name=field('Business name',120),category=select('Business category',[['','Select category'],['spaza','Shop / product seller'],['retail','Services / other local business'],['wholesale','Wholesaler']]);
    const type=select('Business type',[['','Select business type']]),province=select('Province',[['','Select province'],...provinces.map(p=>[p,p])]);
    const legal=select('Legal type',[['individual','Individual / informal business'],['company','Registered company']]);
@@ -74,7 +84,7 @@ export async function mountRealEntry(root,{session,invitation,fetchImpl=globalTh
    });
   }
   if(r.state!=='not_attested'){
-   const l=add('label',''),c=add('input',undefined,l);c.type='checkbox';l.append(doc.createTextNode(' I confirm withdrawal of this private declaration and evidence.'));
+   const l=add('label',''),c=add('input',undefined,l);l.className='check';c.type='checkbox';add('span','I confirm withdrawal of this private declaration and evidence.',l);
    button('Withdraw private declaration',async()=>{if(!c.checked){message.textContent='Confirm withdrawal first.';return;}await api.withdraw();root.replaceChildren();add('p','Private declaration withdrawn. No business was approved.');});
   }
  }

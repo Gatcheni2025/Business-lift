@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en-ZA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
+<title>Teyza | Private business registration</title><link rel="stylesheet" href="/business-registration-real.css"></head>
+<body><header class="top"><a class="brand" href="/" aria-label="Teyza home">teyza<span>.</span></a><span>BUSINESS ACCOUNT CENTRE</span><a class="quiet" href="/business-register.html">Registration information</a></header>
+<main class="layout"><aside class="rail"><p class="eyebrow">GROW WITH TEYZA</p><h1>Put your business<br>on the map.</h1><p class="intro">Discover a better way to connect local businesses with nearby customers.</p>
+<div class="offer"><span>BUSINESS LISTING</span><strong>R99<small> / month</small></strong><p>Eligible listing vouchers provide R1,188 of listing credit for 12 months. Membership and payment are not yet enabled.</p></div>
+<div class="rail-steps"><h2>Registration journey</h2><ol><li aria-current="step">Secure sign-in</li><li>Mobile and WhatsApp verification</li><li>Business details and evidence</li><li>Location and business claim</li><li>Membership and Admin approval</li></ol></div><p class="fine">Invitation-only registration. Evidence review does not activate membership or publish your business.</p></aside>
+<section class="panel" aria-labelledby="page-title"><div class="panel-head"><p class="eyebrow" id="pilot-step">STEP 1 · PRIVATE REGISTRATION</p><span class="security">Invitation required</span></div><h2 id="page-title">Create your business account</h2>
+<div class="notice" id="pilot-notice" role="status" aria-live="polite">Enter the private registration invitation issued by your Teyza administrator.</div>
+<form id="pilot-gate"><label class="field">Private registration invitation<input id="pilot-key" type="password" autocomplete="off" spellcheck="false" required maxlength="64" pattern="[a-f0-9]{64}"></label><button class="primary block" type="submit">Continue securely</button></form>
+<section id="pilot-signin" hidden><p class="help">Use only an authorised business account. Social sign-in uses the existing authentication provider. No business registration or payment is created at this step.</p>
+<button type="button" class="secondary block provider" data-provider="google">Continue with Google</button><button type="button" class="secondary block provider" data-provider="apple">Continue with Apple</button><button type="button" class="secondary block provider" data-provider="facebook">Continue with Facebook</button></section>
+<form id="pilot-intent" hidden><label class="field">How would you like to continue?<select id="pilot-intent-choice" required><option value="">Select an option</option><option value="new_business">I am registering a new business</option><option value="existing_business">I already have a Teyza business</option><option value="unsure">I am not sure</option></select></label>
+<label class="check"><input id="pilot-consent" type="checkbox" required><span>I agree that Teyza may store my verified social identity and selected registration intention on its VPS for this private registration.</span></label><button type="submit" class="primary block">Send identity for review</button></form>
+<section id="pilot-phone" hidden aria-labelledby="phone-title">
+<h3 id="phone-title">Verify your mobile number</h3><p class="help" id="pilot-phone-help">Use your own South African mobile number. Verification is part of the private registration, not a business approval.</p>
+<form id="pilot-phone-send">
+<label class="field">Mobile number<input id="pilot-phone-number" type="tel" inputmode="tel" autocomplete="tel" maxlength="16" placeholder="071 234 5678" required></label>
+<label class="check"><input id="pilot-phone-consent" type="checkbox" required><span>I agree that Teyza may send my mobile number to Twilio Verify for a verification SMS and securely store the verified number on the Teyza VPS with my registration identity.</span></label>
+<button type="submit" class="primary block">Send SMS verification code</button><button type="button" id="pilot-phone-back" class="secondary block" hidden>Back to WhatsApp preference</button></form>
+<form id="pilot-phone-confirm" hidden>
+<label class="field">6-digit SMS code<input id="pilot-otp" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
+<button type="submit" class="primary block">Verify mobile number</button>
+<button type="button" id="pilot-phone-retry" class="secondary block">Request another code</button>
+<p class="help">The code is valid for five minutes. A failed verification requires a fresh SMS; resend limits apply.</p></form></section>
+<form id="pilot-whatsapp" hidden>
+<h3>Are you available on WhatsApp?</h3>
+<p class="help">Your mobile number <strong id="pilot-whatsapp-primary"></strong> is already verified. Tell us which number you use for WhatsApp.</p>
+<label class="field">WhatsApp contact preference<select id="pilot-whatsapp-choice" required>
+<option value="">Select an option</option>
+<option value="same">Yes, use my verified mobile number</option>
+<option value="different">Yes, I use a different number</option>
+<option value="none">I do not use WhatsApp</option>
+</select></label>
+<p class="help" id="pilot-whatsapp-secondary"></p>
+<label class="check"><input id="pilot-whatsapp-contact" type="checkbox"><span>I agree that Teyza may contact me on WhatsApp about my registration and support. Optional. This does not authorise promotional messages.</span></label>
+<p class="help">Choosing a number is a declaration of WhatsApp availability. SMS only confirms control of a number. No WhatsApp message is sent during this step.</p>
+<button type="submit" class="primary block">Continue</button>
+</form>
+<section id="pilot-evidence-location" hidden></section>
+<button id="pilot-exit" type="button" class="text-button block" hidden>Sign out and close registration</button>
+<noscript><p>JavaScript is required. No registration information has been collected.</p></noscript>
+<div class="footer-note"><a href="/privacy.html">Privacy policy</a><a href="/terms.html">Terms of service</a><span>Private registration</span></div></section></main><footer>Teyza SA (Pty) Ltd · Discover. Shop. Support local.</footer>
+<script type="module" src="/js/registration-real-identity.mjs"></script></body></html>
