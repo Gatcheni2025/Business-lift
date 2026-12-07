@@ -35,7 +35,7 @@ function createFinalReview({db,checkHistoricalRegistration,fetchImpl=globalThis.
    if(h?.complete!==true||h.hasRegistration!==false||h.identityConflict!==false)throw fail(409);
    const addressOnly=ctx.location?.addressReviewAccepted===true&&ctx.location?.mapPublicationPending===true;
    if(addressOnly){
-    if(ctx.claimKind!=='new'||ctx.placeId!==null||ctx.mode!=='card')throw fail(409);
+    if(ctx.claimKind!=='new'||ctx.placeId!==null||!['card','voucher'].includes(ctx.mode))throw fail(409);
    }else{
     const found=await searchDirectoryCandidates(ctx.name,ctx.location,{fetchImpl});
     if(ctx.claimKind==='existing'){

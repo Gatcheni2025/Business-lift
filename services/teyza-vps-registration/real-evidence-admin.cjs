@@ -41,6 +41,10 @@ function createRealAdmin({db,keyForVersion,searchDirectory=searchDirectoryCandid
    const data={latitude:input.latitude,longitude:input.longitude,kind:input.kind,placeId:input.placeId,ownerConfirmedClaim:input.ownerConfirmedClaim,reason:input.reason.trim(),snapshotHash:ctx.snapshotHash};
    return command(tokenHash,'resolve_location',input.id,input.revision,null,null,true,JSON.stringify(data));
   }
+  if(action==='review'&&input?.decision==='issue_welcome_voucher'){
+   if(!exact(input,['id','decision'])||!uuid(input.id))throw fail(400);
+   return query('SELECT teyza_registration.admin_issue_welcome_voucher($1,$2::uuid) AS response',[tokenHash,input.id]);
+  }
   if(action==='review'&&input?.decision==='accept_saved_address'){
    if(!exact(input,['id','revision','decision','checks','province','note'])||!uuid(input.id)||!revision(input.revision)||
     !exact(input.checks,checks)||checks.some(k=>input.checks[k]!==true)||!PROVINCES.includes(input.province)||

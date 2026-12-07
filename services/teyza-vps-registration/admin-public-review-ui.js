@@ -64,7 +64,16 @@ async function loadRealReview(offset=0){
    for(const row of evidence.value.items){
     const d=row.details||{},card=reviewCard(lists[1],(d.name||'Business')+' · '+row.state.replaceAll('_',' '));
     el('h4',d.name,card);el('p',[d.province,d.businessType,d.legalType,row.state].filter(Boolean).join(' · '),card);
-    if(row.state!=='pending_review'){el('p',row.state==='evidence_accepted'?'Evidence accepted. The owner can proceed to membership.':row.state.replaceAll('_',' '),card);for(const [label,v] of [['Province',d.province],['Address',d.location?.address],['Business type',d.businessType],['Directory claim',d.claimKind]])if(v)el('p',label+': '+v,card);continue;}
+    if(row.state!=='pending_review'){el('p',row.state==='evidence_accepted'?'Evidence accepted. The owner can proceed to membership.':row.state.replaceAll('_',' '),card);for(const [label,v] of [['Province',d.province],['Address',d.location?.address],['Business type',d.businessType],['Directory claim',d.claimKind]])if(v)el('p',label+': '+v,card);
+     if(row.state==='evidence_accepted'){
+      const feedback=localNotice(card);
+      button('Create or view R1,188 welcome voucher',card,async()=>{
+       const v=await apiReview('review',{id:row.id,decision:'issue_welcome_voucher'});
+       if(v?.businessApproved!==false||v.membershipActive!==false||v.voucherValueCents!==118800||v.voucherMonths!==12||typeof v.welcomeReference!=='string'||!/^TZ-WELCOME-[a-f0-9]{32}$/.test(v.welcomeReference))throw Error('Voucher creation not confirmed.');
+       if(current())feedback.textContent='Welcome voucher: '+v.welcomeReference+' · 12 months free · automatically available to the owner.';
+      },feedback);
+     }
+     continue;}
     if(!Array.isArray(d.assets)||d.assets.length!==3){el('p','Evidence set incomplete. Refresh this application before reviewing.',card);continue;}
     // The owner's saved address is visible immediately, even if GPS failed.
     if(d.location?.address)el('p','Saved business address: '+[...new Set([d.location.address,d.location.area,d.location.city,d.province].filter(Boolean))].join(', '),card);

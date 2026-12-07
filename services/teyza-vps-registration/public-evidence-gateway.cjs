@@ -109,7 +109,8 @@ function createPublicEvidence({db,verify,processImage,encryptionKey,fetchImpl,cl
      const x=result.result;
      if(x?.schema!==1||!['choose_membership','voucher_reserved','card_selected','needs_support'].includes(x.state)||x.businessApproved!==false||x.membershipActive!==false||x.paymentsEnabled!==false||x.finalSubmissionEnabled!==false||
        x.listingMonthlyCents!==9900||x.verificationCents!==1000||x.voucherValueCents!==118800||x.voucherMonths!==12||x.currency!=='ZAR')return deny(503);
-     return ok({schema:1,state:x.state,listingMonthlyCents:9900,verificationCents:1000,voucherValueCents:118800,voucherMonths:12,currency:'ZAR',businessApproved:false,membershipActive:false,paymentsEnabled:paymentsReady===true,finalSubmissionEnabled:finalReady===true});
+     if(x.welcomeReference!=null&&(typeof x.welcomeReference!=='string'||!/^TZ-WELCOME-[a-f0-9]{32}$/.test(x.welcomeReference)||!['choose_membership','voucher_reserved'].includes(x.state)))return deny(503);
+     return ok({schema:1,state:x.state,welcomeReference:x.welcomeReference??null,listingMonthlyCents:9900,verificationCents:1000,voucherValueCents:118800,voucherMonths:12,currency:'ZAR',businessApproved:false,membershipActive:false,paymentsEnabled:paymentsReady===true,finalSubmissionEnabled:finalReady===true});
     }
     if(Object.hasOwn(entries,action)){
      if(!exact(body,entries[action]))return deny(400);

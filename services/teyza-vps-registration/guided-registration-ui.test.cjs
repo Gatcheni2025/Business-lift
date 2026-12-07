@@ -136,3 +136,17 @@ test('Changing location fields invalidates old search choices',async()=>{
  fields[0].value='Changed street';fields[0].dispatch('input');
  assert.equal(walk(r).some(n=>n.tagName==='BUTTON'&&n.textContent==='My business is not listed'),false);
 });
+
+test('Welcome offer loads automatically and applies only the prefilled unique reference',async()=>{
+ const {mountRealEvidence}=await import('../../web/app-first/public/js/registration-real-evidence.mjs');
+ const doc=document(),r=doc.root,code='TZ-WELCOME-'+'a'.repeat(32),calls=[];
+ const draft={schema:1,syntheticOnly:false,status:'private_verification_draft',registrationCreated:false,merchantAccess:false,legalType:'individual',province:'KwaZulu-Natal',assets:[{slot:'selfie',kind:'selfie'},{slot:'frontage',kind:'shop_front'},{slot:'legal',kind:'id'}],location:{kind:'new',placeId:null,reviewRequired:true}};
+ const api={readiness:async()=>true,status:async()=>draft,reviewStatus:async()=>({state:'evidence_accepted',revision:2,businessApproved:false}),membershipStatus:async()=>({state:'choose_membership',welcomeReference:code,finalSubmissionEnabled:true}),finalStatus:async()=>({state:'not_submitted'}),chooseMembership:async(mode,reference)=>{calls.push([mode,reference]);return {state:'voucher_reserved',welcomeReference:code,finalSubmissionEnabled:true};}};
+ await mountRealEvidence(r,{api});await tick();
+ const input=walk(r).find(n=>n.tagName==='INPUT'&&n.readOnly===true);assert.equal(input.value,code);
+ assert.match(r.textContent,/R0 \/ month for 12 months/);
+ assert.equal(walk(r).some(n=>n.tagName==='BUTTON'&&n.textContent==='Continue without a voucher'),false);
+ await button(r,'Apply free voucher and continue').click();await tick();assert.equal(calls.length,0);
+ selectChecks(r);await button(r,'Apply free voucher and continue').click();await tick();
+ assert.deepEqual(calls,[['voucher',code]]);assert.match(r.textContent,/Complete your application/);
+});

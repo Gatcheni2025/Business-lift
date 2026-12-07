@@ -42,6 +42,7 @@ export function createPublicEvidenceApi({session,fetchImpl=globalThis.fetch,cloc
  }
  function membership(r){
   if(r?.schema!==1||!['choose_membership','voucher_reserved','card_selected','needs_support'].includes(r.state)||r.listingMonthlyCents!==9900||r.verificationCents!==1000||r.voucherValueCents!==118800||r.voucherMonths!==12||r.currency!=='ZAR'||r.businessApproved!==false||r.membershipActive!==false||typeof r.paymentsEnabled!=='boolean'||typeof r.finalSubmissionEnabled!=='boolean'||r.paymentsEnabled!==r.finalSubmissionEnabled)throw Error('Membership status unavailable.');
+  if(r.welcomeReference!=null&&(typeof r.welcomeReference!=='string'||!/^TZ-WELCOME-[a-f0-9]{32}$/.test(r.welcomeReference)||!['choose_membership','voucher_reserved'].includes(r.state)))throw Error('Welcome voucher unavailable.');
   return r;
  }
  function final(r){

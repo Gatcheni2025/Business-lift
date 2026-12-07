@@ -91,7 +91,13 @@ test('only an independently reviewed matching business can reserve an existing N
   const a=await reviewOwner(1,p1),b=await reviewOwner(2,p2),d=await reviewOwner(3,p1);
   const unpinned=process.env.TEYZA_TEST_ADDRESS_ONLY==='1'?await reviewOwner(4,null):null;
   await c.query('SET LOCAL ROLE teyza_public_evidence');
-  assert.equal((await q('public_membership_status',a.id)).result.state,'choose_membership');
+  const offered=(await q('public_membership_status',a.id)).result;assert.equal(offered.state,'choose_membership');
+  if(process.env.TEYZA_TEST_WELCOME==='1'){
+   const second=(await q('public_membership_status',b.id)).result;
+   assert.match(offered.welcomeReference,/^TZ-WELCOME-[a-f0-9]{32}$/);assert.match(second.welcomeReference,/^TZ-WELCOME-[a-f0-9]{32}$/);assert.notEqual(offered.welcomeReference,second.welcomeReference);
+   assert.equal((await q('public_membership_status',a.id)).result.welcomeReference,offered.welcomeReference);
+   assert.equal((await choose(a.id,'voucher',second.welcomeReference)).status,409);
+  }
   assert.equal((await choose(b.id,'voucher',voucher)).status,409);
   assert.equal((await choose(a.id,'voucher','wrong')).status,409);
   const m=(await choose(a.id,'voucher',voucher)).result;
@@ -122,11 +128,26 @@ test('only an independently reviewed matching business can reserve an existing N
   const decide=(token,x,rev,decision,history,snapshot,distance=25)=>q('public_final_admin_review',[token,x.who,rev,decision,JSON.stringify(checks),'Verified ownership and historical records',history,snapshot,distance]);
   if(unpinned){
    assert.equal((await choose(unpinned.id,'voucher',voucher)).status,409);
+   const welcome=process.env.TEYZA_TEST_WELCOME==='1';
+   let welcomeCode=null;
+   if(welcome){
+    assert.equal((await q('admin_issue_welcome_voucher',[nbc,unpinned.who])).status,403);
+    const issued=(await q('admin_issue_welcome_voucher',[admin,unpinned.who])).result;
+    welcomeCode=issued.welcomeReference;assert.match(welcomeCode,/^TZ-WELCOME-[a-f0-9]{32}$/);
+    assert.equal((await q('admin_issue_welcome_voucher',[admin,unpinned.who])).result.welcomeReference,welcomeCode);
+    assert.equal((await q('public_membership_status',unpinned.id)).result.welcomeReference,welcomeCode);
+    assert.equal((await q('public_membership_status',b.id)).result.welcomeReference,null);
+    assert.equal((await choose(d.id,'voucher',welcomeCode)).status,409);
+    assert.equal((await choose(unpinned.id,'voucher',welcomeCode)).result.state,'voucher_reserved');
+    assert.equal((await choose(unpinned.id,'voucher',welcomeCode)).result.state,'voucher_reserved');
+    assert.equal((await choose(unpinned.id,'card',null)).status,409);
+   }else{
    assert.equal((await choose(unpinned.id,'card',null)).result.state,'card_selected');
    const id=crypto.randomUUID(),payment=(await q('card_begin',[...unpinned.id,id,'live',terms,true,true,true])).result;
    assert.equal(await q('card_record_paid',[id,payment.reference,'65432',new Date().toISOString(),Buffer.alloc(40,3),1]),true);
    assert.equal(await q('card_claim_refund',[id,payment.refundReference,'65432']),true);
    assert.equal(await q('card_record_refunded',[id,payment.refundReference,'65432']),true);
+   }
    assert.equal((await submit(unpinned)).result.state,'pending_review');
    const ctx=(await q('public_final_admin_context',[admin,unpinned.who,1])).result;
    assert.equal(ctx.location.mapPublicationPending,true);
@@ -137,6 +158,17 @@ test('only an independently reviewed matching business can reserve an existing N
    assert.equal((await q('public_approved_nearby',[-29.85,31.02,3000,'spaza'])).result.entries.some(x=>x.id===unpinned.who),false);
    assert(!(await c.query('SELECT teyza_registration.listing_billing_candidates() AS r')).rows.some(x=>x.r===unpinned.who));
    assert.equal(await q('listing_billing_claim',[unpinned.who,crypto.randomUUID()]),null);
+   if(welcome){
+    assert.equal((await q('public_final_status',unpinned.id)).result.membershipActive,true);
+    assert.equal(record.plan.mode,'voucher');assert.equal(record.voucher.reservationId,welcomeCode);assert.equal(record.card,undefined);
+    assert.equal((await c.query('SELECT source FROM teyza_registration.applications WHERE registration_id=$1',[unpinned.who])).rows[0].source,'self_registered');
+    assert.equal((await c.query('SELECT count(*)::int AS n FROM teyza_registration.consumed_vouchers WHERE reservation_id=$1',[welcomeCode])).rows[0].n,1);
+    assert.equal((await c.query('SELECT count(*)::int AS n FROM teyza_registration.public_card_verifications WHERE intake_id=$1',[unpinned.who])).rows[0].n,0);
+    assert.equal((await c.query("SELECT count(*)::int AS n FROM teyza_registration.public_listing_entitlements WHERE registration_id=$1 AND source='voucher' AND ends_at=((starts_at AT TIME ZONE 'Africa/Johannesburg')+interval '12 months') AT TIME ZONE 'Africa/Johannesburg'",[unpinned.who])).rows[0].n,1);
+    assert.equal((await q('admin_issue_welcome_voucher',[admin,unpinned.who])).status,409);
+    assert.equal((await q('public_listing_billing_status',unpinned.id)).result.automaticRenewal,false);
+    for(const role of ['teyza_public_evidence','teyza_real_review','teyza_staff_app'])assert.equal((await c.query("SELECT has_table_privilege($1,'teyza_registration.welcome_listing_vouchers','SELECT,INSERT,UPDATE,DELETE') AS ok",[role])).rows[0].ok,false);
+   }
   }
   // Card selection alone never completes submission; TEST refunds cannot approve.
   assert.equal((await submit(b)).status,409);

@@ -121,7 +121,7 @@ export async function mountRealEvidence(container,{api,geolocation=globalThis.na
     }
     function showMembership(m){
      if(!panel.isConnected)return;onStage(8);choices.replaceChildren();
-     if(m.state==='voucher_reserved'){message.textContent='Your R1,188 voucher is reserved against this verified business. Listing is not active until approval.';if(m.finalSubmissionEnabled)renderFinalForm();return;}
+     if(m.state==='voucher_reserved'){message.textContent='Your R1,188 voucher is reserved. Enjoy 12 months free listing from final approval. No card is required and no automatic renewal is authorised.';if(m.welcomeReference)el('p','Your voucher: '+m.welcomeReference,choices);if(m.finalSubmissionEnabled)renderFinalForm();return;}
      if(m.state==='card_selected'){
       if(!m.paymentsEnabled){message.textContent='Your card verification option is saved. Paystack checkout is not enabled. You have not been charged.';return;}
       message.textContent='Verify your card with Paystack. The R10 is refundable. R99 monthly billing starts only after approval.';
@@ -130,21 +130,28 @@ export async function mountRealEvidence(container,{api,geolocation=globalThis.na
       button('Check payment and refund status',choices,async()=>showCard(await api.cardStatus()));return;
      }
      if(m.state==='needs_support'){message.textContent='Your previous selection needs Teyza support review. No payment has been made.';return;}
-     message.textContent='A voucher is optional. Choose the listing option that applies to your business.';
-     el('p','Valid voucher: 12 months free listing (R1,188). Without a voucher: R99 per month, with R10 refundable card verification and recurring billing only after approval.',choices);
-     const label=el('label','Optional NBC voucher reference',choices),reference=el('input',undefined,label);reference.type='text';reference.maxLength=160;reference.autocomplete='off';reference.spellcheck=false;
-     const consent=check('I confirm my selection. This does not authorise payment or activate membership.',choices);
-     button('Reserve my voucher',choices,async()=>{
-      if(!consent.checked||!reference.value.trim()){message.textContent='Enter your voucher reference and confirm the selection.';return;}
-      const code=reference.value.trim();reference.value='';try{showMembership(await api.chooseMembership('voucher',code));}catch{message.textContent='Voucher could not be reserved. Check it matches this verified business, or contact Teyza support. No card payment was started.';}
+     message.textContent='Your 12 months free listing offer is available after approval. No card payment is required.';
+     el('s','R99 / month',choices);el('h3','R0 / month for 12 months',choices);el('p','R1,188 welcome voucher · one per eligible business · no automatic renewal.',choices);
+     if(typeof m.welcomeReference!=='string'||!/^TZ-WELCOME-[a-f0-9]{32}$/.test(m.welcomeReference)){
+      message.textContent='Your welcome voucher could not be confirmed. Refresh membership options; no payment has been collected.';return;
+     }
+     const label=el('label','Your unique welcome voucher (automatically issued)',choices),reference=el('input',undefined,label);reference.type='text';reference.readOnly=true;reference.value=m.welcomeReference;reference.autocomplete='off';reference.spellcheck=false;
+     const consent=check('I accept 12 months free business listing from approval. No payment or automatic renewal is authorised.',choices);
+     button('Apply free voucher and continue',choices,async()=>{
+      if(!consent.checked){message.textContent='Confirm the free listing offer first.';return;}
+      try{showMembership(await api.chooseMembership('voucher',m.welcomeReference));}catch{message.textContent='Your welcome voucher could not be reserved. Refresh the options; no payment has been collected.';}
      });
-     button('Continue without a voucher',choices,async()=>{
-      if(!consent.checked){message.textContent='Confirm your selection first.';return;}
-      showMembership(await api.chooseMembership('card',null));
+     const alternate=el('details',undefined,choices);el('summary','Already have an NBC voucher?',alternate);
+     const alt=el('input',undefined,el('label','Existing NBC voucher reference',alternate));alt.type='text';alt.maxLength=160;alt.autocomplete='off';alt.spellcheck=false;
+     button('Use existing NBC voucher',alternate,async()=>{
+      if(!consent.checked||!alt.value.trim()){message.textContent='Enter your existing code and confirm the offer.';return;}
+      try{showMembership(await api.chooseMembership('voucher',alt.value.trim()));}catch{message.textContent='This voucher could not be matched. Your welcome voucher remains available.';}
      });
     }
-    button('Load membership options',panel,async()=>{try{const m=await api.membershipStatus();if(m.finalSubmissionEnabled){const f=await api.finalStatus();if(!['not_submitted','withdrawn','needs_correction'].includes(f.state)){showFinal(f);return;}}showMembership(m);}catch{message.textContent='Membership selection is not open yet. Your evidence review is saved.';}});
-    message.textContent='Load your available membership options. No payment will be collected at this stage.';
+    async function loadMembership(){try{const m=await api.membershipStatus();if(!panel.isConnected)return;if(m.finalSubmissionEnabled){const f=await api.finalStatus();if(!panel.isConnected)return;if(!['not_submitted','withdrawn','needs_correction'].includes(f.state)){showFinal(f);return;}}showMembership(m);}catch{if(panel.isConnected)message.textContent='Membership options are temporarily unavailable. Your evidence review is saved.';}}
+    button('Refresh membership options',panel,loadMembership);
+    message.textContent='Retrieving your free listing offer. No payment will be collected.';
+    void loadMembership();
    }
   }else{
    page=Math.min(page,evidenceNextPage(draft));onStage(page<3?4:page===3?5:7);
