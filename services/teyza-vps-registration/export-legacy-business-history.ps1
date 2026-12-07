@@ -1,8 +1,10 @@
-param([Parameter(Mandatory=$true)][string]$Commit)
+param([Parameter(Mandatory=$true)][string]$Commit, [string]$Account = "")
+$AccountArgs = @()
+if ($Account) { $AccountArgs = @("--account=$Account") }
 $ErrorActionPreference = "Stop"
 $Project = "business-lift-3c19c"
 # Use the typed project billing response, not CLI scalar formatting.
-$RawBilling = (& gcloud billing projects describe $Project "--format=json" --quiet | Out-String).Trim()
+$RawBilling = (& gcloud billing projects describe $Project "--format=json" --quiet @AccountArgs | Out-String).Trim()
 $BillingExit = $LASTEXITCODE
 if ($BillingExit -ne 0 -or -not $RawBilling) {
     throw "BILLING STATUS UNAVAILABLE (gcloud exit $BillingExit). No source export attempted."
@@ -21,7 +23,7 @@ if ($Billing.billingEnabled) {
     throw "GOOGLE BILLING IS ENABLED. No source export attempted; no billing settings changed."
 }
 Write-Host "Google Cloud billing disabled: VERIFIED" -ForegroundColor Green
-$Token = (& gcloud auth print-access-token --quiet | Out-String).Trim()
+$Token = (& gcloud auth print-access-token --quiet @AccountArgs | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or -not $Token) { throw "Google read-only credentials unavailable." }
 $Folder = Join-Path $env:LOCALAPPDATA ("TeyzaHistory-" + [Guid]::NewGuid().ToString("N"))
 $TempScript = Join-Path $env:TEMP ("teyza-legacy-export-" + [Guid]::NewGuid().ToString("N") + ".cjs")
@@ -39,7 +41,7 @@ try {
     $env:TEYZA_HISTORY_OAUTH = $Token
     $env:TEYZA_HISTORY_BILLING_DISABLED = "verified"
     & node $TempScript $Folder
-    if ($LASTEXITCODE -ne 0) { throw "Legacy extraction not completed. Source remains untouched." }
+    if ($LASTEXITCODE -ne 0) { throw "Full identity export not completed. Any saved Firestore checkpoint remains private. Source remains untouched." }
 } finally {
     $Token = $null
     Remove-Item Env:TEYZA_HISTORY_OAUTH,Env:TEYZA_HISTORY_BILLING_DISABLED -ErrorAction SilentlyContinue

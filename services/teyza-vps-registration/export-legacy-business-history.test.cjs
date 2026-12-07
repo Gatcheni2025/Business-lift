@@ -1,6 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {exportHistory,FIELDS}=require('./export-legacy-business-history.cjs');
+const {exportHistory,FIELDS,saveCheckpoint}=require('./export-legacy-business-history.cjs');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto');
 const now=Date.now(),uid='legacy-owner',prefix='projects/business-lift-3c19c/databases/(default)/documents/';
 test('paginates masked source, projects Auth identity only, no credential material',async()=>{
  const requests=[];
@@ -24,4 +25,34 @@ test('paginates masked source, projects Auth identity only, no credential materi
 });
 test('unavailable Firestore is not mistaken for empty history',async()=>{
  await assert.rejects(()=>exportHistory({token:'test-token-for-fixture-only',fetchImpl:async()=>Response.json({error:{message:'secret-fixture'}},{status:403})}),e=>e.message.includes('HTTP=403')&&!e.message.includes('secret-fixture'));
+});
+
+test('denied Auth saves a private, explicitly incomplete Firestore checkpoint and reports only safe diagnostics',async()=>{
+ const folder=fs.mkdtempSync(path.join(os.tmpdir(),'teyza-history-test-'));
+ const logs=[];
+ try{
+  const fetchImpl=async(url,init)=>{
+   const u=new URL(url);
+   if(u.hostname==='identitytoolkit.googleapis.com'){
+    assert(fs.existsSync(path.join(folder,'legacy-firestore-checkpoint.json')));
+    return Response.json({error:{status:'PERMISSION_DENIED',message:'private-fixture',details:[{reason:'ACCESS_TOKEN_SCOPE_INSUFFICIENT',metadata:{secret:'private-fixture'}}]}},{status:403});
+   }
+   if(u.hostname==='cloudresourcemanager.googleapis.com'){
+    assert.deepEqual(JSON.parse(init.body),{permissions:['firebaseauth.users.get']});
+    return Response.json({permissions:['firebaseauth.users.get']});
+   }
+   const name=u.pathname.split('/').pop();
+   if(name==='teyzaSellerAccounts')return Response.json({documents:[{name:prefix+name+'/'+uid,createTime:'2026-01-01T00:00:00Z',updateTime:'2026-01-01T00:00:00Z',fields:{uid:{stringValue:uid},shopName:{stringValue:'Fixture'},authorizationCode:{stringValue:'private-fixture'}}}]});
+   return Response.json({});
+  };
+  await assert.rejects(()=>exportHistory({token:'test-token-for-fixture-only',fetchImpl,clock:()=>now,log:m=>logs.push(m),checkpoint:x=>saveCheckpoint(folder,x,m=>logs.push(m))}),e=>e.message.includes('HTTP=403 reason=ACCESS_TOKEN_SCOPE_INSUFFICIENT')&&!e.message.includes('private-fixture'));
+  assert(logs.includes('FIREBASE AUTH IAM firebaseauth.users.get: PRESENT'));
+  const bytes=fs.readFileSync(path.join(folder,'legacy-firestore-checkpoint.json'));
+  const snapshot=JSON.parse(bytes),manifest=JSON.parse(fs.readFileSync(path.join(folder,'firestore-checkpoint-manifest.json')));
+  assert.equal(snapshot.identityStatus,'not_verified');assert.equal(snapshot.exportStatus,'firestore_checkpoint_only');
+  assert.equal(snapshot.counts.teyzaSellerAccounts,1);assert.deepEqual(snapshot.ownerIds,[uid]);
+  assert.equal(manifest.sha256,crypto.createHash('sha256').update(bytes).digest('hex'));
+  assert(!bytes.toString().includes('private-fixture'));assert(!logs.join('\n').includes('private-fixture'));
+  assert(!fs.existsSync(path.join(folder,'legacy-business-history.json')));
+ }finally{fs.rmSync(folder,{recursive:true,force:true});}
 });

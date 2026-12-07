@@ -24,7 +24,23 @@ const OWNER_COLLECTIONS=new Set(['teyzaSellerAccounts','teyzaSellerOnboarding','
 const id=x=>typeof x==='string'&&/^[A-Za-z0-9_.:-]{1,128}$/.test(x);
 const field=(d,k)=>d.fields?.[k]?.stringValue;
 const safeMessage=message=>Object.assign(Error(message),{safe:true});
-async function exportHistory({token,fetchImpl=globalThis.fetch,clock=Date.now,log=()=>{}}={}){
+const IAM='https://cloudresourcemanager.googleapis.com/v1/projects/'+PROJECT+':testIamPermissions';
+const AUTH_PERMISSION='firebaseauth.users.get';
+const KNOWN_REASONS=new Set(['BILLING_DISABLED','SERVICE_DISABLED','ACCESS_TOKEN_SCOPE_INSUFFICIENT','USER_PROJECT_DENIED','IAM_PERMISSION_DENIED','CONSUMER_INVALID','PERMISSION_DENIED','ACCESS_DENIED','API_KEY_SERVICE_BLOCKED']);
+function errorReason(x){
+ const error=x?.error;
+ const reasons=Array.isArray(error?.details)?error.details.map(d=>d?.reason):[];
+ if(Array.isArray(error?.errors))reasons.push(...error.errors.map(d=>d?.reason));
+ const known=reasons.find(r=>KNOWN_REASONS.has(r));
+ if(known)return known;
+ const msg=typeof error?.message==='string'?error.message.toLowerCase():'';
+ if(/insufficient authentication scopes|insufficient oauth scope/.test(msg))return 'ACCESS_TOKEN_SCOPE_INSUFFICIENT';
+ if(/billing (?:is |has been )?disabled|billing.*not enabled/.test(msg))return 'BILLING_DISABLED';
+ if(/has not been used.*before or it is disabled|api.*is disabled/.test(msg))return 'SERVICE_DISABLED';
+ if(/firebaseauth\.users\.get/.test(msg))return 'IAM_PERMISSION_DENIED';
+ return KNOWN_REASONS.has(error?.status)?error.status:'UNCLASSIFIED';
+}
+async function exportHistory({token,fetchImpl=globalThis.fetch,clock=Date.now,log=()=>{},checkpoint=()=>{}}={}){
  if(typeof token!=='string'||token.length<20||token.length>10000||/\s/.test(token))throw safeMessage('Google OAuth credential unavailable');
  const readTime=new Date(clock()-120000).toISOString(),collections={},counts={},uids=new Set();
  async function read(url,method='GET',body,scope){
@@ -32,11 +48,15 @@ async function exportHistory({token,fetchImpl=globalThis.fetch,clock=Date.now,lo
   try{r=await fetchImpl(url,{method,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(30000),
     headers:{Authorization:'Bearer '+token,Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});}
   catch{throw safeMessage(scope+' NETWORK_OR_TLS_FAILURE');}
-  if(!r.ok)throw safeMessage(scope+' HTTP='+r.status+' (source unavailable; do not infer zero records)');
   const reader=r.body?.getReader();if(!reader)throw safeMessage(scope+' RESPONSE_UNAVAILABLE');
   const chunks=[];let size=0;
   try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>8*1024*1024){await reader.cancel();throw safeMessage(scope+' RESPONSE_LIMIT');}chunks.push(Buffer.from(value));}
-   try{return JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw safeMessage(scope+' NON_JSON_RESPONSE');}
+   let x;
+   try{x=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{
+    if(r.ok)throw safeMessage(scope+' NON_JSON_RESPONSE');
+   }
+   if(!r.ok)throw Object.assign(safeMessage(scope+' HTTP='+r.status+' reason='+errorReason(x)+' (source unavailable; do not infer zero records)'),{httpStatus:r.status});
+   return x;
   }finally{reader.releaseLock();for(const c of chunks)c.fill(0);}
  }
  for(const [name,mask] of Object.entries(FIELDS)){
@@ -81,8 +101,24 @@ async function exportHistory({token,fetchImpl=globalThis.fetch,clock=Date.now,lo
   collections[name]=rows;counts[name]=rows.length;log(name+': '+rows.length+' records');
  }
  const users=[],matched=new Set(),all=[...uids].sort();
+ // Save the complete masked Firestore source before any Auth call. This is
+ // not an identity-reconciled snapshot, and cannot authorize an import.
+ await checkpoint({schema:1,project:PROJECT,exportStatus:'firestore_checkpoint_only',identityStatus:'not_verified',
+   firestoreReadTime:readTime,collections,counts,ownerIds:all,ownerCount:all.length});
  for(let i=0;i<all.length;i+=50){
-  const batch=all.slice(i,i+50),x=await read(AUTH,'POST',{localId:batch},'FIREBASE_AUTH_LOOKUP');
+  const batch=all.slice(i,i+50);
+  let x;
+  try{x=await read(AUTH,'POST',{localId:batch},'FIREBASE_AUTH_LOOKUP');}
+  catch(e){
+   if(e?.httpStatus===403){
+    try{
+     const p=await read(IAM,'POST',{permissions:[AUTH_PERMISSION]},'FIREBASE_AUTH_PERMISSION_TEST');
+     if(!p||typeof p!=='object'||Array.isArray(p)||(p.permissions!==undefined&&!Array.isArray(p.permissions)))throw safeMessage('INVALID_PERMISSION_RESPONSE');
+     log('FIREBASE AUTH IAM '+AUTH_PERMISSION+': '+((p.permissions||[]).includes(AUTH_PERMISSION)?'PRESENT':'NOT_GRANTED'));
+    }catch{log('FIREBASE AUTH IAM PERMISSION TEST: UNAVAILABLE');}
+   }
+   throw e;
+  }
   if(!x||typeof x!=='object'||Array.isArray(x)||(x.users!==undefined&&!Array.isArray(x.users)))throw safeMessage('FIREBASE_AUTH INVALID_RESPONSE');
   for(const u of x.users||[]){
    if(!batch.includes(u.localId)||matched.has(u.localId))throw safeMessage('FIREBASE_AUTH UNEXPECTED_IDENTITY');
@@ -96,12 +132,27 @@ async function exportHistory({token,fetchImpl=globalThis.fetch,clock=Date.now,lo
  const missingAuthIds=all.filter(uid=>!matched.has(uid));
  return {schema:1,project:PROJECT,firestoreReadTime:readTime,authLookupCompletedAt:new Date(clock()).toISOString(),collections,users,missingAuthIds,counts,ownerCount:all.length,authMatchedCount:matched.size};
 }
+function saveCheckpoint(folder,snapshot,log){
+ const bytes=Buffer.from(JSON.stringify(snapshot));
+ try{
+  const digest=crypto.createHash('sha256').update(bytes).digest('hex');
+  fs.writeFileSync(path.join(folder,'legacy-firestore-checkpoint.json'),bytes,{flag:'wx',mode:0o600});
+  fs.writeFileSync(path.join(folder,'firestore-checkpoint-manifest.json'),JSON.stringify({
+   schema:1,project:PROJECT,exportStatus:'firestore_checkpoint_only',identityStatus:'not_verified',
+   firestoreReadTime:snapshot.firestoreReadTime,counts:snapshot.counts,ownerCount:snapshot.ownerCount,sha256:digest
+  },null,2),{flag:'wx',mode:0o600});
+  log('FIRESTORE CHECKPOINT: SAVED; AUTH IDENTITY NOT VERIFIED');
+  log('CHECKPOINT SHA256: '+digest);
+  log('PRIVATE CHECKPOINT FOLDER: '+folder);
+ }finally{bytes.fill(0);}
+}
 async function main(){
  const token=process.env.TEYZA_HISTORY_OAUTH;delete process.env.TEYZA_HISTORY_OAUTH;
  try{
   if(process.env.TEYZA_HISTORY_BILLING_DISABLED!=='verified')throw safeMessage('Verified billing-disabled guard required');
   const folder=process.argv[2];if(!folder||!path.isAbsolute(folder)||!fs.lstatSync(folder).isDirectory()||fs.lstatSync(folder).isSymbolicLink()||fs.readdirSync(folder).length!==0)throw safeMessage('A new protected empty output folder is required');
-  const snapshot=await exportHistory({token,log:message=>process.stdout.write(message+'\n')});
+  const log=message=>process.stdout.write(message+'\n');
+  const snapshot=await exportHistory({token,log,checkpoint:x=>saveCheckpoint(folder,x,log)});
   const bytes=Buffer.from(JSON.stringify(snapshot));
   try{
    const digest=crypto.createHash('sha256').update(bytes).digest('hex'),file=path.join(folder,'legacy-business-history.json');
@@ -116,4 +167,4 @@ async function main(){
  }catch(e){process.stderr.write('LEGACY EXPORT STOPPED: '+(e?.safe===true?e.message:'local extraction failed')+'\n');process.exitCode=1;}
 }
 if(require.main===module)void main();
-module.exports={exportHistory,FIELDS};
+module.exports={exportHistory,FIELDS,saveCheckpoint};
