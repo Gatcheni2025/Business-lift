@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),crypto=requ
 if(process.env.TEST_DATABASE_URL!=='postgresql://postgres:synthetic-ci-only@127.0.0.1:5432/teyza_staff')throw Error('Disposable CI only');
 test('only an independently reviewed matching business can reserve an existing NBC voucher; no automatic billing',async()=>{
  const pool=new Pool({connectionString:process.env.TEST_DATABASE_URL}),c=await pool.connect();
- const p1='ovt_'+'a'.repeat(64),p2='ovt_'+'b'.repeat(64),voucher='FIXTURE-NBC-VOUCHER-01',admin=Buffer.from('11'.repeat(32),'hex'),nbc=Buffer.from('22'.repeat(32),'hex'),terms='enhanced-listing-card-verification-v1-20261203';
+ const p1='ovt_'+'a'.repeat(64),p2='ovt_'+'b'.repeat(64),voucher='FIXTURE-NBC-VOUCHER-01',admin=crypto.randomBytes(32),nbc=crypto.randomBytes(32),adminId=crypto.randomUUID(),nbcId=crypto.randomUUID(),terms='enhanced-listing-card-verification-v1-20261203';
  const q=async(name,args)=>(await c.query('SELECT teyza_registration.'+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') AS r',args)).rows[0].r;
  const choose=(id,mode,code)=>q('public_membership_choose',[...id,mode,code,terms,true]);
  async function reviewOwner(n,place){
@@ -31,7 +31,11 @@ test('only an independently reviewed matching business can reserve an existing N
  }
  try{
   await c.query('BEGIN');
-  await c.query("UPDATE teyza.staff_sessions SET last_activity_at=now(),absolute_expires_at=now()+interval '1 hour' WHERE token_hash=$1 OR token_hash=$2",[admin,nbc]);
+  // Isolated reviewers: registration-store tests deliberately revoke the shared fixture admin.
+  await c.query("INSERT INTO teyza.accounts(id,email,email_verified,display_name,status) VALUES($1,'membership-admin@example.invalid',true,'Membership admin','active'),($2,'membership-nbc@example.invalid',true,'Membership NBC','active')",[adminId,nbcId]);
+  await c.query("INSERT INTO teyza.staff_credentials(account_id,login_email,enabled) VALUES($1,'membership-admin@example.invalid',true),($2,'membership-nbc@example.invalid',true)",[adminId,nbcId]);
+  await c.query("INSERT INTO teyza.staff_assignments(account_id,role,province,status) VALUES($1,'admin',NULL,'active'),($2,'nbc','KwaZulu-Natal','active')",[adminId,nbcId]);
+  await c.query("INSERT INTO teyza.staff_sessions(account_id,token_hash,role,province,created_at,last_activity_at,activity_seq,absolute_expires_at) VALUES($1,$3,'admin',NULL,now(),now(),1,now()+interval '1 hour'),($2,$4,'nbc','KwaZulu-Natal',now(),now(),1,now()+interval '1 hour')",[adminId,nbcId,admin,nbc]);
   await c.query('INSERT INTO teyza.fixture_directory_places VALUES($1),($2)',[p1,p2]);
   await c.query("INSERT INTO teyza.nbc_voucher_reservations(place_id,reference,consultant,reserved_by,value_cents,months) VALUES($1,$2,'00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000001',118800,12)",[p1,voucher]);
   const a=await reviewOwner(1,p1),b=await reviewOwner(2,p2),d=await reviewOwner(3,p1);
