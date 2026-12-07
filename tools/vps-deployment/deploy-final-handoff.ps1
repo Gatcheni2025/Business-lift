@@ -1,4 +1,7 @@
-param([Parameter(Mandatory=$true)][string]$OpsCommit)
+param(
+    [Parameter(Mandatory=$true)][string]$OpsCommit,
+    [ValidatePattern('^teyza-final-handoff-[a-f0-9]{32}$')][string]$ResumePackage
+)
 $ErrorActionPreference = "Stop"
 $Repo = "Gatcheni2025/Business-lift"
 $Server = "ydguvhdz@102.202.44.226"
@@ -20,7 +23,7 @@ if ($Billing.billingEnabled -isnot [bool] -or $Billing.billingEnabled -ne $false
 Write-Host "GOOGLE BILLING: DISABLED" -ForegroundColor Green
 git fetch origin $Branch
 if ($LASTEXITCODE -ne 0) { throw "GitHub source fetch failed." }
-$Name = "teyza-final-handoff-" + [guid]::NewGuid().ToString("N")
+$Name = if ($ResumePackage) { $ResumePackage } else { "teyza-final-handoff-" + [guid]::NewGuid().ToString("N") }
 $EarlierName = $Name + "-earlier.zip"
 $EarlierZip = Join-Path $env:TEMP $EarlierName
 $OldName = $Name + "-old.zip"
@@ -73,20 +76,53 @@ $NewPaths = @(
     "services/teyza-vps-registration/REGISTRATION-DECISION-DELIVERY.md"
 )
 try {
-    git archive --format=zip --output="$EarlierZip" $Earlier @EarlierPaths
-    if ($LASTEXITCODE -ne 0) { throw "Earlier baseline archive failed." }
-    git archive --format=zip --output="$OldZip" $Baseline @OldPaths
-    if ($LASTEXITCODE -ne 0) { throw "Baseline archive failed." }
-    git archive --format=zip --output="$NewZip" $Release @NewPaths
-    if ($LASTEXITCODE -ne 0) { throw "Release archive failed." }
+    if (-not $ResumePackage) {
+        git archive --format=zip --output="$EarlierZip" $Earlier @EarlierPaths
+        if ($LASTEXITCODE -ne 0) { throw "Earlier baseline archive failed." }
+        git archive --format=zip --output="$OldZip" $Baseline @OldPaths
+        if ($LASTEXITCODE -ne 0) { throw "Baseline archive failed." }
+        git archive --format=zip --output="$NewZip" $Release @NewPaths
+        if ($LASTEXITCODE -ne 0) { throw "Release archive failed." }
+    } else {
+        Write-Host "REUSING UPLOADED PACKAGES; PINNED CONTENTS WILL BE VERIFIED"
+    }
     $Python = git show ("{0}:tools/vps-deployment/deploy-final-handoff.py" -f $OpsCommit)
     if ($LASTEXITCODE -ne 0 -or -not $Python) { throw "Pinned deployment script unavailable." }
-    $Encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($Python -join "`n")))
-    scp -o StrictHostKeyChecking=yes $EarlierZip $OldZip $NewZip "$($Server):"
-    if ($LASTEXITCODE -ne 0) { throw "VPS package transfer failed." }
-    ssh -tt -o StrictHostKeyChecking=yes $Server "printf '%s' '$Encoded' | base64 -d | sudo /usr/bin/python3 -I - '$EarlierName' '$OldName' '$NewName' && rm -- '$EarlierName' '$OldName' '$NewName'"
+    # Compress the pinned source before transport. Windows CreateProcess limits
+    # the command line to 32,767 characters, including executable and arguments.
+    $Bytes = [Text.Encoding]::UTF8.GetBytes(($Python -join "`n"))
+    $Buffer = [IO.MemoryStream]::new()
+    try {
+        $Gzip = [IO.Compression.GZipStream]::new($Buffer, [IO.Compression.CompressionMode]::Compress, $true)
+        try { $Gzip.Write($Bytes, 0, $Bytes.Length) } finally { $Gzip.Dispose() }
+        $Encoded = [Convert]::ToBase64String($Buffer.ToArray())
+    } finally { $Buffer.Dispose() }
+
+    # Small fixed bootstrap verifies and decompresses the entire source before
+    # running it, preventing a partial transfer from executing partial code.
+    $Digest = [Security.Cryptography.SHA256]::Create()
+    try { $Hash = [BitConverter]::ToString($Digest.ComputeHash($Bytes)).Replace("-", "").ToLowerInvariant() } finally { $Digest.Dispose() }
+    $Bootstrap = @'
+import base64, gzip, hashlib, sys
+from pathlib import Path
+source = gzip.decompress(base64.b64decode(sys.argv[1], validate=True))
+if hashlib.sha256(source).hexdigest() != sys.argv[2]:
+    raise SystemExit("Deployment source digest mismatch")
+sys.argv = ["deploy-final-handoff.py"] + sys.argv[3:]
+print("COMPRESSED DEPLOYMENT SOURCE: VERIFIED", flush=True)
+exec(compile(source, sys.argv[0], "exec"), {"__name__": "__main__", "__file__": sys.argv[0]})
+'@
+    $Bootstrap64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Bootstrap))
+    $RemoteCommand = "printf '%s' '$Bootstrap64' | base64 -d | sudo /usr/bin/python3 -I - '$Encoded' '$Hash' '$EarlierName' '$OldName' '$NewName' && rm -- '$EarlierName' '$OldName' '$NewName'"
+    if ($RemoteCommand.Length -gt 24000) { throw "Compressed deployment command exceeds safe Windows length; use file transport." }
+    Write-Host ("SSH COMMAND LENGTH VERIFIED: {0} characters" -f $RemoteCommand.Length)
+    if (-not $ResumePackage) {
+        scp -o StrictHostKeyChecking=yes $EarlierZip $OldZip $NewZip "$($Server):"
+        if ($LASTEXITCODE -ne 0) { throw "VPS package transfer failed." }
+    }
+    ssh -tt -o StrictHostKeyChecking=yes $Server $RemoteCommand
     if ($LASTEXITCODE -ne 0) { throw "Deployment stopped. Inspect the VPS result before retrying." }
     Write-Host "TEYZA FINAL REGISTRATION AND APP HANDOFF DEPLOYMENT COMPLETED" -ForegroundColor Green
 } finally {
-    Remove-Item $EarlierZip,$OldZip,$NewZip -Force -ErrorAction SilentlyContinue
+    if (-not $ResumePackage) { Remove-Item $EarlierZip,$OldZip,$NewZip -Force -ErrorAction SilentlyContinue }
 }
