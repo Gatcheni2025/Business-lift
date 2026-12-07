@@ -27,9 +27,9 @@ function createRealAdmin({db,keyForVersion}){
    ({id,revision:rev,assetId:asset}=input);
   }else if(action==='review'){
    if(!exact(input,['id','revision','decision','checks','reason'])||!uuid(input.id)||!revision(input.revision)||
-    !['evidence_accepted','needs_correction','rejected'].includes(input.decision)||!exact(input.checks,checks)||checks.some(k=>input.checks[k]!==true)||
+    !['evidence_accepted','needs_correction','rejected'].includes(input.decision)||!exact(input.checks,checks)||checks.some(k=>typeof input.checks[k]!=='boolean'||(input.decision==='evidence_accepted'&&input.checks[k]!==true))||
     typeof input.reason!=='string'||input.reason.trim().length<3||input.reason.length>500||/[\x00-\x1f\x7f]/.test(input.reason))throw fail(400);
-   ({id,revision:rev,decision,reason}=input);complete=true;
+   ({id,revision:rev,decision,reason}=input);complete=checks.every(k=>input.checks[k]===true);
   }else throw fail(404);
   const r=await command(tokenHash,action,id,rev,asset,decision,complete,reason);
   if(action!=='view')return r;

@@ -10,6 +10,7 @@
   "services/teyza-vps-registration/023_listing_billing.sql",
   "services/teyza-vps-registration/024_history_finance.sql",
   "services/teyza-vps-registration/025_combined_registration_readiness.sql",
+  "services/teyza-vps-registration/026_manual_location_review.sql",
   "services/teyza-vps-registration/README.md",
   "services/teyza-vps-registration/REGISTRATION-FORM-CONTRACT.md",
   "services/teyza-vps-registration/admin-finance-panel.html",

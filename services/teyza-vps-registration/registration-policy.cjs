@@ -62,6 +62,9 @@ function validLegal(r,now){
 }
 function validLocation(r,now){
  const p=r.location;
+ if(p?.source==='manual')return recorded(p,r,now)&&p.countryCode==='ZA'&&p.province===r.business?.province&&PROVINCES.includes(p.province)&&
+  clean(p.address,5,250)&&clean(p.area,2,100)&&clean(p.city,2,100)&&within(p.latitude,-35,-22)&&within(p.longitude,16,33)&&
+  p.accuracyM===null&&p.capturedAt===null&&typeof p.onSiteDeclared==='boolean'&&p.geographyChecked===true&&p.reviewMethod==='independent_admin'&&id(p.receiptId);
  // Browser GPS is a signal, not proof of presence. A trusted gateway must
  // validate the country/province and issue a receipt at capture time.
  return recorded(p,r,now)&&p.countryCode==='ZA'&&p.province===r.business?.province&&

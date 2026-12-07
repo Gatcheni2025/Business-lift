@@ -8,11 +8,12 @@ test('only an independently reviewed matching business can reserve an existing N
  const q=async(name,args)=>(await c.query('SELECT teyza_registration.'+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') AS r',args)).rows[0].r;
  const choose=(id,mode,code)=>q('public_membership_choose',[...id,mode,code,terms,true]);
  async function reviewOwner(n,place){
+  const manual=process.env.TEYZA_TEST_MANUAL_LOCATION==='1'&&n===3;
   const who=crypto.randomUUID(),id=['membership-fixture-'+n,'google.com','membership-sub-'+n,'membership-'+n+'@example.invalid'];
   assert.equal((await q('public_contact_admit',[who,...id,'new_business','public-contact-v1',true])).status,200);
   await c.query("INSERT INTO teyza_registration.pilot_phone_challenges(id,intake_id,phone,state,created_at,expires_at,verified_at,verification_provider,consent_recorded_at) VALUES($1,$2,$3,'verified',now()-interval '3 minutes',now()+interval '2 minutes',now()-interval '2 minutes','twilio',now()-interval '3 minutes')",[crypto.randomUUID(),who,'+2782000060'+n]);
   assert.equal((await q('public_whatsapp_save',[...id,'none',false])).status,200);
-  assert.equal((await q('public_real_attestation_save',[...id,crypto.randomUUID(),JSON.stringify({name:'Membership fixture '+n,category:'spaza',businessType:'spaza_shop',province:'KwaZulu-Natal',legalType:'individual',companyName:'',registrationNumber:''}),'real-evidence-pilot-v1',true,true])).status,200);
+  assert.equal((await q('public_real_attestation_save',[...id,crypto.randomUUID(),JSON.stringify({name:'Membership fixture '+n,category:'spaza',businessType:'spaza_shop',province:manual?'Gauteng':'KwaZulu-Natal',legalType:'individual',companyName:'',registrationNumber:''}),'real-evidence-pilot-v1',true,true])).status,200);
   assert.equal((await q('public_membership_status',id)).status,409);
   assert.equal((await q('real_capture_grant',[admin,who,crypto.randomUUID(),true])).status,200);
   const g=await q('public_real_evidence_context',id);
@@ -22,13 +23,21 @@ test('only an independently reviewed matching business can reserve an existing N
    assert.equal(result.status,200);
   }
   const loc={latitude:-29.85,longitude:31.02,accuracyM:25,capturedAt:Date.now(),address:'Fixture premises '+n,area:'Test area',city:'Durban',province:'KwaZulu-Natal',locationReviewRequired:true,onSiteDeclared:true,locationPublicationConsent:true,ownerAuthorityDeclared:true,duplicateReviewRequired:true};
+  if(manual){
+   Object.assign(loc,{locationSource:'manual',directorySearchPending:true,latitude:null,longitude:null,accuracyM:null,capturedAt:null,onSiteDeclared:false});
+   assert.equal((await q('public_real_location_save',[...id,g.contextHash,result.assets.map(a=>a.assetId),JSON.stringify(loc),'new',null])).status,200);
+   const pending=(await q('public_real_review_submit',[...id,true])).result;
+   assert.equal((await q('real_review_admin',[admin,'review',who,pending.revision,null,'evidence_accepted',true,'Cannot accept pending location'])).status,409);
+   assert.equal((await q('real_review_admin',[admin,'review',who,pending.revision,null,'needs_correction',false,'Provide a pin and retry the directory'])).status,200);
+   Object.assign(loc,{directorySearchPending:false,latitude:-29.85,longitude:31.02});
+  }
   assert.equal((await q('public_real_location_save',[...id,g.contextHash,result.assets.map(a=>a.assetId),JSON.stringify(loc),'existing',place])).status,200);
   const submitted=(await q('public_real_review_submit',[...id,true])).result;
   assert.equal(submitted.state,'pending_review');
   assert.equal((await choose(id,'voucher',voucher)).status,409);
   for(const asset of result.assets)assert.equal((await q('real_review_admin',[admin,'ack_view',who,submitted.revision,asset.assetId,null,false,null])).status,200);
   assert.equal((await q('real_review_admin',[admin,'review',who,submitted.revision,null,'evidence_accepted',true,'Verified all evidence'])).status,200);
-  return {who,id};
+  return {who,id,reviewRevision:submitted.revision+1};
  }
  try{
   await c.query('BEGIN');
@@ -67,7 +76,7 @@ test('only an independently reviewed matching business can reserve an existing N
   // Final approval candidate runs only after the new migration is installed.
   // The same evidence reviewer and accepted voucher are required.
   const context=await q('public_final_admin_context',[admin,d.who,1]);assert.equal(context.status,409);
-  const submit=(x)=>q('public_final_submit',[...x.id,2,JSON.stringify(['Groceries']),'public-final-v1',true]);
+  const submit=(x)=>q('public_final_submit',[...x.id,x.reviewRevision,JSON.stringify(['Groceries']),'public-final-v1',true]);
   const checks=Object.fromEntries(P.REVIEW_CHECKS.map(k=>[k,true]));
   const decide=(token,x,rev,decision,history,snapshot,distance=25)=>q('public_final_admin_review',[token,x.who,rev,decision,JSON.stringify(checks),'Verified ownership and historical records',history,snapshot,distance]);
   // Card selection alone never completes submission; TEST refunds cannot approve.
@@ -104,6 +113,7 @@ test('only an independently reviewed matching business can reserve an existing N
   await c.query('RESET ROLE');
   const record=(await c.query('SELECT record FROM teyza_registration.applications WHERE registration_id=$1',[d.who])).rows[0].record;
   assert.equal(P.readiness(record,Date.now()).ready,true,P.readiness(record,Date.now()).missing.join(','));
+  if(process.env.TEYZA_TEST_MANUAL_LOCATION==='1'){assert.equal(record.business.province,'KwaZulu-Natal');assert.equal(record.location.declaredProvince,'Gauteng');assert.equal(record.location.source,'manual');assert.equal(record.location.accuracyM,null);assert.equal(record.location.capturedAt,null);assert.equal(record.location.onSiteDeclared,false);}
   assert.equal(record.evidence.shopFront.publicationConsent,false);assert.equal(record.evidence.selfie.profilePublicationConsent,false);
   assert.equal((await c.query('SELECT count(*)::int AS n FROM teyza_registration.consumed_vouchers WHERE reservation_id=$1',[voucher])).rows[0].n,1);
   assert.equal((await c.query('SELECT count(*)::int AS n FROM teyza_registration.public_listing_entitlements WHERE registration_id=$1',[d.who])).rows[0].n,1);

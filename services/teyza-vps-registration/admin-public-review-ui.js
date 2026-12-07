@@ -49,6 +49,10 @@ async function loadRealReview(offset=0){
     const d=row.details||{},card=el('section',undefined,lists[1]);card.className='panel';
     el('h4',d.name,card);el('p',[d.province,d.businessType,d.legalType,row.state].filter(Boolean).join(' · '),card);
     for(const [label,v] of [['Email',d.verifiedEmail],['Mobile ending',d.primaryLast4],['Registered company',d.companyName],['Registration number',d.registrationNumber],['Address',d.location?.address],['Area',d.location?.area],['City',d.location?.city],['Coordinates',[d.location?.latitude,d.location?.longitude].join(', ')],['Directory claim',d.claimKind],['Directory ID',d.placeId]])if(v)el('p',label+': '+v,card);
+    if(d.declaredProvince&&d.declaredProvince!==d.province)el('p','Original declaration province: '+d.declaredProvince+'; owner correction requires confirmation.',card);
+    if(d.location?.locationSource==='manual')el('p','Owner-entered location, not GPS. Independently check the map pin and address.',card);
+    const pendingLocation=d.location?.directorySearchPending===true||d.location?.latitude==null||d.location?.longitude==null;
+    if(pendingLocation)el('p','Location or directory check pending. Request correction before accepting evidence.',card);
     if(row.state!=='pending_review')continue;
     const opened=new Set();
     if(!Array.isArray(d.assets)||d.assets.length!==3){el('p','Evidence set incomplete.',card);continue;}
@@ -68,7 +72,7 @@ async function loadRealReview(offset=0){
     });
     const c=checks(realEvidenceChecks,card),note=reason(card);
     for(const [decision,label] of [['evidence_accepted','Accept verification evidence'],['needs_correction','Request evidence correction'],['rejected','Reject verification evidence']])button(label,card,async()=>{
-     if(!all(c)||note.value.trim().length<3||(decision==='evidence_accepted'&&opened.size!==3)){notice.textContent='Complete all review checks, inspect all documents for acceptance, and enter a reason.';return;}
+     if(note.value.trim().length<3||(decision==='evidence_accepted'&&(!all(c)||opened.size!==3||pendingLocation))){notice.textContent=pendingLocation?'Location or directory check pending. Request correction with a reason.':'For acceptance, complete all checks and inspect every document. Enter a review reason.';return;}
      await apiReview('review',{id:row.id,revision:row.revision,decision,checks:values(c),reason:note.value.trim()});
      if(current())await loadRealReview(offset);
     });

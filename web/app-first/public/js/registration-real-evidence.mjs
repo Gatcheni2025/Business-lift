@@ -170,24 +170,48 @@ export async function mountRealEvidence(container,{api,geolocation=globalThis.na
    if(draft.assets.length===3){
     el('h3','Confirm business location');
     if(draft.location)el('p','Location and '+(draft.location.kind==='existing'?'claim':'new listing request')+' saved for review.');
-    el('p','Province: '+draft.province+'. Use your current location only when you are at the business premises.');
+    const flexible=api.manualLocation===true, savedLocation=draft.location?.details;
+    el('p','Original declaration province: '+draft.province+'. Use your current location only when you are at the business premises.');
+    let province;
+    if(flexible){const label=el('label','Business province ',container);province=el('select',undefined,label);for(const v of ['Eastern Cape','Free State','Gauteng','KwaZulu-Natal','Limpopo','Mpumalanga','North West','Northern Cape','Western Cape']){const o=el('option',v,province);o.value=v;}province.value=savedLocation?.province||draft.province;}
     const field=(label,max)=>{const l=el('label',label),n=el('input',undefined,l);n.type='text';n.maxLength=max;return n;};
     const address=field('Street address',240),area=field('Area / township',100),city=field('City / town',100);
+    address.value=savedLocation?.address||'';area.value=savedLocation?.area||'';city.value=savedLocation?.city||'';
     const onsite=check('I am at these business premises.',container),publication=check('I agree that this business location may be published after final approval.',container);
+    onsite.checked=savedLocation?.onSiteDeclared===true;publication.checked=savedLocation?.locationPublicationConsent===true;
     const results=el('section');
-    button('Use my location and find businesses',container,async()=>{
-     if(!onsite.checked||!publication.checked||!address.value.trim()||!area.value.trim()||!city.value.trim()||!geolocation){notice.textContent='Enter the business address and confirm location consent.';return;}
-     const pos=await new Promise((resolve,reject)=>geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,maximumAge:0,timeout:20000}));
-     const found=checkedSearch(await api.search({latitude:pos.coords.latitude,longitude:pos.coords.longitude,accuracyM:pos.coords.accuracy,capturedAt:Math.round(pos.timestamp),address:address.value.trim(),area:area.value.trim(),city:city.value.trim(),onSiteDeclared:true,locationPublicationConsent:true}));
-     results.replaceChildren();el('h4',found.candidates.length?'Is this your business?':'No matching business found nearby',results);
+    function addressReady(){return publication.checked&&address.value.trim().length>=5&&area.value.trim().length>=2&&city.value.trim().length>=2;}
+    function requestLocation(coords,source){return {...coords,address:address.value.trim(),area:area.value.trim(),city:city.value.trim(),onSiteDeclared:onsite.checked,locationPublicationConsent:true,...(flexible?{locationSource:source,province:province.value}:{})};}
+    async function displaySearch(loc){
+     const found=checkedSearch(await api.search(loc));
+     results.replaceChildren();el('h4',found.directorySearchPending===true?'Location saved only after confirmation; directory check pending':found.candidates.length?'Is this your business?':'No matching business found nearby',results);
      const authority=check('I am authorized to represent this business.',results);
      function claim(kind,id){return async()=>{if(!authority.checked){notice.textContent='Confirm authority to represent the business.';return;}draft=checkedDraft(await api.saveClaim(found.searchId,kind,id,true));render();};}
      for(const row of found.candidates){
       const card=el('article',undefined,results);el('h4',row.name,card);el('p',[row.address,row.distanceM+' m away'].filter(Boolean).join(' · '),card);
       button('Claim my business',card,claim('existing',row.placeId));
      }
-     button('My business is not listed',results,claim('new',null));
+     button(found.directorySearchPending===true?'Save address for review':'My business is not listed',results,claim('new',null));
+    }
+    button('Use my location and find businesses',container,async()=>{
+     if(!addressReady()||!onsite.checked){notice.textContent='Enter the business address and confirm on-site location and publication consent.';return;}
+     if(!geolocation){notice.textContent='GPS is unavailable. Use manual location.';return;}
+     let pos;try{pos=await new Promise((resolve,reject)=>geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,maximumAge:0,timeout:20000}));}catch{notice.textContent='GPS permission, availability or timeout prevented capture. Use manual location.';return;}
+     if(pos.coords.accuracy>100){notice.textContent='GPS accuracy is '+Math.round(pos.coords.accuracy)+' metres. Use manual location or a more accurate device.';return;}
+     await displaySearch(requestLocation({latitude:pos.coords.latitude,longitude:pos.coords.longitude,accuracyM:pos.coords.accuracy,capturedAt:Math.round(pos.timestamp)},'gps'));
     });
+    if(flexible){
+     el('h4','Enter location manually');el('p','Enter the correct province and address above. A map pin can be supplied using latitude and longitude. Without a pin, save your address and submit it for Admin assistance; no membership or publication is authorised until the checks are complete.');
+     const lat=field('Latitude (optional)',30),lon=field('Longitude (optional)',30);lat.inputMode=lon.inputMode='decimal';
+     if(savedLocation?.locationSource==='manual'){lat.value=savedLocation.latitude??'';lon.value=savedLocation.longitude??'';}
+     button('Save or find business using manual location',container,async()=>{
+      if(!addressReady()){notice.textContent='Enter your business address and confirm publication consent.';return;}
+      const a=lat.value.trim(),b=lon.value.trim(),latitude=a?Number(a):null,longitude=b?Number(b):null;
+      if((!!a!==!!b)||(a&&(!Number.isFinite(latitude)||latitude< -35||latitude> -22||!Number.isFinite(longitude)||longitude<16||longitude>33))){notice.textContent='Enter both valid South African coordinates or leave both blank.';return;}
+      await displaySearch(requestLocation({latitude,longitude,accuracyM:null,capturedAt:null},'manual'));
+     });
+    }
+    if(savedLocation?.directorySearchPending===true)el('p','Address saved; location/directory verification is pending. You can retry the search or submit the draft for Admin assistance.');
     if(draft.location){const confirm=check('I confirm the evidence is genuine and the business information is correct.',container);
      button('Submit for private evidence review',container,async()=>{if(!confirm.checked){notice.textContent='Confirm your declaration.';return;}review=checkedReview(await api.submit());render();});}
    }

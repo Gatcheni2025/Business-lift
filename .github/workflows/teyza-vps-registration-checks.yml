@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - feature/teyza-vps-registration-approval-20261206
+      - feature/teyza-manual-registration-location-20261207
       - release/teyza-accounts-standard-beta-20261206
     paths:
       - 'services/teyza-vps-registration/**'
@@ -482,6 +483,8 @@ jobs:
           psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 024_history_finance.sql
           psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 025_combined_registration_readiness.sql
           node --test history-finance.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 026_manual_location_review.sql
+          TEYZA_TEST_MANUAL_LOCATION=1 node --test public-final-approval.postgres.test.cjs
 
   flutter_handoff:
     runs-on: ubuntu-latest

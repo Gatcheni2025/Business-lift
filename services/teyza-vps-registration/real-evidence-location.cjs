@@ -6,6 +6,7 @@ const crypto=require('node:crypto');
 const {sealNormalizedImage}=require('./real-evidence-crypto.cjs');
 const {searchDirectoryCandidates}=require('./directory-claim.cjs');
 const MAX=10*1024*1024;
+const PROVINCES=new Set(['Eastern Cape','Free State','Gauteng','KwaZulu-Natal','Limpopo','Mpumalanga','North West','Northern Cape','Western Cape']);
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(x);
 const hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const place=x=>typeof x==='string'&&/^ovt_[a-f0-9]{64}$/.test(x);
@@ -38,7 +39,7 @@ function createRealEvidenceLocation({db,verify,allowedUidHash,publicAdmission=fa
  }
  const context=ids=>query('SELECT teyza_registration.real_evidence_context($1,$2,$3,$4) AS response',ids);
  function summary(g){return {schema:1,syntheticOnly:false,status:'private_verification_draft',assets:g.assets.map(a=>({slot:a.slot,kind:a.kind})),
-  legalType:g.legalType,province:g.province,location:g.location?{kind:g.location.kind,placeId:g.location.placeId,reviewRequired:true}:null,
+  legalType:g.legalType,province:g.province,location:g.location?{kind:g.location.kind,placeId:g.location.placeId,reviewRequired:true,...(g.location.details?{details:g.location.details}:{})}:null,
   registrationCreated:false,merchantAccess:false};}
  const evidenceIds=g=>[...g.assets].sort((a,b)=>a.slot.localeCompare(b.slot)).map(a=>a.assetId);
  async function status({idToken}){return summary(await context(await identity(idToken)));}
@@ -63,6 +64,20 @@ function createRealEvidenceLocation({db,verify,allowedUidHash,publicAdmission=fa
   }finally{uploading=false;}
  }
  function validatedLocation(location,g,now){
+  // Extended public mode keeps manual coordinates distinct from GPS and retains the declaration for audit.
+  if(publicAdmission===true&&location&&Object.hasOwn(location,'locationSource')){
+   const keys=['latitude','longitude','accuracyM','capturedAt','address','area','city','onSiteDeclared','locationPublicationConsent','locationSource','province'];
+   if(Object.keys(location).length!==keys.length||!keys.every(k=>Object.hasOwn(location,k))||!PROVINCES.has(location.province)||!['gps','manual'].includes(location.locationSource)||
+      !clean(location.address,240)||location.address.length<5||!clean(location.area,100)||!clean(location.city,100)||location.address==='Synthetic acceptance address'||location.area==='Synthetic test area'||location.locationPublicationConsent!==true||typeof location.onSiteDeclared!=='boolean')throw fail(400);
+   if(location.locationSource==='manual'){
+    const noPin=location.latitude===null&&location.longitude===null;
+    const pin=Number.isFinite(location.latitude)&&location.latitude>=-35&&location.latitude<=-22&&Number.isFinite(location.longitude)&&location.longitude>=16&&location.longitude<=33;
+    if((!noPin&&!pin)||location.accuracyM!==null||location.capturedAt!==null)throw fail(400);
+    return {...location,locationReviewRequired:true};
+   }
+   const {locationSource,province,...gps}=location;
+   return {...validatedLocation(gps,g,now),locationSource,province};
+  }
   if(!location||Object.keys(location).length!==9||
    !['latitude','longitude','accuracyM','capturedAt','address','area','city','onSiteDeclared','locationPublicationConsent'].every(k=>Object.hasOwn(location,k)))throw fail(400);
   const {latitude,longitude,accuracyM,capturedAt,address,area,city,onSiteDeclared,locationPublicationConsent}=location;
@@ -78,11 +93,16 @@ function createRealEvidenceLocation({db,verify,allowedUidHash,publicAdmission=fa
   for(const [id,value] of searchSessions)if(value.expiresAt<=now)searchSessions.delete(id);
   if(searchSessions.size>=128&&!searchSessions.has(g.intakeId))throw fail(429);
   if(g.assets.length!==3)throw fail(409);
-  const loc=validatedLocation(location,g,now),result=await searchDirectoryCandidates(g.name,loc,{fetchImpl});
+  const loc=validatedLocation(location,g,now);
+  let result, pending=false;
+  if(loc.locationSource==='manual'&&loc.latitude===null){pending=true;result={candidates:[]};}
+  else try{result=await searchDirectoryCandidates(g.name,loc,{fetchImpl});}
+  catch(e){if(!loc.locationSource||e?.status!==503)throw e;pending=true;result={candidates:[]};}
+  if(loc.locationSource)loc.directorySearchPending=pending;
   const searchId=crypto.randomUUID();
   searchSessions.set(g.intakeId,{searchId,contextHash:g.contextHash,ids:evidenceIds(g),location:loc,expiresAt:now+300000,
    choices:result.candidates.map(x=>x.placeId)});
-  return {schema:1,status:'directory_suggestions',searchId,candidates:result.candidates,reviewRequired:true,locationReviewRequired:true};
+  return {schema:1,status:'directory_suggestions',searchId,candidates:result.candidates,reviewRequired:true,locationReviewRequired:true,...(loc.locationSource?{directorySearchPending:pending}:{})};
  }
  async function saveClaim({idToken,searchId,kind,placeId,ownerAuthorityDeclared}){
   const ids=await identity(idToken),g=await context(ids),s=searchSessions.get(g.intakeId),now=clock();
@@ -99,7 +119,7 @@ function createRealEvidenceLocation({db,verify,allowedUidHash,publicAdmission=fa
    const latest=await searchDirectoryCandidates(g.name,s.location,{fetchImpl});
    if(!latest.candidates.some(c=>c.placeId===placeId))throw fail(409);
   }
-  if(clock()>=s.expiresAt||clock()-s.location.capturedAt>600000)throw fail(409);
+  if(clock()>=s.expiresAt||(s.location.locationSource!=='manual'&&clock()-s.location.capturedAt>600000))throw fail(409);
   const next=await query('SELECT teyza_registration.real_location_save($1,$2,$3,$4,$5,$6::uuid[],$7::jsonb,$8,$9) AS response',
    [...ids,g.contextHash,s.ids,JSON.stringify({...s.location,ownerAuthorityDeclared:true,duplicateReviewRequired:true}),kind,placeId]);
   if(next.location?.kind!==kind||next.location?.placeId!==placeId)throw fail(503);

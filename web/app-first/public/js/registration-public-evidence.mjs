@@ -63,7 +63,7 @@ export function createPublicEvidenceApi({session,fetchImpl=globalThis.fetch,cloc
   return x;
  }
  return {billingStatus:async()=>billing(await call('billing-status',{})),cancelBilling:async()=>billing(await call('billing-cancel',{confirm:true})),finalStatus:async()=>final(await call('final-status',{})),entry:{readiness:()=>readiness(true),status:()=>entry('entry-status',{}),save:(details,genuine,consent)=>entry('entry-save',{details,noticeVersion,genuine,consent}),withdraw:()=>entry('entry-withdraw',{confirm:true})},
- evidence:{readiness:()=>readiness(false),status:async()=>checkedDraft(await verified('status',{})),upload:async(file,slot,kind,consent)=>checkedDraft(await verified('upload',null,{file,slot,kind,consent})),
+ evidence:{manualLocation:true,readiness:()=>readiness(false),status:async()=>checkedDraft(await verified('status',{})),upload:async(file,slot,kind,consent)=>checkedDraft(await verified('upload',null,{file,slot,kind,consent})),
  search:async location=>checkedSearch(await verified('search',{location})),saveClaim:async(searchId,kind,placeId,ownerAuthorityDeclared)=>checkedDraft(await verified('claim',{searchId,kind,placeId,ownerAuthorityDeclared})),
  reviewStatus:async()=>review(await verified('review-status',{})),submit:async()=>review(await verified('submit',{confirm:true})),
  finalStatus:async()=>final(await call('final-status',{})),finalSubmit:async(reviewRevision,services)=>final(await verified('final-submit',{reviewRevision,services,termsVersion:'public-final-v1',confirm:true})),
