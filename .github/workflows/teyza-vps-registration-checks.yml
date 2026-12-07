@@ -129,6 +129,7 @@ jobs:
           node --check web/app-first/public/js/registration-real-evidence.mjs
           node --check web/app-first/public/js/registration-public-evidence.mjs
           python3 services/teyza-vps-registration/test-preflight-combined-registration.py
+          python3 services/teyza-vps-registration/test-install-public-registration-stage.py
           python3 -m py_compile services/teyza-vps-registration/install-real-evidence-worker.py services/teyza-vps-registration/install-real-registration-storage.py
           node --check services/teyza-vps-registration/real-evidence-runtime.cjs
           python3 services/teyza-vps-registration/test-real-registration-storage.py
