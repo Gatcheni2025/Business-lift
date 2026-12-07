@@ -1,0 +1,40 @@
+'use strict';
+// Candidate runtime; no installed unit or public route is created here.
+// Deliberately refuses startup with only one activation flag enabled.
+const fs=require('node:fs'),path=require('node:path');
+const {createPaystackVerification}=require('./paystack-vps-verification.cjs');
+const {createVerifier}=require('./owner-auth-compat.cjs');
+const {createPaymentHandler,SOCKET}=require('./public-payment-transport.cjs');
+const {createServer}=require('./real-evidence-gateway.cjs');
+const DB='postgresql://teyza_registration_payment@localhost/teyza_staff?host=%2Fvar%2Frun%2Fpostgresql';
+async function createPaymentRuntime({db,verify,secret,key,enabled=false,liveAccepted=false,createService=createPaystackVerification}={}){
+ if(!enabled&&!liveAccepted)return createPaymentHandler();
+ if(!enabled||!liveAccepted||!db||typeof verify!=='function')throw Error('Live checkout not accepted');
+ const row=(await db.query("SELECT current_user AS role, has_function_privilege(current_user,'teyza_registration.card_begin(text,text,text,text,uuid,text,text,boolean,boolean,boolean)','EXECUTE') AS allowed, NOT has_table_privilege(current_user,'teyza_registration.public_card_verifications','SELECT,INSERT,UPDATE,DELETE') AS isolated")).rows[0];
+ if(row?.role!=='teyza_registration_payment'||row.allowed!==true||row.isolated!==true)throw Error('Payment role isolation not verified');
+ const service=createService({db,secret,authorizationKey:key,keyVersion:1,environment:'live',enabled:true,liveAccepted:true});
+ return createPaymentHandler({verify,service,enabled:true});
+}
+async function main(){
+ const enabled=process.env.TEYZA_PUBLIC_PAYMENT_ENABLED==='true',liveAccepted=process.env.TEYZA_PUBLIC_PAYMENT_LIVE_ACCEPTED==='true';
+ if(!enabled&&!liveAccepted){process.stdout.write('PUBLIC CHECKOUT DISABLED; NO PROVIDER CALLS\n');return;}
+ let key,secretBytes,db;
+ try{
+  if(!enabled||!liveAccepted)throw Error('Live checkout not accepted');
+  const dir=process.env.CREDENTIALS_DIRECTORY;
+  if(!dir||!path.isAbsolute(dir))throw Error('Protected credentials unavailable');
+  key=fs.readFileSync(path.join(dir,'authorization-key'));secretBytes=fs.readFileSync(path.join(dir,'paystack-secret'));
+  const verify=createVerifier({apiKey:process.env.TEYZA_FIREBASE_WEB_API_KEY});
+  const {Pool}=require('pg');db=new Pool({connectionString:DB,max:2,connectionTimeoutMillis:4000,statement_timeout:8000});
+  db.on('error',()=>process.stderr.write('Payment database interrupted.\n'));
+  const h=await createPaymentRuntime({db,verify,secret:secretBytes.toString('utf8').trim(),key,enabled,liveAccepted});
+  if(fs.existsSync(SOCKET))throw Error('Unexpected payment socket');
+  const server=createServer(h);
+  server.on('error',()=>{key.fill(0);secretBytes.fill(0);db.end().finally(()=>process.exit(1));});
+  server.listen(SOCKET,()=>{fs.chmodSync(SOCKET,0o660);process.stdout.write('Private payment socket ready.\n');});
+  const stop=()=>server.close(()=>{key.fill(0);secretBytes.fill(0);db.end().finally(()=>process.exit(0));});
+  process.once('SIGTERM',stop);process.once('SIGINT',stop);
+ }catch{key?.fill(0);secretBytes?.fill(0);if(db)await db.end();process.stderr.write('Public payment startup stopped; restricted review required.\n');process.exitCode=1;}
+}
+if(require.main===module)void main();
+module.exports={createPaymentRuntime};

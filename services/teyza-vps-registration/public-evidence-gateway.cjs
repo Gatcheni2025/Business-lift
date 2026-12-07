@@ -86,8 +86,8 @@ function createPublicEvidence({db,verify,processImage,encryptionKey,fetchImpl,cl
        ![x.paidUntil,x.nextChargeAt].every(n=>n===null||Number.isSafeInteger(n))||(x.authorizationUrl!==null&&(typeof x.authorizationUrl!=='string'||!/^https:\/\/checkout\.paystack\.com\/resume\/[A-Za-z0-9_-]+$/.test(x.authorizationUrl))))return deny(503);
       return ok(x);
      }
-     if(action==='card-start')return ok(await paymentService.start(v,body));
-     if(action==='card-status')return ok(await paymentService.lookup(v));
+     if(action==='card-start')return ok(await paymentService.start(v,body,token));
+     if(action==='card-status')return ok(await paymentService.lookup(v,token));
      const submitting=action==='final-submit';
      if(submitting&&(!Number.isSafeInteger(body.reviewRevision)||body.reviewRevision<1||!Array.isArray(body.services)||body.services.length<1||body.services.length>20||body.services.some(x=>typeof x!=='string'||x.length<2||x.length>80)||body.termsVersion!=='public-final-v1'||body.confirm!==true))return deny(400);
      const result=(await db.query(submitting?'SELECT teyza_registration.public_final_submit($1,$2,$3,$4,$5,$6::jsonb,$7,$8) AS response':'SELECT teyza_registration.public_final_status($1,$2,$3,$4) AS response',
