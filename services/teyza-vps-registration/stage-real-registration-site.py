@@ -34,8 +34,15 @@ def bundle(path,digest):
     with Path(path).open('rb') as f:b=f.read(2000001)
     need(len(b)<=2000000 and re.fullmatch('[a-f0-9]{64}',digest) and hashlib.sha256(b).hexdigest()==digest,'Bundle checksum mismatch')
     with zipfile.ZipFile(io.BytesIO(b)) as z:
-        members=z.infolist()
-        need(len(members)==len(FILES) and {x.filename for x in members}==FILES and all(x.file_size<250000 for x in members),'Unexpected website bundle')
+        entries=z.infolist()
+        # git archive writes explicit ancestor directory entries alongside files.
+        allowed_dirs={str(parent)+'/' for p in FILES for parent in Path(p).parents if str(parent)!='.'}
+        dirs=[x for x in entries if x.is_dir()]
+        members=[x for x in entries if not x.is_dir()]
+        need(len({x.filename for x in entries})==len(entries),'Duplicate website archive entry')
+        need(all(x.filename in allowed_dirs and x.file_size==0 for x in dirs),'Unexpected website archive directory')
+        need(len(members)==len(FILES) and {x.filename for x in members}==FILES and all(x.file_size<250000 and stat.S_IFMT(x.external_attr>>16) in (0,stat.S_IFREG) for x in members),'Unexpected website bundle file')
+        print('WEBSITE ARCHIVE / EXACT FILES / DIRECTORY ENTRIES: PASSED',flush=True)
         return {p:z.read(p) for p in FILES}
 
 def patch_config(old,h,headers):
