@@ -14,7 +14,7 @@ $Paths = @(
     "services/teyza-vps-registration/021_public_final_approval.sql"
     "web/app-first/public/business-registration-public.html"
     "web/app-first/public/business-registration-real.css"
-    "web/app-first/public/business-registration-pilot.css"
+    "web/app-first/public/business-registration-form.css"
     "web/app-first/public/js/registration-public-identity.mjs"
     "web/app-first/public/js/registration-public-contact.mjs"
     "web/app-first/public/js/registration-public-evidence.mjs"

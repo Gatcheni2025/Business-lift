@@ -11,7 +11,7 @@ SOCKET='/run/teyza-real-registration/gateway.sock'
 PAGE='/business-registration-public.html'
 PREFIX='/api/registration/v1/private-evidence'
 BLOCK=r'location ~ ^/(?:admin(?:\.html)?|pay(?:\.html)?|ads(?:\.html)?|business-register(?:\.html)?|business-listing-pay(?:\.html)?|claim(?:\.html)?|work(?:\.html)?|agents(?:\.html)?|preview|staff|api|webhooks?)(?:/|$) { return 503; }'
-NAMES=["business-registration-public.html","business-registration-real.css","business-registration-pilot.css","js/registration-public-identity.mjs","js/registration-public-contact.mjs","js/registration-public-evidence.mjs","js/registration-real-entry.mjs","js/registration-real-evidence.mjs","js/registration-pilot-firebase.mjs","js/registration-form-model.mjs"]
+NAMES=["business-registration-public.html","business-registration-real.css","business-registration-form.css","js/registration-public-identity.mjs","js/registration-public-contact.mjs","js/registration-public-evidence.mjs","js/registration-real-entry.mjs","js/registration-real-evidence.mjs","js/registration-pilot-firebase.mjs","js/registration-form-model.mjs"]
 ASSETS={PAGE:'text/html; charset=utf-8', **{'/registration-release/'+x:('text/css; charset=utf-8' if x.endswith('.css') else 'application/javascript; charset=utf-8') for x in NAMES[1:]}}
 HELPER=P+'fix-pilot-csp.py'
 MIGRATIONS=["016_real_business_attestation.sql","017_public_contact_admission.sql","018_public_evidence_integration.sql","019_public_membership_selection.sql","020_vps_paystack_verification.sql","021_public_final_approval.sql"]
@@ -91,7 +91,7 @@ def public_assets(src):
         data=src[W+name]
         if name=='business-registration-real.css':
             need(data.count(b'url("/business-registration-pilot.css")')==1,'Unexpected stylesheet import')
-            data=data.replace(b'url("/business-registration-pilot.css")',b'url("/registration-release/business-registration-pilot.css")')
+            data=data.replace(b'url("/business-registration-pilot.css")',b'url("/registration-release/business-registration-form.css")')
         result['/registration-release/'+name]=data
     return result
 def locked(h):

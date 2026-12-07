@@ -13,6 +13,7 @@ class PublicStage(unittest.TestCase):
             self.assertEqual(set(src),m.FILES)
             assets=m.public_assets(src)
             self.assertEqual(set(assets),set(m.ASSETS))
+            self.assertIn(b'/registration-release/business-registration-form.css',assets['/registration-release/business-registration-real.css'])
             self.assertIn(b'No invitation is required.',assets[m.PAGE])
             self.assertIn(b'/registration-release/js/registration-public-identity.mjs',assets[m.PAGE])
             headers={'content-security-policy':["default-src 'none'; script-src 'self'; connect-src 'none'; frame-ancestors 'none';"],'strict-transport-security':['max-age=31536000']}
