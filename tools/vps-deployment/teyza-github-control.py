@@ -85,7 +85,8 @@ def install(pub, old, new):
     run(["ssh-keygen","-l","-f",pub])
     sources=[archive(old,4),archive(new,5)]
     sshd=run(["sshd","-T","-C","user="+USER+",host=localhost,addr=127.0.0.1"]).decode()
-    need("pubkeyauthentication yes" in sshd and re.search(r"^authorizedkeysfile .*(?:^|[ /])\.ssh/authorized_keys(?:\s|$)",sshd,re.M) is not None,
+    key_paths=next((line.split()[1:] for line in sshd.splitlines() if line.startswith("authorizedkeysfile ")),[])
+    need("pubkeyauthentication yes" in sshd and any(x in (".ssh/authorized_keys","%h/.ssh/authorized_keys",str(HOME/".ssh/authorized_keys")) for x in key_paths),
          "Server SSH public-key configuration requires manual review")
     # User cannot write the home, SSH key configuration, gateway, sudoers, or approved payload.
     created=[]
