@@ -14,7 +14,7 @@ test('public evidence requires admitted owner and genuine current contact; direc
   assert.equal((await q('public_real_attestation_status',a)).status,403); // no Twilio contact proof
   assert.equal((await q('public_real_evidence_context',a)).status,403);
   assert.equal((await q('public_real_review_status',old)).status,403);
-  assert.equal((await q('public_real_capture_withdraw',[old,true])).status,403);
+  assert.equal((await q('public_real_capture_withdraw',[...old,true])).status,403);
   await c.query('RESET ROLE');
   assert.equal((await c.query("SELECT rolcanlogin FROM pg_roles WHERE rolname='teyza_public_evidence'")).rows[0].rolcanlogin,false);
   for(const table of ['owner_intake','public_contact_admissions','real_evidence_assets','real_business_attestations','applications']){
