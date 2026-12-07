@@ -40,13 +40,13 @@ function errorReason(x){
  if(/firebaseauth\.users\.get/.test(msg))return 'IAM_PERMISSION_DENIED';
  return KNOWN_REASONS.has(error?.status)?error.status:'UNCLASSIFIED';
 }
-async function exportHistory({token,fetchImpl=globalThis.fetch,clock=Date.now,log=()=>{},checkpoint=()=>{}}={}){
+async function exportHistory({token,fetchImpl=globalThis.fetch,clock=Date.now,log=()=>{},checkpoint=()=>{},resume=null}={}){
  if(typeof token!=='string'||token.length<20||token.length>10000||/\s/.test(token))throw safeMessage('Google OAuth credential unavailable');
- const readTime=new Date(clock()-120000).toISOString(),collections={},counts={},uids=new Set();
+ const readTime=resume?resume.firestoreReadTime:new Date(clock()-120000).toISOString(),collections=resume?resume.collections:{},counts=resume?resume.counts:{},uids=new Set(resume?resume.ownerIds:[]);
  async function read(url,method='GET',body,scope){
   let r;
   try{r=await fetchImpl(url,{method,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(30000),
-    headers:{Authorization:'Bearer '+token,Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});}
+    headers:{Authorization:'Bearer '+token,Accept:'application/json',...(scope==='FIREBASE_AUTH_LOOKUP'?{'x-goog-user-project':PROJECT}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});}
   catch{throw safeMessage(scope+' NETWORK_OR_TLS_FAILURE');}
   const reader=r.body?.getReader();if(!reader)throw safeMessage(scope+' RESPONSE_UNAVAILABLE');
   const chunks=[];let size=0;
@@ -59,7 +59,7 @@ async function exportHistory({token,fetchImpl=globalThis.fetch,clock=Date.now,lo
    return x;
   }finally{reader.releaseLock();for(const c of chunks)c.fill(0);}
  }
- for(const [name,mask] of Object.entries(FIELDS)){
+ if(!resume)for(const [name,mask] of Object.entries(FIELDS)){
   const rows=[],seen=new Set(),tokens=new Set();
   let pageToken='';
   do{
@@ -103,8 +103,9 @@ async function exportHistory({token,fetchImpl=globalThis.fetch,clock=Date.now,lo
  const users=[],matched=new Set(),all=[...uids].sort();
  // Save the complete masked Firestore source before any Auth call. This is
  // not an identity-reconciled snapshot, and cannot authorize an import.
- await checkpoint({schema:1,project:PROJECT,exportStatus:'firestore_checkpoint_only',identityStatus:'not_verified',
+ if(!resume)await checkpoint({schema:1,project:PROJECT,exportStatus:'firestore_checkpoint_only',identityStatus:'not_verified',
    firestoreReadTime:readTime,collections,counts,ownerIds:all,ownerCount:all.length});
+ if(resume)log('VERIFIED LOCAL FIRESTORE CHECKPOINT: REUSED; AUTH LOOKUP ONLY');
  for(let i=0;i<all.length;i+=50){
   const batch=all.slice(i,i+50);
   let x;
@@ -146,13 +147,38 @@ function saveCheckpoint(folder,snapshot,log){
   log('PRIVATE CHECKPOINT FOLDER: '+folder);
  }finally{bytes.fill(0);}
 }
+function loadCheckpoint(folder){
+ const readFile=(name,max)=>{
+  const f=path.join(folder,name),st=fs.lstatSync(f);
+  if(!st.isFile()||st.isSymbolicLink()||st.size>max||st.size<1)throw safeMessage('Invalid checkpoint file');
+  return fs.readFileSync(f);
+ };
+ const bytes=readFile('legacy-firestore-checkpoint.json',128*1024*1024);
+ try{
+  const m=JSON.parse(readFile('firestore-checkpoint-manifest.json',65536).toString('utf8'));
+  const x=JSON.parse(bytes.toString('utf8'));
+  const digest=crypto.createHash('sha256').update(bytes).digest('hex');
+  const validHeader=o=>o?.schema===1&&o.project===PROJECT&&o.exportStatus==='firestore_checkpoint_only'&&o.identityStatus==='not_verified';
+  if(!validHeader(m)||!validHeader(x)||m.sha256!==digest||m.firestoreReadTime!==x.firestoreReadTime||!Number.isFinite(Date.parse(x.firestoreReadTime))||
+     !Array.isArray(x.ownerIds)||x.ownerIds.length>25000||x.ownerIds.some(u=>!id(u))||new Set(x.ownerIds).size!==x.ownerIds.length||
+     x.ownerCount!==x.ownerIds.length||m.ownerCount!==x.ownerCount||!x.collections||!x.counts||!m.counts||
+     Object.keys(x.collections).length!==Object.keys(FIELDS).length||Object.keys(x.counts).length!==Object.keys(FIELDS).length||Object.keys(m.counts).length!==Object.keys(FIELDS).length||
+     Object.keys(FIELDS).some(k=>!Array.isArray(x.collections[k])||x.collections[k].length>25000||x.counts[k]!==x.collections[k].length||m.counts[k]!==x.counts[k]))
+    throw safeMessage('Checkpoint checksum or source contract mismatch; no identity lookup attempted');
+  return x;
+ }finally{bytes.fill(0);}
+}
 async function main(){
  const token=process.env.TEYZA_HISTORY_OAUTH;delete process.env.TEYZA_HISTORY_OAUTH;
  try{
   if(process.env.TEYZA_HISTORY_BILLING_DISABLED!=='verified')throw safeMessage('Verified billing-disabled guard required');
-  const folder=process.argv[2];if(!folder||!path.isAbsolute(folder)||!fs.lstatSync(folder).isDirectory()||fs.lstatSync(folder).isSymbolicLink()||fs.readdirSync(folder).length!==0)throw safeMessage('A new protected empty output folder is required');
+  const folder=process.argv[2],resuming=process.argv[3]==='--resume';
+  if(!folder||!path.isAbsolute(folder)||!fs.lstatSync(folder).isDirectory()||fs.lstatSync(folder).isSymbolicLink())throw safeMessage('A protected output folder is required');
+  if(!resuming&&fs.readdirSync(folder).length!==0)throw safeMessage('A new protected empty output folder is required');
+  if(resuming&&['legacy-business-history.json','manifest.json'].some(n=>fs.existsSync(path.join(folder,n))))throw safeMessage('Final export already exists; no overwrite');
   const log=message=>process.stdout.write(message+'\n');
-  const snapshot=await exportHistory({token,log,checkpoint:x=>saveCheckpoint(folder,x,log)});
+  const resume=resuming?loadCheckpoint(folder):null;
+  const snapshot=await exportHistory({token,log,resume,checkpoint:x=>saveCheckpoint(folder,x,log)});
   const bytes=Buffer.from(JSON.stringify(snapshot));
   try{
    const digest=crypto.createHash('sha256').update(bytes).digest('hex'),file=path.join(folder,'legacy-business-history.json');
@@ -167,4 +193,4 @@ async function main(){
  }catch(e){process.stderr.write('LEGACY EXPORT STOPPED: '+(e?.safe===true?e.message:'local extraction failed')+'\n');process.exitCode=1;}
 }
 if(require.main===module)void main();
-module.exports={exportHistory,FIELDS,saveCheckpoint};
+module.exports={exportHistory,FIELDS,saveCheckpoint,loadCheckpoint};

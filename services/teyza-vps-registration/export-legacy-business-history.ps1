@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$Commit, [string]$Account = "")
+param([Parameter(Mandatory=$true)][string]$Commit, [string]$Account = "", [string]$ResumeFolder = "")
 $AccountArgs = @()
 if ($Account) { $AccountArgs = @("--account=$Account") }
 $ErrorActionPreference = "Stop"
@@ -25,10 +25,22 @@ if ($Billing.billingEnabled) {
 Write-Host "Google Cloud billing disabled: VERIFIED" -ForegroundColor Green
 $Token = (& gcloud auth print-access-token --quiet @AccountArgs | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or -not $Token) { throw "Google read-only credentials unavailable." }
-$Folder = Join-Path $env:LOCALAPPDATA ("TeyzaHistory-" + [Guid]::NewGuid().ToString("N"))
+$ResumeArgs = @()
+if ($ResumeFolder) {
+    $Folder = [IO.Path]::GetFullPath($ResumeFolder)
+    $Item = Get-Item -LiteralPath $Folder -ErrorAction Stop
+    if (-not $Item.PSIsContainer -or $Item.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint) -or
+        $Item.Parent.FullName -ine [IO.Path]::GetFullPath($env:LOCALAPPDATA) -or
+        $Item.Name -notmatch '^TeyzaHistory-[a-f0-9]{32}$') {
+        throw "Resume requires the original protected local checkpoint directory."
+    }
+    $ResumeArgs = @("--resume")
+} else {
+    $Folder = Join-Path $env:LOCALAPPDATA ("TeyzaHistory-" + [Guid]::NewGuid().ToString("N"))
+}
 $TempScript = Join-Path $env:TEMP ("teyza-legacy-export-" + [Guid]::NewGuid().ToString("N") + ".cjs")
 try {
-    $null = New-Item -ItemType Directory -Path $Folder
+    if (-not $ResumeFolder) { $null = New-Item -ItemType Directory -Path $Folder }
     $Acl = Get-Acl -LiteralPath $Folder
     $Acl.SetAccessRuleProtection($true, $false)
     $UserSid = [Security.Principal.WindowsIdentity]::GetCurrent().User
@@ -40,7 +52,7 @@ try {
     [IO.File]::WriteAllText($TempScript, ($Script -join "`n"), (New-Object Text.UTF8Encoding($false)))
     $env:TEYZA_HISTORY_OAUTH = $Token
     $env:TEYZA_HISTORY_BILLING_DISABLED = "verified"
-    & node $TempScript $Folder
+    & node $TempScript $Folder @ResumeArgs
     if ($LASTEXITCODE -ne 0) { throw "Full identity export not completed. Any saved Firestore checkpoint remains private. Source remains untouched." }
 } finally {
     $Token = $null
