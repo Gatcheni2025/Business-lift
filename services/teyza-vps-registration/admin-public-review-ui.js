@@ -64,7 +64,7 @@ async function loadRealReview(offset=0){
    for(const row of evidence.value.items){
     const d=row.details||{},card=reviewCard(lists[1],(d.name||'Business')+' · '+row.state.replaceAll('_',' '));
     el('h4',d.name,card);el('p',[d.province,d.businessType,d.legalType,row.state].filter(Boolean).join(' · '),card);
-    if(row.state!=='pending_review'){el('p',row.state==='evidence_accepted'?'Evidence accepted. The owner can proceed to membership.':row.state.replaceAll('_',' '),card);continue;}
+    if(row.state!=='pending_review'){el('p',row.state==='evidence_accepted'?'Evidence accepted. The owner can proceed to membership.':row.state.replaceAll('_',' '),card);for(const [label,v] of [['Province',d.province],['Address',d.location?.address],['Business type',d.businessType],['Directory claim',d.claimKind]])if(v)el('p',label+': '+v,card);continue;}
     if(!Array.isArray(d.assets)||d.assets.length!==3){el('p','Evidence set incomplete. Refresh this application before reviewing.',card);continue;}
     const opened=new Set(),pendingLocation=d.location?.directorySearchPending===true||d.location?.latitude==null||d.location?.longitude==null;
     const guide=wizard(card,['Identity and contact','Owner selfie','Business premises','Legal evidence','Business location','Ownership and duplicate check','Review decision']);
@@ -142,6 +142,10 @@ async function loadRealReview(offset=0){
     if(row.state!=='pending_review')continue;
     const guide=wizard(card,['Identity and contact','Verification evidence','Location and ownership','Membership','Final approval']);
     const groups=[realFinalChecks.slice(0,2),realFinalChecks.slice(2,5),realFinalChecks.slice(5,8),realFinalChecks.slice(8)],c={};
+    const prior=valid(evidence)?evidence.value.items.find(x=>x.id===row.id&&x.state==='evidence_accepted'):null,d=prior?.details;
+    if(d){for(const [i,lines] of [[0,[['Email',d.verifiedEmail],['Mobile ending',d.primaryLast4]]],[1,[['Evidence status','Accepted'],['Legal type',d.legalType]]],[2,[['Province',d.province],['Address',d.location?.address],['Area',d.location?.area],['City',d.location?.city],['Directory claim',d.claimKind]]]])for(const [label,value] of lines)if(value)el('p',label+': '+value,guide.panels[i]);}
+    else el('p','Earlier evidence summary is not in this loaded queue. Check the accepted review before confirming evidence.',guide.panels[1]);
+    el('p',row.mode==='voucher'?'Voucher membership: verify the reserved voucher and listing entitlement.':row.mode==='card'?'Card membership: verify the required completed card verification and refund.':'Verify the recorded membership selection.',guide.panels[3]);
     for(let i=0;i<groups.length;i++){
      el('p',i===1?'Confirm the accepted independent evidence review for this application.':'Confirm each requirement against the submitted application.',guide.panels[i]);
      Object.assign(c,checks(groups[i],guide.panels[i]));

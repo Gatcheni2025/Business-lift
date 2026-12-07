@@ -80,8 +80,8 @@ test('Applicant uploads in order, resumes saved evidence and cannot submit until
  await mountRealEvidence(r,{api,onStage:i=>stages.push(i)});
  assert.match(r.textContent,/Verification step 2 of 5/);assert.equal(walk(r).filter(n=>n.tagName==='INPUT'&&n.type==='file'&&visible(n)).length,1);
  for(const slot of ['frontage','legal']){
-  const file=walk(r).find(n=>n.tagName==='INPUT'&&n.type==='file'&&visible(n));file.files=[new Blob(['image'],{type:'image/png'})];selectChecks(r);
-  await button(r,'Upload private image').click();await tick();assert.equal(uploads.at(-1),slot);
+  const file=walk(r).find(n=>n.tagName==='INPUT'&&n.type==='file'&&visible(n));file.files=[new Blob(['image'],{type:'image/png'})];if(slot==='legal')walk(r).find(n=>n.tagName==='SELECT'&&visible(n)).value='id';selectChecks(r);
+  await button(r,'Upload and continue').click();await tick();assert.equal(uploads.at(-1),slot);
  }
  assert.match(r.textContent,/Verification step 4 of 5/);assert.equal(stages.at(-1),5);assert.equal(submitted,0);
  const fields=walk(r).filter(n=>n.tagName==='INPUT'&&n.type==='text'&&visible(n));fields[0].value='Fixture street';fields[1].value='Fixture area';fields[2].value='Fixture city';selectChecks(r);

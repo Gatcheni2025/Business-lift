@@ -165,7 +165,7 @@ export async function mountRealEvidence(container,{api,geolocation=globalThis.na
     const file=el('input',undefined,card);file.type='file';file.accept='image/jpeg,image/png';
     if(slot==='selfie')file.setAttribute('capture','user');if(slot==='frontage')file.setAttribute('capture','environment');
     const consent=check('I agree to private storage and independent review of this image.',card);
-    button(saved?'Replace private image':'Upload private image',card,async()=>{
+    button(saved?'Replace image and continue':'Upload and continue',card,async()=>{
      if(!consent.checked||!file.files?.[0]){notice.textContent='Choose an image and confirm consent.';return;}
      const kind=slot==='selfie'?'selfie':slot==='frontage'?'shop_front':choice?.value||'company_registration';
      draft=checkedDraft(await api.upload(file.files[0],slot,kind,true));file.value='';stepPage(page+1);
