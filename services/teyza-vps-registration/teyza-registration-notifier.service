@@ -1,0 +1,25 @@
+[Unit]
+Description=Teyza registration decision notifications
+After=postgresql.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=teyza_registration_notifier
+Group=teyza_registration_notifier
+WorkingDirectory=/opt/teyza-registration-live-services/services/teyza-vps-registration
+EnvironmentFile=/etc/teyza-registration-notifier/runtime.env
+LoadCredential=notification-config:/etc/teyza-registration-notifier/notification-config.json
+ExecStart=/opt/teyza/runtime/node-v22.23.5-linux-x64/bin/node /opt/teyza-registration-live-services/services/teyza-vps-registration/registration-decision-worker.cjs
+TimeoutStartSec=420
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+CapabilityBoundingSet=
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0077
+MemoryMax=256M
+TasksMax=32

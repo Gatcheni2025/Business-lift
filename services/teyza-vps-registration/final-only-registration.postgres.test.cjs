@@ -77,6 +77,22 @@ test('complete the free public registration before Admin review; preserve the vo
   assert.equal((await q('public_real_evidence_save',[...b.id,b.g.contextHash,crypto.randomUUID(),'frontage','shop_front',crypto.randomBytes(12),crypto.randomBytes(16),crypto.randomBytes(16),1,true])).status,200);
   assert.equal((await q('public_real_review_status',b.id)).result.state,'needs_correction');
   assert.equal((await c.query('SELECT reference FROM teyza_registration.welcome_listing_vouchers WHERE intake_id=$1',[b.who])).rows[0].reference,b.code);
+  if(process.env.TEYZA_TEST_DECISION_DELIVERY==='1'){
+   const future=new Date(Date.now()+100000).toISOString(),start=new Date(Date.now()-600000).toISOString();
+   const claim=(channel,stamp=start)=>q('claim_registration_decision',[channel,stamp,crypto.randomUUID()]);
+   assert.equal((await claim('email',future)).status,'invalid');
+   const email=await claim('email');assert.equal(email.status,'claimed');assert.equal(email.recipient,a.id[3]);assert.equal(email.probe,null);
+   assert.equal(await q('settle_registration_decision',[email.attempt,'accepted','12345']),true);
+   assert.equal(await q('settle_registration_decision',[email.attempt,'accepted','12345']),false);
+   const wa=await claim('whatsapp');assert.equal(wa.status,'claimed');assert.equal(wa.recipient,'+27820000705');
+   assert.equal(await q('settle_registration_decision',[wa.attempt,'needs_review',null]),true);
+   assert.equal((await claim('whatsapp')).status,'empty');
+   const correctionEmail=await claim('email');assert.equal(correctionEmail.decision,'needs_correction');
+   assert.equal(correctionEmail.reason,status.reason);assert.equal(await q('settle_registration_decision',[correctionEmail.attempt,'accepted','23456']),true);
+   assert.equal((await claim('email')).status,'empty');
+   assert.equal((await c.query("SELECT rolcanlogin FROM pg_roles WHERE rolname='teyza_registration_notifier'")).rows[0].rolcanlogin,false);
+   assert.equal((await c.query("SELECT has_table_privilege('teyza_registration_notifier','teyza_registration.decision_notification_outbox','SELECT,INSERT,UPDATE,DELETE') AS ok")).rows[0].ok,false);
+  }
   for(const role of ['teyza_public_evidence','teyza_real_review','teyza_staff_app'])assert.equal((await c.query("SELECT has_table_privilege($1,'teyza_registration.decision_notification_outbox','SELECT,INSERT,UPDATE,DELETE') AS ok",[role])).rows[0].ok,false);
  }finally{await c.query('ROLLBACK');c.release();await pool.end();}
 });

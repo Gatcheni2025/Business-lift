@@ -1,0 +1,11 @@
+[Unit]
+Description=Process newly recorded Teyza registration decisions
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=1min
+AccuracySec=10s
+Unit=teyza-registration-notifier.service
+
+[Install]
+WantedBy=timers.target
