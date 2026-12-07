@@ -95,21 +95,24 @@ export async function mountRealEvidence(container,{api,geolocation=globalThis.na
    onStage(review.state==='evidence_accepted'?8:7);el('p',({pending_review:'Awaiting independent Admin evidence review.',evidence_accepted:'Evidence review accepted. Business registration and membership are not yet complete.',rejected:'Evidence review was rejected. Contact Teyza support.',context_changed:'Your verification context changed. Contact Teyza support before continuing.'})[review.state]);
    button('Refresh review status',container,refresh);
    if(review.state==='evidence_accepted'&&typeof api.membershipStatus==='function'&&typeof api.chooseMembership==='function'){
-    const panel=el('section');el('h4','Choose your business listing',panel);
+    const panel=el('section'),panelTitle=el('h4','Choose your business listing',panel);
     const message=el('p','Checking membership availability.',panel);message.setAttribute('role','status');
     const choices=el('div',undefined,panel);
+    let serviceDraft='',savedMembership=null;
     function renderFinalForm(){
-     onStage(9);el('h4','Complete your application',choices);
-     const l=el('label','Products or services (separate with commas)',choices),names=el('input',undefined,l);names.type='text';names.maxLength=1600;
+     choices.replaceChildren();panelTitle.textContent='Complete your application';message.textContent='Add your products or services, then submit your application for final approval.';
+     onStage(9);
+     const l=el('label','Products or services (separate with commas)',choices),names=el('input',undefined,l);names.type='text';names.maxLength=1600;names.value=serviceDraft;names.addEventListener('input',()=>{serviceDraft=names.value;});
      const agree=check('I accept the listing terms and confirm the business details are correct. Verification images stay private.',choices);
      button('Submit business application',choices,async()=>{
       const services=names.value.split(',').map(x=>x.trim()).filter(Boolean);
       if(!agree.checked||!services.length){message.textContent='Enter your services and confirm the declaration.';return;}
       const r=await api.finalSubmit(review.revision,services);showFinal(r);
      });
+     if(savedMembership?.state==='voucher_reserved'){const back=button('Previous step',choices,()=>{serviceDraft=names.value;showMembership(savedMembership,true);});back.className='secondary block wizard-back';}
     }
     function showFinal(r){
-     onStage(r.state==='approved'?10:9);choices.replaceChildren();
+     onStage(r.state==='approved'?10:9,'status');panelTitle.textContent='Application status';choices.replaceChildren();
      message.textContent=({pending_review:'Application submitted. Waiting for independent final Admin approval.',approved:r.membershipActive?'Approved. Your listing membership is active.':'Approved. Listing activation is still pending.',needs_correction:'Admin requested a correction. '+(r.reason||''),rejected:'Application not approved. Contact Teyza support.',verification_expired:'Verification expired. Contact Teyza before restarting.',withdrawn:'Application withdrawn.',not_submitted:'No final application has been submitted.'})[r.state];
      if(r.state==='approved'||r.state==='pending_review'){for(const [label,url] of [['Download for Android','https://teyza.co.za/a.html'],['Download for iPhone','https://teyza.co.za/i.html']]){const a=el('a',label,choices);a.href=url;a.className='secondary block';}}
      button('Refresh application status',choices,async()=>showFinal(await api.finalStatus()));
@@ -119,9 +122,9 @@ export async function mountRealEvidence(container,{api,geolocation=globalThis.na
      if(p.checkoutUrl){const a=el('a','Continue to secure Paystack checkout',choices);a.href=p.checkoutUrl;a.className='primary block';message.textContent='Complete the original R10 verification checkout.';return;}
      message.textContent=p.state==='refund_required'?'Refund is being processed. Refresh status before submitting.':p.state==='refunded_card_not_eligible'?'Refund completed, but this card requires support review.':'Verification is not yet confirmed. Resume the original checkout only.';
     }
-    function showMembership(m){
-     if(!panel.isConnected)return;onStage(8);choices.replaceChildren();
-     if(m.state==='voucher_reserved'){message.textContent='Your R1,188 voucher is reserved. Enjoy 12 months free listing from final approval. No card is required and no automatic renewal is authorised.';if(m.welcomeReference)el('p','Your voucher: '+m.welcomeReference,choices);if(m.finalSubmissionEnabled)renderFinalForm();return;}
+    function showMembership(m,stay=false){
+     if(!panel.isConnected)return;savedMembership=m;onStage(8);panelTitle.textContent='Choose your business listing';choices.replaceChildren();
+     if(m.state==='voucher_reserved'){message.textContent='Your R1,188 voucher is reserved. Enjoy 12 months free listing from final approval. No card is required and no automatic renewal is authorised.';if(m.welcomeReference)el('p','Your voucher: '+m.welcomeReference,choices);if(m.finalSubmissionEnabled){if(stay){panelTitle.textContent='Your reserved voucher';button('Continue to products and services',choices,renderFinalForm);}else renderFinalForm();}return;}
      if(m.state==='card_selected'){
       if(!m.paymentsEnabled){message.textContent='Your card verification option is saved. Paystack checkout is not enabled. You have not been charged.';return;}
       message.textContent='Verify your card with Paystack. The R10 is refundable. R99 monthly billing starts only after approval.';
@@ -154,7 +157,7 @@ export async function mountRealEvidence(container,{api,geolocation=globalThis.na
     void loadMembership();
    }
   }else{
-   page=Math.min(page,evidenceNextPage(draft));onStage(page<3?4:page===3?5:7);
+   page=Math.min(page,evidenceNextPage(draft));onStage(page<3?4:page===3?5:7,page<3?page:page===4?'submit':undefined);
    if(review.state==='needs_correction')el('p','Admin requested a correction. '+(typeof review.reason==='string'?review.reason:'Review your details.'));
    const titles=['Owner selfie','Business premises photograph','Legal document','Business location and claim','Confirm and submit evidence'];
    el('h4','Verification step '+(page+1)+' of 5 · '+titles[page]);const progress=el('progress');progress.max=5;progress.value=page+1;progress.style.width='100%';progress.setAttribute('aria-label','Verification progress');
@@ -263,7 +266,7 @@ export async function mountRealEvidence(container,{api,geolocation=globalThis.na
     const confirm=check('I confirm the evidence is genuine and the business information is correct.',container);
     button('Submit for private evidence review',container,async()=>{if(!confirm.checked){notice.textContent='Confirm your declaration.';return;}review=checkedReview(await api.submit());render();});
    }
-   if(page>0)button('Previous step',container,()=>stepPage(page-1));
+   if(page>0){const back=button('Previous step',container,()=>stepPage(page-1));back.className='secondary block wizard-back';}
   }
   const withdrawal=el('details');el('summary','Withdraw registration evidence',withdrawal);
   const withdraw=check('I understand withdrawal removes this private pilot evidence and cancels its review.',withdrawal);

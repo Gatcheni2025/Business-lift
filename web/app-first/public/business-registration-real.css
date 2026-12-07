@@ -5,3 +5,31 @@
 #pilot-evidence-location section,#pilot-evidence-location article{border:1px solid #d9e6de;border-radius:14px;padding:15px;margin:12px 0}
 #pilot-evidence-location input[type=file]{width:100%;max-width:100%;font:inherit}
 #pilot-evidence-location [role=status]:empty{display:none}
+
+/* Public registration only: one focused step with responsive progress. */
+.teyza-registration-wizard .layout{max-width:1200px;margin-inline:auto;align-items:start;gap:24px}
+.teyza-registration-wizard .rail{position:sticky;top:16px}
+.teyza-registration-wizard .layout>.panel{min-width:0;scroll-margin-top:16px}
+.teyza-registration-wizard .registration-progress{display:grid;gap:7px;margin:8px 0 20px;color:#42635a;font-size:13px;font-weight:650}
+.teyza-registration-wizard progress{width:100%;height:8px;accent-color:#08795d;border:0;border-radius:8px;overflow:hidden;background:#e4ede8}
+.teyza-registration-wizard .registration-progress progress::-webkit-progress-bar{background:#e4ede8;border-radius:8px}
+.teyza-registration-wizard .registration-progress progress::-webkit-progress-value{background:#08795d;border-radius:8px}
+.teyza-registration-wizard .rail-steps li[data-complete="true"]{opacity:.72}
+.teyza-registration-wizard .offer s{color:#52716a;font-weight:650}
+.teyza-registration-wizard .offer strong{color:#103e39}
+.teyza-registration-wizard #pilot-evidence-location>section{border:0;padding:0;margin:0}
+.teyza-registration-wizard #pilot-evidence-location button,.teyza-registration-wizard #pilot-evidence-location input,.teyza-registration-wizard #pilot-evidence-location select{max-width:100%;box-sizing:border-box}
+.teyza-registration-wizard #pilot-evidence-location .wizard-back{background:white;color:#07545a;border:1px solid #bed6cf}
+.teyza-registration-wizard #pilot-evidence-location input[readonly]{background:#eef7f2;color:#245a48;font-size:13px}
+.teyza-registration-wizard #pilot-evidence-location details{margin-top:14px;color:#4b655c}
+.teyza-registration-wizard [hidden]{display:none!important}
+@media(max-width:780px){
+ .teyza-registration-wizard .layout{display:flex;flex-direction:column;gap:12px;padding:12px;max-width:100%;box-sizing:border-box}
+ .teyza-registration-wizard .rail{position:static;width:100%;box-sizing:border-box;padding:16px;border-radius:16px}
+ .teyza-registration-wizard .rail h1,.teyza-registration-wizard .rail .intro,.teyza-registration-wizard .rail .eyebrow,.teyza-registration-wizard .rail .rail-steps,.teyza-registration-wizard .rail .fine{display:none}
+ .teyza-registration-wizard .rail .offer{margin:0;padding:12px}
+ .teyza-registration-wizard .rail .offer strong{font-size:30px}
+ .teyza-registration-wizard .rail .offer p{margin:6px 0}
+ .teyza-registration-wizard .layout>.panel{width:100%;box-sizing:border-box;padding:18px;border-radius:16px}
+ .teyza-registration-wizard .top>.quiet{display:none}
+}

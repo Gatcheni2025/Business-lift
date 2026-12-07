@@ -6,7 +6,17 @@ const phonePanel=el('pilot-phone'),sendForm=el('pilot-phone-send'),confirmForm=e
 const whatsappForm=el('pilot-whatsapp'),choice=el('pilot-whatsapp-choice'),contactConsent=el('pilot-whatsapp-contact');
 const evidencePanel=el('pilot-evidence-location');
 let firebase=null,busy=false,challenge=null,phonePurpose='primary',whatsappProof=null;
-function progress(step){const labels={0:'STEP 1 · SECURE REGISTRATION',1:'STEP 2 · MOBILE VERIFICATION',2:'STEP 3 · WHATSAPP PREFERENCE',3:'STEP 4 · BUSINESS DETAILS',4:'STEP 5 · PHOTOGRAPHS AND DOCUMENTS',5:'STEP 6 · LOCATION AND BUSINESS CLAIM',7:'STEP 7 · INDEPENDENT EVIDENCE REVIEW',8:'STEP 8 · MEMBERSHIP AND VOUCHER',9:'STEP 9 · FINAL APPLICATION AND ADMIN APPROVAL',10:'REGISTRATION APPROVED'};const items=[...document.querySelectorAll('.rail-steps li')];items.forEach((x,i)=>{if(i===(step>=7?4:step>=5?3:step>=3?2:Math.min(step,1)))x.setAttribute('aria-current','step');else x.removeAttribute('aria-current');});el('pilot-step').textContent=labels[step]||labels[0];}
+let currentRegistrationPage=0;
+function progress(step,detail){
+ const stages={0:[1,'Secure sign-in'],1:[2,'Mobile verification'],2:[3,'WhatsApp preference'],3:[4,'Business details'],4:[5+(Number.isInteger(detail)?Math.max(0,Math.min(2,detail)):0),['Owner selfie','Business premises','Legal document'][Number.isInteger(detail)?detail:0]||'Verification documents'],5:[8,'Business location'],7:[9,detail==='submit'?'Confirm and submit evidence':'Evidence review'],8:[10,'Free listing and voucher'],9:detail==='status'?[12,'Application status']:[11,'Products and services'],10:[12,'Registration approved']};
+ const [number,title]=stages[step]||stages[0],changed=number!==currentRegistrationPage;
+ const items=[...document.querySelectorAll('.rail-steps li')],group=number<=1?0:number<=3?1:number<=7?2:number===8?3:4;
+ items.forEach((x,i)=>{if(i===group)x.setAttribute('aria-current','step');else x.removeAttribute('aria-current');x.dataset.complete=String(i<group);});
+ el('pilot-step').textContent='STEP '+number+' OF 12';el('page-title').textContent=title;
+ el('registration-step-count').textContent='Step '+number+' of 12 · '+title;el('registration-progress').value=number;
+ if(changed&&currentRegistrationPage>0)el('page-title').scrollIntoView({block:'start',behavior:'instant'});
+ currentRegistrationPage=number;
+}
 function updateChoice(){contactConsent.disabled=choice.value==='none';if(contactConsent.disabled)contactConsent.checked=false;}
 function resetWhatsapp(){whatsappForm.hidden=true;choice.value='';contactConsent.checked=false;whatsappProof=null;phonePurpose='primary';progress(0);}
 async function showWhatsapp(resume=false){
@@ -38,6 +48,7 @@ async function startRegistration(){
  message('Choose your original sign-in provider to continue. No invitation is required.');
 }
 gate.addEventListener('submit',e=>{e.preventDefault();void run(startRegistration);});
+progress(0);
 void run(startRegistration);
 document.querySelectorAll('[data-provider]').forEach(button=>button.addEventListener('click',()=>void run(async()=>{
  const result=await firebase.social(button.dataset.provider);
@@ -48,7 +59,7 @@ document.querySelectorAll('[data-provider]').forEach(button=>button.addEventList
  try{
   const f=await createPublicEvidenceApi({session:()=>firebase?.auth.currentUser}).finalStatus();
   if(['approved','pending_review','rejected','verification_expired'].includes(f.state)){
-   intent.hidden=true;evidencePanel.hidden=false;evidencePanel.replaceChildren();progress(f.state==='approved'?10:9);
+   intent.hidden=true;evidencePanel.hidden=false;evidencePanel.replaceChildren();progress(f.state==='approved'?10:9,'status');
    const p=document.createElement('p');p.textContent=({approved:f.membershipActive?'Your business is approved and membership is active.':'Your business is approved. Listing activation is pending.',pending_review:'Your application is waiting for independent Admin approval.',rejected:'Your application was not approved. Contact Teyza support.',verification_expired:'Your verification expired. Contact Teyza support before restarting.'})[f.state];
    evidencePanel.append(p);message('Signed in. Your registration status was loaded.');
    if(f.state==='approved'){

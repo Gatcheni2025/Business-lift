@@ -109,7 +109,7 @@ BEGIN
  END IF;
  IF p_mode='voucher' THEN
   -- A welcome code is never transferable, even to another account at the same address.
-  IF EXISTS(SELECT 1 FROM teyza_registration.welcome_listing_vouchers v WHERE v.intake_id=who AND v.reference=p_reference) THEN
+  IF EXISTS(SELECT 1 FROM teyza_registration.welcome_listing_vouchers welcome WHERE welcome.intake_id=who AND welcome.reference=p_reference) THEN
    IF EXISTS(SELECT 1 FROM teyza_registration.consumed_vouchers WHERE reservation_id=p_reference)
     OR EXISTS(SELECT 1 FROM teyza_registration.approved_claims WHERE directory_place_id=g->>'placeId')
     OR EXISTS(SELECT 1 FROM teyza_registration.public_final_submissions WHERE intake_id=who AND state IN ('approved','rejected'))

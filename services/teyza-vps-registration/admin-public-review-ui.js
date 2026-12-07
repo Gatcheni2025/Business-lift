@@ -1,21 +1,45 @@
 // Full Admin only; no images in persistent storage, no HTML injection.
-var realReviewSeq=0,realViewerSeq=0,realFinalOffset=0,realReviewQueue=null;
+var realReviewSeq=0,realViewerSeq=0,realFinalOffset=0,realReviewQueue=null,realReviewDialog=null,realReviewObserver=null;
 function clearRealViewer(){
  ++realViewerSeq;const c=$('real-review-canvas'),v=$('real-review-viewer');c.width=1;c.height=1;v.hidden=true;const root=$('real-business-review');if(v.parentNode!==root)root.append(v);
 }
+function closeRealReviewDialog(){
+ const active=realReviewDialog;realReviewDialog=null;clearRealViewer();
+ if(active?.open)active.close();
+}
+function organizeRealReviewWorkspace(){
+ const live=$('real-business-review'),workspace=$('business-verification');
+ if(!live||!workspace||live.parentNode!==workspace||$('real-review-support-tools'))return;
+ const children=Array.from(workspace.children),heading=children[0];
+ if(!heading?.classList?.contains('section-heading'))return;
+ const tools=document.createElement('details');tools.id='real-review-support-tools';tools.className='panel';
+ const title=document.createElement('summary');title.textContent='Subscriptions, account reconciliation and legacy tools';tools.append(title);
+ for(const child of children)if(child!==heading&&child!==live)tools.append(child);
+ const finance=$('teyza-finance-panel');if(finance)tools.append(finance);
+ workspace.append(live,tools);
+}
 function resetRealReview(){
+ closeRealReviewDialog();realReviewObserver?.disconnect();realReviewObserver=null;
  ++realReviewSeq;realFinalOffset=0;realReviewQueue=null;clearRealViewer();$('real-business-review').hidden=true;
  for(const id of ['real-review-declarations','real-review-evidence','real-review-final'])$(id).replaceChildren();
  $('real-review-status').textContent='';$('real-review-prev').disabled=true;$('real-review-next').disabled=true;
 }
 const realEvidenceChecks=[['ownerIdentity','Owner identity verified'],['phone','Mobile number verified'],['selfie','Owner selfie inspected'],['frontage','Business premises inspected'],['legal','Legal evidence inspected'],['location','Location confirmed'],['claimAuthority','Ownership authority confirmed'],['duplicateReview','Duplicate business check completed']];
 const realFinalChecks=[['ownerIdentity','Owner identity'],['phone','Mobile number'],['selfie','Owner selfie'],['shopFront','Business photographs'],['legalDocument','Legal documents'],['location','Location'],['claimOwnership','Business ownership'],['noDuplicateBusiness','No duplicate business'],['billing','Membership verification']];
-async function loadRealReview(offset=0){
+async function loadRealReview(offset=0,pageHint=0){
  if(!isVerificationAdmin()||$('business-verification').hidden)return;
- const g=generation,seq=++realReviewSeq,notice=$('real-review-status');clearRealViewer();
+ closeRealReviewDialog();organizeRealReviewWorkspace();
+ const g=generation,seq=++realReviewSeq,notice=$('real-review-status');
+ realReviewObserver?.disconnect();realReviewObserver=null;
+ if(typeof MutationObserver==='function'){
+  realReviewObserver=new MutationObserver(()=>{if(g!==generation||!isVerificationAdmin()||$('business-verification').hidden||$('real-business-review').hidden)closeRealReviewDialog();});
+  realReviewObserver.observe($('business-verification'),{attributes:true,attributeFilter:['hidden']});
+  realReviewObserver.observe($('real-business-review'),{attributes:true,attributeFilter:['hidden']});
+ }
  const current=()=>g===generation&&seq===realReviewSeq&&isVerificationAdmin()&&!$('business-verification').hidden;
  $('real-business-review').hidden=false;
  const lists=['real-review-declarations','real-review-evidence','real-review-final'].map(x=>$(x));lists.forEach(x=>x.replaceChildren());
+ const records=[[],[],[]];
  $('real-review-prev').disabled=true;$('real-review-next').disabled=true;
  notice.textContent='Loading genuine registrations…';
  const el=(tag,text,parent)=>{const x=document.createElement(tag);if(text!==undefined)x.textContent=String(text??'—');parent.append(x);return x;};
@@ -25,16 +49,33 @@ async function loadRealReview(offset=0){
  function wizard(parent,titles){
   const heading=el('h4','',parent),progress=el('progress',undefined,parent);progress.max=titles.length;progress.style.width='100%';progress.setAttribute('aria-label','Review progress');
   const panels=titles.map(()=>el('section',undefined,parent)),hint=localNotice(parent),nav=el('div',undefined,parent);
-  nav.style.display='flex';nav.style.flexWrap='wrap';nav.style.gap='8px';
+  Object.assign(nav.style,{display:'flex',flexWrap:'wrap',gap:'8px',justifyContent:'space-between',position:'sticky',bottom:'0',background:'#fff',padding:'12px 0',borderTop:'1px solid #e0eae5',zIndex:'1'});
   const back=el('button','Previous',nav),next=el('button','Next',nav);back.type=next.type='button';
   let index=0,requirements=titles.map(()=>()=>[]);
   const sync=()=>{const missing=requirements[index]();heading.textContent='Step '+(index+1)+' of '+titles.length+' · '+titles[index];progress.value=index+1;back.disabled=index===0;next.hidden=index===titles.length-1;next.disabled=missing.length>0;hint.textContent=missing.length?'Required: '+missing.join('; '):'All requirements for this step are met.';};
-  function show(i){if(!current())return;clearRealViewer();index=i;panels.forEach((panel,j)=>panel.hidden=i!==j);sync();}
+  function show(i){if(!current())return;clearRealViewer();index=i;panels.forEach((panel,j)=>panel.hidden=i!==j);sync();if(realReviewDialog?.open)realReviewDialog.scrollTop=0;}
   back.onclick=()=>{if(index>0)show(index-1);};
   next.onclick=()=>{if(index<panels.length-1&&!requirements[index]().length)show(index+1);else sync();};
   return {panels,sync,start:()=>show(0),require:(i,fn)=>{requirements[i]=fn;},missing:()=>requirements.flatMap(fn=>fn())};
  }
- function reviewCard(parent,title){const outer=el('details',undefined,parent);outer.className='panel';el('summary',title,outer);const card=el('div',undefined,outer);outer.addEventListener('toggle',()=>{if(outer.open){for(const sibling of parent.children)if(sibling!==outer&&sibling.tagName==='DETAILS')sibling.open=false;}else if(outer.contains($('real-review-viewer')))clearRealViewer();});if(!parent.querySelector('details[open]'))outer.open=true;return card;}
+ function reviewCard(parent,title,meta,state){
+  const item=el('section',undefined,parent);item.className='panel';
+  Object.assign(item.style,{display:'grid',gridTemplateColumns:'minmax(0,1fr) auto',alignItems:'center',gap:'12px',margin:'8px 0',padding:'14px',border:'1px solid #dbe8e1',borderRadius:'12px'});
+  const summary=el('div',undefined,item),name=el('strong',title,summary);name.style.overflowWrap='anywhere';
+  const subtitle=el('p',meta||'Business application',summary);Object.assign(subtitle.style,{margin:'4px 0 0',fontSize:'13px',color:'#4b655c',overflowWrap:'anywhere'});
+  const dialog=el('dialog',undefined,item);dialog.setAttribute('aria-label','Review '+title);
+  Object.assign(dialog.style,{width:'min(760px, calc(100% - 24px))',maxWidth:'760px',maxHeight:'90dvh',overflowY:'auto',border:'1px solid #d4e1d9',borderRadius:'18px',padding:'20px',background:'#fff',color:'#173d36',boxSizing:'border-box',boxShadow:'0 18px 80px rgba(18,53,44,.30)'});
+  const top=el('div',undefined,dialog);Object.assign(top.style,{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'12px',position:'sticky',top:'-20px',background:'#fff',zIndex:'2',padding:'10px 0',borderBottom:'1px solid #e0eae5'});
+  el('h3',title,top);const close=el('button','Close',top);close.type='button';
+  const card=el('div',undefined,dialog);
+  const launch=el('button',state==='evidence_accepted'?'Open membership':state==='pending_review'?'Review':'Open',item);launch.type='button';
+  launch.onclick=()=>{if(!current())return;closeRealReviewDialog();realReviewDialog=dialog;dialog.showModal();dialog.scrollTop=0;close.focus();};
+  close.onclick=()=>{if(realReviewDialog===dialog)closeRealReviewDialog();};
+  dialog.addEventListener('cancel',event=>{event.preventDefault();if(realReviewDialog===dialog)closeRealReviewDialog();});
+  dialog.addEventListener('close',()=>{if(realReviewDialog===dialog)closeRealReviewDialog();if(current()&&!realReviewDialog)launch.focus();});
+  records[lists.indexOf(parent)].push({item,state});
+  return card;
+ }
  function resultNotice(text){if(g===generation&&isVerificationAdmin()&&!$('business-verification').hidden){notice.textContent=text;notice.scrollIntoView({block:'nearest'});}}
  const all=c=>Object.values(c).every(x=>x.checked);
  const missingChecks=(c,items)=>items.filter(([k])=>!c[k].checked).map(([,label])=>label);
@@ -52,7 +93,7 @@ async function loadRealReview(offset=0){
   const valid=x=>x.status==='fulfilled'&&Array.isArray(x.value?.items)&&x.value.items.length<=50;
   if(valid(declarations)){
    for(const row of declarations.value.items){
-    const card=el('section',undefined,lists[0]);card.className='panel';
+    const card=reviewCard(lists[0],row.businessName,[row.province,row.category,'Document access'].filter(Boolean).join(' · '),'declaration');
     el('h4',row.businessName,card);el('p',[row.province,row.category,row.legalType].filter(Boolean).join(' · '),card);
     el('p','Verified email: '+row.verifiedEmail+' · mobile ending '+row.primaryLast4,card);
     const c=checks([['consent','I reviewed this declaration and confirm independent document capture consent.']],card);
@@ -62,7 +103,7 @@ async function loadRealReview(offset=0){
   }else el('p','Declaration review unavailable.',lists[0]);
   if(valid(evidence)){
    for(const row of evidence.value.items){
-    const d=row.details||{},card=reviewCard(lists[1],(d.name||'Business')+' · '+row.state.replaceAll('_',' '));
+    const d=row.details||{},card=reviewCard(lists[1],d.name||'Business',[d.province,d.businessType,row.state.replaceAll('_',' ')].filter(Boolean).join(' · '),row.state);
     el('h4',d.name,card);el('p',[d.province,d.businessType,d.legalType,row.state].filter(Boolean).join(' · '),card);
     if(row.state!=='pending_review'){el('p',row.state==='evidence_accepted'?'Evidence accepted. The owner can proceed to membership.':row.state.replaceAll('_',' '),card);for(const [label,v] of [['Province',d.province],['Address',d.location?.address],['Business type',d.businessType],['Directory claim',d.claimKind]])if(v)el('p',label+': '+v,card);
      if(row.state==='evidence_accepted'){
@@ -117,7 +158,7 @@ async function loadRealReview(offset=0){
          bitmap=await createImageBitmap(new Blob([bytes],{type:'image/jpeg'}));
          if(!current()||viewer!==realViewerSeq)return;
          if(bitmap.width<1||bitmap.height<1||bitmap.width*bitmap.height>24000000)throw Error('Unexpected image dimensions.');
-         const canvas=$('real-review-canvas');canvas.width=bitmap.width;canvas.height=bitmap.height;canvas.getContext('2d').drawImage(bitmap,0,0);
+         const canvas=$('real-review-canvas');canvas.width=bitmap.width;canvas.height=bitmap.height;canvas.style.maxHeight='55dvh';canvas.style.maxWidth='100%';canvas.style.objectFit='contain';canvas.getContext('2d').drawImage(bitmap,0,0);
          $('real-review-viewer-title').textContent='Private '+asset.kind;panel.append($('real-review-viewer'));$('real-review-viewer').hidden=false;opened.add(asset.assetId);
          viewed.textContent='Document opened. Inspect it, then confirm the check below.';feedback.textContent='';guide.sync();
         }finally{bytes.fill(0);bitmap?.close();}
@@ -159,7 +200,7 @@ async function loadRealReview(offset=0){
   if(valid(final)&&Number.isSafeInteger(final.value.total)&&final.value.offset===offset){
    realFinalOffset=offset;
    for(const row of final.value.items){
-    const card=reviewCard(lists[2],(row.name||'Business application')+' · '+row.state.replaceAll('_',' '));
+    const card=reviewCard(lists[2],row.name||'Business application',[row.province,row.mode,row.state.replaceAll('_',' ')].filter(Boolean).join(' · '),row.state);
     el('h4',row.name||'Business application',card);el('p',[row.province,row.mode,row.state].filter(Boolean).join(' · '),card);
     if(row.state!=='pending_review')continue;
     const guide=wizard(card,['Identity and contact','Verification evidence','Location and ownership','Membership','Final approval']);
@@ -195,19 +236,35 @@ async function loadRealReview(offset=0){
    $('real-review-prev').disabled=offset===0;$('real-review-next').disabled=offset+final.value.items.length>=final.value.total||!final.value.items.length;
    if(!final.value.items.length)el('p','No final applications.',lists[2]);
   }else el('p','Final approval is not enabled.',lists[2]);
-  const queueData=[declarations,evidence,final],queueNames=['Document access','Evidence review','Final approval'];
+  const queueData=[declarations,evidence,evidence,final],queueNames=['Document access','Evidence review','Membership & vouchers','Final approval'];
+  const groups=[records[0],records[1].filter(r=>r.state!=='evidence_accepted'),records[1].filter(r=>r.state==='evidence_accepted'),records[2]];
+  const listIndex=[0,1,1,2],pages=[0,0,0,0],pageSize=8;
+  if(pageHint>0)pages[3]=Math.min(Math.floor(Math.max(0,groups[3].length-1)/pageSize),pageHint);
   let tabs=$('real-review-queues');
   if(!tabs){tabs=el('div',undefined,$('real-business-review'));tabs.id='real-review-queues';tabs.setAttribute('aria-label','Business verification queues');lists[0].parentNode.insertBefore(tabs,lists[0].previousElementSibling);}
-  tabs.replaceChildren();tabs.style.display='flex';tabs.style.flexWrap='wrap';tabs.style.gap='8px';tabs.style.margin='12px 0';
-  const finalPrev=$('real-review-prev').disabled,finalNext=$('real-review-next').disabled;
-  const tabButtons=queueNames.map((label,i)=>{const b=el('button',label+' ('+(valid(queueData[i])?queueData[i].value.items.filter(r=>i===0||r.state==='pending_review').length:'unavailable')+')',tabs);b.type='button';b.onclick=()=>selectQueue(i);return b;});
-  function selectQueue(i){if(!current())return;clearRealViewer();realReviewQueue=i;lists.forEach((list,j)=>{list.hidden=i!==j;const heading=list.previousElementSibling;if(heading?.tagName==='H4')heading.hidden=i!==j;tabButtons[j].setAttribute('aria-pressed',String(i===j));tabButtons[j].disabled=i===j;});$('real-review-prev').hidden=$('real-review-next').hidden=i!==2;$('real-review-prev').disabled=finalPrev;$('real-review-next').disabled=finalNext;}
-  if(realReviewQueue===null)realReviewQueue=valid(evidence)&&evidence.value.items.some(r=>r.state==='pending_review')?1:valid(declarations)&&declarations.value.items.length?0:2;
+  tabs.replaceChildren();Object.assign(tabs.style,{display:'flex',flexWrap:'wrap',gap:'8px',margin:'12px 0'});
+  let pageLabel=$('real-review-page-label');
+  if(!pageLabel){pageLabel=el('p','',$('real-business-review'));pageLabel.id='real-review-page-label';pageLabel.setAttribute('role','status');$('real-review-prev').parentNode.insertBefore(pageLabel,$('real-review-prev'));}
+  const prev=$('real-review-prev'),next=$('real-review-next'),finalPrev=prev.disabled,finalNext=next.disabled;
+  prev.textContent='Previous page';next.textContent='Next page';
+  const tabButtons=queueNames.map((label,i)=>{const b=el('button',label+' ('+(valid(queueData[i])?(i===3&&Number.isSafeInteger(final.value.total)?final.value.total:groups[i].length):'unavailable')+')',tabs);b.type='button';b.onclick=()=>selectQueue(i);return b;});
+  function selectQueue(i){
+   if(!current())return;closeRealReviewDialog();realReviewQueue=i;
+   const group=groups[i],page=pages[i],start=page*pageSize,end=Math.min(group.length,start+pageSize);
+   for(const rows of records)for(const r of rows){r.item.hidden=true;r.item.style.display='none';}
+   for(const r of group.slice(start,end)){r.item.hidden=false;r.item.style.display='grid';}
+   lists.forEach((list,j)=>{list.hidden=listIndex[i]!==j;const heading=list.previousElementSibling;if(heading?.tagName==='H4'){heading.hidden=listIndex[i]!==j;if(!heading.hidden)heading.textContent=queueNames[i];}});
+   tabButtons.forEach((b,j)=>{b.setAttribute('aria-pressed',String(i===j));b.disabled=i===j;});
+   pageLabel.textContent=!valid(queueData[i])?'Queue temporarily unavailable.':group.length?'Showing '+((i===3?offset:0)+start+1)+'–'+((i===3?offset:0)+end)+' of '+(i===3?final.value.total:group.length):'No applications in this queue.';
+   prev.hidden=next.hidden=false;prev.disabled=page===0&&(i!==3||finalPrev);next.disabled=end>=group.length&&(i!==3||finalNext);
+   prev.onclick=()=>{if(page>0){pages[i]--;selectQueue(i);}else if(i===3&&!finalPrev)void loadRealReview(Math.max(0,offset-50),Infinity);};
+   next.onclick=()=>{if(end<group.length){pages[i]++;selectQueue(i);}else if(i===3&&!finalNext)void loadRealReview(offset+50);};
+  }
+  if(realReviewQueue===null||!groups[realReviewQueue]?.length)realReviewQueue=groups[1].some(r=>r.state==='pending_review')?1:groups[0].length?0:groups[2].length?2:groups[3].length?3:1;
   selectQueue(realReviewQueue);
-  notice.textContent='Review queues refreshed. Select a business and complete each step in order.';
+  notice.textContent='Select a business to open its review in a popup. Older records and test tools are separate.';
  }catch(e){if(current()){lists.forEach(x=>x.replaceChildren());handleError(e,'real-review-status');}}
 }
 $('real-review-close').onclick=clearRealViewer;
 $('real-review-refresh').onclick=()=>loadRealReview(realFinalOffset);
-$('real-review-prev').onclick=()=>loadRealReview(Math.max(0,realFinalOffset-50));
-$('real-review-next').onclick=()=>loadRealReview(realFinalOffset+50);
+

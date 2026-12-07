@@ -19,16 +19,19 @@ class Element{
  querySelectorAll(sel){const parts=sel.split(',');const match=e=>parts.some(p=>p==='details[open]'?e.tagName==='DETAILS'&&e.open:e.tagName===p.toUpperCase());return walk(this).slice(1).filter(match);}
  querySelector(sel){return this.querySelectorAll(sel)[0]||null;}
  getContext(){return {drawImage(){}};}
+ showModal(){assert.equal(this.tagName,'DIALOG');this.open=true;}
+ close(){this.open=false;this.dispatch('close');}
+ focus(){}
  scrollIntoView(){}
  async click(){if(this.disabled)return;if(this.onclick)await this.onclick();for(const f of this.events.click||[])await f();}
 }
 function walk(n){return [n,...n.children.flatMap(walk)];}
 function document(){const doc={createElement:t=>new Element(t,doc),createTextNode:t=>{const n=new Element('#text',doc);n._text=String(t);return n;}};doc.root=doc.createElement('main');doc.getElementById=id=>walk(doc.root).find(n=>n.id===id)||null;return doc;}
-function visible(n){for(let p=n;p;p=p.parentNode)if(p.hidden||(p.tagName==='DETAILS'&&!p.open&&n.tagName!=='SUMMARY'))return false;return true;}
+function visible(n){for(let p=n;p;p=p.parentNode)if(p.hidden||(p.tagName==='DIALOG'&&!p.open)||(p.tagName==='DETAILS'&&!p.open&&n.tagName!=='SUMMARY'))return false;return true;}
 function button(root,label){const b=walk(root).find(n=>n.tagName==='BUTTON'&&n.textContent===label&&visible(n));assert.ok(b,'Missing visible button: '+label);return b;}
 function selectChecks(root){for(const n of walk(root).filter(n=>n.tagName==='INPUT'&&n.type==='checkbox'&&visible(n))){n.checked=true;n.dispatch('change');}}
 function tick(){return new Promise(resolve=>setImmediate(resolve));}
-async function adminFixture(pending=false){
+async function adminFixture(pending=false,count=1){
  const doc=document(),root=doc.root,add=(tag,id,parent=root)=>{const n=doc.createElement(tag);n.id=id;parent.append(n);return n;};
  add('section','business-verification');const panel=add('section','real-business-review');add('p','real-review-status',panel);add('button','real-review-refresh',panel);
  for(const n of ['declarations','evidence','final']){add('h4',n+'-heading',panel);add('div','real-review-'+n,panel);}
@@ -38,7 +41,7 @@ async function adminFixture(pending=false){
  const context=vm.createContext({URL,document:doc,$:id=>doc.getElementById(id),generation:1,isVerificationAdmin:()=>true,handleError:e=>{throw e;},window:{confirm:()=>true},Blob,Uint8Array,atob,createImageBitmap:async()=>({width:1,height:1,close(){}}),api:async(action,input)=>{
   const n=action.split('/').pop();
   if(n==='attestations')return {items:[]};
-  if(n==='list')return {items:[{id:'owner',state,revision,details:{name:'Fixture business',verifiedEmail:'fixture@example.invalid',primaryLast4:'0000',province:'KwaZulu-Natal',assets,location:{address:'Fixture street',area:'Fixture area',city:'Durban',latitude:pending?null:-29.8,longitude:pending?null:31,directorySearchPending:pending},claimKind:'new'}}]};
+  if(n==='list')return {items:Array.from({length:count},(_,i)=>({id:i===0?'owner':'owner-'+i,state,revision,details:{name:i===0?'Fixture business':'Fixture business '+i,verifiedEmail:'fixture@example.invalid',primaryLast4:'0000',province:'KwaZulu-Natal',assets,location:{address:'Fixture street',area:'Fixture area',city:'Durban',latitude:pending?null:-29.8,longitude:pending?null:31,directorySearchPending:pending},claimKind:'new'}}))};
   if(n==='final-list')return {items:[],offset:0,total:0};
   if(n==='view'){viewed.push(input.assetId);return {mime:'image/jpeg',base64:'AQID'};}
   if(n==='review'){
@@ -54,6 +57,7 @@ async function adminFixture(pending=false){
 }
 test('Admin wizard will not advance without checks and opened documents, and accepts only the complete review',async()=>{
  const f=await adminFixture(),r=f.root;
+ assert.equal(walk(r).filter(n=>n.tagName==='DIALOG'&&n.open).length,0);await button(r,'Review').click();
  assert.equal(button(r,'Next').disabled,true);assert.match(r.textContent,/Required: Owner identity verified/);
  selectChecks(r);await button(r,'Next').click();assert.equal(button(r,'Next').disabled,true);
  selectChecks(r);assert.equal(button(r,'Next').disabled,true);
@@ -69,6 +73,7 @@ test('Admin wizard will not advance without checks and opened documents, and acc
 });
 test('Admin accepts a saved address with a note without re-entering a pin',async()=>{
  const f=await adminFixture(true),r=f.root;
+ await button(r,'Review').click();
  assert.match(r.textContent,/Saved business address: Fixture street/);
  assert.doesNotMatch(r.textContent,/Verified map pin|Check Teyza directory for this pin/);
  selectChecks(r);await button(r,'Next').click();
@@ -149,4 +154,15 @@ test('Welcome offer loads automatically and applies only the prefilled unique re
  await button(r,'Apply free voucher and continue').click();await tick();assert.equal(calls.length,0);
  selectChecks(r);await button(r,'Apply free voucher and continue').click();await tick();
  assert.deepEqual(calls,[['voucher',code]]);assert.match(r.textContent,/Complete your application/);
+});
+
+test('Admin lists eight applications per page; review popup opens only on demand and closes securely',async()=>{
+ const f=await adminFixture(false,10),r=f.root;
+ const reviews=()=>walk(r).filter(n=>n.tagName==='BUTTON'&&n.textContent==='Review'&&visible(n));
+ assert.equal(reviews().length,8);
+ assert.equal(walk(r).filter(n=>n.tagName==='DIALOG'&&n.open).length,0);
+ await reviews()[0].click();assert.equal(walk(r).filter(n=>n.tagName==='DIALOG'&&n.open).length,1);
+ await button(r,'Close').click();assert.equal(walk(r).filter(n=>n.tagName==='DIALOG'&&n.open).length,0);
+ assert.equal(f.decisions.length,0);await button(r,'Next page').click();assert.equal(reviews().length,2);
+ assert.match(r.textContent,/Showing 9–10 of 10/);await button(r,'Previous page').click();assert.equal(reviews().length,8);
 });
