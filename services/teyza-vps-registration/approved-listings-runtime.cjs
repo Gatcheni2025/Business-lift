@@ -6,7 +6,7 @@ const keys=['id','name','businessType','shopCategory','area','address','latitude
 const coord=(v,a,b)=>typeof v==='number'&&Number.isFinite(v)&&v>=a&&v<=b;
 const text=(v,n)=>typeof v==='string'&&v.length<=n&&!/[\x00-\x1f\x7f]/.test(v);
 function valid(x,k){return x&&Object.keys(x).length===keys.length&&keys.every(n=>Object.hasOwn(x,n))&&typeof x.id==='string'&&/^[a-f0-9-]{36}$/.test(x.id)&&text(x.name,250)&&x.name.trim()!==''&&text(x.address,240)&&text(x.area,100)&&text(x.businessType,80)&&x.shopCategory===k&&coord(x.latitude,-35,-22)&&coord(x.longitude,16,34)&&(x.directoryPlaceId===null||typeof x.directoryPlaceId==='string'&&/^ovt_[a-f0-9]{64}$/.test(x.directoryPlaceId))&&x.teyzaVerified===true&&x.sellingEnabled===false;}
-function createApprovedListings({db,enabled=false,clock=Date.now}={}){
+function createApprovedListings({db,enabled=false,clock=Date.now,diagnostic=()=>{}}={}){
  if(!db)throw Error('Reader required');
  let minute=-1,total=0,active=0;
  return async req=>{
@@ -24,9 +24,9 @@ function createApprovedListings({db,enabled=false,clock=Date.now}={}){
   if(++total>600||active>=3)return deny(429);active++;
   try{
    const r=(await db.query('SELECT teyza_registration.public_approved_nearby($1,$2,$3,$4) AS response',[lat,lon,radius,k])).rows[0]?.response,x=r?.result;
-   if(r?.status!==200||x?.schema!==1||x.provider!=='teyza_verified'||!Array.isArray(x.entries)||x.entries.length>100||x.entries.some(e=>!valid(e,k)))return deny(503);
+   if(r?.status!==200||x?.schema!==1||x.provider!=='teyza_verified'||!Array.isArray(x.entries)||x.entries.length>100||x.entries.some(e=>!valid(e,k))){diagnostic('APPROVED_LISTINGS response_contract_failed');return deny(503);}
    return {status:200,body:{schema:1,provider:'teyza_verified',entries:x.entries}};
-  }catch{return deny(503);}finally{active--;}
+  }catch(e){const code=typeof e?.code==='string'&&/^[A-Z0-9]{5}$/.test(e.code)?e.code:'XXXXX';diagnostic('APPROVED_LISTINGS query_failed sqlstate='+code);return deny(503);}finally{active--;}
  };
 }
 async function main(){
@@ -35,7 +35,7 @@ async function main(){
  try{
   const r=(await db.query("SELECT current_user AS role,NOT has_table_privilege(current_user,'teyza_registration.applications','SELECT,INSERT,UPDATE,DELETE') AS isolated,has_function_privilege(current_user,'teyza_registration.public_approved_nearby(double precision,double precision,integer,text)','EXECUTE') AS allowed")).rows[0];
   if(r?.role!=='teyza_approved_listing_reader'||r.isolated!==true||r.allowed!==true)throw Error('Reader role invalid');
-  const server=createServer(createApprovedListings({db,enabled:process.env.TEYZA_APPROVED_LISTINGS_ENABLED==='true'}));
+  const server=createServer(createApprovedListings({db,enabled:process.env.TEYZA_APPROVED_LISTINGS_ENABLED==='true',diagnostic:message=>process.stderr.write(message+'\n')}));
   server.on('error',()=>db.end().finally(()=>process.exit(1)));
   server.listen(8794,'127.0.0.1',()=>process.stdout.write('Approved directory reader: loopback only.\n'));
   process.once('SIGTERM',()=>server.close(()=>db.end().finally(()=>process.exit(0))));

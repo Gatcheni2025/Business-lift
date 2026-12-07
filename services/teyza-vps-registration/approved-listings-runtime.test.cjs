@@ -14,3 +14,11 @@ test('approved-only bounded public projection',async()=>{
  assert.equal(calls,1);
  for(const x of [{...item,ownerEmail:'private@example.invalid'},{...item,sellingEnabled:true},{...item,teyzaVerified:false}]){entries=[x];assert.equal((await h(req)).status,503);}
 });
+
+test('SQL failure reports only safe SQLSTATE, never database error details',async()=>{
+ const logs=[];
+ const db={query:async()=>{throw Object.assign(Error('private fixture details'),{code:'42501'});}};
+ const h=createApprovedListings({db,enabled:true,diagnostic:x=>logs.push(x)});
+ assert.equal((await h(req)).status,503);
+ assert.deepEqual(logs,['APPROVED_LISTINGS query_failed sqlstate=42501']);
+});

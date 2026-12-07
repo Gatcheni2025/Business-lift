@@ -45,7 +45,7 @@ def bundle(path,digest):
         return {p:z.read(p) for p in FILES}
 def patch_nginx(old):
     need(old.count(BLOCK)==1 and old.count('server_name teyza.co.za www.teyza.co.za;')==2 and ROUTE not in old,'Unexpected website routing')
-    route='location = '+ROUTE+' { limit_except GET { deny all; } limit_req zone=teyza_approved_listings burst=20 nodelay; limit_req_status 429; proxy_connect_timeout 3s; proxy_read_timeout 8s; proxy_set_header Authorization ""; proxy_set_header Cookie ""; proxy_pass http://127.0.0.1:8794; access_log off; }'
+    route='location = '+ROUTE+' { limit_except GET { deny all; } limit_req zone=teyza_approved_listings burst=20 nodelay; limit_req_status 429; proxy_connect_timeout 3s; proxy_read_timeout 8s; proxy_http_version 1.1; proxy_set_header Connection close; proxy_set_header Authorization ""; proxy_set_header Cookie ""; proxy_pass http://127.0.0.1:8794; access_log off; }'
     return old.replace(BLOCK,route+'\n    '+BLOCK,1)
 def role_check(role,login):
     need(role in (LROLE,PROLE),'Unexpected service role')
@@ -106,13 +106,48 @@ def wait_ready():
 def valid_listing_response(x,kind):
     keys={'id','name','businessType','shopCategory','area','address','latitude','longitude','directoryPlaceId','teyzaVerified','sellingEnabled'}
     return isinstance(x,dict) and x.get('schema')==1 and x.get('provider')=='teyza_verified' and isinstance(x.get('entries'),list) and len(x['entries'])<=100 and all(isinstance(r,dict) and set(r)==keys and r['shopCategory']==kind and r['teyzaVerified'] is True and r['sellingEnabled'] is False for r in x['entries'])
-def check_listing():
+def listing_path(cat):
+    return ROUTE+'?lat=-29.85&lon=31.02&radius=3000&category='+cat
+def reader_diagnostics():
+    # Print only deliberately emitted fixed markers and SQLSTATE, never
+    # provider responses, coordinates of actual listings or database details.
+    p=subprocess.run(['journalctl','-u',LSERVICE,'--since','2 minutes ago','-n','50','--no-pager','-o','cat'],capture_output=True,text=True,timeout=8)
+    for line in p.stdout.splitlines():
+        if re.fullmatch(r'APPROVED_LISTINGS (?:query_failed sqlstate=[A-Z0-9]{5}|response_contract_failed)',line):
+            print(line,flush=True)
+def check_loopback():
     wait_ready()
     for cat in ('spaza','variety','wholesale'):
-        code,x=curl('https://teyza.co.za'+ROUTE+'?lat=-29.85&lon=31.02&radius=3000&category='+cat,True)
-        need(code==200 and valid_listing_response(x,cat),'Public listing response not accepted')
+        code,x=curl('http://127.0.0.1:8794'+listing_path(cat))
+        if code!=200 or not valid_listing_response(x,cat):
+            reader_diagnostics()
+            raise RuntimeError('LISTING LOOPBACK FAILED: category='+cat+' HTTP='+str(code)+'; valid contract='+str(valid_listing_response(x,cat)))
+    print('APPROVED LISTING DATABASE / NODE LOOPBACK: VERIFIED',flush=True)
+def wait_https():
+    # nginx reload returns before the replacement workers necessarily accept
+    # new connections. Wait a bounded period for the actual exact route.
+    # Do not reinterpret malformed JSON, authorization failures or a missing
+    # route as success; retry only transient gateway/unavailable statuses.
+    for attempt in range(12):
+        code,x=curl('https://teyza.co.za'+listing_path('spaza'),True)
+        if code==200:
+            need(valid_listing_response(x,'spaza'),'LISTING HTTPS INVALID RESPONSE CONTRACT: category=spaza HTTP=200')
+            return
+        if code not in (502,503,504) or attempt==11:
+            reader_diagnostics()
+            raise RuntimeError('LISTING HTTPS FAILED: category=spaza HTTP='+str(code)+'; loopback previously verified')
+        time.sleep(1)
+def check_listing():
+    check_loopback()
+    wait_https()
+    for cat in ('variety','wholesale'):
+        code,x=curl('https://teyza.co.za'+listing_path(cat),True)
+        if code!=200 or not valid_listing_response(x,cat):
+            reader_diagnostics()
+            raise RuntimeError('LISTING HTTPS FAILED: category='+cat+' HTTP='+str(code)+'; valid contract='+str(valid_listing_response(x,cat)))
     need(curl('https://teyza.co.za'+ROUTE+'?lat=0&lon=0&radius=3000&category=spaza',True)[0]==400,'Invalid listing request not denied')
     need(curl('https://teyza.co.za'+ROUTE,True,True)[0] in (403,405),'Listing mutation not denied')
+    print('APPROVED LISTING HTTPS ROUTE: VERIFIED',flush=True)
 def absent(p):return not p.exists() and not p.is_symlink()
 def safe_secret(p):
     need(p.is_file() and not p.is_symlink() and p.stat().st_uid==0 and stat.S_IMODE(p.stat().st_mode)==0o600,'Unprotected credential file')
@@ -152,7 +187,7 @@ def install_listing(src,h,node,modules):
         sql('ALTER ROLE '+LROLE+' LOGIN;');role=True;role_check(LROLE,True);peer(LROLE)
         write(UNITS/LSERVICE,unit(LROLE,LIST,node,modules,'approved-listings-runtime.cjs','Environment=TEYZA_APPROVED_LISTINGS_ENABLED=true\n').encode());installed=True
         run(['systemd-analyze','verify',UNITS/LSERVICE]);run(['systemctl','daemon-reload']);run(['systemctl','start',LSERVICE])
-        wait_ready()
+        check_loopback()
         listeners=value(['ss','-H','-ltn','sport = :8794'])
         need(len(listeners.splitlines())==1 and re.search(r'\b127\.0\.0\.1:8794\b',listeners),'Listing listener not private')
         need(config.read_bytes()==old,'Website changed during deployment')

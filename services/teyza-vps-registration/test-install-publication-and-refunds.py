@@ -1,4 +1,5 @@
 import hashlib,importlib.util,pathlib,subprocess,tempfile,unittest
+from unittest.mock import patch
 ROOT=pathlib.Path(__file__).resolve().parent
 s=importlib.util.spec_from_file_location('m',ROOT/'install-publication-and-refunds.py');m=importlib.util.module_from_spec(s);s.loader.exec_module(m)
 class Deploy(unittest.TestCase):
@@ -26,4 +27,19 @@ class Deploy(unittest.TestCase):
     self.assertTrue(m.valid_listing_response(x,'spaza'))
     x['entries']=[{'ownerEmail':'private@example.invalid','sellingEnabled':True}]
     self.assertFalse(m.valid_listing_response(x,'spaza'))
+ def test_waits_for_nginx_reload_only_on_transient_status(self):
+    ok={'schema':1,'provider':'teyza_verified','entries':[]}
+    with patch.object(m,'curl',side_effect=[(503,None),(502,None),(200,ok)]) as call,patch.object(m.time,'sleep'):
+        m.wait_https()
+        self.assertEqual(call.call_count,3)
+    with patch.object(m,'curl',return_value=(200,{'entries':[]})) as call:
+        with self.assertRaisesRegex(RuntimeError,'INVALID RESPONSE CONTRACT'):m.wait_https()
+        self.assertEqual(call.call_count,1)
+    with patch.object(m,'curl',return_value=(403,None)) as call,patch.object(m,'reader_diagnostics'):
+        with self.assertRaisesRegex(RuntimeError,'HTTP=403'):m.wait_https()
+        self.assertEqual(call.call_count,1)
+ def test_loopback_rejects_error_before_route(self):
+    with patch.object(m,'wait_ready'),patch.object(m,'curl',return_value=(503,None)) as call,patch.object(m,'reader_diagnostics'):
+        with self.assertRaisesRegex(RuntimeError,'LOOPBACK FAILED.*HTTP=503'):m.check_loopback()
+        self.assertTrue(call.call_args.args[0].startswith('http://127.0.0.1:8794'))
 if __name__=='__main__':unittest.main()
