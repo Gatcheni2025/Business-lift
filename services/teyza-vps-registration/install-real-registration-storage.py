@@ -31,7 +31,7 @@ def check_sql(query,msg):
     need(sql('SELECT ('+query+')::text;')=='true',msg)
 def empty():
     check_sql(' AND '.join('NOT EXISTS(SELECT 1 FROM teyza_registration.'+x+')' for x in TABLES),'Unexpected real evidence rows')
-def permissions():
+def permissions(login=True):
     # Existing roles must not have any rights to new private tables or functions.
     checks=[]
     for role in EXISTING+[ROLE,ADMIN]:
@@ -44,7 +44,7 @@ def permissions():
              "NOT has_table_privilege('"+ROLE+"','teyza.staff_sessions','SELECT,INSERT,UPDATE,DELETE')",
              "NOT has_table_privilege('"+ROLE+"','teyza_registration.private_evidence','SELECT,INSERT,UPDATE,DELETE')",
              "NOT has_function_privilege('"+ROLE+"','teyza_registration.admin_release_new_owner(bytea,uuid,text,boolean,boolean)','EXECUTE')",
-             "(SELECT count(*)=2 AND bool_and(NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolinherit AND NOT rolreplication AND NOT rolbypassrls AND rolcanlogin=(rolname='"+ROLE+"')) FROM pg_roles WHERE rolname IN ('"+ROLE+"','"+ADMIN+"'))",
+             "(SELECT count(*)=2 AND bool_and(NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolinherit AND NOT rolreplication AND NOT rolbypassrls AND rolcanlogin="+("(rolname='"+ROLE+"')" if login else "false")+") FROM pg_roles WHERE rolname IN ('"+ROLE+"','"+ADMIN+"'))",
              "NOT EXISTS(SELECT 1 FROM pg_auth_members m JOIN pg_roles r ON r.oid=m.member OR r.oid=m.roleid WHERE r.rolname IN ('"+ROLE+"','"+ADMIN+"'))"]
     check_sql(' AND '.join(checks),'Dedicated role isolation failed')
 def http(path):
@@ -70,8 +70,44 @@ def verify_local():
 def rootfile(q,b,mode):
     with q.open('xb') as out:out.write(b)
     q.chmod(mode)
+def trusted(q,mode,directory=False):
+    st=q.lstat()
+    need(st.st_uid==0 and stat.S_IMODE(st.st_mode)==mode and (stat.S_ISDIR(st.st_mode) if directory else stat.S_ISREG(st.st_mode)), 'Unexpected retained path permissions: '+q.name)
+def verify_retained(root,sources,expected_env):
+    # The earlier installer used umask 077; its root directory was 0700.
+    # Verify everything before granting traversal. Never chmod the key or its
+    # private parent to a less restrictive mode.
+    st=root.lstat()
+    need(stat.S_ISDIR(st.st_mode) and st.st_uid==0 and stat.S_IMODE(st.st_mode) in (0o700,0o755),'Unexpected retained storage root')
+    for name,b in sources.items():
+        q=root/name
+        for parent in q.parents:
+            if parent==root:break
+            trusted(parent,0o755,directory=True)
+        trusted(q,0o644)
+        need(q.stat().st_size==len(b) and q.read_bytes()==b,'Retained source differs: '+name)
+    secret=root/'private'
+    trusted(secret,0o700,directory=True)
+    trusted(secret/'key.v1',0o600);trusted(secret/'runtime.env',0o600)
+    need((secret/'key.v1').stat().st_size==32,'Unexpected retained encryption key length')
+    need((secret/'runtime.env').read_bytes()==expected_env,'Retained identity settings differ; review required')
+    expected=set(sources)|{'private/key.v1','private/runtime.env'}
+    found=set()
+    for q in root.rglob('*'):
+        need(not q.is_symlink(),'Unexpected retained symlink')
+        if q.is_file():found.add(str(q.relative_to(root)))
+        else:need(q.is_dir(),'Unexpected retained filesystem entry')
+    need(found==expected,'Unexpected retained storage files')
+    return stat.S_IMODE(st.st_mode)
+def run_role_probe(cmd,message,data=None,timeout=20):
+    try:
+        r=subprocess.run([str(x) for x in cmd],input=data,capture_output=True,timeout=timeout,cwd='/')
+    except (OSError,subprocess.SubprocessError):
+        raise RuntimeError(message)
+    need(r.returncode==0,message)
+    return r.stdout
 def main():
-    a=argparse.ArgumentParser();a.add_argument('archive',type=Path);a.add_argument('--sha256',required=True);args=a.parse_args()
+    a=argparse.ArgumentParser();a.add_argument('archive',type=Path);a.add_argument('--sha256',required=True);a.add_argument('--recover',action='store_true');args=a.parse_args()
     need(os.geteuid()==0,'Sudo required')
     os.umask(0o077)
     with args.archive.open('rb') as stream:raw=stream.read(2000001)
@@ -80,13 +116,24 @@ def main():
         items=[x for x in z.infolist() if not x.is_dir()]
         need(len(items)==len(FILES) and {x.filename for x in items}==FILES and all(x.file_size<250000 for x in items),'Unexpected archive contents')
         sources={n:z.read(n) for n in FILES}
-    need(all(not x.exists() and not x.is_symlink() for x in (ROOT,UNIT,CLEAN,TIMER,Path(SOCKET).parent)),'Existing real storage installation requires review')
+    need(all(not x.exists() and not x.is_symlink() for x in (UNIT,CLEAN,TIMER,Path(SOCKET).parent)),'Existing real storage service or socket requires review')
+    if args.recover:
+        need(ROOT.is_dir() and not ROOT.is_symlink(),'Expected retained storage root missing')
+        for name in (UNIT.name,CLEAN.name,TIMER.name):
+            status=subprocess.run(['systemctl','is-active',name],capture_output=True)
+            need(status.returncode!=0,'Existing real service is active; recovery stopped')
+    else:
+        need(not ROOT.exists() and not ROOT.is_symlink(),'Existing real storage requires --recover')
     for unit in ('teyza-identity-pilot.service','teyza-evidence-pilot.service','teyza-evidence-pilot-cleanup.timer','teyza-real-evidence-worker.socket','teyza-staff.service','nginx.service','clamav-daemon.service','clamav-freshclam.service'):
         need(run(['systemctl','is-active',unit]).strip()==b'active','Required service inactive: '+unit)
     acct=pwd.getpwnam(ROLE);need(acct.pw_uid!=0 and acct.pw_shell=='/usr/sbin/nologin','Unexpected scanner service account')
     scanner=Path('/run/teyza-real-evidence/image.sock').stat()
     need(stat.S_ISSOCK(scanner.st_mode) and stat.S_IMODE(scanner.st_mode)==0o660 and scanner.st_gid==acct.pw_gid,'Scanner socket access changed')
-    check_sql("NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname IN ('"+ROLE+"','"+ADMIN+"')) AND "+" AND ".join("to_regclass('teyza_registration."+x+"') IS NULL" for x in TABLES),'Existing database role or schema requires review')
+    if args.recover:
+        check_sql("(SELECT count(*)=2 AND bool_and(NOT rolcanlogin) FROM pg_roles WHERE rolname IN ('"+ROLE+"','"+ADMIN+"')) AND "+" AND ".join("to_regclass('teyza_registration."+x+"') IS NOT NULL" for x in TABLES),'Expected disabled roles and retained schema not found')
+        permissions(login=False);empty()
+    else:
+        check_sql("NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname IN ('"+ROLE+"','"+ADMIN+"')) AND "+" AND ".join("to_regclass('teyza_registration."+x+"') IS NULL" for x in TABLES),'Existing database role or schema requires review')
     pid=run(['systemctl','show','teyza-identity-pilot.service','-p','MainPID','--value']).decode().strip()
     need(pid.isdigit() and int(pid)>1,'Existing Node runtime unavailable')
     node=Path(os.readlink('/proc/'+pid+'/exe'))
@@ -107,34 +154,65 @@ def main():
     need('/api/registration/v1/private-evidence' not in nginx and SOCKET not in nginx,'Existing public real-evidence route detected')
     existing={u:run(['systemctl','show',u,'-p','MainPID','--value']).strip() for u in ('teyza-identity-pilot.service','teyza-evidence-pilot.service','teyza-staff.service','nginx.service')}
     migrations=sources[P+'014_real_evidence_review.sql'].decode()+'\n'+sources[P+'015_real_evidence_roles.sql'].decode()
-    sql("BEGIN;\nSET LOCAL lock_timeout='3s';\nSET LOCAL statement_timeout='30s';\n"+migrations+"\nROLLBACK;")
-    print('LOCKED STORAGE / ROLE MIGRATION DRY RUN: PASSED',flush=True)
-    committed=False;created=False
+    expected_env=('TEYZA_REAL_UID_SHA256='+uid+'\nTEYZA_FIREBASE_WEB_API_KEY='+api+'\n').encode()
+    previous_mode=None
+    if args.recover:
+        previous_mode=verify_retained(ROOT,sources,expected_env)
+        print('RETAINED EMPTY SCHEMA / DISABLED ROLES / EXACT SOURCES / PRIVATE KEY: VERIFIED',flush=True)
+        print('RETAINED APPLICATION DIRECTORY MODE: '+oct(previous_mode),flush=True)
+    else:
+        sql("BEGIN;\nSET LOCAL lock_timeout='3s';\nSET LOCAL statement_timeout='30s';\n"+migrations+"\nROLLBACK;")
+        print('LOCKED STORAGE / ROLE MIGRATION DRY RUN: PASSED',flush=True)
+    committed=args.recover;created=False;changed_root=False
     try:
-        ROOT.mkdir(mode=0o755);created=True
-        for name,b in sources.items():
-            q=ROOT/name;q.parent.mkdir(parents=True,exist_ok=True,mode=0o755)
-            # Ensure the service can traverse the trusted source directories.
-            for parent in q.parents:
-                if parent==ROOT:break
-                parent.chmod(0o755)
-            rootfile(q,b,0o644)
+        if not args.recover:
+            ROOT.mkdir(mode=0o755);created=True
+        # mkdir is subject to umask. Explicitly set only the code root mode.
+        # The private subdirectory remains root:root 0700, key/env 0600.
+        ROOT.chmod(0o755);changed_root=True
+        if not args.recover:
+            for name,b in sources.items():
+                q=ROOT/name;q.parent.mkdir(parents=True,exist_ok=True,mode=0o755)
+                for parent in q.parents:
+                    if parent==ROOT:break
+                    parent.chmod(0o755)
+                rootfile(q,b,0o644)
+        for name in sources:
+            q=ROOT/name
             if q.suffix in ('.cjs','.js'):run([node,'--check',q])
         run([node,'-e',"require(process.argv[1]);require(process.argv[2]);require(process.argv[3]);",ROOT/P/'real-evidence-location.cjs',ROOT/P/'real-evidence-admin.cjs',ROOT/P/'real-evidence-gateway.cjs'])
         print('SOURCE / MODULE GRAPH: PASSED',flush=True)
-        secret=ROOT/'private';secret.mkdir(mode=0o700)
-        rootfile(secret/'key.v1',secrets.token_bytes(32),0o600)
-        rootfile(secret/'runtime.env',('TEYZA_REAL_UID_SHA256='+uid+'\nTEYZA_FIREBASE_WEB_API_KEY='+api+'\n').encode(),0o600)
-        # Commit schema and roles together only after checked dry-run/source.
-        sql("BEGIN;\nSET LOCAL lock_timeout='3s';\nSET LOCAL statement_timeout='30s';\n"+migrations+"\nCOMMIT;")
-        committed=True
+        secret=ROOT/'private'
+        if not args.recover:
+            secret.mkdir(mode=0o700)
+            rootfile(secret/'key.v1',secrets.token_bytes(32),0o600)
+            rootfile(secret/'runtime.env',expected_env,0o600)
+        trusted(secret,0o700,directory=True)
+        trusted(secret/'key.v1',0o600);trusted(secret/'runtime.env',0o600)
+        runtime=ROOT/P/'real-evidence-runtime.cjs'
+        prefix=['runuser','-u',ROLE,'--','env','-i','PATH=/usr/bin:/bin','NODE_PATH='+str(modules)]
+        run_role_probe(prefix+['/usr/bin/test','-r',runtime],'Dedicated service cannot read application source')
+        run_role_probe(prefix+['/usr/bin/test','-x',node],'Dedicated service cannot execute Node runtime')
+        for q in (secret/'key.v1',secret/'runtime.env'):
+            denied=subprocess.run(['runuser','-u',ROLE,'--','/usr/bin/test','-r',str(q)],capture_output=True,cwd='/')
+            need(denied.returncode==1,'Private source credential readable or access test failed')
+        run_role_probe(prefix+[node,'-e',"require('pg'); require(process.argv[1]);",ROOT/P/'real-evidence-location.cjs'],'Dedicated service cannot load pg or application modules')
+        print('APPLICATION ACCESS / NODE MODULES / ROOT-ONLY KEY ISOLATION: PASSED',flush=True)
+        if args.recover:
+            # No repeat migration, no deletion, no new key.
+            sql("ALTER ROLE "+ROLE+" LOGIN;")
+        else:
+            sql("BEGIN;\nSET LOCAL lock_timeout='3s';\nSET LOCAL statement_timeout='30s';\n"+migrations+"\nCOMMIT;")
+            committed=True
         permissions();empty()
-        print('PRIVATE REAL EVIDENCE SCHEMA: INSTALLED (EMPTY)',flush=True)
+        print('PRIVATE REAL EVIDENCE SCHEMA: VERIFIED (EMPTY)',flush=True)
         print('DEDICATED OWNER ROLE / ADMIN ROLE LOCKED / EXISTING STAFF DENIED: PASSED',flush=True)
+        dbcheck=run_role_probe(prefix+['/usr/bin/psql','-X','-w','-qAt','-v','ON_ERROR_STOP=1','-h','/var/run/postgresql','-U',ROLE,'-d','teyza_staff','-c','SELECT current_user;'],'Dedicated PostgreSQL peer login failed; no authentication rules changed').decode().strip()
+        need(dbcheck==ROLE,'Unexpected PostgreSQL peer identity')
+        print('DEDICATED POSTGRESQL PEER LOGIN: PASSED',flush=True)
         from PIL import Image
         b=io.BytesIO();Image.new('RGB',(640,480),'white').save(b,format='PNG')
-        runtime=ROOT/P/'real-evidence-runtime.cjs'
-        output=run(['runuser','-u',ROLE,'--','env','-i','PATH=/usr/bin:/bin','NODE_PATH='+str(modules),node,runtime,'--scanner-test'],b.getvalue(),90).decode().strip()
+        output=run_role_probe(prefix+[node,runtime,'--scanner-test'],'Node-to-scanner / encryption runtime smoke failed after source and DB peer checks',b.getvalue(),90).decode().strip()
         need(output=='NODE SCANNER / AUTHENTICATED ENCRYPTION / DEDICATED DB ROLE: PASSED','Runtime smoke test failed')
         print(output,flush=True)
         unit='''[Unit]
@@ -190,7 +268,7 @@ WantedBy=multi-user.target
         print('REAL CAPTURE, ADMIN REVIEW, RETENTION ACTIVATION AND PUBLIC SIGNUP: LOCKED',flush=True)
         print('NO REAL DOCUMENTS, VOUCHERS, SMS OR PAYMENTS PROCESSED',flush=True)
     except Exception:
-        if created:
+        if created or args.recover:
             subprocess.run(['systemctl','disable','--now',UNIT.name],capture_output=True)
             for q in (UNIT,CLEAN,TIMER):q.unlink(missing_ok=True)
             subprocess.run(['systemctl','daemon-reload'],capture_output=True)
@@ -202,6 +280,8 @@ WantedBy=multi-user.target
             except Exception:
                 print('MANUAL DATABASE ROLE / EMPTY STORAGE VERIFICATION REQUIRED',flush=True)
         elif created:shutil.rmtree(ROOT)
+        if args.recover and changed_root and previous_mode is not None:
+            ROOT.chmod(previous_mode)
         print('PRIVATE GATEWAY STOPPED; EXISTING SERVICES NOT RECONFIGURED',flush=True)
         raise
 if __name__=='__main__':

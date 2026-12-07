@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$Commit)
+param([Parameter(Mandatory=$true)][string]$Commit, [switch]$Recover)
 $ErrorActionPreference = "Stop"
 $Server = "ydguvhdz@102.202.44.226"
 $Remote = "teyza-real-storage-" + (Get-Date -Format "yyyyMMddHHmmss") + ".zip"
@@ -16,8 +16,9 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Archive upload failed" }
     scp $Installer "${Server}:$Remote.py"
     if ($LASTEXITCODE -ne 0) { throw "Installer upload failed" }
-    $Bootstrap = "import hashlib,sys; p=sys.argv[1]; b=open(p,'rb').read(100001); assert len(b)<100000 and hashlib.sha256(b).hexdigest()==sys.argv[2]; sys.argv=[p,sys.argv[3],'--sha256',sys.argv[4]]; exec(compile(b,p,'exec'),{'__name__':'__main__','__file__':p})"
+    $Mode = if ($Recover) { "recover" } else { "fresh" }
+    $Bootstrap = "import hashlib,sys; p=sys.argv[1]; b=open(p,'rb').read(100001); assert len(b)<100000 and hashlib.sha256(b).hexdigest()==sys.argv[2] and sys.argv[5] in ('fresh','recover'); sys.argv=[p,sys.argv[3],'--sha256',sys.argv[4]]+(['--recover'] if sys.argv[5]=='recover' else []); exec(compile(b,p,'exec'),{'__name__':'__main__','__file__':p})"
     $Bootstrap64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Bootstrap + "`n"))
-    ssh -tt $Server "printf '%s' '$Bootstrap64' | base64 -d | sudo /usr/bin/python3 -I - '$Remote.py' '$ScriptHash' '$Remote' '$Hash'"
+    ssh -tt $Server "printf '%s' '$Bootstrap64' | base64 -d | sudo /usr/bin/python3 -I - '$Remote.py' '$ScriptHash' '$Remote' '$Hash' '$Mode'"
     if ($LASTEXITCODE -ne 0) { throw "Storage installation stopped; see diagnostic above." }
 } finally { Remove-Item $Archive,$Installer -ErrorAction SilentlyContinue }
