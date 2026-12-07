@@ -3,7 +3,8 @@ const test=require('node:test'),assert=require('node:assert/strict'),crypto=requ
 if(process.env.TEST_DATABASE_URL!=='postgresql://postgres:synthetic-ci-only@127.0.0.1:5432/teyza_staff')throw Error('Disposable CI only');
 test('only an independently reviewed matching business can reserve an existing NBC voucher; no automatic billing',async()=>{
  const pool=new Pool({connectionString:process.env.TEST_DATABASE_URL}),c=await pool.connect();
- const p1='ovt_'+'a'.repeat(64),p2='ovt_'+'b'.repeat(64),voucher='FIXTURE-NBC-VOUCHER-01',admin=crypto.randomBytes(32),nbc=crypto.randomBytes(32),adminId=crypto.randomUUID(),nbcId=crypto.randomUUID(),terms='enhanced-listing-card-verification-v1-20261203';
+ // Unique fixture claims: an earlier canonical-store test already approved ovt_aaaa... .
+ const p1='ovt_'+crypto.randomBytes(32).toString('hex'),p2='ovt_'+crypto.randomBytes(32).toString('hex'),voucher='FIXTURE-NBC-VOUCHER-01',admin=crypto.randomBytes(32),nbc=crypto.randomBytes(32),adminId=crypto.randomUUID(),nbcId=crypto.randomUUID(),terms='enhanced-listing-card-verification-v1-20261203';
  const q=async(name,args)=>(await c.query('SELECT teyza_registration.'+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') AS r',args)).rows[0].r;
  const choose=(id,mode,code)=>q('public_membership_choose',[...id,mode,code,terms,true]);
  async function reviewOwner(n,place){
@@ -86,7 +87,8 @@ test('only an independently reviewed matching business can reserve an existing N
   assert.equal((await decide(admin,d,2,'approve',true,finalContext.snapshotHash)).status,409);
   assert.equal((await decide(admin,d,1,'approve',true,'f'.repeat(64))).status,409);
   await c.query('SET LOCAL ROLE teyza_real_review');
-  const approved=(await decide(admin,d,1,'approve',true,finalContext.snapshotHash)).result;
+  const approvalResponse=await decide(admin,d,1,'approve',true,finalContext.snapshotHash);
+  assert.equal(approvalResponse.status,200,JSON.stringify(approvalResponse));const approved=approvalResponse.result;
   assert.equal(approved.state,'approved');assert.equal(approved.membershipActive,true);assert.equal(approved.registrationId,d.who);
   assert.equal((await decide(admin,d,1,'approve',true,finalContext.snapshotHash)).status,409);
   await c.query('SET LOCAL ROLE teyza_public_evidence');
