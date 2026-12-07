@@ -47,7 +47,7 @@ def apply(sql):
 FUNCTIONS=[
  ("public_membership_projection(uuid,jsonb)","019_public_membership_selection.sql",False,None),
  ("public_membership_status(text,text,text,text)","019_public_membership_selection.sql",True,"teyza_public_evidence"),
- ("public_membership_choose(text,text,text,text,text,text,boolean)","019_public_membership_selection.sql",True,"teyza_public_evidence"),
+ ("public_membership_choose(text,text,text,text,text,text,text,boolean)","019_public_membership_selection.sql",True,"teyza_public_evidence"),
  ("public_final_admin_review(bytea,uuid,integer,text,jsonb,text,boolean,text,integer)","028_saved_address_review.sql",True,"teyza_real_review")
 ]
 ADDED=[
