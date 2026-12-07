@@ -46,17 +46,17 @@ List<NearbyMapBusiness> composeDirectoryPreview(List<OnlineShop> records, {
   final result = <NearbyMapBusiness>[];
   final ids = <String>{};
   for (final item in records) {
-    if (item.origin != 'overture_maps' || item.id.trim().isEmpty ||
+    if ((item.origin != 'overture_maps' && !(item.origin == 'teyza_verified' && item.verifiedListing)) || item.id.trim().isEmpty ||
         item.name.trim().isEmpty || !validNearbyPoint(item.lat, item.lng) ||
         !ids.add(item.id)) continue;
     final category = teyzaDiscoveryClassification(shopCategory: item.shopCategory,
-      placeTypes: item.types, name: item.name);
+      businessType: item.businessType, placeTypes: item.types, name: item.name);
     final label = teyzaDiscoveryCategoryLabel(category.$2);
     final point = LatLng(item.lat!, item.lng!);
     void open() => show(item, category.$1, label, point);
     result.add(NearbyMapBusiness(id: 'directory-' + item.id, name: item.name,
       category: category.$1, description: label, address: item.address,
-      point: point, onProfile: open, onOffers: open, onOpenDetails: open,
+      point: point, verified: item.verifiedListing && item.origin == 'teyza_verified', onProfile: open, onOffers: open, onOpenDetails: open,
       onDirections: () => directions(item, point),
       offerLabel: 'View business'));
   }

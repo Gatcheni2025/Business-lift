@@ -29,6 +29,8 @@ class OnlineShop {
   final String? photoUrl;
   final String shopCategory;
   final bool categorizationVerified;
+  final bool verifiedListing;
+  final String businessType;
   final List<String> types;
   final double? rating;
   final int? ratingCount;
@@ -44,7 +46,7 @@ class OnlineShop {
       this.photoRef,
       this.photoUrl,
       this.shopCategory='spaza',
-      this.categorizationVerified=false,
+      this.categorizationVerified=false,this.verifiedListing=false,this.businessType='',
       this.types=const [],this.rating,this.ratingCount,this.openNow,
     });
   factory OnlineShop.fromJson(Map<String,dynamic> p) => OnlineShop(
@@ -86,6 +88,7 @@ bool teyzaIsLargeRetailer(String name) => RegExp(
 
 bool teyzaMatchesShopCategory(OnlineShop shop, String category) {
   if(shop.shopCategory!=category)return false;
+  if(shop.verifiedListing&&shop.origin=='teyza_verified')return true;
   if(category=='spaza'&&(teyzaIsLargeRetailer(shop.name)||
       RegExp(r'\b(tymebank|telkom|vodacom|capitec|nedbank|absa|fnb|standard bank|banking kiosk|cell c|freight|logistics|industrial equipment|liebherr)\b',caseSensitive:false).hasMatch(shop.name)||
       shop.types.any(const {'bank','atm','telecommunications_service_provider','cell_phone_store','mobile_phone_shop','freight_forwarding_service','logistics_service','industrial_equipment_supplier'}.contains)))return false;
@@ -113,8 +116,34 @@ bool teyzaMatchesShopCategory(OnlineShop shop, String category) {
 }
 
 // One shared discovery endpoint. No automatic public Overpass fallback.
+// Dedicated first-party feed; generic JSON parsing cannot set verifiedListing.
+const approvedListingsReady=bool.fromEnvironment('TEYZA_APPROVED_LISTINGS_READY');
+Future<List<OnlineShop>> fetchApprovedListings(http.Client client,double lat,double lon,int radiusKm,String kind) async {
+  final uri=Uri.https('teyza.co.za','/api/registration/v1/approved-listings',{
+    'lat':lat.toStringAsFixed(4),'lon':lon.toStringAsFixed(4),
+    'radius':(radiusKm.clamp(1,50)*1000).toString(),'category':kind});
+  final response=await client.get(uri,headers:const {'Accept':'application/json'}).timeout(const Duration(seconds:8));
+  if(response.statusCode!=200||response.bodyBytes.length>1000000)throw StateError('Verified listing feed unavailable');
+  final data=jsonDecode(utf8.decode(response.bodyBytes));
+  if(data is! Map||data['schema']!=1||data['provider']!='teyza_verified'||data['entries'] is! List||(data['entries'] as List).length>100)throw const FormatException('Invalid verified listing feed');
+  final rows=<OnlineShop>[];
+  for(final x in data['entries'] as List){
+    if(x is! Map||x['teyzaVerified']!=true||x['sellingEnabled']!=false||x['shopCategory']!=kind||
+       x['id'] is! String||!RegExp(r'^[a-f0-9-]{36}$').hasMatch(x['id'] as String)||
+       x['name'] is! String||(x['name'] as String).trim().isEmpty||x['latitude'] is! num||x['longitude'] is! num)continue;
+    final a=(x['latitude'] as num).toDouble(),b=(x['longitude'] as num).toDouble();
+    if(!a.isFinite||!b.isFinite||a< -35||a> -22||b<16||b>34)continue;
+    final claim=x['directoryPlaceId'];
+    if(claim!=null&&(claim is! String||!RegExp(r'^ovt_[a-f0-9]{64}$').hasMatch(claim)))continue;
+    rows.add(OnlineShop(x['id'] as String,x['name'] as String,(x['area']??'').toString(),(x['address']??'').toString(),
+      'https://teyza.co.za','teyza_verified','',a,b,placeId:claim is String?claim:'',
+      shopCategory:kind,verifiedListing:true,categorizationVerified:true,businessType:(x['businessType']??'').toString()));
+  }
+  return rows;
+}
+
 Future<List<OnlineShop>> findOnlineShops({String area='',double? latitude,
-  double? longitude,String category='spaza',int? radiusKm,String query='',http.Client? client}) async {
+  double? longitude,String category='spaza',int? radiusKm,String query='',http.Client? client,bool includeApproved=approvedListingsReady}) async {
   if(latitude==null||longitude==null)return <OnlineShop>[];
   final lat=latitude,lon=longitude;
   final kind=category=='wholesale'?'wholesale':category=='variety'?'variety':'spaza';
@@ -141,6 +170,12 @@ Future<List<OnlineShop>> findOnlineShops({String area='',double? latitude,
       if(s.name.trim().isEmpty||s.id.trim().isEmpty||!teyzaMatchesShopCategory(s,kind))continue;
       final previous=unique[s.id];
       if(previous==null||(!previous.hasPhoto&&s.hasPhoto))unique[s.id]=s;
+    }
+    if(includeApproved&&query.trim().isEmpty){
+      try{
+        final approved=await fetchApprovedListings(remote,lat,lon,radiusKm??(kind=='wholesale'?50:kind=='variety'?40:22),kind);
+        for(final row in approved){if(row.placeId.isNotEmpty)unique.remove(row.placeId);unique[row.id]=row;}
+      }catch(_){/* Keep the independent directory available. */}
     }
     double distance(OnlineShop s) {
       if(s.lat==null||s.lng==null)return double.infinity;

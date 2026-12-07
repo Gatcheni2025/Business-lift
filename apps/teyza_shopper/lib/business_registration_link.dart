@@ -4,7 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 // Enable only after the independent website registration flow is accepted.
 const teyzaBusinessRegistrationReady = bool.fromEnvironment(
   'TEYZA_WEB_REGISTRATION_READY', defaultValue: false);
-const teyzaBusinessRegistrationUrl = 'https://teyza.co.za/business-register.html';
+const teyzaBusinessRegistrationUrl = 'https://teyza.co.za/business-registration-public.html';
 // The entry page may be published before the secure submission service.
 // This flag permits opening the information page, never a registration grant.
 const teyzaBusinessRegistrationEntryAvailable = bool.fromEnvironment(

@@ -56,7 +56,7 @@ void main(){
   }
   await t.ensureVisible(find.byKey(const ValueKey('business-signup-website')));
   await t.tap(find.byKey(const ValueKey('business-signup-website')));await t.pumpAndSettle();
-  expect(opened.single.toString(),'https://teyza.co.za/business-register.html');
+  expect(opened.single.toString(),'https://teyza.co.za/business-registration-public.html');
   expect(find.text('Waiting for approval'),findsNothing);
   expect(t.takeException(),isNull);
   await t.pumpWidget(const SizedBox.shrink());

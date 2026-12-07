@@ -97,6 +97,10 @@ test('only an independently reviewed matching business can reserve an existing N
   await c.query('SET LOCAL ROLE teyza_approved_listing_reader');
   const listing=(await q('public_approved_listing_page',[0])).result.items.find(x=>x.id===d.who);
   assert(listing);assert.equal(listing.teyzaVerified,true);assert.equal(listing.sellingEnabled,false);assert(!JSON.stringify(listing).includes(d.id[3]));
+  const nearby=await q('public_approved_nearby',[-29.85,31.02,3000,'spaza']);
+  assert.equal(nearby.status,200);assert(nearby.result.entries.some(x=>x.id===d.who&&x.teyzaVerified&&!x.sellingEnabled));
+  assert.equal((await q('public_approved_nearby',[-33.92,18.42,3000,'spaza'])).result.entries.some(x=>x.id===d.who),false);
+  assert.equal((await q('public_approved_nearby',[-29.85,31.02,3000,'wholesale'])).result.entries.some(x=>x.id===d.who),false);
   await c.query('RESET ROLE');
   const record=(await c.query('SELECT record FROM teyza_registration.applications WHERE registration_id=$1',[d.who])).rows[0].record;
   assert.equal(P.readiness(record,Date.now()).ready,true,P.readiness(record,Date.now()).missing.join(','));
@@ -109,6 +113,7 @@ test('only an independently reviewed matching business can reserve an existing N
   assert.equal((await q('public_final_status',d.id)).result.membershipActive,true);
   await c.query("UPDATE teyza_registration.public_listing_entitlements SET revoked_at=now() WHERE registration_id=$1",[d.who]);
   assert.equal((await q('public_approved_listing_page',[0])).result.items.some(x=>x.id===d.who),false);
+  assert.equal((await q('public_approved_nearby',[-29.85,31.02,3000,'spaza'])).result.entries.some(x=>x.id===d.who),false);
   for(const role of ['teyza_public_evidence','teyza_real_review','teyza_staff_app']){
    assert.equal((await c.query("SELECT has_table_privilege($1,'teyza_registration.public_membership_intents','SELECT,INSERT,UPDATE,DELETE') AS ok",[role])).rows[0].ok,false);
    assert.equal((await c.query("SELECT has_table_privilege($1,'teyza.nbc_voucher_reservations','SELECT,INSERT,UPDATE,DELETE') AS ok",[role])).rows[0].ok,false);

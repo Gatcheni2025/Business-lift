@@ -134,6 +134,7 @@ jobs:
           node --test services/teyza-vps-registration/public-review-transport.test.cjs
           node --test services/teyza-vps-registration/paystack-reconciliation-worker.test.cjs
           node --test services/teyza-vps-registration/public-evidence-runtime.test.cjs
+          node --test services/teyza-vps-registration/approved-listings-runtime.test.cjs
           python3 services/teyza-vps-registration/test-install-registration-live-services.py
           node --check services/teyza-vps-registration/paystack-reconciliation-worker.cjs
           node --check services/teyza-vps-registration/admin-public-review-ui.js
@@ -420,6 +421,7 @@ jobs:
           node --test public-membership-selection.postgres.test.cjs
           psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 020_vps_paystack_verification.sql
           psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 021_public_final_approval.sql
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 022_approved_nearby.sql
           node --test public-final-approval.postgres.test.cjs
 
   flutter_handoff:
@@ -444,4 +446,4 @@ jobs:
       - name: Analyze full App
         run: flutter analyze --no-fatal-infos
       - name: Verify registration handoff and existing account routing
-        run: flutter test test/business_registration_return_test.dart test/unified_account_routing_test.dart --reporter expanded
+        run: flutter test test/business_registration_return_test.dart test/unified_account_routing_test.dart test/approved_listings_test.dart test/directory_accounts_test.dart --reporter expanded

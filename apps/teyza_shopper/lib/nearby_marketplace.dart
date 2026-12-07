@@ -312,7 +312,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
           const Duration(seconds: 25),
           operation: () => widget.loadDirectory(point, type, radius));
         if (rows == null || !mounted || serial != _request) return;
-        results.addAll(rows.where((p) => p.origin == 'overture_maps' &&
+        results.addAll(rows.where((p) => (p.origin == 'overture_maps' || (p.origin == 'teyza_verified' && p.verifiedListing)) &&
             p.id.isNotEmpty && teyzaMatchesShopCategory(p, type) &&
             validNearbyPoint(p.lat, p.lng)));
       } catch (_) { failed.add(type); }
