@@ -14,7 +14,7 @@ test('checkout requires both live gates and restricted role, disabled state make
  const disabled=await createPaymentRuntime({});
  assert.equal((await disabled(req('start',consent))).status,404);
  await assert.rejects(()=>createPaymentRuntime({enabled:true}));
- await assert.rejects(()=>createPaymentRuntime({enabled:true,liveAccepted:true,verify:async()=>identity,db:{query:async()=>({rows:[{role:'postgres',allowed:true,isolated:true}]})}}));
+ await assert.rejects(()=>createPaymentRuntime({enabled:true,liveAccepted:true,verify:async()=>identity,checkHistoricalRegistration:async()=>({complete:true,hasRegistration:false,identityConflict:false}),db:{query:async()=>({rows:[{role:'postgres',allowed:true,isolated:true}]})}}));
 });
 test('server revalidates original token and rejects identity injection, invalid consent and unsafe projections',async()=>{
  let verifies=0,starts=0;
@@ -39,4 +39,23 @@ test('real Unix transport sends original token, does not serialize supplied iden
   assert.equal(observed,1);
   await assert.rejects(()=>client.start({},consent,'bad'),e=>e.status===401);
  }finally{await new Promise(resolve=>server.close(resolve));fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+test('live runtime never initializes a fresh checkout for known legacy accounts or incomplete history',async()=>{
+ let starts=0,lookups=0,verdict={complete:false,hasRegistration:false,identityConflict:false};
+ const db={query:async()=>({rows:[{role:'teyza_registration_payment',allowed:true,isolated:true}]})};
+ const config={db,verify:async()=>identity,enabled:true,liveAccepted:true,createService:()=>({start:async()=>{starts++;return result;},lookup:async()=>{lookups++;return result;}})};
+ await assert.rejects(()=>createPaymentRuntime(config),/historical account protection/);
+ const h=await createPaymentRuntime({...config,checkHistoricalRegistration:async()=>verdict});
+ assert.equal((await h(req('start',consent))).status,503);
+ verdict={complete:true,hasRegistration:true,identityConflict:false};
+ assert.equal((await h(req('start',consent))).status,409);
+ verdict={complete:true,hasRegistration:false,identityConflict:true};
+ assert.equal((await h(req('start',consent))).status,409);
+ assert.equal(starts,0);
+ assert.equal((await h(req('status',{}))).status,200);
+ assert.equal(lookups,1);
+ verdict={complete:true,hasRegistration:false,identityConflict:false};
+ assert.equal((await h(req('start',consent))).status,200);
+ assert.equal(starts,1);
 });
