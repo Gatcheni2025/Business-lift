@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {createPaymentHandler,createPaymentClient,PREFIX}=require('./public-payment-transport.cjs');
-const {createPaymentRuntime}=require('./public-payment-runtime.cjs');
+const {createPaymentRuntime,listenLockedSocket}=require('./public-payment-runtime.cjs');
 const {createServer}=require('./real-evidence-gateway.cjs');
 const token='fixture-original-firebase-token',identity={firebaseUid:'fixture-owner',emailVerified:true};
 const consent={termsVersion:'enhanced-listing-card-verification-v1-20261203',refundVerification:true,recurringAfterApproval:true,cancelFutureCharges:true};
@@ -58,4 +58,22 @@ test('live runtime never initializes a fresh checkout for known legacy accounts 
  verdict={complete:true,hasRegistration:false,identityConflict:false};
  assert.equal((await h(req('start',consent))).status,200);
  assert.equal(starts,1);
+});
+
+test('locked private socket health is not ready and rejects checkout even with a valid-shaped token',{skip:process.platform==='win32'},async()=>{
+ const http=require('node:http'),dir=fs.mkdtempSync(path.join(os.tmpdir(),'tz-locked-')),sock=path.join(dir,'payment.sock');
+ let server;
+ try{
+  server=await listenLockedSocket(sock);
+  assert.equal(fs.statSync(sock).mode&0o777,0o660);
+  const health=await new Promise((resolve,reject)=>{
+   const req=http.request({socketPath:sock,path:'/health',method:'GET'},res=>{
+    const chunks=[];res.on('data',x=>chunks.push(x));res.on('end',()=>resolve([res.statusCode,JSON.parse(Buffer.concat(chunks).toString())]));res.on('error',reject);
+   });req.on('error',reject);req.end();
+  });
+  assert.deepEqual(health,[200,{schema:1,paymentReady:false}]);
+  const client=createPaymentClient({socketPath:sock});
+  await assert.rejects(()=>client.start(identity,consent,token),e=>e.status===404);
+  await assert.rejects(()=>client.lookup(identity,token),e=>e.status===404);
+ }finally{if(server)await new Promise(resolve=>server.close(resolve));fs.rmSync(dir,{recursive:true,force:true});}
 });

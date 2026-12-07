@@ -26,8 +26,35 @@ async function createPaymentRuntime({db,verify,secret,key,enabled=false,liveAcce
  };
  return createPaymentHandler({verify,service:protectedService,enabled:true});
 }
+// Safe installation probe: the disabled handler never reads a request body,
+// authenticates a caller, opens a database connection or calls Paystack.
+async function listenLockedSocket(socketPath=SOCKET){
+ if(fs.existsSync(socketPath))throw Error('Unexpected payment socket');
+ const handler=await createPaymentRuntime();
+ const server=createServer(handler);
+ await new Promise((resolve,reject)=>{
+  server.once('error',reject);
+  server.listen(socketPath,()=>{
+   try{fs.chmodSync(socketPath,0o660);server.removeListener('error',reject);resolve();}
+   catch(e){server.close(()=>reject(e));}
+  });
+ });
+ return server;
+}
 async function main(){
  const enabled=process.env.TEYZA_PUBLIC_PAYMENT_ENABLED==='true',liveAccepted=process.env.TEYZA_PUBLIC_PAYMENT_LIVE_ACCEPTED==='true';
+ const lockedSocket=process.env.TEYZA_PUBLIC_PAYMENT_LOCKED_SOCKET==='true';
+ if(lockedSocket){
+  if(enabled||liveAccepted){process.stderr.write('Conflicting locked and live checkout settings.\n');process.exitCode=1;return;}
+  try{
+   const server=await listenLockedSocket();
+   server.on('error',()=>{process.exitCode=1;server.close();});
+   const stop=()=>server.close();
+   process.once('SIGTERM',stop);process.once('SIGINT',stop);
+   process.stdout.write('Private checkout socket installed; payments locked.\n');
+  }catch{process.stderr.write('Locked checkout socket startup failed.\n');process.exitCode=1;}
+  return;
+ }
  if(!enabled&&!liveAccepted){process.stdout.write('PUBLIC CHECKOUT DISABLED; NO PROVIDER CALLS\n');return;}
  let key,secretBytes,db;
  try{
@@ -49,4 +76,4 @@ async function main(){
  }catch{key?.fill(0);secretBytes?.fill(0);if(db)await db.end();process.stderr.write('Public payment startup stopped; restricted review required.\n');process.exitCode=1;}
 }
 if(require.main===module)void main();
-module.exports={createPaymentRuntime};
+module.exports={createPaymentRuntime,listenLockedSocket};
