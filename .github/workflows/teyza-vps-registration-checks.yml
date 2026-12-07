@@ -118,7 +118,8 @@ jobs:
           node --check services/teyza-vps-registration/real-evidence-worker-client.cjs
           node --test services/teyza-vps-registration/real-evidence-gateway.test.cjs
           node --test web/app-first/public/js/registration-real-evidence.test.mjs
-          python3 -m py_compile services/teyza-vps-registration/install-real-evidence-worker.py
+          python3 -m py_compile services/teyza-vps-registration/install-real-evidence-worker.py services/teyza-vps-registration/install-real-registration-storage.py
+          node --check services/teyza-vps-registration/real-evidence-runtime.cjs
       - name: Verify synthetic-only isolated evidence gateway
         run: node --test services/teyza-vps-registration/synthetic-evidence-pilot-gateway.test.cjs
       - name: Verify synthetic evidence and location browser contract
@@ -385,6 +386,8 @@ jobs:
           node --test synthetic-completion.postgres.test.cjs
           psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 014_real_evidence_review.sql
           node --test real-evidence-review.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 015_real_evidence_roles.sql
+          node --test real-evidence-roles.postgres.test.cjs
 
   flutter_handoff:
     runs-on: ubuntu-latest
