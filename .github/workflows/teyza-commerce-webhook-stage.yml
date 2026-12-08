@@ -35,6 +35,9 @@ on:
       - 'tools/vps-deployment/test-approved-location-followup.py'
       - 'tools/vps-deployment/install-owner-shop-pin.py'
       - 'tools/vps-deployment/test-owner-shop-pin.py'
+      - 'tools/vps-deployment/install-address-only-advertising.py'
+      - 'tools/vps-deployment/test-address-only-advertising.py'
+      - 'services/teyza-vps-registration/commerce/012_address_only_advertising.sql'
       - 'services/teyza-vps-registration/commerce/approved-location-entry*.cjs'
       - '.github/workflows/teyza-commerce-webhook-stage.yml'
 permissions:
@@ -72,3 +75,5 @@ jobs:
       - run: node --test services/teyza-vps-registration/approved-listings-runtime.test.cjs
       - run: python3 -m py_compile tools/vps-deployment/install-owner-shop-pin.py
       - run: python3 tools/vps-deployment/test-owner-shop-pin.py
+      - run: python3 -m py_compile tools/vps-deployment/install-address-only-advertising.py
+      - run: python3 tools/vps-deployment/test-address-only-advertising.py
