@@ -33,6 +33,8 @@ on:
       - 'services/teyza-vps-registration/public-review-transport.cjs'
       - 'tools/vps-deployment/install-approved-location-followup.py'
       - 'tools/vps-deployment/test-approved-location-followup.py'
+      - 'tools/vps-deployment/install-owner-shop-pin.py'
+      - 'tools/vps-deployment/test-owner-shop-pin.py'
       - 'services/teyza-vps-registration/commerce/approved-location-entry*.cjs'
       - '.github/workflows/teyza-commerce-webhook-stage.yml'
 permissions:
@@ -68,3 +70,5 @@ jobs:
       - run: python3 -m py_compile tools/vps-deployment/install-public-business-photos.py
       - run: python3 tools/vps-deployment/test-public-business-photos.py
       - run: node --test services/teyza-vps-registration/approved-listings-runtime.test.cjs
+      - run: python3 -m py_compile tools/vps-deployment/install-owner-shop-pin.py
+      - run: python3 tools/vps-deployment/test-owner-shop-pin.py

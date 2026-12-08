@@ -133,7 +133,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
       Text(title,style:Theme.of(context).textTheme.titleLarge),const SizedBox(height:8),Text(body),
     ])));
   String get name=>snapshot.profile?.name??'Your approved business';
-  String get publication=>snapshot.mapPublicationPending==true?'Map placement awaiting verification':
+  String get publication=>snapshot.mapPublicationPending==true?'Confirm your shop map position':
     snapshot.mapPublicationPending==false?'Location recorded · public visibility not yet confirmed':'Map publication status unavailable';
   Widget home()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     Container(padding:const EdgeInsets.all(20),decoration:BoxDecoration(gradient:TeyzaDesign.brandGradient,
@@ -147,8 +147,8 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     ])),
     if(snapshot.mapPublicationPending==true)...[
       const SizedBox(height:12),
-      panel('Complete your business location','Your business is approved. Confirm GPS at the premises for map visibility and local advertising. No extra listing fee.'),
-      OutlinedButton.icon(onPressed:checking?null:()=>openGrowthWebsite(true),icon:const Icon(Icons.location_on_outlined),label:const Text('Verify business location')),
+      panel('Confirm your shop location','Your business is approved. Confirm the saved address and select your shop map pin for map visibility and local advertising. No device GPS or additional location approval is required.'),
+      OutlinedButton.icon(onPressed:checking?null:()=>openGrowthWebsite(true),icon:const Icon(Icons.location_on_outlined),label:const Text('Confirm shop location')),
     ],
     const SizedBox(height:18),Text('Manage your business',style:Theme.of(context).textTheme.titleLarge),
     const SizedBox(height:8),
@@ -179,7 +179,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     panel(continuous?'R29 per 7 days':'Estimated once-off total: R'+(blocks*29).toString(),
       continuous?(cap?'Planned weekly renewal up to '+(blocks*7).toString()+' days. Maximum R'+(blocks*29).toString()+'. Automatic weekly billing is not yet enabled.':'Planned weekly renewal until cancelled. Automatic weekly billing is not yet enabled.'):'One campaign for '+(blocks*7).toString()+' days; no renewal.'),
     FilledButton.icon(key:const ValueKey('advertise-your-shop'),onPressed:checking?null:()=>openGrowthWebsite(true),icon:const Icon(Icons.open_in_new),label:const Text('Advertise your shop')),
-    const Text('Review the confirmed once-off price on the secure Teyza website. Payment requires business clearance and an independently verified GPS location. Paid advertisements are published after Admin review. Ongoing campaigns can be saved but automatic weekly billing is not enabled.'),
+    const Text('Review the confirmed once-off price on the secure Teyza website. Payment requires business clearance and a confirmed shop location. No device GPS or separate location approval is required. Paid advertisements are published after Admin review. Ongoing campaigns can be saved but automatic weekly billing is not enabled.'),
   ]);
   Widget orders()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     panel('Orders','View new, preparing, ready for collection, out for delivery, completed and cancelled orders when the merchant service is connected.'),
