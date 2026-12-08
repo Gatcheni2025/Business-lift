@@ -4,13 +4,13 @@ const $=id=>document.getElementById(id),q=new URLSearchParams(location.search);
 const business=q.get('business')||'',service=q.get('service');
 const valid=/^[a-f0-9-]{36}$/.test(business)&&['advertise','sell'].includes(service);
 let generation=0,owner=null,drafts=null,busy=false,paymentReady=false,paymentEligible=false,payment=null,paymentBusy=false;
-let locationBusy=false,locationState=null,addressConfirmed=false,step=1,imageBase64='',imageDirty=true,campaign=null,imageBusy=false;
+let locationBusy=false,locationState=null,addressConfirmed=false,step=1,imageBase64='',imageDirty=true,campaign=null,imageBusy=false,imageSequence=0;
 const notice=s=>{$('notice').textContent=s;};
 function clear(){
  owner=null;drafts=null;busy=false;paymentReady=false;paymentEligible=false;payment=null;paymentBusy=false;$('paymentPanel').hidden=true;$('paymentLocationHelp').hidden=true;$('paymentConsent').checked=false;
  locationBusy=false;locationState=null;addressConfirmed=false;$('locationFollowup').hidden=true;$('locationCapture').hidden=true;$('locationConsent').checked=false;$('captureLocation').disabled=true;$('savedShopAddress').textContent='';$('refreshLocation').hidden=true;
  $('owner').hidden=true;$('workspace').hidden=true;$('adForm').hidden=true;$('selling').hidden=true;
- $('title').value='';$('message').value='';$('businessName').textContent='';$('businessLocation').textContent='';imageBase64='';imageDirty=true;campaign=null;imageBusy=false;$('offerPrice').value='';$('adArea').value='';$('adImage').value='';$('imageConsent').checked=false;$('previewConsent').checked=false;$('adStepper').hidden=true;$('previewPane').hidden=true;step=1;
+ $('title').value='';$('message').value='';$('businessName').textContent='';$('businessLocation').textContent='';imageBase64='';imageDirty=true;campaign=null;imageBusy=false;++imageSequence;$('offerPrice').value='';$('adArea').value='';$('adImage').value='';$('imageConsent').checked=false;$('previewConsent').checked=false;$('adStepper').hidden=true;$('previewPane').hidden=true;step=1;
 }
 function current(uid,g){return auth.currentUser?.uid===uid&&generation===g;}
 async function api(route,body){
@@ -79,7 +79,7 @@ $('refreshLocation').onclick=()=>{if(auth.currentUser&&!locationBusy&&!paymentBu
 const stepNames=['Business','Create advertisement','Duration','Review preview','Payment'];
 function setStep(n){
  if(service!=='advertise')return;
- step=n;$('adStepper').hidden=false;$('stepLabel').textContent=n+' of 5 · '+stepNames[n-1];$('stepPercent').textContent=(n*20)+'%';$('stepProgress').value=n;
+ step=n;if($('previewPane').dataset)$('previewPane').dataset.step=String(n);$('adStepper').hidden=false;$('stepLabel').textContent=n+' of 5 · '+stepNames[n-1];$('stepPercent').textContent=(n*20)+'%';$('stepProgress').value=n;
  for(let i=1;i<=5;i++){const d=$('stepDot'+i);if(i===n)d.setAttribute?.('aria-current','step');else d.removeAttribute?.('aria-current');}
  $('locationFollowup').hidden=n!==1;$('workspace').hidden=n===1||n===5;$('designStep').hidden=n!==2;$('durationStep').hidden=n!==3;$('previewStep').hidden=n!==4;$('previewPane').hidden=n===1;
  $('backPreview').hidden=n!==5||Boolean(payment&&['initializing','pending','refund_review'].includes(payment.state));
@@ -115,12 +115,12 @@ async function creativeApi(action,data={}){
  return x;
 }
 async function chooseImage(){
- const file=$('adImage').files?.[0],uid=auth.currentUser?.uid,g=generation;
+ const file=$('adImage').files?.[0],uid=auth.currentUser?.uid,g=generation,seq=++imageSequence;
  if(!file)return;
- if(!['image/jpeg','image/png'].includes(file.type)||file.size>10485760){$('imageStatus').textContent='Choose a JPG or PNG no larger than 10 MB.';return;}
+ if(!['image/jpeg','image/png'].includes(file.type)||file.size>10485760){imageBusy=false;imageDirty=true;imageBase64='';$('imageConsent').checked=false;$('imageStatus').textContent='Choose a JPG or PNG no larger than 10 MB.';updatePreview();renderPayment();return;}
  imageBusy=true;imageDirty=true;imageBase64='';$('imageConsent').checked=false;$('paymentConsent').checked=false;$('imageStatus').textContent='Preparing photo…';updatePreview();
  try{
-  const bitmap=await createImageBitmap(file);if(!current(uid,g)){bitmap.close();return;}
+  const bitmap=await createImageBitmap(file);if(!current(uid,g)||seq!==imageSequence){bitmap.close();return;}
   try{
    if(bitmap.width<320||bitmap.height<320)throw Error('Choose a photo at least 320 × 320 pixels.');
    const canvas=document.createElement('canvas');canvas.width=800;canvas.height=500;
@@ -131,8 +131,8 @@ async function chooseImage(){
    if(!imageBase64)throw Error('Choose a smaller photo.');
    $('imageStatus').textContent='Photo ready. The preview shows the centre crop that will be published.';
   }finally{bitmap.close();}
- }catch(e){if(current(uid,g)){$('imageStatus').textContent=e.message||'Image could not be opened.';imageBase64='';}}
- finally{if(current(uid,g)){imageBusy=false;updatePreview();renderPayment();}}
+ }catch(e){if(current(uid,g)&&seq===imageSequence){$('imageStatus').textContent=e.message||'Image could not be opened.';imageBase64='';}}
+ finally{if(current(uid,g)&&seq===imageSequence){imageBusy=false;updatePreview();renderPayment();}}
 }
 $('adImage').onchange=()=>void chooseImage();
 for(const field of ['title','message','offerPrice','adArea'])$(field).addEventListener('input',()=>{updatePreview();$('paymentConsent').checked=false;$('previewConsent').checked=false;$('saveAd').disabled=true;renderPayment();});

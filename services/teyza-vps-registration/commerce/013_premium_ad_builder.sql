@@ -96,7 +96,7 @@ BEGIN
    OR coalesce(d->>'blocks','') !~ '^([1-9]|[1-4][0-9]|5[0-2])$'
    OR length(coalesce(d->>'title','')) NOT BETWEEN 5 AND 80
    OR length(coalesce(d->>'message','')) NOT BETWEEN 12 AND 240 THEN RETURN jsonb_build_object('status',400); END IF;
-  IF p_environment='live' AND NOT EXISTS(SELECT 1 FROM teyza_registration.ad_creative_assets i WHERE i.registration_id=reg AND i.creative_id::text=d->>'creativeId' AND i.offer_price=d->>'offerPrice' AND i.area=d->>'area') THEN RETURN jsonb_build_object('status',409); END IF;
+  IF p_environment='live' AND d ? 'creativeId' AND NOT EXISTS(SELECT 1 FROM teyza_registration.ad_creative_assets i WHERE i.registration_id=reg AND i.creative_id::text=d->>'creativeId' AND i.offer_price=d->>'offerPrice' AND i.area=d->>'area') THEN RETURN jsonb_build_object('status',409); END IF;
   n:=(d->>'blocks')::integer;
  END IF;
  IF p_environment='live' AND (
