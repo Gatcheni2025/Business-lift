@@ -82,6 +82,34 @@ class InstallerTests(unittest.TestCase):
         with patch.object(m,"psql",side_effect=["\n".join(tables[:-1]),"\n".join(functions)]):
             with self.assertRaisesRegex(RuntimeError,"incomplete or different"):
                 m.installed_schema(files)
+    def test_typed_empty_credentials_and_reject_nonempty(self):
+        unit="teyza-commerce.service"
+        obj="/org/freedesktop/systemd1/unit/teyza_2dcommerce_2eservice"
+        signatures={"LoadCredential":"a(ss)","LoadCredentialEncrypted":"a(ss)",
+                    "SetCredential":"a(say)","SetCredentialEncrypted":"a(say)",
+                    "ImportCredential":"as","ImportCredentialEx":"a(ss)"}
+        def fake(args,allow_fail=False):
+            if "GetUnit" in args:
+                return subprocess.CompletedProcess(args,0,('o "'+obj+'"\n').encode(),b"")
+            self.assertEqual(args[-3],obj)
+            return subprocess.CompletedProcess(args,0,(signatures[args[-1]]+" 0\n").encode(),b"")
+        with patch.object(m,"command",side_effect=fake) as cmd:
+            m.verify_no_credentials(unit)
+            self.assertEqual(cmd.call_count,7)
+        def nonempty(args,allow_fail=False):
+            if args[-1]=="LoadCredential":
+                return subprocess.CompletedProcess(args,0,b'a(ss) 1 "example" "/private/file"\n',b"")
+            return fake(args,allow_fail)
+        with patch.object(m,"command",side_effect=nonempty):
+            with self.assertRaisesRegex(RuntimeError,"Nonempty or unexpected credential property"):
+                m.verify_no_credentials(unit)
+        def unavailable(args,allow_fail=False):
+            if args[-1]=="ImportCredentialEx":
+                return subprocess.CompletedProcess(args,1,b"",b"Unknown property")
+            return fake(args,allow_fail)
+        with patch.object(m,"command",side_effect=unavailable):
+            with self.assertRaisesRegex(RuntimeError,"Cannot inspect effective credential property"):
+                m.verify_no_credentials(unit)
     def test_selling_is_separate(self):
         self.assertNotEqual(m.HISTORICAL_PLAN,m.SELLING_PLAN)
         self.assertEqual(m.SELLING_PLAN,"PLN_jh46mc7utp2v2kh")

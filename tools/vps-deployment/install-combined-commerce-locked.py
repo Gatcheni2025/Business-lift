@@ -231,6 +231,33 @@ def installed_schema(files):
          "Commerce role membership requires review")
     print("EXISTING COMMERCE SCHEMA: 9 TABLES, 30 FUNCTIONS, 3 RESTRICTED ROLES VERIFIED",flush=True)
 
+def verify_no_credentials(unit):
+    # systemctl show can format even empty structured arrays as a
+    # non-empty placeholder. Query the real D-Bus array and require zero
+    # elements, instead of treating its formatted text as a credential.
+    destination="org.freedesktop.systemd1"
+    object_path="/org/freedesktop/systemd1"
+    lookup=command(["busctl","--system","--no-pager","call",destination,object_path,
+                    destination+".Manager","GetUnit","s",unit],allow_fail=True)
+    need(lookup.returncode==0,"Cannot inspect effective service credentials: "+unit)
+    values=shlex.split(lookup.stdout.decode().strip())
+    expected_path=object_path+"/unit/"+re.sub(r"[^A-Za-z0-9]",lambda m:"_"+format(ord(m.group()),"02x"),unit)
+    need(values==["o",expected_path],"Unexpected D-Bus service identity: "+unit)
+    properties={
+        "LoadCredential":"a(ss)", "LoadCredentialEncrypted":"a(ss)",
+        "SetCredential":"a(say)", "SetCredentialEncrypted":"a(say)",
+        "ImportCredential":"as", "ImportCredentialEx":"a(ss)"
+    }
+    for prop,signature in properties.items():
+        result=command(["busctl","--system","--no-pager","get-property",destination,expected_path,
+                        destination+".Service",prop],allow_fail=True)
+        need(result.returncode==0,"Cannot inspect effective credential property: "+unit+" "+prop)
+        # Never print the returned data: a configured credential might
+        # include a secret. Reject all nonempty or unexpected responses.
+        need(result.stdout.decode().split()==[signature,"0"],
+             "Nonempty or unexpected credential property: "+unit+" "+prop)
+    print("EFFECTIVE CREDENTIAL ARRAYS: "+unit+" EMPTY",flush=True)
+
 def verify_locked_units(files,node,modules):
     expected=units(files,node,modules)
     for index,unit in enumerate(UNITS):
@@ -238,8 +265,9 @@ def verify_locked_units(files,node,modules):
         need(not target.is_symlink() and root_path(target)==target and target.read_bytes()==expected[unit],
              "Installed unit differs from pinned locked configuration: "+unit)
         need(output(["systemctl","show",unit,"-p","FragmentPath","--value"])==str(target),"Unexpected effective unit location")
-        for prop in ("DropInPaths","EnvironmentFiles","PassEnvironment","LoadCredential","LoadCredentialEncrypted","SetCredential","SetCredentialEncrypted"):
+        for prop in ("DropInPaths","EnvironmentFiles","PassEnvironment"):
             need(not output(["systemctl","show",unit,"-p",prop,"--value"]),"Unexpected service override: "+unit+" "+prop)
+        verify_no_credentials(unit)
         need(output(["systemctl","show",unit,"-p","NeedDaemonReload","--value"])=="no","Pending systemd configuration changes; review before starting")
         actual=set(shlex.split(output(["systemctl","show",unit,"-p","Environment","--value"])))
         wanted={"NODE_PATH="+str(modules)}
