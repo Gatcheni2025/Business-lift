@@ -3,10 +3,10 @@ import {onAuthStateChanged,signInWithPopup,signOut,GoogleAuthProvider,OAuthProvi
 const $=id=>document.getElementById(id),q=new URLSearchParams(location.search);
 const business=q.get('business')||'',service=q.get('service');
 const valid=/^[a-f0-9-]{36}$/.test(business)&&['advertise','sell'].includes(service);
-let generation=0,owner=null,drafts=null,busy=false;
+let generation=0,owner=null,drafts=null,busy=false,paymentReady=false,payment=null,paymentBusy=false;
 const notice=s=>{$('notice').textContent=s;};
 function clear(){
- owner=null;drafts=null;busy=false;
+ owner=null;drafts=null;busy=false;paymentReady=false;payment=null;paymentBusy=false;$('paymentPanel').hidden=true;$('paymentConsent').checked=false;
  $('owner').hidden=true;$('workspace').hidden=true;$('adForm').hidden=true;$('selling').hidden=true;
  $('title').value='';$('message').value='';$('businessName').textContent='';$('businessLocation').textContent='';
 }
@@ -24,6 +24,128 @@ async function api(route,body){
  const x=await res.json();if(!current(uid,g)||x.schema!==1||x.registrationId!==business)throw Error('This business does not belong to the signed-in account.');
  return x;
 }
+
+const TERMS='teyza-selling-r99-monthly-v1',paymentUrl='/api/commerce/v1/payment';
+const checkoutLink=value=>typeof value==='string'&&/^https:\/\/checkout\.paystack\.com\/[A-Za-z0-9/_-]+$/.test(value);
+const validRef=value=>typeof value==='string'&&/^TZG-[a-f0-9]{32}$/.test(value);
+async function paymentApi(action,data){
+ const uid=auth.currentUser?.uid,g=generation;
+ if(!uid||!valid||!paymentReady)throw Error('Secure checkout is not ready.');
+ const token=await auth.currentUser.getIdToken(true);
+ if(!current(uid,g))throw Error('Account changed.');
+ const res=await fetch(paymentUrl,{method:'POST',headers:{Accept:'application/json','Content-Type':'application/json',Authorization:'Bearer '+token},
+  body:JSON.stringify({action,business,data}),redirect:'error',cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(30000)});
+ if(!current(uid,g))throw Error('Account changed.');
+ if(!res.ok)throw Error(res.status===409?'This business payment needs reconciliation, or the draft changed. Contact Teyza support before retrying.':'Secure checkout could not be verified.');
+ const result=await res.json();
+ if(!current(uid,g)||result.ok!==true||result.registrationId!==business)throw Error('Payment account could not be verified.');
+ return result;
+}
+function savedOffer(){
+ const d=drafts?.[service];
+ if(!Number.isInteger(d?.revision)||d.revision<1)return null;
+ if(service==='sell')return d.details?.interested===true?{revision:d.revision,amount:9900}:null;
+ const x=d.details;
+ if(x?.mode!=='once'||x.capped!==true||!Number.isInteger(x.blocks)||x.blocks<1||x.blocks>52||
+ $('mode').value!=='once'||Number($('blocks').value)!==x.blocks||$('title').value.trim()!==x.title||$('message').value.trim()!==x.message)return null;
+ return {revision:d.revision,amount:2900*x.blocks,blocks:x.blocks};
+}
+function renderPayment(){
+ if(!paymentReady||!owner){$('paymentPanel').hidden=true;return;}
+ $('paymentPanel').hidden=false;
+ const offer=savedOffer(),active=owner.membershipActive===true;
+ const canBuy=active&&offer!==null;
+ const outstanding=payment&&['initializing','pending','refund_review'].includes(payment.state);
+ const existingSell=service==='sell'&&payment!==null;
+ const canResume=payment?.state==='pending'&&checkoutLink(payment.authorizationUrl)&&active;
+ $('paymentConsentText').textContent=service==='sell'?'I authorise R99 now and R99 monthly thereafter until I cancel. This is separate from my listing membership.':
+  !offer?'Save a once-off campaign draft first.':'I authorise a once-off R'+(offer.amount/100).toFixed(2)+' payment for '+(offer.blocks*7)+' days of advertising, after campaign review.';
+ $('paymentConsentRow').hidden=Boolean(existingSell||outstanding)||!canBuy;
+ $('paymentStart').hidden=!(canResume||canBuy&&!outstanding&&!existingSell);
+ $('paymentStart').textContent=canResume?'Resume Paystack checkout':'Continue to Paystack';
+ $('paymentStart').disabled=paymentBusy||busy||(!canResume&&!$('paymentConsent').checked);
+ $('paymentVerify').hidden=!(payment&&validRef(payment.reference)&&(['initializing','pending'].includes(payment.state)||payment.renewalState==='setup_required'));
+ $('paymentVerify').disabled=paymentBusy;
+ $('paymentManage').hidden=!(service==='sell'&&payment?.manageAvailable===true);
+ $('paymentManage').disabled=paymentBusy;
+ if(!payment){$('paymentSummary').textContent=canBuy?'Review and confirm the saved plan or campaign.':active?'Save your request before checkout. Only once-off advertising campaigns are available for checkout.':'Listing membership is inactive; no new purchase can start.';return;}
+ const total='R'+(payment.amountCents/100).toFixed(2);
+ let summary=payment.state==='paid'?total+' payment verified.':payment.state==='refund_review'?'Payment requires manual review. Do not pay again.':payment.state==='initializing'?'Payment setup is being reconciled. Do not pay again.':total+' payment pending verification.';
+ if(service==='sell'&&payment.state==='paid'){
+  if(payment.renewalState==='scheduled'&&Number.isSafeInteger(payment.nextBillingAt))summary+=' Next billing date: '+new Date(payment.nextBillingAt).toLocaleDateString('en-ZA',{timeZone:'Africa/Johannesburg'})+'.';
+  else if(['non_renewing','cancelled'].includes(payment.renewalState))summary+=' Automatic renewal is cancelled.';
+  else summary+=' Recurring billing status: '+payment.renewalState.replaceAll('_',' ')+'.';
+ }else if(service==='advertise'&&payment.state==='paid')summary+=' Campaign publication follows review.';
+ $('paymentSummary').textContent=summary;
+}
+function acceptPayment(p){
+ if(p===null){payment=null;renderPayment();return;}
+ if(p?.registrationId!==business||p.service!==service||!validRef(p.reference)||p.currency!=='ZAR'||!Number.isInteger(p.amountCents)||p.amountCents<1||
+  !['initializing','pending','paid','refund_review'].includes(p.state)||(p.state==='pending'&&!checkoutLink(p.authorizationUrl))||
+  (service==='sell'&&(p.amountCents!==9900||typeof p.renewalState!=='string'))||
+  (service==='advertise'&&(p.amountCents%2900!==0||p.amountCents>2900*52)))throw Error('Payment information could not be verified.');
+ payment=p;renderPayment();
+}
+async function loadPayment(uid,g){
+ try{
+  const res=await fetch(paymentUrl+'/health',{headers:{Accept:'application/json'},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(8000)});
+  if(!res.ok||!current(uid,g))return;
+  const h=await res.json();
+  if(!current(uid,g)||h.schema!==1||h.ok!==true||h.provider!=='paystack'||h.checkoutReady!==true||
+   h.sellingMonthlyCents!==9900||h.advertisingSevenDaysCents!==2900||h.termsVersion!==TERMS)return;
+  paymentReady=true;
+  const state=await paymentApi('payment_status',{service});
+  if(!current(uid,g))return;
+  acceptPayment(state.payment);
+  const callback=q.get('reference')||q.get('trxref');
+  if(callback&&callback===payment?.reference&&validRef(callback))await verifyPayment();
+ }catch{if(current(uid,g)){paymentReady=false;$('paymentPanel').hidden=true;}}
+}
+async function startPayment(){
+ if(!owner||!paymentReady||paymentBusy||busy)return;
+ if(payment?.state==='pending'&&checkoutLink(payment.authorizationUrl)&&owner.membershipActive===true){location.assign(payment.authorizationUrl);return;}
+ const offer=savedOffer();
+ if(!$('paymentConsent').checked||!offer||owner.membershipActive!==true||(service==='sell'&&payment)||
+  (payment&&['initializing','pending','refund_review'].includes(payment.state)))return;
+ const uid=auth.currentUser.uid,g=generation;
+ paymentBusy=true;renderPayment();
+ try{
+  const data={service,revision:offer.revision,confirm:true};
+  if(service==='sell')Object.assign(data,{recurringConsent:true,termsVersion:TERMS});
+  const result=await paymentApi('payment_start',data);
+  if(!current(uid,g))return;
+  if(result.payment?.amountCents!==offer.amount)throw Error('The server price differs from the confirmed price. Do not pay; contact Teyza support.');
+  acceptPayment(result.payment);
+  if(payment.state==='pending'&&checkoutLink(payment.authorizationUrl))location.assign(payment.authorizationUrl);
+ }catch(e){if(current(uid,g))notice(e.message);}
+ finally{if(current(uid,g)){paymentBusy=false;$('paymentConsent').checked=false;renderPayment();}}
+}
+async function verifyPayment(){
+ if(!payment||!paymentReady||paymentBusy)return;
+ const uid=auth.currentUser.uid,g=generation,reference=payment.reference;
+ paymentBusy=true;renderPayment();
+ try{
+  const r=await paymentApi('payment_verify',{service,reference});
+  if(current(uid,g))acceptPayment(r.payment);
+ }catch(e){if(current(uid,g))notice(e.message);}
+ finally{if(current(uid,g)){paymentBusy=false;renderPayment();}}
+}
+async function managePayment(){
+ if(!payment?.manageAvailable||!paymentReady||paymentBusy)return;
+ const uid=auth.currentUser.uid,g=generation;
+ paymentBusy=true;renderPayment();
+ try{
+  const result=await paymentApi('selling_manage',{reference:payment.reference});
+  const uri=new URL(result.manageUrl);
+  if(!current(uid,g)||uri.protocol!=='https:'||uri.hostname!=='paystack.com'||uri.username||uri.password||uri.port)throw Error('Subscription management link could not be verified.');
+  location.assign(uri.toString());
+ }catch(e){if(current(uid,g))notice(e.message);}
+ finally{if(current(uid,g)){paymentBusy=false;renderPayment();}}
+}
+$('paymentConsent').onchange=renderPayment;$('paymentStart').onclick=()=>void startPayment();
+$('paymentVerify').onclick=()=>void verifyPayment();$('paymentManage').onclick=()=>void managePayment();
+for(const field of ['title','message','mode','blocks','capped'])$(field).addEventListener('input',()=>{$('paymentConsent').checked=false;renderPayment();});
+
 function price(){
  const once=$('mode').value==='once';$('capRow').hidden=once;
  if(once)$('capped').checked=true;
@@ -46,7 +168,8 @@ async function load(user){
  try{
   const status=await api('final-status');
   if(!current(user.uid,g))return;
-  if(status.state!=='approved'||status.businessApproved!==true||status.membershipActive!==true||!status.businessProfile?.name)throw Error('Approved listing membership required.');
+  if(status.state!=='approved'||status.businessApproved!==true||!status.businessProfile?.name)throw Error('Approved business required.');
+  if(status.membershipActive!==true){owner=status;$('businessName').textContent=status.businessProfile.name;$('owner').hidden=false;notice('Listing membership is inactive. Existing selling subscription management remains available when the payment service is connected.');await loadPayment(user.uid,g);return;}
   const data=await api('owner-operations');
   if(!current(user.uid,g))return;
   if(data.checkoutReady!==false)throw Error('Unexpected checkout state.');
@@ -56,20 +179,21 @@ async function load(user){
   $('owner').hidden=false;$('workspace').hidden=false;
   $('adForm').hidden=service!=='advertise';$('selling').hidden=service!=='sell';
   if(service==='advertise')fill();
-  notice('Your approved business account is verified. Save your draft without payment.');
+  notice('Your approved business account is verified. Saving a draft does not initiate payment.');
+  await loadPayment(user.uid,g);
  }catch(e){if(current(user.uid,g))notice(e.message);}
 }
 async function save(details){
- if(!owner||busy)return;busy=true;
+ if(!owner||!drafts||busy||paymentBusy)return;busy=true;renderPayment();
  const uid=auth.currentUser.uid,g=generation;
  $('saveAd').disabled=true;$('saveSell').disabled=true;
  try{
   const data=await api('owner-operations',{revision:drafts[service]?.revision||0,draft:{registrationId:business,service,details}});
   if(!current(uid,g))return;
   if(data.checkoutReady!==false||!data[service])throw Error('Draft could not be verified.');
-  drafts=data;notice(service==='advertise'?'Advertisement draft saved to your verified business. No charge or publication has started.':'Selling interest saved. No subscription or payment has been activated.');
+  drafts=data;$('paymentConsent').checked=false;renderPayment();notice(service==='advertise'?'Advertisement draft saved. No new charge has started.':'Selling request saved. No new debit has been authorised.');
  }catch(e){if(current(uid,g))notice(e.message);}
- finally{if(current(uid,g)){busy=false;$('saveAd').disabled=false;$('saveSell').disabled=false;}}
+ finally{if(current(uid,g)){busy=false;$('saveAd').disabled=false;$('saveSell').disabled=false;renderPayment();}}
 }
 $('heading').textContent=service==='advertise'?'Advertise your shop':'Sell on Teyza';
 $('intro').textContent=service==='advertise'?'Prepare a local campaign. R29 per seven-day block.':'Review the R99 monthly selling plan.';

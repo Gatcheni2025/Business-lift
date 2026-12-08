@@ -1,0 +1,50 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const file=path.resolve(__dirname,'../../../web/app-first/public/js/business-growth.mjs');
+const source=fs.readFileSync(file,'utf8').split('\n').filter(l=>!l.startsWith('import ')).join('\n');
+const business='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',reference='TZG-'+'a'.repeat(32);
+async function setup({service='sell',ready=true,wrongPrice=false,wrongBusiness=false}={}){
+ const elements=new Map(),calls=[],redirects=[];
+ const $=id=>{if(!elements.has(id))elements.set(id,{value:'',checked:false,hidden:true,disabled:false,addEventListener(){}});return elements.get(id);};
+ const user={uid:'owner',getIdToken:async()=>'fixture-token'};
+ const owner={schema:1,registrationId:business,state:'approved',businessApproved:true,membershipActive:true,businessProfile:{name:'Fixture business'}};
+ const drafts={schema:1,registrationId:business,checkoutReady:false,sell:{revision:1,details:{interested:true}},
+  advertise:{revision:1,details:{title:'Local offer',message:'Explore our local business.',mode:'once',capped:true,blocks:2}}};
+ const response=x=>({ok:true,json:async()=>x});
+ const fetch=async(url,opts={})=>{
+  calls.push({url,body:opts.body?JSON.parse(opts.body):null});
+  if(url.endsWith('/final-status'))return response(owner);
+  if(url.endsWith('/owner-operations'))return response(drafts);
+  if(url.endsWith('/payment/health'))return response({ok:true,schema:1,provider:'paystack',checkoutReady:ready,sellingMonthlyCents:9900,advertisingSevenDaysCents:2900,termsVersion:'teyza-selling-r99-monthly-v1'});
+  const b=JSON.parse(opts.body);
+  if(b.action==='payment_status')return response({ok:true,registrationId:business,payment:null});
+  if(b.action==='payment_start')return response({ok:true,registrationId:business,payment:{registrationId:wrongBusiness?'other':business,service,reference,currency:'ZAR',state:'pending',amountCents:wrongPrice?1:service==='sell'?9900:5800,authorizationUrl:'https://checkout.paystack.com/fixture',renewalState:'awaiting_payment'}});
+  throw Error('Unexpected fetch');
+ };
+ const context={document:{getElementById:$},location:{search:'?business='+business+'&service='+service,assign:v=>redirects.push(v)},URL,URLSearchParams,AbortSignal,fetch,auth:{currentUser:user},ready:Promise.resolve(),onAuthStateChanged(){},
+  signInWithPopup(){},signOut(){},GoogleAuthProvider:function(){},OAuthProvider:function(){},FacebookAuthProvider:function(){}};
+ const app=await vm.runInNewContext('(async()=>{'+source+'\nreturn {load,startPayment,renderPayment,save};})()',context);
+ await app.load(user);
+ return {app,$,calls,redirects};
+}
+test('locked checkout keeps existing drafts available and never requests payment',async()=>{
+ const f=await setup({ready:false});assert.equal(f.$('paymentPanel').hidden,true);f.$('paymentConsent').checked=true;
+ await f.app.startPayment();assert.equal(f.calls.filter(x=>x.body?.action==='payment_start').length,0);
+});
+test('selling consent is explicit; exact R99 and correct owner redirect only',async()=>{
+ const f=await setup();assert.equal(f.$('paymentPanel').hidden,false);
+ assert.match(f.$('paymentConsentText').textContent,/R99 monthly/);await f.app.startPayment();assert.equal(f.redirects.length,0);
+ f.$('paymentConsent').checked=true;await f.app.startPayment();const start=f.calls.find(x=>x.body?.action==='payment_start');
+ assert.equal(start.body.data.recurringConsent,true);assert.equal(start.body.data.termsVersion,'teyza-selling-r99-monthly-v1');
+ assert.equal(f.redirects[0],'https://checkout.paystack.com/fixture');
+});
+test('advertising checkout matches saved R29 blocks, unsaved edits cannot be charged',async()=>{
+ const f=await setup({service:'advertise'});assert.match(f.$('paymentConsentText').textContent,/R58.00/);
+ f.$('blocks').value='3';f.$('paymentConsent').checked=true;await f.app.startPayment();assert.equal(f.redirects.length,0);
+ f.$('blocks').value='2';await f.app.startPayment();assert.equal(f.redirects.length,1);
+});
+test('wrong amount or business never redirects to checkout',async()=>{
+ for(const options of [{wrongPrice:true},{wrongBusiness:true}]){
+  const f=await setup(options);f.$('paymentConsent').checked=true;await f.app.startPayment();assert.equal(f.redirects.length,0);
+ }
+});
