@@ -504,6 +504,29 @@ test('complete the free public registration before Admin review; preserve the vo
     assert.equal(await q('public_business_photo_read',[reg,digest]),null);
     await c.query('ROLLBACK TO SAVEPOINT public_photo_fixture');
    }
+   if(process.env.TEYZA_TEST_ADDRESS_AD==='1'){
+    await c.query('SAVEPOINT address_ad_fixture');
+    const confirm=(id,yes)=>q('owner_confirm_ad_address',[...id,reg,yes]);
+    assert.equal((await confirm(b.id,true)).status,403);
+    assert.equal((await confirm(a.id,false)).result.state,'capture_required');
+    assert.equal((await confirm(a.id,true)).result.state,'not_required');
+    assert.equal((await confirm(a.id,true)).result.state,'not_required');
+    assert.equal(await q('advertising_address_ready',[reg]),true);
+    const unchanged=(await c.query('SELECT record,revision,evidence_revision FROM teyza_registration.applications WHERE registration_id=$1',[reg])).rows[0];
+    assert.deepEqual(unchanged,before);
+    const campaign=crypto.randomUUID();
+    const draft={title:'Address offer',message:'Visit our registered business address.',mode:'once',capped:true,blocks:1};
+    await c.query("INSERT INTO teyza_registration.commerce_growth_payments(payment_id,registration_id,service,environment,reference,email,draft_revision,draft,blocks,amount_cents,state,provider_transaction_id,paid_at) VALUES($1::uuid,$2,'advertise','live','TZG-'||replace($1::uuid::text,'-',''),$3,1,$4::jsonb,1,2900,'paid','987654',clock_timestamp())",[campaign,reg,a.id[3],JSON.stringify(draft)]);
+    await c.query("INSERT INTO teyza_registration.commerce_advertising_campaigns(payment_id,registration_id,title,message,starts_at,ends_at) VALUES($1,$2,$3,$4,now(),now()+interval '7 days')",[campaign,reg,draft.title,draft.message]);
+    assert.equal((await q('approved_growth_admin_queue',[admin])).result.advertisements.find(x=>x.id===campaign).locationReady,true);
+    assert.equal((await q('approved_growth_admin_publish',[admin,campaign,'Reviewed address-based paid advertisement',true])).result.state,'published');
+    const ad=(await q('commerce_public_ads',[-29.74,30.99,3000])).result.ads.find(x=>x.id===campaign);
+    assert.equal(ad.locationScope,'address');assert.equal(ad.address,before.record.location.address);
+    assert.equal(ad.latitude,undefined);
+    assert.equal((await q('public_final_status',a.id)).result.mapPublicationPending,true);
+    assert.equal((await c.query("SELECT has_table_privilege('teyza_commerce_api','teyza_registration.owner_ad_address_confirmations','SELECT,INSERT,UPDATE,DELETE') AS ok")).rows[0].ok,false);
+    await c.query('ROLLBACK TO SAVEPOINT address_ad_fixture');
+   }
    assert.equal((await owner(b.id)).status,403);
    assert.equal((await owner(a.id)).result.state,'capture_required');
    const gps={latitude:-29.85,longitude:31.02,accuracyM:20,capturedAt:Date.now(),onSite:true,publicationConsent:true};

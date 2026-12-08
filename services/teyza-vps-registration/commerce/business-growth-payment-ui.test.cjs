@@ -8,7 +8,7 @@ async function setup({service='sell',ready=true,wrongPrice=false,wrongBusiness=f
  const $=id=>{if(!elements.has(id))elements.set(id,{value:'',checked:false,hidden:true,disabled:false,addEventListener(){}});return elements.get(id);};
  const user={uid:'owner',getIdToken:async()=>'fixture-token'};
  const owner={schema:1,registrationId:business,state:'approved',businessApproved:true,membershipActive:true,mapPublicationPending:mapPending,businessProfile:{name:'Fixture business',address:'Fixture shop address'}};
- let pinConfirmed=false;
+ let addressConfirmed=!mapPending;
  const drafts={schema:1,registrationId:business,checkoutReady:false,sell:{revision:1,details:{interested:true}},
   advertise:{revision:1,details:{title:'Local offer',message:'Explore our local business.',mode:'once',capped:true,blocks:2}}};
  const response=x=>({ok:true,json:async()=>x});
@@ -18,14 +18,14 @@ async function setup({service='sell',ready=true,wrongPrice=false,wrongBusiness=f
   if(url.endsWith('/owner-operations'))return response(drafts);
   if(url.endsWith('/payment/health'))return response({ok:true,schema:1,provider:'paystack',checkoutReady:ready,sellingMonthlyCents:9900,advertisingSevenDaysCents:2900,termsVersion:'teyza-selling-r99-monthly-v1'});
   const b=JSON.parse(opts.body);
-  if(url.endsWith('/commerce/v1/location')){if(b.capture?.method==='owner_pin')pinConfirmed=true;return response({ok:true,registrationId:business,state:pinConfirmed?'not_required':'capture_required',reason:null});}
-  if(b.action==='payment_status')return response({ok:true,registrationId:business,sellingCheckoutEligible:eligible,advertisingCheckoutEligible:eligible||pinConfirmed,payment:null});
+  if(url.endsWith('/commerce/v1/location')){if(b.capture?.method==='confirm_address'&&b.capture.confirm===true)addressConfirmed=true;return response({ok:true,registrationId:business,state:addressConfirmed?'not_required':'capture_required',reason:null});}
+  if(b.action==='payment_status')return response({ok:true,registrationId:business,sellingCheckoutEligible:eligible,advertisingCheckoutEligible:eligible,payment:null});
   if(b.action==='payment_start')return response({ok:true,registrationId:business,payment:{registrationId:wrongBusiness?'other':business,service,reference,currency:'ZAR',state:'pending',amountCents:wrongPrice?1:service==='sell'?9900:5800,authorizationUrl:'https://checkout.paystack.com/fixture',renewalState:'awaiting_payment'}});
   throw Error('Unexpected fetch');
  };
  const context={navigator:{geolocation:{getCurrentPosition:success=>success({coords:{latitude:-29.85,longitude:31.02,accuracy:gpsAccuracy},timestamp:Date.now()})}},document:{getElementById:$},location:{search:'?business='+business+'&service='+service,assign:v=>redirects.push(v)},URL,URLSearchParams,AbortSignal,fetch,auth:{currentUser:user},ready:Promise.resolve(),onAuthStateChanged(){},
   signInWithPopup(){},signOut(){},GoogleAuthProvider:function(){},OAuthProvider:function(){},FacebookAuthProvider:function(){}};
- const app=await vm.runInNewContext('(async()=>{'+source+'\nreturn {load,startPayment,renderPayment,save,requestLocation,price,parseShopPin};})()',context);
+ const app=await vm.runInNewContext('(async()=>{'+source+'\nreturn {load,startPayment,renderPayment,save,requestLocation,price};})()',context);
  await app.load(user);
  return {app,$,calls,redirects};
 }
@@ -55,18 +55,18 @@ test('owner admission must be confirmed before starting a new purchase',async()=
  const f=await setup({eligible:false});assert.equal(f.$('paymentStart').hidden,true);assert.match(f.$('paymentSummary').textContent,/not yet cleared/);f.$('paymentConsent').checked=true;await f.app.startPayment();assert.equal(f.calls.filter(x=>x.body?.action==='payment_start').length,0);
 });
 
-test('owner confirms an explicit map marker without GPS, then gets checkout eligibility without initiating payment',async()=>{
- const f=await setup({mapPending:true,eligible:false,service:'advertise'});
+test('saved address alone unlocks eligible advertising checkout; no map link, GPS or automatic payment',async()=>{
+ const f=await setup({mapPending:true,eligible:true,service:'advertise'});
  assert.equal(f.$('locationCapture').hidden,false);
  assert.match(f.$('savedShopAddress').textContent,/Fixture shop address/);
- f.$('shopPinLink').value='https://www.openstreetmap.org/?mlat=-29.85&mlon=31.02';
- await f.app.requestLocation();assert.equal(f.calls.filter(x=>x.body?.capture).length,0);
+ assert.equal(f.$('paymentStart').hidden,true);
+ await f.app.requestLocation();assert.equal(f.calls.filter(x=>x.body?.capture?.confirm===true).length,0);
  f.$('locationConsent').checked=true;await f.app.requestLocation();
- const captures=f.calls.filter(x=>x.body?.capture);assert.equal(captures.length,1);
- assert.equal(captures[0].body.capture.method,'owner_pin');assert.equal(captures[0].body.capture.latitude,-29.85);
- assert.equal(captures[0].body.capture.publicationConsent,true);assert.equal(captures[0].body.capture.addressConfirmed,true);
- assert.equal(f.$('paymentStart').hidden,false);assert.equal(f.calls.filter(x=>x.body?.action==='payment_start').length,0);
- for(const url of ['https://www.openstreetmap.org/#map=15/-29.85/31.02','https://maps.app.goo.gl/example','https://evil.invalid/?mlat=-29.85&mlon=31.02','https://www.openstreetmap.org/?mlat=0&mlon=31.02','https://www.openstreetmap.org/?mlat=-29.85&mlat=-28&mlon=31.02'])assert.equal(f.app.parseShopPin(url),null);
+ const captures=f.calls.filter(x=>x.body?.capture?.confirm===true);assert.equal(captures.length,1);
+ assert.deepEqual(captures[0].body.capture,{method:'confirm_address',confirm:true});
+ assert.equal(f.$('paymentStart').hidden,false);
+ assert.equal(f.calls.filter(x=>x.body?.action==='payment_start').length,0);
+ f.$('paymentConsent').checked=true;await f.app.startPayment();assert.equal(f.redirects.length,1);
 });
 
 test('campaign slider and presets show exact fixed price and reset payment consent',async()=>{
@@ -97,7 +97,7 @@ test('location pending overrides stale advertising eligibility in the browser',a
  const f=await setup({service:'advertise',mapPending:true,eligible:true});
  assert.equal(f.$('paymentStart').hidden,true);
  assert.equal(f.$('paymentLocationHelp').hidden,false);
- assert.match(f.$('paymentSummary').textContent,/Confirm your shop location/);
+ assert.match(f.$('paymentSummary').textContent,/Confirm your business address/);
  f.$('paymentConsent').checked=true;await f.app.startPayment();
  assert.equal(f.calls.filter(x=>x.body?.action==='payment_start').length,0);
 });

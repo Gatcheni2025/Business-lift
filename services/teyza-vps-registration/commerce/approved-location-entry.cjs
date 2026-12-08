@@ -28,18 +28,20 @@ function createLocationHandler({db,verify,merchant,clock=Date.now}){
    let body;try{body=JSON.parse(raw.toString('utf8'));}catch{return deny(400);}
    if(!exact(body,['business','capture'])||!uuid(body.business))return deny(400);
    const c=body.capture;
+   const address=c!==null&&c?.method==='confirm_address';
+   if(address&&(!exact(c,['method','confirm'])||typeof c.confirm!=='boolean'))return deny(400);
    const pin=c!==null&&c?.method==='owner_pin';
    if(pin&&(!exact(c,['method','latitude','longitude','publicationConsent','addressConfirmed'])||
      !Number.isFinite(c.latitude)||c.latitude< -35||c.latitude> -22||!Number.isFinite(c.longitude)||c.longitude<16||c.longitude>34||
      c.publicationConsent!==true||c.addressConfirmed!==true))return deny(400);
-   if(c!==null&&!pin&&(!exact(c,['latitude','longitude','accuracyM','capturedAt','onSite','publicationConsent'])||
+   if(c!==null&&!pin&&!address&&(!exact(c,['latitude','longitude','accuracyM','capturedAt','onSite','publicationConsent'])||
       !Number.isFinite(c.latitude)||c.latitude< -35||c.latitude> -22||!Number.isFinite(c.longitude)||c.longitude<16||c.longitude>34||
       !Number.isFinite(c.accuracyM)||c.accuracyM<=0||c.accuracyM>100||
       !Number.isSafeInteger(c.capturedAt)||c.capturedAt<now-300000||c.capturedAt>now+30000||
       c.onSite!==true||c.publicationConsent!==true))return deny(400);
-   const fn=pin?'owner_confirm_shop_pin':'approved_location_owner';
-   const result=(await db.query('SELECT teyza_registration.'+fn+'($1,$2,$3,$4,$5,$6::jsonb) AS response',
-    [identity.firebaseUid,identity.providerId,identity.providerSubject,identity.email,body.business,c===null?null:JSON.stringify(c)])).rows[0]?.response;
+   const fn=address?'owner_confirm_ad_address':pin?'owner_confirm_shop_pin':'approved_location_owner';
+   const result=(await db.query('SELECT teyza_registration.'+fn+'($1,$2,$3,$4,$5,$6::'+(address?'boolean':'jsonb')+') AS response',
+    [identity.firebaseUid,identity.providerId,identity.providerSubject,identity.email,body.business,address?c.confirm:c===null?null:JSON.stringify(c)])).rows[0]?.response;
    if(result?.status!==200)return deny([400,403,409].includes(result?.status)?result.status:503);
    const x=result.result;
    if(x?.registrationId!==body.business||!['not_required','capture_required','pending_review','needs_correction'].includes(x.state)||
@@ -62,6 +64,8 @@ async function main(){
   if(p?.allowed!==true||p.review!==false||p.direct!==false)throw Error('Location role isolation failed');
   const pin=(await db.query("SELECT has_function_privilege(current_user,'teyza_registration.owner_confirm_shop_pin(text,text,text,text,text,jsonb)','EXECUTE') AS allowed,has_table_privilege(current_user,'teyza_registration.owner_shop_pin_confirmations','SELECT,INSERT,UPDATE,DELETE') AS direct")).rows[0];
   if(pin?.allowed!==true||pin.direct!==false)throw Error('Owner pin role isolation failed');
+  const address=(await db.query("SELECT has_function_privilege(current_user,'teyza_registration.owner_confirm_ad_address(text,text,text,text,text,boolean)','EXECUTE') AS allowed,has_table_privilege(current_user,'teyza_registration.owner_ad_address_confirmations','SELECT,INSERT,UPDATE,DELETE') AS direct")).rows[0];
+  if(address?.allowed!==true||address.direct!==false)throw Error('Owner address role isolation failed');
   const verify=createVerifier({apiKey:process.env.TEYZA_FIREBASE_WEB_API_KEY});
   const merchant=createRuntime({db,verify,enabled:true});
   const server=createServer(createLocationHandler({db,verify,merchant}));

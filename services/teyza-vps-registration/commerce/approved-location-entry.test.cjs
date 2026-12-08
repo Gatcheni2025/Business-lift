@@ -29,3 +29,13 @@ test('owner-selected pins require verified identity, both consents and valid bou
  assert.equal((await handle(req(pin))).body.state,'not_required');
  assert.match(calls[0].sql,/owner_confirm_shop_pin/);assert.deepEqual(JSON.parse(calls[0].args[5]),pin);
 });
+
+test('address confirmation accepts only a boolean from an authenticated owner',async()=>{
+ const calls=[],handle=createLocationHandler({clock:()=>now,verify:async()=>({emailVerified:true,firebaseUid:'owner',providerId:'google.com',providerSubject:'sub',email:'test@example.invalid'}),db:{query:async(sql,args)=>{calls.push({sql,args});return {rows:[{response:{status:200,result:{registrationId:id,state:args[5]?'not_required':'capture_required'}}}]};}},merchant:async()=>({status:202})});
+ const req=capture=>{const raw=Buffer.from(JSON.stringify({business:id,capture}));return {url:ROUTE,method:'POST',headers:{authorization:'Bearer '+'x'.repeat(40),'content-type':'application/json','content-length':String(raw.length)},readBytes:async()=>raw};};
+ assert.equal((await handle(req({method:'confirm_address',confirm:'true'}))).status,400);
+ assert.equal((await handle(req({method:'confirm_address',confirm:true,latitude:1}))).status,400);
+ assert.equal((await handle(req({method:'confirm_address',confirm:false}))).body.state,'capture_required');
+ assert.equal((await handle(req({method:'confirm_address',confirm:true}))).body.state,'not_required');
+ assert.match(calls[1].sql,/owner_confirm_ad_address/);assert.equal(calls[1].args[5],true);
+});

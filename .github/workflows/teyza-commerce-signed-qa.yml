@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/teyza-commerce-signed-qa.yml'
       - 'apps/teyza_shopper/lib/business_owner_workspace.dart'
+      - 'apps/teyza_shopper/lib/local_sponsored_discovery.dart'
       - 'apps/teyza_shopper/lib/vps_commerce_api.dart'
       - 'apps/teyza_shopper/scripts/label_commerce_qa.py'
       - 'apps/teyza_shopper/lib/directory_accounts.dart'

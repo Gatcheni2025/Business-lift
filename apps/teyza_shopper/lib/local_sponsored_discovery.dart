@@ -35,13 +35,13 @@ class LocalSponsoredCard extends StatelessWidget{
    child:InkWell(borderRadius:BorderRadius.circular(18),onTap:()=>showModalBottomSheet<void>(context:context,useSafeArea:true,showDragHandle:true,
      builder:(ctx)=>SingleChildScrollView(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       const Text('SPONSORED ADVERTISEMENT',style:TextStyle(fontWeight:FontWeight.w800)),const SizedBox(height:8),
-      Text(title,style:Theme.of(ctx).textTheme.headlineSmall),Text(shop),const SizedBox(height:12),
+      Text(title,style:Theme.of(ctx).textTheme.headlineSmall),Text(shop),if(ad['locationScope']=='address'&&ad['address'] is String) Text(ad['address'] as String),const SizedBox(height:12),
       Text(message),const SizedBox(height:12),
       TextButton.icon(onPressed:()=>openPublicContact(ctx,Uri(scheme:'mailto',path:'support@teyza.co.za',queryParameters:{'subject':'Report Teyza sponsored ad','body':'Advertisement: '+ad['id'].toString()})),icon:const Icon(Icons.flag_outlined),label:const Text('Report advertisement')),
      ]))),
    child:Padding(padding:const EdgeInsets.all(11),child:Row(children:[
     Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisAlignment:MainAxisAlignment.center,children:[
-      const Text('SPONSORED · LOCAL OFFER',style:TextStyle(fontSize:10,fontWeight:FontWeight.w800,color:Color(0xFF806000))),
+      Text(ad['locationScope']=='address'?'SPONSORED · ADDRESS-BASED OFFER':'SPONSORED · LOCAL OFFER',style:const TextStyle(fontSize:10,fontWeight:FontWeight.w800,color:Color(0xFF806000))),
       const SizedBox(height:5),Text(title,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:16,fontWeight:FontWeight.w800,color:TeyzaDesign.forest)),
       Text(shop,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11,fontWeight:FontWeight.w600)),
       const SizedBox(height:4),Text(message,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12)),
