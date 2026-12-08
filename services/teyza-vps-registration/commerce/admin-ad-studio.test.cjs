@@ -21,3 +21,8 @@ test('expired, oversized and incomplete uploads never scan',async()=>{
  await assert.rejects(()=>h(admin,token,{action:'chunk',id,index:0,base64:'AAAA'}),e=>e.status===409);
  assert.equal(scans,0);
 });
+
+test('invalid private session is denied before interpreting any studio action',async()=>{
+ const h=createAdminAdStudio({db:{query:async()=>({rows:[{allowed:false}]})},scan:async()=>{throw Error('Must not scan');}});
+ await assert.rejects(()=>h(admin,token,{}),e=>e.status===403);
+});

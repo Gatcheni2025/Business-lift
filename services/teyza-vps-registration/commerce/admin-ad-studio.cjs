@@ -13,13 +13,14 @@ function createAdminAdStudio({db,scan,clock=Date.now}){
   if(id?.role!=='admin'||id.scope!=='full'||typeof token!=='string'||!/^[a-f0-9]{64}$/.test(token))throw fail(403);
   const hash=createHash('sha256').update(token).digest(),key=hash.toString('hex'),now=clock();
   try{
+   // Recheck the original active session for every operation, including malformed private requests.
+   if((await db.query('SELECT teyza_registration.admin_ad_upload_allowed($1) AS allowed',[hash])).rows[0]?.allowed!==true)throw fail(403);
    for(const [k,u] of uploads)if(u.until<=now&&!u.busy){wipe(u);uploads.delete(k);}
    if(input?.action==='list'&&exact(input,['action','offset','search'])&&Number.isInteger(input.offset)&&input.offset>=0&&input.offset<=100000&&typeof input.search==='string'&&input.search.length<=100)
     return await query('SELECT teyza_registration.admin_ad_studio($1,$2,$3) AS response',[hash,input.offset,input.search]);
    if(input?.action==='decide'&&exact(input,['action','id','decision','note','confirmed'])&&uuid(input.id)&&['publish','withdraw'].includes(input.decision)&&str(input.note,12,500)&&input.confirmed===true)
     return await query('SELECT teyza_registration.admin_ad_decide($1,$2,$3,$4,$5) AS response',[hash,input.id,input.decision,input.note.trim(),true]);
    if(input?.action==='begin'&&exact(input,['action','id','size'])&&uuid(input.id)&&Number.isInteger(input.size)&&input.size>=128&&input.size<=MAX){
-    if((await db.query('SELECT teyza_registration.admin_ad_upload_allowed($1) AS allowed',[hash])).rows[0]?.allowed!==true)throw fail(403);
     const old=uploads.get(key);if(old?.busy)throw fail(409);if(!old&&uploads.size>=8)throw fail(429);if(old)wipe(old);
     uploads.set(key,{id:input.id,size:input.size,parts:[],received:0,until:now+TTL,busy:false});return {state:'uploading'};
    }
