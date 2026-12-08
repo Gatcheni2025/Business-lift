@@ -53,7 +53,7 @@ def need(value, msg):
 
 def command(args, data=None, timeout=40, allow_fail=False):
     p = subprocess.run([str(a) for a in args], input=data, stdout=subprocess.PIPE,
-                       stderr=subprocess.PIPE, timeout=timeout, check=False,
+                       stderr=subprocess.PIPE, timeout=timeout, check=False, cwd="/",
                        env={"PATH":"/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin","LANG":"C.UTF-8"})
     if p.returncode and not allow_fail:
         # Do not emit SQL text, credential values or customer data.
@@ -128,6 +128,21 @@ def public_baseline():
         need(status==expected,"Existing public route differs: "+route)
     return hashlib.sha256(command(["nginx","-T"]).stdout).hexdigest()
 
+def shared_modules(node):
+    staff_value=output(["systemctl","show","teyza-staff.service","-p","WorkingDirectory","--value"])
+    need(re.fullmatch(r"/opt/[A-Za-z0-9_./-]+",staff_value),"Unexpected installed Admin working directory")
+    staff=root_path(Path(staff_value))
+    need(staff.is_dir(),"Admin working directory missing")
+    modules=root_path(staff/"node_modules")
+    need(modules.is_dir() and modules.name=="node_modules" and re.fullmatch(r"/opt/[A-Za-z0-9_./-]+",str(modules)),"Unexpected shared pg dependency path")
+    need(re.fullmatch(r"/[A-Za-z0-9_./-]+",str(node)),"Unexpected Node path")
+    probe=command(["/usr/bin/env","NODE_PATH="+str(modules),node,"-e",
+                   "const p=require.resolve('pg');if(typeof require('pg').Pool!=='function')process.exit(2);process.stdout.write(p)"],allow_fail=True)
+    need(probe.returncode==0,"Existing Admin NODE_PATH cannot load pg; verify shared dependency")
+    entry=root_path(Path(probe.stdout.decode().strip()))
+    need(entry.is_file() and entry.is_relative_to(modules),"pg resolved outside the trusted shared dependency directory")
+    return modules
+
 def preflight():
     need(os.geteuid()==0,"Authorized root operator required")
     for exe in ("curl","runuser","psql","pg_dump","systemctl","systemd-analyze","nginx","useradd","getent","ss"):
@@ -150,14 +165,11 @@ def preflight():
     need(pid.isdigit() and int(pid)>1,"Existing payment runtime PID unavailable")
     node=root_path(Path("/proc")/pid/"exe")
     need(re.fullmatch(r"v22\.\d+\.\d+",output([node,"--version"])),"Existing Node 22 runtime required")
-    # Reuse the already installed pg dependency; do not install packages from npm on production.
-    cwd=Path("/proc")/pid/"cwd"
-    installed_cwd=root_path(cwd)
-    resolved=output([node,"-e","process.stdout.write(require.resolve('pg/package.json',{paths:[process.argv[1]]}))",installed_cwd])
-    pg_package=root_path(resolved)
-    modules=root_path(pg_package.parent.parent)
-    need(modules.name=="node_modules" and re.fullmatch(r"/[A-Za-z0-9_./-]+",str(modules)),"Unexpected existing pg dependency path")
-    need(re.fullmatch(r"/[A-Za-z0-9_./-]+",str(node)),"Unexpected Node path")
+    # The existing registration installer sets NODE_PATH to the Admin
+    # service's shared modules. The payment working directory is not the
+    # package root. Use the same source, without reading secret environments.
+    modules=shared_modules(node)
+    print("EXISTING NODE AND SHARED POSTGRESQL DEPENDENCY: VERIFIED",flush=True)
     nginx=public_baseline()
     size=int(psql("SELECT pg_database_size(current_database())"))
     need(shutil.disk_usage("/root").free > size*2+100_000_000,"Insufficient private backup space")
@@ -213,8 +225,9 @@ def main():
             # Verify the actual shared package can be resolved by the unprivileged
             # runtime accounts. No credential is read or copied.
             for role in ROLES:
-                command(["runuser","-u",role,"--",node,"-e",
-                         "require(require.resolve('pg',{paths:[process.argv[1]]}))",modules.parent])
+                probe=command(["runuser","-u",role,"--","/usr/bin/env","NODE_PATH="+str(modules),
+                               node,"-e","if(typeof require('pg').Pool!=='function')process.exit(2)"],allow_fail=True)
+                need(probe.returncode==0,"Restricted commerce account cannot load existing pg dependency: "+role)
             ROOT.mkdir(mode=0o755);ETC.mkdir(mode=0o700)
             release=ROOT/RELEASE;release.mkdir(mode=0o755)
             (release/"commerce").mkdir(mode=0o755)
@@ -234,7 +247,7 @@ def main():
             command(PSQL+["--single-transaction","-f","-"],data=sql.encode(),timeout=180)
             print("COMMERCE MIGRATIONS 001-006: COMMITTED TOGETHER",flush=True)
             for role in ROLES:
-                actual=output(["runuser","-u",role,"--","psql","-X","-v","ON_ERROR_STOP=1","-h","/var/run/postgresql","-U",role,"-d","teyza_staff","-Atc","SELECT current_user"])
+                actual=output(["runuser","-u",role,"--","psql","-X","-w","-v","ON_ERROR_STOP=1","-h","/var/run/postgresql","-U",role,"-d","teyza_staff","-Atc","SELECT current_user"])
                 need(actual==role,"Commerce peer authentication failed")
             command(["systemctl","daemon-reload"])
             command(["systemctl","start",*UNITS],timeout=60)

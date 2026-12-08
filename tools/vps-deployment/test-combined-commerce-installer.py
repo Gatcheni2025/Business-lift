@@ -1,6 +1,7 @@
 import importlib.util
 import subprocess
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 here=Path(__file__).resolve().parent
@@ -31,6 +32,29 @@ class InstallerTests(unittest.TestCase):
             self.assertNotIn("LoadCredential=",s)
             self.assertNotIn("ENABLED=true",s)
             self.assertNotIn("ACCEPTED=true",s)
+    def test_shared_dependency_uses_admin_node_path_not_payment_cwd(self):
+        staff=Path("/opt/teyza-staff")
+        modules=staff/"node_modules"
+        node=Path("/opt/teyza/runtime/node/bin/node")
+        entry=modules/"pg/lib/index.js"
+        with patch.object(m,"output",return_value=str(staff)) as systemctl, \
+             patch.object(m,"root_path",side_effect=lambda p:Path(p)), \
+             patch.object(m.Path,"is_dir",return_value=True), \
+             patch.object(m.Path,"is_file",return_value=True), \
+             patch.object(m,"command",return_value=subprocess.CompletedProcess([],0,str(entry).encode(),b"")) as cmd:
+            self.assertEqual(m.shared_modules(node),modules)
+            self.assertEqual(systemctl.call_args.args[0],["systemctl","show","teyza-staff.service","-p","WorkingDirectory","--value"])
+            argv=cmd.call_args.args[0]
+            self.assertEqual(argv[:3],["/usr/bin/env","NODE_PATH="+str(modules),node])
+            self.assertIn("require.resolve('pg')",argv[-1])
+            self.assertNotIn("pg/package.json",argv[-1])
+        with patch.object(m,"output",return_value=str(staff)), \
+             patch.object(m,"root_path",side_effect=lambda p:Path(p)), \
+             patch.object(m.Path,"is_dir",return_value=True), \
+             patch.object(m.Path,"is_file",return_value=True), \
+             patch.object(m,"command",return_value=subprocess.CompletedProcess([],0,b"/opt/other/pg.js",b"")):
+            with self.assertRaisesRegex(RuntimeError,"outside the trusted"):
+                m.shared_modules(node)
     def test_selling_is_separate(self):
         self.assertNotEqual(m.HISTORICAL_PLAN,m.SELLING_PLAN)
         self.assertEqual(m.SELLING_PLAN,"PLN_jh46mc7utp2v2kh")
