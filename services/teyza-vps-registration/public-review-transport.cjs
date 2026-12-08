@@ -5,7 +5,7 @@
 const http=require('node:http');
 const SOCKET='/run/teyza-public-review/review.sock';
 const PREFIX='/internal/registration-review/';
-const ACTIONS=Object.freeze(['attestations','grant','list','view','review','membership-status','final-list','final-decide','finance']);
+const ACTIONS=Object.freeze(['attestations','grant','list','view','review','membership-status','final-list','final-decide','finance','growth-list','growth-location-decide','growth-ad-publish']);
 const MAX=14*1024*1024,REQUEST=8192;
 const tokenValid=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const object=x=>x&&typeof x==='object'&&!Array.isArray(x);

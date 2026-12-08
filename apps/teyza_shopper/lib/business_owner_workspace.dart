@@ -145,6 +145,11 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
       Text(snapshot.membershipActive==true?(snapshot.profile?.freeListingActive==true?'Free listing membership active':'Listing membership active'):'Listing membership not confirmed',style:const TextStyle(color:Colors.white,fontSize:18,fontWeight:FontWeight.bold)),
       const SizedBox(height:6),Text(publication,style:const TextStyle(color:Colors.white)),
     ])),
+    if(snapshot.mapPublicationPending==true)...[
+      const SizedBox(height:12),
+      panel('Complete your business location','Your business is approved. Confirm GPS at the premises for map visibility and local advertising. No extra listing fee.'),
+      OutlinedButton.icon(onPressed:checking?null:()=>openGrowthWebsite(true),icon:const Icon(Icons.location_on_outlined),label:const Text('Verify business location')),
+    ],
     const SizedBox(height:18),Text('Manage your business',style:Theme.of(context).textTheme.titleLarge),
     const SizedBox(height:8),
     Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(child:tile(Icons.shopping_bag_outlined,'Orders','Order activity',5)),Expanded(child:tile(Icons.chat_bubble_outline,'Customer chat','Customer enquiries',6))]),
@@ -158,7 +163,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     if(teyzaVpsCommerceEnabled) FilledButton.icon(onPressed:checking||snapshot.registrationId==null?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>VpsMerchantProductsPage(session:widget.session,registrationId:snapshot.registrationId!))),icon:const Icon(Icons.inventory_2_outlined),label:const Text('Manage products and stock'))
     else const ListTile(leading:Icon(Icons.inventory_2_outlined),title:Text('Add products'),subtitle:Text('Catalogue, pricing and stock require the verified selling entitlement and connected merchant service.')),
     FilledButton.icon(key:const ValueKey('sell-now'),onPressed:checking?null:()=>openGrowthWebsite(false),icon:const Icon(Icons.open_in_new),label:const Text('Sell now')),
-    const Text('Continue on the secure Teyza website using your original business account. Selling is R99 per month, separate from listing. You can save your request now; payment is available only when the verified checkout service is connected.'),
+    const Text('Continue on the secure Teyza website using your original business account. Selling is R99 per month, separate from listing. Eligible businesses can review recurring consent, pay with Paystack and manage their subscription on the website.'),
   ]);
   Widget advertising()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     panel('Advertise on Teyza','Promote your products or business for R29 per seven-day block. Choose the campaign duration below.'),
@@ -171,9 +176,9 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
         label:(blocks*7).toString()+' days',onChanged:(v)=>setState(()=>blocks=v.round())),
     ],
     panel(continuous?'R29 per 7 days':'Estimated once-off total: R'+(blocks*29).toString(),
-      continuous?(cap?'Renew weekly up to '+(blocks*7).toString()+' days. Maximum estimated spend R'+(blocks*29).toString()+'.':'Renew weekly until cancelled. No maximum total selected.'):'One campaign for '+(blocks*7).toString()+' days; no renewal.'),
+      continuous?(cap?'Planned weekly renewal up to '+(blocks*7).toString()+' days. Maximum R'+(blocks*29).toString()+'. Automatic weekly billing is not yet enabled.':'Planned weekly renewal until cancelled. Automatic weekly billing is not yet enabled.'):'One campaign for '+(blocks*7).toString()+' days; no renewal.'),
     FilledButton.icon(key:const ValueKey('advertise-your-shop'),onPressed:checking?null:()=>openGrowthWebsite(true),icon:const Icon(Icons.open_in_new),label:const Text('Advertise your shop')),
-    const Text('Continue on the secure Teyza website to save your campaign and review the R29 per seven-day price. No payment or publication starts until the verified checkout service is available.'),
+    const Text('Review the confirmed once-off price on the secure Teyza website. Payment requires business clearance and an independently verified GPS location. Paid advertisements are published after Admin review. Ongoing campaigns can be saved but automatic weekly billing is not enabled.'),
   ]);
   Widget orders()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     panel('Orders','View new, preparing, ready for collection, out for delivery, completed and cancelled orders when the merchant service is connected.'),

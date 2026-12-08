@@ -11,7 +11,9 @@ async function createReviewRuntime({db,key,enabled=false,membershipReady=false,f
  const r=(await db.query("SELECT current_user AS role,teyza_registration.real_attestation_queue($1) AS denied",[Buffer.alloc(32)])).rows[0];
  if(r?.role!=='teyza_real_review'||r.denied?.status!==403)throw Error('Review database role not verified');
  const bridge=createAdminBridge({db,keyForVersion:v=>{if(v!==1)throw Error('Unsupported evidence key');return key;},enabled,membershipReady,finalReview});
+ const growthBridge=require('./commerce/growth-admin-bridge.cjs').createGrowthAdminBridge({db,enabled});
  const financeBridge=async(id,token,action,input)=>{
+  if(action.startsWith('growth-'))return growthBridge(id,token,action,input);
   if(action!=='finance')return bridge(id,token,action,input);
   if(!enabled||id?.role!=='admin'||id.scope!=='full'||!/^[a-f0-9]{64}$/.test(token))throw Object.assign(Error('Finance access denied'),{status:403});
   if(!input||Object.keys(input).length!==0)throw Object.assign(Error('Invalid finance request'),{status:400});
