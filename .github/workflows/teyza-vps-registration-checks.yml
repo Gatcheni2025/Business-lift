@@ -15,6 +15,11 @@ on:
       - 'tools/vps-deployment/test-migration-review-controller.py'
       - 'tools/vps-deployment/teyza-github-business-workspace-control.py'
       - 'tools/vps-deployment/test-business-workspace-control.py'
+      - 'tools/vps-deployment/teyza-github-business-growth-control.py'
+      - 'tools/vps-deployment/test-business-growth-control.py'
+      - 'web/app-first/public/business-growth.html'
+      - 'web/app-first/public/js/business-growth*.mjs'
+      - 'web/app-first/public/assets/business-growth.css'
       - 'web/app-first/public/js/registration-wizard.mjs'
       - 'web/app-first/public/js/registration-wizard.test.mjs'
       - 'web/app-first/public/js/registration-claim.mjs'
@@ -91,6 +96,10 @@ jobs:
           python3 tools/vps-deployment/test-migration-review-controller.py
           python3 -m py_compile tools/vps-deployment/teyza-github-business-workspace-control.py
           python3 tools/vps-deployment/test-business-workspace-control.py
+          python3 -m py_compile tools/vps-deployment/teyza-github-business-growth-control.py
+          python3 tools/vps-deployment/test-business-growth-control.py
+          node --check web/app-first/public/js/business-growth.mjs
+          node --check web/app-first/public/js/business-growth-auth.mjs
       - name: Test website registration and Admin approval policy
         run: node --test services/teyza-vps-registration/registration-policy.test.cjs web/app-first/public/js/registration-wizard.test.mjs services/teyza-vps-registration/admin-verification.test.cjs services/teyza-vps-registration/directory-claim.test.cjs web/app-first/public/js/registration-claim.test.mjs
       - name: Verify independent registration form and fail-closed browser transport
