@@ -237,24 +237,34 @@ def verify_no_credentials(unit):
     # elements, instead of treating its formatted text as a credential.
     destination="org.freedesktop.systemd1"
     object_path="/org/freedesktop/systemd1"
-    lookup=command(["busctl","--system","--no-pager","call",destination,object_path,
-                    destination+".Manager","GetUnit","s",unit],allow_fail=True)
-    need(lookup.returncode==0,"Cannot inspect effective service credentials: "+unit)
-    values=shlex.split(lookup.stdout.decode().strip())
+    # GetUnit only works for objects already resident in PID 1. An inactive
+    # unit can be garbage collected between separate busctl processes.
+    # The unit-path property interface instead loads the named unit from
+    # disk on demand (systemd find_unit / manager_load_unit_from_dbus_path).
+    # Read the expected unit identity and its typed credential properties
+    # directly: no prerequisite GetUnit or transient in-memory reference.
+    need(unit in UNITS,"Unexpected credential inspection unit")
     expected_path=object_path+"/unit/"+re.sub(r"[^A-Za-z0-9]",lambda m:"_"+format(ord(m.group()),"02x"),unit)
-    need(values==["o",expected_path],"Unexpected D-Bus service identity: "+unit)
+    def get(interface,*properties):
+        result=command(["busctl","--system","--no-pager","get-property",destination,expected_path,
+                        destination+interface,*properties],allow_fail=True)
+        # Do not output raw bus properties or stderr, which could contain
+        # credential data. Report the precise failed inspection instead.
+        need(result.returncode==0,"Cannot inspect effective systemd property: "+unit+" "+",".join(properties)+" (exit "+str(result.returncode)+")")
+        return result.stdout.decode().splitlines()
+    identity=get(".Unit","Id","LoadState")
+    need(identity==['s "'+unit+'"','s "loaded"'],"Unexpected D-Bus service identity or load state: "+unit)
     properties={
         "LoadCredential":"a(ss)", "LoadCredentialEncrypted":"a(ss)",
         "SetCredential":"a(say)", "SetCredentialEncrypted":"a(say)",
         "ImportCredential":"as", "ImportCredentialEx":"a(ss)"
     }
-    for prop,signature in properties.items():
-        result=command(["busctl","--system","--no-pager","get-property",destination,expected_path,
-                        destination+".Service",prop],allow_fail=True)
-        need(result.returncode==0,"Cannot inspect effective credential property: "+unit+" "+prop)
+    values=get(".Service",*properties)
+    need(len(values)==len(properties),"Unexpected credential property count: "+unit)
+    for (prop,signature),value in zip(properties.items(),values):
         # Never print the returned data: a configured credential might
         # include a secret. Reject all nonempty or unexpected responses.
-        need(result.stdout.decode().split()==[signature,"0"],
+        need(value.split()==[signature,"0"],
              "Nonempty or unexpected credential property: "+unit+" "+prop)
     print("EFFECTIVE CREDENTIAL ARRAYS: "+unit+" EMPTY",flush=True)
 
