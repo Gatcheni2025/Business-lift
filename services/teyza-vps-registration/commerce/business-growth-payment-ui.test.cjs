@@ -3,11 +3,11 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const file=path.resolve(__dirname,'../../../web/app-first/public/js/business-growth.mjs');
 const source=fs.readFileSync(file,'utf8').split('\n').filter(l=>!l.startsWith('import ')).join('\n');
 const business='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',reference='TZG-'+'a'.repeat(32);
-async function setup({service='sell',ready=true,wrongPrice=false,wrongBusiness=false,eligible=true}={}){
+async function setup({service='sell',ready=true,wrongPrice=false,wrongBusiness=false,eligible=true,mapPending=false,gpsAccuracy=20}={}){
  const elements=new Map(),calls=[],redirects=[];
  const $=id=>{if(!elements.has(id))elements.set(id,{value:'',checked:false,hidden:true,disabled:false,addEventListener(){}});return elements.get(id);};
  const user={uid:'owner',getIdToken:async()=>'fixture-token'};
- const owner={schema:1,registrationId:business,state:'approved',businessApproved:true,membershipActive:true,businessProfile:{name:'Fixture business'}};
+ const owner={schema:1,registrationId:business,state:'approved',businessApproved:true,membershipActive:true,mapPublicationPending:mapPending,businessProfile:{name:'Fixture business'}};
  const drafts={schema:1,registrationId:business,checkoutReady:false,sell:{revision:1,details:{interested:true}},
   advertise:{revision:1,details:{title:'Local offer',message:'Explore our local business.',mode:'once',capped:true,blocks:2}}};
  const response=x=>({ok:true,json:async()=>x});
@@ -17,13 +17,14 @@ async function setup({service='sell',ready=true,wrongPrice=false,wrongBusiness=f
   if(url.endsWith('/owner-operations'))return response(drafts);
   if(url.endsWith('/payment/health'))return response({ok:true,schema:1,provider:'paystack',checkoutReady:ready,sellingMonthlyCents:9900,advertisingSevenDaysCents:2900,termsVersion:'teyza-selling-r99-monthly-v1'});
   const b=JSON.parse(opts.body);
+  if(url.endsWith('/commerce/v1/location'))return response({ok:true,registrationId:business,state:b.capture===null?'capture_required':'pending_review',reason:null});
   if(b.action==='payment_status')return response({ok:true,registrationId:business,sellingCheckoutEligible:eligible,advertisingCheckoutEligible:eligible,payment:null});
   if(b.action==='payment_start')return response({ok:true,registrationId:business,payment:{registrationId:wrongBusiness?'other':business,service,reference,currency:'ZAR',state:'pending',amountCents:wrongPrice?1:service==='sell'?9900:5800,authorizationUrl:'https://checkout.paystack.com/fixture',renewalState:'awaiting_payment'}});
   throw Error('Unexpected fetch');
  };
- const context={document:{getElementById:$},location:{search:'?business='+business+'&service='+service,assign:v=>redirects.push(v)},URL,URLSearchParams,AbortSignal,fetch,auth:{currentUser:user},ready:Promise.resolve(),onAuthStateChanged(){},
+ const context={navigator:{geolocation:{getCurrentPosition:success=>success({coords:{latitude:-29.85,longitude:31.02,accuracy:gpsAccuracy},timestamp:Date.now()})}},document:{getElementById:$},location:{search:'?business='+business+'&service='+service,assign:v=>redirects.push(v)},URL,URLSearchParams,AbortSignal,fetch,auth:{currentUser:user},ready:Promise.resolve(),onAuthStateChanged(){},
   signInWithPopup(){},signOut(){},GoogleAuthProvider:function(){},OAuthProvider:function(){},FacebookAuthProvider:function(){}};
- const app=await vm.runInNewContext('(async()=>{'+source+'\nreturn {load,startPayment,renderPayment,save};})()',context);
+ const app=await vm.runInNewContext('(async()=>{'+source+'\nreturn {load,startPayment,renderPayment,save,requestLocation};})()',context);
  await app.load(user);
  return {app,$,calls,redirects};
 }
@@ -51,4 +52,19 @@ test('wrong amount or business never redirects to checkout',async()=>{
 
 test('owner admission must be confirmed before starting a new purchase',async()=>{
  const f=await setup({eligible:false});assert.equal(f.$('paymentStart').hidden,true);assert.match(f.$('paymentSummary').textContent,/not yet cleared/);f.$('paymentConsent').checked=true;await f.app.startPayment();assert.equal(f.calls.filter(x=>x.body?.action==='payment_start').length,0);
+});
+
+test('approved location follow-up uses explicit consent and fresh browser GPS, without billing',async()=>{
+ const f=await setup({mapPending:true,eligible:false,service:'advertise'});
+ assert.equal(f.$('locationFollowup').hidden,false);
+ assert.equal(f.$('locationCapture').hidden,false);
+ await f.app.requestLocation();assert.equal(f.calls.filter(x=>x.body?.capture).length,0);
+ f.$('locationConsent').checked=true;await f.app.requestLocation();
+ const captures=f.calls.filter(x=>x.body?.capture);
+ assert.equal(captures.length,1);assert.equal(captures[0].body.capture.latitude,-29.85);
+ assert.equal(captures[0].body.capture.publicationConsent,true);
+ assert.match(f.$('locationFollowupStatus').textContent,/Waiting for independent Admin/);
+ assert.equal(f.calls.filter(x=>x.body?.action==='payment_start').length,0);
+ const low=await setup({mapPending:true,gpsAccuracy:150});low.$('locationConsent').checked=true;await low.app.requestLocation();
+ assert.equal(low.calls.filter(x=>x.body?.capture).length,0);
 });

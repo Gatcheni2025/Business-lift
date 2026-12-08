@@ -4,9 +4,11 @@ const $=id=>document.getElementById(id),q=new URLSearchParams(location.search);
 const business=q.get('business')||'',service=q.get('service');
 const valid=/^[a-f0-9-]{36}$/.test(business)&&['advertise','sell'].includes(service);
 let generation=0,owner=null,drafts=null,busy=false,paymentReady=false,paymentEligible=false,payment=null,paymentBusy=false;
+let locationBusy=false,locationState=null;
 const notice=s=>{$('notice').textContent=s;};
 function clear(){
  owner=null;drafts=null;busy=false;paymentReady=false;paymentEligible=false;payment=null;paymentBusy=false;$('paymentPanel').hidden=true;$('paymentConsent').checked=false;
+ locationBusy=false;locationState=null;$('locationFollowup').hidden=true;$('locationCapture').hidden=true;$('locationConsent').checked=false;$('captureLocation').disabled=true;
  $('owner').hidden=true;$('workspace').hidden=true;$('adForm').hidden=true;$('selling').hidden=true;
  $('title').value='';$('message').value='';$('businessName').textContent='';$('businessLocation').textContent='';
 }
@@ -25,6 +27,55 @@ async function api(route,body){
  return x;
 }
 
+async function locationApi(capture){
+ const uid=auth.currentUser?.uid,g=generation;
+ if(!uid||!valid||!owner)throw Error('Approved business required.');
+ const token=await auth.currentUser.getIdToken(true);if(!current(uid,g))throw Error('Account changed.');
+ const res=await fetch('/api/commerce/v1/location',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/json',Authorization:'Bearer '+token},
+  body:JSON.stringify({business,capture}),redirect:'error',cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(20000)});
+ if(!current(uid,g)||!res.ok)throw Error('Location could not be submitted. Check status or contact Teyza support.');
+ const x=await res.json();
+ if(!current(uid,g)||x.ok!==true||x.registrationId!==business||!['not_required','capture_required','pending_review','needs_correction'].includes(x.state))throw Error('Location verification unavailable.');
+ return x;
+}
+function renderLocation(x){
+ locationState=x.state;
+ const capture=['capture_required','needs_correction'].includes(x.state);
+ $('locationFollowup').hidden=x.state==='not_required';
+ $('locationCapture').hidden=!capture;
+ $('locationFollowupStatus').textContent=x.state==='pending_review'?'Location submitted. Waiting for independent Admin location verification. Your existing membership remains active.':
+  x.state==='needs_correction'?'Admin requests another location capture. '+(x.reason||''):
+  'Stand at your business premises, allow GPS and use the button below.';
+ $('captureLocation').disabled=!capture||locationBusy||!$('locationConsent').checked;
+}
+async function loadLocation(uid,g){
+ if(owner?.mapPublicationPending!==true)return;
+ $('locationFollowup').hidden=false;
+ try{
+  const x=await locationApi(null);
+  if(current(uid,g))renderLocation(x);
+ }catch(e){if(current(uid,g)){$('locationCapture').hidden=true;$('locationFollowupStatus').textContent=e.message;}}
+}
+async function requestLocation(){
+ if(locationBusy||!owner||!['capture_required','needs_correction'].includes(locationState)||!$('locationConsent').checked)return;
+ const uid=auth.currentUser?.uid,g=generation;
+ if(!navigator.geolocation){$('locationFollowupStatus').textContent='GPS is unavailable on this device. Open this page on your phone at the business premises.';return;}
+ locationBusy=true;$('captureLocation').disabled=true;
+ $('locationFollowupStatus').textContent='Getting your business location...';
+ try{
+  const p=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,maximumAge:0,timeout:25000}));
+  if(!current(uid,g))return;
+  const {latitude,longitude,accuracy}=p.coords;
+  if(!Number.isFinite(accuracy)||accuracy<=0||accuracy>100)throw Error('GPS accuracy must be within 100 metres. Move outside and try again.');
+  if(!Number.isFinite(latitude)||latitude< -35||latitude> -22||!Number.isFinite(longitude)||longitude<16||longitude>34)throw Error('A South African business location is required.');
+  const x=await locationApi({latitude,longitude,accuracyM:accuracy,capturedAt:Math.trunc(p.timestamp),onSite:true,publicationConsent:true});
+  if(current(uid,g)){$('locationConsent').checked=false;renderLocation(x);}
+ }catch(e){if(current(uid,g))$('locationFollowupStatus').textContent=e instanceof Error?e.message:'GPS permission or capture failed. Allow location access in your browser and try again.';}
+ finally{if(current(uid,g)){locationBusy=false;$('captureLocation').disabled=!['capture_required','needs_correction'].includes(locationState)||!$('locationConsent').checked;}}
+}
+$('locationConsent').onchange=()=>{$('captureLocation').disabled=locationBusy||!$('locationConsent').checked||!['capture_required','needs_correction'].includes(locationState);};
+$('captureLocation').onclick=()=>void requestLocation();
+$('refreshLocation').onclick=()=>{if(auth.currentUser&&!locationBusy)void load(auth.currentUser);};
 const TERMS='teyza-selling-r99-monthly-v1',paymentUrl='/api/commerce/v1/payment';
 const checkoutLink=value=>typeof value==='string'&&/^https:\/\/checkout\.paystack\.com\/[A-Za-z0-9/_-]+$/.test(value);
 const validRef=value=>typeof value==='string'&&/^TZG-[a-f0-9]{32}$/.test(value);
@@ -181,6 +232,7 @@ async function load(user){
   $('adForm').hidden=service!=='advertise';$('selling').hidden=service!=='sell';
   if(service==='advertise')fill();
   notice('Your approved business account is verified. Saving a draft does not initiate payment.');
+  await loadLocation(user.uid,g);
   await loadPayment(user.uid,g);
  }catch(e){if(current(user.uid,g))notice(e.message);}
 }
