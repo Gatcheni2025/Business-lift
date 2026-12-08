@@ -31,6 +31,36 @@ void main(){
   final offline=MockClient((_)async=>http.Response('{}',503));addTearDown(offline.close);
   expect(await fetchDirectoryOwnerStatus(session,httpClient:offline),DirectoryOwnerStatus.unavailable);
  });
+ test('Owner snapshot exposes safe status references and the approved membership',()async{
+  final session=PublicStatusSession();addTearDown(session.dispose);
+  final denied=MockClient((_)async=>http.Response('private error body',503));addTearDown(denied.close);
+  final failed=await fetchDirectoryOwnerSnapshot(session,httpClient:denied);
+  expect(failed.status,DirectoryOwnerStatus.unavailable);
+  expect(failed.diagnostic,'REG-HTTP-503');
+  final approved=MockClient((_)async=>http.Response(jsonEncode({'schema':1,'state':'approved','revision':3,'businessApproved':true,'membershipActive':true}),200));addTearDown(approved.close);
+  final result=await fetchDirectoryOwnerSnapshot(session,httpClient:approved);
+  expect(result.status,DirectoryOwnerStatus.approved);expect(result.membershipActive,true);expect(result.diagnostic,isNull);
+  final malformed=MockClient((_)async=>http.Response('not JSON',200));addTearDown(malformed.close);
+  expect((await fetchDirectoryOwnerSnapshot(session,httpClient:malformed)).diagnostic,'REG-RESPONSE');
+ });
+ testWidgets('Unavailable business is not asked to register again; foreground refresh shows approval',(t)async{
+  t.view.physicalSize=const Size(440,1050);t.view.devicePixelRatio=1;
+  addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
+  final session=PublicStatusSession();addTearDown(session.dispose);
+  var status=DirectoryOwnerStatus.unavailable;
+  await t.pumpWidget(MaterialApp(home:DirectoryAccountPage(session:session,onSignup:()async{},statusLookup:(_)async=>status)));
+  await t.pumpAndSettle();
+  expect(find.text('Business registration status unavailable'),findsOneWidget);
+  expect(find.byKey(const ValueKey('business-signup-website')),findsNothing);
+  expect(find.byKey(const ValueKey('directory-check-registration-website')),findsOneWidget);
+  status=DirectoryOwnerStatus.approved;
+  t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+  t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+  await t.pumpAndSettle();
+  expect(find.text('Business approved'),findsOneWidget);
+  expect(find.byKey(const ValueKey('business-signup-website')),findsNothing);
+  await t.pumpWidget(const SizedBox.shrink());
+ });
  testWidgets('A submitted business sees Waiting for Approval and can refresh without re-registering',(t)async{
   t.view.physicalSize=const Size(440,1050);t.view.devicePixelRatio=1;
   addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);

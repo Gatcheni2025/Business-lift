@@ -51,15 +51,31 @@ DirectoryOwnerStatus parsePublicFinalStatus(Object? data) {
     _ => DirectoryOwnerStatus.unavailable,
   };
 }
-Future<DirectoryOwnerStatus> fetchDirectoryOwnerStatus(ShopperSession session,
+// A diagnostic reference describes the failed stage without exposing tokens,
+// server bodies, email, UID or provider identifiers.
+class DirectoryOwnerSnapshot {
+  final DirectoryOwnerStatus status;
+  final bool? membershipActive;
+  final String? diagnostic;
+  const DirectoryOwnerSnapshot(this.status,{this.membershipActive,this.diagnostic});
+}
+
+Future<DirectoryOwnerSnapshot> fetchDirectoryOwnerSnapshot(ShopperSession session,
     {http.Client? httpClient}) async {
+  DirectoryOwnerSnapshot unavailable(String code) =>
+    DirectoryOwnerSnapshot(DirectoryOwnerStatus.unavailable,diagnostic:code);
   if (session.userId == null || session.idToken == null ||
-      session.anonymousShopper) return DirectoryOwnerStatus.unavailable;
+      session.anonymousShopper) return unavailable('REG-SESSION');
   final uid = session.userId;
   final client = httpClient ?? http.Client();
   try {
-    final token = await session.freshIdToken();
-    if (session.userId != uid) return DirectoryOwnerStatus.unavailable;
+    final String token;
+    try {
+      token = await session.freshIdToken();
+    } catch (_) {
+      return unavailable('REG-SESSION');
+    }
+    if (session.userId != uid) return unavailable('REG-SESSION');
     Future<http.StreamedResponse> get(String url) => client.send(
       http.Request('GET', Uri.parse(url))..followRedirects = false
         ..headers.addAll({'Authorization': 'Bearer $token', 'Accept': 'application/json'}))
@@ -71,26 +87,43 @@ Future<DirectoryOwnerStatus> fetchDirectoryOwnerStatus(ShopperSession session,
         bytes.addAll(part);
       }
       if (session.userId != uid) return null;
-      return jsonDecode(utf8.decode(bytes));
+      try { return jsonDecode(utf8.decode(bytes)); }
+      catch (_) { return null; }
     }
     final response = await get(publicFinalStatusUrl);
-    if (response.statusCode == 200) return parsePublicFinalStatus(await read(response));
-    // Older reconciled accounts may have no public intake. Only the separately
-    // accepted legacy lookup can establish that a business is not registered.
-    if (response.statusCode != 403 || !directoryOwnerStatusReady) {
-      return DirectoryOwnerStatus.unavailable;
+    if (response.statusCode == 200) {
+      final data = await read(response);
+      final status = parsePublicFinalStatus(data);
+      if (status == DirectoryOwnerStatus.unavailable) return unavailable('REG-RESPONSE');
+      return DirectoryOwnerSnapshot(status,
+        membershipActive: data is Map && data['membershipActive'] is bool
+          ? data['membershipActive'] as bool : null);
     }
     await response.stream.drain<void>().timeout(const Duration(seconds: 8));
-    if (session.userId != uid) return DirectoryOwnerStatus.unavailable;
+    if (response.statusCode != 403 || !directoryOwnerStatusReady) {
+      return unavailable('REG-HTTP-'+response.statusCode.toString());
+    }
+    // Older reconciled accounts may have no public intake. Only the separately
+    // accepted legacy lookup can establish that a business is not registered.
+    if (session.userId != uid) return unavailable('REG-SESSION');
     final legacy = await get(directoryOwnerStatusUrl);
-    if (legacy.statusCode != 200) return DirectoryOwnerStatus.unavailable;
-    return parseDirectoryOwnerStatus(await read(legacy));
+    if (legacy.statusCode != 200) {
+      await legacy.stream.drain<void>().timeout(const Duration(seconds: 8));
+      return unavailable('REG-LEGACY-'+legacy.statusCode.toString());
+    }
+    final status = parseDirectoryOwnerStatus(await read(legacy));
+    return status == DirectoryOwnerStatus.unavailable ? unavailable('REG-RESPONSE')
+      : DirectoryOwnerSnapshot(status);
   } catch (_) {
-    return DirectoryOwnerStatus.unavailable;
+    return unavailable('REG-NETWORK');
   } finally {
     if (httpClient == null) client.close();
   }
 }
+
+Future<DirectoryOwnerStatus> fetchDirectoryOwnerStatus(ShopperSession session,
+    {http.Client? httpClient}) async =>
+    (await fetchDirectoryOwnerSnapshot(session,httpClient:httpClient)).status;
 
 // Never display a raw OAuth exception, credential or provider response.
 // Map known setup failures to useful, non-sensitive diagnostic references.

@@ -97,12 +97,14 @@ class DirectoryAccountPage extends StatefulWidget{
   @override
   State<DirectoryAccountPage> createState()=>_DirectoryAccountPageState();
 }
-class _DirectoryAccountPageState extends State<DirectoryAccountPage>{
+class _DirectoryAccountPageState extends State<DirectoryAccountPage> with WidgetsBindingObserver{
   String? error;
   bool running=false;
   String? selectedProvider;
   late bool businessIntent = widget.provider != null;
   DirectoryOwnerStatus? ownerStatus;
+  bool? membershipActive;
+  String? statusDiagnostic;
   bool checkingOwner = false;
   String? checkedUid;
   int statusGeneration = 0;
@@ -113,11 +115,13 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage>{
   void initState() {
     super.initState();
     session.addListener(_sessionChanged);
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _sessionChanged(); });
   }
   @override
   void dispose() {
     statusGeneration++;
+    WidgetsBinding.instance.removeObserver(this);
     session.removeListener(_sessionChanged);
     super.dispose();
   }
@@ -126,24 +130,36 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage>{
     if (!signedIn) {
       if (checkedUid != null || ownerStatus != null || checkingOwner) {
         statusGeneration++;
-        setState(() { checkedUid = null; ownerStatus = null; checkingOwner = false; });
+        setState(() { checkedUid = null; ownerStatus = null; membershipActive = null; statusDiagnostic = null; checkingOwner = false; });
       }
       return;
+    }
+    if (checkedUid != null && checkedUid != session.userId) {
+      statusGeneration++;
+      setState(() { checkedUid = null; ownerStatus = null; membershipActive = null; statusDiagnostic = null; checkingOwner = false; });
     }
     if (session.isBusy || checkedUid == session.userId) return;
     unawaited(_checkOwner());
   }
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted && signedIn && !session.isBusy) {
+      unawaited(_checkOwner());
+    }
+  }
   Future<void> _checkOwner() async {
-    if (!signedIn || checkingOwner) return;
+    if (!signedIn || checkingOwner || session.isBusy) return;
     final uid = session.userId;
     final generation = ++statusGeneration;
-    setState(() { checkedUid = uid; checkingOwner = true; ownerStatus = null; });
-    var status = DirectoryOwnerStatus.unavailable;
+    setState(() { checkedUid = uid; checkingOwner = true; ownerStatus = null; membershipActive = null; statusDiagnostic = null; });
+    var snapshot = const DirectoryOwnerSnapshot(DirectoryOwnerStatus.unavailable,diagnostic:'REG-NETWORK');
     try {
-      status = await (widget.statusLookup ?? fetchDirectoryOwnerStatus)(session);
+      final lookup = widget.statusLookup;
+      snapshot = lookup == null ? await fetchDirectoryOwnerSnapshot(session)
+        : DirectoryOwnerSnapshot(await lookup(session));
     } catch (_) { /* A lookup error never means the business is unregistered. */ }
     if (!mounted || generation != statusGeneration || !signedIn || uid != session.userId) return;
-    setState(() { ownerStatus = status; checkingOwner = false; });
+    setState(() { ownerStatus = snapshot.status; membershipActive = snapshot.membershipActive; statusDiagnostic = snapshot.diagnostic; checkingOwner = false; });
   }
   Widget _ownerStatusCard() {
     final status = ownerStatus ?? DirectoryOwnerStatus.unavailable;
@@ -163,7 +179,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage>{
       DirectoryOwnerStatus.approved => 'Your registration is approved. Selling access still requires an active entitlement and a connected merchant service.',
       DirectoryOwnerStatus.draft || DirectoryOwnerStatus.needsCorrection => 'Continue the secure website registration using the same sign-in account.',
       DirectoryOwnerStatus.rejected || DirectoryOwnerStatus.accountReview => 'Contact Teyza support or check your registration on the website.',
-      DirectoryOwnerStatus.unavailable => 'We could not verify your business registration. You can continue as a shopper. If you own a business, use the registration website to check or register it.',
+      DirectoryOwnerStatus.unavailable => 'We could not check your business registration. This does not mean that it was rejected or that you need to register again. Refresh your status or check the registration website using the same account.',
     };
     return Container(key: const ValueKey('directory-owner-status'),
       padding: const EdgeInsets.all(15), decoration: BoxDecoration(
@@ -171,6 +187,11 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage>{
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
         const SizedBox(height: 6), Text(detail),
+        if (!checkingOwner && status == DirectoryOwnerStatus.approved && membershipActive != null)
+          Padding(padding: const EdgeInsets.only(top:8),child:Text(membershipActive!
+            ? 'Listing membership active' : 'Listing membership not currently active')),
+        if (!checkingOwner && statusDiagnostic != null)
+          Padding(padding: const EdgeInsets.only(top:8),child:Text('Support reference: '+statusDiagnostic!)),
         if (checkingOwner) const LinearProgressIndicator()
         else Align(alignment: Alignment.centerLeft, child: TextButton.icon(
           key: const ValueKey('directory-refresh-owner-status'),
@@ -250,11 +271,14 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage>{
           const Text('Browse nearby businesses without signing in.'),
         ],
         const SizedBox(height:24),
-        if (!signedIn || (ownerStatus != DirectoryOwnerStatus.approved && ownerStatus != DirectoryOwnerStatus.pendingReview && !checkingOwner)) FilledButton.icon(key:const ValueKey('business-signup-website'),onPressed:widget.onSignup,
+        if (!signedIn || (!checkingOwner && const [DirectoryOwnerStatus.notRegistered,DirectoryOwnerStatus.draft,DirectoryOwnerStatus.needsCorrection].contains(ownerStatus))) FilledButton.icon(key:const ValueKey('business-signup-website'),onPressed:widget.onSignup,
           icon:const Icon(Icons.storefront_outlined),label:Padding(
             padding:const EdgeInsets.symmetric(vertical:12),child:Text(ownerStatus == DirectoryOwnerStatus.draft || ownerStatus == DirectoryOwnerStatus.needsCorrection
               ? 'Continue business registration' : 'Register your business'))),
         if (signedIn && ownerStatus == DirectoryOwnerStatus.pendingReview) TextButton(onPressed: widget.onSignup,child: const Text('View submitted application on website')),
+        if (signedIn && !checkingOwner && const [DirectoryOwnerStatus.unavailable,DirectoryOwnerStatus.accountReview,DirectoryOwnerStatus.rejected].contains(ownerStatus))
+          OutlinedButton.icon(key:const ValueKey('directory-check-registration-website'),onPressed:widget.onSignup,
+            icon:const Icon(Icons.open_in_new),label:const Text('Check business registration on website')),
         const SizedBox(height:8),
         const Text('Business signup and verification take place on the website. Sign-in alone never grants business approval.'),
         TextButton(onPressed:()=>Navigator.of(context).popUntil((r)=>r.isFirst),child:const Text('Back to businesses'))
