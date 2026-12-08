@@ -6,6 +6,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'business_registration_link.dart';
 import 'business_owner_workspace.dart';
+import 'verified_business_directory.dart';
 import 'directory_preview.dart';
 import 'directory_owner_status.dart';
 import 'nearby_marketplace.dart';
@@ -77,6 +78,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
     requestSpacing:widget.requestSpacing,showPreviewBanner:false,
     onAccount:()=>navigator.currentState?.push(accountRoute()),
     onGrow:()=>unawaited(grow()),
+    onVerifiedListings:()=>navigator.currentState?.push(MaterialPageRoute<void>(builder:(_)=>const VerifiedBusinessDirectoryPage())),
     accountAction:ListenableBuilder(listenable:session,builder:(context,_){
       final signedIn=session.idToken!=null&&session.userId!=null&&!session.anonymousShopper;
       return TextButton.icon(key:const ValueKey('directory-header-login'),

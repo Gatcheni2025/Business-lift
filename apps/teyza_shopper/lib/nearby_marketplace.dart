@@ -122,7 +122,7 @@ class TeyzaNearbyMarketplace extends StatefulWidget {
   final bool locationConfirmed, originIsGps;
   final bool nativeMap, premiumDiscovery;
   final Widget? premiumHeader;
-  final VoidCallback? onNotifications, onAccount, onGrow;
+  final VoidCallback? onNotifications, onAccount, onGrow, onVerifiedListings;
   final NearbyDirectoryLoader loadDirectory;
   final NearbyBusinessComposer compose;
   final VoidCallback onChooseLocation;
@@ -134,7 +134,7 @@ class TeyzaNearbyMarketplace extends StatefulWidget {
     required this.compose, required this.onChooseLocation,
     this.externalLauncher, this.onRefreshMerchants,
     this.locationConfirmed = true, this.originIsGps = false, this.nativeMap = false,
-    this.onNotifications, this.onAccount, this.onGrow, this.premiumDiscovery = false, this.premiumHeader,
+    this.onNotifications, this.onAccount, this.onGrow, this.onVerifiedListings, this.premiumDiscovery = false, this.premiumHeader,
     this.requestSpacing = const Duration(milliseconds: 850)});
   @override
   State<TeyzaNearbyMarketplace> createState() => _TeyzaNearbyMarketplaceState();
@@ -908,6 +908,9 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
                       child: Padding(padding: const EdgeInsets.symmetric(vertical: 9),
                         child: Center(child: Container(width: 44, height: 4, decoration: BoxDecoration(
                           color: const Color(0xFFB6C4BD), borderRadius: BorderRadius.circular(8)))))),
+                    if(widget.onVerifiedListings!=null) Padding(padding:const EdgeInsets.symmetric(horizontal:14),child:TextButton.icon(
+                      key:const ValueKey('verified-business-search'),onPressed:widget.onVerifiedListings,
+                      icon:const Icon(Icons.verified_outlined),label:const Text('Find verified businesses'))),
                     if (!widget.locationConfirmed)
                       Padding(padding: const EdgeInsets.fromLTRB(18, 4, 18, 22),
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:teyza_shopper/directory_accounts.dart';
+import 'package:teyza_shopper/verified_business_directory.dart';
 import 'package:teyza_shopper/directory_owner_status.dart';
 import 'package:teyza_shopper/shopper_auth.dart';
 import 'package:http/http.dart' as http;
@@ -209,4 +210,17 @@ test('Approved business profile is parsed only for confirmed approval',()async{
  expect((await fetchDirectoryOwnerSnapshot(session,httpClient:client)).profile,isNull);
 });
 
+
+ testWidgets('Verified business search can open an address-only approved listing',(t)async{
+  await t.pumpWidget(MaterialApp(home:VerifiedBusinessDirectoryPage(search:(q)async{
+    expect(q,'Fixture shop');
+    return const [VerifiedBusinessListing(name:'Fixture shop',address:'Verified address',city:'Durban',area:'Area',province:'KwaZulu-Natal',type:'spaza_shop',mapPending:true)];
+  })));
+  await t.enterText(find.byType(TextField),'Fixture shop');
+  await t.tap(find.text('Search verified businesses'));await t.pumpAndSettle();
+  await t.tap(find.text('Fixture shop'));await t.pumpAndSettle();
+  expect(find.text('Teyza Verified'),findsOneWidget);
+  expect(find.text('Verified address'),findsOneWidget);
+  expect(find.text('Business address verified. Map placement is awaiting verification.'),findsOneWidget);
+ });
 }
