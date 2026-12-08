@@ -1,5 +1,8 @@
 import importlib.util
 import subprocess
+import os
+import stat
+import tempfile
 import unittest
 from unittest.mock import patch
 from pathlib import Path
@@ -55,6 +58,30 @@ class InstallerTests(unittest.TestCase):
              patch.object(m,"command",return_value=subprocess.CompletedProcess([],0,b"/opt/other/pg.js",b"")):
             with self.assertRaisesRegex(RuntimeError,"outside the trusted"):
                 m.shared_modules(node)
+    def test_runtime_directory_mode_is_not_masked_by_private_umask(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            original=os.umask(0o077)
+            try:
+                root=Path(tmp)/"runtime"
+                m.make_runtime_dir(root)
+                self.assertEqual(stat.S_IMODE(root.stat().st_mode),0o755)
+                private=Path(tmp)/"private"
+                private.mkdir(mode=0o700)
+                self.assertEqual(stat.S_IMODE(private.stat().st_mode),0o700)
+            finally:os.umask(original)
+    def test_recovery_schema_manifest_matches_pinned_sources(self):
+        base=here.parents[1]/"services/teyza-vps-registration"
+        files={k:(base/k).read_bytes() for k in m.FILES}
+        import re
+        sql="\n".join(v.decode() for k,v in files.items() if k.endswith(".sql"))
+        tables=sorted(set(re.findall(r"(?mi)^CREATE TABLE teyza_registration\.(commerce_[a-z0-9_]+)\s*\(",sql)))
+        functions=sorted(set(re.findall(r"(?mi)^CREATE(?: OR REPLACE)? FUNCTION teyza_registration\.(commerce_[a-z0-9_]+)\s*\(",sql)))
+        roles="\n".join([r+"|t|f|f|f|f|f|f" for r in m.ROLES]+["teyza_commerce_moderator|f|f|f|f|f|f|f"])
+        with patch.object(m,"psql",side_effect=["\n".join(tables),"\n".join(functions),roles,"0"]):
+            m.installed_schema(files)
+        with patch.object(m,"psql",side_effect=["\n".join(tables[:-1]),"\n".join(functions)]):
+            with self.assertRaisesRegex(RuntimeError,"incomplete or different"):
+                m.installed_schema(files)
     def test_selling_is_separate(self):
         self.assertNotEqual(m.HISTORICAL_PLAN,m.SELLING_PLAN)
         self.assertEqual(m.SELLING_PLAN,"PLN_jh46mc7utp2v2kh")

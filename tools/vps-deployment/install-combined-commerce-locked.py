@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import shlex
 import stat
 import subprocess
 import tempfile
@@ -181,14 +182,153 @@ def write_private(path,data,mode=0o600):
         os.fchmod(f.fileno(),mode)
         f.write(data)
 
+def make_runtime_dir(directory):
+    # umask 077 is required for backups and credentials. Runtime paths
+    # are root-owned public source directories, not secret directories.
+    directory.mkdir(mode=0o755)
+    directory.chmod(0o755)
+
+def verify_existing_release():
+    release=ROOT/RELEASE
+    for folder in (ROOT,release,release/"commerce",ETC):
+        need(not folder.is_symlink() and root_path(folder)==folder and folder.is_dir(),
+             "Unexpected existing commerce directory")
+    need(stat.S_IMODE(ETC.stat().st_mode)==0o700,"Private configuration permissions differ")
+    need(set(p.name for p in ROOT.iterdir())=={RELEASE,"current"},"Unexpected commerce root entries")
+    need((ROOT/"current").is_symlink() and os.readlink(ROOT/"current")==RELEASE,"Installed release pointer differs")
+    need(set(p.name for p in ETC.iterdir())=={"RELEASE","historical-plan","selling-plan"},
+         "Additional payment configuration exists; manual review required")
+    for name,value in (("RELEASE",RELEASE),("historical-plan",HISTORICAL_PLAN),("selling-plan",SELLING_PLAN)):
+        p=ETC/name
+        need(not p.is_symlink() and root_path(p)==p and p.is_file() and stat.S_IMODE(p.stat().st_mode)==0o600
+             and p.read_bytes()==(value+"\n").encode(),"Stored release or plan configuration differs: "+name)
+    files={}
+    for name,sha in FILES.items():
+        p=release/name
+        need(not p.is_symlink() and root_path(p)==p and p.is_file() and stat.S_IMODE(p.stat().st_mode)==0o644,
+             "Unexpected installed source permissions: "+name)
+        data=p.read_bytes()
+        need(0<len(data)<500000 and blob(data)==sha,"Installed source mismatch: "+name)
+        files[name]=data
+    expected=set(FILES)|{"commerce"}
+    actual={str(p.relative_to(release)) for p in release.rglob("*")}
+    need(actual==expected,"Unexpected additional files in release")
+    return release,files
+
+def installed_schema(files):
+    sql="\n".join(v.decode("utf8") for k,v in files.items() if k.endswith(".sql"))
+    tables=set(re.findall(r"(?mi)^CREATE TABLE teyza_registration\.(commerce_[a-z0-9_]+)\s*\(",sql))
+    functions=set(re.findall(r"(?mi)^CREATE(?: OR REPLACE)? FUNCTION teyza_registration\.(commerce_[a-z0-9_]+)\s*\(",sql))
+    need(len(tables)==9 and len(functions)==30,"Pinned schema manifest differs")
+    actual_tables=set(psql("SELECT tablename FROM pg_tables WHERE schemaname='teyza_registration' AND left(tablename,9)='commerce_'").splitlines())
+    actual_functions=psql("SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='teyza_registration' AND left(p.proname,9)='commerce_'").splitlines()
+    need(actual_tables==tables and set(actual_functions)==functions and len(actual_functions)==len(functions),
+         "Existing commerce schema is incomplete or different; do not rerun migrations")
+    role_rows=psql("SELECT rolname,rolcanlogin,rolsuper,rolcreatedb,rolcreaterole,rolreplication,rolbypassrls,rolinherit FROM pg_roles WHERE left(rolname,15)='teyza_commerce_'").splitlines()
+    expected_roles={r+"|t|f|f|f|f|f|f" for r in ROLES}|{"teyza_commerce_moderator|f|f|f|f|f|f|f"}
+    need(set(role_rows)==expected_roles,"Existing commerce roles or privileges differ")
+    need(psql("SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid=m.member WHERE left(r.rolname,15)='teyza_commerce_'")=="0",
+         "Commerce role membership requires review")
+    print("EXISTING COMMERCE SCHEMA: 9 TABLES, 30 FUNCTIONS, 3 RESTRICTED ROLES VERIFIED",flush=True)
+
+def verify_locked_units(files,node,modules):
+    expected=units(files,node,modules)
+    for index,unit in enumerate(UNITS):
+        target=Path("/etc/systemd/system")/unit
+        need(not target.is_symlink() and root_path(target)==target and target.read_bytes()==expected[unit],
+             "Installed unit differs from pinned locked configuration: "+unit)
+        need(output(["systemctl","show",unit,"-p","FragmentPath","--value"])==str(target),"Unexpected effective unit location")
+        for prop in ("DropInPaths","EnvironmentFiles","PassEnvironment","LoadCredential","LoadCredentialEncrypted","SetCredential","SetCredentialEncrypted"):
+            need(not output(["systemctl","show",unit,"-p",prop,"--value"]),"Unexpected service override: "+unit+" "+prop)
+        need(output(["systemctl","show",unit,"-p","NeedDaemonReload","--value"])=="no","Pending systemd configuration changes; review before starting")
+        actual=set(shlex.split(output(["systemctl","show",unit,"-p","Environment","--value"])))
+        wanted={"NODE_PATH="+str(modules)}
+        if index==0:wanted.add("TEYZA_COMMERCE_ACCEPTED=false")
+        else:wanted.update({"TEYZA_COMMERCE_PAYMENT_ENABLED=false","TEYZA_COMMERCE_PAYMENT_ENVIRONMENT=test"})
+        need(actual==wanted,"Effective service environment differs from payment locks")
+        need(output(["systemctl","show",unit,"-p","ActiveState","--value"]) in ("inactive","failed"),
+             "Commerce service is not stopped; inspect before recovery")
+    print("EXISTING SERVICE CONFIGURATION: VERIFIED LOCKED, NO CREDENTIAL LOAD",flush=True)
+
+def restricted_probes(release,node,modules):
+    for index,role in enumerate(ROLES):
+        # Run the real startup privilege check as the restricted OS user,
+        # including node-postgres socket authentication. No business data,
+        # token or provider secret is read.
+        runtime=release/"commerce"/("merchant-runtime.cjs" if index==0 else "payment-runtime.cjs")
+        js=("const role=process.argv[1];const {Pool}=require('pg');"
+            "const db=new Pool({user:role,database:'teyza_staff',host:'/var/run/postgresql',"
+            "max:1,connectionTimeoutMillis:4000,statement_timeout:8000});"
+            "(async()=>{try{await require(process.argv[2]).checkRole(db);"
+            "process.stdout.write('ROLE_OK');}catch(e){"
+            "process.stdout.write('ROLE_ERROR:'+(typeof e.code==='string'&&/^[A-Z0-9_]{1,40}$/.test(e.code)?e.code:'PRIVILEGE_CHECK'));"
+            "process.exitCode=1;}finally{await db.end();}})();")
+        probe=command(["runuser","-u",role,"--","/usr/bin/env","NODE_PATH="+str(modules),node,"-e",js,role,runtime],
+                      timeout=25,allow_fail=True)
+        result=probe.stdout.decode().strip()
+        if probe.returncode or result!="ROLE_OK":
+            detail=result if re.fullmatch(r"ROLE_ERROR:[A-Z0-9_]{1,40}",result) else "RUNTIME_LOAD_FAILED"
+            need(False,"Restricted startup probe failed: "+role+" "+detail)
+        print("RESTRICTED STARTUP PROBE: "+role+" PASSED",flush=True)
+
+def resume_locked():
+    release,files=verify_existing_release()
+    print("INSTALLED RELEASE AND PAYSTACK PLAN FILES: VERIFIED",flush=True)
+    installed_schema(files)
+    nginx=public_baseline()
+    pid=output(["systemctl","show","teyza-public-payment.service","-p","MainPID","--value"])
+    need(pid.isdigit() and int(pid)>1,"Existing payment runtime PID unavailable")
+    node=root_path(Path("/proc")/pid/"exe")
+    need(re.fullmatch(r"v22\.\d+\.\d+",output([node,"--version"])),"Existing Node 22 runtime required")
+    modules=shared_modules(node)
+    verify_locked_units(files,node,modules)
+    need(not re.search(r":(?:18791|18792)\s",output(["ss","-H","-ltn"])),"Commerce loopback port already in use")
+    for role in ROLES:
+        need(command(["getent","passwd",role],allow_fail=True).returncode==0 and
+             command(["getent","group",role],allow_fail=True).returncode==0,"Existing OS identity missing: "+role)
+    # Fix only three pinned application directories, never the private
+    # configuration directory or existing production service paths.
+    for folder in (ROOT,release,release/"commerce"):
+        before=stat.S_IMODE(folder.stat().st_mode)
+        need(before in (0o700,0o755),"Unexpected runtime directory mode: "+str(folder))
+    for folder in (ROOT,release,release/"commerce"):
+        before=stat.S_IMODE(folder.stat().st_mode)
+        folder.chmod(0o755)
+        print("RUNTIME DIRECTORY MODE: "+str(folder)+" "+oct(before)+" -> 0o755",flush=True)
+    restricted_probes(release,node,modules)
+    need(public_baseline()==nginx,"Existing public configuration changed")
+    try:
+        command(["systemctl","reset-failed",*UNITS],allow_fail=True)
+        command(["systemctl","start",*UNITS],timeout=60)
+        for attempt in range(10):
+            try:locked_health();break
+            except (RuntimeError,ValueError,subprocess.TimeoutExpired):
+                if attempt==9:raise RuntimeError("Locked loopback health did not pass")
+                time.sleep(2)
+        need(public_baseline()==nginx,"Existing public configuration changed")
+        command(["systemctl","enable",*UNITS],timeout=60)
+    except BaseException:
+        command(["systemctl","stop",*UNITS],allow_fail=True)
+        for unit in UNITS:
+            details=output(["systemctl","show",unit,"-p","Result","-p","ExecMainStatus","-p","ActiveState"])
+            print(unit,details,flush=True)
+        print("RECOVERY STOPPED; NEW SERVICES STOPPED; DATABASE PRESERVED",flush=True)
+        raise
+    print("LOCKED COMMERCE INSTALLATION: PASSED (RECOVERED)",flush=True)
+    print("NO MIGRATIONS RERUN; PRIVATE CONFIGURATION REMAINS PROTECTED",flush=True)
+    print("NO PUBLIC ROUTES OR EXISTING PAYMENT SETTINGS CHANGED",flush=True)
+    print("CUSTOMER CHARGES INITIATED: NONE",flush=True)
+
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument("operation",choices=("preflight","install-locked"))
+    parser.add_argument("operation",choices=("preflight","install-locked","resume-locked"))
     args=parser.parse_args()
     os.umask(0o077)
     need(os.geteuid()==0,"Root required")
     with open("/run/lock/teyza-commerce-install.lock","a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        if args.operation=="resume-locked":
+            resume_locked();return
         node,modules,nginx=preflight()
         files=fetch()
         prepared=units(files,node,modules)
@@ -228,9 +368,9 @@ def main():
                 probe=command(["runuser","-u",role,"--","/usr/bin/env","NODE_PATH="+str(modules),
                                node,"-e","if(typeof require('pg').Pool!=='function')process.exit(2)"],allow_fail=True)
                 need(probe.returncode==0,"Restricted commerce account cannot load existing pg dependency: "+role)
-            ROOT.mkdir(mode=0o755);ETC.mkdir(mode=0o700)
-            release=ROOT/RELEASE;release.mkdir(mode=0o755)
-            (release/"commerce").mkdir(mode=0o755)
+            make_runtime_dir(ROOT);ETC.mkdir(mode=0o700)
+            release=ROOT/RELEASE;make_runtime_dir(release)
+            make_runtime_dir(release/"commerce")
             for name,data in files.items():
                 target=release/name
                 write_private(target,data,0o644)
