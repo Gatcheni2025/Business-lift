@@ -13,10 +13,14 @@ const directoryLocationKey = 'teyza_confirmed_discovery_location_v1';
 class DirectoryLocation {
   final LatLng point;
   final String address;
-  const DirectoryLocation(this.point, this.address);
+  final String locality,subLocality;
+  const DirectoryLocation(this.point,this.address,{this.locality='',this.subLocality=''});
+  List<String> get verifiedAreas=><String>{
+    for(final a in [subLocality,locality])if(a.trim().length>=2&&a.trim().length<=80)a.trim()
+  }.toList();
   String get displayAddress => address.trim().isNotEmpty ? address :
     'Address unavailable · ${point.latitude.toStringAsFixed(5)}, ${point.longitude.toStringAsFixed(5)}';
-  String encode() => jsonEncode({'lat': point.latitude, 'lon': point.longitude, 'address': address});
+  String encode() => jsonEncode({'lat': point.latitude, 'lon': point.longitude, 'address': address,'locality':locality,'subLocality':subLocality});
   static DirectoryLocation? decode(String? raw) {
     if (raw == null) return null;
     try {
@@ -24,7 +28,8 @@ class DirectoryLocation {
       if (data is! Map || data['lat'] is! num || data['lon'] is! num || data['address'] is! String) return null;
       final lat = (data['lat'] as num).toDouble(), lon = (data['lon'] as num).toDouble();
       if (!validNearbyPoint(lat, lon)) return null;
-      return DirectoryLocation(LatLng(lat, lon), data['address'] as String);
+      String field(String k)=>data[k] is String?data[k] as String:'';
+      return DirectoryLocation(LatLng(lat,lon),data['address'] as String,locality:field('locality'),subLocality:field('subLocality'));
     } catch (_) { return null; }
   }
 }
@@ -54,13 +59,14 @@ Future<DirectoryLocation> captureDirectoryLocation({bool requestPermission = tru
     const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 20)));
   if (!validNearbyPoint(current.latitude, current.longitude)) throw StateError('Invalid GPS position.');
   final point = LatLng(current.latitude, current.longitude);
-  var address = '';
+  var address='',locality='',subLocality='';
   try {
     // Native platform reverse geocoding: no Google Places or legacy backend.
     final places = await placemarkFromCoordinates(point.latitude, point.longitude)
       .timeout(const Duration(seconds: 8));
     if (places.isNotEmpty) {
       final place = places.first;
+      locality=place.locality?.trim()??'';subLocality=place.subLocality?.trim()??'';
       final street = place.street?.trim() ?? '';
       final thoroughfare = [place.subThoroughfare, place.thoroughfare]
         .whereType<String>().map((s) => s.trim()).where((s) => s.isNotEmpty).join(' ');
@@ -73,7 +79,7 @@ Future<DirectoryLocation> captureDirectoryLocation({bool requestPermission = tru
       address = parts.join(', ');
     }
   } catch (_) { /* Never invent an address. */ }
-  return DirectoryLocation(point, address);
+  return DirectoryLocation(point,address,locality:locality,subLocality:subLocality);
 }
 
 class DirectoryLocationConfirmation extends StatefulWidget {

@@ -285,4 +285,48 @@ test('Approved business profile is parsed only for confirmed approval',()async{
   expect(find.textContaining('Preferences saved to your verified business account'),findsOneWidget);
   await t.pumpWidget(const SizedBox.shrink());
  });
+
+ testWidgets('Main search finds an address-only verified profile', (t)async{
+  t.view.physicalSize=const Size(440,1050);t.view.devicePixelRatio=1;
+  addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
+  SharedPreferences.setMockInitialValues({});
+  final session=PublicStatusSession();addTearDown(session.dispose);
+  final queries=<String>[];
+  await t.pumpWidget(TeyzaAccountsApp(session:session,nativeMap:false,initialPoint:const LatLng(-29.8587,31.0218),requestSpacing:Duration.zero,
+    loader:(_,__,___)async=>[],verifiedSearch:(q)async{
+      queries.add(q);return const [VerifiedBusinessListing(id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',name:'Address-only salon',address:'Verified address',city:'Durban',area:'Avoca Hills',province:'KwaZulu-Natal',type:'salon',mapPending:true)];
+    }));
+  await t.pumpAndSettle();
+  await t.enterText(find.byKey(const ValueKey('nearby-business-search')),'Address-only salon');
+  await t.pump();await t.pump(const Duration(milliseconds:400));await t.pumpAndSettle();
+  expect(queries,['Address-only salon']);expect(find.text('Verified business matches'),findsOneWidget);
+  await t.testTextInput.receiveAction(TextInputAction.search);await t.pumpAndSettle();
+  expect(find.text('Verified businesses'),findsOneWidget);
+  await t.tap(find.widgetWithText(ListTile,'Address-only salon').last);await t.pumpAndSettle();
+  expect(find.text('Business listing'),findsOneWidget);expect(find.text('Verified address'),findsOneWidget);
+  await t.pumpWidget(const SizedBox.shrink());
+ });
+ testWidgets('Locality-based profiles are shown without fake map coordinates',(t)async{
+  final queries=<String>[];
+  await t.pumpWidget(MaterialApp(home:Scaffold(body:VerifiedBusinessResultsPanel(query:'',areas:const ['Avoca Hills','Durban'],search:(q)async{
+    queries.add(q);return const [VerifiedBusinessListing(id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',name:'Address-only salon',address:'Verified address',city:'Durban',area:'Avoca Hills',province:'KwaZulu-Natal',type:'salon',mapPending:true)];
+  },onViewAll:(_){}))));
+  await t.pump(const Duration(milliseconds:400));await t.pumpAndSettle();
+  expect(queries,['Avoca Hills','Durban']);expect(find.text('Address-only salon'),findsOneWidget);
+  expect(find.text('Verified businesses in your area'),findsOneWidget);
+  await t.pumpWidget(const SizedBox.shrink());
+ });
+ testWidgets('Approved owner sees business name before opening workspace',(t)async{
+  t.view.physicalSize=const Size(440,1050);t.view.devicePixelRatio=1;
+  addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
+  final session=PublicStatusSession();addTearDown(session.dispose);
+  const profile=ApprovedBusinessProfile(name:'Address-only salon',category:'retail',businessType:'salon',address:'Verified address',area:'Avoca Hills',city:'Durban',province:'KwaZulu-Natal',freeListingActive:true);
+  await t.pumpWidget(MaterialApp(home:DirectoryAccountPage(session:session,onSignup:()async{},snapshotLookup:(_)async=>const DirectoryOwnerSnapshot(DirectoryOwnerStatus.approved,membershipActive:true,mapPublicationPending:true,profile:profile))));
+  await t.pumpAndSettle();
+  expect(find.byKey(const ValueKey('approved-business-name')),findsOneWidget);
+  final manage=find.byKey(const ValueKey('directory-manage-business'));
+  await t.ensureVisible(manage);await t.tap(manage);await t.pumpAndSettle();
+  expect(find.text('Address-only salon'),findsOneWidget);
+  await t.pumpWidget(const SizedBox.shrink());
+ });
 }

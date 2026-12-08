@@ -11,6 +11,7 @@ import 'shopper_design.dart';
 import 'teyza_native_map.dart';
 import 'shopper_splash.dart';
 import 'premium_discovery_ui.dart';
+import 'verified_business_directory.dart';
 
 const nearbyMapRadii = <int>[1, 3, 5, 10, 20];
 const nearbyDefaultRadius = 3;
@@ -122,7 +123,10 @@ class TeyzaNearbyMarketplace extends StatefulWidget {
   final bool locationConfirmed, originIsGps;
   final bool nativeMap, premiumDiscovery;
   final Widget? premiumHeader;
-  final VoidCallback? onNotifications, onAccount, onGrow, onVerifiedListings;
+  final VoidCallback? onNotifications,onAccount,onGrow;
+  final ValueChanged<String>? onVerifiedListings;
+  final List<String> verifiedAreas;
+  final VerifiedBusinessSearch? verifiedSearch;
   final NearbyDirectoryLoader loadDirectory;
   final NearbyBusinessComposer compose;
   final VoidCallback onChooseLocation;
@@ -134,7 +138,7 @@ class TeyzaNearbyMarketplace extends StatefulWidget {
     required this.compose, required this.onChooseLocation,
     this.externalLauncher, this.onRefreshMerchants,
     this.locationConfirmed = true, this.originIsGps = false, this.nativeMap = false,
-    this.onNotifications, this.onAccount, this.onGrow, this.onVerifiedListings, this.premiumDiscovery = false, this.premiumHeader,
+    this.onNotifications, this.onAccount, this.onGrow, this.onVerifiedListings,this.verifiedAreas=const [],this.verifiedSearch, this.premiumDiscovery = false, this.premiumHeader,
     this.requestSpacing = const Duration(milliseconds: 850)});
   @override
   State<TeyzaNearbyMarketplace> createState() => _TeyzaNearbyMarketplaceState();
@@ -663,7 +667,9 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
       child: Row(children: [
         Expanded(child: Material(color: Colors.white, borderRadius: BorderRadius.circular(22), elevation: 2,
           child: TextField(key: const ValueKey('nearby-business-search'), controller: _searchController,
-            onChanged: (s) => _changeFilter(_category, s), decoration: const InputDecoration(
+            onChanged: (s) => _changeFilter(_category,s),textInputAction:TextInputAction.search,
+            onSubmitted:widget.onVerifiedListings==null?null:(s){if(s.trim().length>=2)widget.onVerifiedListings!(s.trim());},
+            decoration:const InputDecoration(
               hintText: 'Find shops & services', prefixIcon: Icon(Icons.search_rounded, color: _forest),
               filled: false, isDense: true, border: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 14))))),
         const SizedBox(width: 7),
@@ -909,8 +915,13 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
                         child: Center(child: Container(width: 44, height: 4, decoration: BoxDecoration(
                           color: const Color(0xFFB6C4BD), borderRadius: BorderRadius.circular(8)))))),
                     if(widget.onVerifiedListings!=null) Padding(padding:const EdgeInsets.symmetric(horizontal:14),child:TextButton.icon(
-                      key:const ValueKey('verified-business-search'),onPressed:widget.onVerifiedListings,
+                      key:const ValueKey('verified-business-search'),onPressed:()=>widget.onVerifiedListings!(_query.trim()),
                       icon:const Icon(Icons.verified_outlined),label:const Text('Find verified businesses'))),
+                    if(widget.verifiedSearch!=null&&widget.onVerifiedListings!=null)
+                      VerifiedBusinessResultsPanel(query:_query,
+                        areas:widget.locationConfirmed&&_center==widget.origin&&_category=='all'&&!_favoritesOnly?widget.verifiedAreas:const [],
+                        search:widget.verifiedSearch!,onViewAll:widget.onVerifiedListings!,
+                        excludedIds:items.map((b)=>b.id.startsWith('directory-')?b.id.substring(10):b.id).toSet()),
                     if (!widget.locationConfirmed)
                       Padding(padding: const EdgeInsets.fromLTRB(18, 4, 18, 22),
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

@@ -1,19 +1,20 @@
 import 'dart:convert';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'shopper_design.dart';
 
 class VerifiedBusinessListing {
-  final String name, address, city, area, province, type;
+  final String id,name,address,city,area,province,type;
   final bool mapPending;
   const VerifiedBusinessListing({required this.name,required this.address,required this.city,
-    required this.area,required this.province,required this.type,required this.mapPending});
+    required this.area,required this.province,required this.type,required this.mapPending,this.id=''});
   static VerifiedBusinessListing? parse(Object? data){
     if(data is! Map || data['teyzaVerified']!=true || data['mapPublicationPending'] is! bool ||
       data['name'] is! String || (data['name'] as String).trim().isEmpty ||
       data['id'] is! String || !RegExp(r'^[a-f0-9-]{36}$').hasMatch(data['id'] as String)) return null;
     String field(String key)=>data[key] is String ? data[key] as String : '';
-    return VerifiedBusinessListing(name:field('name'),address:field('address'),city:field('city'),
+    return VerifiedBusinessListing(id:field('id'),name:field('name'),address:field('address'),city:field('city'),
       area:field('area'),province:field('province'),type:field('businessType'),mapPending:data['mapPublicationPending'] as bool);
   }
 }
@@ -45,13 +46,18 @@ Future<List<VerifiedBusinessListing>> findVerifiedBusinesses(String query,{http.
 typedef VerifiedBusinessSearch=Future<List<VerifiedBusinessListing>> Function(String query);
 class VerifiedBusinessDirectoryPage extends StatefulWidget{
   final VerifiedBusinessSearch? search;
-  const VerifiedBusinessDirectoryPage({super.key,this.search});
+  final String initialQuery;
+  const VerifiedBusinessDirectoryPage({super.key,this.search,this.initialQuery=''});
   @override State<VerifiedBusinessDirectoryPage> createState()=>_VerifiedBusinessDirectoryPageState();
 }
 class _VerifiedBusinessDirectoryPageState extends State<VerifiedBusinessDirectoryPage>{
   final input=TextEditingController();
   bool busy=false,submitted=false,failed=false;
   List<VerifiedBusinessListing> results=[];
+  @override void initState(){
+    super.initState();final q=widget.initialQuery.trim();
+    if(q.length>=2&&q.length<=80){input.text=q;WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)unawaited(search());});}
+  }
   @override void dispose(){input.dispose();super.dispose();}
   Future<void> search()async{
     final q=input.text.trim();
@@ -64,20 +70,6 @@ class _VerifiedBusinessDirectoryPageState extends State<VerifiedBusinessDirector
     }catch(_){if(mounted)setState(()=>failed=true);}
     finally{if(mounted)setState(()=>busy=false);}
   }
-  void profile(VerifiedBusinessListing item)=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(context)=>Scaffold(
-    appBar:AppBar(title:const Text('Business listing')),body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
-      Container(height:124,decoration:BoxDecoration(gradient:TeyzaDesign.brandGradient,borderRadius:BorderRadius.circular(22)),
-        child:const Center(child:Icon(Icons.storefront_outlined,size:60,color:Colors.white))),
-      const SizedBox(height:18),
-      Text(item.name,style:Theme.of(context).textTheme.headlineSmall),
-      const ListTile(contentPadding:EdgeInsets.zero,leading:Icon(Icons.verified,color:TeyzaDesign.leaf),title:Text('Teyza Verified')),
-      Text(item.type.replaceAll('_',' ')),
-      ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.location_on_outlined),title:Text(item.address),
-        subtitle:Text([item.area,item.city,item.province].where((s)=>s.isNotEmpty).join(', '))),
-      if(item.mapPending)const Text('Business address verified. Map placement is awaiting verification.'),
-      const SizedBox(height:12),
-      const Text('This is a business listing. Online selling and advertising require separate service activation.'),
-    ])))));
   @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Verified businesses')),
     body:SafeArea(child:ListView(padding:const EdgeInsets.all(16),children:[
       Text('Find a business',style:Theme.of(context).textTheme.headlineSmall),
@@ -92,6 +84,84 @@ class _VerifiedBusinessDirectoryPageState extends State<VerifiedBusinessDirector
       if(submitted&&!busy&&!failed&&results.isEmpty)const Padding(padding:EdgeInsets.all(12),child:Text('No matching verified businesses found.')),
       for(final item in results) Card(child:ListTile(leading:const Icon(Icons.storefront_outlined,color:TeyzaDesign.forest),
         title:Text(item.name),subtitle:Text([item.city,item.mapPending?'Map pin pending':'Teyza Verified'].where((s)=>s.isNotEmpty).join(' · ')),
-        trailing:const Icon(Icons.chevron_right),onTap:()=>profile(item))),
+        trailing:const Icon(Icons.chevron_right),onTap:()=>openVerifiedBusinessProfile(context,item))),
     ])));
+}
+
+void openVerifiedBusinessProfile(BuildContext context,VerifiedBusinessListing item)=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(context)=>Scaffold(
+    appBar:AppBar(title:const Text('Business listing')),body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
+      Container(height:124,decoration:BoxDecoration(gradient:TeyzaDesign.brandGradient,borderRadius:BorderRadius.circular(22)),
+        child:const Center(child:Icon(Icons.storefront_outlined,size:60,color:Colors.white))),
+      const SizedBox(height:18),
+      Text(item.name,style:Theme.of(context).textTheme.headlineSmall),
+      const ListTile(contentPadding:EdgeInsets.zero,leading:Icon(Icons.verified,color:TeyzaDesign.leaf),title:Text('Teyza Verified')),
+      Text(item.type.replaceAll('_',' ')),
+      ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.location_on_outlined),title:Text(item.address),
+        subtitle:Text([item.area,item.city,item.province].where((s)=>s.isNotEmpty).join(', '))),
+      if(item.mapPending)const Text('Business address verified. Map placement is awaiting verification.'),
+      const SizedBox(height:12),
+      const Text('This is a business listing. Online selling and advertising require separate service activation.'),
+    ])))));
+
+class VerifiedBusinessResultsPanel extends StatefulWidget {
+  final String query;
+  final List<String> areas;
+  final Set<String> excludedIds;
+  final VerifiedBusinessSearch search;
+  final ValueChanged<String> onViewAll;
+  const VerifiedBusinessResultsPanel({super.key,required this.query,required this.areas,
+    required this.search,required this.onViewAll,this.excludedIds=const {}});
+  @override State<VerifiedBusinessResultsPanel> createState()=>_VerifiedBusinessResultsPanelState();
+}
+class _VerifiedBusinessResultsPanelState extends State<VerifiedBusinessResultsPanel>{
+  Timer? timer;
+  int generation=0;
+  bool loading=false,failed=false;
+  List<VerifiedBusinessListing> results=[];
+  String get query=>widget.query.trim();
+  List<String> get queries=>query.isNotEmpty
+    ?(query.length>=2&&query.length<=80?[query]:const [])
+    :<String>{for(final a in widget.areas)if(a.trim().length>=2&&a.trim().length<=80)a.trim()}.take(2).toList();
+  String get scope=>queries.join('\u0000');
+  late String previousScope;
+  @override void initState(){super.initState();previousScope=scope;schedule();}
+  @override void didUpdateWidget(covariant VerifiedBusinessResultsPanel old){
+    super.didUpdateWidget(old);if(previousScope!=scope){previousScope=scope;schedule();}
+  }
+  @override void dispose(){generation++;timer?.cancel();super.dispose();}
+  void schedule(){
+    timer?.cancel();final seq=++generation,requested=queries;
+    results=[];failed=false;loading=requested.isNotEmpty;
+    if(requested.isEmpty)return;
+    timer=Timer(const Duration(milliseconds:350),()async{
+      final found=<String,VerifiedBusinessListing>{};bool error=false;
+      for(final q in requested){
+        try{
+          final rows=await widget.search(q);
+          if(!mounted||seq!=generation)return;
+          for(final row in rows){found[row.id.isNotEmpty?row.id:row.name+'\u0000'+row.address]=row;}
+        }catch(_){error=true;}
+        if(!mounted||seq!=generation)return;
+      }
+      if(mounted&&seq==generation)setState((){results=found.values.toList();failed=error;loading=false;});
+    });
+  }
+  @override Widget build(BuildContext context){
+    if(queries.isEmpty)return const SizedBox.shrink();
+    final rows=results.where((x)=>!widget.excludedIds.contains(x.id)&&(query.isNotEmpty||x.mapPending)).toList();
+    if(query.isEmpty&&!loading&&!failed&&rows.isEmpty)return const SizedBox.shrink();
+    return Padding(padding:const EdgeInsets.fromLTRB(12,0,12,8),child:Card(child:Padding(
+      padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        Text(query.isNotEmpty?'Verified business matches':'Verified businesses in your area',style:Theme.of(context).textTheme.titleSmall),
+        const Text('Address-based listings · not limited to map radius',style:TextStyle(fontSize:12)),
+        if(loading)const LinearProgressIndicator(),
+        if(!loading&&failed)const Text('Some verified listings could not load. Open search to retry.'),
+        if(!loading&&!failed&&rows.isEmpty&&query.isNotEmpty)const Text('No additional verified listings found.'),
+        for(final row in rows.take(3)) ListTile(contentPadding:EdgeInsets.zero,
+          leading:const Icon(Icons.verified_outlined,color:TeyzaDesign.forest),title:Text(row.name),
+          subtitle:Text([row.area,row.city,row.mapPending?'Map pin pending':'Teyza Verified'].where((s)=>s.isNotEmpty).join(' · ')),
+          trailing:const Icon(Icons.chevron_right),onTap:()=>openVerifiedBusinessProfile(context,row)),
+        TextButton(onPressed:()=>widget.onViewAll(queries.first),child:const Text('View all verified businesses')),
+      ]))));
+  }
 }

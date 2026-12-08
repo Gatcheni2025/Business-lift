@@ -14,6 +14,7 @@ import 'shop_directions.dart';
 import 'shopper_design.dart';
 import 'shopper_discovery.dart';
 import 'teyza_native_map.dart';
+import 'verified_business_directory.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -69,12 +70,14 @@ class TeyzaDirectoryScreen extends StatefulWidget {
   final bool nativeMap;
   final Duration requestSpacing;
   final Widget? accountHeader, accountAction;
-  final VoidCallback? onAccount, onGrow, onVerifiedListings;
+  final VoidCallback? onAccount,onGrow;
+  final ValueChanged<String>? onVerifiedListings;
+  final VerifiedBusinessSearch? verifiedSearch;
   final Future<DirectoryLocation> Function()? locationCapture;
   final bool showPreviewBanner;
   const TeyzaDirectoryScreen({super.key, this.initialPoint, this.loader, required this.nativeMap,
     required this.requestSpacing, this.accountHeader, this.accountAction, this.onAccount, this.onGrow, this.onVerifiedListings,
-    this.locationCapture, this.showPreviewBanner=true});
+    this.locationCapture,this.verifiedSearch,this.showPreviewBanner=true});
   @override
   State<TeyzaDirectoryScreen> createState() => _DirectoryScreenState();
 }
@@ -84,6 +87,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
   int _locationGeneration = 0;
   bool get _premium => !widget.showPreviewBanner;
   String _label = 'Choose your location';
+  List<String> _verifiedAreas=const [];
   bool _gps = false, _locating = false, _choosing = false, _offerOpen = false;
   static const _areas = <String, LatLng>{
     'Durban': LatLng(-29.8587, 31.0218),
@@ -115,7 +119,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
   }
 
   void _applyLocation(DirectoryLocation location) {
-    setState(() { _point = location.point; _label = location.displayAddress; _gps = true; });
+    setState(() { _point = location.point; _label = location.displayAddress; _verifiedAreas=location.verifiedAreas; _gps = true; });
   }
 
   Future<void> _restoreLocation() async {
@@ -129,7 +133,13 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
     try {
       final fresh = await captureDirectoryLocation(requestPermission: false);
       if (!mounted || generation != _locationGeneration) return;
-      if (nearbyDistanceKm(saved.point, fresh.point) < .05 && (saved.address.isNotEmpty || fresh.address.isEmpty)) return;
+      if (nearbyDistanceKm(saved.point, fresh.point) < .05 && (saved.address.isNotEmpty || fresh.address.isEmpty)) {
+        if(fresh.verifiedAreas.isNotEmpty&&(saved.locality!=fresh.locality||saved.subLocality!=fresh.subLocality)){
+          final updated=DirectoryLocation(saved.point,saved.address,locality:fresh.locality,subLocality:fresh.subLocality);
+          _applyLocation(updated);await saveDirectoryLocation(updated);
+        }
+        return;
+      }
       _applyLocation(fresh);
       await saveDirectoryLocation(fresh);
     } catch (_) { /* Last confirmed location remains usable. */ }
@@ -286,6 +296,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
         originIsGps: _gps, nativeMap: widget.nativeMap,
         premiumDiscovery: _premium, premiumHeader: _premium ? _premiumHeader() : null,
         onAccount: widget.onAccount, onGrow: widget.onGrow, onVerifiedListings:widget.onVerifiedListings,
+        verifiedAreas:_verifiedAreas,verifiedSearch:widget.verifiedSearch,
         requestSpacing: widget.requestSpacing,
         onChooseLocation: () => unawaited(_choose()),
         loadDirectory: widget.loader ?? (point, kind, radius) => findOnlineShops(
