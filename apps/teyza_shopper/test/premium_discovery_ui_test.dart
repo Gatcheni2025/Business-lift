@@ -29,9 +29,8 @@ void main() {
     await t.tap(find.byKey(const ValueKey('explore-category-spaza')));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('explore-category-page')), findsNothing);
-    await t.tap(find.byKey(const ValueKey('nav-cart')));
-    await t.pumpAndSettle();
-    expect(find.text('Your cart is empty'), findsOneWidget);
+    expect(find.byKey(const ValueKey('nav-cart')), findsNothing);
+    expect(find.byKey(const ValueKey('home-floating-basket')), findsNothing);
     expect(find.text('Proceed to checkout'), findsNothing);
     await t.tap(find.byKey(const ValueKey('nav-orders')));
     await t.pumpAndSettle();

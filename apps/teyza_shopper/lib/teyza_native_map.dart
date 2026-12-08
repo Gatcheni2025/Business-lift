@@ -175,7 +175,7 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
         {'text-color': '#ffffff'}, filter: ['has', 'point_count'],
         layout: {'text-field': ['to-string', ['get', 'point_count_abbreviated']],
           'text-size': 13, 'text-allow-overlap': true, 'text-ignore-placement': true});
-      final colors = teyzaMapColorExpression();
+      final colors = <Object>['case',['get','verified'],'#178348',teyzaMapColorExpression()];
       await _layer(map, _pins, 'circle', _businesses, {
         'circle-color': colors, 'circle-radius': widget.namedPins ? 14 : 10,
         'circle-stroke-color': ['case', ['get', 'verified'], '#e7ce83', '#ffffff'],

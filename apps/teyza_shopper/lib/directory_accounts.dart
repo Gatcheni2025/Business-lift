@@ -14,6 +14,7 @@ import 'shopper_auth.dart';
 import 'shopper_design.dart';
 import 'teyza_native_map.dart';
 import 'local_commerce.dart';
+import 'shopper_home.dart' show Shop,rand;
 import 'local_sponsored_discovery.dart';
 import 'shop_orders.dart';
 import 'vps_commerce_api.dart';
@@ -81,17 +82,29 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
     final result=await n.push<bool>(MaterialPageRoute(builder:(_)=>DirectoryAccountPage(session:session,onSignup:signup,checkoutIntent:true)));
     return result==true&&session.userId!=null&&session.idToken!=null&&!session.anonymousShopper;
   }
-  void openLocalCommerce(LatLng point,int radius,String area,{bool cart=false}){
+  Future<Shop?> lookupBusiness(String id,LatLng point)async{
+    final rows=await (widget.localCatalogueLoader?.call()??
+      (widget.loader!=null||!teyzaVpsCommerceEnabled?Future.value(<Shop>[]):
+        fetchVpsCommerceFeed('catalogue',point,1).then(parseVpsCatalogue)));
+    final available=localSaleableProducts(rows,point,1).where((p)=>p.shop.id==id);
+    return available.isEmpty?null:available.first.shop;
+  }
+  void openLocalCommerce(LatLng point,int radius,String area,{bool cart=false,String? merchantId,String? merchantName}){
+    if(cart&&basket.shop!=null&&basket.shop!.latitude!=null&&basket.shop!.longitude!=null){
+      // Revalidate the saved merchant, not an unrelated map center.
+      point=LatLng(basket.shop!.latitude!,basket.shop!.longitude!);radius=1;
+      merchantId=basket.shop!.id;merchantName=basket.shop!.name;
+    }
     final n=navigator.currentState;if(n==null)return;
     n.push(MaterialPageRoute<void>(builder:(_)=>LocalCommercePage(point:point,radiusKm:radius,area:area,
-      session:session,basket:basket,initialCart:cart,onSignIn:checkoutLogin,
+      session:session,basket:basket,initialCart:cart,onSignIn:checkoutLogin,merchantId:merchantId,merchantName:merchantName,
       loader:widget.localCatalogueLoader??(widget.loader!=null?()async=>[]:null))));
   }
   void openLocalOrders(){
     navigator.currentState?.push(MaterialPageRoute<void>(builder:(_)=>Scaffold(appBar:AppBar(title:const Text('My orders')),
       body:ShopOrdersPanel(session:session,api:teyzaVpsCommerceEnabled?VpsCommerceApi(session):null,onLogin:()=>unawaited(checkoutLogin())))));
   }
-  Widget directory()=>TeyzaDirectoryScreen(
+  Widget directory()=>ListenableBuilder(listenable:basket,builder:(context,_)=>TeyzaDirectoryScreen(
     initialPoint:widget.initialPoint,loader:widget.loader,
     nativeMap:widget.nativeMap&&teyzaMapboxEnabled,
     requestSpacing:widget.requestSpacing,showPreviewBanner:false,
@@ -99,6 +112,9 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
     onLocalProducts:(point,radius,area)=>openLocalCommerce(point,radius,area),
     onLocalCart:(point,radius,area)=>openLocalCommerce(point,radius,area,cart:true),
     onLocalOrders:openLocalOrders,
+    basketCount:basket.count,basketLabel:rand(basket.total),
+    merchantLookup:lookupBusiness,
+    onShopProducts:(id,name,point)=>openLocalCommerce(point,1,name,merchantId:id,merchantName:name),
     sponsoredLoader:widget.sponsoredLoader??(widget.loader==null?(point)=>fetchLocalSponsoredAds(point):null),
     verifiedSearch:widget.verifiedSearch??(widget.loader==null?(q)=>findVerifiedBusinesses(q):null),
     onVerifiedListings:(q)=>navigator.currentState?.push(MaterialPageRoute<void>(builder:(_)=>VerifiedBusinessDirectoryPage(initialQuery:q,search:widget.verifiedSearch))),
@@ -108,7 +124,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
         onPressed:()=>navigator.currentState?.push(accountRoute()),
         icon:const Icon(Icons.person_outline_rounded,size:19),
         label:Text(signedIn?'Account':'Login'));
-    }));
+    })));
   @override
   Widget build(BuildContext context)=>MaterialApp(
     title:'Teyza',debugShowCheckedModeBanner:false,theme:TeyzaDesign.theme(),

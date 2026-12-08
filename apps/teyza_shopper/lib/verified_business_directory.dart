@@ -84,7 +84,7 @@ class _VerifiedBusinessDirectoryPageState extends State<VerifiedBusinessDirector
       if(busy)const LinearProgressIndicator(),
       if(failed)const Padding(padding:EdgeInsets.all(12),child:Text('Verified business search is temporarily unavailable. Please try again.')),
       if(submitted&&!busy&&!failed&&results.isEmpty)const Padding(padding:EdgeInsets.all(12),child:Text('No matching verified businesses found.')),
-      for(final item in results) Card(child:ListTile(leading:const Icon(Icons.storefront_outlined,color:TeyzaDesign.forest),
+      for(final item in results) Card(child:ListTile(leading:ClipRRect(borderRadius:BorderRadius.circular(9),child:SizedBox(width:52,height:52,child:PublicBusinessArtwork(details:item.details,verified:true,fallback:const Icon(Icons.storefront_outlined,color:TeyzaDesign.forest)))),
         title:Text(item.name),subtitle:Text([item.city,item.mapPending?'Map pin pending':'Teyza Verified'].where((s)=>s.isNotEmpty).join(' · ')),
         trailing:const Icon(Icons.chevron_right),onTap:()=>openVerifiedBusinessProfile(context,item))),
     ])));
@@ -92,8 +92,7 @@ class _VerifiedBusinessDirectoryPageState extends State<VerifiedBusinessDirector
 
 void openVerifiedBusinessProfile(BuildContext context,VerifiedBusinessListing item)=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(context)=>Scaffold(
     appBar:AppBar(title:const Text('Business listing')),body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
-      Container(height:124,decoration:BoxDecoration(gradient:TeyzaDesign.brandGradient,borderRadius:BorderRadius.circular(22)),
-        child:const Center(child:Icon(Icons.storefront_outlined,size:60,color:Colors.white))),
+      ClipRRect(borderRadius:BorderRadius.circular(22),child:SizedBox(height:180,child:PublicBusinessArtwork(details:item.details,verified:true,fallback:Container(decoration:const BoxDecoration(gradient:TeyzaDesign.brandGradient),child:const Center(child:Icon(Icons.storefront_outlined,size:60,color:Colors.white)))))),
       const SizedBox(height:18),
       Text(item.name,style:Theme.of(context).textTheme.headlineSmall),
       const ListTile(contentPadding:EdgeInsets.zero,leading:Icon(Icons.verified,color:TeyzaDesign.leaf),title:Text('Teyza Verified')),

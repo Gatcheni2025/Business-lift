@@ -22,7 +22,7 @@ class NearbyOfferData {
   final Color accent;
   final Widget? mapPreview, businessImage;
   final List<NearbyOffer> offers;
-  final VoidCallback? basket, chat, booking, directions;
+  final VoidCallback? basket, chat, call, booking, directions, shop;
   final int Function()? cartCount;
   final String Function()? cartSummary;
   const NearbyOfferData({required this.heading, required this.description,
@@ -31,7 +31,7 @@ class NearbyOfferData {
     this.service = false, this.canBuy = false, this.address = '', this.distance = '',
     this.hours = '', this.unavailable = '', this.accent = _forest,
     this.mapPreview, this.businessImage, this.offers = const [],
-    this.basket, this.chat, this.booking, this.directions,
+    this.basket, this.chat, this.call, this.booking, this.directions,this.shop,
     this.cartCount, this.cartSummary});
 }
 
@@ -172,7 +172,7 @@ class _NearbyOfferSheetState extends State<NearbyOfferSheet> {
   }
 
   Widget _premiumContent(NearbyOfferData data) {
-    final canBuy = data.verified && data.canBuy && data.offers.any((item) => item.add != null);
+    final canBuy = data.verified && data.canBuy && (data.shop!=null||data.offers.any((item) => item.add != null));
     final hasLocation = data.mapPreview != null || data.address.isNotEmpty || data.directions != null;
     final tabs = ['Overview', data.service ? 'Services' : 'Products', 'Reviews', 'Info'];
     Widget offerings() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -206,7 +206,7 @@ class _NearbyOfferSheetState extends State<NearbyOfferSheet> {
       const SizedBox(height: 11),
       Wrap(spacing: 7, runSpacing: 7, children: [
         if (canBuy) FilledButton.icon(key: const ValueKey('nearby-primary-action'),
-          onPressed: () => setState(() => _section = 1),
+          onPressed: data.shop!=null?()=>_closeThen(data.shop!):() => setState(() => _section = 1),
           icon: const Icon(Icons.shopping_cart_outlined), label: const Text('Shop now')),
         if (data.service && data.verified && data.booking != null) FilledButton.icon(
           key: const ValueKey('nearby-primary-action'), onPressed: () => _closeThen(data.booking!),
@@ -214,6 +214,7 @@ class _NearbyOfferSheetState extends State<NearbyOfferSheet> {
         if (data.verified && data.chat != null) OutlinedButton.icon(key: const ValueKey('nearby-talk-to-us'),
           onPressed: () => _closeThen(data.chat!), icon: const Icon(Icons.chat_bubble_outline),
           label: const Text('Chat')),
+        if(data.verified&&data.call!=null)OutlinedButton.icon(key:const ValueKey('nearby-profile-call'),onPressed:()=>_closeThen(data.call!),icon:const Icon(Icons.call_outlined),label:const Text('Call')),
         if (data.directions != null) OutlinedButton.icon(key: const ValueKey('premium-profile-directions'),
           onPressed: data.directions, icon: const Icon(Icons.directions_outlined), label: const Text('Directions')),
       ]),
@@ -250,7 +251,7 @@ class _NearbyOfferSheetState extends State<NearbyOfferSheet> {
 
   Widget _content(NearbyOfferData data) {
     final hasLocation = data.mapPreview != null || data.address.isNotEmpty || data.directions != null;
-    final canBuy = data.canBuy && data.offers.any((item) => item.add != null);
+    final canBuy = data.canBuy && (data.shop!=null||data.offers.any((item) => item.add != null));
     return ListView(padding: const EdgeInsets.fromLTRB(14, 4, 14, 18), children: [
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         if (data.businessImage != null) ...[
@@ -275,7 +276,7 @@ class _NearbyOfferSheetState extends State<NearbyOfferSheet> {
         FilledButton.icon(key: const ValueKey('nearby-primary-action'),
           style: FilledButton.styleFrom(backgroundColor: data.accent, foregroundColor: Colors.white),
           onPressed: data.service ? (data.booking == null ? null : () => _closeThen(data.booking!))
-            : !canBuy ? null : () {
+            : !canBuy ? null : data.shop!=null?()=>_closeThen(data.shop!):() {
               final target = _productsKey.currentContext;
               if (target != null) Scrollable.ensureVisible(target,
                 duration: const Duration(milliseconds: 240), curve: Curves.easeOut);
@@ -286,6 +287,7 @@ class _NearbyOfferSheetState extends State<NearbyOfferSheet> {
           style: OutlinedButton.styleFrom(foregroundColor: data.accent),
           onPressed: data.chat == null ? null : () => _closeThen(data.chat!),
           icon: const Icon(Icons.chat_bubble_outline, size: 18), label: const Text('Talk to us')),
+        if(data.verified&&data.call!=null)OutlinedButton.icon(key:const ValueKey('nearby-profile-call'),onPressed:()=>_closeThen(data.call!),icon:const Icon(Icons.call_outlined),label:const Text('Call')),
       ]),
       if (data.unavailable.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10),
         child: Container(key: const ValueKey('nearby-unavailable'),

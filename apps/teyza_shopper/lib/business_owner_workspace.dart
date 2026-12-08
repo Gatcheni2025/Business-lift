@@ -157,6 +157,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(child:actionTile(Icons.account_balance_wallet_outlined,'Get paid','Cash & online payments',()=>settings(BusinessOperationsSection.payments))),Expanded(child:actionTile(Icons.local_shipping_outlined,'Delivery','Collection & delivery',()=>settings(BusinessOperationsSection.delivery)))]),
     Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(child:actionTile(Icons.notifications_outlined,'Notifications','Email & phone alerts',()=>settings(BusinessOperationsSection.notifications))),Expanded(child:tile(Icons.support_agent,'Teyza support','Get assistance',7))]),
     Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(child:tile(Icons.storefront_outlined,'Business profile','View verified details',4)),Expanded(child:tile(Icons.card_membership_outlined,'Membership','Review current listing',4))]),
+    actionTile(Icons.contact_phone_outlined,'Chat and call','Publish verified contact details',()=>settings(BusinessOperationsSection.contacts)),
   ]);
   Widget products()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     panel('Sell on Teyza','R99 per month for the selling subscription. Your existing listing membership does not include selling.'),

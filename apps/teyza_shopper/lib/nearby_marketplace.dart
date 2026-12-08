@@ -130,6 +130,8 @@ class TeyzaNearbyMarketplace extends StatefulWidget {
   final VoidCallback? onNotifications,onAccount,onGrow;
   final LocalCommerceAction? onLocalProducts,onLocalCart;
   final VoidCallback? onLocalOrders;
+  final int basketCount;
+  final String basketLabel;
   final LocalSponsoredLoader? sponsoredLoader;
   final ValueChanged<String>? onVerifiedListings;
   final List<String> verifiedAreas;
@@ -146,7 +148,7 @@ class TeyzaNearbyMarketplace extends StatefulWidget {
     this.externalLauncher, this.onRefreshMerchants,
     this.locationConfirmed = true, this.originIsGps = false, this.nativeMap = false,
     this.onNotifications, this.onAccount, this.onGrow, this.onLocalProducts,this.onLocalCart,this.onLocalOrders,this.sponsoredLoader,this.onVerifiedListings,this.verifiedAreas=const [],this.verifiedSearch, this.premiumDiscovery = false, this.premiumHeader,
-    this.requestSpacing = const Duration(milliseconds: 850)});
+    this.basketCount=0,this.basketLabel='',this.requestSpacing = const Duration(milliseconds: 850)});
   @override
   State<TeyzaNearbyMarketplace> createState() => _TeyzaNearbyMarketplaceState();
 }
@@ -158,7 +160,8 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
   double _mapHeight = 0;
   double get _initialSheet => widget.premiumDiscovery ? .34 : .44;
   double get _topInset => widget.premiumDiscovery ? (widget.premiumHeader == null ? 112.0 : 172.0) : 194.0;
-  double get _navInset => widget.premiumDiscovery ? 80.0 : 0.0;
+  bool get _hasFloatingBasket=>widget.premiumDiscovery&&widget.basketCount>0&&widget.onLocalCart!=null;
+  double get _navInset => widget.premiumDiscovery ? (_hasFloatingBasket?136.0:80.0) : 0.0;
   // Start at street level on the confirmed GPS point. Explicit radius
   // selections use geographic bounds, including tapping the current radius.
   bool _closeUserView = true;
@@ -465,7 +468,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
     point: item.point, width: 128, height: 68, child: Semantics(button: true, label: item.name,
       child: GestureDetector(key: ValueKey('nearby-marker-' + item.id), onTap: () => _select(item),
         child: Stack(alignment: Alignment.center, children: [
-          Icon(Icons.flag_rounded, color: _categoryColor(item.category), size: selected ? 30 : 24),
+          Icon(item.verified?Icons.verified:Icons.flag_rounded, color: item.verified?const Color(0xFF178348):_categoryColor(item.category), size: selected ? 30 : 24),
           Positioned(left: 0, right: 0, bottom: 0, child: Material(color: Colors.white,
             borderRadius: BorderRadius.circular(6), elevation: 1,
             child: Padding(padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2), child:
@@ -995,6 +998,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
             child: _tab == 5 ? TeyzaExploreCategories(onCategory: _openCategory,
               onFavorites: () => _openCategory('all', favorites: true))
               : ExploreCommerceEmpty(orders: _tab == 3, onExplore: () => _navigate(5))),
+          if (_hasFloatingBasket) Positioned(right:16,bottom:82,child:FloatingActionButton.extended(heroTag:'home-basket',key:const ValueKey('home-floating-basket'),onPressed:()=>_openLocal(widget.onLocalCart!),icon:const Icon(Icons.shopping_cart_outlined),label:Text('Basket · '+widget.basketCount.toString()+' · '+widget.basketLabel))),
           if (widget.premiumDiscovery) Positioned(left: 12, right: 12, bottom: 7,
             child: TeyzaExploreNavigation(selectedIndex: _tab,onSelect:_navigate,onGrow:widget.onGrow,
                onProducts:widget.onLocalProducts==null?null:()=>_openLocal(widget.onLocalProducts!))),

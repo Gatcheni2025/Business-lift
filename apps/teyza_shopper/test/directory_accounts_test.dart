@@ -386,6 +386,8 @@ test('Approved business profile is parsed only for confirmed approval',()async{
   final session=PublicStatusSession();addTearDown(session.dispose);
   await t.pumpWidget(TeyzaAccountsApp(session:session,nativeMap:false,initialPoint:const LatLng(-29.74,30.99),requestSpacing:Duration.zero,loader:(_,__,___)async=>[],localCatalogueLoader:()async=>[]));
   await t.pumpAndSettle();
+  expect(find.byKey(const ValueKey('nav-cart')),findsNothing);
+  expect(find.byKey(const ValueKey('home-floating-basket')),findsNothing);
   await t.tap(find.byKey(const ValueKey('nav-grow')));await t.pumpAndSettle();
   expect(find.text('Products near you'),findsOneWidget);
   expect(find.text('No products on sale near you'),findsOneWidget);
@@ -405,6 +407,8 @@ test('Approved business profile is parsed only for confirmed approval',()async{
   await t.pumpAndSettle();await t.ensureVisible(find.byKey(const ValueKey('local-buy-merchant-milk')));
   await t.tap(find.byKey(const ValueKey('local-buy-merchant-milk')));await t.pumpAndSettle();
   expect(basket.count,1);expect(basket.total,1500);
+  expect(find.byKey(const ValueKey('local-basket-checkout')),findsNothing);
+  await t.tap(find.byKey(const ValueKey('local-cart-open')));await t.pumpAndSettle();
   await t.ensureVisible(find.byKey(const ValueKey('local-basket-checkout')));
   await t.tap(find.byKey(const ValueKey('local-basket-checkout')));await t.pumpAndSettle();
   expect(count,1);expect(basket.count,1);

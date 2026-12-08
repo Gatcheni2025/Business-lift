@@ -128,7 +128,6 @@ class TeyzaExploreNavigation extends StatelessWidget {
       if(onProducts!=null||onGrow!=null) Expanded(child: Center(child: IconButton.filled(
         key:const ValueKey('nav-grow'),tooltip:onProducts!=null?'Products near you':'Advertise or sell on Teyza',onPressed:onProducts??onGrow,
         icon:const Icon(Icons.add_rounded,size:27)))),
-      _destination(1, 'Cart', Icons.shopping_cart_rounded, Icons.shopping_cart_outlined),
       _destination(3, 'Orders', Icons.receipt_long_rounded, Icons.receipt_long_outlined),
       _destination(4, 'Account', Icons.person_rounded, Icons.person_outline_rounded),
     ])));

@@ -119,11 +119,12 @@ class LocalCommercePage extends StatefulWidget {
  final ShopperSession session;
  final LocalCommerceBasket basket;
  final bool initialCart;
+ final String? merchantId,merchantName;
  final LocalCatalogueLoader? loader;
  final Future<bool> Function() onSignIn;
  final LocalCheckoutOpener? checkoutOpener;
  const LocalCommercePage({super.key,required this.point,required this.radiusKm,required this.area,required this.session,required this.basket,
-  required this.onSignIn,this.initialCart=false,this.loader,this.checkoutOpener});
+  required this.onSignIn,this.initialCart=false,this.loader,this.checkoutOpener,this.merchantId,this.merchantName});
  @override State<LocalCommercePage> createState()=>_LocalCommercePageState();
 }
 class _LocalCommercePageState extends State<LocalCommercePage> {
@@ -144,9 +145,10 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
   try{
    final rows=await (widget.loader?.call()??(teyzaVpsCommerceEnabled?fetchVpsCommerceFeed('catalogue',widget.point,widget.radiusKm).then(parseVpsCatalogue):fetchCatalogue())).timeout(const Duration(seconds:45));
    if(!mounted||seq!=generation)return false;
-   final list=localSaleableProducts(rows,widget.point,widget.radiusKm);
-   final changed=basket.reconcile(list);
-   setState((){products=list;merchants=rows.where((s)=>localMerchantWithin(s,widget.point,widget.radiusKm)).toList();loading=false;
+   final all=localSaleableProducts(rows,widget.point,widget.radiusKm);
+   final list=all.where((p)=>widget.merchantId==null||p.shop.id==widget.merchantId).toList();
+   final changed=widget.merchantId!=null&&basket.shop!=null&&basket.shop!.id!=widget.merchantId?false:basket.reconcile(all);
+   setState((){products=list;merchants=rows.where((s)=>(widget.merchantId==null||s.id==widget.merchantId)&&localMerchantWithin(s,widget.point,widget.radiusKm)).toList();loading=false;
     if(changed)notice='Your basket was updated to current prices and stock. Please review it before checkout.';});
    return !changed;
   }catch(_){if(mounted&&seq==generation)setState((){loading=false;error='Local products could not refresh. Check your connection and try again.';});return false;}
@@ -162,10 +164,10 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
    if(!mounted||!replace)return;
   }
   if(!mounted||loading||error!=null||working||!products.contains(e)||!basket.add(e.shop,e.product,replace:replace))return;
-  setState((){cart=true;notice='';});
+  setState((){notice='Added to your basket';});
  }
  Future<void> checkout()async{
-  if(working||loading||error!=null||basket.count==0)return;
+  if(working||loading||error!=null||basket.count==0||(widget.merchantId!=null&&basket.shop?.id!=widget.merchantId))return;
   setState(()=>working=true);
   try{
    if(!signedIn){if(!await widget.onSignIn()||!mounted||!signedIn)return;}
@@ -205,7 +207,7 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
   return Card(child:ListTile(key:ValueKey('local-product-'+e.shop.id+'-'+p.id),
     leading:const CircleAvatar(backgroundColor:Color(0xFFE5F4EB),child:Icon(Icons.shopping_bag_outlined,color:TeyzaDesign.forest)),
     title:Text(p.name),subtitle:Text(e.shop.name+' · '+rand(p.priceCents)),
-    onTap:working?null:()=>buy(e),trailing:FilledButton(key:ValueKey('local-buy-'+e.shop.id+'-'+p.id),onPressed:working?null:()=>buy(e),child:const Text('Buy'))));
+    onTap:working?null:()=>buy(e),trailing:FilledButton.icon(key:ValueKey('local-buy-'+e.shop.id+'-'+p.id),onPressed:working?null:()=>buy(e),icon:const Icon(Icons.add,size:18),label:const Text('Buy'))));
  }
  Widget catalogue(){
   final groups=categories;
@@ -213,7 +215,7 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
   final offers=<(Shop,Map<String,dynamic>)>[for(final s in merchants)for(final e in s.serviceHighlights)
     if(e['name'] is String&&(e['name'] as String).trim().isNotEmpty&&(category=='All'||e['type']==category)&&matches(e['name'].toString()+' '+s.name))(s,e)];
   return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-   Text('Within '+widget.radiusKm.toString()+' km',style:Theme.of(context).textTheme.titleMedium),
+   Text(widget.merchantName==null?'Within '+widget.radiusKm.toString()+' km':widget.merchantName!,style:Theme.of(context).textTheme.titleMedium),
    const SizedBox(height:10),
    SegmentedButton<bool>(segments:const [ButtonSegment(value:false,label:Text('Products'),icon:Icon(Icons.shopping_bag_outlined)),
     ButtonSegment(value:true,label:Text('Services'),icon:Icon(Icons.home_repair_service_outlined))],selected:{services},onSelectionChanged:(v)=>setState((){services=v.first;category='All';})),
@@ -222,7 +224,7 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
    const SizedBox(height:12),Wrap(spacing:7,runSpacing:5,children:[
     for(final g in groups)ChoiceChip(label:Text(g),selected:category==g,onSelected:(_)=>setState(()=>category=g))
    ]),const SizedBox(height:10),
-   if(!services&&products.isEmpty&&!loading&&error==null)const Padding(padding:EdgeInsets.symmetric(vertical:25),child:Text('No products on sale near you',key:ValueKey('local-products-empty'),textAlign:TextAlign.center)),
+   if(!services&&products.isEmpty&&!loading&&error==null)Padding(padding:const EdgeInsets.symmetric(vertical:25),child:Text(widget.merchantId==null?'No products on sale near you':'No products on sale at this business',key:const ValueKey('local-products-empty'),textAlign:TextAlign.center)),
    if(!services&&products.isNotEmpty&&available.isEmpty)const Text('No products match this category or search.'),
    if(services&&offers.isEmpty&&!loading&&error==null)const Text('No published services match this area and category.'),
    if(!services)for(final g in groups.where((g)=>g!='All'&&(category=='All'||category==g)))...[
@@ -251,11 +253,13 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
   TextButton(onPressed:working?null:()=>setState(()=>cart=false),child:const Text('Continue shopping')),
  ]);
  @override Widget build(BuildContext context)=>Scaffold(
-  appBar:AppBar(title:Text(cart?'Your basket':'Products near you'),actions:[
+  appBar:AppBar(title:Text(cart?'Your basket':widget.merchantName??'Products near you'),actions:[
    IconButton(tooltip:'Refresh products',onPressed:loading||working?null:()=>unawaited(load()),icon:const Icon(Icons.refresh)),
-   IconButton(key:const ValueKey('local-cart-open'),tooltip:'Basket ('+basket.count.toString()+')',onPressed:()=>setState(()=>cart=true),icon:Badge(label:Text(basket.count.toString()),child:const Icon(Icons.shopping_cart_outlined))),
   ]),
-  body:SafeArea(child:ListView(padding:const EdgeInsets.all(16),children:[
+  floatingActionButton:!cart&&basket.count>0&&(widget.merchantId==null||basket.shop?.id==widget.merchantId)?FloatingActionButton.extended(
+   key:const ValueKey('local-cart-open'),onPressed:working?null:()=>setState(()=>cart=true),
+   icon:const Icon(Icons.shopping_cart_outlined),label:Text('View basket · '+basket.count.toString()+' · '+rand(basket.total))):null,
+  body:SafeArea(child:ListView(padding:EdgeInsets.fromLTRB(16,16,16,!cart&&basket.count>0?100:16),children:[
    if(loading||working)const LinearProgressIndicator(),
    if(error!=null)Card(child:ListTile(title:Text(error!),trailing:TextButton(onPressed:working?null:()=>unawaited(load()),child:const Text('Retry')))),
    if(notice.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(vertical:8),child:Text(notice)),

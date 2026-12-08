@@ -16,6 +16,16 @@ class PublicCardDetails {
  String get paymentLabel=>onlinePaymentsAccepted?(cashAccepted?'Cash & online payments':'Online payments accepted'):
    cashAccepted?'Cash accepted · online unavailable':'Payment methods not listed';
 }
+class PublicBusinessArtwork extends StatelessWidget {
+ final PublicCardDetails details;
+ final bool verified;
+ final Widget fallback;
+ const PublicBusinessArtwork({super.key,required this.details,required this.verified,required this.fallback});
+ @override Widget build(BuildContext context){
+  if(!verified||details.logoUrl.isEmpty)return fallback;
+  return Image.network(details.logoUrl,fit:BoxFit.cover,width:double.infinity,errorBuilder:(_,__,___)=>fallback);
+ }
+}
 Future<void> openPublicContact(BuildContext context,Uri uri)async{
  bool opened=false;
  try{opened=await launchUrl(uri,mode:LaunchMode.externalApplication);}catch(_){}
@@ -40,12 +50,12 @@ class PublicDiscoveryCard extends StatelessWidget{
   final goodRating=rating!=null&&rating!.isFinite&&rating!>=0&&rating!<=5&&ratingCount>0;
   final fallback=artwork??ColoredBox(color:TeyzaDesign.softMint,child:Center(child:Text(name.trim().isEmpty?'T':name.trim().substring(0,1).toUpperCase(),
      style:const TextStyle(color:TeyzaDesign.forest,fontSize:26,fontWeight:FontWeight.bold))));
-  final image=details.logoUrl.isEmpty?fallback:Image.network(details.logoUrl,fit:BoxFit.cover,errorBuilder:(_,__,___)=>fallback);
+  final image=PublicBusinessArtwork(details:details,verified:verified,fallback:fallback);
   return Card(elevation:0,margin:compact?const EdgeInsets.only(right:9,bottom:3):const EdgeInsets.fromLTRB(12,0,12,9),
    shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),side:BorderSide(color:verified?const Color(0xFF82B69B):const Color(0xFFE1EAE4),width:verified?1.4:1)),
    color:verified?const Color(0xFFE5F4EB):Colors.white,child:Padding(padding:const EdgeInsets.all(11),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     InkWell(onTap:onOpen,borderRadius:BorderRadius.circular(12),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-     ClipRRect(borderRadius:BorderRadius.circular(12),child:SizedBox(width:60,height:60,child:image)),
+     ClipRRect(borderRadius:BorderRadius.circular(12),child:SizedBox(width:72,height:72,child:image)),
      const SizedBox(width:9),
      Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Row(children:[Expanded(child:Text(name,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:15))),
