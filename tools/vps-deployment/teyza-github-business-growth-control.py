@@ -1450,7 +1450,9 @@ def growth_site_plan(data,configured):
         if configured:need(status==b"200" and curl("teyza.co.za",route)==data[key],"Growth live asset differs: "+key)
         else:need(status==b"404","Unexpected existing growth HTTP route: "+route)
 def growth_publish_assets(data):
-    if not growth_directory():GROWTH_ROOT.mkdir(mode=0o755)
+    if not growth_directory():
+        GROWTH_ROOT.mkdir(mode=0o755)
+        GROWTH_ROOT.chmod(0o755) # root process has a restrictive umask
     for key,_,_ in GROWTH_ROUTES:
         path=GROWTH_ROOT/key
         if not os.path.lexists(path):exclusive(path,data[key],0o644)
@@ -1539,7 +1541,7 @@ def deploy_growth(data):
         for path,live,new,service in reversed(changed):
             # Never restore the incompatible old listing reader after the
             # committed projection migration. Preserve the compatible reader.
-            if migrated and path==WORKSPACE_LISTING_RUNTIME:continue
+            if path==WORKSPACE_LISTING_RUNTIME:continue # safe with either schema, including ambiguous transaction outcome
             need(secure_read(path)==new,"Concurrent backend change during recovery")
             atomic(path,live);workspace_restart(service)
         print("GROWTH WEBSITE ROUTES RESTORED; COMMITTED MIGRATIONS AND COMPATIBLE READER RETAINED IF APPLIED",flush=True)

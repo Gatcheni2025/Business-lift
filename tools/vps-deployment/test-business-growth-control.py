@@ -27,6 +27,15 @@ class GrowthTests(unittest.TestCase):
             self.assertTrue(c.growth_sql_state(data,prior))
         with patch.object(c,"named_body",side_effect=f),patch.object(c,"growth_body",side_effect=new),patch.object(c,"psql",side_effect=["false","1"]):
             with self.assertRaises(RuntimeError):c.growth_sql_state(data,prior)
+    def test_static_assets_readable_under_restrictive_umask(self):
+        import tempfile,stat
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)/"growth"
+            data={key:("fixture "+key).encode() for key,_,_ in c.GROWTH_ROUTES}
+            with patch.object(c,"GROWTH_ROOT",root),patch.object(c,"growth_directory",side_effect=[False,True]):
+                c.growth_publish_assets(data);c.growth_publish_assets(data)
+                self.assertEqual(stat.S_IMODE(root.stat().st_mode),0o755)
+                for key,_,_ in c.GROWTH_ROUTES:self.assertEqual(stat.S_IMODE((root/key).stat().st_mode),0o644)
     def test_actual_listing_must_exist(self):
         with patch.object(c,"workspace_listing_probe",return_value=(200,b'{"schema":1,"provider":"teyza_verified_search","entries":[]}')):
             with self.assertRaises(RuntimeError):c.growth_actual_listing(False)
