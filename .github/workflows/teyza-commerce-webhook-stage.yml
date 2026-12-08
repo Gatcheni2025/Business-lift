@@ -21,6 +21,11 @@ on:
       - 'tools/vps-deployment/test-commercial-launch.py'
       - 'tools/vps-deployment/prepare-seller-settlement.py'
       - 'tools/vps-deployment/test-seller-settlement.py'
+      - 'tools/vps-deployment/install-public-business-photos.py'
+      - 'tools/vps-deployment/test-public-business-photos.py'
+      - 'services/teyza-vps-registration/commerce/010_public_business_photos.sql'
+      - 'services/teyza-vps-registration/approved-listings-runtime.cjs'
+      - 'services/teyza-vps-registration/approved-listings-runtime.test.cjs'
       - 'services/teyza-vps-registration/commerce/009_seller_settlement_review.sql'
       - 'services/teyza-vps-registration/commerce/clear-new-commercial-accounts.sql'
       - 'services/teyza-vps-registration/commerce/growth-admin*'
@@ -60,3 +65,6 @@ jobs:
       - run: python3 tools/vps-deployment/test-commercial-launch.py
       - run: python3 -m py_compile tools/vps-deployment/prepare-seller-settlement.py
       - run: python3 tools/vps-deployment/test-seller-settlement.py
+      - run: python3 -m py_compile tools/vps-deployment/install-public-business-photos.py
+      - run: python3 tools/vps-deployment/test-public-business-photos.py
+      - run: node --test services/teyza-vps-registration/approved-listings-runtime.test.cjs
