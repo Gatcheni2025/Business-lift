@@ -217,6 +217,27 @@ test('complete the free public registration before Admin review; preserve the vo
      assert.equal(await liveClearances(),2);
      await c.query('ROLLBACK TO SAVEPOINT history_execution_fixture');
      assert.equal(await liveClearances(),0);
+     if(process.env.TEYZA_TEST_COMMERCIAL_LAUNCH==='1'){
+      const source=require('node:fs').readFileSync(require('node:path').join(__dirname,'commerce/clear-new-commercial-accounts.sql'),'utf8');
+      const launch=async cutoff=>(await c.query(source.replace(":'launch_cutoff'","'"+cutoff+"'"))).at(-1).rows[0].result;
+      const parsed=async cutoff=>JSON.parse(await launch(cutoff));
+      const past=new Date(Date.now()-86400000).toISOString(),future=new Date(Date.now()+86400000).toISOString();
+      assert.equal((await parsed(past)).newAccountsCleared,0);
+      assert.equal(await liveClearances(),0);
+      await c.query('SAVEPOINT commercial_new_owner');
+      await c.query('DELETE FROM teyza_registration.legacy_migration_approval_audit WHERE intake_id=$1',[a.who]);
+      await c.query('DELETE FROM teyza_registration.pending_legacy_registration_audit WHERE intake_id=$1',[a.who]);
+      await c.query('UPDATE teyza_registration.legacy_review_registry SET data=$1',[JSON.stringify({ownerIds:[],emails:[],subjects:[],places:[],subscriptionCodes:[],accounts:[],totals:{}})]);
+      assert.equal(await q('finance_snapshot_store',[JSON.stringify({schema:1,currency:'ZAR',subscriptions:[],receipts:{}})]),true);
+      assert.equal((await parsed(future)).newAccountsCleared,0);
+      assert.equal((await parsed(past)).newAccountsCleared,1);
+      assert.equal(await liveClearances(),2);
+      assert.equal((await parsed(past)).newAccountsCleared,0);
+      await c.query("UPDATE teyza_registration.commerce_growth_clearance SET revoked_at=clock_timestamp() WHERE registration_id=$1 AND environment='live' AND service='advertise'",[reg]);
+      assert.equal((await parsed(past)).newAccountsCleared,0);
+      assert.equal((await c.query("SELECT count(*)::int AS n FROM teyza_registration.commerce_growth_clearance WHERE registration_id=$1 AND environment='live' AND revoked_at IS NOT NULL",[reg])).rows[0].n,1);
+      await c.query('ROLLBACK TO SAVEPOINT commercial_new_owner');
+     }
 
      await c.query("INSERT INTO teyza_registration.commerce_growth_clearance(registration_id,service,environment,reconciliation_reference) VALUES($1,'advertise','test','synthetic-ci-only'),($1,'sell','test','synthetic-ci-only')",[reg]);
      const ad=await claim(a.id,'advertise',1,firstId);
