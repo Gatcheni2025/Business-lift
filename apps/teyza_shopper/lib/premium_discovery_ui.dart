@@ -99,7 +99,8 @@ class TeyzaExploreCategories extends StatelessWidget {
 class TeyzaExploreNavigation extends StatelessWidget {
   final int selectedIndex;
   final ValueChanged<int> onSelect;
-  const TeyzaExploreNavigation({super.key, required this.selectedIndex, required this.onSelect});
+  final VoidCallback? onGrow;
+  const TeyzaExploreNavigation({super.key, required this.selectedIndex, required this.onSelect,this.onGrow});
   Widget _destination(int index, String label, IconData active, IconData idle) {
     final selected = index == selectedIndex;
     return Expanded(child: Semantics(button: true, selected: selected, label: label,
@@ -124,6 +125,9 @@ class TeyzaExploreNavigation extends StatelessWidget {
     clipBehavior: Clip.antiAlias, child: SizedBox(height: 64, child: Row(children: [
       _destination(0, 'Home', Icons.home_rounded, Icons.home_outlined),
       _destination(5, 'Explore', Icons.explore_rounded, Icons.explore_outlined),
+      if(onGrow!=null) Expanded(child: Center(child: IconButton.filled(
+        key:const ValueKey('nav-grow'),tooltip:'Advertise or sell on Teyza',onPressed:onGrow,
+        icon:const Icon(Icons.add_rounded,size:27)))),
       _destination(1, 'Cart', Icons.shopping_cart_rounded, Icons.shopping_cart_outlined),
       _destination(3, 'Orders', Icons.receipt_long_rounded, Icons.receipt_long_outlined),
       _destination(4, 'Account', Icons.person_rounded, Icons.person_outline_rounded),

@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:teyza_shopper/directory_accounts.dart';
+import 'package:teyza_shopper/business_operations.dart';
+import 'package:teyza_shopper/verified_business_directory.dart';
 import 'package:teyza_shopper/directory_owner_status.dart';
 import 'package:teyza_shopper/shopper_auth.dart';
 import 'package:http/http.dart' as http;
@@ -13,6 +15,19 @@ import 'dart:convert';
 class PublicStatusSession extends ShopperSession {
  PublicStatusSession(){isReady=true;userId='fixture-uid';idToken='fixture-token';}
  @override Future<String> freshIdToken() async=>'fixture-token';
+}
+
+
+class FixtureBusinessOperationsApi extends BusinessOperationsApi {
+ FixtureBusinessOperationsApi(super.session,super.registrationId);
+ int posts=0;
+ Map<String,dynamic> preferences={'cashAccepted':false,'onlinePaymentRequested':false,'pickupEnabled':false,'deliveryEnabled':false,'deliveryFeeCents':0,'deliveryRadiusKm':0,'orderEmails':true,'orderAlerts':true,'chatAlerts':true,'popupAlerts':true};
+ BusinessOperationsSnapshot snapshot()=>BusinessOperationsSnapshot(registrationId,posts,Map<String,dynamic>.unmodifiable(preferences));
+ @override Future<BusinessOperationsSnapshot> read() async=>snapshot();
+ @override Future<BusinessOperationsSnapshot> save(int revision,Map<String,dynamic> value)async{
+  expect(revision,posts);expect(validBusinessPreferences(value),true);
+  posts++;preferences=Map<String,dynamic>.from(value);return snapshot();
+ }
 }
 
 void main(){
@@ -69,6 +84,7 @@ void main(){
   await t.pumpWidget(MaterialApp(home:DirectoryAccountPage(session:session,provider:'google',onSignup:()async{},statusLookup:(_)async=>status)));
   await t.pumpAndSettle();
   expect(find.text('Waiting for Approval'),findsOneWidget);
+  expect(find.byKey(const ValueKey('directory-manage-business')),findsNothing);
   expect(find.byKey(const ValueKey('business-signup-website')),findsNothing);
   expect(find.byKey(const ValueKey('directory-continue-shopper')),findsOneWidget);
   status=DirectoryOwnerStatus.approved;
@@ -170,6 +186,103 @@ void main(){
   expect(t.widget<OutlinedButton>(find.byKey(const ValueKey('directory-login-apple'))).onPressed,isNotNull);
   expect(t.widget<OutlinedButton>(find.byKey(const ValueKey('directory-login-google'))).onPressed,isNull);
   expect(find.text('Waiting for Approval'),findsNothing);
+  await t.pumpWidget(const SizedBox.shrink());
+ });
+
+ testWidgets('Approved owner opens business workspace, growth carousel, and campaign estimates',(t)async{
+ t.view.physicalSize=const Size(440,1050);t.view.devicePixelRatio=1;
+ addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
+ final session=PublicStatusSession();addTearDown(session.dispose);
+ await t.pumpWidget(MaterialApp(home:DirectoryAccountPage(session:session,onSignup:()async{},statusLookup:(_)async=>DirectoryOwnerStatus.approved)));
+ await t.pumpAndSettle();
+ final manage=find.byKey(const ValueKey('directory-manage-business'));
+ await t.ensureVisible(manage);await t.tap(manage);await t.pumpAndSettle();
+ expect(find.text('My business'),findsOneWidget);
+ await t.tap(find.text('Grow'));await t.pumpAndSettle();
+ expect(find.text('Advertise on Teyza'),findsOneWidget);
+ await t.tap(find.text('Sell'));await t.pumpAndSettle();
+ expect(find.text('Sell on Teyza'),findsOneWidget);
+ await t.tap(find.text('Explore selling'));await t.pumpAndSettle();
+ expect(find.text('Activation not connected yet'),findsOneWidget);
+ await t.tap(find.text('Home'));await t.pumpAndSettle();
+ await t.ensureVisible(find.text('Advertising'));await t.tap(find.text('Advertising'));await t.pumpAndSettle();
+ expect(find.text('Estimated once-off total: R29'),findsOneWidget);
+ await t.tap(find.text('Continuous'));await t.pumpAndSettle();
+ expect(find.text('R29 per 7 days'),findsOneWidget);
+ await t.tap(find.text('Profile'));await t.pumpAndSettle();
+ expect(find.text('Business profile'),findsOneWidget);
+ expect(find.text('Public map'),findsOneWidget);
+ await t.tap(find.text('Chat'));await t.pumpAndSettle();
+ expect(find.text('Customer inbox not connected'),findsOneWidget);
+ await t.tap(find.text('Orders'));await t.pumpAndSettle();
+ expect(find.text('Order inbox not connected'),findsOneWidget);
+ await t.pumpWidget(const SizedBox.shrink());
+});
+test('Approved business profile is parsed only for confirmed approval',()async{
+ final session=PublicStatusSession();addTearDown(session.dispose);
+ final data={'schema':1,'state':'approved','revision':3,'businessApproved':true,'membershipActive':true,'mapPublicationPending':true,
+ 'businessProfile':{'name':'Fixture shop','category':'spaza','businessType':'spaza_shop','address':'Verified address','area':'Area','city':'Durban','province':'KwaZulu-Natal','freeListingActive':true}};
+ final client=MockClient((_)async=>http.Response(jsonEncode(data),200));addTearDown(client.close);
+ final owner=await fetchDirectoryOwnerSnapshot(session,httpClient:client);
+ expect(owner.profile?.name,'Fixture shop');expect(owner.mapPublicationPending,true);
+ data['state']='pending_review';data['businessApproved']=false;data['membershipActive']=false;
+ expect((await fetchDirectoryOwnerSnapshot(session,httpClient:client)).profile,isNull);
+});
+
+
+ testWidgets('Verified business search can open an address-only approved listing',(t)async{
+  await t.pumpWidget(MaterialApp(home:VerifiedBusinessDirectoryPage(search:(q)async{
+    expect(q,'Fixture shop');
+    return const [VerifiedBusinessListing(name:'Fixture shop',address:'Verified address',city:'Durban',area:'Area',province:'KwaZulu-Natal',type:'spaza_shop',mapPending:true)];
+  })));
+  await t.enterText(find.byType(TextField),'Fixture shop');
+  await t.tap(find.text('Search verified businesses'));await t.pumpAndSettle();
+  await t.tap(find.widgetWithText(ListTile,'Fixture shop'));await t.pumpAndSettle();
+  expect(find.text('Teyza Verified'),findsOneWidget);
+  expect(find.text('Verified address'),findsOneWidget);
+  expect(find.text('Business address verified. Map placement is awaiting verification.'),findsOneWidget);
+ });
+
+ test('Business preferences are bound to the approved registration and do not activate services',()async{
+  final session=PublicStatusSession();addTearDown(session.dispose);
+  const id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  var calls=0;
+  final p=<String,dynamic>{'cashAccepted':false,'onlinePaymentRequested':false,'pickupEnabled':false,'deliveryEnabled':false,'deliveryFeeCents':0,'deliveryRadiusKm':0,'orderEmails':true,'orderAlerts':true,'chatAlerts':true,'popupAlerts':true};
+  final ready={for(final k in operationReadinessKeys)k:false};
+  final client=MockClient((request)async{
+    calls++;expect(request.url.toString(),ownerOperationsUrl);
+    expect(request.headers['authorization'],'Bearer fixture-token');
+    final saving=request.method=='POST';
+    if(saving){
+      final data=jsonDecode(request.body) as Map;
+      expect(data.keys.toSet(),{'revision','preferences'});expect(data['revision'],0);
+      p.addAll(Map<String,dynamic>.from(data['preferences'] as Map));
+    }
+    return http.Response(jsonEncode({'schema':1,'registrationId':id,'revision':saving?1:0,'preferences':p,'readiness':ready}),200);
+  });addTearDown(client.close);
+  final api=BusinessOperationsApi(session,id,client:client);
+  final read=await api.read();expect(read.revision,0);expect(read.preferences['orderEmails'],true);
+  final saved=await api.save(0,{...read.preferences,'cashAccepted':true,'onlinePaymentRequested':true});
+  expect(saved.revision,1);expect(saved.preferences['cashAccepted'],true);
+  expect(saved.preferences['onlinePaymentRequested'],true);expect(calls,2);
+  expect(()=>BusinessOperationsSnapshot.parse({'schema':1,'registrationId':id,'revision':1,'preferences':p,'readiness':{...ready,'onlinePayments':true}},id),throwsFormatException);
+  await expectLater(BusinessOperationsApi(session,'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',client:client).read(),throwsFormatException);
+ });
+ testWidgets('Payment preference changes are saved only on explicit submit', (t)async{
+  t.view.physicalSize=const Size(440,1000);t.view.devicePixelRatio=1;
+  addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
+  final session=PublicStatusSession();addTearDown(session.dispose);
+  const id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  // The HTTP contract is tested independently above. Inject a deterministic
+  // service here so the widget clock does not wait on a mock stream timeout.
+  final api=FixtureBusinessOperationsApi(session,id);
+  await t.pumpWidget(MaterialApp(home:BusinessOperationsPage(session:session,registrationId:id,section:BusinessOperationsSection.payments,api:api)));
+  await t.pumpAndSettle();
+  await t.tap(find.byKey(const ValueKey('ops-cashAccepted')));await t.pumpAndSettle();
+  expect(api.posts,0);
+  await t.tap(find.byKey(const ValueKey('ops-save')));await t.pumpAndSettle();
+  expect(api.posts,1);expect(api.preferences['cashAccepted'],true);
+  expect(find.textContaining('Preferences saved to your verified business account'),findsOneWidget);
   await t.pumpWidget(const SizedBox.shrink());
  });
 }

@@ -154,29 +154,36 @@ Future<List<OnlineShop>> findOnlineShops({String area='',double? latitude,
   });
   final remote=client??http.Client();
   try{
-    final response=await remote.get(uri,headers:const{'Accept':'application/json'})
-      .timeout(const Duration(seconds:25));
-    if(response.statusCode!=200){
-      throw StateError('Shop discovery unavailable (HTTP '+response.statusCode.toString()+').');
-    }
-    final data=jsonDecode(utf8.decode(response.bodyBytes));
-    if(data is! Map||data['ok']!=true||data['provider']!='overture_maps'||data['entries'] is! List){
-      throw const FormatException('Unexpected online directory response.');
-    }
     final unique=<String,OnlineShop>{};
-    for(final row in data['entries'] as List){
-      if(row is! Map||row['origin']!='overture_maps')continue;
-      final s=OnlineShop.fromJson({...Map<String,dynamic>.from(row),'phone':''});
-      if(s.name.trim().isEmpty||s.id.trim().isEmpty||!teyzaMatchesShopCategory(s,kind))continue;
-      final previous=unique[s.id];
-      if(previous==null||(!previous.hasPhoto&&s.hasPhoto))unique[s.id]=s;
-    }
-    if(includeApproved&&query.trim().isEmpty){
+    bool ordinaryAvailable=false,verifiedAvailable=false;
+    try{
+      final response=await remote.get(uri,headers:const{'Accept':'application/json'})
+        .timeout(const Duration(seconds:25));
+      if(response.statusCode!=200)throw StateError('Shop discovery unavailable');
+      final data=jsonDecode(utf8.decode(response.bodyBytes));
+      if(data is! Map||data['ok']!=true||data['provider']!='overture_maps'||data['entries'] is! List)throw const FormatException('Unexpected online directory response.');
+      for(final row in data['entries'] as List){
+        if(row is! Map||row['origin']!='overture_maps')continue;
+        final s=OnlineShop.fromJson({...Map<String,dynamic>.from(row),'phone':''});
+        if(s.name.trim().isEmpty||s.id.trim().isEmpty||!teyzaMatchesShopCategory(s,kind))continue;
+        final previous=unique[s.id];
+        if(previous==null||(!previous.hasPhoto&&s.hasPhoto))unique[s.id]=s;
+      }
+      ordinaryAvailable=true;
+    }catch(_){/* Independently check Teyza listings, without a paid fallback. */}
+    if(includeApproved){
       try{
         final approved=await fetchApprovedListings(remote,lat,lon,radiusKm??(kind=='wholesale'?50:kind=='variety'?40:22),kind);
-        for(final row in approved){if(row.placeId.isNotEmpty)unique.remove(row.placeId);unique[row.id]=row;}
+        final q=query.trim().toLowerCase();
+        for(final row in approved){
+          if(q.isNotEmpty&&!row.name.toLowerCase().contains(q)&&!row.address.toLowerCase().contains(q))continue;
+          if(row.placeId.isNotEmpty)unique.remove(row.placeId);
+          unique[row.id]=row;
+        }
+        verifiedAvailable=true;
       }catch(_){/* Keep the independent directory available. */}
     }
+    if(!ordinaryAvailable&&!verifiedAvailable)throw StateError('Shop discovery unavailable.');
     double distance(OnlineShop s) {
       if(s.lat==null||s.lng==null)return double.infinity;
       const radius=6371.0;

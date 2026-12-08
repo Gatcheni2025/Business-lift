@@ -18,4 +18,15 @@ void main(){
   expect(composed.single.verified,isTrue);expect(composed.single.onShop,isNull);expect(composed.single.onChat,isNull);
   expect(OnlineShop.fromJson({'id':'fake','name':'Fake','origin':'teyza_verified','teyzaVerified':true}).verifiedListing,isFalse);
  });
+
+ test('Verified Teyza businesses remain visible when the independent directory is unavailable',()async{
+  final client=MockClient((r)async{
+    if(r.url.host!='teyza.co.za')return http.Response('{}',503);
+    return http.Response(jsonEncode({'schema':1,'provider':'teyza_verified','entries':[{'id':'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','name':'Approved shop','businessType':'spaza_shop','shopCategory':'spaza','latitude':-29.85,'longitude':31.02,'area':'Durban','address':'Test premises','directoryPlaceId':null,'teyzaVerified':true,'sellingEnabled':false}]}),200);
+  });
+  addTearDown(client.close);
+  final rows=await findOnlineShops(latitude:-29.85,longitude:31.02,category:'spaza',radiusKm:3,client:client,includeApproved:true,query:'Approved');
+  expect(rows.single.name,'Approved shop');expect(rows.single.verifiedListing,isTrue);
+  expect(await findOnlineShops(latitude:-29.85,longitude:31.02,category:'spaza',radiusKm:3,client:client,includeApproved:true,query:'Not a match'),isEmpty);
+ });
 }

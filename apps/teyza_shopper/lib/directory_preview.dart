@@ -69,11 +69,11 @@ class TeyzaDirectoryScreen extends StatefulWidget {
   final bool nativeMap;
   final Duration requestSpacing;
   final Widget? accountHeader, accountAction;
-  final VoidCallback? onAccount;
+  final VoidCallback? onAccount, onGrow, onVerifiedListings;
   final Future<DirectoryLocation> Function()? locationCapture;
   final bool showPreviewBanner;
   const TeyzaDirectoryScreen({super.key, this.initialPoint, this.loader, required this.nativeMap,
-    required this.requestSpacing, this.accountHeader, this.accountAction, this.onAccount,
+    required this.requestSpacing, this.accountHeader, this.accountAction, this.onAccount, this.onGrow, this.onVerifiedListings,
     this.locationCapture, this.showPreviewBanner=true});
   @override
   State<TeyzaDirectoryScreen> createState() => _DirectoryScreenState();
@@ -285,12 +285,12 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
         locationLabel: _label, locationConfirmed: _point != null,
         originIsGps: _gps, nativeMap: widget.nativeMap,
         premiumDiscovery: _premium, premiumHeader: _premium ? _premiumHeader() : null,
-        onAccount: widget.onAccount,
+        onAccount: widget.onAccount, onGrow: widget.onGrow, onVerifiedListings:widget.onVerifiedListings,
         requestSpacing: widget.requestSpacing,
         onChooseLocation: () => unawaited(_choose()),
         loadDirectory: widget.loader ?? (point, kind, radius) => findOnlineShops(
           latitude: point.latitude, longitude: point.longitude,
-          category: kind, radiusKm: radius),
+          category: kind, radiusKm: radius,includeApproved: !widget.showPreviewBanner||approvedListingsReady),
         compose: (rows) => composeDirectoryPreview(rows,
           show: (item, group, label, point) => unawaited(_show(item, group, label, point)),
           directions: (item, point) => unawaited(_directions(item, point))))),
