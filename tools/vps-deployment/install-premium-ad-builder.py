@@ -20,7 +20,7 @@ import tempfile
 import time
 import zlib
 
-COMMIT="bdb3e4a38f12dc1e087929bcf916635e949e596c"
+COMMIT="e3f6c382303e675c7f1ad93e1725a35a98addcfe"
 P="services/teyza-vps-registration/"
 W="web/app-first/public/"
 MANAGER=Path("/opt/teyza-growth-admin/install-address-only-advertising.py")
@@ -39,7 +39,7 @@ PINS={
  "runtime":(P+"commerce/premium-ad-runtime.cjs","4734bb19040bf3876cb6597e161869d8abaf9442"),
  "entry":(P+"commerce/approved-location-entry.cjs","c29f5d954c9f571bf4f20a16d6b84ddf9899f383"),
  "worker":(P+"real-evidence-worker-client.cjs","09ddd81965d4c891cd37a3752677266bc88971bc"),
- "admin":(P+"commerce/growth-admin-ui.js","0ab82d112906fe5052b534631d799723034bfa3e"),
+ "admin":(P+"commerce/growth-admin-ui.js","78559c01efd489fcdf4defdfb2d6bfc15f3556be"),
  "page":(W+"business-growth.html","cdfbb882f2b96e03f4d3eb8f0eb3d928ab38e41c"),
  "css":(W+"assets/business-growth.css","540d7312132b59a37424a3d015c22972a93de421"),
  "js":(W+"js/business-growth.mjs","f05d4306e360f243ab840357637c3b95e88ddc6f"),
@@ -132,13 +132,16 @@ def scan_fixture(m):
     need(len(data)>=132 and len(data)<=524292 and struct.unpack(">I",data[:4])[0]==len(data)-4 and data[4:7]==b"\xff\xd8\xff" and data[-2:]==b"\xff\xd9","Image scanner failed normalized synthetic photo")
     print("MALWARE SCANNER AND JPEG NORMALIZATION: VERIFIED",flush=True)
     return gid
-def check_csp(m,host,path):
+def check_owner_preview_csp(m):
+    # Only the public business builder uses data URLs. Admin draws the private
+    # authenticated JPEG bytes directly to a canvas without loading any URL.
+    host="teyza.co.za";path="/business-growth.html"
     raw=m.output(["curl","--disable","--noproxy","*","--resolve",host+":443:127.0.0.1","-sS","--max-time","10","-D","-","-o","/dev/null","https://"+host+path])
     for header in raw.splitlines():
         if header.lower().startswith("content-security-policy:"):
             directives={s.strip().split()[0]:s.strip().split()[1:] for s in header.split(":",1)[1].split(";") if s.strip()}
             policy=directives.get("img-src",directives.get("default-src"))
-            need(policy is None or "data:" in policy or "*" in policy,"Image preview blocked by existing website security policy: "+host)
+            need(policy is None or "data:" in policy,"Image preview blocked by existing website security policy: "+host)
 def routes(g):
     m=g.m
     g.duration.verify_merchant()
@@ -150,7 +153,8 @@ def install(address,g):
     m=g.m;unit=m.UNITS[0];pay=g.duration.verified_live();state=address.health(g)
     baseline=m.public_baseline();g.duration.verify_merchant()
     gid=scan_fixture(m)
-    check_csp(m,"teyza.co.za","/business-growth.html");check_csp(m,"admin.teyza.co.za","/admin/")
+    check_owner_preview_csp(m)
+    print("ADMIN PREVIEW USES PRIVATE CANVAS; EXISTING SECURITY POLICY RETAINED",flush=True)
     pid=m.output(["systemctl","show",unit,"-p","MainPID","--value"])
     need(pid.isdigit() and int(pid)>1 and str(ENTRY) in m.output(["systemctl","show",unit,"-p","ExecStart","--value"]),"Unexpected existing merchant entry")
     node=m.root_path(Path("/proc")/pid/"exe")
@@ -232,6 +236,7 @@ def install(address,g):
     print("PREMIUM FIVE-STEP ADVERTISING STUDIO: LIVE",flush=True)
     print("IMAGE, PRICE, AREA AND DESCRIPTION SAVED WITH CHECKOUT REVISION",flush=True)
     print("PAID CAMPAIGN ADMIN REVIEW AND PUBLIC IMAGE ROUTE: LIVE",flush=True)
+    print("ADMIN CSP UNCHANGED; PRIVATE IMAGE PREVIEW DOES NOT USE DATA OR BLOB URLS",flush=True)
     print("PAYSTACK RECEIVER, HISTORICAL SUBSCRIPTIONS AND ADDRESS ELIGIBILITY UNCHANGED",flush=True)
     print("NO CHARGES INITIATED; PRIVATE ROLLBACK BACKUP:",backup,flush=True)
 def main():

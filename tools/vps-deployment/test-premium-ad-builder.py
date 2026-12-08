@@ -19,6 +19,15 @@ class PremiumInstallerTests(unittest.TestCase):
         b=m.png_fixture()
         self.assertEqual(b[:8],b"\x89PNG\r\n\x1a\n")
         self.assertEqual(struct.unpack(">II",b[16:24]),(800,500))
+    def test_only_owner_preview_requires_data_url_permission(self):
+        x=MagicMock()
+        x.output.return_value="HTTP/2 200\nContent-Security-Policy: default-src 'self'; img-src 'self' data:; script-src 'self'"
+        m.check_owner_preview_csp(x)
+        x.output.assert_called_once()
+        self.assertEqual(x.output.call_args.args[0][-1],"https://teyza.co.za/business-growth.html")
+        for policy in ("img-src 'self'","img-src *"):
+            x.output.return_value="HTTP/2 200\nContent-Security-Policy: "+policy
+            with self.assertRaises(RuntimeError):m.check_owner_preview_csp(x)
     def test_release_pin_and_admin_suffix(self):
         x=MagicMock();x.command.return_value.stdout=b"unknown"
         with self.assertRaises(RuntimeError):m.source(x,"entry")
