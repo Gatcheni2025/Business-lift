@@ -6,6 +6,11 @@ on:
       - 'tools/vps-deployment/stage-commerce-paystack.py'
       - 'tools/vps-deployment/test-stage-commerce-paystack.py'
       - 'services/teyza-vps-registration/commerce/payment-webhook-probe*.cjs'
+      - 'tools/vps-deployment/activate-commerce-paystack.py'
+      - 'tools/vps-deployment/test-activate-commerce-paystack.py'
+      - 'services/teyza-vps-registration/commerce/payment-live-entry*.cjs'
+      - 'services/teyza-vps-registration/commerce/business-growth-payment-ui.test.cjs'
+      - 'web/app-first/public/js/business-growth.mjs'
       - '.github/workflows/teyza-commerce-webhook-stage.yml'
 permissions:
   contents: read
@@ -22,3 +27,6 @@ jobs:
       - run: python3 -m py_compile tools/vps-deployment/stage-commerce-paystack.py
       - run: python3 tools/vps-deployment/test-stage-commerce-paystack.py
       - run: node --test services/teyza-vps-registration/commerce/payment-webhook-probe.test.cjs services/teyza-vps-registration/commerce/payment-runtime.test.cjs
+      - run: python3 -m py_compile tools/vps-deployment/activate-commerce-paystack.py
+      - run: python3 tools/vps-deployment/test-activate-commerce-paystack.py
+      - run: node --test services/teyza-vps-registration/commerce/payment-live-entry.test.cjs services/teyza-vps-registration/commerce/business-growth-payment-ui.test.cjs
