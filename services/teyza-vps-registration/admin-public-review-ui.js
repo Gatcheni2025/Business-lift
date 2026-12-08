@@ -223,7 +223,7 @@ async function loadRealReview(offset=0,pageHint=0,focusApplication=null){
      for(const key of requested)if(Object.hasOwn(names,key))el('p',names[key]+(key==='teyza:listing'?' — '+(row.mode==='voucher'?'12 months free':'listing membership'):' — interest only; separate activation required'),parent);
      el('p','No selling or advertising charges are authorised by this application.',parent);
     }
-    if(row.state!=='pending_review'){showRequestedServices(card);if(row.reason)el('p','Decision reason: '+row.reason,card);continue;}
+    if(row.state!=='pending_review'){showRequestedServices(card);if(row.reason)el('p','Decision reason: '+row.reason,card);if(row.historyReview?.state==='reconciled'){el('h4','Migration approval recorded',card);el('p','Private Admin note: '+row.historyReview.note,card);el('p','Reviewed: '+row.historyReview.reviewedAt,card);}continue;}
     if(row.evidenceState==='pending_review'){
      showRequestedServices(card);
      el('p','The owner has completed registration. Review the submitted documents and location before making the final approval decision.',card);
@@ -272,14 +272,44 @@ async function loadRealReview(offset=0,pageHint=0,focusApplication=null){
      guide.require(i,()=>[...missingChecks(c,groups[i]),...(isDocument&&(!asset||!opened.has(asset.assetId))?['View the required private document']:[])]);
     }
     const decision=guide.panels[6],feedback=localNotice(decision);
-    el('p','All verification checks must be completed before approval. Teyza records the decision automatically; no approval comment is required.',decision);
-    const approveButton=button('Approve',decision,async()=>{
+    const history=row.historyReview,migration=history?.state==='migration_ready';
+    const normal=['new','pending_continuation'].includes(history?.state);
+    let confirmMigration=null,migrationNote=null;
+    if(!normal){
+     const panel=el('section',undefined,decision);panel.className='panel';
+     el('h4','Historical registration / migration review',panel);
+     el('p',migration?'A verified historical owner was found. Approve the separate new business only after independently confirming ownership and reviewing the previous listing and billing.':history?.state==='unavailable'?'Historical inventory unavailable or stale. Refresh before approval.':'Historical records need identity or finance reconciliation before approval can be enabled.',panel);
+     const match=v=>v===true?'Matched':v===false?'Not matched':'Unavailable';
+     el('p','Firebase UID: '+match(history?.historicalUidMatches)+' · Email: '+match(history?.historicalEmailMatches)+' · Provider identifier: '+match(history?.historicalProviderMatches),panel);
+     el('p','Historical owner/provider binding: '+(history?.historicalProviderBindingVerified===true?'Verified':'Not verified'),panel);
+     for(const h of Array.isArray(history?.businesses)?history.businesses:[]){
+      el('p','Previous business: '+(h.name||'Unknown')+' · Approval: '+(h.approvalStatus||'Unknown'),panel);
+      if(Array.isArray(h.flags)&&h.flags.length)el('p','Review flags: '+h.flags.join(', '),panel);
+     }
+     for(const s of Array.isArray(history?.subscriptions)?history.subscriptions:[]){
+      const amount=Number.isSafeInteger(s.amountCents)&&s.currency==='ZAR'?new Intl.NumberFormat('en-ZA',{style:'currency',currency:'ZAR'}).format(s.amountCents/100):'Amount unavailable';
+      const next=typeof s.nextPaymentAt==='string'&&Number.isFinite(Date.parse(s.nextPaymentAt))?new Intl.DateTimeFormat('en-ZA',{dateStyle:'medium',timeZone:'Africa/Johannesburg'}).format(new Date(s.nextPaymentAt)):'Not recorded';
+      el('p',(s.plan||'Historical subscription')+' · '+amount+' / '+(s.interval||'interval unavailable')+' · '+(s.status||'Unknown')+' · Next payment: '+next,panel);
+     }
+     el('p','Historical subscriptions are not cancelled, transferred or charged by this decision. Free welcome listings require no new payment.',panel);
+     if(migration){
+      confirmMigration=checks([['migration','I independently verified historical ownership, confirmed this is a separate legitimate business and reviewed existing billing obligations.']],panel).migration;
+      const label=el('label','Private Admin migration approval note (required)',panel);migrationNote=el('textarea',undefined,label);migrationNote.maxLength=500;migrationNote.rows=4;
+      migrationNote.placeholder='Record ownership evidence and why this separate listing may be approved. Do not include document numbers, passwords or payment details.';
+      guide.require(6,()=>[...(!confirmMigration.checked?['Confirm historical ownership and separate business']:[]),...(migrationNote.value.trim().length<12?['Enter a private approval note (12–500 characters)']:[])]);
+      confirmMigration.addEventListener('change',guide.sync);migrationNote.addEventListener('input',guide.sync);
+     }else guide.require(6,()=>['Resolve historical identity or finance review first']);
+    }else el('p','All verification checks must be completed before approval. Teyza records the decision automatically; no approval comment is required.',decision);
+    const approveButton=button(migration?'Approve migrated business':'Approve',decision,async()=>{
      const missing=guide.missing();if(missing.length){feedback.textContent='Cannot approve: '+missing.join('; ');return;}
      if(!window.confirm('Approve this business application?'))return;
-     const r=await apiReview('final-decide',{id:row.id,revision:row.revision,decision:'approve',checks:values(c),reason:'All required business verification checks confirmed by Admin.'});
+     const payload={id:row.id,revision:row.revision,decision:'approve',checks:values(c),reason:migration?migrationNote.value.trim().replace(/\s+/g,' '):'All required business verification checks confirmed by Admin.'};
+     if(migration)payload.migrationConfirmed=true;
+     const r=await apiReview('final-decide',payload);
      if(r.businessApproved!==true)throw Error('Approval not confirmed.');
      if(current()){await loadRealReview(offset);resultNotice('Business approval confirmed. The decision has been recorded for welcome notification delivery.');}
     },feedback);
+    approveButton.disabled=!normal&&!migration;
     Object.assign(approveButton.style,{background:'#075b4c',color:'#fff',borderColor:'#075b4c',fontWeight:'700',minHeight:'44px'});
     const resolve=el('details',undefined,card);el('summary','Request correction or reject',resolve);const correction=reason(resolve),resolution=localNotice(resolve);el('p','Enter a clear, actionable reason for the owner. Do not include ID numbers or other private document details.',resolve);
     for(const [decision,label] of [['needs_correction','Request correction'],['reject','Reject application']])button(label,resolve,async()=>{

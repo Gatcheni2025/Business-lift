@@ -76,7 +76,8 @@ BEGIN
  IF old_uid IS NULL OR NOT coalesce((h.data->'ownerIds') ? old_uid,false)
  OR a->>'approvalStatus' IS DISTINCT FROM 'approved'
  OR a->'authMatched' IS DISTINCT FROM 'true'::jsonb
- OR NOT (a->'flags'='[]'::jsonb OR a->'flags'='["legacy_payment_review"]'::jsonb)
+ OR NOT coalesce(a->'flags' IN ('[]'::jsonb,'["legacy_payment_review"]'::jsonb),false)
+ OR (old_uid<>o.auth_uid AND coalesce((h.data->'ownerIds') ? o.auth_uid,false))
  OR NOT EXISTS(SELECT 1 FROM teyza_registration.legacy_migration_provider_bindings b
   WHERE b.source_sha256=h.source_sha256 AND b.historical_uid=old_uid
   AND b.provider_key_sha256=encode(sha256(convert_to(o.provider_id||':'||o.provider_subject,'UTF8')),'hex'))
@@ -129,7 +130,8 @@ BEGIN
  'historicalUidMatches',coalesce((h.data->'ownerIds') ? o.auth_uid,false),
  'historicalEmailMatches',coalesce((h.data->'emails') ? lower(btrim(o.verified_email)),false),
  'historicalProviderMatches',coalesce((h.data->'subjects') ? (o.provider_id||':'||o.provider_subject),false),
- 'businesses',a,'subscriptions',s);
+ 'businesses',a,'subscriptions',s,
+ 'historicalProviderBindingVerified',EXISTS(SELECT 1 FROM teyza_registration.legacy_migration_provider_bindings b JOIN LATERAL jsonb_array_elements(coalesce(h.data->'accounts','[]'::jsonb)) x ON x->>'uid'=b.historical_uid WHERE b.source_sha256=h.source_sha256 AND lower(btrim(x->>'email'))=lower(btrim(o.verified_email)) AND b.provider_key_sha256=encode(sha256(convert_to(o.provider_id||':'||o.provider_subject,'UTF8')),'hex')));
 END $fn$;
 REVOKE ALL ON FUNCTION teyza_registration.legacy_migration_review_summary(uuid) FROM PUBLIC;
 
@@ -222,7 +224,7 @@ BEGIN
  SELECT f.intake_id,f.submitted_at,jsonb_build_object('id',f.intake_id,'revision',f.revision,'state',teyza_registration.final_owner_projection(f.intake_id)->>'state',
  'name',coalesce(app.record#>>'{business,name}',att.business_name),'province',coalesce(app.record#>>'{business,province}',att.province),
  'mode',f.mode,'submittedAt',f.submitted_at,
- 'historyReview',CASE WHEN f.state IN ('pending_review','approved') THEN teyza_registration.legacy_migration_review_summary(f.intake_id) ELSE NULL END,
+ 'historyReview',CASE WHEN f.state='pending_review' OR EXISTS(SELECT 1 FROM teyza_registration.legacy_migration_approval_audit k WHERE k.intake_id=f.intake_id) THEN teyza_registration.legacy_migration_review_summary(f.intake_id) ELSE NULL END,
  'evidenceState',coalesce((SELECT r.state FROM teyza_registration.real_review_requests r WHERE r.intake_id=f.intake_id),'unavailable'),
  'reason',CASE WHEN f.state IN ('needs_correction','rejected') THEN f.reason ELSE NULL END,
  'requestedTeyzaServices',CASE WHEN f.services IN ('["teyza:listing"]'::jsonb,

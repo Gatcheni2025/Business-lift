@@ -81,3 +81,25 @@ test('configured review uses the database history verdict and never approves inc
  verdict={complete:true,hasRegistration:true,identityConflict:false};allowPending=true;
  const approved=await h(request('final-decide',input));assert.equal(approved.status,200);assert.equal(approved.body.state,'approved');assert.deepEqual([historyCalls,directoryCalls,writes,continuationCalls],[4,0,1,2]);
 });
+
+test('migration review requires explicit confirmation, note and private DB eligibility',async()=>{
+ const {createFinalReview}=require('./public-final-review.cjs'),{REVIEW_CHECKS}=require('./registration-policy.cjs');
+ const id='12345678-1234-1234-1234-123456789abc',key='a'.repeat(64),identity={role:'admin',scope:'full'};
+ const ctx={id,revision:1,evidenceReviewerMatches:true,snapshotHash:'b'.repeat(64),firebaseUid:'fixture-owner',provider:'google.com',providerSubject:'fixture-subject',verifiedEmail:'fixture@example.invalid',placeId:null,claimKind:'new',mode:'voucher',location:{addressReviewAccepted:true,mapPublicationPending:true}};
+ let eligible=false,writes=0;
+ const review=createFinalReview({enabled:true,checkHistoricalRegistration:async()=>({complete:true,hasRegistration:true,identityConflict:true}),db:{query:async(sql,args)=>{
+  if(sql.includes('public_final_admin_context'))return {rows:[{response:{status:200,result:ctx}}]};
+  if(sql.includes('legacy_migration_approval_ready'))return {rows:[{allowed:eligible}]};
+  if(sql.includes('public_final_admin_migration_review')){writes++;assert.equal(args[4],'Verified migrated business and billing history');return {rows:[{response:{status:200,result:{businessApproved:true}}}]};}
+  throw Error('Unexpected query');
+ }}});
+ const input={id,revision:1,decision:'approve',checks:Object.fromEntries(REVIEW_CHECKS.map(k=>[k,true])),reason:'Verified migrated business and billing history'};
+ await assert.rejects(()=>review(identity,key,'decide',input),e=>e.status===409);
+ await assert.rejects(()=>review(identity,key,'decide',{...input,migrationConfirmed:true}),e=>e.status===409);
+ eligible=true;
+ await assert.rejects(()=>review(identity,key,'decide',{...input,migrationConfirmed:true,reason:'Too short'}),e=>e.status===400);
+ await assert.rejects(()=>review({role:'nbc',scope:'province'},key,'decide',{...input,migrationConfirmed:true}),e=>e.status===403);
+ assert.equal(writes,0);
+ assert.equal((await review(identity,key,'decide',{...input,migrationConfirmed:true})).businessApproved,true);
+ assert.equal(writes,1);
+});
