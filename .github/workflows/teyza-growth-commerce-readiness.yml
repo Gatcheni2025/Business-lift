@@ -1,0 +1,20 @@
+name: Teyza growth commerce read-only readiness
+on:
+  push:
+    branches: [feature/teyza-approved-business-workspace-20261208]
+    paths:
+      - 'tools/vps-deployment/check-growth-commerce-readiness.py'
+      - '.github/workflows/teyza-growth-commerce-readiness.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public_readiness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read production payment and catalogue readiness without credentials
+        run: python3 -I tools/vps-deployment/check-growth-commerce-readiness.py
