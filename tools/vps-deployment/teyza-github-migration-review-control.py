@@ -1,0 +1,1018 @@
+#!/usr/bin/python3 -I
+"""Pinned pending legacy approval fix. Existing restricted operations only."""
+import os, sys, re, pwd, grp, json, hashlib, zipfile, shutil, tempfile, stat, subprocess, fcntl, time
+from pathlib import Path
+
+USER = "teyza-deploy"
+HOME = Path("/var/lib/teyza-github-deploy")
+STATE = Path("/etc/teyza-github-deploy")
+CONTROL = Path("/usr/local/sbin/teyza-github-control")
+GATEWAY = Path("/usr/local/bin/teyza-github-gateway")
+SUDOERS = Path("/etc/sudoers.d/teyza-github-deploy")
+SITE = Path("/opt/teyza-public-registration-site/registration-release/js")
+STAFF = Path("/opt/teyza-staff-v72-email-411566186bb8da63")
+NODE = "/opt/teyza/runtime/node-v22.23.5-linux-x64/bin/node"
+RELEASE = "2c9c7ff903f2ad1d2a01f638247d2b0f495e2d59"
+PREVIOUS_RELEASE = "0eaa23edb7338ed69058ef9093dbcabbebd5aab1"
+SOURCE = "services/teyza-vps-registration/admin-public-review-ui.js"
+OLD_UI = "e032db3b7d6a76f383115a2a43ee8d91acb05b54"
+NEW_UI = "6f17a773c637569aba07abc01e7093508275e3d8"
+LIVE_ADMIN_BASELINE = "81f22e741786b4a4cc3fca8afddce08a8d6449e4"
+APPROVED_OLD_CONTROLLERS = {
+    "195f7e0c7098c32b4f568a21f7705e360ce8d2af",
+    "8986b21461c7233aef39233f6e5316851f5770e7",
+    "49ae436e2001aec4c29d66765ad1a33ed1492843",
+    "c7812a2f8b39c3f5efb5ccfcc1f47d5da4a4ba6e",
+    "dfd46e161b4994bd37fe41ff3b721e09ba17dd6a",
+    "a0b479439d0867830e7137b9f389b0d5ed7a0e40",
+}
+FILES = ((SOURCE, STAFF/"app-real-review.js", "admin.teyza.co.za",
+          "/admin/staff-v72-real-review.js", OLD_UI, NEW_UI),)
+# Exact normalized file hashes observed in the 8 December production check.
+# These website files are read-only for this Admin release.
+WEBSITE = (
+    (SITE/"registration-real-evidence.mjs",
+     "21b3b9e9be7c907c8ba2a72cf722d6a7e7df10ce"),
+    (SITE/"registration-public-identity.mjs",
+     "02315a10a88902694591e5c353d123c853edbb08"),
+)
+PAYLOADS = ((STATE/"approve-old", OLD_UI), (STATE/"approve-new", NEW_UI))
+
+ENV = {"PATH":"/usr/sbin:/usr/bin:/sbin:/bin","LC_ALL":"C"}
+os.umask(0o077)
+
+def need(ok, msg):
+    if not ok:
+        raise RuntimeError(msg)
+
+def run(args, timeout=30):
+    r = subprocess.run([str(a) for a in args], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                       stdin=subprocess.DEVNULL, timeout=timeout, env=ENV, cwd="/")
+    need(r.returncode==0, Path(args[0]).name+" failed (exit "+str(r.returncode)+")")
+    return r.stdout
+
+def norm(b):
+    return b.replace(b"\r\n", b"\n")
+
+def blob(b):
+    return hashlib.sha1(b"blob "+str(len(b)).encode()+b"\0"+b).hexdigest()
+
+def verify(b, sha):
+    need(sha in (blob(b),blob(norm(b))), "Approved release source mismatch")
+    return b
+
+def exclusive(path,data,mode):
+    fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,mode)
+    with os.fdopen(fd,"wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.chmod(path,mode)
+
+def secure_read(path):
+    path=Path(path)
+    m=path.lstat()
+    need(stat.S_ISREG(m.st_mode) and m.st_uid==0 and not m.st_mode & 0o022
+         and path.resolve()==path, "Insecure root-owned file: "+path.name)
+    return path.read_bytes()
+
+def secure_state():
+    m=STATE.lstat()
+    need(stat.S_ISDIR(m.st_mode) and m.st_uid==0 and not m.st_mode & 0o077
+         and STATE.resolve()==STATE, "Insecure deployment state directory")
+
+def restricted_gateway():
+    gateway=('#!/bin/sh\ncase "$SSH_ORIGINAL_COMMAND" in\n'
+             '  check|deploy-guided) exec /usr/bin/sudo -n '+str(CONTROL)+' "$SSH_ORIGINAL_COMMAND" ;;\n'
+             '  *) echo "Operation denied" >&2; exit 126 ;;\nesac\n').encode()
+    policy=(USER+" ALL=(root) NOPASSWD: NOSETENV: "+str(CONTROL)+" check, "+
+            str(CONTROL)+" deploy-guided\n").encode()
+    need(secure_read(GATEWAY)==gateway,"Existing forced-command gateway differs")
+    need(secure_read(SUDOERS)==policy,"Existing sudo policy differs")
+    keys=secure_read(HOME/".ssh/authorized_keys").splitlines()
+    prefix=('restrict,command="'+str(GATEWAY)+'" ssh-ed25519 ').encode()
+    need(len(keys)==1 and keys[0].startswith(prefix),"Restricted authorized key differs")
+    run(["visudo","-c"])
+    print("EXISTING GITHUB KEY, FORCED COMMAND AND SUDO POLICY: VERIFIED",flush=True)
+
+def fetch_pinned(ref, sha):
+    # Only root console staging uses the network. Both paths, refs and hashes
+    # are fixed. GitHub's runtime key cannot submit arbitrary payloads.
+    need((ref,sha) in ((PREVIOUS_RELEASE,OLD_UI),(RELEASE,NEW_UI)),
+         "Unapproved staging source")
+    url="https://raw.githubusercontent.com/Gatcheni2025/Business-lift/"+ref+"/"+SOURCE
+    data=run(["curl","--disable","--noproxy","*","--proto","=https","--tlsv1.2",
+              "-fsS","--max-time","30","--max-filesize","200000",url],timeout=40)
+    need(0<len(data)<200000 and blob(data)==sha,"Pinned Admin source hash mismatch")
+    return data
+
+def load_payloads():
+    return tuple(verify(secure_read(path),sha) for path,sha in PAYLOADS)
+
+def operation_lock():
+    secure_state()
+    fd=os.open(STATE/"operation.lock",os.O_RDWR|os.O_NOFOLLOW|os.O_NONBLOCK)
+    m=os.fstat(fd)
+    if not (stat.S_ISREG(m.st_mode) and m.st_uid==0 and not m.st_mode & 0o022):
+        os.close(fd)
+        raise RuntimeError("Deployment lock permissions invalid")
+    return os.fdopen(fd,"rb+")
+
+def curl(host,path,method="GET",status=False):
+    args=["curl","--disable","--noproxy","*","--resolve",host+":443:127.0.0.1",
+          "--request",method,"-sS","--max-time","10"]
+    args+=["-o","/dev/null","-w","%{http_code}"] if status else ["-f"]
+    return run(args+["https://"+host+path])
+
+def socket_health(socket):
+    return json.loads(run(["curl","--disable","--noproxy","*","--unix-socket",socket,
+                           "-fsS","--max-time","8","http://localhost/health"]))
+
+def readiness():
+    nginx=run(["nginx","-T"])
+    card="/api/registration/v1/public-evidence/card-start"
+    intake="/api/registration/v1/public-intake/readiness"
+    get=curl("teyza.co.za",card,status=True).decode()
+    # Never probe POST unless unauthenticated GET confirms the closed route.
+    post=curl("teyza.co.za",card,"POST",True).decode() if get=="503" else "not-tested"
+    admission=curl("teyza.co.za",intake,status=True).decode()
+    print("CARD CHECKOUT LOOPBACK GET:",get,flush=True)
+    print("CARD CHECKOUT LOOPBACK POST:",post,flush=True)
+    print("INTAKE LOOPBACK:",admission,flush=True)
+    print("NGINX CARD ROUTE REFERENCES:",nginx.count(card.encode()),flush=True)
+    e=socket_health("/run/teyza-public-evidence/evidence.sock")
+    r=socket_health("/run/teyza-public-review/review.sock")
+    p=socket_health("/run/teyza-public-payment/payment.sock")
+    need(e.get("evidenceRuntimeReady") is True and e.get("paymentsEnabled") is True,
+         "Private evidence runtime not ready")
+    need(r.get("reviewReady") is True and p.get("paymentReady") is True,"Review or payment runtime not ready")
+    need(get==post=="503" and admission in ("403","200"),"Payment lock or registration readiness differs")
+    if admission=="200":check_contact_readiness(curl("teyza.co.za",intake))
+    timer=run(["systemctl","show","teyza-listing-billing.timer","-p","ActiveState","--value"]).strip()
+    need(timer==b"inactive","Automatic listing billing is not inactive")
+    print("EVIDENCE, REVIEW AND PRIVATE PAYMENT HEALTH: PASSED",flush=True)
+    print("PAYMENT LOCK AND REGISTRATION READINESS: VERIFIED",flush=True)
+    print("AUTOMATIC LISTING BILLING: INACTIVE",flush=True)
+    need(curl("teyza.co.za","/api/registration/v1/public-evidence/final-status",status=True)==b"401",
+         "Mobile status authentication route not verified")
+    print("MOBILE STATUS AUTHENTICATION: VERIFIED",flush=True)
+    return hashlib.sha256(nginx).hexdigest()
+
+def admin_plan(live,old,new):
+    # Preserve the installed Admin wrapper and finance reset hook.
+    anchor=b"function resetRealReview(){"
+    finance=anchor+b"\n clearTeyzaFinance();"
+    old=norm(old).rstrip(b"\n")
+    new=norm(new).rstrip(b"\n")
+    need(old!=new and old.count(anchor)==new.count(anchor)==1,"Unexpected Admin source")
+    pairs=[(old,new),(old.replace(anchor,finance,1),new.replace(anchor,finance,1))]
+    pairs += [(a.replace(b"\n",b"\r\n"),b.replace(b"\n",b"\r\n")) for a,b in pairs]
+    pairs=list(dict.fromkeys(pairs))
+    matches=[(a,b) for a,b in pairs if live.count(a)==1]
+    if blob(norm(live))==LIVE_ADMIN_BASELINE:
+        need(len(matches)==1,"Installed Admin source does not match approved baseline")
+        a,b=matches[0]
+        return live.replace(a,b,1)
+    # Idempotent: reconstruct exactly the known original full-file baseline.
+    installed=[(a,b) for a,b in pairs if live.count(b)==1
+               and blob(norm(live.replace(b,a,1)))==LIVE_ADMIN_BASELINE]
+    need(len(installed)==1 and not matches,"Unknown installed Admin UI baseline")
+    return live
+
+def verify_website():
+    for dest,sha in WEBSITE:
+        need(dest.is_file() and not dest.is_symlink() and dest.resolve()==dest,
+             "Unexpected website asset path")
+        live=dest.read_bytes()
+        need(blob(norm(live))==sha,"Website baseline changed: "+dest.name)
+        need(curl("teyza.co.za","/registration-release/js/"+dest.name)==live,
+             "Website disk and HTTP bytes differ: "+dest.name)
+        print("WEBSITE BASELINE VERIFIED (READ ONLY):",dest.name,flush=True)
+
+def plan_payloads(old,new):
+    verify(old,OLD_UI);verify(new,NEW_UI)
+    staff=Path(run(["systemctl","show","teyza-staff.service","-p","WorkingDirectory","--value"]).decode().strip())
+    need(staff==STAFF and Path(NODE).is_file(),"Admin installation or Node runtime differs")
+    verify_website()
+    _,dest,host,route,_,_=FILES[0]
+    need(dest.is_file() and not dest.is_symlink() and dest.resolve()==dest,"Unexpected Admin target")
+    live=dest.read_bytes()
+    need(curl(host,route)==live,"Admin disk and HTTP bytes differ")
+    candidate=admin_plan(live,old,new)
+    with tempfile.TemporaryDirectory(dir="/root",prefix="teyza-admin-preflight-") as folder:
+        staged=Path(folder)/dest.name
+        staged.write_bytes(candidate)
+        run([NODE,"--check",staged])
+    print("PINNED ADMIN BASELINE AND CANDIDATE SYNTAX: VERIFIED",flush=True)
+    return [(dest,host,route,live,candidate)]
+
+def plan():
+    return plan_payloads(*load_payloads())
+
+def atomic(dest,data):
+    m=dest.stat()
+    fd,tmp=tempfile.mkstemp(prefix=".teyza-guided-",dir=dest.parent)
+    try:
+        with os.fdopen(fd,"wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chown(tmp,m.st_uid,m.st_gid)
+        os.chmod(tmp,stat.S_IMODE(m.st_mode))
+        os.replace(tmp,dest)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+def verify_published(changes, restoring=False):
+    # Atomic replacement can leave a web server's cached file descriptor
+    # serving the previous inode. Require actual bytes from the ordinary URL;
+    # do not bypass caching, reload nginx, or relax the equality check.
+    deadline=time.monotonic()+90
+    label="Rollback" if restoring else "Published asset"
+    pending=[c for c in changes]
+    reported=set()
+    while pending:
+        retry=[]
+        for dest,host,route,live,updated in pending:
+            expected=live if restoring else updated
+            need(dest.read_bytes()==expected,label+" disk mismatch: "+dest.name)
+            try:
+                served=curl(host,route)
+            except RuntimeError:
+                served=None
+            if served==expected:
+                print(label.upper()+" VERIFIED:",dest.name,flush=True)
+                continue
+            if dest.name not in reported:
+                print(label.upper()+" HTTP CONVERGENCE PENDING:",dest.name,
+                      "EXPECTED SHA256:",hashlib.sha256(expected).hexdigest(),
+                      "SERVED SHA256:",hashlib.sha256(served).hexdigest() if served is not None else "unavailable",
+                      flush=True)
+                reported.add(dest.name)
+            retry.append((dest,host,route,live,updated))
+        if not retry:
+            # Recheck every asset together before accepting the release.
+            for dest,host,route,live,updated in changes:
+                expected=live if restoring else updated
+                need(dest.read_bytes()==expected and curl(host,route)==expected,
+                     label+" final verification failed: "+dest.name)
+            return
+        need(time.monotonic()<deadline,label+" HTTP verification timed out: "+", ".join(c[0].name for c in retry))
+        pending=retry
+        time.sleep(2)
+
+def restart_admin():
+    # The original staff installer restarts this fixed service to refresh
+    # its in-memory JavaScript assets. No arbitrary service is accepted.
+    run(["systemctl","restart","teyza-staff.service"],timeout=45)
+    deadline=time.monotonic()+30
+    while True:
+        try:
+            if (run(["systemctl","is-active","teyza-staff.service"]).strip()==b"active"
+                    and curl("admin.teyza.co.za","/admin/",status=True)==b"200"):
+                print("ADMIN GATEWAY RESTART AND HEALTH: PASSED",flush=True)
+                return
+        except RuntimeError:
+            pass
+        need(time.monotonic()<deadline,"Admin gateway did not recover")
+        time.sleep(1)
+
+def deploy(changes,nginx_hash):
+    need(run(["systemctl","is-active","teyza-staff.service"]).strip()==b"active"
+         and curl("admin.teyza.co.za","/admin/",status=True)==b"200",
+         "Existing Admin gateway not healthy")
+    backup=Path(tempfile.mkdtemp(prefix="teyza-github-guided-",dir="/root"))
+    for dest,host,route,live,updated in changes:
+        shutil.copy2(dest,backup/dest.name)
+        need((backup/dest.name).read_bytes()==live,"Backup verification failed")
+        with tempfile.TemporaryDirectory(dir=backup) as folder:
+            staged=Path(folder)/dest.name
+            staged.write_bytes(updated)
+            run([NODE,"--check",staged])
+    print("INTERFACE BACKUP AND SYNTAX: VERIFIED",flush=True)
+    print("ROLLBACK BACKUP:",backup,flush=True)
+    changed=[]
+    try:
+        for dest,host,route,live,updated in changes:
+            need(dest.read_bytes()==live,"Concurrent release change detected")
+            if live!=updated:
+                changed.append((dest,live))
+                atomic(dest,updated)
+        if any(dest==FILES[0][1] for dest,live in changed):
+            restart_admin()
+        verify_published(changes)
+        verify_website()
+        need(readiness()==nginx_hash,"NGINX configuration changed during deployment")
+    except BaseException:
+        for dest,live in reversed(changed):
+            expected=next(c[4] for c in changes if c[0]==dest)
+            need(dest.read_bytes() in (live,expected),"Concurrent Admin change; inspect private backup")
+            if dest.read_bytes()!=live:atomic(dest,live)
+        if any(dest==FILES[0][1] for dest,live in changed):
+            restart_admin()
+        verify_published(changes, restoring=True)
+        print("ORIGINAL INTERFACES RESTORED",flush=True)
+        raise
+    print("ADMIN APPROVE BUTTON AND POPUP: DEPLOYED")
+    print("PUBLISHED ADMIN JAVASCRIPT: VERIFIED")
+    print("NO DATABASE, PAYMENT OR NGINX SETTINGS CHANGED")
+
+
+# Staging is the only network fetch. GitHub retains exactly check/deploy-guided.
+NEXT_RELEASE="8d74901aeaeb0f676b683bf601440732e564c2f9"
+CURRENT_CONTROL="a49728f435fa727063d93a63747f6dbe2de4ffc1"
+P="services/teyza-vps-registration/"
+BRIDGE=Path("/opt/teyza-registration-live-services")/P/"public-final-review.cjs"
+CONFIG=Path("/etc/nginx/sites-enabled/teyza-main-domain.conf")
+PREFIX="/api/registration/v1/"
+CONTACT=("readiness","intake","phone/status","phone/send","phone/confirm","whatsapp/status","whatsapp/save","whatsapp/send","whatsapp/confirm")
+EVIDENCE=("entry-readiness","readiness","entry-status","entry-save","entry-withdraw","status","review-status","search","claim","submit","withdraw","upload","membership-status","membership-choose","final-status","final-submit")
+GUARD="satisfy all; allow 41.10.89.17; deny all;"
+OPEN="satisfy all; allow all;"
+SOURCES=(
+ ("document-ui",NEXT_RELEASE,P+"admin-public-review-ui.js","7da6de6b939fa2812d6a802169ab632dbf1d3855"),
+ ("document-sql-old",RELEASE,P+"031_final_registration_workflow.sql","77b4eb7269f3bba6c819a2f1420a599dc2436f30"),
+ ("document-sql-new",NEXT_RELEASE,P+"033_final_document_review.sql","0e7203c792ceca5c1519f1281a83b212428623a0"),
+ ("document-bridge-old",RELEASE,P+"public-final-review.cjs","7284bac147ba7f918e468ec07971263f4539804e"),
+ ("document-bridge-new",NEXT_RELEASE,P+"public-final-review.cjs","85c6cd7e1aca6a77f4f547557cfb6a0ff2dfcaf8"),
+)
+SIG="real_review_admin(bytea,text,uuid,integer,uuid,text,boolean,text)"
+PSQL=["runuser","-u","postgres","--","psql","-X","-w","-qAt","-v","ON_ERROR_STOP=1","-v","VERBOSITY=sqlstate","-d","teyza_staff"]
+def psql(query):
+    return run(PSQL+["-c",query],timeout=30).decode().strip()
+
+def apply_sql(data):
+    result=subprocess.run(PSQL+["-1","-f","-"],input=data,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+                          cwd="/",env=ENV,timeout=45)
+    need(result.returncode==0,"Document function transaction failed; inspect private recovery backup")
+
+def sql_body(data):
+    pattern=r"CREATE OR REPLACE FUNCTION teyza_registration\.real_review_admin\([\s\S]*?AS \$fn\$([\s\S]*?)\$fn\$;"
+    match=re.findall(pattern,norm(data).decode("utf-8"))
+    need(len(match)==1,"Pinned document SQL function missing")
+    return match[0].strip()
+
+def db_body():
+    return norm(bytes.fromhex(psql("SELECT encode(convert_to(prosrc,'UTF8'),'hex') FROM pg_proc WHERE oid='teyza_registration."+SIG+"'::regprocedure"))).decode().strip()
+
+def db_acl():
+    return psql("SELECT jsonb_build_object('owner',proowner,'securityDefiner',prosecdef,'acl',proacl,'config',proconfig)::text FROM pg_proc WHERE oid='teyza_registration."+SIG+"'::regprocedure")
+
+def db_permissions():
+    sig="teyza_registration."+SIG
+    need(psql("SELECT (has_function_privilege('teyza_real_review','"+sig+"','EXECUTE') AND NOT has_function_privilege('teyza_public_evidence','"+sig+"','EXECUTE') AND NOT has_function_privilege('teyza_staff_app','"+sig+"','EXECUTE') AND NOT EXISTS(SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE p.oid='"+sig+"'::regprocedure AND a.grantee=0))::text")=="true","Private review grants differ")
+
+def history_ready():
+    return psql("SELECT teyza_registration.combined_history_ready()::text")=="true"
+
+def refresh_history():
+    # This is the already installed read-only Paystack finance sync, not a
+    # checkout or renewal operation. Do not modify historical acceptance flags.
+    if not history_ready():
+        print("HISTORICAL FINANCE INVENTORY STALE OR UNAVAILABLE",flush=True)
+        need(psql("SELECT coalesce((SELECT coverage_accepted AND source_freeze_accepted FROM teyza_registration.legacy_review_registry WHERE singleton),false)::text")=="true","Historical coverage/freeze not accepted")
+        unit=run(["systemctl","show","teyza-finance-sync.service","-p","ExecStart","--value"]).decode()
+        need("/opt/teyza-registration-live-services/" in unit and "finance-provider-sync.cjs" in unit,"Unexpected finance service")
+        run(["systemctl","start","teyza-finance-sync.service"],timeout=440)
+    need(history_ready(),"Read-only historical inventory still unavailable")
+    print("HISTORICAL FINANCE INVENTORY: CURRENT",flush=True)
+    print("READ-ONLY FINANCE TIMER:",run(["systemctl","is-active","teyza-finance-sync.timer"]).decode().strip(),flush=True) if subprocess.run(["systemctl","is-active","--quiet","teyza-finance-sync.timer"]).returncode==0 else print("READ-ONLY FINANCE TIMER: NOT ACTIVE; REVIEW REQUIRED",flush=True)
+
+def check_contact_readiness(raw):
+    x=json.loads(raw)
+    need(x.get("schema")==1 and x.get("publicContactEnabled") is True and x.get("publicRegistrationEnabled") is False and x.get("phoneProvider")=="twilio" and x.get("noticeVersion")=="public-contact-v1","Contact readiness contract differs")
+
+def config_plan(raw):
+    text=raw.decode("utf-8")
+    for group,actions in (("public-intake",CONTACT),("public-evidence",EVIDENCE)):
+        for action in actions:
+            route=PREFIX+group+"/"+action
+            matches=list(re.finditer(r"location\s+=\s+"+re.escape(route)+r"\s*\{[^{}]*\}",text))
+            need(len(matches)==1,"Expected exact registration route: "+action)
+            m=matches[0]; block=m.group()
+            required=["proxy_set_header Authorization $http_authorization;","proxy_set_header Origin $http_origin;",
+                      'proxy_set_header X-Forwarded-For "";',"access_log off;","limit_req_status 429;"]
+            if group=="public-intake":
+                required+=["client_max_body_size 2k;","limit_req zone=teyza_public_contact burst=8 nodelay;",
+                           "proxy_pass http://127.0.0.1:8793;"]
+            else:
+                required+=["client_max_body_size "+("10m" if action=="upload" else "4k")+";",
+                           "limit_req zone=teyza_combined_evidence burst=12 nodelay;",
+                           "limit_conn teyza_combined_evidence_connections 3;","limit_conn_status 429;",
+                           "proxy_pass http://unix:/run/teyza-public-evidence/evidence.sock:;"]
+            need(all(x in block for x in required),"Registration proxy security baseline differs: "+action)
+            # Exact fixed guard, not a global allow/deny replacement.
+            if block.count(GUARD)==1:
+                candidate=block.replace(GUARD,OPEN,1)
+            elif block.count(OPEN)==1:
+                candidate=block
+            else:
+                raise RuntimeError("Unknown registration access rule: "+action)
+            need(len(re.findall(r"\b(?:allow|deny)\s+",candidate))==1,"Unexpected additional access directives")
+            text=text[:m.start()]+candidate+text[m.end():]
+    return text.encode("utf-8")
+
+def route_probe(route,method="GET",foreign=False,private=False):
+    args=["curl","--disable","--noproxy","*","-sS","--max-time","10","-o","/dev/null","-w","%{http_code}","--request",method]
+    if method=="POST":
+        args+=["-H","Origin: https://teyza.co.za","-H","Content-Type: application/json","-d","{}"]
+    elif foreign:args+=["-H","Origin: https://example.invalid"]
+    if private:args+=["http://127.0.0.1:8793"+route]
+    else:args+=["--resolve","teyza.co.za:443:127.0.0.1","https://teyza.co.za"+route]
+    return run(args).decode().strip()
+
+def verify_public_routes():
+    check_contact_readiness(curl("teyza.co.za",PREFIX+"public-intake/readiness"))
+    for route,method,foreign,expected in (
+        ("public-intake/intake","POST",False,"401"),
+        ("public-intake/readiness","GET",True,"403"),
+        ("public-evidence/entry-readiness","GET",False,"401"),
+        ("public-evidence/final-submit","POST",False,"401"),
+        ("public-evidence/final-status","GET",True,"403")):
+        actual=route_probe(PREFIX+route,method,foreign)
+        print("REGISTRATION ROUTE:",route,"HTTP",actual,flush=True)
+        need(actual==expected,"Registration route authentication check failed: "+route)
+    print("FREE REGISTRATION ROUTES: PUBLIC; AUTHENTICATION AND RATE LIMITS RETAINED",flush=True)
+
+def fetch_sources():
+    data={}
+    for name,ref,path,sha in SOURCES:
+        url="https://raw.githubusercontent.com/Gatcheni2025/Business-lift/"+ref+"/"+path
+        b=run(["curl","--disable","--noproxy","*","--proto","=https","--tlsv1.2","-fsS","--max-time","40","--max-filesize","500000",url],timeout=45)
+        need(0<len(b)<500000 and blob(b)==sha,"Pinned source mismatch: "+name)
+        data[name]=b
+    return data
+
+def staged_sources():
+    return {name:verify(secure_read(STATE/name),sha) for name,ref,path,sha in SOURCES}
+
+def admin_upgrade(live,old,current,new):
+    anchor=b"function resetRealReview(){"
+    finance=anchor+b"\n clearTeyzaFinance();"
+    current=norm(current).rstrip(b"\n");new=norm(new).rstrip(b"\n")
+    need(current!=new and current.count(anchor)==new.count(anchor)==1,"Unexpected Admin source")
+    pairs=[(current,new),(current.replace(anchor,finance,1),new.replace(anchor,finance,1))]
+    pairs += [(a.replace(b"\n",b"\r\n"),b.replace(b"\n",b"\r\n")) for a,b in pairs]
+    matches=[(a,b) for a,b in pairs if live.count(a)==1]
+    if len(matches)==1:
+        need(admin_plan(live,old,current)==live,"Previously approved Admin deployment not installed")
+        return live.replace(*matches[0],1)
+    installed=[(a,b) for a,b in pairs if live.count(b)==1]
+    need(not matches and len(installed)==1,"Unknown Admin interface version")
+    a,b=installed[0]; prior=live.replace(b,a,1)
+    need(admin_plan(prior,old,current)==prior,"Cannot reconstruct previous Admin baseline")
+    return live
+
+def release_plan(data):
+    readiness();verify_website();db_permissions()
+    need(history_ready(),"Historical inventory stale; run root staging again to refresh")
+    old,current=load_payloads()
+    admin=STAFF/"app-real-review.js"
+    for file in (admin,BRIDGE):
+        need(file.is_file() and not file.is_symlink() and file.resolve()==file,"Unexpected installed path")
+    live=admin.read_bytes()
+    need(curl("admin.teyza.co.za","/admin/staff-v72-real-review.js")==live,"Admin asset HTTP baseline differs")
+    updated=admin_upgrade(live,old,current,data["document-ui"])
+    bridge=BRIDGE.read_bytes()
+    need(bridge in (data["document-bridge-old"],data["document-bridge-new"]) or norm(bridge) in (norm(data["document-bridge-old"]),norm(data["document-bridge-new"])),"Unknown private approval bridge baseline")
+    old_body=sql_body(data["document-sql-old"]);new_body=sql_body(data["document-sql-new"])
+    need(db_body() in (old_body,new_body),"Unknown document database function baseline")
+    conf=CONFIG.resolve(strict=True);need(conf.is_file() and conf.stat().st_uid==0,"Unexpected nginx config path")
+    raw=conf.read_bytes();candidate=config_plan(raw)
+    # Compare the actual service before allowing public route activation.
+    check_contact_readiness(run(["curl","--disable","--noproxy","*","-fsS","--max-time","10","http://127.0.0.1:8793"+PREFIX+"public-intake/readiness"]))
+    need(route_probe(PREFIX+"public-intake/intake","POST",private=True)=="401","Private contact authentication failed")
+    with tempfile.TemporaryDirectory(dir="/root",prefix="teyza-registration-preflight-") as folder:
+        for name,body in (("admin.js",updated),("bridge.cjs",data["document-bridge-new"])):
+            path=Path(folder)/name;path.write_bytes(body);run([NODE,"--check",path])
+    print("ADMIN UI, PRIVATE DOCUMENT FUNCTION, APPROVAL BRIDGE AND EXACT REGISTRATION ROUTES: VERIFIED",flush=True)
+    return (admin,live,updated,bridge,conf,raw,candidate,old_body,new_body)
+
+def deploy_registration(data):
+    admin,live,updated,bridge,conf,raw,candidate,old_body,new_body=release_plan(data)
+    before=db_body();acl=db_acl()
+    backup=Path(tempfile.mkdtemp(prefix="teyza-registration-release-",dir="/root"))
+    for path in (admin,BRIDGE,conf):
+        shutil.copy2(path,backup/path.name)
+        need((backup/path.name).read_bytes()==path.read_bytes(),"Recovery backup mismatch")
+    definition=psql("SELECT pg_get_functiondef('teyza_registration."+SIG+"'::regprocedure)")+"\n;\n"
+    (backup/"document-function-original.sql").write_text(definition,encoding="utf-8")
+    print("RECOVERY BACKUP:",backup,flush=True)
+    changes=[(admin,"admin.teyza.co.za","/admin/staff-v72-real-review.js",live,updated)]
+    sql_changed=False;review_changed=False;admin_changed=False;nginx_changed=False
+    try:
+        need(db_body()==before and db_acl()==acl and admin.read_bytes()==live and BRIDGE.read_bytes()==bridge and conf.read_bytes()==raw,"Concurrent production change")
+        if before!=new_body:
+            apply_sql(data["document-sql-new"]);sql_changed=True
+        need(db_body()==new_body and db_acl()==acl,"Document function or grants changed unexpectedly")
+        db_permissions()
+        if bridge!=data["document-bridge-new"]:
+            atomic(BRIDGE,data["document-bridge-new"]);review_changed=True
+            run(["systemctl","restart","teyza-public-review.service"],timeout=60)
+        if live!=updated:
+            atomic(admin,updated);admin_changed=True;restart_admin()
+        verify_published(changes)
+        verify_website()
+        if raw!=candidate:
+            need(conf.read_bytes()==raw,"Concurrent proxy configuration change")
+            atomic(conf,candidate);nginx_changed=True
+            run(["nginx","-t"]);run(["systemctl","reload","nginx"]);time.sleep(4)
+        deadline=time.monotonic()+25
+        while True:
+            if route_probe(PREFIX+"public-intake/readiness")=="200":break
+            need(time.monotonic()<deadline,"Public registration readiness did not recover")
+            time.sleep(3)
+        verify_public_routes();readiness();db_permissions()
+        need(db_body()==new_body and db_acl()==acl,"Final document security verification failed")
+        need(admin.read_bytes()==updated and BRIDGE.read_bytes()==data["document-bridge-new"] and conf.read_bytes()==candidate,"Release asset verification failed")
+    except BaseException:
+        try:
+            if nginx_changed:
+                need(conf.read_bytes()==candidate,"Concurrent proxy change; inspect backup")
+                atomic(conf,raw);run(["nginx","-t"]);run(["systemctl","reload","nginx"]);time.sleep(3)
+            if review_changed:run(["systemctl","stop","teyza-public-review.service"],timeout=60)
+            if sql_changed:
+                need(db_body()==new_body and db_acl()==acl,"Concurrent database function change")
+                apply_sql(definition.encode());need(db_body()==before and db_acl()==acl,"Database function restore failed")
+            if review_changed:
+                need(BRIDGE.read_bytes()==data["document-bridge-new"],"Concurrent bridge change")
+                atomic(BRIDGE,bridge);run(["systemctl","start","teyza-public-review.service"],timeout=60)
+            if admin_changed:
+                need(admin.read_bytes()==updated,"Concurrent Admin change")
+                atomic(admin,live);restart_admin()
+            verify_published(changes,restoring=True)
+            print("ORIGINAL CODE AND ROUTES RESTORED; APPLICATION DATA RETAINED",flush=True)
+        except BaseException:
+            print("RECOVERY REQUIRES ADMINISTRATOR INSPECTION OF PRIVATE BACKUP",flush=True)
+            raise
+        raise
+    print("ADMIN VIEW, PRIVATE DOCUMENTS AND COMMENT-FREE APPROVAL: DEPLOYED",flush=True)
+    print("PUBLIC FREE BUSINESS REGISTRATION ROUTES: ACTIVATED",flush=True)
+    print("PAYMENT LOCK, EXISTING APPLICATIONS AND VOUCHER SAFEGUARDS RETAINED",flush=True)
+
+def stage_registration():
+    need(os.geteuid()==0 and os.environ.get("SUDO_USER")!=USER,"Authorized administrator required")
+    with operation_lock() as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        restricted_gateway()
+        current=secure_read(CONTROL);candidate=Path(__file__).read_bytes()
+        need(current==candidate or blob(norm(current))==CURRENT_CONTROL,"Unexpected previous restricted controller")
+        compile(candidate,str(CONTROL),"exec")
+        data=fetch_sources()
+        refresh_history()
+        release_plan(data)
+        for name,b in data.items():
+            if os.path.lexists(STATE/name):need(secure_read(STATE/name)==b,"Unexpected staged source: "+name)
+        backup=Path(tempfile.mkdtemp(prefix="teyza-controller-registration-",dir="/root"))
+        shutil.copy2(CONTROL,backup/"controller-original")
+        need((backup/"controller-original").read_bytes()==current,"Controller backup failed")
+        created=[]
+        try:
+            for name,b in data.items():
+                if not os.path.lexists(STATE/name):
+                    exclusive(STATE/name,b,0o600);created.append(STATE/name)
+            need(staged_sources()==data and secure_read(CONTROL)==current,"Controller or payload changed")
+            if current!=candidate:atomic(CONTROL,candidate)
+            need(secure_read(CONTROL)==candidate,"Controller installation failed")
+            restricted_gateway()
+        except BaseException:
+            if secure_read(CONTROL)==candidate and current!=candidate:atomic(CONTROL,current)
+            for path in reversed(created):path.unlink()
+            raise
+        print("GITHUB FREE REGISTRATION RELEASE STAGED:",NEXT_RELEASE,flush=True)
+        print("NO PRODUCTION REGISTRATION OR PAYMENT ROUTES CHANGED DURING STAGING",flush=True)
+
+
+# Migration 034 is deliberately independent of the earlier public-route and
+# document release. The installed UI, NGINX and payment configuration are read-only.
+HISTORY_RELEASE="dc2199a158ee524a99d8bad67d43a93f289c082f"
+HISTORY_CONTROLLER_BASE="bd234c536c0bb16ddb917444b37931116af46f4c"
+HISTORY_PREVIOUS_CONTROLLER="56ee889df53a4ce8a403b1c144fcd1dd3ac38562"
+HISTORY_SOURCES=(
+ ("pending-history-sql",HISTORY_RELEASE,P+"034_pending_legacy_registration.sql","0484d80f6ecfbb7ffdbb704a2f4733e59d0bd9b8"),
+ ("pending-history-bridge",HISTORY_RELEASE,P+"public-final-review.cjs","c4b255ac31266cc6d367800ca656cf6b7835df91"),
+ ("pending-history-baseline",NEXT_RELEASE,P+"024_history_finance.sql","e3410bfcadcf880e1d1656a0430746af17f3c4d5"),
+)
+HISTORY_NAMES=("guard_final_history()","guard_live_card_history()","guard_renewal_history()","assert_new_history(uuid,text)","legacy_registration_verdict(text,text,text,text,text)")
+ELIGIBLE="pending_legacy_registration_allowed(uuid)"
+AUDIT="teyza_registration.pending_legacy_registration_audit"
+
+def history_sources(fetch=False):
+    data={}
+    for name,ref,path,sha in HISTORY_SOURCES:
+        if fetch:
+            b=run(["curl","--disable","--noproxy","*","--proto","=https","--tlsv1.2","-fsS","--max-time","40","--max-filesize","500000","https://raw.githubusercontent.com/Gatcheni2025/Business-lift/"+ref+"/"+path],timeout=45)
+            need(0<len(b)<500000 and blob(b)==sha,"Pinned history source mismatch: "+name)
+        else:b=verify(secure_read(STATE/name),sha)
+        data[name]=b
+    return data
+
+def named_body(data,sig):
+    name=sig.split("(")[0]
+    pattern=r"CREATE (?:OR REPLACE )?FUNCTION teyza_registration\."+re.escape(name)+r"\([\s\S]*?AS \$fn\$([\s\S]*?)\$fn\$;"
+    matches=re.findall(pattern,norm(data).decode("utf-8"))
+    need(len(matches)==1,"Pinned SQL body missing: "+name)
+    return matches[0].strip()
+
+def catalog_body(sig):
+    need(sig in HISTORY_NAMES+(ELIGIBLE,),"Unexpected database function")
+    h=psql("SELECT encode(convert_to(prosrc,'UTF8'),'hex') FROM pg_proc WHERE oid=to_regprocedure('teyza_registration."+sig+"')")
+    return norm(bytes.fromhex(h)).decode().strip() if h else None
+
+def catalog_contract(sig):
+    need(sig in HISTORY_NAMES+(ELIGIBLE,),"Unexpected database function")
+    return psql("SELECT jsonb_build_object('owner',proowner,'securityDefiner',prosecdef,'acl',proacl,'config',proconfig)::text FROM pg_proc WHERE oid=to_regprocedure('teyza_registration."+sig+"')")
+
+def verify_history_triggers():
+    need(psql("SELECT (count(*)=3 AND bool_and(tgenabled='O' AND tgfoid=to_regprocedure('teyza_registration.'||tgname||'()')))::text FROM pg_trigger WHERE NOT tgisinternal AND tgname IN ('guard_live_card_history','guard_final_history','guard_renewal_history')")=="true","Historical triggers not verified")
+
+def verify_pending_security():
+    sig="teyza_registration."+ELIGIBLE
+    need(psql("SELECT (prosecdef AND proowner=(SELECT oid FROM pg_roles WHERE rolname='postgres') AND proconfig=ARRAY['search_path=pg_catalog, teyza_registration, teyza, pg_temp'])::text FROM pg_proc WHERE oid='"+sig+"'::regprocedure")=="true","Pending-history function security differs")
+    need(psql("SELECT (has_function_privilege('teyza_real_review','"+sig+"','EXECUTE') AND NOT EXISTS(SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE p.oid='"+sig+"'::regprocedure AND a.grantee NOT IN (p.proowner,(SELECT oid FROM pg_roles WHERE rolname='teyza_real_review'))))::text")=="true","Pending-history function grants differ")
+    for role in ("teyza_public_evidence","teyza_staff_app","teyza_registration_payment","teyza_finance_sync"):
+        need(psql("SELECT has_function_privilege('"+role+"','"+sig+"','EXECUTE')::text")=="false","Unexpected history function access")
+    need(psql("SELECT (relkind='r' AND relowner=(SELECT oid FROM pg_roles WHERE rolname='postgres') AND NOT EXISTS(SELECT 1 FROM aclexplode(coalesce(relacl,acldefault('r',relowner))) a WHERE a.grantee<>relowner))::text FROM pg_class WHERE oid='"+AUDIT+"'::regclass")=="true","Continuation audit table privileges differ")
+    need(psql("SELECT (count(*)=3)::text FROM pg_constraint WHERE conrelid='"+AUDIT+"'::regclass AND contype IN ('p','u')")=="true","Continuation audit uniqueness constraints differ")
+    print("PENDING HISTORY AUDIT AND PRIVATE FUNCTION GRANTS: VERIFIED",flush=True)
+
+def pending_plan(data):
+    nginx=readiness();verify_website();db_permissions()
+    need(history_ready(),"Historical inventory stale; stage again with authorized administrator")
+    old_release=staged_sources()
+    old,current=load_payloads()
+    admin=STAFF/"app-real-review.js"
+    live=admin.read_bytes()
+    need(admin_upgrade(live,old,current,old_release["document-ui"])==live and curl("admin.teyza.co.za","/admin/staff-v72-real-review.js")==live,"Latest Admin UI must remain unchanged")
+    need(db_body()==sql_body(old_release["document-sql-new"]),"Private document review baseline differs")
+    verify_public_routes()
+    need(BRIDGE.is_file() and not BRIDGE.is_symlink() and BRIDGE.resolve()==BRIDGE,"Unexpected private review path")
+    bridge=BRIDGE.read_bytes()
+    new=data["pending-history-bridge"]
+    need(norm(bridge) in (norm(old_release["document-bridge-new"]),norm(new)),"Unknown final approval service baseline")
+    guard=HISTORY_NAMES[0];baseline=data["pending-history-baseline"];candidate=data["pending-history-sql"]
+    for sig in HISTORY_NAMES[1:]:
+        need(catalog_body(sig)==named_body(baseline,sig),"Existing history guard changed: "+sig)
+    verify_history_triggers()
+    allowed=catalog_body(ELIGIBLE);old_guard=named_body(baseline,guard);new_guard=named_body(candidate,guard)
+    live_guard=catalog_body(guard)
+    table=psql("SELECT (to_regclass('"+AUDIT+"') IS NOT NULL)::text")=="true"
+    if live_guard==old_guard and allowed is None and not table:
+        need(norm(bridge)==norm(old_release["document-bridge-new"]),"New bridge without migration")
+        migrated=False
+    elif live_guard==new_guard and allowed==named_body(candidate,ELIGIBLE) and table:
+        verify_pending_security();migrated=True
+    else:raise RuntimeError("Unknown or incomplete migration 034 baseline")
+    with tempfile.TemporaryDirectory(dir="/root",prefix="teyza-pending-preflight-") as folder:
+        path=Path(folder)/"bridge.cjs";path.write_bytes(new);run([NODE,"--check",path])
+    print("APPROVAL BRIDGE, HISTORY GUARDS, EXISTING UI AND PUBLIC ROUTES: VERIFIED",flush=True)
+    return bridge,new,migrated,nginx
+
+def wait_review_ready(timeout=30):
+    # systemd may return before asynchronous database checks and socket bind.
+    deadline=time.monotonic()+timeout
+    while True:
+        try:
+            health=socket_health("/run/teyza-public-review/review.sock")
+            if isinstance(health,dict) and health.get("reviewReady") is True:
+                if run(["systemctl","is-active","teyza-public-review.service"],timeout=5).strip()==b"active":
+                    print("RESTARTED PRIVATE REVIEW SOCKET: READY",flush=True)
+                    return
+        except (RuntimeError,subprocess.TimeoutExpired,json.JSONDecodeError):
+            pass
+        if time.monotonic()>=deadline:
+            break
+        time.sleep(min(0.5,max(0,deadline-time.monotonic())))
+    try:
+        status=run(["systemctl","show","teyza-public-review.service","-p","ActiveState","-p","SubState","-p","Result","-p","ExecMainStatus"],timeout=5)
+        print("PRIVATE REVIEW SERVICE STATE:",status.decode("utf-8",errors="replace").strip().replace("\n","; "),flush=True)
+    except (RuntimeError,subprocess.TimeoutExpired):
+        print("PRIVATE REVIEW SERVICE STATE: unavailable",flush=True)
+    raise RuntimeError("Private review service did not become ready after restart")
+
+def deploy_pending(data):
+    bridge,new,migrated,nginx=pending_plan(data)
+    before={sig:catalog_contract(sig) for sig in HISTORY_NAMES}
+    backup=Path(tempfile.mkdtemp(prefix="teyza-pending-history-release-",dir="/root"))
+    shutil.copy2(BRIDGE,backup/"public-final-review.cjs")
+    need((backup/"public-final-review.cjs").read_bytes()==bridge,"Bridge recovery backup differs")
+    (backup/"guard-final-history.sql").write_text(psql("SELECT pg_get_functiondef('teyza_registration.guard_final_history()'::regprocedure)")+"\n;\n",encoding="utf-8")
+    print("RECOVERY BACKUP:",backup,flush=True)
+    changed=False
+    try:
+        if not migrated:
+            need(BRIDGE.read_bytes()==bridge and catalog_body(HISTORY_NAMES[0])==named_body(data["pending-history-baseline"],HISTORY_NAMES[0]),"Concurrent approval release change")
+            apply_sql(b"SET LOCAL lock_timeout='8s';\nSET LOCAL statement_timeout='30s';\n"+data["pending-history-sql"])
+            print("MIGRATION 034 TRANSACTION COMMITTED",flush=True)
+        else:
+            print("MIGRATION 034 ALREADY COMMITTED: NOT REAPPLIED",flush=True)
+        need(catalog_body(HISTORY_NAMES[0])==named_body(data["pending-history-sql"],HISTORY_NAMES[0]) and catalog_body(ELIGIBLE)==named_body(data["pending-history-sql"],ELIGIBLE),"Migration SQL verification failed")
+        verify_pending_security();verify_history_triggers()
+        need(all(catalog_contract(sig)==before[sig] for sig in HISTORY_NAMES),"Existing history function ownership or grants changed")
+        need(BRIDGE.read_bytes()==bridge,"Concurrent review service change")
+        if bridge!=new:
+            atomic(BRIDGE,new);changed=True
+            run(["systemctl","restart","teyza-public-review.service"],timeout=60)
+            wait_review_ready()
+        need(BRIDGE.read_bytes()==new,"Published review service differs")
+        need(readiness()==nginx,"Production proxy changed")
+        verify_website();verify_pending_security();verify_history_triggers()
+        for sig in HISTORY_NAMES[1:]:
+            need(catalog_body(sig)==named_body(data["pending-history-baseline"],sig),"Payment/history guard changed")
+    except BaseException:
+        # Never erase a committed migration or audit row: a real approval may
+        # have succeeded after the service restarted. Restore the old bridge
+        # (which fails closed for historical accounts) only if safe to do so.
+        if changed and BRIDGE.read_bytes()==new:
+            atomic(BRIDGE,bridge)
+            print("ORIGINAL APPROVAL BRIDGE FILE RESTORED",flush=True)
+            try:
+                run(["systemctl","restart","teyza-public-review.service"],timeout=60)
+                wait_review_ready()
+                print("ORIGINAL APPROVAL SERVICE: HEALTH VERIFIED",flush=True)
+            except (RuntimeError,subprocess.TimeoutExpired):
+                print("ORIGINAL APPROVAL SERVICE HEALTH NOT CONFIRMED; ADMINISTRATOR INSPECTION REQUIRED",flush=True)
+        print("COMMITTED MIGRATION AND APPROVAL RECORDS, IF ANY, RETAINED; INSPECT BACKUP",flush=True)
+        raise
+    print("PENDING LEGACY FREE REGISTRATION CONTINUATION: DEPLOYED",flush=True)
+    print("DUPLICATE, LIVE CARD AND RENEWAL GUARDS: RETAINED",flush=True)
+    print("NO WEBSITE, ADMIN UI, NGINX OR BILLING SETTINGS CHANGED",flush=True)
+
+def stage_pending():
+    need(os.geteuid()==0 and os.environ.get("SUDO_USER")!=USER,"Authorized administrator required")
+    with operation_lock() as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        restricted_gateway()
+        current=secure_read(CONTROL);candidate=Path(__file__).read_bytes()
+        need(current==candidate or blob(norm(current)) in (HISTORY_CONTROLLER_BASE,HISTORY_PREVIOUS_CONTROLLER),"Unknown previous controller")
+        compile(candidate,str(CONTROL),"exec")
+        data=history_sources(fetch=True);refresh_history();pending_plan(data)
+        for name,b in data.items():
+            if os.path.lexists(STATE/name):need(secure_read(STATE/name)==b,"Unexpected staged payload: "+name)
+        backup=Path(tempfile.mkdtemp(prefix="teyza-controller-history-",dir="/root"))
+        shutil.copy2(CONTROL,backup/"controller-original")
+        need((backup/"controller-original").read_bytes()==current,"Controller backup mismatch")
+        created=[]
+        try:
+            for name,b in data.items():
+                if not os.path.lexists(STATE/name):exclusive(STATE/name,b,0o600);created.append(STATE/name)
+            need(history_sources()==data and secure_read(CONTROL)==current,"Concurrent staging change")
+            if current!=candidate:atomic(CONTROL,candidate)
+            restricted_gateway();need(secure_read(CONTROL)==candidate,"Controller install mismatch")
+        except BaseException:
+            if current!=candidate and secure_read(CONTROL)==candidate:atomic(CONTROL,current)
+            for path in reversed(created):path.unlink()
+            raise
+        print("GITHUB PENDING HISTORY RELEASE STAGED:",HISTORY_RELEASE,flush=True)
+        print("NO APPLICATION OR PAYMENT CHANGES DURING STAGING",flush=True)
+
+# 035 retains the same forced command and sudo contract. The root console
+# stages exact GitHub blobs and privately derived identity bindings.
+MIGRATION_RELEASE="689a4f5fa060333dd4f866f59940338677d33c5d"
+MIGRATION_CONTROL_BASE="fd81fa52489d0b8655fade1ab5e57a4655a5249a"
+MIGRATION_FILES=(
+ ("migration-sql",P+"035_admin_migration_reconciliation.sql","23f38b3c22eba9506037030e411f6ae956a7719b"),
+ ("migration-admin",P+"admin-public-review-ui.js","d1e2fad3d8eff13b9f69792a5be8813378a16bf7"),
+ ("migration-bridge",P+"public-final-review.cjs","d2f590bba2f5ac00760f7f777e558e6124828ffb"),
+)
+MIGRATION_QUEUE="public_final_admin_queue(bytea,integer)"
+MIGRATION_FUNCTIONS=(
+ "legacy_migration_candidate(uuid)","legacy_migration_review_summary(uuid)",
+ "public_final_admin_migration_review(bytea,uuid,integer,jsonb,text,text,integer)",
+ "legacy_migration_approval_ready(uuid)",
+)
+MIGRATION_TABLES=("legacy_migration_provider_bindings","legacy_migration_review_intents","legacy_migration_approval_audit")
+MIGRATION_BINDINGS=STATE/"migration-bindings"
+
+def migration_sources(fetch=False):
+    data={}
+    for name,path,sha in MIGRATION_FILES:
+        if fetch:
+            source="https://raw.githubusercontent.com/Gatcheni2025/Business-lift/"+MIGRATION_RELEASE+"/"+path
+            b=run(["curl","--disable","--noproxy","*","--proto","=https","--tlsv1.2","-fsS","--max-time","40","--max-filesize","500000",source],timeout=45)
+            need(0<len(b)<500000 and blob(b)==sha,"Pinned migration source mismatch: "+name)
+        else:b=verify(secure_read(STATE/name),sha)
+        data[name]=b
+    return data
+
+def migration_body(sig):
+    need(sig in MIGRATION_FUNCTIONS+(MIGRATION_QUEUE,),"Unexpected migration signature")
+    h=psql("SELECT encode(convert_to(prosrc,'UTF8'),'hex') FROM pg_proc WHERE oid=to_regprocedure('teyza_registration."+sig+"')")
+    return norm(bytes.fromhex(h)).decode().strip() if h else None
+
+def read_bindings(path):
+    p=Path(path)
+    need(p.is_absolute() and p.resolve()==p,"Unexpected private bindings path")
+    m=p.lstat()
+    need(stat.S_ISREG(m.st_mode) and not m.st_mode & 0o077 and 0<m.st_size<=1000000,"Private bindings file permissions or size invalid")
+    raw=p.read_bytes()
+    x=json.loads(raw)
+    need(type(x) is dict and set(x)=={"schema","sourceSha256","bindings"} and x["schema"]==1 and re.fullmatch("[a-f0-9]{64}",x["sourceSha256"]) is not None,"Private bindings contract invalid")
+    rows=x["bindings"]
+    need(type(rows) is list and 0<len(rows)<=5000,"Private bindings count invalid")
+    keys=set()
+    for item in rows:
+        need(type(item) is dict and set(item)=={"historicalUid","providerKeySha256"} and re.fullmatch("[A-Za-z0-9_.:-]{1,128}",item["historicalUid"]) is not None and re.fullmatch("[a-f0-9]{64}",item["providerKeySha256"]) is not None,"Private binding shape invalid")
+        need(item["providerKeySha256"] not in keys,"Ambiguous historical provider binding")
+        keys.add(item["providerKeySha256"])
+    return raw
+
+def binding_payload(raw):
+    # No original subjects, personal details or raw snapshot are sent to GitHub.
+    return "convert_from(decode('"+raw.hex()+"','hex'),'UTF8')::jsonb"
+
+def binding_cte(raw):
+    return ("WITH p AS (SELECT "+binding_payload(raw)+" AS data), "
+            "bindings AS (SELECT p.data->>'sourceSha256' AS source_sha256,b.\"historicalUid\" AS historical_uid,b.\"providerKeySha256\" AS provider_key_sha256 FROM p CROSS JOIN LATERAL jsonb_to_recordset(p.data->'bindings') AS b(\"historicalUid\" text,\"providerKeySha256\" text)) ")
+
+def binding_valid_query(raw):
+    return binding_cte(raw)+"""SELECT coalesce((SELECT h.coverage_accepted AND h.source_freeze_accepted AND h.source_sha256=p.data->>'sourceSha256'
+ AND NOT EXISTS(SELECT 1 FROM bindings b WHERE NOT coalesce((h.data->'ownerIds') ? b.historical_uid,false)
+ OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(h.data->'accounts') a WHERE a->>'uid'=b.historical_uid AND a->'authMatched'='true'::jsonb AND a->'flags' IN ('[]'::jsonb,'["legacy_payment_review"]'::jsonb))
+ OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements_text(h.data->'subjects') s WHERE encode(sha256(convert_to(s.value,'UTF8')),'hex')=b.provider_key_sha256))
+ FROM teyza_registration.legacy_review_registry h CROSS JOIN p WHERE h.singleton),false)"""
+
+def private_query(sql):
+    r=subprocess.run(PSQL+["-f","-"],input=(sql+";\n").encode(),stdout=subprocess.PIPE,stderr=subprocess.PIPE,cwd="/",env=ENV,timeout=30)
+    need(r.returncode==0,"Private binding validation failed")
+    return r.stdout.decode().strip()
+
+def verify_binding_source(raw):
+    need(private_query("SELECT ("+binding_valid_query(raw)+")::text")=="true","Bindings do not match the accepted frozen historical source")
+
+def binding_insert(raw):
+    # Validate again inside the schema transaction. Preserve source/finance rows.
+    return ("LOCK TABLE teyza_registration.legacy_review_registry IN SHARE MODE;\n"
+            "DO $binding$ BEGIN IF NOT ("+binding_valid_query(raw)+") THEN RAISE EXCEPTION 'Historical binding mismatch'; END IF; END $binding$;\n"
+            +binding_cte(raw)+"INSERT INTO teyza_registration.legacy_migration_provider_bindings(source_sha256,historical_uid,provider_key_sha256) SELECT source_sha256,historical_uid,provider_key_sha256 FROM bindings;\n").encode()
+
+def verify_binding_rows(raw):
+    q=binding_cte(raw)+"""SELECT (NOT EXISTS(SELECT * FROM bindings EXCEPT SELECT source_sha256,historical_uid,provider_key_sha256 FROM teyza_registration.legacy_migration_provider_bindings)
+ AND NOT EXISTS(SELECT source_sha256,historical_uid,provider_key_sha256 FROM teyza_registration.legacy_migration_provider_bindings EXCEPT SELECT * FROM bindings))::text"""
+    need(private_query(q)=="true","Imported bindings differ from the staged private projection")
+
+def migration_admin_plan(live,previous,new,old,current):
+    anchor=b"function resetRealReview(){"
+    finance=anchor+b"\n clearTeyzaFinance();"
+    a=norm(previous).rstrip(b"\n");b=norm(new).rstrip(b"\n")
+    need(a!=b and a.count(anchor)==b.count(anchor)==1,"Unexpected migration Admin UI")
+    pairs=[(a,b),(a.replace(anchor,finance,1),b.replace(anchor,finance,1))]
+    pairs=list(dict.fromkeys(pairs+[(x.replace(b"\n",b"\r\n"),y.replace(b"\n",b"\r\n")) for x,y in pairs]))
+    matches=[(x,y) for x,y in pairs if live.count(x)==1]
+    if len(matches)==1:
+        need(admin_upgrade(live,old,current,previous)==live,"Document review baseline not installed")
+        return live.replace(*matches[0],1)
+    installed=[(x,y) for x,y in pairs if live.count(y)==1]
+    need(not matches and len(installed)==1,"Unknown migration Admin UI baseline")
+    x,y=installed[0];prior=live.replace(y,x,1)
+    need(admin_upgrade(prior,old,current,previous)==prior,"Cannot reconstruct document review baseline")
+    return live
+
+def verify_migration_security(data,raw):
+    for sig in MIGRATION_FUNCTIONS:
+        full="teyza_registration."+sig
+        need(migration_body(sig)==named_body(data["migration-sql"],sig),"Migration function differs: "+sig)
+        role_grant=sig in MIGRATION_FUNCTIONS[2:]
+        grant_condition="(SELECT oid FROM pg_roles WHERE rolname='teyza_real_review')" if role_grant else "p.proowner"
+        need(psql("SELECT (p.prosecdef AND p.proowner=(SELECT oid FROM pg_roles WHERE rolname='postgres') AND p.proconfig=ARRAY['search_path=pg_catalog, teyza_registration, teyza, pg_temp'] AND NOT EXISTS(SELECT 1 FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.grantee NOT IN (p.proowner,"+grant_condition+")) AND has_function_privilege('teyza_real_review','"+full+"','EXECUTE')="+str(role_grant).lower()+")::text FROM pg_proc p WHERE oid='"+full+"'::regprocedure")=="true","Migration function permissions differ: "+sig)
+        for role in ("teyza_public_evidence","teyza_staff_app","teyza_registration_payment","teyza_finance_sync"):
+            need(psql("SELECT has_function_privilege('"+role+"','"+full+"','EXECUTE')::text")=="false","Unexpected migration function access")
+    for name in MIGRATION_TABLES:
+        full="teyza_registration."+name
+        need(psql("SELECT (relkind='r' AND relowner=(SELECT oid FROM pg_roles WHERE rolname='postgres') AND NOT EXISTS(SELECT 1 FROM aclexplode(coalesce(relacl,acldefault('r',relowner))) a WHERE a.grantee<>relowner))::text FROM pg_class WHERE oid='"+full+"'::regclass")=="true","Migration audit/bindings table access differs")
+    need(psql("SELECT (NOT EXISTS(SELECT 1 FROM teyza_registration.legacy_migration_review_intents))::text")=="true","Unfinished migration intent")
+    verify_binding_rows(raw)
+    print("MIGRATION AUDIT, PRIVATE BINDINGS AND FUNCTION GRANTS: VERIFIED",flush=True)
+
+def migration_plan(data,raw):
+    nginx=readiness();verify_website();db_permissions();verify_public_routes()
+    need(history_ready(),"Historical inventory stale; authorized root staging required")
+    verify_binding_source(raw)
+    prior=history_sources();doc=staged_sources();old,current=load_payloads()
+    admin=STAFF/"app-real-review.js"
+    for f in (admin,BRIDGE):
+        need(f.is_file() and not f.is_symlink() and f.resolve()==f,"Unexpected production path")
+    live=admin.read_bytes();bridge=BRIDGE.read_bytes()
+    need(curl("admin.teyza.co.za","/admin/staff-v72-real-review.js")==live,"Admin HTTP bytes differ")
+    updated=migration_admin_plan(live,doc["document-ui"],data["migration-admin"],old,current)
+    need(db_body()==sql_body(doc["document-sql-new"]),"Private document review baseline differs")
+    need(norm(bridge) in (norm(prior["pending-history-bridge"]),norm(data["migration-bridge"])),"Unknown approval bridge baseline")
+    for sig in HISTORY_NAMES[1:]:
+        need(catalog_body(sig)==named_body(prior["pending-history-baseline"],sig),"Existing payment/history guard changed")
+    need(catalog_body(ELIGIBLE)==named_body(prior["pending-history-sql"],ELIGIBLE),"Pending legacy continuation changed")
+    verify_history_triggers();verify_pending_security()
+    old_guard=named_body(prior["pending-history-sql"],HISTORY_NAMES[0])
+    new_guard=named_body(data["migration-sql"],HISTORY_NAMES[0])
+    old_queue=named_body(doc["document-sql-old"],MIGRATION_QUEUE)
+    new_queue=named_body(data["migration-sql"],MIGRATION_QUEUE)
+    present=[psql("SELECT (to_regclass('teyza_registration."+n+"') IS NOT NULL)::text")=="true" for n in MIGRATION_TABLES]
+    if not any(present):
+        need(catalog_body(HISTORY_NAMES[0])==old_guard and migration_body(MIGRATION_QUEUE)==old_queue and all(migration_body(s) is None for s in MIGRATION_FUNCTIONS),"Unknown pre-035 database baseline")
+        need(norm(bridge)==norm(prior["pending-history-bridge"]) and live!=updated,"Migration UI or service installed before schema")
+        migrated=False
+    elif all(present):
+        need(catalog_body(HISTORY_NAMES[0])==new_guard and migration_body(MIGRATION_QUEUE)==new_queue,"Migration 035 database functions differ")
+        verify_migration_security(data,raw);migrated=True
+    else:raise RuntimeError("Incomplete migration 035")
+    with tempfile.TemporaryDirectory(dir="/root",prefix="teyza-migration-preflight-") as folder:
+        for n,v in (("admin.js",updated),("bridge.cjs",data["migration-bridge"])):
+            f=Path(folder)/n;f.write_bytes(v);run([NODE,"--check",f])
+    print("MIGRATION RELEASE PREFLIGHT: PASSED",flush=True)
+    return admin,live,updated,bridge,migrated,nginx
+
+def deploy_migration(data,raw):
+    admin,live,updated,bridge,migrated,nginx=migration_plan(data,raw)
+    names=HISTORY_NAMES+(ELIGIBLE,MIGRATION_QUEUE,SIG)
+    before={s:catalog_contract(s) for s in names}
+    backup=Path(tempfile.mkdtemp(prefix="teyza-migration-035-release-",dir="/root"))
+    for file in (admin,BRIDGE):
+        shutil.copy2(file,backup/file.name)
+        need((backup/file.name).read_bytes()==file.read_bytes(),"Recovery backup mismatch")
+    for name,sig in (("guard-final-history.sql",HISTORY_NAMES[0]),("final-admin-queue.sql",MIGRATION_QUEUE)):
+        (backup/name).write_text(psql("SELECT pg_get_functiondef('teyza_registration."+sig+"'::regprocedure)")+"\n;\n",encoding="utf-8")
+    print("RECOVERY BACKUP:",backup,flush=True)
+    review_changed=False;admin_changed=False
+    changes=[(admin,"admin.teyza.co.za","/admin/staff-v72-real-review.js",live,updated)]
+    try:
+        need(admin.read_bytes()==live and BRIDGE.read_bytes()==bridge,"Concurrent application change")
+        if not migrated:
+            apply_sql(b"SET LOCAL lock_timeout='8s';\nSET LOCAL statement_timeout='30s';\n"+data["migration-sql"]+b"\n"+binding_insert(raw))
+            print("MIGRATION 035 AND PRIVATE BINDINGS: TRANSACTION COMMITTED",flush=True)
+        else:print("MIGRATION 035 ALREADY COMMITTED: NOT REAPPLIED",flush=True)
+        verify_migration_security(data,raw);verify_history_triggers()
+        need(catalog_body(HISTORY_NAMES[0])==named_body(data["migration-sql"],HISTORY_NAMES[0]) and migration_body(MIGRATION_QUEUE)==named_body(data["migration-sql"],MIGRATION_QUEUE),"Migration functions not installed")
+        need(all(catalog_contract(s)==before[s] for s in names),"Existing function ownership or grants changed")
+        need(BRIDGE.read_bytes()==bridge and admin.read_bytes()==live,"Concurrent code change")
+        if norm(bridge)!=norm(data["migration-bridge"]):
+            atomic(BRIDGE,data["migration-bridge"]);review_changed=True
+            run(["systemctl","restart","teyza-public-review.service"],timeout=60);wait_review_ready()
+        if live!=updated:
+            atomic(admin,updated);admin_changed=True;restart_admin()
+        verify_published(changes);verify_migration_security(data,raw)
+        migration_plan(data,raw)
+        need(readiness()==nginx and all(catalog_contract(s)==before[s] for s in names),"Existing routing or permissions changed")
+    except BaseException:
+        try:
+            if admin_changed:
+                need(admin.read_bytes()==updated,"Concurrent Admin change; inspect backup")
+                atomic(admin,live);restart_admin()
+            if review_changed:
+                need(BRIDGE.read_bytes()==data["migration-bridge"],"Concurrent bridge change; inspect backup")
+                atomic(BRIDGE,bridge);run(["systemctl","restart","teyza-public-review.service"],timeout=60);wait_review_ready()
+            verify_published(changes,restoring=True)
+            print("ORIGINAL APPLICATION CODE RESTORED; COMMITTED MIGRATION AND AUDIT RECORDS RETAINED",flush=True)
+        except BaseException:
+            print("PRIVATE RECOVERY BACKUP REQUIRES ADMINISTRATOR INSPECTION",flush=True)
+            raise
+        raise
+    print("ADMIN MIGRATION REVIEW AND PRIVATE APPROVAL NOTE: DEPLOYED",flush=True)
+    print("EXISTING SUBSCRIPTIONS, PAYMENT LOCK AND PUBLIC ROUTES RETAINED",flush=True)
+
+def stage_migration(path):
+    need(os.geteuid()==0 and os.environ.get("SUDO_USER")!=USER,"Authorized administrator required")
+    with operation_lock() as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);restricted_gateway()
+        current=secure_read(CONTROL);candidate=Path(__file__).read_bytes()
+        need(current==candidate or blob(norm(current))==MIGRATION_CONTROL_BASE,"Unknown previous restricted controller")
+        compile(candidate,str(CONTROL),"exec")
+        data=migration_sources(fetch=True);raw=read_bindings(path);refresh_history();migration_plan(data,raw)
+        staged={**data,"migration-bindings":raw}
+        for name,v in staged.items():
+            if os.path.lexists(STATE/name):need(secure_read(STATE/name)==v,"Unexpected staged migration payload: "+name)
+        backup=Path(tempfile.mkdtemp(prefix="teyza-controller-migration-035-",dir="/root"))
+        shutil.copy2(CONTROL,backup/"controller-original")
+        need((backup/"controller-original").read_bytes()==current,"Controller backup mismatch")
+        created=[]
+        try:
+            for name,v in staged.items():
+                if not os.path.lexists(STATE/name):exclusive(STATE/name,v,0o600);created.append(STATE/name)
+            need(migration_sources()==data and secure_read(MIGRATION_BINDINGS)==raw and secure_read(CONTROL)==current,"Concurrent staging change")
+            if current!=candidate:atomic(CONTROL,candidate)
+            restricted_gateway();need(secure_read(CONTROL)==candidate,"Controller install mismatch")
+        except BaseException:
+            if current!=candidate and secure_read(CONTROL)==candidate:atomic(CONTROL,current)
+            for f in reversed(created):f.unlink()
+            raise
+        print("GITHUB MIGRATION 035 RELEASE STAGED:",MIGRATION_RELEASE,flush=True)
+        print("NO APPLICATION, HISTORICAL RECORD OR PAYMENT CHANGES DURING STAGING",flush=True)
+
+def main():
+    need(os.geteuid()==0,"Root required")
+    args=sys.argv[1:]
+    if len(args)==2 and args[0]=="stage-migration":
+        stage_migration(args[1]);return
+    need(len(args)==1 and args[0] in ("check","deploy-guided"),"Unsupported operation")
+    with operation_lock() as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);restricted_gateway()
+        print("RESTRICTED VPS CONNECTION: VERIFIED",flush=True)
+        data=migration_sources();raw=read_bindings(MIGRATION_BINDINGS)
+        if args[0]=="check":migration_plan(data,raw)
+        else:deploy_migration(data,raw)
+
+if __name__=="__main__":
+    try:main()
+    except RuntimeError as e:
+        print("STOPPED:",str(e),file=sys.stderr,flush=True);sys.exit(1)
+    except Exception as e:
+        print("STOPPED:",type(e).__name__,file=sys.stderr,flush=True);sys.exit(1)
