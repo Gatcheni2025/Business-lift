@@ -15,6 +15,11 @@ on:
       - 'web/app-first/public/assets/business-growth.css'
       - 'tools/vps-deployment/install-advertising-duration-ui.py'
       - 'tools/vps-deployment/test-advertising-duration-ui.py'
+      - 'tools/vps-deployment/install-growth-admin.py'
+      - 'tools/vps-deployment/test-growth-admin.py'
+      - 'services/teyza-vps-registration/commerce/growth-admin*'
+      - 'services/teyza-vps-registration/public-review-runtime.cjs'
+      - 'services/teyza-vps-registration/public-review-transport.cjs'
       - 'tools/vps-deployment/install-approved-location-followup.py'
       - 'tools/vps-deployment/test-approved-location-followup.py'
       - 'services/teyza-vps-registration/commerce/approved-location-entry*.cjs'
@@ -42,3 +47,6 @@ jobs:
       - run: node --test services/teyza-vps-registration/commerce/approved-location-entry.test.cjs
       - run: python3 -m py_compile tools/vps-deployment/install-advertising-duration-ui.py
       - run: python3 tools/vps-deployment/test-advertising-duration-ui.py
+      - run: python3 -m py_compile tools/vps-deployment/install-growth-admin.py
+      - run: python3 tools/vps-deployment/test-growth-admin.py
+      - run: node --test services/teyza-vps-registration/commerce/growth-admin-bridge.test.cjs services/teyza-vps-registration/public-review-transport.test.cjs
