@@ -122,11 +122,47 @@ def curl(host,path,method="GET",status=False):
     args=["curl","--disable","--noproxy","*","--resolve",host+":443:127.0.0.1",
           "--request",method,"-sS","--max-time","10"]
     args+=["-o","/dev/null","-w","%{http_code}"] if status else ["-f"]
-    return run(args+["https://"+host+path])
+    try:
+        return run(args+["https://"+host+path])
+    except RuntimeError as e:
+        raise RuntimeError("HTTPS probe "+method+" "+host+path+": "+str(e)) from e
+
+def health_response(args,label):
+    # Report only the fixed endpoint and status, never the response body.
+    # Retry transient read-only health failures; all success contracts remain
+    # strict and payment route probes are deliberately not retried here.
+    for attempt in range(4):
+        status=None
+        try:
+            result=run(args+["-w","\n%{http_code}"],timeout=12)
+            body,sep,code=result.rpartition(b"\n")
+            need(sep and re.fullmatch(rb"[0-9]{3}",code),"Invalid health response: "+label)
+            status=int(code)
+        except (RuntimeError,subprocess.TimeoutExpired) as e:
+            if attempt==3:
+                raise RuntimeError("Health transport failed: "+label) from e
+            print("HEALTH TRANSPORT RETRY:",label,flush=True)
+        else:
+            if status not in (429,502,503,504):
+                return status,body
+            if attempt==3:
+                return status,body
+            print("HEALTH HTTP RETRY:",label,status,flush=True)
+        time.sleep(2**attempt)
+    raise RuntimeError("Health probe exhausted: "+label)
 
 def socket_health(socket):
-    return json.loads(run(["curl","--disable","--noproxy","*","--unix-socket",socket,
-                           "-fsS","--max-time","8","http://localhost/health"]))
+    need(socket in ("/run/teyza-public-evidence/evidence.sock","/run/teyza-public-review/review.sock","/run/teyza-public-payment/payment.sock"),"Unknown private health socket")
+    status,body=health_response(["curl","--disable","--noproxy","*","--unix-socket",socket,
+                           "-sS","--max-time","8","http://localhost/health"],socket)
+    need(status==200,"Private health HTTP "+str(status)+": "+socket)
+    return json.loads(body)
+
+def intake_readiness():
+    host="teyza.co.za";path="/api/registration/v1/public-intake/readiness"
+    status,body=health_response(["curl","--disable","--noproxy","*","--resolve",host+":443:127.0.0.1",
+                           "--request","GET","-sS","--max-time","10","https://"+host+path],host+path)
+    return str(status),body
 
 def readiness():
     nginx=run(["nginx","-T"])
@@ -135,7 +171,7 @@ def readiness():
     get=curl("teyza.co.za",card,status=True).decode()
     # Never probe POST unless unauthenticated GET confirms the closed route.
     post=curl("teyza.co.za",card,"POST",True).decode() if get=="503" else "not-tested"
-    admission=curl("teyza.co.za",intake,status=True).decode()
+    admission,intake_body=intake_readiness()
     print("CARD CHECKOUT LOOPBACK GET:",get,flush=True)
     print("CARD CHECKOUT LOOPBACK POST:",post,flush=True)
     print("INTAKE LOOPBACK:",admission,flush=True)
@@ -147,7 +183,7 @@ def readiness():
          "Private evidence runtime not ready")
     need(r.get("reviewReady") is True and p.get("paymentReady") is True,"Review or payment runtime not ready")
     need(get==post=="503" and admission in ("403","200"),"Payment lock or registration readiness differs")
-    if admission=="200":check_contact_readiness(curl("teyza.co.za",intake))
+    if admission=="200":check_contact_readiness(intake_body)
     timer=run(["systemctl","show","teyza-listing-billing.timer","-p","ActiveState","--value"]).strip()
     need(timer==b"inactive","Automatic listing billing is not inactive")
     print("EVIDENCE, REVIEW AND PRIVATE PAYMENT HEALTH: PASSED",flush=True)
@@ -774,7 +810,8 @@ def stage_pending():
 # stages exact GitHub blobs and privately derived identity bindings.
 MIGRATION_RELEASE="689a4f5fa060333dd4f866f59940338677d33c5d"
 MIGRATION_CONTROL_BASE="fd81fa52489d0b8655fade1ab5e57a4655a5249a"
-MIGRATION_PREVIOUS_CONTROLLER="6eddf4e051e6a357a0da47771b64caf91b981750"
+MIGRATION_PREVIOUS_CONTROLLER="5e3d14aa78a11da7656c8a447fab355219886e0e"
+MIGRATION_FIRST_CONTROLLER="6eddf4e051e6a357a0da47771b64caf91b981750"
 MIGRATION_FILES=(
  ("migration-sql",P+"035_admin_migration_reconciliation.sql","23f38b3c22eba9506037030e411f6ae956a7719b"),
  ("migration-admin",P+"admin-public-review-ui.js","d1e2fad3d8eff13b9f69792a5be8813378a16bf7"),
@@ -965,8 +1002,12 @@ def deploy_migration(data,raw):
         if live!=updated:
             atomic(admin,updated);admin_changed=True;restart_admin()
         verify_published(changes);verify_migration_security(data,raw)
-        migration_plan(data,raw)
-        need(readiness()==nginx and all(catalog_contract(s)==before[s] for s in names),"Existing routing or permissions changed")
+        final_plan=migration_plan(data,raw)
+        # migration_plan already performed full live readiness and route checks.
+        # Compare its verified config digest, then independently recheck the
+        # actual config bytes and DB grants without another burst of HTTP probes.
+        need(final_plan[-1]==nginx and hashlib.sha256(run(["nginx","-T"])).hexdigest()==nginx and migration_contracts()==before,"Existing routing or permissions changed")
+        print("FINAL ROUTING AND DATABASE PERMISSIONS: VERIFIED",flush=True)
     except BaseException:
         try:
             if admin_changed:
@@ -989,7 +1030,7 @@ def stage_migration(path):
     with operation_lock() as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);restricted_gateway()
         current=secure_read(CONTROL);candidate=migration_controller_bytes(Path(__file__).read_bytes())
-        need(current==candidate or blob(norm(current)) in (MIGRATION_CONTROL_BASE,MIGRATION_PREVIOUS_CONTROLLER),"Unknown previous restricted controller")
+        need(current==candidate or blob(norm(current)) in (MIGRATION_CONTROL_BASE,MIGRATION_FIRST_CONTROLLER,MIGRATION_PREVIOUS_CONTROLLER),"Unknown previous restricted controller")
         data=migration_sources(fetch=True);raw=read_bindings(path);refresh_history();migration_plan(data,raw)
         staged={**data,"migration-bindings":raw}
         for name,v in staged.items():
