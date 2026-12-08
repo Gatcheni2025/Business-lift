@@ -39,7 +39,7 @@ function createSellingCheckout({db,secret,planCode,listingPlanCode,environment='
  }
  function publicPayment(p){return {reference:p.reference,registrationId:p.registrationId,service:'sell',amountCents:AMOUNT,currency:'ZAR',
   state:p.state,authorizationUrl:p.authorizationUrl,renewalState:p.renewalState,automaticRenewal:p.renewalState==='scheduled',
-  paidUntil:p.paidUntil,nextBillingAt:p.nextBillingAt,termsVersion:TERMS};}
+  paidUntil:p.paidUntil,nextBillingAt:p.nextBillingAt,manageAvailable:code(p.subscriptionCode,'SUB'),termsVersion:TERMS};}
  function metadata(p){return {purpose:PURPOSE,paymentId:p.paymentId,registrationId:p.registrationId,service:'sell',planCode,termsVersion:TERMS,draftRevision:p.draftRevision};}
  async function provider(path,method='GET',body){
   const r=await fetchImpl('https://api.paystack.co'+path,{method,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(12000),
@@ -161,6 +161,6 @@ function createSellingCheckout({db,secret,planCode,listingPlanCode,environment='
    [environment,subCode,d.invoice_code,t.reference,tx,new Date(paid).toISOString(),new Date(next).toISOString(),AMOUNT,'ZAR']));
   return {accepted:true};
  }
- return {start,verify,manage,webhook,checkPlan:async()=>{gate();await plan();return {amountCents:AMOUNT,currency:'ZAR',interval:'monthly',separateFromListing:true};}};
+ return {start,verify,manage,webhook,status:async(identity,reference)=>{gate();return publicPayment(await read(identity,reference));},checkPlan:async()=>{gate();await plan();return {amountCents:AMOUNT,currency:'ZAR',interval:'monthly',separateFromListing:true};}};
 }
 module.exports={createSellingCheckout,TERMS,nextDate};

@@ -1,0 +1,29 @@
+[Unit]
+Description=Teyza separate Paystack commerce payment runtime (locked by default)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=teyza_commerce_payment
+Group=teyza_commerce_payment
+WorkingDirectory=/opt/teyza-commerce/current
+Environment=TEYZA_COMMERCE_PAYMENT_ENABLED=false
+Environment=TEYZA_COMMERCE_PAYMENT_ENVIRONMENT=test
+EnvironmentFile=-/etc/teyza-commerce/payment.env
+ExecStart=/usr/bin/node /opt/teyza-commerce/current/commerce/payment-runtime.cjs
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

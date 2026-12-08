@@ -31,7 +31,7 @@ function createGrowthCheckout({db,secret,environment='test',enabled=false,liveAc
    (p.state==='pending'?!url(p.authorizationUrl):p.authorizationUrl!==null))throw fail(503);
   return p;
  }
- function publicPayment(p){return {reference:p.reference,service:p.service,amountCents:p.amountCents,currency:'ZAR',
+ function publicPayment(p){return {reference:p.reference,registrationId:p.registrationId,service:p.service,amountCents:p.amountCents,currency:'ZAR',
   blocks:p.blocks,state:p.state,authorizationUrl:p.authorizationUrl,automaticRenewal:false};}
  function metadata(p){return {purpose:PURPOSE,paymentId:p.paymentId,registrationId:p.registrationId,service:p.service,draftRevision:p.draftRevision,blocks:p.blocks};}
  async function provider(path,method='GET',body){
@@ -64,6 +64,9 @@ function createGrowthCheckout({db,secret,environment='test',enabled=false,liveAc
   gate();const id=ids(identity);if(!reference(ref))throw fail(400);
   const p=checked(await query('SELECT teyza_registration.commerce_growth_lookup($1,$2,$3,$4,$5,$6) AS response',[...id,ref,environment]));
   if(p.reference!==ref||p.email.toLowerCase()!==identity.email.toLowerCase())throw fail(409);
+  return verifyStored(p);
+ }
+ async function verifyStored(p){
   if(['test_paid','paid','refund_review'].includes(p.state))return publicPayment(p);
   const t=await provider('/transaction/verify/'+encodeURIComponent(p.reference));
   if(t.reference!==p.reference||t.domain!==environment)throw fail(409);
@@ -80,6 +83,18 @@ function createGrowthCheckout({db,secret,environment='test',enabled=false,liveAc
   if(out.reference!==p.reference||out.service!==p.service||!['test_paid','paid','refund_review'].includes(out.state))throw fail(503);
   return publicPayment(out);
  }
- return {start,verify};
+ async function status(identity,ref){
+  gate();if(!reference(ref))throw fail(400);
+  const p=checked(await query('SELECT teyza_registration.commerce_growth_lookup($1,$2,$3,$4,$5,$6) AS response',[...ids(identity),ref,environment]));
+  if(p.email.toLowerCase()!==identity.email.toLowerCase())throw fail(409);
+  return publicPayment(p);
+ }
+ async function verifyProviderReference(ref){
+  gate();if(!reference(ref))throw fail(400);
+  const r=await query('SELECT teyza_registration.commerce_advertising_by_reference($1,$2) AS response',[ref,environment]);
+  if(r?.status===404)return null;
+  const p=checked(r);if(p.service!=='advertise')throw fail(409);return verifyStored(p);
+ }
+ return {start,verify,status,verifyProviderReference};
 }
 module.exports={createGrowthCheckout,PURPOSE};

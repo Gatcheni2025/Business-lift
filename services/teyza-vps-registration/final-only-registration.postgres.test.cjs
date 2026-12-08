@@ -222,6 +222,15 @@ test('complete the free public registration before Admin review; preserve the vo
       assert.equal(await q('commerce_selling_reserve_setup',[first.result.reference,'test']),false);
       assert.equal(await q('commerce_selling_finish_setup',[first.result.reference,'test','SUB_synthetic',next.toISOString()]),true);
       assert.equal((await q('commerce_selling_by_provider',['test',null,'SUB_synthetic'])).result.renewalState,'scheduled');
+      if(process.env.TEYZA_TEST_PAYMENT_RUNTIME==='1'){
+       const refs=await q('commerce_payment_references',[...a.id,'test']);
+       assert.equal(refs.result.sellReference,first.result.reference);assert.equal(refs.result.advertiseReference,ad.result.reference);
+       assert.equal((await q('commerce_payment_references',[...b.id,'test'])).status,403);
+       assert.equal((await q('commerce_advertising_by_reference',[ad.result.reference,'test'])).result.service,'advertise');
+       assert.equal((await q('commerce_advertising_by_reference',[first.result.reference,'test'])).status,404);
+       assert.equal((await c.query("SELECT has_function_privilege('teyza_commerce_api','teyza_registration.commerce_advertising_by_reference(text,text)','EXECUTE') AS ok")).rows[0].ok,false);
+      }
+
       assert.equal((await c.query('SELECT count(*)::int AS n FROM teyza_registration.commerce_selling_entitlements WHERE payment_id=$1',[pay])).rows[0].n,0);
       assert.equal((await c.query("SELECT has_function_privilege('teyza_commerce_api','teyza_registration.commerce_selling_first_paid(text,text,text,timestamptz,text,integer,text,timestamptz)','EXECUTE') AS ok")).rows[0].ok,false);
       assert.equal((await c.query("SELECT has_table_privilege('teyza_commerce_payment','teyza_registration.commerce_selling_subscriptions','SELECT,INSERT,UPDATE,DELETE') AS ok")).rows[0].ok,false);
