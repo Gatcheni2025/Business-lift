@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const file=path.resolve(__dirname,'../../../web/app-first/public/js/business-growth.mjs');
 const source=fs.readFileSync(file,'utf8').split('\n').filter(l=>!l.startsWith('import ')).join('\n');
 const business='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',reference='TZG-'+'a'.repeat(32);
-async function setup({service='sell',ready=true,wrongPrice=false,wrongBusiness=false}={}){
+async function setup({service='sell',ready=true,wrongPrice=false,wrongBusiness=false,eligible=true}={}){
  const elements=new Map(),calls=[],redirects=[];
  const $=id=>{if(!elements.has(id))elements.set(id,{value:'',checked:false,hidden:true,disabled:false,addEventListener(){}});return elements.get(id);};
  const user={uid:'owner',getIdToken:async()=>'fixture-token'};
@@ -17,7 +17,7 @@ async function setup({service='sell',ready=true,wrongPrice=false,wrongBusiness=f
   if(url.endsWith('/owner-operations'))return response(drafts);
   if(url.endsWith('/payment/health'))return response({ok:true,schema:1,provider:'paystack',checkoutReady:ready,sellingMonthlyCents:9900,advertisingSevenDaysCents:2900,termsVersion:'teyza-selling-r99-monthly-v1'});
   const b=JSON.parse(opts.body);
-  if(b.action==='payment_status')return response({ok:true,registrationId:business,payment:null});
+  if(b.action==='payment_status')return response({ok:true,registrationId:business,sellingCheckoutEligible:eligible,advertisingCheckoutEligible:eligible,payment:null});
   if(b.action==='payment_start')return response({ok:true,registrationId:business,payment:{registrationId:wrongBusiness?'other':business,service,reference,currency:'ZAR',state:'pending',amountCents:wrongPrice?1:service==='sell'?9900:5800,authorizationUrl:'https://checkout.paystack.com/fixture',renewalState:'awaiting_payment'}});
   throw Error('Unexpected fetch');
  };
@@ -47,4 +47,8 @@ test('wrong amount or business never redirects to checkout',async()=>{
  for(const options of [{wrongPrice:true},{wrongBusiness:true}]){
   const f=await setup(options);f.$('paymentConsent').checked=true;await f.app.startPayment();assert.equal(f.redirects.length,0);
  }
+});
+
+test('owner admission must be confirmed before starting a new purchase',async()=>{
+ const f=await setup({eligible:false});assert.equal(f.$('paymentStart').hidden,true);assert.match(f.$('paymentSummary').textContent,/not yet cleared/);f.$('paymentConsent').checked=true;await f.app.startPayment();assert.equal(f.calls.filter(x=>x.body?.action==='payment_start').length,0);
 });

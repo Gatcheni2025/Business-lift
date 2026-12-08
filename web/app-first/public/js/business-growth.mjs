@@ -3,10 +3,10 @@ import {onAuthStateChanged,signInWithPopup,signOut,GoogleAuthProvider,OAuthProvi
 const $=id=>document.getElementById(id),q=new URLSearchParams(location.search);
 const business=q.get('business')||'',service=q.get('service');
 const valid=/^[a-f0-9-]{36}$/.test(business)&&['advertise','sell'].includes(service);
-let generation=0,owner=null,drafts=null,busy=false,paymentReady=false,payment=null,paymentBusy=false;
+let generation=0,owner=null,drafts=null,busy=false,paymentReady=false,paymentEligible=false,payment=null,paymentBusy=false;
 const notice=s=>{$('notice').textContent=s;};
 function clear(){
- owner=null;drafts=null;busy=false;paymentReady=false;payment=null;paymentBusy=false;$('paymentPanel').hidden=true;$('paymentConsent').checked=false;
+ owner=null;drafts=null;busy=false;paymentReady=false;paymentEligible=false;payment=null;paymentBusy=false;$('paymentPanel').hidden=true;$('paymentConsent').checked=false;
  $('owner').hidden=true;$('workspace').hidden=true;$('adForm').hidden=true;$('selling').hidden=true;
  $('title').value='';$('message').value='';$('businessName').textContent='';$('businessLocation').textContent='';
 }
@@ -54,7 +54,7 @@ function renderPayment(){
  if(!paymentReady||!owner){$('paymentPanel').hidden=true;return;}
  $('paymentPanel').hidden=false;
  const offer=savedOffer(),active=owner.membershipActive===true;
- const canBuy=active&&offer!==null;
+ const canBuy=active&&offer!==null&&paymentEligible;
  const outstanding=payment&&['initializing','pending','refund_review'].includes(payment.state);
  const existingSell=service==='sell'&&payment!==null;
  const canResume=payment?.state==='pending'&&checkoutLink(payment.authorizationUrl)&&active;
@@ -68,7 +68,7 @@ function renderPayment(){
  $('paymentVerify').disabled=paymentBusy;
  $('paymentManage').hidden=!(service==='sell'&&payment?.manageAvailable===true);
  $('paymentManage').disabled=paymentBusy;
- if(!payment){$('paymentSummary').textContent=canBuy?'Review and confirm the saved plan or campaign.':active?'Save your request before checkout. Only once-off advertising campaigns are available for checkout.':'Listing membership is inactive; no new purchase can start.';return;}
+ if(!payment){$('paymentSummary').textContent=!paymentEligible?'This business is not yet cleared for '+(service==='sell'?'selling checkout.':'advertising checkout. Verified location and campaign readiness are required.')+' Contact Teyza support.':canBuy?'Review and confirm the saved plan or campaign.':active?'Save your request before checkout. Only once-off advertising campaigns are available for checkout.':'Listing membership is inactive; no new purchase can start.';return;}
  const total='R'+(payment.amountCents/100).toFixed(2);
  let summary=payment.state==='paid'?total+' payment verified.':payment.state==='refund_review'?'Payment requires manual review. Do not pay again.':payment.state==='initializing'?'Payment setup is being reconciled. Do not pay again.':total+' payment pending verification.';
  if(service==='sell'&&payment.state==='paid'){
@@ -96,6 +96,7 @@ async function loadPayment(uid,g){
   paymentReady=true;
   const state=await paymentApi('payment_status',{service});
   if(!current(uid,g))return;
+  paymentEligible=state[service==='sell'?'sellingCheckoutEligible':'advertisingCheckoutEligible']===true;
   acceptPayment(state.payment);
   const callback=q.get('reference')||q.get('trxref');
   if(callback&&callback===payment?.reference&&validRef(callback))await verifyPayment();
@@ -105,7 +106,7 @@ async function startPayment(){
  if(!owner||!paymentReady||paymentBusy||busy)return;
  if(payment?.state==='pending'&&checkoutLink(payment.authorizationUrl)&&owner.membershipActive===true){location.assign(payment.authorizationUrl);return;}
  const offer=savedOffer();
- if(!$('paymentConsent').checked||!offer||owner.membershipActive!==true||(service==='sell'&&payment)||
+ if(!paymentEligible||!$('paymentConsent').checked||!offer||owner.membershipActive!==true||(service==='sell'&&payment)||
   (payment&&['initializing','pending','refund_review'].includes(payment.state)))return;
  const uid=auth.currentUser.uid,g=generation;
  paymentBusy=true;renderPayment();

@@ -44,7 +44,7 @@ function createLiveHandler({db,verify,growth,selling,secret,createPaymentRuntime
   const result=await handler(req);
   if(req.method==='GET'&&req.url===ROUTE+'/health'&&result.status===200){
    const x=admission(),sell=!!x?.sell?.length,advertise=!!x?.advertise?.length;
-   return {...result,body:{...result.body,checkoutReady:sell||advertise,sellingCheckoutReady:sell,advertisingCheckoutReady:advertise}};
+   return {...result,body:{...result.body,checkoutReady:!!x,sellingCheckoutReady:sell,advertisingCheckoutReady:advertise}};
   }
   // The original owner-bound result never contains another owner's ID.
   // Keep verification, renewal and cancellation working even if admission

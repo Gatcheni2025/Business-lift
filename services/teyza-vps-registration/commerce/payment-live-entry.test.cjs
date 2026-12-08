@@ -33,7 +33,9 @@ test('admission controls only new purchases, independently for each service',asy
  assert.deepEqual(f.starts,['sell','advertise']);
  assert.equal((await f.handle(f.request('payment_start',{service:'advertise',revision:1,confirm:true},b))).status,403);
  assert.equal((await f.handle(f.request('payment_start',{service:'advertise',revision:1,confirm:true},a,''))).status,401);
- f.set(null);
+ f.set({schema:1,sell:[],advertise:[]});
+ assert.equal((await health()).body.checkoutReady,true);
+ assert.equal((await start('sell')).status,409);
  assert.equal((await f.handle(f.request('payment_verify',{service:'sell',reference}))).status,200);
  assert.equal((await f.handle(f.request('selling_manage',{reference}))).status,200);
  const raw=Buffer.from(JSON.stringify({event:'charge.success',data:{domain:'live',reference}}));
