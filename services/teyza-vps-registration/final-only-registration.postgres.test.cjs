@@ -212,7 +212,7 @@ test('complete the free public registration before Admin review; preserve the vo
      assert.equal((await products(a.id,productId,0,item)).status,403);
      // A synthetic paid entitlement exercises catalogue access; this is a disposable rolled-back fixture, not a real provider transaction.
      const paidId=crypto.randomUUID();
-     await c.query("INSERT INTO teyza_registration.commerce_growth_payments(payment_id,registration_id,service,environment,reference,email,draft_revision,draft,blocks,amount_cents,state,provider_transaction_id,paid_at) VALUES($1,$2,'sell','live','TZG-'||replace($1::text,'-',''),$3,1,'{\"interested\":true}'::jsonb,1,9900,'paid','456',clock_timestamp())",[paidId,reg,a.id[3]]);
+     await c.query("INSERT INTO teyza_registration.commerce_growth_payments(payment_id,registration_id,service,environment,reference,email,draft_revision,draft,blocks,amount_cents,state,provider_transaction_id,paid_at) VALUES($1::uuid,$2,'sell','live','TZG-'||replace($1::uuid::text,'-',''),$3,1,'{\"interested\":true}'::jsonb,1,9900,'paid','456',clock_timestamp())",[paidId,reg,a.id[3]]);
      await c.query("INSERT INTO teyza_registration.commerce_selling_entitlements(payment_id,registration_id,starts_at,ends_at) VALUES($1,$2,clock_timestamp()-interval '1 minute',clock_timestamp()+interval '1 month')",[paidId,reg]);
      const added=await products(a.id,productId,0,item);assert.equal(added.status,200);assert.equal(added.result.sellingActive,true);assert.equal(added.result.products[0].priceCents,1800);
      assert.equal((await products(a.id,productId,0,item)).status,409);
@@ -220,6 +220,59 @@ test('complete the free public registration before Admin review; preserve the vo
      assert.equal((await products(a.id,productId,1,item)).status,409);
      // Fixture business has not yet published map location, so no public product feed.
      assert.equal((await q('commerce_public_products',[reg])).status,404);
+     if(process.env.TEYZA_TEST_COMMERCE_ORDERS==='1'){
+      // Temporary location and cash preferences are synthetic and rolled back before existing fixture assertions.
+      await c.query('SAVEPOINT commerce_order_fixture');
+      await c.query("UPDATE teyza_registration.applications SET record=jsonb_set(jsonb_set(jsonb_set(jsonb_set(record,'{location,latitude}','-29.74'::jsonb),'{location,longitude}','30.99'::jsonb),'{location,mapPublicationPending}','false'::jsonb),'{business,locationPublicationConsent}','true'::jsonb) WHERE registration_id=$1",[reg]);
+      const pref=(await q('public_owner_operations',[...a.id,null,null])).result;
+      assert.equal((await q('public_owner_operations',[...a.id,pref.revision,JSON.stringify({...pref.preferences,cashAccepted:true,pickupEnabled:true,deliveryEnabled:true,deliveryFeeCents:3700,deliveryRadiusKm:5})])).status,200);
+      assert.equal((await q('commerce_public_products',[reg])).result.products[0].id,productId);
+      const items=JSON.stringify([{id:productId,quantity:2}]),buyer='synthetic-commerce-buyer',buyer2='synthetic-other-buyer';
+      const quote=(mode,lat,lon,rows=items)=>q('commerce_quote_local',[buyer,reg,mode,rows,lat,lon]);
+      const collect=await quote('collection',null,null),delivery=await quote('delivery',-29.741,30.991);
+      assert.equal(collect.result.totalCents,3600);assert.equal(collect.result.deliveryFeeCents,0);
+      assert.equal(delivery.result.totalCents,7300);assert.equal(delivery.result.deliveryFeeCents,3700);
+      assert.equal((await quote('delivery',-29.9,30.99)).status,409);
+      assert.equal((await quote('collection',null,null,JSON.stringify([{id:productId,quantity:99}]))).status,409);
+      const request=(mode,lat,lon,key,quoteId,id,phone='0712345678')=>q('commerce_order_request',[buyer,reg,mode,items,lat,lon,key,quoteId,phone,mode==='delivery'?'12 Synthetic Main Road':'',id]);
+      const id=crypto.randomUUID(),order=await request('delivery',-29.741,30.991,'test-order',delivery.result.quoteId,id);
+      assert.equal(order.status,200);assert.equal(order.result.status,'requested');assert.equal(order.result.totalCents,7300);
+      assert.equal((await request('delivery',-29.741,30.991,'test-order',delivery.result.quoteId,crypto.randomUUID())).result.id,id);
+      assert.equal((await request('delivery',-29.741,30.991,'test-order',delivery.result.quoteId,crypto.randomUUID(),'0712345679')).status,409);
+      const buyerId=[buyer,'google.com','synthetic-buyer-sub','buyer@example.invalid'];
+      const update=(who,id,next)=>q('commerce_order_update',[...who,id,next]);
+      assert.equal((await update(buyerId,id,'confirmed')).status,403);
+      assert.equal((await update(b.id,id,'confirmed')).status,403);
+      assert.equal((await update(a.id,id,'confirmed')).result.status,'confirmed');
+      assert.equal((await products(a.id)).result.products[0].stock,6);
+      assert.equal((await update(a.id,id,'completed')).status,409);
+      assert.equal((await update(a.id,id,'preparing')).result.status,'preparing');
+      assert.equal((await update(a.id,id,'ready')).status,409);
+      assert.equal((await update(a.id,id,'out_for_delivery')).result.status,'out_for_delivery');
+      assert.equal((await update(a.id,id,'completed')).result.status,'completed');
+      assert.equal((await q('commerce_order_list',[...buyerId,false])).result.orders[0].status,'completed');
+      assert.equal((await q('commerce_order_list',[buyer2,'google.com','other-sub','other@example.invalid',false])).result.orders.length,0);
+      assert.equal((await q('commerce_order_list',[...a.id,true])).result.orders[0].id,id);
+      const id2=crypto.randomUUID(),c2=await quote('collection',null,null);
+      assert.equal((await request('collection',null,null,'test-order-2',c2.result.quoteId,id2)).status,200);
+      assert.equal((await update(a.id,id2,'confirmed')).status,200);
+      assert.equal((await products(a.id)).result.products[0].stock,4);
+      assert.equal((await update(a.id,id2,'cancelled')).status,200);
+      assert.equal((await products(a.id)).result.products[0].stock,6);
+      assert.equal((await c.query('SELECT count(*)::int AS n FROM teyza_registration.commerce_order_events WHERE order_id=$1',[id])).rows[0].n,5);
+      assert.equal((await q('commerce_public_ads',[-29.74,30.99,3000])).result.ads.length,0);
+      const campaign=crypto.randomUUID();
+      await c.query("INSERT INTO teyza_registration.commerce_growth_payments(payment_id,registration_id,service,environment,reference,email,draft_revision,draft,blocks,amount_cents,state,provider_transaction_id,paid_at) VALUES($1::uuid,$2,'advertise','live','TZG-'||replace($1::uuid::text,'-',''),$3,1,$4::jsonb,1,2900,'paid','789',clock_timestamp())",[campaign,reg,a.id[3],JSON.stringify({...draft.details,blocks:1})]);
+      await c.query("INSERT INTO teyza_registration.commerce_advertising_campaigns(payment_id,registration_id,title,message,starts_at,ends_at) VALUES($1,$2,'Fresh local offers','Explore our local business today.',now(),now()+interval '7 days')",[campaign,reg]);
+      assert.equal((await q('commerce_public_ads',[-29.74,30.99,3000])).result.ads.length,0);
+      assert.equal(await q('commerce_publish_ad',[campaign]),true);
+      assert.equal(await q('commerce_publish_ad',[campaign]),false);
+      assert.equal((await q('commerce_public_ads',[-29.74,30.99,3000])).result.ads[0].id,campaign);
+      assert.equal((await q('commerce_public_ads',[-29.9,30.99,3000])).result.ads.length,0);
+      assert.equal((await c.query("SELECT has_function_privilege('teyza_commerce_api','teyza_registration.commerce_publish_ad(uuid)','EXECUTE') AS ok")).rows[0].ok,false);
+      await c.query('ROLLBACK TO SAVEPOINT commerce_order_fixture');
+     }
+
      for(const table of ['commerce_products','commerce_growth_payments','commerce_selling_entitlements'])
       assert.equal((await c.query("SELECT has_table_privilege('teyza_commerce_api',$1,'SELECT,INSERT,UPDATE,DELETE') AS ok",['teyza_registration.'+table])).rows[0].ok,false);
      assert.equal((await c.query("SELECT has_function_privilege('teyza_public_evidence','teyza_registration.commerce_growth_record_paid(text,text,text,timestamptz,integer,text)','EXECUTE') AS ok")).rows[0].ok,false);

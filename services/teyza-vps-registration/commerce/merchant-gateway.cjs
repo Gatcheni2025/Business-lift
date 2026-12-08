@@ -55,6 +55,30 @@ function createMerchantGateway({db,verify,growth=null,enabled=false,clock=Date.n
      !(data.id===null&&data.revision===0||uuid(data.id)&&data.revision>0)||!exact(data.product,['name','category','priceCents','stock','published']))return deny(400);
     return query(sql,[...ids,data.id||randomUUID(),data.revision,JSON.stringify(data.product)]);
    }
+   if(action==='order_quote'||action==='order_request'){
+    const base=['shopId','mode','items','paymentMethod','deliveryLatitude','deliveryLongitude'];
+    if(!exact(data,action==='order_request'?[...base,'requestId','expectedQuoteId','phone','address']:base)||
+     !uuid(data.shopId)||!['collection','delivery'].includes(data.mode)||data.paymentMethod!=='cash'||!Array.isArray(data.items)||data.items.length<1||data.items.length>40||
+     !data.items.every(i=>exact(i,['id','quantity'])&&uuid(i.id)&&Number.isSafeInteger(i.quantity)&&i.quantity>=1&&i.quantity<=99)||
+     (data.mode==='collection'?(data.deliveryLatitude!==null||data.deliveryLongitude!==null):
+     (!Number.isFinite(data.deliveryLatitude)||data.deliveryLatitude< -35||data.deliveryLatitude> -22||!Number.isFinite(data.deliveryLongitude)||data.deliveryLongitude<16||data.deliveryLongitude>34)))return deny(400);
+    const args=[v.firebaseUid,data.shopId,data.mode,JSON.stringify(data.items),data.deliveryLatitude,data.deliveryLongitude];
+    if(action==='order_quote'){
+     const q=await query('SELECT teyza_registration.commerce_quote_local($1,$2,$3,$4::jsonb,$5,$6) AS response',args);
+     if(q.status!==200)return q;const {ok:_,...quote}=q.body;return ok({quote});
+    }
+    if(typeof data.requestId!=='string'||typeof data.expectedQuoteId!=='string'||typeof data.phone!=='string'||typeof data.address!=='string')return deny(400);
+    return query('SELECT teyza_registration.commerce_order_request($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,$10,$11::uuid) AS response',
+     [...args,data.requestId,data.expectedQuoteId,data.phone,data.address,randomUUID()]);
+   }
+   if(action==='order_list'){
+    if(!exact(data,['asOwner'])||typeof data.asOwner!=='boolean')return deny(400);
+    return query('SELECT teyza_registration.commerce_order_list($1,$2,$3,$4,$5) AS response',[...ids,data.asOwner]);
+   }
+   if(action==='order_update'){
+    if(!exact(data,['orderId','status'])||!uuid(data.orderId)||!['confirmed','preparing','ready','out_for_delivery','completed','cancelled'].includes(data.status))return deny(400);
+    return query('SELECT teyza_registration.commerce_order_update($1,$2,$3,$4,$5::uuid,$6) AS response',[...ids,data.orderId,data.status]);
+   }
    return deny(404);
   }catch(e){return deny([400,401,403,404,409,429,503].includes(e?.status)?e.status:503);}
   finally{if(claimed)inflight--;}

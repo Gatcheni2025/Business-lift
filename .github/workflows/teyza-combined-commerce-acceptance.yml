@@ -149,7 +149,8 @@ jobs:
           node --test registration-decision-worker.test.cjs
           psql "$TEST_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f commerce/001_growth_checkout.sql
           psql "$TEST_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f commerce/002_merchant_catalogue.sql
-          TEYZA_TEST_DECISION_DELIVERY=1 TEYZA_TEST_DOCUMENT_REVIEW=1 TEYZA_TEST_MIGRATION_HISTORY=1 TEYZA_TEST_OWNER_PROFILE=1 TEYZA_TEST_VERIFIED_SEARCH=1 TEYZA_TEST_OPERATIONS=1 TEYZA_TEST_PUBLIC_CARDS=1 TEYZA_TEST_GROWTH=1 TEYZA_TEST_COMMERCE=1 node --test final-only-registration.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f commerce/003_orders_and_ads.sql
+          TEYZA_TEST_DECISION_DELIVERY=1 TEYZA_TEST_DOCUMENT_REVIEW=1 TEYZA_TEST_MIGRATION_HISTORY=1 TEYZA_TEST_OWNER_PROFILE=1 TEYZA_TEST_VERIFIED_SEARCH=1 TEYZA_TEST_OPERATIONS=1 TEYZA_TEST_PUBLIC_CARDS=1 TEYZA_TEST_GROWTH=1 TEYZA_TEST_COMMERCE=1 TEYZA_TEST_COMMERCE_ORDERS=1 node --test final-only-registration.postgres.test.cjs
 
   acceptance:
     needs: [commerce_policy, shopper, postgres]
