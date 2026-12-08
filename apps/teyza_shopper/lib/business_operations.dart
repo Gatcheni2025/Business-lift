@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'shopper_auth.dart';
 import 'shopper_design.dart';
+import 'order_tracking.dart';
 
 const ownerOperationsUrl='https://teyza.co.za/api/registration/v1/public-evidence/owner-operations';
 const operationBooleanKeys=['cashAccepted','onlinePaymentRequested','pickupEnabled','deliveryEnabled',
@@ -109,7 +110,7 @@ class _BusinessOperationsPageState extends State<BusinessOperationsPage>{
   }
   void accept(BusinessOperationsSnapshot value){
     baseline=value;draft=Map<String,dynamic>.from(value.preferences);
-    fee.text=((draft!['deliveryFeeCents'] as int)/100).toStringAsFixed(2);
+    fee.text=draft!['deliveryEnabled']==true?'37.00':'0.00';
     radius.text=(draft!['deliveryRadiusKm'] as int).toString();
   }
   String message(Object error){
@@ -131,8 +132,8 @@ class _BusinessOperationsPageState extends State<BusinessOperationsPage>{
     setState((){
       draft![key]=value;notice=null;
       if(key=='deliveryEnabled'){
-        draft!['deliveryFeeCents']=0;draft!['deliveryRadiusKm']=value?5:0;
-        fee.text='0.00';radius.text=value?'5':'0';
+        draft!['deliveryFeeCents']=value?localDeliveryFeeCents:0;draft!['deliveryRadiusKm']=value?5:0;
+        fee.text=value?'37.00':'0.00';radius.text=value?'5':'0';
       }
     });
   }
@@ -140,12 +141,79 @@ class _BusinessOperationsPageState extends State<BusinessOperationsPage>{
     if(busy||!sameOwner||baseline==null||draft==null)return;
     final value=Map<String,dynamic>.from(draft!);
     if(value['deliveryEnabled']==true){
-      final f=fee.text.trim(),d=radius.text.trim();
-      if(!RegExp(r'^[0-9]{1,4}(\.[0-9]{1,2})?$').hasMatch(f)||!RegExp(r'^[0-9]{1,3}$').hasMatch(d)){
-        setState(()=>notice='Enter a valid delivery fee and radius.');return;
+      final d=radius.text.trim();
+      if(!RegExp(r'^[0-9]{1,3}
+      value['deliveryRadiusKm']=int.parse(d);
+    }
+    if(!validBusinessPreferences(value)){setState(()=>notice='Delivery radius must be 1-100 km. Local delivery costs R37.');return;}
+    final seq=++generation;
+    setState((){saving=true;notice=null;});
+    try{
+      final result=await api.save(baseline!.revision,value);
+      if(mounted&&seq==generation&&sameOwner)setState((){accept(result);notice='Preferences saved to your verified business account. No service or payment was activated.';});
+    }catch(e){if(mounted&&seq==generation&&sameOwner)setState(()=>notice=message(e));}
+    finally{if(mounted&&seq==generation)setState(()=>saving=false);}
+  }
+  Widget toggle(String key,String title,String subtitle)=>SwitchListTile(
+    key:ValueKey('ops-'+key),contentPadding:EdgeInsets.zero,title:Text(title),subtitle:Text(subtitle),
+    value:draft![key]==true,onChanged:busy||!sameOwner?null:(v)=>update(key,v));
+  List<Widget> content()=>switch(widget.section){
+    BusinessOperationsSection.payments=>[
+      const Text('Choose how customers can pay your business. Your public listing will show cash acceptance; online payments appear only after verified activation.'),
+      toggle('cashAccepted','Accept cash','Show cash acceptance on your business listing.'),
+      toggle('onlinePaymentRequested','Request online payments','Requires verified payment-provider and payout setup.'),
+      const Text('Online payments are not active. These settings do not authorize charges, collect card details or connect a bank account.'),
+    ],
+    BusinessOperationsSection.delivery=>[
+      const Text('Choose how customers will receive future orders.'),
+      toggle('pickupEnabled','Customer collection','Customers collect at your business for free.'),
+      toggle('deliveryEnabled','Offer local delivery','Fixed local delivery: R37.00. Set your service radius.'),
+      if(draft!['deliveryEnabled']==true)...[
+        TextField(key:const ValueKey('ops-fee'),controller:fee,readOnly:true,
+          decoration:const InputDecoration(labelText:'Delivery fee (R)',helperText:'Fixed Teyza local delivery price')),
+        const SizedBox(height:12),
+        TextField(key:const ValueKey('ops-radius'),controller:radius,enabled:!busy,
+          keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Delivery radius (km)',helperText:'1–100 km')),
+      ],
+      const Text('Saved delivery preferences do not dispatch a courier. Checkout and delivery validation still require the merchant service.'),
+    ],
+    BusinessOperationsSection.contacts=>[
+      const Text('Choose which verified business contact numbers may appear publicly. Your registration contact is private unless you turn on these options.'),
+      if(draft!.containsKey('publishCall'))toggle('publishCall','Show call button','Publish your verified registration phone for customer calls.'),
+      if(draft!.containsKey('publishWhatsApp'))toggle('publishWhatsApp','Show WhatsApp chat','Publish your verified WhatsApp number for customer enquiries.'),
+      if(!draft!.containsKey('publishCall'))const Text('Public contact settings require the updated server.'),
+      const Text('You may turn these options off at any time. WhatsApp chat opens WhatsApp, not an in-app conversation.'),
+    ],
+    BusinessOperationsSection.notifications=>[
+      const Text('Your notification inbox will show verified order updates and customer messages when connected. No live events are available from this service yet.'),
+      toggle('orderEmails','Email for each new order','Use your verified business registration email.'),
+      toggle('orderAlerts','Order notifications','New orders and order status changes.'),
+      toggle('chatAlerts','Customer message alerts','New enquiries and replies.'),
+      toggle('popupAlerts','Phone pop-up notifications','Requires a connected push service and device permission.'),
+      const Text('Preferences only. Order email and push delivery are not active yet.'),
+    ],
+  };
+  String get title=>switch(widget.section){BusinessOperationsSection.payments=>'Get paid',BusinessOperationsSection.delivery=>'Delivery & collection',BusinessOperationsSection.notifications=>'Notifications',BusinessOperationsSection.contacts=>'Public contact details'};
+  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(title),actions:[
+    IconButton(tooltip:'Refresh settings',onPressed:busy||!sameOwner||widget.registrationId==null?null:load,icon:const Icon(Icons.refresh)),
+  ]),body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
+    if(busy)const LinearProgressIndicator(),
+    if(!sameOwner||widget.registrationId==null)const Text('Verified business settings are unavailable. Reopen your approved business account after refreshing.'),
+    if(sameOwner&&draft!=null)...[
+      Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(color:TeyzaDesign.softMint,borderRadius:BorderRadius.circular(18)),
+        child:const Text('Business preferences · separate from live selling and payment activation')),
+      const SizedBox(height:12),...content(),const SizedBox(height:16),
+      FilledButton(key:const ValueKey('ops-save'),onPressed:busy?null:save,child:const Text('Save preferences')),
+    ],
+    if(notice!=null)Padding(padding:const EdgeInsets.symmetric(vertical:12),child:Text(notice!)),
+    if(!busy&&sameOwner&&widget.registrationId!=null&&draft==null)
+      OutlinedButton(onPressed:load,child:const Text('Retry settings')),
+  ])));
+}
+).hasMatch(d)){
+        setState(()=>notice='Enter a valid delivery radius.');return;
       }
-      final parts=f.split('.');
-      value['deliveryFeeCents']=int.parse(parts[0])*100+(parts.length==2?int.parse(parts[1].padRight(2,'0')):0);
+      value['deliveryFeeCents']=localDeliveryFeeCents;
       value['deliveryRadiusKm']=int.parse(d);
     }
     if(!validBusinessPreferences(value)){setState(()=>notice='Delivery radius must be 1–100 km and fee R0–R1,000.');return;}
