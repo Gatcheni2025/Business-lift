@@ -173,9 +173,8 @@ void main(){
   expect(find.text('Waiting for Approval'),findsNothing);
   await t.pumpWidget(const SizedBox.shrink());
  });
-}
 
-testWidgets('Approved owner opens business workspace, growth carousel, and campaign estimates',(t)async{
+ testWidgets('Approved owner opens business workspace, growth carousel, and campaign estimates',(t)async{
  t.view.physicalSize=const Size(440,1050);t.view.devicePixelRatio=1;
  addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
  final session=PublicStatusSession();addTearDown(session.dispose);
@@ -209,3 +208,5 @@ test('Approved business profile is parsed only for confirmed approval',()async{
  data['state']='pending_review';data['businessApproved']=false;data['membershipActive']=false;
  expect((await fetchDirectoryOwnerSnapshot(session,httpClient:client)).profile,isNull);
 });
+
+}
