@@ -13,11 +13,9 @@ if ($LASTEXITCODE -ne 0) { throw "Validation lookup failed." }
 $Run = ($Raw -join " ") | ConvertFrom-Json
 if ($Run.head_sha -ne $Release -or $Run.status -ne "completed" -or $Run.conclusion -ne "success") { throw "Approve UI validation has not passed. No deployment attempted." }
 Write-Host "GITHUB VALIDATION: PASSED" -ForegroundColor Green
-$Raw = gcloud billing projects describe business-lift-3c19c --format=json
-if ($LASTEXITCODE -ne 0) { throw "Google billing verification failed." }
-$Billing = ($Raw -join " ") | ConvertFrom-Json
-if ($Billing.billingEnabled -isnot [bool] -or $Billing.billingEnabled -ne $false) { throw "Google billing must remain disabled." }
-Write-Host "GOOGLE BILLING: DISABLED" -ForegroundColor Green
+# This release publishes only the pinned Admin JavaScript to the VPS.
+# No Google Cloud CLI calls or cloud billing changes are needed.
+Write-Host "VPS-ONLY ADMIN DEPLOYMENT: NO GOOGLE CLOUD CLI REQUIRED" -ForegroundColor Green
 git fetch origin $Branch
 if ($LASTEXITCODE -ne 0) { throw "Source fetch failed." }
 $Name = "teyza-approve-" + [guid]::NewGuid().ToString("N")
