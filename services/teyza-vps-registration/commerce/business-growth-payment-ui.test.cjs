@@ -24,7 +24,7 @@ async function setup({service='sell',ready=true,wrongPrice=false,wrongBusiness=f
  };
  const context={navigator:{geolocation:{getCurrentPosition:success=>success({coords:{latitude:-29.85,longitude:31.02,accuracy:gpsAccuracy},timestamp:Date.now()})}},document:{getElementById:$},location:{search:'?business='+business+'&service='+service,assign:v=>redirects.push(v)},URL,URLSearchParams,AbortSignal,fetch,auth:{currentUser:user},ready:Promise.resolve(),onAuthStateChanged(){},
   signInWithPopup(){},signOut(){},GoogleAuthProvider:function(){},OAuthProvider:function(){},FacebookAuthProvider:function(){}};
- const app=await vm.runInNewContext('(async()=>{'+source+'\nreturn {load,startPayment,renderPayment,save,requestLocation};})()',context);
+ const app=await vm.runInNewContext('(async()=>{'+source+'\nreturn {load,startPayment,renderPayment,save,requestLocation,price};})()',context);
  await app.load(user);
  return {app,$,calls,redirects};
 }
@@ -67,4 +67,37 @@ test('approved location follow-up uses explicit consent and fresh browser GPS, w
  assert.equal(f.calls.filter(x=>x.body?.action==='payment_start').length,0);
  const low=await setup({mapPending:true,gpsAccuracy:150});low.$('locationConsent').checked=true;await low.app.requestLocation();
  assert.equal(low.calls.filter(x=>x.body?.capture).length,0);
+});
+
+test('campaign slider and presets show exact fixed price and reset payment consent',async()=>{
+ const f=await setup({service:'advertise'});
+ assert.match(f.$('durationLabel').textContent,/14 days/);
+ f.$('paymentConsent').checked=true;
+ f.$('days28').onclick();
+ assert.equal(f.$('blocks').value,'4');
+ assert.equal(f.$('paymentConsent').checked,false);
+ assert.match(f.$('price').textContent,/R116\.00 for 28 days/);
+ f.$('blocks').value='52';f.app.price();
+ assert.match(f.$('price').textContent,/R1508\.00 for 364 days/);
+ f.$('paymentConsent').checked=true;await f.app.startPayment();
+ assert.equal(f.calls.filter(x=>x.body?.action==='payment_start').length,0);
+});
+test('ongoing campaign remains an explicitly unbillable preference with optional duration',async()=>{
+ const f=await setup({service:'advertise'});
+ f.$('mode').value='continuous';f.$('capped').checked=false;f.app.price();f.app.renderPayment();
+ assert.equal(f.$('blocksRow').hidden,true);assert.equal(f.$('ongoingNotice').hidden,false);
+ assert.match(f.$('price').textContent,/R29\.00 every 7 days until cancelled/);
+ assert.equal(f.$('paymentStart').hidden,true);
+ f.$('capped').checked=true;f.$('blocks').value='4';f.app.price();f.app.renderPayment();
+ assert.match(f.$('price').textContent,/maximum R116\.00 over 28 days/);
+ f.$('paymentConsent').checked=true;await f.app.startPayment();
+ assert.equal(f.calls.filter(x=>x.body?.action==='payment_start').length,0);
+});
+test('location pending overrides stale advertising eligibility in the browser',async()=>{
+ const f=await setup({service:'advertise',mapPending:true,eligible:true});
+ assert.equal(f.$('paymentStart').hidden,true);
+ assert.equal(f.$('paymentLocationHelp').hidden,false);
+ assert.match(f.$('paymentSummary').textContent,/Complete your business location/);
+ f.$('paymentConsent').checked=true;await f.app.startPayment();
+ assert.equal(f.calls.filter(x=>x.body?.action==='payment_start').length,0);
 });
