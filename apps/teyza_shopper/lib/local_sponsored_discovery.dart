@@ -10,10 +10,19 @@ import 'vps_commerce_api.dart';
 
 typedef LocalSponsoredLoader=Future<List<Map<String,dynamic>>> Function(LatLng point);
 const teyzaDiscoveryAdRefresh=teyzaHomeAdRotationInterval;
-bool validVpsAd(Map<String,dynamic> ad,DateTime now)=>ad['source']=='vps_verified'&&ad['sponsored']==true&&vpsCommerceId(ad['id'])&&vpsCommerceId(ad['shopId'])&&ad['title'] is String&&(ad['title'] as String).trim().isNotEmpty&&ad['endsAt'] is num&&(ad['endsAt'] as num).isFinite&&(ad['endsAt'] as num)>now.millisecondsSinceEpoch;
+bool validVpsAd(Map<String,dynamic> ad,DateTime now){
+ if(ad['source']!='vps_verified'||ad['sponsored']!=true||!vpsCommerceId(ad['id'])||!vpsCommerceId(ad['shopId'])||ad['title'] is! String||(ad['title'] as String).trim().isEmpty||ad['endsAt'] is! num||!(ad['endsAt'] as num).isFinite||(ad['endsAt'] as num)<=now.millisecondsSinceEpoch)return false;
+ // Old published VPS campaigns lack these markers; explicit nonpublished
+ // states and unknown campaign types are never eligible for display.
+ if(ad.containsKey('publicationState')&&ad['publicationState']!='published')return false;
+ final kind=ad['campaignType'];
+ if(kind!=null&&kind!='paid_seller'&&kind!='admin_promotion')return false;
+ if(kind=='admin_promotion'&&(ad['publicationState']!='published'||ad['imageUrl']!='https://teyza.co.za/api/commerce/v1/ad-image?id='+ad['id'].toString()))return false;
+ return true;
+}
 List<Map<String,dynamic>> eligibleDiscoveryAds(List<Map<String,dynamic>> rows,DateTime now)=>rows.where((ad)=>validVpsAd(ad,now)||teyzaHomeAdEligible(ad,now)).take(8).toList();
 Future<List<Map<String,dynamic>>> fetchLocalSponsoredAds(LatLng point,{http.Client? client})async{
- if(teyzaVpsCommerceEnabled)return eligibleDiscoveryAds(await fetchVpsCommerceFeed('ads',point,20,client:client),DateTime.now());
+ if(teyzaVpsCommerceEnabled){final rows=await fetchVpsCommerceFeed('ads',point,20,client:client);final now=DateTime.now();return rows.where((ad)=>validVpsAd(ad,now)).take(8).toList();}
  final remote=client??http.Client();
  try{
   final uri=Uri.parse(teyzaMobileEndpoint).replace(queryParameters:{'featuredAds':'1','latitude':point.latitude.toString(),'longitude':point.longitude.toString()});
@@ -29,6 +38,7 @@ class LocalSponsoredCard extends StatelessWidget{
  const LocalSponsoredCard({super.key,required this.ad});
  @override Widget build(BuildContext context){
   if(!validVpsAd(ad,DateTime.now())&&!teyzaHomeAdEligible(ad,DateTime.now()))return const SizedBox.shrink();
+  final isAdminPromotion=ad['campaignType']=='admin_promotion';
   final title=ad['title'] as String, shop=(ad['shopName']??'Local business').toString(),message=(ad['message']??'').toString();
   final price=ad['offerPrice'] is String?ad['offerPrice'] as String:'', area=ad['area'] is String?ad['area'] as String:'';
   final expected='https://teyza.co.za/api/commerce/v1/ad-image?id='+ad['id'].toString();
@@ -38,7 +48,7 @@ class LocalSponsoredCard extends StatelessWidget{
    color:const Color(0xFFFFF3D7),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),side:const BorderSide(color:Color(0xFFD9B75E))),
    child:InkWell(borderRadius:BorderRadius.circular(18),onTap:()=>showModalBottomSheet<void>(context:context,useSafeArea:true,showDragHandle:true,
      builder:(ctx)=>SingleChildScrollView(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      const Text('SPONSORED ADVERTISEMENT',style:TextStyle(fontWeight:FontWeight.w800)),const SizedBox(height:8),
+      Text(isAdminPromotion?'SPONSORED · TEYZA PROMOTION':'SPONSORED ADVERTISEMENT',style:const TextStyle(fontWeight:FontWeight.w800)),const SizedBox(height:8),
       if(image!=null)ClipRRect(borderRadius:BorderRadius.circular(16),child:photo(double.infinity,220)),
       const SizedBox(height:12),Text(title,style:Theme.of(ctx).textTheme.headlineSmall),if(price.isNotEmpty)Text(price,style:Theme.of(ctx).textTheme.titleLarge),Text(shop),if(area.isNotEmpty)Text(area),if(ad['locationScope']=='address'&&ad['address'] is String) Text(ad['address'] as String),const SizedBox(height:12),
       Text(message),const SizedBox(height:12),
@@ -46,7 +56,7 @@ class LocalSponsoredCard extends StatelessWidget{
      ]))),
    child:Padding(padding:const EdgeInsets.all(11),child:Row(children:[
     Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisAlignment:MainAxisAlignment.center,children:[
-      Text(ad['locationScope']=='address'?'SPONSORED · ADDRESS-BASED OFFER':'SPONSORED · LOCAL OFFER',style:const TextStyle(fontSize:10,fontWeight:FontWeight.w800,color:Color(0xFF806000))),
+      Text(isAdminPromotion?'SPONSORED · TEYZA PROMOTION':ad['locationScope']=='address'?'SPONSORED · ADDRESS-BASED OFFER':'SPONSORED · LOCAL OFFER',style:const TextStyle(fontSize:10,fontWeight:FontWeight.w800,color:Color(0xFF806000))),
       const SizedBox(height:5),Text(title,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:16,fontWeight:FontWeight.w800,color:TeyzaDesign.forest)),
       if(price.isNotEmpty)Text(price,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w800,color:TeyzaDesign.forest)),
       Text(area.isEmpty?shop:'$shop · $area',maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11,fontWeight:FontWeight.w600)),

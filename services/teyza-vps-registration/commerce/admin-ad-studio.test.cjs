@@ -1,0 +1,23 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict'),{createAdminAdStudio}=require('./admin-ad-studio.cjs');
+const admin={role:'admin',scope:'full'},nbc={role:'nbc',scope:'restricted'},token='a'.repeat(64),other='b'.repeat(64),id='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
+test('bounded private image upload requires full Admin and scans before immutable save',async()=>{
+ const jpeg=Buffer.concat([Buffer.from('ffd8ff','hex'),Buffer.alloc(150),Buffer.from('ffd9','hex')]);let scans=0,saves=0;
+ const db={query:async(sql,args)=>{if(sql.includes('upload_allowed'))return {rows:[{allowed:true}]};assert.match(sql,/admin_ad_create/);assert.deepEqual(args[4],jpeg);saves++;return {rows:[{response:{status:200,result:{state:'pending_review'}}}]};}};
+ const h=createAdminAdStudio({db,scan:async b=>{scans++;return Buffer.from(b);}});
+ const begin={action:'begin',id,size:jpeg.length},chunk={action:'chunk',id,index:0,base64:jpeg.toString('base64')},save={action:'save',id,business:id,details:{title:'Local offer',message:'Information about this offer',offerPrice:'R25',area:'Durban',blocks:1,confirmed:true},note:'Authorized business promotion'};
+ await assert.rejects(()=>h(nbc,token,begin),e=>e.status===403);
+ await h(admin,token,begin);
+ await assert.rejects(()=>h(admin,other,chunk),e=>e.status===409);
+ await assert.rejects(()=>h(admin,token,{...chunk,index:1}),e=>e.status===400);
+ await h(admin,token,chunk);await h(admin,token,chunk);
+ assert.equal(scans,0);assert.equal((await h(admin,token,save)).state,'pending_review');assert.equal(scans,1);assert.equal(saves,1);
+ await assert.rejects(()=>h(admin,token,save),e=>e.status===409);
+});
+test('expired, oversized and incomplete uploads never scan',async()=>{
+ let now=0,scans=0;const h=createAdminAdStudio({clock:()=>now,db:{query:async()=>({rows:[{allowed:true}]})},scan:async()=>{scans++;}});
+ await assert.rejects(()=>h(admin,token,{action:'begin',id,size:524289}),e=>e.status===409);
+ await h(admin,token,{action:'begin',id,size:150});now=240001;
+ await assert.rejects(()=>h(admin,token,{action:'chunk',id,index:0,base64:'AAAA'}),e=>e.status===409);
+ assert.equal(scans,0);
+});

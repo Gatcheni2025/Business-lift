@@ -153,7 +153,7 @@ class TeyzaNearbyMarketplace extends StatefulWidget {
   State<TeyzaNearbyMarketplace> createState() => _TeyzaNearbyMarketplaceState();
 }
 
-class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
+class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with WidgetsBindingObserver {
   final _map = MapController();
   final _sheet = DraggableScrollableController();
   ScrollController? _list;
@@ -238,6 +238,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _center = widget.origin;
     unawaited(_loadFavorites());
     if(widget.sponsoredLoader!=null){
@@ -247,6 +248,10 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_refresh());
     });
+  }
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if(state==AppLifecycleState.resumed&&mounted&&widget.sponsoredLoader!=null)unawaited(_loadLocalAds());
   }
   @override
   void didUpdateWidget(covariant TeyzaNearbyMarketplace oldWidget) {
@@ -274,6 +279,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
   @override
   void dispose() {
     ++_request;
+    WidgetsBinding.instance.removeObserver(this);
     _adGeneration++;_adRefresh?.cancel();
     _cancelDirectoryWait?.call();
     _searchController.dispose();

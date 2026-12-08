@@ -71,7 +71,7 @@ function makeReviewClient({socketPath=SOCKET,requestImpl=http.request}={}){
      }catch{reject(fail(503));}finally{for(const chunk of chunks)chunk.fill(0);}
     });
    });
-   req.setTimeout(20000,()=>req.destroy());
+   req.setTimeout(action==='growth-ad-studio'&&input.action==='save'?65000:20000,()=>req.destroy());
    req.on('error',()=>reject(fail(503)));
    req.end(body,()=>body.fill(0));
   });
