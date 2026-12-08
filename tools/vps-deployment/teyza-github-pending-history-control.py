@@ -588,6 +588,7 @@ def stage_registration():
 # document release. The installed UI, NGINX and payment configuration are read-only.
 HISTORY_RELEASE="dc2199a158ee524a99d8bad67d43a93f289c082f"
 HISTORY_CONTROLLER_BASE="bd234c536c0bb16ddb917444b37931116af46f4c"
+HISTORY_PREVIOUS_CONTROLLER="56ee889df53a4ce8a403b1c144fcd1dd3ac38562"
 HISTORY_SOURCES=(
  ("pending-history-sql",HISTORY_RELEASE,P+"034_pending_legacy_registration.sql","0484d80f6ecfbb7ffdbb704a2f4733e59d0bd9b8"),
  ("pending-history-bridge",HISTORY_RELEASE,P+"public-final-review.cjs","c4b255ac31266cc6d367800ca656cf6b7835df91"),
@@ -668,6 +669,28 @@ def pending_plan(data):
     print("APPROVAL BRIDGE, HISTORY GUARDS, EXISTING UI AND PUBLIC ROUTES: VERIFIED",flush=True)
     return bridge,new,migrated,nginx
 
+def wait_review_ready(timeout=30):
+    # systemd may return before asynchronous database checks and socket bind.
+    deadline=time.monotonic()+timeout
+    while True:
+        try:
+            health=socket_health("/run/teyza-public-review/review.sock")
+            if isinstance(health,dict) and health.get("reviewReady") is True:
+                if run(["systemctl","is-active","teyza-public-review.service"],timeout=5).strip()==b"active":
+                    print("RESTARTED PRIVATE REVIEW SOCKET: READY",flush=True)
+                    return
+        except (RuntimeError,subprocess.TimeoutExpired,json.JSONDecodeError):
+            pass
+        if time.monotonic()>=deadline:
+            break
+        time.sleep(min(0.5,max(0,deadline-time.monotonic())))
+    try:
+        status=run(["systemctl","show","teyza-public-review.service","-p","ActiveState","-p","SubState","-p","Result","-p","ExecMainStatus"],timeout=5)
+        print("PRIVATE REVIEW SERVICE STATE:",status.decode("utf-8",errors="replace").strip().replace("\n","; "),flush=True)
+    except (RuntimeError,subprocess.TimeoutExpired):
+        print("PRIVATE REVIEW SERVICE STATE: unavailable",flush=True)
+    raise RuntimeError("Private review service did not become ready after restart")
+
 def deploy_pending(data):
     bridge,new,migrated,nginx=pending_plan(data)
     before={sig:catalog_contract(sig) for sig in HISTORY_NAMES}
@@ -682,6 +705,8 @@ def deploy_pending(data):
             need(BRIDGE.read_bytes()==bridge and catalog_body(HISTORY_NAMES[0])==named_body(data["pending-history-baseline"],HISTORY_NAMES[0]),"Concurrent approval release change")
             apply_sql(b"SET LOCAL lock_timeout='8s';\nSET LOCAL statement_timeout='30s';\n"+data["pending-history-sql"])
             print("MIGRATION 034 TRANSACTION COMMITTED",flush=True)
+        else:
+            print("MIGRATION 034 ALREADY COMMITTED: NOT REAPPLIED",flush=True)
         need(catalog_body(HISTORY_NAMES[0])==named_body(data["pending-history-sql"],HISTORY_NAMES[0]) and catalog_body(ELIGIBLE)==named_body(data["pending-history-sql"],ELIGIBLE),"Migration SQL verification failed")
         verify_pending_security();verify_history_triggers()
         need(all(catalog_contract(sig)==before[sig] for sig in HISTORY_NAMES),"Existing history function ownership or grants changed")
@@ -689,6 +714,7 @@ def deploy_pending(data):
         if bridge!=new:
             atomic(BRIDGE,new);changed=True
             run(["systemctl","restart","teyza-public-review.service"],timeout=60)
+            wait_review_ready()
         need(BRIDGE.read_bytes()==new,"Published review service differs")
         need(readiness()==nginx,"Production proxy changed")
         verify_website();verify_pending_security();verify_history_triggers()
@@ -700,8 +726,13 @@ def deploy_pending(data):
         # (which fails closed for historical accounts) only if safe to do so.
         if changed and BRIDGE.read_bytes()==new:
             atomic(BRIDGE,bridge)
-            run(["systemctl","restart","teyza-public-review.service"],timeout=60)
-            print("ORIGINAL APPROVAL BRIDGE RESTORED",flush=True)
+            print("ORIGINAL APPROVAL BRIDGE FILE RESTORED",flush=True)
+            try:
+                run(["systemctl","restart","teyza-public-review.service"],timeout=60)
+                wait_review_ready()
+                print("ORIGINAL APPROVAL SERVICE: HEALTH VERIFIED",flush=True)
+            except (RuntimeError,subprocess.TimeoutExpired):
+                print("ORIGINAL APPROVAL SERVICE HEALTH NOT CONFIRMED; ADMINISTRATOR INSPECTION REQUIRED",flush=True)
         print("COMMITTED MIGRATION AND APPROVAL RECORDS, IF ANY, RETAINED; INSPECT BACKUP",flush=True)
         raise
     print("PENDING LEGACY FREE REGISTRATION CONTINUATION: DEPLOYED",flush=True)
@@ -714,7 +745,7 @@ def stage_pending():
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         restricted_gateway()
         current=secure_read(CONTROL);candidate=Path(__file__).read_bytes()
-        need(current==candidate or blob(norm(current))==HISTORY_CONTROLLER_BASE,"Unknown previous controller")
+        need(current==candidate or blob(norm(current)) in (HISTORY_CONTROLLER_BASE,HISTORY_PREVIOUS_CONTROLLER),"Unknown previous controller")
         compile(candidate,str(CONTROL),"exec")
         data=history_sources(fetch=True);refresh_history();pending_plan(data)
         for name,b in data.items():

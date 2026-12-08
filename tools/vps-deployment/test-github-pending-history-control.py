@@ -19,4 +19,19 @@ class HistoryController(unittest.TestCase):
         with self.assertRaises(RuntimeError):c.catalog_body('unapproved()')
     def test_missing_sql_body(self):
         with self.assertRaises(RuntimeError):c.named_body(b'-- wrong',c.ELIGIBLE)
+    def test_delayed_socket_ready(self):
+        with patch.object(c,'socket_health',side_effect=[RuntimeError('curl failed (exit 7)'),{'reviewReady':False},{'reviewReady':True}]) as health, patch.object(c,'run',return_value=b'active\n') as run, patch.object(c.time,'sleep') as sleep:
+            c.wait_review_ready()
+            self.assertEqual(health.call_count,3)
+            self.assertEqual(sleep.call_count,2)
+            run.assert_called_once_with(['systemctl','is-active','teyza-public-review.service'],timeout=5)
+    def test_socket_never_ready(self):
+        with patch.object(c,'socket_health',side_effect=RuntimeError('curl failed (exit 7)')),patch.object(c,'run',return_value=b'ActiveState=failed\nResult=exit-code\nExecMainStatus=1\n'),patch.object(c.time,'sleep') as sleep:
+            with self.assertRaisesRegex(RuntimeError,'did not become ready'):
+                c.wait_review_ready(timeout=0)
+            sleep.assert_not_called()
+    def test_ready_socket_inactive_service(self):
+        with patch.object(c,'socket_health',return_value={'reviewReady':True}),patch.object(c,'run',side_effect=[RuntimeError('systemctl failed (exit 3)'),b'ActiveState=inactive\n']):
+            with self.assertRaisesRegex(RuntimeError,'did not become ready'):
+                c.wait_review_ready(timeout=0)
 if __name__=='__main__':unittest.main()
