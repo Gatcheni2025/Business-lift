@@ -17,7 +17,7 @@ import subprocess
 import tempfile
 import time
 
-COMMIT="69817a2d13bbc0814efb36b4d3c672516684289a"
+COMMIT="a71818987ed0fb960ec18e2df27af470b20658be"
 P="services/teyza-vps-registration/"
 PRIOR_COMMIT="bfb145a5952e20e658f89e412131bab034b95db9"
 PRIOR_PIN="c3f3d225a46d5a5ad5d2acdec51c4baab9706d6c"
@@ -29,7 +29,7 @@ PINS={
  "sql":(P+"commerce/014_admin_ad_studio.sql","5c05de8400c18c27e848e6c7c1910fbef8bfab41"),
  "prior":(P+"commerce/013_premium_ad_builder.sql","0744cff7f947d10ed7c376763ffde661214cf6ab"),
  "bridge":(P+"commerce/growth-admin-bridge.cjs","d184a62776dd8c80a04017c57de05324384200f3"),
- "studio":(P+"commerce/admin-ad-studio.cjs","ee36264018dbcc487cfb6300fbae42c762cb5a88"),
+ "studio":(P+"commerce/admin-ad-studio.cjs","847039fce5708c1e2a8a7e951c1ed3368aae17"),
  "transport":(P+"public-review-transport.cjs","d0bb3185ecf9036b17e562cf2ad7e1c5ee263690"),
  "worker":(P+"real-evidence-worker-client.cjs","09ddd81965d4c891cd37a3752677266bc88971bc"),
  "ui":(P+"commerce/growth-admin-ui.js","19e0362a02b53fc86a74e50750deca8187cbafe6"),
