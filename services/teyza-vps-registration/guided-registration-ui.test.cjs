@@ -31,7 +31,7 @@ function visible(n){for(let p=n;p;p=p.parentNode)if(p.hidden||(p.tagName==='DIAL
 function button(root,label){const b=walk(root).find(n=>n.tagName==='BUTTON'&&n.textContent===label&&visible(n));assert.ok(b,'Missing visible button: '+label);return b;}
 function selectChecks(root){for(const n of walk(root).filter(n=>n.tagName==='INPUT'&&n.type==='checkbox'&&visible(n))){n.checked=true;n.dispatch('change');}}
 function tick(){return new Promise(resolve=>setImmediate(resolve));}
-async function adminFixture(pending=false,count=1,{submitted=false,accepted=false,legacyShell=false}={}){
+async function adminFixture(pending=false,count=1,{submitted=false,accepted=false,legacyShell=false,historyReview={state:'new'}}={}){
  const doc=document(),root=doc.root,add=(tag,id,parent=root)=>{const n=doc.createElement(tag);n.id=id;parent.append(n);return n;};
  const workspace=add('section','business-verification');
  const shell=legacyShell?add('section','legacy-wrapper',workspace):root;
@@ -45,7 +45,7 @@ async function adminFixture(pending=false,count=1,{submitted=false,accepted=fals
   const n=action.split('/').pop();
   if(n==='attestations')return {items:[]};
   if(n==='list')return {items:Array.from({length:count},(_,i)=>({id:i===0?'owner':'owner-'+i,state,revision,details:{name:i===0?'Fixture business':'Fixture business '+i,verifiedEmail:'fixture@example.invalid',primaryLast4:'0000',province:'KwaZulu-Natal',assets,location:{address:'Fixture street',area:'Fixture area',city:'Durban',latitude:pending?null:-29.8,longitude:pending?null:31,directorySearchPending:pending},claimKind:'new'}}))};
-  if(n==='final-list')return submitted?{items:[{id:'owner',revision,state:finalState,name:'Fixture business',province:'KwaZulu-Natal',mode:'voucher',evidenceState:state,requestedTeyzaServices:['teyza:listing']}],offset:0,total:1}:{items:[],offset:0,total:0};
+  if(n==='final-list')return submitted?{items:[{id:'owner',revision,state:finalState,name:'Fixture business',province:'KwaZulu-Natal',mode:'voucher',evidenceState:state,historyReview,requestedTeyzaServices:['teyza:listing']}],offset:0,total:1}:{items:[],offset:0,total:0};
   if(n==='final-decide'){decisions.push(input);finalState=input.decision==='approve'?'approved':input.decision;return {state:finalState,businessApproved:input.decision==='approve'};}
   if(n==='view'){viewed.push(input.assetId);return {mime:'image/jpeg',base64:'AQID'};}
   if(n==='review'){
@@ -245,4 +245,23 @@ test('Submitted application with unreviewed evidence opens verification, not fin
  const dialog=walk(r).find(n=>n.tagName==='DIALOG'&&n.open);
  assert.ok(dialog);assert.match(dialog.textContent,/Step 1 of 7/);
  assert.equal(button(dialog,'Next').disabled,true);assert.equal(f.decisions.length,0);
+});
+
+test('Migration panel displays private history; approval requires confirmation and note, unresolved conflicts stay blocked',async()=>{
+ for(const state of ['migration_ready','reconciliation_required','unavailable']){
+  const historyReview={state,historicalUidMatches:false,historicalEmailMatches:true,historicalProviderMatches:true,historicalProviderBindingVerified:state==='migration_ready',businesses:[{name:'Historical fixture',approvalStatus:'approved',flags:['legacy_payment_review']}],subscriptions:[{plan:'Fixture plan',status:'attention',amountCents:9900,currency:'ZAR',interval:'monthly',nextPaymentAt:'2027-01-01T00:00:00.000Z'}]};
+  const f=await adminFixture(false,1,{submitted:true,accepted:true,historyReview}),r=f.root;
+  await button(r,'View').click();
+  const dialog=walk(r).find(n=>n.tagName==='DIALOG'&&n.open);
+  selectChecks(dialog);await button(dialog,'Next').click();
+  for(let i=0;i<3;i++){selectChecks(dialog);await button(dialog,'View document').click();await button(dialog,'Next').click();}
+  selectChecks(dialog);await button(dialog,'Next').click();selectChecks(dialog);await button(dialog,'Next').click();
+  assert.match(dialog.textContent,/Historical fixture/);assert.match(dialog.textContent,/attention/);
+  if(state!=='migration_ready'){assert.equal(button(dialog,'Approve').disabled,true);assert.equal(f.decisions.length,0);continue;}
+  const approve=button(dialog,'Approve migrated business');
+  await approve.click();assert.equal(f.decisions.length,0);
+  selectChecks(dialog);await approve.click();assert.equal(f.decisions.length,0);
+  const note=walk(dialog).find(n=>n.tagName==='TEXTAREA'&&visible(n));note.value='Independent ownership and billing review complete';note.dispatch('input');
+  await approve.click();assert.equal(f.decisions.length,1);assert.equal(f.decisions[0].migrationConfirmed,true);assert.equal(f.decisions[0].reason,note.value);assert.equal(Object.keys(f.decisions[0].checks).length,9);
+ }
 });
