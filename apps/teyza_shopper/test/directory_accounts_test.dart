@@ -17,6 +17,19 @@ class PublicStatusSession extends ShopperSession {
  @override Future<String> freshIdToken() async=>'fixture-token';
 }
 
+
+class FixtureBusinessOperationsApi extends BusinessOperationsApi {
+ FixtureBusinessOperationsApi(super.session,super.registrationId);
+ int posts=0;
+ Map<String,dynamic> preferences={'cashAccepted':false,'onlinePaymentRequested':false,'pickupEnabled':false,'deliveryEnabled':false,'deliveryFeeCents':0,'deliveryRadiusKm':0,'orderEmails':true,'orderAlerts':true,'chatAlerts':true,'popupAlerts':true};
+ BusinessOperationsSnapshot snapshot()=>BusinessOperationsSnapshot(registrationId,posts,Map<String,dynamic>.unmodifiable(preferences));
+ @override Future<BusinessOperationsSnapshot> read() async=>snapshot();
+ @override Future<BusinessOperationsSnapshot> save(int revision,Map<String,dynamic> value)async{
+  expect(revision,posts);expect(validBusinessPreferences(value),true);
+  posts++;preferences=Map<String,dynamic>.from(value);return snapshot();
+ }
+}
+
 void main(){
  test('Native public final status is identity-bound and fail-closed',()async{
   final session=PublicStatusSession();addTearDown(session.dispose);
@@ -260,18 +273,15 @@ test('Approved business profile is parsed only for confirmed approval',()async{
   addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
   final session=PublicStatusSession();addTearDown(session.dispose);
   const id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-  int posts=0;
-  final p=<String,dynamic>{'cashAccepted':false,'onlinePaymentRequested':false,'pickupEnabled':false,'deliveryEnabled':false,'deliveryFeeCents':0,'deliveryRadiusKm':0,'orderEmails':true,'orderAlerts':true,'chatAlerts':true,'popupAlerts':true};
-  final client=MockClient((r)async{
-   if(r.method=='POST'){posts++;p.addAll(Map<String,dynamic>.from((jsonDecode(r.body) as Map)['preferences'] as Map));}
-   return http.Response(jsonEncode({'schema':1,'registrationId':id,'revision':posts,'preferences':p,'readiness':{for(final k in operationReadinessKeys)k:false}}),200);
-  });addTearDown(client.close);
-  await t.pumpWidget(MaterialApp(home:BusinessOperationsPage(session:session,registrationId:id,section:BusinessOperationsSection.payments,api:BusinessOperationsApi(session,id,client:client))));
+  // The HTTP contract is tested independently above. Inject a deterministic
+  // service here so the widget clock does not wait on a mock stream timeout.
+  final api=FixtureBusinessOperationsApi(session,id);
+  await t.pumpWidget(MaterialApp(home:BusinessOperationsPage(session:session,registrationId:id,section:BusinessOperationsSection.payments,api:api)));
   await t.pumpAndSettle();
   await t.tap(find.byKey(const ValueKey('ops-cashAccepted')));await t.pumpAndSettle();
-  expect(posts,0);
+  expect(api.posts,0);
   await t.tap(find.byKey(const ValueKey('ops-save')));await t.pumpAndSettle();
-  expect(posts,1);expect(p['cashAccepted'],true);
+  expect(api.posts,1);expect(api.preferences['cashAccepted'],true);
   expect(find.textContaining('Preferences saved to your verified business account'),findsOneWidget);
   await t.pumpWidget(const SizedBox.shrink());
  });
