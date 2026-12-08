@@ -151,7 +151,7 @@ export async function mountRealEvidence(container,{api,geolocation=globalThis.na
      if(finalOnly){panelTitle.textContent=r.state==='pending_review'?'Registration complete!':r.state==='approved'?'Welcome to Teyza':r.state==='needs_correction'?'Action required':'Application status';message.className='teyza-decision-status';}
      if(r.state==='needs_correction'&&finalOnly)button('Update your application',choices,refresh);
      if(r.state==='approved'||(!finalOnly&&r.state==='pending_review')){for(const [label,url] of [['Download for Android','https://teyza.co.za/a.html'],['Download for iPhone','https://teyza.co.za/i.html']]){const a=el('a',label,choices);a.href=url;a.className='secondary block';}}
-     if(finalOnly&&r.state==='pending_review')onHandoff(choices,newSubmission);
+     if(finalOnly&&['pending_review','approved'].includes(r.state))onHandoff(choices,newSubmission);
      button('Refresh application status',choices,async()=>showFinal(await api.finalStatus()));
     }
     function showCard(p){

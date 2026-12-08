@@ -177,7 +177,7 @@ el('pilot-phone-back').addEventListener('click',()=>void run(async()=>{if(phoneP
 async function showBusiness(){
  whatsappForm.hidden=true;phonePanel.hidden=true;evidencePanel.hidden=false;progress(3);evidencePanel.replaceChildren();
  try{
-  await mountPublicEvidence(evidencePanel,{session:()=>firebase?.auth.currentUser,onStage:progress,onHandoff:(parent,automatic)=>{el('page-title').textContent='Registration complete!';presentHandoff(parent,automatic);}});
+  await mountPublicEvidence(evidencePanel,{session:()=>firebase?.auth.currentUser,onStage:progress,onHandoff:(parent,automatic)=>{presentHandoff(parent,automatic);}});
   message('Contact verification saved. Continue with your genuine business details.');
  }catch{
   evidencePanel.replaceChildren();

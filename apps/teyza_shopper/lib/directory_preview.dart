@@ -290,7 +290,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
         onChooseLocation: () => unawaited(_choose()),
         loadDirectory: widget.loader ?? (point, kind, radius) => findOnlineShops(
           latitude: point.latitude, longitude: point.longitude,
-          category: kind, radiusKm: radius),
+          category: kind, radiusKm: radius,includeApproved: !widget.showPreviewBanner||approvedListingsReady),
         compose: (rows) => composeDirectoryPreview(rows,
           show: (item, group, label, point) => unawaited(_show(item, group, label, point)),
           directions: (item, point) => unawaited(_directions(item, point))))),
