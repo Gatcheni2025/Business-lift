@@ -1,14 +1,18 @@
 'use strict';
 const {createHash}=require('node:crypto');
-const ACTIONS=Object.freeze(['growth-list','growth-location-decide','growth-ad-publish']);
+const {createAdminAdStudio}=require('./admin-ad-studio.cjs');
+const {createProcessor}=require('../real-evidence-worker-client.cjs');
+const ACTIONS=Object.freeze(['growth-list','growth-location-decide','growth-ad-publish','growth-ad-studio']);
 const exact=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
 const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(x);
 const fail=status=>Object.assign(Error('Commerce review unavailable.'),{status});
 const note=x=>typeof x==='string'&&x.trim().length>=12&&x.trim().length<=500&&!/[\x00-\x1f\x7f]/.test(x);
-function createGrowthAdminBridge({db,enabled=false}){
+function createGrowthAdminBridge({db,enabled=false,scan=createProcessor('/run/teyza-real-evidence/image.sock')}={}){
  if(!db||typeof db.query!=='function')throw Error('Private review database required');
+ const studio=createAdminAdStudio({db,scan});
  return async(id,token,action,input)=>{
   if(enabled!==true||id?.role!=='admin'||id.scope!=='full'||typeof token!=='string'||!/^[a-f0-9]{64}$/.test(token))throw fail(403);
+  if(action==='growth-ad-studio')return studio(id,token,input);
   const hash=createHash('sha256').update(token).digest();
   let sql,args;
   if(action==='growth-list'&&exact(input,[])){sql='SELECT teyza_registration.approved_growth_admin_queue($1) AS response';args=[hash];}

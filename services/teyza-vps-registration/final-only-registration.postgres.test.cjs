@@ -537,6 +537,39 @@ test('complete the free public registration before Admin review; preserve the vo
      assert.deepEqual(await q('public_paid_ad_image',[campaignId]),jpeg);
      const ad=(await q('commerce_public_ads',[-29.74,30.99,3000])).result.ads.find(x=>x.id===campaignId);
      assert.equal(ad.offerPrice,'R25');assert.equal(ad.area,'Durban');assert.match(ad.imageUrl,/ad-image\?id=/);
+     if(process.env.TEYZA_TEST_ADMIN_AD_STUDIO==='1'){
+      const other=crypto.randomBytes(32),otherId=crypto.randomUUID(),promo=crypto.randomUUID();
+      await c.query("INSERT INTO teyza.accounts(id,email,email_verified,display_name,status) VALUES($1,'studio-reviewer@example.invalid',true,'Studio reviewer','active')",[otherId]);
+      await c.query("INSERT INTO teyza.staff_credentials(account_id,login_email,enabled) VALUES($1,'studio-reviewer@example.invalid',true)",[otherId]);
+      await c.query("INSERT INTO teyza.staff_assignments(account_id,role,province,status) VALUES($1,'admin',NULL,'active')",[otherId]);
+      await c.query("INSERT INTO teyza.staff_sessions(account_id,token_hash,role,province,created_at,last_activity_at,activity_seq,absolute_expires_at) VALUES($1,$2,'admin',NULL,now(),now(),1,now()+interval '1 hour')",[otherId,other]);
+      const data={title:'Teyza special promotion',message:'Visit this verified local business.',offerPrice:'R19',area:'Durban',blocks:1,confirmed:true};
+      const create=token=>q('admin_ad_create',[token,promo,reg,JSON.stringify(data),jpeg,'Authorized complimentary promotion by business owner']);
+      const decide=(token,decision)=>q('admin_ad_decide',[token,promo,decision,'Independent content review completed',true]);
+      const payments=(await c.query('SELECT count(*)::int AS n FROM teyza_registration.commerce_growth_payments')).rows[0].n;
+      assert.equal(await q('admin_ad_upload_allowed',[nbc]),false);
+      assert.equal((await create(nbc)).status,403);
+      assert.equal((await create(admin)).result.state,'pending_review');
+      assert.equal((await create(admin)).result.state,'pending_review');
+      assert.equal((await q('admin_ad_studio',[nbc,0,''])).status,403);
+      const studio=(await q('admin_ad_studio',[admin,0,''])).result;
+      assert.equal(studio.staffAds.find(x=>x.id===promo).canPublish,false);
+      assert.equal(studio.paidAds.find(x=>x.id===campaignId).offerPrice,'R25');
+      assert.equal(await q('public_paid_ad_image',[promo]),null);
+      assert.equal((await q('commerce_public_ads',[-29.74,30.99,3000])).result.ads.some(x=>x.id===promo),false);
+      assert.equal((await decide(admin,'publish')).status,403);
+      assert.equal((await decide(other,'publish')).result.state,'published');
+      const feed=(await q('commerce_public_ads',[-29.74,30.99,3000])).result.ads;
+      assert.equal(feed.find(x=>x.id===promo).campaignType,'admin_promotion');
+      assert.equal(feed.find(x=>x.id===promo).publicationState,'published');
+      assert.equal(feed.find(x=>x.id===campaignId).campaignType,'paid_seller');
+      assert.deepEqual(await q('public_paid_ad_image',[promo]),jpeg);
+      assert.equal((await c.query('SELECT count(*)::int AS n FROM teyza_registration.commerce_growth_payments')).rows[0].n,payments);
+      assert.equal((await decide(other,'withdraw')).result.state,'withdrawn');
+      assert.equal(await q('public_paid_ad_image',[promo]),null);
+      assert.equal((await q('commerce_public_ads',[-29.74,30.99,3000])).result.ads.some(x=>x.id===promo),false);
+      assert.equal((await c.query("SELECT has_table_privilege('teyza_real_review','teyza_registration.admin_ad_campaigns','SELECT,INSERT,UPDATE,DELETE') AS ok")).rows[0].ok,false);
+     }
      await c.query('ROLLBACK TO SAVEPOINT premium_ad_fixture');
     }
     const campaign=crypto.randomUUID();
