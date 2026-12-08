@@ -70,7 +70,7 @@ test('Admin wizard will not advance without checks and opened documents, and acc
  await button(r,'View private business premises').click();selectChecks(r);await button(r,'Next').click();
  await button(r,'View private legal document').click();selectChecks(r);await button(r,'Next').click();
  selectChecks(r);await button(r,'Next').click();selectChecks(r);await button(r,'Next').click();
- const reason=walk(r).find(n=>n.tagName==='TEXTAREA'&&visible(n));reason.value='All fixture requirements reviewed';reason.dispatch('input');
+ assert.equal(walk(r).filter(n=>n.tagName==='TEXTAREA'&&visible(n)).length,0);
  await button(r,'Accept verification evidence').click();
  assert.deepEqual(f.viewed,['asset-0','asset-1','asset-2']);assert.equal(f.decisions.length,1);assert.equal(f.decisions[0].decision,'evidence_accepted');assert.equal(Object.values(f.decisions[0].checks).every(Boolean),true);
  assert.match(f.root.textContent,/Verification evidence accepted/);
@@ -82,11 +82,10 @@ test('Admin accepts a saved address with a note without re-entering a pin',async
  assert.doesNotMatch(r.textContent,/Verified map pin|Check Teyza directory for this pin/);
  selectChecks(r);await button(r,'Next').click();
  for(const label of ['View private owner selfie','View private business premises','View private legal document']){await button(r,label).click();selectChecks(r);await button(r,'Next').click();}
- selectChecks(r);assert.equal(button(r,'Next').disabled,true);
- const note=walk(r).find(n=>n.tagName==='TEXTAREA'&&visible(n));note.value='Verified saved business address with owner';note.dispatch('input');
- assert.equal(button(r,'Next').disabled,false);await button(r,'Next').click();selectChecks(r);await button(r,'Next').click();
+ selectChecks(r);assert.equal(button(r,'Next').disabled,false);
+ assert.equal(walk(r).filter(n=>n.tagName==='TEXTAREA'&&visible(n)).length,0);await button(r,'Next').click();selectChecks(r);await button(r,'Next').click();
  await button(r,'Accept verification evidence').click();
- assert.equal(f.decisions.length,1);assert.equal(f.decisions[0].decision,'accept_saved_address');assert.equal(f.decisions[0].province,'KwaZulu-Natal');assert.equal(f.decisions[0].note,note.value);assert(!Object.hasOwn(f.decisions[0],'latitude'));
+ assert.equal(f.decisions.length,1);assert.equal(f.decisions[0].decision,'accept_saved_address');assert.equal(f.decisions[0].province,'KwaZulu-Natal');assert.match(f.decisions[0].note,/Admin confirmed the owner-supplied/);assert(!Object.hasOwn(f.decisions[0],'latitude'));
  assert.match(r.textContent,/Verification evidence accepted/);
 });
 test('Applicant uploads in order, resumes saved evidence and cannot submit until the location is saved',async()=>{
@@ -215,28 +214,34 @@ test('Public applicant completes membership and service selection before any Adm
  assert.doesNotMatch(r.textContent,/Download for Android/);assert.match(r.textContent,/Registration complete!/);assert.equal(handoffs.length,1);assert.equal(handoffs[0].automatic,true);
 });
 
-test('Submitted business is prioritized in an older Admin shell and exposes Approve without bypassing checks',async()=>{
+test('Submitted business is prioritized with View and secure document review before Approve',async()=>{
  const f=await adminFixture(false,1,{submitted:true,accepted:true,legacyShell:true}),r=f.root;
  assert.equal(f.doc.getElementById('business-verification').children[0],f.panel);
  assert.equal(f.doc.getElementById('real-review-title').textContent,'Business approvals');
  assert.equal(f.doc.getElementById('real-review-refresh').textContent,'Refresh applications');
- const launch=button(r,'Approve');assert.match(launch.attrs['aria-label'],/open verification and approval/);
+ const launch=button(r,'View');assert.match(launch.attrs['aria-label'],/open verification and approval/);
  await launch.click();
  assert.equal(f.decisions.length,0);
  assert.equal(button(r,'Next').disabled,true);
  const dialog=walk(r).find(n=>n.tagName==='DIALOG'&&n.open);
- for(let i=0;i<4;i++){selectChecks(dialog);await button(dialog,'Next').click();}
- await button(dialog,'Approve').click();assert.equal(f.decisions.length,0);
- const note=walk(dialog).find(n=>n.tagName==='TEXTAREA'&&visible(n));note.value='All nine required checks independently verified';note.dispatch('input');
+ selectChecks(dialog);await button(dialog,'Next').click();
+ for(let i=0;i<3;i++){
+  selectChecks(dialog);assert.equal(button(dialog,'Next').disabled,true);
+  await button(dialog,'View document').click();assert.equal(button(dialog,'Next').disabled,false);
+  await button(dialog,'Next').click();
+ }
+ selectChecks(dialog);await button(dialog,'Next').click();
+ selectChecks(dialog);await button(dialog,'Next').click();
+ assert.equal(f.decisions.length,0);assert.deepEqual(f.viewed,['asset-0','asset-1','asset-2']);
+ assert.equal(walk(dialog).filter(n=>n.tagName==='TEXTAREA'&&visible(n)).length,0);
  await button(dialog,'Approve').click();
  assert.equal(f.decisions.length,1);assert.equal(f.decisions[0].decision,'approve');
  assert.equal(Object.keys(f.decisions[0].checks).length,9);assert(Object.values(f.decisions[0].checks).every(Boolean));
 });
 test('Submitted application with unreviewed evidence opens verification, not final approval',async()=>{
  const f=await adminFixture(false,1,{submitted:true,legacyShell:true}),r=f.root;
- await button(r,'Approve').click();
+ await button(r,'View').click();
  assert.equal(f.decisions.length,0);
- await button(r,'Review submitted documents').click();
  const dialog=walk(r).find(n=>n.tagName==='DIALOG'&&n.open);
  assert.ok(dialog);assert.match(dialog.textContent,/Step 1 of 7/);
  assert.equal(button(dialog,'Next').disabled,true);assert.equal(f.decisions.length,0);

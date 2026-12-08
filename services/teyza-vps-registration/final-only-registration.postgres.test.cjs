@@ -60,11 +60,21 @@ test('complete the free public registration before Admin review; preserve the vo
   const accepted=await q('real_review_admin',[admin,'accept_saved_address',a.who,a.review.revision,null,'evidence_accepted',true,JSON.stringify({province:'KwaZulu-Natal',note:'Verified saved address with owner'})]);
   assert.equal(accepted.status,200,JSON.stringify(accepted));assert.equal(await noEvents(a),0);
   const pending=(await q('public_final_status',a.id)).result;assert.equal(pending.state,'pending_review');assert.equal(pending.revision,2);
+  if(process.env.TEYZA_TEST_DOCUMENT_REVIEW==='1'){
+   for(const asset of a.assets){
+    assert.equal((await q('real_review_admin',[admin,'view',a.who,accepted.result.revision,asset.assetId,null,false,null])).status,200);
+    assert.equal((await q('real_review_admin',[admin,'ack_view',a.who,accepted.result.revision,asset.assetId,null,false,null])).status,200);
+    assert.equal((await q('real_review_admin',[nbc,'view',a.who,accepted.result.revision,asset.assetId,null,false,null])).status,403);
+    assert.equal((await q('real_review_admin',[admin,'view',a.who,a.review.revision,asset.assetId,null,false,null])).status,409);
+   }
+   assert.equal((await q('real_review_admin',[admin,'review',a.who,accepted.result.revision,null,'evidence_accepted',true,'Repeated acceptance must be denied'])).status,409);
+  }
   const ctx=(await q('public_final_admin_context',[admin,a.who,pending.revision])).result;
   assert.equal(ctx.evidenceReviewerMatches,true);
   const checks=Object.fromEntries(P.REVIEW_CHECKS.map(k=>[k,true]));
   const approved=await q('public_final_admin_review',[admin,a.who,pending.revision,'approve',JSON.stringify(checks),'Verified all evidence and ownership',true,ctx.snapshotHash,null]);
   assert.equal(approved.status,200,JSON.stringify(approved));assert.equal(approved.result.membershipActive,true);assert.equal(approved.result.mapPublicationPending,true);
+  if(process.env.TEYZA_TEST_DOCUMENT_REVIEW==='1')assert.equal((await q('real_review_admin',[admin,'view',a.who,accepted.result.revision,a.assets[0].assetId,null,false,null])).status,409);
   const events=(await c.query('SELECT channel,decision,status,payload FROM teyza_registration.decision_notification_outbox WHERE intake_id=$1 ORDER BY channel',[a.who])).rows;
   assert.deepEqual(events.map(x=>x.channel),['email','whatsapp']);assert(events.every(x=>x.decision==='approved'&&x.status==='held'&&x.payload.mapPublicationPending===true&&x.payload.freeListingActive===true));
   assert.equal((await c.query('SELECT count(*)::int AS n FROM teyza_registration.consumed_vouchers WHERE reservation_id=$1',[a.code])).rows[0].n,1);

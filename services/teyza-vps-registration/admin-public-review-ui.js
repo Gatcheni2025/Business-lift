@@ -52,7 +52,7 @@ async function loadRealReview(offset=0,pageHint=0,focusApplication=null){
  $('real-review-prev').disabled=true;$('real-review-next').disabled=true;
  notice.textContent='Loading genuine registrations…';
  const el=(tag,text,parent)=>{const x=document.createElement(tag);if(text!==undefined)x.textContent=String(text??'—');parent.append(x);return x;};
- const button=(label,parent,fn,local=null)=>{const b=el('button',label,parent);b.type='button';b.onclick=async()=>{if(!current()||b.disabled)return;b.disabled=true;try{await fn();}catch(e){if(current()){if(local)local.textContent='Request not confirmed. Refresh the review if the application has changed, or retry the current step.';handleError(e,'real-review-status');}}finally{if(current())b.disabled=false;}};return b;};
+ const button=(label,parent,fn,local=null)=>{const b=el('button',label,parent);b.type='button';b.onclick=async()=>{if(!current()||b.disabled)return;b.disabled=true;try{await fn();}catch(e){if(current()){if(local)local.textContent='The server did not confirm this action. Refresh the application before retrying. If it remains pending, ask support to check the server-side approval diagnostics.';handleError(e,'real-review-status');}}finally{if(current())b.disabled=false;}};return b;};
  const checks=(items,parent)=>Object.fromEntries(items.map(([k,label])=>{const l=el('label',undefined,parent),c=document.createElement('input');c.type='checkbox';l.style.display='flex';l.style.alignItems='center';l.style.gap='10px';l.style.margin='10px 0';c.style.width='20px';c.style.height='20px';c.style.minHeight='0';c.style.flex='0 0 20px';c.style.margin='0';l.append(c);el('span',label,l);return [k,c];}));
  const localNotice=parent=>{const n=el('p','',parent);n.setAttribute('role','status');n.setAttribute('aria-live','polite');n.style.fontWeight='600';return n;};
  function wizard(parent,titles){
@@ -78,7 +78,7 @@ async function loadRealReview(offset=0,pageHint=0,focusApplication=null){
   el('h3',title,top);const close=el('button','Close',top);close.type='button';
   const card=el('div',undefined,dialog);
   const launch=el('button',actionLabel||(state==='evidence_accepted'?'Open membership':state==='pending_review'?'Review':'Open'),item);launch.type='button';
-  if(actionLabel==='Approve'){Object.assign(launch.style,{background:'#075b4c',color:'#fff',borderColor:'#075b4c',fontWeight:'700',minHeight:'44px'});launch.setAttribute('aria-label','Approve '+title+' — open verification and approval');}
+  if(actionLabel==='View'){Object.assign(launch.style,{background:'#075b4c',color:'#fff',borderColor:'#075b4c',fontWeight:'700',minHeight:'44px'});launch.setAttribute('aria-label','View '+title+' — open verification and approval');}
   const open=()=>{if(!current())return;closeRealReviewDialog();realReviewDialog=dialog;dialog.showModal();dialog.scrollTop=0;close.focus();};launch.onclick=open;
   close.onclick=()=>{if(realReviewDialog===dialog)closeRealReviewDialog();};
   dialog.addEventListener('cancel',event=>{event.preventDefault();if(realReviewDialog===dialog)closeRealReviewDialog();});
@@ -141,12 +141,12 @@ async function loadRealReview(offset=0,pageHint=0,focusApplication=null){
     let locationNote=null,province=null;
     if(d.declaredProvince&&d.declaredProvince!==d.province)el('p','Original declaration province: '+d.declaredProvince+'.',location);
     if(addressOnly){
-     el('p','GPS or directory match unavailable. Use the saved business address. Confirm the address and add a short verification note. Map publication will remain pending until a valid pin and directory check are available.',location);
+     el('p','GPS or directory match unavailable. Use the saved business address. Confirm the address and correct the province if necessary. Map publication will remain pending until a valid pin and directory check are available.',location);
      province=el('select',undefined,el('label','Confirm province (change only if incorrect)',location));
      for(const name of ['Eastern Cape','Free State','Gauteng','KwaZulu-Natal','Limpopo','Mpumalanga','North West','Northern Cape','Western Cape']){const o=el('option',name,province);o.value=name;}
      province.value=d.province||'';
-     locationNote=el('textarea',undefined,el('label','Location verification note',location));locationNote.maxLength=500;
-     locationNote.addEventListener('input',guide.sync);province.addEventListener('change',guide.sync);
+     locationNote={value:'Admin confirmed the owner-supplied business address; map pin remains pending.'};
+     province.addEventListener('change',guide.sync);
     }else if(pendingLocation)el('p','The saved address or existing directory claim needs correction before it can be accepted.',location);
     else el('p',d.location?.locationSource==='manual'?'Saved map location available for review.':'Device location supplied with the business address.',location);
     details(ownership,[['Directory claim',d.claimKind],['Directory ID',d.placeId]]);
@@ -181,17 +181,15 @@ async function loadRealReview(offset=0,pageHint=0,focusApplication=null){
       ...missingChecks(c,items),
       ...(i>=1&&i<=3&&(!asset||!opened.has(asset.assetId))?['Open and inspect the required private document']:[]),
       ...(i===4&&pendingLocation&&!addressOnly?['Location or directory verification must be completed']:[]),
-      ...(i===4&&addressOnly&&(!province.value||locationNote.value.trim().length<8)?['Confirm the province and add a location verification note (at least 8 characters)']:[])
+      ...(i===4&&addressOnly&&(!province.value||locationNote.value.trim().length<8)?['Confirm the saved address and province']:[])
      ]);
     }
     el('p','Confirm the evidence checks. The owner does not need to return to the form; final approval is the next Admin action.',decisionPanel);
-    const note=reason(decisionPanel),feedback=localNotice(decisionPanel);
-    if(addressOnly){note.parentNode.hidden=true;el('p','Your saved location verification note will be recorded with this review.',decisionPanel);}
-    guide.require(6,()=>!addressOnly&&note.value.trim().length<3?['Enter a review reason (at least 3 characters)']:[]);
-    note.addEventListener('input',guide.sync);
+    const feedback=localNotice(decisionPanel);
+    el('p','Verification acceptance is recorded automatically. No comment is required.',decisionPanel);
     button('Accept verification evidence',decisionPanel,async()=>{
      const missing=guide.missing();if(missing.length||opened.size!==3||(pendingLocation&&!addressOnly)){feedback.textContent='Cannot accept: '+(missing.join('; ')||'Complete document and location verification.');return;}
-     const r=await apiReview('review',addressOnly?{id:row.id,revision:row.revision,decision:'accept_saved_address',checks:values(c),province:province.value,note:locationNote.value.trim()}:{id:row.id,revision:row.revision,decision:'evidence_accepted',checks:values(c),reason:note.value.trim()});
+     const r=await apiReview('review',addressOnly?{id:row.id,revision:row.revision,decision:'accept_saved_address',checks:values(c),province:province.value,note:locationNote.value.trim()}:{id:row.id,revision:row.revision,decision:'evidence_accepted',checks:values(c),reason:'All required private verification evidence inspected and accepted by Admin.'});
      if(r?.state!=='evidence_accepted'||r.businessApproved!==false)throw Error('Evidence acceptance not confirmed.');
      if(current()){await loadRealReview(offset,0,row.id);resultNotice('Verification evidence accepted. Continue to final approval if the complete application is submitted.');}
     },feedback);
@@ -214,7 +212,8 @@ async function loadRealReview(offset=0,pageHint=0,focusApplication=null){
     const ready=row.state==='pending_review'&&row.evidenceState==='evidence_accepted';
     const canStart=row.state==='pending_review'&&['pending_review','evidence_accepted'].includes(row.evidenceState);
     const summary=[matchingEvidence?.details?.verifiedEmail,row.province,row.mode==='voucher'?'12 months free':row.mode,row.state==='pending_review'?(ready?'Ready for final verification and approval':'Verification required before approval'):row.state.replaceAll('_',' ')].filter(Boolean).join(' · ');
-    const card=reviewCard(lists[2],row.name||'Business application',summary,row.state,row.id,canStart?'Approve':null);
+    const received=typeof row.submittedAt==='string'&&!Number.isNaN(Date.parse(row.submittedAt))?new Intl.DateTimeFormat('en-ZA',{dateStyle:'medium',timeStyle:'short',timeZone:'Africa/Johannesburg'}).format(new Date(row.submittedAt)):'Not available';
+    const card=reviewCard(lists[2],row.name||'Business application',summary+' · Received: '+received,row.state,row.id,'View');
     el('h4',row.name||'Business application',card);el('p',[row.province,row.mode,row.state].filter(Boolean).join(' · '),card);
     const requested=Array.isArray(row.requestedTeyzaServices)?row.requestedTeyzaServices:null;
     function showRequestedServices(parent){
@@ -228,30 +227,56 @@ async function loadRealReview(offset=0,pageHint=0,focusApplication=null){
     if(row.evidenceState==='pending_review'){
      showRequestedServices(card);
      el('p','The owner has completed registration. Review the submitted documents and location before making the final approval decision.',card);
+     const rec=records[2].at(-1);
+     // The first button in the dialog is Close; select the visible row action instead.
+     const rowAction=Array.from(rec.item.children).find(n=>n.tagName==='BUTTON');
+     if(rowAction)rowAction.onclick=()=>openApplication(1,row.id);
      button('Review submitted documents',card,()=>openApplication(1,row.id));
      continue;
     }
     if(row.evidenceState!=='evidence_accepted'){el('p','Current verification is unavailable. Refresh or request assistance; approval is locked.',card);continue;}
-    const guide=wizard(card,['Identity and contact','Verification evidence','Location and ownership','Membership','Final approval']);
-    const groups=[realFinalChecks.slice(0,2),realFinalChecks.slice(2,5),realFinalChecks.slice(5,8),realFinalChecks.slice(8)],c={};
+    const guide=wizard(card,['Identity and contact','Owner selfie','Business premises','Legal document','Location and ownership','Membership','Final approval']);
+    const groups=[realFinalChecks.slice(0,2),realFinalChecks.slice(2,3),realFinalChecks.slice(3,4),realFinalChecks.slice(4,5),realFinalChecks.slice(5,8),realFinalChecks.slice(8)],c={},opened=new Set();
     const prior=valid(evidence)?evidence.value.items.find(x=>x.id===row.id&&x.state==='evidence_accepted'):null,d=prior?.details;
-    if(d){for(const [i,lines] of [[0,[['Email',d.verifiedEmail],['Mobile ending',d.primaryLast4]]],[1,[['Evidence status','Accepted'],['Legal type',d.legalType]]],[2,[['Province',d.province],['Address',d.location?.address],['Area',d.location?.area],['City',d.location?.city],['Directory claim',d.claimKind]]]])for(const [label,value] of lines)if(value)el('p',label+': '+value,guide.panels[i]);}
+    if(d){for(const [i,lines] of [[0,[['Email',d.verifiedEmail],['Mobile ending',d.primaryLast4]]],[3,[['Evidence status','Accepted'],['Legal type',d.legalType]]],[4,[['Province',d.province],['Address',d.location?.address],['Area',d.location?.area],['City',d.location?.city],['Directory claim',d.claimKind]]]])for(const [label,value] of lines)if(value)el('p',label+': '+value,guide.panels[i]);}
     else el('p','Earlier evidence summary is not in this loaded queue. Check the accepted review before confirming evidence.',guide.panels[1]);
-    if(d?.location?.mapPublicationPending===true)el('p','Saved address verified by Admin. Map placement and paid listing charges remain pending until location and directory verification is completed.',guide.panels[2]);
-    el('p',row.mode==='voucher'?'Voucher membership: verify the reserved voucher and listing entitlement.':row.mode==='card'?'Card membership: verify the required completed card verification and refund.':'Verify the recorded membership selection.',guide.panels[3]);
-    showRequestedServices(guide.panels[3]);
+    if(d?.location?.mapPublicationPending===true)el('p','Saved address verified by Admin. Map placement and paid listing charges remain pending until location and directory verification is completed.',guide.panels[4]);
+    el('p',row.mode==='voucher'?'12 months free listing — reserved welcome or NBC voucher.':row.mode==='card'?'Card membership: verify the required completed card verification and refund.':'Verify the recorded membership selection.',guide.panels[5]);
+    showRequestedServices(guide.panels[5]);
+    const kinds={1:['selfie'],2:['shop_front'],3:['id','passport','company_registration']};
     for(let i=0;i<groups.length;i++){
-     el('p',i===1?'Confirm the accepted independent evidence review for this application.':'Confirm each requirement against the submitted application.',guide.panels[i]);
-     Object.assign(c,checks(groups[i],guide.panels[i]));
-     groups[i].forEach(([k])=>c[k].addEventListener('change',guide.sync));guide.require(i,()=>missingChecks(c,groups[i]));
+     const panel=guide.panels[i],isDocument=i>=1&&i<=3;
+     const asset=isDocument&&Array.isArray(d?.assets)?d.assets.find(a=>kinds[i].includes(a.kind)):null;
+     if(isDocument){
+      const feedback=localNotice(panel);
+      if(!asset)el('p','The private document is unavailable. Refresh the application or request correction. Approval cannot continue.',panel);
+      else button('View document',panel,async()=>{
+       clearRealViewer();const viewer=realViewerSeq;
+       const r=await apiReview('view',{id:row.id,revision:prior.revision,assetId:asset.assetId});
+       if(!current()||viewer!==realViewerSeq)return;
+       if(r?.mime!=='image/jpeg'||typeof r.base64!=='string'||r.base64.length>13981016)throw Error('Document unavailable');
+       const bytes=Uint8Array.from(atob(r.base64),x=>x.charCodeAt(0));let bitmap;
+       try{
+        bitmap=await createImageBitmap(new Blob([bytes],{type:'image/jpeg'}));
+        if(!current()||viewer!==realViewerSeq)return;
+        if(bitmap.width<1||bitmap.height<1||bitmap.width*bitmap.height>24000000)throw Error('Unexpected image dimensions');
+        const canvas=$('real-review-canvas');canvas.width=bitmap.width;canvas.height=bitmap.height;canvas.style.maxHeight='55dvh';canvas.style.maxWidth='100%';canvas.style.objectFit='contain';canvas.getContext('2d').drawImage(bitmap,0,0);
+        $('real-review-viewer-title').textContent='Private '+asset.kind;panel.append($('real-review-viewer'));$('real-review-viewer').hidden=false;
+        opened.add(asset.assetId);feedback.textContent='Document displayed. Confirm Viewed and accepted.';guide.sync();
+       }finally{bytes.fill(0);bitmap?.close();}
+      },feedback);
+     }
+     const labels=isDocument?groups[i].map(([key])=>[key,'Viewed and accepted']):groups[i];
+     Object.assign(c,checks(labels,panel));
+     groups[i].forEach(([k])=>c[k].addEventListener('change',guide.sync));
+     guide.require(i,()=>[...missingChecks(c,groups[i]),...(isDocument&&(!asset||!opened.has(asset.assetId))?['View the required private document']:[])]);
     }
-    const decision=guide.panels[4],note=reason(decision),feedback=localNotice(decision);
-    guide.require(4,()=>note.value.trim().length<8?['Enter an approval reason (at least 8 characters)']:[]);note.addEventListener('input',guide.sync);
-    el('p','Approve only after all nine checks and the approval reason are complete. This activates the accepted listing membership; publication and notification status are checked separately.',decision);
+    const decision=guide.panels[6],feedback=localNotice(decision);
+    el('p','All verification checks must be completed before approval. Teyza records the decision automatically; no approval comment is required.',decision);
     const approveButton=button('Approve',decision,async()=>{
      const missing=guide.missing();if(missing.length){feedback.textContent='Cannot approve: '+missing.join('; ');return;}
      if(!window.confirm('Approve this business application?'))return;
-     const r=await apiReview('final-decide',{id:row.id,revision:row.revision,decision:'approve',checks:values(c),reason:note.value.trim()});
+     const r=await apiReview('final-decide',{id:row.id,revision:row.revision,decision:'approve',checks:values(c),reason:'All required business verification checks confirmed by Admin.'});
      if(r.businessApproved!==true)throw Error('Approval not confirmed.');
      if(current()){await loadRealReview(offset);resultNotice('Business approval confirmed. The decision has been recorded for welcome notification delivery.');}
     },feedback);
@@ -303,7 +328,7 @@ async function loadRealReview(offset=0,pageHint=0,focusApplication=null){
    if(realReviewQueue===null||!groups[realReviewQueue]?.length)realReviewQueue=groups[3].some(r=>r.state==='pending_review')?3:groups[1].some(r=>r.state==='pending_review')?1:groups[0].length?0:groups[2].length?2:groups[3].length?3:1;
    selectQueue(realReviewQueue);
   }
-  notice.textContent=valid(final)?(groups[3].some(r=>r.state==='pending_review')?'Open Final approval and select Approve beside a submitted business. Verification checks must be completed before the final decision.':'No pending applications on this page. Incomplete registrations and account identity requests are not ready for approval.'):'Final approval queue unavailable. Refresh applications; do not approve from the identity-only list.';
+  notice.textContent=valid(final)?(groups[3].some(r=>r.state==='pending_review')?'Select View beside a submitted business. Verification checks must be completed before the final decision.':'No pending applications on this page. Incomplete registrations and account identity requests are not ready for approval.'):'Final approval queue unavailable. Refresh applications; do not approve from the identity-only list.';
  }catch(e){if(current()){lists.forEach(x=>x.replaceChildren());handleError(e,'real-review-status');}}
 }
 $('real-review-close').onclick=clearRealViewer;

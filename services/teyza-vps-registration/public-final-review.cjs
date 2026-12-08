@@ -10,8 +10,16 @@ const exact=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).
 function createFinalReview({db,checkHistoricalRegistration,fetchImpl=globalThis.fetch,enabled=false}={}){
  if(!db||typeof checkHistoricalRegistration!=='function')throw Error('Final review dependencies required');
  async function query(sql,args){
-  const r=(await db.query(sql,args)).rows[0]?.response;
-  if(r?.status!==200)throw fail([400,403,404,409,429].includes(r?.status)?r.status:503);
+  const step=sql.includes('public_final_admin_context')?'context':sql.includes('public_final_admin_review')?'decision':'queue';
+  let r;try{r=(await db.query(sql,args)).rows[0]?.response;}catch(e){
+   if(step!=='queue')console.error('TEYZA_FINAL_REVIEW_FAILED stage='+step+' db='+(/^[0-9A-Z]{5}$/.test(e?.code||'')?e.code:'unavailable'));
+   throw e;
+  }
+  if(r?.status!==200){
+   const status=[400,403,404,409,429].includes(r?.status)?r.status:503;
+   if(step!=='queue')console.error('TEYZA_FINAL_REVIEW_FAILED stage='+step+' http='+status);
+   throw fail(status);
+  }
   return r.result;
  }
  return async function review(identity,token,action,input){
@@ -32,7 +40,7 @@ function createFinalReview({db,checkHistoricalRegistration,fetchImpl=globalThis.
    const ctx=await query('SELECT teyza_registration.public_final_admin_context($1,$2::uuid,$3) AS response',[digest,input.id,input.revision]);
    if(ctx?.id!==input.id||ctx.revision!==input.revision||ctx.evidenceReviewerMatches!==true||typeof ctx.snapshotHash!=='string'||!/^[a-f0-9]{64}$/.test(ctx.snapshotHash))throw fail(409);
    const h=await checkHistoricalRegistration({firebaseUid:ctx.firebaseUid,providerId:ctx.provider,providerSubject:ctx.providerSubject,email:ctx.verifiedEmail,placeId:ctx.placeId});
-   if(h?.complete!==true||h.hasRegistration!==false||h.identityConflict!==false)throw fail(409);
+   if(h?.complete!==true||h.hasRegistration!==false||h.identityConflict!==false){console.error('TEYZA_FINAL_REVIEW_FAILED stage=historical_check reason='+(h?.complete!==true?'inventory_unavailable_or_stale':'existing_account_or_identity_conflict'));throw fail(409);}
    const addressOnly=ctx.location?.addressReviewAccepted===true&&ctx.location?.mapPublicationPending===true;
    if(addressOnly){
     if(ctx.claimKind!=='new'||ctx.placeId!==null||!['card','voucher'].includes(ctx.mode))throw fail(409);
