@@ -42,6 +42,10 @@ on:
       - 'services/teyza-vps-registration/commerce/premium-ad-runtime*.cjs'
       - 'services/teyza-vps-registration/commerce/growth-admin-preview.test.cjs'
       - 'services/teyza-vps-registration/commerce/growth-admin-ui.js'
+      - 'services/teyza-vps-registration/commerce/014_admin_ad_studio.sql'
+      - 'services/teyza-vps-registration/commerce/admin-ad-studio*.cjs'
+      - 'tools/vps-deployment/install-admin-ad-studio.py'
+      - 'tools/vps-deployment/test-admin-ad-studio.py'
       - 'tools/vps-deployment/install-premium-ad-builder.py'
       - 'tools/vps-deployment/test-premium-ad-builder.py'
       - 'services/teyza-vps-registration/commerce/approved-location-entry*.cjs'
@@ -87,3 +91,6 @@ jobs:
       - run: python3 -m py_compile tools/vps-deployment/install-premium-ad-builder.py
       - run: python3 tools/vps-deployment/test-premium-ad-builder.py
       - run: node --test services/teyza-vps-registration/commerce/growth-admin-preview.test.cjs
+      - run: node --test services/teyza-vps-registration/commerce/admin-ad-studio.test.cjs
+      - run: python3 -m py_compile tools/vps-deployment/install-admin-ad-studio.py
+      - run: python3 tools/vps-deployment/test-admin-ad-studio.py
