@@ -54,7 +54,7 @@ function createGrowthCheckout({db,secret,environment='test',enabled=false,liveAc
   if(!p.created)return publicPayment(p);
   if(p.state!=='initializing')throw fail(503);
   const data=await provider('/transaction/initialize','POST',{email:p.email,amount:String(p.amountCents),currency:'ZAR',
-   channels:['card'],reference:p.reference,callback_url:'https://teyza.co.za/business-growth.html?service='+p.service,
+   channels:['card'],reference:p.reference,callback_url:'https://teyza.co.za/business-growth.html?business='+p.registrationId+'&service='+p.service,
    metadata:JSON.stringify(metadata(p))});
   if(data.reference!==p.reference||!url(data.authorization_url))throw fail(503);
   if(await query('SELECT teyza_registration.commerce_growth_save_checkout($1,$2,$3) AS response',[p.reference,environment,data.authorization_url])!==true)throw fail(409);

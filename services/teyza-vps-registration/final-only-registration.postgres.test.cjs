@@ -204,6 +204,31 @@ test('complete the free public registration before Admin review; preserve the vo
      const verified=await q('commerce_growth_record_paid',[ad.result.reference,'test','123',new Date().toISOString(),5800,'ZAR']);
      assert.equal(verified.status,200);assert.equal(verified.result.state,'test_paid');
      assert.equal((await c.query('SELECT count(*)::int AS n FROM teyza_registration.commerce_advertising_campaigns WHERE registration_id=$1',[reg])).rows[0].n,0);
+     if(process.env.TEYZA_TEST_SELLING_RECURRING==='1'){
+      await c.query('SAVEPOINT selling_subscription_fixture');
+      const pay=crypto.randomUUID(),terms='teyza-selling-r99-monthly-v1',plan='PLN_syntheticSelling';
+      const start=(who,id,version=terms)=>q('commerce_selling_claim',[...who,1,id,'test',plan,version]);
+      assert.equal((await start(b.id,pay)).status,403);
+      assert.equal((await start(a.id,pay,'bad')).status,400);
+      const first=await start(a.id,pay);assert.equal(first.status,200);assert.equal(first.result.amountCents,9900);
+      assert.equal((await start(a.id,crypto.randomUUID())).result.reference,first.result.reference);
+      assert.equal((await q('commerce_selling_read',[...b.id,first.result.reference,'test'])).status,404);
+      assert.equal(await q('commerce_growth_save_checkout',[first.result.reference,'test','https://checkout.paystack.com/synthetic']),true);
+      const paid=new Date(),next=new Date(paid.getTime()+30*86400000);
+      const firstArgs=[first.result.reference,'test','987',paid.toISOString(),'CUS_synthetic',9900,'ZAR',next.toISOString()];
+      assert.equal((await q('commerce_selling_first_paid',firstArgs)).result.state,'test_paid');
+      assert.equal((await q('commerce_selling_first_paid',firstArgs)).result.renewalState,'setup_required');
+      assert.equal(await q('commerce_selling_reserve_setup',[first.result.reference,'test']),true);
+      assert.equal(await q('commerce_selling_reserve_setup',[first.result.reference,'test']),false);
+      assert.equal(await q('commerce_selling_finish_setup',[first.result.reference,'test','SUB_synthetic',next.toISOString()]),true);
+      assert.equal((await q('commerce_selling_by_provider',['test',null,'SUB_synthetic'])).result.renewalState,'scheduled');
+      assert.equal((await c.query('SELECT count(*)::int AS n FROM teyza_registration.commerce_selling_entitlements WHERE payment_id=$1',[pay])).rows[0].n,0);
+      assert.equal((await c.query("SELECT has_function_privilege('teyza_commerce_api','teyza_registration.commerce_selling_first_paid(text,text,text,timestamptz,text,integer,text,timestamptz)','EXECUTE') AS ok")).rows[0].ok,false);
+      assert.equal((await c.query("SELECT has_table_privilege('teyza_commerce_payment','teyza_registration.commerce_selling_subscriptions','SELECT,INSERT,UPDATE,DELETE') AS ok")).rows[0].ok,false);
+      assert.equal(await q('commerce_selling_status',['test','SUB_synthetic','non_renewing']),true);
+      assert.equal(await q('commerce_selling_status',['test','SUB_synthetic','payment_failed']),false);
+      await c.query('ROLLBACK TO SAVEPOINT selling_subscription_fixture');
+     }
      const sell=await claim(a.id,'sell',1,crypto.randomUUID());assert.equal(sell.result.amountCents,9900);
      assert.equal((await claim(a.id,'sell',1,crypto.randomUUID(),'live')).status,503);
      const own=await products(a.id);assert.equal(own.status,200);assert.equal(own.result.sellingActive,false);
