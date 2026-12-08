@@ -11,6 +11,7 @@ on:
       - 'services/teyza-vps-registration/**'
       - '.github/workflows/teyza-vps-registration-checks.yml'
       - 'tools/vps-deployment/teyza-github-migration-review-control.py'
+      - 'tools/vps-deployment/test-migration-review-controller.py'
       - 'web/app-first/public/js/registration-wizard.mjs'
       - 'web/app-first/public/js/registration-wizard.test.mjs'
       - 'web/app-first/public/js/registration-claim.mjs'
@@ -74,7 +75,9 @@ jobs:
         with:
           node-version: '22'
       - name: Verify restricted migration controller syntax
-        run: python3 -m py_compile tools/vps-deployment/teyza-github-migration-review-control.py
+        run: |
+          python3 -m py_compile tools/vps-deployment/teyza-github-migration-review-control.py
+          python3 tools/vps-deployment/test-migration-review-controller.py
       - name: Test website registration and Admin approval policy
         run: node --test services/teyza-vps-registration/registration-policy.test.cjs web/app-first/public/js/registration-wizard.test.mjs services/teyza-vps-registration/admin-verification.test.cjs services/teyza-vps-registration/directory-claim.test.cjs web/app-first/public/js/registration-claim.test.mjs
       - name: Verify independent registration form and fail-closed browser transport

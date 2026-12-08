@@ -621,8 +621,11 @@ def catalog_body(sig):
     return norm(bytes.fromhex(h)).decode().strip() if h else None
 
 def catalog_contract(sig):
-    need(sig in HISTORY_NAMES+(ELIGIBLE,),"Unexpected database function")
-    return psql("SELECT jsonb_build_object('owner',proowner,'securityDefiner',prosecdef,'acl',proacl,'config',proconfig)::text FROM pg_proc WHERE oid=to_regprocedure('teyza_registration."+sig+"')")
+    # Explicit signatures needed by both the migration preflight and deploy.
+    need(sig in HISTORY_NAMES+(ELIGIBLE,MIGRATION_QUEUE,SIG),"Unexpected database function")
+    result=psql("SELECT jsonb_build_object('owner',proowner,'securityDefiner',prosecdef,'acl',proacl,'config',proconfig)::text FROM pg_proc WHERE oid=to_regprocedure('teyza_registration."+sig+"')")
+    need(bool(result),"Missing database function contract: "+sig)
+    return result
 
 def verify_history_triggers():
     need(psql("SELECT (count(*)=3 AND bool_and(tgenabled='O' AND tgfoid=to_regprocedure('teyza_registration.'||tgname||'()')))::text FROM pg_trigger WHERE NOT tgisinternal AND tgname IN ('guard_live_card_history','guard_final_history','guard_renewal_history')")=="true","Historical triggers not verified")
@@ -771,6 +774,7 @@ def stage_pending():
 # stages exact GitHub blobs and privately derived identity bindings.
 MIGRATION_RELEASE="689a4f5fa060333dd4f866f59940338677d33c5d"
 MIGRATION_CONTROL_BASE="fd81fa52489d0b8655fade1ab5e57a4655a5249a"
+MIGRATION_PREVIOUS_CONTROLLER="6eddf4e051e6a357a0da47771b64caf91b981750"
 MIGRATION_FILES=(
  ("migration-sql",P+"035_admin_migration_reconciliation.sql","23f38b3c22eba9506037030e411f6ae956a7719b"),
  ("migration-admin",P+"admin-public-review-ui.js","d1e2fad3d8eff13b9f69792a5be8813378a16bf7"),
@@ -885,6 +889,15 @@ def verify_migration_security(data,raw):
     verify_binding_rows(raw)
     print("MIGRATION AUDIT, PRIVATE BINDINGS AND FUNCTION GRANTS: VERIFIED",flush=True)
 
+def migration_contracts():
+    return {sig:catalog_contract(sig) for sig in HISTORY_NAMES+(ELIGIBLE,MIGRATION_QUEUE,SIG)}
+
+def migration_controller_bytes(raw):
+    candidate=norm(raw)
+    need(candidate.startswith(b"#!/usr/bin/python3 -I\n"),"Unexpected controller interpreter")
+    compile(candidate,str(CONTROL),"exec")
+    return candidate
+
 def migration_plan(data,raw):
     nginx=readiness();verify_website();db_permissions();verify_public_routes()
     need(history_ready(),"Historical inventory stale; authorized root staging required")
@@ -918,13 +931,15 @@ def migration_plan(data,raw):
     with tempfile.TemporaryDirectory(dir="/root",prefix="teyza-migration-preflight-") as folder:
         for n,v in (("admin.js",updated),("bridge.cjs",data["migration-bridge"])):
             f=Path(folder)/n;f.write_bytes(v);run([NODE,"--check",f])
+    migration_contracts()
+    print("ALL MIGRATION DATABASE FUNCTION CONTRACTS: VERIFIED",flush=True)
     print("MIGRATION RELEASE PREFLIGHT: PASSED",flush=True)
     return admin,live,updated,bridge,migrated,nginx
 
 def deploy_migration(data,raw):
     admin,live,updated,bridge,migrated,nginx=migration_plan(data,raw)
-    names=HISTORY_NAMES+(ELIGIBLE,MIGRATION_QUEUE,SIG)
-    before={s:catalog_contract(s) for s in names}
+    before=migration_contracts()
+    names=tuple(before)
     backup=Path(tempfile.mkdtemp(prefix="teyza-migration-035-release-",dir="/root"))
     for file in (admin,BRIDGE):
         shutil.copy2(file,backup/file.name)
@@ -973,9 +988,8 @@ def stage_migration(path):
     need(os.geteuid()==0 and os.environ.get("SUDO_USER")!=USER,"Authorized administrator required")
     with operation_lock() as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);restricted_gateway()
-        current=secure_read(CONTROL);candidate=Path(__file__).read_bytes()
-        need(current==candidate or blob(norm(current))==MIGRATION_CONTROL_BASE,"Unknown previous restricted controller")
-        compile(candidate,str(CONTROL),"exec")
+        current=secure_read(CONTROL);candidate=migration_controller_bytes(Path(__file__).read_bytes())
+        need(current==candidate or blob(norm(current)) in (MIGRATION_CONTROL_BASE,MIGRATION_PREVIOUS_CONTROLLER),"Unknown previous restricted controller")
         data=migration_sources(fetch=True);raw=read_bindings(path);refresh_history();migration_plan(data,raw)
         staged={**data,"migration-bindings":raw}
         for name,v in staged.items():
