@@ -1055,7 +1055,8 @@ def stage_migration(path):
 # 036–038: root-staged, fixed-source release using the existing forced command.
 # Never starts payment/notification workers, alters roles, or publishes private evidence.
 WORKSPACE_RELEASE="a1edad1c7edc335b2d59cf1665377155c720ab2f"
-WORKSPACE_PREVIOUS_CONTROLLER="3a3308a589ea669d6934c1a6dfb9dbd5f3439d6d"
+WORKSPACE_PREVIOUS_CONTROLLER="995b71da3137ecb99581c8168c126a9076dd9db5"
+WORKSPACE_MIGRATION035_CONTROLLER="3a3308a589ea669d6934c1a6dfb9dbd5f3439d6d"
 WORKSPACE_ROOT=BRIDGE.parent
 # The original publication installer uses its own isolated runtime root.
 WORKSPACE_LISTING_RUNTIME=Path('/opt/teyza-approved-listings/approved-listings-runtime.cjs')
@@ -1154,6 +1155,63 @@ def workspace_listing_check(search=False):
         need(all(item.get("teyzaVerified") is True and "latitude" not in item and "ownerEmail" not in item for item in x["entries"]),"Verified search privacy contract failed")
     print("APPROVED LISTING "+("SEARCH" if search else "NEARBY")+" ROUTE: VERIFIED",flush=True)
 
+OWNER_OPERATIONS_ROUTE=PREFIX+"public-evidence/owner-operations"
+OWNER_STATUS_ROUTE=PREFIX+"public-evidence/final-status"
+
+def workspace_proxy_candidate(raw):
+    # Clone ONLY the existing authenticated exact-match final-status route.
+    # No global proxy, security directive, card route or logging changes.
+    text=raw.decode("utf-8")
+    def matches(route):
+        return list(re.finditer(r"location\s+=\s+"+re.escape(route)+r"\s*\{[^{}]*\}",text))
+    source=matches(OWNER_STATUS_ROUTE)
+    need(len(source)==1 and text.count(OWNER_STATUS_ROUTE)==1,"Unexpected final-status proxy baseline")
+    m=source[0];block=m.group()
+    required=("proxy_set_header Authorization $http_authorization;",
+      "proxy_set_header Origin $http_origin;",'proxy_set_header X-Forwarded-For "";',
+      "access_log off;","limit_req_status 429;","client_max_body_size 4k;",
+      "limit_req zone=teyza_combined_evidence burst=12 nodelay;",
+      "limit_conn teyza_combined_evidence_connections 3;","limit_conn_status 429;",
+      "proxy_pass http://unix:/run/teyza-public-evidence/evidence.sock:;",OPEN)
+    need(all(block.count(x)==1 for x in required),"Owner proxy authentication or rate limit baseline differs")
+    need(len(re.findall(r"\b(?:allow|deny)\s+",block))==1,"Unexpected source access rule")
+    new=block.replace(OWNER_STATUS_ROUTE,OWNER_OPERATIONS_ROUTE,1)
+    present=matches(OWNER_OPERATIONS_ROUTE)
+    if present:
+        need(len(present)==1 and text.count(OWNER_OPERATIONS_ROUTE)==1 and present[0].group()==new,"Unexpected existing owner-operations route")
+        return raw
+    need(OWNER_OPERATIONS_ROUTE not in text,"Unexpected owner-operations route reference")
+    line=text.rfind("\n",0,m.start())+1
+    indent=text[line:m.start()]
+    need(not indent.strip(),"Unexpected route indentation")
+    sep="\r\n" if "\r\n" in text else "\n"
+    return (text[:m.end()]+sep+indent+new+text[m.end():]).encode("utf-8")
+
+def workspace_proxy_plan(nginx):
+    path=CONFIG.resolve(strict=True)
+    raw=secure_read(path);candidate=workspace_proxy_candidate(raw)
+    dump=run(["nginx","-T"])
+    need(hashlib.sha256(dump).hexdigest()==nginx,"Concurrent Nginx configuration change")
+    need(dump.count(raw)==1,"Cannot verify exact Nginx site baseline")
+    need(dump.count(OWNER_OPERATIONS_ROUTE.encode())==raw.count(OWNER_OPERATIONS_ROUTE.encode()),"Unexpected owner route in another Nginx file")
+    expected=hashlib.sha256(dump.replace(raw,candidate,1)).hexdigest()
+    print("OWNER OPERATIONS EXACT PROXY ROUTE:", "ALREADY CONFIGURED" if raw==candidate else "ADDITION VERIFIED",flush=True)
+    return path,raw,candidate,expected
+
+def workspace_owner_route_check(private=False):
+    # No token and no mutation: GET/POST must be denied, foreign origin forbidden.
+    for method,foreign,expected in (("GET",False,"401"),("POST",False,"401"),("GET",True,"403")):
+        if private:
+            args=["curl","--disable","--noproxy","*","--unix-socket","/run/teyza-public-evidence/evidence.sock",
+                  "-sS","--max-time","10","-o","/dev/null","-w","%{http_code}","--request",method]
+            if method=="POST":args+=["-H","Content-Type: application/json","-d","{}"]
+            if foreign:args+=["-H","Origin: https://example.invalid"]
+            actual=run(args+["http://localhost"+OWNER_OPERATIONS_ROUTE]).decode().strip()
+        else:
+            actual=route_probe(OWNER_OPERATIONS_ROUTE,method,foreign)
+        print("OWNER OPERATIONS",("PRIVATE" if private else "PUBLIC"),method,("FOREIGN ORIGIN" if foreign else "NO AUTH"),"HTTP",actual,flush=True)
+        need(actual==expected,"Owner operations authentication contract failed: "+method+" HTTP "+actual)
+
 def workspace_plan(data):
     nginx=readiness();db_permissions();verify_public_routes()
     need(history_ready(),"Historical inventory stale; authorized root staging required")
@@ -1180,8 +1238,9 @@ def workspace_plan(data):
         for name,content in (("gateway.cjs",b),("listings.cjs",d),("website.mjs",f),("identity.mjs",h)):
             path=Path(folder)/name;path.write_bytes(content);run([NODE,"--check",path])
     workspace_listing_check()
+    proxy=workspace_proxy_plan(nginx)
     print("WORKSPACE RELEASE PREFLIGHT: PASSED",flush=True)
-    return backend,website,migrated,nginx,profile_contract,migration_contracts()
+    return backend,website,migrated,nginx,profile_contract,migration_contracts(),proxy
 
 def workspace_restart(service):
     need(service in tuple(x[0] for x in WORKSPACE_SERVICES),"Unexpected restart service")
@@ -1202,7 +1261,8 @@ def workspace_restart(service):
     raise RuntimeError("Workspace service readiness failed: "+service)
 
 def deploy_workspace(data):
-    backend,website,migrated,nginx,profile_contract,contracts=workspace_plan(data)
+    backend,website,migrated,nginx,profile_contract,contracts,proxy=workspace_plan(data)
+    conf,old_conf,new_conf,expected_nginx=proxy
     backup=Path(tempfile.mkdtemp(prefix="teyza-workspace-036-038-",dir="/root"))
     for path,live,new,service in backend:
         exclusive(backup/path.name,live,0o600)
@@ -1210,7 +1270,8 @@ def deploy_workspace(data):
         exclusive(backup/path.name,live,0o600)
     exclusive(backup/"owner-projection.sql",(psql("SELECT pg_get_functiondef('teyza_registration."+WORKSPACE_PROFILE+"'::regprocedure)")+"\n;\n").encode(),0o600)
     print("WORKSPACE RECOVERY BACKUP:",backup,flush=True)
-    changed_backend=[];changed_website=[]
+    exclusive(backup/"nginx-site-original.conf",old_conf,0o600)
+    changed_backend=[];changed_website=[];changed_proxy=False
     try:
         if not migrated:
             apply_sql(b"SET LOCAL lock_timeout='8s';\nSET LOCAL statement_timeout='30s';\n"+b"\n".join(data[x] for x in ("ws-036","ws-037","ws-038")))
@@ -1222,24 +1283,35 @@ def deploy_workspace(data):
             need(secure_read(path)==live,"Concurrent workspace backend change")
             if live!=new:
                 atomic(path,new);changed_backend.append((path,live,new,service));workspace_restart(service)
+        workspace_owner_route_check(private=True)
+        need(CONFIG.resolve(strict=True)==conf and secure_read(conf)==old_conf and hashlib.sha256(run(["nginx","-T"])).hexdigest()==nginx,"Concurrent proxy configuration change")
+        if old_conf!=new_conf:
+            atomic(conf,new_conf);changed_proxy=True
+            run(["nginx","-t"])
+            need(hashlib.sha256(run(["nginx","-T"])).hexdigest()==expected_nginx,"Unexpected Nginx configuration diff")
+            run(["systemctl","reload","nginx"],timeout=60);time.sleep(3)
+        workspace_owner_route_check()
         for path,host,route,live,new in website:
             need(secure_read(path)==live,"Concurrent workspace website change")
             if live!=new:atomic(path,new);changed_website.append((path,host,route,live,new))
         verify_published(website)
         workspace_listing_check(True);workspace_listing_check()
-        need(route_probe(PREFIX+"public-evidence/owner-operations")=="401","Owner operations public GET must reject unauthenticated access")
-        need(route_probe(PREFIX+"public-evidence/owner-operations","POST")=="401","Owner operations public POST must reject unauthenticated access")
-        need(readiness()==nginx,"Existing routing or billing readiness differs")
+        need(readiness()==expected_nginx,"Unexpected routing or billing readiness change")
+        need(secure_read(conf)==new_conf,"Owner operations proxy changed unexpectedly")
         verify_public_routes();workspace_security()
         need(migration_contracts()==contracts and workspace_contract(WORKSPACE_PROFILE)==profile_contract,"Existing database grants changed")
     except BaseException:
         try:
+            if changed_proxy:
+                need(CONFIG.resolve(strict=True)==conf and secure_read(conf)==new_conf,"Concurrent proxy change during recovery")
+                atomic(conf,old_conf);run(["nginx","-t"]);run(["systemctl","reload","nginx"],timeout=60);time.sleep(3)
+                need(hashlib.sha256(run(["nginx","-T"])).hexdigest()==nginx,"Original proxy configuration restore failed")
             for path,host,route,live,new in reversed(changed_website):
                 need(secure_read(path)==new,"Concurrent website change during recovery");atomic(path,live)
             for path,live,new,service in reversed(changed_backend):
                 need(secure_read(path)==new,"Concurrent backend change during recovery");atomic(path,live);workspace_restart(service)
             if changed_website:verify_published(changed_website,restoring=True)
-            print("ORIGINAL CODE RESTORED; COMMITTED WORKSPACE SCHEMA RETAINED",flush=True)
+            print("ORIGINAL CODE AND ROUTES RESTORED; COMMITTED WORKSPACE SCHEMA RETAINED",flush=True)
         except BaseException:
             print("WORKSPACE RECOVERY BACKUP REQUIRES AUTHORIZED ADMINISTRATOR",flush=True);raise
         raise
@@ -1252,7 +1324,7 @@ def stage_workspace():
     with operation_lock() as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);restricted_gateway()
         current=secure_read(CONTROL);candidate=migration_controller_bytes(Path(__file__).read_bytes())
-        need(current==candidate or blob(norm(current))==WORKSPACE_PREVIOUS_CONTROLLER,"Unexpected previous controller")
+        need(current==candidate or blob(norm(current)) in (WORKSPACE_PREVIOUS_CONTROLLER,WORKSPACE_MIGRATION035_CONTROLLER),"Unexpected previous controller")
         data=workspace_sources(True);refresh_history();workspace_plan(data)
         for name,v in data.items():
             if os.path.lexists(STATE/name):need(secure_read(STATE/name)==v,"Unexpected staged workspace payload: "+name)

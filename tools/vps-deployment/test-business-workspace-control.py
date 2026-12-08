@@ -41,6 +41,60 @@ class WorkspaceTests(TestCase):
         with patch.object(c,'run',side_effect=[b'active',str(c.WORKSPACE_SERVICES[0][1]).encode(),b'active',b'/wrong/approved-listings-runtime.cjs']):
             with self.assertRaisesRegex(RuntimeError,'Unexpected service executable'):c.workspace_service_contract()
 
+    def proxy_fixture(self):
+        return ("""server {
+    location = """+c.OWNER_STATUS_ROUTE+""" {
+        satisfy all; allow all;
+        proxy_set_header Authorization $http_authorization;
+        proxy_set_header Origin $http_origin;
+        proxy_set_header X-Forwarded-For "";
+        access_log off;
+        client_max_body_size 4k;
+        limit_req_status 429;
+        limit_req zone=teyza_combined_evidence burst=12 nodelay;
+        limit_conn teyza_combined_evidence_connections 3;
+        limit_conn_status 429;
+        proxy_pass http://unix:/run/teyza-public-evidence/evidence.sock:;
+    }
+    location = /api/registration/v1/public-evidence/card-start { return 503; }
+}
+""").encode()
+    def test_exact_proxy_addition_and_idempotency(self):
+        raw=self.proxy_fixture()
+        updated=c.workspace_proxy_candidate(raw)
+        self.assertNotEqual(raw,updated)
+        self.assertEqual(updated.count(c.OWNER_OPERATIONS_ROUTE.encode()),1)
+        import re
+        added=re.search(rb"\n    location = "+c.OWNER_OPERATIONS_ROUTE.encode()+rb"\s*\{[^{}]*\}",updated)
+        self.assertIsNotNone(added)
+        self.assertEqual(updated[:added.start()]+updated[added.end():],raw)
+        self.assertEqual(c.workspace_proxy_candidate(updated),updated)
+    def test_proxy_rejects_unknown_or_weakened_routes(self):
+        raw=self.proxy_fixture()
+        for damaged in (raw.replace(b"access_log off;",b"access_log on;"),raw.replace(b"burst=12",b"burst=999"),
+                        raw.replace(b"satisfy all; allow all;",b"satisfy any; allow all;"),raw+b"\n# "+c.OWNER_OPERATIONS_ROUTE.encode()):
+            with self.assertRaises(RuntimeError):c.workspace_proxy_candidate(damaged)
+        updated=c.workspace_proxy_candidate(raw)
+        with self.assertRaises(RuntimeError):c.workspace_proxy_candidate(updated.replace(b"limit_conn_status 429;",b"limit_conn_status 503;",1))
+    def test_proxy_plan_checks_whole_nginx_config(self):
+        raw=self.proxy_fixture();dump=b"# config\n"+raw+b"\n# next\n"
+        with patch.object(c,"CONFIG",Path(__file__)),patch.object(c,"secure_read",return_value=raw),patch.object(c,"run",return_value=dump):
+            _,old,new,expected=c.workspace_proxy_plan(c.hashlib.sha256(dump).hexdigest())
+            self.assertEqual(old,raw)
+            self.assertEqual(expected,c.hashlib.sha256(dump.replace(raw,new,1)).hexdigest())
+        with patch.object(c,"CONFIG",Path(__file__)),patch.object(c,"secure_read",return_value=raw),patch.object(c,"run",return_value=dump+b"# "+c.OWNER_OPERATIONS_ROUTE.encode()):
+            with self.assertRaisesRegex(RuntimeError,"Concurrent"):c.workspace_proxy_plan(c.hashlib.sha256(dump).hexdigest())
+    def test_owner_auth_checks_never_accept_unauthenticated_success(self):
+        with patch.object(c,"route_probe",side_effect=["401","401","403"]) as probe:
+            c.workspace_owner_route_check()
+            self.assertEqual(probe.call_count,3)
+        with patch.object(c,"route_probe",return_value="200"):
+            with self.assertRaisesRegex(RuntimeError,"HTTP 200"):c.workspace_owner_route_check()
+        with patch.object(c,"run",side_effect=[b"401",b"401",b"403"]) as run:
+            c.workspace_owner_route_check(private=True)
+            self.assertEqual(run.call_count,3)
+            self.assertIn("--unix-socket",run.call_args_list[0].args[0])
+
     def test_restarts_are_restricted(self):
         with patch.object(c,"run") as run:
             with self.assertRaisesRegex(RuntimeError,"Unexpected"):c.workspace_restart("nginx.service")
