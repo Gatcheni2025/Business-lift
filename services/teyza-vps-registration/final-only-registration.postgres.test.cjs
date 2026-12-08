@@ -420,6 +420,37 @@ test('complete the free public registration before Admin review; preserve the vo
    assert.equal((await c.query("SELECT rolcanlogin FROM pg_roles WHERE rolname='teyza_registration_notifier'")).rows[0].rolcanlogin,false);
    assert.equal((await c.query("SELECT has_table_privilege('teyza_registration_notifier','teyza_registration.decision_notification_outbox','SELECT,INSERT,UPDATE,DELETE') AS ok")).rows[0].ok,false);
   }
+  if(process.env.TEYZA_TEST_APPROVED_LOCATION==='1'){
+   const state=(await q('public_final_status',a.id)).result,reg=state.registrationId;
+   const owner=(ids,capture=null,registration=reg)=>q('approved_location_owner',[...ids,registration,capture===null?null:JSON.stringify(capture)]);
+   const before=(await c.query('SELECT record,revision,evidence_revision FROM teyza_registration.applications WHERE registration_id=$1',[reg])).rows[0];
+   const membership=(await c.query('SELECT * FROM teyza_registration.public_listing_entitlements WHERE registration_id=$1',[reg])).rows;
+   assert.equal(before.record.location.mapPublicationPending,true);
+   assert.equal((await owner(b.id)).status,403);
+   assert.equal((await owner(a.id)).result.state,'capture_required');
+   const gps={latitude:-29.85,longitude:31.02,accuracyM:20,capturedAt:Date.now(),onSite:true,publicationConsent:true};
+   for(const invalid of [{...gps,accuracyM:101},{...gps,onSite:false},{...gps,latitude:0},{...gps,capturedAt:Date.now()-600000},{...gps,publicationConsent:false}])
+    assert.equal((await owner(a.id,invalid)).status,400);
+   assert.equal((await owner(a.id,gps)).result.state,'pending_review');
+   assert.equal((await owner(a.id,gps)).status,409);
+   const request=(await c.query('SELECT request_id FROM teyza_registration.approved_location_followups WHERE registration_id=$1',[reg])).rows[0].request_id;
+   assert.equal(await q('approved_location_review',[request,'membership-nbc@example.invalid','approve','Verified physical address and directory',true]),false);
+   assert.equal(await q('approved_location_review',[request,'membership-admin@example.invalid','approve','Verified physical address and directory',false]),false);
+   assert.equal(await q('approved_location_review',[request,'membership-admin@example.invalid','approve','Verified physical address and directory',true]),true);
+   assert.equal(await q('approved_location_review',[request,'membership-admin@example.invalid','approve','Verified physical address and directory',true]),false);
+   const after=(await c.query('SELECT record,revision,evidence_revision FROM teyza_registration.applications WHERE registration_id=$1',[reg])).rows[0];
+   assert.equal(after.record.location.mapPublicationPending,false);assert.equal(after.record.location.latitude,gps.latitude);
+   assert.equal(after.revision,before.revision+1);assert.equal(after.evidence_revision,before.evidence_revision);
+   assert.deepEqual(after.record.approval,before.record.approval);
+   assert.deepEqual(after.record.voucher,before.record.voucher);
+   assert.deepEqual((await c.query('SELECT * FROM teyza_registration.public_listing_entitlements WHERE registration_id=$1',[reg])).rows,membership);
+   assert.equal((await q('public_final_status',a.id)).result.mapPublicationPending,false);
+   assert.equal((await owner(a.id)).result.state,'not_required');
+   for(const role of ['teyza_commerce_api','teyza_commerce_payment','teyza_staff_app']){
+    assert.equal((await c.query("SELECT has_table_privilege($1,'teyza_registration.approved_location_followups','SELECT,INSERT,UPDATE,DELETE') AS ok",[role])).rows[0].ok,false);
+    assert.equal((await c.query("SELECT has_function_privilege($1,'teyza_registration.approved_location_review(uuid,text,text,text,boolean)','EXECUTE') AS ok",[role])).rows[0].ok,false);
+   }
+  }
   for(const role of ['teyza_public_evidence','teyza_real_review','teyza_staff_app'])assert.equal((await c.query("SELECT has_table_privilege($1,'teyza_registration.decision_notification_outbox','SELECT,INSERT,UPDATE,DELETE') AS ok",[role])).rows[0].ok,false);
  }finally{await c.query('ROLLBACK');c.release();await pool.end();}
 });
