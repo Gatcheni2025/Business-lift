@@ -1057,6 +1057,8 @@ def stage_migration(path):
 WORKSPACE_RELEASE="a1edad1c7edc335b2d59cf1665377155c720ab2f"
 WORKSPACE_PREVIOUS_CONTROLLER="3a3308a589ea669d6934c1a6dfb9dbd5f3439d6d"
 WORKSPACE_ROOT=BRIDGE.parent
+# The original publication installer uses its own isolated runtime root.
+WORKSPACE_LISTING_RUNTIME=Path('/opt/teyza-approved-listings/approved-listings-runtime.cjs')
 WORKSPACE_FILES=(
  ("ws-old-sql",P+"031_final_registration_workflow.sql","77b4eb7269f3bba6c819a2f1420a599dc2436f30"),
  ("ws-036",P+"036_approved_owner_profile.sql","c080860f447b4a76aa864a05b0f19b9f30a68a6c"),
@@ -1072,7 +1074,7 @@ WORKSPACE_OPS="public_owner_operations(text,text,text,text,integer,jsonb)"
 WORKSPACE_TABLE="teyza_registration.owner_operation_preferences"
 WORKSPACE_SERVICES=(
  ("teyza-public-evidence.service",WORKSPACE_ROOT/"public-evidence-runtime.cjs"),
- ("teyza-approved-listings.service",WORKSPACE_ROOT/"approved-listings-runtime.cjs"),
+ ("teyza-approved-listings.service",WORKSPACE_LISTING_RUNTIME),
 )
 IDENTITY_OLD=b"onHandoff:(parent,automatic)=>{el('page-title').textContent='Registration complete!';presentHandoff(parent,automatic);}"
 IDENTITY_NEW=b"onHandoff:(parent,automatic)=>{presentHandoff(parent,automatic);}"
@@ -1164,10 +1166,10 @@ def workspace_plan(data):
     profile_contract=workspace_contract(WORKSPACE_PROFILE)
     need(bool(profile_contract),"Missing owner profile contract")
     a,b=workspace_old_file(WORKSPACE_ROOT/"public-evidence-gateway.cjs","edadc1c97e5edee3ba40ac79655f581d2e2be100",data["ws-gateway"])
-    c,d=workspace_old_file(WORKSPACE_ROOT/"approved-listings-runtime.cjs","946417ee22f0438f49059b59aad619b56991878e",data["ws-listings"])
+    c,d=workspace_old_file(WORKSPACE_LISTING_RUNTIME,"946417ee22f0438f49059b59aad619b56991878e",data["ws-listings"])
     e,f=workspace_old_file(SITE/"registration-real-evidence.mjs","21b3b9e9be7c907c8ba2a72cf722d6a7e7df10ce",data["ws-web-evidence"])
     g,h=workspace_identity(SITE/"registration-public-identity.mjs")
-    backend=[(WORKSPACE_ROOT/"public-evidence-gateway.cjs",a,b,WORKSPACE_SERVICES[0][0]),(WORKSPACE_ROOT/"approved-listings-runtime.cjs",c,d,WORKSPACE_SERVICES[1][0])]
+    backend=[(WORKSPACE_ROOT/"public-evidence-gateway.cjs",a,b,WORKSPACE_SERVICES[0][0]),(WORKSPACE_LISTING_RUNTIME,c,d,WORKSPACE_SERVICES[1][0])]
     website=[(SITE/"registration-real-evidence.mjs","teyza.co.za","/registration-release/js/registration-real-evidence.mjs",e,f),
       (SITE/"registration-public-identity.mjs","teyza.co.za","/registration-release/js/registration-public-identity.mjs",g,h)]
     for path,host,route,live,new in website:

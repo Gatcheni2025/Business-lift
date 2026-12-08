@@ -29,6 +29,18 @@ class WorkspaceTests(TestCase):
         body=b'{"schema":1,"provider":"teyza_verified_search","entries":[{"teyzaVerified":true,"ownerEmail":"private"}]}'
         with patch.object(c,"workspace_listing_probe",return_value=(200,body)):
             with self.assertRaisesRegex(RuntimeError,"privacy"):c.workspace_listing_check(True)
+    def test_listing_service_matches_original_isolated_installation(self):
+        self.assertEqual(c.WORKSPACE_LISTING_RUNTIME,Path('/opt/teyza-approved-listings/approved-listings-runtime.cjs'))
+        self.assertEqual(dict(c.WORKSPACE_SERVICES)['teyza-approved-listings.service'],c.WORKSPACE_LISTING_RUNTIME)
+        self.assertNotEqual(c.WORKSPACE_LISTING_RUNTIME.parent,c.WORKSPACE_ROOT)
+        def run(args):
+            if args[1]=='is-active':return b'active'
+            return ('{ path='+c.NODE+' ; argv[]='+c.NODE+' '+str(dict(c.WORKSPACE_SERVICES)[args[2]])+' ; }').encode()
+        with patch.object(c,'run',side_effect=run):
+            c.workspace_service_contract()
+        with patch.object(c,'run',side_effect=[b'active',str(c.WORKSPACE_SERVICES[0][1]).encode(),b'active',b'/wrong/approved-listings-runtime.cjs']):
+            with self.assertRaisesRegex(RuntimeError,'Unexpected service executable'):c.workspace_service_contract()
+
     def test_restarts_are_restricted(self):
         with patch.object(c,"run") as run:
             with self.assertRaisesRegex(RuntimeError,"Unexpected"):c.workspace_restart("nginx.service")
