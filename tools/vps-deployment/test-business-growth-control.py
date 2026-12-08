@@ -39,6 +39,22 @@ class GrowthTests(unittest.TestCase):
     def test_actual_listing_must_exist(self):
         with patch.object(c,"workspace_listing_probe",return_value=(200,b'{"schema":1,"provider":"teyza_verified_search","entries":[]}')):
             with self.assertRaises(RuntimeError):c.growth_actual_listing(False)
+    def test_rate_limited_probe_retries_only_until_real_auth_response(self):
+        with patch.object(c,"run",side_effect=[b"429",b"429",b"403"]) as run,patch.object(c.time,"sleep") as sleep:
+            self.assertEqual(c.auth_probe_with_backoff(["fixture"]),"403")
+            self.assertEqual(run.call_count,3)
+            self.assertEqual([x.args[0] for x in sleep.call_args_list],[5,10])
+        with patch.object(c,"run",return_value=b"429") as run,patch.object(c.time,"sleep") as sleep:
+            self.assertEqual(c.auth_probe_with_backoff(["fixture"]),"429")
+            self.assertEqual(run.call_count,4)
+            self.assertEqual([x.args[0] for x in sleep.call_args_list],[5,10,20])
+        for code in (b"200",b"503",b"404"):
+            with patch.object(c,"run",return_value=code) as run,patch.object(c.time,"sleep") as sleep:
+                self.assertEqual(c.auth_probe_with_backoff(["fixture"]),code.decode())
+                run.assert_called_once();sleep.assert_not_called()
+    def test_growth_auth_rejects_exhausted_rate_limit(self):
+        with patch.object(c,"run",return_value=b"429"),patch.object(c.time,"sleep"):
+            with self.assertRaisesRegex(RuntimeError,"HTTP 429"):c.growth_route_auth()
     def test_growth_auth_never_accepts_unauthenticated_success(self):
         with patch.object(c,"run",side_effect=[b"401",b"401",b"403"]*2) as run:
             c.growth_route_auth()

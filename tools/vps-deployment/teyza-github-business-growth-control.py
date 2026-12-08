@@ -449,6 +449,18 @@ def config_plan(raw):
             text=text[:m.start()]+candidate+text[m.end():]
     return text.encode("utf-8")
 
+def auth_probe_with_backoff(args):
+    # Validation requests share the production limiter. Retry only explicit
+    # 429 responses; never count a 429 (or any other unexpected code) as
+    # successful authentication. Preserve all production rate limits.
+    for delay in (0,5,10,20):
+        if delay:
+            print("AUTH PROBE RATE LIMITED; RETRY AFTER",delay,"SECONDS",flush=True)
+            time.sleep(delay)
+        status=run(args).decode().strip()
+        if status!="429":return status
+    return status
+
 def route_probe(route,method="GET",foreign=False,private=False):
     args=["curl","--disable","--noproxy","*","-sS","--max-time","10","-o","/dev/null","-w","%{http_code}","--request",method]
     if method=="POST":
@@ -456,7 +468,7 @@ def route_probe(route,method="GET",foreign=False,private=False):
     elif foreign:args+=["-H","Origin: https://example.invalid"]
     if private:args+=["http://127.0.0.1:8793"+route]
     else:args+=["--resolve","teyza.co.za:443:127.0.0.1","https://teyza.co.za"+route]
-    return run(args).decode().strip()
+    return auth_probe_with_backoff(args)
 
 def verify_public_routes():
     check_contact_readiness(curl("teyza.co.za",PREFIX+"public-intake/readiness"))
@@ -1346,7 +1358,7 @@ def stage_workspace():
 
 # 039–040. Exact-source growth release; no provider or billing activation.
 GROWTH_RELEASE="a13ff1671d8b7cc00285653d8645ea82f37fd2a6"
-GROWTH_PREVIOUS="078b09e672fb58361da5d0b51831b127450fe724"
+GROWTH_PREVIOUS=("078b09e672fb58361da5d0b51831b127450fe724","2b2eac411e5dd4819940c5a95e54d62c2b72a80f")
 GROWTH_ROOT=Path("/opt/teyza-business-growth-site")
 GROWTH_FILES=(
  ("growth-nearby-old",P+"022_approved_nearby.sql","6319d2d850369fa12ee67580cb8893b409873fdd"),
@@ -1463,7 +1475,7 @@ def growth_route_auth():
             args=["curl","--disable","--noproxy","*","--resolve","teyza.co.za:443:127.0.0.1","-sS","--max-time","10","-o","/dev/null","-w","%{http_code}","--request",method,"-H",version]
             if origin:args+=["-H","Origin: "+origin]
             if method=="POST":args+=["-H","Content-Type: application/json","-d","{}"]
-            code=run(args+["https://teyza.co.za"+OWNER_OPERATIONS_ROUTE]).decode().strip()
+            code=auth_probe_with_backoff(args+["https://teyza.co.za"+OWNER_OPERATIONS_ROUTE])
             need(code==expected,"Growth route authentication failed: "+method+" HTTP "+code)
     print("GROWTH AND CONTACT APIs: AUTHENTICATION VERIFIED",flush=True)
 def growth_actual_listing(require_fields):
@@ -1554,7 +1566,7 @@ def stage_growth():
     with operation_lock() as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);restricted_gateway()
         current=secure_read(CONTROL);candidate=migration_controller_bytes(Path(__file__).read_bytes())
-        need(current==candidate or blob(norm(current))==GROWTH_PREVIOUS,"Unexpected previous controller")
+        need(current==candidate or blob(norm(current)) in GROWTH_PREVIOUS,"Unexpected previous controller")
         data=growth_sources(True);refresh_history();growth_plan(data)
         for key,v in data.items():
             if os.path.lexists(STATE/key):need(secure_read(STATE/key)==v,"Staged source differs: "+key)
