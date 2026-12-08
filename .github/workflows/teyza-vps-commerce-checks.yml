@@ -1,0 +1,33 @@
+name: Teyza isolated commerce and order tracking checks
+on:
+  push:
+    branches:
+      - feature/teyza-vps-commerce-20261208
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  commerce_policy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test separate payment and local order policies (mock Paystack only)
+        run: node --test services/teyza-vps-registration/commerce/*.test.cjs
+  shopper:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+      - name: Analyze and test App
+        working-directory: apps/teyza_shopper
+        run: |
+          flutter pub get
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-fatal-infos
+          flutter test test/order_tracking_test.dart test/shopper_online_checkout_test.dart test/directory_accounts_test.dart --reporter expanded
