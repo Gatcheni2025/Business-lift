@@ -40,6 +40,8 @@ on:
       - 'services/teyza-vps-registration/commerce/012_address_only_advertising.sql'
       - 'services/teyza-vps-registration/commerce/013_premium_ad_builder.sql'
       - 'services/teyza-vps-registration/commerce/premium-ad-runtime*.cjs'
+      - 'tools/vps-deployment/install-premium-ad-builder.py'
+      - 'tools/vps-deployment/test-premium-ad-builder.py'
       - 'services/teyza-vps-registration/commerce/approved-location-entry*.cjs'
       - '.github/workflows/teyza-commerce-webhook-stage.yml'
 permissions:
@@ -80,3 +82,5 @@ jobs:
       - run: python3 -m py_compile tools/vps-deployment/install-address-only-advertising.py
       - run: python3 tools/vps-deployment/test-address-only-advertising.py
       - run: node --test services/teyza-vps-registration/commerce/premium-ad-runtime.test.cjs
+      - run: python3 -m py_compile tools/vps-deployment/install-premium-ad-builder.py
+      - run: python3 tools/vps-deployment/test-premium-ad-builder.py
