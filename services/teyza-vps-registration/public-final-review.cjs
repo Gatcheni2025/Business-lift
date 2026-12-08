@@ -10,7 +10,7 @@ const exact=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).
 function createFinalReview({db,checkHistoricalRegistration,fetchImpl=globalThis.fetch,enabled=false}={}){
  if(!db||typeof checkHistoricalRegistration!=='function')throw Error('Final review dependencies required');
  async function query(sql,args){
-  const step=sql.includes('public_final_admin_context')?'context':sql.includes('public_final_admin_review')?'decision':'queue';
+  const step=sql.includes('public_final_admin_context')?'context':(sql.includes('public_final_admin_review')||sql.includes('public_final_admin_migration_review'))?'decision':'queue';
   let r;try{r=(await db.query(sql,args)).rows[0]?.response;}catch(e){
    if(step!=='queue')console.error('TEYZA_FINAL_REVIEW_FAILED stage='+step+' db='+(/^[0-9A-Z]{5}$/.test(e?.code||'')?e.code:'unavailable'));
    throw e;
@@ -30,9 +30,11 @@ function createFinalReview({db,checkHistoricalRegistration,fetchImpl=globalThis.
    if(!exact(input,['offset'])||!Number.isSafeInteger(input.offset)||input.offset<0||input.offset>1000000)throw fail(400);
    return query('SELECT teyza_registration.public_final_admin_queue($1,$2) AS response',[digest,input.offset]);
   }
-  if(action!=='decide'||!exact(input,['id','revision','decision','checks','reason'])||!uuid(input.id)||!Number.isSafeInteger(input.revision)||input.revision<1||
+  if(action!=='decide'||!(exact(input,['id','revision','decision','checks','reason'])||exact(input,['id','revision','decision','checks','reason','migrationConfirmed']))||!uuid(input.id)||!Number.isSafeInteger(input.revision)||input.revision<1||
    !['approve','needs_correction','reject'].includes(input.decision)||typeof input.reason!=='string'||input.reason.trim().length<8||input.reason.length>500||/[\x00-\x1f\x7f]/.test(input.reason))throw fail(400);
   const approve=input.decision==='approve';
+  const migration=input.migrationConfirmed===true;
+  if(Object.hasOwn(input,'migrationConfirmed')&&(!migration||!approve||input.reason.trim().length<12))throw fail(400);
   if(approve&&(!exact(input.checks,P.REVIEW_CHECKS)||P.REVIEW_CHECKS.some(k=>input.checks[k]!==true)))throw fail(400);
   if(!approve&&!exact(input.checks,[]))throw fail(400);
   let snapshot=null,distance=null,history=false;
@@ -48,7 +50,9 @@ function createFinalReview({db,checkHistoricalRegistration,fetchImpl=globalThis.
      pendingContinuation=(await db.query('SELECT teyza_registration.pending_legacy_registration_allowed($1::uuid) AS allowed',[input.id])).rows[0]?.allowed===true;
     }catch(e){console.error('TEYZA_FINAL_REVIEW_FAILED stage=historical_continuation db='+(/^[0-9A-Z]{5}$/.test(e?.code||'')?e.code:'unavailable'));throw e;}
    }
-   if(h?.complete!==true||(h.hasRegistration!==false&&!pendingContinuation)||h.identityConflict!==false){console.error('TEYZA_FINAL_REVIEW_FAILED stage=historical_check reason='+(h?.complete!==true?'inventory_unavailable_or_stale':'existing_account_or_identity_conflict'));throw fail(409);}
+   if(migration){
+    if(h?.complete!==true||h.hasRegistration!==true||pendingContinuation||(await db.query('SELECT teyza_registration.legacy_migration_approval_ready($1::uuid) AS allowed',[input.id])).rows[0]?.allowed!==true)throw fail(409);
+   }else if(h?.complete!==true||(h.hasRegistration!==false&&!pendingContinuation)||h.identityConflict!==false){console.error('TEYZA_FINAL_REVIEW_FAILED stage=historical_check reason='+(h?.complete!==true?'inventory_unavailable_or_stale':'existing_account_or_identity_conflict'));throw fail(409);}
    const addressOnly=ctx.location?.addressReviewAccepted===true&&ctx.location?.mapPublicationPending===true;
    if(addressOnly){
     if(ctx.claimKind!=='new'||ctx.placeId!==null||!['card','voucher'].includes(ctx.mode))throw fail(409);
@@ -61,6 +65,7 @@ function createFinalReview({db,checkHistoricalRegistration,fetchImpl=globalThis.
    }
    history=true;snapshot=ctx.snapshotHash;
   }
+  if(migration)return query('SELECT teyza_registration.public_final_admin_migration_review($1,$2::uuid,$3,$4::jsonb,$5,$6,$7) AS response',[digest,input.id,input.revision,JSON.stringify(input.checks),input.reason.trim(),snapshot,distance]);
   return query('SELECT teyza_registration.public_final_admin_review($1,$2::uuid,$3,$4,$5::jsonb,$6,$7,$8,$9) AS response',
    [digest,input.id,input.revision,input.decision,JSON.stringify(input.checks),input.reason.trim(),history,snapshot,distance]);
  };
