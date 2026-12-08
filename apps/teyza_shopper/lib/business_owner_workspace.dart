@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'directory_owner_status.dart';
 import 'shopper_auth.dart';
 import 'shopper_design.dart';
+import 'business_operations.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 // Listing approval is independent of paid commerce and advertising.
 // Until the VPS merchant and billing contracts exist, display honest plan
@@ -67,13 +69,14 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
   late DirectoryOwnerSnapshot snapshot=widget.initial;
   int tab=0, blocks=1;
   bool checking=false,continuous=false,cap=true;
-  bool get sameOwner=>uid!=null&&widget.session.userId==uid&&widget.session.idToken!=null&&!widget.session.anonymousShopper;
+  bool get sameOwner=>!accountChanged&&uid!=null&&widget.session.userId==uid&&widget.session.idToken!=null&&!widget.session.anonymousShopper;
   bool get approved=>sameOwner&&snapshot.status==DirectoryOwnerStatus.approved;
   @override void initState(){
     super.initState();WidgetsBinding.instance.addObserver(this);
     widget.session.addListener(changed);
   }
-  void changed(){if(mounted&&!sameOwner)setState(()=>snapshot=const DirectoryOwnerSnapshot(DirectoryOwnerStatus.unavailable));}
+  bool accountChanged=false;
+  void changed(){if(mounted&&!sameOwner)setState((){accountChanged=true;snapshot=const DirectoryOwnerSnapshot(DirectoryOwnerStatus.unavailable);});}
   @override void dispose(){widget.session.removeListener(changed);WidgetsBinding.instance.removeObserver(this);super.dispose();}
   @override void didChangeAppLifecycleState(AppLifecycleState state){if(state==AppLifecycleState.resumed&&sameOwner)unawaited(refresh());}
   Future<void> refresh()async{
@@ -89,8 +92,21 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     final choice=await Navigator.of(context).push<int>(MaterialPageRoute(builder:(_)=>const BusinessGrowthPage()));
     if(mounted&&approved&&choice!=null)setState(()=>tab=choice==0?3:1);
   }
-  Widget tile(IconData icon,String title,String description,int next)=>Card(child:InkWell(
-    onTap:()=>setState(()=>tab=next),borderRadius:BorderRadius.circular(16),
+  void settings(BusinessOperationsSection section){
+    if(!approved||checking)return;
+    Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>BusinessOperationsPage(session:widget.session,registrationId:snapshot.registrationId,section:section)));
+  }
+  Future<void> contactSupport()async{
+    if(!approved||checking)return;
+    final uri=Uri(scheme:'mailto',path:'support@teyza.co.za',query:'subject=Teyza%20business%20support');
+    var opened=false;
+    try{opened=await launchUrl(uri,mode:LaunchMode.externalApplication);}catch(_){}
+    if(mounted&&!opened)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Email support@teyza.co.za for assistance.')));
+  }
+  void select(int next){if(!approved||checking)return;setState(()=>tab=next);}
+  Widget tile(IconData icon,String title,String description,int next)=>actionTile(icon,title,description,()=>select(next));
+  Widget actionTile(IconData icon,String title,String description,VoidCallback action)=>Card(child:InkWell(
+    onTap:action,borderRadius:BorderRadius.circular(16),
     child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Icon(icon,color:TeyzaDesign.forest,size:28),const SizedBox(height:10),
       Text(title,style:const TextStyle(fontSize:16,fontWeight:FontWeight.w800)),
@@ -115,7 +131,10 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     ])),
     const SizedBox(height:18),Text('Manage your business',style:Theme.of(context).textTheme.titleLarge),
     const SizedBox(height:8),
+    Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(child:tile(Icons.shopping_bag_outlined,'Orders','Order activity',5)),Expanded(child:tile(Icons.chat_bubble_outline,'Customer chat','Customer enquiries',6))]),
     Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(child:tile(Icons.inventory_2_outlined,'Products','Selling plan · R99/month',1)),Expanded(child:tile(Icons.campaign_outlined,'Advertising','R29 per 7 days',3))]),
+    Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(child:actionTile(Icons.account_balance_wallet_outlined,'Get paid','Cash & online payments',()=>settings(BusinessOperationsSection.payments))),Expanded(child:actionTile(Icons.local_shipping_outlined,'Delivery','Collection & delivery',()=>settings(BusinessOperationsSection.delivery)))]),
+    Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(child:actionTile(Icons.notifications_outlined,'Notifications','Email & phone alerts',()=>settings(BusinessOperationsSection.notifications))),Expanded(child:tile(Icons.support_agent,'Teyza support','Get assistance',7))]),
     Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(child:tile(Icons.storefront_outlined,'Business profile','View verified details',4)),Expanded(child:tile(Icons.card_membership_outlined,'Membership','Review current listing',4))]),
   ]);
   Widget products()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -137,6 +156,27 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
       continuous?(cap?'Renew weekly up to '+(blocks*7).toString()+' days. Maximum estimated spend R'+(blocks*29).toString()+'.':'Renew weekly until cancelled. No maximum total selected.'):'One campaign for '+(blocks*7).toString()+' days; no renewal.'),
     panel('Campaign estimate only','Activation, verified payment, campaign submission and review are not connected yet. This estimate creates no advert or debit authorisation.'),
   ]);
+  Widget orders()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    panel('Orders','View new, preparing, ready for collection, out for delivery, completed and cancelled orders when the merchant service is connected.'),
+    panel('Order inbox not connected','No live order count or customer payment status can be verified yet. Listing approval does not activate order processing.'),
+    OutlinedButton.icon(onPressed:()=>settings(BusinessOperationsSection.notifications),icon:const Icon(Icons.notifications_outlined),label:const Text('Order notification preferences')),
+    OutlinedButton.icon(onPressed:()=>settings(BusinessOperationsSection.payments),icon:const Icon(Icons.account_balance_wallet_outlined),label:const Text('Payment preferences')),
+    OutlinedButton.icon(onPressed:()=>settings(BusinessOperationsSection.delivery),icon:const Icon(Icons.local_shipping_outlined),label:const Text('Delivery preferences')),
+    TextButton(onPressed:()=>select(1),child:const Text('Explore selling plan')),
+  ]);
+  Widget chat()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    panel('Customer chat','Reply to enquiries about your products, services, prices, collection and delivery.'),
+    panel('Customer inbox not connected','Your verified business account is ready, but the secure customer messaging service has not yet been connected. No conversations are shown from unverified historical accounts.'),
+    OutlinedButton.icon(onPressed:()=>settings(BusinessOperationsSection.notifications),icon:const Icon(Icons.notifications_outlined),label:const Text('Message alert preferences')),
+    TextButton(onPressed:()=>select(7),child:const Text('Contact Teyza support')),
+  ]);
+  Widget support()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    panel('Teyza support','Get help with your profile, approval, subscriptions, products, payments and delivery.'),
+    FilledButton.icon(onPressed:checking?null:contactSupport,icon:const Icon(Icons.mail_outline),label:const Text('Email Teyza support')),
+    const Text('support@teyza.co.za'),
+    const SizedBox(height:12),
+    const Text('Direct support email is available through your mail app. In-app support conversations are not yet connected. Never share passwords, OTPs or card details.'),
+  ]);
   Widget profile(){
     final p=snapshot.profile;
     final date=p?.membershipEndsAt?.toLocal();
@@ -149,26 +189,34 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
       panel('Listing membership',snapshot.membershipActive==true?(p?.freeListingActive==true?'Free listing active':'Active'):'Not confirmed'),
       if(date!=null) ListTile(leading:const Icon(Icons.event_outlined),title:const Text('Current membership ends'),subtitle:Text(MaterialLocalizations.of(context).formatMediumDate(date))),
       panel('Public map',publication),
+      ListTile(leading:const Icon(Icons.account_balance_wallet_outlined),title:const Text('Get paid'),onTap:()=>settings(BusinessOperationsSection.payments)),
+      ListTile(leading:const Icon(Icons.local_shipping_outlined),title:const Text('Delivery & collection'),onTap:()=>settings(BusinessOperationsSection.delivery)),
+      ListTile(leading:const Icon(Icons.notifications_outlined),title:const Text('Notifications'),onTap:()=>settings(BusinessOperationsSection.notifications)),
+      ListTile(leading:const Icon(Icons.support_agent),title:const Text('Teyza support'),onTap:()=>select(7)),
       OutlinedButton.icon(onPressed:widget.onRegistration,icon:const Icon(Icons.open_in_new),label:const Text('View registration status on website')),
     ]);
   }
   @override Widget build(BuildContext context)=>Scaffold(
-    appBar:AppBar(title:Text(tab==4?'Business profile':tab==1?'Products':tab==3?'Advertising':'My business'),
-      actions:[IconButton(tooltip:'Refresh verified business',onPressed:checking?null:refresh,icon:const Icon(Icons.refresh))]),
+    appBar:AppBar(title:Text(switch(tab){4=>'Business profile',1=>'Products',3=>'Advertising',5=>'Manage orders',6=>'Customer messages',7=>'Support',_=>'My business'}),
+      actions:[
+        if(approved)IconButton(key:const ValueKey('business-bell'),tooltip:'Notifications',onPressed:checking?null:()=>settings(BusinessOperationsSection.notifications),icon:const Icon(Icons.notifications_outlined)),
+        if(approved)IconButton(tooltip:'Teyza support',onPressed:checking?null:()=>select(7),icon:const Icon(Icons.support_agent)),
+        IconButton(tooltip:'Refresh verified business',onPressed:checking?null:refresh,icon:const Icon(Icons.refresh)),
+      ]),
     body:SafeArea(child:!approved?Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[
       const Text('Verified business access is unavailable. Sign in with your original account or refresh.'),
       TextButton(onPressed:checking||!sameOwner?null:refresh,child:const Text('Refresh')),
     ]))):ListView(padding:const EdgeInsets.all(16),children:[
       if(checking)const LinearProgressIndicator(),
-      switch(tab){1=>products(),3=>advertising(),4=>profile(),_=>home()},
+      switch(tab){1=>products(),3=>advertising(),4=>profile(),5=>orders(),6=>chat(),7=>support(),_=>home()},
     ])),
-    bottomNavigationBar:approved?SafeArea(child:NavigationBar(selectedIndex:tab,onDestinationSelected:(index){
-      if(checking)return;if(index==2){unawaited(grow());return;}setState(()=>tab=index);
+    bottomNavigationBar:approved?SafeArea(child:NavigationBar(selectedIndex:tab==5?1:tab==6?3:tab==4?4:0,onDestinationSelected:(index){
+      if(checking)return;if(index==2){unawaited(grow());return;}select(index==1?5:index==3?6:index);
     },destinations:const [
       NavigationDestination(icon:Icon(Icons.home_outlined),label:'Home'),
-      NavigationDestination(icon:Icon(Icons.inventory_2_outlined),label:'Products'),
+      NavigationDestination(icon:Icon(Icons.shopping_bag_outlined),label:'Orders'),
       NavigationDestination(icon:CircleAvatar(backgroundColor:TeyzaDesign.forest,child:Icon(Icons.add,color:Colors.white)),label:'Grow'),
-      NavigationDestination(icon:Icon(Icons.campaign_outlined),label:'Ads'),
+      NavigationDestination(icon:Icon(Icons.chat_bubble_outline),label:'Chat'),
       NavigationDestination(icon:Icon(Icons.person_outline),label:'Profile'),
     ])):null);
 }

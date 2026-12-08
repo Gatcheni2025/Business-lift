@@ -30,6 +30,7 @@ on:
       - 'apps/teyza_shopper/lib/directory_owner_status.dart'
       - 'apps/teyza_shopper/lib/directory_accounts.dart'
       - 'apps/teyza_shopper/lib/business_owner_workspace.dart'
+      - 'apps/teyza_shopper/lib/business_operations.dart'
       - 'apps/teyza_shopper/lib/directory_preview.dart'
       - 'apps/teyza_shopper/lib/nearby_marketplace.dart'
       - 'apps/teyza_shopper/lib/premium_discovery_ui.dart'
