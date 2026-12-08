@@ -42,8 +42,8 @@ class PublicDiscoveryCard extends StatelessWidget{
      style:const TextStyle(color:TeyzaDesign.forest,fontSize:26,fontWeight:FontWeight.bold))));
   final image=details.logoUrl.isEmpty?fallback:Image.network(details.logoUrl,fit:BoxFit.cover,errorBuilder:(_,__,___)=>fallback);
   return Card(elevation:0,margin:compact?const EdgeInsets.only(right:9,bottom:3):const EdgeInsets.fromLTRB(12,0,12,9),
-   shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),side:const BorderSide(color:Color(0xFFE1EAE4))),
-   color:Colors.white,child:Padding(padding:const EdgeInsets.all(11),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+   shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),side:BorderSide(color:verified?const Color(0xFF82B69B):const Color(0xFFE1EAE4),width:verified?1.4:1)),
+   color:verified?const Color(0xFFE5F4EB):Colors.white,child:Padding(padding:const EdgeInsets.all(11),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     InkWell(onTap:onOpen,borderRadius:BorderRadius.circular(12),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
      ClipRRect(borderRadius:BorderRadius.circular(12),child:SizedBox(width:60,height:60,child:image)),
      const SizedBox(width:9),

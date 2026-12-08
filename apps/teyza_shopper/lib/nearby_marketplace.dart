@@ -13,6 +13,7 @@ import 'shopper_splash.dart';
 import 'premium_discovery_ui.dart';
 import 'verified_business_directory.dart';
 import 'public_discovery_card.dart';
+import 'local_sponsored_discovery.dart';
 
 const nearbyMapRadii = <int>[1, 3, 5, 10, 20];
 const nearbyDefaultRadius = 3;
@@ -116,6 +117,7 @@ List<NearbyMapBusiness> filterNearbyMapBusinesses(
 
 typedef NearbyDirectoryLoader = Future<List<OnlineShop>> Function(
     LatLng center, String category, int radius);
+typedef LocalCommerceAction = void Function(LatLng point,int radius,String area);
 typedef NearbyBusinessComposer = List<NearbyMapBusiness> Function(
     List<OnlineShop> directory);
 
@@ -126,6 +128,9 @@ class TeyzaNearbyMarketplace extends StatefulWidget {
   final bool nativeMap, premiumDiscovery;
   final Widget? premiumHeader;
   final VoidCallback? onNotifications,onAccount,onGrow;
+  final LocalCommerceAction? onLocalProducts,onLocalCart;
+  final VoidCallback? onLocalOrders;
+  final LocalSponsoredLoader? sponsoredLoader;
   final ValueChanged<String>? onVerifiedListings;
   final List<String> verifiedAreas;
   final VerifiedBusinessSearch? verifiedSearch;
@@ -140,7 +145,7 @@ class TeyzaNearbyMarketplace extends StatefulWidget {
     required this.compose, required this.onChooseLocation,
     this.externalLauncher, this.onRefreshMerchants,
     this.locationConfirmed = true, this.originIsGps = false, this.nativeMap = false,
-    this.onNotifications, this.onAccount, this.onGrow, this.onVerifiedListings,this.verifiedAreas=const [],this.verifiedSearch, this.premiumDiscovery = false, this.premiumHeader,
+    this.onNotifications, this.onAccount, this.onGrow, this.onLocalProducts,this.onLocalCart,this.onLocalOrders,this.sponsoredLoader,this.onVerifiedListings,this.verifiedAreas=const [],this.verifiedSearch, this.premiumDiscovery = false, this.premiumHeader,
     this.requestSpacing = const Duration(milliseconds: 850)});
   @override
   State<TeyzaNearbyMarketplace> createState() => _TeyzaNearbyMarketplaceState();
@@ -162,7 +167,18 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
   int _cameraRevision = 0;
   LatLng? _nativeCenter, _nativeFocus;
   final _favorites = <String>{};
-  bool _favoritesOnly = false, _verifiedFirst = false;
+  bool _favoritesOnly = false;
+  late bool _verifiedFirst=widget.premiumDiscovery;
+  List<Map<String,dynamic>> _localAds=[];
+  int _adGeneration=0;
+  Timer? _adRefresh;
+  Future<void> _loadLocalAds()async{
+    final loader=widget.sponsoredLoader, generation=++_adGeneration;
+    if(loader==null||!widget.locationConfirmed){if(mounted)setState(()=>_localAds=[]);return;}
+    final origin=widget.origin;
+    try{final ads=await loader(origin);if(mounted&&generation==_adGeneration&&widget.origin==origin)setState(()=>_localAds=ads);}
+    catch(_){if(mounted&&generation==_adGeneration)setState(()=>_localAds=[]);}
+  }
   static const _favoritesKey = 'teyza_nearby_favorites_v1';
   final _cache = <String, (DateTime, List<OnlineShop>)>{};
   late LatLng _center;
@@ -221,6 +237,10 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
     super.initState();
     _center = widget.origin;
     unawaited(_loadFavorites());
+    if(widget.sponsoredLoader!=null){
+      _adRefresh=Timer.periodic(teyzaDiscoveryAdRefresh,(_){if(mounted)unawaited(_loadLocalAds());});
+      WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)unawaited(_loadLocalAds());});
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_refresh());
     });
@@ -231,6 +251,8 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
     if (oldWidget.origin != widget.origin ||
         oldWidget.locationConfirmed != widget.locationConfirmed) {
       _center = widget.origin;
+      _adGeneration++;_localAds=[];
+      if(widget.sponsoredLoader!=null)WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)unawaited(_loadLocalAds());});
       _directory = [];
       _selected = null;
       ++_request;
@@ -249,6 +271,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
   @override
   void dispose() {
     ++_request;
+    _adGeneration++;_adRefresh?.cancel();
     _cancelDirectoryWait?.call();
     _searchController.dispose();
     _sheet.dispose(); _map.dispose();
@@ -416,6 +439,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
     await Future.wait<void>([
       _refresh(force: true),
       if (widget.onRefreshMerchants != null) widget.onRefreshMerchants!(),
+      if(widget.sponsoredLoader!=null)_loadLocalAds(),
     ]);
   }
 
@@ -836,7 +860,16 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
     }));
 
   Widget _carousel(List<Object> items, NearbyMapBusiness? selected) {
-    final ordered=[if(selected!=null)selected,...items.where((b)=>b!=selected)];
+    final ordered=<_DiscoveryCarouselEntry>[];
+    final sorted=_verifiedFirst?items:<Object>[if(selected!=null)selected,...items.where((b)=>b!=selected)];
+    final ads=widget.locationConfirmed&&_center==widget.origin&&!_favoritesOnly&&_query.trim().isEmpty&&_category=='all'
+      ?eligibleDiscoveryAds(_localAds,DateTime.now()):<Map<String,dynamic>>[];
+    var nextAd=0;
+    for(var i=0;i<sorted.length;i++){
+      ordered.add(_DiscoveryCarouselEntry(business:sorted[i]));
+      if((i==0||(i+1)%3==0)&&nextAd<ads.length)ordered.add(_DiscoveryCarouselEntry(ad:ads[nextAd++]));
+    }
+    while(nextAd<ads.length)ordered.add(_DiscoveryCarouselEntry(ad:ads[nextAd++]));
     if(ordered.isEmpty)return const SizedBox.shrink();
     return LayoutBuilder(builder:(context,size){
       final scale=MediaQuery.textScalerOf(context).scale(14)/14;
@@ -844,7 +877,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
       final width=math.min(size.maxWidth-16,340.0).clamp(1.0,340.0).toDouble();
       return SizedBox(height:height,child:ListView.builder(key:const ValueKey('explore-business-carousel'),
         scrollDirection:Axis.horizontal,padding:const EdgeInsets.symmetric(horizontal:10),itemCount:ordered.length,
-        itemBuilder:(_,i)=>SizedBox(width:width,child:_unifiedCard(ordered[i],compact:true))));
+        itemBuilder:(_,i)=>SizedBox(width:width,child:ordered[i].ad!=null?LocalSponsoredCard(ad:ordered[i].ad!):_unifiedCard(ordered[i].business!,compact:true))));
     });
   }
 
@@ -859,11 +892,17 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
 
   void _navigate(int index) {
     if (index == 4) { widget.onAccount?.call(); return; }
+    if(index==1&&widget.onLocalCart!=null){_openLocal(widget.onLocalCart!);return;}
+    if(index==3&&widget.onLocalOrders!=null){widget.onLocalOrders!();return;}
     FocusScope.of(context).unfocus();
     setState(() => _tab = index);
     if (index == 0 && _sheet.isAttached) _sheet.jumpTo(_initialSheet);
   }
 
+  void _openLocal(LocalCommerceAction action){
+    if(!widget.locationConfirmed){widget.onChooseLocation();return;}
+    action(widget.origin,_radius,widget.locationLabel);
+  }
   @override
   Widget build(BuildContext context) {
     final items = _results;
@@ -878,7 +917,8 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
         businessType:a.type,placeTypes:const [],name:a.name).$1;
       return _category=='all'||group==_category;
     }).toList():<VerifiedBusinessListing>[];
-    final combined=<Object>[...items,...addressRows];
+    final mixed=<Object>[...items,...addressRows];
+    final combined=_verifiedFirst?verifiedBusinessPriority(mixed):mixed;
     final listEntries=widget.premiumDiscovery?combined:<Object>[...other,...addressRows];
     final content = ColoredBox(key: const ValueKey('teyza-nearby-marketplace'),
       color: const Color(0xFFF6F9F6), child: LayoutBuilder(builder: (context, constraints) {
@@ -956,9 +996,21 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
               onFavorites: () => _openCategory('all', favorites: true))
               : ExploreCommerceEmpty(orders: _tab == 3, onExplore: () => _navigate(5))),
           if (widget.premiumDiscovery) Positioned(left: 12, right: 12, bottom: 7,
-            child: TeyzaExploreNavigation(selectedIndex: _tab, onSelect: _navigate, onGrow:widget.onGrow)),
+            child: TeyzaExploreNavigation(selectedIndex: _tab,onSelect:_navigate,onGrow:widget.onGrow,
+               onProducts:widget.onLocalProducts==null?null:()=>_openLocal(widget.onLocalProducts!))),
         ]);
       }));
     return content;
   }
+}
+
+bool discoveryBusinessVerified(Object row)=>row is VerifiedBusinessListing||row is NearbyMapBusiness&&row.verified;
+List<Object> verifiedBusinessPriority(Iterable<Object> rows){
+ final entries=rows.toList();
+ return <Object>[...entries.where(discoveryBusinessVerified),...entries.where((x)=>!discoveryBusinessVerified(x))];
+}
+class _DiscoveryCarouselEntry {
+ final Object? business;
+ final Map<String,dynamic>? ad;
+ const _DiscoveryCarouselEntry({this.business,this.ad});
 }
