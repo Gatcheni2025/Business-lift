@@ -16,6 +16,9 @@ void main() {
     final restored = await restoreDirectoryLocation();
     expect(restored?.point, location.point);
     expect(restored?.address, location.address);
+    expect(restored?.verifiedAreas,isEmpty);
+    const withArea=DirectoryLocation(LatLng(-29.74,30.99),'Private street address',locality:'Durban',subLocality:'Avoca Hills');
+    expect(DirectoryLocation.decode(withArea.encode())?.verifiedAreas,['Avoca Hills','Durban']);
     expect(DirectoryLocation.decode('{"lat":0,"lon":0,"address":"bad"}'), isNull);
     expect(DirectoryLocation.decode('invalid'), isNull);
   });

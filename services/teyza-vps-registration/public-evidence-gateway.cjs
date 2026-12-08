@@ -64,7 +64,9 @@ function createPublicEvidence({db,verify,processImage,encryptionKey,fetchImpl,cl
    const nativeFinalStatus=action==='final-status'&&req.method==='GET';
    const operations=action==='owner-operations';
    const read=nativeFinalStatus||(operations&&req.method==='GET')||['entry-readiness','readiness'].includes(action),h=req.headers||{};
+   const growth=operations&&h['x-teyza-growth-version']==='1';
    const v2=operations&&h['x-teyza-operations-version']==='2';
+   if(growth&&v2)return deny(400);
    const opsSql=v2?'SELECT teyza_registration.public_owner_operations_v2($1,$2,$3,$4,$5,$6::jsonb) AS response':'SELECT teyza_registration.public_owner_operations($1,$2,$3,$4,$5,$6::jsonb) AS response';
    if(req.method!==(read?'GET':'POST'))return deny(405);
    if(read||operations?h.origin!==undefined&&h.origin!==ORIGIN:h.origin!==ORIGIN)return deny(403);
@@ -91,6 +93,11 @@ function createPublicEvidence({db,verify,processImage,encryptionKey,fetchImpl,cl
      const x=r.result;
      if(x?.schema!==1||!['not_submitted','pending_review','needs_correction','rejected','withdrawn','approved','verification_expired'].includes(x.state)||!Number.isSafeInteger(x.revision)||x.revision<0||x.businessApproved!==(x.state==='approved')||typeof x.membershipActive!=='boolean'||(x.membershipActive&&!x.businessApproved))return deny(503);
      return ok(nativeFinalProjection(x));
+    }
+    if(growth&&read){
+     const ids=[v.firebaseUid,v.providerId,v.providerSubject,v.email];
+     const r=(await db.query('SELECT teyza_registration.public_owner_growth($1,$2,$3,$4,$5,$6::jsonb) AS response',[...ids,null,null])).rows[0]?.response;
+     return r?.status===200&&r.result?.schema===1&&r.result.checkoutReady===false?ok(r.result):deny(r?.status===403?403:503);
     }
     if(operations&&read){
      const ids=[v.firebaseUid,v.providerId,v.providerSubject,v.email];
@@ -119,8 +126,13 @@ function createPublicEvidence({db,verify,processImage,encryptionKey,fetchImpl,cl
     if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(h['content-type']||''))return deny(400);
     let body;try{const bytes=await req.readBytes(len);if(!Buffer.isBuffer(bytes)||bytes.length!==len)return deny(400);body=JSON.parse(bytes.toString('utf8'));}catch{return deny(400);}
     if(finalReady===true&&Object.hasOwn(finalActions,action)){
-     if(!exact(body,finalActions[action]))return deny(400);
+     if(!exact(body,growth?['revision','draft']:finalActions[action]))return deny(400);
      const ids=[v.firebaseUid,v.providerId,v.providerSubject,v.email];
+     if(growth){
+      if(!Number.isSafeInteger(body.revision)||body.revision<0||body.revision>=1000000000||!body.draft||typeof body.draft!=='object')return deny(400);
+      const r=(await db.query('SELECT teyza_registration.public_owner_growth($1,$2,$3,$4,$5,$6::jsonb) AS response',[...ids,body.revision,JSON.stringify(body.draft)])).rows[0]?.response;
+      return r?.status===200&&r.result?.schema===1&&r.result.checkoutReady===false?ok(r.result):deny([400,403,409].includes(r?.status)?r.status:503);
+     }
      if(operations){
       if(!Number.isSafeInteger(body.revision)||body.revision<0||body.revision>=1000000000||!validPreferences(body.preferences,v2))return deny(400);
       const r=(await db.query(opsSql,[...ids,body.revision,JSON.stringify(body.preferences)])).rows[0]?.response;

@@ -28,9 +28,10 @@ class TeyzaAccountsApp extends StatefulWidget {
   final Duration requestSpacing;
   final Future<bool> Function(Uri)? openWebsite;
   final String? initialRoute;
+  final VerifiedBusinessSearch? verifiedSearch;
   const TeyzaAccountsApp({super.key,this.session,this.initialPoint,this.loader,
     this.nativeMap=true,this.requestSpacing=const Duration(milliseconds:850),
-    this.openWebsite,this.initialRoute});
+    this.openWebsite,this.initialRoute,this.verifiedSearch});
   @override
   State<TeyzaAccountsApp> createState()=>_TeyzaAccountsAppState();
 }
@@ -78,7 +79,8 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
     requestSpacing:widget.requestSpacing,showPreviewBanner:false,
     onAccount:()=>navigator.currentState?.push(accountRoute()),
     onGrow:()=>unawaited(grow()),
-    onVerifiedListings:()=>navigator.currentState?.push(MaterialPageRoute<void>(builder:(_)=>const VerifiedBusinessDirectoryPage())),
+    verifiedSearch:widget.verifiedSearch??(widget.loader==null?(q)=>findVerifiedBusinesses(q):null),
+    onVerifiedListings:(q)=>navigator.currentState?.push(MaterialPageRoute<void>(builder:(_)=>VerifiedBusinessDirectoryPage(initialQuery:q,search:widget.verifiedSearch))),
     accountAction:ListenableBuilder(listenable:session,builder:(context,_){
       final signedIn=session.idToken!=null&&session.userId!=null&&!session.anonymousShopper;
       return TextButton.icon(key:const ValueKey('directory-header-login'),
@@ -103,7 +105,8 @@ class DirectoryAccountPage extends StatefulWidget{
   final String? provider;
   final Future<void> Function() onSignup;
   final DirectoryOwnerStatusLookup? statusLookup;
-  const DirectoryAccountPage({super.key,required this.session,required this.onSignup,this.provider,this.statusLookup});
+  final Future<DirectoryOwnerSnapshot> Function(ShopperSession)? snapshotLookup;
+  const DirectoryAccountPage({super.key,required this.session,required this.onSignup,this.provider,this.statusLookup,this.snapshotLookup});
   @override
   State<DirectoryAccountPage> createState()=>_DirectoryAccountPageState();
 }
@@ -166,7 +169,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
     var snapshot = const DirectoryOwnerSnapshot(DirectoryOwnerStatus.unavailable,diagnostic:'REG-NETWORK');
     try {
       final lookup = widget.statusLookup;
-      snapshot = lookup == null ? await fetchDirectoryOwnerSnapshot(session)
+      snapshot = widget.snapshotLookup!=null?await widget.snapshotLookup!(session):lookup == null ? await fetchDirectoryOwnerSnapshot(session)
         : DirectoryOwnerSnapshot(await lookup(session));
     } catch (_) { /* A lookup error never means the business is unregistered. */ }
     if (!mounted || generation != statusGeneration || !signedIn || uid != session.userId) return;
@@ -197,6 +200,12 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
         color: TeyzaDesign.softMint, borderRadius: BorderRadius.circular(18)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+        if(!checkingOwner&&status==DirectoryOwnerStatus.approved&&ownerSnapshot?.profile!=null)...[
+          const SizedBox(height:8),Text(ownerSnapshot!.profile!.name,key:const ValueKey('approved-business-name'),style:const TextStyle(fontSize:21,fontWeight:FontWeight.w800)),
+          Text([ownerSnapshot!.profile!.area,ownerSnapshot!.profile!.city].where((s)=>s.isNotEmpty).join(', ')),
+          if(ownerSnapshot!.mapPublicationPending==true)const Text('Business profile available · map pin pending'),
+        ]else if(!checkingOwner&&status==DirectoryOwnerStatus.approved)
+          const Text('Business profile details have not loaded. Refresh status. (REG-PROFILE)'),
         const SizedBox(height: 6), Text(detail),
         if (!checkingOwner && status == DirectoryOwnerStatus.approved && membershipActive != null)
           Padding(padding: const EdgeInsets.only(top:8),child:Text(membershipActive!
@@ -250,10 +259,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
           if(hint!=null&&selectedProvider!=hint)
             const Text('To continue with your original registration account, sign out and sign in again using the requested provider.'),
           const SizedBox(height:12),
-          FilledButton.icon(key: const ValueKey('directory-continue-shopper'),
-            onPressed: busy ? null : () => Navigator.of(context).popUntil((r)=>r.isFirst),
-            icon: const Icon(Icons.shopping_bag_outlined), label: const Text('Continue as shopper')),
-          const Divider(height:32),
+
           Text('Business account',style:Theme.of(context).textTheme.titleLarge),
           const SizedBox(height:8),
           _ownerStatusCard(),
@@ -262,10 +268,14 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
             FilledButton.icon(key:const ValueKey('directory-manage-business'),
               onPressed:busy?null:() => Navigator.of(context).push(MaterialPageRoute(builder:(_)=>BusinessOwnerWorkspace(
                 session:session,initial:ownerSnapshot!,onRegistration:widget.onSignup,
-                lookup:widget.statusLookup==null?null:()async=>DirectoryOwnerSnapshot(await widget.statusLookup!(session))))),
+                lookup:widget.snapshotLookup!=null?()=>widget.snapshotLookup!(session):widget.statusLookup==null?null:()async=>DirectoryOwnerSnapshot(await widget.statusLookup!(session))))),
               icon:const Icon(Icons.storefront_outlined),label:const Text('Manage my business')),
           ],
           const SizedBox(height:12),
+          FilledButton.icon(key: const ValueKey('directory-continue-shopper'),
+            onPressed: busy ? null : () => Navigator.of(context).popUntil((r)=>r.isFirst),
+            icon: const Icon(Icons.shopping_bag_outlined), label: const Text('Continue as shopper')),
+          const Divider(height:32),
           OutlinedButton(onPressed:busy?null:()=>perform(session.signOut),
             child:const Text('Sign out')),
         ]else...[

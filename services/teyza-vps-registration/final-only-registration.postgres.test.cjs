@@ -172,6 +172,20 @@ test('complete the free public registration before Admin review; preserve the vo
     assert.equal((await c.query("SELECT has_table_privilege('teyza_public_evidence','teyza_registration.owner_operation_preferences','SELECT,INSERT,UPDATE,DELETE') AS ok")).rows[0].ok,false);
     assert.equal((await c.query("SELECT has_function_privilege('teyza_staff_app','teyza_registration.public_owner_operations(text,text,text,text,integer,jsonb)','EXECUTE') AS ok")).rows[0].ok,false);
    }
+   if(process.env.TEYZA_TEST_GROWTH==='1'){
+    const state=(await q('public_owner_growth',[...a.id,null,null])).result;
+    assert.equal(state.checkoutReady,false);assert.equal(state.advertise,null);assert.equal(state.sell,null);
+    const draft={registrationId:state.registrationId,service:'advertise',details:{title:'Fresh local offers',message:'Explore our local business today.',mode:'once',capped:true,blocks:2}};
+    assert.equal((await q('public_owner_growth',[...b.id,0,JSON.stringify(draft)])).status,403);
+    assert.equal((await q('public_owner_growth',[...a.id,0,JSON.stringify({...draft,registrationId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'})])).status,400);
+    assert.equal((await q('public_owner_growth',[...a.id,0,JSON.stringify({...draft,details:{...draft.details,blocks:53}})])).status,400);
+    const saved=await q('public_owner_growth',[...a.id,0,JSON.stringify(draft)]);assert.equal(saved.status,200);
+    assert.equal(saved.result.advertise.revision,1);assert.deepEqual(saved.result.advertise.details,draft.details);assert.equal(saved.result.checkoutReady,false);
+    assert.equal((await q('public_owner_growth',[...a.id,0,JSON.stringify(draft)])).status,409);
+    const selling=await q('public_owner_growth',[...a.id,0,JSON.stringify({registrationId:state.registrationId,service:'sell',details:{interested:true}})]);
+    assert.equal(selling.status,200);assert.equal(selling.result.sell.revision,1);assert.equal(selling.result.checkoutReady,false);
+    assert.equal((await c.query("SELECT has_table_privilege('teyza_public_evidence','teyza_registration.owner_growth_drafts','SELECT,INSERT,UPDATE,DELETE') AS ok")).rows[0].ok,false);
+   }
    if(process.env.TEYZA_TEST_PUBLIC_CARDS==='1'){
     const qname='Final workflow fixture 5';
     const row=async()=> (await q('public_approved_business_search',[qname])).result.entries[0];

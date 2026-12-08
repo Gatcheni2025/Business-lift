@@ -14,6 +14,8 @@ import 'shop_directions.dart';
 import 'shopper_design.dart';
 import 'shopper_discovery.dart';
 import 'teyza_native_map.dart';
+import 'verified_business_directory.dart';
+import 'public_discovery_card.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -56,7 +58,7 @@ List<NearbyMapBusiness> composeDirectoryPreview(List<OnlineShop> records, {
     void open() => show(item, category.$1, label, point);
     result.add(NearbyMapBusiness(id: 'directory-' + item.id, name: item.name,
       category: category.$1, description: label, address: item.address,
-      point: point, verified: item.verifiedListing && item.origin == 'teyza_verified', onProfile: open, onOffers: open, onOpenDetails: open,
+      point: point, verified: item.verifiedListing && item.origin == 'teyza_verified',publicDetails:item.verifiedListing?item.publicDetails:const PublicCardDetails(),rating:item.verifiedListing?item.rating:null,ratingCount:item.verifiedListing?(item.ratingCount??0):0,onProfile: open, onOffers: open, onOpenDetails: open,
       onDirections: () => directions(item, point),
       offerLabel: 'View business'));
   }
@@ -69,12 +71,14 @@ class TeyzaDirectoryScreen extends StatefulWidget {
   final bool nativeMap;
   final Duration requestSpacing;
   final Widget? accountHeader, accountAction;
-  final VoidCallback? onAccount, onGrow, onVerifiedListings;
+  final VoidCallback? onAccount,onGrow;
+  final ValueChanged<String>? onVerifiedListings;
+  final VerifiedBusinessSearch? verifiedSearch;
   final Future<DirectoryLocation> Function()? locationCapture;
   final bool showPreviewBanner;
   const TeyzaDirectoryScreen({super.key, this.initialPoint, this.loader, required this.nativeMap,
     required this.requestSpacing, this.accountHeader, this.accountAction, this.onAccount, this.onGrow, this.onVerifiedListings,
-    this.locationCapture, this.showPreviewBanner=true});
+    this.locationCapture,this.verifiedSearch,this.showPreviewBanner=true});
   @override
   State<TeyzaDirectoryScreen> createState() => _DirectoryScreenState();
 }
@@ -84,6 +88,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
   int _locationGeneration = 0;
   bool get _premium => !widget.showPreviewBanner;
   String _label = 'Choose your location';
+  List<String> _verifiedAreas=const [];
   bool _gps = false, _locating = false, _choosing = false, _offerOpen = false;
   static const _areas = <String, LatLng>{
     'Durban': LatLng(-29.8587, 31.0218),
@@ -115,7 +120,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
   }
 
   void _applyLocation(DirectoryLocation location) {
-    setState(() { _point = location.point; _label = location.displayAddress; _gps = true; });
+    setState(() { _point = location.point; _label = location.displayAddress; _verifiedAreas=location.verifiedAreas; _gps = true; });
   }
 
   Future<void> _restoreLocation() async {
@@ -129,7 +134,13 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
     try {
       final fresh = await captureDirectoryLocation(requestPermission: false);
       if (!mounted || generation != _locationGeneration) return;
-      if (nearbyDistanceKm(saved.point, fresh.point) < .05 && (saved.address.isNotEmpty || fresh.address.isEmpty)) return;
+      if (nearbyDistanceKm(saved.point, fresh.point) < .05 && (saved.address.isNotEmpty || fresh.address.isEmpty)) {
+        if(fresh.verifiedAreas.isNotEmpty&&(saved.locality!=fresh.locality||saved.subLocality!=fresh.subLocality)){
+          final updated=DirectoryLocation(saved.point,saved.address,locality:fresh.locality,subLocality:fresh.subLocality);
+          _applyLocation(updated);await saveDirectoryLocation(updated);
+        }
+        return;
+      }
       _applyLocation(fresh);
       await saveDirectoryLocation(fresh);
     } catch (_) { /* Last confirmed location remains usable. */ }
@@ -238,7 +249,9 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
         unavailable: widget.showPreviewBanner ? 'Directory preview only. Live merchant services are not connected.' : 'This business has no verified online offerings available yet.',
         online: 'Online orders not available',
         delivery: 'Delivery not connected', collection: 'Collection not connected',
-        payment: 'Payments disabled', empty: 'No verified live offerings in this preview.',
+        verified:item.verifiedListing,payment: item.verifiedListing?item.publicDetails.paymentLabel:'Payment methods not listed',
+        chat:item.publicDetails.whatsapp.isEmpty?null:()=>unawaited(openPublicContact(context,Uri.https('wa.me','/'+item.publicDetails.whatsapp.substring(1)))),
+        empty: 'No verified live offerings in this preview.',
         mapPreview: widget.nativeMap ? TeyzaNativeMap(
           center: point, origin: point, radius: 1, confirmed: true,
           preview: true, cameraRevision: 0, topInset: 0, bottomInset: 0,
@@ -286,6 +299,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
         originIsGps: _gps, nativeMap: widget.nativeMap,
         premiumDiscovery: _premium, premiumHeader: _premium ? _premiumHeader() : null,
         onAccount: widget.onAccount, onGrow: widget.onGrow, onVerifiedListings:widget.onVerifiedListings,
+        verifiedAreas:_verifiedAreas,verifiedSearch:widget.verifiedSearch,
         requestSpacing: widget.requestSpacing,
         onChooseLocation: () => unawaited(_choose()),
         loadDirectory: widget.loader ?? (point, kind, radius) => findOnlineShops(
