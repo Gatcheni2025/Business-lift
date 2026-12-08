@@ -218,7 +218,7 @@ test('Approved business profile is parsed only for confirmed approval',()async{
   })));
   await t.enterText(find.byType(TextField),'Fixture shop');
   await t.tap(find.text('Search verified businesses'));await t.pumpAndSettle();
-  await t.tap(find.text('Fixture shop'));await t.pumpAndSettle();
+  await t.tap(find.widgetWithText(ListTile,'Fixture shop'));await t.pumpAndSettle();
   expect(find.text('Teyza Verified'),findsOneWidget);
   expect(find.text('Verified address'),findsOneWidget);
   expect(find.text('Business address verified. Map placement is awaiting verification.'),findsOneWidget);

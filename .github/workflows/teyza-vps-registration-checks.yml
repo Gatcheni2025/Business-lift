@@ -526,6 +526,8 @@ jobs:
           TEYZA_TEST_DECISION_DELIVERY=1 TEYZA_TEST_DOCUMENT_REVIEW=1 TEYZA_TEST_MIGRATION_HISTORY=1 TEYZA_TEST_OWNER_PROFILE=1 node --test final-only-registration.postgres.test.cjs
           psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 037_public_approved_business_search.sql
           TEYZA_TEST_DECISION_DELIVERY=1 TEYZA_TEST_DOCUMENT_REVIEW=1 TEYZA_TEST_MIGRATION_HISTORY=1 TEYZA_TEST_OWNER_PROFILE=1 TEYZA_TEST_VERIFIED_SEARCH=1 node --test final-only-registration.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 038_owner_operation_preferences.sql
+          TEYZA_TEST_DECISION_DELIVERY=1 TEYZA_TEST_DOCUMENT_REVIEW=1 TEYZA_TEST_MIGRATION_HISTORY=1 TEYZA_TEST_OWNER_PROFILE=1 TEYZA_TEST_VERIFIED_SEARCH=1 TEYZA_TEST_OPERATIONS=1 node --test final-only-registration.postgres.test.cjs
           node --test prepare-legacy-migration-bindings.test.cjs
           node --test registration-decision-worker.test.cjs
 

@@ -154,6 +154,24 @@ test('complete the free public registration before Admin review; preserve the vo
    }
   }else approved=await q('public_final_admin_review',[admin,a.who,pending.revision,'approve',JSON.stringify(checks),'Verified all evidence and ownership',true,ctx.snapshotHash,null]);
   assert.equal(approved.status,200,JSON.stringify(approved));assert.equal(approved.result.membershipActive,true);assert.equal(approved.result.mapPublicationPending,true);
+   if(process.env.TEYZA_TEST_OPERATIONS==='1'){
+    const initial=await q('public_owner_operations',[...a.id,null,null]);
+    assert.equal(initial.status,200);assert.equal(initial.result.revision,0);
+    assert.equal(initial.result.preferences.orderEmails,true);
+    const p={...initial.result.preferences,cashAccepted:true,onlinePaymentRequested:true,pickupEnabled:true,deliveryEnabled:true,deliveryFeeCents:1500,deliveryRadiusKm:5};
+    assert.equal((await q('public_owner_operations',[...b.id,null,null])).status,403);
+    assert.equal((await q('public_owner_operations',[a.id[0],a.id[1],b.id[2],a.id[3],0,JSON.stringify(p)])).status,403);
+    assert.equal((await q('public_owner_operations',[...a.id,0,JSON.stringify({...p,onlinePaymentsReady:true})])).status,400);
+    assert.equal((await q('public_owner_operations',[...a.id,0,JSON.stringify({...p,deliveryRadiusKm:101})])).status,400);
+    const saved=await q('public_owner_operations',[...a.id,0,JSON.stringify(p)]);
+    assert.equal(saved.status,200);assert.equal(saved.result.revision,1);assert.deepEqual(saved.result.preferences,p);
+    assert(Object.values(saved.result.readiness).every(x=>x===false));
+    assert.equal((await q('public_owner_operations',[...a.id,0,JSON.stringify(p)])).status,409);
+    assert.equal((await q('public_owner_operations',[...a.id,1,JSON.stringify({...p,cashAccepted:false})])).result.revision,2);
+    assert.equal((await q('public_owner_operations',[...a.id,null,null])).result.preferences.cashAccepted,false);
+    assert.equal((await c.query("SELECT has_table_privilege('teyza_public_evidence','teyza_registration.owner_operation_preferences','SELECT,INSERT,UPDATE,DELETE') AS ok")).rows[0].ok,false);
+    assert.equal((await c.query("SELECT has_function_privilege('teyza_staff_app','teyza_registration.public_owner_operations(text,text,text,text,integer,jsonb)','EXECUTE') AS ok")).rows[0].ok,false);
+   }
    if(process.env.TEYZA_TEST_VERIFIED_SEARCH==='1'){
     const search=(await q('public_approved_business_search',['Final workflow fixture 5'])).result;
     assert.equal(search.provider,'teyza_verified_search');assert.equal(search.entries.length,1);

@@ -11,11 +11,35 @@ const safe=x=>typeof x==='string'&&/^[A-Za-z0-9_.:-]{1,128}$/.test(x);
 const providers={'google.com':'google','apple.com':'apple','facebook.com':'facebook'};
 const deny=status=>({status,body:{schema:1,status:'unavailable'}});
 const ok=body=>({status:200,body});
+// Only authenticated, approved owner profile fields are projected to native clients.
+function nativeFinalProjection(x){
+ const result={schema:1,state:x.state,revision:x.revision,businessApproved:x.businessApproved,membershipActive:x.membershipActive};
+ if(!x.businessApproved)return result;
+ if(typeof x.registrationId==='string'&&/^[a-f0-9-]{36}$/.test(x.registrationId))result.registrationId=x.registrationId;
+ if(typeof x.mapPublicationPending==='boolean')result.mapPublicationPending=x.mapPublicationPending;
+ const p=x.businessProfile;
+ const fields={name:250,category:80,businessType:80,address:240,area:100,city:100,province:80};
+ if(p&&typeof p==='object'&&Object.entries(fields).every(([k,n])=>typeof p[k]==='string'&&p[k].length<=n&&!/[\x00-\x1f\x7f]/.test(p[k]))&&p.name.trim()&&typeof p.freeListingActive==='boolean'&&
+   (p.membershipEndsAt===null||typeof p.membershipEndsAt==='string'&&p.membershipEndsAt.length<=40&&Number.isFinite(Date.parse(p.membershipEndsAt)))){
+  result.businessProfile={...Object.fromEntries(Object.keys(fields).map(k=>[k,p[k]])),freeListingActive:p.freeListingActive,membershipEndsAt:p.membershipEndsAt};
+ }
+ return result;
+}
+const preferenceBools=['cashAccepted','onlinePaymentRequested','pickupEnabled','deliveryEnabled','orderEmails','orderAlerts','chatAlerts','popupAlerts'];
+const preferenceKeys=[...preferenceBools,'deliveryFeeCents','deliveryRadiusKm'];
+function validPreferences(p){return exact(p,preferenceKeys)&&preferenceBools.every(k=>typeof p[k]==='boolean')&&
+ Number.isSafeInteger(p.deliveryFeeCents)&&p.deliveryFeeCents>=0&&p.deliveryFeeCents<=100000&&Number.isSafeInteger(p.deliveryRadiusKm)&&
+ (p.deliveryEnabled?p.deliveryRadiusKm>=1&&p.deliveryRadiusKm<=100:p.deliveryRadiusKm===0&&p.deliveryFeeCents===0);}
+const readinessKeys=['orders','chat','supportChat','cash','onlinePayments','delivery','orderEmail','push'];
+function validOperations(x){return exact(x,['schema','registrationId','revision','preferences','readiness'])&&x.schema===1&&
+ typeof x.registrationId==='string'&&/^[a-f0-9-]{36}$/.test(x.registrationId)&&Number.isSafeInteger(x.revision)&&x.revision>=0&&x.revision<=1000000000&&
+ validPreferences(x.preferences)&&exact(x.readiness,readinessKeys)&&readinessKeys.every(k=>x.readiness[k]===false);}
+
 const fail=status=>Object.assign(Error('Secure registration unavailable'),{status});
 function createPublicEvidence({db,verify,processImage,encryptionKey,fetchImpl,clock=Date.now,enabled=false,retentionReady=false,adminReviewReady=false,membershipReady=false,finalReady=false,paymentsReady=false,paymentService=null,billingReady=false}={}){
  if(!db||typeof verify!=='function')throw Error('Public evidence dependencies required');
  if((finalReady===true||paymentsReady===true)&&(membershipReady!==true||finalReady!==true||paymentsReady!==true||!paymentService||typeof paymentService.start!=='function'||typeof paymentService.lookup!=='function'))throw Error('Complete live final registration dependencies required');
- const finalActions={'final-status':[],'final-submit':['reviewRevision','services','termsVersion','confirm'],'card-status':[],'card-start':['termsVersion','refundVerification','recurringAfterApproval','cancelFutureCharges'],...(billingReady===true?{'billing-status':[],'billing-cancel':['confirm']}: {})};
+ const finalActions={'final-status':[],'owner-operations':['revision','preferences'],'final-submit':['reviewRevision','services','termsVersion','confirm'],'card-status':[],'card-start':['termsVersion','refundVerification','recurringAfterApproval','cancelFutureCharges'],...(billingReady===true?{'billing-status':[],'billing-cancel':['confirm']}: {})};
  if(billingReady===true&&finalReady!==true)throw Error('Billing requires final registration readiness');
  const context=new AsyncLocalStorage();
  const verified=async token=>{
@@ -38,9 +62,10 @@ function createPublicEvidence({db,verify,processImage,encryptionKey,fetchImpl,cl
    const action=typeof req.url==='string'&&req.url.startsWith(PREFIX+'/')?req.url.slice(PREFIX.length+1):'';
    if(enabled!==true||retentionReady!==true||adminReviewReady!==true||(!Object.hasOwn(entries,action)&&!Object.hasOwn(methods,action)&&!(membershipReady===true&&Object.hasOwn(membership,action))&&!(finalReady===true&&Object.hasOwn(finalActions,action))&&!['entry-readiness','readiness','upload'].includes(action)))return deny(404);
    const nativeFinalStatus=action==='final-status'&&req.method==='GET';
-   const read=nativeFinalStatus||['entry-readiness','readiness'].includes(action),h=req.headers||{};
+   const operations=action==='owner-operations';
+   const read=nativeFinalStatus||(operations&&req.method==='GET')||['entry-readiness','readiness'].includes(action),h=req.headers||{};
    if(req.method!==(read?'GET':'POST'))return deny(405);
-   if(read?h.origin!==undefined&&h.origin!==ORIGIN:h.origin!==ORIGIN)return deny(403);
+   if(read||operations?h.origin!==undefined&&h.origin!==ORIGIN:h.origin!==ORIGIN)return deny(403);
    if(typeof h.authorization!=='string'||!/^Bearer [A-Za-z0-9_.-]{20,12000}$/.test(h.authorization))return deny(401);
    if(h['transfer-encoding']!==undefined)return deny(400);
    const len=Number(h['content-length']||0);if(!Number.isSafeInteger(len)||(read?len!==0:len<1||len>(action==='upload'?MAX:4096)))return deny(400);
@@ -50,7 +75,7 @@ function createPublicEvidence({db,verify,processImage,encryptionKey,fetchImpl,cl
    const token=h.authorization.slice(7),v=await verify(token);
    if(!v||!safe(v.firebaseUid)||!safe(v.providerSubject)||!Object.hasOwn(providers,v.providerId)||providers[v.providerId]!==v.provider||v.emailVerified!==true||typeof v.email!=='string'||v.email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email))return deny(401);
    if(!quota(v.firebaseUid,now))return deny(429);
-   if(!['final-status','card-status','billing-status','billing-cancel'].includes(action)){
+   if(!['final-status','owner-operations','card-status','billing-status','billing-cancel'].includes(action)){
     const admitted=(await db.query('SELECT teyza_registration.public_contact_admitted($1,$2,$3,$4) AS admitted',[v.firebaseUid,v.providerId,v.providerSubject,v.email])).rows[0]?.admitted;
     if(admitted!==true)return deny(403);
    }
@@ -63,7 +88,13 @@ function createPublicEvidence({db,verify,processImage,encryptionKey,fetchImpl,cl
      if(r?.status!==200)return deny([403,404,409,429].includes(r?.status)?r.status:503);
      const x=r.result;
      if(x?.schema!==1||!['not_submitted','pending_review','needs_correction','rejected','withdrawn','approved','verification_expired'].includes(x.state)||!Number.isSafeInteger(x.revision)||x.revision<0||x.businessApproved!==(x.state==='approved')||typeof x.membershipActive!=='boolean'||(x.membershipActive&&!x.businessApproved))return deny(503);
-     return ok({schema:1,state:x.state,revision:x.revision,businessApproved:x.businessApproved,membershipActive:x.membershipActive});
+     return ok(nativeFinalProjection(x));
+    }
+    if(operations&&read){
+     const ids=[v.firebaseUid,v.providerId,v.providerSubject,v.email];
+     const r=(await db.query('SELECT teyza_registration.public_owner_operations($1,$2,$3,$4,$5,$6::jsonb) AS response',[...ids,null,null])).rows[0]?.response;
+     if(r?.status!==200)return deny([403,409].includes(r?.status)?r.status:503);
+     return validOperations(r.result)?ok(r.result):deny(503);
     }
     if(action==='entry-readiness'){
      const status=await attestation('status',token,{});
@@ -88,6 +119,12 @@ function createPublicEvidence({db,verify,processImage,encryptionKey,fetchImpl,cl
     if(finalReady===true&&Object.hasOwn(finalActions,action)){
      if(!exact(body,finalActions[action]))return deny(400);
      const ids=[v.firebaseUid,v.providerId,v.providerSubject,v.email];
+     if(operations){
+      if(!Number.isSafeInteger(body.revision)||body.revision<0||body.revision>=1000000000||!validPreferences(body.preferences))return deny(400);
+      const r=(await db.query('SELECT teyza_registration.public_owner_operations($1,$2,$3,$4,$5,$6::jsonb) AS response',[...ids,body.revision,JSON.stringify(body.preferences)])).rows[0]?.response;
+      if(r?.status!==200)return deny([400,403,409].includes(r?.status)?r.status:503);
+      return validOperations(r.result)?ok(r.result):deny(503);
+     }
      if(['billing-status','billing-cancel'].includes(action)){
       const cancelling=action==='billing-cancel';if(cancelling&&body.confirm!==true)return deny(400);
       const r=(await db.query(cancelling?'SELECT teyza_registration.public_listing_billing_cancel($1,$2,$3,$4,$5) AS response':'SELECT teyza_registration.public_listing_billing_status($1,$2,$3,$4) AS response',cancelling?[...ids,true]:ids)).rows[0]?.response;

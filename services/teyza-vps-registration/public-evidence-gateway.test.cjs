@@ -47,3 +47,27 @@ test('Native final status uses verified owner identity and no body; never grants
  assert.equal((await f.req('final-submit',token,undefined,{method:'GET',headers:{authorization:'Bearer '+token}})).status,405);
  assert.equal((await fixture().req('final-status',token,undefined,{method:'GET'})).status,404);
 });
+
+test('native profile projection exposes only approved business fields, not identity evidence',async()=>{
+ const p={name:'Fixture shop',category:'spaza',businessType:'spaza_shop',address:'Verified address',area:'Area',city:'Durban',province:'KwaZulu-Natal',freeListingActive:true,membershipEndsAt:'2027-12-01T00:00:00Z'};
+ const db={query:async()=>({rows:[{response:{status:200,result:{schema:1,state:'approved',revision:3,businessApproved:true,membershipActive:true,registrationId:id,mapPublicationPending:true,privateEvidence:'private',businessProfile:{...p,ownerEmail:'private'}}}}]})};
+ const f=fixture({db,finalReady:true,membershipReady:true,paymentsReady:true,paymentService:{start:async()=>{},lookup:async()=>{}}});
+ const r=await f.req('final-status',token,undefined,{method:'GET',headers:{authorization:'Bearer '+token}});
+ assert.equal(r.status,200);assert.deepEqual(r.body.businessProfile,p);assert.equal(r.body.registrationId,id);assert.equal(r.body.mapPublicationPending,true);assert.equal(Object.hasOwn(r.body,'privateEvidence'),false);
+});
+test('owner operations use verified identity, reject extra fields and cannot grant service activation',async()=>{
+ const p={cashAccepted:true,onlinePaymentRequested:true,pickupEnabled:true,deliveryEnabled:true,deliveryFeeCents:1500,deliveryRadiusKm:5,orderEmails:true,orderAlerts:true,chatAlerts:true,popupAlerts:true};
+ const readiness=Object.fromEntries(['orders','chat','supportChat','cash','onlinePayments','delivery','orderEmail','push'].map(k=>[k,false]));
+ const queries=[];
+ const db={query:async(q,args)=>{queries.push({q,args});return {rows:[{response:args[0]===a.firebaseUid?{status:200,result:{schema:1,registrationId:id,revision:args[4]===null?0:1,preferences:p,readiness}}:{status:403}}]};}};
+ const f=fixture({db,finalReady:true,membershipReady:true,paymentsReady:true,paymentService:{start:async()=>{},lookup:async()=>{}}});
+ const read=t=>f.req('owner-operations',t,undefined,{method:'GET',headers:{...(t?{authorization:'Bearer '+t}:{})}});
+ assert.equal((await read(null)).status,401);assert.equal((await read(tokenB)).status,403);
+ assert.equal((await read(token)).body.revision,0);
+ const saved=await f.req('owner-operations',token,{revision:0,preferences:p});
+ assert.equal(saved.status,200);assert.equal(saved.body.revision,1);assert.deepEqual(saved.body.readiness,readiness);
+ assert.deepEqual(queries.at(-1).args,[a.firebaseUid,a.providerId,a.providerSubject,a.email,0,JSON.stringify(p)]);
+ assert.equal((await f.req('owner-operations',token,{revision:0,preferences:p,registrationId:id})).status,400);
+ assert.equal((await f.req('owner-operations',token,{revision:0,preferences:{...p,onlinePaymentsReady:true}})).status,400);
+ assert.equal((await f.req('owner-operations',token,{revision:0,preferences:{...p,deliveryRadiusKm:101}})).status,400);
+});
