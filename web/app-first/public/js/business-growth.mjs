@@ -8,7 +8,7 @@ let locationBusy=false,locationState=null;
 const notice=s=>{$('notice').textContent=s;};
 function clear(){
  owner=null;drafts=null;busy=false;paymentReady=false;paymentEligible=false;payment=null;paymentBusy=false;$('paymentPanel').hidden=true;$('paymentLocationHelp').hidden=true;$('paymentConsent').checked=false;
- locationBusy=false;locationState=null;$('locationFollowup').hidden=true;$('locationCapture').hidden=true;$('locationConsent').checked=false;$('captureLocation').disabled=true;
+ locationBusy=false;locationState=null;$('locationFollowup').hidden=true;$('locationCapture').hidden=true;$('locationConsent').checked=false;$('captureLocation').disabled=true;$('shopPinLink').value='';$('pinPreview').textContent='';$('savedShopAddress').textContent='';
  $('owner').hidden=true;$('workspace').hidden=true;$('adForm').hidden=true;$('selling').hidden=true;
  $('title').value='';$('message').value='';$('businessName').textContent='';$('businessLocation').textContent='';
 }
@@ -38,44 +38,83 @@ async function locationApi(capture){
  if(!current(uid,g)||x.ok!==true||x.registrationId!==business||!['not_required','capture_required','pending_review','needs_correction'].includes(x.state))throw Error('Location verification unavailable.');
  return x;
 }
+// Only accept explicit marker coordinates. Never use a map camera center,
+// resolve a shortened link, call a geocoder, or send the pasted URL to a server.
+function parseShopPin(value){
+ try{
+  const url=new URL(String(value).trim());
+  if(url.protocol!=='https:'||url.username||url.password||url.port)return null;
+  let lat,lon;
+  if(['www.openstreetmap.org','openstreetmap.org'].includes(url.hostname)){
+   if(url.searchParams.getAll('mlat').length!==1||url.searchParams.getAll('mlon').length!==1)return null;
+   lat=url.searchParams.get('mlat');lon=url.searchParams.get('mlon');
+  }else if(['www.google.com','maps.google.com','www.google.co.za'].includes(url.hostname)&&/^\/maps(?:\/|$)/.test(url.pathname)){
+   const keys=['q','query'].filter(k=>url.searchParams.has(k));
+   if(keys.length!==1||url.searchParams.getAll(keys[0]).length!==1)return null;
+   const pair=url.searchParams.get(keys[0]).split(',');
+   if(pair.length!==2)return null;[lat,lon]=pair;
+  }else return null;
+  const numeric=v=>typeof v==='string'&&/^-?\d{1,3}(?:\.\d{1,12})?$/.test(v.trim());
+  if(!numeric(lat)||!numeric(lon))return null;
+  const latitude=Number(lat),longitude=Number(lon);
+  if(latitude< -35||latitude> -22||longitude<16||longitude>34)return null;
+  return {latitude,longitude};
+ }catch{return null;}
+}
+function refreshPin(){
+ const pin=parseShopPin($('shopPinLink').value);
+ $('pinPreview').textContent=pin?'Map marker selected. Confirm this is your shop.':$('shopPinLink').value?'Use a full map link with a marker in South Africa, not a shortened link or map centre.':'';
+ $('captureLocation').disabled=locationBusy||!pin||!$('locationConsent').checked||!['capture_required','pending_review','needs_correction'].includes(locationState);
+}
 function renderLocation(x){
  locationState=x.state;
- const capture=['capture_required','needs_correction'].includes(x.state);
+ const capture=['capture_required','pending_review','needs_correction'].includes(x.state);
  $('locationFollowup').hidden=x.state==='not_required';
  $('locationCapture').hidden=!capture;
- $('locationFollowupStatus').textContent=x.state==='pending_review'?'Location submitted. Waiting for independent Admin location verification. Your existing membership remains active.':
-  x.state==='needs_correction'?'Admin requests another location capture. '+(x.reason||''):
-  'Stand at your business premises, allow GPS and use the button below.';
- $('captureLocation').disabled=!capture||locationBusy||!$('locationConsent').checked;
+ $('locationFollowupStatus').textContent='Confirm the saved address and select your shop pin. No device GPS or new Admin location review.';
+ refreshPin();
 }
 async function loadLocation(uid,g){
  if(owner?.mapPublicationPending!==true)return;
  $('locationFollowup').hidden=false;
+ $('savedShopAddress').textContent=[owner.businessProfile.address,owner.businessProfile.area,owner.businessProfile.city,owner.businessProfile.province].filter(Boolean).join(', ');
  try{
   const x=await locationApi(null);
   if(current(uid,g))renderLocation(x);
  }catch(e){if(current(uid,g)){$('locationCapture').hidden=true;$('locationFollowupStatus').textContent=e.message;}}
 }
 async function requestLocation(){
- if(locationBusy||!owner||!['capture_required','needs_correction'].includes(locationState)||!$('locationConsent').checked)return;
+ const pin=parseShopPin($('shopPinLink').value);
+ if(locationBusy||!owner||!pin||!['capture_required','pending_review','needs_correction'].includes(locationState)||!$('locationConsent').checked)return;
  const uid=auth.currentUser?.uid,g=generation;
- if(!navigator.geolocation){$('locationFollowupStatus').textContent='GPS is unavailable on this device. Open this page on your phone at the business premises.';return;}
- locationBusy=true;$('captureLocation').disabled=true;
- $('locationFollowupStatus').textContent='Getting your business location...';
+ locationBusy=true;refreshPin();
+ $('locationFollowupStatus').textContent='Confirming your shop location...';
  try{
-  const p=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,maximumAge:0,timeout:25000}));
+  const x=await locationApi({method:'owner_pin',...pin,publicationConsent:true,addressConfirmed:true});
   if(!current(uid,g))return;
-  const {latitude,longitude,accuracy}=p.coords;
-  if(!Number.isFinite(accuracy)||accuracy<=0||accuracy>100)throw Error('GPS accuracy must be within 100 metres. Move outside and try again.');
-  if(!Number.isFinite(latitude)||latitude< -35||latitude> -22||!Number.isFinite(longitude)||longitude<16||longitude>34)throw Error('A South African business location is required.');
-  const x=await locationApi({latitude,longitude,accuracyM:accuracy,capturedAt:Math.trunc(p.timestamp),onSite:true,publicationConsent:true});
-  if(current(uid,g)){$('locationConsent').checked=false;renderLocation(x);}
- }catch(e){if(current(uid,g))$('locationFollowupStatus').textContent=e instanceof Error?e.message:'GPS permission or capture failed. Allow location access in your browser and try again.';}
- finally{if(current(uid,g)){locationBusy=false;$('captureLocation').disabled=!['capture_required','needs_correction'].includes(locationState)||!$('locationConsent').checked;}}
+  if(x.state!=='not_required')throw Error('The shop location could not be confirmed.');
+  owner={...owner,mapPublicationPending:false};locationState=x.state;
+  $('locationCapture').hidden=true;$('locationConsent').checked=false;
+  $('locationFollowup').hidden=false;
+  $('locationFollowupStatus').textContent='Shop location confirmed. Checkout eligibility is refreshing automatically. No new location approval is required.';
+  await loadPayment(uid,g);
+  if(!current(uid,g))return;
+  // The existing server-side admission timer normally runs every minute.
+  // Keep the live owner status authoritative; never start a payment automatically.
+  if(service==='advertise'&&!paymentEligible&&typeof setTimeout==='function'){
+   for(let i=0;i<15&&current(uid,g)&&!paymentEligible;i++){
+    await new Promise(resolve=>setTimeout(resolve,5000));
+    if(current(uid,g)&&!paymentBusy)await loadPayment(uid,g);
+   }
+  }
+  if(current(uid,g))$('locationFollowupStatus').textContent=paymentEligible?'Location confirmed. You can proceed to checkout.':'Location confirmed. If checkout is not available, check status or contact support for account eligibility.';
+ }catch(e){if(current(uid,g))$('locationFollowupStatus').textContent=e.message||'Location could not be confirmed.';}
+ finally{if(current(uid,g)){locationBusy=false;refreshPin();}}
 }
-$('locationConsent').onchange=()=>{$('captureLocation').disabled=locationBusy||!$('locationConsent').checked||!['capture_required','needs_correction'].includes(locationState);};
+$('shopPinLink').addEventListener('input',()=>{$('locationConsent').checked=false;refreshPin();});
+$('locationConsent').onchange=refreshPin;
 $('captureLocation').onclick=()=>void requestLocation();
-$('refreshLocation').onclick=()=>{if(auth.currentUser&&!locationBusy)void load(auth.currentUser);};
+$('refreshLocation').onclick=()=>{if(auth.currentUser&&!paymentBusy){if(locationBusy&&locationState==='not_required')void loadPayment(auth.currentUser.uid,generation);else if(!locationBusy)void load(auth.currentUser);}};
 const TERMS='teyza-selling-r99-monthly-v1',paymentUrl='/api/commerce/v1/payment';
 const checkoutLink=value=>typeof value==='string'&&/^https:\/\/checkout\.paystack\.com\/[A-Za-z0-9/_-]+$/.test(value);
 const validRef=value=>typeof value==='string'&&/^TZG-[a-f0-9]{32}$/.test(value);
@@ -121,7 +160,7 @@ function renderPayment(){
  $('paymentVerify').disabled=paymentBusy;
  $('paymentManage').hidden=!(service==='sell'&&payment?.manageAvailable===true);
  $('paymentManage').disabled=paymentBusy;
- if(!payment){$('paymentSummary').textContent=!active?'Listing membership is inactive; no new purchase can start.':service==='advertise'&&owner.mapPublicationPending===true?'Complete your business location above and wait for Admin verification before paying.':ongoing?'Ongoing advertising is a saved preference only. Weekly automatic payment is not yet available. Choose once-off to pay for a fixed period.':!paymentEligible?'This business is not yet cleared for '+(service==='sell'?'selling checkout.':'advertising checkout.')+' Contact Teyza support.':canBuy?'Review the confirmed price and tick the consent box to continue to Paystack.':'Save your request before checkout.';return;}
+ if(!payment){$('paymentSummary').textContent=!active?'Listing membership is inactive; no new purchase can start.':service==='advertise'&&owner.mapPublicationPending===true?'Confirm your shop location above before paying.':ongoing?'Ongoing advertising is a saved preference only. Weekly automatic payment is not yet available. Choose once-off to pay for a fixed period.':!paymentEligible?'This business is not yet cleared for '+(service==='sell'?'selling checkout.':'advertising checkout.')+' Contact Teyza support.':canBuy?'Review the confirmed price and tick the consent box to continue to Paystack.':'Save your request before checkout.';return;}
  const total='R'+(payment.amountCents/100).toFixed(2);
  let summary=payment.state==='paid'?total+' payment verified.':payment.state==='refund_review'?'Payment requires manual review. Do not pay again.':payment.state==='initializing'?'Payment setup is being reconciled. Do not pay again.':total+' payment pending verification.';
  if(service==='sell'&&payment.state==='paid'){

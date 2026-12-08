@@ -1,6 +1,6 @@
 'use strict';
 // Location follow-up only; existing merchant runtime and payment process
-// are unchanged. The owner submits a fresh browser GPS reading for review.
+// are unchanged. Owners may confirm a selected map pin; legacy GPS review remains compatible.
 const ROOT='/opt/teyza-commerce/current',ROUTE='/api/commerce/v1/location';
 const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v);
 const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
@@ -28,12 +28,17 @@ function createLocationHandler({db,verify,merchant,clock=Date.now}){
    let body;try{body=JSON.parse(raw.toString('utf8'));}catch{return deny(400);}
    if(!exact(body,['business','capture'])||!uuid(body.business))return deny(400);
    const c=body.capture;
-   if(c!==null&&(!exact(c,['latitude','longitude','accuracyM','capturedAt','onSite','publicationConsent'])||
+   const pin=c!==null&&c?.method==='owner_pin';
+   if(pin&&(!exact(c,['method','latitude','longitude','publicationConsent','addressConfirmed'])||
+     !Number.isFinite(c.latitude)||c.latitude< -35||c.latitude> -22||!Number.isFinite(c.longitude)||c.longitude<16||c.longitude>34||
+     c.publicationConsent!==true||c.addressConfirmed!==true))return deny(400);
+   if(c!==null&&!pin&&(!exact(c,['latitude','longitude','accuracyM','capturedAt','onSite','publicationConsent'])||
       !Number.isFinite(c.latitude)||c.latitude< -35||c.latitude> -22||!Number.isFinite(c.longitude)||c.longitude<16||c.longitude>34||
       !Number.isFinite(c.accuracyM)||c.accuracyM<=0||c.accuracyM>100||
       !Number.isSafeInteger(c.capturedAt)||c.capturedAt<now-300000||c.capturedAt>now+30000||
       c.onSite!==true||c.publicationConsent!==true))return deny(400);
-   const result=(await db.query('SELECT teyza_registration.approved_location_owner($1,$2,$3,$4,$5,$6::jsonb) AS response',
+   const fn=pin?'owner_confirm_shop_pin':'approved_location_owner';
+   const result=(await db.query('SELECT teyza_registration.'+fn+'($1,$2,$3,$4,$5,$6::jsonb) AS response',
     [identity.firebaseUid,identity.providerId,identity.providerSubject,identity.email,body.business,c===null?null:JSON.stringify(c)])).rows[0]?.response;
    if(result?.status!==200)return deny([400,403,409].includes(result?.status)?result.status:503);
    const x=result.result;
@@ -55,6 +60,8 @@ async function main(){
   await checkRole(db);
   const p=(await db.query("SELECT has_function_privilege(current_user,'teyza_registration.approved_location_owner(text,text,text,text,text,jsonb)','EXECUTE') AS allowed,has_function_privilege(current_user,'teyza_registration.approved_location_review(uuid,text,text,text,boolean)','EXECUTE') AS review,has_table_privilege(current_user,'teyza_registration.approved_location_followups','SELECT,INSERT,UPDATE,DELETE') AS direct")).rows[0];
   if(p?.allowed!==true||p.review!==false||p.direct!==false)throw Error('Location role isolation failed');
+  const pin=(await db.query("SELECT has_function_privilege(current_user,'teyza_registration.owner_confirm_shop_pin(text,text,text,text,text,jsonb)','EXECUTE') AS allowed,has_table_privilege(current_user,'teyza_registration.owner_shop_pin_confirmations','SELECT,INSERT,UPDATE,DELETE') AS direct")).rows[0];
+  if(pin?.allowed!==true||pin.direct!==false)throw Error('Owner pin role isolation failed');
   const verify=createVerifier({apiKey:process.env.TEYZA_FIREBASE_WEB_API_KEY});
   const merchant=createRuntime({db,verify,enabled:true});
   const server=createServer(createLocationHandler({db,verify,merchant}));

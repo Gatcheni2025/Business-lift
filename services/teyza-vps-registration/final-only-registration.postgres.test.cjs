@@ -512,6 +512,28 @@ test('complete the free public registration before Admin review; preserve the vo
    assert.equal((await owner(a.id,gps)).result.state,'pending_review');
    assert.equal((await owner(a.id,gps)).status,409);
    const request=(await c.query('SELECT request_id FROM teyza_registration.approved_location_followups WHERE registration_id=$1',[reg])).rows[0].request_id;
+   if(process.env.TEYZA_TEST_OWNER_PIN==='1'){
+    await c.query('SAVEPOINT owner_pin_fixture');
+    const pin={method:'owner_pin',latitude:-29.85,longitude:31.02,addressConfirmed:true,publicationConsent:true};
+    const confirm=(id,pinValue=pin)=>q('owner_confirm_shop_pin',[...id,reg,JSON.stringify(pinValue)]);
+    assert.equal((await confirm(b.id)).status,403);
+    assert.equal((await confirm(a.id,{...pin,addressConfirmed:false})).status,400);
+    assert.equal((await confirm(a.id,{...pin,latitude:0})).status,400);
+    assert.equal((await confirm(a.id)).result.state,'not_required');
+    assert.equal((await confirm(a.id)).result.state,'not_required');
+    assert.equal((await confirm(a.id,{...pin,latitude:-29.9})).status,409);
+    const pinned=(await c.query('SELECT record,revision,evidence_revision FROM teyza_registration.applications WHERE registration_id=$1',[reg])).rows[0];
+    assert.equal(pinned.record.location.source,'owner_pin');
+    assert.equal(pinned.record.location.geographyChecked,false);assert.equal(pinned.record.location.mapPublicationPending,false);
+    assert.equal(pinned.record.location.address,before.record.location.address);
+    assert.deepEqual(pinned.record.approval,before.record.approval);assert.deepEqual(pinned.record.claim,before.record.claim);
+    assert.equal(pinned.evidence_revision,before.evidence_revision);
+    assert.deepEqual((await c.query('SELECT * FROM teyza_registration.public_listing_entitlements WHERE registration_id=$1',[reg])).rows,membership);
+    assert.equal((await c.query('SELECT state FROM teyza_registration.approved_location_followups WHERE request_id=$1',[request])).rows[0].state,'superseded');
+    assert.equal((await q('public_final_status',a.id)).result.mapPublicationPending,false);
+    assert.equal((await c.query("SELECT has_function_privilege('teyza_commerce_payment','teyza_registration.owner_confirm_shop_pin(text,text,text,text,text,jsonb)','EXECUTE') AS ok")).rows[0].ok,false);
+    await c.query('ROLLBACK TO SAVEPOINT owner_pin_fixture');
+   }
    assert.equal(await q('approved_location_review',[request,'membership-nbc@example.invalid','approve','Verified physical address and directory',true]),false);
    assert.equal(await q('approved_location_review',[request,'membership-admin@example.invalid','approve','Verified physical address and directory',false]),false);
    if(process.env.TEYZA_TEST_GROWTH_ADMIN==='1'){
