@@ -47,3 +47,23 @@ test('public card fields permit only declared cash and explicitly shared verifie
   assert.equal((await h(req)).status,503);
  }
 });
+
+test('public photos are owner-bound first-party versioned URLs and read-only JPEG responses',async()=>{
+ const {createApprovedPhoto}=require('./approved-listings-runtime.cjs'),{createHash}=require('node:crypto');
+ const bytes=Buffer.concat([Buffer.from('ffd8ff','hex'),Buffer.alloc(128),Buffer.from('ffd9','hex')]);
+ const digest=createHash('sha256').update(bytes).digest('hex'),path='/public-business-logos/'+item.id+'-'+digest+'.jpg',url='https://teyza.co.za'+path;
+ let entries=[{...item,cashAccepted:true,onlinePaymentsAccepted:false,publicPhone:null,publicWhatsApp:null,logoUrl:url}];
+ const db={query:async(q,args)=>q.includes('public_business_photo_read')?{rows:[{photo:args[0]===item.id&&args[1]===digest?bytes:null}]}:{rows:[{response:{status:200,result:{schema:1,provider:'teyza_verified',entries}}}]}};
+ const h=createApprovedListings({db,enabled:true}),read=createApprovedPhoto({db,enabled:true});
+ assert.equal((await h(req)).body.entries[0].logoUrl,url);
+ for(const bad of ['https://example.invalid'+path,url+'?x=1',url.replace(item.id,'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb')]){
+  entries=[{...entries[0],logoUrl:bad}];assert.equal((await h(req)).status,503);
+ }
+ assert.deepEqual(await read({method:'GET',url:path}),{status:200,bytes});
+ assert.equal((await read({method:'POST',url:path})).status,405);
+ assert.equal((await read({method:'GET',url:path+'?private=1'})).status,404);
+ assert.equal((await read({method:'GET',url:path.replace(digest,'0'.repeat(64))})).status,404);
+ assert.equal((await createApprovedPhoto({db})({method:'GET',url:path})).status,404);
+ const corrupted=createApprovedPhoto({db:{query:async()=>({rows:[{photo:Buffer.alloc(128)}]})},enabled:true});
+ assert.equal((await corrupted({method:'GET',url:path})).status,503);
+});

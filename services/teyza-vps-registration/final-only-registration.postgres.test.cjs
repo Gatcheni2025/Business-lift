@@ -477,6 +477,33 @@ test('complete the free public registration before Admin review; preserve the vo
    const before=(await c.query('SELECT record,revision,evidence_revision FROM teyza_registration.applications WHERE registration_id=$1',[reg])).rows[0];
    const membership=(await c.query('SELECT * FROM teyza_registration.public_listing_entitlements WHERE registration_id=$1',[reg])).rows;
    assert.equal(before.record.location.mapPublicationPending,true);
+   if(process.env.TEYZA_TEST_PUBLIC_PHOTOS==='1'){
+    await c.query('SAVEPOINT public_photo_fixture');
+    // Synthetic JPEG contract fixture. The real isolated scanner is exercised separately.
+    const jpeg=Buffer.concat([Buffer.from('ffd8ff','hex'),Buffer.alloc(150),Buffer.from('ffd9','hex')]);
+    const digest=crypto.createHash('sha256').update(jpeg).digest('hex'),ref=crypto.randomUUID(),note='Owner separately authorized public storefront image';
+    const publish=(email='membership-admin@example.invalid',confirmed=true)=>q('public_business_photo_manage',[reg,'publish',jpeg,ref,email,note,confirmed]);
+    assert.equal((await publish('membership-nbc@example.invalid')).status,403);
+    assert.equal((await publish('membership-admin@example.invalid',false)).status,400);
+    assert.equal((await q('public_business_photo_read',[reg,digest])),null);
+    assert.equal((await publish()).result.state,'published');
+    assert.equal((await publish()).result.created,false);
+    const publicUrl='https://teyza.co.za/public-business-logos/'+reg+'-'+digest+'.jpg';
+    const search=(await q('public_approved_business_search',['Final workflow fixture 5'])).result.entries.find(x=>x.id===reg);
+    assert.equal(search.logoUrl,publicUrl);assert.equal(search.mapPublicationPending,true);
+    assert.deepEqual(await q('public_business_photo_read',[reg,digest]),jpeg);
+    assert.equal(await q('public_business_photo_read',[reg,'a'.repeat(64)]),null);
+    for(const role of ['teyza_approved_listing_reader','teyza_real_review','teyza_staff_app','teyza_commerce_api','teyza_commerce_payment','teyza_commerce_moderator']){
+     assert.equal((await c.query("SELECT has_table_privilege($1,'teyza_registration.public_business_photos','SELECT,INSERT,UPDATE,DELETE') AS ok",[role])).rows[0].ok,false);
+     assert.equal((await c.query("SELECT has_function_privilege($1,'teyza_registration.public_business_photo_manage(text,text,bytea,uuid,text,text,boolean)','EXECUTE') AS ok",[role])).rows[0].ok,false);
+    }
+    assert.equal((await q('public_business_photo_manage',[reg,'withdraw',null,crypto.randomUUID(),'membership-admin@example.invalid','Owner requested image removal',true])).result.state,'withdrawn');
+    assert.equal(await q('public_business_photo_read',[reg,digest]),null);
+    assert.equal((await q('public_approved_business_search',['Final workflow fixture 5'])).result.entries.find(x=>x.id===reg).logoUrl,undefined);
+    assert.equal((await publish()).result.state,'superseded');
+    assert.equal(await q('public_business_photo_read',[reg,digest]),null);
+    await c.query('ROLLBACK TO SAVEPOINT public_photo_fixture');
+   }
    assert.equal((await owner(b.id)).status,403);
    assert.equal((await owner(a.id)).result.state,'capture_required');
    const gps={latitude:-29.85,longitude:31.02,accuracyM:20,capturedAt:Date.now(),onSite:true,publicationConsent:true};
