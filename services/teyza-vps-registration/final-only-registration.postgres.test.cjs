@@ -154,6 +154,17 @@ test('complete the free public registration before Admin review; preserve the vo
    }
   }else approved=await q('public_final_admin_review',[admin,a.who,pending.revision,'approve',JSON.stringify(checks),'Verified all evidence and ownership',true,ctx.snapshotHash,null]);
   assert.equal(approved.status,200,JSON.stringify(approved));assert.equal(approved.result.membershipActive,true);assert.equal(approved.result.mapPublicationPending,true);
+   if(process.env.TEYZA_TEST_OWNER_PROFILE==='1'){
+    const owner=(await q('public_final_status',a.id)).result;
+    assert.equal(owner.businessProfile.name,'Final workflow fixture 5');
+    assert.equal(owner.businessProfile.address,'Final workflow premises 5');
+    assert.equal(owner.businessProfile.freeListingActive,true);assert(owner.businessProfile.membershipEndsAt);
+    assert.equal(owner.mapPublicationPending,true);
+    assert.deepEqual(Object.keys(owner.businessProfile).sort(),['name','category','businessType','address','area','city','province','freeListingActive','membershipEndsAt'].sort());
+    assert.equal((await q('public_final_status',[a.id[0],a.id[1],b.id[2],a.id[3]])).status,403);
+    assert.equal((await q('public_final_status',b.id)).result.businessProfile,null);
+    assert.equal((await c.query("SELECT has_function_privilege('teyza_public_evidence','teyza_registration.final_owner_projection(uuid)','EXECUTE') AS ok")).rows[0].ok,false);
+   }
   if(returning){
    assert.equal((await c.query('SELECT count(*)::int AS n FROM teyza_registration.pending_legacy_registration_audit WHERE intake_id=$1 AND reviewer_id=$2',[a.who,adminId])).rows[0].n,1);
    assert.equal(await q('pending_legacy_registration_allowed',[a.who]),false);

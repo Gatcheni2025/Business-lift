@@ -6,6 +6,7 @@ on:
       - feature/teyza-manual-registration-location-20261207
       - feature/teyza-guided-registration-review-20261207
       - feature/teyza-admin-migration-reconciliation-20261208
+      - feature/teyza-approved-business-workspace-20261208
       - release/teyza-accounts-standard-beta-20261206
     paths:
       - 'services/teyza-vps-registration/**'
@@ -28,6 +29,10 @@ on:
       - 'apps/teyza_shopper/lib/business_registration_link.dart'
       - 'apps/teyza_shopper/lib/directory_owner_status.dart'
       - 'apps/teyza_shopper/lib/directory_accounts.dart'
+      - 'apps/teyza_shopper/lib/business_owner_workspace.dart'
+      - 'apps/teyza_shopper/lib/directory_preview.dart'
+      - 'apps/teyza_shopper/lib/nearby_marketplace.dart'
+      - 'apps/teyza_shopper/lib/premium_discovery_ui.dart'
       - 'apps/teyza_shopper/test/directory_accounts_test.dart'
       - 'apps/teyza_shopper/lib/shopper_home.dart'
       - 'apps/teyza_shopper/lib/shopper_account.dart'
@@ -517,6 +522,8 @@ jobs:
           TEYZA_TEST_DECISION_DELIVERY=1 TEYZA_TEST_DOCUMENT_REVIEW=1 TEYZA_TEST_PENDING_HISTORY=1 node --test final-only-registration.postgres.test.cjs
           psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 035_admin_migration_reconciliation.sql
           TEYZA_TEST_DECISION_DELIVERY=1 TEYZA_TEST_DOCUMENT_REVIEW=1 TEYZA_TEST_MIGRATION_HISTORY=1 node --test final-only-registration.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 036_approved_owner_profile.sql
+          TEYZA_TEST_DECISION_DELIVERY=1 TEYZA_TEST_DOCUMENT_REVIEW=1 TEYZA_TEST_MIGRATION_HISTORY=1 TEYZA_TEST_OWNER_PROFILE=1 node --test final-only-registration.postgres.test.cjs
           node --test prepare-legacy-migration-bindings.test.cjs
           node --test registration-decision-worker.test.cjs
 
