@@ -52,8 +52,8 @@ class TradingApi extends TeyzaMobileApi {
       final delivery=data['mode']=='delivery',cash=data['paymentMethod']=='cash';
       return {'quote':{'quoteId':'${data['mode']}-${data['paymentMethod']}',
         'items':[{'id':'bread','name':'Bread','quantity':2,'priceCents':1750}],
-        'subtotalCents':3500,'deliveryFeeCents':delivery?1500:0,'cashDiscountCents':cash?350:0,'cardFeeCents':0,
-        'totalCents':3500+(delivery?1500:0)-(cash?350:0),'cardPayments':true,'offeredCashDiscountPercent':10}};
+        'subtotalCents':3500,'deliveryFeeCents':delivery?3700:0,'cashDiscountCents':cash?350:0,'cardFeeCents':0,
+        'totalCents':3500+(delivery?3700:0)-(cash?350:0),'cardPayments':true,'offeredCashDiscountPercent':10}};
     }
     return {'ok':true};
   }
@@ -161,8 +161,8 @@ void main(){
   await tester.pumpAndSettle();await showTotal('Total: R31.50');expect(find.text('Total: R31.50'),findsOneWidget);
   await showChoices();
   await fixtures.visibleTap(tester,find.text('Delivery'));await tester.pumpAndSettle();
-  await showTotal('Total: R46.50');
-  expect(find.text('Delivery fee: R15.00'),findsOneWidget);expect(find.text('Total: R46.50'),findsOneWidget);
+  await showTotal('Total: R68.50');
+  expect(find.text('Delivery fee: R37.00'),findsOneWidget);expect(find.text('Total: R68.50'),findsOneWidget);
   await showChoices();
   await fixtures.visibleTap(tester,find.text('Collect'));await fixtures.visibleTap(tester,find.text('Card at the shop'));
   await showTotal('Total: R35.00');
@@ -175,10 +175,10 @@ void main(){
   await tester.pumpWidget(MaterialApp(home:ShopperCheckoutPage(session:session,api:api,shopId:'shop1',shopName:'Shop',delivery:true,collection:true,
     items:const [{'id':'bread','name':'Bread','quantity':2,'priceCents':1}])));
   await tester.pump();await tester.tap(find.text('Delivery'));await tester.pumpAndSettle();
-  await tester.scrollUntilVisible(find.text('Total: R46.50'),160,scrollable:find.byType(Scrollable).first);
-  expect(find.text('Total: R46.50'),findsOneWidget);
+  await tester.scrollUntilVisible(find.text('Total: R68.50'),160,scrollable:find.byType(Scrollable).first);
+  expect(find.text('Total: R68.50'),findsOneWidget);
   api.firstQuote!.complete({'quote':{'quoteId':'old','totalCents':1,'items':[]}});await tester.pumpAndSettle();
-  expect(find.text('Total: R46.50'),findsOneWidget);expect(find.text('Total: R0.01'),findsNothing);
+  expect(find.text('Total: R68.50'),findsOneWidget);expect(find.text('Total: R0.01'),findsNothing);
   await tester.pumpWidget(const SizedBox.shrink());session.dispose();api.session.dispose();
  });
  test('Phone notification taps open the correct seller destination and reject another owner',(){

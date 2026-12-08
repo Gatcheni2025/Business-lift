@@ -35,7 +35,7 @@ class _BusinessGrowthPageState extends State<BusinessGrowthPage> {
       const SizedBox(height:12),
       FilledButton(onPressed:()=>Navigator.of(context).pop(index),child:Text(button)),
       const SizedBox(height:8),
-      const Text('Plan activation is separate from listing approval. No payment starts here.'),
+      const Text('Plan activation is separate from listing approval. Continue on the Teyza website to review the offer. No payment starts here.'),
     ]);
   }
   @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Grow on Teyza')),
@@ -154,7 +154,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     panel('Sell on Teyza','R99 per month for the selling subscription. Your existing listing membership does not include selling.'),
     const ListTile(leading:Icon(Icons.inventory_2_outlined),title:Text('Add products'),subtitle:Text('Catalogue, pricing and stock require the verified selling entitlement and connected merchant service.')),
     FilledButton.icon(key:const ValueKey('sell-now'),onPressed:checking?null:()=>openGrowthWebsite(false),icon:const Icon(Icons.open_in_new),label:const Text('Sell now')),
-    const Text('Sign in on the Teyza website with your original business account to review the selling plan.'),
+    const Text('Continue on the secure Teyza website using your original business account. Selling is R99 per month, separate from listing. You can save your request now; payment is available only when the verified checkout service is connected.'),
   ]);
   Widget advertising()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     panel('Advertise on Teyza','Promote your products or business for R29 per seven-day block. Choose the campaign duration below.'),
@@ -169,7 +169,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     panel(continuous?'R29 per 7 days':'Estimated once-off total: R'+(blocks*29).toString(),
       continuous?(cap?'Renew weekly up to '+(blocks*7).toString()+' days. Maximum estimated spend R'+(blocks*29).toString()+'.':'Renew weekly until cancelled. No maximum total selected.'):'One campaign for '+(blocks*7).toString()+' days; no renewal.'),
     FilledButton.icon(key:const ValueKey('advertise-your-shop'),onPressed:checking?null:()=>openGrowthWebsite(true),icon:const Icon(Icons.open_in_new),label:const Text('Advertise your shop')),
-    const Text('Create your advertisement on the website. Review the final duration and price there before authorising payment.'),
+    const Text('Continue on the secure Teyza website to save your campaign and review the R29 per seven-day price. No payment or publication starts until the verified checkout service is available.'),
   ]);
   Widget orders()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     panel('Orders','View new, preparing, ready for collection, out for delivery, completed and cancelled orders when the merchant service is connected.'),

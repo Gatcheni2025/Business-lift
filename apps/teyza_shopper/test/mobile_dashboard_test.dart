@@ -126,6 +126,7 @@ void main(){
     await tester.pumpWidget(MaterialApp(home:ShopperCheckoutPage(session:session,shopId:'shop1',shopName:'Corner Shop',
       items:const [{'id':'bread','name':'Bread','quantity':2,'priceCents':1800}],delivery:true,collection:true,api:api)));
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.byType(TextField), 160, scrollable:find.byType(Scrollable).first);
     await tester.enterText(find.byType(TextField).first,'0712345678');
     tester.testTextInput.hide();await tester.pumpAndSettle();
     final send=find.text('Send order request');
