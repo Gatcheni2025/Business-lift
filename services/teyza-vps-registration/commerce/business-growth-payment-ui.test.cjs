@@ -10,7 +10,7 @@ async function setup({service='sell',ready=true,wrongPrice=false,wrongBusiness=f
  const owner={schema:1,registrationId:business,state:'approved',businessApproved:true,membershipActive:true,mapPublicationPending:mapPending,businessProfile:{name:'Fixture business',address:'Fixture shop address'}};
  let addressConfirmed=!mapPending;
  const drafts={schema:1,registrationId:business,checkoutReady:false,sell:{revision:1,details:{interested:true}},
-  advertise:{revision:1,details:{title:'Local offer',message:'Explore our local business.',mode:'once',capped:true,blocks:2}}};
+  advertise:{revision:1,details:{title:'Local offer',message:'Explore our local business.',mode:'once',capped:true,blocks:2,creativeId:business,offerPrice:'R25',area:'Durban'}}};
  const response=x=>({ok:true,json:async()=>x});
  const fetch=async(url,opts={})=>{
   calls.push({url,body:opts.body?JSON.parse(opts.body):null});
@@ -18,6 +18,7 @@ async function setup({service='sell',ready=true,wrongPrice=false,wrongBusiness=f
   if(url.endsWith('/owner-operations'))return response(drafts);
   if(url.endsWith('/payment/health'))return response({ok:true,schema:1,provider:'paystack',checkoutReady:ready,sellingMonthlyCents:9900,advertisingSevenDaysCents:2900,termsVersion:'teyza-selling-r99-monthly-v1'});
   const b=JSON.parse(opts.body);
+  if(url.endsWith('/commerce/v1/ad-builder'))return response({ok:true,...drafts,imageBase64:'YWJjZA==',campaign:null});
   if(url.endsWith('/commerce/v1/location')){if(b.capture?.method==='confirm_address'&&b.capture.confirm===true)addressConfirmed=true;return response({ok:true,registrationId:business,state:addressConfirmed?'not_required':'capture_required',reason:null});}
   if(b.action==='payment_status')return response({ok:true,registrationId:business,sellingCheckoutEligible:eligible,advertisingCheckoutEligible:eligible,payment:null});
   if(b.action==='payment_start')return response({ok:true,registrationId:business,payment:{registrationId:wrongBusiness?'other':business,service,reference,currency:'ZAR',state:'pending',amountCents:wrongPrice?1:service==='sell'?9900:5800,authorizationUrl:'https://checkout.paystack.com/fixture',renewalState:'awaiting_payment'}});
@@ -25,8 +26,9 @@ async function setup({service='sell',ready=true,wrongPrice=false,wrongBusiness=f
  };
  const context={navigator:{geolocation:{getCurrentPosition:success=>success({coords:{latitude:-29.85,longitude:31.02,accuracy:gpsAccuracy},timestamp:Date.now()})}},document:{getElementById:$},location:{search:'?business='+business+'&service='+service,assign:v=>redirects.push(v)},URL,URLSearchParams,AbortSignal,fetch,auth:{currentUser:user},ready:Promise.resolve(),onAuthStateChanged(){},
   signInWithPopup(){},signOut(){},GoogleAuthProvider:function(){},OAuthProvider:function(){},FacebookAuthProvider:function(){}};
- const app=await vm.runInNewContext('(async()=>{'+source+'\nreturn {load,startPayment,renderPayment,save,requestLocation,price};})()',context);
+ const app=await vm.runInNewContext('(async()=>{'+source+'\nreturn {load,startPayment,renderPayment,save,requestLocation,price,setStep,validDesign,saveCreative};})()',context);
  await app.load(user);
+ if(service==='advertise'&&!mapPending)app.setStep(5);
  return {app,$,calls,redirects};
 }
 test('locked checkout keeps existing drafts available and never requests payment',async()=>{
@@ -64,7 +66,7 @@ test('saved address alone unlocks eligible advertising checkout; no map link, GP
  f.$('locationConsent').checked=true;await f.app.requestLocation();
  const captures=f.calls.filter(x=>x.body?.capture?.confirm===true);assert.equal(captures.length,1);
  assert.deepEqual(captures[0].body.capture,{method:'confirm_address',confirm:true});
- assert.equal(f.$('paymentStart').hidden,false);
+ f.app.setStep(5);assert.equal(f.$('paymentStart').hidden,false);
  assert.equal(f.calls.filter(x=>x.body?.action==='payment_start').length,0);
  f.$('paymentConsent').checked=true;await f.app.startPayment();assert.equal(f.redirects.length,1);
 });

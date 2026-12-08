@@ -4,13 +4,13 @@ const $=id=>document.getElementById(id),q=new URLSearchParams(location.search);
 const business=q.get('business')||'',service=q.get('service');
 const valid=/^[a-f0-9-]{36}$/.test(business)&&['advertise','sell'].includes(service);
 let generation=0,owner=null,drafts=null,busy=false,paymentReady=false,paymentEligible=false,payment=null,paymentBusy=false;
-let locationBusy=false,locationState=null,addressConfirmed=false;
+let locationBusy=false,locationState=null,addressConfirmed=false,step=1,imageBase64='',imageDirty=true,campaign=null,imageBusy=false;
 const notice=s=>{$('notice').textContent=s;};
 function clear(){
  owner=null;drafts=null;busy=false;paymentReady=false;paymentEligible=false;payment=null;paymentBusy=false;$('paymentPanel').hidden=true;$('paymentLocationHelp').hidden=true;$('paymentConsent').checked=false;
  locationBusy=false;locationState=null;addressConfirmed=false;$('locationFollowup').hidden=true;$('locationCapture').hidden=true;$('locationConsent').checked=false;$('captureLocation').disabled=true;$('savedShopAddress').textContent='';$('refreshLocation').hidden=true;
  $('owner').hidden=true;$('workspace').hidden=true;$('adForm').hidden=true;$('selling').hidden=true;
- $('title').value='';$('message').value='';$('businessName').textContent='';$('businessLocation').textContent='';
+ $('title').value='';$('message').value='';$('businessName').textContent='';$('businessLocation').textContent='';imageBase64='';imageDirty=true;campaign=null;imageBusy=false;$('offerPrice').value='';$('adArea').value='';$('adImage').value='';$('imageConsent').checked=false;$('previewConsent').checked=false;$('adStepper').hidden=true;$('previewPane').hidden=true;step=1;
 }
 function current(uid,g){return auth.currentUser?.uid===uid&&generation===g;}
 async function api(route,body){
@@ -42,6 +42,7 @@ function renderLocation(x){
  locationState=x.state;addressConfirmed=x.state==='not_required';
  $('locationFollowup').hidden=addressConfirmed;
  $('locationCapture').hidden=addressConfirmed;
+ if(addressConfirmed&&service==='advertise')setStep(2);
  $('locationFollowupStatus').textContent='';
  $('captureLocation').disabled=locationBusy||addressConfirmed||!$('locationConsent').checked;
 }
@@ -64,16 +65,97 @@ async function requestLocation(){
   const x=await locationApi({method:'confirm_address',confirm:true});
   if(!current(uid,g))return;
   if(x.state!=='not_required')throw Error('Address confirmation could not be saved.');
-  addressConfirmed=true;locationState=x.state;$('locationCapture').hidden=true;
+  addressConfirmed=true;locationState=x.state;$('locationCapture').hidden=true;setStep(2);
   $('locationFollowupStatus').textContent='Address confirmed. You can prepare your advertisement and continue to payment.';
   await loadPayment(uid,g);
-  if(current(uid,g)){renderPayment();if(!paymentEligible){$('locationFollowupStatus').textContent='Address confirmed. Checkout eligibility is being refreshed.';$('refreshLocation').hidden=false;}}
+  if(current(uid,g)){renderPayment();if(!paymentEligible)notice('Address confirmed. Advertising eligibility is still being checked.');}
  }catch(e){if(current(uid,g))$('locationFollowupStatus').textContent=e.message||'Address could not be confirmed.';}
  finally{if(current(uid,g)){locationBusy=false;$('captureLocation').disabled=addressConfirmed||!$('locationConsent').checked;}}
 }
 $('locationConsent').onchange=()=>{$('captureLocation').disabled=locationBusy||addressConfirmed||!$('locationConsent').checked;};
 $('captureLocation').onclick=()=>void requestLocation();
 $('refreshLocation').onclick=()=>{if(auth.currentUser&&!locationBusy&&!paymentBusy)void load(auth.currentUser);};
+// Images are previewed locally, then scanned and saved on the server together with the exact campaign revision.
+const stepNames=['Business','Create advertisement','Duration','Review preview','Payment'];
+function setStep(n){
+ if(service!=='advertise')return;
+ step=n;$('adStepper').hidden=false;$('stepLabel').textContent=n+' of 5 · '+stepNames[n-1];$('stepPercent').textContent=(n*20)+'%';$('stepProgress').value=n;
+ for(let i=1;i<=5;i++){const d=$('stepDot'+i);if(i===n)d.setAttribute?.('aria-current','step');else d.removeAttribute?.('aria-current');}
+ $('locationFollowup').hidden=n!==1;$('workspace').hidden=n===1||n===5;$('designStep').hidden=n!==2;$('durationStep').hidden=n!==3;$('previewStep').hidden=n!==4;$('previewPane').hidden=n===1;
+ $('backPreview').hidden=n!==5||Boolean(payment&&['initializing','pending','refund_review'].includes(payment.state));
+ $('previewConsent').checked=false;$('saveAd').disabled=true;$('paymentConsent').checked=false;
+ updatePreview();renderPayment();
+}
+function b64(value){return typeof value==='string'&&value.replace(/\s/g,'').length<=700000&&/^[A-Za-z0-9+/]+={0,2}$/.test(value.replace(/\s/g,''))?value.replace(/\s/g,''):'';}
+function updatePreview(){
+ if(service!=='advertise')return;
+ const name=owner?.businessProfile?.name||'Your business';
+ $('previewBusiness').textContent=name;$('previewInitial').textContent=name.slice(0,1).toUpperCase();
+ $('previewTitle').textContent=$('title').value.trim()||'Your offer headline';
+ $('previewMessage').textContent=$('message').value.trim()||'Your offer information appears here.';
+ $('previewOffer').textContent=$('offerPrice').value.trim()||'Your price';
+ $('previewArea').textContent=$('adArea').value.trim()||'Your area';
+ $('descriptionCount').textContent=$('message').value.length+' / 240';
+ $('previewImage').hidden=!imageBase64;$('previewPlaceholder').hidden=!!imageBase64;
+ if(imageBase64)$('previewImage').src='data:image/jpeg;base64,'+imageBase64;else $('previewImage').removeAttribute?.('src');
+ $('reviewDuration').textContent=(Number($('blocks').value)*7)+' days';$('reviewTotal').textContent=$('price').textContent;
+}
+function validDesign(){
+ const t=$('title').value.trim(),m=$('message').value.trim(),p=$('offerPrice').value.trim(),a=$('adArea').value.trim();
+ return !!imageBase64&&!imageBusy&&$('imageConsent').checked&&t.length>=5&&t.length<=80&&m.length>=12&&m.length<=240&&p.length>=1&&p.length<=40&&a.length>=2&&a.length<=80&&![t,m,p,a].some(s=>/[\u0000-\u001f\u007f]/.test(s));
+}
+async function creativeApi(action,data={}){
+ const uid=auth.currentUser?.uid,g=generation;
+ if(!uid||!owner)throw Error('Approved business required.');
+ const token=await auth.currentUser.getIdToken(true);if(!current(uid,g))throw Error('Account changed.');
+ const r=await fetch('/api/commerce/v1/ad-builder',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({action,business,...data}),redirect:'error',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(65000)});
+ if(!current(uid,g))throw Error('Account changed.');
+ if(!r.ok)throw Error(r.status===409?'Campaign or account status changed. Refresh before retrying.':'Advertisement could not be saved. Use a clear JPG or PNG and retry.');
+ const x=await r.json();if(!current(uid,g)||x.ok!==true||x.schema!==1||x.registrationId!==business||x.checkoutReady!==false)throw Error('Campaign could not be verified.');
+ return x;
+}
+async function chooseImage(){
+ const file=$('adImage').files?.[0],uid=auth.currentUser?.uid,g=generation;
+ if(!file)return;
+ if(!['image/jpeg','image/png'].includes(file.type)||file.size>10485760){$('imageStatus').textContent='Choose a JPG or PNG no larger than 10 MB.';return;}
+ imageBusy=true;imageDirty=true;imageBase64='';$('imageConsent').checked=false;$('paymentConsent').checked=false;$('imageStatus').textContent='Preparing photo…';updatePreview();
+ try{
+  const bitmap=await createImageBitmap(file);if(!current(uid,g)){bitmap.close();return;}
+  try{
+   if(bitmap.width<320||bitmap.height<320)throw Error('Choose a photo at least 320 × 320 pixels.');
+   const canvas=document.createElement('canvas');canvas.width=800;canvas.height=500;
+   const ctx=canvas.getContext('2d');if(!ctx)throw Error('Image preview unavailable.');
+   ctx.fillStyle='#fff';ctx.fillRect(0,0,800,500);const scale=Math.max(800/bitmap.width,500/bitmap.height);
+   const w=bitmap.width*scale,h=bitmap.height*scale;ctx.drawImage(bitmap,(800-w)/2,(500-h)/2,w,h);
+   const result=canvas.toDataURL('image/jpeg',.86).split(',')[1];imageBase64=b64(result);
+   if(!imageBase64)throw Error('Choose a smaller photo.');
+   $('imageStatus').textContent='Photo ready. The preview shows the centre crop that will be published.';
+  }finally{bitmap.close();}
+ }catch(e){if(current(uid,g)){$('imageStatus').textContent=e.message||'Image could not be opened.';imageBase64='';}}
+ finally{if(current(uid,g)){imageBusy=false;updatePreview();renderPayment();}}
+}
+$('adImage').onchange=()=>void chooseImage();
+for(const field of ['title','message','offerPrice','adArea'])$(field).addEventListener('input',()=>{updatePreview();$('paymentConsent').checked=false;$('previewConsent').checked=false;$('saveAd').disabled=true;renderPayment();});
+$('imageConsent').onchange=()=>{$('paymentConsent').checked=false;renderPayment();};
+$('toDuration').onclick=()=>{if(!validDesign()){$('imageStatus').textContent='Upload a permitted photo and complete the headline, price, area and description.';return;}setStep(3);};
+$('backDesign').onclick=()=>setStep(2);$('backDuration').onclick=()=>setStep(3);
+$('toPreview').onclick=()=>{if(validDesign())setStep(4);};
+$('previewConsent').onchange=()=>{$('saveAd').disabled=!$('previewConsent').checked||busy;};
+$('backPreview').onclick=()=>setStep(4);
+$('refreshCampaign').onclick=()=>{if(auth.currentUser&&!paymentBusy)void load(auth.currentUser);};
+async function saveCreative(){
+ if(!validDesign()||!addressConfirmed||step!==4||!$('previewConsent').checked||busy||paymentBusy)return;
+ const uid=auth.currentUser.uid,g=generation,mode=$('mode').value,blocks=Number($('blocks').value),capped=mode==='once'||$('capped').checked;
+ if(!Number.isInteger(blocks)||blocks<1||blocks>52)return;
+ busy=true;$('saveAd').disabled=true;$('saveStatus').textContent='Saving and securely checking your image…';
+ try{
+  const x=await creativeApi('save',{revision:drafts.advertise?.revision||0,details:{title:$('title').value.trim(),message:$('message').value.trim(),offerPrice:$('offerPrice').value.trim(),area:$('adArea').value.trim(),mode,capped,blocks},imageBase64,consent:true});
+  if(!current(uid,g))return;
+  drafts=x;campaign=x.campaign;imageBase64=b64(x.imageBase64);if(!imageBase64||!x.advertise?.details?.creativeId)throw Error('Saved creative unavailable.');
+  imageDirty=false;$('saveStatus').textContent='Advertisement saved.';setStep(5);await loadPayment(uid,g);
+ }catch(e){if(current(uid,g))$('saveStatus').textContent=e.message;}
+ finally{if(current(uid,g)){busy=false;$('saveAd').disabled=!$('previewConsent').checked;renderPayment();}}
+}
 const TERMS='teyza-selling-r99-monthly-v1',paymentUrl='/api/commerce/v1/payment';
 const checkoutLink=value=>typeof value==='string'&&/^https:\/\/checkout\.paystack\.com\/[A-Za-z0-9/_-]+$/.test(value);
 const validRef=value=>typeof value==='string'&&/^TZG-[a-f0-9]{32}$/.test(value);
@@ -96,14 +178,17 @@ function savedOffer(){
  if(service==='sell')return d.details?.interested===true?{revision:d.revision,amount:9900}:null;
  const x=d.details;
  if(x?.mode!=='once'||x.capped!==true||!Number.isInteger(x.blocks)||x.blocks<1||x.blocks>52||
- $('mode').value!=='once'||Number($('blocks').value)!==x.blocks||$('title').value.trim()!==x.title||$('message').value.trim()!==x.message)return null;
+ $('mode').value!=='once'||Number($('blocks').value)!==x.blocks||$('title').value.trim()!==x.title||$('message').value.trim()!==x.message||!x.creativeId||imageDirty||!imageBase64||!$('imageConsent').checked||$('offerPrice').value.trim()!==x.offerPrice||$('adArea').value.trim()!==x.area)return null;
  return {revision:d.revision,amount:2900*x.blocks,blocks:x.blocks};
 }
 function renderPayment(){
  if(!paymentReady||!owner){$('paymentPanel').hidden=true;return;}
- $('paymentPanel').hidden=false;
+ $('paymentPanel').hidden=service==='advertise'&&step!==5;
+ $('paymentReference').textContent=payment?.reference?'Payment reference: '+payment.reference:'';
+ $('refreshCampaign').hidden=service!=='advertise'||payment?.state!=='paid';
  const offer=savedOffer(),active=owner.membershipActive===true;
- const canBuy=active&&offer!==null&&paymentEligible&&(service!=='advertise'||addressConfirmed);
+ const campaignHeld=service==='advertise'&&campaign&&['paid_pending_publication','published'].includes(campaign.state);
+ const canBuy=active&&offer!==null&&paymentEligible&&(service!=='advertise'||addressConfirmed&&step===5&&!campaignHeld);
  const ongoing=service==='advertise'&&$('mode').value==='continuous';
  $('paymentLocationHelp').hidden=service!=='advertise'||addressConfirmed;
  const outstanding=payment&&['initializing','pending','refund_review'].includes(payment.state);
@@ -126,7 +211,7 @@ function renderPayment(){
   if(payment.renewalState==='scheduled'&&Number.isSafeInteger(payment.nextBillingAt))summary+=' Next billing date: '+new Date(payment.nextBillingAt).toLocaleDateString('en-ZA',{timeZone:'Africa/Johannesburg'})+'.';
   else if(['non_renewing','cancelled'].includes(payment.renewalState))summary+=' Automatic renewal is cancelled.';
   else summary+=' Recurring billing status: '+payment.renewalState.replaceAll('_',' ')+'.';
- }else if(service==='advertise'&&payment.state==='paid')summary+=' Campaign publication follows review.';
+ }else if(service==='advertise'&&payment.state==='paid')summary+=campaign?.reference===payment.reference&&campaign.state==='published'?' Your advertisement is live.':campaign?.reference===payment.reference&&campaign.state==='expired'?' Campaign completed.':' Advertisement submitted. Awaiting Admin review or publication. Check campaign status.';
  $('paymentSummary').textContent=summary;
 }
 function acceptPayment(p){
@@ -154,10 +239,10 @@ async function loadPayment(uid,g){
  }catch{if(current(uid,g)){paymentReady=false;$('paymentPanel').hidden=true;}}
 }
 async function startPayment(){
- if(!owner||!paymentReady||paymentBusy||busy)return;
+ if(!owner||!paymentReady||paymentBusy||busy||(service==='advertise'&&step!==5))return;
  if(payment?.state==='pending'&&checkoutLink(payment.authorizationUrl)&&owner.membershipActive===true){location.assign(payment.authorizationUrl);return;}
  const offer=savedOffer();
- if(!paymentEligible||!$('paymentConsent').checked||!offer||owner.membershipActive!==true||(service==='advertise'&&!addressConfirmed)||(service==='sell'&&payment)||
+ if(!paymentEligible||!$('paymentConsent').checked||!offer||owner.membershipActive!==true||(service==='advertise'&&(!addressConfirmed||campaign&&['paid_pending_publication','published'].includes(campaign.state)))||(service==='sell'&&payment)||
   (payment&&['initializing','pending','refund_review'].includes(payment.state)))return;
  const uid=auth.currentUser.uid,g=generation;
  paymentBusy=true;renderPayment();
@@ -178,7 +263,7 @@ async function verifyPayment(){
  paymentBusy=true;renderPayment();
  try{
   const r=await paymentApi('payment_verify',{service,reference});
-  if(current(uid,g))acceptPayment(r.payment);
+  if(current(uid,g)){acceptPayment(r.payment);if(service==='advertise'&&payment?.state==='paid'){try{const x=await creativeApi('read');if(current(uid,g)){campaign=x.campaign;renderPayment();}}catch{}}}
  }catch(e){if(current(uid,g))notice(e.message);}
  finally{if(current(uid,g)){paymentBusy=false;renderPayment();}}
 }
@@ -208,15 +293,15 @@ function price(){
  $('durationLabel').textContent=ok?(n*7)+' days · '+n+(n===1?' week':' weeks'):'Choose a duration';
  $('blocks').setAttribute?.('aria-valuetext',ok?(n*7)+' days':'Choose a duration');
  $('price').textContent=(!ok&&capped)?'Choose 1–52 seven-day blocks':once?'Total once-off: R'+(n*29).toFixed(2)+' for '+(n*7)+' days':capped?'Planned weekly price: R29.00 · maximum R'+(n*29).toFixed(2)+' over '+(n*7)+' days':'Planned weekly price: R29.00 every 7 days until cancelled';
- $('saveAd').textContent=once?'Save campaign and review payment':'Save ongoing campaign preference';
+ $('saveAd').textContent=once?'Save and continue to payment':'Save ongoing campaign preference';updatePreview();
 }
 function fill(){
  const d=drafts.advertise?.details;
- $('title').value=d?.title||'';$('message').value=d?.message||'';
+ $('title').value=d?.title||'';$('message').value=d?.message||'';$('offerPrice').value=d?.offerPrice||'';$('adArea').value=d?.area||[owner.businessProfile.area,owner.businessProfile.city].filter(Boolean).join(', ');
  $('mode').value=d?.mode||(q.get('mode')==='continuous'?'continuous':'once');
  $('capped').checked=d?.capped??q.get('capped')!=='false';
  const n=d?.blocks??Number(q.get('blocks'));$('blocks').value=Number.isInteger(n)&&n>=1&&n<=52?n:1;
- price();
+ price();updatePreview();
 }
 async function load(user){
  const g=++generation;clear();$('login').hidden=!!user;
@@ -235,10 +320,13 @@ async function load(user){
   $('businessLocation').textContent=[status.businessProfile.area,status.businessProfile.city].filter(Boolean).join(', ');
   $('owner').hidden=false;$('workspace').hidden=false;
   $('adForm').hidden=service!=='advertise';$('selling').hidden=service!=='sell';
-  if(service==='advertise')fill();
+  if(service==='advertise'){
+   setStep(1);const x=await creativeApi('read');if(!current(user.uid,g))return;drafts=x;campaign=x.campaign;imageBase64=b64(x.imageBase64);imageDirty=!imageBase64;$('imageConsent').checked=!!imageBase64;if(imageBase64)$('imageStatus').textContent='Saved campaign photo loaded.';fill();
+  }
   notice('Your approved business account is verified. Saving a draft does not initiate payment.');
   await loadLocation(user.uid,g);
   await loadPayment(user.uid,g);
+  if(service==='advertise'&&current(user.uid,g)&&addressConfirmed){if(payment&&['initializing','pending','refund_review'].includes(payment.state)||campaign&&['published','paid_pending_publication'].includes(campaign.state))setStep(5);else if(imageBase64)setStep(4);}
  }catch(e){if(current(user.uid,g))notice(e.message);}
 }
 async function save(details){
@@ -253,14 +341,14 @@ async function save(details){
  }catch(e){if(current(uid,g))notice(e.message);}
  finally{if(current(uid,g)){busy=false;$('saveAd').disabled=false;$('saveSell').disabled=false;renderPayment();}}
 }
-$('heading').textContent=service==='advertise'?'Advertise your shop':'Sell on Teyza';
-$('intro').textContent=service==='advertise'?'Prepare a local campaign. R29 per seven-day block.':'Review the R99 monthly selling plan.';
+$('heading').textContent=service==='advertise'?'Create a winning advertisement':'Sell on Teyza';
+$('intro').textContent=service==='advertise'?'Reach more customers. Create, preview and promote your offer from R29 per week.':'Review the R99 monthly selling plan.';
 for(const [id,provider] of [['google',()=>new GoogleAuthProvider()],['apple',()=>new OAuthProvider('apple.com')],['facebook',()=>new FacebookAuthProvider()]]){
  $(id).onclick=async()=>{try{await signInWithPopup(auth,provider());}catch{notice('Sign-in did not complete. Use your original provider and try again.');}};
 }
 $('logout').onclick=()=>signOut(auth);
 for(const id of ['mode','blocks','capped'])$(id).addEventListener('input',()=>{price();$('paymentConsent').checked=false;renderPayment();});
 for(const days of [7,14,28,56])$('days'+days).onclick=()=>{if($('blocks').disabled)return;$('blocks').value=String(days/7);$('paymentConsent').checked=false;price();renderPayment();};
-$('adForm').onsubmit=e=>{e.preventDefault();const mode=$('mode').value,capped=mode==='once'||$('capped').checked,blocks=Number($('blocks').value);if(!Number.isInteger(blocks)||blocks<1||blocks>52)return notice('Choose 1–52 seven-day blocks.');void save({title:$('title').value.trim(),message:$('message').value.trim(),mode,capped,blocks});};
+$('adForm').onsubmit=e=>{e.preventDefault();void saveCreative();};
 $('saveSell').onclick=()=>void save({interested:true});
 try{await ready;onAuthStateChanged(auth,user=>void load(user));}catch{notice('Secure sign-in is unavailable. Refresh to try again.');}
