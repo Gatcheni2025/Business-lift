@@ -227,6 +227,18 @@ test('complete the free public registration before Admin review; preserve the vo
       const pref=(await q('public_owner_operations',[...a.id,null,null])).result;
       assert.equal((await q('public_owner_operations',[...a.id,pref.revision,JSON.stringify({...pref.preferences,cashAccepted:true,pickupEnabled:true,deliveryEnabled:true,deliveryFeeCents:3700,deliveryRadiusKm:5})])).status,200);
       assert.equal((await q('commerce_public_products',[reg])).result.products[0].id,productId);
+      if(process.env.TEYZA_TEST_COMMERCE_RUNTIME==='1'){
+       const feed=await q('commerce_local_catalogue',[-29.74,30.99,3000]);
+       const shop=feed.result.entries.find(s=>s.id===reg);
+       assert(shop);assert.equal(shop.source,'vps_commerce_v1');assert.equal(shop.deliveryFeeCents,3700);
+       assert.equal(shop.products[0].id,productId);assert.equal(shop.commerce.onlinePaymentsReady,false);
+       assert.equal((await q('commerce_local_catalogue',[-29.9,30.99,3000])).result.entries.some(s=>s.id===reg),false);
+       assert.equal((await q('commerce_local_catalogue',[-29.74,30.99,90000])).status,400);
+       assert.equal((await c.query("SELECT has_function_privilege('teyza_commerce_api','teyza_registration.commerce_growth_record_paid(text,text,text,timestamptz,integer,text)','EXECUTE') AS ok")).rows[0].ok,false);
+       assert.equal((await c.query("SELECT has_function_privilege('teyza_commerce_payment','teyza_registration.commerce_growth_record_paid(text,text,text,timestamptz,integer,text)','EXECUTE') AS ok")).rows[0].ok,true);
+       assert.equal((await c.query("SELECT has_table_privilege('teyza_commerce_payment','teyza_registration.commerce_growth_payments','SELECT,INSERT,UPDATE,DELETE') AS ok")).rows[0].ok,false);
+      }
+
       const items=JSON.stringify([{id:productId,quantity:2}]),buyer='synthetic-commerce-buyer',buyer2='synthetic-other-buyer';
       const quote=(mode,lat,lon,rows=items)=>q('commerce_quote_local',[buyer,reg,mode,rows,lat,lon]);
       const collect=await quote('collection',null,null),delivery=await quote('delivery',-29.741,30.991);

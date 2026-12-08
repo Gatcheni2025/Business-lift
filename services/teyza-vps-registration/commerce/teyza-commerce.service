@@ -1,0 +1,28 @@
+[Unit]
+Description=Teyza isolated VPS commerce runtime (payments locked)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=teyza_commerce_api
+Group=teyza_commerce_api
+WorkingDirectory=/opt/teyza-commerce/current
+Environment=TEYZA_COMMERCE_ACCEPTED=false
+EnvironmentFile=-/etc/teyza-commerce/merchant.env
+ExecStart=/usr/bin/node /opt/teyza-commerce/current/commerce/merchant-runtime.cjs
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
