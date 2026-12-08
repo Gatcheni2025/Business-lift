@@ -17,6 +17,9 @@ on:
       - 'tools/vps-deployment/test-advertising-duration-ui.py'
       - 'tools/vps-deployment/install-growth-admin.py'
       - 'tools/vps-deployment/test-growth-admin.py'
+      - 'tools/vps-deployment/prepare-commercial-launch.py'
+      - 'tools/vps-deployment/test-commercial-launch.py'
+      - 'services/teyza-vps-registration/commerce/clear-new-commercial-accounts.sql'
       - 'services/teyza-vps-registration/commerce/growth-admin*'
       - 'services/teyza-vps-registration/public-review-runtime.cjs'
       - 'services/teyza-vps-registration/public-review-transport.cjs'
@@ -50,3 +53,5 @@ jobs:
       - run: python3 -m py_compile tools/vps-deployment/install-growth-admin.py
       - run: python3 tools/vps-deployment/test-growth-admin.py
       - run: node --test services/teyza-vps-registration/commerce/growth-admin-bridge.test.cjs services/teyza-vps-registration/public-review-transport.test.cjs
+      - run: python3 -m py_compile tools/vps-deployment/prepare-commercial-launch.py
+      - run: python3 tools/vps-deployment/test-commercial-launch.py
