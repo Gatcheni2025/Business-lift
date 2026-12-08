@@ -97,8 +97,8 @@ class PaymentApi extends TeyzaMobileApi {
           'quoteId': 'server-${data['mode']}-${data['paymentMethod']}',
           'items': order['items'],
           'subtotalCents': 6500,
-          'deliveryFeeCents': data['mode'] == 'delivery' ? 1500 : 0,
-          'totalCents': data['mode'] == 'delivery' ? 8000 : 6500,
+          'deliveryFeeCents': data['mode'] == 'delivery' ? 3700 : 0,
+          'totalCents': data['mode'] == 'delivery' ? 10200 : 6500,
           'cardPayments': cards,
           'cardFeeCents': 0,
           'commerce': {

@@ -7,6 +7,7 @@ import 'teyza_mobile_api.dart';
 import 'shopper_payment_preference.dart';
 import 'seller_push.dart';
 import 'shopper_design.dart';
+import 'order_tracking.dart';
 
 const orderLabels = {
   'requested': 'Awaiting shop confirmation',
@@ -506,6 +507,8 @@ class _OrdersState extends State<ShopOrdersPanel> with WidgetsBindingObserver {
                         if (widget.asOwner)
                           Text(
                               'Contact: ' + (order['phone']?.toString() ?? '')),
+                        if (!widget.asOwner && order['orderType'] != 'wholesale_stock')
+                          OrderTrackingCard(order: order, stale: error != null),
                         const Divider(height: 24),
                         for (final item in mobileRows(order['items']))
                           Padding(
@@ -611,7 +614,7 @@ class _OrdersState extends State<ShopOrdersPanel> with WidgetsBindingObserver {
                                   'preparing' => 'Start preparing',
                                   'ready' => 'Ready to collect',
                                   'out_for_delivery' => 'Out for delivery',
-                                  'completed' => 'Mark completed',
+                                  'completed' => order['mode'] == 'delivery' ? 'Mark delivered' : 'Mark collected',
                                   _ => 'Cancel'
                                 })),
                           if (!widget.asOwner &&
@@ -890,6 +893,9 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
       if (current['quoteId'] is! String || current['totalCents'] is! num)
         throw StateError(
             'Could not check the current order total. Please retry.');
+      if (!widget.wholesale && !validLocalOrderQuote(current, mode)) {
+        throw StateError('Local delivery must be R37 and collection must be free. The server quote does not match. Please try again later.');
+      }
       setState(() {
         quote = current;
         if (current['cardPayments'] is bool)
@@ -912,6 +918,10 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
         uid == null ||
         uid != widget.session.userId ||
         !widget.onlineOrdersEnabled) return;
+    if (!widget.wholesale && !validLocalOrderQuote(quote!, mode)) {
+      setState(() { quote = null; error = 'The delivery price must be verified before placing an order.'; });
+      return;
+    }
     if (paymentMethod == 'card_online' && !canPayOnline) {
       setState(() => error = shopperOnlinePaymentMessage(onlineReason));
       return;
@@ -1010,6 +1020,8 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
                       style: TextStyle(color: TeyzaDesign.muted, height: 1.5)),
                   const SizedBox(height: 24),
                   section('01', 'Collection or delivery', [
+                    if (!widget.wholesale)
+                      const Padding(padding: EdgeInsets.only(bottom: 12), child: Text('Local delivery: R37.00 / Collection: FREE', style: TextStyle(fontWeight: FontWeight.w700))),
                     if (hasOptions)
                       SegmentedButton<String>(
                           segments: [

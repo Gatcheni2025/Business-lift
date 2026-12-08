@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'shopper_auth.dart';
 import 'shopper_design.dart';
+import 'order_tracking.dart';
 
 const ownerOperationsUrl='https://teyza.co.za/api/registration/v1/public-evidence/owner-operations';
 const operationBooleanKeys=['cashAccepted','onlinePaymentRequested','pickupEnabled','deliveryEnabled',
@@ -109,7 +110,7 @@ class _BusinessOperationsPageState extends State<BusinessOperationsPage>{
   }
   void accept(BusinessOperationsSnapshot value){
     baseline=value;draft=Map<String,dynamic>.from(value.preferences);
-    fee.text=((draft!['deliveryFeeCents'] as int)/100).toStringAsFixed(2);
+    fee.text=draft!['deliveryEnabled']==true?'37.00':'0.00';
     radius.text=(draft!['deliveryRadiusKm'] as int).toString();
   }
   String message(Object error){
@@ -131,8 +132,8 @@ class _BusinessOperationsPageState extends State<BusinessOperationsPage>{
     setState((){
       draft![key]=value;notice=null;
       if(key=='deliveryEnabled'){
-        draft!['deliveryFeeCents']=0;draft!['deliveryRadiusKm']=value?5:0;
-        fee.text='0.00';radius.text=value?'5':'0';
+        draft!['deliveryFeeCents']=value?localDeliveryFeeCents:0;draft!['deliveryRadiusKm']=value?5:0;
+        fee.text=value?'37.00':'0.00';radius.text=value?'5':'0';
       }
     });
   }
@@ -140,15 +141,14 @@ class _BusinessOperationsPageState extends State<BusinessOperationsPage>{
     if(busy||!sameOwner||baseline==null||draft==null)return;
     final value=Map<String,dynamic>.from(draft!);
     if(value['deliveryEnabled']==true){
-      final f=fee.text.trim(),d=radius.text.trim();
-      if(!RegExp(r'^[0-9]{1,4}(\.[0-9]{1,2})?$').hasMatch(f)||!RegExp(r'^[0-9]{1,3}$').hasMatch(d)){
-        setState(()=>notice='Enter a valid delivery fee and radius.');return;
+      final d=radius.text.trim();
+      if(!RegExp(r'^[0-9]{1,3}$').hasMatch(d)){
+        setState(()=>notice='Enter a valid delivery radius.');return;
       }
-      final parts=f.split('.');
-      value['deliveryFeeCents']=int.parse(parts[0])*100+(parts.length==2?int.parse(parts[1].padRight(2,'0')):0);
+      value['deliveryFeeCents']=localDeliveryFeeCents;
       value['deliveryRadiusKm']=int.parse(d);
     }
-    if(!validBusinessPreferences(value)){setState(()=>notice='Delivery radius must be 1–100 km and fee R0–R1,000.');return;}
+    if(!validBusinessPreferences(value)){setState(()=>notice='Delivery radius must be 1-100 km. Local delivery costs R37.');return;}
     final seq=++generation;
     setState((){saving=true;notice=null;});
     try{
@@ -169,11 +169,11 @@ class _BusinessOperationsPageState extends State<BusinessOperationsPage>{
     ],
     BusinessOperationsSection.delivery=>[
       const Text('Choose how customers will receive future orders.'),
-      toggle('pickupEnabled','Customer collection','Customers collect at your business.'),
-      toggle('deliveryEnabled','Offer local delivery','Set your own service radius and delivery fee.'),
+      toggle('pickupEnabled','Customer collection','Customers collect at your business for free.'),
+      toggle('deliveryEnabled','Offer local delivery','Fixed local delivery: R37.00. Set your service radius.'),
       if(draft!['deliveryEnabled']==true)...[
-        TextField(key:const ValueKey('ops-fee'),controller:fee,enabled:!busy,
-          keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Delivery fee (R)',helperText:'R0–R1,000')),
+        TextField(key:const ValueKey('ops-fee'),controller:fee,readOnly:true,
+          decoration:const InputDecoration(labelText:'Delivery fee (R)',helperText:'Fixed Teyza local delivery price')),
         const SizedBox(height:12),
         TextField(key:const ValueKey('ops-radius'),controller:radius,enabled:!busy,
           keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Delivery radius (km)',helperText:'1–100 km')),
