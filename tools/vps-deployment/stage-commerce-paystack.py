@@ -6,6 +6,7 @@ import datetime
 import fcntl
 import hashlib
 import http.client
+import hmac
 import importlib.util
 import json
 import os
@@ -88,6 +89,30 @@ def split_endpoints(rows):
         r=matches[0]
         need(r["name"]==NAME and r["enabled"] is True and set(r["events"])==EVENTS,"Existing commerce endpoint differs; no endpoint modified")
     return old[0],matches[0] if matches else None
+
+def verify_ping_result(result):
+    # The live pilot can omit the optional HTTP/latency telemetry while
+    # returning ok=true. Paystack documents ok as an affirmative 2xx result.
+    # Never infer an exact HTTP code when the API did not report it.
+    need(isinstance(result,dict) and result.get("ok") is True,"Paystack signed ping failed; checkout remains locked")
+    status=result.get("http_status")
+    need(status is None or (type(status) is int and 200<=status<300),
+         "Paystack ping telemetry contradicts success; checkout remains locked")
+    return status
+
+def verify_signed_receiver(secret):
+    raw=b'{"event":"ping","data":{"domain":"live"}}'
+    signature=hmac.new(secret.encode(),raw,hashlib.sha512).hexdigest()
+    for label,conn in (("LOOPBACK",http.client.HTTPConnection("127.0.0.1",18792,timeout=10)),
+                       ("PUBLIC HTTPS",http.client.HTTPSConnection("teyza.co.za",timeout=10))):
+        try:
+            conn.request("POST",HOOK,body=raw,headers={"Content-Type":"application/json","X-Paystack-Signature":signature})
+            response=conn.getresponse()
+            body=response.read(4097)
+            need(response.status==200 and len(body)<=4096 and json.loads(body)==
+                 {"ok":True,"verifiedPing":True,"checkoutReady":False},label+" signed receiver contract failed")
+        finally:conn.close()
+        print(label+" SIGNED RECEIVER: VERIFIED; CHECKOUT LOCKED",flush=True)
 
 def private_json(path):
     need(not path.is_symlink() and m.root_path(path)==path and path.is_file() and stat.S_IMODE(path.stat().st_mode)==0o600,"Unexpected private webhook state")
@@ -239,15 +264,16 @@ def main():
             code(created["data"].get("webhook_url_code"))
         old_now,new_endpoint=split_endpoints(endpoints(secret))
         need(old_now==historical and new_endpoint is not None,"Endpoint creation or historical preservation not verified")
+        verify_signed_receiver(secret)
         result=api(secret,"POST",API+"/"+new_endpoint["code"]+"/ping")["data"]
-        need(result.get("ok") is True and result.get("http_status")==200,"Paystack signed ping failed; checkout remains locked")
+        status=verify_ping_result(result)
         old_now,verified=split_endpoints(endpoints(secret))
         need(old_now==historical and verified==new_endpoint,"Endpoint changed during signed ping")
-        receipt={"endpoint":verified,"historicalEndpointPreserved":True,"signedPingHttp":200,"checkedAt":datetime.datetime.now(datetime.timezone.utc).isoformat(),"checkoutReady":False}
+        receipt={"endpoint":verified,"historicalEndpointPreserved":True,"signedPingOk":True,"signedPingHttp":status,"localSignedReceiverHttp":200,"publicSignedReceiverHttp":200,"checkedAt":datetime.datetime.now(datetime.timezone.utc).isoformat(),"checkoutReady":False}
         receipt_path=STATE/"signed-ping-receipt.json"
         m.atomic_public(receipt_path,(json.dumps(receipt,sort_keys=True)+"\n").encode(),0o600)
         print("PAYSTACK DEDICATED ENDPOINT: VERIFIED",flush=True)
-        print("PAYSTACK SIGNED PING: HTTP 200",flush=True)
+        print("PAYSTACK SIGNED PING: ACCEPTED ("+("HTTP "+str(status) if status is not None else "provider reported success; HTTP telemetry unavailable")+")",flush=True)
         print("HISTORICAL ENDPOINT: UNCHANGED",flush=True)
         print("LIVE CHECKOUT: LOCKED; CUSTOMER CHARGES INITIATED: NONE",flush=True)
 
