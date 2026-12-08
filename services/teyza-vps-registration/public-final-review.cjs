@@ -40,7 +40,15 @@ function createFinalReview({db,checkHistoricalRegistration,fetchImpl=globalThis.
    const ctx=await query('SELECT teyza_registration.public_final_admin_context($1,$2::uuid,$3) AS response',[digest,input.id,input.revision]);
    if(ctx?.id!==input.id||ctx.revision!==input.revision||ctx.evidenceReviewerMatches!==true||typeof ctx.snapshotHash!=='string'||!/^[a-f0-9]{64}$/.test(ctx.snapshotHash))throw fail(409);
    const h=await checkHistoricalRegistration({firebaseUid:ctx.firebaseUid,providerId:ctx.provider,providerSubject:ctx.providerSubject,email:ctx.verifiedEmail,placeId:ctx.placeId});
-   if(h?.complete!==true||h.hasRegistration!==false||h.identityConflict!==false){console.error('TEYZA_FINAL_REVIEW_FAILED stage=historical_check reason='+(h?.complete!==true?'inventory_unavailable_or_stale':'existing_account_or_identity_conflict'));throw fail(409);}
+   // The legacy record remains a historical match. Only the database can
+   // classify a verified, unpaid pending seller as eligible to continue.
+   let pendingContinuation=false;
+   if(h?.complete===true&&h.hasRegistration===true&&h.identityConflict===false){
+    try{
+     pendingContinuation=(await db.query('SELECT teyza_registration.pending_legacy_registration_allowed($1::uuid) AS allowed',[input.id])).rows[0]?.allowed===true;
+    }catch(e){console.error('TEYZA_FINAL_REVIEW_FAILED stage=historical_continuation db='+(/^[0-9A-Z]{5}$/.test(e?.code||'')?e.code:'unavailable'));throw e;}
+   }
+   if(h?.complete!==true||(h.hasRegistration!==false&&!pendingContinuation)||h.identityConflict!==false){console.error('TEYZA_FINAL_REVIEW_FAILED stage=historical_check reason='+(h?.complete!==true?'inventory_unavailable_or_stale':'existing_account_or_identity_conflict'));throw fail(409);}
    const addressOnly=ctx.location?.addressReviewAccepted===true&&ctx.location?.mapPublicationPending===true;
    if(addressOnly){
     if(ctx.claimKind!=='new'||ctx.placeId!==null||!['card','voucher'].includes(ctx.mode))throw fail(409);

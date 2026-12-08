@@ -57,14 +57,15 @@ test('configured final review is disabled by default and requires both explicit 
 test('configured review uses the database history verdict and never approves incomplete or legacy identities',async()=>{
  const id='12345678-1234-1234-1234-123456789abc',key=Buffer.alloc(32);
  const {REVIEW_CHECKS}=require('./registration-policy.cjs');
- const ctx={id,revision:1,evidenceReviewerMatches:true,snapshotHash:'b'.repeat(64),firebaseUid:'fixture-owner',provider:'google.com',providerSubject:'fixture-subject',verifiedEmail:'fixture@example.invalid',placeId:null};
- let verdict={complete:false,hasRegistration:false,identityConflict:false},writes=0,directoryCalls=0,historyCalls=0;
+ const ctx={id,revision:1,evidenceReviewerMatches:true,snapshotHash:'b'.repeat(64),firebaseUid:'fixture-owner',provider:'google.com',providerSubject:'fixture-subject',verifiedEmail:'fixture@example.invalid',placeId:null,claimKind:'new',mode:'voucher',location:{addressReviewAccepted:true,mapPublicationPending:true}};
+ let verdict={complete:false,hasRegistration:false,identityConflict:false},writes=0,directoryCalls=0,historyCalls=0,continuationCalls=0,allowPending=false;
  const db={query:async(sql,args)=>{
   if(sql.includes('current_user AS role'))return {rows:[{role:'teyza_real_review',denied:{status:403}}]};
   if(sql.includes('public_final_admin_queue'))return {rows:[{response:{status:200,result:{items:[]}}}]};
   if(sql.includes('public_final_admin_context'))return {rows:[{response:{status:200,result:ctx}}]};
   if(sql.includes('legacy_registration_verdict')){historyCalls++;assert.deepEqual(args,['fixture-owner','google.com','fixture-subject','fixture@example.invalid',null]);return {rows:[{response:verdict}]};}
-  if(sql.includes('public_final_admin_review')){writes++;throw Error('Unexpected approval write');}
+  if(sql.includes('pending_legacy_registration_allowed')){continuationCalls++;assert.deepEqual(args,[id]);return {rows:[{allowed:allowPending}]};}
+  if(sql.includes('public_final_admin_review')){writes++;assert.equal(allowPending,true);return {rows:[{response:{status:200,result:{state:'approved'}}}]};}
   throw Error('Unexpected query');
  }};
  const h=await createConfiguredReviewRuntime({db,key,enabled:true,membershipReady:true,finalReady:true,fetchImpl:async()=>{directoryCalls++;throw Error('Unexpected directory request');}});
@@ -76,5 +77,7 @@ test('configured review uses the database history verdict and never approves inc
  assert.equal((await h(request('final-decide',input))).status,409);
  verdict={complete:true,hasRegistration:false,identityConflict:true};
  assert.equal((await h(request('final-decide',input))).status,409);
- assert.deepEqual([historyCalls,directoryCalls,writes],[3,0,0]);
+ assert.deepEqual([historyCalls,directoryCalls,writes,continuationCalls],[3,0,0,1]);
+ verdict={complete:true,hasRegistration:true,identityConflict:false};allowPending=true;
+ const approved=await h(request('final-decide',input));assert.equal(approved.status,200);assert.equal(approved.body.state,'approved');assert.deepEqual([historyCalls,directoryCalls,writes,continuationCalls],[4,0,1,2]);
 });

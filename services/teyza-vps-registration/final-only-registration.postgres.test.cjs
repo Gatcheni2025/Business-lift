@@ -72,8 +72,47 @@ test('complete the free public registration before Admin review; preserve the vo
   const ctx=(await q('public_final_admin_context',[admin,a.who,pending.revision])).result;
   assert.equal(ctx.evidenceReviewerMatches,true);
   const checks=Object.fromEntries(P.REVIEW_CHECKS.map(k=>[k,true]));
+  const returning=process.env.TEYZA_TEST_PENDING_HISTORY==='1';
+  if(returning){
+   const row={uid:a.id[0],email:a.id[3],approvalStatus:'pending',authMatched:true,flags:[],disposition:'candidate_for_independent_review'};
+   const registry={ownerIds:[a.id[0]],emails:[a.id[3]],subjects:[a.id[1]+':'+a.id[2]],places:[],subscriptionCodes:[],accounts:[row],totals:{}};
+   const setRegistry=async x=>c.query('UPDATE teyza_registration.legacy_review_registry SET data=$1',[JSON.stringify(x)]);
+   const eligible=()=>q('pending_legacy_registration_allowed',[a.who]);
+   await setRegistry(registry);
+   assert.equal(await eligible(),true);
+   assert.deepEqual(await q('legacy_registration_verdict',[...a.id,null]),{complete:true,hasRegistration:true,identityConflict:false});
+   for(const changed of [{approvalStatus:'approved'},{flags:['legacy_payment_review']},{authMatched:false},{email:'other@example.invalid'},{disposition:'hold_for_reconciliation'}]){
+    await setRegistry({...registry,accounts:[{...row,...changed}]});assert.equal(await eligible(),false);
+   }
+   await setRegistry({...registry,accounts:[row,{...row,uid:'another-owner'}]});assert.equal(await eligible(),false);
+   await setRegistry({...registry,subjects:[]});assert.equal(await eligible(),false);
+   await setRegistry(registry);
+   await q('finance_snapshot_store',[JSON.stringify({schema:1,currency:'ZAR',subscriptions:[{code:'SUB_fixture',email:a.id[3],status:'cancelled'}],receipts:{}})]);
+   assert.equal(await eligible(),false);
+   await q('finance_snapshot_store',[JSON.stringify({schema:1,currency:'ZAR',subscriptions:[],receipts:{}})]);
+   await c.query("UPDATE teyza_registration.finance_provider_snapshot SET observed_at=clock_timestamp()-interval '2 hours'");
+   assert.equal(await eligible(),false);
+   await q('finance_snapshot_store',[JSON.stringify({schema:1,currency:'ZAR',subscriptions:[],receipts:{}})]);
+   await c.query('UPDATE teyza_registration.legacy_review_registry SET source_freeze_accepted=false');
+   assert.equal(await eligible(),false);
+   await c.query('UPDATE teyza_registration.legacy_review_registry SET source_freeze_accepted=true');
+   await c.query('SAVEPOINT payment_guard');
+   await assert.rejects(()=>q('assert_new_history',[a.who,null]),e=>e.code==='23514');
+   await c.query('ROLLBACK TO SAVEPOINT payment_guard');
+   await c.query('RELEASE SAVEPOINT payment_guard');
+   assert.equal(await eligible(),true);
+   for(const role of ['teyza_public_evidence','teyza_staff_app','teyza_registration_payment','teyza_finance_sync']){
+    assert.equal((await c.query("SELECT has_function_privilege($1,'teyza_registration.pending_legacy_registration_allowed(uuid)','EXECUTE') AS ok",[role])).rows[0].ok,false);
+   }
+  }
   const approved=await q('public_final_admin_review',[admin,a.who,pending.revision,'approve',JSON.stringify(checks),'Verified all evidence and ownership',true,ctx.snapshotHash,null]);
   assert.equal(approved.status,200,JSON.stringify(approved));assert.equal(approved.result.membershipActive,true);assert.equal(approved.result.mapPublicationPending,true);
+  if(returning){
+   assert.equal((await c.query('SELECT count(*)::int AS n FROM teyza_registration.pending_legacy_registration_audit WHERE intake_id=$1 AND reviewer_id=$2',[a.who,adminId])).rows[0].n,1);
+   assert.equal(await q('pending_legacy_registration_allowed',[a.who]),false);
+   assert.equal((await q('public_final_admin_review',[admin,a.who,pending.revision,'approve',JSON.stringify(checks),'Verified all evidence and ownership',true,ctx.snapshotHash,null])).status,409);
+   assert.equal((await c.query('SELECT data->\u0027accounts\u0027->0->>\u0027approvalStatus\u0027 AS status FROM teyza_registration.legacy_review_registry')).rows[0].status,'pending');
+  }
   if(process.env.TEYZA_TEST_DOCUMENT_REVIEW==='1')assert.equal((await q('real_review_admin',[admin,'view',a.who,accepted.result.revision,a.assets[0].assetId,null,false,null])).status,409);
   const events=(await c.query('SELECT channel,decision,status,payload FROM teyza_registration.decision_notification_outbox WHERE intake_id=$1 ORDER BY channel',[a.who])).rows;
   assert.deepEqual(events.map(x=>x.channel),['email','whatsapp']);assert(events.every(x=>x.decision==='approved'&&x.status==='held'&&x.payload.mapPublicationPending===true&&x.payload.freeListingActive===true));

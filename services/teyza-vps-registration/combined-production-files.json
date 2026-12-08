@@ -18,6 +18,7 @@
   "services/teyza-vps-registration/031_final_registration_workflow.sql",
   "services/teyza-vps-registration/032_registration_decision_delivery.sql",
   "services/teyza-vps-registration/033_final_document_review.sql",
+  "services/teyza-vps-registration/034_pending_legacy_registration.sql",
   "services/teyza-vps-registration/README.md",
   "services/teyza-vps-registration/REGISTRATION-DECISION-DELIVERY.md",
   "services/teyza-vps-registration/REGISTRATION-FORM-CONTRACT.md",
