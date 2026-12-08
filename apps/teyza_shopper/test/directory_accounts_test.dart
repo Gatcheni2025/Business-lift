@@ -69,6 +69,7 @@ void main(){
   await t.pumpWidget(MaterialApp(home:DirectoryAccountPage(session:session,provider:'google',onSignup:()async{},statusLookup:(_)async=>status)));
   await t.pumpAndSettle();
   expect(find.text('Waiting for Approval'),findsOneWidget);
+  expect(find.byKey(const ValueKey('directory-manage-business')),findsNothing);
   expect(find.byKey(const ValueKey('business-signup-website')),findsNothing);
   expect(find.byKey(const ValueKey('directory-continue-shopper')),findsOneWidget);
   status=DirectoryOwnerStatus.approved;
@@ -173,3 +174,38 @@ void main(){
   await t.pumpWidget(const SizedBox.shrink());
  });
 }
+
+testWidgets('Approved owner opens business workspace, growth carousel, and campaign estimates',(t)async{
+ t.view.physicalSize=const Size(440,1050);t.view.devicePixelRatio=1;
+ addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
+ final session=PublicStatusSession();addTearDown(session.dispose);
+ await t.pumpWidget(MaterialApp(home:DirectoryAccountPage(session:session,onSignup:()async{},statusLookup:(_)async=>DirectoryOwnerStatus.approved)));
+ await t.pumpAndSettle();
+ final manage=find.byKey(const ValueKey('directory-manage-business'));
+ await t.ensureVisible(manage);await t.tap(manage);await t.pumpAndSettle();
+ expect(find.text('My business'),findsOneWidget);
+ await t.tap(find.text('Grow'));await t.pumpAndSettle();
+ expect(find.text('Advertise on Teyza'),findsOneWidget);
+ await t.tap(find.text('Sell'));await t.pumpAndSettle();
+ expect(find.text('Sell on Teyza'),findsOneWidget);
+ await t.tap(find.text('Explore selling'));await t.pumpAndSettle();
+ expect(find.text('Activation not connected yet'),findsOneWidget);
+ await t.tap(find.text('Ads'));await t.pumpAndSettle();
+ expect(find.text('Estimated once-off total: R29'),findsOneWidget);
+ await t.tap(find.text('Continuous'));await t.pumpAndSettle();
+ expect(find.text('R29 per 7 days'),findsOneWidget);
+ await t.tap(find.text('Profile'));await t.pumpAndSettle();
+ expect(find.text('Business profile'),findsOneWidget);
+ expect(find.text('Public map'),findsOneWidget);
+ await t.pumpWidget(const SizedBox.shrink());
+});
+test('Approved business profile is parsed only for confirmed approval',()async{
+ final session=PublicStatusSession();addTearDown(session.dispose);
+ final data={'schema':1,'state':'approved','revision':3,'businessApproved':true,'membershipActive':true,'mapPublicationPending':true,
+ 'businessProfile':{'name':'Fixture shop','category':'spaza','businessType':'spaza_shop','address':'Verified address','area':'Area','city':'Durban','province':'KwaZulu-Natal','freeListingActive':true}};
+ final client=MockClient((_)async=>http.Response(jsonEncode(data),200));addTearDown(client.close);
+ final owner=await fetchDirectoryOwnerSnapshot(session,httpClient:client);
+ expect(owner.profile?.name,'Fixture shop');expect(owner.mapPublicationPending,true);
+ data['state']='pending_review';data['businessApproved']=false;data['membershipActive']=false;
+ expect((await fetchDirectoryOwnerSnapshot(session,httpClient:client)).profile,isNull);
+});

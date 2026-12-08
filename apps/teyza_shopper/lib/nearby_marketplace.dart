@@ -122,7 +122,7 @@ class TeyzaNearbyMarketplace extends StatefulWidget {
   final bool locationConfirmed, originIsGps;
   final bool nativeMap, premiumDiscovery;
   final Widget? premiumHeader;
-  final VoidCallback? onNotifications, onAccount;
+  final VoidCallback? onNotifications, onAccount, onGrow;
   final NearbyDirectoryLoader loadDirectory;
   final NearbyBusinessComposer compose;
   final VoidCallback onChooseLocation;
@@ -134,7 +134,7 @@ class TeyzaNearbyMarketplace extends StatefulWidget {
     required this.compose, required this.onChooseLocation,
     this.externalLauncher, this.onRefreshMerchants,
     this.locationConfirmed = true, this.originIsGps = false, this.nativeMap = false,
-    this.onNotifications, this.onAccount, this.premiumDiscovery = false, this.premiumHeader,
+    this.onNotifications, this.onAccount, this.onGrow, this.premiumDiscovery = false, this.premiumHeader,
     this.requestSpacing = const Duration(milliseconds: 850)});
   @override
   State<TeyzaNearbyMarketplace> createState() => _TeyzaNearbyMarketplaceState();
@@ -953,7 +953,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> {
               onFavorites: () => _openCategory('all', favorites: true))
               : ExploreCommerceEmpty(orders: _tab == 3, onExplore: () => _navigate(5))),
           if (widget.premiumDiscovery) Positioned(left: 12, right: 12, bottom: 7,
-            child: TeyzaExploreNavigation(selectedIndex: _tab, onSelect: _navigate)),
+            child: TeyzaExploreNavigation(selectedIndex: _tab, onSelect: _navigate, onGrow:widget.onGrow)),
         ]);
       }));
     return content;

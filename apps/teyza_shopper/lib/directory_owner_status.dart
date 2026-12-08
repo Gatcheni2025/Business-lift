@@ -56,8 +56,31 @@ DirectoryOwnerStatus parsePublicFinalStatus(Object? data) {
 class DirectoryOwnerSnapshot {
   final DirectoryOwnerStatus status;
   final bool? membershipActive;
+  final bool? mapPublicationPending;
+  final String? registrationId;
+  final ApprovedBusinessProfile? profile;
   final String? diagnostic;
-  const DirectoryOwnerSnapshot(this.status,{this.membershipActive,this.diagnostic});
+  const DirectoryOwnerSnapshot(this.status,{this.membershipActive,this.mapPublicationPending,this.registrationId,this.profile,this.diagnostic});
+}
+
+class ApprovedBusinessProfile {
+  final String name, category, businessType, address, area, city, province;
+  final bool freeListingActive;
+  final DateTime? membershipEndsAt;
+  const ApprovedBusinessProfile({required this.name,required this.category,
+    required this.businessType,required this.address,required this.area,
+    required this.city,required this.province,required this.freeListingActive,
+    this.membershipEndsAt});
+  static ApprovedBusinessProfile? parse(Object? data) {
+    if(data is! Map || data['name'] is! String ||
+       (data['name'] as String).trim().isEmpty || data['freeListingActive'] is! bool) return null;
+    String field(String key) => data[key] is String ? data[key] as String : '';
+    final end=DateTime.tryParse(field('membershipEndsAt'));
+    return ApprovedBusinessProfile(name:field('name'),category:field('category'),
+      businessType:field('businessType'),address:field('address'),area:field('area'),
+      city:field('city'),province:field('province'),freeListingActive:data['freeListingActive'] as bool,
+      membershipEndsAt:end);
+  }
 }
 
 Future<DirectoryOwnerSnapshot> fetchDirectoryOwnerSnapshot(ShopperSession session,
@@ -97,7 +120,13 @@ Future<DirectoryOwnerSnapshot> fetchDirectoryOwnerSnapshot(ShopperSession sessio
       if (status == DirectoryOwnerStatus.unavailable) return unavailable('REG-RESPONSE');
       return DirectoryOwnerSnapshot(status,
         membershipActive: data is Map && data['membershipActive'] is bool
-          ? data['membershipActive'] as bool : null);
+          ? data['membershipActive'] as bool : null,
+        mapPublicationPending: data is Map && data['mapPublicationPending'] is bool
+          ? data['mapPublicationPending'] as bool : null,
+        registrationId: status==DirectoryOwnerStatus.approved && data is Map && data['registrationId'] is String
+          ? data['registrationId'] as String : null,
+        profile: status==DirectoryOwnerStatus.approved && data is Map
+          ? ApprovedBusinessProfile.parse(data['businessProfile']) : null);
     }
     await response.stream.drain<void>().timeout(const Duration(seconds: 8));
     if (response.statusCode != 403 || !directoryOwnerStatusReady) {

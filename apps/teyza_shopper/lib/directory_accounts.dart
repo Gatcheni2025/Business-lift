@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'business_registration_link.dart';
+import 'business_owner_workspace.dart';
 import 'directory_preview.dart';
 import 'directory_owner_status.dart';
 import 'nearby_marketplace.dart';
@@ -64,11 +65,18 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
     final provider=registrationReturnProvider(settings.name??'');
     return provider==null?null:accountRoute(provider:provider,settings:settings);
   }
+  Future<void> grow() async {
+    final n=navigator.currentState;
+    if(n==null)return;
+    final selected=await n.push<int>(MaterialPageRoute(builder:(_)=>const BusinessGrowthPage()));
+    if(selected!=null&&mounted)n.push(accountRoute());
+  }
   Widget directory()=>TeyzaDirectoryScreen(
     initialPoint:widget.initialPoint,loader:widget.loader,
     nativeMap:widget.nativeMap&&teyzaMapboxEnabled,
     requestSpacing:widget.requestSpacing,showPreviewBanner:false,
     onAccount:()=>navigator.currentState?.push(accountRoute()),
+    onGrow:()=>unawaited(grow()),
     accountAction:ListenableBuilder(listenable:session,builder:(context,_){
       final signedIn=session.idToken!=null&&session.userId!=null&&!session.anonymousShopper;
       return TextButton.icon(key:const ValueKey('directory-header-login'),
@@ -104,6 +112,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
   late bool businessIntent = widget.provider != null;
   DirectoryOwnerStatus? ownerStatus;
   bool? membershipActive;
+  DirectoryOwnerSnapshot? ownerSnapshot;
   String? statusDiagnostic;
   bool checkingOwner = false;
   String? checkedUid;
@@ -130,13 +139,13 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
     if (!signedIn) {
       if (checkedUid != null || ownerStatus != null || checkingOwner) {
         statusGeneration++;
-        setState(() { checkedUid = null; ownerStatus = null; membershipActive = null; statusDiagnostic = null; checkingOwner = false; });
+        setState(() { checkedUid = null; ownerStatus = null; membershipActive = null; ownerSnapshot = null; statusDiagnostic = null; checkingOwner = false; });
       }
       return;
     }
     if (checkedUid != null && checkedUid != session.userId) {
       statusGeneration++;
-      setState(() { checkedUid = null; ownerStatus = null; membershipActive = null; statusDiagnostic = null; checkingOwner = false; });
+      setState(() { checkedUid = null; ownerStatus = null; membershipActive = null; ownerSnapshot = null; statusDiagnostic = null; checkingOwner = false; });
     }
     if (session.isBusy || checkedUid == session.userId) return;
     unawaited(_checkOwner());
@@ -151,7 +160,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
     if (!signedIn || checkingOwner || session.isBusy) return;
     final uid = session.userId;
     final generation = ++statusGeneration;
-    setState(() { checkedUid = uid; checkingOwner = true; ownerStatus = null; membershipActive = null; statusDiagnostic = null; });
+    setState(() { checkedUid = uid; checkingOwner = true; ownerStatus = null; membershipActive = null; ownerSnapshot = null; statusDiagnostic = null; });
     var snapshot = const DirectoryOwnerSnapshot(DirectoryOwnerStatus.unavailable,diagnostic:'REG-NETWORK');
     try {
       final lookup = widget.statusLookup;
@@ -159,7 +168,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
         : DirectoryOwnerSnapshot(await lookup(session));
     } catch (_) { /* A lookup error never means the business is unregistered. */ }
     if (!mounted || generation != statusGeneration || !signedIn || uid != session.userId) return;
-    setState(() { ownerStatus = snapshot.status; membershipActive = snapshot.membershipActive; statusDiagnostic = snapshot.diagnostic; checkingOwner = false; });
+    setState(() { ownerStatus = snapshot.status; membershipActive = snapshot.membershipActive; ownerSnapshot = snapshot; statusDiagnostic = snapshot.diagnostic; checkingOwner = false; });
   }
   Widget _ownerStatusCard() {
     final status = ownerStatus ?? DirectoryOwnerStatus.unavailable;
@@ -176,7 +185,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
     final detail = checkingOwner ? 'Your shopper account is still available.' : switch (status) {
       DirectoryOwnerStatus.notRegistered => 'You can shop with this account. Click below to register your business.',
       DirectoryOwnerStatus.pendingReview => 'Your business registration has been submitted successfully. Teyza Admin is reviewing your application. We will notify you after the decision. You can refresh your status here.',
-      DirectoryOwnerStatus.approved => 'Your registration is approved. Selling access still requires an active entitlement and a connected merchant service.',
+      DirectoryOwnerStatus.approved => 'Your business is approved. Open your business workspace to view your profile, listing and optional growth services.',
       DirectoryOwnerStatus.draft || DirectoryOwnerStatus.needsCorrection => 'Continue the secure website registration using the same sign-in account.',
       DirectoryOwnerStatus.rejected || DirectoryOwnerStatus.accountReview => 'Contact Teyza support or check your registration on the website.',
       DirectoryOwnerStatus.unavailable => 'We could not check your business registration. This does not mean that it was rejected or that you need to register again. Refresh your status or check the registration website using the same account.',
@@ -246,6 +255,14 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
           Text('Business account',style:Theme.of(context).textTheme.titleLarge),
           const SizedBox(height:8),
           _ownerStatusCard(),
+          if(!checkingOwner&&ownerStatus==DirectoryOwnerStatus.approved&&checkedUid==session.userId&&ownerSnapshot!=null)...[
+            const SizedBox(height:12),
+            FilledButton.icon(key:const ValueKey('directory-manage-business'),
+              onPressed:busy?null:() => Navigator.of(context).push(MaterialPageRoute(builder:(_)=>BusinessOwnerWorkspace(
+                session:session,initial:ownerSnapshot!,onRegistration:widget.onSignup,
+                lookup:widget.statusLookup==null?null:()async=>DirectoryOwnerSnapshot(await widget.statusLookup!(session))))),
+              icon:const Icon(Icons.storefront_outlined),label:const Text('Manage my business')),
+          ],
           const SizedBox(height:12),
           OutlinedButton(onPressed:busy?null:()=>perform(session.signOut),
             child:const Text('Sign out')),
