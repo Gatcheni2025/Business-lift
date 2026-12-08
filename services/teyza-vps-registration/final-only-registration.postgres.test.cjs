@@ -185,6 +185,46 @@ test('complete the free public registration before Admin review; preserve the vo
     const selling=await q('public_owner_growth',[...a.id,0,JSON.stringify({registrationId:state.registrationId,service:'sell',details:{interested:true}})]);
     assert.equal(selling.status,200);assert.equal(selling.result.sell.revision,1);assert.equal(selling.result.checkoutReady,false);
     assert.equal((await c.query("SELECT has_table_privilege('teyza_public_evidence','teyza_registration.owner_growth_drafts','SELECT,INSERT,UPDATE,DELETE') AS ok")).rows[0].ok,false);
+    if(process.env.TEYZA_TEST_COMMERCE==='1'){
+     const reg=state.registrationId,firstId=crypto.randomUUID(),secondId=crypto.randomUUID(),productId=crypto.randomUUID();
+     const claim=(who,service,revision,id,env='test')=>q('commerce_growth_claim',[...who,service,revision,id,env]);
+     const lookup=(who,ref)=>q('commerce_growth_lookup',[...who,ref,'test']);
+     const products=(who,id=null,rev=null,product=null)=>q('commerce_owner_catalogue',[...who,id,rev,product===null?null:JSON.stringify(product)]);
+     assert.equal((await claim(b.id,'advertise',1,firstId)).status,403);
+     assert.equal((await claim(a.id,'advertise',1,firstId)).status,409);
+     await c.query("INSERT INTO teyza_registration.commerce_growth_clearance(registration_id,service,environment,reconciliation_reference) VALUES($1,'advertise','test','synthetic-ci-only'),($1,'sell','test','synthetic-ci-only')",[reg]);
+     const ad=await claim(a.id,'advertise',1,firstId);
+     assert.equal(ad.status,200);assert.equal(ad.result.amountCents,5800);assert.equal(ad.result.created,true);
+     const same=await claim(a.id,'advertise',1,secondId);
+     assert.equal(same.result.reference,ad.result.reference);assert.equal(same.result.created,false);
+     assert.equal((await lookup(b.id,ad.result.reference)).status,403);
+     assert.equal(await q('commerce_growth_save_checkout',[ad.result.reference,'test','https://checkout.paystack.com/synthetic']),true);
+     const bad=await q('commerce_growth_record_paid',[ad.result.reference,'test','123',new Date().toISOString(),2900,'ZAR']);
+     assert.equal(bad.status,409);
+     const verified=await q('commerce_growth_record_paid',[ad.result.reference,'test','123',new Date().toISOString(),5800,'ZAR']);
+     assert.equal(verified.status,200);assert.equal(verified.result.state,'test_paid');
+     assert.equal((await c.query('SELECT count(*)::int AS n FROM teyza_registration.commerce_advertising_campaigns WHERE registration_id=$1',[reg])).rows[0].n,0);
+     const sell=await claim(a.id,'sell',1,crypto.randomUUID());assert.equal(sell.result.amountCents,9900);
+     assert.equal((await claim(a.id,'sell',1,crypto.randomUUID(),'live')).status,503);
+     const own=await products(a.id);assert.equal(own.status,200);assert.equal(own.result.sellingActive,false);
+     const item={name:'Fixture bread',category:'Food',priceCents:1800,stock:10,published:true};
+     assert.equal((await products(b.id)).status,403);
+     assert.equal((await products(a.id,productId,0,item)).status,403);
+     // A synthetic paid entitlement exercises catalogue access; this is a disposable rolled-back fixture, not a real provider transaction.
+     const paidId=crypto.randomUUID();
+     await c.query("INSERT INTO teyza_registration.commerce_growth_payments(payment_id,registration_id,service,environment,reference,email,draft_revision,draft,blocks,amount_cents,state,provider_transaction_id,paid_at) VALUES($1,$2,'sell','live','TZG-'||replace($1::text,'-',''),$3,1,'{\"interested\":true}'::jsonb,1,9900,'paid','456',clock_timestamp())",[paidId,reg,a.id[3]]);
+     await c.query("INSERT INTO teyza_registration.commerce_selling_entitlements(payment_id,registration_id,starts_at,ends_at) VALUES($1,$2,clock_timestamp()-interval '1 minute',clock_timestamp()+interval '1 month')",[paidId,reg]);
+     const added=await products(a.id,productId,0,item);assert.equal(added.status,200);assert.equal(added.result.sellingActive,true);assert.equal(added.result.products[0].priceCents,1800);
+     assert.equal((await products(a.id,productId,0,item)).status,409);
+     assert.equal((await products(a.id,productId,1,{...item,stock:8})).result.products[0].revision,2);
+     assert.equal((await products(a.id,productId,1,item)).status,409);
+     // Fixture business has not yet published map location, so no public product feed.
+     assert.equal((await q('commerce_public_products',[reg])).status,404);
+     for(const table of ['commerce_products','commerce_growth_payments','commerce_selling_entitlements'])
+      assert.equal((await c.query("SELECT has_table_privilege('teyza_commerce_api',$1,'SELECT,INSERT,UPDATE,DELETE') AS ok",['teyza_registration.'+table])).rows[0].ok,false);
+     assert.equal((await c.query("SELECT has_function_privilege('teyza_public_evidence','teyza_registration.commerce_growth_record_paid(text,text,text,timestamptz,integer,text)','EXECUTE') AS ok")).rows[0].ok,false);
+    }
+
    }
    if(process.env.TEYZA_TEST_PUBLIC_CARDS==='1'){
     const qname='Final workflow fixture 5';

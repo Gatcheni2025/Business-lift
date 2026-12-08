@@ -1,0 +1,161 @@
+name: Teyza combined commerce release acceptance
+on:
+  push:
+    branches:
+      - feature/teyza-combined-commerce-release-20261208
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: teyza-combined-commerce-acceptance
+  cancel-in-progress: true
+jobs:
+  commerce_policy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test services/teyza-vps-registration/commerce/*.test.cjs
+  shopper:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+      - name: Full App regression suite (no skipped checkout tests)
+        working-directory: apps/teyza_shopper
+        run: |
+          flutter pub get
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-fatal-infos
+          flutter test --reporter expanded
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic-ci-only
+          POSTGRES_DB: teyza_staff
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres -d teyza_staff" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:synthetic-ci-only@127.0.0.1:5432/teyza_staff
+      PGPASSWORD: synthetic-ci-only
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Apply additive migration to disposable staff schema
+        working-directory: services/teyza-vps-registration
+        run: |
+          psql "$TEST_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f staff-fixture.sql
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 001_registration_storage.sql
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 002_admin_verification.sql
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 003_vps_owner_intake.sql
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 004_vps_owner_identity_review.sql
+          python3 -m py_compile apply-storage.py
+      - name: Test real PostgreSQL application and review transaction
+        working-directory: services/teyza-vps-registration
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts pg@8.16.3
+          node --test registration-store.postgres.test.cjs
+          node --test vps-owner-intake.postgres.test.cjs
+          node --test owner-intake-service.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 005_admin_owner_review_grants.sql
+          node --test admin-owner-review-grants.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 006_identity_pilot_role.sql
+          node --test identity-pilot-role.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 007_pilot_phone_verification.sql
+          node --test pilot-phone-role.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 008_twilio_phone_verification.sql
+          node --test twilio-phone-role.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 009_pilot_whatsapp_preferences.sql
+          node --test pilot-whatsapp-role.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 010_pilot_business_details.sql
+          node --test pilot-business-details.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 011_pilot_evidence_location.sql
+          node --test pilot-evidence-location.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 012_synthetic_evidence_pilot_role.sql
+          node --test synthetic-evidence-role.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 013_synthetic_membership_review.sql
+          node --test synthetic-completion.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 014_real_evidence_review.sql
+          node --test real-evidence-review.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 015_real_evidence_roles.sql
+          node --test real-evidence-roles.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 016_real_business_attestation.sql
+          node --test real-business-attestation.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 017_public_contact_admission.sql
+          node --test public-contact-admission.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 018_public_evidence_integration.sql
+          node --test public-evidence-integration.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 019_public_membership_selection.sql
+          node --test public-membership-selection.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 020_vps_paystack_verification.sql
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 021_public_final_approval.sql
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 022_approved_nearby.sql
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 023_listing_billing.sql
+          node --test public-final-approval.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 024_history_finance.sql
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 025_combined_registration_readiness.sql
+          node --test history-finance.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 026_manual_location_review.sql
+          TEYZA_TEST_MANUAL_LOCATION=1 node --test public-final-approval.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 027_admin_location_assistance.sql
+          TEYZA_TEST_MANUAL_LOCATION=1 TEYZA_TEST_ADMIN_LOCATION=1 node --test public-final-approval.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 028_saved_address_review.sql
+          TEYZA_TEST_MANUAL_LOCATION=1 TEYZA_TEST_ADMIN_LOCATION=1 TEYZA_TEST_ADDRESS_ONLY=1 node --test public-final-approval.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 029_welcome_listing_voucher.sql
+          TEYZA_TEST_MANUAL_LOCATION=1 TEYZA_TEST_ADMIN_LOCATION=1 TEYZA_TEST_ADDRESS_ONLY=1 TEYZA_TEST_WELCOME=1 node --test public-final-approval.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 030_teyza_service_selection.sql
+          TEYZA_TEST_MANUAL_LOCATION=1 TEYZA_TEST_ADMIN_LOCATION=1 TEYZA_TEST_ADDRESS_ONLY=1 TEYZA_TEST_WELCOME=1 TEYZA_TEST_SERVICE_SELECTION=1 node --test public-final-approval.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 031_final_registration_workflow.sql
+          node --test final-only-registration.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 032_registration_decision_delivery.sql
+          TEYZA_TEST_DECISION_DELIVERY=1 node --test final-only-registration.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 033_final_document_review.sql
+          TEYZA_TEST_DECISION_DELIVERY=1 TEYZA_TEST_DOCUMENT_REVIEW=1 node --test final-only-registration.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 034_pending_legacy_registration.sql
+          TEYZA_TEST_DECISION_DELIVERY=1 TEYZA_TEST_DOCUMENT_REVIEW=1 TEYZA_TEST_PENDING_HISTORY=1 node --test final-only-registration.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 035_admin_migration_reconciliation.sql
+          TEYZA_TEST_DECISION_DELIVERY=1 TEYZA_TEST_DOCUMENT_REVIEW=1 TEYZA_TEST_MIGRATION_HISTORY=1 node --test final-only-registration.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 036_approved_owner_profile.sql
+          TEYZA_TEST_DECISION_DELIVERY=1 TEYZA_TEST_DOCUMENT_REVIEW=1 TEYZA_TEST_MIGRATION_HISTORY=1 TEYZA_TEST_OWNER_PROFILE=1 node --test final-only-registration.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 037_public_approved_business_search.sql
+          TEYZA_TEST_DECISION_DELIVERY=1 TEYZA_TEST_DOCUMENT_REVIEW=1 TEYZA_TEST_MIGRATION_HISTORY=1 TEYZA_TEST_OWNER_PROFILE=1 TEYZA_TEST_VERIFIED_SEARCH=1 node --test final-only-registration.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 038_owner_operation_preferences.sql
+          TEYZA_TEST_DECISION_DELIVERY=1 TEYZA_TEST_DOCUMENT_REVIEW=1 TEYZA_TEST_MIGRATION_HISTORY=1 TEYZA_TEST_OWNER_PROFILE=1 TEYZA_TEST_VERIFIED_SEARCH=1 TEYZA_TEST_OPERATIONS=1 node --test final-only-registration.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 039_public_listing_cards.sql
+          TEYZA_TEST_DECISION_DELIVERY=1 TEYZA_TEST_DOCUMENT_REVIEW=1 TEYZA_TEST_MIGRATION_HISTORY=1 TEYZA_TEST_OWNER_PROFILE=1 TEYZA_TEST_VERIFIED_SEARCH=1 TEYZA_TEST_OPERATIONS=1 TEYZA_TEST_PUBLIC_CARDS=1 node --test final-only-registration.postgres.test.cjs
+          psql "$TEST_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -f 040_owner_growth_drafts.sql
+          TEYZA_TEST_DECISION_DELIVERY=1 TEYZA_TEST_DOCUMENT_REVIEW=1 TEYZA_TEST_MIGRATION_HISTORY=1 TEYZA_TEST_OWNER_PROFILE=1 TEYZA_TEST_VERIFIED_SEARCH=1 TEYZA_TEST_OPERATIONS=1 TEYZA_TEST_PUBLIC_CARDS=1 TEYZA_TEST_GROWTH=1 node --test final-only-registration.postgres.test.cjs
+          node --test prepare-legacy-migration-bindings.test.cjs
+          node --test registration-decision-worker.test.cjs
+          psql "$TEST_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f commerce/001_growth_checkout.sql
+          psql "$TEST_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f commerce/002_merchant_catalogue.sql
+          TEYZA_TEST_DECISION_DELIVERY=1 TEYZA_TEST_DOCUMENT_REVIEW=1 TEYZA_TEST_MIGRATION_HISTORY=1 TEYZA_TEST_OWNER_PROFILE=1 TEYZA_TEST_VERIFIED_SEARCH=1 TEYZA_TEST_OPERATIONS=1 TEYZA_TEST_PUBLIC_CARDS=1 TEYZA_TEST_GROWTH=1 TEYZA_TEST_COMMERCE=1 node --test final-only-registration.postgres.test.cjs
+
+  acceptance:
+    needs: [commerce_policy, shopper, postgres]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Record scope of combined candidate
+        run: |
+          echo 'Combined source, simulated provider and disposable database validation only.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'No live deployment, production signing, payment activation or provider credential changes.' >> "$GITHUB_STEP_SUMMARY"
