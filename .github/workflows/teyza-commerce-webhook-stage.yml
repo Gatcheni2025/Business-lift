@@ -1,0 +1,24 @@
+name: Teyza Paystack webhook staging checks
+on:
+  push:
+    branches: [feature/teyza-combined-commerce-release-20261208]
+    paths:
+      - 'tools/vps-deployment/stage-commerce-paystack.py'
+      - 'tools/vps-deployment/test-stage-commerce-paystack.py'
+      - 'services/teyza-vps-registration/commerce/payment-webhook-probe*.cjs'
+      - '.github/workflows/teyza-commerce-webhook-stage.yml'
+permissions:
+  contents: read
+jobs:
+  locked_webhook_probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python3 -m py_compile tools/vps-deployment/stage-commerce-paystack.py
+      - run: python3 tools/vps-deployment/test-stage-commerce-paystack.py
+      - run: node --test services/teyza-vps-registration/commerce/payment-webhook-probe.test.cjs services/teyza-vps-registration/commerce/payment-runtime.test.cjs
