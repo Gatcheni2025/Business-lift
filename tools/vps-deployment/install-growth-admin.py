@@ -123,7 +123,14 @@ def http(path,host="admin.teyza.co.za",post=False,socket=None,invalid=False):
     args=["curl","--disable","--noproxy","*","-sS","--max-time","12","-w","\n%{http_code}"]
     if socket:args+=["--unix-socket",socket];url="http://localhost"+path
     else:args+=["--resolve",host+":443:127.0.0.1"];url="https://"+host+path
-    if post:args+=["-H","Content-Type: application/json","--data","{}"]
+    if post:
+        # Existing public staff gateway requires both CSRF headers before
+        # it evaluates the session. Never forward them to the private socket,
+        # which intentionally rejects Origin on its own internal protocol.
+        if not socket:
+            need(host=="admin.teyza.co.za","Unexpected Admin probe host")
+            args+=["-H","X-Teyza-Admin: 1","-H","Origin: https://admin.teyza.co.za"]
+        args+=["-H","Content-Type: application/json","--data","{}"]
     if invalid:args+=["-H","Authorization: Bearer "+"0"*64]
     raw=m.command(args+[url],timeout=15).stdout
     data,status=raw.rsplit(b"\n",1)
@@ -146,15 +153,28 @@ def wait_staff():
         time.sleep(2)
     raise RuntimeError("Existing staff service did not return healthy")
 
+def checked_admin_probe(path,expected,post=False,socket=None,invalid=False):
+    # Preserve the real authentication result; a 429 is never acceptance.
+    # Pace serial public probes to avoid exhausting the shared rate limit.
+    for attempt,delay in enumerate((2,4,8,16,24)):
+        if not socket:time.sleep(delay)
+        status,raw=http(path,post=post,socket=socket,invalid=invalid)
+        if status==429 and not socket and attempt<4:
+            print("ADMIN PROBE RATE LIMITED; RETRYING:",path,flush=True)
+            continue
+        need(status==expected,"Admin probe "+path+": expected HTTP "+str(expected)+", received HTTP "+str(status))
+        print(("PRIVATE" if socket else "PUBLIC")+" ADMIN PROBE:",path,"HTTP",status,flush=True)
+        return raw
+
 def verify_admin(new_ui,with_growth):
     wait_review();wait_staff()
-    need(http("/admin/staff-v72-real-review.js")== (200,new_ui),"Admin asset HTTP differs")
+    need(checked_admin_probe("/admin/staff-v72-real-review.js",200)==new_ui,"Admin asset HTTP differs")
     for action in ("finance","final-list"):
-        need(http("/admin/registrations/real/"+action,post=True)[0]==401,"Existing Admin session check differs")
+        checked_admin_probe("/admin/registrations/real/"+action,401,post=True)
     if with_growth:
         for action in ACTIONS:
-            need(http("/admin/registrations/real/"+action,post=True)[0]==401,"Public Admin authentication not enforced")
-        need(http("/internal/registration-review/growth-list",post=True,socket=SOCKET,invalid=True)[0]==403,"Invalid staff session not rejected by database")
+            checked_admin_probe("/admin/registrations/real/"+action,401,post=True)
+        checked_admin_probe("/internal/registration-review/growth-list",403,post=True,socket=SOCKET,invalid=True)
         print("ADMIN GROWTH API: LIVE; UNAUTHENTICATED AND INVALID SESSIONS REJECTED",flush=True)
 
 def timer_files():
