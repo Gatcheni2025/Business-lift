@@ -32,7 +32,7 @@ class GrowthTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder)/"growth"
             data={key:("fixture "+key).encode() for key,_,_ in c.GROWTH_ROUTES}
-            with patch.object(c,"GROWTH_ROOT",root),patch.object(c,"growth_directory",side_effect=[False,True]):
+            with patch.object(c,"GROWTH_ROOT",root),patch.object(c,"growth_directory",side_effect=[False,True]),patch.object(c,"secure_read",side_effect=lambda p:p.read_bytes()):
                 c.growth_publish_assets(data);c.growth_publish_assets(data)
                 self.assertEqual(stat.S_IMODE(root.stat().st_mode),0o755)
                 for key,_,_ in c.GROWTH_ROUTES:self.assertEqual(stat.S_IMODE((root/key).stat().st_mode),0o644)
