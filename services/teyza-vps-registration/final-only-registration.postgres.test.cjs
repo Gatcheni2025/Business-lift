@@ -172,6 +172,20 @@ test('complete the free public registration before Admin review; preserve the vo
     assert.equal((await c.query("SELECT has_table_privilege('teyza_public_evidence','teyza_registration.owner_operation_preferences','SELECT,INSERT,UPDATE,DELETE') AS ok")).rows[0].ok,false);
     assert.equal((await c.query("SELECT has_function_privilege('teyza_staff_app','teyza_registration.public_owner_operations(text,text,text,text,integer,jsonb)','EXECUTE') AS ok")).rows[0].ok,false);
    }
+   if(process.env.TEYZA_TEST_PUBLIC_CARDS==='1'){
+    const qname='Final workflow fixture 5';
+    const row=async()=> (await q('public_approved_business_search',[qname])).result.entries[0];
+    const before=await row();assert.equal(before.publicPhone,null);assert.equal(before.publicWhatsApp,null);assert.equal(before.cashAccepted,false);assert.equal(before.onlinePaymentsAccepted,false);
+    const ops=(await q('public_owner_operations_v2',[...a.id,null,null])).result;
+    const next={...ops.preferences,cashAccepted:true,publishCall:true,publishWhatsApp:false,onlinePaymentRequested:true};
+    assert.equal((await q('public_owner_operations_v2',[...b.id,ops.revision,JSON.stringify(next)])).status,403);
+    const save=await q('public_owner_operations_v2',[...a.id,ops.revision,JSON.stringify(next)]);assert.equal(save.status,200);
+    const visible=await row();assert.equal(visible.cashAccepted,true);assert.equal(visible.onlinePaymentsAccepted,false);assert.match(visible.publicPhone,/^\+27[0-9]{9}$/);assert.equal(visible.publicWhatsApp,null);
+    assert.equal((await q('public_owner_operations',[...a.id,null,null])).result.preferences.publishCall,undefined);
+    const off=await q('public_owner_operations_v2',[...a.id,save.result.revision,JSON.stringify({...next,publishCall:false})]);assert.equal(off.status,200);
+    assert.equal((await row()).publicPhone,null);
+    assert.equal((await c.query("SELECT has_function_privilege('teyza_approved_listing_reader','teyza_registration.listing_card_public_fields(text)','EXECUTE') AS ok")).rows[0].ok,false);
+   }
    if(process.env.TEYZA_TEST_VERIFIED_SEARCH==='1'){
     const search=(await q('public_approved_business_search',['Final workflow fixture 5'])).result;
     assert.equal(search.provider,'teyza_verified_search');assert.equal(search.entries.length,1);

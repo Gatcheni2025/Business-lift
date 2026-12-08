@@ -3,11 +3,18 @@ const {createServer}=require('./real-evidence-gateway.cjs');
 const ROUTE='/api/registration/v1/approved-listings';
 const DB='postgresql://teyza_approved_listing_reader@localhost/teyza_staff?host=%2Fvar%2Frun%2Fpostgresql';
 const keys=['id','name','businessType','shopCategory','area','address','latitude','longitude','directoryPlaceId','teyzaVerified','sellingEnabled'];
+const cardKeys=['cashAccepted','onlinePaymentsAccepted','publicPhone','publicWhatsApp'];
+const number=v=>v===null||typeof v==='string'&&/^\+27[0-9]{9}$/.test(v);
+function cardShape(x,base,search=false){
+ const extended=[...base,...cardKeys,...(search?['sellingEnabled']:[])];
+ const exact=k=>Object.keys(x).length===k.length&&k.every(n=>Object.hasOwn(x,n));
+ return exact(base)||exact(extended)&&typeof x.cashAccepted==='boolean'&&x.onlinePaymentsAccepted===false&&number(x.publicPhone)&&number(x.publicWhatsApp)&&(!search||x.sellingEnabled===false);
+}
 const coord=(v,a,b)=>typeof v==='number'&&Number.isFinite(v)&&v>=a&&v<=b;
 const text=(v,n)=>typeof v==='string'&&v.length<=n&&!/[\x00-\x1f\x7f]/.test(v);
-function valid(x,k){return x&&Object.keys(x).length===keys.length&&keys.every(n=>Object.hasOwn(x,n))&&typeof x.id==='string'&&/^[a-f0-9-]{36}$/.test(x.id)&&text(x.name,250)&&x.name.trim()!==''&&text(x.address,240)&&text(x.area,100)&&text(x.businessType,80)&&x.shopCategory===k&&coord(x.latitude,-35,-22)&&coord(x.longitude,16,34)&&(x.directoryPlaceId===null||typeof x.directoryPlaceId==='string'&&/^ovt_[a-f0-9]{64}$/.test(x.directoryPlaceId))&&x.teyzaVerified===true&&x.sellingEnabled===false;}
+function valid(x,k){return x&&cardShape(x,keys)&&typeof x.id==='string'&&/^[a-f0-9-]{36}$/.test(x.id)&&text(x.name,250)&&x.name.trim()!==''&&text(x.address,240)&&text(x.area,100)&&text(x.businessType,80)&&x.shopCategory===k&&coord(x.latitude,-35,-22)&&coord(x.longitude,16,34)&&(x.directoryPlaceId===null||typeof x.directoryPlaceId==='string'&&/^ovt_[a-f0-9]{64}$/.test(x.directoryPlaceId))&&x.teyzaVerified===true&&x.sellingEnabled===false;}
 const searchKeys=['id','name','category','businessType','address','area','city','province','mapPublicationPending','teyzaVerified'];
-function validSearch(x){return x&&Object.keys(x).length===searchKeys.length&&searchKeys.every(n=>Object.hasOwn(x,n))&&typeof x.id==='string'&&/^[a-f0-9-]{36}$/.test(x.id)&&text(x.name,250)&&x.name.trim()!==''&&['spaza','retail','wholesale'].includes(x.category)&&text(x.businessType,80)&&text(x.address,240)&&text(x.area,100)&&text(x.city,100)&&text(x.province,80)&&typeof x.mapPublicationPending==='boolean'&&x.teyzaVerified===true;}
+function validSearch(x){return x&&cardShape(x,searchKeys,true)&&typeof x.id==='string'&&/^[a-f0-9-]{36}$/.test(x.id)&&text(x.name,250)&&x.name.trim()!==''&&['spaza','retail','wholesale'].includes(x.category)&&text(x.businessType,80)&&text(x.address,240)&&text(x.area,100)&&text(x.city,100)&&text(x.province,80)&&typeof x.mapPublicationPending==='boolean'&&x.teyzaVerified===true;}
 function createApprovedListings({db,enabled=false,clock=Date.now,diagnostic=()=>{}}={}){
  if(!db)throw Error('Reader required');
  let minute=-1,total=0,active=0;

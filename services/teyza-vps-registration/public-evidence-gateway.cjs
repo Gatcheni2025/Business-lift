@@ -27,13 +27,13 @@ function nativeFinalProjection(x){
 }
 const preferenceBools=['cashAccepted','onlinePaymentRequested','pickupEnabled','deliveryEnabled','orderEmails','orderAlerts','chatAlerts','popupAlerts'];
 const preferenceKeys=[...preferenceBools,'deliveryFeeCents','deliveryRadiusKm'];
-function validPreferences(p){return exact(p,preferenceKeys)&&preferenceBools.every(k=>typeof p[k]==='boolean')&&
+function validPreferences(p,v2=false){const extra=v2?['publishCall','publishWhatsApp']:[];return exact(p,[...preferenceKeys,...extra])&&[...preferenceBools,...extra].every(k=>typeof p[k]==='boolean')&&
  Number.isSafeInteger(p.deliveryFeeCents)&&p.deliveryFeeCents>=0&&p.deliveryFeeCents<=100000&&Number.isSafeInteger(p.deliveryRadiusKm)&&
  (p.deliveryEnabled?p.deliveryRadiusKm>=1&&p.deliveryRadiusKm<=100:p.deliveryRadiusKm===0&&p.deliveryFeeCents===0);}
 const readinessKeys=['orders','chat','supportChat','cash','onlinePayments','delivery','orderEmail','push'];
-function validOperations(x){return exact(x,['schema','registrationId','revision','preferences','readiness'])&&x.schema===1&&
+function validOperations(x,v2=false){return exact(x,['schema','registrationId','revision','preferences','readiness'])&&x.schema===1&&
  typeof x.registrationId==='string'&&/^[a-f0-9-]{36}$/.test(x.registrationId)&&Number.isSafeInteger(x.revision)&&x.revision>=0&&x.revision<=1000000000&&
- validPreferences(x.preferences)&&exact(x.readiness,readinessKeys)&&readinessKeys.every(k=>x.readiness[k]===false);}
+ validPreferences(x.preferences,v2)&&exact(x.readiness,readinessKeys)&&readinessKeys.every(k=>x.readiness[k]===false);}
 
 const fail=status=>Object.assign(Error('Secure registration unavailable'),{status});
 function createPublicEvidence({db,verify,processImage,encryptionKey,fetchImpl,clock=Date.now,enabled=false,retentionReady=false,adminReviewReady=false,membershipReady=false,finalReady=false,paymentsReady=false,paymentService=null,billingReady=false}={}){
@@ -64,6 +64,8 @@ function createPublicEvidence({db,verify,processImage,encryptionKey,fetchImpl,cl
    const nativeFinalStatus=action==='final-status'&&req.method==='GET';
    const operations=action==='owner-operations';
    const read=nativeFinalStatus||(operations&&req.method==='GET')||['entry-readiness','readiness'].includes(action),h=req.headers||{};
+   const v2=operations&&h['x-teyza-operations-version']==='2';
+   const opsSql=v2?'SELECT teyza_registration.public_owner_operations_v2($1,$2,$3,$4,$5,$6::jsonb) AS response':'SELECT teyza_registration.public_owner_operations($1,$2,$3,$4,$5,$6::jsonb) AS response';
    if(req.method!==(read?'GET':'POST'))return deny(405);
    if(read||operations?h.origin!==undefined&&h.origin!==ORIGIN:h.origin!==ORIGIN)return deny(403);
    if(typeof h.authorization!=='string'||!/^Bearer [A-Za-z0-9_.-]{20,12000}$/.test(h.authorization))return deny(401);
@@ -92,9 +94,9 @@ function createPublicEvidence({db,verify,processImage,encryptionKey,fetchImpl,cl
     }
     if(operations&&read){
      const ids=[v.firebaseUid,v.providerId,v.providerSubject,v.email];
-     const r=(await db.query('SELECT teyza_registration.public_owner_operations($1,$2,$3,$4,$5,$6::jsonb) AS response',[...ids,null,null])).rows[0]?.response;
+     const r=(await db.query(opsSql,[...ids,null,null])).rows[0]?.response;
      if(r?.status!==200)return deny([403,409].includes(r?.status)?r.status:503);
-     return validOperations(r.result)?ok(r.result):deny(503);
+     return validOperations(r.result,v2)?ok(r.result):deny(503);
     }
     if(action==='entry-readiness'){
      const status=await attestation('status',token,{});
@@ -120,10 +122,10 @@ function createPublicEvidence({db,verify,processImage,encryptionKey,fetchImpl,cl
      if(!exact(body,finalActions[action]))return deny(400);
      const ids=[v.firebaseUid,v.providerId,v.providerSubject,v.email];
      if(operations){
-      if(!Number.isSafeInteger(body.revision)||body.revision<0||body.revision>=1000000000||!validPreferences(body.preferences))return deny(400);
-      const r=(await db.query('SELECT teyza_registration.public_owner_operations($1,$2,$3,$4,$5,$6::jsonb) AS response',[...ids,body.revision,JSON.stringify(body.preferences)])).rows[0]?.response;
+      if(!Number.isSafeInteger(body.revision)||body.revision<0||body.revision>=1000000000||!validPreferences(body.preferences,v2))return deny(400);
+      const r=(await db.query(opsSql,[...ids,body.revision,JSON.stringify(body.preferences)])).rows[0]?.response;
       if(r?.status!==200)return deny([400,403,409].includes(r?.status)?r.status:503);
-      return validOperations(r.result)?ok(r.result):deny(503);
+      return validOperations(r.result,v2)?ok(r.result):deny(503);
      }
      if(['billing-status','billing-cancel'].includes(action)){
       const cancelling=action==='billing-cancel';if(cancelling&&body.confirm!==true)return deny(400);

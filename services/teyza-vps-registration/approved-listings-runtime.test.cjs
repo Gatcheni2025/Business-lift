@@ -36,3 +36,14 @@ test('address-only approved listings are searchable without creating map pins or
  entries=[{...row,ownerEmail:'private@example.invalid'}];
  assert.equal((await h(req)).status,503);
 });
+
+test('public card fields permit only declared cash and explicitly shared verified phone numbers',async()=>{
+ let entries=[{...item,cashAccepted:true,onlinePaymentsAccepted:false,publicPhone:'+27820000001',publicWhatsApp:null}];
+ const db={query:async()=>({rows:[{response:{status:200,result:{schema:1,provider:'teyza_verified',entries}}}]})};
+ const h=createApprovedListings({db,enabled:true});
+ assert.equal((await h(req)).status,200);
+ for(const extra of [{onlinePaymentsAccepted:true},{publicPhone:'private@example.invalid'},{ownerEmail:'private@example.invalid'}]){
+  entries=[{...item,cashAccepted:true,onlinePaymentsAccepted:false,publicPhone:null,publicWhatsApp:null,...extra}];
+  assert.equal((await h(req)).status,503);
+ }
+});
