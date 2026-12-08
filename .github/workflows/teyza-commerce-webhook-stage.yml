@@ -11,6 +11,10 @@ on:
       - 'services/teyza-vps-registration/commerce/payment-live-entry*.cjs'
       - 'services/teyza-vps-registration/commerce/business-growth-payment-ui.test.cjs'
       - 'web/app-first/public/js/business-growth.mjs'
+      - 'web/app-first/public/business-growth.html'
+      - 'tools/vps-deployment/install-approved-location-followup.py'
+      - 'tools/vps-deployment/test-approved-location-followup.py'
+      - 'services/teyza-vps-registration/commerce/approved-location-entry*.cjs'
       - '.github/workflows/teyza-commerce-webhook-stage.yml'
 permissions:
   contents: read
@@ -30,3 +34,6 @@ jobs:
       - run: python3 -m py_compile tools/vps-deployment/activate-commerce-paystack.py
       - run: python3 tools/vps-deployment/test-activate-commerce-paystack.py
       - run: node --test services/teyza-vps-registration/commerce/payment-live-entry.test.cjs services/teyza-vps-registration/commerce/business-growth-payment-ui.test.cjs
+      - run: python3 -m py_compile tools/vps-deployment/install-approved-location-followup.py
+      - run: python3 tools/vps-deployment/test-approved-location-followup.py
+      - run: node --test services/teyza-vps-registration/commerce/approved-location-entry.test.cjs
