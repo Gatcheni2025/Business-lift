@@ -5,6 +5,8 @@ on:
     paths:
       - 'tools/vps-deployment/teyza-github-approve-control.py'
       - 'tools/vps-deployment/test-github-approve-control.py'
+      - 'tools/vps-deployment/teyza-github-registration-control.py'
+      - 'tools/vps-deployment/test-github-registration-control.py'
       - '.github/workflows/teyza-github-controller-checks.yml'
   workflow_dispatch:
 permissions:
@@ -19,3 +21,8 @@ jobs:
         run: |
           python3 -m py_compile tools/vps-deployment/teyza-github-approve-control.py
           python3 tools/vps-deployment/test-github-approve-control.py
+
+      - name: Validate pinned registration route and private review release
+        run: |
+          python3 -m py_compile tools/vps-deployment/teyza-github-registration-control.py
+          python3 tools/vps-deployment/test-github-registration-control.py
