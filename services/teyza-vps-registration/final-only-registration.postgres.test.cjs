@@ -295,6 +295,27 @@ test('complete the free public registration before Admin review; preserve the vo
      const paidId=crypto.randomUUID();
      await c.query("INSERT INTO teyza_registration.commerce_growth_payments(payment_id,registration_id,service,environment,reference,email,draft_revision,draft,blocks,amount_cents,state,provider_transaction_id,paid_at) VALUES($1::uuid,$2,'sell','live','TZG-'||replace($1::uuid::text,'-',''),$3,1,'{\"interested\":true}'::jsonb,1,9900,'paid','456',clock_timestamp())",[paidId,reg,a.id[3]]);
      await c.query("INSERT INTO teyza_registration.commerce_selling_entitlements(payment_id,registration_id,starts_at,ends_at) VALUES($1,$2,clock_timestamp()-interval '1 minute',clock_timestamp()+interval '1 month')",[paidId,reg]);
+     if(process.env.TEYZA_TEST_SETTLEMENT_REVIEW==='1'){
+      await c.query('SAVEPOINT settlement_review_fixture');
+      const consent=crypto.randomUUID(),fingerprint='b'.repeat(64),bankFingerprint='c'.repeat(64);
+      const args=[reg,'ACCT_synthetic',123456,fingerprint,bankFingerprint,'1234',0,new Date().toISOString(),consent,'membership-admin@example.invalid',true];
+      const record=(...v)=>q('seller_settlement_review_record',v.length?v:args);
+      assert.equal((await record(...args.slice(0,9),'membership-nbc@example.invalid',true)).status,403);
+      assert.equal((await record(...args.slice(0,10),false)).status,400);
+      assert.equal((await record(...args.slice(0,7),new Date(Date.now()-600000).toISOString(),...args.slice(8))).status,400);
+      const first=await record();assert.equal(first.status,200);assert.equal(first.result.created,true);assert.equal(first.result.cardCheckoutEnabled,false);
+      assert.equal((await record()).result.created,false);
+      assert.equal((await record(reg,'ACCT_different',...args.slice(2))).status,409);
+      const saved=(await c.query("SELECT provider_subaccount,bank_last4,commission_bps,reviewer_id FROM teyza_registration.seller_settlement_reviews WHERE registration_id=$1",[reg])).rows[0];
+      assert.deepEqual(saved,{provider_subaccount:'ACCT_synthetic',bank_last4:'1234',commission_bps:0,reviewer_id:adminId});
+      for(const role of ['teyza_real_review','teyza_staff_app','teyza_commerce_api','teyza_commerce_payment','teyza_commerce_moderator']){
+       assert.equal((await c.query("SELECT has_table_privilege($1,'teyza_registration.seller_settlement_reviews','SELECT,INSERT,UPDATE,DELETE') AS allowed",[role])).rows[0].allowed,false);
+       assert.equal((await c.query("SELECT has_function_privilege($1,'teyza_registration.seller_settlement_review_record(text,text,bigint,text,text,text,integer,timestamptz,uuid,text,boolean)','EXECUTE') AS allowed",[role])).rows[0].allowed,false);
+      }
+      await c.query('UPDATE teyza_registration.seller_settlement_reviews SET revoked_at=clock_timestamp() WHERE registration_id=$1',[reg]);
+      assert.equal((await record()).status,409);
+      await c.query('ROLLBACK TO SAVEPOINT settlement_review_fixture');
+     }
      const added=await products(a.id,productId,0,item);assert.equal(added.status,200);assert.equal(added.result.sellingActive,true);assert.equal(added.result.products[0].priceCents,1800);
      assert.equal((await products(a.id,productId,0,item)).status,409);
      assert.equal((await products(a.id,productId,1,{...item,stock:8})).result.products[0].revision,2);
