@@ -1,0 +1,21 @@
+name: Teyza restricted controller validation
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/vps-deployment/teyza-github-approve-control.py'
+      - 'tools/vps-deployment/test-github-approve-control.py'
+      - '.github/workflows/teyza-github-controller-checks.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pinned-controller:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate fixed Admin release without production access
+        run: |
+          python3 -m py_compile tools/vps-deployment/teyza-github-approve-control.py
+          python3 tools/vps-deployment/test-github-approve-control.py
