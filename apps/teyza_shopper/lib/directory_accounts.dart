@@ -13,6 +13,9 @@ import 'nearby_marketplace.dart';
 import 'shopper_auth.dart';
 import 'shopper_design.dart';
 import 'teyza_native_map.dart';
+import 'local_commerce.dart';
+import 'local_sponsored_discovery.dart';
+import 'shop_orders.dart';
 
 void main(){
   WidgetsFlutterBinding.ensureInitialized();
@@ -29,15 +32,19 @@ class TeyzaAccountsApp extends StatefulWidget {
   final Future<bool> Function(Uri)? openWebsite;
   final String? initialRoute;
   final VerifiedBusinessSearch? verifiedSearch;
+  final LocalCatalogueLoader? localCatalogueLoader;
+  final LocalSponsoredLoader? sponsoredLoader;
+  final Future<DirectoryOwnerSnapshot> Function(ShopperSession)? ownerLookup;
   const TeyzaAccountsApp({super.key,this.session,this.initialPoint,this.loader,
     this.nativeMap=true,this.requestSpacing=const Duration(milliseconds:850),
-    this.openWebsite,this.initialRoute,this.verifiedSearch});
+    this.openWebsite,this.initialRoute,this.verifiedSearch,this.localCatalogueLoader,this.sponsoredLoader,this.ownerLookup});
   @override
   State<TeyzaAccountsApp> createState()=>_TeyzaAccountsAppState();
 }
 class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
   final navigator=GlobalKey<NavigatorState>();
   late final ShopperSession session=widget.session??ShopperSession();
+  late final LocalCommerceBasket basket=LocalCommerceBasket(session);
   @override
   void initState(){
     super.initState();
@@ -45,6 +52,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
   }
   @override
   void dispose(){
+    basket.dispose();
     if(widget.session==null)session.dispose();
     super.dispose();
   }
@@ -62,23 +70,35 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
   }
   Route<void> accountRoute({String? provider,RouteSettings? settings})=>MaterialPageRoute<void>(
     settings:settings,builder:(_)=>DirectoryAccountPage(session:session,provider:provider,
-      onSignup:signup));
+      onSignup:signup,snapshotLookup:widget.ownerLookup,autoOpenBusiness:true));
   Route<void>? returnRoute(RouteSettings settings){
     final provider=registrationReturnProvider(settings.name??'');
     return provider==null?null:accountRoute(provider:provider,settings:settings);
   }
-  Future<void> grow() async {
-    final n=navigator.currentState;
-    if(n==null)return;
-    final selected=await n.push<int>(MaterialPageRoute(builder:(_)=>const BusinessGrowthPage()));
-    if(selected!=null&&mounted)n.push(accountRoute());
+  Future<bool> checkoutLogin()async{
+    final n=navigator.currentState;if(n==null)return false;
+    final result=await n.push<bool>(MaterialPageRoute(builder:(_)=>DirectoryAccountPage(session:session,onSignup:signup,checkoutIntent:true)));
+    return result==true&&session.userId!=null&&session.idToken!=null&&!session.anonymousShopper;
+  }
+  void openLocalCommerce(LatLng point,int radius,String area,{bool cart=false}){
+    final n=navigator.currentState;if(n==null)return;
+    n.push(MaterialPageRoute<void>(builder:(_)=>LocalCommercePage(point:point,radiusKm:radius,area:area,
+      session:session,basket:basket,initialCart:cart,onSignIn:checkoutLogin,
+      loader:widget.localCatalogueLoader??(widget.loader!=null?()async=>[]:null))));
+  }
+  void openLocalOrders(){
+    navigator.currentState?.push(MaterialPageRoute<void>(builder:(_)=>Scaffold(appBar:AppBar(title:const Text('My orders')),
+      body:ShopOrdersPanel(session:session,onLogin:()=>unawaited(checkoutLogin())))));
   }
   Widget directory()=>TeyzaDirectoryScreen(
     initialPoint:widget.initialPoint,loader:widget.loader,
     nativeMap:widget.nativeMap&&teyzaMapboxEnabled,
     requestSpacing:widget.requestSpacing,showPreviewBanner:false,
     onAccount:()=>navigator.currentState?.push(accountRoute()),
-    onGrow:()=>unawaited(grow()),
+    onLocalProducts:(point,radius,area)=>openLocalCommerce(point,radius,area),
+    onLocalCart:(point,radius,area)=>openLocalCommerce(point,radius,area,cart:true),
+    onLocalOrders:openLocalOrders,
+    sponsoredLoader:widget.sponsoredLoader??(widget.loader==null?(point)=>fetchLocalSponsoredAds(point):null),
     verifiedSearch:widget.verifiedSearch??(widget.loader==null?(q)=>findVerifiedBusinesses(q):null),
     onVerifiedListings:(q)=>navigator.currentState?.push(MaterialPageRoute<void>(builder:(_)=>VerifiedBusinessDirectoryPage(initialQuery:q,search:widget.verifiedSearch))),
     accountAction:ListenableBuilder(listenable:session,builder:(context,_){
@@ -106,7 +126,8 @@ class DirectoryAccountPage extends StatefulWidget{
   final Future<void> Function() onSignup;
   final DirectoryOwnerStatusLookup? statusLookup;
   final Future<DirectoryOwnerSnapshot> Function(ShopperSession)? snapshotLookup;
-  const DirectoryAccountPage({super.key,required this.session,required this.onSignup,this.provider,this.statusLookup,this.snapshotLookup});
+  final bool autoOpenBusiness,checkoutIntent;
+  const DirectoryAccountPage({super.key,required this.session,required this.onSignup,this.provider,this.statusLookup,this.snapshotLookup,this.autoOpenBusiness=false,this.checkoutIntent=false});
   @override
   State<DirectoryAccountPage> createState()=>_DirectoryAccountPageState();
 }
@@ -122,6 +143,13 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
   bool checkingOwner = false;
   String? checkedUid;
   int statusGeneration = 0;
+  String? dashboardOpenedUid;
+  void openDashboard(){
+    final current=ownerSnapshot;
+    if(!mounted||!signedIn||checkingOwner||checkedUid!=session.userId||current==null||current.status!=DirectoryOwnerStatus.approved)return;
+    Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>BusinessOwnerWorkspace(session:session,initial:current,onRegistration:widget.onSignup,
+      lookup:widget.snapshotLookup!=null?()=>widget.snapshotLookup!(session):widget.statusLookup==null?null:()async=>DirectoryOwnerSnapshot(await widget.statusLookup!(session)))));
+  }
   ShopperSession get session=>widget.session;
   bool get signedIn=>session.idToken!=null&&session.userId!=null&&!session.anonymousShopper;
 
@@ -140,16 +168,16 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
     super.dispose();
   }
   void _sessionChanged() {
-    if (!mounted) return;
+    if (!mounted||widget.checkoutIntent) return;
     if (!signedIn) {
       if (checkedUid != null || ownerStatus != null || checkingOwner) {
-        statusGeneration++;
+        statusGeneration++;dashboardOpenedUid=null;
         setState(() { checkedUid = null; ownerStatus = null; membershipActive = null; ownerSnapshot = null; statusDiagnostic = null; checkingOwner = false; });
       }
       return;
     }
     if (checkedUid != null && checkedUid != session.userId) {
-      statusGeneration++;
+      statusGeneration++;dashboardOpenedUid=null;
       setState(() { checkedUid = null; ownerStatus = null; membershipActive = null; ownerSnapshot = null; statusDiagnostic = null; checkingOwner = false; });
     }
     if (session.isBusy || checkedUid == session.userId) return;
@@ -162,7 +190,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
     }
   }
   Future<void> _checkOwner() async {
-    if (!signedIn || checkingOwner || session.isBusy) return;
+    if (widget.checkoutIntent||!signedIn || checkingOwner || session.isBusy) return;
     final uid = session.userId;
     final generation = ++statusGeneration;
     setState(() { checkedUid = uid; checkingOwner = true; ownerStatus = null; membershipActive = null; ownerSnapshot = null; statusDiagnostic = null; });
@@ -174,6 +202,9 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
     } catch (_) { /* A lookup error never means the business is unregistered. */ }
     if (!mounted || generation != statusGeneration || !signedIn || uid != session.userId) return;
     setState(() { ownerStatus = snapshot.status; membershipActive = snapshot.membershipActive; ownerSnapshot = snapshot; statusDiagnostic = snapshot.diagnostic; checkingOwner = false; });
+    if(widget.autoOpenBusiness&&snapshot.status==DirectoryOwnerStatus.approved&&snapshot.profile!=null&&dashboardOpenedUid!=uid){
+      WidgetsBinding.instance.addPostFrameCallback((_){if(mounted&&ModalRoute.of(context)?.isCurrent==true&&signedIn&&session.userId==uid&&ownerSnapshot?.status==DirectoryOwnerStatus.approved){dashboardOpenedUid=uid;openDashboard();}});
+    }
   }
   Widget _ownerStatusCard() {
     final status = ownerStatus ?? DirectoryOwnerStatus.unavailable;
@@ -238,7 +269,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
         child:Text('Continue with '+label))));
   }
   @override
-  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('My Teyza account')),
+  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(widget.checkoutIntent?'Sign in to checkout':'My Teyza account')),
     body:SafeArea(child:ListenableBuilder(listenable:session,builder:(context,_){
       final busy=running||session.isBusy;
       final hint=widget.provider;
@@ -260,26 +291,27 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
             const Text('To continue with your original registration account, sign out and sign in again using the requested provider.'),
           const SizedBox(height:12),
 
+          if(widget.checkoutIntent)FilledButton(onPressed:busy?null:()=>Navigator.of(context).pop(true),child:const Text('Continue to checkout'))
+          else ...[
           Text('Business account',style:Theme.of(context).textTheme.titleLarge),
           const SizedBox(height:8),
           _ownerStatusCard(),
           if(!checkingOwner&&ownerStatus==DirectoryOwnerStatus.approved&&checkedUid==session.userId&&ownerSnapshot!=null)...[
             const SizedBox(height:12),
             FilledButton.icon(key:const ValueKey('directory-manage-business'),
-              onPressed:busy?null:() => Navigator.of(context).push(MaterialPageRoute(builder:(_)=>BusinessOwnerWorkspace(
-                session:session,initial:ownerSnapshot!,onRegistration:widget.onSignup,
-                lookup:widget.snapshotLookup!=null?()=>widget.snapshotLookup!(session):widget.statusLookup==null?null:()async=>DirectoryOwnerSnapshot(await widget.statusLookup!(session))))),
+              onPressed:busy?null:openDashboard,
               icon:const Icon(Icons.storefront_outlined),label:const Text('Manage my business')),
           ],
           const SizedBox(height:12),
           FilledButton.icon(key: const ValueKey('directory-continue-shopper'),
             onPressed: busy ? null : () => Navigator.of(context).popUntil((r)=>r.isFirst),
             icon: const Icon(Icons.shopping_bag_outlined), label: const Text('Continue as shopper')),
+          ],
           const Divider(height:32),
           OutlinedButton(onPressed:busy?null:()=>perform(session.signOut),
             child:const Text('Sign out')),
         ]else...[
-          if (hint == null) Wrap(spacing: 8, runSpacing: 6, children: [
+          if (hint == null&&!widget.checkoutIntent) Wrap(spacing: 8, runSpacing: 6, children: [
             ChoiceChip(key: const ValueKey('directory-shopper-intent'), label: const Text('Shopper'),
               selected: !businessIntent, onSelected: busy ? null : (_) => setState(() => businessIntent = false)),
             ChoiceChip(key: const ValueKey('directory-business-intent'), label: const Text('Business owner'),
@@ -300,7 +332,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
           const Text('Browse nearby businesses without signing in.'),
         ],
         const SizedBox(height:24),
-        if (!signedIn || (!checkingOwner && const [DirectoryOwnerStatus.notRegistered,DirectoryOwnerStatus.draft,DirectoryOwnerStatus.needsCorrection].contains(ownerStatus))) FilledButton.icon(key:const ValueKey('business-signup-website'),onPressed:widget.onSignup,
+        if (!widget.checkoutIntent&&(!signedIn || (!checkingOwner && const [DirectoryOwnerStatus.notRegistered,DirectoryOwnerStatus.draft,DirectoryOwnerStatus.needsCorrection].contains(ownerStatus)))) FilledButton.icon(key:const ValueKey('business-signup-website'),onPressed:widget.onSignup,
           icon:const Icon(Icons.storefront_outlined),label:Padding(
             padding:const EdgeInsets.symmetric(vertical:12),child:Text(ownerStatus == DirectoryOwnerStatus.draft || ownerStatus == DirectoryOwnerStatus.needsCorrection
               ? 'Continue business registration' : 'Register your business'))),
@@ -310,7 +342,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
             icon:const Icon(Icons.open_in_new),label:const Text('Check business registration on website')),
         const SizedBox(height:8),
         const Text('Business signup and verification take place on the website. Sign-in alone never grants business approval.'),
-        TextButton(onPressed:()=>Navigator.of(context).popUntil((r)=>r.isFirst),child:const Text('Back to businesses'))
+        TextButton(onPressed:()=>widget.checkoutIntent?Navigator.of(context).pop(false):Navigator.of(context).popUntil((r)=>r.isFirst),child:Text(widget.checkoutIntent?'Back to basket':'Back to businesses'))
       ]);
     })));
 }

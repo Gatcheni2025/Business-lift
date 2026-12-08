@@ -16,6 +16,7 @@ import 'shopper_discovery.dart';
 import 'teyza_native_map.dart';
 import 'verified_business_directory.dart';
 import 'public_discovery_card.dart';
+import 'local_sponsored_discovery.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -72,12 +73,15 @@ class TeyzaDirectoryScreen extends StatefulWidget {
   final Duration requestSpacing;
   final Widget? accountHeader, accountAction;
   final VoidCallback? onAccount,onGrow;
+  final LocalCommerceAction? onLocalProducts,onLocalCart;
+  final VoidCallback? onLocalOrders;
+  final LocalSponsoredLoader? sponsoredLoader;
   final ValueChanged<String>? onVerifiedListings;
   final VerifiedBusinessSearch? verifiedSearch;
   final Future<DirectoryLocation> Function()? locationCapture;
   final bool showPreviewBanner;
   const TeyzaDirectoryScreen({super.key, this.initialPoint, this.loader, required this.nativeMap,
-    required this.requestSpacing, this.accountHeader, this.accountAction, this.onAccount, this.onGrow, this.onVerifiedListings,
+    required this.requestSpacing, this.accountHeader, this.accountAction, this.onAccount, this.onGrow, this.onLocalProducts,this.onLocalCart,this.onLocalOrders,this.sponsoredLoader,this.onVerifiedListings,
     this.locationCapture,this.verifiedSearch,this.showPreviewBanner=true});
   @override
   State<TeyzaDirectoryScreen> createState() => _DirectoryScreenState();
@@ -298,7 +302,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
         locationLabel: _label, locationConfirmed: _point != null,
         originIsGps: _gps, nativeMap: widget.nativeMap,
         premiumDiscovery: _premium, premiumHeader: _premium ? _premiumHeader() : null,
-        onAccount: widget.onAccount, onGrow: widget.onGrow, onVerifiedListings:widget.onVerifiedListings,
+        onAccount:widget.onAccount,onGrow:widget.onGrow,onLocalProducts:widget.onLocalProducts,onLocalCart:widget.onLocalCart,onLocalOrders:widget.onLocalOrders,sponsoredLoader:widget.sponsoredLoader,onVerifiedListings:widget.onVerifiedListings,
         verifiedAreas:_verifiedAreas,verifiedSearch:widget.verifiedSearch,
         requestSpacing: widget.requestSpacing,
         onChooseLocation: () => unawaited(_choose()),

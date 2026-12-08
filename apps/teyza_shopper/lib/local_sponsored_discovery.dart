@@ -1,0 +1,50 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:latlong2/latlong.dart';
+import 'shopper_design.dart';
+import 'sponsored_ad_rotation.dart';
+import 'teyza_mobile_api.dart';
+import 'public_discovery_card.dart';
+
+typedef LocalSponsoredLoader=Future<List<Map<String,dynamic>>> Function(LatLng point);
+const teyzaDiscoveryAdRefresh=teyzaHomeAdRotationInterval;
+List<Map<String,dynamic>> eligibleDiscoveryAds(List<Map<String,dynamic>> rows,DateTime now)=>teyzaHomeEligibleAds(rows,now);
+Future<List<Map<String,dynamic>>> fetchLocalSponsoredAds(LatLng point,{http.Client? client})async{
+ final remote=client??http.Client();
+ try{
+  final uri=Uri.parse(teyzaMobileEndpoint).replace(queryParameters:{'featuredAds':'1','latitude':point.latitude.toString(),'longitude':point.longitude.toString()});
+  final response=await remote.get(uri).timeout(const Duration(seconds:12));
+  if(response.statusCode!=200)throw const FormatException('Sponsored offers unavailable');
+  final body=jsonDecode(response.body);
+  if(body is! Map||body['ok']!=true||body['ads'] is! List)throw const FormatException('Invalid sponsored offers');
+  return eligibleDiscoveryAds(mobileRows(body['ads']),DateTime.now());
+ }finally{if(client==null)remote.close();}
+}
+class LocalSponsoredCard extends StatelessWidget{
+ final Map<String,dynamic> ad;
+ const LocalSponsoredCard({super.key,required this.ad});
+ @override Widget build(BuildContext context){
+  if(!teyzaHomeAdEligible(ad,DateTime.now()))return const SizedBox.shrink();
+  final title=ad['title'] as String, shop=(ad['shopName']??'Local business').toString(),message=(ad['message']??'').toString();
+  return Card(key:ValueKey('local-sponsored-'+ad['id'].toString()),margin:const EdgeInsets.only(right:9,bottom:3),
+   color:const Color(0xFFFFF3D7),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),side:const BorderSide(color:Color(0xFFD9B75E))),
+   child:InkWell(borderRadius:BorderRadius.circular(18),onTap:()=>showModalBottomSheet<void>(context:context,useSafeArea:true,showDragHandle:true,
+     builder:(ctx)=>SingleChildScrollView(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      const Text('SPONSORED ADVERTISEMENT',style:TextStyle(fontWeight:FontWeight.w800)),const SizedBox(height:8),
+      Text(title,style:Theme.of(ctx).textTheme.headlineSmall),Text(shop),const SizedBox(height:12),
+      Text(message),const SizedBox(height:12),
+      TextButton.icon(onPressed:()=>openPublicContact(ctx,Uri(scheme:'mailto',path:'support@teyza.co.za',queryParameters:{'subject':'Report Teyza sponsored ad','body':'Advertisement: '+ad['id'].toString()})),icon:const Icon(Icons.flag_outlined),label:const Text('Report advertisement')),
+     ]))),
+   child:Padding(padding:const EdgeInsets.all(11),child:Row(children:[
+    Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisAlignment:MainAxisAlignment.center,children:[
+      const Text('SPONSORED · LOCAL OFFER',style:TextStyle(fontSize:10,fontWeight:FontWeight.w800,color:Color(0xFF806000))),
+      const SizedBox(height:5),Text(title,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:16,fontWeight:FontWeight.w800,color:TeyzaDesign.forest)),
+      Text(shop,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11,fontWeight:FontWeight.w600)),
+      const SizedBox(height:4),Text(message,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12)),
+      const SizedBox(height:5),const Text('View offer',style:TextStyle(color:TeyzaDesign.forest,fontWeight:FontWeight.w700)),
+    ])),const SizedBox(width:9),ClipRRect(borderRadius:BorderRadius.circular(12),child:Image.network(ad['imageUrl'] as String,width:94,height:120,fit:BoxFit.cover,
+     errorBuilder:(_,__,___)=>const SizedBox(width:94,height:120,child:Icon(Icons.campaign_outlined,size:44,color:TeyzaDesign.forest)))),
+   ]))));
+ }
+}

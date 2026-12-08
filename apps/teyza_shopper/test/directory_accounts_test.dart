@@ -7,6 +7,10 @@ import 'package:teyza_shopper/directory_accounts.dart';
 import 'package:teyza_shopper/business_operations.dart';
 import 'package:teyza_shopper/verified_business_directory.dart';
 import 'package:teyza_shopper/public_discovery_card.dart';
+import 'package:teyza_shopper/local_commerce.dart';
+import 'package:teyza_shopper/local_sponsored_discovery.dart';
+import 'package:teyza_shopper/nearby_marketplace.dart';
+import 'package:teyza_shopper/shopper_home.dart' show Shop,Product;
 import 'package:teyza_shopper/directory_owner_status.dart';
 import 'package:teyza_shopper/shopper_auth.dart';
 import 'package:http/http.dart' as http;
@@ -349,5 +353,75 @@ test('Approved business profile is parsed only for confirmed approval',()async{
   expect(find.text('4.5 (3)'),findsOneWidget);expect(find.text('Cash accepted · online unavailable'),findsOneWidget);
   await t.tap(find.text('Shop here'));await t.tap(find.byTooltip('Call'));await t.tap(find.byTooltip('Chat'));
   expect([opened,called,chatted],[1,1,1]);
+ });
+
+ test('Verified listings are a stable priority group, including address-only businesses',(){
+  NearbyMapBusiness row(String id,bool verified)=>NearbyMapBusiness(id:id,name:id,category:'spaza',
+   description:'Shop',point:const LatLng(-29.74,30.99),verified:verified,onProfile:(){},onDirections:(){});
+  final a=row('ordinary',false),b=row('verified mapped',true),c=row('ordinary 2',false);
+  const d=VerifiedBusinessListing(id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',name:'Approved address listing',address:'Verified address',city:'Durban',area:'Avoca Hills',province:'KwaZulu-Natal',type:'salon',mapPending:true);
+  expect(verifiedBusinessPriority([a,b,c,d]),[b,d,a,c]);
+ });
+ test('Sponsored carousel accepts only current server-published advertisements',(){
+  final now=DateTime(2026,12,8);
+  final eligible={'id':'valid','shopId':'merchant','title':'Approved offer','sponsored':true,
+   'endsAt':now.millisecondsSinceEpoch+1000,'imageUrl':'https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaMobile?shopperAdPhoto=valid'};
+  expect(eligibleDiscoveryAds([eligible,{...eligible,'sponsored':false},{...eligible,'endsAt':0},{...eligible,'imageUrl':'https://example.invalid/ad.png'}],now),[eligible]);
+ });
+ test('Local catalogue includes only nearby orderable, priced and available stock',(){
+  const point=LatLng(-29.74,30.99);
+  const stock=Product('milk','Milk','Dairy','',1500,4);
+  const unavailable=Product('empty','No stock','Dairy','',1500,0,inStock:false);
+  const shop=Shop('merchant','Verified shop','Durban','','',true,false,[stock,unavailable],latitude:-29.74,longitude:30.99,identityVerified:true);
+  const distant=Shop('far','Far shop','Durban','','',true,false,[stock],latitude:-29.90,longitude:30.99,identityVerified:true);
+  const unverified=Shop('ordinary','Unverified','Durban','','',true,false,[stock],latitude:-29.74,longitude:30.99);
+  const noOrders=Shop('paused','Paused','Durban','','',true,false,[stock],latitude:-29.74,longitude:30.99,identityVerified:true,onlineOrdersReady:false);
+  final entries=localSaleableProducts([shop,distant,unverified,noOrders],point,3);
+  expect(entries.map((x)=>x.product.id),['milk']);
+ });
+ testWidgets('Shopper plus opens local products and shows exact empty message',(t)async{
+  t.view.physicalSize=const Size(440,1050);t.view.devicePixelRatio=1;
+  addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
+  SharedPreferences.setMockInitialValues({});
+  final session=PublicStatusSession();addTearDown(session.dispose);
+  await t.pumpWidget(TeyzaAccountsApp(session:session,nativeMap:false,initialPoint:const LatLng(-29.74,30.99),requestSpacing:Duration.zero,loader:(_,__,___)async=>[],localCatalogueLoader:()async=>[]));
+  await t.pumpAndSettle();
+  await t.tap(find.byKey(const ValueKey('nav-grow')));await t.pumpAndSettle();
+  expect(find.text('Products near you'),findsOneWidget);
+  expect(find.text('No products on sale near you'),findsOneWidget);
+  expect(find.text('Grow on Teyza'),findsNothing);
+  await t.pumpWidget(const SizedBox.shrink());
+ });
+ testWidgets('Local Buy updates the shared basket and opens the verified checkout',(t)async{
+  final session=PublicStatusSession();addTearDown(session.dispose);
+  final basket=LocalCommerceBasket(session);addTearDown(basket.dispose);
+  const stock=Product('milk','Milk','Dairy','',1500,4);
+  const shop=Shop('merchant','Verified shop','Durban','','',true,false,[stock],latitude:-29.74,longitude:30.99,identityVerified:true);
+  var count=0;
+  await t.pumpWidget(MaterialApp(home:LocalCommercePage(point:const LatLng(-29.74,30.99),radiusKm:3,area:'Durban',session:session,basket:basket,
+    onSignIn:()async=>false,loader:()async=>[shop],checkoutOpener:(_,merchant,items)async{
+      count++;expect(merchant.id,'merchant');expect(items.single['quantity'],1);expect(items.single['priceCents'],1500);return false;
+    })));
+  await t.pumpAndSettle();await t.ensureVisible(find.byKey(const ValueKey('local-buy-merchant-milk')));
+  await t.tap(find.byKey(const ValueKey('local-buy-merchant-milk')));await t.pumpAndSettle();
+  expect(basket.count,1);expect(basket.total,1500);
+  await t.ensureVisible(find.byKey(const ValueKey('local-basket-checkout')));
+  await t.tap(find.byKey(const ValueKey('local-basket-checkout')));await t.pumpAndSettle();
+  expect(count,1);expect(basket.count,1);
+  await t.pumpWidget(const SizedBox.shrink());
+ });
+ testWidgets('Approved account automatically opens verified dashboard from account route',(t)async{
+  t.view.physicalSize=const Size(440,1050);t.view.devicePixelRatio=1;
+  addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
+  SharedPreferences.setMockInitialValues({});
+  final session=PublicStatusSession();addTearDown(session.dispose);
+  const profile=ApprovedBusinessProfile(name:'Approved fixture',category:'retail',businessType:'salon',address:'Verified address',area:'Avoca Hills',city:'Durban',province:'KwaZulu-Natal',freeListingActive:true);
+  await t.pumpWidget(TeyzaAccountsApp(session:session,nativeMap:false,initialPoint:const LatLng(-29.74,30.99),requestSpacing:Duration.zero,
+   loader:(_,__,___)async=>[],ownerLookup:(_)async=>const DirectoryOwnerSnapshot(DirectoryOwnerStatus.approved,membershipActive:true,profile:profile)));
+  await t.pumpAndSettle();
+  await t.tap(find.byKey(const ValueKey('directory-header-login')));await t.pumpAndSettle();
+  expect(find.text('My business'),findsOneWidget);expect(find.text('Approved fixture'),findsOneWidget);
+  expect(find.text('Grow'),findsOneWidget);
+  await t.pumpWidget(const SizedBox.shrink());
  });
 }
