@@ -22,3 +22,17 @@ test('SQL failure reports only safe SQLSTATE, never database error details',asyn
  assert.equal((await h(req)).status,503);
  assert.deepEqual(logs,['APPROVED_LISTINGS query_failed sqlstate=42501']);
 });
+
+test('address-only approved listings are searchable without creating map pins or leaking private fields',async()=>{
+ const row={id:item.id,name:'Fixture shop',category:'spaza',businessType:'spaza_shop',address:'Verified address',area:'Test area',city:'Durban',province:'KwaZulu-Natal',mapPublicationPending:true,teyzaVerified:true};
+ let entries=[row],calls=0;
+ const db={query:async(q,args)=>{calls++;assert.match(q,/public_approved_business_search/);assert.deepEqual(args,['Fixture']);return {rows:[{response:{status:200,result:{schema:1,provider:'teyza_verified_search',entries}}}]};}};
+ const h=createApprovedListings({db,enabled:true});
+ const req={method:'GET',url:ROUTE+'?q=Fixture'};
+ assert.deepEqual((await h(req)).body.entries,[row]);
+ assert.equal((await h({...req,url:ROUTE+'?q=x'})).status,400);
+ assert.equal((await h({...req,url:ROUTE+'?q=Fixture&lat=0'})).status,400);
+ assert.equal(calls,1);
+ entries=[{...row,ownerEmail:'private@example.invalid'}];
+ assert.equal((await h(req)).status,503);
+});

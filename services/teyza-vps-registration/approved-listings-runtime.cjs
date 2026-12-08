@@ -6,6 +6,8 @@ const keys=['id','name','businessType','shopCategory','area','address','latitude
 const coord=(v,a,b)=>typeof v==='number'&&Number.isFinite(v)&&v>=a&&v<=b;
 const text=(v,n)=>typeof v==='string'&&v.length<=n&&!/[\x00-\x1f\x7f]/.test(v);
 function valid(x,k){return x&&Object.keys(x).length===keys.length&&keys.every(n=>Object.hasOwn(x,n))&&typeof x.id==='string'&&/^[a-f0-9-]{36}$/.test(x.id)&&text(x.name,250)&&x.name.trim()!==''&&text(x.address,240)&&text(x.area,100)&&text(x.businessType,80)&&x.shopCategory===k&&coord(x.latitude,-35,-22)&&coord(x.longitude,16,34)&&(x.directoryPlaceId===null||typeof x.directoryPlaceId==='string'&&/^ovt_[a-f0-9]{64}$/.test(x.directoryPlaceId))&&x.teyzaVerified===true&&x.sellingEnabled===false;}
+const searchKeys=['id','name','category','businessType','address','area','city','province','mapPublicationPending','teyzaVerified'];
+function validSearch(x){return x&&Object.keys(x).length===searchKeys.length&&searchKeys.every(n=>Object.hasOwn(x,n))&&typeof x.id==='string'&&/^[a-f0-9-]{36}$/.test(x.id)&&text(x.name,250)&&x.name.trim()!==''&&['spaza','retail','wholesale'].includes(x.category)&&text(x.businessType,80)&&text(x.address,240)&&text(x.area,100)&&text(x.city,100)&&text(x.province,80)&&typeof x.mapPublicationPending==='boolean'&&x.teyzaVerified===true;}
 function createApprovedListings({db,enabled=false,clock=Date.now,diagnostic=()=>{}}={}){
  if(!db)throw Error('Reader required');
  let minute=-1,total=0,active=0;
@@ -16,14 +18,22 @@ function createApprovedListings({db,enabled=false,clock=Date.now,diagnostic=()=>
   if(req.method!=='GET')return deny(405);
   let u;try{u=new URL(req.url,'https://teyza.co.za');}catch{return deny(400);}
   if(u.origin!=='https://teyza.co.za'||u.pathname!==ROUTE)return deny(404);
-  if([...u.searchParams].length!==4||['lat','lon','radius','category'].some(k=>u.searchParams.getAll(k).length!==1))return deny(400);
+  const search=u.searchParams.has('q');
+  const q=search?u.searchParams.get('q').trim():null;
+  if(search){
+   if([...u.searchParams].length!==1||q.length<2||q.length>80||/[\x00-\x1f\x7f]/.test(q))return deny(400);
+  }else if([...u.searchParams].length!==4||['lat','lon','radius','category'].some(k=>u.searchParams.getAll(k).length!==1))return deny(400);
   const number=k=>{const x=u.searchParams.get(k);return /^-?\d+(?:\.\d+)?$/.test(x)?Number(x):NaN;};
   const lat=number('lat'),lon=number('lon'),radius=number('radius'),k=u.searchParams.get('category');
-  if(!coord(lat,-35,-22)||!coord(lon,16,34)||!Number.isSafeInteger(radius)||radius<1000||radius>50000||!['spaza','variety','wholesale'].includes(k))return deny(400);
+  if(!search&&(!coord(lat,-35,-22)||!coord(lon,16,34)||!Number.isSafeInteger(radius)||radius<1000||radius>50000||!['spaza','variety','wholesale'].includes(k)))return deny(400);
   const now=Math.floor(clock()/60000);if(now!==minute){minute=now;total=0;}
   if(++total>600||active>=3)return deny(429);active++;
   try{
-   const r=(await db.query('SELECT teyza_registration.public_approved_nearby($1,$2,$3,$4) AS response',[lat,lon,radius,k])).rows[0]?.response,x=r?.result;
+   const r=(await db.query(search?'SELECT teyza_registration.public_approved_business_search($1) AS response':'SELECT teyza_registration.public_approved_nearby($1,$2,$3,$4) AS response',search?[q]:[lat,lon,radius,k])).rows[0]?.response,x=r?.result;
+   if(search){
+    if(r?.status!==200||x?.schema!==1||x.provider!=='teyza_verified_search'||!Array.isArray(x.entries)||x.entries.length>50||x.entries.some(e=>!validSearch(e))){diagnostic('APPROVED_LISTINGS search_contract_failed');return deny(503);}
+    return {status:200,body:{schema:1,provider:'teyza_verified_search',entries:x.entries}};
+   }
    if(r?.status!==200||x?.schema!==1||x.provider!=='teyza_verified'||!Array.isArray(x.entries)||x.entries.length>100||x.entries.some(e=>!valid(e,k))){diagnostic('APPROVED_LISTINGS response_contract_failed');return deny(503);}
    return {status:200,body:{schema:1,provider:'teyza_verified',entries:x.entries}};
   }catch(e){const code=typeof e?.code==='string'&&/^[A-Z0-9]{5}$/.test(e.code)?e.code:'XXXXX';diagnostic('APPROVED_LISTINGS query_failed sqlstate='+code);return deny(503);}finally{active--;}

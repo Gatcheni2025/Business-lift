@@ -154,6 +154,15 @@ test('complete the free public registration before Admin review; preserve the vo
    }
   }else approved=await q('public_final_admin_review',[admin,a.who,pending.revision,'approve',JSON.stringify(checks),'Verified all evidence and ownership',true,ctx.snapshotHash,null]);
   assert.equal(approved.status,200,JSON.stringify(approved));assert.equal(approved.result.membershipActive,true);assert.equal(approved.result.mapPublicationPending,true);
+   if(process.env.TEYZA_TEST_VERIFIED_SEARCH==='1'){
+    const search=(await q('public_approved_business_search',['Final workflow fixture 5'])).result;
+    assert.equal(search.provider,'teyza_verified_search');assert.equal(search.entries.length,1);
+    assert.equal(search.entries[0].name,'Final workflow fixture 5');assert.equal(search.entries[0].mapPublicationPending,true);
+    assert.equal(search.entries[0].teyzaVerified,true);assert.equal(Object.hasOwn(search.entries[0],'latitude'),false);
+    assert.equal((await q('public_approved_business_search',['Final workflow fixture 6'])).result.entries.length,0);
+    assert.equal((await q('public_approved_business_search',['x'])).status,400);
+    assert.equal((await c.query("SELECT has_function_privilege('teyza_approved_listing_reader','teyza_registration.public_approved_business_search(text)','EXECUTE') AS ok")).rows[0].ok,true);
+   }
    if(process.env.TEYZA_TEST_OWNER_PROFILE==='1'){
     const owner=(await q('public_final_status',a.id)).result;
     assert.equal(owner.businessProfile.name,'Final workflow fixture 5');
