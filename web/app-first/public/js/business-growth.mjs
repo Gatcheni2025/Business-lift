@@ -1,4 +1,4 @@
-import {auth,ready} from './work-auth.mjs';
+import {auth,ready} from './business-growth-auth.mjs';
 import {onAuthStateChanged,signInWithPopup,signOut,GoogleAuthProvider,OAuthProvider,FacebookAuthProvider} from 'https://www.gstatic.com/firebasejs/12.17.1/firebase-auth.js';
 const $=id=>document.getElementById(id),q=new URLSearchParams(location.search);
 const business=q.get('business')||'',service=q.get('service');
