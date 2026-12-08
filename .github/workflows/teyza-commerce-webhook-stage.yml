@@ -12,6 +12,9 @@ on:
       - 'services/teyza-vps-registration/commerce/business-growth-payment-ui.test.cjs'
       - 'web/app-first/public/js/business-growth.mjs'
       - 'web/app-first/public/business-growth.html'
+      - 'web/app-first/public/assets/business-growth.css'
+      - 'tools/vps-deployment/install-advertising-duration-ui.py'
+      - 'tools/vps-deployment/test-advertising-duration-ui.py'
       - 'tools/vps-deployment/install-approved-location-followup.py'
       - 'tools/vps-deployment/test-approved-location-followup.py'
       - 'services/teyza-vps-registration/commerce/approved-location-entry*.cjs'
@@ -37,3 +40,5 @@ jobs:
       - run: python3 -m py_compile tools/vps-deployment/install-approved-location-followup.py
       - run: python3 tools/vps-deployment/test-approved-location-followup.py
       - run: node --test services/teyza-vps-registration/commerce/approved-location-entry.test.cjs
+      - run: python3 -m py_compile tools/vps-deployment/install-advertising-duration-ui.py
+      - run: python3 tools/vps-deployment/test-advertising-duration-ui.py
