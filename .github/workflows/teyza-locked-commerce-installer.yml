@@ -1,0 +1,19 @@
+name: Teyza locked commerce installer checks
+on:
+  push:
+    branches: [feature/teyza-combined-commerce-release-20261208]
+    paths:
+      - 'tools/vps-deployment/install-combined-commerce-locked.py'
+      - 'tools/vps-deployment/test-combined-commerce-installer.py'
+      - '.github/workflows/teyza-locked-commerce-installer.yml'
+permissions:
+  contents: read
+jobs:
+  pinned_installer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m py_compile tools/vps-deployment/install-combined-commerce-locked.py
+      - run: python3 tools/vps-deployment/test-combined-commerce-installer.py
