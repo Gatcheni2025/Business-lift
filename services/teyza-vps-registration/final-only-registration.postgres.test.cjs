@@ -192,6 +192,32 @@ test('complete the free public registration before Admin review; preserve the vo
      const products=(who,id=null,rev=null,product=null)=>q('commerce_owner_catalogue',[...who,id,rev,product===null?null:JSON.stringify(product)]);
      assert.equal((await claim(b.id,'advertise',1,firstId)).status,403);
      assert.equal((await claim(a.id,'advertise',1,firstId)).status,409);
+
+     // Exercise the root-only execution against the REAL migrated owner.
+     // Prior approved business and Paystack subscription remain held.
+     const historySql=require('node:fs').readFileSync(require('node:path').join(__dirname,'commerce/execute-verified-history.sql'),'utf8');
+     const executeHistory=async()=>{const results=await c.query(historySql);return results.at(-1).rows[0].result;};
+     const liveClearances=async()=>Number((await c.query("SELECT count(*) FROM teyza_registration.commerce_growth_clearance WHERE registration_id=$1 AND environment='live'",[reg])).rows[0].count);
+     assert.equal(await liveClearances(),0);
+     await executeHistory();
+     assert.equal(await liveClearances(),0);
+     // Use a savepoint to model a separately approved payment-free
+     // continuation under the accepted frozen registry. Never change
+     // the actual migrated-owner fixture outside this savepoint.
+     await c.query('SAVEPOINT history_execution_fixture');
+     await c.query('DELETE FROM teyza_registration.legacy_migration_approval_audit WHERE intake_id=$1',[a.who]);
+     const pendingOwner={uid:a.id[0],email:a.id[3],approvalStatus:'pending',authMatched:true,flags:[],disposition:'candidate_for_independent_review'};
+     const pendingRegistry={ownerIds:[a.id[0]],emails:[a.id[3]],subjects:[a.id[1]+':'+a.id[2]],places:[],subscriptionCodes:[],accounts:[pendingOwner],totals:{}};
+     await c.query('UPDATE teyza_registration.legacy_review_registry SET data=$1',[JSON.stringify(pendingRegistry)]);
+     assert.equal(await q('finance_snapshot_store',[JSON.stringify({schema:1,currency:'ZAR',subscriptions:[],receipts:{}})]),true);
+     await c.query('INSERT INTO teyza_registration.pending_legacy_registration_audit(intake_id,historical_uid,source_sha256,reviewer_id,registration_id) VALUES($1,$2,$3,$4,$5)',[a.who,a.id[0],'a'.repeat(64),adminId,reg]);
+     await executeHistory();
+     assert.equal(await liveClearances(),2);
+     await executeHistory();
+     assert.equal(await liveClearances(),2);
+     await c.query('ROLLBACK TO SAVEPOINT history_execution_fixture');
+     assert.equal(await liveClearances(),0);
+
      await c.query("INSERT INTO teyza_registration.commerce_growth_clearance(registration_id,service,environment,reconciliation_reference) VALUES($1,'advertise','test','synthetic-ci-only'),($1,'sell','test','synthetic-ci-only')",[reg]);
      const ad=await claim(a.id,'advertise',1,firstId);
      assert.equal(ad.status,200);assert.equal(ad.result.amountCents,5800);assert.equal(ad.result.created,true);
