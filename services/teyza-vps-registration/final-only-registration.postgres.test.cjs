@@ -337,7 +337,16 @@ test('complete the free public registration before Admin review; preserve the vo
       await c.query("INSERT INTO teyza_registration.commerce_growth_payments(payment_id,registration_id,service,environment,reference,email,draft_revision,draft,blocks,amount_cents,state,provider_transaction_id,paid_at) VALUES($1::uuid,$2,'advertise','live','TZG-'||replace($1::uuid::text,'-',''),$3,1,$4::jsonb,1,2900,'paid','789',clock_timestamp())",[campaign,reg,a.id[3],JSON.stringify({...draft.details,blocks:1})]);
       await c.query("INSERT INTO teyza_registration.commerce_advertising_campaigns(payment_id,registration_id,title,message,starts_at,ends_at) VALUES($1,$2,'Fresh local offers','Explore our local business today.',now(),now()+interval '7 days')",[campaign,reg]);
       assert.equal((await q('commerce_public_ads',[-29.74,30.99,3000])).result.ads.length,0);
-      assert.equal(await q('commerce_publish_ad',[campaign]),true);
+      if(process.env.TEYZA_TEST_GROWTH_ADMIN==='1'){
+       const queue=await q('approved_growth_admin_queue',[admin]);
+       assert.equal(queue.status,200);assert.equal(queue.result.advertisements.find(x=>x.id===campaign).amountCents,2900);
+       assert.equal((await q('approved_growth_admin_queue',[nbc])).status,403);
+       assert.equal((await q('approved_growth_admin_publish',[nbc,campaign,'Independently reviewed paid campaign',true])).status,403);
+       assert.equal((await q('approved_growth_admin_publish',[admin,campaign,'Independently reviewed paid campaign',false])).status,400);
+       assert.equal((await q('approved_growth_admin_publish',[admin,campaign,'Independently reviewed paid campaign',true])).result.state,'published');
+       assert.equal((await q('approved_growth_admin_publish',[admin,campaign,'Independently reviewed paid campaign',true])).status,409);
+       assert.equal((await c.query('SELECT reviewer_id FROM teyza_registration.growth_ad_review_audit WHERE payment_id=$1',[campaign])).rows[0].reviewer_id,adminId);
+      }else assert.equal(await q('commerce_publish_ad',[campaign]),true);
       assert.equal(await q('commerce_publish_ad',[campaign]),false);
       assert.equal((await q('commerce_public_ads',[-29.74,30.99,3000])).result.ads[0].id,campaign);
       assert.equal((await q('commerce_public_ads',[-29.9,30.99,3000])).result.ads.length,0);
@@ -436,7 +445,19 @@ test('complete the free public registration before Admin review; preserve the vo
    const request=(await c.query('SELECT request_id FROM teyza_registration.approved_location_followups WHERE registration_id=$1',[reg])).rows[0].request_id;
    assert.equal(await q('approved_location_review',[request,'membership-nbc@example.invalid','approve','Verified physical address and directory',true]),false);
    assert.equal(await q('approved_location_review',[request,'membership-admin@example.invalid','approve','Verified physical address and directory',false]),false);
-   assert.equal(await q('approved_location_review',[request,'membership-admin@example.invalid','approve','Verified physical address and directory',true]),true);
+   if(process.env.TEYZA_TEST_GROWTH_ADMIN==='1'){
+    const queue=await q('approved_growth_admin_queue',[admin]);
+    assert.equal(queue.status,200);assert.equal(queue.result.locations.find(x=>x.id===request).latitude,gps.latitude);
+    assert.equal((await q('approved_growth_admin_queue',[Buffer.alloc(32)])).status,403);
+    assert.equal((await q('approved_growth_admin_location',[nbc,request,'approve','Verified physical address and directory',true])).status,403);
+    assert.equal((await q('approved_growth_admin_location',[admin,request,'approve','Verified physical address and directory',false])).status,400);
+    assert.equal((await q('approved_growth_admin_location',[admin,request,'approve','Verified physical address and directory',true])).result.state,'approved');
+    assert.equal((await q('approved_growth_admin_location',[admin,request,'approve','Verified physical address and directory',true])).status,409);
+    for(const role of ['teyza_staff_app','teyza_commerce_api','teyza_commerce_payment','teyza_commerce_moderator']){
+     assert.equal((await c.query("SELECT has_function_privilege($1,'teyza_registration.approved_growth_admin_location(bytea,uuid,text,text,boolean)','EXECUTE') AS ok",[role])).rows[0].ok,false);
+     assert.equal((await c.query("SELECT has_function_privilege($1,'teyza_registration.approved_growth_admin_publish(bytea,uuid,text,boolean)','EXECUTE') AS ok",[role])).rows[0].ok,false);
+    }
+   }else assert.equal(await q('approved_location_review',[request,'membership-admin@example.invalid','approve','Verified physical address and directory',true]),true);
    assert.equal(await q('approved_location_review',[request,'membership-admin@example.invalid','approve','Verified physical address and directory',true]),false);
    const after=(await c.query('SELECT record,revision,evidence_revision FROM teyza_registration.applications WHERE registration_id=$1',[reg])).rows[0];
    assert.equal(after.record.location.mapPublicationPending,false);assert.equal(after.record.location.latitude,gps.latitude);
