@@ -268,7 +268,7 @@ def verify_no_credentials(unit):
              "Nonempty or unexpected credential property: "+unit+" "+prop)
     print("EFFECTIVE CREDENTIAL ARRAYS: "+unit+" EMPTY",flush=True)
 
-def verify_locked_units(files,node,modules):
+def verify_locked_units(files,node,modules,active=False):
     expected=units(files,node,modules)
     for index,unit in enumerate(UNITS):
         target=Path("/etc/systemd/system")/unit
@@ -284,8 +284,8 @@ def verify_locked_units(files,node,modules):
         if index==0:wanted.add("TEYZA_COMMERCE_ACCEPTED=false")
         else:wanted.update({"TEYZA_COMMERCE_PAYMENT_ENABLED=false","TEYZA_COMMERCE_PAYMENT_ENVIRONMENT=test"})
         need(actual==wanted,"Effective service environment differs from payment locks")
-        need(output(["systemctl","show",unit,"-p","ActiveState","--value"]) in ("inactive","failed"),
-             "Commerce service is not stopped; inspect before recovery")
+        need(output(["systemctl","show",unit,"-p","ActiveState","--value"]) in (("active",) if active else ("inactive","failed")),
+             "Unexpected commerce service state; inspect before proceeding")
     print("EXISTING SERVICE CONFIGURATION: VERIFIED LOCKED, NO CREDENTIAL LOAD",flush=True)
 
 def restricted_probes(release,node,modules):
@@ -357,9 +357,197 @@ def resume_locked():
     print("NO PUBLIC ROUTES OR EXISTING PAYMENT SETTINGS CHANGED",flush=True)
     print("CUSTOMER CHARGES INITIATED: NONE",flush=True)
 
+# Separate public merchant activation: no provider key, live charge or
+# webhook route is added. Preserve the existing registration payment system.
+SITE=Path("/etc/nginx/sites-enabled/teyza-main-domain.conf")
+GROWTH=Path("/opt/teyza-business-growth-site")
+ASSETS={
+    "growth-page":("business-growth.html","ec5bb1d44e071fc3a4b754377cc8c427bdc99435","b0c975b81568d7c723a0f4e398be745cee47d6a4"),
+    "growth-js":("js/business-growth.mjs","12c430e2bda2de052773221d7002a6281bfa81c7","5b53bb0274413274282471e7c67a7242979b2c96"),
+    "growth-auth":("js/business-growth-auth.mjs","433db9cadb4b6e08294152a7e1ccd1d95be93cd8","433db9cadb4b6e08294152a7e1ccd1d95be93cd8"),
+    "growth-css":("assets/business-growth.css","8cb312c46493f6f9595e1cef1c3d2cc45f5fb65a","8cb312c46493f6f9595e1cef1c3d2cc45f5fb65a"),
+}
+ROUTE="/api/commerce/v1"
+ROUTES=((ROUTE,"POST",18791),(ROUTE+"/health","GET",18791),
+        (ROUTE+"/catalogue","GET",18791),(ROUTE+"/ads","GET",18791),
+        (ROUTE+"/payment","POST",18792),(ROUTE+"/payment/health","GET",18792))
+DROPIN=Path("/etc/systemd/system/teyza-commerce.service.d")
+
+def proxy_candidate(raw):
+    # The growth page is an exact location in the already deployed HTTPS
+    # registration vhost. Require a single anchor and no previous commerce route.
+    anchor=b"location = /business-growth.html "
+    need(raw.count(anchor)==1,"Unexpected HTTPS growth route anchor")
+    need(ROUTE.encode() not in raw,"Existing commerce proxy requires review")
+    need(b"limit_req zone=teyza_combined_evidence " in raw and
+         b"limit_conn teyza_combined_evidence_connections " in raw,
+         "Existing rate limit configuration differs")
+    lines=[]
+    for route,method,port in ROUTES:
+        lines.append("location = "+route+" {\n"
+                     "        limit_except "+method+" { deny all; }\n"
+                     "        client_max_body_size 16k;\n"
+                     "        limit_req zone=teyza_combined_evidence burst=12 nodelay;\n"
+                     "        limit_req_status 429;\n"
+                     "        limit_conn teyza_combined_evidence_connections 3;\n"
+                     "        limit_conn_status 429;\n"
+                     "        proxy_http_version 1.1;\n"
+                     "        proxy_set_header Host teyza.co.za;\n"
+                     "        proxy_set_header Authorization $http_authorization;\n"
+                     "        proxy_set_header Origin $http_origin;\n"
+                     "        proxy_set_header Cookie \"\";\n"
+                     "        proxy_set_header X-Forwarded-For \"\";\n"
+                     "        proxy_set_header X-Real-IP \"\";\n"
+                     "        proxy_set_header Connection close;\n"
+                     "        proxy_connect_timeout 3s;\n"
+                     "        proxy_read_timeout 35s;\n"
+                     "        proxy_request_buffering on;\n"
+                     "        access_log off;\n"
+                     "        proxy_pass http://127.0.0.1:"+str(port)+";\n"
+                     "    }")
+    block="\n    ".join(lines).encode()
+    return raw.replace(anchor,block+b"\n    "+anchor,1)
+
+def atomic_public(path,data,mode):
+    fd,name=tempfile.mkstemp(prefix=".teyza-commerce-",dir=path.parent)
+    try:
+        with os.fdopen(fd,"wb") as f:
+            os.fchmod(f.fileno(),mode);f.write(data);f.flush();os.fsync(f.fileno())
+        os.replace(name,path)
+    finally:
+        if os.path.lexists(name):os.unlink(name)
+
+def assets_plan():
+    need(root_path(GROWTH)==GROWTH and GROWTH.is_dir(),"Existing growth site missing")
+    result={}
+    for key,(relative,oldsha,newsha) in ASSETS.items():
+        path=GROWTH/key
+        need(not path.is_symlink() and root_path(path)==path and path.is_file(),
+             "Unexpected growth asset: "+key)
+        before=path.read_bytes()
+        need(blob(before) in (oldsha,newsha),"Unknown existing growth asset: "+key)
+        new=command(["curl","--disable","--noproxy","*","--proto","=https","--tlsv1.2",
+                     "-fsS","--max-time","45","--max-filesize","500000",
+                     "https://raw.githubusercontent.com/Gatcheni2025/Business-lift/"+RELEASE+"/web/app-first/public/"+relative],timeout=50).stdout
+        need(blob(new)==newsha,"Growth asset pin mismatch: "+key)
+        result[key]=(path,before,new)
+    auth=result["growth-auth"][2]
+    found=re.findall(rb"apiKey:'(AIza[A-Za-z0-9_-]{30,80})'",auth)
+    need(len(found)==1,"Pinned existing Firebase web key unavailable")
+    return result,found[0].decode()
+
+def http_probe(path,public=True,method="GET",body=None,origin=None):
+    args=["curl","--disable","--noproxy","*","-sS","--max-time","12","--request",method,"-w","\n%{http_code}"]
+    if public:
+        args+=["--resolve","teyza.co.za:443:127.0.0.1"]
+        url="https://teyza.co.za"+path
+    else:
+        port=18792 if path.startswith(ROUTE+"/payment") else 18791
+        url="http://127.0.0.1:"+str(port)+path
+    if body is not None:args+=["-H","Content-Type: application/json","--data",body]
+    if origin is not None:args+=["-H","Origin: "+origin]
+    raw=command(args+[url],timeout=15).stdout
+    content,status=raw.rsplit(b"\n",1)
+    return int(status),content
+
+def verify_public_commerce(public):
+    for path,field,value in ((ROUTE+"/health","merchantEnabled",True),(ROUTE+"/payment/health","checkoutReady",False)):
+        status,raw=http_probe(path,public)
+        data=json.loads(raw)
+        need(status==200 and data.get("ok") is True and data.get(field) is value,"Unexpected health response: "+path)
+        if path.endswith("/payment/health"):
+            need(data.get("testReady") is False and data.get("provider")=="paystack" and data.get("customerCardPaymentsReady") is False,"Payment lock changed")
+        else:need(data.get("paymentsEnabled") is False and data.get("customerCardPaymentsEnabled") is False,"Merchant payment lock changed")
+    query="?latitude=-29.85&longitude=31.02&radius=3000"
+    for route,field in ((ROUTE+"/catalogue","entries"),(ROUTE+"/ads","ads")):
+        status,raw=http_probe(route+query,public)
+        data=json.loads(raw)
+        need(status==200 and data.get("ok") is True and isinstance(data.get(field),list),"Public commerce feed unavailable: "+route)
+        print(("PUBLIC" if public else "LOOPBACK")+" "+field.upper()+" FEED: "+str(len(data[field]))+" returned",flush=True)
+    for route,status,origin in ((ROUTE,401,None),(ROUTE,403,"https://example.invalid"),(ROUTE+"/payment",503,None)):
+        actual,_=http_probe(route,public,"POST","{}",origin)
+        need(actual==status,"Commerce authentication or payment lock differs: "+route+" HTTP "+str(actual))
+    print(("PUBLIC" if public else "LOOPBACK")+" COMMERCE HEALTH AND AUTHENTICATION: VERIFIED; PAYMENT LOCKED",flush=True)
+
+def activate_merchant():
+    release,files=verify_existing_release()
+    installed_schema(files)
+    nginx=public_baseline()
+    pid=output(["systemctl","show","teyza-public-payment.service","-p","MainPID","--value"])
+    need(pid.isdigit() and int(pid)>1,"Existing payment runtime PID unavailable")
+    node=root_path(Path("/proc")/pid/"exe")
+    modules=shared_modules(node)
+    verify_locked_units(files,node,modules,active=True)
+    locked_health()
+    restricted_probes(release,node,modules)
+    site=root_path(SITE)
+    need(site.is_file(),"Nginx site missing")
+    raw=site.read_bytes()
+    dump=command(["nginx","-T"]).stdout
+    need(hashlib.sha256(dump).hexdigest()==nginx and dump.count(raw)==1,"Nginx baseline changed")
+    need(ROUTE.encode() not in dump,"Commerce routing already configured elsewhere")
+    candidate=proxy_candidate(raw)
+    expected_hash=hashlib.sha256(dump.replace(raw,candidate,1)).hexdigest()
+    assets,key=assets_plan()
+    need(not os.path.lexists(DROPIN),"Merchant service override already exists")
+    backup=Path(tempfile.mkdtemp(prefix="teyza-commerce-public-backup-",dir="/root"))
+    write_private(backup/"nginx-original.conf",raw)
+    for name,(_,before,_) in assets.items():write_private(backup/name,before)
+    print("PRIVATE ROUTING AND WEBSITE BACKUP:",backup,flush=True)
+    changed_assets=[];changed_proxy=False;created_drop=False
+    try:
+        need(public_baseline()==nginx and site.read_bytes()==raw,"Concurrent Nginx change")
+        make_runtime_dir(DROPIN);created_drop=True
+        # Existing public web API key, NOT a Paystack secret; no Google
+        # project/billing change. Do not load any payment credentials.
+        conf=("[Service]\nEnvironment=TEYZA_COMMERCE_ACCEPTED=true\n"
+              "Environment=TEYZA_FIREBASE_WEB_API_KEY="+key+"\n").encode()
+        write_private(DROPIN/"10-merchant-accepted.conf",conf,0o644)
+        command(["systemctl","daemon-reload"])
+        command(["systemctl","restart",UNITS[0]],timeout=60)
+        for attempt in range(10):
+            try:verify_public_commerce(False);break
+            except (RuntimeError,ValueError,subprocess.TimeoutExpired):
+                if attempt==9:raise
+                time.sleep(3)
+        need(public_baseline()==nginx and site.read_bytes()==raw,"Concurrent Nginx change")
+        for name,(path,before,new) in assets.items():
+            need(path.read_bytes()==before,"Concurrent growth website change")
+            if before!=new:
+                atomic_public(path,new,0o644);changed_assets.append(name)
+        atomic_public(site,candidate,stat.S_IMODE(site.stat().st_mode));changed_proxy=True
+        command(["nginx","-t"])
+        need(hashlib.sha256(command(["nginx","-T"]).stdout).hexdigest()==expected_hash,"Unexpected Nginx configuration diff")
+        command(["systemctl","reload","nginx"],timeout=60)
+        time.sleep(3)
+        verify_public_commerce(True)
+        for name,(path,_,new) in assets.items():
+            status,body=http_probe("/"+ASSETS[name][0])
+            need(status==200 and body==new,"Growth website HTTP asset differs: "+name)
+        need(public_baseline()==expected_hash,"Existing public routes or configuration changed")
+    except BaseException:
+        if changed_proxy:
+            need(site.read_bytes()==candidate,"Concurrent proxy change; private backup requires manual recovery")
+            atomic_public(site,raw,stat.S_IMODE(site.stat().st_mode))
+            command(["nginx","-t"]);command(["systemctl","reload","nginx"],timeout=60)
+        for name in reversed(changed_assets):
+            path,before,new=assets[name]
+            need(path.read_bytes()==new,"Concurrent website change; private backup requires manual recovery")
+            atomic_public(path,before,0o644)
+        if created_drop:
+            (DROPIN/"10-merchant-accepted.conf").unlink(missing_ok=True)
+            DROPIN.rmdir()
+            command(["systemctl","daemon-reload"])
+            command(["systemctl","restart",UNITS[0]],timeout=60)
+        print("PUBLIC MERCHANT ACTIVATION STOPPED; ORIGINAL ROUTING AND LOCKED SERVICES RESTORED",flush=True)
+        raise
+    print("PUBLIC MERCHANT COMMERCE AND GROWTH WEBSITE: LIVE",flush=True)
+    print("PAYSTACK CHECKOUT REMAINS LOCKED; NO WEBHOOK OR HISTORICAL BILLING CHANGE",flush=True)
+    print("CUSTOMER CHARGES INITIATED: NONE",flush=True)
+
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument("operation",choices=("preflight","install-locked","resume-locked"))
+    parser.add_argument("operation",choices=("preflight","install-locked","resume-locked","activate-merchant"))
     args=parser.parse_args()
     os.umask(0o077)
     need(os.geteuid()==0,"Root required")
@@ -367,6 +555,8 @@ def main():
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         if args.operation=="resume-locked":
             resume_locked();return
+        if args.operation=="activate-merchant":
+            activate_merchant();return
         node,modules,nginx=preflight()
         files=fetch()
         prepared=units(files,node,modules)

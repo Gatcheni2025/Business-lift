@@ -122,6 +122,20 @@ class InstallerTests(unittest.TestCase):
         with patch.object(m,"command",side_effect=wrong_unit):
             with self.assertRaisesRegex(RuntimeError,"Unexpected D-Bus service identity"):
                 m.verify_no_credentials(unit)
+    def test_public_proxy_is_exact_and_excludes_webhook(self):
+        before=(b"server {\n    location = /business-growth.html { }\n"
+                b"    location = /existing { limit_req zone=teyza_combined_evidence burst=12 nodelay; "
+                b"limit_conn teyza_combined_evidence_connections 3; }\n}\n")
+        after=m.proxy_candidate(before)
+        for route,method,port in m.ROUTES:
+            self.assertEqual(after.count(("location = "+route+" {").encode()),1)
+            self.assertIn(("location = "+route+" {\n        limit_except "+method).encode(),after)
+        self.assertNotIn(b"paystack-webhook",after)
+        self.assertIn(b"proxy_pass http://127.0.0.1:18791;",after)
+        self.assertIn(b"proxy_pass http://127.0.0.1:18792;",after)
+        self.assertEqual(after[after.index(b"location = /business-growth.html"):],before[before.index(b"location = /business-growth.html"):])
+        with self.assertRaisesRegex(RuntimeError,"Existing commerce proxy"):
+            m.proxy_candidate(after)
     def test_selling_is_separate(self):
         self.assertNotEqual(m.HISTORICAL_PLAN,m.SELLING_PLAN)
         self.assertEqual(m.SELLING_PLAN,"PLN_jh46mc7utp2v2kh")
