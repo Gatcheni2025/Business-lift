@@ -156,6 +156,7 @@ Future<List<OnlineShop>> findOnlineShops({String area='',double? latitude,
   try{
     final unique=<String,OnlineShop>{};
     bool ordinaryAvailable=false,verifiedAvailable=false;
+    Object? ordinaryError;
     try{
       final response=await remote.get(uri,headers:const{'Accept':'application/json'})
         .timeout(const Duration(seconds:25));
@@ -170,7 +171,11 @@ Future<List<OnlineShop>> findOnlineShops({String area='',double? latitude,
         if(previous==null||(!previous.hasPhoto&&s.hasPhoto))unique[s.id]=s;
       }
       ordinaryAvailable=true;
-    }catch(_){/* Independently check Teyza listings, without a paid fallback. */}
+    }catch(error){
+      ordinaryError=error;
+      unique.clear();
+      // Independently check Teyza listings, without a paid fallback.
+    }
     if(includeApproved){
       try{
         final approved=await fetchApprovedListings(remote,lat,lon,radiusKm??(kind=='wholesale'?50:kind=='variety'?40:22),kind);
@@ -183,7 +188,9 @@ Future<List<OnlineShop>> findOnlineShops({String area='',double? latitude,
         verifiedAvailable=true;
       }catch(_){/* Keep the independent directory available. */}
     }
-    if(!ordinaryAvailable&&!verifiedAvailable)throw StateError('Shop discovery unavailable.');
+    if(!ordinaryAvailable&&!verifiedAvailable){
+      throw ordinaryError??StateError('Shop discovery unavailable.');
+    }
     double distance(OnlineShop s) {
       if(s.lat==null||s.lng==null)return double.infinity;
       const radius=6371.0;
