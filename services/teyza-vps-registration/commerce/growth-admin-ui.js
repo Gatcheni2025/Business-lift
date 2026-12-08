@@ -1,6 +1,32 @@
 // Session-bound Admin growth centre. No raw payment credentials or
 // applicant verification documents. All decisions use the secure review API.
 var growthAdminSequence=0,growthAdminBusy=false;
+// Decode already authenticated, scanner-normalized JPEG bytes directly into
+// a canvas. No data URL, blob URL, remote image request or CSP exception.
+// Fail closed: a missing or undecodable paid creative must not be published
+// from this review screen.
+async function renderGrowthAdCreative(parent,encoded,current){
+ let bitmap=null;
+ try{
+  if(typeof encoded!=='string'||encoded.length>720000||!current())return false;
+  const clean=encoded.replace(/\s/g,'');
+  if(clean.length>700000||!(/^[A-Za-z0-9+/]+={0,2}$/).test(clean))return false;
+  const bytes=Uint8Array.from(atob(clean),x=>x.charCodeAt(0));
+  if(bytes.length<128||bytes.length>524288||bytes[0]!==255||bytes[1]!==216||bytes[2]!==255||bytes.at(-2)!==255||bytes.at(-1)!==217)return false;
+  bitmap=await createImageBitmap(new Blob([bytes],{type:'image/jpeg'}));
+  if(!current()||!Number.isInteger(bitmap.width)||!Number.isInteger(bitmap.height)||bitmap.width<1||bitmap.height<1||bitmap.width>6000||bitmap.height>6000||bitmap.width*bitmap.height>20000000)return false;
+  const canvas=document.createElement('canvas');
+  const scale=Math.min(1,1200/Math.max(bitmap.width,bitmap.height));
+  canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+  canvas.setAttribute('role','img');canvas.setAttribute('aria-label','Paid advertisement image for independent review');
+  Object.assign(canvas.style,{width:'100%',maxWidth:'420px',height:'auto',borderRadius:'12px',display:'block'});
+  const ctx=canvas.getContext('2d');if(!ctx)return false;
+  ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+  if(!current())return false;
+  parent.append(canvas);return true;
+ }catch{return false;}
+ finally{bitmap?.close();}
+}
 function resetGrowthAdmin(){
  ++growthAdminSequence;growthAdminBusy=false;
  const panel=$('growth-admin-panel');if(panel){panel.hidden=true;$('growth-admin-results').replaceChildren();$('growth-admin-status').textContent='';}
@@ -84,8 +110,9 @@ async function loadGrowthAdmin(){
   for(const x of data.advertisements){
    const card=el('section',undefined,root);card.className='panel';el('h4',x.business,card);
    if(x.creativeRequired===true){
-    if(typeof x.imageBase64!=='string'||x.imageBase64.replace(/\s/g,'').length>700000){el('p','Creative image unavailable — publication held.',card);continue;}
-    const image=el('img',undefined,card);image.alt='Advertisement image for review';image.src='data:image/jpeg;base64,'+x.imageBase64.replace(/\s/g,'');Object.assign(image.style,{width:'100%',maxWidth:'420px',borderRadius:'12px',display:'block'});
+    const shown=await renderGrowthAdCreative(card,x.imageBase64,current);
+    if(!current())return;
+    if(!shown){el('p','Creative image could not be displayed — publication held. Refresh in an up-to-date browser.',card);continue;}
    }
    el('strong',x.title,card);if(x.offerPrice)el('p','Advertised price: '+x.offerPrice,card);if(x.area)el('p','Advertised area: '+x.area,card);el('p',x.message,card);
    el('p',money(x.amountCents)+' · '+count(x.days)+' days · paid '+date(x.paidAt),card);
