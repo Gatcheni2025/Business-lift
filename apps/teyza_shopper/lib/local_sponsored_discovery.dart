@@ -30,12 +30,17 @@ class LocalSponsoredCard extends StatelessWidget{
  @override Widget build(BuildContext context){
   if(!validVpsAd(ad,DateTime.now())&&!teyzaHomeAdEligible(ad,DateTime.now()))return const SizedBox.shrink();
   final title=ad['title'] as String, shop=(ad['shopName']??'Local business').toString(),message=(ad['message']??'').toString();
+  final price=ad['offerPrice'] is String?ad['offerPrice'] as String:'', area=ad['area'] is String?ad['area'] as String:'';
+  final expected='https://teyza.co.za/api/commerce/v1/ad-image?id='+ad['id'].toString();
+  final image=validVpsAd(ad,DateTime.now())?(ad['imageUrl']==expected?expected:null):ad['imageUrl'] as String?;
+  Widget photo(double width,double height)=>image==null?SizedBox(width:width,height:height,child:const Icon(Icons.campaign_outlined,size:44,color:TeyzaDesign.forest)):Image.network(image,width:width,height:height,fit:BoxFit.cover,errorBuilder:(_,__,___)=>SizedBox(width:width,height:height,child:const Icon(Icons.campaign_outlined,size:44,color:TeyzaDesign.forest)));
   return Card(key:ValueKey('local-sponsored-'+ad['id'].toString()),margin:const EdgeInsets.only(right:9,bottom:3),
    color:const Color(0xFFFFF3D7),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),side:const BorderSide(color:Color(0xFFD9B75E))),
    child:InkWell(borderRadius:BorderRadius.circular(18),onTap:()=>showModalBottomSheet<void>(context:context,useSafeArea:true,showDragHandle:true,
      builder:(ctx)=>SingleChildScrollView(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       const Text('SPONSORED ADVERTISEMENT',style:TextStyle(fontWeight:FontWeight.w800)),const SizedBox(height:8),
-      Text(title,style:Theme.of(ctx).textTheme.headlineSmall),Text(shop),if(ad['locationScope']=='address'&&ad['address'] is String) Text(ad['address'] as String),const SizedBox(height:12),
+      if(image!=null)ClipRRect(borderRadius:BorderRadius.circular(16),child:photo(double.infinity,220)),
+      const SizedBox(height:12),Text(title,style:Theme.of(ctx).textTheme.headlineSmall),if(price.isNotEmpty)Text(price,style:Theme.of(ctx).textTheme.titleLarge),Text(shop),if(area.isNotEmpty)Text(area),if(ad['locationScope']=='address'&&ad['address'] is String) Text(ad['address'] as String),const SizedBox(height:12),
       Text(message),const SizedBox(height:12),
       TextButton.icon(onPressed:()=>openPublicContact(ctx,Uri(scheme:'mailto',path:'support@teyza.co.za',queryParameters:{'subject':'Report Teyza sponsored ad','body':'Advertisement: '+ad['id'].toString()})),icon:const Icon(Icons.flag_outlined),label:const Text('Report advertisement')),
      ]))),
@@ -43,11 +48,11 @@ class LocalSponsoredCard extends StatelessWidget{
     Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisAlignment:MainAxisAlignment.center,children:[
       Text(ad['locationScope']=='address'?'SPONSORED · ADDRESS-BASED OFFER':'SPONSORED · LOCAL OFFER',style:const TextStyle(fontSize:10,fontWeight:FontWeight.w800,color:Color(0xFF806000))),
       const SizedBox(height:5),Text(title,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:16,fontWeight:FontWeight.w800,color:TeyzaDesign.forest)),
-      Text(shop,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11,fontWeight:FontWeight.w600)),
+      if(price.isNotEmpty)Text(price,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w800,color:TeyzaDesign.forest)),
+      Text(area.isEmpty?shop:'$shop · $area',maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11,fontWeight:FontWeight.w600)),
       const SizedBox(height:4),Text(message,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12)),
       const SizedBox(height:5),const Text('View offer',style:TextStyle(color:TeyzaDesign.forest,fontWeight:FontWeight.w700)),
-    ])),const SizedBox(width:9),ClipRRect(borderRadius:BorderRadius.circular(12),child:validVpsAd(ad,DateTime.now())?const SizedBox(width:94,height:120,child:Icon(Icons.campaign_outlined,size:44,color:TeyzaDesign.forest)):Image.network(ad['imageUrl'] as String,width:94,height:120,fit:BoxFit.cover,
-     errorBuilder:(_,__,___)=>const SizedBox(width:94,height:120,child:Icon(Icons.campaign_outlined,size:44,color:TeyzaDesign.forest)))),
+    ])),const SizedBox(width:9),ClipRRect(borderRadius:BorderRadius.circular(12),child:photo(94,120)),
    ]))));
  }
 }

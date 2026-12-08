@@ -514,6 +514,31 @@ test('complete the free public registration before Admin review; preserve the vo
     assert.equal(await q('advertising_address_ready',[reg]),true);
     const unchanged=(await c.query('SELECT record,revision,evidence_revision FROM teyza_registration.applications WHERE registration_id=$1',[reg])).rows[0];
     assert.deepEqual(unchanged,before);
+    if(process.env.TEYZA_TEST_PREMIUM_AD==='1'){
+     await c.query('SAVEPOINT premium_ad_fixture');
+     const jpeg=Buffer.concat([Buffer.from('ffd8ff','hex'),Buffer.alloc(150),Buffer.from('ffd9','hex')]);
+     const details={title:'Fresh premium offer',message:'Visit our business for this offer.',mode:'once',capped:true,blocks:1,offerPrice:'R25',area:'Durban'};
+     const d=(await q('owner_ad_creative_read',[...a.id,reg])).result;
+     const rev=d.advertise?.revision||0;
+     const save=(who,revision=rev,consent=true)=>q('owner_ad_creative_save',[...who,reg,revision,JSON.stringify(details),jpeg,consent]);
+     assert.equal((await save(b.id)).status,403);assert.equal((await save(a.id,rev,false)).status,400);
+     const saved=await save(a.id);assert.equal(saved.status,200);assert.equal(saved.result.advertise.details.offerPrice,'R25');
+     assert.equal((await save(a.id)).status,409);
+     assert.equal((await q('owner_ad_creative_read',[...b.id,reg])).status,403);
+     await c.query("INSERT INTO teyza_registration.commerce_growth_clearance(registration_id,service,environment,reconciliation_reference) VALUES($1,'advertise','live','synthetic-ci-premium') ON CONFLICT DO NOTHING",[reg]);
+     const campaignId=crypto.randomUUID(),pay=await q('commerce_growth_claim',[...a.id,'advertise',rev+1,campaignId,'live']);assert.equal(pay.status,200);assert.equal(pay.result.amountCents,2900);
+     assert.equal((await q('public_paid_ad_image',[campaignId])),null);
+     assert.equal(await q('commerce_growth_save_checkout',[pay.result.reference,'live','https://checkout.paystack.com/synthetic']),true);
+     assert.equal((await q('commerce_growth_record_paid',[pay.result.reference,'live','876543',new Date().toISOString(),2900,'ZAR'])).result.state,'paid');
+     assert.equal(await q('public_paid_ad_image',[campaignId]),null);
+     const review=(await q('approved_growth_admin_queue',[admin])).result.advertisements.find(x=>x.id===campaignId);
+     assert.equal(review.offerPrice,'R25');assert.equal(Buffer.from(review.imageBase64,'base64').equals(jpeg),true);
+     assert.equal((await q('approved_growth_admin_publish',[admin,campaignId,'Reviewed complete premium paid advertisement',true])).result.state,'published');
+     assert.deepEqual(await q('public_paid_ad_image',[campaignId]),jpeg);
+     const ad=(await q('commerce_public_ads',[-29.74,30.99,3000])).result.ads.find(x=>x.id===campaignId);
+     assert.equal(ad.offerPrice,'R25');assert.equal(ad.area,'Durban');assert.match(ad.imageUrl,/ad-image\?id=/);
+     await c.query('ROLLBACK TO SAVEPOINT premium_ad_fixture');
+    }
     const campaign=crypto.randomUUID();
     const draft={title:'Address offer',message:'Visit our registered business address.',mode:'once',capped:true,blocks:1};
     await c.query("INSERT INTO teyza_registration.commerce_growth_payments(payment_id,registration_id,service,environment,reference,email,draft_revision,draft,blocks,amount_cents,state,provider_transaction_id,paid_at) VALUES($1::uuid,$2,'advertise','live','TZG-'||replace($1::uuid::text,'-',''),$3,1,$4::jsonb,1,2900,'paid','987654',clock_timestamp())",[campaign,reg,a.id[3],JSON.stringify(draft)]);

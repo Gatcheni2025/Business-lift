@@ -68,7 +68,11 @@ async function main(){
   if(address?.allowed!==true||address.direct!==false)throw Error('Owner address role isolation failed');
   const verify=createVerifier({apiKey:process.env.TEYZA_FIREBASE_WEB_API_KEY});
   const merchant=createRuntime({db,verify,enabled:true});
-  const server=createServer(createLocationHandler({db,verify,merchant}));
+  const {createAdHandler,createAdServer}=require('./premium-ad-runtime.cjs');
+  const {createProcessor}=require('./real-evidence-worker-client.cjs');
+  const creative=(await db.query("SELECT has_function_privilege(current_user,'teyza_registration.owner_ad_creative_save(text,text,text,text,text,integer,jsonb,bytea,boolean)','EXECUTE') AS allowed,has_table_privilege(current_user,'teyza_registration.ad_creative_assets','SELECT,INSERT,UPDATE,DELETE') AS direct")).rows[0];
+  if(creative?.allowed!==true||creative.direct!==false)throw Error('Creative role isolation failed');
+  const server=createAdServer(createAdHandler({db,verify,scan:createProcessor('/run/teyza-real-evidence/image.sock'),other:createLocationHandler({db,verify,merchant})}));
   server.on('error',()=>db.end().finally(()=>process.exit(1)));
   server.listen(18791,'127.0.0.1',()=>process.stdout.write('Merchant and approved location follow-up ready.\n'));
   const stop=()=>server.close(()=>db.end().finally(()=>process.exit(0)));

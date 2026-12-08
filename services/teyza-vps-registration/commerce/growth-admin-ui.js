@@ -83,12 +83,16 @@ async function loadGrowthAdmin(){
   if(!data.advertisements.length)el('p','No verified paid campaigns awaiting publication.',root);
   for(const x of data.advertisements){
    const card=el('section',undefined,root);card.className='panel';el('h4',x.business,card);
-   el('strong',x.title,card);el('p',x.message,card);
+   if(x.creativeRequired===true){
+    if(typeof x.imageBase64!=='string'||x.imageBase64.replace(/\s/g,'').length>700000){el('p','Creative image unavailable — publication held.',card);continue;}
+    const image=el('img',undefined,card);image.alt='Advertisement image for review';image.src='data:image/jpeg;base64,'+x.imageBase64.replace(/\s/g,'');Object.assign(image.style,{width:'100%',maxWidth:'420px',borderRadius:'12px',display:'block'});
+   }
+   el('strong',x.title,card);if(x.offerPrice)el('p','Advertised price: '+x.offerPrice,card);if(x.area)el('p','Advertised area: '+x.area,card);el('p',x.message,card);
    el('p',money(x.amountCents)+' · '+count(x.days)+' days · paid '+date(x.paidAt),card);
-   if(x.locationReady!==true||x.listingActive!==true){el('p','Publication held: active listing and verified location required.',card);continue;}
-   actions(card,['I independently reviewed the complete campaign content, paid duration and verified business location.'],'growth-ad-publish',x.id,false);
+   if(x.locationReady!==true||x.listingActive!==true){el('p','Publication held: active listing and confirmed business address required.',card);continue;}
+   actions(card,['I independently reviewed the advertisement image (where supplied), offer price, information, area and paid duration.'],'growth-ad-publish',x.id,false);
   }
-  notice.textContent='Commerce dashboard loaded. Up to 50 requests per queue are displayed; refresh after review.';
+  notice.textContent='Commerce dashboard loaded. Up to 50 locations and 8 paid advertisements are displayed; refresh after review.';
  }catch(e){if(current())notice.textContent='Commerce dashboard unavailable. Refresh to retry.';}
  finally{if(current())growthAdminBusy=false;}
 }
