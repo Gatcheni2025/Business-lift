@@ -1,0 +1,72 @@
+import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'shopper_design.dart';
+
+class PublicCardDetails {
+ final bool cashAccepted,onlinePaymentsAccepted;
+ final String phone,whatsapp,logoUrl;
+ const PublicCardDetails({this.cashAccepted=false,this.onlinePaymentsAccepted=false,this.phone='',this.whatsapp='',this.logoUrl=''});
+ static PublicCardDetails parse(Map value){
+  String number(String key){final x=value[key];return x is String&&RegExp(r'^\+27[0-9]{9}$').hasMatch(x)?x:'';}
+  final u=Uri.tryParse(value['logoUrl'] is String?value['logoUrl'] as String:'');
+  final logo=u!=null&&u.scheme=='https'&&u.host=='teyza.co.za'&&u.port==443&&u.userInfo.isEmpty&&!u.hasQuery&&!u.hasFragment&&u.path.startsWith('/public-business-logos/')?u.toString():'';
+  return PublicCardDetails(cashAccepted:value['cashAccepted']==true,onlinePaymentsAccepted:value['onlinePaymentsAccepted']==true,
+    phone:number('publicPhone'),whatsapp:number('publicWhatsApp'),logoUrl:logo);
+ }
+ String get paymentLabel=>onlinePaymentsAccepted?(cashAccepted?'Cash & online payments':'Online payments accepted'):
+   cashAccepted?'Cash accepted · online unavailable':'Payment methods not listed';
+}
+Future<void> openPublicContact(BuildContext context,Uri uri)async{
+ bool opened=false;
+ try{opened=await launchUrl(uri,mode:LaunchMode.externalApplication);}catch(_){}
+ if(!opened&&context.mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Contact app could not open.')));
+}
+class PublicDiscoveryCard extends StatelessWidget{
+ final String name,description,location;
+ final bool verified,shopEnabled,compact;
+ final PublicCardDetails details;
+ final double? rating;
+ final int ratingCount;
+ final Widget? artwork;
+ final VoidCallback onOpen;
+ final VoidCallback? onChat,onCall,onFavorite;
+ final bool favorite;
+ const PublicDiscoveryCard({super.key,required this.name,required this.description,required this.location,
+   required this.onOpen,this.verified=false,this.shopEnabled=false,this.compact=false,this.details=const PublicCardDetails(),
+   this.rating,this.ratingCount=0,this.artwork,this.onChat,this.onCall,this.onFavorite,this.favorite=false});
+ @override Widget build(BuildContext context){
+  final call=onCall??(details.phone.isEmpty?null:()=>openPublicContact(context,Uri(scheme:'tel',path:details.phone)));
+  final chat=onChat??(details.whatsapp.isEmpty?null:()=>openPublicContact(context,Uri.https('wa.me','/'+details.whatsapp.substring(1))));
+  final goodRating=rating!=null&&rating!.isFinite&&rating!>=0&&rating!<=5&&ratingCount>0;
+  final fallback=artwork??ColoredBox(color:TeyzaDesign.softMint,child:Center(child:Text(name.trim().isEmpty?'T':name.trim().substring(0,1).toUpperCase(),
+     style:const TextStyle(color:TeyzaDesign.forest,fontSize:26,fontWeight:FontWeight.bold))));
+  final image=details.logoUrl.isEmpty?fallback:Image.network(details.logoUrl,fit:BoxFit.cover,errorBuilder:(_,__,___)=>fallback);
+  return Card(elevation:0,margin:compact?const EdgeInsets.only(right:9,bottom:3):const EdgeInsets.fromLTRB(12,0,12,9),
+   shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),side:const BorderSide(color:Color(0xFFE1EAE4))),
+   color:Colors.white,child:Padding(padding:const EdgeInsets.all(11),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    InkWell(onTap:onOpen,borderRadius:BorderRadius.circular(12),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+     ClipRRect(borderRadius:BorderRadius.circular(12),child:SizedBox(width:60,height:60,child:image)),
+     const SizedBox(width:9),
+     Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Row(children:[Expanded(child:Text(name,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:15))),
+       if(verified)const Tooltip(message:'Teyza Verified',child:Icon(Icons.verified,color:Color(0xFFBC8400),size:18))]),
+      Text(description,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12,color:TeyzaDesign.forest)),
+      Text(location,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11)),
+      Row(children:[Icon(goodRating?Icons.star_rounded:Icons.star_border_rounded,color:const Color(0xFFBC8400),size:15),const SizedBox(width:3),
+       Expanded(child:Text(goodRating?rating!.toStringAsFixed(1)+' ('+ratingCount.toString()+')':'No ratings yet',maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11)))]),
+     ])),
+     if(onFavorite!=null)SizedBox(width:32,height:32,child:IconButton(padding:EdgeInsets.zero,tooltip:favorite?'Remove favourite':'Save favourite',
+       onPressed:onFavorite,icon:Icon(favorite?Icons.favorite:Icons.favorite_border,size:18))),
+    ])),
+    const SizedBox(height:5),
+    Text(details.paymentLabel,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:TeyzaDesign.forest,fontSize:11,fontWeight:FontWeight.w600)),
+    if(compact)const Spacer()else const SizedBox(height:6),
+    Row(children:[
+     IconButton(tooltip:chat==null?'Chat unavailable':details.whatsapp.isNotEmpty?'Chat on WhatsApp':'Chat',onPressed:chat,icon:const Icon(Icons.chat_bubble_outline,size:21)),
+     IconButton(tooltip:call==null?'Public business number not available':'Call',onPressed:call,icon:const Icon(Icons.call_outlined,size:21)),
+     const SizedBox(width:4),Expanded(child:FilledButton(onPressed:onOpen,style:FilledButton.styleFrom(padding:const EdgeInsets.symmetric(horizontal:6)),
+      child:Text(shopEnabled?'Shop here':'View business',maxLines:1,overflow:TextOverflow.ellipsis))),
+    ]),
+   ])));
+ }
+}

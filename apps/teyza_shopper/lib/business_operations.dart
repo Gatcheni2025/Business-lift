@@ -9,7 +9,8 @@ const operationBooleanKeys=['cashAccepted','onlinePaymentRequested','pickupEnabl
   'orderEmails','orderAlerts','chatAlerts','popupAlerts'];
 const operationReadinessKeys=['orders','chat','supportChat','cash','onlinePayments','delivery','orderEmail','push'];
 bool validBusinessPreferences(Object? value){
-  if(value is! Map || value.length!=10 || !operationBooleanKeys.every((k)=>value[k] is bool))return false;
+  if(value is! Map || ![10,12].contains(value.length) || !operationBooleanKeys.every((k)=>value[k] is bool))return false;
+  if(value.length==12&&(value['publishCall'] is! bool||value['publishWhatsApp'] is! bool))return false;
   final fee=value['deliveryFeeCents'],radius=value['deliveryRadiusKm'];
   if(fee is! int||radius is! int||fee<0||fee>100000)return false;
   return value['deliveryEnabled']==true?radius>=1&&radius<=100:radius==0&&fee==0;
@@ -55,7 +56,7 @@ class BusinessOperationsApi {
       if(!valid())throw const BusinessOperationsException('OPS-SESSION');
       final request=http.Request(body==null?'GET':'POST',Uri.parse(ownerOperationsUrl))
         ..followRedirects=false
-        ..headers.addAll({'Accept':'application/json','Authorization':'Bearer $token'});
+        ..headers.addAll({'Accept':'application/json','Authorization':'Bearer $token',if(body==null||(body['preferences'] as Map).length==12)'X-Teyza-Operations-Version':'2'});
       if(body!=null){
         request.headers['Content-Type']='application/json';
         request.body=jsonEncode(body);
@@ -75,7 +76,7 @@ class BusinessOperationsApi {
   }
 }
 bool operationPreferencesEqual(Map a,Map b)=>a.length==b.length&&a.keys.every((k)=>b.containsKey(k)&&a[k]==b[k]);
-enum BusinessOperationsSection { payments, delivery, notifications }
+enum BusinessOperationsSection { payments, delivery, notifications, contacts }
 
 class BusinessOperationsPage extends StatefulWidget {
   final ShopperSession session;
@@ -161,8 +162,8 @@ class _BusinessOperationsPageState extends State<BusinessOperationsPage>{
     value:draft![key]==true,onChanged:busy||!sameOwner?null:(v)=>update(key,v));
   List<Widget> content()=>switch(widget.section){
     BusinessOperationsSection.payments=>[
-      const Text('Choose how you would like customers to pay once selling and checkout are activated.'),
-      toggle('cashAccepted','Accept cash','Cash at collection or delivery, when enabled.'),
+      const Text('Choose how customers can pay your business. Your public listing will show cash acceptance; online payments appear only after verified activation.'),
+      toggle('cashAccepted','Accept cash','Show cash acceptance on your business listing.'),
       toggle('onlinePaymentRequested','Request online payments','Requires verified payment-provider and payout setup.'),
       const Text('Online payments are not active. These settings do not authorize charges, collect card details or connect a bank account.'),
     ],
@@ -179,6 +180,13 @@ class _BusinessOperationsPageState extends State<BusinessOperationsPage>{
       ],
       const Text('Saved delivery preferences do not dispatch a courier. Checkout and delivery validation still require the merchant service.'),
     ],
+    BusinessOperationsSection.contacts=>[
+      const Text('Choose which verified business contact numbers may appear publicly. Your registration contact is private unless you turn on these options.'),
+      if(draft!.containsKey('publishCall'))toggle('publishCall','Show call button','Publish your verified registration phone for customer calls.'),
+      if(draft!.containsKey('publishWhatsApp'))toggle('publishWhatsApp','Show WhatsApp chat','Publish your verified WhatsApp number for customer enquiries.'),
+      if(!draft!.containsKey('publishCall'))const Text('Public contact settings require the updated server.'),
+      const Text('You may turn these options off at any time. WhatsApp chat opens WhatsApp, not an in-app conversation.'),
+    ],
     BusinessOperationsSection.notifications=>[
       const Text('Your notification inbox will show verified order updates and customer messages when connected. No live events are available from this service yet.'),
       toggle('orderEmails','Email for each new order','Use your verified business registration email.'),
@@ -188,7 +196,7 @@ class _BusinessOperationsPageState extends State<BusinessOperationsPage>{
       const Text('Preferences only. Order email and push delivery are not active yet.'),
     ],
   };
-  String get title=>switch(widget.section){BusinessOperationsSection.payments=>'Get paid',BusinessOperationsSection.delivery=>'Delivery & collection',BusinessOperationsSection.notifications=>'Notifications'};
+  String get title=>switch(widget.section){BusinessOperationsSection.payments=>'Get paid',BusinessOperationsSection.delivery=>'Delivery & collection',BusinessOperationsSection.notifications=>'Notifications',BusinessOperationsSection.contacts=>'Public contact details'};
   @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(title),actions:[
     IconButton(tooltip:'Refresh settings',onPressed:busy||!sameOwner||widget.registrationId==null?null:load,icon:const Icon(Icons.refresh)),
   ]),body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[

@@ -3,18 +3,20 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'shopper_design.dart';
+import 'public_discovery_card.dart';
 
 class VerifiedBusinessListing {
-  final String id,name,address,city,area,province,type;
+  final String id,name,address,city,area,province,type,category;
+  final PublicCardDetails details;
   final bool mapPending;
   const VerifiedBusinessListing({required this.name,required this.address,required this.city,
-    required this.area,required this.province,required this.type,required this.mapPending,this.id=''});
+    required this.area,required this.province,required this.type,required this.mapPending,this.id='',this.category='retail',this.details=const PublicCardDetails()});
   static VerifiedBusinessListing? parse(Object? data){
     if(data is! Map || data['teyzaVerified']!=true || data['mapPublicationPending'] is! bool ||
       data['name'] is! String || (data['name'] as String).trim().isEmpty ||
       data['id'] is! String || !RegExp(r'^[a-f0-9-]{36}$').hasMatch(data['id'] as String)) return null;
     String field(String key)=>data[key] is String ? data[key] as String : '';
-    return VerifiedBusinessListing(id:field('id'),name:field('name'),address:field('address'),city:field('city'),
+    return VerifiedBusinessListing(id:field('id'),category:field('category'),details:PublicCardDetails.parse(data),name:field('name'),address:field('address'),city:field('city'),
       area:field('area'),province:field('province'),type:field('businessType'),mapPending:data['mapPublicationPending'] as bool);
   }
 }
@@ -99,18 +101,27 @@ void openVerifiedBusinessProfile(BuildContext context,VerifiedBusinessListing it
       ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.location_on_outlined),title:Text(item.address),
         subtitle:Text([item.area,item.city,item.province].where((s)=>s.isNotEmpty).join(', '))),
       if(item.mapPending)const Text('Business address verified. Map placement is awaiting verification.'),
+      const SizedBox(height:12),Text(item.details.paymentLabel),
+      Wrap(spacing:10,children:[OutlinedButton.icon(onPressed:item.details.whatsapp.isEmpty?null:()=>openPublicContact(context,Uri.https('wa.me','/'+item.details.whatsapp.substring(1))),icon:const Icon(Icons.chat_bubble_outline),label:const Text('Chat')),OutlinedButton.icon(onPressed:item.details.phone.isEmpty?null:()=>openPublicContact(context,Uri(scheme:'tel',path:item.details.phone)),icon:const Icon(Icons.call_outlined),label:const Text('Call'))]),
       const SizedBox(height:12),
       const Text('This is a business listing. Online selling and advertising require separate service activation.'),
     ])))));
 
+List<String> verifiedLookupQueries(String query,List<String> areas){
+ final q=query.trim();
+ return q.isNotEmpty?(q.length>=2&&q.length<=80?[q]:const []):
+  <String>{for(final a in areas)if(a.trim().length>=2&&a.trim().length<=80)a.trim()}.take(2).toList();
+}
+String verifiedLookupScope(String query,List<String> areas)=>verifiedLookupQueries(query,areas).join('\u0000');
 class VerifiedBusinessResultsPanel extends StatefulWidget {
   final String query;
   final List<String> areas;
   final Set<String> excludedIds;
   final VerifiedBusinessSearch search;
   final ValueChanged<String> onViewAll;
+  final void Function(String,List<VerifiedBusinessListing>)? onResults;
   const VerifiedBusinessResultsPanel({super.key,required this.query,required this.areas,
-    required this.search,required this.onViewAll,this.excludedIds=const {}});
+    required this.search,required this.onViewAll,this.excludedIds=const {},this.onResults});
   @override State<VerifiedBusinessResultsPanel> createState()=>_VerifiedBusinessResultsPanelState();
 }
 class _VerifiedBusinessResultsPanelState extends State<VerifiedBusinessResultsPanel>{
@@ -119,9 +130,7 @@ class _VerifiedBusinessResultsPanelState extends State<VerifiedBusinessResultsPa
   bool loading=false,failed=false;
   List<VerifiedBusinessListing> results=[];
   String get query=>widget.query.trim();
-  List<String> get queries=>query.isNotEmpty
-    ?(query.length>=2&&query.length<=80?[query]:const [])
-    :<String>{for(final a in widget.areas)if(a.trim().length>=2&&a.trim().length<=80)a.trim()}.take(2).toList();
+  List<String> get queries=>verifiedLookupQueries(query,widget.areas);
   String get scope=>queries.join('\u0000');
   late String previousScope;
   @override void initState(){super.initState();previousScope=scope;schedule();}
@@ -143,11 +152,11 @@ class _VerifiedBusinessResultsPanelState extends State<VerifiedBusinessResultsPa
         }catch(_){error=true;}
         if(!mounted||seq!=generation)return;
       }
-      if(mounted&&seq==generation)setState((){results=found.values.toList();failed=error;loading=false;});
+      if(mounted&&seq==generation){setState((){results=found.values.toList();failed=error;loading=false;});widget.onResults?.call(requested.join('\u0000'),results);}
     });
   }
   @override Widget build(BuildContext context){
-    if(queries.isEmpty)return const SizedBox.shrink();
+    if(widget.onResults!=null||queries.isEmpty)return const SizedBox.shrink();
     final rows=results.where((x)=>!widget.excludedIds.contains(x.id)&&(query.isNotEmpty||x.mapPending)).toList();
     if(query.isEmpty&&!loading&&!failed&&rows.isEmpty)return const SizedBox.shrink();
     return Padding(padding:const EdgeInsets.fromLTRB(12,0,12,8),child:Card(child:Padding(

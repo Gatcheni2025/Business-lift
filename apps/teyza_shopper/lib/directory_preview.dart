@@ -15,6 +15,7 @@ import 'shopper_design.dart';
 import 'shopper_discovery.dart';
 import 'teyza_native_map.dart';
 import 'verified_business_directory.dart';
+import 'public_discovery_card.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -57,7 +58,7 @@ List<NearbyMapBusiness> composeDirectoryPreview(List<OnlineShop> records, {
     void open() => show(item, category.$1, label, point);
     result.add(NearbyMapBusiness(id: 'directory-' + item.id, name: item.name,
       category: category.$1, description: label, address: item.address,
-      point: point, verified: item.verifiedListing && item.origin == 'teyza_verified', onProfile: open, onOffers: open, onOpenDetails: open,
+      point: point, verified: item.verifiedListing && item.origin == 'teyza_verified',publicDetails:item.verifiedListing?item.publicDetails:const PublicCardDetails(),rating:item.verifiedListing?item.rating:null,ratingCount:item.verifiedListing?(item.ratingCount??0):0,onProfile: open, onOffers: open, onOpenDetails: open,
       onDirections: () => directions(item, point),
       offerLabel: 'View business'));
   }
@@ -248,7 +249,9 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
         unavailable: widget.showPreviewBanner ? 'Directory preview only. Live merchant services are not connected.' : 'This business has no verified online offerings available yet.',
         online: 'Online orders not available',
         delivery: 'Delivery not connected', collection: 'Collection not connected',
-        payment: 'Payments disabled', empty: 'No verified live offerings in this preview.',
+        verified:item.verifiedListing,payment: item.verifiedListing?item.publicDetails.paymentLabel:'Payment methods not listed',
+        chat:item.publicDetails.whatsapp.isEmpty?null:()=>unawaited(openPublicContact(context,Uri.https('wa.me','/'+item.publicDetails.whatsapp.substring(1)))),
+        empty: 'No verified live offerings in this preview.',
         mapPreview: widget.nativeMap ? TeyzaNativeMap(
           center: point, origin: point, radius: 1, confirmed: true,
           preview: true, cameraRevision: 0, topInset: 0, bottomInset: 0,

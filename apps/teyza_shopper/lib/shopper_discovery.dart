@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:http/http.dart' as http;
+import 'public_discovery_card.dart';
 
 // Dedicated read-only public shopper directory on Teyza's independent server.
 // Do not fall back to Firebase Places, Google Places, or a private contact route.
@@ -30,6 +31,7 @@ class OnlineShop {
   final String shopCategory;
   final bool categorizationVerified;
   final bool verifiedListing;
+  final PublicCardDetails publicDetails;
   final String businessType;
   final List<String> types;
   final double? rating;
@@ -46,7 +48,7 @@ class OnlineShop {
       this.photoRef,
       this.photoUrl,
       this.shopCategory='spaza',
-      this.categorizationVerified=false,this.verifiedListing=false,this.businessType='',
+      this.categorizationVerified=false,this.verifiedListing=false,this.businessType='',this.publicDetails=const PublicCardDetails(),
       this.types=const [],this.rating,this.ratingCount,this.openNow,
     });
   factory OnlineShop.fromJson(Map<String,dynamic> p) => OnlineShop(
@@ -137,7 +139,7 @@ Future<List<OnlineShop>> fetchApprovedListings(http.Client client,double lat,dou
     if(claim!=null&&(claim is! String||!RegExp(r'^ovt_[a-f0-9]{64}$').hasMatch(claim)))continue;
     rows.add(OnlineShop(x['id'] as String,x['name'] as String,(x['area']??'').toString(),(x['address']??'').toString(),
       'https://teyza.co.za','teyza_verified','',a,b,placeId:claim is String?claim:'',
-      shopCategory:kind,verifiedListing:true,categorizationVerified:true,businessType:(x['businessType']??'').toString()));
+      shopCategory:kind,verifiedListing:true,categorizationVerified:true,publicDetails:PublicCardDetails.parse(x),businessType:(x['businessType']??'').toString()));
   }
   return rows;
 }

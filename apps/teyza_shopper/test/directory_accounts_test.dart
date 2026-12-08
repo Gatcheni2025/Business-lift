@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:teyza_shopper/directory_accounts.dart';
 import 'package:teyza_shopper/business_operations.dart';
 import 'package:teyza_shopper/verified_business_directory.dart';
+import 'package:teyza_shopper/public_discovery_card.dart';
 import 'package:teyza_shopper/directory_owner_status.dart';
 import 'package:teyza_shopper/shopper_auth.dart';
 import 'package:http/http.dart' as http;
@@ -203,10 +204,11 @@ void main(){
  await t.tap(find.text('Sell'));await t.pumpAndSettle();
  expect(find.text('Sell on Teyza'),findsOneWidget);
  await t.tap(find.text('Explore selling'));await t.pumpAndSettle();
- expect(find.text('Activation not connected yet'),findsOneWidget);
+ expect(find.byKey(const ValueKey('sell-now')),findsOneWidget);
  await t.tap(find.text('Home'));await t.pumpAndSettle();
  await t.ensureVisible(find.text('Advertising'));await t.tap(find.text('Advertising'));await t.pumpAndSettle();
  expect(find.text('Estimated once-off total: R29'),findsOneWidget);
+ expect(find.byKey(const ValueKey('advertise-your-shop')),findsOneWidget);
  await t.tap(find.text('Continuous'));await t.pumpAndSettle();
  expect(find.text('R29 per 7 days'),findsOneWidget);
  await t.tap(find.text('Profile'));await t.pumpAndSettle();
@@ -299,7 +301,8 @@ test('Approved business profile is parsed only for confirmed approval',()async{
   await t.pumpAndSettle();
   await t.enterText(find.byKey(const ValueKey('nearby-business-search')),'Address-only salon');
   await t.pump();await t.pump(const Duration(milliseconds:400));await t.pumpAndSettle();
-  expect(queries,['Address-only salon']);expect(find.text('Verified business matches'),findsOneWidget);
+  expect(queries,['Address-only salon']);expect(find.text('Verified business matches'),findsNothing);
+  expect(find.byType(PublicDiscoveryCard),findsWidgets);
   await t.testTextInput.receiveAction(TextInputAction.search);await t.pumpAndSettle();
   expect(find.text('Verified businesses'),findsOneWidget);
   await t.tap(find.widgetWithText(ListTile,'Address-only salon').last);await t.pumpAndSettle();
@@ -328,5 +331,23 @@ test('Approved business profile is parsed only for confirmed approval',()async{
   await t.ensureVisible(manage);await t.tap(manage);await t.pumpAndSettle();
   expect(find.text('Address-only salon'),findsOneWidget);
   await t.pumpWidget(const SizedBox.shrink());
+ });
+
+ test('Public listing contact and payment metadata is explicitly declared',(){
+  final data=PublicCardDetails.parse({'cashAccepted':true,'onlinePaymentsAccepted':false,
+    'publicPhone':'+27820000001','publicWhatsApp':'+27820000002','logoUrl':'https://teyza.co.za/public-business-logos/logo.png'});
+  expect(data.paymentLabel,'Cash accepted · online unavailable');expect(data.phone,'+27820000001');
+  expect(data.whatsapp,'+27820000002');expect(data.logoUrl,isNotEmpty);
+  final private=PublicCardDetails.parse({'publicPhone':'private@example.invalid','publicWhatsApp':'https://example.invalid','logoUrl':'https://example.invalid/logo.png','onlinePaymentRequested':true});
+  expect(private.phone,isEmpty);expect(private.whatsapp,isEmpty);expect(private.logoUrl,isEmpty);expect(private.onlinePaymentsAccepted,false);
+ });
+ testWidgets('Unified public business card displays verified mark, real payment and contact state',(t)async{
+  var opened=0,called=0,chatted=0;
+  await t.pumpWidget(MaterialApp(home:Scaffold(body:PublicDiscoveryCard(name:'Fixture shop',description:'Groceries',location:'Durban',
+    verified:true,shopEnabled:true,rating:4.5,ratingCount:3,details:const PublicCardDetails(cashAccepted:true),onOpen:()=>opened++,onCall:()=>called++,onChat:()=>chatted++))));
+  expect(find.byTooltip('Teyza Verified'),findsOneWidget);
+  expect(find.text('4.5 (3)'),findsOneWidget);expect(find.text('Cash accepted · online unavailable'),findsOneWidget);
+  await t.tap(find.text('Shop here'));await t.tap(find.byTooltip('Call'));await t.tap(find.byTooltip('Chat'));
+  expect([opened,called,chatted],[1,1,1]);
  });
 }

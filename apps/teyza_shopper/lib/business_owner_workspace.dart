@@ -103,6 +103,19 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     try{opened=await launchUrl(uri,mode:LaunchMode.externalApplication);}catch(_){}
     if(mounted&&!opened)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Email support@teyza.co.za for assistance.')));
   }
+  Future<void> openGrowthWebsite(bool advertising)async{
+    if(!approved||checking)return;
+    final reg=snapshot.registrationId;
+    if(reg==null||!RegExp(r'^[a-f0-9-]{36}$').hasMatch(reg)){
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Refresh your verified business profile before continuing.')));return;
+    }
+    final uri=Uri.https('teyza.co.za','/business-growth.html',{'service':advertising?'advertise':'sell','business':reg,
+      if(advertising)'blocks':blocks.toString(),if(advertising)'mode':continuous?'continuous':'once',
+      if(advertising)'capped':(!continuous||cap).toString()});
+    var opened=false;
+    try{opened=await launchUrl(uri,mode:LaunchMode.externalApplication);}catch(_){}
+    if(mounted&&!opened)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('The Teyza website could not open. Please try again.')));
+  }
   void select(int next){if(!approved||checking)return;setState(()=>tab=next);}
   Widget tile(IconData icon,String title,String description,int next)=>actionTile(icon,title,description,()=>select(next));
   Widget actionTile(IconData icon,String title,String description,VoidCallback action)=>Card(child:InkWell(
@@ -140,7 +153,8 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
   Widget products()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     panel('Sell on Teyza','R99 per month for the selling subscription. Your existing listing membership does not include selling.'),
     const ListTile(leading:Icon(Icons.inventory_2_outlined),title:Text('Add products'),subtitle:Text('Catalogue, pricing and stock require the verified selling entitlement and connected merchant service.')),
-    panel('Activation not connected yet','Product management will be enabled only after the server verifies your selling plan. No payment or product publication is started from this screen.'),
+    FilledButton.icon(key:const ValueKey('sell-now'),onPressed:checking?null:()=>openGrowthWebsite(false),icon:const Icon(Icons.open_in_new),label:const Text('Sell now')),
+    const Text('Sign in on the Teyza website with your original business account to review the selling plan.'),
   ]);
   Widget advertising()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     panel('Advertise on Teyza','Promote your products or business for R29 per seven-day block. Choose the campaign duration below.'),
@@ -154,7 +168,8 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     ],
     panel(continuous?'R29 per 7 days':'Estimated once-off total: R'+(blocks*29).toString(),
       continuous?(cap?'Renew weekly up to '+(blocks*7).toString()+' days. Maximum estimated spend R'+(blocks*29).toString()+'.':'Renew weekly until cancelled. No maximum total selected.'):'One campaign for '+(blocks*7).toString()+' days; no renewal.'),
-    panel('Campaign estimate only','Activation, verified payment, campaign submission and review are not connected yet. This estimate creates no advert or debit authorisation.'),
+    FilledButton.icon(key:const ValueKey('advertise-your-shop'),onPressed:checking?null:()=>openGrowthWebsite(true),icon:const Icon(Icons.open_in_new),label:const Text('Advertise your shop')),
+    const Text('Create your advertisement on the website. Review the final duration and price there before authorising payment.'),
   ]);
   Widget orders()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     panel('Orders','View new, preparing, ready for collection, out for delivery, completed and cancelled orders when the merchant service is connected.'),
@@ -187,8 +202,9 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
         ListTile(leading:const Icon(Icons.category_outlined),title:const Text('Business category'),subtitle:Text(p.category)),
       ],
       panel('Listing membership',snapshot.membershipActive==true?(p?.freeListingActive==true?'Free listing active':'Active'):'Not confirmed'),
-      if(date!=null) ListTile(leading:const Icon(Icons.event_outlined),title:const Text('Current membership ends'),subtitle:Text(MaterialLocalizations.of(context).formatMediumDate(date))),
+      if(date!=null) ListTile(leading:const Icon(Icons.event_outlined),title:const Text('Current membership ends'),subtitle:Text(MaterialLocalizations.of(context).formatFullDate(date))),
       panel('Public map',publication),
+      ListTile(leading:const Icon(Icons.contact_phone_outlined),title:const Text('Public contact details'),onTap:()=>settings(BusinessOperationsSection.contacts)),
       ListTile(leading:const Icon(Icons.account_balance_wallet_outlined),title:const Text('Get paid'),onTap:()=>settings(BusinessOperationsSection.payments)),
       ListTile(leading:const Icon(Icons.local_shipping_outlined),title:const Text('Delivery & collection'),onTap:()=>settings(BusinessOperationsSection.delivery)),
       ListTile(leading:const Icon(Icons.notifications_outlined),title:const Text('Notifications'),onTap:()=>settings(BusinessOperationsSection.notifications)),
