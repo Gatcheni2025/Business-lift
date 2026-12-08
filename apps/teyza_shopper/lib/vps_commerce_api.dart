@@ -1,0 +1,60 @@
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import 'package:latlong2/latlong.dart';
+import 'teyza_mobile_api.dart';
+
+const teyzaVpsCommerceEnabled=bool.fromEnvironment('TEYZA_VPS_COMMERCE_ENABLED',defaultValue:false);
+const vpsCommerceEndpoint='https://teyza.co.za/api/commerce/v1';
+bool vpsCommerceId(dynamic value)=>value is String&&RegExp(r'^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$').hasMatch(value);
+
+Future<Map<String,dynamic>> _decode(http.Client remote,http.Request request)async{
+ request.followRedirects=false;
+ final response=await remote.send(request).timeout(const Duration(seconds:20));
+ if(response.statusCode!=200) {
+  await response.stream.drain<void>().timeout(const Duration(seconds:20));
+  throw StateError(response.statusCode==401?'Sign in again to continue.':response.statusCode==409?'The business, price, stock or order has changed. Refresh and try again.':'Commerce is temporarily unavailable. Please try again.');
+ }
+ final bytes=<int>[];
+ await for(final chunk in response.stream.timeout(const Duration(seconds:20))){
+  if(bytes.length+chunk.length>4000000)throw const FormatException('Commerce response too large');
+  bytes.addAll(chunk);
+ }
+ final body=jsonDecode(utf8.decode(bytes));
+ if(body is! Map<String,dynamic>||body['ok']!=true)throw const FormatException('Invalid commerce response');
+ return body;
+}
+
+/// All new merchant calls use the dedicated VPS and never fall back to Cloud Functions.
+class VpsCommerceApi extends TeyzaMobileApi{
+ const VpsCommerceApi(super.session,{super.client});
+ @override Future<Map<String,dynamic>> call(String action,[Map<String,dynamic> data=const {}])async{
+  if(!const ['merchant_products','merchant_product_save','order_quote','order_request','order_list','order_update'].contains(action))throw StateError('This commerce service is not active yet.');
+  final uid=session.userId;
+  if(uid==null||session.idToken==null||session.anonymousShopper)throw StateError('Sign in to continue.');
+  final token=await session.freshIdToken();
+  if(uid!=session.userId||session.idToken==null)throw StateError('Your account changed. Reopen this page.');
+  final remote=client??http.Client();
+  try{
+   final request=http.Request('POST',Uri.parse(vpsCommerceEndpoint))
+    ..headers.addAll({'Authorization':'Bearer '+token,'Content-Type':'application/json','Accept':'application/json'})
+    ..body=jsonEncode({'action':action,'data':data});
+   final result=await _decode(remote,request);
+   if(uid!=session.userId||session.idToken==null||session.anonymousShopper)throw StateError('Your account changed. Reopen this page.');
+   return result;
+  }finally{if(client==null)remote.close();}
+ }
+}
+
+Future<List<Map<String,dynamic>>> fetchVpsCommerceFeed(String kind,LatLng point,int radiusKm,{http.Client? client})async{
+ if(!const ['catalogue','ads'].contains(kind)||!point.latitude.isFinite||!point.longitude.isFinite||
+  point.latitude< -35||point.latitude> -22||point.longitude<16||point.longitude>34||radiusKm<1||radiusKm>20)throw const FormatException('Invalid commerce area');
+ final uri=Uri.parse(vpsCommerceEndpoint+'/'+kind).replace(queryParameters:{
+  'latitude':point.latitude.toStringAsFixed(7),'longitude':point.longitude.toStringAsFixed(7),'radius':(radiusKm*1000).toString()});
+ final remote=client??http.Client();
+ try{
+  final r=await _decode(remote,http.Request('GET',uri)..headers['Accept']='application/json');
+  final rows=r[kind=='catalogue'?'entries':'ads'];
+  if(r['schema']!=1||rows is! List||rows.length>(kind=='catalogue'?50:8)||rows.any((v)=>v is! Map<String,dynamic>))throw const FormatException('Invalid commerce feed');
+  return rows.cast<Map<String,dynamic>>();
+ }finally{if(client==null)remote.close();}
+}

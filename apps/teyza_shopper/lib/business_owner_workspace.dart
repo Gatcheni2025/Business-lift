@@ -4,6 +4,9 @@ import 'directory_owner_status.dart';
 import 'shopper_auth.dart';
 import 'shopper_design.dart';
 import 'business_operations.dart';
+import 'vps_commerce_api.dart';
+import 'shop_orders.dart';
+import 'vps_merchant_products.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 // Listing approval is independent of paid commerce and advertising.
@@ -152,7 +155,8 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
   ]);
   Widget products()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     panel('Sell on Teyza','R99 per month for the selling subscription. Your existing listing membership does not include selling.'),
-    const ListTile(leading:Icon(Icons.inventory_2_outlined),title:Text('Add products'),subtitle:Text('Catalogue, pricing and stock require the verified selling entitlement and connected merchant service.')),
+    if(teyzaVpsCommerceEnabled) FilledButton.icon(onPressed:checking||snapshot.registrationId==null?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>VpsMerchantProductsPage(session:widget.session,registrationId:snapshot.registrationId!))),icon:const Icon(Icons.inventory_2_outlined),label:const Text('Manage products and stock'))
+    else const ListTile(leading:Icon(Icons.inventory_2_outlined),title:Text('Add products'),subtitle:Text('Catalogue, pricing and stock require the verified selling entitlement and connected merchant service.')),
     FilledButton.icon(key:const ValueKey('sell-now'),onPressed:checking?null:()=>openGrowthWebsite(false),icon:const Icon(Icons.open_in_new),label:const Text('Sell now')),
     const Text('Continue on the secure Teyza website using your original business account. Selling is R99 per month, separate from listing. You can save your request now; payment is available only when the verified checkout service is connected.'),
   ]);
@@ -173,7 +177,8 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
   ]);
   Widget orders()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     panel('Orders','View new, preparing, ready for collection, out for delivery, completed and cancelled orders when the merchant service is connected.'),
-    panel('Order inbox not connected','No live order count or customer payment status can be verified yet. Listing approval does not activate order processing.'),
+    if(teyzaVpsCommerceEnabled) FilledButton.icon(onPressed:checking?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>Scaffold(appBar:AppBar(title:const Text('Manage orders')),body:ShopOrdersPanel(session:widget.session,asOwner:true,api:VpsCommerceApi(widget.session))))),icon:const Icon(Icons.shopping_bag_outlined),label:const Text('Open order inbox'))
+    else panel('Order inbox not connected','No live order count or customer payment status can be verified yet. Listing approval does not activate order processing.'),
     OutlinedButton.icon(onPressed:()=>settings(BusinessOperationsSection.notifications),icon:const Icon(Icons.notifications_outlined),label:const Text('Order notification preferences')),
     OutlinedButton.icon(onPressed:()=>settings(BusinessOperationsSection.payments),icon:const Icon(Icons.account_balance_wallet_outlined),label:const Text('Payment preferences')),
     OutlinedButton.icon(onPressed:()=>settings(BusinessOperationsSection.delivery),icon:const Icon(Icons.local_shipping_outlined),label:const Text('Delivery preferences')),

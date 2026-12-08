@@ -16,6 +16,7 @@ import 'teyza_native_map.dart';
 import 'local_commerce.dart';
 import 'local_sponsored_discovery.dart';
 import 'shop_orders.dart';
+import 'vps_commerce_api.dart';
 
 void main(){
   WidgetsFlutterBinding.ensureInitialized();
@@ -88,7 +89,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
   }
   void openLocalOrders(){
     navigator.currentState?.push(MaterialPageRoute<void>(builder:(_)=>Scaffold(appBar:AppBar(title:const Text('My orders')),
-      body:ShopOrdersPanel(session:session,onLogin:()=>unawaited(checkoutLogin())))));
+      body:ShopOrdersPanel(session:session,api:teyzaVpsCommerceEnabled?VpsCommerceApi(session):null,onLogin:()=>unawaited(checkoutLogin())))));
   }
   Widget directory()=>TeyzaDirectoryScreen(
     initialPoint:widget.initialPoint,loader:widget.loader,

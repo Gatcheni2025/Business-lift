@@ -7,9 +7,37 @@ import 'nearby_marketplace.dart' show validNearbyPoint,nearbyDistanceKm;
 import 'shopper_home.dart' show Shop,Product,ShopProduct,fetchCatalogue,teyzaProductCategory,rand;
 import 'shopper_auth.dart';
 import 'shop_orders.dart';
+import 'vps_commerce_api.dart';
 import 'shopper_chat.dart';
 import 'shopper_design.dart';
 import 'business_services_page.dart' show businessOfferTerms;
+
+
+List<Shop> parseVpsCatalogue(List<Map<String,dynamic>> rows){
+ final result=<Shop>[],seen=<String>{};
+ for(final r in rows){
+  final id=r['id'],lat=r['latitude'],lon=r['longitude'],category=r['shopCategory'],commerce=r['commerce'];
+  if(r['source']!='vps_commerce_v1'||r['identityVerified']!=true||!vpsCommerceId(id)||!seen.add(id as String)||
+   r['name'] is! String||(r['name'] as String).trim().isEmpty||!const ['spaza','variety'].contains(category)||
+   lat is! num||lon is! num||!validNearbyPoint(lat.toDouble(),lon.toDouble())||
+   commerce is! Map||commerce['onlineOrdersEnabled']!=true||commerce['onlineOrdersReady']!=true||commerce['onlinePaymentsReady']!=false||
+   r['deliveryFeeCents']!=3700||r['products'] is! List)continue;
+  final products=<Product>[],ids=<String>{};
+  for(final p in r['products'] as List){
+   if(p is! Map<String,dynamic>||!vpsCommerceId(p['id'])||!ids.add(p['id'] as String)||p['name'] is! String||
+    (p['name'] as String).trim().isEmpty||p['priceCents'] is! int||(p['priceCents'] as int)<1||
+    p['stock'] is! int||(p['stock'] as int)<1||p['inStock']!=true)continue;
+   products.add(Product.fromJson(p));
+  }
+  if(products.isEmpty||(r['pickupEnabled']!=true&&r['deliveryEnabled']!=true))continue;
+  result.add(Shop(id,r['name'] as String,(r['area']??'').toString(),'','',r['pickupEnabled']==true,r['deliveryEnabled']==true,products,
+   latitude:lat.toDouble(),longitude:lon.toDouble(),shopCategory:category as String,identityVerified:true,vpsCommerce:true,
+   businessType:(r['businessType']??'').toString(),address:(r['address']??'').toString(),city:(r['city']??'').toString(),
+   deliveryFeeCents:3700,onlineOrdersEnabled:true,onlineOrdersReady:true,onlinePaymentsEnabled:false,onlinePaymentsReady:false,
+   onlinePaymentsReason:'settlement_pending',acceptsCard:false,liveChat:false));
+ }
+ return result;
+}
 
 typedef LocalCatalogueLoader=Future<List<Shop>> Function();
 typedef LocalCheckoutOpener=Future<bool?> Function(BuildContext context,Shop shop,List<Map<String,dynamic>> items);
@@ -114,7 +142,7 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
  Future<bool> load()async{
   final seq=++generation;setState((){loading=true;error=null;});
   try{
-   final rows=await (widget.loader?.call()??fetchCatalogue()).timeout(const Duration(seconds:45));
+   final rows=await (widget.loader?.call()??(teyzaVpsCommerceEnabled?fetchVpsCommerceFeed('catalogue',widget.point,widget.radiusKm).then(parseVpsCatalogue):fetchCatalogue())).timeout(const Duration(seconds:45));
    if(!mounted||seq!=generation)return false;
    final list=localSaleableProducts(rows,widget.point,widget.radiusKm);
    final changed=basket.reconcile(list);
@@ -150,6 +178,7 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
    final result=open!=null?await open(context,shop,items):
      await Navigator.of(context).push<bool>(MaterialPageRoute(builder:(_)=>ShopperCheckoutPage(
       session:widget.session,shopId:shop.id,shopName:shop.name,items:items,
+      api:shop.vpsCommerce?VpsCommerceApi(widget.session):null,
       delivery:shop.delivery,collection:shop.pickup,deliveryFeeCents:shop.deliveryFeeCents,acceptsCard:shop.acceptsCard==true,
       onlineOrdersEnabled:shop.onlineOrdersEnabled&&shop.onlineOrdersReady,
       onlinePaymentsEnabled:shop.onlinePaymentsEnabled,onlinePaymentsReady:shop.onlinePaymentsReady,onlinePaymentsReason:shop.onlinePaymentsReason,

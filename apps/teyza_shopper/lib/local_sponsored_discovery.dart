@@ -6,11 +6,14 @@ import 'shopper_design.dart';
 import 'sponsored_ad_rotation.dart';
 import 'teyza_mobile_api.dart';
 import 'public_discovery_card.dart';
+import 'vps_commerce_api.dart';
 
 typedef LocalSponsoredLoader=Future<List<Map<String,dynamic>>> Function(LatLng point);
 const teyzaDiscoveryAdRefresh=teyzaHomeAdRotationInterval;
-List<Map<String,dynamic>> eligibleDiscoveryAds(List<Map<String,dynamic>> rows,DateTime now)=>teyzaHomeEligibleAds(rows,now);
+bool validVpsAd(Map<String,dynamic> ad,DateTime now)=>ad['source']=='vps_verified'&&ad['sponsored']==true&&vpsCommerceId(ad['id'])&&vpsCommerceId(ad['shopId'])&&ad['title'] is String&&(ad['title'] as String).trim().isNotEmpty&&ad['endsAt'] is num&&(ad['endsAt'] as num).isFinite&&(ad['endsAt'] as num)>now.millisecondsSinceEpoch;
+List<Map<String,dynamic>> eligibleDiscoveryAds(List<Map<String,dynamic>> rows,DateTime now)=>rows.where((ad)=>validVpsAd(ad,now)||teyzaHomeAdEligible(ad,now)).take(8).toList();
 Future<List<Map<String,dynamic>>> fetchLocalSponsoredAds(LatLng point,{http.Client? client})async{
+ if(teyzaVpsCommerceEnabled)return eligibleDiscoveryAds(await fetchVpsCommerceFeed('ads',point,20,client:client),DateTime.now());
  final remote=client??http.Client();
  try{
   final uri=Uri.parse(teyzaMobileEndpoint).replace(queryParameters:{'featuredAds':'1','latitude':point.latitude.toString(),'longitude':point.longitude.toString()});
@@ -25,7 +28,7 @@ class LocalSponsoredCard extends StatelessWidget{
  final Map<String,dynamic> ad;
  const LocalSponsoredCard({super.key,required this.ad});
  @override Widget build(BuildContext context){
-  if(!teyzaHomeAdEligible(ad,DateTime.now()))return const SizedBox.shrink();
+  if(!validVpsAd(ad,DateTime.now())&&!teyzaHomeAdEligible(ad,DateTime.now()))return const SizedBox.shrink();
   final title=ad['title'] as String, shop=(ad['shopName']??'Local business').toString(),message=(ad['message']??'').toString();
   return Card(key:ValueKey('local-sponsored-'+ad['id'].toString()),margin:const EdgeInsets.only(right:9,bottom:3),
    color:const Color(0xFFFFF3D7),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),side:const BorderSide(color:Color(0xFFD9B75E))),
@@ -43,7 +46,7 @@ class LocalSponsoredCard extends StatelessWidget{
       Text(shop,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11,fontWeight:FontWeight.w600)),
       const SizedBox(height:4),Text(message,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12)),
       const SizedBox(height:5),const Text('View offer',style:TextStyle(color:TeyzaDesign.forest,fontWeight:FontWeight.w700)),
-    ])),const SizedBox(width:9),ClipRRect(borderRadius:BorderRadius.circular(12),child:Image.network(ad['imageUrl'] as String,width:94,height:120,fit:BoxFit.cover,
+    ])),const SizedBox(width:9),ClipRRect(borderRadius:BorderRadius.circular(12),child:validVpsAd(ad,DateTime.now())?const SizedBox(width:94,height:120,child:Icon(Icons.campaign_outlined,size:44,color:TeyzaDesign.forest)):Image.network(ad['imageUrl'] as String,width:94,height:120,fit:BoxFit.cover,
      errorBuilder:(_,__,___)=>const SizedBox(width:94,height:120,child:Icon(Icons.campaign_outlined,size:44,color:TeyzaDesign.forest)))),
    ]))));
  }

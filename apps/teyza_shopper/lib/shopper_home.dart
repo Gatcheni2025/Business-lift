@@ -124,13 +124,13 @@ class Shop {
   final String shopCategory;
   final String businessType;
   final bool? acceptsCard, cashback;
-  final bool sponsored, identityVerified;
+  final bool sponsored, identityVerified, vpsCommerce;
   final int? enhancedListingUntil;
   final String businessListingIntroduction;
   bool get enhancedListingActive => identityVerified && (enhancedListingUntil??0)>DateTime.now().millisecondsSinceEpoch;
   // The backend calculates commerce readiness from approval and active selling access.
   // A public directory category, a photo, or a verification badge is not permission to sell.
-  bool get canShop => identityVerified && shopCategory == 'spaza' &&
+  bool get canShop => identityVerified && (shopCategory == 'spaza' || (vpsCommerce && shopCategory == 'variety')) &&
       onlineOrdersEnabled && onlineOrdersReady && (pickup || delivery);
   final bool liveChat;
   final double? rating;
@@ -163,6 +163,7 @@ class Shop {
       this.cashback,
       this.sponsored = false,
       this.identityVerified = false,
+      this.vpsCommerce = false,
       this.enhancedListingUntil,
       this.businessListingIntroduction = '',
       this.liveChat = true,

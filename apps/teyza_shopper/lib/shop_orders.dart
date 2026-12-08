@@ -8,6 +8,8 @@ import 'shopper_payment_preference.dart';
 import 'seller_push.dart';
 import 'shopper_design.dart';
 import 'order_tracking.dart';
+import 'vps_commerce_api.dart';
+import 'directory_location.dart';
 
 const orderLabels = {
   'requested': 'Awaiting shop confirmation',
@@ -82,7 +84,7 @@ class _OrdersState extends State<ShopOrdersPanel> with WidgetsBindingObserver {
     poll = Timer.periodic(const Duration(seconds: 20), (_) {
       if (active && !working) load(quiet: true);
     });
-    if (widget.asOwner)
+    if (widget.asOwner && api is! VpsCommerceApi)
       updates = SellerPush(widget.session).updates.stream.listen((_) {
         if (active && !working) load(quiet: true);
       });
@@ -668,12 +670,12 @@ class _OrdersState extends State<ShopOrdersPanel> with WidgetsBindingObserver {
                                     : () => payWithPaystack(order),
                                 icon: const Icon(Icons.open_in_new, size: 17),
                                 label: const Text('Resume secure payment')),
-                          TextButton.icon(
+                          if (api is! VpsCommerceApi) TextButton.icon(
                               onPressed: working ? null : () => chat(order),
                               icon: const Icon(Icons.chat_bubble_outline,
                                   size: 17),
                               label: const Text('Message')),
-                          if (!widget.asOwner && order['status'] == 'completed')
+                          if (api is! VpsCommerceApi && !widget.asOwner && order['status'] == 'completed')
                             TextButton.icon(
                                 onPressed:
                                     working ? null : () => rateShop(order),
@@ -727,6 +729,20 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
   late String paymentMethod = widget.wholesale ? 'arrange_with_shop' : 'cash';
   final address = TextEditingController(), phone = TextEditingController();
   final requestId = 'r' + DateTime.now().microsecondsSinceEpoch.toString();
+  DirectoryLocation? deliveryLocation;
+  bool capturingDelivery=false;
+  bool get usingVps=>api is VpsCommerceApi;
+  Future<void> confirmDeliveryLocation() async {
+    if(capturingDelivery||working||uid!=widget.session.userId)return;
+    setState((){capturingDelivery=true;quote=null;deliveryLocation=null;error=null;});
+    try{
+      final location=await captureDirectoryLocation();
+      if(!mounted||uid!=widget.session.userId||mode!='delivery')return;
+      setState((){deliveryLocation=location;if(location.address.isNotEmpty)address.text=location.address;});
+      await loadQuote();
+    }catch(e){if(mounted&&uid==widget.session.userId)setState(()=>error=mobileError(e));}
+    finally{if(mounted)setState(()=>capturingDelivery=false);}
+  }
   bool working = false, checking = false, paymentTouched = false;
   String? error;
   int quoteRequest = 0;
@@ -833,6 +849,7 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
       quoteRequest++;
       address.clear();
       phone.clear();
+      deliveryLocation=null;
       setState(() {
         quote = null;
         capability = {};
@@ -855,6 +872,8 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
         'shopId': widget.shopId,
         'mode': mode,
         'paymentMethod': paymentMethod,
+        if(usingVps)'deliveryLatitude':mode=='delivery'?deliveryLocation?.point.latitude:null,
+        if(usingVps)'deliveryLongitude':mode=='delivery'?deliveryLocation?.point.longitude:null,
         'items': widget.items
             .map((x) => {'id': x['id'], 'quantity': x['quantity']})
             .toList()
@@ -875,6 +894,9 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
       setState(() => error =
           'This shop is not currently accepting delivery or collection requests.');
       return;
+    }
+    if(usingVps&&mode=='delivery'&&deliveryLocation==null){
+      quoteRequest++;setState((){quote=null;checking=false;error='Confirm GPS at your delivery address to check local delivery.';});return;
     }
     final ticket = ++quoteRequest;
     setState(() {
@@ -941,7 +963,7 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
         ...request,
         'requestId': requestId,
         'phone': phone.text.trim(),
-        'address': address.text.trim(),
+        'address': usingVps&&mode=='collection'?'':address.text.trim(),
         'expectedQuoteId': quote!['quoteId']
       });
       if (mounted && uid == widget.session.userId) Navigator.pop(context, true);
@@ -994,7 +1016,7 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
   @override
   Widget build(BuildContext context) {
     final hasOptions = widget.collection || widget.delivery;
-    final editable = !working && uid != null && uid == widget.session.userId;
+    final editable = !working && !capturingDelivery && uid != null && uid == widget.session.userId;
     return Scaffold(
         backgroundColor: TeyzaDesign.ivory,
         appBar: AppBar(
@@ -1172,6 +1194,12 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
                             labelText: 'Contact number',
                             prefixIcon: Icon(Icons.phone_outlined))),
                     if (mode == 'delivery') ...[
+                      if(usingVps) ...[
+                        const SizedBox(height:12),
+                        OutlinedButton.icon(onPressed:editable&&!capturingDelivery?confirmDeliveryLocation:null,
+                          icon:const Icon(Icons.my_location),label:Text(capturingDelivery?'Checking location…':deliveryLocation==null?'Confirm delivery location':'Refresh delivery location')),
+                        const Text('Stand at the delivery address when confirming GPS. Local delivery costs R37.'),
+                      ],
                       const SizedBox(height: 16),
                       TextField(
                           controller: address,
