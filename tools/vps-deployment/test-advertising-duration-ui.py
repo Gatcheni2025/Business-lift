@@ -22,6 +22,27 @@ class AdvertisingTests(unittest.TestCase):
         with patch.object(m,"api",return_value=valid):self.assertEqual(m.inventory("unused"),[p])
         with patch.object(m,"api",return_value={**valid,"meta":{"total":2,"pageCount":1,"page":1}}):
             with self.assertRaises(RuntimeError):m.inventory("unused")
+    def test_rate_limit_retry_requires_exact_expected_status(self):
+        with patch.object(m.time,"sleep") as wait,patch.object(m.m,"http_probe",side_effect=[(429,b""),(429,b""),(403,b'{}')]) as probe:
+            self.assertEqual(m.checked_probe("/api/commerce/v1/location",403,True,"POST","{}","https://example.invalid"),b'{}')
+            self.assertEqual(probe.call_count,3)
+            self.assertEqual([c.args[0] for c in wait.call_args_list],[2,4,8])
+        with patch.object(m.time,"sleep"),patch.object(m.m,"http_probe",return_value=(429,b"")) as probe:
+            with self.assertRaisesRegex(RuntimeError,"expected HTTP 403, received HTTP 429"):
+                m.checked_probe("/api/commerce/v1/location",403,True,"POST","{}","https://example.invalid")
+            self.assertEqual(probe.call_count,5)
+        for bad in (200,401,404,503):
+            with patch.object(m.time,"sleep"),patch.object(m.m,"http_probe",return_value=(bad,b"")) as probe:
+                with self.assertRaisesRegex(RuntimeError,"expected HTTP 403, received HTTP "+str(bad)):
+                    m.checked_probe("/api/commerce/v1/location",403,True,"POST","{}","https://example.invalid")
+                self.assertEqual(probe.call_count,1)
+        with patch.object(m.time,"sleep") as wait,patch.object(m.m,"http_probe",return_value=(403,b"{}")):
+            self.assertEqual(m.checked_probe("/api/commerce/v1/location",403,False,"POST","{}","https://example.invalid"),b"{}")
+            wait.assert_not_called()
+    def test_generic_proxy_forbidden_does_not_count_as_application_proof(self):
+        with patch.object(m,"checked_probe",side_effect=[b'{"ok":false,"error":"Business location verification unavailable."}',b'{"ok":false,"error":"proxy rejected"}']):
+            with self.assertRaisesRegex(RuntimeError,"Location receiver response differs"):
+                m.verify_merchant()
     def test_assets_only(self):
         self.assertEqual(set(m.ASSETS),{"growth-page","growth-js","growth-css"})
         for relative,old,new in m.ASSETS.values():

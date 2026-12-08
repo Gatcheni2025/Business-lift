@@ -14,6 +14,7 @@ from pathlib import Path
 import re
 import stat
 import tempfile
+import time
 
 spec=importlib.util.spec_from_file_location("location",Path(__file__).resolve().parent/"install-approved-location-followup.py")
 location=importlib.util.module_from_spec(spec);spec.loader.exec_module(location)
@@ -34,11 +35,50 @@ def pin_asset(relative,pin):
     need(m.blob(raw)==pin,"Advertising website source pin differs")
     return raw
 
+def checked_probe(path,expected,public=True,method="GET",body=None,origin=None):
+    # The production commerce locations share the same Nginx IP-rate zone.
+    # These serial installer requests must not exhaust the burst allowance.
+    # Never treat a 429 (or any other unexpected status) as a passed check.
+    for attempt,delay in enumerate((2,4,8,16,24)):
+        if public:time.sleep(delay)
+        status,raw=m.http_probe(path,public,method,body,origin)
+        if public and status==429 and attempt<4:
+            print("RATE LIMITED HTTP 429; RETRYING "+path.split("?")[0],flush=True)
+            continue
+        need(status==expected,("PUBLIC" if public else "LOOPBACK")+" "+method+" "+path.split("?")[0]+
+             (" (foreign origin)" if origin else "")+": expected HTTP "+str(expected)+", received HTTP "+str(status))
+        return raw
+
+def verified_live():
+    pay=json.loads(checked_probe(m.ROUTE+"/payment/health",200))
+    need(pay.get("ok") is True and pay.get("provider")=="paystack" and pay.get("checkoutReady") is True and
+         pay.get("testReady") is False and pay.get("customerCardPaymentsReady") is False,"Existing live payment health differs")
+    need(m.output(["systemctl","is-active",live.UNIT])=="active","Existing payment unit inactive")
+    return m.output(["systemctl","show",live.UNIT,"-p","MainPID","--value"])
+
+def verify_merchant():
+    # Prove both the local application's rejection and the public proxy's
+    # forwarding of Origin; a generic gateway rejection is not sufficient.
+    route=location.ROUTE
+    for public in (False,True):
+        denied=json.loads(checked_probe(route,401,public,"POST","{}"))
+        forbidden=json.loads(checked_probe(route,403,public,"POST","{}","https://example.invalid"))
+        for x in (denied,forbidden):
+            need(x=={"ok":False,"error":"Business location verification unavailable."},
+                 "Location receiver response differs from deployed application")
+        print(("PUBLIC" if public else "LOOPBACK")+" LOCATION AUTHENTICATION AND ORIGIN: VERIFIED",flush=True)
+    health=json.loads(checked_probe(m.ROUTE+"/health",200))
+    need(health.get("ok") is True and health.get("merchantEnabled") is True,"Merchant health differs")
+    for route,field in ((m.ROUTE+"/catalogue","entries"),(m.ROUTE+"/ads","ads")):
+        result=json.loads(checked_probe(route+"?latitude=-29.85&longitude=31.02&radius=3000",200))
+        need(isinstance(result.get(field),list),"Existing merchant feed unavailable")
+    checked_probe(m.ROUTE,401,True,"POST","{}")
+
 def install():
-    pid=location.verify_live()
+    pid=verified_live()
     merchant=m.output(["systemctl","show",m.UNITS[0],"-p","MainPID","--value"])
     need(merchant.isdigit() and int(merchant)>1,"Existing merchant service not active")
-    location.verify_merchant(True)
+    verify_merchant()
     baseline=m.public_baseline()
     assets={}
     for key,(relative,old,new) in ASSETS.items():
@@ -49,16 +89,16 @@ def install():
     for key,(_,before,_) in assets.items():m.write_private(backup/key,before)
     changed=[]
     try:
-        need(location.verify_live()==pid and m.public_baseline()==baseline,"Concurrent production change")
+        need(verified_live()==pid and m.public_baseline()==baseline,"Concurrent production change")
         for key,(p,before,after) in assets.items():
             need(p.read_bytes()==before,"Concurrent growth website change")
             if before!=after:
                 m.atomic_public(p,after,0o644);changed.append(key)
         for key,(_,_,after) in assets.items():
-            status,body=m.http_probe("/"+ASSETS[key][0])
-            need(status==200 and body==after,"Updated growth asset is not served: "+key)
-        location.verify_merchant(True)
-        need(location.verify_live()==pid and m.public_baseline()==baseline and
+            body=checked_probe("/"+ASSETS[key][0],200)
+            need(body==after,"Updated growth asset is not served: "+key)
+        verify_merchant()
+        need(verified_live()==pid and m.public_baseline()==baseline and
             m.output(["systemctl","show",m.UNITS[0],"-p","MainPID","--value"])==merchant,"Existing live service changed")
     except BaseException:
         for key in reversed(changed):
