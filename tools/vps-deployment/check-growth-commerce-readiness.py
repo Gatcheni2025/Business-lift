@@ -54,5 +54,19 @@ def run():
         report("Orderable merchants on first page",len(eligible))
         report("Orderable products within 20 km on first page",products)
         report("Further catalogue pages exist",bool(cat.get("next")))
+    # The catalogue client already has this exact Cloud Run fallback.
+    alternate="https://teyzamobile-7u4jhfs4ya-uc.a.run.app/"
+    code,health=read(alternate)
+    report("Alternate merchant health HTTP",code)
+    if isinstance(health,dict):
+        for k in flags:
+            x=health.get(k)
+            report("alternate "+k,x if isinstance(x,(str,bool,int,float)) and len(str(x))<=80 else None)
+    code,ads=read(alternate+"?"+urllib.parse.urlencode({"featuredAds":"1","latitude":lat,"longitude":lon}))
+    report("Alternate published advertising feed HTTP",code)
+    report("Alternate published sponsored ads at reference location",len(ads["ads"]) if isinstance(ads,dict) and ads.get("ok") is True and isinstance(ads.get("ads"),list) else None)
+    code,cat=read(alternate+"?publicShops=1")
+    report("Alternate public merchant catalogue HTTP",code)
+    report("Alternate published merchant count on first page",len(cat["entries"]) if isinstance(cat,dict) and cat.get("ok") is True and isinstance(cat.get("entries"),list) else None)
     print("Read-only audit complete; public flags do not establish merchant identity binding, live provider credentials, or permission to charge.")
 if __name__=="__main__":run()
