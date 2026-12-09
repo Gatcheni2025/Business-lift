@@ -608,7 +608,7 @@ test('complete the free public registration before Admin review; preserve the vo
     assert.equal((await q('approved_growth_admin_publish',[admin,campaign,'Reviewed address-based paid advertisement',true])).result.state,'published');
     const ad=(await q('commerce_public_ads',[-29.74,30.99,3000])).result.ads.find(x=>x.id===campaign);
     assert.equal(ad.locationScope,'address');assert.equal(ad.address,before.record.location.address);
-    assert.equal(ad.latitude,undefined);
+    assert.equal(ad.latitude,process.env.TEYZA_TEST_AD_REVISIONS==='1'?null:undefined);
     assert.equal((await q('public_final_status',a.id)).result.mapPublicationPending,true);
     assert.equal((await c.query("SELECT has_table_privilege('teyza_commerce_api','teyza_registration.owner_ad_address_confirmations','SELECT,INSERT,UPDATE,DELETE') AS ok")).rows[0].ok,false);
     await c.query('ROLLBACK TO SAVEPOINT address_ad_fixture');

@@ -177,18 +177,19 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
           'text-size': 13, 'text-allow-overlap': true, 'text-ignore-placement': true});
       final colors = <Object>['case',['get','verified'],'#178348',teyzaMapColorExpression()];
       await _layer(map, _pins, 'circle', _businesses, {
-        'circle-color': colors, 'circle-radius': widget.namedPins ? 14 : 10,
+        'circle-color': colors, 'circle-radius': ['case',['get','verified'],widget.namedPins?17:13,widget.namedPins?14:10],
         'circle-stroke-color': ['case', ['get', 'verified'], '#e7ce83', '#ffffff'],
         'circle-stroke-width': 2.5,
       }, filter: ['!', ['has', 'point_count']]);
       await _layer(map, 'teyza-pin-labels', 'symbol', _businesses, {'text-color': '#ffffff'},
         filter: ['!', ['has', 'point_count']], layout: {
-          'text-field': widget.namedPins ? '⚑' : _categoryLetters,
+          'text-field': ['case',['get','verified'],'✓',widget.namedPins ? '⚑' : _categoryLetters],
           'text-size': widget.namedPins ? 16 : 10, 'text-allow-overlap': true, 'text-ignore-placement': true,
         });
       if (widget.namedPins) await _layer(map, 'teyza-business-names', 'symbol', _businesses, {
         'text-color': '#173A3A', 'text-halo-color': '#ffffff', 'text-halo-width': 2.5,
-      }, layout: {'text-field': ['get', 'name'], 'text-size': 11,
+      }, layout: {'text-field': ['case',['get','verified'],['concat','Teyza Verified · ',['get','name']],['get','name']], 'text-size': 11,
+        'symbol-sort-key':['case',['get','verified'],0,1],
         'text-offset': [0, 1.65], 'text-anchor': 'top', 'text-max-width': 12,
         'text-allow-overlap': false, 'text-ignore-placement': false});
       await _layer(map, 'teyza-location-halo', 'circle', _origin,
@@ -202,11 +203,11 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
         {'circle-color': colors, 'circle-radius': 17, 'circle-stroke-color': '#ffffff',
           'circle-stroke-width': 3});
       await _layer(map, 'teyza-active-label', 'symbol', _selected, {'text-color': '#ffffff'},
-        layout: {'text-field': widget.namedPins ? '⚑' : _categoryLetters, 'text-size': 15, 'text-allow-overlap': true,
+        layout: {'text-field': ['case',['get','verified'],'✓',widget.namedPins ? '⚑' : _categoryLetters], 'text-size': 15, 'text-allow-overlap': true,
           'text-ignore-placement': true});
       if (widget.namedPins) await _layer(map, 'teyza-active-name', 'symbol', _selected, {
         'text-color': colors, 'text-halo-color': '#ffffff', 'text-halo-width': 2,
-      }, layout: {'text-field': ['get', 'name'], 'text-size': 13, 'text-offset': [0, 1.8],
+      }, layout: {'text-field': ['case',['get','verified'],['concat','Teyza Verified · ',['get','name']],['get','name']], 'text-size': 13, 'text-offset': [0, 1.8],
         'text-anchor': 'top', 'text-max-width': 16, 'text-allow-overlap': true});
       await _layer(map, 'teyza-location-label', 'symbol', _origin, {
         'text-color': '#164c93', 'text-halo-color': '#ffffff',

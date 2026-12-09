@@ -247,6 +247,26 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
     }
   }
 
+  Future<void> _openAdBusiness(Map<String,dynamic> ad) async {
+    if(widget.showPreviewBanner||!validVpsAd(ad,DateTime.now()))return;
+    final id=ad['shopId'];if(id is! String)return;
+    try{
+      final rows=await (widget.verifiedSearch??findVerifiedBusinesses)(id);
+      if(!mounted)return;
+      final matches=rows.where((x)=>x.id==id);
+      if(matches.isEmpty)throw StateError('Business unavailable');
+      final business=matches.first,lat=ad['latitude'],lon=ad['longitude'];
+      if(!business.mapPending&&lat is num&&lon is num&&validNearbyPoint(lat.toDouble(),lon.toDouble())){
+        final point=LatLng(lat.toDouble(),lon.toDouble());
+        final kind=business.category=='retail'?'variety':business.category;
+        final item=OnlineShop(id,business.name,business.area,business.address,'https://teyza.co.za','teyza_verified','',point.latitude,point.longitude,shopCategory:kind,verifiedListing:true,categorizationVerified:true,businessType:business.type,publicDetails:business.details);
+        final group=teyzaDiscoveryClassification(shopCategory:kind,businessType:business.type,placeTypes:const [],name:business.name);
+        await _show(item,group.$1,teyzaDiscoveryCategoryLabel(group.$2),point);return;
+      }
+      openVerifiedBusinessProfile(context,business);
+    }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('The advertised business is currently unavailable.')));}
+  }
+
   Future<void> _show(OnlineShop item, String group, String label, LatLng point) async {
     if (!mounted || _offerOpen) return;
     _offerOpen = true;
@@ -320,7 +340,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
         locationLabel: _label, locationConfirmed: _point != null,
         originIsGps: _gps, nativeMap: widget.nativeMap,
         premiumDiscovery: _premium, premiumHeader: _premium ? _premiumHeader() : null,
-        onAccount:widget.onAccount,onGrow:widget.onGrow,onLocalProducts:widget.onLocalProducts,onLocalCart:widget.onLocalCart,onLocalOrders:widget.onLocalOrders,sponsoredLoader:widget.sponsoredLoader,onVerifiedListings:widget.onVerifiedListings,
+        onAccount:widget.onAccount,onGrow:widget.onGrow,onLocalProducts:widget.onLocalProducts,onLocalCart:widget.onLocalCart,onLocalOrders:widget.onLocalOrders,sponsoredLoader:widget.sponsoredLoader,onSponsoredBusiness:_openAdBusiness,onVerifiedListings:widget.onVerifiedListings,
         verifiedAreas:_verifiedAreas,verifiedSearch:widget.verifiedSearch,basketCount:widget.basketCount,basketLabel:widget.basketLabel,
         requestSpacing: widget.requestSpacing,
         onChooseLocation: () => unawaited(_choose()),
