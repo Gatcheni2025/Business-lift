@@ -12,6 +12,3 @@ header{padding:17px max(18px,calc((100vw - 1140px)/2));border-bottom:1px solid v
 
 /* Text remains separate from artwork, as in the shopper carousel. */
 .ad-content .sponsored-label,.ad-content .offer-badge{position:static;display:block;box-shadow:none;padding:0;background:none;border-radius:0;max-width:100%;text-align:left}.ad-content .sponsored-label{font-size:10px;color:#806000;letter-spacing:0}.ad-content .offer-badge{font-size:17px;color:#075b43;font-weight:800;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.ad-content h3{color:#075b43;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}.ad-content .view-offer{font-size:14px}.ad-content .ad-business>div{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.ad-content .ad-business small{overflow:hidden;text-overflow:ellipsis}.ad-visual img[hidden]{display:none}
-
-/* Template selector and category banners. */
-#adTemplateChoices button{min-height:0;line-height:1.2}#adTemplateChoices button:focus-visible{outline:3px solid #00866a;outline-offset:2px}.ad-content p,.ad-content .ad-business small,.ad-content .ad-business strong{color:inherit}.ad-visual img{background:transparent}.ad-visual{min-width:0}.ad-content .view-offer{font-size:12px}

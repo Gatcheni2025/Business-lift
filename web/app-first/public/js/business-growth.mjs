@@ -92,37 +92,9 @@ function setStep(n){
  updatePreview();renderPayment();
 }
 function b64(value){return typeof value==='string'&&value.replace(/\s/g,'').length<=700000&&/^[A-Za-z0-9+/]+={0,2}$/.test(value.replace(/\s/g,''))?value.replace(/\s/g,''):'';}
-const teyzaAdTemplates=[["classic_teyza","Classic Sponsored","All businesses","#ffffff","#075b43","#075b43","#233e32","#eef5ef",false],["corporate_blue","Corporate Blue","Professional services / finance","#08355d","#ffffff","#7de5ff","#e6f5ff","#165f8b",false],["retail_sale","Retail & Furniture","Retail / wholesale","#173b39","#ffffff","#c7ef61","#e5f6e3","#315950",false],["food_dark","Restaurant Special","Food / takeaways","#171717","#ffffff","#ffd032","#fff5df","#39352b",true],["food_bright","Fresh Food Offer","Food / daily specials","#fff1d6","#59200b","#a12b1d","#59200b","#f9d18e",true],["training_workshop","Training & Events","Education / events","#242424","#ffffff","#ffad43","#fff4e9","#414141",false]];
-const teyzaAdStyle=key=>teyzaAdTemplates.find(x=>x[0]===key)||teyzaAdTemplates[0];
-function teyzaTemplateBanner(card,copy,photo,headline,accents,key){
- const t=teyzaAdStyle(key);
- Object.assign(card.style,{display:'grid',gridTemplateColumns:t[8]?'minmax(0,44%) minmax(0,1fr)':'minmax(0,1fr) minmax(0,44%)',background:t[3],color:t[6],borderColor:t[0]==='classic_teyza'?'#c4d8c8':t[3],gap:'10px',padding:'11px',borderRadius:'18px',alignItems:'center'});
- Object.assign(copy.style,{gridColumn:t[8]?'2':'1',gridRow:'1',color:t[6],minWidth:'0'});
- Object.assign(photo.style,{gridColumn:t[8]?'1':'2',gridRow:'1',background:t[7],height:'155px',borderRadius:'12px'});
- if(headline)headline.style.color=t[4];for(const node of accents)if(node)node.style.color=t[5];
-}
-function teyzaTemplateChooser(host,onSelect,initial='classic_teyza'){
- const buttons=new Map();let selected=teyzaAdStyle(initial)[0];
- Object.assign(host.style,{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,138px),1fr))',gap:'8px',margin:'8px 0 16px'});
- const select=(key,notify=true)=>{selected=teyzaAdStyle(key)[0];for(const [k,b] of buttons){b.setAttribute('aria-pressed',String(k===selected));b.style.border=k===selected?'2px solid #007e61':'1px solid #cfddd2';b.style.boxShadow=k===selected?'0 0 0 2px #c9ebdd':'none';}if(notify)onSelect(selected);};
- for(const t of teyzaAdTemplates){
-  const b=document.createElement('button');b.type='button';Object.assign(b.style,{display:'block',minWidth:'0',textAlign:'left',padding:'7px',borderRadius:'12px',background:'#fff',color:'#163a34',minHeight:'0'});
-  const mini=document.createElement('div');Object.assign(mini.style,{height:'62px',borderRadius:'8px',background:t[3],display:'flex',flexDirection:t[8]?'row-reverse':'row',gap:'4px',alignItems:'stretch',padding:'5px',overflow:'hidden'});
-  const copy=document.createElement('div');Object.assign(copy.style,{flex:'1',minWidth:'0',display:'grid',alignContent:'center',gap:'4px'});
-  const line=document.createElement('strong');line.textContent='SPECIAL OFFER';Object.assign(line.style,{fontSize:'8px',lineHeight:'1.1',color:t[4]});copy.append(line);
-  const price=document.createElement('strong');price.textContent='R99';Object.assign(price.style,{fontSize:'14px',lineHeight:'1',color:t[5]});copy.append(price);
-  const bar=document.createElement('div');Object.assign(bar.style,{height:'5px',width:'65%',background:t[5],borderRadius:'3px'});copy.append(bar);
-  const art=document.createElement('div');art.textContent='IMAGE';Object.assign(art.style,{width:'43%',display:'grid',placeItems:'center',background:t[7],color:t[0]==='classic_teyza'?'#075b43':t[4],borderRadius:'5px',fontSize:'8px',fontWeight:'700'});
-  mini.append(copy,art);const name=document.createElement('strong');name.textContent=t[1];Object.assign(name.style,{display:'block',fontSize:'11px',marginTop:'5px'});const cat=document.createElement('small');cat.textContent=t[2];Object.assign(cat.style,{display:'block',fontSize:'9px',color:'#52645a'});b.append(mini,name,cat);host.append(b);buttons.set(t[0],b);b.onclick=()=>select(t[0]);
- }
- select(selected,false);return {select,get value(){return selected;}};
-}
-
-let selectedAdTemplate='classic_teyza',ownerTemplateChooser=null;
 function updatePreview(){
  if(service!=='advertise')return;
  const name=owner?.businessProfile?.name||'Your business';
- const t=teyzaAdStyle(selectedAdTemplate);const card=$('previewPane')?.querySelector?.('.ad-preview');if(card){const copy=card.querySelector('.ad-content'),photo=card.querySelector('.ad-visual');teyzaTemplateBanner(card,copy,photo,$('previewTitle'),[card.querySelector('.sponsored-label'),$('previewOffer'),card.querySelector('.view-offer')],t[0]);for(const n of copy.querySelectorAll('.ad-business strong,.ad-business small,p'))n.style.color=t[6];}
  $('previewBusiness').textContent=name;$('previewInitial').textContent=name.slice(0,1).toUpperCase();
  $('previewTitle').textContent=$('title').value.trim()||'Your offer headline';
  $('previewMessage').textContent=$('message').value.trim()||'Your offer information appears here.';
@@ -168,7 +140,6 @@ async function chooseImage(){
  finally{if(current(uid,g)&&seq===imageSequence){imageBusy=false;updatePreview();renderPayment();}}
 }
 $('adImage').onchange=()=>void chooseImage();
-if($('adTemplateChoices')?.append)ownerTemplateChooser=teyzaTemplateChooser($('adTemplateChoices'),key=>{selectedAdTemplate=key;$('paymentConsent').checked=false;$('previewConsent').checked=false;$('saveAd').disabled=true;updatePreview();renderPayment();});
 for(const field of ['title','message','offerPrice','adArea'])$(field).addEventListener('input',()=>{updatePreview();$('paymentConsent').checked=false;$('previewConsent').checked=false;$('saveAd').disabled=true;renderPayment();});
 $('imageConsent').onchange=()=>{$('paymentConsent').checked=false;renderPayment();};
 $('toDuration').onclick=()=>{if(!validDesign()){$('imageStatus').textContent='Upload a permitted photo and complete the headline, price, area and description.';return;}setStep(editingPaid()?4:3);};
@@ -183,7 +154,7 @@ async function saveCreative(){
  if(!Number.isInteger(blocks)||blocks<1||blocks>52)return;
  busy=true;$('saveAd').disabled=true;$('saveStatus').textContent='Saving and securely checking your image…';
  try{
-  const x=await creativeApi('save',{revision:drafts.advertise?.revision||0,details:{title:$('title').value.trim(),message:$('message').value.trim(),offerPrice:$('offerPrice').value.trim(),area:$('adArea').value.trim(),mode,capped,blocks,templateKey:selectedAdTemplate},imageBase64,consent:true});
+  const x=await creativeApi('save',{revision:drafts.advertise?.revision||0,details:{title:$('title').value.trim(),message:$('message').value.trim(),offerPrice:$('offerPrice').value.trim(),area:$('adArea').value.trim(),mode,capped,blocks},imageBase64,consent:true});
   if(!current(uid,g))return;
   drafts=x;campaign=x.campaign;imageBase64=b64(x.imageBase64);if(!imageBase64||!x.advertise?.details?.creativeId)throw Error('Saved creative unavailable.');
   imageDirty=false;$('saveStatus').textContent=paidEdit?'Changes submitted for approval. No new payment.':'Advertisement saved.';setStep(5);await loadPayment(uid,g);
@@ -212,7 +183,7 @@ function savedOffer(){
  if(service==='sell')return d.details?.interested===true?{revision:d.revision,amount:9900}:null;
  const x=d.details;
  if(x?.mode!=='once'||x.capped!==true||!Number.isInteger(x.blocks)||x.blocks<1||x.blocks>52||
- $('mode').value!=='once'||Number($('blocks').value)!==x.blocks||$('title').value.trim()!==x.title||$('message').value.trim()!==x.message||!x.creativeId||imageDirty||!imageBase64||!$('imageConsent').checked||$('offerPrice').value.trim()!==x.offerPrice||$('adArea').value.trim()!==x.area||selectedAdTemplate!==teyzaAdStyle(x.templateKey)[0])return null;
+ $('mode').value!=='once'||Number($('blocks').value)!==x.blocks||$('title').value.trim()!==x.title||$('message').value.trim()!==x.message||!x.creativeId||imageDirty||!imageBase64||!$('imageConsent').checked||$('offerPrice').value.trim()!==x.offerPrice||$('adArea').value.trim()!==x.area)return null;
  return {revision:d.revision,amount:2900*x.blocks,blocks:x.blocks};
 }
 function renderPayment(){
@@ -331,7 +302,7 @@ function price(){
  $('saveAd').textContent=editingPaid()?'Submit changes for approval':once?'Save and continue to payment':'Save ongoing campaign preference';updatePreview();
 }
 function fill(){
- const d=drafts.advertise?.details;selectedAdTemplate=teyzaAdStyle(d?.templateKey)[0];ownerTemplateChooser?.select(selectedAdTemplate,false);
+ const d=drafts.advertise?.details;
  $('title').value=d?.title||'';$('message').value=d?.message||'';$('offerPrice').value=d?.offerPrice||'';$('adArea').value=d?.area||[owner.businessProfile.area,owner.businessProfile.city].filter(Boolean).join(', ');
  $('mode').value=d?.mode||(q.get('mode')==='continuous'?'continuous':'once');
  $('capped').checked=d?.capped??q.get('capped')!=='false';
