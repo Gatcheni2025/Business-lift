@@ -17,6 +17,7 @@ bool validVpsAd(Map<String,dynamic> ad,DateTime now){
  if(ad.containsKey('publicationState')&&ad['publicationState']!='published')return false;
  final kind=ad['campaignType'];
  if(kind!=null&&kind!='paid_seller'&&kind!='admin_promotion')return false;
+ if(ad['destinationType']=='advertisement'&&(kind!='admin_promotion'||ad['shopId']!=null))return false;
  if(kind=='admin_promotion'&&(ad['publicationState']!='published'||ad['imageUrl']!='https://teyza.co.za/api/commerce/v1/ad-image?id='+ad['id'].toString()))return false;
  return true;
 }

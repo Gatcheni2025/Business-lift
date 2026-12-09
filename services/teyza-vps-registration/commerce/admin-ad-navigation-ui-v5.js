@@ -195,7 +195,7 @@ async function renderAdminAdStudio(root,current){
  const search=input('Find approved business','input',100,'Business name');search.type='search';search.required=false;
  const find=el('button','Find business',column);find.type='button';
  const business=input('Advertiser / business','select',0,'');
- const externalName=input('Advertiser name (not listed on Teyza)','input',100,'Business, organization or event name');externalName.required=false;externalName.parentElement.hidden=true;
+ const externalName=input('Advertiser name (not listed on Teyza)','input',100,'Business, organization or event name');externalName.required=false;externalName.parentElement.hidden=true;externalName.parentElement.style.display='none';
  const external=()=>business.value==='external';
  const address=el('p','',column);const pinPanel=el('details',undefined,column);pinPanel.hidden=true;el('summary','Publish verified business on map (optional)',pinPanel);el('p','Only publish coordinates independently checked against the saved premises address. This does not affect advertising checkout.',pinPanel);
  const addressMap=el('a','Find saved business address on map',pinPanel);addressMap.target='_blank';addressMap.rel='noopener noreferrer';
@@ -256,7 +256,7 @@ async function renderAdminAdStudio(root,current){
  const missing=el('p','',column);missing.setAttribute('role','status');Object.assign(missing.style,{color:'#526b5c',fontSize:'12px'});
  const refreshPreview=()=>{pvBusiness.textContent=external()?(externalName.value.trim()||'Advertiser name'):(selected()?.name||'Choose business');cta.textContent=external()?'View offer →':'View business →';pvPrice.textContent=price.value.trim()||'Your price';pvArea.textContent=area.value.trim()||'Your area';pvTitle.textContent=title.value.trim()||'Your headline';pvMessage.textContent=message.value.trim()||'Your advertisement information';teyzaTemplateBanner(preview,copy,imageFrame,pvTitle,[sponsored,pvPrice,cta],templateChooser.value);submit.disabled=publishButton.disabled=busy||profileBusy||!valid();const pending=[!advertiserReady()?(external()?'advertiser name':'choose advertiser'):null,!bytes?'image':null,title.value.trim().length<5?'headline (5 characters)':null,!price.value.trim()?'offer price':null,area.value.trim().length<2?'area':null,message.value.trim().length<12?'information (12 characters)':null,!consent.checked?'authorization confirmation':null].filter(Boolean);missing.textContent=pending.length?'Complete: '+pending.join(', ')+'.':'Ready. Save a draft or publish now.';};
  for(const field of [title,price,area,message,note,consent,externalName]){field.addEventListener('input',refreshPreview);field.addEventListener('change',refreshPreview);}
- business.onchange=()=>{externalName.parentElement.hidden=!external();if(!external())area.value=selected()?.area||'';address.textContent=selected()?.address||'';pinPanel.hidden=selected()?.mapPending!==true;addressMap.href='https://www.openstreetmap.org/search?query='+encodeURIComponent([selected()?.address,selected()?.area,selected()?.city,'South Africa'].filter(Boolean).join(', '));latitude.value=longitude.value=pinNote.value=pinLink.value='';profileImage.value='';photoConsent.checked=contactConsent.checked=false;photoNote.value=contactNote.value='';callCheck.checked=selected()?.publicProfile?.callPublished===true;chatCheck.checked=selected()?.publicProfile?.chatPublished===true;refreshProfile();pinCheck.checked=false;pinButton.disabled=true;refreshPreview();};
+ business.onchange=()=>{externalName.parentElement.hidden=!external();externalName.parentElement.style.display=external()?'block':'none';if(!external())area.value=selected()?.area||'';address.textContent=selected()?.address||'';pinPanel.hidden=selected()?.mapPending!==true;addressMap.href='https://www.openstreetmap.org/search?query='+encodeURIComponent([selected()?.address,selected()?.area,selected()?.city,'South Africa'].filter(Boolean).join(', '));latitude.value=longitude.value=pinNote.value=pinLink.value='';profileImage.value='';photoConsent.checked=contactConsent.checked=false;photoNote.value=contactNote.value='';callCheck.checked=selected()?.publicProfile?.callPublished===true;chatCheck.checked=selected()?.publicProfile?.chatPublished===true;refreshProfile();pinCheck.checked=false;pinButton.disabled=true;refreshPreview();};
  image.onchange=async()=>{
   const seq=++imageSequence,file=image.files?.[0];bytes='';consent.checked=false;refreshPreview();const ctx=canvas.getContext('2d');ctx?.clearRect(0,0,640,400);if(!file)return;
   if(!ctx||!['image/jpeg','image/png'].includes(file.type)||file.size>10485760){status.textContent='Choose a JPG or PNG up to 10 MB.';return;}
@@ -293,7 +293,7 @@ async function renderAdminAdStudio(root,current){
   if(!current())return;
   const x=await call({action:'list',offset:page,search:filter});if(x.schema!==1||!Array.isArray(x.businesses)||!Array.isArray(x.staffAds)||!Array.isArray(x.paidAds))throw Error('Invalid studio');
   const old=business.value;rows=x.businesses;business.replaceChildren();const blank=el('option','Choose advertiser',business);blank.value='';const independent=el('option','Other advertiser / not listed on Teyza',business);independent.value='external';for(const b of rows){const o=el('option',b.name+' · '+(b.area||b.address||''),business);o.value=b.id;}
-  if(old==='external'||rows.some(b=>b.id===old)){business.value=old;pinPanel.hidden=selected()?.mapPending!==true;externalName.parentElement.hidden=!external();}else business.onchange();refreshProfile();refreshPreview();
+  if(old==='external'||rows.some(b=>b.id===old)){business.value=old;pinPanel.hidden=selected()?.mapPending!==true;externalName.parentElement.hidden=!external();externalName.parentElement.style.display=external()?'block':'none';}else business.onchange();refreshProfile();refreshPreview();
   offset=page;gallery.replaceChildren();el('h3','Admin promotions and published seller advertisements',gallery);
   const grid=el('div',undefined,gallery);Object.assign(grid.style,{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,260px),1fr))',gap:'12px'});
   for(const item of x.staffAds){if(!current())return;await card(grid,item,true);}for(const item of x.paidAds){if(!current())return;await card(grid,item,false);}
@@ -339,13 +339,15 @@ const teyzaLocalityChoices={
 };
 function installTeyzaLocalityBrowse(){
  if(document.getElementById('teyza-locality-browse'))return;
+ const heading=[...document.querySelectorAll('h1,h2,h3,h4')].find(e=>e.textContent.trim()==='Find local businesses');
+ const scope=heading?.closest('section')||heading?.parentElement?.parentElement;if(!scope)return;
  const labelFor=label=>{
-  const tag=[...document.querySelectorAll('label')].find(l=>[...l.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join('').trim()===label||l.textContent.trim()===label);
+  const tag=[...scope.querySelectorAll('label')].find(l=>[...l.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join('').trim()===label||l.textContent.trim()===label);
   return tag?.control||tag?.querySelector('input,select')||(tag?.htmlFor?document.getElementById(tag.htmlFor):null);
  };
- const province=labelFor('Province')||[...document.querySelectorAll('select')].find(e=>[...e.options].some(o=>o.textContent.trim()==='KwaZulu-Natal')&&[...e.options].some(o=>o.textContent.trim()==='Gauteng')&&e.closest('section')?.textContent.includes('Find local businesses'));
- const town=labelFor('Town or township')||[...document.querySelectorAll('input')].find(e=>e.placeholder==='e.g. Durban');
- const button=[...document.querySelectorAll('button')].find(e=>e.textContent.trim()==='Find locality');
+ const province=labelFor('Province')||[...scope.querySelectorAll('select')].find(e=>[...e.options].some(o=>o.textContent.trim()==='KwaZulu-Natal')&&[...e.options].some(o=>o.textContent.trim()==='Gauteng')&&e.closest('section')?.textContent.includes('Find local businesses'));
+ const town=labelFor('Town or township')||[...scope.querySelectorAll('input')].find(e=>e.placeholder==='e.g. Durban');
+ const button=[...scope.querySelectorAll('button')].find(e=>e.textContent.trim()==='Find locality');
  if(!province||!town||!button)return;
  const host=town.closest('label')||town.parentElement;if(!host)return;
  const panel=document.createElement('div');panel.id='teyza-locality-browse';Object.assign(panel.style,{margin:'8px 0 12px',maxWidth:'100%'});
@@ -357,7 +359,7 @@ function installTeyzaLocalityBrowse(){
  const name=province.selectedOptions[0]?.textContent.trim()||province.value;const groups=teyzaLocalityChoices[name]||teyzaLocalityChoices[province.value]||{};
  for(const [group,areas] of Object.entries(groups)){const g=document.createElement('optgroup');g.label=group;for(const area of areas){const o=document.createElement('option');o.value=area;o.textContent=area;g.append(o);}select.append(g);}
  select.disabled=province.disabled||!Object.keys(groups).length;};
- province.addEventListener('change',rebuild);rebuild();
+ province.addEventListener('change',rebuild);province.addEventListener('focus',rebuild);new MutationObserver(rebuild).observe(province,{attributes:true,attributeFilter:['disabled'],childList:true,subtree:true});rebuild();
  select.addEventListener('change',()=>{if(!select.value||town.disabled||button.disabled)return;town.value=select.value;town.dispatchEvent(new Event('input',{bubbles:true}));town.dispatchEvent(new Event('change',{bubbles:true}));button.click();});
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',installTeyzaLocalityBrowse,{once:true});else installTeyzaLocalityBrowse();
