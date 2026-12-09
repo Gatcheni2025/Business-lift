@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'shopper_splash.dart';
+import 'directory_profile_info.dart';
 
 const _forest = Color(0xFF005D4C);
 
@@ -22,7 +23,8 @@ class NearbyOfferData {
   final Color accent;
   final Widget? mapPreview, businessImage;
   final List<NearbyOffer> offers;
-  final VoidCallback? basket, chat, call, booking, directions, shop;
+  final VoidCallback? basket, chat, call, booking, directions, shop, onUpdateBusiness;
+  final DirectoryProfileInfo? directoryInfo;
   final int Function()? cartCount;
   final String Function()? cartSummary;
   const NearbyOfferData({required this.heading, required this.description,
@@ -32,7 +34,7 @@ class NearbyOfferData {
     this.hours = '', this.unavailable = '', this.accent = _forest,
     this.mapPreview, this.businessImage, this.offers = const [],
     this.basket, this.chat, this.call, this.booking, this.directions,this.shop,
-    this.cartCount, this.cartSummary});
+    this.cartCount, this.cartSummary,this.directoryInfo,this.onUpdateBusiness});
 }
 
 Future<void> showNearbyOffers(BuildContext context, String name,
@@ -171,10 +173,40 @@ class _NearbyOfferSheetState extends State<NearbyOfferSheet> {
       ]));
   }
 
+  Widget _directoryInfo(NearbyOfferData data,{required bool overview}) {
+    final info=data.directoryInfo!;
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      if(overview)...[
+        const Text('About this business',style:TextStyle(fontSize:19,fontWeight:FontWeight.w900)),
+        const SizedBox(height:7),Text(info.overview),const SizedBox(height:15),
+      ],
+      const Text('Typical category offerings',style:TextStyle(fontSize:17,fontWeight:FontWeight.w800)),
+      const SizedBox(height:6),
+      if(info.categoryExamples.isNotEmpty) Wrap(spacing:6,runSpacing:6,children:[
+        for(final example in info.categoryExamples) Chip(label:Text(example)),
+      ]),
+      Text(info.categoryExamples.isEmpty?'Specific services have not been confirmed.':'Category examples only. Individual products and services have not been confirmed by this business.',
+        style:const TextStyle(fontSize:12,color:Color(0xFF53675D))),
+      if(data.onUpdateBusiness!=null)...[
+        const SizedBox(height:16),
+        Card(color:const Color(0xFFE5F4EB),child:Padding(padding:const EdgeInsets.all(14),child:Column(
+          crossAxisAlignment:CrossAxisAlignment.start,children:[
+          const Text('Own this business?',style:TextStyle(fontWeight:FontWeight.w800)),
+          const SizedBox(height:6),const Text(updateBusinessVoucher,style:TextStyle(fontSize:19,fontWeight:FontWeight.w900,color:_forest)),
+          const SizedBox(height:6),const Text(updateBusinessBenefits),
+          const SizedBox(height:6),const Text(updateBusinessTerms,style:TextStyle(fontSize:12)),
+          const SizedBox(height:10),
+          FilledButton.icon(key:const ValueKey('directory-update-business'),onPressed:()=>_closeThen(data.onUpdateBusiness!),
+            icon:const Icon(Icons.storefront_outlined),label:const Text(updateBusinessTitle)),
+        ]))),
+      ],
+    ]);
+  }
+
   Widget _premiumContent(NearbyOfferData data) {
     final canBuy = data.verified && data.canBuy && (data.shop!=null||data.offers.any((item) => item.add != null));
     final hasLocation = data.mapPreview != null || data.address.isNotEmpty || data.directions != null;
-    final tabs = ['Overview', data.service ? 'Services' : 'Products', 'Reviews', 'Info'];
+    final tabs = ['Overview', data.directoryInfo!=null||data.service ? 'Services' : 'Products', 'Reviews', 'Info'];
     Widget offerings() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text(data.service ? 'Services & offerings' : 'Featured products', key: _productsKey,
         style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
@@ -191,7 +223,9 @@ class _NearbyOfferSheetState extends State<NearbyOfferSheet> {
       ClipRRect(borderRadius: BorderRadius.circular(20), child: SizedBox(height: 158,
         child: data.businessImage ?? ColoredBox(color: data.accent.withValues(alpha: .10),
           child: Icon(Icons.storefront_outlined, color: data.accent, size: 62)))),
+      if(data.directoryInfo?.photo!=null) DirectoryPhotoCredit(photo:data.directoryInfo!.photo!),
       const SizedBox(height: 13),
+      if(data.directoryInfo!=null) const Text('Independent business listing',style:TextStyle(fontSize:12,color:Color(0xFF53675D),fontWeight:FontWeight.w600)),
       if (data.verified) const Row(children: [
         Icon(Icons.verified, color: Color(0xFFB78200), size: 19), SizedBox(width: 5),
         Text('Teyza Verified', style: TextStyle(fontWeight: FontWeight.w800, color: _forest)),
@@ -211,10 +245,10 @@ class _NearbyOfferSheetState extends State<NearbyOfferSheet> {
         if (data.service && data.verified && data.booking != null) FilledButton.icon(
           key: const ValueKey('nearby-primary-action'), onPressed: () => _closeThen(data.booking!),
           icon: const Icon(Icons.event_available_outlined), label: const Text('Enquire')),
-        if (data.verified && data.chat != null) OutlinedButton.icon(key: const ValueKey('nearby-talk-to-us'),
-          onPressed: () => _closeThen(data.chat!), icon: const Icon(Icons.chat_bubble_outline),
+        if (data.chat != null && (data.verified||data.directoryInfo!=null)) OutlinedButton.icon(key: const ValueKey('nearby-talk-to-us'),
+          onPressed: data.verified?()=>_closeThen(data.chat!):data.chat, icon: const Icon(Icons.chat_bubble_outline),
           label: const Text('Chat')),
-        if(data.verified&&data.call!=null)OutlinedButton.icon(key:const ValueKey('nearby-profile-call'),onPressed:()=>_closeThen(data.call!),icon:const Icon(Icons.call_outlined),label:const Text('Call')),
+        if(data.call!=null&&(data.verified||data.directoryInfo!=null))OutlinedButton.icon(key:const ValueKey('nearby-profile-call'),onPressed:data.verified?()=>_closeThen(data.call!):data.call,icon:const Icon(Icons.call_outlined),label:const Text('Call')),
         if (data.directions != null) OutlinedButton.icon(key: const ValueKey('premium-profile-directions'),
           onPressed: data.directions, icon: const Icon(Icons.directions_outlined), label: const Text('Directions')),
       ]),
@@ -237,11 +271,11 @@ class _NearbyOfferSheetState extends State<NearbyOfferSheet> {
           _pill(Icons.credit_card_outlined, data.payment, data.accent),
         ]),
         const SizedBox(height: 14),
-        offerings(),
-        if (data.offers.length > 6) TextButton(onPressed: () => setState(() => _section = 1),
+        if(data.directoryInfo!=null) _directoryInfo(data,overview:true) else offerings(),
+        if (data.directoryInfo==null&&data.offers.length > 6) TextButton(onPressed: () => setState(() => _section = 1),
           child: const Text('View all offerings')),
         if (hasLocation) ...[const SizedBox(height: 14), _location(data, compact: false)],
-      ] else if (_section == 1) offerings()
+      ] else if (_section == 1) (data.directoryInfo!=null?_directoryInfo(data,overview:false):offerings())
       else if (_section == 2) const Padding(padding: EdgeInsets.symmetric(vertical: 16),
         child: Text('No verified reviews are available to display.'))
       else if (hasLocation) _location(data, compact: false)
