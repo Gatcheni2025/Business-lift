@@ -60,6 +60,7 @@ class PublicDiscoveryCard extends StatelessWidget{
      Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Row(children:[Expanded(child:Text(name,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:15))),
        if(verified)const Tooltip(message:'Teyza Verified',child:Icon(Icons.verified,color:Color(0xFFBC8400),size:18))]),
+      if(verified)const Text('Teyza Verified',maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:11,fontWeight:FontWeight.w800,color:Color(0xFF08754D))),
       Text(description,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12,color:TeyzaDesign.forest)),
       Text(location,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11)),
       Row(children:[Icon(goodRating?Icons.star_rounded:Icons.star_border_rounded,color:const Color(0xFFBC8400),size:15),const SizedBox(width:3),

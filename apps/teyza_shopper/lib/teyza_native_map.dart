@@ -180,7 +180,7 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
         'circle-color': colors, 'circle-radius': ['case',['get','verified'],widget.namedPins?17:13,widget.namedPins?14:10],
         'circle-stroke-color': ['case', ['get', 'verified'], '#e7ce83', '#ffffff'],
         'circle-stroke-width': 2.5,
-      }, filter: ['!', ['has', 'point_count']]);
+      }, filter: ['!', ['has', 'point_count']], layout: {'circle-sort-key':['case',['get','verified'],1,0]});
       await _layer(map, 'teyza-pin-labels', 'symbol', _businesses, {'text-color': '#ffffff'},
         filter: ['!', ['has', 'point_count']], layout: {
           'text-field': ['case',['get','verified'],'✓',widget.namedPins ? '⚑' : _categoryLetters],
@@ -188,10 +188,11 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
         });
       if (widget.namedPins) await _layer(map, 'teyza-business-names', 'symbol', _businesses, {
         'text-color': '#173A3A', 'text-halo-color': '#ffffff', 'text-halo-width': 2.5,
-      }, layout: {'text-field': ['case',['get','verified'],['concat','Teyza Verified · ',['get','name']],['get','name']], 'text-size': 11,
+      }, layout: {'text-field': ['case',['get','verified'],'',['get','name']], 'text-size': 11,
         'symbol-sort-key':['case',['get','verified'],0,1],
         'text-offset': [0, 1.65], 'text-anchor': 'top', 'text-max-width': 12,
         'text-allow-overlap': false, 'text-ignore-placement': false});
+      if(widget.namedPins) await _layer(map,'teyza-verified-labels','symbol',_businesses,{'text-color':'#08653f','text-halo-color':'#ffffff','text-halo-width':2.5},filter:['==',['get','verified'],true],layout:{'text-field':['concat','Teyza Verified · ',['get','name']],'text-size':12,'text-offset':[0,1.75],'text-anchor':'top','text-max-width':16,'text-allow-overlap':true});
       await _layer(map, 'teyza-location-halo', 'circle', _origin,
         {'circle-color': '#2887ef', 'circle-radius': 18, 'circle-opacity': .20});
       await _layer(map, 'teyza-location-dot', 'circle', _origin,
@@ -305,7 +306,7 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
       final features = await map.queryRenderedFeatures(
         mb.RenderedQueryGeometry.fromScreenCoordinate(pixel),
         mb.RenderedQueryOptions(layerIds: [_active, _pins,
-          if (widget.namedPins) ...['teyza-active-name', 'teyza-business-names'] else _clusters]));
+          if (widget.namedPins) ...['teyza-active-name','teyza-verified-labels','teyza-business-names'] else _clusters]));
       if (!mounted) return;
       for (final hit in features) {
         if (hit == null) continue;
