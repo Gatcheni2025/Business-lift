@@ -543,7 +543,7 @@ test('complete the free public registration before Admin review; preserve the vo
       await c.query("INSERT INTO teyza.staff_credentials(account_id,login_email,enabled) VALUES($1,'studio-reviewer@example.invalid',true)",[otherId]);
       await c.query("INSERT INTO teyza.staff_assignments(account_id,role,province,status) VALUES($1,'admin',NULL,'active')",[otherId]);
       await c.query("INSERT INTO teyza.staff_sessions(account_id,token_hash,role,province,created_at,last_activity_at,activity_seq,absolute_expires_at) VALUES($1,$2,'admin',NULL,now(),now(),1,now()+interval '1 hour')",[otherId,other]);
-      const data={title:'Teyza special promotion',message:'Visit this verified local business.',offerPrice:'R19',area:'Durban',blocks:1,confirmed:true};
+      const data={title:'Teyza special promotion',message:'Visit this verified local business.',offerPrice:'R19',area:'Durban',blocks:1,confirmed:true,...(process.env.TEYZA_TEST_AD_TEMPLATES==='1'?{templateKey:'food_dark'}:{})};
       const create=token=>q('admin_ad_create',[token,promo,reg,JSON.stringify(data),jpeg,'Authorized complimentary promotion by business owner']);
       const decide=(token,decision)=>q('admin_ad_decide',[token,promo,decision,'Independent content review completed',true]);
       const payments=(await c.query('SELECT count(*)::int AS n FROM teyza_registration.commerce_growth_payments')).rows[0].n;
@@ -567,16 +567,25 @@ test('complete the free public registration before Admin review; preserve the vo
       const feed=(await q('commerce_public_ads',[-29.74,30.99,3000])).result.ads;
       assert.equal(feed.find(x=>x.id===promo).campaignType,'admin_promotion');
       assert.equal(feed.find(x=>x.id===promo).publicationState,'published');
+      if(process.env.TEYZA_TEST_AD_TEMPLATES==='1')assert.equal(feed.find(x=>x.id===promo).templateKey,'food_dark');
       assert.equal(feed.find(x=>x.id===campaignId).campaignType,'paid_seller');
       assert.deepEqual(await q('public_paid_ad_image',[promo]),jpeg);
       assert.equal((await c.query('SELECT count(*)::int AS n FROM teyza_registration.commerce_growth_payments')).rows[0].n,payments);
       assert.equal((await decide(other,'withdraw')).result.state,'withdrawn');
+      if(process.env.TEYZA_TEST_AD_TEMPLATES==='1'){
+       const direct=crypto.randomUUID(),args=[admin,direct,reg,JSON.stringify({...data,templateKey:'corporate_blue'}),jpeg,'Authorized complimentary business promotion'];
+       assert.equal((await q('admin_ad_save_publish',[nbc,...args.slice(1)])).status,403);
+       assert.equal((await q('admin_ad_save_publish',args)).result.state,'published');
+       assert.equal((await q('admin_ad_save_publish',args)).result.state,'published');
+       assert.equal((await q('commerce_public_ads',[-29.74,30.99,3000])).result.ads.find(x=>x.id===direct).templateKey,'corporate_blue');
+       assert.equal((await q('admin_ad_decide',[admin,direct,'withdraw','Withdraw completed fixture',true])).status,200);
+      }
       assert.equal(await q('public_paid_ad_image',[promo]),null);
       assert.equal((await q('commerce_public_ads',[-29.74,30.99,3000])).result.ads.some(x=>x.id===promo),false);
       assert.equal((await c.query("SELECT has_table_privilege('teyza_real_review','teyza_registration.admin_ad_campaigns','SELECT,INSERT,UPDATE,DELETE') AS ok")).rows[0].ok,false);
       if(process.env.TEYZA_TEST_AD_REVISIONS==='1'){
        const original=(await c.query('SELECT p.draft,p.amount_cents,c.starts_at,c.ends_at FROM teyza_registration.commerce_growth_payments p JOIN teyza_registration.commerce_advertising_campaigns c USING(payment_id) WHERE p.payment_id=$1',[campaignId])).rows[0];
-       const revised={...details,title:'Updated premium offer',offerPrice:'R33'};
+       const revised={...details,title:'Updated premium offer',offerPrice:'R33',...(process.env.TEYZA_TEST_AD_TEMPLATES==='1'?{templateKey:'retail_sale'}:{})};
        const draftRev=saved.result.advertise.revision;
        const jpeg2=Buffer.concat([Buffer.from('ffd8ff','hex'),Buffer.alloc(150,2),Buffer.from('ffd9','hex')]);
        assert.equal((await q('owner_ad_creative_save',[...a.id,reg,draftRev,JSON.stringify({...revised,blocks:2}),jpeg2,true])).status,409);
@@ -584,11 +593,12 @@ test('complete the free public registration before Admin review; preserve the vo
        assert.equal(edit.status,200);assert.equal(edit.result.campaign.editPending,true);
        assert.equal((await q('commerce_public_ads',[-29.74,30.99,3000])).result.ads.find(x=>x.id===campaignId).offerPrice,'R25');
        const revision=(await q('approved_growth_admin_queue',[admin])).result.advertisements.find(x=>x.revisionReview);
-       assert.equal(revision.offerPrice,'R33');assert.notEqual(revision.id,campaignId);
+       assert.equal(revision.offerPrice,'R33');if(process.env.TEYZA_TEST_AD_TEMPLATES==='1')assert.equal(revision.templateKey,'retail_sale');assert.notEqual(revision.id,campaignId);
        assert.equal((await q('approved_growth_admin_publish',[nbc,revision.id,'Reviewed revised advertisement',true])).status,403);
        assert.equal((await q('approved_growth_admin_publish',[admin,revision.id,'Reviewed revised advertisement',true])).result.state,'published');
        assert.deepEqual(await q('public_paid_ad_image',[campaignId]),jpeg2);
        assert.equal((await q('commerce_public_ads',[-29.74,30.99,3000])).result.ads.find(x=>x.id===campaignId).offerPrice,'R33');
+       if(process.env.TEYZA_TEST_AD_TEMPLATES==='1')assert.equal((await q('commerce_public_ads',[-29.74,30.99,3000])).result.ads.find(x=>x.id===campaignId).templateKey,'retail_sale');
        assert.deepEqual((await c.query('SELECT p.draft,p.amount_cents,c.starts_at,c.ends_at FROM teyza_registration.commerce_growth_payments p JOIN teyza_registration.commerce_advertising_campaigns c USING(payment_id) WHERE p.payment_id=$1',[campaignId])).rows[0],original);
        assert.equal((await q('public_approved_business_search',[reg])).result.entries[0].id,reg);
        assert.equal((await q('admin_publish_verified_map_pin',[nbc,reg,-29.74,30.99,'Verified public address using map reference',true])).status,403);
