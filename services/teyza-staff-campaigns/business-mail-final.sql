@@ -2,11 +2,16 @@
 -- Never infer permission from a directory listing or send unsolicited promotion.
 -- Reuse the existing durable job queue, worker, sent history, and replies.
 BEGIN;
+SET LOCAL lock_timeout='5s';
+LOCK TABLE teyza.mail_v6_jobs IN SHARE ROW EXCLUSIVE MODE;
 DO $guard$ BEGIN
  IF EXISTS(SELECT 1 FROM teyza.mail_v6_jobs WHERE status IN ('queued','attempting')) THEN
   RAISE EXCEPTION 'Existing queued or attempting email must be reconciled before migration';
  END IF;
 END $guard$;
+CREATE TABLE teyza.business_mail_control(singleton boolean PRIMARY KEY CHECK(singleton), enabled boolean NOT NULL);
+INSERT INTO teyza.business_mail_control VALUES(true,false);
+REVOKE ALL ON teyza.business_mail_control FROM PUBLIC,teyza_staff_app,teyza_mail_live;
 CREATE TABLE teyza.business_mail_request (
  job_id uuid PRIMARY KEY REFERENCES teyza.mail_v6_jobs(id),
  place_id text NOT NULL REFERENCES teyza.nbc_prospects(place_id),
@@ -29,6 +34,7 @@ BEGIN
  -- Preserve all existing reservations, manual records, and suppression.
  prior:=teyza.introduction_pilot_state(p_token,p_place,p_recipient);
  IF prior->>'state' NOT IN ('ready','pilot_only','pilot_admin','assignment_required') THEN RETURN prior; END IF;
+ IF NOT EXISTS(SELECT 1 FROM teyza.business_mail_control WHERE singleton AND enabled) THEN RETURN jsonb_build_object('state','unavailable'); END IF;
  SELECT * INTO p FROM teyza.nbc_prospects WHERE place_id=p_place;
  IF FOUND AND (p.consultant IS DISTINCT FROM u.actor OR (u.actor_role='nbc' AND p.province IS DISTINCT FROM u.province))
  THEN RETURN jsonb_build_object('state','assignment_required'); END IF;
@@ -98,7 +104,7 @@ LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,teyza AS $$
  AND NOT EXISTS(SELECT 1 FROM teyza.mailbox_correspondence_sent z WHERE z.place_id=m.place_id OR z.recipient=m.recipient)
  AND NOT EXISTS(SELECT 1 FROM teyza.voucher_campaign_permission v WHERE v.place_id=m.place_id AND v.recipient=m.recipient AND v.revoked_at IS NOT NULL)
  AND (
-  (m.artwork=false AND EXISTS(SELECT 1 FROM teyza.business_mail_request g
+  (m.artwork=false AND EXISTS(SELECT 1 FROM teyza.business_mail_control WHERE singleton AND enabled) AND EXISTS(SELECT 1 FROM teyza.business_mail_request g
     WHERE g.job_id=m.id AND g.place_id=m.place_id AND g.recipient=m.recipient AND g.actor=m.actor AND g.request_ref=m.consent_ref))
   OR
   (EXISTS(SELECT 1 FROM teyza.mail_v6_policy q WHERE q.singleton AND q.enabled AND q.recipient=m.recipient)
