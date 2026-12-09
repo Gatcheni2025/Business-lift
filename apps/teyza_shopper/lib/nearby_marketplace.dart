@@ -619,7 +619,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
       name:item.name,description:item.description,location:item.verified&&item.address.trim().isNotEmpty?item.address.trim():_distance(item),verified:item.verified,
       details:item.publicDetails,rating:item.rating,ratingCount:item.ratingCount,compact:compact,
       artwork:item.publicDetails.logoUrl.isEmpty?_businessImage(item):ExploreCategoryArt(category:item.category,light:true),shopEnabled:item.verified&&item.onShop!=null,
-      onChat:(item.verified&&item.id.startsWith('directory-')?ListingChat.forBusiness(context,item.id.substring('directory-'.length),item.name):null)??item.onChat,onCall:item.phone.isEmpty?null:()=>openPublicContact(context,Uri(scheme:'tel',path:item.phone)),
+      onChat:(item.verified&&item.id.startsWith('directory-')?ListingChat.forBusiness(context,item.id.substring('directory-'.length),item.name):null)??item.onChat,
       onOpen:(){_select(item);(item.onShop??item.onOpenDetails??item.onProfile)();},
       onFavorite:()=>unawaited(_toggleFavorite(item.id)),favorite:_favorites.contains(item.id));
   }
