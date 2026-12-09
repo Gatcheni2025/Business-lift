@@ -7,6 +7,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'business_categories.dart';
+import 'directory_profile_info.dart';
 import 'directory_location.dart';
 import 'nearby_marketplace.dart';
 import 'nearby_offer_sheet.dart';
@@ -77,7 +78,7 @@ class TeyzaDirectoryScreen extends StatefulWidget {
   final bool nativeMap;
   final Duration requestSpacing;
   final Widget? accountHeader, accountAction;
-  final VoidCallback? onAccount,onGrow;
+  final VoidCallback? onAccount,onGrow,onUpdateBusiness;
   final LocalCommerceAction? onLocalProducts,onLocalCart;
   final VoidCallback? onLocalOrders;
   final int basketCount;
@@ -90,7 +91,7 @@ class TeyzaDirectoryScreen extends StatefulWidget {
   final Future<DirectoryLocation> Function()? locationCapture;
   final bool showPreviewBanner;
   const TeyzaDirectoryScreen({super.key, this.initialPoint, this.loader, required this.nativeMap,
-    required this.requestSpacing, this.accountHeader, this.accountAction, this.onAccount, this.onGrow, this.onLocalProducts,this.onLocalCart,this.onLocalOrders,this.sponsoredLoader,this.onVerifiedListings,
+    required this.requestSpacing, this.accountHeader, this.accountAction, this.onAccount, this.onGrow, this.onUpdateBusiness, this.onLocalProducts,this.onLocalCart,this.onLocalOrders,this.sponsoredLoader,this.onVerifiedListings,
     this.locationCapture,this.verifiedSearch,this.showPreviewBanner=true,this.basketCount=0,this.basketLabel='',this.merchantLookup,this.onShopProducts});
   @override
   State<TeyzaDirectoryScreen> createState() => _DirectoryScreenState();
@@ -279,20 +280,23 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
           try{merchant=await widget.merchantLookup!(item.id,point);}catch(_){/* Keep the verified profile accessible. */}
         }
         final selling=merchant!=null&&merchant.id==item.id&&merchant.canShop&&merchant.identityVerified&&widget.onShopProducts!=null;
+        final independent = !item.verifiedListing && item.origin=='overture_maps';
+        final info = independent?DirectoryProfileInfo.describe(name:item.name,area:item.area,categoryLabel:label,group:group,photo:item.directoryPhoto):null;
         return NearbyOfferData(
+        directoryInfo:info,onUpdateBusiness:independent&&!widget.showPreviewBanner?widget.onUpdateBusiness:null,
         heading: service ? 'Services & offerings' : 'Products & offerings',
         description: label, address: item.address, accent: teyzaMapCategoryColor(group),
         distance: _point == null ? '' : '${nearbyDistanceKm(_point!, point).toStringAsFixed(1)} km away',
-        businessImage: PublicBusinessArtwork(details:item.publicDetails,verified:item.verifiedListing,fallback:ExploreCategoryArt(category:group,light:true)),
+        businessImage: independent?DirectoryProfileArtwork(photo:info?.photo,fallback:ExploreCategoryArt(category:group,light:true)):PublicBusinessArtwork(details:item.publicDetails,verified:item.verifiedListing,fallback:ExploreCategoryArt(category:group,light:true)),
         service: service&&!selling, canBuy: selling,
         shop:selling?()=>widget.onShopProducts!(item.id,item.name,point):null,
         offers:selling?[for(final p in merchant.products.where((p)=>p.inStock&&p.stock>0&&p.priceCents>0))NearbyOffer(id:p.id,name:p.name,price:rand(p.priceCents),availability:'In stock')]:const [],
-        unavailable: selling?'':widget.showPreviewBanner ? 'Directory preview only. Live merchant services are not connected.' : 'This business has no verified online offerings available yet.',
+        unavailable: selling?'':widget.showPreviewBanner ? 'Directory preview only. Live merchant services are not connected.' : independent?'Online orders are not available for this independent listing yet.':'This business has no verified online offerings available yet.',
         online: selling?'Cash checkout available':'Online orders not available',
         delivery:selling&&merchant.delivery?'R37 local delivery':'Delivery not enabled', collection:selling&&merchant.pickup?'Free collection':'Collection not enabled',
         verified:item.verifiedListing,payment: item.verifiedListing?item.publicDetails.paymentLabel:'Payment methods not listed',
-        chat:!item.verifiedListing?null:ListingChat.forBusiness(context,item.id,item.name)??(item.publicDetails.whatsapp.isEmpty?null:()=>unawaited(openPublicContact(context,Uri.https('wa.me','/'+item.publicDetails.whatsapp.substring(1))))),
-        call:!item.verifiedListing||item.publicDetails.phone.isEmpty?null:()=>unawaited(openPublicContact(context,Uri(scheme:'tel',path:item.publicDetails.phone))),
+        chat:widget.showPreviewBanner?null:businessChatAction(context,verified:item.verifiedListing,onChat:ListingChat.forBusiness(context,item.id,item.name)),
+        call:widget.showPreviewBanner?null:businessCallAction(context,verified:item.verifiedListing,phone:item.publicDetails.phone),
         empty: 'No products on sale at this business yet.',
         mapPreview: widget.nativeMap ? TeyzaNativeMap(
           center: point, origin: point, radius: 1, confirmed: true,
