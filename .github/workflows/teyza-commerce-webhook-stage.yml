@@ -142,3 +142,6 @@ jobs:
 
       - run: node --check services/teyza-vps-registration/commerce/admin-ad-navigation-ui-v5.js
       - run: node --test services/teyza-vps-registration/commerce/admin-ad-studio-v5.test.cjs services/teyza-vps-registration/commerce/independent-ad-contract.test.cjs
+
+      - run: python3 -m py_compile tools/vps-deployment/install-independent-admin-ads.py
+      - run: python3 tools/vps-deployment/test-independent-admin-ads.py
