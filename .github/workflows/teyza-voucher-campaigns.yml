@@ -1,0 +1,26 @@
+name: Teyza voucher Campaigns integration
+on:
+  push:
+    paths:
+      - 'services/teyza-staff-campaigns/**'
+      - 'tools/vps-deployment/install-voucher-campaigns.py'
+      - '.github/workflows/teyza-voucher-campaigns.yml'
+permissions:
+  contents: read
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: node --test services/teyza-staff-campaigns/voucher-dispatch.test.cjs
+      - run: node --check services/teyza-staff-campaigns/voucher-composer.js
+      - run: psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -f services/teyza-staff-campaigns/test-dispatch.sql
+        env:
+          PGPASSWORD: fixture
