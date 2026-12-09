@@ -13,6 +13,10 @@ import tempfile
 LOCATION_COMMIT = "142b6b0a3bc2624a41677fb56474af2881585309"
 LOCATION_PIN = "9b1cda290bcac2a4c29b703fc19440ac684a9571"
 CAMPAIGN_COMMIT = "20f35c907e1ab6099ff205e38d21bf77d415dd93"
+EMAIL_COMMIT = "54ee677301b979e74650ace21271566d16598a75"
+EMAIL_PIN = "abfc3d289ba2392eb41372d82a2de245dc62802e"
+OLD_EMAIL_COMMIT = "cb51934d7778658abd6eafdbf9e5632d9c36d584"
+OLD_EMAIL_PIN = "885bc2e99894e6b8365c12d0dd68c09a108cb014"
 PINS = {'voucher-dispatch.sql': '29abcb30b250b5480b45594c5a841be9917366b9', 'voucher-dispatch.cjs': 'c3896431683c7ae93ffaf25f09354a95712cecb1', 'voucher-composer.js': '53b2fd7cbc63da38ec71b52d321e2d4fa0e478de'}
 SECRET = Path("/etc/teyza/teyza-campaigns.json")
 DROPIN = Path("/etc/systemd/system/teyza-staff.service.d/90-voucher-campaigns.conf")
@@ -40,7 +44,13 @@ def server_candidate(raw):
     require(raw.count(OLD)==1 and NEW not in raw, "Installed staff queue route differs")
     return raw.replace(OLD,NEW)
 
-def ui_candidate(raw,script):
+def ui_candidate(raw,script,old_email,new_email):
+    # Replace the exact previously installed template, never an unknown variant.
+    if raw.count(new_email)==1 and old_email not in raw:
+        pass
+    else:
+        require(raw.count(old_email)==1 and new_email not in raw,"Installed voucher email template differs")
+        raw=raw.replace(old_email,new_email,1)
     anchor=b"// Teyza Staff email composer."
     require(raw.count(anchor)==1,"Install the signup GPS and NBC voucher composer update first")
     if script in raw:
@@ -80,6 +90,8 @@ def install(root, loc):
     g.wait_staff()
     require(g.STAFF==loc.STAFF and m.output(["systemctl","show",g.STAFF_UNIT,"-p","WorkingDirectory","--value"])==str(loc.STAFF),"Unexpected staff installation")
     assets={name:download(CAMPAIGN_COMMIT,"services/teyza-staff-campaigns/"+name,pin) for name,pin in PINS.items()}
+    old_email=download(OLD_EMAIL_COMMIT,"services/teyza-vps-registration/nbc-voucher-email.js",OLD_EMAIL_PIN)
+    new_email=download(EMAIL_COMMIT,"services/teyza-staff-campaigns/voucher-email-v2.js",EMAIL_PIN)
     gw=loc.STAFF/"gateway.cjs"
     gateway=loc.trusted(gw)
     plan={gw:(gateway,server_candidate(gateway),gw.stat())}
@@ -93,7 +105,7 @@ def install(root, loc):
         if key!="v5" and not os.path.lexists(path):continue
         raw=loc.trusted(path)
         require(g.checked_admin_probe(route,200)==raw,"Existing staff asset differs")
-        plan[path]=(raw,ui_candidate(raw,assets["voucher-composer.js"]),path.stat())
+        plan[path]=(raw,ui_candidate(raw,assets["voucher-composer.js"],old_email,new_email),path.stat())
         routes[path]=route
     for i,(_,(_,new,_)) in enumerate(plan.items()):
         js=root/(str(i)+".cjs");js.write_bytes(new)
