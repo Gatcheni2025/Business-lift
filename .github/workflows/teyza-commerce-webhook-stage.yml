@@ -46,6 +46,9 @@ on:
       - 'services/teyza-vps-registration/commerce/admin-ad-studio*.cjs'
       - 'services/teyza-vps-registration/commerce/admin-ad-image-worker-client.cjs'
       - 'tools/vps-deployment/install-admin-ad-studio.py'
+      - 'tools/vps-deployment/install-admin-ad-navigation.py'
+      - 'tools/vps-deployment/test-admin-ad-navigation.py'
+      - 'services/teyza-vps-registration/commerce/admin-ad-studio-panel.html'
       - 'tools/vps-deployment/test-admin-ad-studio.py'
       - 'tools/vps-deployment/install-premium-ad-builder.py'
       - 'tools/vps-deployment/test-premium-ad-builder.py'
@@ -95,3 +98,5 @@ jobs:
       - run: node --test services/teyza-vps-registration/commerce/admin-ad-studio.test.cjs
       - run: python3 -m py_compile tools/vps-deployment/install-admin-ad-studio.py
       - run: python3 tools/vps-deployment/test-admin-ad-studio.py
+      - run: python3 -m py_compile tools/vps-deployment/install-admin-ad-navigation.py
+      - run: python3 tools/vps-deployment/test-admin-ad-navigation.py
