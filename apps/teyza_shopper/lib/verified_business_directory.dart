@@ -99,7 +99,7 @@ void openVerifiedBusinessProfile(BuildContext context,VerifiedBusinessListing it
       Text(item.type.replaceAll('_',' ')),
       ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.location_on_outlined),title:Text(item.address),
         subtitle:Text([item.area,item.city,item.province].where((s)=>s.isNotEmpty).join(', '))),
-      if(item.mapPending)const Text('Saved business address. Exact map location is awaiting publication.'),
+      if(item.mapPending)const Text('Business address verified. Map placement is awaiting verification.'),
       const SizedBox(height:12),Text(item.details.paymentLabel),
       Wrap(spacing:10,children:[OutlinedButton.icon(onPressed:item.details.whatsapp.isEmpty?null:()=>openPublicContact(context,Uri.https('wa.me','/'+item.details.whatsapp.substring(1))),icon:const Icon(Icons.chat_bubble_outline),label:const Text('Chat')),OutlinedButton.icon(onPressed:item.details.phone.isEmpty?null:()=>openPublicContact(context,Uri(scheme:'tel',path:item.details.phone)),icon:const Icon(Icons.call_outlined),label:const Text('Call'))]),
       const SizedBox(height:12),
