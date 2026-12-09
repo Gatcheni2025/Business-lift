@@ -42,6 +42,7 @@ jobs:
             sleep 15
           done
           exit 1
+      - uses: android-actions/setup-android@v3
       - name: Boot test device and launch the signed app
         run: |
           set -euo pipefail
