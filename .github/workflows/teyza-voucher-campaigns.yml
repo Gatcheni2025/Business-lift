@@ -5,6 +5,7 @@ on:
       - 'services/teyza-staff-campaigns/**'
       - 'tools/vps-deployment/install-voucher-campaigns.py'
       - 'tools/vps-deployment/install-voucher-save-send.py'
+      - 'tools/vps-deployment/install-mailbox-correspondence.py'
       - '.github/workflows/teyza-voucher-campaigns.yml'
 permissions:
   contents: read
@@ -20,9 +21,10 @@ jobs:
         options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 15
     steps:
       - uses: actions/checkout@v4
-      - run: node --test services/teyza-staff-campaigns/voucher-dispatch.test.cjs services/teyza-staff-campaigns/voucher-composer.test.cjs services/teyza-staff-campaigns/contact-indicators.test.cjs services/teyza-staff-campaigns/voucher-save-send-route.test.cjs services/teyza-staff-campaigns/voucher-save-send-ui.test.cjs
+      - run: node --test services/teyza-staff-campaigns/voucher-dispatch.test.cjs services/teyza-staff-campaigns/voucher-composer.test.cjs services/teyza-staff-campaigns/contact-indicators.test.cjs services/teyza-staff-campaigns/voucher-save-send-route.test.cjs services/teyza-staff-campaigns/voucher-save-send-ui.test.cjs services/teyza-staff-campaigns/mailbox-correspondence-route.test.cjs
       - run: node --check services/teyza-staff-campaigns/voucher-composer.js
-      - run: python3 -m py_compile tools/vps-deployment/install-voucher-campaigns.py tools/vps-deployment/install-voucher-save-send.py
-      - run: psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -f services/teyza-staff-campaigns/test-dispatch.sql -f services/teyza-staff-campaigns/test-save-send.sql
+      - run: node --check services/teyza-staff-campaigns/mailbox-correspondence-ui.js
+      - run: python3 -m py_compile tools/vps-deployment/install-voucher-campaigns.py tools/vps-deployment/install-voucher-save-send.py tools/vps-deployment/install-mailbox-correspondence.py
+      - run: psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -f services/teyza-staff-campaigns/test-dispatch.sql -f services/teyza-staff-campaigns/test-save-send.sql -f services/teyza-staff-campaigns/test-mailbox-correspondence.sql
         env:
           PGPASSWORD: fixture
