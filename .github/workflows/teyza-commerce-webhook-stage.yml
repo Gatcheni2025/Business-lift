@@ -103,3 +103,4 @@ jobs:
       - run: python3 -m py_compile tools/vps-deployment/install-admin-ad-navigation.py
       - run: python3 tools/vps-deployment/test-admin-ad-navigation.py
       - run: node --test services/teyza-vps-registration/commerce/admin-ad-navigation-ui.test.cjs
+      - run: node --test services/teyza-vps-registration/commerce/admin-ad-navigation-ui-v2.test.cjs services/teyza-vps-registration/commerce/premium-ad-runtime-v2.test.cjs services/teyza-vps-registration/commerce/admin-ad-studio-v2.test.cjs

@@ -16,7 +16,7 @@ function createAdHandler({db,verify,scan,other,clock=Date.now}){
    if(path===IMAGE){
     if(req.method!=='GET')return deny(405);
     const url=new URL(req.url,'http://localhost'),id=url.searchParams.get('id');
-    if(url.origin!=='http://localhost'||url.searchParams.getAll('id').length!==1||!uuid(id)||[...url.searchParams.keys()].some(k=>!['id','v'].includes(k))||url.searchParams.getAll('v').length>1||(url.searchParams.has('v')&&!uuid(url.searchParams.get('v'))))return deny(400);
+    if(url.origin!=='http://localhost'||[...url.searchParams.keys()].length!==1||!uuid(id))return deny(400);
     const image=(await db.query('SELECT teyza_registration.public_paid_ad_image($1) AS image',[id])).rows[0]?.image;
     if(!Buffer.isBuffer(image))return deny(404);
     return {status:200,image};
