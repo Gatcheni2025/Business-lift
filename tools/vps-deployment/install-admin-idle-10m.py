@@ -120,7 +120,7 @@ def browser_candidate(raw,check_pin=True):
     pos=raw.rfind(b"\n// Session-bound Admin growth centre.")
     need(pos>=0,"Existing advertising bundle missing")
     suffix=raw[pos+1:]
-    if check_pin:need(blob(suffix)==UI_PIN,"Unexpected advertising source; install independent ads first")
+    if check_pin:need(blob(suffix) in (UI_PIN,"5f71dc460161030484e73c4c79a59754b6d695a6"),"Unexpected advertising source; install independent ads first")
     shell=raw[:pos+1]
     shell=one(shell,b"identity=r.identity;deadline=Date.now()+identity.idleMs;",b"identity=r.identity;resetAdminIdleActivity();deadline=Date.now()+identity.idleMs;")
     shell=one(shell,b"$('workspace').hidden=false;buildNav();",b"$('workspace').hidden=false;buildNav();syncAdminIdleControls();")

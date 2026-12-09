@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 import 'teyza_mobile_api.dart';
+import 'shopper_auth.dart';
 
 const teyzaVpsCommerceEnabled=bool.fromEnvironment('TEYZA_VPS_COMMERCE_ENABLED',defaultValue:false);
 const vpsCommerceEndpoint='https://teyza.co.za/api/commerce/v1';
@@ -43,6 +44,31 @@ class VpsCommerceApi extends TeyzaMobileApi{
    return result;
   }finally{if(client==null)remote.close();}
  }
+}
+
+/// Reads the existing GPS review state, or submits one on-site capture.
+Future<String> ownerMapReview(ShopperSession session,String business,{
+  Map<String,dynamic>? capture,http.Client? client,
+}) async {
+  final uid=session.userId;
+  if(!vpsCommerceId(business)||uid==null||session.anonymousShopper||session.idToken==null){
+    throw StateError('Sign in with the approved business account.');
+  }
+  final token=await session.freshIdToken();
+  if(uid!=session.userId||session.idToken==null)throw StateError('Your account changed.');
+  final remote=client??http.Client();
+  try{
+    final request=http.Request('POST',Uri.parse('$vpsCommerceEndpoint/location'))
+      ..headers.addAll({'Authorization':'Bearer $token','Content-Type':'application/json','Accept':'application/json'})
+      ..body=jsonEncode({'business':business,'capture':capture});
+    final result=await _decode(remote,request);
+    final state=result['state'];
+    if(uid!=session.userId||session.idToken==null||result['registrationId']!=business||
+        state is! String||!const {'capture_required','needs_correction','pending_review','not_required'}.contains(state)){
+      throw StateError('Could not confirm the map review.');
+    }
+    return state;
+  }finally{if(client==null)remote.close();}
 }
 
 Future<List<Map<String,dynamic>>> fetchVpsCommerceFeed(String kind,LatLng point,int radiusKm,{http.Client? client})async{

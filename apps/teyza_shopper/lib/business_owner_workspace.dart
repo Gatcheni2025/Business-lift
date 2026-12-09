@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import 'directory_owner_status.dart';
 import 'shopper_auth.dart';
 import 'shopper_design.dart';
@@ -99,6 +100,53 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     if(!approved||checking)return;
     Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>BusinessOperationsPage(session:widget.session,registrationId:snapshot.registrationId,section:section)));
   }
+  bool locating=false;
+  String? mapReviewMessage;
+  Future<void> captureShopLocation() async {
+    final business=snapshot.registrationId;
+    if(locating||!approved||business==null)return;
+    setState((){locating=true;mapReviewMessage=null;});
+    try{
+      var state=await ownerMapReview(widget.session,business);
+      if(!mounted||!approved)return;
+      if(state=='capture_required'||state=='needs_correction'){
+        final consent=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+          title:const Text('Are you at your business?'),
+          content:Text('At ${snapshot.profile?.address??name}, use this device’s GPS to request a public map pin. Teyza will review the location.'),
+          actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
+            FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Use business GPS'))],
+        ));
+        if(consent!=true||!mounted||!approved)return;
+        var permission=await Geolocator.checkPermission();
+        if(permission==LocationPermission.denied)permission=await Geolocator.requestPermission();
+        if(permission!=LocationPermission.always&&permission!=LocationPermission.whileInUse){
+          throw StateError('Allow location access while at the business and try again.');
+        }
+        final position=await Geolocator.getCurrentPosition(locationSettings:const LocationSettings(
+          accuracy:LocationAccuracy.high,timeLimit:Duration(seconds:20)));
+        if(!mounted||!approved)return;
+        final age=DateTime.now().difference(position.timestamp);
+        if(!position.accuracy.isFinite||position.accuracy<=0||position.accuracy>100||
+            !position.latitude.isFinite||position.latitude< -35||position.latitude> -22||
+            !position.longitude.isFinite||position.longitude<16||position.longitude>34||
+            age>const Duration(minutes:5)||age< const Duration(seconds:-30)){
+          throw StateError('GPS could not confirm the premises. Move closer to the storefront and try again.');
+        }
+        state=await ownerMapReview(widget.session,business,capture:{
+          'latitude':position.latitude,'longitude':position.longitude,'accuracyM':position.accuracy,
+          'capturedAt':position.timestamp.millisecondsSinceEpoch,'onSite':true,'publicationConsent':true,
+        });
+      }
+      if(!mounted||!approved)return;
+      setState(()=>mapReviewMessage=state=='pending_review'?'Your business location is waiting for Admin review.':
+        state=='not_required'?'Your business already has a recorded location.':'Refresh your profile and check the location review.'));
+      if(state=='not_required')await refresh();
+    }on StateError catch(e){
+      if(mounted&&approved)setState(()=>mapReviewMessage=e.message.toString());
+    }catch(_){
+      if(mounted&&approved)setState(()=>mapReviewMessage='Could not confirm your location. Check that GPS and internet access are available, then try again.');
+    }finally{if(mounted)setState(()=>locating=false);}
+  }
   Future<void> contactSupport()async{
     if(!approved||checking)return;
     final uri=Uri(scheme:'mailto',path:'support@teyza.co.za',query:'subject=Teyza%20business%20support');
@@ -146,6 +194,9 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
       const SizedBox(height:6),Text(publication,style:const TextStyle(color:Colors.white)),
     ])),
     if(snapshot.mapPublicationPending==true)...[
+      OutlinedButton.icon(onPressed:checking||locating?null:captureShopLocation,
+        icon:const Icon(Icons.my_location),label:Text(locating?'Checking location…':'Set my shop map pin')),
+      if(mapReviewMessage!=null)Text(mapReviewMessage!),
       const SizedBox(height:12),
       panel('Confirm your business address','Your business is approved. Confirm your saved address to advertise. Map placement is separate and is not required for payment.'),
       OutlinedButton.icon(onPressed:checking?null:()=>openGrowthWebsite(true),icon:const Icon(Icons.location_on_outlined),label:const Text('Confirm business address')),
@@ -191,8 +242,9 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     TextButton(onPressed:()=>select(1),child:const Text('Explore selling plan')),
   ]);
   Widget chat()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    panel('Customer chat','Reply to enquiries about your products, services, prices, collection and delivery.'),
-    panel('Customer inbox not connected','Your verified business account is ready, but the secure customer messaging service has not yet been connected. No conversations are shown from unverified historical accounts.'),
+    panel('Customer chat','Shoppers can message your business on WhatsApp from your listing. Publish your verified WhatsApp number in contact settings. Replies go to that WhatsApp account.'),
+    FilledButton.icon(onPressed:()=>settings(BusinessOperationsSection.contacts),
+      icon:const Icon(Icons.contact_phone_outlined),label:const Text('Manage public chat and calls')),
     OutlinedButton.icon(onPressed:()=>settings(BusinessOperationsSection.notifications),icon:const Icon(Icons.notifications_outlined),label:const Text('Message alert preferences')),
     TextButton(onPressed:()=>select(7),child:const Text('Contact Teyza support')),
   ]);

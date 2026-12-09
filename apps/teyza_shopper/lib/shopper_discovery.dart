@@ -159,9 +159,15 @@ Future<List<OnlineShop>> findOnlineShops({String area='',double? latitude,
     final unique=<String,OnlineShop>{};
     bool ordinaryAvailable=false,verifiedAvailable=false;
     Object? ordinaryError;
+    // Start the verified lookup immediately so a slow directory request cannot
+    // consume the map widget's entire category timeout before shop pins load.
+    final Future<List<OnlineShop>?> approvedLookup = includeApproved
+        ? fetchApprovedListings(remote,lat,lon,radiusKm??(kind=='wholesale'?50:kind=='variety'?40:22),kind)
+            .then<List<OnlineShop>?>((rows)=>rows,onError:(Object _,StackTrace __)=>null)
+        : Future<List<OnlineShop>?>.value(null);
     try{
       final response=await remote.get(uri,headers:const{'Accept':'application/json'})
-        .timeout(const Duration(seconds:25));
+        .timeout(const Duration(seconds:20));
       if(response.statusCode!=200)throw StateError('Shop discovery unavailable');
       final data=jsonDecode(utf8.decode(response.bodyBytes));
       if(data is! Map||data['ok']!=true||data['provider']!='overture_maps'||data['entries'] is! List)throw const FormatException('Unexpected online directory response.');
@@ -178,9 +184,8 @@ Future<List<OnlineShop>> findOnlineShops({String area='',double? latitude,
       unique.clear();
       // Independently check Teyza listings, without a paid fallback.
     }
-    if(includeApproved){
-      try{
-        final approved=await fetchApprovedListings(remote,lat,lon,radiusKm??(kind=='wholesale'?50:kind=='variety'?40:22),kind);
+    final approved=await approvedLookup;
+    if(approved!=null){
         final q=query.trim().toLowerCase();
         for(final row in approved){
           if(q.isNotEmpty&&!row.name.toLowerCase().contains(q)&&!row.address.toLowerCase().contains(q))continue;
@@ -188,7 +193,6 @@ Future<List<OnlineShop>> findOnlineShops({String area='',double? latitude,
           unique[row.id]=row;
         }
         verifiedAvailable=true;
-      }catch(_){/* Keep the independent directory available. */}
     }
     if(!ordinaryAvailable&&!verifiedAvailable){
       throw ordinaryError??StateError('Shop discovery unavailable.');

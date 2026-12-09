@@ -616,7 +616,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     return PublicDiscoveryCard(key:ValueKey((compact?'explore-carousel-':'nearby-card-')+item.id),
       name:item.name,description:item.description,location:item.verified&&item.address.trim().isNotEmpty?item.address.trim():_distance(item),verified:item.verified,
       details:item.publicDetails,rating:item.rating,ratingCount:item.ratingCount,compact:compact,
-      artwork:_businessImage(item),shopEnabled:item.verified&&item.onShop!=null,
+      artwork:item.publicDetails.logoUrl.isEmpty?_businessImage(item):ExploreCategoryArt(category:item.category,light:true),shopEnabled:item.verified&&item.onShop!=null,
       onChat:item.onChat,onCall:item.phone.isEmpty?null:()=>openPublicContact(context,Uri(scheme:'tel',path:item.phone)),
       onOpen:(){_select(item);(item.onShop??item.onOpenDetails??item.onProfile)();},
       onFavorite:()=>unawaited(_toggleFavorite(item.id)),favorite:_favorites.contains(item.id));

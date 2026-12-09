@@ -5,6 +5,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:teyza_shopper/directory_accounts.dart';
 import 'package:teyza_shopper/business_operations.dart';
+import 'package:teyza_shopper/vps_commerce_api.dart';
 import 'package:teyza_shopper/verified_business_directory.dart';
 import 'package:teyza_shopper/public_discovery_card.dart';
 import 'package:teyza_shopper/local_commerce.dart';
@@ -36,6 +37,25 @@ class FixtureBusinessOperationsApi extends BusinessOperationsApi {
 }
 
 void main(){
+ test('Owner GPS review uses the authenticated shop and validates the receipt',()async{
+  final session=PublicStatusSession();addTearDown(session.dispose);
+  const business='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const capture={'latitude':-29.8,'longitude':31.0,'accuracyM':15,'capturedAt':1790000000000,'onSite':true,'publicationConsent':true};
+  var responseBusiness=business;
+  final client=MockClient((request)async{
+    expect(request.url.toString(),'https://teyza.co.za/api/commerce/v1/location');
+    expect(request.headers['authorization'],'Bearer fixture-token');
+    final body=jsonDecode(request.body);
+    expect(body['business'],business);
+    if(body['capture']!=null)expect(body['capture'],capture);
+    return http.Response(jsonEncode({'ok':true,'registrationId':responseBusiness,'state':body['capture']==null?'capture_required':'pending_review'}),200);
+  });
+  addTearDown(client.close);
+  expect(await ownerMapReview(session,business,client:client),'capture_required');
+  expect(await ownerMapReview(session,business,client:client,capture:capture),'pending_review');
+  responseBusiness='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  await expectLater(ownerMapReview(session,business,client:client),throwsStateError);
+ });
  test('Native public final status is identity-bound and fail-closed',()async{
   final session=PublicStatusSession();addTearDown(session.dispose);
   final pending={'schema':1,'state':'pending_review','revision':1,'businessApproved':false,'membershipActive':false};
@@ -219,7 +239,7 @@ void main(){
  expect(find.text('Business profile'),findsOneWidget);
  expect(find.text('Public map'),findsOneWidget);
  await t.tap(find.text('Chat'));await t.pumpAndSettle();
- expect(find.text('Customer inbox not connected'),findsOneWidget);
+ expect(find.text('Manage public chat and calls'),findsOneWidget);
  await t.tap(find.text('Orders'));await t.pumpAndSettle();
  expect(find.text('Order inbox not connected'),findsOneWidget);
  await t.pumpWidget(const SizedBox.shrink());
