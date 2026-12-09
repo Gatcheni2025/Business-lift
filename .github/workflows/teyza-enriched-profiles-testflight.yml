@@ -18,7 +18,7 @@ env:
 jobs:
   beta:
     if: github.repository == 'Gatcheni2025/Business-lift' && github.ref == 'refs/heads/feature/teyza-enriched-business-profiles-20261209'
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 95
     steps:
       - uses: actions/checkout@v4
