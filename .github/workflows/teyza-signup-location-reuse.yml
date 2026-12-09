@@ -7,6 +7,8 @@ on:
       - 'services/teyza-vps-registration/signup-location-reuse.test.cjs'
       - 'tools/vps-deployment/install-signup-location-reuse.py'
       - 'tools/vps-deployment/test-signup-location-reuse.py'
+      - 'tools/vps-deployment/update-signup-gps.py'
+      - 'tools/vps-deployment/test-signup-gps.py'
       - '.github/workflows/teyza-signup-location-reuse.yml'
   workflow_dispatch:
 permissions:
@@ -24,3 +26,22 @@ jobs:
       - run: node --test services/teyza-vps-registration/signup-location-reuse.test.cjs web/app-first/public/js/registration-real-evidence.test.mjs
       - run: python3 -m py_compile tools/vps-deployment/install-signup-location-reuse.py
       - run: python3 tools/vps-deployment/test-signup-location-reuse.py
+
+      - name: Exercise the actual public signup GPS form in Chrome
+        run: |
+          command -v google-chrome
+          python3 tools/vps-deployment/test-signup-gps.py
+      - name: Read current GPS policy and compare the deployed registration step
+        run: |
+          python3 - <<'PYTHON'
+          import runpy
+          from pathlib import Path
+          from urllib.request import Request,urlopen
+          gps=runpy.run_path("tools/vps-deployment/update-signup-gps.py")
+          with urlopen(Request("https://teyza.co.za/business-register.html",headers={"Cache-Control":"no-cache"}),timeout=20) as page:
+              print("Registration page",page.status,"GPS policy",page.headers.get("Permissions-Policy","browser default"))
+          old,v2=[Path("web/app-first/public/js",key).read_bytes() for key in gps["VERSIONS"]]
+          live=gps["fetch"](gps["PUBLIC"])
+          new=gps["patched"](live,old,v2)
+          print("SIGNUP GPS VERIFIED LIVE" if live==new else "SIGNUP GPS UPDATE AVAILABLE FOR VPS")
+          PYTHON
