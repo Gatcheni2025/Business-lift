@@ -33,6 +33,15 @@ Future<List<Map<String,dynamic>>> fetchLocalSponsoredAds(LatLng point,{http.Clie
   return eligibleDiscoveryAds(mobileRows(body['ads']),DateTime.now());
  }finally{if(client==null)remote.close();}
 }
+const teyzaAdTemplates=<String,(Color,Color,Color,Color,Color,bool)>{
+ 'classic_teyza':(Color(0xFFFFFFFF),Color(0xFF075B43),Color(0xFF075B43),Color(0xFF233E32),Color(0xFFEEF5EF),false),
+ 'corporate_blue':(Color(0xFF08355D),Color(0xFFFFFFFF),Color(0xFF7DE5FF),Color(0xFFE6F5FF),Color(0xFF165F8B),false),
+ 'retail_sale':(Color(0xFF173B39),Color(0xFFFFFFFF),Color(0xFFC7EF61),Color(0xFFE5F6E3),Color(0xFF315950),false),
+ 'food_dark':(Color(0xFF171717),Color(0xFFFFFFFF),Color(0xFFFFD032),Color(0xFFFFF5DF),Color(0xFF39352B),true),
+ 'food_bright':(Color(0xFFFFF1D6),Color(0xFF59200B),Color(0xFFA12B1D),Color(0xFF59200B),Color(0xFFF9D18E),true),
+ 'training_workshop':(Color(0xFF242424),Color(0xFFFFFFFF),Color(0xFFFFAD43),Color(0xFFFFF4E9),Color(0xFF414141),false)
+};
+(Color,Color,Color,Color,Color,bool) teyzaAdTemplate(Object? key)=>teyzaAdTemplates[key]??teyzaAdTemplates['classic_teyza']!;
 class LocalSponsoredCard extends StatelessWidget{
  final Map<String,dynamic> ad;
  final VoidCallback? onOpenBusiness;
@@ -40,6 +49,7 @@ class LocalSponsoredCard extends StatelessWidget{
  @override Widget build(BuildContext context){
   if(!(ad['source']=='vps_verified'?validVpsAd(ad,DateTime.now()):teyzaHomeAdEligible(ad,DateTime.now())))return const SizedBox.shrink();
   final isAdminPromotion=ad['campaignType']=='admin_promotion';
+  final (background,headline,accent,body,photoBackground,imageFirst)=teyzaAdTemplate(ad['templateKey']);
   final title=ad['title'] as String, shop=(ad['businessName']??ad['shopName']??'Local business').toString(),message=(ad['message']??'').toString();
   final price=ad['offerPrice'] is String?ad['offerPrice'] as String:'', area=ad['area'] is String?ad['area'] as String:'';
   final expected='https://teyza.co.za/api/commerce/v1/ad-image?id='+ad['id'].toString();
@@ -55,17 +65,19 @@ class LocalSponsoredCard extends StatelessWidget{
       TextButton.icon(onPressed:()=>openPublicContact(ctx,Uri(scheme:'mailto',path:'support@teyza.co.za',queryParameters:{'subject':'Report Teyza sponsored ad','body':'Advertisement: '+ad['id'].toString()})),icon:const Icon(Icons.flag_outlined),label:const Text('Report advertisement')),
      ])));
   return Card(key:ValueKey('local-sponsored-'+ad['id'].toString()),margin:const EdgeInsets.only(right:9,bottom:3),
-   elevation:0,color:Colors.white,clipBehavior:Clip.antiAlias,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),side:const BorderSide(color:Color(0xFFC4D8C8))),
+   elevation:0,color:background,clipBehavior:Clip.antiAlias,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),side:BorderSide(color:background==Colors.white?const Color(0xFFC4D8C8):background)),
    child:InkWell(borderRadius:BorderRadius.circular(18),onTap:onOpenBusiness??details,
-   child:Padding(padding:const EdgeInsets.all(11),child:Row(children:[
-    Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisAlignment:MainAxisAlignment.center,children:[
-      Text(isAdminPromotion?'SPONSORED · TEYZA':'SPONSORED',style:const TextStyle(fontSize:10,fontWeight:FontWeight.w800,color:Color(0xFF806000))),
-      const SizedBox(height:5),Text(title,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:16,fontWeight:FontWeight.w800,color:TeyzaDesign.forest)),
-      if(price.isNotEmpty)Text(price,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w800,color:TeyzaDesign.forest)),
-      Text(area.isEmpty?shop:'$shop · $area',maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11,fontWeight:FontWeight.w600)),
-      const SizedBox(height:4),Text(message,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12)),
-      const SizedBox(height:5),Text(onOpenBusiness==null?'View offer':'View business →',style:const TextStyle(color:TeyzaDesign.forest,fontWeight:FontWeight.w800)),
-    ])),const SizedBox(width:9),ClipRRect(borderRadius:BorderRadius.circular(12),child:ColoredBox(color:const Color(0xFFF0F5F0),child:Stack(alignment:Alignment.topRight,children:[photo(112,155),Material(color:Colors.white,shape:const CircleBorder(),child:IconButton(tooltip:'Advertisement details',visualDensity:VisualDensity.compact,iconSize:16,onPressed:details,icon:const Icon(Icons.info_outline,color:TeyzaDesign.forest)))]))),
-   ]))));
+   child:LayoutBuilder(builder:(context,limits){
+    final copy=Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisAlignment:MainAxisAlignment.center,children:[
+      Text(isAdminPromotion?'SPONSORED · TEYZA':'SPONSORED',maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:10,fontWeight:FontWeight.w800,color:accent)),
+      const SizedBox(height:4),Text(title,maxLines:2,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:16,fontWeight:FontWeight.w800,color:headline)),
+      if(price.isNotEmpty)Text(price,maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:17,fontWeight:FontWeight.w800,color:accent)),
+      Text(area.isEmpty?shop:'$shop · $area',maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:11,fontWeight:FontWeight.w600,color:body)),
+      const SizedBox(height:4),Text(message,maxLines:2,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:12,color:body)),
+      const SizedBox(height:4),Text(onOpenBusiness==null?'View offer':'View business →',maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:12,color:accent,fontWeight:FontWeight.w800)),
+    ]));
+    final art=ClipRRect(borderRadius:BorderRadius.circular(12),child:ColoredBox(color:photoBackground,child:Stack(alignment:Alignment.topRight,children:[photo((limits.maxWidth-32)*.44,155),Material(color:Colors.white,shape:const CircleBorder(),child:IconButton(tooltip:'Advertisement details',visualDensity:VisualDensity.compact,iconSize:16,onPressed:details,icon:const Icon(Icons.info_outline,color:TeyzaDesign.forest)))])));
+    return Padding(padding:const EdgeInsets.all(11),child:Row(children:imageFirst?[art,const SizedBox(width:10),copy]:[copy,const SizedBox(width:10),art]));
+   })));
  }
 }
