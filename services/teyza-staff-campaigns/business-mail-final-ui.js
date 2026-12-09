@@ -128,6 +128,9 @@ const refreshTeyzaVoucherSend=(()=>{
   if(composerChannel!=='email'){if(typeof previousClick==='function')return previousClick.call(this,event);return;}
   const s=selection();
   if(!ready||!valid(s)||button.disabled||!hasRequest()||pending.has(s.key))return;
+  if(subject.value!==last.subject||body.value!==last.body){
+   subject.value=last.subject||'';body.value=last.body||'';status.textContent='Review the restored individual reply before clicking Send email again.';return;
+  }
   const reference=request.value.trim();const n=++revision;stopPoll();polls=0;pending.add(s.key);check.checked=false;request.value='';apply(s,'sending',last);
   try{
    const r=await api('communications/queue',{action:'send_requested',placeId:s.c.placeId,recipient:s.recipient,requestReference:reference,attested:true});
