@@ -50,6 +50,12 @@ on:
       - 'tools/vps-deployment/test-ad-revisions-and-map.py'
       - 'services/teyza-vps-registration/commerce/015_ad_revision_and_map.sql'
       - 'services/teyza-vps-registration/commerce/*-v2.*'
+      - 'services/teyza-vps-registration/commerce/*-v3.*'
+      - 'services/teyza-vps-registration/commerce/016_ad_templates.sql'
+      - 'services/teyza-vps-registration/commerce/ad-template-contract.test.cjs'
+      - 'web/app-first/public/**/*-v3.*'
+      - 'tools/vps-deployment/install-ad-templates.py'
+      - 'tools/vps-deployment/test-ad-templates.py'
       - 'tools/vps-deployment/install-admin-ad-navigation.py'
       - 'tools/vps-deployment/test-admin-ad-navigation.py'
       - 'services/teyza-vps-registration/commerce/admin-ad-studio-panel.html'
@@ -111,3 +117,7 @@ jobs:
 
       - run: python3 -m py_compile tools/vps-deployment/install-ad-revisions-and-map.py
       - run: python3 tools/vps-deployment/test-ad-revisions-and-map.py
+
+      - run: node --check services/teyza-vps-registration/commerce/admin-ad-navigation-ui-v3.js
+      - run: node --check web/app-first/public/js/business-growth-v3.mjs
+      - run: node --test services/teyza-vps-registration/commerce/admin-ad-studio-v3.test.cjs services/teyza-vps-registration/commerce/premium-ad-runtime-v3.test.cjs services/teyza-vps-registration/commerce/business-growth-template-payment-ui.test.cjs services/teyza-vps-registration/commerce/ad-template-contract.test.cjs
