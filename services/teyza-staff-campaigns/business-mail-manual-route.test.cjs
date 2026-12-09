@@ -1,0 +1,66 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {createRoute}=require('./business-mail-manual-route.cjs');
+const {teyzaRequestedIntroduction}=require('./requested-introduction-email.js');
+const placeId='ovt_'+'3'.repeat(64),recipient='requested@example.org',entry={placeId,name:'Fixture Shop',area:'Fixture Area',province:'KwaZulu-Natal'};
+const requestReference='9 Dec, owner requested an email in recorded conversation';
+function fixture({changed=false,trackedByOther=false,status='ready',role='admin'}={}){
+ const calls=[],id={role},token='fixture-token',route=createRoute();
+ const deps={db:{async query(q,args){
+   calls.push({q,args});
+   if(q.includes('_state'))return {rows:[{r:{state:status}}]};
+   if(q.includes('mailbox_correspondence_record')){
+    assert.equal(args[1],placeId);assert.equal(args[2],recipient);
+    assert.deepEqual(JSON.parse(args[3]),entry);assert.equal(args[4],'Actual sent subject');assert.equal(args[5],true);
+    if(status!=='ready')return {rows:[{r:{status:409,error:'Already recorded'}}]};
+    status='manual_review';return {rows:[{r:{status:200,state:'recorded'}}]};
+   }
+   assert.match(q,/business_mail_queue/);assert.equal(args[1],placeId);assert.equal(args[2],recipient);
+   assert.deepEqual(JSON.parse(args[3]),entry);assert.match(args[4],/Fixture Shop/);assert.match(args[5],/Thank you for asking us to contact you by email/);
+   assert.equal(args[6],requestReference);assert.equal(args[7],true);
+   return {rows:[{r:{status:200,result:{id:'job',status:'queued'}}}]};
+ }},token,id,ops:{async run(){return {entry,consultantName:'Test Consultant',trackedByOther};}},
+ contacts:{async lookup(){return {contacts:{email:changed?'changed@example.org':recipient,whatsapp:null}};}},
+ auth:{session:async()=>id},same:(a,b)=>a===b,requireAdmin(){throw Error('Role authorization is checked by the existing database');}};
+ route.remember(token,placeId,{placeId});
+ return {calls,run:data=>route.run({...deps,data})};
+}
+test('requested correspondence is neutral, personalized, and distinct from initial permission preview',()=>{
+ const d=teyzaRequestedIntroduction({entry,consultantName:'Test Consultant'});
+ assert.match(d.emailSubject,/Fixture Shop/);
+ assert.match(d.emailBody,/Test Consultant/);assert.match(d.emailBody,/Fixture Area/);
+ assert.doesNotMatch(d.emailBody,/voucher|R1,188|a\.html|i\.html/i);
+});
+test('canonical preview and requested response use authorized exact directory recipient',async()=>{
+ const f=fixture(),r=await f.run({action:'status',placeId,recipient});
+ assert.equal(r.state,'ready');assert.match(r.previewBody,/reply YES/);assert.match(r.body,/Thank you for asking/);
+ const d=await f.run({action:'send_requested',placeId,recipient,attested:true,requestReference});
+ assert.equal(d.state,'queued');assert.equal(f.calls.filter(x=>x.q.includes('_queue')).length,1);
+});
+test('reject old actions, missing evidence, changed recipients, edited bodies, and stale ownership',async()=>{
+ const d={action:'send_requested',placeId,recipient,attested:true,requestReference};
+ for(const [f,r] of [[fixture(),{...d,action:'pilot_send'}],[fixture(),{...d,action:'save_send'}],
+ [fixture(),{...d,attested:false}],[fixture(),{...d,requestReference:''}],[fixture(),{...d,body:'Unexpected promotion'}],
+ [fixture(),{...d,recipient:'different@example.org'}],[fixture({changed:true}),d],[fixture({trackedByOther:true}),d]]){
+  await assert.rejects(f.run(r));assert.equal(f.calls.length,0);
+ }
+});
+
+test('manual record never queues mail, survives status reload, and blocks a second record',async()=>{
+ const f=fixture(),payload={action:'mark_sent',placeId,recipient,subject:'Actual sent subject',attested:true};
+ const result=await f.run(payload);assert.equal(result.state,'manual_review');
+ assert.equal(f.calls.filter(x=>x.q.includes('mailbox_correspondence_record')).length,1);
+ assert.equal(f.calls.filter(x=>x.q.includes('business_mail_queue')).length,0);
+ assert.equal((await f.run({action:'status',placeId,recipient})).state,'manual_review');
+ await assert.rejects(f.run(payload),e=>e.status===409);
+});
+test('manual record requires a confirmed sent subject and exact authorized recipient',async()=>{
+ const d={action:'mark_sent',placeId,recipient,subject:'Actual sent subject',attested:true};
+ for(const [f,p] of [[fixture(),{...d,attested:false}],[fixture(),{...d,subject:''}],
+ [fixture(),{...d,subject:'Injected\nheader'}],[fixture(),{...d,body:'Not a record'}],
+ [fixture(),{...d,requestReference:'Not a send'}],[fixture(),{...d,recipient:'different@example.org'}],
+ [fixture({changed:true}),d],[fixture({trackedByOther:true}),d]]){
+  await assert.rejects(f.run(p));assert.equal(f.calls.length,0);
+ }
+});
