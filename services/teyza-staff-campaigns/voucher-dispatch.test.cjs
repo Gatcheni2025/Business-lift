@@ -7,6 +7,7 @@ const config=()=>({region:'com',clientId:'fixture',clientSecret:'fixture',refres
 function fixture({allow=true,match=true,permission=true}={}){
  const states=[],urls=[];let reserved=false;
  const db={async query(sql,args){
+  if(sql.includes('_state'))return {rows:[{r:{state:reserved?'accepted':permission?'ready':'unavailable'}}]};
   if(sql.includes('_reserve')){assert.match(sql,/_reserve_one_click/);assert.equal(args.length,5);if(!permission)return {rows:[{r:{status:403}}]};const first=!reserved;reserved=true;return {rows:[{r:first?{status:200,id:'job'}:{status:409}}]};}
   if(sql.includes('_allowed'))return {rows:[{ok:allow}]};
   states.push(args[2]);return {rows:[{ok:true}]};
@@ -39,4 +40,15 @@ test('recipient substitution and missing stored permission make no provider requ
 test('opt-out before trigger and ignored provider contact do not record acceptance',async()=>{
  const opted=fixture({allow:false});await assert.rejects(opted.send());assert.equal(opted.urls.length,2);assert.deepEqual(opted.states,['blocked']);
  const ignored=fixture({match:false});await assert.rejects(ignored.send());assert.deepEqual(ignored.states,['unconfirmed']);
+});
+
+test('read-only status and overlong messages make no provider calls',async()=>{
+ const f=fixture();
+ assert.equal((await f.send({placeId:data.placeId,recipient:email,action:'status'})).state,'ready');
+ await assert.rejects(f.send({...data,body:'x'.repeat(2001)}));
+ await assert.rejects(f.send({...data,action:'unknown'}));
+ assert.equal(f.urls.length,0);
+ await f.send();
+ assert.equal((await f.send({placeId:data.placeId,recipient:email,action:'status'})).state,'accepted');
+ assert.equal(f.urls.length,3);
 });
