@@ -131,3 +131,6 @@ jobs:
 
       - run: node --check services/teyza-vps-registration/commerce/admin-ad-navigation-ui-v4.js
       - run: node --test services/teyza-vps-registration/commerce/admin-ad-studio-v4.test.cjs
+
+      - run: python3 -m py_compile tools/vps-deployment/install-public-profile-studio.py
+      - run: python3 tools/vps-deployment/test-public-profile-studio.py
