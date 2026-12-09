@@ -52,9 +52,24 @@ jobs:
           sudo chmod a+rw /dev/kvm
           echo no | avdmanager create avd -f -n shopper -k "system-images;android-35;google_apis;x86_64" -d pixel_6
           export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
-          emulator -avd shopper -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/avd.log" 2>&1 &
-          timeout 180 adb wait-for-device
-          timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done'
+          adb start-server
+          emulator -accel-check
+          export ANDROID_SERIAL=emulator-5554
+          emulator -avd shopper -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none -camera-front none > "$RUNNER_TEMP/avd.log" 2>&1 &
+          avd_pid=$!
+          trap 'rc=$?; if [ "$rc" -ne 0 ]; then tail -n 100 "$RUNNER_TEMP/avd.log" || true; adb devices -l || true; fi; kill "$avd_pid" 2>/dev/null || true; exit "$rc"' EXIT
+          # Distinguish a crashed emulator from a slow boot; do not weaken app checks.
+          booted=false
+          deadline=$((SECONDS+600))
+          while (( SECONDS < deadline )); do
+            kill -0 "$avd_pid" 2>/dev/null || { echo "::error::Android emulator exited before boot"; exit 1; }
+            if [ "$(timeout 5 adb get-state 2>/dev/null || true)" = device ] && [ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" = 1 ]; then
+              booted=true
+              break
+            fi
+            sleep 5
+          done
+          [ "$booted" = true ] || { echo "::error::Android emulator did not complete boot"; exit 1; }
           adb shell input keyevent 82
           adb shell settings put secure location_mode 3
           adb emu geo fix 31.0245 -29.8579
@@ -68,5 +83,7 @@ jobs:
         if: always()
         with:
           name: signed-shopper-launch-screen
-          path: shopper-screen.png
+          path: |
+            shopper-screen.png
+            ${{ runner.temp }}/avd.log
           if-no-files-found: ignore
