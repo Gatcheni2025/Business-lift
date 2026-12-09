@@ -17,7 +17,7 @@ permissions:
 jobs:
   launch:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,7 +37,7 @@ jobs:
           run_json=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id")
           jq -e '.path == ".github/workflows/teyza-commerce-signed-qa.yml"' <<< "$run_json"
           git diff --quiet "$(jq -r .head_sha <<< "$run_json")" HEAD -- apps/teyza_shopper ':!apps/teyza_shopper/scripts/check_signed_apk_launch.py' .github/workflows/teyza-commerce-signed-qa.yml
-          for attempt in {1..40}; do
+          for attempt in {1..120}; do
             if gh run download "$run_id" -n teyza-android-apk-commerce-qa-signed -D "$RUNNER_TEMP/signed"; then exit 0; fi
             sleep 15
           done
@@ -47,6 +47,8 @@ jobs:
           packages: 'platform-tools emulator system-images;android-35;google_apis;x86_64'
           log-accepted-android-sdk-licenses: false
       - name: Boot test device and launch the signed app
+        env:
+          CHAT_TEST_BUSINESS: TeyzaTest4
         run: |
           set -euo pipefail
           sudo chmod a+rw /dev/kvm
