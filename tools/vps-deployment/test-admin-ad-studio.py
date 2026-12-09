@@ -11,6 +11,17 @@ class StudioInstallerTests(unittest.TestCase):
         for rel,pin in [(m.PRIOR_PATH,m.PRIOR_PIN),*m.PINS.values()]:
             with self.subTest(source=rel):
                 self.assertEqual(m.blob((root/rel).read_bytes()),pin)
+    def test_advertising_worker_is_separate_from_existing_registration_client(self):
+        root=p.parents[2]
+        rel,pin=m.PINS["worker"]
+        self.assertTrue(rel.endswith("/commerce/admin-ad-image-worker-client.cjs"))
+        bridge=(root/m.PINS["bridge"][0]).read_text()
+        self.assertIn("require('./admin-ad-image-worker-client.cjs')",bridge)
+        self.assertNotIn("require('../real-evidence-worker-client.cjs')",bridge)
+        self.assertEqual(m.blob((root/rel).read_bytes()),pin)
+        source=p.read_text()
+        self.assertIn('accept(g.REVIEW_ROOT/"commerce/admin-ad-image-worker-client.cjs","worker",None)',source)
+        self.assertNotIn('accept(g.REVIEW_ROOT/"real-evidence-worker-client.cjs"',source)
     def test_malformed_hash_stops_before_fetch(self):
         with self.assertRaisesRegex(RuntimeError,"Malformed source hash"):
             m.fetch(m.COMMIT,"fixture","a"*38)

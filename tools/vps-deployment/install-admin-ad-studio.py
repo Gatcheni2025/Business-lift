@@ -17,7 +17,7 @@ import subprocess
 import tempfile
 import time
 
-COMMIT="2d9965492ef4535e32075ee17e88f180565daa68"
+COMMIT="65220488f583bb49c166f1adc01fd6e61d4028c3"
 P="services/teyza-vps-registration/"
 PRIOR_COMMIT="bfb145a5952e20e658f89e412131bab034b95db9"
 PRIOR_PIN="c3f3d225a46d5a5ad5d2acdec51c4baab9706d6c"
@@ -28,10 +28,10 @@ OLD_UI="78559c01efd489fcdf4defdfb2d6bfc15f3556be"
 PINS={
  "sql":(P+"commerce/014_admin_ad_studio.sql","5c05de8400c18c27e848e6c7c1910fbef8bfab41"),
  "prior":(P+"commerce/013_premium_ad_builder.sql","0744cff7f947d10ed7c376763ffde661214cf6ab"),
- "bridge":(P+"commerce/growth-admin-bridge.cjs","d184a62776dd8c80a04017c57de05324384200f3"),
+ "bridge":(P+"commerce/growth-admin-bridge.cjs","674a3ebdc9a0afdc22c4e1a18b500d030a22ebc2"),
  "studio":(P+"commerce/admin-ad-studio.cjs","847039fce5708c1e2a8a7e7a951c1ed3368aae17"),
  "transport":(P+"public-review-transport.cjs","d0bb3185ecf9036b17e562cf2ad7e1c5ee263690"),
- "worker":(P+"real-evidence-worker-client.cjs","09ddd81965d4c891cd37a3752677266bc88971bc"),
+ "worker":(P+"commerce/admin-ad-image-worker-client.cjs","09ddd81965d4c891cd37a3752677266bc88971bc"),
  "ui":(P+"commerce/growth-admin-ui.js","19e0362a02b53fc86a74e50750deca8187cbafe6"),
 }
 NEW=("admin_ad_business_eligible(text)","admin_ad_upload_allowed(bytea)","admin_ad_studio(bytea,integer,text)",
@@ -114,9 +114,12 @@ def install(premium,address,g):
         assets[path]=(before,after,path.stat() if before is not None else None)
     accept(g.REVIEW_ROOT/"commerce/growth-admin-bridge.cjs","bridge","4ae0f2ab7836e0e984d9955c9c433861fce1799e")
     accept(g.REVIEW_ROOT/"commerce/admin-ad-studio.cjs","studio",None)
-    accept(g.REVIEW_ROOT/"real-evidence-worker-client.cjs","worker",PINS["worker"][1] if os.path.lexists(g.REVIEW_ROOT/"real-evidence-worker-client.cjs") else None)
+    # The shared registration client may be an earlier valid release. Never replace it.
+    accept(g.REVIEW_ROOT/"commerce/admin-ad-image-worker-client.cjs","worker",None)
     accept(g.REVIEW_ROOT/"public-review-transport.cjs","transport","328277f4b7271d9003ac03f7b264a65bcadee314")
     accept(g.STAFF/"public-review-transport.cjs","transport","328277f4b7271d9003ac03f7b264a65bcadee314")
+    need(g.REVIEW_ROOT/"real-evidence-worker-client.cjs" not in assets,"Registration evidence client must not be modified")
+    print("ADVERTISING SCANNER CLIENT ISOLATED; REGISTRATION CLIENT UNCHANGED",flush=True)
     gateway=g.STAFF/"gateway.cjs";app=g.STAFF/"app-real-review.js"
     old_gateway=premium.trusted(gateway);old_ui=premium.trusted(app)
     assets[gateway]=(old_gateway,gateway_candidate(old_gateway),gateway.stat())

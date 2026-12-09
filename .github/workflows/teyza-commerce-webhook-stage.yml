@@ -44,6 +44,7 @@ on:
       - 'services/teyza-vps-registration/commerce/growth-admin-ui.js'
       - 'services/teyza-vps-registration/commerce/014_admin_ad_studio.sql'
       - 'services/teyza-vps-registration/commerce/admin-ad-studio*.cjs'
+      - 'services/teyza-vps-registration/commerce/admin-ad-image-worker-client.cjs'
       - 'tools/vps-deployment/install-admin-ad-studio.py'
       - 'tools/vps-deployment/test-admin-ad-studio.py'
       - 'tools/vps-deployment/install-premium-ad-builder.py'
