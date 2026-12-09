@@ -49,7 +49,9 @@ VoidCallback businessChatAction(BuildContext context,{required bool verified,Voi
     onChat??()=>showBusinessContactNotice(context,'In-app chat is temporarily unavailable. Please try again.');
 VoidCallback businessCallAction(BuildContext context,{required bool verified,String phone='',VoidCallback? onCall}) =>
     !verified?()=>showBusinessContactNotice(context,'Not yet verified by Teyza'):
-    onCall??(RegExp(r'^\+27[0-9]{9}
+    onCall??(RegExp(r'^\+27[0-9]{9}$').hasMatch(phone)?()=>openPublicContact(context,Uri(scheme:'tel',path:phone)):
+    ()=>showBusinessContactNotice(context,'This business has not published a verified contact number yet.'));
+class PublicDiscoveryCard extends StatelessWidget{
  final String name,description,location;
  final bool verified,shopEnabled,compact;
  final PublicCardDetails details;
