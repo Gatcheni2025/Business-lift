@@ -1,0 +1,33 @@
+name: Teyza Admin ten-minute inactivity policy
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'tools/vps-deployment/install-admin-idle-10m.py'
+      - 'tools/vps-deployment/test-admin-idle-10m.py'
+      - '.github/workflows/teyza-admin-idle-10m.yml'
+permissions:
+  contents: read
+jobs:
+  session_policy:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture-only-password
+          POSTGRES_DB: teyza_idle_fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      TEYZA_IDLE_TEST_DB: postgresql://postgres:fixture-only-password@127.0.0.1:5432/teyza_idle_fixture
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: sudo apt-get update -qq && sudo apt-get install -y postgresql-client
+      - run: python3 -m py_compile tools/vps-deployment/install-admin-idle-10m.py
+      - run: python3 tools/vps-deployment/test-admin-idle-10m.py
