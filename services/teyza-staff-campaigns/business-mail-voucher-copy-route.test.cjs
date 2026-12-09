@@ -69,8 +69,14 @@ test('manual record requires a confirmed sent subject and exact authorized recip
 test('voucher draft uses the exact business and consultant only with verified email permission',async()=>{
  const {teyzaBusinessIntroduction}=require('./business-introduction-email.js');
  const draft=teyzaBusinessIntroduction({entry,consultantName:'Zanele Ndlovu'});
- assert.equal(draft.emailSubject,'Claim your R1,188 voucher to grow Fixture Shop in Fixture Area');
- assert.match(draft.emailBody,/My name is Zanele Ndlovu from Teyza SA/);
+ assert.equal(draft.emailSubject,'Update your business on Teyza and claim your R1,188 voucher');
+ assert.match(draft.emailBody,/^Dear Fixture Shop Team,/);
+ assert.match(draft.emailBody,/Kind regards,\n\nZanele Ndlovu/);
+ assert.match(draft.emailBody,/strengthen our local economy/);
+ assert.match(draft.emailBody,/To update your business and claim your voucher, download the Teyza App:/);
+ assert.match(draft.emailBody,/eligible businesses following approval and redemption/);
+ assert.doesNotMatch(draft.emailBody,/https:\/\/teyza\.co\.za(?:\s|$)/m);
+ assert.deepEqual(draft.emailBody.match(/https:\/\/[^\s]+/g),['https://teyza.co.za/a.html','https://teyza.co.za/i.html']);
  assert.match(draft.emailBody,/12 months of free business listing/);
  assert.match(draft.emailBody,/https:\/\/teyza\.co\.za\/a\.html/);
  assert.match(draft.emailBody,/https:\/\/teyza\.co\.za\/i\.html/);
