@@ -49,6 +49,8 @@ on:
       - 'tools/vps-deployment/install-admin-ad-navigation.py'
       - 'tools/vps-deployment/test-admin-ad-navigation.py'
       - 'services/teyza-vps-registration/commerce/admin-ad-studio-panel.html'
+      - 'services/teyza-vps-registration/commerce/admin-ad-navigation-ui.js'
+      - 'services/teyza-vps-registration/commerce/admin-ad-navigation-ui.test.cjs'
       - 'tools/vps-deployment/test-admin-ad-studio.py'
       - 'tools/vps-deployment/install-premium-ad-builder.py'
       - 'tools/vps-deployment/test-premium-ad-builder.py'
@@ -100,3 +102,4 @@ jobs:
       - run: python3 tools/vps-deployment/test-admin-ad-studio.py
       - run: python3 -m py_compile tools/vps-deployment/install-admin-ad-navigation.py
       - run: python3 tools/vps-deployment/test-admin-ad-navigation.py
+      - run: node --test services/teyza-vps-registration/commerce/admin-ad-navigation-ui.test.cjs
