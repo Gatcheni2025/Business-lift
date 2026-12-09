@@ -102,7 +102,7 @@ void openVerifiedBusinessProfile(BuildContext context,VerifiedBusinessListing it
         subtitle:Text([item.area,item.city,item.province].where((s)=>s.isNotEmpty).join(', '))),
       if(item.mapPending)const Text('Business address verified. Map placement is awaiting verification.'),
       const SizedBox(height:12),Text(item.details.paymentLabel),
-      Wrap(spacing:10,children:[OutlinedButton.icon(onPressed:ListingChat.forBusiness(context,item.id,item.name)??(item.details.whatsapp.isEmpty?null:()=>openPublicContact(context,Uri.https('wa.me','/'+item.details.whatsapp.substring(1)))),icon:const Icon(Icons.chat_bubble_outline),label:const Text('Chat')),if(item.details.whatsapp.isNotEmpty&&ListingChat.forBusiness(context,item.id,item.name)!=null)OutlinedButton(onPressed:()=>openPublicContact(context,Uri.https('wa.me','/'+item.details.whatsapp.substring(1))),child:const Text('WhatsApp')),if(item.details.phone.isNotEmpty)OutlinedButton.icon(onPressed:()=>openPublicContact(context,Uri(scheme:'tel',path:item.details.phone)),icon:const Icon(Icons.call_outlined),label:const Text('Call'))]),
+      Wrap(spacing:10,children:[OutlinedButton.icon(onPressed:businessChatAction(context,verified:true,onChat:ListingChat.forBusiness(context,item.id,item.name)),icon:const Icon(Icons.chat_bubble_outline),label:const Text('Chat')),OutlinedButton.icon(onPressed:businessCallAction(context,verified:true,phone:item.details.phone),icon:const Icon(Icons.call_outlined),label:const Text('Call'))]),
       const SizedBox(height:12),
       const Text('This is a business listing. Online selling and advertising require separate service activation.'),
     ])))));
