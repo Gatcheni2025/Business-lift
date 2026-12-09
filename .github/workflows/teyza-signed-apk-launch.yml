@@ -50,8 +50,16 @@ jobs:
         run: |
           set -euo pipefail
           sudo chmod a+rw /dev/kvm
-          echo no | avdmanager create avd -f -n shopper -k "system-images;android-35;google_apis;x86_64" -d pixel_6
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -f -n shopper -p "$ANDROID_AVD_HOME/shopper.avd" -k "system-images;android-35;google_apis;x86_64" -d pixel_6
           export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          test -s "$ANDROID_AVD_HOME/shopper.avd/config.ini"
+          if [ ! -f "$ANDROID_AVD_HOME/shopper.ini" ]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s/shopper.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/shopper.ini"
+          fi
+          emulator -list-avds | grep -Fx shopper
           adb start-server
           emulator -accel-check
           export ANDROID_SERIAL=emulator-5554
