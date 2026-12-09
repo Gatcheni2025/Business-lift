@@ -1,0 +1,17 @@
+name: Teyza saved address lookup
+on:
+  push:
+    paths:
+      - 'tools/vps-deployment/resolve-approved-business-addresses.py'
+      - 'tools/vps-deployment/test-resolve-approved-business-addresses.py'
+      - '.github/workflows/teyza-address-lookup.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline_address_matching:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile tools/vps-deployment/resolve-approved-business-addresses.py
+      - run: python3 tools/vps-deployment/test-resolve-approved-business-addresses.py

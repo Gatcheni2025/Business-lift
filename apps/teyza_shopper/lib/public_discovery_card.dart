@@ -21,8 +21,8 @@ class PublicCardDetails {
   return PublicCardDetails(cashAccepted:value['cashAccepted']==true,onlinePaymentsAccepted:value['onlinePaymentsAccepted']==true,
     phone:number('publicPhone'),whatsapp:number('publicWhatsApp'),logoUrl:logo);
  }
- String get paymentLabel=>onlinePaymentsAccepted?(cashAccepted?'Cash & online payments':'Online payments accepted'):
-   cashAccepted?'Cash accepted · online unavailable':'Payment methods not listed';
+ String get paymentLabel=>onlinePaymentsAccepted?(cashAccepted?'Cash and online payment':'Online payment only'):
+   cashAccepted?'Cash only':'Payment methods not listed';
 }
 class PublicBusinessArtwork extends StatelessWidget {
  final PublicCardDetails details;

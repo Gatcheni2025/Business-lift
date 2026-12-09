@@ -3,6 +3,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:teyza_shopper/public_discovery_card.dart';
 
 void main(){
+ test('Payment labels distinguish actual published payment capability',(){
+  expect(const PublicCardDetails(cashAccepted:true).paymentLabel,'Cash only');
+  expect(const PublicCardDetails(cashAccepted:true,onlinePaymentsAccepted:true).paymentLabel,'Cash and online payment');
+  expect(const PublicCardDetails(onlinePaymentsAccepted:true).paymentLabel,'Online payment only');
+  expect(const PublicCardDetails().paymentLabel,'Payment methods not listed');
+ });
  test('Public address prefers the saved street and falls back to unique locality names',(){
   expect(verifiedPublicAddress(' 7 Example Road ',['Example suburb','Durban']),'7 Example Road');
   expect(verifiedPublicAddress('', [' Example suburb ', 'Durban','durban','']),'Example suburb, Durban');
