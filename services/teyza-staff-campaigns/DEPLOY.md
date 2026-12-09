@@ -26,7 +26,19 @@ Use the existing Teyza organization. Its Campaigns administrator sets up the vou
 2. In Campaigns, create the contact fields **Teyza Voucher Subject** and **Teyza Voucher Message**. The message field must support multiline text and the full 5,000-character Admin message. Use the Campaigns merge-field picker in the email subject and content. Preview the rendered message against the exact subject and body with an internal test contact, including line breaks. Keep the Campaigns unsubscribe footer.
 3. Connect that email to a custom-trigger workflow in the verified Teyza organization. Select the verified sender and the correct reply mailbox. Activate only that single voucher email in the workflow. Save the workflow key, trigger key, list key, topic ID and account region.
 4. Provision a Campaigns OAuth client for the VPS with the scopes `ZohoCampaigns.contact.UPDATE` and `ZohoCampaigns.workflow.CREATE`. Place the connection in `/etc/teyza/teyza-campaigns.json`, owned by root with mode 0600. Set the JSON properties `region`, `clientId`, `clientSecret`, `refreshToken`, `workflowKey`, `triggerKey`, `listKey`, `topicId` and `templateVersion`. The accepted template version is `voucher-introduction-v1`. Use the data centre for the existing Campaigns organization. Store credentials on the VPS.
-5. Run the campaign installer from the release referenced with this guide, using `sudo /usr/bin/python3 -I install-voucher-campaigns.py`. The installer verifies the pinned adapter and SQL, adds the restricted CRM functions and configures systemd to load the credential for the staff gateway. The installer sends zero messages.
+5. After the connection file and Campaigns workflow are ready, run the following block in the VPS shell. The installer verifies the pinned adapter and SQL, adds the restricted CRM functions and configures systemd to load the credential for the staff gateway. The installer sends zero messages.
+
+```bash
+sudo bash <<'BASH'
+set -euo pipefail
+umask 077
+work=$(mktemp -d /root/teyza-campaigns-XXXXXX)
+script="$work/install-voucher-campaigns.py"
+curl -fsS --max-time 60 https://raw.githubusercontent.com/Gatcheni2025/Business-lift/1cc054bc05768cd432478b55d7ff30aa0b6cfeea/tools/vps-deployment/install-voucher-campaigns.py -o "$script"
+test "$(git hash-object "$script")" = 5c5fa7b97cd5a01e8edee21fd18280403c1da221
+/usr/bin/python3 -I "$script"
+BASH
+```
 
 ## Use the composer
 
