@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'package:http/http.dart' as http;
 import 'public_discovery_card.dart';
+import 'directory_profile_info.dart';
 
 // Dedicated read-only public shopper directory on Teyza's independent server.
 // Do not fall back to Firebase Places, Google Places, or a private contact route.
@@ -37,6 +38,7 @@ class OnlineShop {
   final double? rating;
   final int? ratingCount;
   final bool? openNow;
+  final ReviewedDirectoryPhoto? directoryPhoto;
   bool get hasPhoto => displayPhotoUrl != null;
   // Independent listings have no licensed image feed. Merchant uploads use the merchant model.
   String? get displayPhotoUrl => null;
@@ -49,7 +51,7 @@ class OnlineShop {
       this.photoUrl,
       this.shopCategory='spaza',
       this.categorizationVerified=false,this.verifiedListing=false,this.businessType='',this.publicDetails=const PublicCardDetails(),
-      this.types=const [],this.rating,this.ratingCount,this.openNow,
+      this.types=const [],this.rating,this.ratingCount,this.openNow,this.directoryPhoto,
     });
   factory OnlineShop.fromJson(Map<String,dynamic> p) => OnlineShop(
     (p['id']??'').toString(),(p['name']??'').toString(),
@@ -57,7 +59,8 @@ class OnlineShop {
     (p['sourceUrl']??'').toString(),(p['origin']??'').toString(),
     (p['claimUrl']??'').toString(),
     (p['latitude'] as num?)?.toDouble(),(p['longitude'] as num?)?.toDouble(),
-    phone:(p['phone']??'').toString(),websiteUrl:(p['websiteUrl']??'').toString(),
+    phone:p['origin']=='overture_maps'?'':(p['phone']??'').toString(),websiteUrl:(p['websiteUrl']??'').toString(),
+    directoryPhoto:p['origin']=='overture_maps'?ReviewedDirectoryPhoto.parse((p['id']??'').toString(),p['reviewedDirectoryPhoto']):null,
     placeId:(p['placeId']??'').toString(),
     photoRef:p['photoRef'] is String ? p['photoRef'] as String : null,
     photoUrl:p['photoUrl'] is String ? p['photoUrl'] as String : null,
