@@ -17,7 +17,7 @@ import subprocess
 import tempfile
 import time
 
-COMMIT="a71818987ed0fb960ec18e2df27af470b20658be"
+COMMIT="2d9965492ef4535e32075ee17e88f180565daa68"
 P="services/teyza-vps-registration/"
 PRIOR_COMMIT="bfb145a5952e20e658f89e412131bab034b95db9"
 PRIOR_PIN="c3f3d225a46d5a5ad5d2acdec51c4baab9706d6c"
@@ -29,7 +29,7 @@ PINS={
  "sql":(P+"commerce/014_admin_ad_studio.sql","5c05de8400c18c27e848e6c7c1910fbef8bfab41"),
  "prior":(P+"commerce/013_premium_ad_builder.sql","0744cff7f947d10ed7c376763ffde661214cf6ab"),
  "bridge":(P+"commerce/growth-admin-bridge.cjs","d184a62776dd8c80a04017c57de05324384200f3"),
- "studio":(P+"commerce/admin-ad-studio.cjs","847039fce5708c1e2a8a7e951c1ed3368aae17"),
+ "studio":(P+"commerce/admin-ad-studio.cjs","847039fce5708c1e2a8a7e7a951c1ed3368aae17"),
  "transport":(P+"public-review-transport.cjs","d0bb3185ecf9036b17e562cf2ad7e1c5ee263690"),
  "worker":(P+"real-evidence-worker-client.cjs","09ddd81965d4c891cd37a3752677266bc88971bc"),
  "ui":(P+"commerce/growth-admin-ui.js","19e0362a02b53fc86a74e50750deca8187cbafe6"),
@@ -44,10 +44,17 @@ GROUP_BYTES=b"[Service]\nSupplementaryGroups=teyza_real_evidence\n"
 def need(ok,msg):
     if not ok:raise RuntimeError(msg)
 def blob(raw):return hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\0"+raw).hexdigest()
+def validate_pins():
+    need(re.fullmatch(r"[0-9a-f]{40}",COMMIT) is not None and re.fullmatch(r"[0-9a-f]{40}",PRIOR_COMMIT) is not None,"Malformed release commit")
+    for path,pin in [(PRIOR_PATH,PRIOR_PIN),*PINS.values()]:
+        need(re.fullmatch(r"[0-9a-f]{40}",pin) is not None,"Malformed source hash: "+path)
 def fetch(commit,path,pin):
-    r=subprocess.run(["curl","--disable","--noproxy","*","--proto","=https","--tlsv1.2","-fsS","--max-time","45","--max-filesize","500000",
-      "https://raw.githubusercontent.com/Gatcheni2025/Business-lift/"+commit+"/"+path],capture_output=True,timeout=50)
-    need(r.returncode==0 and blob(r.stdout)==pin,"Pinned source unavailable or changed: "+path)
+    need(re.fullmatch(r"[0-9a-f]{40}",pin) is not None,"Malformed source hash: "+path)
+    r=subprocess.run(["curl","--disable","--noproxy","*","--proto","=https","--tlsv1.2","-fsS","--retry","2","--retry-delay","1","--retry-max-time","45","--max-time","45","--max-filesize","500000",
+      "https://raw.githubusercontent.com/Gatcheni2025/Business-lift/"+commit+"/"+path],capture_output=True,timeout=55)
+    need(r.returncode==0,"Pinned source download failed (curl exit "+str(r.returncode)+"): "+path)
+    actual=blob(r.stdout)
+    need(actual==pin,"Pinned source hash mismatch: "+path+"; expected "+pin+"; received "+actual)
     return r.stdout
 def load_prior(folder):
     path=folder/"install-premium-ad-builder.py";path.write_bytes(fetch(PRIOR_COMMIT,PRIOR_PATH,PRIOR_PIN))
@@ -174,6 +181,7 @@ def install(premium,address,g):
 def main():
     parser=argparse.ArgumentParser();parser.add_argument("operation",choices=["install"]);parser.parse_args()
     os.umask(0o077);need(os.geteuid()==0,"Authorized root operator required")
+    validate_pins()
     with tempfile.TemporaryDirectory(prefix="teyza-admin-ad-deps-",dir="/root") as d:
         premium=load_prior(Path(d));address,g=premium.load()
         with open("/run/lock/teyza-commerce-install.lock","a") as lock:
