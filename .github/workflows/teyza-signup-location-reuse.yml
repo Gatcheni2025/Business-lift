@@ -36,10 +36,36 @@ jobs:
           python3 - <<'PYTHON'
           import runpy
           from pathlib import Path
+          from html.parser import HTMLParser
+          import re
+          from urllib.parse import urljoin, urlsplit
           from urllib.request import Request,urlopen
           gps=runpy.run_path("tools/vps-deployment/update-signup-gps.py")
-          with urlopen(Request("https://teyza.co.za/business-register.html",headers={"Cache-Control":"no-cache"}),timeout=20) as page:
-              print("Registration page",page.status,"GPS policy",page.headers.get("Permissions-Policy","browser default"))
+          class Modules(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.sources=[]
+              def handle_starttag(self,tag,attrs):
+                  fields=dict(attrs)
+                  if tag=="script" and fields.get("src"): self.sources.append(fields["src"])
+          with urlopen(Request("https://teyza.co.za/business-registration-public.html",headers={"Cache-Control":"no-cache"}),timeout=20) as page:
+              policy=page.headers.get("Permissions-Policy","browser default")
+              print("App signup entry",page.status,"GPS policy",policy)
+              assert not re.search(r"geolocation\s*=\s*\(\s*\)",policy), "The signup document blocks GPS"
+              parser=Modules()
+              parser.feed(page.read().decode())
+              queue=[urljoin(page.url,src) for src in parser.sources]
+          seen=set()
+          while queue and len(seen)<40:
+              url=queue.pop(0)
+              if url in seen or urlsplit(url).netloc!="teyza.co.za" or not urlsplit(url).path.endswith((".js",".mjs")):continue
+              seen.add(url)
+              if urlsplit(url).path==urlsplit(gps["PUBLIC"]).path:
+                  print("Public signup imports the VPS GPS form");break
+              script=gps["fetch"](url).decode()
+              imports=re.findall(r"""(?:from\s*|import\s*\(\s*|import\s*)['"]([^'"]+\.m?js(?:\?[^'"]*)?)['"]""",script)
+              queue.extend(urljoin(url,path) for path in imports)
+          else:raise AssertionError("Could not verify the active public signup module")
           old,v2=[Path("web/app-first/public/js",key).read_bytes() for key in gps["VERSIONS"]]
           live=gps["fetch"](gps["PUBLIC"])
           new=gps["patched"](live,old,v2)
