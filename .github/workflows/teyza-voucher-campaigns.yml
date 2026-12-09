@@ -10,6 +10,7 @@ on:
       - 'tools/vps-deployment/install-business-mail-final.py'
       - 'tools/vps-deployment/install-business-mail-manual.py'
       - 'tools/vps-deployment/install-business-mail-voucher-copy.py'
+      - 'tools/vps-deployment/install-whatsapp-manual-record.py'
       - '.github/workflows/teyza-voucher-campaigns.yml'
 permissions:
   contents: read
@@ -25,13 +26,14 @@ jobs:
         options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 15
     steps:
       - uses: actions/checkout@v4
-      - run: node --test services/teyza-staff-campaigns/voucher-dispatch.test.cjs services/teyza-staff-campaigns/voucher-composer.test.cjs services/teyza-staff-campaigns/contact-indicators.test.cjs services/teyza-staff-campaigns/voucher-save-send-route.test.cjs services/teyza-staff-campaigns/voucher-save-send-ui.test.cjs services/teyza-staff-campaigns/mailbox-correspondence-route.test.cjs services/teyza-staff-campaigns/introduction-pilot-route.test.cjs services/teyza-staff-campaigns/introduction-pilot-ui.test.cjs services/teyza-staff-campaigns/business-mail-final-route.test.cjs services/teyza-staff-campaigns/business-mail-final-ui.test.cjs services/teyza-staff-campaigns/business-mail-manual-route.test.cjs services/teyza-staff-campaigns/business-mail-manual-ui.test.cjs services/teyza-staff-campaigns/business-mail-voucher-copy-route.test.cjs
+      - run: node --test services/teyza-staff-campaigns/voucher-dispatch.test.cjs services/teyza-staff-campaigns/voucher-composer.test.cjs services/teyza-staff-campaigns/contact-indicators.test.cjs services/teyza-staff-campaigns/voucher-save-send-route.test.cjs services/teyza-staff-campaigns/voucher-save-send-ui.test.cjs services/teyza-staff-campaigns/mailbox-correspondence-route.test.cjs services/teyza-staff-campaigns/introduction-pilot-route.test.cjs services/teyza-staff-campaigns/introduction-pilot-ui.test.cjs services/teyza-staff-campaigns/business-mail-final-route.test.cjs services/teyza-staff-campaigns/business-mail-final-ui.test.cjs services/teyza-staff-campaigns/business-mail-manual-route.test.cjs services/teyza-staff-campaigns/business-mail-manual-ui.test.cjs services/teyza-staff-campaigns/business-mail-voucher-copy-route.test.cjs services/teyza-staff-campaigns/whatsapp-manual-ui.test.cjs
       - run: node --check services/teyza-staff-campaigns/voucher-composer.js
       - run: node --check services/teyza-staff-campaigns/mailbox-correspondence-ui.js
       - run: node --check services/teyza-staff-campaigns/introduction-pilot-ui.js
       - run: node --check services/teyza-staff-campaigns/business-mail-final-ui.js
       - run: node --check services/teyza-staff-campaigns/business-mail-manual-ui.js
-      - run: python3 -m py_compile tools/vps-deployment/install-voucher-campaigns.py tools/vps-deployment/install-voucher-save-send.py tools/vps-deployment/install-mailbox-correspondence.py tools/vps-deployment/install-introduction-pilot.py tools/vps-deployment/install-business-mail-final.py tools/vps-deployment/install-business-mail-manual.py tools/vps-deployment/install-business-mail-voucher-copy.py
+      - run: node --check services/teyza-staff-campaigns/whatsapp-manual-ui.js
+      - run: python3 -m py_compile tools/vps-deployment/install-voucher-campaigns.py tools/vps-deployment/install-voucher-save-send.py tools/vps-deployment/install-mailbox-correspondence.py tools/vps-deployment/install-introduction-pilot.py tools/vps-deployment/install-business-mail-final.py tools/vps-deployment/install-business-mail-manual.py tools/vps-deployment/install-business-mail-voucher-copy.py tools/vps-deployment/install-whatsapp-manual-record.py
       - run: psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -f services/teyza-staff-campaigns/test-dispatch.sql -f services/teyza-staff-campaigns/test-save-send.sql -f services/teyza-staff-campaigns/test-mailbox-correspondence.sql -f services/teyza-staff-campaigns/test-introduction-pilot.sql -f services/teyza-staff-campaigns/test-business-mail-final.sql
         env:
           PGPASSWORD: fixture
