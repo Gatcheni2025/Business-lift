@@ -48,6 +48,25 @@ def ui_candidate(raw,script):
         return raw
     return raw.replace(anchor,script+b"\n"+anchor,1)
 
+def index_candidate(raw):
+    updates = {
+        "Promotional dispatch and voucher redemption remain disabled.":
+            "Staff can review voucher introductions in Business Acquisition. Voucher redemption remains disabled.",
+        "Marketing email dispatch requires a dedicated campaign provider.":
+            "Open a contact to review and send a voucher introduction via Zoho Campaigns.",
+        "Campaign email sending is not connected yet. Prepare the message here and use an approved marketing service only for consenting recipients.":
+            "Use Business Acquisition to review each introduction and send it via Zoho Campaigns to a business with recorded email permission.",
+        "Campaign sending not connected": "Voucher introductions via Zoho Campaigns",
+        "Prepare personalised messages from Business Acquisition. Direct marketing dispatch requires the approved campaign provider. Nothing is counted as sent until provider acceptance or an actual recorded send.":
+            "Review each personalised voucher introduction in Business Acquisition. Check delivery and bounces in Zoho Campaigns.",
+        "Direct campaign sending is not connected. You can copy the draft for an approved campaign provider after recording actual email permission. Opening the provider does not send an email.":
+            "Review the address and message, then confirm the recorded email permission. Clicking Send submits this introduction to Zoho Campaigns.",
+        "Copy approved draft": "Send voucher email via Zoho Campaigns",
+    }
+    for old, new in updates.items():
+        raw = raw.replace(old.encode(), new.encode())
+    return raw
+
 def install(root, loc):
     loc.trusted(SECRET)
     require(SECRET.stat().st_mode & 0o077 == 0, "Campaigns credential must be readable only by root")
@@ -79,6 +98,11 @@ def install(root, loc):
     for i,(_,(_,new,_)) in enumerate(plan.items()):
         js=root/(str(i)+".cjs");js.write_bytes(new)
         m.command(["node","--check",js])
+    index=loc.STAFF/"index.html"
+    raw=loc.trusted(index)
+    require(g.checked_admin_probe("/admin/",200)==raw,"Existing Admin page differs")
+    plan[index]=(raw,index_candidate(raw),index.stat())
+    routes[index]="/admin/"
     require(DROPIN.parent.is_dir() and DROPIN.parent.resolve()==DROPIN.parent and
             all(p.stat().st_uid==0 and not p.stat().st_mode & 0o022 for p in (DROPIN.parent,*DROPIN.parent.parents)),"Unexpected systemd configuration directory")
     credential_line=b"[Service]\nLoadCredential=teyza-campaigns.json:/etc/teyza/teyza-campaigns.json\n"
