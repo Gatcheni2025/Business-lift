@@ -34,8 +34,8 @@ set -euo pipefail
 umask 077
 work=$(mktemp -d /root/teyza-campaigns-XXXXXX)
 script="$work/install-voucher-campaigns.py"
-curl -fsS --max-time 60 https://raw.githubusercontent.com/Gatcheni2025/Business-lift/99f785fcc681f849fcd55dab7917555d1fe1d8c5/tools/vps-deployment/install-voucher-campaigns.py -o "$script"
-test "$(git hash-object "$script")" = b7cc57d6b5d557cf824be19ebb37db5b4010f63c
+curl -fsS --max-time 60 https://raw.githubusercontent.com/Gatcheni2025/Business-lift/5a8c847470e8145a6fc945e7c6132b43cd4ff61c/tools/vps-deployment/install-voucher-campaigns.py -o "$script"
+test "$(git hash-object "$script")" = f5fe8267d11c44fb764dd0653b84fd6a03ce6358
 /usr/bin/python3 -I "$script"
 BASH
 ```
@@ -44,9 +44,9 @@ BASH
 
 Open **Business Acquisition → View contact → Send email**. Check the prefilled business email, subject, town, voucher benefits and consultant name. The voucher covers 12 months of listing after approval. The introduction directs the business to download Teyza first and follow the business registration link. Confirm that the issued voucher is included with the invitation before sending; the business does not need to reply YES to receive it.
 
-Record the business’s email permission. Select **Review & send**, check the message, confirm the permission reference, and click **Send voucher email via Zoho Campaigns**. Teyza rechecks the directory address, staff assignment and opt-out state. Each business and recipient address can have one initial submission. An uncertain provider response remains reserved for review in Zoho.
+Click **Send** once in the existing composer. The old review panel, permission-reference field, attestation checkbox and copy-approved-draft step are not used. Before the provider is called, the server requires the existing campaign consent event and an active, documented permission record for the exact directory address in `teyza.voucher_campaign_permission`. Only an authorized database administrator may populate that private register, using independently verified records: `place_id`, normalized `recipient`, `evidence_ref`, and `verified_by`. Do not create permission from a directory search or a staff click; revoke records with `revoked_at` and preserve suppression data. No permission records are automatically seeded. Each business and recipient address can have one initial submission. An uncertain provider response remains reserved for review in Zoho.
 
-For first live acceptance, use a consenting internal business and compare the delivered subject, body, sender, links and reply address against the Admin preview. Campaigns workflow acceptance records a reference in Admin. Delivery and bounces are checked in Campaigns.
+For first live acceptance, use a consenting internal business and compare the delivered subject, body, sender, links and reply address against the Admin preview. Campaigns workflow acceptance displays **Submitted to Zoho** with the saved reference, not **Email sent**. Actual sending/delivery and bounces still require verified Campaigns activity. Confirm the included voucher in the rendered message before a live test. The installer does not send emails, generate permission, or reconcile historic CRM sends. If a deployment rolls back after the database migration, legacy dispatch remains blocked rather than bypassing the new checks.
 
 ## Confirm shopper features
 
