@@ -68,7 +68,7 @@ async function loadGrowthAdmin(){
  const count=v=>Number.isSafeInteger(v)&&v>=0?String(v):'Unavailable';
  const date=v=>{const d=new Date(v);return Number.isFinite(d.getTime())?d.toLocaleString('en-ZA',{timeZone:'Africa/Johannesburg'}):'Unavailable';};
  const actions=(parent,labels,action,id,location)=>{
-  const checks=labels.map(label=>{const l=el('label',undefined,parent),c=el('input',undefined,l);c.type='checkbox';l.append(' '+label);l.style.display='block';l.style.margin='8px 0';return c;});
+  const checks=labels.map(label=>{const l=el('label',undefined,parent),c=el('input',undefined,l);c.type='checkbox';l.append(' '+label);l.style.display='block';Object.assign(l.style,{display:'flex',alignItems:'flex-start',gap:'10px',margin:'8px 0'});Object.assign(c.style,{width:'18px',height:'18px',minWidth:'18px',margin:'2px 0',flex:'none',accentColor:'#006b55'});return c;});
   const note=el('textarea',undefined,parent);note.maxLength=500;note.rows=2;note.placeholder='Independent review evidence / reason (12–500 characters)';note.setAttribute('aria-label','Independent review evidence or reason');note.style.width='100%';
   const status=el('p','',parent);status.setAttribute('role','status');
   let working=false;
@@ -87,8 +87,8 @@ async function loadGrowthAdmin(){
      if(result.state!==expected)throw Error('Decision not confirmed');
      growthAdminBusy=false;await loadGrowthAdmin();
      if(g===generation&&isVerificationAdmin()&&!$('advertising-studio').hidden)
-      $('growth-admin-status').textContent=location?(decision==='approve'?'Location approved. Eligible advertising checkout will refresh automatically.':'Correction request recorded for the owner.'):'Paid advertisement published; purchased duration starts now.';
-    }catch(e){if(current())status.textContent='Decision not confirmed. Refresh the dashboard before retrying; check eligibility and independent reviewer.';}
+      $('growth-admin-status').textContent=location?(decision==='approve'?'Location approved. Eligible advertising checkout will refresh automatically.':'Correction request recorded for the owner.'):'Advertisement published. A revised paid campaign keeps its original end date.';
+    }catch(e){if(current())status.textContent='Decision not confirmed. Refresh the dashboard before retrying; check eligibility and campaign eligibility.';}
     finally{working=false;if(current())update();}
    };
   };
@@ -115,10 +115,10 @@ async function loadGrowthAdmin(){
    if(x.listingActive!==true){el('p','Inactive listing — review held.',card);continue;}
    actions(card,['I independently verified the owner-captured GPS against the actual business premises.','I checked the local directory and duplicate business records; no unresolved claim remains.'],'growth-location-decide',x.id,true);
   }
-  el('h4','Paid advertisements awaiting publication',root);
+  el('h4','Paid seller campaigns and advertisement edits awaiting approval',root);
   if(!data.advertisements.length)el('p','No verified paid campaigns awaiting publication.',root);
   for(const x of data.advertisements){
-   const card=el('section',undefined,root);card.className='panel';el('h4',x.business,card);
+   const card=el('section',undefined,root);card.className='panel';el('h4',x.business,card);if(x.revisionReview)el('p','Owner edit · existing payment and end date retained',card);
    const preview=el('article',undefined,card);Object.assign(preview.style,{maxWidth:'420px',border:'1px solid #c9dbd1',borderRadius:'16px',padding:'14px',marginBottom:'12px',background:'#f5faf6'});el('small','SPONSORED · SHOPPER PREVIEW',preview);
    if(x.creativeRequired===true){
     const shown=await renderGrowthAdCreative(preview,x.imageBase64,current);
@@ -143,7 +143,7 @@ async function renderAdminAdStudio(root,current){
  const call=async payload=>{if(!current())throw Error('Session changed');const result=await api(endpoint,payload);if(!current())throw Error('Session changed');return result;};
  const section=el('section',undefined,root);section.className='panel';
  el('h3','Create an Admin advertisement',section);
- el('p','Official Teyza or owner-authorized complimentary business promotions. No customer charge or paid revenue is created. Another full Admin must approve before publication.',section);
+ el('p','Official Teyza or owner-authorized complimentary business promotions. No customer charge or paid revenue is created. Any full Admin, including the creator, may approve after reviewing the final content.',section);
  const status=el('p','',section);status.setAttribute('role','status');
  const form=el('form',undefined,section);const fields=el('fieldset',undefined,form);Object.assign(fields.style,{border:'0',padding:'0',margin:'0',minWidth:'0'});
  const layout=el('div',undefined,fields);Object.assign(layout.style,{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,280px),1fr))',gap:'16px',alignItems:'start'});
@@ -152,7 +152,11 @@ async function renderAdminAdStudio(root,current){
  const search=input('Find approved business','input',100,'Business name');search.type='search';search.required=false;
  const find=el('button','Find business',column);find.type='button';
  const business=input('Approved business','select',0,'');
- const address=el('p','',column);
+ const address=el('p','',column);const pinPanel=el('details',undefined,column);pinPanel.hidden=true;el('summary','Publish verified business on map (optional)',pinPanel);el('p','Only publish coordinates independently checked against the saved premises address. This does not affect advertising checkout.',pinPanel);
+ const pinFields=el('div',undefined,pinPanel);const pinInput=(label)=>{const l=el('label',label,pinFields);const x=el('input',undefined,l);x.type='text';x.inputMode='decimal';return x;};const latitude=pinInput('Verified latitude'),longitude=pinInput('Verified longitude');const pinNote=el('textarea',undefined,pinFields);pinNote.placeholder='Record source and how you verified the premises';pinNote.maxLength=500;pinNote.setAttribute('aria-label','Map location verification reference');const pinLabel=el('label',undefined,pinFields),pinCheck=el('input',undefined,pinLabel);pinCheck.type='checkbox';Object.assign(pinLabel.style,{display:'flex',gap:'8px',alignItems:'flex-start'});Object.assign(pinCheck.style,{width:'18px',height:'18px',minWidth:'18px',margin:'2px 0'});pinLabel.append(' I verified the exact premises and its map location.');const pinButton=el('button','Publish Teyza Verified map marker',pinFields);pinButton.type='button';pinButton.disabled=true;
+ const pinValid=()=>selected()?.mapPending===true&&latitude.value.trim()!==''&&longitude.value.trim()!==''&&Number.isFinite(Number(latitude.value))&&Number(latitude.value)>=-35&&Number(latitude.value)<=-22&&Number.isFinite(Number(longitude.value))&&Number(longitude.value)>=16&&Number(longitude.value)<=34&&pinNote.value.trim().length>=12&&pinCheck.checked;
+ for(const field of [latitude,longitude,pinNote,pinCheck]){field.addEventListener('input',()=>pinButton.disabled=!pinValid());field.addEventListener('change',()=>pinButton.disabled=!pinValid());}
+ pinButton.onclick=async()=>{if(!current()||!pinValid())return;pinButton.disabled=true;try{await call({action:'map-pin',business:business.value,latitude:Number(latitude.value),longitude:Number(longitude.value),note:pinNote.value.trim(),confirmed:true});status.textContent='Verified business map marker published. Refresh the App.';await load(offset);}catch{if(current())status.textContent='Map location was not accepted. Verify the address and eligibility.';}finally{if(current())pinButton.disabled=!pinValid();}};
  const image=input('Upload promotional image (JPG / PNG, up to 10 MB)','input',0,'');image.type='file';image.accept='image/jpeg,image/png';image.required=false;
  const title=input('Headline','input',80,'Your special offer');
  const price=input('Offer price','input',40,'R25 or Price on request');
@@ -160,25 +164,36 @@ async function renderAdminAdStudio(root,current){
  const message=input('Advertisement information','textarea',240,'Tell shoppers about the offer');message.rows=3;
  const duration=input('Duration','select',0,'');for(let i=1;i<=52;i++){const o=el('option',(i*7)+' days',duration);o.value=String(i);}
  const note=input('Authorization / campaign reason','textarea',500,'Record the business owner’s permission or official Teyza campaign authorization');note.rows=3;
- const confirmLabel=el('label',undefined,column);const consent=el('input',undefined,confirmLabel);consent.type='checkbox';confirmLabel.append(' I confirm this complimentary promotion and image are authorized.');
- const submit=el('button','Save for independent approval',column);submit.type='submit';submit.disabled=true;
- const preview=el('article',undefined,layout);Object.assign(preview.style,{border:'1px solid #c9dbd1',borderRadius:'18px',padding:'16px',background:'#f5faf6',maxWidth:'420px',overflowWrap:'anywhere'});
- el('small','SPONSORED · SHOPPER PREVIEW',preview);
- const imageFrame=el('div',undefined,preview);const canvas=el('canvas',undefined,imageFrame);canvas.width=640;canvas.height=400;Object.assign(canvas.style,{width:'100%',height:'auto',borderRadius:'12px',background:'#dcebe1',display:'block'});canvas.setAttribute('role','img');canvas.setAttribute('aria-label','Advertisement preview');
- const pvBusiness=el('p','Choose business',preview),pvPrice=el('strong','Your price',preview),pvArea=el('p','Your area',preview),pvTitle=el('h3','Your headline',preview),pvMessage=el('p','Your advertisement information',preview);el('strong','View offer',preview);
+ const confirmLabel=el('label',undefined,column);Object.assign(confirmLabel.style,{display:'flex',alignItems:'flex-start',gap:'10px',margin:'12px 0'});const consent=el('input',undefined,confirmLabel);consent.type='checkbox';Object.assign(consent.style,{width:'18px',height:'18px',minWidth:'18px',margin:'2px 0',flex:'none',accentColor:'#006b55'});confirmLabel.append(' I confirm this complimentary promotion and image are authorized.');
+ const submit=el('button','Save advertisement for approval',column);submit.type='submit';submit.disabled=true;
+ const device=el('aside',undefined,layout);Object.assign(device.style,{position:'sticky',top:'16px',maxWidth:'364px',width:'100%',boxSizing:'border-box',border:'1px solid #c9dbd1',borderRadius:'26px',padding:'12px',background:'#f4f8f5'});
+ el('small','LIVE APP PREVIEW · HOME CAROUSEL',device);
+ const preview=el('article',undefined,device);Object.assign(preview.style,{display:'grid',gridTemplateColumns:'minmax(0,1fr) minmax(0,112px)',gap:'9px',background:'#fff',padding:'11px',border:'1px solid #c4d8c8',borderRadius:'18px',minHeight:'195px',boxSizing:'border-box',marginTop:'12px',overflowWrap:'anywhere'});
+ const copy=el('div',undefined,preview);Object.assign(copy.style,{display:'flex',flexDirection:'column',minWidth:'0',justifyContent:'center',gap:'4px'});
+ const sponsored=el('small','SPONSORED · TEYZA',copy);Object.assign(sponsored.style,{color:'#806000',fontWeight:'800',fontSize:'10px'});
+ const pvTitle=el('strong','Your headline',copy);Object.assign(pvTitle.style,{fontSize:'16px',lineHeight:'1.2',color:'#075b43'});
+ const pvPrice=el('strong','Your price',copy);Object.assign(pvPrice.style,{fontSize:'17px',color:'#075b43'});
+ const pvBusiness=el('strong','Choose business',copy);pvBusiness.style.fontSize='11px';
+ const pvArea=el('small','Your area',copy);pvArea.style.fontSize='11px';
+ const pvMessage=el('div','Your advertisement information',copy);Object.assign(pvMessage.style,{fontSize:'12px',lineHeight:'1.35',maxHeight:'2.7em',overflow:'hidden'});
+ const cta=el('strong','View business →',copy);Object.assign(cta.style,{color:'#075b43',fontSize:'12px',marginTop:'4px'});
+ const imageFrame=el('div',undefined,preview);Object.assign(imageFrame.style,{position:'relative',borderRadius:'12px',background:'#f0f5f0',overflow:'hidden',display:'flex',alignItems:'center'});
+ const canvas=el('canvas',undefined,imageFrame);canvas.width=640;canvas.height=400;Object.assign(canvas.style,{width:'100%',height:'155px',objectFit:'contain',display:'block'});canvas.setAttribute('role','img');canvas.setAttribute('aria-label','Advertisement preview');
+ el('small','The full image is preserved. Shoppers tap the card to open the advertised business.',device);
  let rows=[],bytes='',imageSequence=0,busy=false,offset=0;
  const gallery=el('div',undefined,section);
  const selected=()=>rows.find(x=>x.id===business.value);
  const valid=()=>Boolean(selected()&&bytes&&consent.checked&&title.value.trim().length>=5&&price.value.trim()&&area.value.trim().length>=2&&message.value.trim().length>=12&&note.value.trim().length>=12);
- const refreshPreview=()=>{pvBusiness.textContent=selected()?.name||'Choose business';pvPrice.textContent=price.value.trim()||'Your price';pvArea.textContent=area.value.trim()||'Your area';pvTitle.textContent=title.value.trim()||'Your headline';pvMessage.textContent=message.value.trim()||'Your advertisement information';submit.disabled=busy||!valid();};
+ const missing=el('p','',column);missing.setAttribute('role','status');Object.assign(missing.style,{color:'#526b5c',fontSize:'12px'});
+ const refreshPreview=()=>{pvBusiness.textContent=selected()?.name||'Choose business';pvPrice.textContent=price.value.trim()||'Your price';pvArea.textContent=area.value.trim()||'Your area';pvTitle.textContent=title.value.trim()||'Your headline';pvMessage.textContent=message.value.trim()||'Your advertisement information';submit.disabled=busy||!valid();const pending=[!selected()?'approved business':null,!bytes?'image':null,title.value.trim().length<5?'headline (5 characters)':null,!price.value.trim()?'offer price':null,area.value.trim().length<2?'area':null,message.value.trim().length<12?'information (12 characters)':null,note.value.trim().length<12?'authorization reason (12 characters)':null,!consent.checked?'authorization confirmation':null].filter(Boolean);missing.textContent=pending.length?'Complete: '+pending.join(', ')+'.':'Ready to save and approve.';};
  for(const field of [title,price,area,message,note,consent]){field.addEventListener('input',refreshPreview);field.addEventListener('change',refreshPreview);}
- business.onchange=()=>{area.value=selected()?.area||'';address.textContent=selected()?.address||'';refreshPreview();};
+ business.onchange=()=>{area.value=selected()?.area||'';address.textContent=selected()?.address||'';pinPanel.hidden=selected()?.mapPending!==true;latitude.value=longitude.value=pinNote.value='';pinCheck.checked=false;pinButton.disabled=true;refreshPreview();};
  image.onchange=async()=>{
   const seq=++imageSequence,file=image.files?.[0];bytes='';consent.checked=false;refreshPreview();const ctx=canvas.getContext('2d');ctx?.clearRect(0,0,640,400);if(!file)return;
   if(!ctx||!['image/jpeg','image/png'].includes(file.type)||file.size>10485760){status.textContent='Choose a JPG or PNG up to 10 MB.';return;}
   let bitmap;try{bitmap=await createImageBitmap(file);if(!current()||seq!==imageSequence)return;if(bitmap.width<320||bitmap.height<320)throw Error('small image');
-   ctx.fillStyle='#fff';ctx.fillRect(0,0,640,400);const scale=Math.max(640/bitmap.width,400/bitmap.height),w=bitmap.width*scale,h=bitmap.height*scale;ctx.drawImage(bitmap,(640-w)/2,(400-h)/2,w,h);
-   const encoded=canvas.toDataURL('image/jpeg',.78).split(',')[1];if(!encoded||encoded.length>699052)throw Error('large image');bytes=encoded;status.textContent='Photo ready. The final advertisement uses this crop.';
+   ctx.fillStyle='#fff';ctx.fillRect(0,0,640,400);const scale=Math.min(640/bitmap.width,400/bitmap.height),w=bitmap.width*scale,h=bitmap.height*scale;ctx.drawImage(bitmap,(640-w)/2,(400-h)/2,w,h);
+   const encoded=canvas.toDataURL('image/jpeg',.78).split(',')[1];if(!encoded||encoded.length>699052)throw Error('large image');bytes=encoded;status.textContent='Photo ready. The complete artwork is preserved without cropping.';
   }catch{if(current()&&seq===imageSequence){bytes='';ctx.clearRect(0,0,640,400);status.textContent='Choose a clear photo at least 320 × 320 pixels.';}}
   finally{bitmap?.close();if(current()&&seq===imageSequence)refreshPreview();}
  };
@@ -193,9 +208,9 @@ async function renderAdminAdStudio(root,current){
   if(x.startsAt&&x.endsAt)el('p','Published '+new Date(x.startsAt).toLocaleString('en-ZA')+' · ends '+new Date(x.endsAt).toLocaleString('en-ZA'),c);
   if(!isStaff)return;
   el('p','Authorization: '+x.authorizationNote,c);
-  if(x.state==='pending_review'&&!x.canPublish)el('p','Awaiting another eligible full Admin to review.',c);
+  if(x.state==='pending_review'&&!x.canPublish)el('p','Publication is held until the campaign meets the requirements.',c);
   if((shown&&x.canPublish)||x.canWithdraw){
-   const review=el('textarea',undefined,c);review.placeholder='Independent review / withdrawal reason (12–500 characters)';review.maxLength=500;review.style.width='100%';
+   const review=el('textarea',undefined,c);review.placeholder='Review / withdrawal reason (12–500 characters)';review.maxLength=500;review.style.width='100%';
    const label=el('label',undefined,c),check=el('input',undefined,label);check.type='checkbox';label.append(' I confirm this decision.');
    const controls=[];let acting=false;
    const update=()=>{for(const b of controls)b.disabled=acting||!check.checked||review.value.trim().length<12;};check.onchange=update;review.oninput=update;
@@ -207,7 +222,7 @@ async function renderAdminAdStudio(root,current){
   if(!current())return;
   const x=await call({action:'list',offset:page,search:filter});if(x.schema!==1||!Array.isArray(x.businesses)||!Array.isArray(x.staffAds)||!Array.isArray(x.paidAds))throw Error('Invalid studio');
   const old=business.value;rows=x.businesses;business.replaceChildren();const blank=el('option','Choose business',business);blank.value='';for(const b of rows){const o=el('option',b.name+' · '+(b.area||b.address||''),business);o.value=b.id;}
-  if(rows.some(b=>b.id===old))business.value=old;else business.onchange();refreshPreview();
+  if(rows.some(b=>b.id===old)){business.value=old;pinPanel.hidden=selected()?.mapPending!==true;}else business.onchange();refreshPreview();
   offset=page;gallery.replaceChildren();el('h3','Admin promotions and published seller advertisements',gallery);
   const grid=el('div',undefined,gallery);Object.assign(grid.style,{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,260px),1fr))',gap:'12px'});
   for(const item of x.staffAds){if(!current())return;await card(grid,item,true);}for(const item of x.paidAds){if(!current())return;await card(grid,item,false);}
@@ -223,7 +238,7 @@ async function renderAdminAdStudio(root,current){
    const raw=atob(bytes);await call({action:'begin',id,size:raw.length});
    for(let pos=0,index=0;pos<raw.length;pos+=4500,index++){await call({action:'chunk',id,index,base64:btoa(raw.slice(pos,pos+4500))});status.textContent='Uploading photo '+Math.min(100,Math.round((pos+4500)/raw.length*100))+'%';}
    status.textContent='Securely checking and saving photo…';const result=await call({action:'save',id,business:chosen,details,note:authorization});if(result.state!=='pending_review')throw Error('Unexpected state');
-   status.textContent='Saved. Another full Admin can now approve and publish this advertisement.';form.reset();bytes='';++imageSequence;canvas.getContext('2d')?.clearRect(0,0,640,400);await load(0);
+   status.textContent='Saved. Open the campaign below to approve and publish.';form.reset();bytes='';++imageSequence;canvas.getContext('2d')?.clearRect(0,0,640,400);await load(0);
   }catch{if(current())status.textContent='Save not confirmed. Refresh campaigns before attempting another upload.';}
   finally{if(current()){busy=false;fields.disabled=false;refreshPreview();}}
  };
