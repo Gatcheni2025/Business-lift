@@ -131,9 +131,15 @@ def install(root, loc):
         require(g.checked_admin_probe(route,200)==raw,"Existing staff asset differs")
         plan[path]=(raw,ui_candidate(raw,assets["voucher-composer.js"],(original["voucher-composer.js"],one_click["voucher-composer.js"]),(old_email,previous_email,app_first_email),new_email),path.stat())
         routes[path]=route
+    # Use the same trusted Node executable as the active staff service.
+    # Its runtime may not be installed on root's interactive PATH.
+    pid=m.output(["systemctl","show",g.STAFF_UNIT,"-p","MainPID","--value"])
+    require(pid.isdigit() and int(pid)>1,"Staff service inactive")
+    node=m.root_path(Path("/proc")/pid/"exe")
     for i,(_,(_,new,_)) in enumerate(plan.items()):
         js=root/(str(i)+".cjs");js.write_bytes(new)
-        m.command(["node","--check",js])
+        m.command([node,"--check",js])
+    print("PASS: Campaigns JavaScript validated using active staff runtime",flush=True)
     index=loc.STAFF/"index.html"
     raw=loc.trusted(index)
     require(g.checked_admin_probe("/admin/",200)==raw,"Existing Admin page differs")
@@ -204,5 +210,9 @@ def main():
 
 if __name__=="__main__":
     try:main()
+    except FileNotFoundError as e:
+        # Report missing path names without logging configuration or credentials.
+        name=Path(os.fsdecode(e.filename)).name if e.filename else "unknown"
+        print("STOPPED: Required file or executable not found:",name,flush=True);raise SystemExit(1)
     except (RuntimeError,OSError,ValueError,subprocess.SubprocessError) as e:
         print("STOPPED:",str(e) if type(e) is RuntimeError else type(e).__name__);raise SystemExit(1)
