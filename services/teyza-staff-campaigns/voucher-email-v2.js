@@ -8,30 +8,40 @@ function teyzaVoucherDrafts(state) {
   const consultant = label(state.consultantName, 'Teyza Business Development Team', 100);
   return {
     ...state.drafts,
-    emailSubject: `Invitation: 12 months of free Teyza business listing for ${business}`,
+    emailSubject: `Your R1,188 Teyza business listing voucher | ${business}`,
     emailBody: `Dear Business Owner,
 
-We would like to invite ${business} to join Teyza, a South African platform that connects customers with local businesses.
+We are pleased to invite ${business} to join Teyza, a South African local business marketplace built to connect communities, businesses and customers.
 
-With a verified Teyza listing, customers in ${area} can discover your business, find your location and contact you through the channels you choose to make available.
+Teyza helps people discover nearby shops, restaurants, salons, wholesalers and service providers. Customers can find your business on the map, get directions, contact you through your published channels and explore available products and services.
 
-Our introductory offer includes a R1,188 voucher covering 12 months of business listing, normally R99 per month. Once your application is approved and the voucher is redeemed, there is no listing fee during the 12-month promotional period. Online selling and advertising are separate, optional paid services.
+WHY JOIN TEYZA?
+• Increase your business visibility in ${area}.
+• Create a verified business profile that helps customers find and connect with you.
+• Access optional online selling and advertising services as your business grows.
 
-Your voucher is already included with this invitation.
+YOUR R1,188 BUSINESS LISTING VOUCHER
+Your introductory voucher covers 12 months of business listing at R99 per month. Once your application is approved and your included voucher is redeemed, there is no listing fee for the promotional period. Online selling and advertising are separate, optional paid services.
 
-To get started, first download the Teyza app using the link for your device:
-Android: https://teyza.co.za/a.html
-iPhone: https://teyza.co.za/i.html
+GET STARTED
+1. Download the Teyza App using the link for your device:
+   Android: https://teyza.co.za/a.html
+   iPhone: https://teyza.co.za/i.html
+2. Open Teyza and follow the business registration link.
+3. Use your included voucher and complete business verification.
 
-Once you have downloaded Teyza, follow the business registration link in the app and use your voucher when registering your business.
+For official download information and availability, visit https://teyza.co.za/download.html.
 
-If you need assistance with registration, please contact me.
-Website: https://teyza.co.za
+Our team is available to assist you. We look forward to welcoming your business to Teyza.
 
 Kind regards,
 ${consultant}
 Teyza Business Development Team
-Teyza SA (Pty) Ltd
+TEYZA SA (PTY) LTD
+
+Website: https://teyza.co.za
+Email: support@teyza.co.za
+Telephone: 031 566 1165
 
 If you no longer wish to receive these introductions, please reply STOP or use the unsubscribe link below.`
   };
