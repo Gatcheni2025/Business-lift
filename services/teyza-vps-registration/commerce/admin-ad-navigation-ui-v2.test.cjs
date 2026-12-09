@@ -37,3 +37,5 @@ test('the new studio is independent of Business Verification and starts the crea
 });
 
 test('creator uses uncropped image, exact home card and clear validation guidance',()=>{assert.match(source,/Math\.min\(640\/bitmap\.width,400\/bitmap\.height\)/);assert.match(source,/LIVE APP PREVIEW · HOME CAROUSEL/);assert.match(source,/Complete: /);assert.match(source,/Publish Teyza Verified map marker/);assert.match(source,/including the creator/);});
+
+test('saved campaign and paid approval use the same compact preview layout',()=>{assert.match(source,/growthAdReviewPreview\(card,x,false\)/);assert.match(source,/growthAdReviewPreview\(c,x,isStaff\)/);assert.match(source,/maxHeight:'155px',objectFit:'contain'/);});

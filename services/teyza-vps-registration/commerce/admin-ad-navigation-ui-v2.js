@@ -19,13 +19,28 @@ async function renderGrowthAdCreative(parent,encoded,current){
   const scale=Math.min(1,1200/Math.max(bitmap.width,bitmap.height));
   canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
   canvas.setAttribute('role','img');canvas.setAttribute('aria-label','Paid advertisement image for independent review');
-  Object.assign(canvas.style,{width:'100%',maxWidth:'420px',height:'auto',borderRadius:'12px',display:'block'});
+  Object.assign(canvas.style,{width:'100%',maxWidth:'420px',height:'auto',maxHeight:'155px',objectFit:'contain',borderRadius:'12px',display:'block'});
   const ctx=canvas.getContext('2d');if(!ctx)return false;
   ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
   if(!current())return false;
   parent.append(canvas);return true;
  }catch{return false;}
  finally{bitmap?.close();}
+}
+// Match the compact mobile home-carousel card in every review surface.
+function growthAdReviewPreview(parent,x,isStaff){
+ const el=(tag,text,host)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=String(text??'');host.append(node);return node;};
+ const preview=el('article',undefined,parent);
+ Object.assign(preview.style,{display:'grid',gridTemplateColumns:'minmax(0,1fr) minmax(0,112px)',gap:'9px',maxWidth:'340px',minHeight:'195px',padding:'11px',background:'#fff',border:'1px solid #c4d8c8',borderRadius:'18px',boxSizing:'border-box',margin:'12px 0',overflowWrap:'anywhere',alignItems:'center'});
+ const copy=el('div',undefined,preview);Object.assign(copy.style,{display:'flex',flexDirection:'column',gap:'4px',minWidth:'0',justifyContent:'center'});
+ const label=el('small',isStaff?'SPONSORED · TEYZA':'SPONSORED',copy);Object.assign(label.style,{color:'#806000',fontWeight:'800',fontSize:'10px'});
+ const title=el('strong',x.title,copy);Object.assign(title.style,{fontSize:'16px',lineHeight:'1.2',color:'#075b43',display:'-webkit-box',webkitLineClamp:'2',webkitBoxOrient:'vertical',overflow:'hidden'});
+ if(x.offerPrice){const price=el('strong',x.offerPrice,copy);Object.assign(price.style,{fontSize:'17px',color:'#075b43',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'});}
+ const business=el('strong',[x.business,x.area].filter(Boolean).join(' · '),copy);Object.assign(business.style,{fontSize:'11px',overflow:'hidden',whiteSpace:'nowrap',textOverflow:'ellipsis'});
+ const message=el('div',x.message,copy);Object.assign(message.style,{fontSize:'12px',lineHeight:'1.35',maxHeight:'2.7em',overflow:'hidden'});
+ const cta=el('strong','View business →',copy);Object.assign(cta.style,{color:'#075b43',fontSize:'14px',marginTop:'4px'});
+ const photo=el('div',undefined,preview);Object.assign(photo.style,{height:'155px',background:'#f0f5f0',borderRadius:'12px',overflow:'hidden',display:'flex',alignItems:'center',justifyContent:'center'});
+ return photo;
 }
 function resetGrowthAdmin(){
  ++growthAdminSequence;growthAdminBusy=false;
@@ -119,13 +134,14 @@ async function loadGrowthAdmin(){
   if(!data.advertisements.length)el('p','No verified paid campaigns awaiting publication.',root);
   for(const x of data.advertisements){
    const card=el('section',undefined,root);card.className='panel';el('h4',x.business,card);if(x.revisionReview)el('p','Owner edit · existing payment and end date retained',card);
-   const preview=el('article',undefined,card);Object.assign(preview.style,{maxWidth:'420px',border:'1px solid #c9dbd1',borderRadius:'16px',padding:'14px',marginBottom:'12px',background:'#f5faf6'});el('small','SPONSORED · SHOPPER PREVIEW',preview);
+   const preview=growthAdReviewPreview(card,x,false);
    if(x.creativeRequired===true){
     const shown=await renderGrowthAdCreative(preview,x.imageBase64,current);
     if(!current())return;
     if(!shown){el('p','Creative image could not be displayed — publication held. Refresh in an up-to-date browser.',card);continue;}
    }
-   el('h4',x.title,preview);if(x.offerPrice)el('strong',x.offerPrice,preview);if(x.area)el('p',x.area,preview);el('p',x.message,preview);el('small','View offer',preview);
+   if(x.creativeRequired!==true)el('span','Offer',preview);
+   el('p','Full advertisement: '+x.title+' · '+x.message,card);
    el('p',money(x.amountCents)+' · '+count(x.days)+' days · paid '+date(x.paidAt),card);
    if(x.locationReady!==true||x.listingActive!==true){el('p','Publication held: active listing and confirmed business address required.',card);continue;}
    actions(card,['I independently reviewed the advertisement image (where supplied), offer price, information, area and paid duration.'],'growth-ad-publish',x.id,false);
@@ -200,10 +216,12 @@ async function renderAdminAdStudio(root,current){
  async function card(parent,x,isStaff){
   const c=el('article',undefined,parent);Object.assign(c.style,{border:'1px solid #d3e2da',borderRadius:'14px',padding:'14px',minWidth:'0',overflowWrap:'anywhere'});
   el('small',isStaff?'ADMIN PROMOTION · '+x.state:'PAID SELLER · '+x.state,c);
-  const shown=x.imageBase64?await renderGrowthAdCreative(c,x.imageBase64,current):!isStaff&&!x.creativeRequired;
+  const preview=growthAdReviewPreview(c,x,isStaff);
+  const shown=x.imageBase64?await renderGrowthAdCreative(preview,x.imageBase64,current):!isStaff&&!x.creativeRequired;
+  if(!x.imageBase64&&shown)el('span','Offer',preview);
   if(!current())return;
   if(!shown)el('p','Image unavailable; publication held.',c);
-  el('strong',x.business,c);el('h4',x.title,c);if(x.offerPrice)el('strong',x.offerPrice,c);if(x.area)el('p',x.area,c);el('p',x.message,c);el('small','View offer',c);
+  el('p','Full advertisement: '+x.title+' · '+x.message,c);
   el('p',String(x.days)+' days · '+(isStaff?'Complimentary':'R'+(x.amountCents/100).toFixed(2)),c);
   if(x.startsAt&&x.endsAt)el('p','Published '+new Date(x.startsAt).toLocaleString('en-ZA')+' · ends '+new Date(x.endsAt).toLocaleString('en-ZA'),c);
   if(!isStaff)return;
@@ -211,7 +229,7 @@ async function renderAdminAdStudio(root,current){
   if(x.state==='pending_review'&&!x.canPublish)el('p','Publication is held until the campaign meets the requirements.',c);
   if((shown&&x.canPublish)||x.canWithdraw){
    const review=el('textarea',undefined,c);review.placeholder='Review / withdrawal reason (12–500 characters)';review.maxLength=500;review.style.width='100%';
-   const label=el('label',undefined,c),check=el('input',undefined,label);check.type='checkbox';label.append(' I confirm this decision.');
+   const label=el('label',undefined,c),check=el('input',undefined,label);check.type='checkbox';Object.assign(label.style,{display:'flex',gap:'10px',alignItems:'flex-start'});Object.assign(check.style,{width:'18px',height:'18px',flex:'none',margin:'2px 0',accentColor:'#006b55'});label.append(' I confirm this decision.');
    const controls=[];let acting=false;
    const update=()=>{for(const b of controls)b.disabled=acting||!check.checked||review.value.trim().length<12;};check.onchange=update;review.oninput=update;
    const action=(text,decision)=>{const b=el('button',text,c);b.type='button';controls.push(b);b.onclick=async()=>{if(b.disabled||!current())return;acting=true;update();try{await call({action:'decide',id:x.id,decision,note:review.value.trim(),confirmed:true});status.textContent=decision==='publish'?'Advertisement approved and published.':'Advertisement withdrawn.';await load(offset);}catch{if(current())status.textContent='Decision not confirmed. Refresh before retrying.';}finally{acting=false;update();}};};
