@@ -10,6 +10,7 @@ CREATE TABLE teyza.mail_v6_jobs(id uuid PRIMARY KEY,place_id text UNIQUE,actor u
 CREATE FUNCTION teyza.email_v72_open(bytea,text) RETURNS jsonb LANGUAGE sql AS $$ SELECT jsonb_build_object('status',CASE WHEN EXISTS(SELECT 1 FROM teyza.staff_sessions WHERE token_hash=$1) THEN 200 ELSE 403 END) $$;
 \ir voucher-dispatch.sql
 \ir voucher-one-click.sql
+\ir voucher-send-status.sql
 DO $test$
 DECLARE place text:='ovt_'||repeat('a',64); who uuid:=gen_random_uuid(); tok bytea:=decode('01','hex'); job uuid; r jsonb;
 BEGIN
@@ -30,9 +31,18 @@ BEGIN
  r:=teyza.voucher_campaign_reserve_one_click(tok,place,'shop@example.org','Voucher','Reviewed content');
  ASSERT r->>'status'='403';
  DELETE FROM teyza.mail_v6_suppression;
+ ASSERT teyza.voucher_campaign_state(tok,place,'shop@example.org')->>'state'='ready';
+ ASSERT teyza.voucher_campaign_state(tok,place,'different@example.org')->>'state'='unavailable';
+ r:=teyza.voucher_campaign_reserve_one_click(tok,place,'shop@example.org','Voucher',repeat('x',2001));
+ ASSERT r->>'status'='400';
  r:=teyza.voucher_campaign_reserve_one_click(tok,place,'shop@example.org','Voucher','Reviewed content');
  ASSERT r->>'status'='200'; job:=(r->>'id')::uuid;
  ASSERT teyza.voucher_campaign_allowed(tok,job);
+ ASSERT teyza.voucher_campaign_state(tok,place,'shop@example.org')->>'state'='attempting';
+ INSERT INTO teyza.staff_sessions VALUES(decode('03','hex'),who,'nbc','KwaZulu-Natal');
+ ASSERT teyza.voucher_campaign_state(decode('03','hex'),place,'shop@example.org')->>'state'='attempting';
+ r:=teyza.voucher_campaign_reserve_one_click(decode('03','hex'),place,'shop@example.org','Voucher','Duplicate');
+ ASSERT r->>'status'='409';
  ASSERT NOT teyza.voucher_campaign_allowed(decode('02','hex'),job);
  r:=teyza.voucher_campaign_reserve_one_click(tok,place,'shop@example.org','Voucher','Reviewed content');
  ASSERT r->>'status'='409';
@@ -44,5 +54,6 @@ BEGIN
  ASSERT NOT teyza.voucher_campaign_allowed(tok,job);
  ASSERT teyza.voucher_campaign_finish(tok,job,'blocked');
  ASSERT NOT teyza.voucher_campaign_finish(tok,job,'accepted');
+ ASSERT teyza.voucher_campaign_state(tok,place,'shop@example.org')->>'state'='blocked';
  ASSERT NOT EXISTS(SELECT 1 FROM teyza.nbc_operations_events WHERE action='email_sent');
 END $test$;
