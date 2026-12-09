@@ -897,7 +897,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
       final width=math.min(size.maxWidth-16,340.0).clamp(1.0,340.0).toDouble();
       return SizedBox(height:height,child:ListView.builder(key:const ValueKey('explore-business-carousel'),
         scrollDirection:Axis.horizontal,padding:const EdgeInsets.symmetric(horizontal:10),itemCount:ordered.length,
-        itemBuilder:(_,i)=>SizedBox(width:width,child:ordered[i].ad!=null?LocalSponsoredCard(ad:ordered[i].ad!,onOpenBusiness:validVpsAd(ordered[i].ad!,DateTime.now())?()=>unawaited(_openSponsoredBusiness(ordered[i].ad!)):null):_unifiedCard(ordered[i].business!,compact:true))));
+        itemBuilder:(_,i)=>SizedBox(width:width,child:ordered[i].ad!=null?LocalSponsoredCard(ad:ordered[i].ad!,onOpenBusiness:validVpsAd(ordered[i].ad!,DateTime.now())&&ordered[i].ad!['destinationType']!='advertisement'?()=>unawaited(_openSponsoredBusiness(ordered[i].ad!)):null):_unifiedCard(ordered[i].business!,compact:true))));
     });
   }
 

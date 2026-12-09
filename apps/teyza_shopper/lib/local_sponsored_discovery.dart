@@ -11,7 +11,7 @@ import 'vps_commerce_api.dart';
 typedef LocalSponsoredLoader=Future<List<Map<String,dynamic>>> Function(LatLng point);
 const teyzaDiscoveryAdRefresh=teyzaHomeAdRotationInterval;
 bool validVpsAd(Map<String,dynamic> ad,DateTime now){
- if(ad['source']!='vps_verified'||ad['sponsored']!=true||!vpsCommerceId(ad['id'])||!vpsCommerceId(ad['shopId'])||ad['title'] is! String||(ad['title'] as String).trim().isEmpty||ad['endsAt'] is! num||!(ad['endsAt'] as num).isFinite||(ad['endsAt'] as num)<=now.millisecondsSinceEpoch)return false;
+ if(ad['source']!='vps_verified'||ad['sponsored']!=true||!vpsCommerceId(ad['id'])||!(vpsCommerceId(ad['shopId'])||(ad['campaignType']=='admin_promotion'&&ad['destinationType']=='advertisement'&&ad['shopId']==null&&ad['businessName'] is String&&(ad['businessName'] as String).trim().isNotEmpty))||ad['title'] is! String||(ad['title'] as String).trim().isEmpty||ad['endsAt'] is! num||!(ad['endsAt'] as num).isFinite||(ad['endsAt'] as num)<=now.millisecondsSinceEpoch)return false;
  // Old published VPS campaigns lack these markers; explicit nonpublished
  // states and unknown campaign types are never eligible for display.
  if(ad.containsKey('publicationState')&&ad['publicationState']!='published')return false;

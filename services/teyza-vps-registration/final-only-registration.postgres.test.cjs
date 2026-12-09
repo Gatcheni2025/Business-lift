@@ -595,6 +595,21 @@ test('complete the free public registration before Admin review; preserve the vo
        assert.equal((await q('admin_ad_save_publish',args)).result.state,'published');
        assert.equal((await q('commerce_public_ads',[-29.74,30.99,3000])).result.ads.find(x=>x.id===direct).templateKey,'corporate_blue');
        assert.equal((await q('admin_ad_decide',[admin,direct,'withdraw','Withdraw completed fixture',true])).status,200);
+       if(process.env.TEYZA_TEST_EXTERNAL_ADS==='1'){
+        const external=crypto.randomUUID(),extArgs=[admin,external,null,JSON.stringify({...data,advertiserName:'Independent local advertiser'}),jpeg,'Authorized independent promotion'];
+        assert.equal((await q('admin_ad_save_publish',[nbc,...extArgs.slice(1)])).status,403);
+        assert.equal((await q('admin_ad_create',[admin,external,null,JSON.stringify(data),jpeg,'Authorized independent promotion'])).status,400);
+        assert.equal((await q('admin_ad_create',extArgs)).result.state,'pending_review');
+        assert.equal(await q('public_paid_ad_image',[external]),null);
+        assert.equal((await q('admin_ad_save_publish',extArgs)).result.state,'published');
+        assert.equal((await q('admin_ad_save_publish',extArgs)).result.state,'published');
+        const ext=(await q('commerce_public_ads',[-29.74,30.99,3000])).result.ads.find(x=>x.id===external);
+        assert.equal(ext.shopId,null);assert.equal(ext.destinationType,'advertisement');assert.equal(ext.businessName,'Independent local advertiser');
+        assert.deepEqual(await q('public_paid_ad_image',[external]),jpeg);
+        assert.equal((await c.query('SELECT count(*)::int AS n FROM teyza_registration.commerce_growth_payments')).rows[0].n,payments);
+        assert.equal((await q('admin_ad_decide',[admin,external,'withdraw','Withdraw completed fixture',true])).status,200);
+        assert.equal(await q('public_paid_ad_image',[external]),null);
+       }
       }
       assert.equal(await q('public_paid_ad_image',[promo]),null);
       assert.equal((await q('commerce_public_ads',[-29.74,30.99,3000])).result.ads.some(x=>x.id===promo),false);
