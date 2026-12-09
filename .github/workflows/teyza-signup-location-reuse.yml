@@ -22,3 +22,5 @@ jobs:
       - run: node --check web/app-first/public/js/registration-real-evidence-gps-v2.mjs
       - run: node --check services/teyza-vps-registration/admin-public-review-ui-gps-v2.js
       - run: node --test services/teyza-vps-registration/signup-location-reuse.test.cjs web/app-first/public/js/registration-real-evidence.test.mjs
+      - run: python3 -m py_compile tools/vps-deployment/install-signup-location-reuse.py
+      - run: python3 tools/vps-deployment/test-signup-location-reuse.py
