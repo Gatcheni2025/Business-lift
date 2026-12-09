@@ -2,12 +2,12 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {dispatch}=require('./voucher-dispatch.cjs');
-const email='owner@example.org',data={placeId:'ovt_'+'a'.repeat(64),recipient:email,subject:'Voucher offer',body:'Reviewed text',evidence:'Recorded reply',attested:true};
+const email='owner@example.org',data={placeId:'ovt_'+'a'.repeat(64),recipient:email,subject:'Voucher offer',body:'Reviewed text'};
 const config=()=>({region:'com',clientId:'fixture',clientSecret:'fixture',refreshToken:'fixture',workflowKey:'workflow',listKey:'list',topicId:'topic',triggerKey:'trigger'});
-function fixture({allow=true,match=true}={}){
+function fixture({allow=true,match=true,permission=true}={}){
  const states=[],urls=[];let reserved=false;
  const db={async query(sql,args){
-  if(sql.includes('_reserve')){const first=!reserved;reserved=true;return {rows:[{r:first?{status:200,id:'job'}:{status:409}}]};}
+  if(sql.includes('_reserve')){assert.match(sql,/_reserve_one_click/);assert.equal(args.length,5);if(!permission)return {rows:[{r:{status:403}}]};const first=!reserved;reserved=true;return {rows:[{r:first?{status:200,id:'job'}:{status:409}}]};}
   if(sql.includes('_allowed'))return {rows:[{ok:allow}]};
   states.push(args[2]);return {rows:[{ok:true}]};
  }};
@@ -31,10 +31,10 @@ test('reviewed single-recipient trigger, acceptance and duplicate protection',as
  const f=fixture();assert.equal((await f.send()).state,'accepted');
  await assert.rejects(f.send());assert.equal(f.urls.length,3);assert.deepEqual(f.states,['accepted']);
 });
-test('recipient substitution and missing attestation make no provider request',async()=>{
- for(const d of [{...data,recipient:'else@example.org'},{...data,attested:false}]){
-  const f=fixture();await assert.rejects(f.send(d));assert.equal(f.urls.length,0);
- }
+test('recipient substitution and missing stored permission make no provider request',async()=>{
+ const wrong=fixture();await assert.rejects(wrong.send({...data,recipient:'else@example.org'}));assert.equal(wrong.urls.length,0);
+ const missing=fixture({permission:false});await assert.rejects(missing.send());assert.equal(missing.urls.length,0);
+ const spoof=fixture({permission:false});await assert.rejects(spoof.send({...data,attested:true,evidence:'untrusted'}));assert.equal(spoof.urls.length,0);
 });
 test('opt-out before trigger and ignored provider contact do not record acceptance',async()=>{
  const opted=fixture({allow:false});await assert.rejects(opted.send());assert.equal(opted.urls.length,2);assert.deepEqual(opted.states,['blocked']);
