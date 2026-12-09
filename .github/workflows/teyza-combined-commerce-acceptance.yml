@@ -61,6 +61,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Exercise two-way business chat in an isolated database
+        run: |
+          createdb -h localhost -U postgres listing_chat_test
+          psql -h localhost -U postgres -d listing_chat_test -v ON_ERROR_STOP=1 -f services/teyza-vps-registration/commerce/test-listing-chat.sql
+          dropdb -h localhost -U postgres listing_chat_test
+          psql "$TEST_DATABASE_URL" -X -v ON_ERROR_STOP=1 -c 'DROP ROLE teyza_commerce_api'
       - name: Apply additive migration to disposable staff schema
         working-directory: services/teyza-vps-registration
         run: |
