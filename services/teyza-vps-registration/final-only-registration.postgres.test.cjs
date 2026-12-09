@@ -502,6 +502,22 @@ test('complete the free public registration before Admin review; preserve the vo
     assert.equal((await q('public_approved_business_search',['Final workflow fixture 5'])).result.entries.find(x=>x.id===reg).logoUrl,undefined);
     assert.equal((await publish()).result.state,'superseded');
     assert.equal(await q('public_business_photo_read',[reg,digest]),null);
+    if(process.env.TEYZA_TEST_PUBLIC_PROFILE_STUDIO==='1'){
+     const photoRef=crypto.randomUUID();
+     assert.equal((await q('admin_public_storefront',[nbc,reg,photoRef,jpeg,note,true])).status,403);
+     assert.equal((await q('admin_public_storefront',[admin,reg,photoRef,jpeg,note,false])).status,400);
+     assert.equal((await q('admin_public_storefront',[admin,reg,photoRef,jpeg,note,true])).result.state,'published');
+     assert.deepEqual(await q('public_business_photo_read',[reg,digest]),jpeg);
+     assert.equal((await q('admin_public_contacts',[nbc,reg,true,false,'Owner approved public phone calls',true])).status,403);
+     assert.equal((await q('admin_public_contacts',[admin,reg,true,false,'Owner approved public phone calls',false])).status,400);
+     assert.equal((await q('admin_public_contacts',[admin,reg,true,false,'Owner approved public phone calls',true])).status,200);
+     const fields=(await q('public_approved_business_search',['Final workflow fixture 5'])).result.entries.find(x=>x.id===reg);
+     assert.match(fields.publicPhone,/^\+27[0-9]{9}$/);assert.equal(fields.publicWhatsApp,null);
+     const b=(await q('admin_ad_studio',[admin,0,'Final workflow fixture 5'])).result.businesses.find(x=>x.id===reg);
+     assert.equal(b.publicProfile.callPublished,true);assert.equal(b.publicProfile.logoUrl,publicUrl);assert.equal(b.publicProfile.publicPhone,undefined);
+     assert.equal((await q('admin_public_contacts',[admin,reg,false,false,'Owner withdrew public phone permission',true])).status,200);
+     assert.equal((await q('public_approved_business_search',['Final workflow fixture 5'])).result.entries.find(x=>x.id===reg).publicPhone,null);
+    }
     await c.query('ROLLBACK TO SAVEPOINT public_photo_fixture');
    }
    if(process.env.TEYZA_TEST_ADDRESS_AD==='1'){

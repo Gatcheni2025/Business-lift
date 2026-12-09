@@ -54,6 +54,10 @@ on:
       - 'services/teyza-vps-registration/commerce/016_ad_templates.sql'
       - 'services/teyza-vps-registration/commerce/ad-template-contract.test.cjs'
       - 'web/app-first/public/**/*-v3.*'
+      - 'services/teyza-vps-registration/commerce/017_public_profile_studio.sql'
+      - 'services/teyza-vps-registration/commerce/*-v4.*'
+      - 'tools/vps-deployment/install-public-profile-studio.py'
+      - 'tools/vps-deployment/test-public-profile-studio.py'
       - 'tools/vps-deployment/install-ad-templates.py'
       - 'tools/vps-deployment/test-ad-templates.py'
       - 'tools/vps-deployment/install-admin-ad-navigation.py'
@@ -124,3 +128,6 @@ jobs:
 
       - run: python3 -m py_compile tools/vps-deployment/install-ad-templates.py
       - run: python3 tools/vps-deployment/test-ad-templates.py
+
+      - run: node --check services/teyza-vps-registration/commerce/admin-ad-navigation-ui-v4.js
+      - run: node --test services/teyza-vps-registration/commerce/admin-ad-studio-v4.test.cjs
