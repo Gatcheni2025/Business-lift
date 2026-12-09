@@ -19,7 +19,7 @@ jobs:
         options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 15
     steps:
       - uses: actions/checkout@v4
-      - run: node --test services/teyza-staff-campaigns/voucher-dispatch.test.cjs services/teyza-staff-campaigns/voucher-composer.test.cjs
+      - run: node --test services/teyza-staff-campaigns/voucher-dispatch.test.cjs services/teyza-staff-campaigns/voucher-composer.test.cjs services/teyza-staff-campaigns/contact-indicators.test.cjs
       - run: node --check services/teyza-staff-campaigns/voucher-composer.js
       - run: python3 -m py_compile tools/vps-deployment/install-voucher-campaigns.py
       - run: psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -f services/teyza-staff-campaigns/test-dispatch.sql
