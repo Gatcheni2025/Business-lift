@@ -77,12 +77,17 @@ $('captureLocation').onclick=()=>void requestLocation();
 $('refreshLocation').onclick=()=>{if(auth.currentUser&&!locationBusy&&!paymentBusy)void load(auth.currentUser);};
 // Images are previewed locally, then scanned and saved on the server together with the exact campaign revision.
 const stepNames=['Business','Create advertisement','Duration','Review preview','Payment'];
+const editingPaid=()=>service==='advertise'&&campaign&&['published','paid_pending_publication'].includes(campaign.state)&&Number.isInteger(campaign.blocks)&&campaign.blocks>=1&&campaign.blocks<=52;
 function setStep(n){
  if(service!=='advertise')return;
  step=n;if($('previewPane').dataset)$('previewPane').dataset.step=String(n);$('adStepper').hidden=false;$('stepLabel').textContent=n+' of 5 · '+stepNames[n-1];$('stepPercent').textContent=(n*20)+'%';$('stepProgress').value=n;
  for(let i=1;i<=5;i++){const d=$('stepDot'+i);if(i===n)d.setAttribute?.('aria-current','step');else d.removeAttribute?.('aria-current');}
  $('locationFollowup').hidden=n!==1;$('workspace').hidden=n===1||n===5;$('designStep').hidden=n!==2;$('durationStep').hidden=n!==3;$('previewStep').hidden=n!==4;$('previewPane').hidden=n===1;
- $('backPreview').hidden=n!==5||Boolean(payment&&['initializing','pending','refund_review'].includes(payment.state));
+ $('backPreview').hidden=n!==5||Boolean(payment&&['initializing','pending','refund_review'].includes(payment.state));$('backPreview').textContent=editingPaid()?'Edit advertisement':'Edit advertisement / draft';
+ if(editingPaid()){$('mode').value='once';$('capped').checked=true;$('blocks').value=String(campaign.blocks);}
+ $('paymentHeading').textContent=editingPaid()?'Manage your paid advertisement':'Secure Paystack checkout';
+ $('saveAd').textContent=editingPaid()?'Submit changes for approval':'Save and continue to payment';
+ $('toDuration').textContent=editingPaid()?'Preview changes':'Continue to duration';$('backDuration').textContent=editingPaid()?'Back to editor':'Back';
  $('previewConsent').checked=false;$('saveAd').disabled=true;$('paymentConsent').checked=false;
  updatePreview();renderPayment();
 }
@@ -98,7 +103,7 @@ function updatePreview(){
  $('descriptionCount').textContent=$('message').value.length+' / 240';
  $('previewImage').hidden=!imageBase64;$('previewPlaceholder').hidden=!!imageBase64;
  if(imageBase64)$('previewImage').src='data:image/jpeg;base64,'+imageBase64;else $('previewImage').removeAttribute?.('src');
- $('reviewDuration').textContent=(Number($('blocks').value)*7)+' days';$('reviewTotal').textContent=$('price').textContent;
+ $('reviewDuration').textContent=(Number($('blocks').value)*7)+' days';$('reviewTotal').textContent=editingPaid()?'No new charge — existing paid duration retained':$('price').textContent;
 }
 function validDesign(){
  const t=$('title').value.trim(),m=$('message').value.trim(),p=$('offerPrice').value.trim(),a=$('adArea').value.trim();
@@ -125,11 +130,11 @@ async function chooseImage(){
    if(bitmap.width<320||bitmap.height<320)throw Error('Choose a photo at least 320 × 320 pixels.');
    const canvas=document.createElement('canvas');canvas.width=800;canvas.height=500;
    const ctx=canvas.getContext('2d');if(!ctx)throw Error('Image preview unavailable.');
-   ctx.fillStyle='#fff';ctx.fillRect(0,0,800,500);const scale=Math.max(800/bitmap.width,500/bitmap.height);
+   ctx.fillStyle='#fff';ctx.fillRect(0,0,800,500);const scale=Math.min(800/bitmap.width,500/bitmap.height);
    const w=bitmap.width*scale,h=bitmap.height*scale;ctx.drawImage(bitmap,(800-w)/2,(500-h)/2,w,h);
    const result=canvas.toDataURL('image/jpeg',.86).split(',')[1];imageBase64=b64(result);
    if(!imageBase64)throw Error('Choose a smaller photo.');
-   $('imageStatus').textContent='Photo ready. The preview shows the centre crop that will be published.';
+   $('imageStatus').textContent='Photo ready. Full artwork retained without cropping.';
   }finally{bitmap.close();}
  }catch(e){if(current(uid,g)&&seq===imageSequence){$('imageStatus').textContent=e.message||'Image could not be opened.';imageBase64='';}}
  finally{if(current(uid,g)&&seq===imageSequence){imageBusy=false;updatePreview();renderPayment();}}
@@ -137,22 +142,22 @@ async function chooseImage(){
 $('adImage').onchange=()=>void chooseImage();
 for(const field of ['title','message','offerPrice','adArea'])$(field).addEventListener('input',()=>{updatePreview();$('paymentConsent').checked=false;$('previewConsent').checked=false;$('saveAd').disabled=true;renderPayment();});
 $('imageConsent').onchange=()=>{$('paymentConsent').checked=false;renderPayment();};
-$('toDuration').onclick=()=>{if(!validDesign()){$('imageStatus').textContent='Upload a permitted photo and complete the headline, price, area and description.';return;}setStep(3);};
-$('backDesign').onclick=()=>setStep(2);$('backDuration').onclick=()=>setStep(3);
+$('toDuration').onclick=()=>{if(!validDesign()){$('imageStatus').textContent='Upload a permitted photo and complete the headline, price, area and description.';return;}setStep(editingPaid()?4:3);};
+$('backDesign').onclick=()=>setStep(2);$('backDuration').onclick=()=>setStep(editingPaid()?2:3);
 $('toPreview').onclick=()=>{if(validDesign())setStep(4);};
 $('previewConsent').onchange=()=>{$('saveAd').disabled=!$('previewConsent').checked||busy;};
-$('backPreview').onclick=()=>setStep(4);
+$('backPreview').onclick=()=>setStep(2);
 $('refreshCampaign').onclick=()=>{if(auth.currentUser&&!paymentBusy)void load(auth.currentUser);};
 async function saveCreative(){
  if(!validDesign()||!addressConfirmed||step!==4||!$('previewConsent').checked||busy||paymentBusy)return;
- const uid=auth.currentUser.uid,g=generation,mode=$('mode').value,blocks=Number($('blocks').value),capped=mode==='once'||$('capped').checked;
+ const paidEdit=editingPaid(),uid=auth.currentUser.uid,g=generation,mode=paidEdit?'once':$('mode').value,blocks=paidEdit?campaign.blocks:Number($('blocks').value),capped=paidEdit||mode==='once'||$('capped').checked;
  if(!Number.isInteger(blocks)||blocks<1||blocks>52)return;
  busy=true;$('saveAd').disabled=true;$('saveStatus').textContent='Saving and securely checking your image…';
  try{
   const x=await creativeApi('save',{revision:drafts.advertise?.revision||0,details:{title:$('title').value.trim(),message:$('message').value.trim(),offerPrice:$('offerPrice').value.trim(),area:$('adArea').value.trim(),mode,capped,blocks},imageBase64,consent:true});
   if(!current(uid,g))return;
   drafts=x;campaign=x.campaign;imageBase64=b64(x.imageBase64);if(!imageBase64||!x.advertise?.details?.creativeId)throw Error('Saved creative unavailable.');
-  imageDirty=false;$('saveStatus').textContent='Advertisement saved.';setStep(5);await loadPayment(uid,g);
+  imageDirty=false;$('saveStatus').textContent=paidEdit?'Changes submitted for approval. No new payment.':'Advertisement saved.';setStep(5);await loadPayment(uid,g);
  }catch(e){if(current(uid,g))$('saveStatus').textContent=e.message;}
  finally{if(current(uid,g)){busy=false;$('saveAd').disabled=!$('previewConsent').checked;renderPayment();}}
 }
@@ -212,6 +217,7 @@ function renderPayment(){
   else if(['non_renewing','cancelled'].includes(payment.renewalState))summary+=' Automatic renewal is cancelled.';
   else summary+=' Recurring billing status: '+payment.renewalState.replaceAll('_',' ')+'.';
  }else if(service==='advertise'&&payment.state==='paid')summary+=campaign?.reference===payment.reference&&campaign.state==='published'?' Your advertisement is live.':campaign?.reference===payment.reference&&campaign.state==='expired'?' Campaign completed.':' Advertisement submitted. Awaiting Admin review or publication. Check campaign status.';
+ if(editingPaid()&&campaign.editPending===true)summary+=' Updated advertisement awaiting approval. No additional payment is required.';
  $('paymentSummary').textContent=summary;
 }
 function acceptPayment(p){
@@ -293,7 +299,7 @@ function price(){
  $('durationLabel').textContent=ok?(n*7)+' days · '+n+(n===1?' week':' weeks'):'Choose a duration';
  $('blocks').setAttribute?.('aria-valuetext',ok?(n*7)+' days':'Choose a duration');
  $('price').textContent=(!ok&&capped)?'Choose 1–52 seven-day blocks':once?'Total once-off: R'+(n*29).toFixed(2)+' for '+(n*7)+' days':capped?'Planned weekly price: R29.00 · maximum R'+(n*29).toFixed(2)+' over '+(n*7)+' days':'Planned weekly price: R29.00 every 7 days until cancelled';
- $('saveAd').textContent=once?'Save and continue to payment':'Save ongoing campaign preference';updatePreview();
+ $('saveAd').textContent=editingPaid()?'Submit changes for approval':once?'Save and continue to payment':'Save ongoing campaign preference';updatePreview();
 }
 function fill(){
  const d=drafts.advertise?.details;
