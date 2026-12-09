@@ -1,7 +1,8 @@
 'use strict';
 const {createHash}=require('node:crypto');
 const {createAdminAdStudio}=require('./admin-ad-studio.cjs');
-const {createProcessor}=require('../real-evidence-worker-client.cjs');
+// Dedicated scanner transport for advertising; never replace registration evidence clients.
+const {createProcessor}=require('./admin-ad-image-worker-client.cjs');
 const ACTIONS=Object.freeze(['growth-list','growth-location-decide','growth-ad-publish','growth-ad-studio']);
 const exact=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
 const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(x);
