@@ -243,6 +243,8 @@ BEGIN
  SELECT jsonb_build_object('id',c.id,'shopId',c.registration_id,'shopName',a.record#>>'{business,name}','businessName',a.record#>>'{business,name}','title',c.title,'message',c.message,
  'offerPrice',c.offer_price,'area',c.area,'imageUrl','https://teyza.co.za/api/commerce/v1/ad-image?id='||c.id::text,
  'sponsored',true,'source','vps_verified','publicationState','published','campaignType','admin_promotion','locationScope','address','address',a.record#>>'{location,address}',
+ 'latitude',CASE WHEN coalesce(a.record#>>'{location,mapPublicationPending}','false')<>'true' AND jsonb_typeof(a.record#>'{location,latitude}')='number' AND jsonb_typeof(a.record#>'{location,longitude}')='number' AND (a.record#>>'{location,latitude}')::double precision BETWEEN -35 AND -22 AND (a.record#>>'{location,longitude}')::double precision BETWEEN 16 AND 34 THEN (a.record#>>'{location,latitude}')::double precision END,
+ 'longitude',CASE WHEN coalesce(a.record#>>'{location,mapPublicationPending}','false')<>'true' AND jsonb_typeof(a.record#>'{location,latitude}')='number' AND jsonb_typeof(a.record#>'{location,longitude}')='number' AND (a.record#>>'{location,latitude}')::double precision BETWEEN -35 AND -22 AND (a.record#>>'{location,longitude}')::double precision BETWEEN 16 AND 34 THEN (a.record#>>'{location,longitude}')::double precision END,
  'endsAt',floor(extract(epoch from c.ends_at)*1000)::bigint) AS row
  FROM teyza_registration.admin_ad_campaigns c JOIN teyza_registration.applications a USING(registration_id)
  WHERE c.state='published' AND c.starts_at<=statement_timestamp() AND c.ends_at>statement_timestamp()
@@ -293,4 +295,40 @@ BEGIN
  INTO items FROM candidates;
  RETURN jsonb_build_object('status',200,'result',jsonb_build_object('schema',1,'provider','teyza_verified_search','entries',items));
 END $fn$;
+CREATE TABLE teyza_registration.admin_map_pin_audit(
+ registration_id text PRIMARY KEY REFERENCES teyza_registration.applications(registration_id) ON DELETE RESTRICT,
+ reviewer_id uuid NOT NULL REFERENCES teyza.accounts(id),
+ prior_location jsonb NOT NULL,
+ latitude double precision NOT NULL CHECK(latitude BETWEEN -35 AND -22),
+ longitude double precision NOT NULL CHECK(longitude BETWEEN 16 AND 34),
+ note text NOT NULL CHECK(length(btrim(note)) BETWEEN 12 AND 500),
+ reviewed_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+REVOKE ALL ON teyza_registration.admin_map_pin_audit FROM PUBLIC,teyza_real_review,teyza_staff_app,teyza_commerce_api,teyza_commerce_payment,teyza_commerce_moderator,teyza_public_evidence;
+CREATE FUNCTION teyza_registration.admin_publish_verified_map_pin(p_token bytea,p_reg text,p_lat double precision,p_lon double precision,p_note text,p_confirm boolean)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog,teyza_registration,teyza,pg_temp AS $fn$
+DECLARE who uuid; a teyza_registration.applications%ROWTYPE; loc jsonb;
+BEGIN
+ who:=teyza_registration.active_admin(p_token);
+ IF who IS NULL THEN RETURN jsonb_build_object('status',403); END IF;
+ IF p_reg IS NULL OR p_lat IS NULL OR p_lon IS NULL OR p_lat NOT BETWEEN -35 AND -22 OR p_lon NOT BETWEEN 16 AND 34 OR p_confirm IS DISTINCT FROM true OR p_note IS NULL OR length(btrim(p_note)) NOT BETWEEN 12 AND 500 OR p_note~'[[:cntrl:]]' THEN RETURN jsonb_build_object('status',400); END IF;
+ PERFORM pg_advisory_xact_lock(7348627,1);
+ SELECT * INTO a FROM teyza_registration.applications WHERE registration_id=p_reg FOR UPDATE;
+ IF NOT FOUND OR NOT teyza_registration.admin_ad_business_eligible(p_reg) OR a.record#>>'{location,mapPublicationPending}' IS DISTINCT FROM 'true' OR a.record#>>'{location,source}' IS DISTINCT FROM 'address_only'
+ OR a.record#>>'{claim,kind}' IS DISTINCT FROM 'new' OR NOT EXISTS(SELECT 1 FROM teyza_registration.approved_claims c WHERE c.registration_id=p_reg AND c.directory_place_id IS NULL)
+ THEN RETURN jsonb_build_object('status',409); END IF;
+ IF EXISTS(SELECT 1 FROM teyza_registration.applications other WHERE other.registration_id<>p_reg AND other.status='approved'
+ AND lower(btrim(other.record#>>'{business,name}'))=lower(btrim(a.record#>>'{business,name}'))
+ AND CASE WHEN jsonb_typeof(other.record#>'{location,latitude}')='number' AND jsonb_typeof(other.record#>'{location,longitude}')='number'
+ THEN teyza_registration.commerce_distance_m(p_lat,p_lon,(other.record#>>'{location,latitude}')::double precision,(other.record#>>'{location,longitude}')::double precision)<=100 ELSE false END)
+ THEN RETURN jsonb_build_object('status',409); END IF;
+ INSERT INTO teyza_registration.admin_map_pin_audit(registration_id,reviewer_id,prior_location,latitude,longitude,note) VALUES(p_reg,who,a.record->'location',p_lat,p_lon,btrim(p_note));
+ loc:=((a.record->'location')-ARRAY['accuracyM','capturedAt','onSiteDeclared'])||jsonb_build_object('latitude',p_lat,'longitude',p_lon,'source','admin_address_pin','reviewMethod','admin_verified_address','geographyChecked',true,'mapPublicationPending',false,'postApprovalReviewedAt',teyza_registration.final_epoch(clock_timestamp()));
+ UPDATE teyza_registration.applications SET revision=revision+1,updated_at=clock_timestamp(),record=jsonb_set(jsonb_set(record,'{location}',loc),'{revision}',to_jsonb(revision+1)) WHERE registration_id=p_reg AND revision=a.revision;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Concurrent map pin review'; END IF;
+ UPDATE teyza_registration.approved_location_followups SET state='superseded' WHERE registration_id=p_reg AND state='pending_review';
+ RETURN jsonb_build_object('status',200,'result',jsonb_build_object('state','published'));
+END $fn$;
+REVOKE ALL ON FUNCTION teyza_registration.admin_publish_verified_map_pin(bytea,text,double precision,double precision,text,boolean) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION teyza_registration.admin_publish_verified_map_pin(bytea,text,double precision,double precision,text,boolean) TO teyza_real_review;
 COMMIT;

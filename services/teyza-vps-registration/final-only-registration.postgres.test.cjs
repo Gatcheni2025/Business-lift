@@ -553,12 +553,17 @@ test('complete the free public registration before Admin review; preserve the vo
       assert.equal((await create(admin)).result.state,'pending_review');
       assert.equal((await q('admin_ad_studio',[nbc,0,''])).status,403);
       const studio=(await q('admin_ad_studio',[admin,0,''])).result;
-      assert.equal(studio.staffAds.find(x=>x.id===promo).canPublish,false);
+      assert.equal(studio.staffAds.find(x=>x.id===promo).canPublish,process.env.TEYZA_TEST_AD_REVISIONS==='1');
       assert.equal(studio.paidAds.find(x=>x.id===campaignId).offerPrice,'R25');
       assert.equal(await q('public_paid_ad_image',[promo]),null);
       assert.equal((await q('commerce_public_ads',[-29.74,30.99,3000])).result.ads.some(x=>x.id===promo),false);
-      assert.equal((await decide(admin,'publish')).status,403);
-      assert.equal((await decide(other,'publish')).result.state,'published');
+      if(process.env.TEYZA_TEST_AD_REVISIONS==='1'){
+       assert.equal((await decide(admin,'publish')).result.state,'published');
+       assert.equal((await decide(other,'publish')).status,409);
+      }else{
+       assert.equal((await decide(admin,'publish')).status,403);
+       assert.equal((await decide(other,'publish')).result.state,'published');
+      }
       const feed=(await q('commerce_public_ads',[-29.74,30.99,3000])).result.ads;
       assert.equal(feed.find(x=>x.id===promo).campaignType,'admin_promotion');
       assert.equal(feed.find(x=>x.id===promo).publicationState,'published');
@@ -569,6 +574,29 @@ test('complete the free public registration before Admin review; preserve the vo
       assert.equal(await q('public_paid_ad_image',[promo]),null);
       assert.equal((await q('commerce_public_ads',[-29.74,30.99,3000])).result.ads.some(x=>x.id===promo),false);
       assert.equal((await c.query("SELECT has_table_privilege('teyza_real_review','teyza_registration.admin_ad_campaigns','SELECT,INSERT,UPDATE,DELETE') AS ok")).rows[0].ok,false);
+      if(process.env.TEYZA_TEST_AD_REVISIONS==='1'){
+       const original=(await c.query('SELECT p.draft,p.amount_cents,c.starts_at,c.ends_at FROM teyza_registration.commerce_growth_payments p JOIN teyza_registration.commerce_advertising_campaigns c USING(payment_id) WHERE p.payment_id=$1',[campaignId])).rows[0];
+       const revised={...details,title:'Updated premium offer',offerPrice:'R33'};
+       const draftRev=saved.result.advertise.revision;
+       const jpeg2=Buffer.concat([Buffer.from('ffd8ff','hex'),Buffer.alloc(150,2),Buffer.from('ffd9','hex')]);
+       assert.equal((await q('owner_ad_creative_save',[...a.id,reg,draftRev,JSON.stringify({...revised,blocks:2}),jpeg2,true])).status,409);
+       const edit=await q('owner_ad_creative_save',[...a.id,reg,draftRev,JSON.stringify(revised),jpeg2,true]);
+       assert.equal(edit.status,200);assert.equal(edit.result.campaign.editPending,true);
+       assert.equal((await q('commerce_public_ads',[-29.74,30.99,3000])).result.ads.find(x=>x.id===campaignId).offerPrice,'R25');
+       const revision=(await q('approved_growth_admin_queue',[admin])).result.advertisements.find(x=>x.revisionReview);
+       assert.equal(revision.offerPrice,'R33');assert.notEqual(revision.id,campaignId);
+       assert.equal((await q('approved_growth_admin_publish',[nbc,revision.id,'Reviewed revised advertisement',true])).status,403);
+       assert.equal((await q('approved_growth_admin_publish',[admin,revision.id,'Reviewed revised advertisement',true])).result.state,'published');
+       assert.deepEqual(await q('public_paid_ad_image',[campaignId]),jpeg2);
+       assert.equal((await q('commerce_public_ads',[-29.74,30.99,3000])).result.ads.find(x=>x.id===campaignId).offerPrice,'R33');
+       assert.deepEqual((await c.query('SELECT p.draft,p.amount_cents,c.starts_at,c.ends_at FROM teyza_registration.commerce_growth_payments p JOIN teyza_registration.commerce_advertising_campaigns c USING(payment_id) WHERE p.payment_id=$1',[campaignId])).rows[0],original);
+       assert.equal((await q('public_approved_business_search',[reg])).result.entries[0].id,reg);
+       assert.equal((await q('admin_publish_verified_map_pin',[nbc,reg,-29.74,30.99,'Verified public address using map reference',true])).status,403);
+       await c.query('SAVEPOINT map_pin_admin_fixture');
+       assert.equal((await q('admin_publish_verified_map_pin',[admin,reg,-29.74,30.99,'Verified public address using map reference',true])).result.state,'published');
+       assert.equal((await q('public_approved_business_search',[reg])).result.entries[0].mapPublicationPending,false);
+       await c.query('ROLLBACK TO SAVEPOINT map_pin_admin_fixture');
+      }
      }
      await c.query('ROLLBACK TO SAVEPOINT premium_ad_fixture');
     }

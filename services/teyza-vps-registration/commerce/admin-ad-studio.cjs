@@ -20,6 +20,8 @@ function createAdminAdStudio({db,scan,clock=Date.now}){
     return await query('SELECT teyza_registration.admin_ad_studio($1,$2,$3) AS response',[hash,input.offset,input.search]);
    if(input?.action==='decide'&&exact(input,['action','id','decision','note','confirmed'])&&uuid(input.id)&&['publish','withdraw'].includes(input.decision)&&str(input.note,12,500)&&input.confirmed===true)
     return await query('SELECT teyza_registration.admin_ad_decide($1,$2,$3,$4,$5) AS response',[hash,input.id,input.decision,input.note.trim(),true]);
+   if(input?.action==='map-pin'&&exact(input,['action','business','latitude','longitude','note','confirmed'])&&uuid(input.business)&&Number.isFinite(input.latitude)&&input.latitude>=-35&&input.latitude<=-22&&Number.isFinite(input.longitude)&&input.longitude>=16&&input.longitude<=34&&str(input.note,12,500)&&input.confirmed===true)
+    return await query('SELECT teyza_registration.admin_publish_verified_map_pin($1,$2,$3,$4,$5,$6) AS response',[hash,input.business,input.latitude,input.longitude,input.note.trim(),true]);
    if(input?.action==='begin'&&exact(input,['action','id','size'])&&uuid(input.id)&&Number.isInteger(input.size)&&input.size>=128&&input.size<=MAX){
     const old=uploads.get(key);if(old?.busy)throw fail(409);if(!old&&uploads.size>=8)throw fail(429);if(old)wipe(old);
     uploads.set(key,{id:input.id,size:input.size,parts:[],received:0,until:now+TTL,busy:false});return {state:'uploading'};
