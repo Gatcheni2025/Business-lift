@@ -32,38 +32,28 @@ function resetGrowthAdmin(){
  const panel=$('growth-admin-panel');if(panel){panel.hidden=true;$('growth-admin-results').replaceChildren();$('growth-admin-status').textContent='';}
 }
 function initGrowthAdmin(){
- const root=$('advertising-studio');
- if(!root||!isVerificationAdmin()||root.hidden)return;
+ const root=$('real-business-review');
+ if(!root||!isVerificationAdmin()||$('business-verification').hidden)return;
  let panel=$('growth-admin-panel');
  if(!panel){
   const el=(tag,text,parent)=>{const x=document.createElement(tag);if(text!==undefined)x.textContent=String(text);parent.append(x);return x;};
   panel=el('section',undefined,root);panel.id='growth-admin-panel';panel.className='panel';
-  el('h3','Campaign management',panel);
+  el('h3','Advertising Studio · Commerce and campaigns',panel);
   el('p','Create and preview advertisements, review paid seller campaigns and track publication. Complimentary promotions are not recorded as payments.',panel);
-  const refresh=el('button','Refresh advertisements',panel);refresh.type='button';refresh.onclick=()=>void loadGrowthAdmin();
-  const notice=el('p','Loading your advertising workspace…',panel);notice.id='growth-admin-status';notice.setAttribute('role','status');notice.setAttribute('aria-live','polite');
+  const refresh=el('button','Refresh commerce dashboard',panel);refresh.type='button';refresh.onclick=()=>void loadGrowthAdmin();
+  const notice=el('p','Select Refresh to load the latest verified activity.',panel);notice.id='growth-admin-status';notice.setAttribute('role','status');notice.setAttribute('aria-live','polite');
   const results=el('div',undefined,panel);results.id='growth-admin-results';
-  root.append(panel);
+  root.prepend(panel);
  }
  panel.hidden=false;
 }
 async function loadGrowthAdmin(){
- if(growthAdminBusy||!isVerificationAdmin()||!$('advertising-studio')||$('advertising-studio').hidden)return;
- const g=generation,seq=++growthAdminSequence,notice=$('growth-admin-status'),host=$('growth-admin-results');
- if(!host||!notice)return;
- const current=()=>g===generation&&seq===growthAdminSequence&&isVerificationAdmin()&&!$('advertising-studio').hidden&&!$('growth-admin-panel').hidden;
- growthAdminBusy=true;host.replaceChildren();notice.textContent='Loading advertising dashboard…';
+ if(growthAdminBusy||!isVerificationAdmin()||$('business-verification').hidden)return;
+ const g=generation,seq=++growthAdminSequence,notice=$('growth-admin-status'),root=$('growth-admin-results');
+ if(!root||!notice)return;
+ const current=()=>g===generation&&seq===growthAdminSequence&&isVerificationAdmin()&&!$('business-verification').hidden&&!$('real-business-review').hidden&&!$('growth-admin-panel').hidden;
+ growthAdminBusy=true;root.replaceChildren();notice.textContent='Loading commerce dashboard…';
  const el=(tag,text,parent)=>{const x=document.createElement(tag);if(text!==undefined)x.textContent=String(text??'—');parent.append(x);return x;};
- const nav=el('div',undefined,host);Object.assign(nav.style,{display:'flex',flexWrap:'wrap',gap:'10px',margin:'0 0 18px'});nav.setAttribute('aria-label','Advertising Studio sections');
- const studioButton=el('button','Create and manage ads',nav),reviewButton=el('button','Paid seller approvals',nav);
- studioButton.type=reviewButton.type='button';
- const studio=el('section',undefined,host),root=el('section',undefined,host);root.hidden=true;
- studio.id='advertising-create-manage';root.id='advertising-paid-review';
- const select=showStudio=>{if(!current())return;studio.hidden=!showStudio;root.hidden=showStudio;studioButton.setAttribute('aria-pressed',String(showStudio));reviewButton.setAttribute('aria-pressed',String(!showStudio));};
- studioButton.onclick=()=>select(true);reviewButton.onclick=()=>select(false);select(true);
- // The creator/gallery is independent of the legacy location and paid queue.
- try{await renderAdminAdStudio(studio,current);}catch{if(current())el('p','Creator could not load. Refresh advertisements to retry.',studio);}
- if(!current())return;
  const money=v=>Number.isSafeInteger(v)&&v>=0?'R'+(v/100).toFixed(2):'Unavailable';
  const count=v=>Number.isSafeInteger(v)&&v>=0?String(v):'Unavailable';
  const date=v=>{const d=new Date(v);return Number.isFinite(d.getTime())?d.toLocaleString('en-ZA',{timeZone:'Africa/Johannesburg'}):'Unavailable';};
@@ -86,7 +76,7 @@ async function loadGrowthAdmin(){
      const expected=location?(decision==='approve'?'approved':'needs_correction'):'published';
      if(result.state!==expected)throw Error('Decision not confirmed');
      growthAdminBusy=false;await loadGrowthAdmin();
-     if(g===generation&&isVerificationAdmin()&&!$('advertising-studio').hidden)
+     if(g===generation&&isVerificationAdmin()&&!$('business-verification').hidden)
       $('growth-admin-status').textContent=location?(decision==='approve'?'Location approved. Eligible advertising checkout will refresh automatically.':'Correction request recorded for the owner.'):'Paid advertisement published; purchased duration starts now.';
     }catch(e){if(current())status.textContent='Decision not confirmed. Refresh the dashboard before retrying; check eligibility and independent reviewer.';}
     finally{working=false;if(current())update();}
@@ -105,10 +95,10 @@ async function loadGrowthAdmin(){
    const item=el('div',undefined,stats);item.className='panel';el('strong',value,item);el('p',label,item);
   }
   el('p','Payment totals are verified gross commerce receipts recorded in Teyza, not historical listing payments, net settlement or a bank balance.',root);
-  const legacy=el('details',undefined,root);el('summary','Legacy GPS location reviews (not required to advertise)',legacy);
-  if(!data.locations.length)el('p','No GPS submissions waiting for review.',legacy);
+  el('h4','Business locations awaiting review',root);
+  if(!data.locations.length)el('p','No GPS submissions waiting for review.',root);
   for(const x of data.locations){
-   const card=el('section',undefined,legacy);card.className='panel';el('h4',x.business,card);
+   const card=el('section',undefined,root);card.className='panel';el('h4',x.business,card);
    el('p',[x.address,x.area,x.city,x.province].filter(Boolean).join(' · '),card);
    el('p','Owner-captured GPS: '+x.latitude+', '+x.longitude+' · accuracy '+x.accuracyM+' m',card);
    el('p','Submitted '+date(x.submittedAt)+' · Advertising payment clearance: '+(x.advertisingClearance===true?'Yes':'Not cleared'),card);
@@ -130,8 +120,10 @@ async function loadGrowthAdmin(){
    if(x.locationReady!==true||x.listingActive!==true){el('p','Publication held: active listing and confirmed business address required.',card);continue;}
    actions(card,['I independently reviewed the advertisement image (where supplied), offer price, information, area and paid duration.'],'growth-ad-publish',x.id,false);
   }
-  notice.textContent='Advertising Studio ready. Select Paid seller approvals to review submitted campaigns.';
- }catch(e){if(current()){el('p','Paid seller review unavailable. Refresh to retry. The creator and campaign gallery remain separate.',root);notice.textContent='Paid seller review unavailable; use Create and manage ads or refresh.';}}
+  await renderAdminAdStudio(root,current);
+  if(!current())return;
+  notice.textContent='Commerce dashboard loaded. Up to 50 locations and 8 paid advertisements are displayed; refresh after review.';
+ }catch(e){if(current())notice.textContent='Commerce dashboard unavailable. Refresh to retry.';}
  finally{if(current())growthAdminBusy=false;}
 }
 
