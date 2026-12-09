@@ -15,8 +15,8 @@ LOCATION_PIN = "9b1cda290bcac2a4c29b703fc19440ac684a9571"
 CAMPAIGN_COMMIT = "20f35c907e1ab6099ff205e38d21bf77d415dd93"
 ONE_CLICK_COMMIT = "3447b263f8b09832820823b121895074bdb4cb9d"
 ONE_CLICK_PINS = {"voucher-one-click.sql": "ff3091dd3b7757ba24b73984c80b977dfcba8273", "voucher-dispatch.cjs": "e0f61e535b57e4f0425d69d7e7ee575413b96e30", "voucher-composer.js": "bba70e966e257b0e1d89d34140040870a8fcee29"}
-EMAIL_COMMIT = "0fb07e54ddd246337732c4c4ef5f17299176a064"
-EMAIL_PIN = "032dec349c15f0ce7741dfe6b5f27e307ae0421d"
+EMAIL_COMMIT = "a455a55a368ed3f5185442f414616e43b4940f4d"
+EMAIL_PIN = "8fd9d06595eebc3145e17552340c1e8916d7428c"
 OLD_EMAIL_COMMIT = "cb51934d7778658abd6eafdbf9e5632d9c36d584"
 OLD_EMAIL_PIN = "885bc2e99894e6b8365c12d0dd68c09a108cb014"
 PINS = {'voucher-dispatch.sql': '29abcb30b250b5480b45594c5a841be9917366b9', 'voucher-dispatch.cjs': 'c3896431683c7ae93ffaf25f09354a95712cecb1', 'voucher-composer.js': '53b2fd7cbc63da38ec71b52d321e2d4fa0e478de'}
@@ -101,6 +101,7 @@ def install(root, loc):
     assets={**original,**{name:download(ONE_CLICK_COMMIT,"services/teyza-staff-campaigns/"+name,pin) for name,pin in ONE_CLICK_PINS.items()}}
     old_email=download(OLD_EMAIL_COMMIT,"services/teyza-vps-registration/nbc-voucher-email.js",OLD_EMAIL_PIN)
     previous_email=download("54ee677301b979e74650ace21271566d16598a75","services/teyza-staff-campaigns/voucher-email-v2.js","abfc3d289ba2392eb41372d82a2de245dc62802e")
+    app_first_email=download("0fb07e54ddd246337732c4c4ef5f17299176a064","services/teyza-staff-campaigns/voucher-email-v2.js","032dec349c15f0ce7741dfe6b5f27e307ae0421d")
     new_email=download(EMAIL_COMMIT,"services/teyza-staff-campaigns/voucher-email-v2.js",EMAIL_PIN)
     gw=loc.STAFF/"gateway.cjs"
     gateway=loc.trusted(gw)
@@ -115,7 +116,7 @@ def install(root, loc):
         if key!="v5" and not os.path.lexists(path):continue
         raw=loc.trusted(path)
         require(g.checked_admin_probe(route,200)==raw,"Existing staff asset differs")
-        plan[path]=(raw,ui_candidate(raw,assets["voucher-composer.js"],original["voucher-composer.js"],(old_email,previous_email),new_email),path.stat())
+        plan[path]=(raw,ui_candidate(raw,assets["voucher-composer.js"],original["voucher-composer.js"],(old_email,previous_email,app_first_email),new_email),path.stat())
         routes[path]=route
     for i,(_,(_,new,_)) in enumerate(plan.items()):
         js=root/(str(i)+".cjs");js.write_bytes(new)
