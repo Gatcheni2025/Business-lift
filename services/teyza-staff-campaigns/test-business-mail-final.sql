@@ -1,4 +1,5 @@
 \ir business-mail-final.sql
+UPDATE teyza.business_mail_control SET enabled=true WHERE singleton;
 DO $test$
 DECLARE aid uuid:=gen_random_uuid(); nid uuid:=gen_random_uuid(); t bytea:=decode('71','hex'); nt bytea:=decode('72','hex');
  p text:='ovt_'||repeat('3',64); q text:='ovt_'||repeat('4',64); z text:='ovt_'||repeat('5',64);
@@ -23,6 +24,9 @@ BEGIN
  j:=(r->'result'->>'id')::uuid;
  ASSERT teyza.business_mail_state(t,p,e)->>'state'='queued';
  ASSERT teyza.mail_v6_allowed(j);
+ UPDATE teyza.business_mail_control SET enabled=false WHERE singleton;
+ ASSERT NOT teyza.mail_v6_allowed(j);
+ UPDATE teyza.business_mail_control SET enabled=true WHERE singleton;
  ASSERT NOT EXISTS(SELECT 1 FROM teyza.voucher_campaign_permission WHERE place_id=p);
  ASSERT NOT EXISTS(SELECT 1 FROM teyza.nbc_operations_events WHERE place_id=p AND action IN ('email_consent','email_sent'));
  ASSERT teyza.business_mail_state(t,q,e)->>'state'='locked';
