@@ -1,0 +1,84 @@
+name: Teyza enriched profiles TestFlight beta 1.0.76 (88)
+on:
+  push:
+    branches: [feature/teyza-enriched-business-profiles-20261209]
+    paths: ['.github/workflows/teyza-enriched-profiles-testflight.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: teyza-testflight-upload
+  cancel-in-progress: false
+env:
+  SOURCE_RUN: '48342884420'
+  SOURCE_SHA: 948aabfe33a319c52aaf192f4caafa99d7ca4406
+  APP_VERSION: '1.0.76'
+  BUILD_NUMBER: '88'
+  APPLE_APP_ID: '6827037733'
+jobs:
+  beta:
+    if: github.repository == 'Gatcheni2025/Business-lift' && github.ref == 'refs/heads/feature/teyza-enriched-business-profiles-20261209'
+    runs-on: macos-latest
+    timeout-minutes: 95
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 948aabfe33a319c52aaf192f4caafa99d7ca4406
+      - name: Verify completed signed QA release and exact artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" > "$RUNNER_TEMP/source.json"
+          jq -e --arg sha "$SOURCE_SHA" --arg repo "$GITHUB_REPOSITORY" --arg branch "$GITHUB_REF_NAME" '
+            .head_repository.full_name == $repo and .head_branch == $branch and .head_sha == $sha and
+            .path == ".github/workflows/teyza-enriched-profiles-qa.yml" and
+            .status == "completed" and .conclusion == "success"' "$RUNNER_TEMP/source.json" >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/artifacts?name=teyza-ios-release-commerce-qa-signed" |
+            jq -e '.total_count == 1 and (.artifacts | length == 1) and .artifacts[0].id == 16306294741 and .artifacts[0].expired == false' >/dev/null
+      - uses: actions/download-artifact@v4
+        with:
+          name: teyza-ios-release-commerce-qa-signed
+          path: ${{ runner.temp }}/teyza-ipa
+          run-id: ${{ env.SOURCE_RUN }}
+          github-token: ${{ github.token }}
+      - name: Verify IPA signature, manifest, hash and release identity
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/teyza-ipa"
+          jq -e --arg sha "$SOURCE_SHA" --arg version "$APP_VERSION+$BUILD_NUMBER" '
+            .commit == $sha and .version == $version and .releasePurpose == "commerce_qa_only"
+            and .testFlightInternalOnly == false and .storeSubmissionPermitted == false
+            and .inAppDigitalSubscriptionPurchasesEnabled == false' release-manifest.json >/dev/null
+          PYTHONPATH="$GITHUB_WORKSPACE/apps/teyza_shopper/scripts" python3 -c "from upload_testflight import verify; verify('.')"
+          set -- *.ipa
+          [ "$#" = 1 ]
+          ditto -x -k "$1" "$RUNNER_TEMP/teyza-unpacked"
+          set -- "$RUNNER_TEMP"/teyza-unpacked/Payload/*.app
+          [ "$#" = 1 ]
+          codesign --verify --deep --strict "$1"
+      - name: Prepare App Store Connect status check
+        run: |
+          python3 -m venv "$RUNNER_TEMP/apple-state"
+          "$RUNNER_TEMP/apple-state/bin/pip" install -q 'PyJWT[crypto]>=2.8,<3'
+      - name: Check for an existing upload
+        id: apple
+        env:
+          TEYZA_ASC_KEY_ID: ${{ secrets.TEYZA_ASC_KEY_ID }}
+          TEYZA_ASC_ISSUER_ID: ${{ secrets.TEYZA_ASC_ISSUER_ID }}
+          TEYZA_ASC_PRIVATE_KEY: ${{ secrets.TEYZA_ASC_PRIVATE_KEY }}
+        run: '"$RUNNER_TEMP/apple-state/bin/python" tools/mobile-release/testflight-build-state.py check'
+      - name: Validate and upload signed IPA to TestFlight
+        if: steps.apple.outputs.present == 'false'
+        env:
+          TEYZA_ASC_KEY_ID: ${{ secrets.TEYZA_ASC_KEY_ID }}
+          TEYZA_ASC_ISSUER_ID: ${{ secrets.TEYZA_ASC_ISSUER_ID }}
+          TEYZA_ASC_PRIVATE_KEY: ${{ secrets.TEYZA_ASC_PRIVATE_KEY }}
+        run: python3 apps/teyza_shopper/scripts/upload_testflight.py "$RUNNER_TEMP/teyza-ipa"
+      - name: Verify Apple processed the build
+        env:
+          TEYZA_ASC_KEY_ID: ${{ secrets.TEYZA_ASC_KEY_ID }}
+          TEYZA_ASC_ISSUER_ID: ${{ secrets.TEYZA_ASC_ISSUER_ID }}
+          TEYZA_ASC_PRIVATE_KEY: ${{ secrets.TEYZA_ASC_PRIVATE_KEY }}
+        run: '"$RUNNER_TEMP/apple-state/bin/python" tools/mobile-release/testflight-build-state.py wait'
