@@ -329,7 +329,15 @@ test('Approved business profile is parsed only for confirmed approval',()async{
   expect(find.byType(PublicDiscoveryCard),findsWidgets);
   final contact=t.widget<IconButton>(find.widgetWithIcon(IconButton,Icons.chat_bubble_outline).first);
   expect(contact.onPressed,isNotNull);
-  expect(find.byTooltip('Call'),findsNothing);
+  // Contact controls are always visible; an unpublished number must never
+  // launch a dialler or reveal private directory contact data.
+  final call=find.byTooltip('Call');
+  expect(call,findsOneWidget);
+  await t.ensureVisible(call);await t.pumpAndSettle();
+  await t.tap(call.hitTestable());await t.pumpAndSettle();
+  expect(find.text('This business has not published a verified contact number yet.'),findsOneWidget);
+  await t.tap(find.text('OK'));await t.pumpAndSettle();
+  await t.showKeyboard(find.byKey(const ValueKey('nearby-business-search')));
   await t.testTextInput.receiveAction(TextInputAction.search);await t.pumpAndSettle();
   expect(find.text('Verified businesses'),findsOneWidget);
   await t.tap(find.widgetWithText(ListTile,'Address-only salon').last);await t.pumpAndSettle();

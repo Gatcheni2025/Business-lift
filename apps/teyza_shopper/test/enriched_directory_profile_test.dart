@@ -76,7 +76,11 @@ void main(){
     expect(find.text('Shop now'),findsNothing);
     final update=find.byKey(const ValueKey('directory-update-business'));
     await t.scrollUntilVisible(update,120,scrollable:find.descendant(of:find.byKey(const ValueKey('nearby-offer-sheet')),matching:find.byType(Scrollable)).first);
-    await t.tap(update);await t.pumpAndSettle();
+    // A built descendant can still be below the viewport. Scroll the actual
+    // button into the visible area, then require a real hit-testable target.
+    await t.ensureVisible(update);await t.pumpAndSettle();
+    expect(update.hitTestable(),findsOneWidget);
+    await t.tap(update.hitTestable());await t.pumpAndSettle();
     expect(updates,1);
     expect(t.takeException(),isNull);
   });
