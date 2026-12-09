@@ -139,7 +139,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
       }
       if(!mounted||!approved)return;
       setState(()=>mapReviewMessage=state=='pending_review'?'Your business location is waiting for Admin review.':
-        state=='not_required'?'Your business already has a recorded location.':'Refresh your profile and check the location review.'));
+        state=='not_required'?'Your business already has a recorded location.':'Refresh your profile and check the location review.');
       if(state=='not_required')await refresh();
     }on StateError catch(e){
       if(mounted&&approved)setState(()=>mapReviewMessage=e.message.toString());
