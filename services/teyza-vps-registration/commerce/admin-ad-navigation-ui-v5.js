@@ -322,3 +322,42 @@ async function renderAdminAdStudio(root,current){
  };
  try{await load(0);}catch{if(current())status.textContent='Admin advertising studio unavailable. Refresh the dashboard.';}
 }
+
+
+// Locality shortcuts use the existing province-restricted directory lookup.
+// This starter catalogue is intentionally not represented as exhaustive.
+const teyzaLocalityChoices={
+ "Eastern Cape":{"Buffalo City":["East London","Mdantsane","Dimbaza","Duncan Village","Ginsberg","Qonce","Zwelitsha"],"Nelson Mandela Bay":["Gqeberha","Motherwell","KwaZakhele","New Brighton","Zwide","Uitenhage","Kwanobuhle"],"Other towns and townships":["Mthatha","Butterworth","Komani","Makhanda","Alice","Bizana","Lusikisiki","Port St Johns","Sterkspruit"]},
+ "Free State":{"Mangaung":["Bloemfontein","Botshabelo","Thaba Nchu","Heidedal","Batho","Rocklands"],"Other towns and townships":["Welkom","Thabong","Virginia","Odendaalsrus","Kroonstad","Maokeng","Sasolburg","Zamdela","Harrismith","Phuthaditjhaba","Bethlehem","Bohlokong"]},
+ "Gauteng":{"Johannesburg":["Soweto","Alexandra","Diepsloot","Orange Farm","Lenasia","Cosmo City","Dobsonville","Protea Glen","Diepkloof","Meadowlands"],"Tshwane":["Mamelodi","Soshanguve","Ga-Rankuwa","Atteridgeville","Hammanskraal","Mabopane","Pretoria"],"Ekurhuleni":["Tembisa","Katlehong","Thokoza","Vosloorus","Daveyton","Duduza","Tsakane","KwaThema"],"Other towns and townships":["Sebokeng","Evaton","Sharpeville","Kagiso","Mohlakeng","Bekkersdal","Khutsong","Vereeniging"]},
+ "KwaZulu-Natal":{"eThekwini":["Durban","KwaMashu","Inanda","Ntuzuma","Umlazi","Lamontville","Clermont","KwaDabeka","Avoca Hills","Mount Edgecombe","Phoenix","Newlands East","Chesterville","Cato Manor","Mpumalanga","KwaNdengezi"],"Pietermaritzburg and Midlands":["Pietermaritzburg","Imbali","Edendale","Sobantu","Ashdown","Howick","Mpophomeni"],"Other towns and townships":["Richards Bay","Empangeni","Esikhaleni","Ngwelezana","Newcastle","Madadeni","Osizweni","Ladysmith","Ezakheni","Dundee","Ulundi","Vryheid","Port Shepstone","Gamalakhe","KwaDukuza","Mandeni"]},
+ "Limpopo":{"Polokwane area":["Polokwane","Seshego","Mankweng","Lebowakgomo","Mokopane","Mahwelereng"],"Other towns and townships":["Tzaneen","Nkowankowa","Giyani","Thohoyandou","Sibasa","Musina","Makhado","Elim","Bela-Bela","Modimolle","Burgersfort","Jane Furse","Groblersdal"]},
+ "Mpumalanga":{"Mbombela area":["Mbombela","KaNyamazane","Pienaar","Matsulu","Kabokweni","White River","Hazyview"],"Other towns and townships":["Emalahleni","KwaGuqa","Middelburg","Mhluzi","Secunda","eMbalenhle","Ermelo","Wesselton","Standerton","Sakhile","Bethal","Breyten","Barberton","Belfast","Siyabuswa","Kwamhlanga"]},
+ "North West":{"Rustenburg area":["Rustenburg","Tlhabane","Boitekong","Phokeng","Marikana"],"Other towns and townships":["Mahikeng","Mmabatho","Lichtenburg","Itsoseng","Klerksdorp","Jouberton","Potchefstroom","Ikageng","Wolmaransstad","Christiana","Vryburg","Taung","Brits","Letlhabile","Mothutlung","Zeerust"]},
+ "Northern Cape":{"Kimberley area":["Kimberley","Galeshewe","Roodepan"],"Other towns and townships":["Upington","Paballelo","Kuruman","Mothibistad","Kathu","Postmasburg","De Aar","Colesberg","Springbok","Port Nolloth","Calvinia","Prieska","Douglas"]},
+ "Western Cape":{"Cape Town":["Khayelitsha","Mitchells Plain","Gugulethu","Langa","Nyanga","Delft","Philippi","Crossroads","Kraaifontein","Dunoon","Atlantis","Masiphumelele","Mfuleni","Kuils River"],"Other towns and townships":["Paarl","Mbekweni","Stellenbosch","Kayamandi","Worcester","Zwelethemba","George","Thembalethu","Mossel Bay","KwaNonqaba","Knysna","Sedgefield","Hermanus","Zwelihle","Vredenburg","Saldanha"]}
+};
+function installTeyzaLocalityBrowse(){
+ if(document.getElementById('teyza-locality-browse'))return;
+ const labelFor=label=>{
+  const tag=[...document.querySelectorAll('label')].find(l=>[...l.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join('').trim()===label||l.textContent.trim()===label);
+  return tag?.control||tag?.querySelector('input,select')||(tag?.htmlFor?document.getElementById(tag.htmlFor):null);
+ };
+ const province=labelFor('Province')||[...document.querySelectorAll('select')].find(e=>[...e.options].some(o=>o.textContent.trim()==='KwaZulu-Natal')&&[...e.options].some(o=>o.textContent.trim()==='Gauteng')&&e.closest('section')?.textContent.includes('Find local businesses'));
+ const town=labelFor('Town or township')||[...document.querySelectorAll('input')].find(e=>e.placeholder==='e.g. Durban');
+ const button=[...document.querySelectorAll('button')].find(e=>e.textContent.trim()==='Find locality');
+ if(!province||!town||!button)return;
+ const host=town.closest('label')||town.parentElement;if(!host)return;
+ const panel=document.createElement('div');panel.id='teyza-locality-browse';Object.assign(panel.style,{margin:'8px 0 12px',maxWidth:'100%'});
+ const label=document.createElement('label');label.textContent='Browse towns and townships in selected province';label.htmlFor='teyza-locality-choice';
+ const select=document.createElement('select');select.id='teyza-locality-choice';select.style.width='100%';
+ const note=document.createElement('small');note.textContent='Popular areas. Select one to search the national directory, or type any other locality above.';
+ panel.append(label,select,note);host.insertAdjacentElement('afterend',panel);
+ const rebuild=()=>{select.replaceChildren();const blank=document.createElement('option');blank.value='';blank.textContent='Choose a town or township';select.append(blank);
+ const name=province.selectedOptions[0]?.textContent.trim()||province.value;const groups=teyzaLocalityChoices[name]||teyzaLocalityChoices[province.value]||{};
+ for(const [group,areas] of Object.entries(groups)){const g=document.createElement('optgroup');g.label=group;for(const area of areas){const o=document.createElement('option');o.value=area;o.textContent=area;g.append(o);}select.append(g);}
+ select.disabled=province.disabled||!Object.keys(groups).length;};
+ province.addEventListener('change',rebuild);rebuild();
+ select.addEventListener('change',()=>{if(!select.value||town.disabled||button.disabled)return;town.value=select.value;town.dispatchEvent(new Event('input',{bubbles:true}));town.dispatchEvent(new Event('change',{bubbles:true}));button.click();});
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',installTeyzaLocalityBrowse,{once:true});else installTeyzaLocalityBrowse();
