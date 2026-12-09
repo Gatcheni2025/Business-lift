@@ -239,7 +239,7 @@ void main(){
  expect(find.text('Business profile'),findsOneWidget);
  expect(find.text('Public map'),findsOneWidget);
  await t.tap(find.text('Chat'));await t.pumpAndSettle();
- expect(find.text('Manage public chat and calls'),findsOneWidget);
+ expect(find.text('Open customer inbox'),findsOneWidget);
  await t.tap(find.text('Orders'));await t.pumpAndSettle();
  expect(find.text('Order inbox not connected'),findsOneWidget);
  await t.pumpWidget(const SizedBox.shrink());
@@ -327,6 +327,9 @@ test('Approved business profile is parsed only for confirmed approval',()async{
   await t.pump();await t.pump(const Duration(milliseconds:400));await t.pumpAndSettle();
   expect(queries,['Address-only salon']);expect(find.text('Verified business matches'),findsNothing);
   expect(find.byType(PublicDiscoveryCard),findsWidgets);
+  final contact=t.widget<IconButton>(find.widgetWithIcon(IconButton,Icons.chat_bubble_outline).first);
+  expect(contact.onPressed,isNotNull);
+  expect(find.byTooltip('Call'),findsNothing);
   await t.testTextInput.receiveAction(TextInputAction.search);await t.pumpAndSettle();
   expect(find.text('Verified businesses'),findsOneWidget);
   await t.tap(find.widgetWithText(ListTile,'Address-only salon').last);await t.pumpAndSettle();

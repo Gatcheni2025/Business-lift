@@ -29,7 +29,7 @@ Future<Map<String,dynamic>> _decode(http.Client remote,http.Request request)asyn
 class VpsCommerceApi extends TeyzaMobileApi{
  const VpsCommerceApi(super.session,{super.client});
  @override Future<Map<String,dynamic>> call(String action,[Map<String,dynamic> data=const {}])async{
-  if(!const ['merchant_products','merchant_product_save','order_quote','order_request','order_list','order_update'].contains(action))throw StateError('This commerce service is not active yet.');
+  if(!const ['chat_open','chat_list','chat_read','chat_send','chat_report','chat_block','merchant_products','merchant_product_save','order_quote','order_request','order_list','order_update'].contains(action))throw StateError('This commerce service is not active yet.');
   final uid=session.userId;
   if(uid==null||session.idToken==null||session.anonymousShopper)throw StateError('Sign in to continue.');
   final token=await session.freshIdToken();

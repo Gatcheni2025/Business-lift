@@ -2,6 +2,7 @@
 // commerce backend. Do not enable seller, payment or approval actions here.
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'listing_chat.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'business_registration_link.dart';
@@ -11,6 +12,7 @@ import 'directory_preview.dart';
 import 'directory_owner_status.dart';
 import 'nearby_marketplace.dart';
 import 'shopper_auth.dart';
+import 'shopper_chat.dart' show ShopperConversation;
 import 'shopper_design.dart';
 import 'teyza_native_map.dart';
 import 'local_commerce.dart';
@@ -82,6 +84,16 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
     final result=await n.push<bool>(MaterialPageRoute(builder:(_)=>DirectoryAccountPage(session:session,onSignup:signup,checkoutIntent:true)));
     return result==true&&session.userId!=null&&session.idToken!=null&&!session.anonymousShopper;
   }
+  Future<void> openBusinessChat(String id,String name) async {
+    final n=navigator.currentState;
+    if(n==null)return;
+    if(session.idToken==null||session.anonymousShopper||session.userId==null){
+      final signedIn=await n.push<bool>(MaterialPageRoute(builder:(_)=>DirectoryAccountPage(
+        session:session,onSignup:signup,checkoutIntent:true,chatIntent:true)));
+      if(signedIn!=true||!mounted||!n.mounted||session.idToken==null||session.anonymousShopper)return;
+    }
+    await n.push<void>(MaterialPageRoute(builder:(_)=>businessMessages(session,shop:ShopperConversation(id,name))));
+  }
   Future<Shop?> lookupBusiness(String id,LatLng point)async{
     final rows=await (widget.localCatalogueLoader?.call()??
       (widget.loader!=null||!teyzaVpsCommerceEnabled?Future.value(<Shop>[]):
@@ -128,6 +140,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
   @override
   Widget build(BuildContext context)=>MaterialApp(
     title:'Teyza',debugShowCheckedModeBanner:false,theme:TeyzaDesign.theme(),
+    builder:(context,child)=>ListingChat(start:openBusinessChat,child:child!),
     navigatorKey:navigator,initialRoute:widget.initialRoute,
     routes:{'/':(_)=>directory()},onGenerateRoute:returnRoute,
     onGenerateInitialRoutes:(name){
@@ -143,8 +156,8 @@ class DirectoryAccountPage extends StatefulWidget{
   final Future<void> Function() onSignup;
   final DirectoryOwnerStatusLookup? statusLookup;
   final Future<DirectoryOwnerSnapshot> Function(ShopperSession)? snapshotLookup;
-  final bool autoOpenBusiness,checkoutIntent;
-  const DirectoryAccountPage({super.key,required this.session,required this.onSignup,this.provider,this.statusLookup,this.snapshotLookup,this.autoOpenBusiness=false,this.checkoutIntent=false});
+  final bool autoOpenBusiness,checkoutIntent,chatIntent;
+  const DirectoryAccountPage({super.key,required this.session,required this.onSignup,this.provider,this.statusLookup,this.snapshotLookup,this.autoOpenBusiness=false,this.checkoutIntent=false,this.chatIntent=false});
   @override
   State<DirectoryAccountPage> createState()=>_DirectoryAccountPageState();
 }
@@ -286,7 +299,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
         child:Text('Continue with '+label))));
   }
   @override
-  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(widget.checkoutIntent?'Sign in to checkout':'My Teyza account')),
+  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(widget.chatIntent?'Sign in to chat':widget.checkoutIntent?'Sign in to checkout':'My Teyza account')),
     body:SafeArea(child:ListenableBuilder(listenable:session,builder:(context,_){
       final busy=running||session.isBusy;
       final hint=widget.provider;
@@ -308,8 +321,10 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
             const Text('To continue with your original registration account, sign out and sign in again using the requested provider.'),
           const SizedBox(height:12),
 
-          if(widget.checkoutIntent)FilledButton(onPressed:busy?null:()=>Navigator.of(context).pop(true),child:const Text('Continue to checkout'))
+          if(widget.checkoutIntent)FilledButton(onPressed:busy?null:()=>Navigator.of(context).pop(true),child:Text(widget.chatIntent?'Continue to chat':'Continue to checkout'))
           else ...[
+          OutlinedButton.icon(onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(
+            builder:(_)=>businessMessages(session))),icon:const Icon(Icons.chat_bubble_outline),label:const Text('My conversations')),
           Text('Business account',style:Theme.of(context).textTheme.titleLarge),
           const SizedBox(height:8),
           _ownerStatusCard(),
@@ -359,7 +374,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
             icon:const Icon(Icons.open_in_new),label:const Text('Check business registration on website')),
         const SizedBox(height:8),
         const Text('Business signup and verification take place on the website. Sign-in alone never grants business approval.'),
-        TextButton(onPressed:()=>widget.checkoutIntent?Navigator.of(context).pop(false):Navigator.of(context).popUntil((r)=>r.isFirst),child:Text(widget.checkoutIntent?'Back to basket':'Back to businesses'))
+        TextButton(onPressed:()=>widget.checkoutIntent?Navigator.of(context).pop(false):Navigator.of(context).popUntil((r)=>r.isFirst),child:Text(widget.chatIntent?'Back to businesses':widget.checkoutIntent?'Back to basket':'Back to businesses'))
       ]);
     })));
 }

@@ -35,6 +35,21 @@ function createMerchantGateway({db,verify,growth=null,enabled=false,clock=Date.n
    let body;try{body=JSON.parse(raw.toString('utf8'));}catch{return deny(400);}
    if(!exact(body,['action','data']))return deny(400);
    const {action,data}=body,ids=[v.firebaseUid,v.providerId,v.providerSubject,v.email];
+   if(typeof action==='string'&&action.startsWith('chat_')&&!growth){
+    const thread=uuid(data?.threadId);
+    const valid={
+     chat_open:exact(data,['shopId'])&&uuid(data.shopId),
+     chat_list:exact(data,[])||(exact(data,['asOwner'])&&typeof data.asOwner==='boolean'),
+     chat_read:thread&&exact(data,['threadId']),
+     chat_send:thread&&exact(data,['threadId','message','messageId'])&&typeof data.message==='string'&&
+       data.message.trim().length>0&&data.message.length<=1000&&!data.message.includes('\0')&&typeof data.messageId==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(data.messageId),
+     chat_block:thread&&exact(data,['threadId','blocked'])&&typeof data.blocked==='boolean',
+     chat_report:thread&&exact(data,['threadId','messageId','reason'])&&uuid(data.messageId)&&
+       ['harassment','hate','scam','spam','unsafe','other'].includes(data.reason)
+    };
+    if(valid[action]!==true)return deny(400);
+    return await query('SELECT teyza_registration.listing_chat($1,$2,$3,$4,$5,$6::jsonb) AS response',[...ids,action,JSON.stringify(data)]);
+   }
    if(action==='growth_start'){
     if(!growth)return deny(503);
     if(!exact(data,['service','revision','confirm']))return deny(400);

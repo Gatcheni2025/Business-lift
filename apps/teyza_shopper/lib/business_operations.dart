@@ -183,9 +183,9 @@ class _BusinessOperationsPageState extends State<BusinessOperationsPage>{
     BusinessOperationsSection.contacts=>[
       const Text('Choose which verified business contact numbers may appear publicly. Your registration contact is private unless you turn on these options.'),
       if(draft!.containsKey('publishCall'))toggle('publishCall','Show call button','Publish your verified registration phone for customer calls.'),
-      if(draft!.containsKey('publishWhatsApp'))toggle('publishWhatsApp','Show WhatsApp chat','Publish your verified WhatsApp number for customer enquiries.'),
+      if(draft!.containsKey('publishWhatsApp'))toggle('publishWhatsApp','Show WhatsApp on my profile','Offer WhatsApp as an additional way to reach you.'),
       if(!draft!.containsKey('publishCall'))const Text('Public contact settings require the updated server.'),
-      const Text('You may turn these options off at any time. WhatsApp chat opens WhatsApp, not an in-app conversation.'),
+      const Text('Customers can always message your approved business in Teyza. These options control public phone and WhatsApp only.'),
     ],
     BusinessOperationsSection.notifications=>[
       const Text('Your notification inbox will show verified order updates and customer messages when connected. No live events are available from this service yet.'),

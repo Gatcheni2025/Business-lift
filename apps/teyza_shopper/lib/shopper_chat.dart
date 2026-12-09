@@ -37,7 +37,7 @@ class _ChatState extends State<ShopperChatPage> with WidgetsBindingObserver {
   final scroll=ScrollController();
   Timer? poll;
   bool loading=false,sending=false,active=true,blocked=false,blockedByMe=false;
-  String? uid;
+  String? uid, pendingMessageId, pendingText;
   @override void initState(){
     super.initState();uid=widget.session.userId;
     WidgetsBinding.instance.addObserver(this);widget.session.addListener(accountChanged);
@@ -73,11 +73,15 @@ class _ChatState extends State<ShopperChatPage> with WidgetsBindingObserver {
   }
   Future<void> send() async {
     if(sending||blocked||threadId==null||input.text.trim().isEmpty)return;
+    final text=input.text.trim();
+    if(pendingText!=text||pendingMessageId==null){
+      pendingText=text;pendingMessageId='m'+DateTime.now().microsecondsSinceEpoch.toString();
+    }
     setState((){sending=true;error=null;});
     try{
-      final result=await api.call('chat_send',{'threadId':threadId,'message':input.text.trim(),
-        'messageId':'m'+DateTime.now().microsecondsSinceEpoch.toString()});
-      if(mounted&&uid==widget.session.userId)setState((){messages=mobileRows(result['messages']);input.clear();});
+      final result=await api.call('chat_send',{'threadId':threadId,'message':text,
+        'messageId':pendingMessageId});
+      if(mounted&&uid==widget.session.userId)setState((){messages=mobileRows(result['messages']);pendingMessageId=null;pendingText=null;if(input.text.trim()==text)input.clear();});
     }catch(e){if(mounted)setState(()=>error=mobileError(e));}
     finally{if(mounted)setState(()=>sending=false);}
   }

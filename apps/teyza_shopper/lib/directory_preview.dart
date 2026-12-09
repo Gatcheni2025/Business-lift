@@ -2,6 +2,7 @@
 // and all seller/account/payment authorization remain unchanged.
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'listing_chat.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -290,7 +291,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
         online: selling?'Cash checkout available':'Online orders not available',
         delivery:selling&&merchant.delivery?'R37 local delivery':'Delivery not enabled', collection:selling&&merchant.pickup?'Free collection':'Collection not enabled',
         verified:item.verifiedListing,payment: item.verifiedListing?item.publicDetails.paymentLabel:'Payment methods not listed',
-        chat:!item.verifiedListing||item.publicDetails.whatsapp.isEmpty?null:()=>unawaited(openPublicContact(context,Uri.https('wa.me','/'+item.publicDetails.whatsapp.substring(1)))),
+        chat:!item.verifiedListing?null:ListingChat.forBusiness(context,item.id,item.name)??(item.publicDetails.whatsapp.isEmpty?null:()=>unawaited(openPublicContact(context,Uri.https('wa.me','/'+item.publicDetails.whatsapp.substring(1))))),
         call:!item.verifiedListing||item.publicDetails.phone.isEmpty?null:()=>unawaited(openPublicContact(context,Uri(scheme:'tel',path:item.publicDetails.phone))),
         empty: 'No products on sale at this business yet.',
         mapPreview: widget.nativeMap ? TeyzaNativeMap(

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'listing_chat.dart';
 import 'package:geolocator/geolocator.dart';
 import 'directory_owner_status.dart';
 import 'shopper_auth.dart';
@@ -242,9 +243,11 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     TextButton(onPressed:()=>select(1),child:const Text('Explore selling plan')),
   ]);
   Widget chat()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    panel('Customer chat','Shoppers can message your business on WhatsApp from your listing. Publish your verified WhatsApp number in contact settings. Replies go to that WhatsApp account.'),
+    panel('Customer chat','Customers can message you directly on Teyza. Open your inbox to read their enquiries and reply.'),
+    FilledButton.icon(onPressed:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>businessMessages(widget.session,asOwner:true))),
+      icon:const Icon(Icons.forum_outlined),label:const Text('Open customer inbox')),
     FilledButton.icon(onPressed:()=>settings(BusinessOperationsSection.contacts),
-      icon:const Icon(Icons.contact_phone_outlined),label:const Text('Manage public chat and calls')),
+      icon:const Icon(Icons.contact_phone_outlined),label:const Text('Manage phone and WhatsApp')),
     OutlinedButton.icon(onPressed:()=>settings(BusinessOperationsSection.notifications),icon:const Icon(Icons.notifications_outlined),label:const Text('Message alert preferences')),
     TextButton(onPressed:()=>select(7),child:const Text('Contact Teyza support')),
   ]);
