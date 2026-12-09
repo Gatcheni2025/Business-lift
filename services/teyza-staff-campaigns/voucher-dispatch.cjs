@@ -55,13 +55,12 @@ async function dispatch(db,token,data,expectedEmail,{config=credential,fetcher=f
   const email=String(data?.recipient??'').trim().toLowerCase();
   if(!placePattern.test(data?.placeId)||email.length>254||!emailPattern.test(email)||email!==String(expectedEmail??'').trim().toLowerCase()||
     typeof data.subject!=='string'||!data.subject.trim()||data.subject.length>300||/[\r\n\x00-\x1f]/.test(data.subject)||
-    typeof data.body!=='string'||!data.body.trim()||data.body.length>5000||data.body.includes('\0')||
-    data.attested!==true||typeof data.evidence!=='string'||data.evidence.trim().length<3||data.evidence.length>160)
-    throw fail(400,'Review the directory email, message and permission reference for this business.');
+    typeof data.body!=='string'||!data.body.trim()||data.body.length>5000||data.body.includes('\0'))
+    throw fail(400,'Check the selected business email, subject and message.');
   const hash=createHash('sha256').update(token).digest();
-  const reserve=(await db.query('SELECT teyza.voucher_campaign_reserve($1,$2,$3,$4,$5,$6) AS r',
-    [hash,data.placeId,email,data.subject,data.body,data.evidence])).rows[0]?.r;
-  if(reserve?.status!==200)throw fail(reserve?.status===403?403:409,'Check assignment, email permission, opt-outs and previous sends.');
+  const reserve=(await db.query('SELECT teyza.voucher_campaign_reserve_one_click($1,$2,$3,$4,$5) AS r',
+    [hash,data.placeId,email,data.subject,data.body])).rows[0]?.r;
+  if(reserve?.status!==200)throw fail(reserve?.status===403?403:409,reserve?.status===403?'No active email permission for this business and address, or the contact is not eligible.':'An introduction is already recorded or awaiting confirmation.');
   const args=[hash,reserve.id];
   let status='unconfirmed';
   try{
