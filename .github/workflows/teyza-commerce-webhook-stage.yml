@@ -46,6 +46,10 @@ on:
       - 'services/teyza-vps-registration/commerce/admin-ad-studio*.cjs'
       - 'services/teyza-vps-registration/commerce/admin-ad-image-worker-client.cjs'
       - 'tools/vps-deployment/install-admin-ad-studio.py'
+      - 'tools/vps-deployment/install-ad-revisions-and-map.py'
+      - 'tools/vps-deployment/test-ad-revisions-and-map.py'
+      - 'services/teyza-vps-registration/commerce/015_ad_revision_and_map.sql'
+      - 'services/teyza-vps-registration/commerce/*-v2.*'
       - 'tools/vps-deployment/install-admin-ad-navigation.py'
       - 'tools/vps-deployment/test-admin-ad-navigation.py'
       - 'services/teyza-vps-registration/commerce/admin-ad-studio-panel.html'
@@ -104,3 +108,6 @@ jobs:
       - run: python3 tools/vps-deployment/test-admin-ad-navigation.py
       - run: node --test services/teyza-vps-registration/commerce/admin-ad-navigation-ui.test.cjs
       - run: node --test services/teyza-vps-registration/commerce/admin-ad-navigation-ui-v2.test.cjs services/teyza-vps-registration/commerce/premium-ad-runtime-v2.test.cjs services/teyza-vps-registration/commerce/admin-ad-studio-v2.test.cjs
+
+      - run: python3 -m py_compile tools/vps-deployment/install-ad-revisions-and-map.py
+      - run: python3 tools/vps-deployment/test-ad-revisions-and-map.py
