@@ -85,7 +85,7 @@ class _VerifiedBusinessDirectoryPageState extends State<VerifiedBusinessDirector
       if(failed)const Padding(padding:EdgeInsets.all(12),child:Text('Verified business search is temporarily unavailable. Please try again.')),
       if(submitted&&!busy&&!failed&&results.isEmpty)const Padding(padding:EdgeInsets.all(12),child:Text('No matching verified businesses found.')),
       for(final item in results) Card(child:ListTile(leading:ClipRRect(borderRadius:BorderRadius.circular(9),child:SizedBox(width:52,height:52,child:PublicBusinessArtwork(details:item.details,verified:true,fallback:const Icon(Icons.storefront_outlined,color:TeyzaDesign.forest)))),
-        title:Text(item.name),subtitle:Text([item.city,item.mapPending?'Map pin pending':'Teyza Verified'].where((s)=>s.isNotEmpty).join(' · ')),
+        title:Text(item.name),subtitle:Text(verifiedPublicAddress(item.address,[item.area,item.city]),maxLines:2,overflow:TextOverflow.ellipsis),
         trailing:const Icon(Icons.chevron_right),onTap:()=>openVerifiedBusinessProfile(context,item))),
     ])));
 }
@@ -99,7 +99,7 @@ void openVerifiedBusinessProfile(BuildContext context,VerifiedBusinessListing it
       Text(item.type.replaceAll('_',' ')),
       ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.location_on_outlined),title:Text(item.address),
         subtitle:Text([item.area,item.city,item.province].where((s)=>s.isNotEmpty).join(', '))),
-      if(item.mapPending)const Text('Business address verified. Map placement is awaiting verification.'),
+      if(item.mapPending)const Text('Saved business address. Exact map location is awaiting publication.'),
       const SizedBox(height:12),Text(item.details.paymentLabel),
       Wrap(spacing:10,children:[OutlinedButton.icon(onPressed:item.details.whatsapp.isEmpty?null:()=>openPublicContact(context,Uri.https('wa.me','/'+item.details.whatsapp.substring(1))),icon:const Icon(Icons.chat_bubble_outline),label:const Text('Chat')),OutlinedButton.icon(onPressed:item.details.phone.isEmpty?null:()=>openPublicContact(context,Uri(scheme:'tel',path:item.details.phone)),icon:const Icon(Icons.call_outlined),label:const Text('Call'))]),
       const SizedBox(height:12),
@@ -167,7 +167,7 @@ class _VerifiedBusinessResultsPanelState extends State<VerifiedBusinessResultsPa
         if(!loading&&!failed&&rows.isEmpty&&query.isNotEmpty)const Text('No additional verified listings found.'),
         for(final row in rows.take(3)) ListTile(contentPadding:EdgeInsets.zero,
           leading:const Icon(Icons.verified_outlined,color:TeyzaDesign.forest),title:Text(row.name),
-          subtitle:Text([row.area,row.city,row.mapPending?'Map pin pending':'Teyza Verified'].where((s)=>s.isNotEmpty).join(' · ')),
+          subtitle:Text(verifiedPublicAddress(row.address,[row.area,row.city]),maxLines:2,overflow:TextOverflow.ellipsis),
           trailing:const Icon(Icons.chevron_right),onTap:()=>openVerifiedBusinessProfile(context,row)),
         TextButton(onPressed:()=>widget.onViewAll(queries.first),child:const Text('View all verified businesses')),
       ]))));

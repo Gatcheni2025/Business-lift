@@ -159,7 +159,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   final _sheet = DraggableScrollableController();
   ScrollController? _list;
   double _mapHeight = 0;
-  double get _carouselHeight=>208.0+math.max(0.0,MediaQuery.textScalerOf(context).scale(14)/14-1)*145;
+  double get _carouselHeight=>228.0+math.max(0.0,MediaQuery.textScalerOf(context).scale(14)/14-1)*145;
   double get _initialSheet => widget.premiumDiscovery ? (_mapHeight>0?((_carouselHeight+96)/math.max(1.0,_mapHeight-_navInset)).clamp(.38,.66).toDouble():.44) : .44;
   double get _topInset => widget.premiumDiscovery ? (widget.premiumHeader == null ? 112.0 : 172.0) : 194.0;
   bool get _hasFloatingBasket=>widget.premiumDiscovery&&widget.basketCount>0&&widget.onLocalCart!=null;
@@ -253,7 +253,10 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   }
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if(state==AppLifecycleState.resumed&&mounted&&widget.sponsoredLoader!=null)unawaited(_loadLocalAds());
+    if(state==AppLifecycleState.resumed&&mounted){
+      if(widget.premiumDiscovery&&widget.locationConfirmed)unawaited(_refreshAll());
+      else if(widget.sponsoredLoader!=null)unawaited(_loadLocalAds());
+    }
   }
   @override
   void didUpdateWidget(covariant TeyzaNearbyMarketplace oldWidget) {
@@ -605,13 +608,13 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
       final group=teyzaDiscoveryClassification(shopCategory:entry.category=='retail'?'variety':entry.category,
         businessType:entry.type,placeTypes:const [],name:entry.name).$1;
       return PublicDiscoveryCard(key:ValueKey('verified-card-'+entry.id),name:entry.name,
-        description:teyzaDiscoveryCategoryLabel(group),location:[entry.area,entry.city,entry.mapPending?'Address listing':'Teyza Verified'].where((x)=>x.isNotEmpty).join(' · '),
+        description:teyzaDiscoveryCategoryLabel(group),location:verifiedPublicAddress(entry.address,[entry.area,entry.city]),
         verified:true,details:entry.details,compact:compact,artwork:ExploreCategoryArt(category:group,light:true),
         onOpen:()=>openVerifiedBusinessProfile(context,entry));
     }
     final item=entry as NearbyMapBusiness;
     return PublicDiscoveryCard(key:ValueKey((compact?'explore-carousel-':'nearby-card-')+item.id),
-      name:item.name,description:item.description,location:_distance(item),verified:item.verified,
+      name:item.name,description:item.description,location:item.verified&&item.address.trim().isNotEmpty?item.address.trim():_distance(item),verified:item.verified,
       details:item.publicDetails,rating:item.rating,ratingCount:item.ratingCount,compact:compact,
       artwork:_businessImage(item),shopEnabled:item.verified&&item.onShop!=null,
       onChat:item.onChat,onCall:item.phone.isEmpty?null:()=>openPublicContact(context,Uri(scheme:'tel',path:item.phone)),

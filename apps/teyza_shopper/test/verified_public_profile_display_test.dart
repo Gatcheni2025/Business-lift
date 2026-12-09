@@ -1,0 +1,25 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:teyza_shopper/public_discovery_card.dart';
+
+void main(){
+ test('Public address prefers the saved street and falls back to unique locality names',(){
+  expect(verifiedPublicAddress(' 7 Example Road ',['Example suburb','Durban']),'7 Example Road');
+  expect(verifiedPublicAddress('', [' Example suburb ', 'Durban','durban','']),'Example suburb, Durban');
+ });
+ test('Public contact and storefront parsing retains only safe authorized feed fields',(){
+  const url='https://teyza.co.za/public-business-logos/example.jpg';
+  final details=PublicCardDetails.parse({'logoUrl':url,'publicPhone':'+27123456789','publicWhatsApp':'+27987654321'});
+  expect(details.logoUrl,url);expect(details.phone,'+27123456789');expect(details.whatsapp,'+27987654321');
+  final rejected=PublicCardDetails.parse({'logoUrl':'https://teyza.co.za/private-evidence/example.jpg','publicPhone':'123','publicWhatsApp':null});
+  expect(rejected.logoUrl,'');expect(rejected.phone,'');expect(rejected.whatsapp,'');
+ });
+ testWidgets('Verified card shows street address and real contact callbacks',(t)async{
+  var chats=0,calls=0;
+  await t.pumpWidget(MaterialApp(home:Scaffold(body:Center(child:SizedBox(width:330,height:228,child:PublicDiscoveryCard(
+   name:'Example shop',description:'Retail',location:'7 Example Road, Durban',verified:true,compact:true,onOpen:(){},onChat:(){chats++;},onCall:(){calls++;}))))));
+  expect(find.text('7 Example Road, Durban'),findsOneWidget);
+  expect(find.text('Teyza Verified'),findsOneWidget);
+  await t.tap(find.byTooltip('Chat'));await t.tap(find.byTooltip('Call'));expect(chats,1);expect(calls,1);expect(t.takeException(),isNull);
+ });
+}

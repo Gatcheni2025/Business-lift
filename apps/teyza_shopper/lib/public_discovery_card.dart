@@ -2,6 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'shopper_design.dart';
 
+/// The saved public street address takes precedence over area-only labels.
+String verifiedPublicAddress(String address, Iterable<String> locality) {
+ final street=address.trim();
+ if(street.isNotEmpty)return street;
+ final seen=<String>{};
+ final parts=<String>[for(final part in locality)if(part.trim().isNotEmpty&&seen.add(part.trim().toLowerCase()))part.trim()];
+ return parts.join(', ');
+}
 class PublicCardDetails {
  final bool cashAccepted,onlinePaymentsAccepted;
  final String phone,whatsapp,logoUrl;
@@ -62,7 +70,7 @@ class PublicDiscoveryCard extends StatelessWidget{
        if(verified)const Tooltip(message:'Teyza Verified',child:Icon(Icons.verified,color:Color(0xFFBC8400),size:18))]),
       if(verified)const Text('Teyza Verified',maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:11,fontWeight:FontWeight.w800,color:Color(0xFF08754D))),
       Text(description,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12,color:TeyzaDesign.forest)),
-      Text(location,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11)),
+      Text(location,maxLines:verified?2:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11)),
       Row(children:[Icon(goodRating?Icons.star_rounded:Icons.star_border_rounded,color:const Color(0xFFBC8400),size:15),const SizedBox(width:3),
        Expanded(child:Text(goodRating?rating!.toStringAsFixed(1)+' ('+ratingCount.toString()+')':'No ratings yet',maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11)))]),
      ])),
@@ -71,6 +79,7 @@ class PublicDiscoveryCard extends StatelessWidget{
     ])),
     const SizedBox(height:5),
     Text(details.paymentLabel,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:TeyzaDesign.forest,fontSize:11,fontWeight:FontWeight.w600)),
+    if(verified&&chat==null&&call==null)const Text('Business contact details not published yet',maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:10,color:Color(0xFF53675D))),
     if(compact)const Spacer()else const SizedBox(height:6),
     Row(children:[
      IconButton(tooltip:chat==null?'Chat unavailable':details.whatsapp.isNotEmpty?'Chat on WhatsApp':'Chat',onPressed:chat,icon:const Icon(Icons.chat_bubble_outline,size:21)),
