@@ -56,7 +56,7 @@ async function readState(db,token,data,expectedEmail){
     throw fail(400,'Check the selected business email.');
   const hash=createHash('sha256').update(token).digest();
   const result=(await db.query('SELECT teyza.voucher_campaign_state($1,$2,$3) AS r',[hash,data.placeId,email])).rows[0]?.r;
-  if(!['ready','accepted','attempting','unconfirmed','blocked','recorded','locked','unavailable'].includes(result?.state))
+  if(!['ready','permission_required','accepted','attempting','unconfirmed','blocked','recorded','locked','unavailable'].includes(result?.state))
     throw fail(503,'Email status unavailable.');
   return result;
 }
