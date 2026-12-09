@@ -50,12 +50,25 @@ async function prepareContact(c,email,subject,body,fetcher){
   };
 }
 
+async function readState(db,token,data,expectedEmail){
+  const email=String(data?.recipient??'').trim().toLowerCase();
+  if(!placePattern.test(data?.placeId)||email.length>254||!emailPattern.test(email)||email!==String(expectedEmail??'').trim().toLowerCase())
+    throw fail(400,'Check the selected business email.');
+  const hash=createHash('sha256').update(token).digest();
+  const result=(await db.query('SELECT teyza.voucher_campaign_state($1,$2,$3) AS r',[hash,data.placeId,email])).rows[0]?.r;
+  if(!['ready','accepted','attempting','unconfirmed','blocked','recorded','locked','unavailable'].includes(result?.state))
+    throw fail(503,'Email status unavailable.');
+  return result;
+}
+
 async function dispatch(db,token,data,expectedEmail,{config=credential,fetcher=fetch}={}){
   const c=config();
+  if(data?.action==='status')return readState(db,token,data,expectedEmail);
+  if(data?.action!==undefined)throw fail(400,'Unknown campaign action.');
   const email=String(data?.recipient??'').trim().toLowerCase();
   if(!placePattern.test(data?.placeId)||email.length>254||!emailPattern.test(email)||email!==String(expectedEmail??'').trim().toLowerCase()||
     typeof data.subject!=='string'||!data.subject.trim()||data.subject.length>300||/[\r\n\x00-\x1f]/.test(data.subject)||
-    typeof data.body!=='string'||!data.body.trim()||data.body.length>5000||data.body.includes('\0'))
+    typeof data.body!=='string'||!data.body.trim()||data.body.length>2000||data.body.includes('\0'))
     throw fail(400,'Check the selected business email, subject and message.');
   const hash=createHash('sha256').update(token).digest();
   const reserve=(await db.query('SELECT teyza.voucher_campaign_reserve_one_click($1,$2,$3,$4,$5) AS r',
