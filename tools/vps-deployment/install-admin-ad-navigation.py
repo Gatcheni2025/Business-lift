@@ -13,10 +13,10 @@ import re
 import subprocess
 import tempfile
 
-COMMIT="9eea472cd7196c47780bdf82477ee0a90ed37706"
+COMMIT="85c42916976627f25b1b1bb1f680b4572a670ac2"
 P="services/teyza-vps-registration/commerce/"
 PINS={
- "ui":(P+"growth-admin-ui.js","c1a0801c894d1d4dee9d118ed207204d2f7512b7"),
+ "ui":(P+"admin-ad-navigation-ui.js","c1a0801c894d1d4dee9d118ed207204d2f7512b7"),
  "panel":(P+"admin-ad-studio-panel.html","afa193f2917bb266d29988a187b3ad9da39badae"),
 }
 OLD_UI="19e0362a02b53fc86a74e50750deca8187cbafe6"
