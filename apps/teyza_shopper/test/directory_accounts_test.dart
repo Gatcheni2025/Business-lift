@@ -340,7 +340,7 @@ test('Approved business profile is parsed only for confirmed approval',()async{
  test('Public listing contact and payment metadata is explicitly declared',(){
   final data=PublicCardDetails.parse({'cashAccepted':true,'onlinePaymentsAccepted':false,
     'publicPhone':'+27820000001','publicWhatsApp':'+27820000002','logoUrl':'https://teyza.co.za/public-business-logos/logo.png'});
-  expect(data.paymentLabel,'Cash accepted · online unavailable');expect(data.phone,'+27820000001');
+  expect(data.paymentLabel,'Cash only');expect(data.phone,'+27820000001');
   expect(data.whatsapp,'+27820000002');expect(data.logoUrl,isNotEmpty);
   final private=PublicCardDetails.parse({'publicPhone':'private@example.invalid','publicWhatsApp':'https://example.invalid','logoUrl':'https://example.invalid/logo.png','onlinePaymentRequested':true});
   expect(private.phone,isEmpty);expect(private.whatsapp,isEmpty);expect(private.logoUrl,isEmpty);expect(private.onlinePaymentsAccepted,false);
@@ -350,7 +350,7 @@ test('Approved business profile is parsed only for confirmed approval',()async{
   await t.pumpWidget(MaterialApp(home:Scaffold(body:PublicDiscoveryCard(name:'Fixture shop',description:'Groceries',location:'Durban',
     verified:true,shopEnabled:true,rating:4.5,ratingCount:3,details:const PublicCardDetails(cashAccepted:true),onOpen:()=>opened++,onCall:()=>called++,onChat:()=>chatted++))));
   expect(find.byTooltip('Teyza Verified'),findsOneWidget);
-  expect(find.text('4.5 (3)'),findsOneWidget);expect(find.text('Cash accepted · online unavailable'),findsOneWidget);
+  expect(find.text('4.5 (3)'),findsOneWidget);expect(find.text('Cash only'),findsOneWidget);
   await t.tap(find.text('Shop here'));await t.tap(find.byTooltip('Call'));await t.tap(find.byTooltip('Chat'));
   expect([opened,called,chatted],[1,1,1]);
  });
