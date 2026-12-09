@@ -1,0 +1,24 @@
+name: Teyza signup location reuse
+on:
+  push:
+    paths:
+      - 'web/app-first/public/js/registration-real-evidence-gps-v2.mjs'
+      - 'services/teyza-vps-registration/admin-public-review-ui-gps-v2.js'
+      - 'services/teyza-vps-registration/signup-location-reuse.test.cjs'
+      - 'tools/vps-deployment/install-signup-location-reuse.py'
+      - 'tools/vps-deployment/test-signup-location-reuse.py'
+      - '.github/workflows/teyza-signup-location-reuse.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  location_reuse:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check web/app-first/public/js/registration-real-evidence-gps-v2.mjs
+      - run: node --check services/teyza-vps-registration/admin-public-review-ui-gps-v2.js
+      - run: node --test services/teyza-vps-registration/signup-location-reuse.test.cjs web/app-first/public/js/registration-real-evidence.test.mjs
