@@ -34,15 +34,15 @@ set -euo pipefail
 umask 077
 work=$(mktemp -d /root/teyza-campaigns-XXXXXX)
 script="$work/install-voucher-campaigns.py"
-curl -fsS --max-time 60 https://raw.githubusercontent.com/Gatcheni2025/Business-lift/1cc054bc05768cd432478b55d7ff30aa0b6cfeea/tools/vps-deployment/install-voucher-campaigns.py -o "$script"
-test "$(git hash-object "$script")" = 5c5fa7b97cd5a01e8edee21fd18280403c1da221
+curl -fsS --max-time 60 https://raw.githubusercontent.com/Gatcheni2025/Business-lift/99f785fcc681f849fcd55dab7917555d1fe1d8c5/tools/vps-deployment/install-voucher-campaigns.py -o "$script"
+test "$(git hash-object "$script")" = b7cc57d6b5d557cf824be19ebb37db5b4010f63c
 /usr/bin/python3 -I "$script"
 BASH
 ```
 
 ## Use the composer
 
-Open **Business Acquisition → View contact → Send email**. Check the prefilled business email, subject, town, voucher benefits and consultant name. The voucher covers 12 months of listing after approval. The introduction invites the business to reply YES to receive the reference. Actual voucher issuance follows the positive reply.
+Open **Business Acquisition → View contact → Send email**. Check the prefilled business email, subject, town, voucher benefits and consultant name. The voucher covers 12 months of listing after approval. The introduction directs the business to download Teyza first and follow the business registration link. Confirm that the issued voucher is included with the invitation before sending; the business does not need to reply YES to receive it.
 
 Record the business’s email permission. Select **Review & send**, check the message, confirm the permission reference, and click **Send voucher email via Zoho Campaigns**. Teyza rechecks the directory address, staff assignment and opt-out state. Each business and recipient address can have one initial submission. An uncertain provider response remains reserved for review in Zoho.
 
