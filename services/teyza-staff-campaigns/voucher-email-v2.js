@@ -17,11 +17,15 @@ With a verified Teyza listing, customers in ${area} can discover your business, 
 
 Our introductory offer includes a R1,188 voucher covering 12 months of business listing, normally R99 per month. Once your application is approved and the voucher is redeemed, there is no listing fee during the 12-month promotional period. Online selling and advertising are separate, optional paid services.
 
-To claim your offer, simply reply YES. I will send your voucher reference and assist you with registration.
+Your voucher is already included with this invitation.
 
-Explore Teyza:
+To get started, first download the Teyza app using the link for your device:
 Android: https://teyza.co.za/a.html
 iPhone: https://teyza.co.za/i.html
+
+Once you have downloaded Teyza, follow the business registration link in the app and use your voucher when registering your business.
+
+If you need assistance with registration, please contact me.
 Website: https://teyza.co.za
 
 Kind regards,
