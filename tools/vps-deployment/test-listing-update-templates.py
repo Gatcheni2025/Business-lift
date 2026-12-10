@@ -14,7 +14,10 @@ class Tests(unittest.TestCase):
   self.assertEqual(founding.TEMPLATES[m.EMAIL][1],m.PINS[m.EMAIL][0])
   self.assertEqual(confirm.OLD_PIN,m.PRE_CONFIRM_PIN)
   self.assertEqual(confirm.NEW_PIN,m.PINS[m.WA][0])
-  for k,(_,pin) in m.PINS.items():self.assertEqual(m.blob((root/k).read_bytes()),pin)
+  voucher=load('install-registration-voucher-templates')
+  for k,(_,pin) in m.PINS.items():
+   self.assertEqual(pin,voucher.PINS[k][0])
+   self.assertEqual(m.blob((root/k).read_bytes()),voucher.PINS[k][1])
  def test_preserve_both_supported_baselines_and_idempotence(self):
   oldemail=b"old email";newemail=b"new email";oldwa=b"old WA";confirmed=b"confirmed WA";newwa=b"new WA"
   for prior in (oldwa,confirmed):

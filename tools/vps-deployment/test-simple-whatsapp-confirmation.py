@@ -12,7 +12,9 @@ class Tests(unittest.TestCase):
   listing=load('install-listing-update-templates')
   old,new=listing.PINS['whatsapp-manual-ui.js']
   self.assertEqual(old,m.NEW_PIN)
-  self.assertEqual(m.blob(raw),new)
+  voucher=load('install-registration-voucher-templates')
+  self.assertEqual(new,voucher.PINS['whatsapp-manual-ui.js'][0])
+  self.assertEqual(m.blob(raw),voucher.PINS['whatsapp-manual-ui.js'][1])
   self.assertNotIn(b"globalThis.prompt",raw)
   self.assertEqual(load("install-founding-listing-templates").TEMPLATES["whatsapp-manual-ui.js"][1],m.OLD_PIN)
  def test_exact_only(self):

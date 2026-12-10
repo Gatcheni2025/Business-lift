@@ -11,10 +11,13 @@ class Tests(unittest.TestCase):
   confirmation=importlib.util.module_from_spec(spec);spec.loader.exec_module(confirmation)
   spec=importlib.util.spec_from_file_location('listing',HERE/'install-listing-update-templates.py')
   listing=importlib.util.module_from_spec(spec);spec.loader.exec_module(listing)
+  spec=importlib.util.spec_from_file_location('voucher',HERE/'install-registration-voucher-templates.py')
+  voucher=importlib.util.module_from_spec(spec);spec.loader.exec_module(voucher)
   for k,(_,pin) in m.TEMPLATES.items():
    if k=='whatsapp-manual-ui.js':
     self.assertEqual(pin,confirmation.OLD_PIN);pin=confirmation.NEW_PIN
    self.assertEqual(pin,listing.PINS[k][0]);pin=listing.PINS[k][1]
+   self.assertEqual(pin,voucher.PINS[k][0]);pin=voucher.PINS[k][1]
    self.assertEqual(m.blob((root/k).read_bytes()),pin)
  def test_only_exact_templates_change(self):
   keys=list(m.TEMPLATES)

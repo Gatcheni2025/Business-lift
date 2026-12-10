@@ -15,8 +15,10 @@ class Tests(unittest.TestCase):
     self.assertEqual(pin,controls.PINS[k][0]);pin=controls.PINS[k][1]
    self.assertEqual(m.blob((root/k).read_bytes()),pin)
   self.assertEqual(m.PINS[m.UI][0],load("install-email-status-restoration").PINS[m.UI][1])
-  self.assertEqual(m.blob((root/"whatsapp-manual-ui.js").read_bytes()),m.WA_PIN)
-  self.assertEqual(m.blob((root/"business-introduction-email.js").read_bytes()),m.EMAIL_PIN)
+  voucher=load('install-registration-voucher-templates')
+  for name,previous in [('whatsapp-manual-ui.js',m.WA_PIN),('business-introduction-email.js',m.EMAIL_PIN)]:
+   self.assertEqual(previous,voucher.PINS[name][0])
+   self.assertEqual(m.blob((root/name).read_bytes()),voucher.PINS[name][1])
  def test_exact_hook_preserves_everything_else(self):
   old=b"old email\n"+m.HOOK+b"\nend"
   new=b"new email\n"+m.HOOK+b"\nend"

@@ -37,6 +37,7 @@ class Tests(unittest.TestCase):
   listing=load('install-listing-update-templates')
   direct=load('install-direct-email-composer')
   controls=load('install-email-send-controls')
+  voucher=load('install-registration-voucher-templates')
   for name,pin in m.PINS.items():
    if name in simple.PINS:
     self.assertEqual(pin,simple.PINS[name][0]);pin=simple.PINS[name][1]
@@ -57,5 +58,7 @@ class Tests(unittest.TestCase):
     self.assertEqual(pin,direct.PINS[name][0]);pin=direct.PINS[name][1]
    if name in controls.PINS:
     self.assertEqual(pin,controls.PINS[name][0]);pin=controls.PINS[name][1]
+   if name in voucher.PINS:
+    self.assertEqual(pin,voucher.PINS[name][0]);pin=voucher.PINS[name][1]
    self.assertEqual(m.blob((root/name).read_bytes()),pin,name)
 if __name__=="__main__":unittest.main()
