@@ -5,7 +5,7 @@ const {createRoute}=require('./business-mail-voucher-copy-route.cjs');
 const {teyzaRequestedIntroduction}=require('./requested-introduction-email.js');
 const placeId='ovt_'+'3'.repeat(64),recipient='requested@example.org',entry={placeId,name:'Fixture Shop',area:'Fixture Area',province:'KwaZulu-Natal'};
 const requestReference='9 Dec, owner requested an email in recorded conversation';
-function fixture({changed=false,missing=false,trackedByOther=false,status='ready',manualStatus=null,role='admin',permission='permission_required'}={}){
+function fixture({changed=false,missing=false,trackedByOther=false,status='ready',manualStatus=null,role='admin',permission='permission_required',requestedOffer=false}={}){
  const calls=[],id={role},token='fixture-token',route=createRoute();
  const deps={db:{async query(q,args){
    calls.push({q,args});
@@ -19,7 +19,7 @@ function fixture({changed=false,missing=false,trackedByOther=false,status='ready
     status='manual_review';return {rows:[{r:{status:200,state:'recorded'}}]};
    }
    assert.match(q,/business_mail_queue/);assert.equal(args[1],placeId);assert.equal(args[2],recipient);
-   assert.deepEqual(JSON.parse(args[3]),entry);assert.match(args[4],/Fixture Shop/);assert.match(args[5],/Thank you for asking us to contact you by email/);
+   assert.deepEqual(JSON.parse(args[3]),entry);assert.match(args[4],/Fixture Shop/);assert.match(args[5],requestedOffer?/12 months of completely free business listing/:/Thank you for asking us to contact you by email/);
    assert.equal(args[6],requestReference);assert.equal(args[7],true);
    return {rows:[{r:{status:200,result:{id:'job',status:'queued'}}}]};
  }},token,id,ops:{async run(){return {entry,consultantName:'Test Consultant',trackedByOther};}},
@@ -122,4 +122,21 @@ test('external Sent Items recipient is record-only and only when directory email
 test('manual eligibility is separate from direct worker eligibility',async()=>{
  const f=fixture({status:'unavailable',manualStatus:'ready'});const res=await f.run({action:'status',placeId,recipient});
  assert.equal(res.state,'unavailable');assert.equal(res.manualRecordState,'ready');
+});
+
+test('requested listing information uses the exact approved template and same existing mail queue only with verified permission',async()=>{
+ const d={action:'send_requested_offer',placeId,recipient,attested:true,requestReference};
+ const f=fixture({permission:'ready',requestedOffer:true});
+ assert.equal((await f.run(d)).state,'queued');
+ assert.equal(f.calls.filter(x=>x.q.includes('business_mail_queue')).length,1);
+ assert.match(f.calls.find(x=>x.q.includes('business_mail_queue')).args[4],/Your listing is live/);
+ assert.equal(f.calls.filter(x=>x.q.includes('voucher_campaign_state')).length,1);
+ for(const permission of ['permission_required','blocked','unavailable','locked','recorded']){
+  const f=fixture({permission,requestedOffer:true});
+  await assert.rejects(f.run(d),e=>e.status===403);
+  assert.equal(f.calls.filter(x=>x.q.includes('business_mail_queue')).length,0);
+ }
+ for(const patch of [{attested:false},{requestReference:''},{body:'client supplied'},{sender:'elsewhere@example.org'}]){
+  const f=fixture({permission:'ready',requestedOffer:true});await assert.rejects(f.run({...d,...patch}));assert.equal(f.calls.length,0);
+ }
 });

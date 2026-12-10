@@ -10,8 +10,12 @@ const refreshTeyzaVoucherSend=(()=>{
  const panel=make('div');panel.id='teyza-requested-correspondence';panel.style.cssText='display:none;margin:10px 0;padding:10px;border:1px solid #d1d5db;border-radius:8px';
  const check=make('input');check.type='checkbox';check.style.cssText='width:18px;height:18px;min-width:18px;margin:0 8px 0 0';
  const request=make('input');request.type='text';request.maxLength=160;request.placeholder='When and how did the owner request this email?';request.setAttribute('aria-label','Actual request reference');request.style.cssText='width:100%;margin:8px 0';
- const label=make('label');label.style.cssText='display:flex;align-items:center;gap:4px;text-align:left';label.append(check,document.createTextNode('The recipient specifically asked for this individual email. This is not unsolicited marketing.'));
- panel.append(make('strong','Requested business correspondence'),make('p','From: support@teyza.co.za. A discovered address alone does not authorize sending. Record the genuine request, for example its date and message or call reference.'),request,label);
+ const label=make('label');label.style.cssText='display:flex;align-items:center;gap:4px;text-align:left';const attestText=document.createTextNode('The recipient specifically asked for this individual email. This is not unsolicited marketing.');label.append(check,attestText);
+ const purpose=make('select');purpose.id='teyza-email-purpose';purpose.setAttribute('aria-label','Email purpose');
+ const replyOption=make('option','Requested business reply');replyOption.value='reply';
+ const offerOption=make('option','Requested listing offer (verified permission required)');offerOption.value='offer';offerOption.disabled=true;
+ purpose.append(replyOption,offerOption);purpose.value='reply';
+ panel.append(make('strong','Send directly via Zoho Mail'),make('p','From: support@teyza.co.za. Choose the message requested by the recipient, record the actual request, and click Send email. A directory listing alone is not permission.'),purpose,request,label);
  const manual=make('div');manual.id='teyza-manual-email-actions';manual.style.cssText='display:none;margin:12px 0;padding:12px;border:1px solid #d1d5db;border-radius:8px';
  const manualTitle=make('strong','Manual email tracking');
  const sender=make('p','From: Teyza SA <'+officialSender+'> | Reply-To: '+officialSender);sender.id='teyza-official-mail-sender';sender.setAttribute('role','note');
@@ -35,21 +39,29 @@ const refreshTeyzaVoucherSend=(()=>{
  const localDraftAllowed=s=>{if(!current(s)||!s.c.placeId||s.c.state?.trackedByOther===true||s.c.state?.channelStatus?.optOut===true||recorded(s))return false;const a=Array.isArray(s.c.state?.actions)?s.c.state.actions:[];return !a.includes('opt_out')&&!a.includes('email_sent');};
  const canCopy=s=>current(s)&&s.key===active?.key&&localDraftAllowed(s)&&!pending.has(s.key)&&((ready&&valid(s))||(!ready&&['missing_email','unavailable'].includes(manualState)));
  const offer=s=>teyzaBusinessIntroduction(s.c.state||{});
+ const offerAllowed=()=>last.previewKind==='welcome_offer'&&typeof last.previewSubject==='string'&&typeof last.previewBody==='string';
+ const selectedOffer=()=>purpose.value==='offer'&&offerAllowed();
+ const sendDraft=()=>selectedOffer()?{subject:last.previewSubject,body:last.previewBody}:{subject:last.subject,body:last.body};
  const internalOnly=()=>!ready||(!hasRequest()&&last.previewKind!=='welcome_offer');
  function stopPoll(){if(timer!==null){clearTimeout(timer);timer=null;}}
  function hasRequest(){return check.checked&&request.value.trim().length>=8&&request.value.length<=160&&!/[\x00-\x1f\x7f]/.test(request.value);}
  function toggle(){
   if(composerChannel!=='email')return;
+  button.hidden=!current(active);
   if(current(active)&&recorded(active)){
    // A positive server ledger flag is final for this channel. Do not show a
    // stale missing-address or unavailable label after reopening the business.
    button.disabled=mark.disabled=copy.disabled=permissionCopy.disabled=openZoho.disabled=true;
-   permissionCopy.hidden=true;panel.style.display='none';
+   permissionCopy.hidden=true;panel.hidden=true;panel.style.display='none';
    mark.textContent='Email sent (recorded)';button.textContent='Email sent';
    help.textContent='Saved permanently in the communication history. Do not send the email again. WhatsApp is tracked separately.';
    to.readOnly=originalToReadOnly;return;
   }
-  button.disabled=!ready||!valid(active)||!hasRequest()||pending.has(active?.key);
+  offerOption.disabled=!ready||!offerAllowed();
+  purpose.disabled=!ready||pending.has(active?.key);
+  if(purpose.value==='offer'&&offerOption.disabled){purpose.value='reply';check.checked=false;request.value='';}
+  attestText.textContent=selectedOffer()?'The recipient specifically requested this listing-offer email, and verified email permission is recorded.':'The recipient specifically asked for this individual email. This is not unsolicited marketing.';
+  button.disabled=!ready||!valid(active)||!localDraftAllowed(active)||!hasRequest()||pending.has(active?.key);
   mark.disabled=!canMark(active);
   openZoho.disabled=(!ready||!valid(active))&&!canExternal(active)&&!canMark(active);
   const missing=!ready&&['missing_email','unavailable'].includes(manualState)&&localDraftAllowed(active);
@@ -58,13 +70,14 @@ const refreshTeyzaVoucherSend=(()=>{
   permissionCopy.disabled=permissionCopy.hidden||!valid(active)||pending.has(active?.key);
   if(current(active)){
    const preview=offer(active);
-   const draft=ready&&hasRequest()?{subject:last.subject,body:last.body}:ready&&last.previewKind==='welcome_offer'?{subject:last.previewSubject,body:last.previewBody}:{subject:preview.emailSubject,body:preview.emailBody};
+   const draft=ready&&(hasRequest()||selectedOffer())?sendDraft():ready&&last.previewKind==='welcome_offer'?{subject:last.previewSubject,body:last.previewBody}:{subject:preview.emailSubject,body:preview.emailBody};
    subject.value=draft.subject||'';body.value=draft.body||'';
   }
   to.readOnly=missing?false:originalToReadOnly;
   if(missing){help.textContent='Copy the latest draft. If the directory email is missing, enter the independently verified actual recipient in the To field. After a permitted send, click Mark email as sent and confirm once.';}
   else if(ready&&!hasRequest()&&last.previewKind!=='welcome_offer')help.textContent='Voucher preview only until documented marketing permission is recorded for this address. Use Copy permission request for a permitted first contact. Do not send the promotional draft without permission.';
  }
+ purpose.addEventListener('change',()=>{check.checked=false;request.value='';toggle();});
  check.addEventListener('change',toggle);request.addEventListener('input',toggle);to.addEventListener('input',toggle);
  const facts=s=>{
   const c=s?.c?.info||{},st=s?.c?.state||{},a=new Set(Array.isArray(st.actions)?st.actions:[]);
@@ -82,7 +95,7 @@ const refreshTeyzaVoucherSend=(()=>{
  const labels={missing_email:'Email missing',ready:'Send email',marking:'Saving sent record…',queued:'Email queued',attempting:'Sending email…',confirmed_sent:'Email sent',recorded:'Email previously recorded',locked:'Email already recorded',accepted:'Campaigns submission recorded',unconfirmed:'Verify previous email',blocked:'Email blocked',unavailable:'Email status unavailable',checking:'Checking…',sending:'Submitting email…',pilot_only:'Send email',pilot_admin:'Send email',assignment_required:'Send email',manual_review:'Email recorded (manual)'};
  const messages={
   missing_email:'No directory email is available. Enter the verified actual business recipient in To before recording an external email.',
-  ready:'You can copy the draft and record an actual permitted email after sending it from the support mailbox. Direct sending remains available only for requested correspondence.',
+  ready:'You can copy the draft and record an actual permitted email after sending it from the support mailbox. For direct sending, choose the requested email, enter the actual request reference and confirm. The listing offer also requires recorded exact-address permission.',
   marking:'Saving the staff-confirmed Sent Items record…',
   queued:'The existing mail worker has the queued message. Duplicate submission is locked.',
   attempting:'The mail worker is submitting the message. Do not send again.',
@@ -126,8 +139,8 @@ const refreshTeyzaVoucherSend=(()=>{
   ready=!recorded(s)&&state==='ready'&&server.sender===officialSender&&server.replyTo===officialSender;
   manual.style.display='block';
   mark.textContent=state==='manual_review'?'Email recorded (manual)':state==='marking'?'Saving…':'Mark email as sent';
-  help.textContent=state==='manual_review'?'Permanently recorded by staff. This is not a provider-confirmed delivery.':state==='ready'?'Copy the draft, open Zoho Mail, and send only from '+officialSender+'. Click Mark email as sent after checking the actual sent message. Never use a personal mailbox.':'Email actions are locked until the current status is resolved.';
-  panel.style.display=ready?'block':'none';
+  help.textContent=state==='manual_review'?'Permanently recorded by staff. This is not a provider-confirmed delivery.':state==='ready'?'Use Send email for a genuine individual request, or copy the draft and use the official Zoho mailbox. Mark email as sent is only for an actual external send.':'Email actions are locked until the current status is resolved.';
+  panel.hidden=!ready;panel.style.display=ready?'block':'none';
   button.textContent=labels[state]||labels.unavailable;
   status.textContent=state==='ready'&&!ready?'Official sender could not be verified by Admin. Reopen the contact; email actions are locked.':messages[state]||messages.unavailable;
   toggle();
@@ -147,7 +160,7 @@ const refreshTeyzaVoucherSend=(()=>{
    }
   }else{
    for(const [b,hidden] of hiddenButtons)b.hidden=hidden;
-   hiddenButtons.clear();panel.style.display='none';manual.style.display='none';copy.disabled=permissionCopy.disabled=mark.disabled=openZoho.disabled=true;permissionCopy.hidden=true;
+   hiddenButtons.clear();panel.hidden=true;panel.style.display='none';manual.style.display='none';copy.disabled=permissionCopy.disabled=mark.disabled=openZoho.disabled=true;permissionCopy.hidden=true;
   }
  }
  async function readStatus(s,n,isPoll=false){
@@ -166,8 +179,8 @@ const refreshTeyzaVoucherSend=(()=>{
   stopPoll();
   const n=++revision,s=selection();ready=false;
   view(composerChannel==='email');
-  if(!s){active=null;check.checked=false;request.value='';panel.style.display=manual.style.display='none';copy.disabled=permissionCopy.disabled=mark.disabled=openZoho.disabled=true;permissionCopy.hidden=true;indicators.replaceChildren();return;}
-  if(!active||active.key!==s.key||active.seq!==s.seq||active.g!==s.g){check.checked=false;request.value='';polls=0;copiedSubject='';}
+  if(!s){active=null;purpose.value='reply';check.checked=false;request.value='';panel.hidden=true;panel.style.display=manual.style.display='none';copy.disabled=permissionCopy.disabled=mark.disabled=openZoho.disabled=true;permissionCopy.hidden=true;indicators.replaceChildren();return;}
+  if(!active||active.key!==s.key||active.seq!==s.seq||active.g!==s.g){purpose.value='reply';check.checked=false;request.value='';polls=0;copiedSubject='';}
   active=s;
   if(composerChannel!=='email'){globalThis.TeyzaContactIndicators.render(indicators,facts(s));return;}
   const draft=offer(s);
@@ -241,13 +254,17 @@ const refreshTeyzaVoucherSend=(()=>{
   if(composerChannel==='whatsapp'&&typeof refreshTeyzaWhatsAppSent==='function')return refreshTeyzaWhatsAppSent.open();
   if(composerChannel!=='email'){if(typeof previousClick==='function')return previousClick.call(this,event);return;}
   const s=selection();
-  if(!ready||!valid(s)||button.disabled||!hasRequest()||pending.has(s.key))return;
-  if(subject.value!==last.subject||body.value!==last.body){
-   subject.value=last.subject||'';body.value=last.body||'';status.textContent='Review the restored individual reply before clicking Send email again.';return;
+  if(!ready||!valid(s)||!localDraftAllowed(s)||button.disabled||!hasRequest()||pending.has(s.key))return;
+  const draft=sendDraft(),action=selectedOffer()?'send_requested_offer':'send_requested';
+  if(subject.value!==draft.subject||body.value!==draft.body){
+   subject.value=draft.subject||'';body.value=draft.body||'';status.textContent='Review the selected requested email before clicking Send email again.';return;
   }
-  const reference=request.value.trim();const n=++revision;stopPoll();polls=0;pending.add(s.key);check.checked=false;request.value='';apply(s,'sending',last);
+  const reference=request.value.trim();
+  if(typeof globalThis.confirm!=='function'||!globalThis.confirm('Send this requested email from '+officialSender+' to '+s.recipient+'?\nSubject: '+draft.subject+'\n\nOK submits the reviewed email to Zoho Mail. Cancel makes no change.'))return;
+  if(!ready||!valid(s)||!localDraftAllowed(s)||!hasRequest()||pending.has(s.key)||reference!==request.value.trim()||subject.value!==draft.subject||body.value!==draft.body||action!==(selectedOffer()?'send_requested_offer':'send_requested'))return;
+  const n=++revision;stopPoll();polls=0;pending.add(s.key);check.checked=false;request.value='';apply(s,'sending',last);
   try{
-   const r=await api('communications/queue',{action:'send_requested',placeId:s.c.placeId,recipient:s.recipient,requestReference:reference,attested:true});
+   const r=await api('communications/queue',{action,placeId:s.c.placeId,recipient:s.recipient,requestReference:reference,attested:true});
    if(r.state!=='queued')throw Error('The mail queue did not confirm submission.');
    if(n===revision&&current(s))apply(s,'queued',r);
   }catch(e){

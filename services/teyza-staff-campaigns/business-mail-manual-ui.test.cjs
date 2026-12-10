@@ -27,7 +27,7 @@ function fixture(initial='ready',{missing=false,permission=false,actions=[],chan
  confirm(message){confirmations.push(message);return confirmed;},prompt(){throw Error('Unexpected text-entry prompt');},teyzaSyncAcquisitionStatus(id,patch){patches.push(JSON.parse(JSON.stringify(patch)));},refreshTeyzaWhatsAppSent:Object.assign(()=>{waRefresh++;},{open:()=>{waClicks++;}}),open(...args){opened.push(args);},navigator:{clipboard:{async writeText(v){copied=v;}}},
  setTimeout(fn){const id=++next;timers.set(id,fn);return id;},clearTimeout(id){timers.delete(id);},
  async api(route,payload){requests.push(JSON.parse(JSON.stringify(payload)));
-  if(payload.action==='send_requested'){state='queued';return {state};}
+  if(['send_requested','send_requested_offer'].includes(payload.action)){state='queued';return {state};}
   if(payload.action==='mark_sent'){state='manual_review';return {state};}
   return {state,sender:serverSender,replyTo:serverSender,manualRecordState:manualRecordState??(state==='ready'?'ready':state==='manual_review'?'recorded':'locked'),whatsappNumber:null,subject:'Your request - Fixture shop',body:'Thank you for asking us to contact you by email.',previewKind:permission?'permission_request':'welcome_offer',previewSubject:permission?'Connecting with Fixture shop':'Fixture shop: Your listing is live on Teyza (+ 12 months free)',previewBody:permission?'Please reply YES or NO.':'Dear Fixture shop Team, 12 months of completely free business listing, saving R1,188. Reply Unsubscribe.'};
  },handleError(e,id){nodes[id].textContent=e.message;}});
@@ -186,4 +186,25 @@ test('an unavailable or duplicate-address lock alone never becomes a saved sent 
  }
  const f=fixture('ready',{channelStatus:{emailSent:false,whatsappSent:true}});await f.refresh();
  assert.equal(f.all.find(e=>e.textContent==='Mark email as sent').disabled,false);
+});
+
+test('send directly is visible and confirms exact requested listing offer once',async()=>{
+ const f=fixture();const b=f.nodes['send-disabled'];b.hidden=true;await f.refresh();assert.equal(b.hidden,false);
+ const purpose=f.all.find(e=>e.id==='teyza-email-purpose'),check=f.all.find(e=>e.type==='checkbox'),request=f.all.find(e=>e.type==='text');
+ purpose.value='offer';purpose.listeners.change();assert.equal(b.disabled,true);
+ assert.match(f.nodes['compose-body'].value,/free business listing/);
+ check.checked=true;check.listeners.change();request.value='Owner asked for the listing offer in an email';request.listeners.input();
+ assert.equal(b.disabled,false);
+ f.setConfirmed(false);await b.onclick();assert.equal(f.requests.filter(r=>r.action.startsWith('send_requested')).length,0);
+ f.setConfirmed(true);await b.onclick();
+ assert.equal(f.requests.filter(r=>r.action==='send_requested_offer').length,1);
+ assert.equal(b.disabled,true);assert.equal(b.textContent,'Email queued');
+ f.setState('confirmed_sent');await f.tick();assert.equal(b.textContent,'Email sent');assert.deepEqual(f.patches.at(-1),{emailSent:true});
+});
+test('unverified offer permission does not enable sending the listing offer',async()=>{
+ const f=fixture('ready',{permission:true});await f.refresh();
+ const purpose=f.all.find(e=>e.id==='teyza-email-purpose');
+ assert.equal(purpose.children.find(e=>e.value==='offer').disabled,true);
+ purpose.value='offer';purpose.listeners.change();assert.equal(purpose.value,'reply');
+ assert.equal(f.requests.filter(r=>r.action!=='status').length,0);
 });

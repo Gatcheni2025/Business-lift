@@ -28,15 +28,15 @@ function createRoute({clock=Date.now}={}){
      throw fail(400,'Select the business email first.');
    const email=normalized(data.recipient);
    if(email.length>254||!address.test(email))throw fail(400,'Email missing or invalid.');
-   if(!['status','send_requested','mark_sent'].includes(data.action))throw fail(403,'Unknown correspondence operation.');
-   const isStatus=data.action==='status',isManual=data.action==='mark_sent';
+   if(!['status','send_requested','send_requested_offer','mark_sent'].includes(data.action))throw fail(403,'Unknown correspondence operation.');
+   const isStatus=data.action==='status',isManual=data.action==='mark_sent',isOffer=data.action==='send_requested_offer';
    // Sender is fixed; a staff attestation only records an already-sent message, never changes provider settings.
    if(['from','fromAddress','replyTo','reply_to','replyToAddress','senderAddress'].some(k=>Object.hasOwn(data,k))||(!isManual&&Object.hasOwn(data,'sender')))throw fail(400,'The official sender and reply address cannot be overridden.');
    if(isManual&&data.sender!==officialSender)throw fail(403,'Confirm the actual email was sent from '+officialSender+'.');
    if(data.externalRecipient!==undefined&&(!isManual||data.externalRecipient!==true))throw fail(400,'External recipient is only available for actual sent-email recording.');
    if(data.body!==undefined||data.evidence!==undefined||(!isManual&&data.subject!==undefined))throw fail(400,'Unexpected correspondence payload.');
    if(isManual&&(data.attested!==true||typeof data.subject!=='string'||data.subject.trim().length===0||data.subject.length>300||/[\x00-\x1f\x7f]/.test(data.subject)||data.requestReference!==undefined))throw fail(403,'Confirm the exact email was sent from the support mailbox.');
-   if(data.action==='send_requested'&&(data.attested!==true||typeof data.requestReference!=='string'||data.requestReference.trim().length<8||data.requestReference.length>160||/[\x00-\x1f\x7f]/.test(data.requestReference)))throw fail(403,'Record where and when the business actually asked for this email.');
+   if(!isStatus&&!isManual&&(data.attested!==true||typeof data.requestReference!=='string'||data.requestReference.trim().length<8||data.requestReference.length>160||/[\x00-\x1f\x7f]/.test(data.requestReference)))throw fail(403,'Record where and when the business actually asked for this email.');
    if(email==='support@teyza.co.za')throw fail(400,'Choose the business recipient, not the sender mailbox.');
    const saved=selections.get(key(token,data.placeId));
    const d=saved&&saved.until>clock()?saved.data:null;
@@ -91,8 +91,19 @@ function createRoute({clock=Date.now}={}){
      if(result?.status!==200||result?.state!=='recorded')throw fail([403,409].includes(result?.status)?result.status:503,result?.error||'The actual sent-email record could not be saved.');
      return {state:'manual_review',...channel};
    }
+   // The direct listing option is for an actual individual request for this
+   // specific listing offer, not a bulk campaign. Keep the same fixed sender,
+   // queue, request audit, duplicate locks and worker suppression checks.
+   // Exact-address marketing permission must already be recorded; the action
+   // does not create or infer consent. The queue rechecks current send state.
+   let message=draft;
+   if(isOffer){
+     const eligibility=(await db.query('SELECT teyza.voucher_campaign_state($1,$2,$3) AS r',[hash(token),data.placeId,email])).rows[0]?.r;
+     if(eligibility?.state!=='ready')throw fail(403,'Verified permission for this exact email address is required before sending the requested listing offer.');
+     message=teyzaBusinessIntroduction(state);
+   }
    const result=(await db.query('SELECT teyza.business_mail_queue($1,$2,$3,$4::jsonb,$5,$6,$7,$8) AS r',
-       [hash(token),data.placeId,email,JSON.stringify(state.entry),draft.emailSubject,draft.emailBody,data.requestReference.trim(),true])).rows[0]?.r;
+       [hash(token),data.placeId,email,JSON.stringify(state.entry),message.emailSubject,message.emailBody,data.requestReference.trim(),true])).rows[0]?.r;
    if(result?.status!==200||result?.result?.status!=='queued')throw fail(result?.status===403?403:result?.status===409?409:503,result?.error||'The existing mail queue did not accept this correspondence.');
    return {state:'queued',reference:result.result.id,...channel};
  }
