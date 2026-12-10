@@ -17,43 +17,7 @@ BEGIN
  IF FOUND THEN
    IF j.place_id<>p_place OR j.recipient<>p_recipient THEN RETURN jsonb_build_object('state','locked'); END IF;
    IF j.status='accepted' AND NOT j.campaign THEN
-     RETURN jsonb_build_object('state',CASE WHEN j.provider_id ~ '^[0-9]{1,30} ELSE 'unconfirmed' END);
-   END IF;
-   RETURN jsonb_build_object('state',CASE WHEN j.status IN ('queued','attempting','accepted','unconfirmed','blocked') THEN j.status ELSE 'locked' END);
- END IF;
- SELECT c.place_id,c.recipient INTO logged FROM teyza.mailbox_correspondence_sent c
- WHERE c.place_id=p_place OR c.recipient=p_recipient
- ORDER BY (c.place_id=p_place AND c.recipient=p_recipient) DESC LIMIT 1;
- IF FOUND THEN RETURN jsonb_build_object('state',CASE WHEN logged.place_id=p_place AND logged.recipient=p_recipient THEN 'manual_review' ELSE 'locked' END); END IF;
- prior:=teyza.voucher_campaign_state(p_token,p_place,p_recipient);
- IF prior->>'state' NOT IN ('ready','permission_required') THEN RETURN prior-'canRecordPermission'; END IF;
- IF u.actor_role<>'admin' THEN RETURN jsonb_build_object('state','pilot_admin'); END IF;
- IF NOT EXISTS(SELECT 1 FROM teyza.mail_v6_policy WHERE singleton AND enabled AND recipient=p_recipient)
- THEN RETURN jsonb_build_object('state','pilot_only'); END IF;
- IF p.place_id IS NOT NULL AND p.consultant<>u.actor THEN RETURN jsonb_build_object('state','assignment_required'); END IF;
- IF EXISTS(SELECT 1 FROM teyza.nbc_operations_events e WHERE e.place_id=p_place AND e.action='email_consent')
- AND NOT EXISTS(SELECT 1 FROM teyza.nbc_operations_events e WHERE e.place_id=p_place AND e.action='email_consent' AND e.actor=u.actor)
- THEN RETURN jsonb_build_object('state','assignment_required'); END IF;
- RETURN jsonb_build_object('state','ready');
-END $$; OR (j.provider_id=j.internet_id AND length(j.provider_id) BETWEEN 3 AND 502 AND j.provider_id ~ '^<[^<>[:space:][:cntrl:]]+> ELSE 'unconfirmed' END);
-   END IF;
-   RETURN jsonb_build_object('state',CASE WHEN j.status IN ('queued','attempting','accepted','unconfirmed','blocked') THEN j.status ELSE 'locked' END);
- END IF;
- SELECT c.place_id,c.recipient INTO logged FROM teyza.mailbox_correspondence_sent c
- WHERE c.place_id=p_place OR c.recipient=p_recipient
- ORDER BY (c.place_id=p_place AND c.recipient=p_recipient) DESC LIMIT 1;
- IF FOUND THEN RETURN jsonb_build_object('state',CASE WHEN logged.place_id=p_place AND logged.recipient=p_recipient THEN 'manual_review' ELSE 'locked' END); END IF;
- prior:=teyza.voucher_campaign_state(p_token,p_place,p_recipient);
- IF prior->>'state' NOT IN ('ready','permission_required') THEN RETURN prior-'canRecordPermission'; END IF;
- IF u.actor_role<>'admin' THEN RETURN jsonb_build_object('state','pilot_admin'); END IF;
- IF NOT EXISTS(SELECT 1 FROM teyza.mail_v6_policy WHERE singleton AND enabled AND recipient=p_recipient)
- THEN RETURN jsonb_build_object('state','pilot_only'); END IF;
- IF p.place_id IS NOT NULL AND p.consultant<>u.actor THEN RETURN jsonb_build_object('state','assignment_required'); END IF;
- IF EXISTS(SELECT 1 FROM teyza.nbc_operations_events e WHERE e.place_id=p_place AND e.action='email_consent')
- AND NOT EXISTS(SELECT 1 FROM teyza.nbc_operations_events e WHERE e.place_id=p_place AND e.action='email_consent' AND e.actor=u.actor)
- THEN RETURN jsonb_build_object('state','assignment_required'); END IF;
- RETURN jsonb_build_object('state','ready');
-END $$; AND position('@' in j.provider_id)>0) THEN 'confirmed_sent' ELSE 'unconfirmed' END);
+     RETURN jsonb_build_object('state',CASE WHEN j.provider_id ~ '^[0-9]{1,30}$' OR (j.provider_id=j.internet_id AND length(j.provider_id) BETWEEN 3 AND 502 AND j.provider_id ~ '^<[^<>[:space:][:cntrl:]]+>$' AND position('@' in j.provider_id)>0) THEN 'confirmed_sent' ELSE 'unconfirmed' END);
    END IF;
    RETURN jsonb_build_object('state',CASE WHEN j.status IN ('queued','attempting','accepted','unconfirmed','blocked') THEN j.status ELSE 'locked' END);
  END IF;
