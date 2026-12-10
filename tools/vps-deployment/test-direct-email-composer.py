@@ -9,7 +9,11 @@ m=load("install-direct-email-composer")
 class Tests(unittest.TestCase):
  def test_pins(self):
   root=HERE.parent.parent/m.REL
-  for k,(_,pin) in m.PINS.items():self.assertEqual(m.blob((root/k).read_bytes()),pin)
+  controls=load('install-email-send-controls')
+  for k,(_,pin) in m.PINS.items():
+   if k in controls.PINS:
+    self.assertEqual(pin,controls.PINS[k][0]);pin=controls.PINS[k][1]
+   self.assertEqual(m.blob((root/k).read_bytes()),pin)
   self.assertEqual(m.PINS[m.UI][0],load("install-email-status-restoration").PINS[m.UI][1])
   self.assertEqual(m.blob((root/"whatsapp-manual-ui.js").read_bytes()),m.WA_PIN)
   self.assertEqual(m.blob((root/"business-introduction-email.js").read_bytes()),m.EMAIL_PIN)

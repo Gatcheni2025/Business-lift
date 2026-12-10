@@ -18,9 +18,12 @@ class Tests(unittest.TestCase):
  def test_release_pin(self):
   root=HERE.parent.parent/"services"/"teyza-staff-campaigns"
   direct=load('install-direct-email-composer')
+  controls=load('install-email-send-controls')
   for key,(_,pin) in m.PINS.items():
    if key in direct.PINS:
     self.assertEqual(pin,direct.PINS[key][0]);pin=direct.PINS[key][1]
+   if key in controls.PINS:
+    self.assertEqual(pin,controls.PINS[key][0]);pin=controls.PINS[key][1]
    self.assertEqual(m.blob((root/key).read_bytes()),pin)
   contact=load("install-no-contact-status")
   previous,current=contact.PINS["acquisition-channel-ui.js"]
