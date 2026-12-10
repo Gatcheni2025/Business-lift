@@ -128,4 +128,21 @@ class PersonalizedEmailReleaseTests(unittest.TestCase):
    with self.assertRaises(RuntimeError):release.candidate(original+original,[original],updated)
    with self.assertRaises(RuntimeError):release.candidate(b"unknown",[original],updated)
   self.assertEqual(m.blob((HERE/"install-brevo-requested-mail.py").read_bytes()),release.HELPER_PIN)
+class PersonalizedCommunicationsReleaseTests(unittest.TestCase):
+ def test_whatsapp_copy_only_and_combined_pins(self):
+  spec=importlib.util.spec_from_file_location("combined",HERE/"install-personalized-communications-v3.py")
+  release=importlib.util.module_from_spec(spec);spec.loader.exec_module(release)
+  root=HERE.parent.parent/m.REL
+  original=(root/"whatsapp-manual-ui.js").read_bytes()
+  revised=(root/release.WA_TARGET[1]).read_bytes()
+  self.assertEqual(m.blob(original),release.WA_VARIANTS[0][2])
+  self.assertEqual(m.blob(revised),release.WA_TARGET[2])
+  self.assertEqual(original.split(release.WA_ANCHOR,1)[1],revised.split(release.WA_ANCHOR,1)[1])
+  self.assertEqual(release.whatsapp_candidate(b"head"+original+b"tail",[original],revised),b"head"+revised+b"tail")
+  self.assertEqual(release.whatsapp_candidate(b"head"+revised+b"tail",[original],revised),b"head"+revised+b"tail")
+  with self.assertRaises(RuntimeError):release.whatsapp_candidate(original,[original],revised+b"unexpected")
+  with self.assertRaises(RuntimeError):release.whatsapp_candidate(original+original,[original],revised)
+  for name,(target,pin) in release.TARGETS.items():
+   self.assertEqual(m.blob((root/target).read_bytes()),pin)
+   self.assertEqual(m.blob((root/name).read_bytes()),release.ASSETS[name][0][2])
 if __name__=="__main__":unittest.main()
