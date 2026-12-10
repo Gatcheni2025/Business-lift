@@ -12,18 +12,20 @@ class InstallerTests(unittest.TestCase):
  def setUp(self):
   self.old={"whatsapp-manual-ui.js":b"old helper","business-mail-manual-ui.js":b"old email\n"+m.HOOK+b"\nold end"}
   self.intermediate=b"intermediate email\n"+m.HOOK+b"\nintermediate end"
-  self.new={"whatsapp-manual-ui.js":b"new helper","business-mail-manual-ui.js":b"new email\n"+m.HOOK+b"\nnew end"}
-  self.expected=b"prefix\n"+m.RENDER_NEW+b"\n"+m.combined(self.new["whatsapp-manual-ui.js"],self.new["business-mail-manual-ui.js"])+b"\nsuffix"
+  self.deployed={"whatsapp-manual-ui.js":b"deployed helper","business-mail-manual-ui.js":b"deployed email\n"+m.HOOK+b"\ndeployed end"}
+  self.new={"business-introduction-email.js":b"new voucher template","whatsapp-manual-ui.js":b"new helper","business-mail-manual-ui.js":b"new email\n"+m.HOOK+b"\nnew end"}
+  self.expected=b"prefix\n"+m.RENDER_NEW+b"\n"+self.new["business-introduction-email.js"]+b"\n"+m.combined(self.new["whatsapp-manual-ui.js"],self.new["business-mail-manual-ui.js"])+b"\nsuffix"
  def test_existing_variants_and_idempotence(self):
   for email in (self.old["business-mail-manual-ui.js"],self.intermediate):
    standalone=b"prefix\n"+m.RENDER+b"\n"+email+b"\nsuffix"
    combined=b"prefix\n"+m.RENDER_NEW+b"\n"+m.combined(self.old["whatsapp-manual-ui.js"],email)+b"\nsuffix"
-   for raw in (standalone,combined,self.expected):
-    self.assertEqual(m.candidate(raw,self.old,self.intermediate,self.new),self.expected)
+   deployed=b"prefix\n"+m.RENDER_NEW+b"\n"+m.combined(self.deployed["whatsapp-manual-ui.js"],self.deployed["business-mail-manual-ui.js"])+b"\nsuffix"
+   for raw in (standalone,combined,deployed,self.expected):
+    self.assertEqual(m.candidate(raw,self.old,self.intermediate,self.deployed,self.new),self.expected)
  def test_unknown_and_duplicate_baselines_stop(self):
   for raw in (b"unknown",self.expected+self.expected,self.old["business-mail-manual-ui.js"]+self.old["business-mail-manual-ui.js"]+m.RENDER):
    with self.assertRaises(RuntimeError):
-    m.candidate(raw,self.old,self.intermediate,self.new)
+    m.candidate(raw,self.old,self.intermediate,self.deployed,self.new)
  def test_release_assets_match_pins(self):
   root=HERE.parent.parent/"services"/"teyza-staff-campaigns"
   for name,pin in m.PINS.items():

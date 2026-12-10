@@ -21,12 +21,19 @@ OLD_PINS={
 }
 EMAIL_ASSETS="d519802b3ebc802976e10228c5100d8bd0843241"
 EMAIL_UI_PIN="216db8226949244792b1541bae5586a228bbc8b7"
-ASSETS="03398aad5cb185dc3cbfa573d475fe7830691e42"
-PINS={
+DEPLOYED_ASSETS="03398aad5cb185dc3cbfa573d475fe7830691e42"
+DEPLOYED_PINS={
  "whatsapp-manual-ui.js":"4f6376563b2908537bf81f015166624ce7146f3b",
  "business-mail-manual-ui.js":"ac7a1a4c3740a5c632f7294a3c1f0748cd83f193",
  "business-mail-voucher-copy-route.cjs":"f0b7cdd2fb26af172e1ad6d4be6771474aa1b679",
  "business-introduction-email.js":"714d6238158a6b2dd7ef0a1488a5f5463326752a",
+}
+ASSETS="5c647b3a6a8507b750651b9935dc625845841bfa"
+PINS={
+ "whatsapp-manual-ui.js":"f709be48a1d1bf16df472f6d902a29cb2cf68289",
+ "business-mail-manual-ui.js":"1b4b295089e7b3a04b6fa2f93ba12b5f009eef20",
+ "business-mail-voucher-copy-route.cjs":"f0b7cdd2fb26af172e1ad6d4be6771474aa1b679",
+ "business-introduction-email.js":"4b951e58a3640c57bffcdd37e3e902cf76334b7d",
 }
 HOOK=b"  view(composerChannel==='email');"
 HOOK_NEW=HOOK+b"\n  refreshTeyzaWhatsAppSent();"
@@ -47,13 +54,18 @@ def module(root,name,data):
 def combined(helper,email):
  need(email.count(HOOK)==1 and HOOK_NEW not in email,"Email view hook differs")
  return helper+b"\n"+email.replace(HOOK,HOOK_NEW,1)
-def candidate(raw,old,intermediate,assets):
- new=combined(assets["whatsapp-manual-ui.js"],assets["business-mail-manual-ui.js"])
+def official_probe(route,expected):
+ need(route.startswith("/admin/"),"Unexpected Admin verification route")
+ data=subprocess.check_output(["curl","--disable","--proto","=https","-fsS","--max-time","30","-H","Cache-Control: no-cache","https://admin.teyza.co.za"+route],timeout=35)
+ need(data==expected,"Official Admin subdomain asset differs: "+route)
+ print("OFFICIAL ADMIN PROBE: https://admin.teyza.co.za"+route+" matched",flush=True)
+def candidate(raw,old,intermediate,deployed,assets):
+ new=assets["business-introduction-email.js"]+b"\n"+combined(assets["whatsapp-manual-ui.js"],assets["business-mail-manual-ui.js"])
  if raw.count(new)==1:
   need(raw.count(RENDER_NEW)==1 and raw.count(RENDER)==0,"New composer has unexpected activity hook")
   return raw
  old_helper=old["whatsapp-manual-ui.js"]
- variants=(combined(old_helper,old["business-mail-manual-ui.js"]),combined(old_helper,intermediate))
+ variants=(combined(old_helper,old["business-mail-manual-ui.js"]),combined(old_helper,intermediate),combined(deployed["whatsapp-manual-ui.js"],deployed["business-mail-manual-ui.js"]))
  matches=[v for v in variants if raw.count(v)==1]
  if matches:
   need(len(matches)==1 and raw.count(RENDER_NEW)==1 and raw.count(RENDER)==0,"Existing combined Admin hook differs")
@@ -65,6 +77,7 @@ def install(root,loc,previous,apply):
  _,g=loc.load();m=g.m;g.wait_staff()
  need(g.STAFF==loc.STAFF and m.output(["systemctl","show",g.STAFF_UNIT,"-p","WorkingDirectory","--value"])==str(loc.STAFF),"Unexpected staff installation")
  assets={k:fetch(ASSETS,"services/teyza-staff-campaigns/"+k,v) for k,v in PINS.items()}
+ deployed_assets={k:fetch(DEPLOYED_ASSETS,"services/teyza-staff-campaigns/"+k,v) for k,v in DEPLOYED_PINS.items()}
  old={k:fetch(OLD_ASSETS,"services/teyza-staff-campaigns/"+k,v) for k,v in OLD_PINS.items()}
  intermediate=fetch(EMAIL_ASSETS,"services/teyza-staff-campaigns/business-mail-manual-ui.js",EMAIL_UI_PIN)
  gateway=loc.trusted(loc.STAFF/"gateway.cjs")
@@ -73,15 +86,17 @@ def install(root,loc,previous,apply):
  for deployed,asset in (("voucher-save-send-route.cjs","business-mail-voucher-copy-route.cjs"),("business-introduction-email.js","business-introduction-email.js")):
   path=loc.STAFF/deployed
   raw=loc.trusted(path)
-  need(raw in (old[asset],assets[asset]),"Unknown deployed baseline: "+deployed)
+  need(raw in (old[asset],deployed_assets[asset],assets[asset]),"Unknown deployed baseline: "+deployed)
   plan[path]=(raw,assets[asset],path.stat())
  for key,(name,route) in loc.BUNDLES.items():
   path=loc.STAFF/name
   if key!="v5" and not os.path.lexists(path):continue
   raw=loc.trusted(path);need(g.checked_admin_probe(route,200)==raw,"Existing Admin asset differs")
-  plan[path]=(raw,candidate(raw,old,intermediate,assets),path.stat());routes[path]=route
+  official_probe(route,raw)
+  plan[path]=(raw,candidate(raw,old,intermediate,deployed_assets,assets),path.stat());routes[path]=route
  html=loc.trusted(loc.STAFF/"index.html")
  need(g.checked_admin_probe("/admin/",200)==html,"Existing Admin page differs")
+ official_probe("/admin/",html)
  pid=m.output(["systemctl","show",g.STAFF_UNIT,"-p","MainPID","--value"])
  need(pid.isdigit() and int(pid)>1,"Staff service inactive")
  node=m.root_path(Path("/proc")/pid/"exe")
@@ -103,8 +118,11 @@ def install(root,loc,previous,apply):
    g.atomic(path,new,meta);changed.append(path)
   if changed:m.command(["systemctl","restart",g.STAFF_UNIT],timeout=60)
   g.wait_staff()
-  for path,route in routes.items():need(g.checked_admin_probe(route,200)==plan[path][1],"Updated communications UI not served")
+  for path,route in routes.items():
+   need(g.checked_admin_probe(route,200)==plan[path][1],"Updated communications UI not served")
+   official_probe(route,plan[path][1])
   need(g.checked_admin_probe("/admin/",200)==html,"Unexpected Admin page change")
+  official_probe("/admin/",html)
   for path in plan:need(loc.trusted(path)==plan[path][1],"Installed asset changed: "+path.name)
   g.checked_admin_probe("/admin/communications/queue",401,post=True)
  except BaseException:
@@ -113,7 +131,7 @@ def install(root,loc,previous,apply):
    g.atomic(path,old,meta)
   if changed:m.command(["systemctl","restart",g.STAFF_UNIT],timeout=60);g.wait_staff()
   print("PREVIOUS ADMIN ASSETS RESTORED. Backup:",backup,flush=True);raise
- print("ADMIN EMAIL AND WHATSAPP FORMAT INSTALLED. No provider settings changed or messages sent. Backup:",backup,flush=True)
+ print("ADMIN COMMUNICATION PREVIEWS AND INDEPENDENT WHATSAPP CONTROLS INSTALLED. Official Admin subdomain verified. No messages sent. Backup:",backup,flush=True)
 def main():
  parser=argparse.ArgumentParser();parser.add_argument("operation",choices=["preflight","install"]);args=parser.parse_args()
  os.umask(0o077);need(os.geteuid()==0,"Authorized VPS root operator required")
