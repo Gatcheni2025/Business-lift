@@ -7,26 +7,35 @@ const refreshTeyzaVoucherSend=(()=>{
  let active=null,revision=0,ready=false,last={},timer=null,polls=0,manualState='checking',copiedSubject='';
  const make=(tag,txt)=>{const e=document.createElement(tag);if(txt)e.textContent=txt;return e;};
  const indicators=make('div');indicators.id='teyza-contact-indicators';indicators.setAttribute('role','status');indicators.setAttribute('aria-live','polite');status.before(indicators);
- const panel=make('div');panel.id='teyza-requested-correspondence';panel.style.cssText='display:none;margin:10px 0;padding:10px;border:1px solid #d1d5db;border-radius:8px';
- const check=make('input');check.type='checkbox';check.style.cssText='width:18px;height:18px;min-width:18px;margin:0 8px 0 0';
- const request=make('input');request.type='text';request.maxLength=160;request.placeholder='When and how did the owner request this email?';request.setAttribute('aria-label','Actual request reference');request.style.cssText='width:100%;margin:8px 0';
- const label=make('label');label.style.cssText='display:flex;align-items:center;gap:4px;text-align:left';const attestText=document.createTextNode('The recipient specifically asked for this individual email. This is not unsolicited marketing.');label.append(check,attestText);
+ const panel=make('div');panel.id='teyza-requested-correspondence';panel.className='notice info';panel.hidden=true;
+ const check=make('input');check.type='checkbox';check.id='teyza-email-request-confirmed';
+ const request=make('input');request.type='text';request.maxLength=160;request.placeholder='When and how did the owner request this email?';request.setAttribute('aria-label','Actual request reference');request.id='teyza-email-request-reference';request.autocomplete='off';
+ const label=make('label');label.className='attest';const attestText=document.createTextNode('The recipient specifically asked for this individual email. This is not unsolicited marketing.');label.append(check,attestText);
  const purpose=make('select');purpose.id='teyza-email-purpose';purpose.setAttribute('aria-label','Email purpose');
  const replyOption=make('option','Requested business reply');replyOption.value='reply';
  const offerOption=make('option','Requested listing offer (verified permission required)');offerOption.value='offer';offerOption.disabled=true;
  purpose.append(replyOption,offerOption);purpose.value='reply';
- panel.append(make('strong','Send directly via Zoho Mail'),make('p','From: support@teyza.co.za. Choose the message requested by the recipient, record the actual request, and click Send email. A directory listing alone is not permission.'),purpose,request,label);
- const manual=make('div');manual.id='teyza-manual-email-actions';manual.style.cssText='display:none;margin:12px 0;padding:12px;border:1px solid #d1d5db;border-radius:8px';
+  const purposeLabel=make('label','Email type');purposeLabel.htmlFor=purpose.id;
+ const requestLabel=make('label','Actual request reference');requestLabel.htmlFor=request.id;
+ const draftNote=make('p');draftNote.className='small muted';
+ panel.append(make('strong','Before sending via Zoho Mail'),make('p','From: support@teyza.co.za. Complete these fields to enable Send email. Use only a genuine individual request; a directory listing alone is not permission.'),purposeLabel,purpose,requestLabel,request,label,draftNote);
+ const sendHint=make('p');sendHint.id='teyza-send-email-hint';sendHint.className='small';sendHint.setAttribute('role','status');sendHint.setAttribute('aria-live','polite');sendHint.hidden=true;
+ button.setAttribute('aria-describedby',sendHint.id);
+ const manual=make('div');manual.id='teyza-manual-email-actions';manual.className='notice info';manual.hidden=true;
  const manualTitle=make('strong','Manual email tracking');
  const sender=make('p','From: Teyza SA <'+officialSender+'> | Reply-To: '+officialSender);sender.id='teyza-official-mail-sender';sender.setAttribute('role','note');
  const help=make('p','Copy the draft for permitted correspondence. Once you have checked the actual message in support@teyza.co.za Sent Items, mark it as sent. This only saves a record.');
- const actions=make('div');actions.style.cssText='display:flex;flex-wrap:wrap;gap:8px;margin-top:8px';
+ const actions=make('div');actions.className='quick-actions';
  const copy=make('button','Copy email');copy.type='button';copy.disabled=true;
  const permissionCopy=make('button','Copy permission request');permissionCopy.type='button';permissionCopy.disabled=true;permissionCopy.hidden=true;
  const mark=make('button','Mark email as sent');mark.type='button';mark.disabled=true;
  const openZoho=make('button','Open Zoho Mail');openZoho.type='button';openZoho.disabled=true;
  actions.append(copy,permissionCopy,openZoho,mark);manual.append(manualTitle,sender,help,actions);
- status.before(manual);status.before(panel);
+ status.before(manual);
+ // The Send button lives in a quick-actions row. Insert full-width controls
+ // immediately before that row, not after it or inside the flex row.
+ const actionRow=button.parentElement||status;
+ actionRow.before(panel);actionRow.before(sendHint);
  const selection=()=>{const c=currentContact;if(!c)return null;const recipient=String(c.info?.email||'').trim().toLowerCase();return {c,recipient,key:String(c.placeId)+'|'+recipient,seq:contactGeneration,g:generation};};
  const current=s=>s&&s.c===currentContact&&s.seq===contactGeneration&&s.g===generation&&composerChannel==='email';
  const address=/^[^\s@,;<>\x00-\x1f]+@[^\s@,;<>\x00-\x1f]+\.[a-z]{2,63}$/i;
@@ -47,12 +56,14 @@ const refreshTeyzaVoucherSend=(()=>{
  function hasRequest(){return check.checked&&request.value.trim().length>=8&&request.value.length<=160&&!/[\x00-\x1f\x7f]/.test(request.value);}
  function toggle(){
   if(composerChannel!=='email')return;
-  button.hidden=!current(active);
+  button.hidden=!current(active);sendHint.hidden=button.hidden;
+  panel.hidden=!ready||!localDraftAllowed(active);
   if(current(active)&&recorded(active)){
    // A positive server ledger flag is final for this channel. Do not show a
    // stale missing-address or unavailable label after reopening the business.
    button.disabled=mark.disabled=copy.disabled=permissionCopy.disabled=openZoho.disabled=true;
-   permissionCopy.hidden=true;panel.hidden=true;panel.style.display='none';
+   permissionCopy.hidden=true;panel.hidden=true;
+   sendHint.textContent='Email already recorded. No repeat send is allowed.';
    mark.textContent='Email sent (recorded)';button.textContent='Email sent';
    help.textContent='Saved permanently in the communication history. Do not send the email again. WhatsApp is tracked separately.';
    to.readOnly=originalToReadOnly;return;
@@ -61,7 +72,16 @@ const refreshTeyzaVoucherSend=(()=>{
   purpose.disabled=!ready||pending.has(active?.key);
   if(purpose.value==='offer'&&offerOption.disabled){purpose.value='reply';check.checked=false;request.value='';}
   attestText.textContent=selectedOffer()?'The recipient specifically requested this listing-offer email, and verified email permission is recorded.':'The recipient specifically asked for this individual email. This is not unsolicited marketing.';
-  button.disabled=!ready||!valid(active)||!localDraftAllowed(active)||!hasRequest()||pending.has(active?.key);
+  const maySend=ready&&valid(active)&&localDraftAllowed(active)&&!pending.has(active?.key);
+  request.disabled=check.disabled=!maySend;
+  button.disabled=!maySend||!hasRequest();
+  if(!ready)sendHint.textContent=manualState==='ready'?'Official sender could not be verified. Reopen the contact.':messages[manualState]||messages.unavailable;
+  else if(!valid(active))sendHint.textContent='Send email disabled: the verified business recipient must match the To field.';
+  else if(!localDraftAllowed(active))sendHint.textContent='Send email disabled: this business is not available for outreach in your workspace.';
+  else if(pending.has(active?.key))sendHint.textContent='Email submission in progress. Do not send again.';
+  else if(!check.checked||!hasRequest())sendHint.textContent='Send email disabled: enter the genuine request reference (8–160 characters) and tick the confirmation above.';
+  else sendHint.textContent='Ready to send the reviewed '+(selectedOffer()?'listing offer':'requested reply')+' from '+officialSender+'.';
+  draftNote.textContent=selectedOffer()?'The reviewed listing-offer email is selected.':hasRequest()?'The reviewed individual reply is selected.':offerAllowed()?'The listing draft is displayed for review. Choose Requested listing offer to send that draft; otherwise completing the request fields selects the individual reply.':'The listing draft is for internal review only until exact-address marketing permission is recorded. Completing the request fields selects the individual reply.';
   mark.disabled=!canMark(active);
   openZoho.disabled=(!ready||!valid(active))&&!canExternal(active)&&!canMark(active);
   const missing=!ready&&['missing_email','unavailable'].includes(manualState)&&localDraftAllowed(active);
@@ -137,10 +157,10 @@ const refreshTeyzaVoucherSend=(()=>{
     ['pilot_only','pilot_admin','assignment_required'].includes(state)?'unavailable':state==='ready'?'not_sent':state;
   globalThis.TeyzaContactIndicators.render(indicators,{...last,emailState:indicatorState});
   ready=!recorded(s)&&state==='ready'&&server.sender===officialSender&&server.replyTo===officialSender;
-  manual.style.display='block';
+  manual.hidden=false;
   mark.textContent=state==='manual_review'?'Email recorded (manual)':state==='marking'?'Saving…':'Mark email as sent';
   help.textContent=state==='manual_review'?'Permanently recorded by staff. This is not a provider-confirmed delivery.':state==='ready'?'Use Send email for a genuine individual request, or copy the draft and use the official Zoho mailbox. Mark email as sent is only for an actual external send.':'Email actions are locked until the current status is resolved.';
-  panel.hidden=!ready;panel.style.display=ready?'block':'none';
+  panel.hidden=!ready;
   button.textContent=labels[state]||labels.unavailable;
   status.textContent=state==='ready'&&!ready?'Official sender could not be verified by Admin. Reopen the contact; email actions are locked.':messages[state]||messages.unavailable;
   toggle();
@@ -160,7 +180,7 @@ const refreshTeyzaVoucherSend=(()=>{
    }
   }else{
    for(const [b,hidden] of hiddenButtons)b.hidden=hidden;
-   hiddenButtons.clear();panel.hidden=true;panel.style.display='none';manual.style.display='none';copy.disabled=permissionCopy.disabled=mark.disabled=openZoho.disabled=true;permissionCopy.hidden=true;
+   hiddenButtons.clear();panel.hidden=true;sendHint.hidden=true;manual.hidden=true;copy.disabled=permissionCopy.disabled=mark.disabled=openZoho.disabled=true;permissionCopy.hidden=true;
   }
  }
  async function readStatus(s,n,isPoll=false){
@@ -179,7 +199,7 @@ const refreshTeyzaVoucherSend=(()=>{
   stopPoll();
   const n=++revision,s=selection();ready=false;
   view(composerChannel==='email');
-  if(!s){active=null;purpose.value='reply';check.checked=false;request.value='';panel.hidden=true;panel.style.display=manual.style.display='none';copy.disabled=permissionCopy.disabled=mark.disabled=openZoho.disabled=true;permissionCopy.hidden=true;indicators.replaceChildren();return;}
+  if(!s){active=null;purpose.value='reply';check.checked=false;request.value='';panel.hidden=true;sendHint.hidden=true;manual.hidden=true;copy.disabled=permissionCopy.disabled=mark.disabled=openZoho.disabled=true;permissionCopy.hidden=true;indicators.replaceChildren();return;}
   if(!active||active.key!==s.key||active.seq!==s.seq||active.g!==s.g){purpose.value='reply';check.checked=false;request.value='';polls=0;copiedSubject='';}
   active=s;
   if(composerChannel!=='email'){globalThis.TeyzaContactIndicators.render(indicators,facts(s));return;}

@@ -6,7 +6,7 @@ const vm=require('node:vm');
 const path=require('node:path');
 const load=name=>fs.readFileSync(path.join(__dirname,name),'utf8');
 function fixture(initial='ready',{missing=false,permission=false,actions=[],channelStatus=null,entryStatus=null,manualRecordState=null}={}){
- const nodes={},all=[],requests=[],timers=new Map();
+ const nodes={},all=[],requests=[],timers=new Map(),placements=[];
  let next=0,state=initial,waClicks=0,confirmed=true,copied='',serverSender='support@teyza.co.za';const opened=[],confirmations=[],patches=[];let waRefresh=0;
  const doc={
   createElement(tag){const el={tag,style:{},dataset:{},children:[],listeners:{},ownerDocument:doc,checked:false,hidden:false,disabled:false,value:'',readOnly:false,textContent:'',
@@ -21,6 +21,7 @@ function fixture(initial='ready',{missing=false,permission=false,actions=[],chan
  }
  const recipient=missing?'':'pilot@example.org',placeId='ovt_'+'1'.repeat(64);
  nodes['compose-to'].value=recipient;
+ nodes['send-disabled'].parentElement={before(el){placements.push(el);},querySelectorAll(){return [nodes['send-disabled']];}};
  nodes['send-disabled'].onclick=()=>{waClicks++;};
  const ctx=vm.createContext({document:doc,$:id=>nodes[id],currentContact:{placeId,info:{email:recipient,whatsapp:null},entry:{channelStatus:entryStatus},state:{entry:{name:'Fixture shop',area:'Fixture area'},consultantName:'Test Consultant',actions,channelStatus}},
  composerChannel:'email',contactGeneration:1,generation:1,
@@ -32,7 +33,7 @@ function fixture(initial='ready',{missing=false,permission=false,actions=[],chan
   return {state,sender:serverSender,replyTo:serverSender,manualRecordState:manualRecordState??(state==='ready'?'ready':state==='manual_review'?'recorded':'locked'),whatsappNumber:null,subject:'Your request - Fixture shop',body:'Thank you for asking us to contact you by email.',previewKind:permission?'permission_request':'welcome_offer',previewSubject:permission?'Connecting with Fixture shop':'Fixture shop: Your listing is live on Teyza (+ 12 months free)',previewBody:permission?'Please reply YES or NO.':'Dear Fixture shop Team, 12 months of completely free business listing, saving R1,188. Reply Unsubscribe.'};
  },handleError(e,id){nodes[id].textContent=e.message;}});
  for(const name of ['contact-indicators.js','first-introduction-email.js','business-introduction-email.js','business-mail-manual-ui.js'])vm.runInContext(load(name),ctx);
- return {nodes,all,requests,ctx,refresh:()=>vm.runInContext('refreshTeyzaVoucherSend()',ctx),setState:s=>{state=s;},
+ return {nodes,all,requests,ctx,placements,refresh:()=>vm.runInContext('refreshTeyzaVoucherSend()',ctx),setState:s=>{state=s;},
   async tick(){const [id,fn]=timers.entries().next().value||[];if(fn){timers.delete(id);await fn();}},
   whatsappClicks:()=>waClicks,setConfirmed:v=>{confirmed=v;},confirmations,patches,waRefresh:()=>waRefresh,setServerSender:v=>{serverSender=v;},copied:()=>copied,opened};
 }
@@ -207,4 +208,28 @@ test('unverified offer permission does not enable sending the listing offer',asy
  assert.equal(purpose.children.find(e=>e.value==='offer').disabled,true);
  purpose.value='offer';purpose.listeners.change();assert.equal(purpose.value,'reply');
  assert.equal(f.requests.filter(r=>r.action!=='status').length,0);
+});
+
+test('required controls and accessible disabled explanation appear immediately before Send email without inline styles',async()=>{
+ const f=fixture(),b=f.nodes['send-disabled'];await f.refresh();
+ const panel=f.all.find(e=>e.id==='teyza-requested-correspondence'),hint=f.all.find(e=>e.id==='teyza-send-email-hint');
+ assert.deepEqual(f.placements,[panel,hint]);assert.equal(panel.hidden,false);assert.equal(hint.hidden,false);
+ assert.equal(panel.className,'notice info');
+ assert.match(hint.textContent,/enter the genuine request reference.*tick the confirmation/);
+ assert.equal(b.disabled,true);
+ const purpose=f.all.find(e=>e.id==='teyza-email-purpose'),check=f.all.find(e=>e.id==='teyza-email-request-confirmed'),request=f.all.find(e=>e.id==='teyza-email-request-reference');
+ purpose.value='offer';purpose.listeners.change();assert.match(f.nodes['compose-subject'].value,/12 months free/);
+ request.value='Genuine request reference';request.listeners.input();assert.equal(b.disabled,true);
+ check.checked=true;check.listeners.change();assert.equal(b.disabled,false);assert.match(hint.textContent,/Ready to send the reviewed listing offer/);
+ f.nodes['compose-to'].value='other@example.org';f.nodes['compose-to'].listeners.input();assert.equal(b.disabled,true);assert.match(hint.textContent,/verified business recipient/);
+ assert.doesNotMatch(load('business-mail-manual-ui.js'),/\.style\./);
+ vm.runInContext("composerChannel='whatsapp'",f.ctx);await f.refresh();assert.equal(panel.hidden,true);assert.equal(hint.hidden,true);
+});
+test('locked or unverified transport displays reason beside Send email and never submits',async()=>{
+ for(const [initial,reason] of [['blocked',/blocked/],['unconfirmed',/uncertain/],['queued',/queued/],['manual_review',/already recorded/]]){
+  const f=fixture(initial),b=f.nodes['send-disabled'];await f.refresh();
+  assert.equal(f.all.find(e=>e.id==='teyza-requested-correspondence').hidden,true);
+  assert.match(f.all.find(e=>e.id==='teyza-send-email-hint').textContent,reason);
+  assert.equal(b.disabled,true);await b.onclick();assert.equal(f.requests.filter(r=>r.action!=='status').length,0);
+ }
 });
