@@ -38,3 +38,38 @@ test('aggregate endpoint calls restricted database function with digest only',as
  assert.deepEqual(r,data);
  await assert.rejects(overview({query:async()=>({rows:[{r:{}}]})},'staff'));
 });
+
+test('upstream ties in non-ID order and rounded or missing distances never reject a valid page',async()=>{
+ const id={role:'admin',scope:'full'},token='staff';
+ const make=(n,category,distanceKm)=>({placeId:'ovt_'+n.toString(16).padStart(64,'0'),province:'Gauteng',category,distanceKm});
+ const data={
+  spaza:[make(70,'spaza',0.14),make(10,'spaza',0.14),make(20,'spaza',null),make(30,'spaza',0.15)],
+  variety:[make(80,'variety',0.07),make(60,'variety',0.14),make(40,'variety',0.13)],
+  wholesale:[make(50,'wholesale',0.14),make(90,'wholesale',0.14)]
+ };
+ const directory={async search(id,d){return {entries:data[d.category],hasMore:false,nextCursor:null};}};
+ const first=await search(directory,id,token,req);
+ assert.equal(first.entries.length,9);assert.equal(first.hasMore,false);
+ for(const cat of cats)assert.deepEqual(first.entries.filter(e=>e.category===cat),data[cat]);
+ assert.deepEqual(await search(directory,id,token,req),first);
+});
+test('page boundaries preserve upstream order, avoid skipped businesses, and advance empty filtered pages',async()=>{
+ const id={role:'admin',scope:'full'},token='staff';
+ const make=(n,category,distanceKm)=>({placeId:'ovt_'+n.toString(16).padStart(64,'0'),province:'Gauteng',category,distanceKm});
+ const data={
+  spaza:[[],[make(19,'spaza',0.14),make(11,'spaza',0.14)],[make(20,'spaza',0.15)]],
+  variety:[[make(29,'variety',0.13),make(21,'variety',0.13)],[make(22,'variety',0.16)]],
+  wholesale:[[make(39,'wholesale',0.14),make(31,'wholesale',0.12)],[make(32,'wholesale',null)]]
+ };
+ const directory={async search(id,d){const ix=Number(d.cursor||0),pages=data[d.category],hasMore=ix+1<pages.length;return {entries:pages[ix],hasMore,nextCursor:hasMore?String(ix+1):null};}};
+ let cursor='',all=[],finished=false;
+ for(let n=0;n<20;n++){
+  const result=await search(directory,id,token,{...req,cursor});
+  assert.deepEqual(await search(directory,id,token,{...req,cursor}),result);
+  all.push(...result.entries);
+  if(!result.hasMore){finished=true;break;}
+  assert.notEqual(result.nextCursor,cursor);cursor=result.nextCursor;
+ }
+ assert.ok(finished);assert.equal(all.length,9);assert.equal(new Set(all.map(e=>e.placeId)).size,9);
+ for(const cat of cats)assert.deepEqual(all.filter(e=>e.category===cat),data[cat].flat());
+});

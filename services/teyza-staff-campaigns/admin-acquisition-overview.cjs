@@ -23,22 +23,30 @@ async function search(directory,id,token,d){
  const {key,streams}=parseCursor(d,token);
  // Each original query enforces staff scope, exact locality, radius, and province.
  const pages=await Promise.all(streams.map((s,i)=>s.done?null:directory.search(id,{...d,category:categories[i],cursor:s.cursor})));
- const candidates=[];let result=pages.find(Boolean);
+ const result=pages.find(Boolean);
  if(!result)return {entries:[],hasMore:false,nextCursor:null,province:d.province,locality:d.area};
  for(let i=0;i<pages.length;i++){
   const p=pages[i],s=streams[i];if(!p)continue;
   if(!Array.isArray(p.entries)||p.entries.length>size||typeof p.hasMore!=='boolean'||(p.hasMore&&(typeof p.nextCursor!=='string'||!p.nextCursor||p.nextCursor===s.cursor||p.nextCursor.length>256))||s.skip>p.entries.length)throw fail(409,'Directory page changed. Start a new search.');
-  // The provider returns one unique ID in exactly one category.
-  for(let j=s.skip;j<p.entries.length;j++)candidates.push({entry:p.entries[j],i,j});
  }
- candidates.sort((a,b)=>compare(a.entry,b.entry));
- const chosen=candidates.slice(0,size),seen=new Set(),entries=[];
- for(const x of chosen){
-  if(seen.has(x.entry.placeId))throw fail(503,'Duplicate directory category result.');
-  seen.add(x.entry.placeId);entries.push(x.entry);
-  // Category results are distance ordered. Consume only a prefix of each.
-  if(x.j!==streams[x.i].skip)throw fail(409,'Directory order changed. Start a new search.');
-  streams[x.i].skip++;
+ // Only compare the next unconsumed entry of each category. The upstream
+ // order is authoritative, including ties, missing distances and adapter
+ // rounding. Reordering an entire page invalidates its continuation offset.
+ const seen=new Set(),entries=[];
+ while(entries.length<size){
+  let head=null;
+  for(let i=0;i<pages.length;i++){
+   const p=pages[i],s=streams[i];if(!p||s.skip>=p.entries.length)continue;
+   const entry=p.entries[s.skip];
+   if(!head||compare(entry,head.entry)<0)head={entry,i};
+  }
+  if(!head)break;
+  const {entry,i}=head,p=pages[i],s=streams[i];
+  if(seen.has(entry.placeId))throw fail(503,'Duplicate directory category result.');
+  seen.add(entry.placeId);entries.push(entry);s.skip++;
+  // If this stream has another page, yield the combined page here.
+  // Its next entry may precede the other streams' remaining heads.
+  if(s.skip===p.entries.length&&p.hasMore)break;
  }
  for(let i=0;i<pages.length;i++){
   const p=pages[i],s=streams[i];if(!p||s.skip<p.entries.length)continue;
