@@ -21,6 +21,13 @@ class Tests(unittest.TestCase):
   dry=m.migration(s,new,False)
   self.assertIn(b"ROLLBACK;",dry);self.assertNotIn(b"COMMIT;",dry)
   self.assertIn(new,dry)
+ def test_structured_credentials(self):
+  raw='a(ss) 1 "zoho.json" "/etc/teyza-mail-pilot/zoho.json"'
+  self.assertEqual(m.parse_load_credentials(raw),{"zoho.json":str(m.ZOHO)})
+  raw='a(ss) 2 "brevo.key" "/root/teyza-brevo-api.key" "zoho.json" "/etc/teyza-mail-pilot/zoho.json"'
+  self.assertEqual(m.parse_load_credentials(raw),{"zoho.json":str(m.ZOHO),"brevo.key":str(m.KEY)})
+  for bad in ('','a(ss) 1 "zoho.json"','a(ss) 2 "zoho.json" "/etc/a" "zoho.json" "/etc/b"','s "zoho.json:/etc/a"'):
+   with self.assertRaises(RuntimeError):m.parse_load_credentials(bad)
  def test_unknown_worker_is_rejected(self):
   with self.assertRaises(RuntimeError):m.worker_candidate(b"unknown")
 if __name__=="__main__":unittest.main()

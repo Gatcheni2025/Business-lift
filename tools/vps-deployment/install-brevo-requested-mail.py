@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import tempfile
 import time
@@ -117,6 +118,24 @@ def probe(route,expected,post=False):
  raise RuntimeError("Admin probe rate limited")
 def mail_show(prop):
  return run(["systemctl","show",MAIL_UNIT,"-p",prop,"--value"]).decode().strip()
+def parse_load_credentials(raw):
+ # busctl serializes the D-Bus a(ss) array as type, count, then pairs.
+ # Unlike systemctl's presentation format, this is a typed property.
+ fields=shlex.split(raw)
+ need(len(fields)>=2 and fields[0]=="a(ss)" and fields[1].isdigit(),"Unexpected structured credential property")
+ n=int(fields[1]);need(n<=16 and len(fields)==2+2*n,"Unexpected credential binding count")
+ pairs=list(zip(fields[2::2],fields[3::2]))
+ need(len({a for a,b in pairs})==len(pairs),"Duplicate credential identifiers")
+ return dict(pairs)
+def verify_credential_bindings(brevo=False):
+ raw=run(["busctl","--system","get-property","org.freedesktop.systemd1","/org/freedesktop/systemd1/unit/teyza_2dmail_2dlive_2eservice","org.freedesktop.systemd1.Service","LoadCredential"]).decode().strip()
+ expected={"zoho.json":str(ZOHO)}
+ if brevo:expected["brevo.key"]=str(KEY)
+ need(parse_load_credentials(raw)==expected,"Existing mail credential binding differs; inspect configured credential IDs and paths, not contents")
+ # Verify the existing source is root-protected without printing its contents.
+ trusted(ZOHO)
+ need(ZOHO.stat().st_mode&0o777==0o600,"Existing Zoho credential permissions differ")
+ print("PASS: structured systemd credential bindings verified; secrets not displayed.",flush=True)
 def function_body(signature):
  s=psql("SELECT encode(convert_to(prosrc,'UTF8'),'hex') FROM pg_proc WHERE oid=to_regprocedure('"+signature+"');")
  return bytes.fromhex(s) if s else None
@@ -175,7 +194,7 @@ def main():
   need(run([node,"--version"]).startswith(b"v22."),"Unexpected Node runtime")
   active(MAIL_UNIT)
   need(mail_show("WorkingDirectory")==str(MAIL_ROOT) and mail_show("User")==mail_show("Group")=="teyza_mail_live","Unexpected mail worker installation")
-  need("zoho.json:" + str(ZOHO) in mail_show("LoadCredential"),"Existing Zoho credential binding differs")
+  verify_credential_bindings(os.path.lexists(DROP))
   old_worker=trusted(OLD_WORKER);new_worker=worker_candidate(old_worker)
   provider=fetch(ASSET,PROVIDER.name,PINS[PROVIDER.name])
   finish_sql=fetch(ASSET,"brevo-requested-mail.sql",PINS["brevo-requested-mail.sql"])
@@ -257,6 +276,7 @@ def main():
    with DROP.open("xb") as f:f.write(config)
    drop_created=True;os.chmod(DROP,0o644)
    run(["systemctl","daemon-reload"])
+   verify_credential_bindings(True)
    need(str(NEW_WORKER) in mail_show("ExecStart"),"New mail command not loaded")
    run(["systemctl","start",MAIL_UNIT],90);time.sleep(3);active(MAIL_UNIT)
    need(str(NEW_WORKER) in mail_show("ExecStart"),"Brevo worker not selected")
