@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""Offline validation of the pinned communications installer; no VPS or provider calls."""
+import hashlib
+import importlib.util
+from pathlib import Path
+import unittest
+HERE=Path(__file__).resolve().parent
+spec=importlib.util.spec_from_file_location("installer",HERE/"install-admin-communications-format.py")
+m=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+class InstallerTests(unittest.TestCase):
+ def setUp(self):
+  self.old={"whatsapp-manual-ui.js":b"old helper","business-mail-manual-ui.js":b"old email\n"+m.HOOK+b"\nold end"}
+  self.intermediate=b"intermediate email\n"+m.HOOK+b"\nintermediate end"
+  self.new={"whatsapp-manual-ui.js":b"new helper","business-mail-manual-ui.js":b"new email\n"+m.HOOK+b"\nnew end"}
+  self.expected=b"prefix\n"+m.RENDER_NEW+b"\n"+m.combined(self.new["whatsapp-manual-ui.js"],self.new["business-mail-manual-ui.js"])+b"\nsuffix"
+ def test_existing_variants_and_idempotence(self):
+  for email in (self.old["business-mail-manual-ui.js"],self.intermediate):
+   standalone=b"prefix\n"+m.RENDER+b"\n"+email+b"\nsuffix"
+   combined=b"prefix\n"+m.RENDER_NEW+b"\n"+m.combined(self.old["whatsapp-manual-ui.js"],email)+b"\nsuffix"
+   for raw in (standalone,combined,self.expected):
+    self.assertEqual(m.candidate(raw,self.old,self.intermediate,self.new),self.expected)
+ def test_unknown_and_duplicate_baselines_stop(self):
+  for raw in (b"unknown",self.expected+self.expected,self.old["business-mail-manual-ui.js"]+self.old["business-mail-manual-ui.js"]+m.RENDER):
+   with self.assertRaises(RuntimeError):
+    m.candidate(raw,self.old,self.intermediate,self.new)
+ def test_release_assets_match_pins(self):
+  root=HERE.parent.parent/"services"/"teyza-staff-campaigns"
+  for name,pin in m.PINS.items():
+   self.assertEqual(m.blob((root/name).read_bytes()),pin,name)
+if __name__=="__main__":
+ unittest.main()
