@@ -1,0 +1,32 @@
+name: Teyza R99 self-checkout acceptance
+on:
+  push:
+    branches: [feature/teyza-selling-self-checkout-20261210]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checkout:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Selling, advertising, Paystack and owner-bound checkout regressions
+        run: node --test services/teyza-vps-registration/commerce/business-growth-payment-ui.test.cjs services/teyza-vps-registration/commerce/business-growth-template-payment-ui.test.cjs services/teyza-vps-registration/commerce/selling-checkout.test.cjs services/teyza-vps-registration/commerce/payment-runtime.test.cjs services/teyza-vps-registration/commerce/payment-live-entry.test.cjs services/teyza-vps-registration/commerce/growth-checkout.test.cjs
+      - run: node --check web/app-first/public/js/business-growth.mjs && node --check web/app-first/public/js/business-growth-v3.mjs
+      - run: python3 -m py_compile tools/vps-deployment/install-selling-self-checkout.py && python3 tools/vps-deployment/test-selling-self-checkout.py
+      - name: Isolated selling eligibility catch-up, history and duplicate protection
+        run: psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -f services/teyza-vps-registration/commerce/test-catch-up-selling-clearance.sql
+        env:
+          PGPASSWORD: fixture
