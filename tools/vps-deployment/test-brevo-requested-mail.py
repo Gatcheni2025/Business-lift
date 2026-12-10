@@ -92,4 +92,25 @@ class ZohoReleaseTests(unittest.TestCase):
   self.assertEqual(release.bundle(m,b"prefixOLDsuffix",b"OLD",b"NEW"),b"prefixNEWsuffix")
   self.assertEqual(release.bundle(m,b"prefixNEWsuffix",b"OLD",b"NEW"),b"prefixNEWsuffix")
   with self.assertRaises(RuntimeError):release.bundle(m,b"OLDOLD",b"OLD",b"NEW")
+class ZohoSelfTestReleaseTests(unittest.TestCase):
+ def test_exact_test_only_changes(self):
+  spec=importlib.util.spec_from_file_location("selftest",HERE/"install-zoho-self-test.py")
+  release=importlib.util.module_from_spec(spec);spec.loader.exec_module(release)
+  zspec=importlib.util.spec_from_file_location("zoho",HERE/"install-zoho-dashboard.py")
+  z=importlib.util.module_from_spec(zspec);zspec.loader.exec_module(z)
+  root=HERE.parent.parent/m.REL
+  self.assertEqual(m.blob((HERE/"install-zoho-dashboard.py").read_bytes()),release.PREVIOUS_PIN)
+  old={name:(root/name).read_bytes() for name in z.PINS}
+  new={name:(root/name).read_bytes() for name in release.PINS}
+  for name,pin in release.PINS.items():self.assertEqual(m.blob(new[name]),pin)
+  release.verify_sources(old,new)
+  a=z.bodies(old["business-mail-zoho-dashboard.sql"])
+  b=z.bodies(release.full_sql(old["business-mail-zoho-dashboard.sql"]))
+  self.assertEqual([k for k in a if a[k]!=b[k]],[release.QUEUE])
+  self.assertIn(b"u.actor_role<>'admin'",b[release.QUEUE])
+  self.assertIn(b"interval '1 minute'",b[release.QUEUE])
+  self.assertIn(b"interval '24 hours'",b[release.QUEUE])
+  self.assertIn(b"if(email==='support@teyza.co.za')",new["business-mail-zoho-self-test-route.cjs"])
+  self.assertIn(b"v!==officialSender&&address.test",new["business-mail-zoho-self-test-ui.js"])
+  with self.assertRaises(RuntimeError):release.verify_sources(old,{**new,"business-mail-zoho-self-test-route.cjs":b"unexpected"})
 if __name__=="__main__":unittest.main()
