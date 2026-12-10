@@ -6,10 +6,9 @@ function teyzaWhatsAppWelcome(state={}){
  const greeting=name==='Business Owner'?'Hi Business Owner 👋,':'Hi '+name+' team 👋,';
  const intro=consultant==='Teyza Business Development Team'?'this is the team from *Teyza SA*.':'this is '+consultant.split(' ')[0]+' from *Teyza SA*.';
  return [greeting+' '+intro,'',
-  'Your business is already listed on the Teyza platform, which connects local businesses directly with nearby clients. When people in '+area+' search for businesses like yours, we’d love for them to find your latest information. Please log in and update your details so customers can discover what you offer.','',
+  'Your business is already listed on the Teyza platform, which connects local businesses directly with nearby clients. When people in '+area+' search for businesses like yours, we’d love for them to find your latest information. We’d love for you to register and update your details so customers can discover what you offer.','',
   '*To check it out for yourself:*',
-  'Just search *"Teyza"* on the *Google Play Store* or *Apple App Store*, download the app, and log in to view and claim your business profile.','',
-  'Reply *"DONE"* once you’re on so we can help you activate your *12 free months of business listing* (subject to eligibility, approval, and voucher redemption).','',
+  'Search *"Teyza"* on the *Google Play Store* or *Apple App Store*, download the app, and follow the business registration steps to view or update your business profile. Your *12-month free listing voucher* is available to eligible businesses during Teyza registration (subject to eligibility, approval, and voucher redemption).','',
   'Need assistance? Call us on *031 566 1165* or ask our support team for help with your business in *'+area+'*—we’re here to help your business reach more people!','',
   '*(Reply STOP if you prefer not to hear from us.)*'].join('\n');
 }

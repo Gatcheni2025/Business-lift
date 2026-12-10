@@ -76,7 +76,9 @@ test('voucher draft uses the exact business and consultant only with verified em
  assert.match(draft.emailBody,/My name is Zanele Ndlovu/);
  assert.match(draft.emailBody,/Warm regards,\n\nZanele Ndlovu/);
  assert.match(draft.emailBody,/When customers in Fixture Area and surrounding areas look for local businesses/);
- assert.match(draft.emailBody,/Reply "DONE"/);
+ assert.match(draft.emailBody,/welcome voucher during registration in Teyza/);
+ assert.match(draft.emailBody,/12-month free listing voucher is available to eligible businesses during registration/);
+ assert.doesNotMatch(draft.emailBody,/\bDONE\b/);
  assert.match(draft.emailBody,/Support for your business in Fixture Area/);
  assert.doesNotMatch(draft.emailBody,/growing demand|actively searching|local support team in/i);
  assert.match(draft.emailBody,/R99\/month.*R1,188/);
