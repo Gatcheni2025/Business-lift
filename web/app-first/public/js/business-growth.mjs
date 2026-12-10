@@ -179,8 +179,14 @@ async function paymentApi(action,data){
 }
 function savedOffer(){
  const d=drafts?.[service];
+ // A selling request is internal bookkeeping, not a customer-facing step.
+ if(service==='sell'){
+  if(!drafts)return null;
+  if(d==null)return {revision:0,amount:9900};
+  if(!Number.isSafeInteger(d.revision)||d.revision<1||d.revision>1000000000)return null;
+  return {revision:d.revision,amount:9900};
+ }
  if(!Number.isInteger(d?.revision)||d.revision<1)return null;
- if(service==='sell')return d.details?.interested===true?{revision:d.revision,amount:9900}:null;
  const x=d.details;
  if(x?.mode!=='once'||x.capped!==true||!Number.isInteger(x.blocks)||x.blocks<1||x.blocks>52||
  $('mode').value!=='once'||Number($('blocks').value)!==x.blocks||$('title').value.trim()!==x.title||$('message').value.trim()!==x.message||!x.creativeId||imageDirty||!imageBase64||!$('imageConsent').checked||$('offerPrice').value.trim()!==x.offerPrice||$('adArea').value.trim()!==x.area)return null;
@@ -203,13 +209,13 @@ function renderPayment(){
   !offer?'Save a once-off campaign to confirm the final price.':'I authorise a once-off R'+(offer.amount/100).toFixed(2)+' payment for '+(offer.blocks*7)+' days of advertising, after campaign review.';
  $('paymentConsentRow').hidden=Boolean(existingSell||outstanding)||!canBuy;
  $('paymentStart').hidden=!(canResume||canBuy&&!outstanding&&!existingSell);
- $('paymentStart').textContent=canResume?'Resume Paystack checkout':offer&&service==='advertise'?'Pay R'+(offer.amount/100).toFixed(2)+' with Paystack':'Continue to Paystack';
+ $('paymentStart').textContent=canResume?'Resume Paystack checkout':offer&&service==='advertise'?'Pay R'+(offer.amount/100).toFixed(2)+' with Paystack':'Pay R99 with Paystack';
  $('paymentStart').disabled=paymentBusy||busy||(!canResume&&!$('paymentConsent').checked);
  $('paymentVerify').hidden=!(payment&&validRef(payment.reference)&&(['initializing','pending'].includes(payment.state)||payment.renewalState==='setup_required'));
  $('paymentVerify').disabled=paymentBusy;
  $('paymentManage').hidden=!(service==='sell'&&payment?.manageAvailable===true);
  $('paymentManage').disabled=paymentBusy;
- if(!payment){$('paymentSummary').textContent=!active?'Listing membership is inactive; no new purchase can start.':service==='advertise'&&!addressConfirmed?'Confirm your business address above before paying.':ongoing?'Ongoing advertising is a saved preference only. Weekly automatic payment is not yet available. Choose once-off to pay for a fixed period.':!paymentEligible?'This business is not yet cleared for '+(service==='sell'?'selling checkout.':'advertising checkout.')+' Contact Teyza support.':canBuy?'Review the confirmed price and tick the consent box to continue to Paystack.':'Save your request before checkout.';return;}
+ if(!payment){$('paymentSummary').textContent=!active?'Listing membership is inactive; no new purchase can start.':service==='advertise'&&!addressConfirmed?'Confirm your business address above before paying.':ongoing?'Ongoing advertising is a saved preference only. Weekly automatic payment is not yet available. Choose once-off to pay for a fixed period.':!paymentEligible?'This business is not yet cleared for '+(service==='sell'?'selling checkout.':'advertising checkout.')+' Contact Teyza support.':canBuy?'Review the confirmed price and tick the consent box to continue to Paystack.':(service==='sell'?'Refresh your verified business account before checkout.':'Save your advertisement before checkout.');return;}
  const total='R'+(payment.amountCents/100).toFixed(2);
  let summary=payment.state==='paid'?total+' payment verified.':payment.state==='refund_review'?'Payment requires manual review. Do not pay again.':payment.state==='initializing'?'Payment setup is being reconciled. Do not pay again.':total+' payment pending verification.';
  if(service==='sell'&&payment.state==='paid'){
@@ -253,7 +259,18 @@ async function startPayment(){
  const uid=auth.currentUser.uid,g=generation;
  paymentBusy=true;renderPayment();
  try{
-  const data={service,revision:offer.revision,confirm:true};
+  let revision=offer.revision;
+  if(service==='sell'&&drafts?.sell?.details?.interested!==true){
+   // Only after the owner explicitly consents and clicks the payment button.
+   // Reuse the existing owner-bound optimistic revision operation; do not
+   // change the server's price, terms, eligibility or payment claim.
+   const saved=await api('owner-operations',{revision,draft:{registrationId:business,service:'sell',details:{interested:true}}});
+   if(!current(uid,g))return;
+   if(saved.checkoutReady!==false||!Number.isSafeInteger(saved.sell?.revision)||saved.sell.revision!==revision+1||saved.sell.details?.interested!==true)throw Error('Selling checkout preparation could not be verified. Refresh your account.');
+   drafts=saved;revision=saved.sell.revision;
+  }
+  if(!current(uid,g)||!$('paymentConsent').checked||!paymentEligible||owner.membershipActive!==true)return;
+  const data={service,revision,confirm:true};
   if(service==='sell')Object.assign(data,{recurringConsent:true,termsVersion:TERMS});
   const result=await paymentApi('payment_start',data);
   if(!current(uid,g))return;
@@ -329,23 +346,11 @@ async function load(user){
   if(service==='advertise'){
    setStep(1);const x=await creativeApi('read');if(!current(user.uid,g))return;drafts=x;campaign=x.campaign;imageBase64=b64(x.imageBase64);imageDirty=!imageBase64;$('imageConsent').checked=!!imageBase64;if(imageBase64)$('imageStatus').textContent='Saved campaign photo loaded.';fill();
   }
-  notice('Your approved business account is verified. Saving a draft does not initiate payment.');
+  notice(service==='sell'?'Your approved business account is verified. Review the R99 monthly terms and continue to Paystack.':'Your approved business account is verified. Saving a draft does not initiate payment.');
   await loadLocation(user.uid,g);
   await loadPayment(user.uid,g);
   if(service==='advertise'&&current(user.uid,g)&&addressConfirmed){if(payment&&['initializing','pending','refund_review'].includes(payment.state)||campaign&&['published','paid_pending_publication'].includes(campaign.state))setStep(5);else if(imageBase64)setStep(4);}
  }catch(e){if(current(user.uid,g))notice(e.message);}
-}
-async function save(details){
- if(!owner||!drafts||busy||paymentBusy)return;busy=true;renderPayment();
- const uid=auth.currentUser.uid,g=generation;
- $('saveAd').disabled=true;$('saveSell').disabled=true;
- try{
-  const data=await api('owner-operations',{revision:drafts[service]?.revision||0,draft:{registrationId:business,service,details}});
-  if(!current(uid,g))return;
-  if(data.checkoutReady!==false||!data[service])throw Error('Draft could not be verified.');
-  drafts=data;$('paymentConsent').checked=false;renderPayment();notice(service==='advertise'?(details.mode==='continuous'?'Ongoing campaign preference saved. No automatic debit has been authorised.':'Campaign saved. Review the exact price and confirm payment below when eligible.'):'Selling request saved. No new debit has been authorised.');
- }catch(e){if(current(uid,g))notice(e.message);}
- finally{if(current(uid,g)){busy=false;$('saveAd').disabled=false;$('saveSell').disabled=false;renderPayment();}}
 }
 $('heading').textContent=service==='advertise'?'Create a winning advertisement':'Sell on Teyza';
 $('intro').textContent=service==='advertise'?'Reach more customers. Create, preview and promote your offer from R29 per week.':'Review the R99 monthly selling plan.';
@@ -356,5 +361,4 @@ $('logout').onclick=()=>signOut(auth);
 for(const id of ['mode','blocks','capped'])$(id).addEventListener('input',()=>{price();$('paymentConsent').checked=false;renderPayment();});
 for(const days of [7,14,28,56])$('days'+days).onclick=()=>{if($('blocks').disabled)return;$('blocks').value=String(days/7);$('paymentConsent').checked=false;price();renderPayment();};
 $('adForm').onsubmit=e=>{e.preventDefault();void saveCreative();};
-$('saveSell').onclick=()=>void save({interested:true});
 try{await ready;onAuthStateChanged(auth,user=>void load(user));}catch{notice('Secure sign-in is unavailable. Refresh to try again.');}

@@ -3,19 +3,27 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const file=path.resolve(__dirname,'../../../web/app-first/public/js/business-growth.mjs');
 const source=fs.readFileSync(file,'utf8').split('\n').filter(l=>!l.startsWith('import ')).join('\n');
 const business='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',reference='TZG-'+'a'.repeat(32);
-async function setup({service='sell',ready=true,wrongPrice=false,wrongBusiness=false,eligible=true,mapPending=false,gpsAccuracy=20}={}){
+async function setup({service='sell',ready=true,wrongPrice=false,wrongBusiness=false,eligible=true,missingSell=false,prepareFail=false,mapPending=false,gpsAccuracy=20}={}){
  const elements=new Map(),calls=[],redirects=[];
  const $=id=>{if(!elements.has(id))elements.set(id,{value:'',checked:false,hidden:true,disabled:false,addEventListener(){}});return elements.get(id);};
  const user={uid:'owner',getIdToken:async()=>'fixture-token'};
  const owner={schema:1,registrationId:business,state:'approved',businessApproved:true,membershipActive:true,mapPublicationPending:mapPending,businessProfile:{name:'Fixture business',address:'Fixture shop address'}};
  let addressConfirmed=!mapPending;
- const drafts={schema:1,registrationId:business,checkoutReady:false,sell:{revision:1,details:{interested:true}},
+ const drafts={schema:1,registrationId:business,checkoutReady:false,sell:missingSell?null:{revision:1,details:{interested:true}},
   advertise:{revision:1,details:{title:'Local offer',message:'Explore our local business.',mode:'once',capped:true,blocks:2,creativeId:business,offerPrice:'R25',area:'Durban'}}};
  const response=x=>({ok:true,json:async()=>x});
  const fetch=async(url,opts={})=>{
   calls.push({url,body:opts.body?JSON.parse(opts.body):null});
   if(url.endsWith('/final-status'))return response(owner);
-  if(url.endsWith('/owner-operations'))return response(drafts);
+  if(url.endsWith('/owner-operations')){
+   if(opts.body){
+    const x=JSON.parse(opts.body);
+    assert.equal(x.revision,0);assert.deepEqual(x.draft,{registrationId:business,service:'sell',details:{interested:true}});
+    if(prepareFail)return {ok:false,status:409};
+    drafts.sell={revision:1,details:{interested:true}};
+   }
+   return response(drafts);
+  }
   if(url.endsWith('/payment/health'))return response({ok:true,schema:1,provider:'paystack',checkoutReady:ready,sellingMonthlyCents:9900,advertisingSevenDaysCents:2900,termsVersion:'teyza-selling-r99-monthly-v1'});
   const b=JSON.parse(opts.body);
   if(url.endsWith('/commerce/v1/ad-builder'))return response({ok:true,...drafts,imageBase64:'YWJjZA==',campaign:null});
@@ -26,7 +34,7 @@ async function setup({service='sell',ready=true,wrongPrice=false,wrongBusiness=f
  };
  const context={navigator:{geolocation:{getCurrentPosition:success=>success({coords:{latitude:-29.85,longitude:31.02,accuracy:gpsAccuracy},timestamp:Date.now()})}},document:{getElementById:$},location:{search:'?business='+business+'&service='+service,assign:v=>redirects.push(v)},URL,URLSearchParams,AbortSignal,fetch,auth:{currentUser:user},ready:Promise.resolve(),onAuthStateChanged(){},
   signInWithPopup(){},signOut(){},GoogleAuthProvider:function(){},OAuthProvider:function(){},FacebookAuthProvider:function(){}};
- const app=await vm.runInNewContext('(async()=>{'+source+'\nreturn {load,startPayment,renderPayment,save,requestLocation,price,setStep,validDesign,saveCreative};})()',context);
+ const app=await vm.runInNewContext('(async()=>{'+source+'\nreturn {load,startPayment,renderPayment,requestLocation,price,setStep,validDesign,saveCreative};})()',context);
  await app.load(user);
  if(service==='advertise'&&!mapPending)app.setStep(5);
  return {app,$,calls,redirects};
@@ -102,4 +110,22 @@ test('location pending overrides stale advertising eligibility in the browser',a
  assert.match(f.$('paymentSummary').textContent,/Confirm your business address/);
  f.$('paymentConsent').checked=true;await f.app.startPayment();
  assert.equal(f.calls.filter(x=>x.body?.action==='payment_start').length,0);
+});
+
+test('new seller with no saved request can go directly to R99 checkout after consent',async()=>{
+ const f=await setup({missingSell:true});assert.equal(f.$('paymentStart').hidden,false);assert.equal(f.$('paymentStart').disabled,true);
+ assert.equal(f.$('paymentStart').textContent,'Pay R99 with Paystack');
+ await f.app.startPayment();assert.equal(f.calls.filter(x=>x.body?.draft||x.body?.action==='payment_start').length,0);
+ f.$('paymentConsent').checked=true;await f.app.startPayment();
+ const saved=f.calls.findIndex(x=>x.url.endsWith('/owner-operations')&&x.body?.draft);
+ const started=f.calls.findIndex(x=>x.body?.action==='payment_start');
+ assert.ok(saved>=0&&started>saved);assert.equal(f.calls[started].body.data.revision,1);assert.equal(f.calls[started].body.data.recurringConsent,true);
+ assert.equal(f.redirects[0],'https://checkout.paystack.com/fixture');
+});
+test('no draft is created when ineligible; failed draft preparation never starts a charge',async()=>{
+ for(const options of [{eligible:false,missingSell:true},{prepareFail:true,missingSell:true}]){
+  const f=await setup(options);f.$('paymentConsent').checked=true;await f.app.startPayment();
+  assert.equal(f.calls.filter(x=>x.body?.action==='payment_start').length,0);assert.equal(f.redirects.length,0);
+  if(options.eligible===false)assert.equal(f.calls.filter(x=>x.body?.draft).length,0);
+ }
 });
