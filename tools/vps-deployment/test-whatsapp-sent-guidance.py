@@ -15,5 +15,9 @@ class Tests(unittest.TestCase):
    with self.assertRaises(RuntimeError):m.candidate(bad,old,new)
  def test_reviewed_helper_pin(self):
   p=HERE.parent.parent/m.HELPER
-  self.assertEqual(m.blob(p.read_bytes()),m.NEW_PIN)
+  spec=importlib.util.spec_from_file_location('founding',HERE/'install-founding-listing-templates.py')
+  founding=importlib.util.module_from_spec(spec);spec.loader.exec_module(founding)
+  previous,current=founding.TEMPLATES[p.name]
+  self.assertEqual(previous,m.NEW_PIN)
+  self.assertEqual(m.blob(p.read_bytes()),current)
 if __name__=="__main__":unittest.main()
