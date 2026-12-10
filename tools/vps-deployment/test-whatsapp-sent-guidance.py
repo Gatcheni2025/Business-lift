@@ -19,5 +19,8 @@ class Tests(unittest.TestCase):
   founding=importlib.util.module_from_spec(spec);spec.loader.exec_module(founding)
   previous,current=founding.TEMPLATES[p.name]
   self.assertEqual(previous,m.NEW_PIN)
-  self.assertEqual(m.blob(p.read_bytes()),current)
+  spec=importlib.util.spec_from_file_location('confirmation',HERE/'install-simple-whatsapp-confirmation.py')
+  confirmation=importlib.util.module_from_spec(spec);spec.loader.exec_module(confirmation)
+  self.assertEqual(current,confirmation.OLD_PIN)
+  self.assertEqual(m.blob(p.read_bytes()),confirmation.NEW_PIN)
 if __name__=="__main__":unittest.main()

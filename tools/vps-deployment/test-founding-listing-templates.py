@@ -7,7 +7,12 @@ m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 class Tests(unittest.TestCase):
  def test_pins(self):
   root=HERE.parent.parent/"services"/"teyza-staff-campaigns"
-  for k,(_,pin) in m.TEMPLATES.items():self.assertEqual(m.blob((root/k).read_bytes()),pin)
+  spec=importlib.util.spec_from_file_location('confirmation',HERE/'install-simple-whatsapp-confirmation.py')
+  confirmation=importlib.util.module_from_spec(spec);spec.loader.exec_module(confirmation)
+  for k,(_,pin) in m.TEMPLATES.items():
+   if k=='whatsapp-manual-ui.js':
+    self.assertEqual(pin,confirmation.OLD_PIN);pin=confirmation.NEW_PIN
+   self.assertEqual(m.blob((root/k).read_bytes()),pin)
  def test_only_exact_templates_change(self):
   keys=list(m.TEMPLATES)
   old={keys[0]:b"old mail",keys[1]:b"old wa\nconst refreshTeyzaWhatsAppSent=control;"}
