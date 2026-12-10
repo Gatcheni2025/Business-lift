@@ -26,7 +26,8 @@ const refreshTeyzaVoucherSend=(()=>{
  const selection=()=>{const c=currentContact;if(!c)return null;const recipient=String(c.info?.email||'').trim().toLowerCase();return {c,recipient,key:String(c.placeId)+'|'+recipient,seq:contactGeneration,g:generation};};
  const current=s=>s&&s.c===currentContact&&s.seq===contactGeneration&&s.g===generation&&composerChannel==='email';
  const valid=s=>current(s)&&!!s.recipient&&$('compose-to').value.trim().toLowerCase()===s.recipient&&$('compose-to').checkValidity();
- const localDraftAllowed=s=>current(s)&&!!s.c.state?.entry&&!s.c.state?.trackedByOther&&Array.isArray(s.c.state.actions)&&!s.c.state.actions.includes('opt_out')&&!s.c.state.actions.includes('email_sent');
+ const localDraftAllowed=s=>{if(!current(s)||!s.c.placeId||s.c.state?.trackedByOther===true)return false;const a=Array.isArray(s.c.state?.actions)?s.c.state.actions:[];return !a.includes('opt_out')&&!a.includes('email_sent');};
+ const canCopy=s=>current(s)&&s.key===active?.key&&localDraftAllowed(s)&&!pending.has(s.key)&&((ready&&valid(s))||(!ready&&['missing_email','unavailable'].includes(manualState)));
  const offer=s=>teyzaBusinessIntroduction(s.c.state||{});
  const internalOnly=()=>!ready||(!hasRequest()&&last.previewKind!=='welcome_offer');
  function stopPoll(){if(timer!==null){clearTimeout(timer);timer=null;}}
@@ -35,8 +36,8 @@ const refreshTeyzaVoucherSend=(()=>{
   if(composerChannel!=='email')return;
   button.disabled=!ready||!valid(active)||!hasRequest()||pending.has(active?.key);
   mark.disabled=openZoho.disabled=!ready||!valid(active)||pending.has(active?.key);
-  const missing=manualState==='missing_email'&&localDraftAllowed(active);
-  copy.disabled=(!(ready&&valid(active))&&!missing)||!current(active)||pending.has(active?.key);
+  const missing=!ready&&['missing_email','unavailable'].includes(manualState)&&localDraftAllowed(active);
+  copy.disabled=!canCopy(active);
   permissionCopy.hidden=!(ready&&last.previewKind==='permission_request'&&!hasRequest());
   permissionCopy.disabled=permissionCopy.hidden||!valid(active)||pending.has(active?.key);
   if(current(active)){
@@ -44,7 +45,7 @@ const refreshTeyzaVoucherSend=(()=>{
    const draft=ready&&hasRequest()?{subject:last.subject,body:last.body}:ready&&last.previewKind==='welcome_offer'?{subject:last.previewSubject,body:last.previewBody}:{subject:preview.emailSubject,body:preview.emailBody};
    subject.value=draft.subject||'';body.value=draft.body||'';
   }
-  if(missing)help.textContent='Latest voucher draft for internal preparation only. No verified email address is available. Find and verify the business address before contacting it or marking it as sent.';
+  if(missing)help.textContent='Copy the latest email draft for internal preparation. Verify the business email address and permission before sending or recording it.';
   else if(ready&&!hasRequest()&&last.previewKind!=='welcome_offer')help.textContent='Voucher preview only until documented marketing permission is recorded for this address. Use Copy permission request for a permitted first contact. Do not send the promotional draft without permission.';
  }
  check.addEventListener('change',toggle);request.addEventListener('input',toggle);
@@ -151,9 +152,10 @@ const refreshTeyzaVoucherSend=(()=>{
  }
  copy.onclick=async()=>{
   const s=selection();
-  if(!current(s)||copy.disabled||pending.has(s.key)||(!(ready&&valid(s))&&!(manualState==='missing_email'&&!s.recipient&&localDraftAllowed(s))))return;
+  if(copy.disabled||!canCopy(s))return;
   const draftOnly=internalOnly();
   if(draftOnly&&(typeof globalThis.confirm!=='function'||!globalThis.confirm('Copy this voucher draft for internal preparation only? This does not grant marketing permission or identify a recipient. Do not send without verified address and permission.')))return;
+  if(!canCopy(s))return;
   const text='Subject: '+subject.value+'\n\n'+body.value;
   try{
    if(!globalThis.navigator?.clipboard?.writeText)throw Error('Clipboard unavailable');

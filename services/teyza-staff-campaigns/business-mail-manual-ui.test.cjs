@@ -130,3 +130,16 @@ test('changed recipient after a successful lookup cannot copy or record as an au
  const copy=f.all.find(e=>e.textContent==='Copy email'),mark=f.all.find(e=>e.textContent==='Mark email as sent');
  await copy.onclick();await mark.onclick();assert.equal(f.copied(),'');assert.equal(f.requests.filter(x=>x.action!=='status').length,0);
 });
+
+test('copy works for a selected missing-email contact even if legacy activity history is absent',async()=>{
+ const f=fixture('ready',{missing:true});delete f.ctx.currentContact.state.actions;await f.refresh();
+ const copy=f.all.find(e=>e.textContent==='Copy email'),mark=f.all.find(e=>e.textContent==='Mark email as sent');
+ assert.equal(copy.disabled,false);await copy.onclick();assert.match(f.copied(),/R1,188/);assert.equal(mark.disabled,true);assert.equal(f.requests.length,0);
+});
+test('unavailable email lookup permits internal draft copy but not sending or recording',async()=>{
+ const f=fixture('unavailable');await f.refresh();
+ const copy=f.all.find(e=>e.textContent==='Copy email');assert.equal(copy.disabled,false);
+ await copy.onclick();assert.match(f.copied(),/R1,188/);
+ assert.equal(f.all.find(e=>e.textContent==='Mark email as sent').disabled,true);
+ assert.equal(f.requests.filter(x=>x.action!=='status').length,0);
+});

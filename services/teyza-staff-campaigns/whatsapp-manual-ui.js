@@ -22,11 +22,12 @@ const refreshTeyzaWhatsAppSent=(()=>{
  const mark=document.createElement('button');mark.id='teyza-mark-whatsapp-sent';mark.type='button';mark.className='primary';mark.textContent='Mark WhatsApp as sent';mark.disabled=true;
  const copy=document.createElement('button');copy.id='teyza-copy-whatsapp';copy.type='button';copy.textContent='Copy WhatsApp message';copy.disabled=true;
  const preview=document.createElement('textarea');preview.id='teyza-whatsapp-preview';preview.readOnly=true;preview.rows=7;preview.style.cssText='width:100%;resize:vertical';preview.setAttribute('aria-label','WhatsApp message preview');
- const openChat=document.createElement('button');openChat.id='teyza-open-whatsapp';openChat.type='button';openChat.textContent='Open WhatsApp';openChat.disabled=true;
- box.append(title,help,preview,copy,openChat,mark);$('compose-status').before(box);
+ const openChat=document.createElement('button');openChat.id='teyza-open-whatsapp';openChat.type='button';openChat.textContent='Send via WhatsApp Desktop';openChat.disabled=true;
+ const webChat=document.createElement('button');webChat.id='teyza-open-whatsapp-web';webChat.type='button';webChat.textContent='WhatsApp Web';webChat.disabled=true;
+ box.append(title,help,preview,copy,openChat,webChat,mark);$('compose-status').before(box);
  const pending=new Set();
  const uncertain=new WeakSet();
- const actions=c=>new Set(c?.state?.actions||[]);
+ const actions=c=>new Set(Array.isArray(c?.state?.actions)?c.state.actions:[]);
  const waNumber=c=>{
   // A generic telephone number is never evidence of a WhatsApp account.
   const info=c?.info||{},raw=info.whatsappNumber??info.whatsapp;
@@ -44,37 +45,43 @@ const refreshTeyzaWhatsAppSent=(()=>{
   const sent=a.has('whatsapp_sent'),blocked=a.has('opt_out')||c?.state?.trackedByOther===true;
   box.style.display=visible?'block':'none';
   mark.disabled=!visible||blocked||sent||!a.has('whatsapp_consent')||pending.has(c?.placeId)||uncertain.has(c);
-  copy.disabled=mark.disabled;
-  openChat.disabled=copy.disabled||!waNumber(c);
+  copy.disabled=!visible||!c.placeId||blocked||sent||pending.has(c?.placeId)||uncertain.has(c);
+  openChat.disabled=webChat.disabled=mark.disabled||!waNumber(c);
   preview.value=visible?draft(c):'';preview.hidden=!visible||composerChannel==='whatsapp';
   if(visible&&composerChannel==='whatsapp'){
    const body=$('compose-body'),main=$('send-disabled');
    if(body){body.readOnly=true;body.value=draft(c);}
-   if(main){main.textContent='Open WhatsApp';main.disabled=copy.disabled||!waNumber(c);}
+   if(main){main.textContent='Send via WhatsApp Desktop';main.disabled=openChat.disabled;}
   }
   mark.textContent=sent?'WhatsApp sent (recorded)':pending.has(c?.placeId)?'Saving…':'Mark WhatsApp as sent';
-  help.textContent=sent?'WhatsApp introduction recorded by staff. No provider delivery confirmation.':blocked?'Further outreach is blocked.':uncertain.has(c)?'Record status could not be verified. Reopen this business before recording again.':pending.has(c?.placeId)?'Saving the actual sent-chat reference…':!a.has('whatsapp_consent')?'Preview only. WhatsApp permission has not been recorded. Use Record outcome to record genuine permission before copying, opening or recording a sent message.':'Use the official Teyza WhatsApp account. '+(waNumber(c)?'Open the verified business chat or copy the draft.':'No verified WhatsApp number; copy the draft only for an independently verified recipient.')+' After sending a permitted message manually, check the actual chat and record it here.';
+  help.textContent=sent?'WhatsApp introduction recorded by staff. No provider delivery confirmation.':blocked?'Further outreach is blocked.':uncertain.has(c)?'Record status could not be verified. Reopen this business before recording again.':pending.has(c?.placeId)?'Saving the actual sent-chat reference…':!a.has('whatsapp_consent')?'Copy the draft for internal preparation. Record genuine WhatsApp permission before opening a prepared business chat or recording a sent message.':'Use the official Teyza WhatsApp account. '+(waNumber(c)?'Open the verified business chat or copy the draft.':'No verified WhatsApp number; copy the draft only for an independently verified recipient.')+' After sending a permitted message manually, check the actual chat and record it here.';
  }
  copy.onclick=async()=>{
   refresh();const c=currentContact,seq=contactGeneration,g=generation;
   if(!c||copy.disabled)return;
+  const internalOnly=!actions(c).has('whatsapp_consent')||!waNumber(c);
+  if(internalOnly&&(typeof globalThis.confirm!=='function'||!globalThis.confirm('Copy the WhatsApp draft for internal preparation only? Verify the recipient and marketing permission before sending.')))return;
+  if(!isCurrent(c,seq,g))return;refresh();if(copy.disabled)return;
   try{
    if(!globalThis.navigator?.clipboard?.writeText)throw Error('Clipboard unavailable');
    await globalThis.navigator.clipboard.writeText(draft(c));
-   if(isCurrent(c,seq,g))help.textContent='WhatsApp draft copied. Use the official Teyza account. No message has been sent.';
+   if(isCurrent(c,seq,g))help.textContent=internalOnly?'Internal WhatsApp draft copied. No message or permission recorded.':'WhatsApp draft copied. Use the official Teyza account. No message has been sent.';
   }catch{
    if(isCurrent(c,seq,g))help.textContent='Clipboard unavailable. Copy the displayed message manually.';
   }
  };
- function open(){
+ function open(web=false){
   refresh();const c=currentContact;
-  if(!c||copy.disabled)return;
+  if(!c||openChat.disabled)return;
   const number=waNumber(c);if(!number)return;
   if(typeof globalThis.open!=='function'){help.textContent='Use the verified recipient in the official Teyza WhatsApp account.';return;}
-  globalThis.open('https://wa.me/'+number+'?text='+encodeURIComponent(draft(c)),'_blank','noopener,noreferrer');
-  help.textContent='Check that the sending account is the official Teyza WhatsApp account. Review and send manually. Opening the chat does not send or record anything.';
+  const text=encodeURIComponent(draft(c));
+  const url=web===true?'https://wa.me/'+number+'?text='+text:'whatsapp://send?phone='+number+'&text='+text;
+  globalThis.open(url,'_blank','noopener,noreferrer');
+  help.textContent=web===true?'Review the prepared chat and send manually from the official Teyza account.':'Allow the browser to open WhatsApp Desktop. Review the prepared chat and press Send yourself. If Desktop does not open, use WhatsApp Web or paste the copied draft into the verified chat.';
  }
- openChat.onclick=open;
+ openChat.onclick=()=>open(false);
+ webChat.onclick=()=>open(true);
  mark.onclick=async()=>{
   refresh();
   const c=currentContact,seq=contactGeneration,g=generation;
