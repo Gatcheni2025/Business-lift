@@ -28,10 +28,10 @@ DEPLOYED_PINS={
  "business-mail-voucher-copy-route.cjs":"f0b7cdd2fb26af172e1ad6d4be6771474aa1b679",
  "business-introduction-email.js":"714d6238158a6b2dd7ef0a1488a5f5463326752a",
 }
-ASSETS="5c647b3a6a8507b750651b9935dc625845841bfa"
+ASSETS="004a41a8d10817ee05e86ac4dcd30c102e9e9017"
 PINS={
  "whatsapp-manual-ui.js":"f709be48a1d1bf16df472f6d902a29cb2cf68289",
- "business-mail-manual-ui.js":"1b4b295089e7b3a04b6fa2f93ba12b5f009eef20",
+ "business-mail-manual-ui.js":"214696fc3445828f641d85d102bd3a7111ae3984",
  "business-mail-voucher-copy-route.cjs":"f0b7cdd2fb26af172e1ad6d4be6771474aa1b679",
  "business-introduction-email.js":"4b951e58a3640c57bffcdd37e3e902cf76334b7d",
 }
