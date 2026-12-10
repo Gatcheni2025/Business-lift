@@ -46,4 +46,24 @@ class OneClickReleaseTests(unittest.TestCase):
   self.assertIn(b"FOR SHARE",release.queue_body(sql))
   self.assertIn(b"ROLLBACK;",release.dryrun(sql))
   self.assertNotIn(b"COMMIT;",release.dryrun(sql))
+ def test_exact_production_inactivity_variant(self):
+  import hashlib
+  spec=importlib.util.spec_from_file_location("one_click",HERE/"install-brevo-one-click.py")
+  release=importlib.util.module_from_spec(spec);spec.loader.exec_module(release)
+  root=HERE.parent.parent/m.REL
+  old=(root/"business-mail-final.sql").read_bytes()
+  sql=(root/"business-mail-one-click.sql").read_bytes()
+  self.assertEqual(hashlib.sha256(release.guard_body(old)).hexdigest(),"beef34bf5652ecd67ec662e5005d9090fcb2a4001a85add869527a9b03bbf63a")
+  old10=release.guard_with_window(old,10)
+  sql10=release.guard_with_window(sql,10)
+  self.assertEqual(hashlib.sha256(release.guard_body(old10)).hexdigest(),"4d5a9a741828b9fde7924ccdd30d4e324370682a5d4c350d38148bfb4927326d")
+  for minutes,prior,target in ((5,old,sql),(10,old10,sql10)):
+   for current in (release.guard_body(prior),release.guard_body(target)):
+    self.assertEqual(release.match_guard_window(current,old,sql),(prior,target,minutes))
+   self.assertEqual(release.queue_body(target),release.queue_body(sql))
+   self.assertEqual(release.guard_body(target),release.guard_body(sql).replace(release.IDLE_ANCHOR,release.IDLE_ANCHOR.replace(b"5 minutes",str(minutes).encode()+b" minutes"),1))
+   self.assertIn(b"ROLLBACK;",release.dryrun(target))
+  for invalid in (release.guard_body(old10)+b" ",release.guard_body(old10).replace(b"10 minutes",b"15 minutes"),release.guard_body(old10).replace(b"AND c.enabled",b"AND true")):
+   with self.assertRaises(RuntimeError):release.match_guard_window(invalid,old,sql)
+  with self.assertRaises(RuntimeError):release.guard_with_window(sql,15)
 if __name__=="__main__":unittest.main()

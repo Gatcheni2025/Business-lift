@@ -22,3 +22,27 @@ BEGIN
  ASSERT has_function_privilege('teyza_staff_app','teyza.business_mail_offer_queue(bytea,text,text,jsonb,text,text)','EXECUTE');
  UPDATE teyza.mail_v6_jobs SET status='blocked' WHERE id=j;
 END $test$;
+
+-- Production compatibility: exercise the exact ten-minute worker variant,
+-- including revocation and the original five-minute boundary, in a rollback.
+BEGIN;
+DO $idle_test$
+DECLARE j uuid; t bytea:=decode('bc01','hex'); p text:='ovt_'||repeat('bc',32); e text:='one-click-authorized@example.org'; old_def text; new_def text;
+BEGIN
+ SELECT id INTO STRICT j FROM teyza.mail_v6_jobs WHERE place_id=p AND recipient=e;
+ UPDATE teyza.voucher_campaign_permission SET evidence_ref='Verified fixture consent',revoked_at=NULL WHERE place_id=p AND recipient=e;
+ UPDATE teyza.mail_v6_jobs SET status='queued' WHERE id=j;
+ UPDATE teyza.staff_sessions SET last_activity_at=statement_timestamp()-interval '6 minutes' WHERE token_hash=t;
+ ASSERT NOT teyza.mail_v6_allowed(j);
+ SELECT pg_get_functiondef('teyza.mail_v6_allowed(uuid)'::regprocedure) INTO old_def;
+ new_def:=replace(old_def,'s.last_activity_at>statement_timestamp()-interval ''5 minutes''','s.last_activity_at>statement_timestamp()-interval ''10 minutes''');
+ ASSERT old_def<>new_def;
+ EXECUTE new_def;
+ ASSERT teyza.mail_v6_allowed(j);
+ UPDATE teyza.voucher_campaign_permission SET revoked_at=statement_timestamp() WHERE place_id=p AND recipient=e;
+ ASSERT NOT teyza.mail_v6_allowed(j);
+ UPDATE teyza.voucher_campaign_permission SET revoked_at=NULL WHERE place_id=p AND recipient=e;
+ UPDATE teyza.staff_sessions SET last_activity_at=statement_timestamp()-interval '11 minutes' WHERE token_hash=t;
+ ASSERT NOT teyza.mail_v6_allowed(j);
+END $idle_test$;
+ROLLBACK;

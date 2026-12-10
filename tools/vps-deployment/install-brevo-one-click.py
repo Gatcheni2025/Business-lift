@@ -29,6 +29,24 @@ def guard_body(raw):
  if raw.count(prefix)!=1:raise RuntimeError("Unknown worker eligibility source")
  return raw.split(prefix,1)[1].split(b" AS $$",1)[1].split(b"$$;",1)[0]
 
+# Recognize only the two reviewed production inactivity variants. Keep all
+# other eligibility predicates byte-for-byte identical to the pinned release.
+IDLE_ANCHOR=b"s.last_activity_at>statement_timestamp()-interval '5 minutes'"
+
+def guard_with_window(raw,minutes):
+ if minutes not in (5,10):raise RuntimeError("Unknown inactivity window")
+ if guard_body(raw).count(IDLE_ANCHOR)!=1 or raw.count(IDLE_ANCHOR)!=1:
+  raise RuntimeError("Unexpected inactivity guard anchor")
+ return raw.replace(IDLE_ANCHOR,IDLE_ANCHOR.replace(b"5 minutes",str(minutes).encode()+b" minutes"),1)
+
+def match_guard_window(current,old,sql):
+ for minutes in (5,10):
+  old_variant=guard_with_window(old,minutes)
+  new_variant=guard_with_window(sql,minutes)
+  if current in (guard_body(old_variant),guard_body(new_variant)):
+   return old_variant,new_variant,minutes
+ raise RuntimeError("Existing worker eligibility differs beyond reviewed inactivity window")
+
 def queue_body(raw):
  prefix=b"CREATE FUNCTION teyza.business_mail_offer_queue("
  if raw.count(prefix)!=1:raise RuntimeError("Unknown one-click queue source")
@@ -69,7 +87,8 @@ def deploy(m,apply):
  m.need(m.trusted(m.NEW_WORKER)==m.worker_candidate(m.trusted(m.OLD_WORKER)),"Unexpected live Brevo worker")
  m.inventory()
  assets={name:m.fetch(RELEASE,name,pin) for name,pin in PINS.items()}
- sql=assets["business-mail-one-click.sql"];old=assets["business-mail-final.sql"]
+ old,sql,minutes=match_guard_window(m.function_body(GUARD),assets["business-mail-final.sql"],assets["business-mail-one-click.sql"])
+ print("PASS: exact worker eligibility matches reviewed "+str(minutes)+"-minute inactivity policy; preserving it.",flush=True)
  exists=verify_schema(m,sql,old)
  if not exists:
   m.psql(dryrun(sql));m.need(not verify_schema(m,sql,old),"Preflight persisted schema")
