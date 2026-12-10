@@ -18,7 +18,7 @@ const refreshTeyzaVoucherSend=(()=>{
   const purposeLabel=make('label','Email type');purposeLabel.htmlFor=purpose.id;
  const requestLabel=make('label','Actual request reference');requestLabel.htmlFor=request.id;
  const draftNote=make('p');draftNote.className='small muted';
- panel.append(make('strong','Before sending via Zoho Mail'),make('p','From: support@teyza.co.za. Complete these fields to enable Send email. Use only a genuine individual request; a directory listing alone is not permission.'),purposeLabel,purpose,requestLabel,request,label,draftNote);
+ panel.append(make('strong','Before sending via Brevo'),make('p','From: support@teyza.co.za. Complete these fields to enable Send email. Use only a genuine individual request; a directory listing alone is not permission.'),purposeLabel,purpose,requestLabel,request,label,draftNote);
  const sendHint=make('p');sendHint.id='teyza-send-email-hint';sendHint.className='small';sendHint.setAttribute('role','status');sendHint.setAttribute('aria-live','polite');sendHint.hidden=true;
  button.setAttribute('aria-describedby',sendHint.id);
  const manual=make('div');manual.id='teyza-manual-email-actions';manual.className='notice info';manual.hidden=true;
@@ -119,7 +119,7 @@ const refreshTeyzaVoucherSend=(()=>{
   marking:'Saving the staff-confirmed Sent Items record…',
   queued:'The existing mail worker has the queued message. Duplicate submission is locked.',
   attempting:'The mail worker is submitting the message. Do not send again.',
-  confirmed_sent:'Zoho accepted the email and a provider message reference was recorded. Inbox delivery is not independently confirmed.',
+  confirmed_sent:'The email provider accepted the email and a provider message reference was recorded. Inbox delivery is not independently confirmed.',
   recorded:'Email sent. This saved communication record has been restored. No repeat send is needed.',
   locked:'An email is already recorded for this business or address.',
   accepted:'An earlier Campaigns submission is locked; reconcile it in Zoho before further action.',
@@ -280,7 +280,7 @@ const refreshTeyzaVoucherSend=(()=>{
    subject.value=draft.subject||'';body.value=draft.body||'';status.textContent='Review the selected requested email before clicking Send email again.';return;
   }
   const reference=request.value.trim();
-  if(typeof globalThis.confirm!=='function'||!globalThis.confirm('Send this requested email from '+officialSender+' to '+s.recipient+'?\nSubject: '+draft.subject+'\n\nOK submits the reviewed email to Zoho Mail. Cancel makes no change.'))return;
+  if(typeof globalThis.confirm!=='function'||!globalThis.confirm('Send this requested email from '+officialSender+' to '+s.recipient+'?\nSubject: '+draft.subject+'\n\nOK submits the reviewed email to Brevo. Cancel makes no change.'))return;
   if(!ready||!valid(s)||!localDraftAllowed(s)||!hasRequest()||pending.has(s.key)||reference!==request.value.trim()||subject.value!==draft.subject||body.value!==draft.body||action!==(selectedOffer()?'send_requested_offer':'send_requested'))return;
   const n=++revision;stopPoll();polls=0;pending.add(s.key);check.checked=false;request.value='';apply(s,'sending',last);
   try{
