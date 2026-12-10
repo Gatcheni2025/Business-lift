@@ -21,5 +21,8 @@ class Tests(unittest.TestCase):
   contact=load("install-no-contact-status")
   previous,current=contact.PINS["acquisition-channel-ui.js"]
   self.assertEqual(previous,m.ROW_PIN)
-  self.assertEqual(m.blob((root/"acquisition-channel-ui.js").read_bytes()),current)
+  overview=load("install-admin-acquisition-overview")
+  old,new=overview.PINS["acquisition-channel-ui.js"]
+  self.assertEqual(old,current)
+  self.assertEqual(m.blob((root/"acquisition-channel-ui.js").read_bytes()),new)
 if __name__=="__main__":unittest.main()

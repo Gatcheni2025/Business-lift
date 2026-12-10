@@ -12,7 +12,10 @@ m=load("install-no-contact-status");acq=load("install-acquisition-channel-status
 class Tests(unittest.TestCase):
  def test_source_pins_and_css(self):
   root=HERE.parent.parent/"services"/"teyza-staff-campaigns"
-  for key,(_,pin) in m.PINS.items():self.assertEqual(m.blob((root/key).read_bytes()),pin)
+  overview=load('install-admin-acquisition-overview')
+  for key,(_,pin) in m.PINS.items():
+   old,new=overview.PINS[key];self.assertEqual(old,pin)
+   self.assertEqual(m.blob((root/key).read_bytes()),new)
   self.assertEqual(m.blob((root/"acquisition-contact-review.sql").read_bytes()),m.SQL_PIN)
   css=(root/"acquisition-contact-review.css").read_bytes()
   self.assertEqual(m.blob(css),m.CSS_PIN);self.assertIn(b":disabled",css);self.assertIn(b"#b91c1c",css)
