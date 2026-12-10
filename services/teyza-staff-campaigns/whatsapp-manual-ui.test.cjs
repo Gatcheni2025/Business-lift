@@ -55,11 +55,11 @@ test('unknown status stays locked, rather than claiming a sent message',async()=
 
 test('personalized approved offer is copied and a verified WhatsApp chat opens without sending or recording',async()=>{
  const f=fixture();f.refresh();
- assert.match(f.body.value,/Hello Fixture business Team/);
- assert.match(f.body.value,/Fixture Area/);assert.match(f.body.value,/Zanele Ndlovu/);
- assert.match(f.body.value,/R1,188/);assert.match(f.body.value,/12 MONTHS FREE BUSINESS LISTING/);
- assert.deepEqual(f.body.value.match(/https:\/\/[^\s]+/g),['https://teyza.co.za/a.html','https://teyza.co.za/i.html']);
- assert.match(f.body.value,/Reply \*YES\*.*\*NO\*/);
+ assert.match(f.body.value,/Hi Fixture business team/);
+ assert.match(f.body.value,/Fixture Area/);assert.match(f.body.value,/Zanele here from/);
+ assert.match(f.body.value,/R1,188/);assert.match(f.body.value,/12 months of completely free business listing/);
+ assert.match(f.body.value,/Google Play Store/);assert.match(f.body.value,/Apple App Store/);assert.doesNotMatch(f.body.value,/https:\/\//);
+ assert.match(f.body.value,/Reply \*"DONE"\*/);assert.match(f.body.value,/Reply STOP/);
  assert.equal(f.main.disabled,false);assert.equal(f.copy.disabled,false);
  await f.copy.onclick();assert.equal(f.copied(),f.body.value);f.open();
  assert.equal(f.opened.length,1);const [url,target,flags]=f.opened[0];

@@ -29,7 +29,7 @@ function fixture(initial='ready',{missing=false,permission=false,actions=[],chan
  async api(route,payload){requests.push(JSON.parse(JSON.stringify(payload)));
   if(payload.action==='send_requested'){state='queued';return {state};}
   if(payload.action==='mark_sent'){state='manual_review';return {state};}
-  return {state,sender:serverSender,replyTo:serverSender,manualRecordState:manualRecordState??(state==='ready'?'ready':state==='manual_review'?'recorded':'locked'),whatsappNumber:null,subject:'Your request - Fixture shop',body:'Thank you for asking us to contact you by email.',previewKind:permission?'permission_request':'welcome_offer',previewSubject:permission?'Connecting with Fixture shop':'Update your business on Teyza and claim your R1,188 voucher',previewBody:permission?'Please reply YES or NO.':'Dear Fixture shop Team, claim your R1,188 voucher. Please reply YES or NO.'};
+  return {state,sender:serverSender,replyTo:serverSender,manualRecordState:manualRecordState??(state==='ready'?'ready':state==='manual_review'?'recorded':'locked'),whatsappNumber:null,subject:'Your request - Fixture shop',body:'Thank you for asking us to contact you by email.',previewKind:permission?'permission_request':'welcome_offer',previewSubject:permission?'Connecting with Fixture shop':'Helping "Fixture shop" reach more local customers (Free 12-month founding listing)',previewBody:permission?'Please reply YES or NO.':'Dear Fixture shop Team, 12 months of completely free business listing, saving R1,188. Reply Unsubscribe.'};
  },handleError(e,id){nodes[id].textContent=e.message;}});
  for(const name of ['contact-indicators.js','first-introduction-email.js','business-introduction-email.js','business-mail-manual-ui.js'])vm.runInContext(load(name),ctx);
  return {nodes,all,requests,ctx,refresh:()=>vm.runInContext('refreshTeyzaVoucherSend()',ctx),setState:s=>{state=s;},
@@ -38,9 +38,9 @@ function fixture(initial='ready',{missing=false,permission=false,actions=[],chan
 }
 test('autofilled introduction preview, genuine request confirmation, queued state and persistent acceptance lock',async()=>{
  const f=fixture(),b=f.nodes['send-disabled'];await f.refresh();
- assert.match(f.nodes['compose-subject'].value,/R1,188/);
- assert.match(f.nodes['compose-body'].value,/reply YES/);
- assert.match(f.nodes['compose-body'].value,/voucher/i);
+ assert.match(f.nodes['compose-subject'].value,/Free 12-month founding listing/);
+ assert.match(f.nodes['compose-body'].value,/Reply Unsubscribe/);
+ assert.match(f.nodes['compose-body'].value,/free business listing/i);
  assert.equal(b.textContent,'Send email');assert.equal(b.disabled,true);
  const check=f.all.find(e=>e.type==='checkbox'),request=f.all.find(e=>e.type==='text');check.checked=true;check.listeners.change();assert.equal(b.disabled,true);request.value='9 Dec: business owner requested email';request.listeners.input();assert.match(f.nodes['compose-body'].value,/Thank you for asking/);
  assert.equal(b.disabled,false);await b.onclick();assert.equal(b.textContent,'Email queued');assert.equal(b.disabled,true);
@@ -66,12 +66,12 @@ test('copy and manual marking are distinct actions, with a permanent staff-recor
  assert.ok(copy&&mark&&zoho);assert.equal(copy.disabled,false);assert.equal(mark.disabled,false);assert.equal(zoho.disabled,false);
  assert.match(f.all.find(e=>e.id==='teyza-official-mail-sender').textContent,/From: Teyza SA <support@teyza\.co\.za> \| Reply-To: support@teyza\.co\.za/);
  zoho.onclick();assert.deepEqual(f.opened,[['https://mail.zoho.com/','_blank','noopener,noreferrer']]);
- await copy.onclick();assert.match(f.copied(),/Subject: Update your business on Teyza and claim your R1,188 voucher/);
+ await copy.onclick();assert.match(f.copied(),/Subject: Helping "Fixture shop" reach more local customers \(Free 12-month founding listing\)/);
  assert.equal(f.requests.filter(r=>r.action!=='status').length,0);
  f.setConfirmed(false);await mark.onclick();assert.equal(f.requests.filter(r=>r.action==='mark_sent').length,0);
  f.setConfirmed(true);const prior=f.confirmations.length;await mark.onclick();assert.equal(f.confirmations.length,prior+1);assert.match(f.confirmations.at(-1),/support@teyza\.co\.za/);assert.deepEqual(f.patches.at(-1),{emailSent:true});assert.ok(f.waRefresh()>0);
  const records=f.requests.filter(r=>r.action==='mark_sent');
- assert.equal(records.length,1);assert.equal(records[0].subject,'Update your business on Teyza and claim your R1,188 voucher');
+ assert.equal(records.length,1);assert.equal(records[0].subject,'Helping "Fixture shop" reach more local customers (Free 12-month founding listing)');
  assert.equal(records[0].sender,'support@teyza.co.za');assert.equal(records[0].attested,true);assert.equal(f.requests.filter(r=>r.action==='send_requested').length,0);
  assert.equal(mark.disabled,true);assert.equal(copy.disabled,true);assert.equal(mark.textContent,'Email sent (recorded)');
  await f.refresh();await mark.onclick();assert.equal(f.requests.filter(r=>r.action==='mark_sent').length,1);

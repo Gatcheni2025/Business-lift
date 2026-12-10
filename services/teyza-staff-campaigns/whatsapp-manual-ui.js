@@ -3,17 +3,13 @@
 function teyzaWhatsAppWelcome(state={}){
  const clean=(v,fallback,n)=>typeof v==='string'?v.replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069*_~`]/g,' ').replace(/\s+/g,' ').trim().slice(0,n)||fallback:fallback;
  const name=clean(state.entry?.name,'Business Owner',120),area=clean(state.entry?.area,'your area',80),consultant=clean(state.consultantName,'Teyza Business Development Team',100);
- const greeting=name==='Business Owner'?'Hello Business Owner 👋':'Hello '+name+' Team 👋';
- const intro=consultant==='Teyza Business Development Team'?'We represent Teyza SA.':'My name is '+consultant+' from Teyza SA.';
- return [greeting,'',intro+' We connect South African businesses with their communities.',
-  'Your business is already discoverable on the Teyza business directory. We would love to help you reach more customers in '+area+'.','',
-  '🎁 *WELCOME OFFER: 12 MONTHS FREE BUSINESS LISTING*',
-  'Claim a *R1,188 voucher* (normally R99 per month), subject to eligibility, approval and redemption.','',
-  '*With Teyza, you can:*','✅ Increase your visibility within your community.','✅ Connect directly with local customers.',
-  '✅ Explore online selling and wholesale opportunities.','✅ Support local trade and small-business growth.','',
-  '📲 *Download the Teyza App:*','Android: https://teyza.co.za/a.html','iPhone: https://teyza.co.za/i.html','',
-  'Reply *YES* for assistance or *NO* if you prefer not to receive further marketing communications.','',
-  'Kind regards,',consultant,'Business Development Team','*TEYZA SA (PTY) LTD*','☎️ 031 566 1165','📧 support@teyza.co.za'].join('\n');
+ const greeting=name==='Business Owner'?'Hi Business Owner 👋':'Hi '+name+' team 👋';
+ const intro=consultant==='Teyza Business Development Team'?'The team here from *Teyza SA*.':consultant.split(' ')[0]+' here from *Teyza SA*.';
+ return [greeting+' '+intro,'',
+  'We’re launching a proudly South African app connecting neighbourhood businesses in '+area+' and surrounding areas directly with local shoppers and wholesale suppliers—helping independent businesses grow and compete with the big chains.','',
+  'Your business is already listed on Teyza, and we’re inviting you to join as a founding business with *12 months of completely free business listing* (normally R99/month—saving R1,188, no banking details or card needed for the free listing).','',
+  'To check it out yourself, just search *"Teyza"* on the *Google Play Store* or *Apple App Store*, download the app, and claim your business profile. Reply *"DONE"* once you’re on so we can help you claim your 12 free months, subject to eligibility, approval and voucher redemption!','',
+  'Need help? Call us on *031 566 1165*.','*(Reply STOP if you prefer not to hear from us.)*'].join('\n');
 }
 const refreshTeyzaWhatsAppSent=(()=>{
  const box=document.createElement('div');box.id='teyza-whatsapp-manual-actions';box.style.cssText='display:none;margin:12px 0;padding:12px;border:1px solid #d1d5db;border-radius:8px';
