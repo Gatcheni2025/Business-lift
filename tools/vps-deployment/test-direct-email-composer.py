@@ -1,0 +1,25 @@
+import importlib.util
+from pathlib import Path
+import unittest
+HERE=Path(__file__).resolve().parent
+def load(name):
+ spec=importlib.util.spec_from_file_location(name,HERE/(name+".py"))
+ m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m);return m
+m=load("install-direct-email-composer")
+class Tests(unittest.TestCase):
+ def test_pins(self):
+  root=HERE.parent.parent/m.REL
+  for k,(_,pin) in m.PINS.items():self.assertEqual(m.blob((root/k).read_bytes()),pin)
+  self.assertEqual(m.PINS[m.UI][0],load("install-email-status-restoration").PINS[m.UI][1])
+  self.assertEqual(m.blob((root/"whatsapp-manual-ui.js").read_bytes()),m.WA_PIN)
+  self.assertEqual(m.blob((root/"business-introduction-email.js").read_bytes()),m.EMAIL_PIN)
+ def test_exact_hook_preserves_everything_else(self):
+  old=b"old email\n"+m.HOOK+b"\nend"
+  new=b"new email\n"+m.HOOK+b"\nend"
+  raw=b"WhatsApp and registration\n"+m.hooked(old)+b"\nsearch and dashboard"
+  revised=m.candidate(raw,m.hooked(old),m.hooked(new))
+  self.assertEqual(revised,raw.replace(m.hooked(old),m.hooked(new)))
+  self.assertEqual(m.candidate(revised,m.hooked(old),m.hooked(new)),revised)
+  with self.assertRaises(RuntimeError):m.candidate(b"unknown",m.hooked(old),m.hooked(new))
+  with self.assertRaises(RuntimeError):m.hooked(b"unknown")
+if __name__=="__main__":unittest.main()

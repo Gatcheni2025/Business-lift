@@ -35,6 +35,7 @@ class Tests(unittest.TestCase):
   overview=load('install-admin-acquisition-overview')
   confirmation=load('install-simple-whatsapp-confirmation')
   listing=load('install-listing-update-templates')
+  direct=load('install-direct-email-composer')
   for name,pin in m.PINS.items():
    if name in simple.PINS:
     self.assertEqual(pin,simple.PINS[name][0]);pin=simple.PINS[name][1]
@@ -51,5 +52,7 @@ class Tests(unittest.TestCase):
     self.assertEqual(pin,confirmation.OLD_PIN);pin=confirmation.NEW_PIN
    if name in listing.PINS:
     self.assertEqual(pin,listing.PINS[name][0]);pin=listing.PINS[name][1]
+   if name in direct.PINS:
+    self.assertEqual(pin,direct.PINS[name][0]);pin=direct.PINS[name][1]
    self.assertEqual(m.blob((root/name).read_bytes()),pin,name)
 if __name__=="__main__":unittest.main()

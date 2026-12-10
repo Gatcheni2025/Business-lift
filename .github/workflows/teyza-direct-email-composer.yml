@@ -1,0 +1,21 @@
+name: Teyza direct email composer acceptance
+on:
+  push:
+    branches: [feature/teyza-direct-email-composer-20261210]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  composer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Requested email, permission, cancellation, accepted and locked states
+        run: node --test services/teyza-staff-campaigns/business-mail-voucher-copy-route.test.cjs services/teyza-staff-campaigns/business-mail-manual-ui.test.cjs services/teyza-staff-campaigns/whatsapp-manual-ui.test.cjs services/teyza-staff-campaigns/acquisition-channel-status.test.cjs services/teyza-staff-campaigns/live-business-registration-feed.test.cjs tools/vps-deployment/test-admin-contact-reopen.cjs
+      - name: Exact protected deployment and release pin chain
+        run: python3 -m py_compile tools/vps-deployment/install-direct-email-composer.py && python3 tools/vps-deployment/test-direct-email-composer.py && python3 tools/vps-deployment/test-acquisition-channel-status.py && python3 tools/vps-deployment/test-simple-email-confirmation.py && python3 tools/vps-deployment/test-email-status-restoration.py

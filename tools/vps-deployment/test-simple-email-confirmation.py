@@ -20,6 +20,7 @@ class Tests(unittest.TestCase):
   restored=load('install-email-status-restoration')
   contact=load('install-no-contact-status')
   overview=load('install-admin-acquisition-overview')
+  direct=load('install-direct-email-composer')
   for key,(_,pin) in m.PINS.items():
    if key in restored.PINS:
     self.assertEqual(pin,restored.PINS[key][0]);pin=restored.PINS[key][1]
@@ -27,5 +28,7 @@ class Tests(unittest.TestCase):
     self.assertEqual(pin,contact.PINS[key][0]);pin=contact.PINS[key][1]
    if key in overview.PINS:
     self.assertEqual(pin,overview.PINS[key][0]);pin=overview.PINS[key][1]
+   if key in direct.PINS:
+    self.assertEqual(pin,direct.PINS[key][0]);pin=direct.PINS[key][1]
    self.assertEqual(m.blob((root/key).read_bytes()),pin)
 if __name__=="__main__":unittest.main()
