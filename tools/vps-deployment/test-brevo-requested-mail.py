@@ -1,0 +1,25 @@
+import importlib.util
+from pathlib import Path
+import unittest
+HERE=Path(__file__).resolve().parent
+spec=importlib.util.spec_from_file_location("brevo",HERE/"install-brevo-requested-mail.py")
+m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+class Tests(unittest.TestCase):
+ def test_pins(self):
+  root=HERE.parent.parent/m.REL
+  for name,pin in m.PINS.items():self.assertEqual(m.blob((root/name).read_bytes()),pin)
+  self.assertEqual(m.blob((root/m.UI).read_bytes()),m.NEW_UI_PIN)
+  self.assertEqual(m.blob((root/"introduction-pilot.sql").read_bytes()),m.INTRO_PIN)
+ def test_status_compatibility_and_rollback(self):
+  root=HERE.parent.parent/m.REL
+  old,new=m.state_candidate((root/"introduction-pilot.sql").read_bytes())
+  self.assertIn(b"j.provider_id=j.internet_id",new)
+  self.assertIn(b"j.provider_id ~ '^[0-9]{1,30}$'",new)
+  self.assertIn(b"AND NOT j.campaign",new)
+  s=(root/"brevo-requested-mail.sql").read_bytes()
+  dry=m.migration(s,new,False)
+  self.assertIn(b"ROLLBACK;",dry);self.assertNotIn(b"COMMIT;",dry)
+  self.assertIn(new,dry)
+ def test_unknown_worker_is_rejected(self):
+  with self.assertRaises(RuntimeError):m.worker_candidate(b"unknown")
+if __name__=="__main__":unittest.main()
