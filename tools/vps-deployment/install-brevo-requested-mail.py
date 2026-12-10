@@ -12,9 +12,9 @@ import tempfile
 import time
 
 BASE="999603f9f8f110f61b24f5f99a3d09f3d52f7bab"
-ASSET="05be5de62dc947e80dbd55d53adf0e363772de00"
+ASSET="1daa7f3ca69108faed6edebae126086559ee66b1"
 REL="services/teyza-staff-campaigns/"
-PINS={"brevo-requested-mail.cjs":"35df733ec2b2fecd2b928208b5d51973cb133972","brevo-requested-mail.sql":"ec740ed8ff32b086af37786022cfaa29def208c0"}
+PINS={"brevo-requested-mail.cjs":"35df733ec2b2fecd2b928208b5d51973cb133972","brevo-requested-mail.sql":"e4dfca5938e748c911a98aeb8807d3e4df6f069f"}
 INTRO_PIN="2c60293e82267f155e40862ea3efa83eee1719d8"
 OLD_UI_PIN="b0a5923ec9e70d973632152a603f0928d2e9164d"
 NEW_UI_PIN="fc44cc0fddfe1b8b2414b1c148a4cfee41f8233f"
