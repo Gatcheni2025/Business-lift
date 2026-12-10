@@ -1,5 +1,5 @@
 // Staff-confirmed WhatsApp activity. Reuses the existing operations/event ledger.
-// Draft, copy and user-initiated chat handoff only. Never sends, creates permission or claims delivery.
+// Never sends or claims delivery. Only records explicitly attested actual permission and actual sent activity.
 function teyzaWhatsAppWelcome(state={}){
  const clean=(v,fallback,n)=>typeof v==='string'?v.replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069*_~`]/g,' ').replace(/\s+/g,' ').trim().slice(0,n)||fallback:fallback;
  const name=clean(state.entry?.name,'Business Owner',120),area=clean(state.entry?.area,'your area',80),consultant=clean(state.consultantName,'Teyza Business Development Team',100);
@@ -42,11 +42,11 @@ const refreshTeyzaWhatsAppSent=(()=>{
  const isCurrent=(c,seq,g)=>c===currentContact&&seq===contactGeneration&&g===generation;
  function refresh(){
   const c=currentContact,a=actions(c),visible=!!c;
-  const sent=a.has('whatsapp_sent')||c?.state?.channelStatus?.whatsappSent===true,blocked=a.has('opt_out')||c?.state?.trackedByOther===true;
+  const sent=a.has('whatsapp_sent')||c?.state?.channelStatus?.whatsappSent===true,blocked=a.has('opt_out')||c?.state?.channelStatus?.optOut===true||c?.state?.trackedByOther===true;
   box.style.display=visible?'block':'none';
-  mark.disabled=!visible||blocked||sent||!a.has('whatsapp_consent')||pending.has(c?.placeId)||uncertain.has(c);
+  mark.disabled=!visible||!c?.placeId||blocked||sent||pending.has(c?.placeId)||uncertain.has(c);
   copy.disabled=!visible||!c.placeId||blocked||sent||pending.has(c?.placeId)||uncertain.has(c);
-  openChat.disabled=webChat.disabled=mark.disabled||!waNumber(c);
+  openChat.disabled=webChat.disabled=mark.disabled||!a.has('whatsapp_consent')||!waNumber(c);
   preview.value=visible?draft(c):'';preview.hidden=!visible||composerChannel==='whatsapp';
   if(visible&&composerChannel==='whatsapp'){
    const body=$('compose-body'),main=$('send-disabled');
@@ -54,7 +54,7 @@ const refreshTeyzaWhatsAppSent=(()=>{
    if(main){main.textContent='Send via WhatsApp Desktop';main.disabled=openChat.disabled;}
   }
   mark.textContent=sent?'WhatsApp sent (recorded)':pending.has(c?.placeId)?'Saving…':'Mark WhatsApp as sent';
-  help.textContent=sent?'WhatsApp introduction recorded by staff. No provider delivery confirmation.':blocked?'Further outreach is blocked.':uncertain.has(c)?'Record status could not be verified. Reopen this business before recording again.':pending.has(c?.placeId)?'Saving the actual sent-chat reference…':!a.has('whatsapp_consent')?'Copy the draft for internal preparation. Record genuine WhatsApp permission before opening a prepared business chat or recording a sent message.':'Use the official Teyza WhatsApp account. '+(waNumber(c)?'Open the verified business chat or copy the draft.':'No verified WhatsApp number; copy the draft only for an independently verified recipient.')+' After sending a permitted message manually, check the actual chat and record it here.';
+  help.textContent=sent?'WhatsApp introduction recorded by staff. No provider delivery confirmation.':blocked?(c?.state?.trackedByOther?'Another staff member is tracking this business.':'Business opted out; further outreach is blocked.'):uncertain.has(c)?'Record status could not be verified. Reopen this business before recording again.':pending.has(c?.placeId)?'Saving the actual sent-chat reference…':!a.has('whatsapp_consent')?'Mark WhatsApp as sent is available. If the permitted message was already sent, enter the genuine prior permission reference and actual sent-chat reference. To open a prepared chat, record actual permission first using Record outcome.':'Use the official Teyza WhatsApp account. '+(waNumber(c)?'Open the verified business chat or copy the draft.':'No verified WhatsApp number; copy the draft only for an independently verified recipient.')+' After sending a permitted message manually, check the actual chat and record it here.';
  }
  copy.onclick=async()=>{
   refresh();const c=currentContact,seq=contactGeneration,g=generation;
@@ -87,6 +87,14 @@ const refreshTeyzaWhatsAppSent=(()=>{
   const c=currentContact,seq=contactGeneration,g=generation;
   if(!c||mark.disabled)return;
   const name=String(c.state?.entry?.name||c.entry?.name||'this business');
+  let permissionEvidence=null;
+  if(!actions(c).has('whatsapp_consent')){
+   const actual=globalThis.prompt?.('For '+name+', enter the reference or date/time of genuine WhatsApp marketing permission obtained BEFORE the message was sent. Do not enter private message contents. Cancel if permission was not obtained.');
+   if(typeof actual!=='string')return;
+   permissionEvidence=actual.trim();
+   if(permissionEvidence.length<3||permissionEvidence.length>160||/[\x00-\x1f\x7f]/.test(permissionEvidence)){help.textContent='Enter a valid reference for genuine prior WhatsApp permission.';return;}
+   if(typeof globalThis.confirm!=='function'||!globalThis.confirm('Confirm this business gave genuine WhatsApp permission before the message was sent, and that the permission evidence is retained securely. A listed phone number alone is not permission.'))return;
+  }
   const value=globalThis.prompt?.('Check the actual sent chat from the official Teyza WhatsApp account for '+name+'. Enter the sent message date/time or reference (not the message body). Click OK only if the permitted message was actually sent; Cancel otherwise.');
   if(typeof value!=='string')return;
   const evidence=value.trim();
@@ -94,8 +102,23 @@ const refreshTeyzaWhatsAppSent=(()=>{
   if(!isCurrent(c,seq,g))return;
   refresh();if(mark.disabled)return;
   pending.add(c.placeId);refresh();
-  let saved=false;
+  let saved=false,stage='sent';
   try{
+   if(permissionEvidence!==null){
+    stage='permission';
+    // The existing authenticated server action independently enforces ownership,
+    // opt-outs, duplicate records and actual activity evidence.
+    const permission=await api('operations/event',{placeId:c.placeId,action:'whatsapp_consent',evidence:permissionEvidence,attested:true});
+    if(permission?.recorded!==true)throw Error('WhatsApp permission record not confirmed.');
+    if(!isCurrent(c,seq,g)){pending.delete(c.placeId);refresh();return;}
+    const state=await api('operations/details',{placeId:c.placeId});
+    if(!isCurrent(c,seq,g)){pending.delete(c.placeId);refresh();return;}
+    if(state?.entry?.placeId!==c.placeId||!Array.isArray(state.actions))throw Error('Unexpected permission status.');
+    c.state={...state,channelStatus:c.state?.channelStatus};
+    const a=actions(c);
+    if(!a.has('whatsapp_consent')||a.has('opt_out')||a.has('whatsapp_sent')||state.trackedByOther===true||c.state?.channelStatus?.optOut===true||c.state?.channelStatus?.whatsappSent===true)throw Error('Permission unavailable or activity already recorded.');
+   }
+   stage='sent';
    const result=await api('operations/event',{placeId:c.placeId,action:'whatsapp_sent',evidence,attested:true});
    if(result?.recorded!==true)throw Error('WhatsApp record not confirmed.');
    saved=true;
@@ -128,7 +151,7 @@ const refreshTeyzaWhatsAppSent=(()=>{
     await refreshTeyzaVoucherSend();
     if(actions(c).has('whatsapp_sent'))$('compose-status').textContent='WhatsApp sent (recorded). No message was sent by Teyza.';
     else if(uncertain.has(c))$('compose-status').textContent='Could not verify the record. Reopen this business before trying again.';
-    else $('compose-status').textContent='WhatsApp record not saved. Check actual permission and the sent chat.';
+    else $('compose-status').textContent=stage==='permission'?'WhatsApp sent record not saved. Check the genuine permission record and reopen the business.':'WhatsApp record not saved. Check actual permission and the sent chat.';
    }
   }else refresh();
  };

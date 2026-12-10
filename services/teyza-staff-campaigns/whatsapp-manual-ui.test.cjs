@@ -1,14 +1,15 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const source=fs.readFileSync(path.join(__dirname,'whatsapp-manual-ui.js'),'utf8');
-function fixture({actions=['whatsapp_consent'],other=false,channel='whatsapp',response=true,detailsFail=false,fail=false,number='+27 31 555 0123',verified=true}={}){
+function fixture({actions=['whatsapp_consent'],other=false,channel='whatsapp',response=true,detailsFail=false,fail=false,permissionResponse=true,number='+27 31 555 0123',verified=true}={}){
  const nodes=[],requests=[],placeId='ovt_'+'9'.repeat(64),entry={placeId,name:'Fixture business',area:'Fixture Area'},c={placeId,entry,info:{whatsappNumber:number,whatsappVerified:verified},state:{entry,consultantName:'Zanele Ndlovu',actions:[...actions],trackedByOther:other}};
- let answer='9 Dec 2026 16:25 SAST',ledger=[...actions],renders=0,refreshes=0,copied='',confirmed=true;const opened=[];
+ let answer='9 Dec 2026 16:25 SAST',permissionAnswer='9 Dec owner consent reference',ledger=[...actions],renders=0,refreshes=0,copied='',confirmed=true;const opened=[];
  const doc={createElement(tag){const el={tag,style:{},children:[],disabled:false,textContent:'',append(...a){this.children.push(...a);},setAttribute(){},before(){}};nodes.push(el);return el;}};
- const status=doc.createElement('p'),body=doc.createElement('textarea'),main=doc.createElement('button'),ctx=vm.createContext({document:doc,$:id=>({'compose-status':status,'compose-body':body,'send-disabled':main}[id]),currentContact:c,contactGeneration:1,generation:1,composerChannel:channel,prompt(){return answer;},confirm(){return confirmed;},navigator:{clipboard:{async writeText(v){copied=v;}}},open(...args){opened.push(args);},
+ const status=doc.createElement('p'),body=doc.createElement('textarea'),main=doc.createElement('button'),ctx=vm.createContext({document:doc,$:id=>({'compose-status':status,'compose-body':body,'send-disabled':main}[id]),currentContact:c,contactGeneration:1,generation:1,composerChannel:channel,prompt(message){return message.startsWith('For ')?permissionAnswer:answer;},confirm(){return confirmed;},navigator:{clipboard:{async writeText(v){copied=v;}}},open(...args){opened.push(args);},
  async api(route,data){requests.push({route,data:JSON.parse(JSON.stringify(data))});
   if(route==='operations/event'){
    if(fail)throw Error('Request failed');
+   if(data.action==='whatsapp_consent'){if(permissionResponse===true){ledger.push('whatsapp_consent');return {recorded:true};}if(permissionResponse==='ambiguous'){ledger.push('whatsapp_consent');throw Error('Connection interrupted');}return {recorded:false};}
    if(response===true){ledger.push('whatsapp_sent');return {recorded:true};}
    if(response==='ambiguous'){ledger.push('whatsapp_sent');throw Error('Connection interrupted');}
    return {recorded:false};
@@ -20,7 +21,7 @@ function fixture({actions=['whatsapp_consent'],other=false,channel='whatsapp',re
  const button=nodes.find(e=>e.id==='teyza-mark-whatsapp-sent');
  const panel=nodes.find(e=>e.id==='teyza-whatsapp-manual-actions');
  const copy=nodes.find(e=>e.id==='teyza-copy-whatsapp');
- return {c,ctx,button,copy,panel,status,body,main,requests,refresh,open:()=>vm.runInContext('refreshTeyzaWhatsAppSent.open()',ctx),copied:()=>copied,opened,setConfirmed(v){confirmed=v;},setAnswer(v){answer=v;},renders:()=>renders,refreshes:()=>refreshes};
+ return {c,ctx,button,copy,panel,status,body,main,requests,refresh,open:()=>vm.runInContext('refreshTeyzaWhatsAppSent.open()',ctx),copied:()=>copied,opened,setConfirmed(v){confirmed=v;},setAnswer(v){answer=v;},setPermission(v){permissionAnswer=v;},renders:()=>renders,refreshes:()=>refreshes};
 }
 test('record actual WhatsApp message once through the existing operations ledger',async()=>{
  const f=fixture();f.refresh();assert.equal(f.button.disabled,false);assert.equal(f.panel.style.display,'block');
@@ -34,7 +35,7 @@ test('record actual WhatsApp message once through the existing operations ledger
  f.ctx.composerChannel='whatsapp';f.refresh();assert.equal(f.button.disabled,true);
 });
 test('existing consent, opt-out, ownership and previous sent record are respected',async()=>{
- for(const opts of [{actions:[]},{actions:['whatsapp_consent','opt_out']},{actions:['whatsapp_consent','whatsapp_sent']},{other:true}]){
+ for(const opts of [{actions:['whatsapp_consent','opt_out']},{actions:['whatsapp_consent','whatsapp_sent']},{other:true}]){
   const f=fixture(opts);f.refresh();assert.equal(f.button.disabled,true);await f.button.onclick();assert.equal(f.requests.length,0);
  }
 });
@@ -72,11 +73,11 @@ test('opt-out, sent records and other ownership keep copying and chat locked',as
   await f.copy.onclick();f.open();assert.equal(f.opened.length,0);assert.equal(f.copied(),'');assert.equal(f.requests.length,0);
  }
 });
-test('missing consent permits confirmed internal copy only, never prepared chat or sent record',async()=>{
- const f=fixture({actions:[]});f.refresh();assert.equal(f.copy.disabled,false);assert.equal(f.main.disabled,true);assert.equal(f.button.disabled,true);
+test('missing consent permits internal copy but requires actual permission before sent recording',async()=>{
+ const f=fixture({actions:[]});f.refresh();assert.equal(f.copy.disabled,false);assert.equal(f.main.disabled,true);assert.equal(f.button.disabled,false);
  f.setConfirmed(false);await f.copy.onclick();assert.equal(f.copied(),'');
  f.setConfirmed(true);await f.copy.onclick();assert.match(f.copied(),/R1,188/);
- f.open();await f.button.onclick();assert.equal(f.opened.length,0);assert.equal(f.requests.length,0);
+ f.open();f.setPermission(null);await f.button.onclick();assert.equal(f.opened.length,0);assert.equal(f.requests.length,0);
 });
 test('generic telephone and unverified or malformed WhatsApp numbers cannot open a chat',()=>{
  for(const opts of [{verified:false},{number:null},{number:'https://example.org'},{number:'abc'}]){
@@ -96,10 +97,38 @@ test('WhatsApp has its own preview and tracking controls in the email composer',
 });
 test('missing WhatsApp number is visible but cannot open a chat',()=>{
  const f=fixture({channel:'email',number:null,verified:false,actions:[]});f.refresh();
- assert.equal(f.panel.style.display,'block');assert.equal(f.button.disabled,true);assert.equal(f.copy.disabled,false);f.open();assert.equal(f.opened.length,0);
+ assert.equal(f.panel.style.display,'block');assert.equal(f.button.disabled,false);assert.equal(f.copy.disabled,false);f.open();assert.equal(f.opened.length,0);
 });
 
 test('explicit web fallback opens documented prefilled link without sending or recording',()=>{
  const f=fixture({channel:'email'});f.refresh();const web=f.panel.children.find(e=>e.id==='teyza-open-whatsapp-web');assert.equal(web.disabled,false);web.onclick();
  const url=new URL(f.opened[0][0]);assert.equal(url.origin,'https://wa.me');assert.equal(url.pathname,'/27315550123');assert.match(url.searchParams.get('text'),/R1,188/);assert.equal(f.requests.length,0);
+});
+
+test('missing permission: explicit genuine prior consent then actual sent record, no direct sending',async()=>{
+ const f=fixture({actions:[],number:null,verified:false});f.refresh();assert.equal(f.button.disabled,false);assert.equal(f.main.disabled,true);
+ await f.button.onclick();
+ assert.deepEqual(f.requests.filter(x=>x.route==='operations/event').map(x=>x.data.action),['whatsapp_consent','whatsapp_sent']);
+ assert.equal(f.requests[0].data.evidence,'9 Dec owner consent reference');
+ assert.equal(f.requests[2].data.evidence,'9 Dec 2026 16:25 SAST');
+ assert.ok(f.requests.every(x=>x.route.startsWith('operations/')));
+ assert.equal(f.button.textContent,'WhatsApp sent (recorded)');assert.equal(f.button.disabled,true);
+ await f.button.onclick();assert.equal(f.requests.filter(x=>x.route==='operations/event').length,2);
+});
+test('no consent or sent record when staff cancels, declines, or supplies invalid evidence',async()=>{
+ for(const mode of ['cancel permission','invalid permission','decline confirmation','cancel sent']){
+  const f=fixture({actions:[]});f.refresh();
+  if(mode==='cancel permission')f.setPermission(null);
+  if(mode==='invalid permission')f.setPermission('x');
+  if(mode==='decline confirmation')f.setConfirmed(false);
+  if(mode==='cancel sent')f.setAnswer(null);
+  await f.button.onclick();assert.equal(f.requests.length,0);
+ }
+});
+test('permission failure or ambiguous consent response never records a send or retries',async()=>{
+ for(const response of [false,'ambiguous']){
+  const f=fixture({actions:[],permissionResponse:response});f.refresh();await f.button.onclick();
+  assert.deepEqual(f.requests.filter(x=>x.route==='operations/event').map(x=>x.data.action),['whatsapp_consent']);
+  assert.ok(!f.c.state.actions.includes('whatsapp_sent'));
+ }
 });
