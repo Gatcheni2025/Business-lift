@@ -13,6 +13,7 @@ class Tests(unittest.TestCase):
  def test_status_compatibility_and_rollback(self):
   root=HERE.parent.parent/m.REL
   old,new=m.state_candidate((root/"introduction-pilot.sql").read_bytes())
+  self.assertEqual(new,(root/"brevo-introduction-status.sql").read_bytes())
   self.assertIn(b"j.provider_id=j.internet_id",new)
   self.assertIn(b"j.provider_id ~ '^[0-9]{1,30}$'",new)
   self.assertIn(b"AND NOT j.campaign",new)

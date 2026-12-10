@@ -12,9 +12,9 @@ import tempfile
 import time
 
 BASE="999603f9f8f110f61b24f5f99a3d09f3d52f7bab"
-ASSET="ca45e0c293572ab15dfdbf927cf458dc8dbcc904"
+ASSET="05be5de62dc947e80dbd55d53adf0e363772de00"
 REL="services/teyza-staff-campaigns/"
-PINS={"brevo-requested-mail.cjs":"35df733ec2b2fecd2b928208b5d51973cb133972","brevo-requested-mail.sql":"2c9c906eabbb96e4b7b3c921044621eae49409b1"}
+PINS={"brevo-requested-mail.cjs":"35df733ec2b2fecd2b928208b5d51973cb133972","brevo-requested-mail.sql":"ec740ed8ff32b086af37786022cfaa29def208c0"}
 INTRO_PIN="2c60293e82267f155e40862ea3efa83eee1719d8"
 OLD_UI_PIN="b0a5923ec9e70d973632152a603f0928d2e9164d"
 NEW_UI_PIN="fc44cc0fddfe1b8b2414b1c148a4cfee41f8233f"
@@ -64,7 +64,7 @@ def state_candidate(sql):
  old=prefix+sql.split(prefix,1)[1].split(b"END $$;",1)[0]+b"END $$;"
  new=replace(old,b"CREATE FUNCTION",b"CREATE OR REPLACE FUNCTION")
  new=replace(new,b"SELECT m.place_id,m.recipient,m.status,m.provider_id,",b"SELECT m.place_id,m.recipient,m.status,m.provider_id,m.internet_id,")
- new=replace(new,b"WHEN j.provider_id ~ '^[0-9]{1,30}$' THEN 'confirmed_sent'",b"WHEN j.provider_id ~ '^[0-9]{1,30}$' OR (j.provider_id=j.internet_id AND j.provider_id ~ '^<[^<>[:space:][:cntrl:]]{1,500}>$' AND position('@' in j.provider_id)>0) THEN 'confirmed_sent'")
+ new=replace(new,b"WHEN j.provider_id ~ '^[0-9]{1,30}$' THEN 'confirmed_sent'",b"WHEN j.provider_id ~ '^[0-9]{1,30}$' OR (j.provider_id=j.internet_id AND length(j.provider_id) BETWEEN 3 AND 502 AND j.provider_id ~ '^<[^<>[:space:][:cntrl:]]+>$' AND position('@' in j.provider_id)>0) THEN 'confirmed_sent'")
  return old,new
 def need(ok,msg):
  if not ok:raise RuntimeError(msg)
