@@ -147,3 +147,6 @@ require('./business-mail-one-click-route.test.cjs');
 
 require('./business-mail-zoho-route.test.cjs');
 require('./zoho-dashboard-transport.test.cjs');
+
+require('./business-mail-zoho-self-test-route.test.cjs');
+require('./zoho-dashboard-self-test-transport.test.cjs');

@@ -38,3 +38,5 @@ BEGIN
  ASSERT NOT has_function_privilege('teyza_staff_app','teyza.zoho_dashboard_test_finish(uuid,text,text,text)','EXECUTE');
  ASSERT NOT has_function_privilege('teyza_staff_app','teyza.mail_v6_dashboard_finish(uuid,text,text,text)','EXECUTE');
 END $test$;
+
+\ir test-business-mail-zoho-self-test.sql
