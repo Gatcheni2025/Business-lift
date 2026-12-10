@@ -10,7 +10,7 @@ function teyzaAcquisitionCount(){
 function teyzaAcquisitionRow(e,tr,td,btn){
  let status=teyzaChannelFlags(e.channelStatus);
  tr.dataset.teyzaPlaceId=e.placeId;
- const mail=document.createElement('button'),wa=document.createElement('button');
+ const mail=document.createElement('button'),wa=document.createElement('button'),review=document.createElement('button');
  function mark(patch={}){
   status=teyzaChannelFlags(status,patch);
   e.channelStatus={...status};
@@ -21,6 +21,7 @@ function teyzaAcquisitionRow(e,tr,td,btn){
   // Both shortcuts are independent of the shared viewed/contact flag.
   mail.hidden=status.emailSent||status.optOut||status.noContact;mail.disabled=mail.hidden;
   wa.hidden=status.whatsappSent||status.optOut||status.noContact;wa.disabled=wa.hidden;
+  review.hidden=status.noContact||status.emailSent||status.whatsappSent||status.optOut;review.disabled=review.hidden;
   if(done||status.optOut){const attached=!!tr.parentNode;tr.remove();if(attached)teyzaAcquisitionCount();}
   return status;
  }
@@ -28,7 +29,9 @@ function teyzaAcquisitionRow(e,tr,td,btn){
  btn.type='button';btn.onclick=()=>openContact(e,mark,false,status.emailSent&&!status.whatsappSent?'whatsapp':status.whatsappSent&&!status.emailSent?'email':null);
  mail.type='button';mail.className='row-email';mail.textContent='Send email';mail.onclick=()=>{if(!mail.disabled)openContact(e,mark,false,'email');};
  wa.type='button';wa.className='row-email';wa.textContent='Send WhatsApp';wa.onclick=()=>{if(!wa.disabled)openContact(e,mark,false,'whatsapp');};
- td.append(btn,mail,wa);tr.append(td);
+ review.type='button';review.className='teyza-no-contact-review';review.textContent='No Contact';
+ review.onclick=async()=>{if(review.disabled)return;await openContact(e,mark,false,null);if(currentContact?.placeId===e.placeId){teyzaContactReviewControls(currentContact);const panel=$('teyza-contact-review');if(panel&&!panel.hidden)panel.querySelector?.('button')?.focus?.();}};
+ td.append(btn,mail,wa,review);tr.append(td);
  const st=mark();
  if(!st.optOut&&!(st.emailSent&&st.whatsappSent))$('results').append(tr);
 }
@@ -58,17 +61,17 @@ function teyzaContactReviewControls(c){
  panel.replaceChildren();
  const flags=c.state.channelStatus||{};
  if(c.state.contactReviewAllowed!==true||c.state.trackedByOther===true||flags.emailSent||flags.whatsappSent||flags.optOut){panel.hidden=true;return;}
- if(!flags.noContact&&c.state.contactMissing!==true){panel.hidden=true;return;}
+ // Show the review action even when a contact exists, with a clear reason why it cannot be marked.
  panel.hidden=false;
  const btn=document.createElement('button'),msg=document.createElement('p');
- btn.type='button';btn.textContent='No Contact';btn.className='teyza-no-contact';btn.disabled=flags.noContact===true;
+ btn.type='button';btn.textContent='No Contact';btn.className='teyza-no-contact';btn.disabled=flags.noContact===true||c.state.contactMissing!==true;
  const clear=document.createElement('button');clear.type='button';clear.textContent='Contact found';clear.hidden=flags.noContact!==true;
  msg.setAttribute('role','status');
- msg.textContent=flags.noContact?'No Contact saved. Recheck this business if contact details become available.':'No email or WhatsApp is supplied. Record No Contact after checking both channels.';
+ msg.textContent=flags.noContact?'No Contact saved. Recheck this business if contact details become available.':c.state.contactMissing===true?'No email or WhatsApp is supplied. Record No Contact after checking both channels.':'A contact is available or its absence has not been confirmed. No Contact cannot be recorded.';
  panel.append(btn,clear,msg);
  let busy=false;
  async function review(mode){
-  if(currentContact!==c||!token||contactBusy||busy)return;
+  if(currentContact!==c||!token||contactBusy||busy||(mode==='missing'&&btn.disabled)||(mode==='found'&&clear.disabled))return;
   if(!globalThis.confirm(mode==='missing'?'Confirm no usable email or WhatsApp contact is available for this business?':'Confirm you found a usable contact. This clears No Contact only; it does not grant permission to send.'))return;
   const seq=contactGeneration,g=generation;busy=true;btn.disabled=clear.disabled=true;
   const live=()=>g===generation&&seq===contactGeneration&&currentContact===c;
@@ -79,7 +82,7 @@ function teyzaContactReviewControls(c){
    if(g===generation)teyzaSyncAcquisitionStatus(c.placeId,st.channelStatus);
    if(live()){c.state={...c.state,...st};teyzaContactReviewControls(c);}
   }catch(e){if(live()){if(e.status===401)handleError(e,'contact-status');else msg.textContent=e.message||'Contact review could not be saved. Reopen the contact to check.';}}
-  finally{busy=false;if(live()){btn.disabled=c.state.channelStatus?.noContact===true;clear.disabled=false;}}
+  finally{busy=false;if(live()){btn.disabled=c.state.channelStatus?.noContact===true||c.state.contactMissing!==true;clear.disabled=false;}}
  }
  btn.onclick=()=>void review('missing');clear.onclick=()=>void review('found');
 }

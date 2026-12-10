@@ -27,10 +27,11 @@ const fail=(status,message)=>Object.assign(Error(message),{status});
 function missingContact(info){
  if(!info||typeof info!=='object'||Array.isArray(info))return false;
  // An absent/error response is not evidence. Require explicitly returned empty fields.
- const empty=v=>v===null||v==='';
+ const empty=v=>v===null||(typeof v==='string'&&!v.trim());
  if(!Object.hasOwn(info,'email')||!empty(info.email))return false;
  const wa=['whatsapp','whatsappNumber'].filter(k=>Object.hasOwn(info,k));
- return wa.length>0&&wa.every(k=>empty(info[k]));
+ // The directory can omit the WhatsApp number while explicitly marking it unverified.
+ return info.whatsappVerified!==true&&wa.every(k=>empty(info[k]))&&(wa.length>0||info.whatsappVerified===false||Object.hasOwn(info,'phone')||Object.hasOwn(info,'websiteUrl'));
 }
 async function contactReview(db,token,entry,state,result,review){
  if(state?.entry?.placeId!==entry?.placeId||!entry?.province)throw fail(403,'Business selection unavailable.');
