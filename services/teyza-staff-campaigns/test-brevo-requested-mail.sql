@@ -37,3 +37,5 @@ BEGIN
 END $test$;
 
 \ir test-business-mail-one-click.sql
+
+\ir test-business-mail-zoho-dashboard.sql

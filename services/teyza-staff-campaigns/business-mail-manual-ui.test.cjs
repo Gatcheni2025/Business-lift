@@ -235,3 +235,5 @@ test('locked or unverified transport displays reason beside Send email and never
 });
 
 require('./business-mail-one-click-ui.test.cjs');
+
+require('./business-mail-zoho-ui.test.cjs');

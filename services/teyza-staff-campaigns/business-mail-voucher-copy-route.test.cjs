@@ -144,3 +144,6 @@ test('requested listing information uses the exact approved template and same ex
 });
 
 require('./business-mail-one-click-route.test.cjs');
+
+require('./business-mail-zoho-route.test.cjs');
+require('./zoho-dashboard-transport.test.cjs');
