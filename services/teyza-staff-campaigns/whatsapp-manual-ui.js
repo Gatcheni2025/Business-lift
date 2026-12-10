@@ -21,7 +21,9 @@ const refreshTeyzaWhatsAppSent=(()=>{
  const help=document.createElement('p');help.setAttribute('role','status');
  const mark=document.createElement('button');mark.id='teyza-mark-whatsapp-sent';mark.type='button';mark.className='primary';mark.textContent='Mark WhatsApp as sent';mark.disabled=true;
  const copy=document.createElement('button');copy.id='teyza-copy-whatsapp';copy.type='button';copy.textContent='Copy WhatsApp message';copy.disabled=true;
- box.append(title,help,copy,mark);$('compose-status').before(box);
+ const preview=document.createElement('textarea');preview.id='teyza-whatsapp-preview';preview.readOnly=true;preview.rows=7;preview.style.cssText='width:100%;resize:vertical';preview.setAttribute('aria-label','WhatsApp message preview');
+ const openChat=document.createElement('button');openChat.id='teyza-open-whatsapp';openChat.type='button';openChat.textContent='Open WhatsApp';openChat.disabled=true;
+ box.append(title,help,preview,copy,openChat,mark);$('compose-status').before(box);
  const pending=new Set();
  const uncertain=new WeakSet();
  const actions=c=>new Set(c?.state?.actions||[]);
@@ -38,48 +40,51 @@ const refreshTeyzaWhatsAppSent=(()=>{
  const draft=c=>teyzaWhatsAppWelcome({...c.state,entry:c.state?.entry||c.entry});
  const isCurrent=(c,seq,g)=>c===currentContact&&seq===contactGeneration&&g===generation;
  function refresh(){
-  const c=currentContact,a=actions(c),visible=!!c&&composerChannel==='whatsapp';
+  const c=currentContact,a=actions(c),visible=!!c;
   const sent=a.has('whatsapp_sent'),blocked=a.has('opt_out')||c?.state?.trackedByOther===true;
   box.style.display=visible?'block':'none';
   mark.disabled=!visible||blocked||sent||!a.has('whatsapp_consent')||pending.has(c?.placeId)||uncertain.has(c);
   copy.disabled=mark.disabled;
-  if(visible){
+  openChat.disabled=copy.disabled||!waNumber(c);
+  preview.value=visible?draft(c):'';preview.hidden=!visible||composerChannel==='whatsapp';
+  if(visible&&composerChannel==='whatsapp'){
    const body=$('compose-body'),main=$('send-disabled');
-   if(body){body.readOnly=true;body.value=copy.disabled?'':draft(c);}
+   if(body){body.readOnly=true;body.value=draft(c);}
    if(main){main.textContent='Open WhatsApp';main.disabled=copy.disabled||!waNumber(c);}
   }
   mark.textContent=sent?'WhatsApp sent (recorded)':pending.has(c?.placeId)?'Saving…':'Mark WhatsApp as sent';
-  help.textContent=sent?'WhatsApp introduction recorded by staff. No provider delivery confirmation.':blocked?'Further outreach is blocked.':uncertain.has(c)?'Record status could not be verified. Reopen this business before recording again.':pending.has(c?.placeId)?'Saving the actual sent-chat reference…':!a.has('whatsapp_consent')?'Use Record outcome to record actual WhatsApp permission before recording a sent message.':'Use the official Teyza WhatsApp account. '+(waNumber(c)?'Open the verified business chat or copy the draft.':'No verified WhatsApp number; copy the draft only for an independently verified recipient.')+' After sending a permitted message manually, check the actual chat and record it here.';
+  help.textContent=sent?'WhatsApp introduction recorded by staff. No provider delivery confirmation.':blocked?'Further outreach is blocked.':uncertain.has(c)?'Record status could not be verified. Reopen this business before recording again.':pending.has(c?.placeId)?'Saving the actual sent-chat reference…':!a.has('whatsapp_consent')?'Preview only. WhatsApp permission has not been recorded. Use Record outcome to record genuine permission before copying, opening or recording a sent message.':'Use the official Teyza WhatsApp account. '+(waNumber(c)?'Open the verified business chat or copy the draft.':'No verified WhatsApp number; copy the draft only for an independently verified recipient.')+' After sending a permitted message manually, check the actual chat and record it here.';
  }
  copy.onclick=async()=>{
   refresh();const c=currentContact,seq=contactGeneration,g=generation;
-  if(!c||copy.disabled||composerChannel!=='whatsapp')return;
+  if(!c||copy.disabled)return;
   try{
    if(!globalThis.navigator?.clipboard?.writeText)throw Error('Clipboard unavailable');
    await globalThis.navigator.clipboard.writeText(draft(c));
-   if(isCurrent(c,seq,g)&&composerChannel==='whatsapp')help.textContent='WhatsApp draft copied. Use the official Teyza account. No message has been sent.';
+   if(isCurrent(c,seq,g))help.textContent='WhatsApp draft copied. Use the official Teyza account. No message has been sent.';
   }catch{
-   if(isCurrent(c,seq,g)&&composerChannel==='whatsapp')help.textContent='Clipboard unavailable. Copy the displayed message manually.';
+   if(isCurrent(c,seq,g))help.textContent='Clipboard unavailable. Copy the displayed message manually.';
   }
  };
  function open(){
   refresh();const c=currentContact;
-  if(!c||copy.disabled||composerChannel!=='whatsapp')return;
+  if(!c||copy.disabled)return;
   const number=waNumber(c);if(!number)return;
   if(typeof globalThis.open!=='function'){help.textContent='Use the verified recipient in the official Teyza WhatsApp account.';return;}
   globalThis.open('https://wa.me/'+number+'?text='+encodeURIComponent(draft(c)),'_blank','noopener,noreferrer');
   help.textContent='Check that the sending account is the official Teyza WhatsApp account. Review and send manually. Opening the chat does not send or record anything.';
  }
+ openChat.onclick=open;
  mark.onclick=async()=>{
   refresh();
   const c=currentContact,seq=contactGeneration,g=generation;
-  if(!c||mark.disabled||composerChannel!=='whatsapp')return;
+  if(!c||mark.disabled)return;
   const name=String(c.state?.entry?.name||c.entry?.name||'this business');
   const value=globalThis.prompt?.('Check the actual sent chat from the official Teyza WhatsApp account for '+name+'. Enter the sent message date/time or reference (not the message body). Click OK only if the permitted message was actually sent; Cancel otherwise.');
   if(typeof value!=='string')return;
   const evidence=value.trim();
   if(evidence.length<3||evidence.length>160||/[\x00-\x1f\x7f]/.test(evidence)){help.textContent='Enter the actual sent message date/time or reference (3–160 characters).';return;}
-  if(!isCurrent(c,seq,g)||composerChannel!=='whatsapp')return;
+  if(!isCurrent(c,seq,g))return;
   refresh();if(mark.disabled)return;
   pending.add(c.placeId);refresh();
   let saved=false;

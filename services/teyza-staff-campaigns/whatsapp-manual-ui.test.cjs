@@ -30,11 +30,11 @@ test('record actual WhatsApp message once through the existing operations ledger
  assert.ok(f.c.state.actions.includes('whatsapp_sent'));assert.equal(f.renders(),1);
  await f.button.onclick();assert.equal(f.requests.filter(r=>r.route==='operations/event').length,1);
  assert.ok(f.requests.every(r=>r.route.startsWith('operations/')));
- f.ctx.composerChannel='email';f.refresh();assert.equal(f.panel.style.display,'none');
+ f.ctx.composerChannel='email';f.refresh();assert.equal(f.panel.style.display,'block');
  f.ctx.composerChannel='whatsapp';f.refresh();assert.equal(f.button.disabled,true);
 });
 test('existing consent, opt-out, ownership and previous sent record are respected',async()=>{
- for(const opts of [{actions:[]},{actions:['whatsapp_consent','opt_out']},{actions:['whatsapp_consent','whatsapp_sent']},{other:true},{channel:'email'}]){
+ for(const opts of [{actions:[]},{actions:['whatsapp_consent','opt_out']},{actions:['whatsapp_consent','whatsapp_sent']},{other:true}]){
   const f=fixture(opts);f.refresh();assert.equal(f.button.disabled,true);await f.button.onclick();assert.equal(f.requests.length,0);
  }
 });
@@ -68,7 +68,7 @@ test('personalized approved offer is copied and a verified WhatsApp chat opens w
 });
 test('no promotional draft or chat when blocked, already sent, or lacking permission',async()=>{
  for(const opts of [{actions:[]},{actions:['whatsapp_consent','opt_out']},{actions:['whatsapp_consent','whatsapp_sent']},{other:true}]){
-  const f=fixture(opts);f.refresh();assert.equal(f.body.value,'');assert.equal(f.main.disabled,true);assert.equal(f.copy.disabled,true);
+  const f=fixture(opts);f.refresh();assert.match(f.body.value,/R1,188/);assert.equal(f.main.disabled,true);assert.equal(f.copy.disabled,true);
   await f.copy.onclick();f.open();assert.equal(f.opened.length,0);assert.equal(f.copied(),'');assert.equal(f.requests.length,0);
  }
 });
@@ -77,4 +77,18 @@ test('generic telephone and unverified or malformed WhatsApp numbers cannot open
   const f=fixture(opts);f.c.info.phone='+27315550123';f.refresh();assert.equal(f.main.disabled,true);f.open();assert.equal(f.opened.length,0);
  }
  const f=fixture({number:'031 555 0123'});f.refresh();f.open();assert.equal(new URL(f.opened[0][0]).pathname,'/27315550123');
+});
+
+test('WhatsApp has its own preview and tracking controls in the email composer',async()=>{
+ const f=fixture({channel:'email'});f.body.value='Keep email body unchanged';f.refresh();
+ assert.equal(f.panel.style.display,'block');assert.equal(f.body.value,'Keep email body unchanged');
+ const preview=f.panel.children.find(e=>e.id==='teyza-whatsapp-preview');assert.match(preview.value,/R1,188/);
+ const open=f.panel.children.find(e=>e.id==='teyza-open-whatsapp');assert.equal(open.disabled,false);
+ await f.copy.onclick();assert.match(f.copied(),/R1,188/);open.onclick();assert.equal(f.opened.length,1);
+ await f.button.onclick();assert.equal(f.requests.filter(r=>r.route==='operations/event').length,1);
+ assert.equal(f.body.value,'Keep email body unchanged');
+});
+test('missing WhatsApp number is visible but cannot open a chat',()=>{
+ const f=fixture({channel:'email',number:null,verified:false,actions:[]});f.refresh();
+ assert.equal(f.panel.style.display,'block');assert.equal(f.button.disabled,true);assert.equal(f.copy.disabled,true);f.open();assert.equal(f.opened.length,0);
 });

@@ -71,6 +71,8 @@ test('voucher draft uses the exact business and consultant only with verified em
  const draft=teyzaBusinessIntroduction({entry,consultantName:'Zanele Ndlovu'});
  assert.equal(draft.emailSubject,'Update your business on Teyza and claim your R1,188 voucher');
  assert.match(draft.emailBody,/^Dear Fixture Shop Team,/);
+ assert.match(draft.emailBody,/Fixture Area/);
+ assert.match(draft.emailBody,/My name is Zanele Ndlovu/);
  assert.match(draft.emailBody,/Kind regards,\n\nZanele Ndlovu/);
  assert.match(draft.emailBody,/strengthen our local economy/);
  assert.match(draft.emailBody,/To update your business and claim your voucher, download the Teyza App:/);

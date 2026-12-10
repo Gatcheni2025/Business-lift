@@ -4,12 +4,14 @@
 function teyzaBusinessIntroduction(state={}) {
  const clean=(v,fallback,n)=>typeof v==='string'?v.replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g,' ').replace(/\s+/g,' ').trim().slice(0,n)||fallback:fallback;
  const business=clean(state.entry?.name,'your business',120);
+ const area=clean(state.entry?.area,'your area',80);
  const consultant=clean(state.consultantName,'Teyza Business Development Team',100);
  const greeting=business==='your business'?'Dear Business Owner,':'Dear '+business+' Team,';
  return {...(state.drafts||{}),
   emailSubject:'Update your business on Teyza and claim your R1,188 voucher',
   emailBody:[greeting,'',
-   'Your business is already discoverable through the Teyza business directory.','',
+   (consultant==='Teyza Business Development Team'?'We represent Teyza SA.':'My name is '+consultant+', and I represent Teyza SA.'),'',
+   'Your business is already discoverable through the Teyza business directory. We would like to help more customers in '+area+' discover what you offer.','',
    'We invite you to update your business profile and claim a R1,188 voucher covering 12 months of free business listing.','',
    'Teyza is a South African technology platform designed to strengthen our local economy by connecting businesses, customers and suppliers.','',
    'With Teyza, you can:',
