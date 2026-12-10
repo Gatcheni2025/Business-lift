@@ -1,0 +1,28 @@
+name: Teyza Admin secure refresh acceptance
+on:
+  push:
+    paths:
+      - 'tools/vps-deployment/install-admin-session-restoration.py'
+      - 'tools/vps-deployment/test-admin-session-restoration.py'
+      - 'tools/vps-deployment/admin-session-cookie-*'
+      - 'tools/vps-deployment/test-admin-session-cookie.cjs'
+      - '.github/workflows/teyza-admin-session-restoration.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Cookie security and restoration timing
+        run: node --test tools/vps-deployment/test-admin-session-cookie.cjs
+      - name: Exact production patch anchors and syntax
+        run: python3 -m py_compile tools/vps-deployment/install-admin-session-restoration.py && python3 tools/vps-deployment/test-admin-session-restoration.py
+      - name: Existing communications and acquisition regressions
+        run: node --test services/teyza-staff-campaigns/business-mail-manual-ui.test.cjs services/teyza-staff-campaigns/whatsapp-manual-ui.test.cjs services/teyza-staff-campaigns/acquisition-channel-status.test.cjs
