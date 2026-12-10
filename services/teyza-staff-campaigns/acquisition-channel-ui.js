@@ -66,10 +66,11 @@ function teyzaContactReviewControls(c){
  msg.setAttribute('role','status');
  msg.textContent=flags.noContact?'No Contact saved. Recheck this business if contact details become available.':'No email or WhatsApp is supplied. Record No Contact after checking both channels.';
  panel.append(btn,clear,msg);
+ let busy=false;
  async function review(mode){
-  if(currentContact!==c||!token||contactBusy)return;
+  if(currentContact!==c||!token||contactBusy||busy)return;
   if(!globalThis.confirm(mode==='missing'?'Confirm no usable email or WhatsApp contact is available for this business?':'Confirm you found a usable contact. This clears No Contact only; it does not grant permission to send.'))return;
-  const seq=contactGeneration,g=generation;contactBusy=true;btn.disabled=clear.disabled=true;
+  const seq=contactGeneration,g=generation;busy=true;btn.disabled=clear.disabled=true;
   const live=()=>g===generation&&seq===contactGeneration&&currentContact===c;
   try{
    const r=await api('directory/contact',{placeId:c.placeId,noContactReview:mode});
@@ -78,7 +79,7 @@ function teyzaContactReviewControls(c){
    if(g===generation)teyzaSyncAcquisitionStatus(c.placeId,st.channelStatus);
    if(live()){c.state={...c.state,...st};teyzaContactReviewControls(c);}
   }catch(e){if(live()){if(e.status===401)handleError(e,'contact-status');else msg.textContent=e.message||'Contact review could not be saved. Reopen the contact to check.';}}
-  finally{if(live()){contactBusy=false;btn.disabled=c.state.channelStatus?.noContact===true;clear.disabled=false;}}
+  finally{busy=false;if(live()){btn.disabled=c.state.channelStatus?.noContact===true;clear.disabled=false;}}
  }
  btn.onclick=()=>void review('missing');clear.onclick=()=>void review('found');
 }
