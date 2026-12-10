@@ -23,12 +23,12 @@ test('both row shortcuts, immediate partial labels and final suppression on actu
  vm.runInContext(fs.readFileSync(path.join(__dirname,'acquisition-channel-ui.js'),'utf8'),ctx);
  for(const e of entries){const tr=node(),td=node(),btn=node();ctx.args=[{...e,channelStatus:flags[e.placeId]},tr,td,btn];vm.runInContext('teyzaAcquisitionRow(...args)',ctx);}
  assert.equal(nodes.results.children.length,3);
- const [first,second,third]=nodes.results.children;const [a,mail,wa]=first.children[0].children;
+ const [first,second,third]=nodes.results.children;const [a,mail,wa,review]=first.children[0].children;assert.equal(review.textContent,'No Contact');assert.equal(review.hidden,false);
  assert.equal(a.textContent,'View contact');assert.equal(mail.textContent,'Send email');assert.equal(wa.textContent,'Send WhatsApp');
  wa.onclick();assert.equal(opened[0][3],'whatsapp');
  assert.equal(second.children[0].children[0].textContent,'Email sent');assert.equal(second.children[0].children[1].hidden,true);
  assert.equal(third.children[0].children[0].textContent,'WhatsApp only sent');assert.equal(third.children[0].children[2].hidden,true);
- vm.runInContext("teyzaSyncAcquisitionStatus('none',{emailSent:true})",ctx);assert.equal(a.textContent,'Email sent');assert.equal(mail.hidden,true);assert.equal(wa.hidden,false);assert.equal(wa.disabled,false);assert.equal(nodes.results.children.length,3);
+ vm.runInContext("teyzaSyncAcquisitionStatus('none',{emailSent:true})",ctx);assert.equal(a.textContent,'Email sent');assert.equal(mail.hidden,true);assert.equal(wa.hidden,false);assert.equal(wa.disabled,false);assert.equal(review.hidden,true);assert.equal(nodes.results.children.length,3);
  a.onclick();assert.equal(opened.at(-1)[3],'whatsapp');assert.equal(opened.at(-1)[0].channelStatus.emailSent,true);assert.equal(opened.at(-1)[0].channelStatus.whatsappSent,false);
  wa.onclick();assert.equal(opened.at(-1)[3],'whatsapp');
  vm.runInContext("teyzaSyncAcquisitionStatus('none',{whatsappSent:true})",ctx);assert.equal(a.textContent,'Email and WhatsApp sent');assert.equal(nodes.results.children.length,2);
@@ -56,7 +56,7 @@ test('No Contact remains visible and red after fresh search; actual sent and opt
 });
 test('only a successful explicit empty contact response is eligible; no phone-to-WhatsApp inference',()=>{
  assert.equal(missingContact({email:null,whatsapp:null,phone:'0315550123'}),true);
- assert.equal(missingContact({email:'',whatsappNumber:null}),true);
+ assert.equal(missingContact({email:'',whatsappNumber:null}),true);assert.equal(missingContact({email:null,whatsappVerified:false,phone:'0315550123'}),true);assert.equal(missingContact({email:null,phone:null}),true);assert.equal(missingContact({email:null,whatsappVerified:true}),false);
  for(const c of [null,{}, {email:null},{whatsapp:null},{email:'x@example.org',whatsapp:null},{email:null,whatsapp:'+27315550123'},{email:null,whatsapp:null,whatsappNumber:'+27315550123'}])assert.equal(missingContact(c),false);
 });
 test('contact review preserves permission, ownership and send status; rejects unknown or available contact and confirms persisted update',async()=>{
@@ -90,5 +90,5 @@ test('modal offers a red No Contact confirmation only for explicitly missing con
  assert.equal(panel.children[0].disabled,true);assert.equal(panel.children[1].textContent,'Contact found');
  panel.children[1].onclick();await new Promise(resolve=>setImmediate(resolve));
  assert.equal(c.state.channelStatus.noContact,false);assert.equal(panel.children[0].disabled,false);
- c.state.contactMissing=false;refresh();assert.equal(panel.hidden,true);
+ c.state.contactMissing=false;refresh();assert.equal(panel.hidden,false);assert.equal(panel.children[0].disabled,true);
 });

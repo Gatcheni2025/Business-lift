@@ -1,5 +1,5 @@
 // Dashboard read only; all values come from the authenticated aggregate endpoint.
-let teyzaAcquisitionOverviewSeq=0;
+var teyzaAcquisitionOverviewSeq=0;
 function teyzaOverviewPanel(){
  let panel=$('teyza-acquisition-overview');
  if(panel)return panel;
@@ -36,7 +36,7 @@ async function teyzaLoadAcquisitionOverview(){
  const keys=['emailsSent','whatsappSent','areasAdded'],leads=['provinceLeading','responseLeading','provinceResponding'];
  for(const k of [...keys,...leads])$('teyza-overview-'+k).textContent='—';
  try{
-  const r=await api('acquisition/overview');
+  const r=await api('crm/list',{acquisitionOverview:true});
   if(!live())return;
   if(!keys.every(k=>Number.isSafeInteger(r?.[k])&&r[k]>=0)||!leads.every(k=>r[k]===null||(typeof r[k]?.name==='string'&&Number.isSafeInteger(r[k].count)&&r[k].count>0&&Number.isSafeInteger(r[k].ties)&&r[k].ties>=1)))throw Error('Overview unavailable.');
   for(const k of keys)$('teyza-overview-'+k).textContent=r[k].toLocaleString('en-ZA');
