@@ -233,3 +233,5 @@ test('locked or unverified transport displays reason beside Send email and never
   assert.equal(b.disabled,true);await b.onclick();assert.equal(f.requests.filter(r=>r.action!=='status').length,0);
  }
 });
+
+require('./business-mail-one-click-ui.test.cjs');

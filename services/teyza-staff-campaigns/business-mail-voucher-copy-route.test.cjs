@@ -142,3 +142,5 @@ test('requested listing information uses the exact approved template and same ex
   const f=fixture({permission:'ready',requestedOffer:true});await assert.rejects(f.run({...d,...patch}));assert.equal(f.calls.length,0);
  }
 });
+
+require('./business-mail-one-click-route.test.cjs');

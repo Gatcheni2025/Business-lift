@@ -35,3 +35,5 @@ BEGIN
  ASSERT teyza.business_mail_state(t,q,'brevo-uncertain@example.org')->>'state'='unconfirmed';
  ASSERT EXISTS(SELECT 1 FROM teyza.mail_v6_jobs j WHERE j.provider_id='123456789' AND j.status='accepted');
 END $test$;
+
+\ir test-business-mail-one-click.sql
