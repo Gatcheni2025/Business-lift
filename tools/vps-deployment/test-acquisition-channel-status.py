@@ -25,5 +25,10 @@ class Tests(unittest.TestCase):
   with self.assertRaises(RuntimeError):m.gateway_candidate(gw.replace(m.SEARCH,b"unknown"),save)
  def test_release_pins(self):
   root=HERE.parent.parent/"services"/"teyza-staff-campaigns"
-  for name,pin in m.PINS.items():self.assertEqual(m.blob((root/name).read_bytes()),pin,name)
+  # WhatsApp helper was superseded by the separately pinned, tested guidance installer.
+  guidance=load('install-whatsapp-sent-guidance')
+  self.assertEqual(m.PINS['whatsapp-manual-ui.js'],guidance.OLD_PIN)
+  for name,pin in m.PINS.items():
+   if name=='whatsapp-manual-ui.js':pin=guidance.NEW_PIN
+   self.assertEqual(m.blob((root/name).read_bytes()),pin,name)
 if __name__=="__main__":unittest.main()
