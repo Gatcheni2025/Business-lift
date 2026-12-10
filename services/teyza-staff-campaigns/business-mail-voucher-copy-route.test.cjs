@@ -70,18 +70,21 @@ test('manual record requires a confirmed sent subject and exact authorized recip
 test('voucher draft uses the exact business and consultant only with verified email permission',async()=>{
  const {teyzaBusinessIntroduction}=require('./business-introduction-email.js');
  const draft=teyzaBusinessIntroduction({entry,consultantName:'Zanele Ndlovu'});
- assert.equal(draft.emailSubject,'Helping "Fixture Shop" reach more local customers (Free 12-month founding listing)');
+ assert.equal(draft.emailSubject,'Fixture Shop: Your listing is live on Teyza (+ 12 months free)');
  assert.match(draft.emailBody,/^Dear Fixture Shop Team,/);
  assert.match(draft.emailBody,/Fixture Area/);
  assert.match(draft.emailBody,/My name is Zanele Ndlovu/);
  assert.match(draft.emailBody,/Warm regards,\n\nZanele Ndlovu/);
- assert.match(draft.emailBody,/grassroots movement/);
- assert.match(draft.emailBody,/R99\/month listing fee.*R1,188/);
+ assert.match(draft.emailBody,/When customers in Fixture Area and surrounding areas look for local businesses/);
+ assert.match(draft.emailBody,/Reply "DONE"/);
+ assert.match(draft.emailBody,/Support for your business in Fixture Area/);
+ assert.doesNotMatch(draft.emailBody,/growing demand|actively searching|local support team in/i);
+ assert.match(draft.emailBody,/R99\/month.*R1,188/);
  assert.match(draft.emailBody,/No banking details or card required/);
  assert.match(draft.emailBody,/No automatic billing for the free listing/);
  assert.match(draft.emailBody,/Optional selling and advertising are separate paid services/);
- assert.match(draft.emailBody,/Google Play Store or Apple App Store/);
- assert.match(draft.emailBody,/eligible businesses following approval and voucher redemption/);
+ assert.match(draft.emailBody,/Google Play Store \(Android\) or Apple App Store \(iPhone\)/);
+ assert.match(draft.emailBody,/subject to eligibility, approval and voucher redemption/);
  assert.match(draft.emailBody,/https:\/\/teyza\.co\.za/);
  assert.match(draft.emailBody,/Unsubscribe/);
  assert.doesNotMatch(draft.emailBody,/business financing|limited-time|in 2 minutes/i);

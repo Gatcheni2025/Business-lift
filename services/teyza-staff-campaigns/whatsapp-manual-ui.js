@@ -3,13 +3,15 @@
 function teyzaWhatsAppWelcome(state={}){
  const clean=(v,fallback,n)=>typeof v==='string'?v.replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069*_~`]/g,' ').replace(/\s+/g,' ').trim().slice(0,n)||fallback:fallback;
  const name=clean(state.entry?.name,'Business Owner',120),area=clean(state.entry?.area,'your area',80),consultant=clean(state.consultantName,'Teyza Business Development Team',100);
- const greeting=name==='Business Owner'?'Hi Business Owner 👋':'Hi '+name+' team 👋';
- const intro=consultant==='Teyza Business Development Team'?'The team here from *Teyza SA*.':consultant.split(' ')[0]+' here from *Teyza SA*.';
+ const greeting=name==='Business Owner'?'Hi Business Owner 👋,':'Hi '+name+' team 👋,';
+ const intro=consultant==='Teyza Business Development Team'?'this is the team from *Teyza SA*.':'this is '+consultant.split(' ')[0]+' from *Teyza SA*.';
  return [greeting+' '+intro,'',
-  'We’re launching a proudly South African app connecting neighbourhood businesses in '+area+' and surrounding areas directly with local shoppers and wholesale suppliers—helping independent businesses grow and compete with the big chains.','',
-  'Your business is already listed on Teyza, and we’re inviting you to join as a founding business with *12 months of completely free business listing* (normally R99/month—saving R1,188, no banking details or card needed for the free listing).','',
-  'To check it out yourself, just search *"Teyza"* on the *Google Play Store* or *Apple App Store*, download the app, and claim your business profile. Reply *"DONE"* once you’re on so we can help you claim your 12 free months, subject to eligibility, approval and voucher redemption!','',
-  'Need help? Call us on *031 566 1165*.','*(Reply STOP if you prefer not to hear from us.)*'].join('\n');
+  'Your business is already listed on the Teyza platform, which connects local businesses directly with nearby clients. When people in '+area+' search for businesses like yours, we’d love for them to find your latest information. Please log in and update your details so customers can discover what you offer.','',
+  '*To check it out for yourself:*',
+  'Just search *"Teyza"* on the *Google Play Store* or *Apple App Store*, download the app, and log in to view and claim your business profile.','',
+  'Reply *"DONE"* once you’re on so we can help you activate your *12 free months of business listing* (subject to eligibility, approval, and voucher redemption).','',
+  'Need assistance? Call us on *031 566 1165* or ask our support team for help with your business in *'+area+'*—we’re here to help your business reach more people!','',
+  '*(Reply STOP if you prefer not to hear from us.)*'].join('\n');
 }
 const refreshTeyzaWhatsAppSent=(()=>{
  const box=document.createElement('div');box.id='teyza-whatsapp-manual-actions';box.style.cssText='display:none;margin:12px 0;padding:12px;border:1px solid #d1d5db;border-radius:8px';
