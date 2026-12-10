@@ -35,7 +35,7 @@ test('requested correspondence is neutral, personalized, and distinct from initi
 });
 test('canonical preview and requested response use authorized exact directory recipient',async()=>{
  const f=fixture(),r=await f.run({action:'status',placeId,recipient});
- assert.equal(r.state,'ready');assert.match(r.previewBody,/reply YES/);assert.match(r.body,/Thank you for asking/);
+ assert.equal(r.state,'ready');assert.equal(r.sender,'support@teyza.co.za');assert.equal(r.replyTo,'support@teyza.co.za');assert.match(r.previewBody,/reply YES/);assert.match(r.body,/Thank you for asking/);
  const d=await f.run({action:'send_requested',placeId,recipient,attested:true,requestReference});
  assert.equal(d.state,'queued');assert.equal(f.calls.filter(x=>x.q.includes('_queue')).length,1);
 });
@@ -49,7 +49,7 @@ test('reject old actions, missing evidence, changed recipients, edited bodies, a
 });
 
 test('manual record never queues mail, survives status reload, and blocks a second record',async()=>{
- const f=fixture(),payload={action:'mark_sent',placeId,recipient,subject:'Actual sent subject',attested:true};
+ const f=fixture(),payload={action:'mark_sent',placeId,recipient,subject:'Actual sent subject',sender:'support@teyza.co.za',attested:true};
  const result=await f.run(payload);assert.equal(result.state,'manual_review');
  assert.equal(f.calls.filter(x=>x.q.includes('mailbox_correspondence_record')).length,1);
  assert.equal(f.calls.filter(x=>x.q.includes('business_mail_queue')).length,0);
@@ -57,10 +57,10 @@ test('manual record never queues mail, survives status reload, and blocks a seco
  await assert.rejects(f.run(payload),e=>e.status===409);
 });
 test('manual record requires a confirmed sent subject and exact authorized recipient',async()=>{
- const d={action:'mark_sent',placeId,recipient,subject:'Actual sent subject',attested:true};
+ const d={action:'mark_sent',placeId,recipient,subject:'Actual sent subject',sender:'support@teyza.co.za',attested:true};
  for(const [f,p] of [[fixture(),{...d,attested:false}],[fixture(),{...d,subject:''}],
  [fixture(),{...d,subject:'Injected\nheader'}],[fixture(),{...d,body:'Not a record'}],
- [fixture(),{...d,requestReference:'Not a send'}],[fixture(),{...d,recipient:'different@example.org'}],
+ [fixture(),{...d,requestReference:'Not a send'}],[fixture(),{...d,sender:'personal@example.org'}],[fixture(),{...d,sender:undefined}],[fixture(),{...d,replyTo:'personal@example.org'}],[fixture(),{...d,recipient:'different@example.org'}],
  [fixture({changed:true}),d],[fixture({trackedByOther:true}),d]]){
   await assert.rejects(f.run(p));assert.equal(f.calls.length,0);
  }
@@ -93,5 +93,12 @@ test('no voucher draft for unknown permission, suppression, duplicate, or uncert
   const f=fixture({status,permission}),r=await f.run({action:'status',placeId,recipient});
   assert.equal(r.previewKind,'permission_request');assert.doesNotMatch(r.previewBody,/voucher|R1,188/i);
   assert.equal(f.calls.filter(x=>x.q.includes('business_mail_queue')).length,0);
+ }
+});
+
+test('direct correspondence cannot override the fixed sender or reply address',async()=>{
+ const data={action:'send_requested',placeId,recipient,attested:true,requestReference};
+ for(const field of ['sender','from','fromAddress','replyTo','reply_to','replyToAddress','senderAddress']){
+  const f=fixture();await assert.rejects(f.run({...data,[field]:'personal@example.org'}),e=>e.status===400);assert.equal(f.calls.length,0);
  }
 });

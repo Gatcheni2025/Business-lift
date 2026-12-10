@@ -10,6 +10,7 @@ const place=/^ovt_[a-f0-9]{64}$/;
 const address=/^[^\s@,;<>\x00-\x1f]+@[^\s@,;<>\x00-\x1f]+\.[a-z]{2,63}$/i;
 const hash=t=>createHash('sha256').update(t).digest();
 const normalized=v=>String(v??'').trim().toLowerCase();
+const officialSender='support@teyza.co.za';
 function createRoute({clock=Date.now}={}){
  const selections=new Map();
  const key=(token,id)=>hash(token).toString('hex')+'|'+id;
@@ -29,6 +30,9 @@ function createRoute({clock=Date.now}={}){
    if(email.length>254||!address.test(email))throw fail(400,'Email missing or invalid.');
    if(!['status','send_requested','mark_sent'].includes(data.action))throw fail(403,'Unknown correspondence operation.');
    const isStatus=data.action==='status',isManual=data.action==='mark_sent';
+   // Sender is fixed; a staff attestation only records an already-sent message, never changes provider settings.
+   if(['from','fromAddress','replyTo','reply_to','replyToAddress','senderAddress'].some(k=>Object.hasOwn(data,k))||(!isManual&&Object.hasOwn(data,'sender')))throw fail(400,'The official sender and reply address cannot be overridden.');
+   if(isManual&&data.sender!==officialSender)throw fail(403,'Confirm the actual email was sent from '+officialSender+'.');
    if(data.body!==undefined||data.evidence!==undefined||(!isManual&&data.subject!==undefined))throw fail(400,'Unexpected correspondence payload.');
    if(isManual&&(data.attested!==true||typeof data.subject!=='string'||data.subject.trim().length===0||data.subject.length>300||/[\x00-\x1f\x7f]/.test(data.subject)||data.requestReference!==undefined))throw fail(403,'Confirm the exact email was sent from the support mailbox.');
    if(data.action==='send_requested'&&(data.attested!==true||typeof data.requestReference!=='string'||data.requestReference.trim().length<8||data.requestReference.length>160||/[\x00-\x1f\x7f]/.test(data.requestReference)))throw fail(403,'Record where and when the business actually asked for this email.');
@@ -49,7 +53,7 @@ function createRoute({clock=Date.now}={}){
    if(state?.trackedByOther===true||state?.entry?.placeId!==data.placeId)
      throw fail(403,'Business is unavailable in this workspace. Reopen the contact.');
    if(email!==normalized(contact?.contacts?.email))throw fail(400,'The directory email has changed. Reopen the contact.');
-   const channel={};
+   const channel={sender:officialSender,replyTo:officialSender};
    const c=contact.contacts;
    // Only an explicit WhatsApp-specific field is authoritative for presence.
    const wa=c.whatsappNumber??c.whatsapp;
