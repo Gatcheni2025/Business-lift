@@ -43,3 +43,11 @@ test('expired session or explicit logout cannot be silently restored',async()=>{
  const f=fixture();await f.ctx.fn.teyzaRestoreSession();f.ctx.fn.teyzaBlockRestore(true);f.ctx.token=null;
  await f.ctx.fn.teyzaRestoreSession();assert.equal(f.calls.length,1);
 });
+
+test('new tab may restore cookie while a refreshed existing tab sends its prior session binding',async()=>{
+ const f=fixture();await f.ctx.fn.teyzaRestoreSession();
+ assert.equal(f.state.get('teyza-admin-session-binding-v1'),f.key);
+ f.ctx.token=null;await f.ctx.fn.teyzaRestoreSession();
+ assert.equal(f.calls.at(-1).binding,f.key);
+ assert.equal(f.ctx.deadline,145000);
+});
