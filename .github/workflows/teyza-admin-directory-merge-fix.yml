@@ -1,0 +1,21 @@
+name: Teyza all-business directory order repair
+on:
+  push:
+    branches: [feature/teyza-directory-merge-fix-20261210]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  repair:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Mixed category pagination, ties, missing distances and channel history
+        run: node --test services/teyza-staff-campaigns/admin-acquisition-overview.test.cjs services/teyza-staff-campaigns/acquisition-channel-status.test.cjs tools/vps-deployment/test-admin-contact-reopen.cjs
+      - name: Exact release pins and protected dashboard
+        run: python3 -m py_compile tools/vps-deployment/install-admin-directory-merge-fix.py && python3 tools/vps-deployment/test-admin-directory-merge-fix.py && python3 tools/vps-deployment/test-admin-acquisition-overview.py

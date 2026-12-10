@@ -12,7 +12,11 @@ class Tests(unittest.TestCase):
  def test_source_pins(self):
   root=HERE.parent.parent/"services"/"teyza-staff-campaigns"
   for key,(_,pin) in m.PINS.items():self.assertEqual(m.blob((root/key).read_bytes()),pin)
-  for key,pin in m.NEW_PINS.items():self.assertEqual(m.blob((root/key).read_bytes()),pin)
+  repair=load("install-admin-directory-merge-fix")
+  for key,pin in m.NEW_PINS.items():
+   if key=="admin-acquisition-overview.cjs":
+    self.assertEqual(pin,repair.OLD_PIN);pin=repair.NEW_PIN
+   self.assertEqual(m.blob((root/key).read_bytes()),pin)
  def test_html_category_replacement(self):
   raw=b'<select id="province"></select><select id="category"><option value="spaza">Spaza</option><option value="variety">Other</option><option value="wholesale">Wholesalers</option></select><input id="query">'
   result=m.html_candidate(raw)
