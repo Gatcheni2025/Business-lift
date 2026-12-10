@@ -1,0 +1,21 @@
+name: Teyza listing update communication templates
+on:
+  push:
+    branches: [feature/teyza-listing-update-templates-20261210]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  templates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Personalisation, single confirmation, existing permission and channel regressions
+        run: node --test services/teyza-staff-campaigns/business-mail-voucher-copy-route.test.cjs services/teyza-staff-campaigns/business-mail-manual-ui.test.cjs services/teyza-staff-campaigns/whatsapp-manual-ui.test.cjs services/teyza-staff-campaigns/acquisition-channel-status.test.cjs services/teyza-staff-campaigns/live-business-registration-feed.test.cjs tools/vps-deployment/test-admin-contact-reopen.cjs
+      - name: Exact approved baseline and release chain
+        run: python3 -m py_compile tools/vps-deployment/install-listing-update-templates.py && python3 tools/vps-deployment/test-listing-update-templates.py && python3 tools/vps-deployment/test-acquisition-channel-status.py && python3 tools/vps-deployment/test-whatsapp-sent-guidance.py && python3 tools/vps-deployment/test-founding-listing-templates.py && python3 tools/vps-deployment/test-simple-whatsapp-confirmation.py

@@ -9,7 +9,10 @@ m=load("install-simple-whatsapp-confirmation")
 class Tests(unittest.TestCase):
  def test_pin(self):
   raw=(HERE.parent.parent/m.REL).read_bytes()
-  self.assertEqual(m.blob(raw),m.NEW_PIN)
+  listing=load('install-listing-update-templates')
+  old,new=listing.PINS['whatsapp-manual-ui.js']
+  self.assertEqual(old,m.NEW_PIN)
+  self.assertEqual(m.blob(raw),new)
   self.assertNotIn(b"globalThis.prompt",raw)
   self.assertEqual(load("install-founding-listing-templates").TEMPLATES["whatsapp-manual-ui.js"][1],m.OLD_PIN)
  def test_exact_only(self):
