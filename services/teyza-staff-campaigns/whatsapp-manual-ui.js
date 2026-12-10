@@ -50,7 +50,7 @@ const refreshTeyzaWhatsAppSent=(()=>{
    if(main){main.textContent='Send via WhatsApp Desktop';main.disabled=openChat.disabled;}
   }
   mark.textContent=sent?'WhatsApp sent (recorded)':pending.has(c?.placeId)?'Saving…':'Mark WhatsApp as sent';
-  help.textContent=sent?'WhatsApp introduction recorded by staff. No provider delivery confirmation.':blocked?(c?.state?.trackedByOther?'Another staff member is tracking this business.':'Business opted out; further outreach is blocked.'):uncertain.has(c)?'Record status could not be verified. Reopen this business before recording again.':pending.has(c?.placeId)?'Saving the actual sent-chat reference…':!a.has('whatsapp_consent')?'Mark WhatsApp as sent is available. If the permitted message was already sent, enter the genuine prior permission reference and actual sent-chat reference. To open a prepared chat, record actual permission first using Record outcome.':'Use the official Teyza WhatsApp account. '+(waNumber(c)?'Open the verified business chat or copy the draft.':'No verified WhatsApp number; copy the draft only for an independently verified recipient.')+' After sending a permitted message manually, check the actual chat and record it here.';
+  help.textContent=sent?'WhatsApp introduction recorded by staff. No provider delivery confirmation.':blocked?(c?.state?.trackedByOther?'Another staff member is tracking this business.':'Business opted out; further outreach is blocked.'):uncertain.has(c)?'Record status could not be verified. Reopen this business before recording again.':pending.has(c?.placeId)?'Saving confirmed WhatsApp activity…':!a.has('whatsapp_consent')?'After checking genuine prior permission and the actual sent chat, click Mark WhatsApp as sent and confirm once. Keep supporting evidence. To open a prepared chat, record actual permission first using Record outcome.':'Use the official Teyza WhatsApp account. '+(waNumber(c)?'Open the verified business chat or copy the draft.':'No verified WhatsApp number; copy the draft only for an independently verified recipient.')+' After sending a permitted message manually, check the actual chat and record it here.';
  }
  copy.onclick=async()=>{
   refresh();const c=currentContact,seq=contactGeneration,g=generation;
@@ -83,18 +83,12 @@ const refreshTeyzaWhatsAppSent=(()=>{
   const c=currentContact,seq=contactGeneration,g=generation;
   if(!c||mark.disabled)return;
   const name=String(c.state?.entry?.name||c.entry?.name||'this business');
-  let permissionEvidence=null;
-  if(!actions(c).has('whatsapp_consent')){
-   const actual=globalThis.prompt?.('For '+name+', enter the reference or date/time of genuine WhatsApp marketing permission obtained BEFORE the message was sent. Do not enter private message contents. Cancel if permission was not obtained.');
-   if(typeof actual!=='string')return;
-   permissionEvidence=actual.trim();
-   if(permissionEvidence.length<3||permissionEvidence.length>160||/[\x00-\x1f\x7f]/.test(permissionEvidence)){help.textContent='Enter a valid reference for genuine prior WhatsApp permission.';return;}
-   if(typeof globalThis.confirm!=='function'||!globalThis.confirm('Confirm this business gave genuine WhatsApp permission before the message was sent, and that the permission evidence is retained securely. A listed phone number alone is not permission.'))return;
-  }
-  const value=globalThis.prompt?.('Check the actual sent chat from the official Teyza WhatsApp account for '+name+'. Enter the sent message date/time or reference (not the message body). Click OK only if the permitted message was actually sent; Cancel otherwise.');
-  if(typeof value!=='string')return;
-  const evidence=value.trim();
-  if(evidence.length<3||evidence.length>160||/[\x00-\x1f\x7f]/.test(evidence)){help.textContent='Enter the actual sent message date/time or reference (3–160 characters).';return;}
+  // A single staff attestation records actual past activity, not a send
+  // request. The ledger supplies actor and recording time. These labels
+  // are explicitly attestations, never fabricated chat IDs or timestamps.
+  if(typeof globalThis.confirm!=='function'||!globalThis.confirm('Confirm WhatsApp sent to '+name+'? Click OK only if you checked the actual sent message in the official Teyza WhatsApp account, genuine permission was obtained before sending, and the supporting evidence is retained. Otherwise click Cancel.'))return;
+  const permissionEvidence=actions(c).has('whatsapp_consent')?null:'Staff attestation: genuine prior WhatsApp permission checked; supporting evidence retained separately.';
+  const evidence='Staff attestation: actual sent chat checked in official Teyza account; supporting evidence retained separately.';
   if(!isCurrent(c,seq,g))return;
   refresh();if(mark.disabled)return;
   pending.add(c.placeId);refresh();
