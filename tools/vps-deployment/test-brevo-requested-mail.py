@@ -113,4 +113,19 @@ class ZohoSelfTestReleaseTests(unittest.TestCase):
   self.assertIn(b"if(email==='support@teyza.co.za')",new["business-mail-zoho-self-test-route.cjs"])
   self.assertIn(b"v!==officialSender&&address.test",new["business-mail-zoho-self-test-ui.js"])
   with self.assertRaises(RuntimeError):release.verify_sources(old,{**new,"business-mail-zoho-self-test-route.cjs":b"unexpected"})
+class PersonalizedEmailReleaseTests(unittest.TestCase):
+ def test_pins_and_narrow_replacement(self):
+  spec=importlib.util.spec_from_file_location("copy",HERE/"install-personalized-email-v3.py")
+  release=importlib.util.module_from_spec(spec);spec.loader.exec_module(release)
+  root=HERE.parent.parent/m.REL
+  for name,(target,pin) in release.TARGETS.items():
+   original=(root/name).read_bytes();updated=(root/target).read_bytes()
+   self.assertEqual(m.blob(original),release.ASSETS[name][0][2])
+   self.assertEqual(m.blob(updated),pin)
+   controls=b"unchanged sending controls"
+   self.assertEqual(release.candidate(original+controls,[original],updated),updated+controls)
+   self.assertEqual(release.candidate(updated+controls,[original],updated),updated+controls)
+   with self.assertRaises(RuntimeError):release.candidate(original+original,[original],updated)
+   with self.assertRaises(RuntimeError):release.candidate(b"unknown",[original],updated)
+  self.assertEqual(m.blob((HERE/"install-brevo-requested-mail.py").read_bytes()),release.HELPER_PIN)
 if __name__=="__main__":unittest.main()
