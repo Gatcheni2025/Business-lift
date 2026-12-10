@@ -28,10 +28,16 @@ DEPLOYED_PINS={
  "business-mail-voucher-copy-route.cjs":"f0b7cdd2fb26af172e1ad6d4be6771474aa1b679",
  "business-introduction-email.js":"714d6238158a6b2dd7ef0a1488a5f5463326752a",
 }
-ASSETS="004a41a8d10817ee05e86ac4dcd30c102e9e9017"
-PINS={
+CURRENT_ASSETS="5e0cf03cec84c107156e18da2dd1800c160e95ed"
+CURRENT_PINS={
  "whatsapp-manual-ui.js":"f709be48a1d1bf16df472f6d902a29cb2cf68289",
  "business-mail-manual-ui.js":"214696fc3445828f641d85d102bd3a7111ae3984",
+ "business-introduction-email.js":"4b951e58a3640c57bffcdd37e3e902cf76334b7d",
+}
+ASSETS="762f1ad1a27c8d689fbfb3c06f3d9f2e350dfdc2"
+PINS={
+ "whatsapp-manual-ui.js":"ee86bc6f91d215c047848e8fd2e17f3472d14459",
+ "business-mail-manual-ui.js":"caeb6cf8c40f47f9b92c4ba550b437b2d8eedf45",
  "business-mail-voucher-copy-route.cjs":"f0b7cdd2fb26af172e1ad6d4be6771474aa1b679",
  "business-introduction-email.js":"4b951e58a3640c57bffcdd37e3e902cf76334b7d",
 }
@@ -59,11 +65,16 @@ def official_probe(route,expected):
  data=subprocess.check_output(["curl","--disable","--proto","=https","-fsS","--max-time","30","-H","Cache-Control: no-cache","https://admin.teyza.co.za"+route],timeout=35)
  need(data==expected,"Official Admin subdomain asset differs: "+route)
  print("OFFICIAL ADMIN PROBE: https://admin.teyza.co.za"+route+" matched",flush=True)
-def candidate(raw,old,intermediate,deployed,assets):
+def candidate(raw,old,intermediate,deployed,assets,current=None):
  new=assets["business-introduction-email.js"]+b"\n"+combined(assets["whatsapp-manual-ui.js"],assets["business-mail-manual-ui.js"])
  if raw.count(new)==1:
   need(raw.count(RENDER_NEW)==1 and raw.count(RENDER)==0,"New composer has unexpected activity hook")
   return raw
+ if current is not None:
+  prior=current["business-introduction-email.js"]+b"\n"+combined(current["whatsapp-manual-ui.js"],current["business-mail-manual-ui.js"])
+  if raw.count(prior)==1:
+   need(raw.count(RENDER_NEW)==1 and raw.count(RENDER)==0,"Current composer activity hook differs")
+   return raw.replace(prior,new,1)
  old_helper=old["whatsapp-manual-ui.js"]
  variants=(combined(old_helper,old["business-mail-manual-ui.js"]),combined(old_helper,intermediate),combined(deployed["whatsapp-manual-ui.js"],deployed["business-mail-manual-ui.js"]))
  matches=[v for v in variants if raw.count(v)==1]
@@ -78,6 +89,7 @@ def install(root,loc,previous,apply):
  need(g.STAFF==loc.STAFF and m.output(["systemctl","show",g.STAFF_UNIT,"-p","WorkingDirectory","--value"])==str(loc.STAFF),"Unexpected staff installation")
  assets={k:fetch(ASSETS,"services/teyza-staff-campaigns/"+k,v) for k,v in PINS.items()}
  deployed_assets={k:fetch(DEPLOYED_ASSETS,"services/teyza-staff-campaigns/"+k,v) for k,v in DEPLOYED_PINS.items()}
+ current_assets={k:fetch(CURRENT_ASSETS,"services/teyza-staff-campaigns/"+k,v) for k,v in CURRENT_PINS.items()}
  old={k:fetch(OLD_ASSETS,"services/teyza-staff-campaigns/"+k,v) for k,v in OLD_PINS.items()}
  intermediate=fetch(EMAIL_ASSETS,"services/teyza-staff-campaigns/business-mail-manual-ui.js",EMAIL_UI_PIN)
  gateway=loc.trusted(loc.STAFF/"gateway.cjs")
@@ -93,7 +105,7 @@ def install(root,loc,previous,apply):
   if key!="v5" and not os.path.lexists(path):continue
   raw=loc.trusted(path);need(g.checked_admin_probe(route,200)==raw,"Existing Admin asset differs")
   official_probe(route,raw)
-  plan[path]=(raw,candidate(raw,old,intermediate,deployed_assets,assets),path.stat());routes[path]=route
+  plan[path]=(raw,candidate(raw,old,intermediate,deployed_assets,assets,current_assets),path.stat());routes[path]=route
  html=loc.trusted(loc.STAFF/"index.html")
  need(g.checked_admin_probe("/admin/",200)==html,"Existing Admin page differs")
  official_probe("/admin/",html)
@@ -131,7 +143,7 @@ def install(root,loc,previous,apply):
    g.atomic(path,old,meta)
   if changed:m.command(["systemctl","restart",g.STAFF_UNIT],timeout=60);g.wait_staff()
   print("PREVIOUS ADMIN ASSETS RESTORED. Backup:",backup,flush=True);raise
- print("ADMIN COMMUNICATION PREVIEWS AND INDEPENDENT WHATSAPP CONTROLS INSTALLED. Official Admin subdomain verified. No messages sent. Backup:",backup,flush=True)
+ print("ADMIN EMAIL AND WHATSAPP COPY AND DESKTOP HANDOFF INSTALLED. Official Admin subdomain verified. No messages sent. Backup:",backup,flush=True)
 def main():
  parser=argparse.ArgumentParser();parser.add_argument("operation",choices=["preflight","install"]);args=parser.parse_args()
  os.umask(0o077);need(os.geteuid()==0,"Authorized VPS root operator required")
