@@ -152,3 +152,5 @@ require('./business-mail-zoho-self-test-route.test.cjs');
 require('./zoho-dashboard-self-test-transport.test.cjs');
 
 require('./personalized-email-v3.test.cjs');
+
+require('./zoho-dashboard-worker-binding.test.cjs');
