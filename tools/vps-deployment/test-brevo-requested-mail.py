@@ -145,4 +145,17 @@ class PersonalizedCommunicationsReleaseTests(unittest.TestCase):
   for name,(target,pin) in release.TARGETS.items():
    self.assertEqual(m.blob((root/target).read_bytes()),pin)
    self.assertEqual(m.blob((root/name).read_bytes()),release.ASSETS[name][0][2])
+class ZohoWorkerBindingReleaseTests(unittest.TestCase):
+ def test_pins_and_exact_worker_changes(self):
+  spec=importlib.util.spec_from_file_location("binding",HERE/"install-zoho-worker-binding.py")
+  release=importlib.util.module_from_spec(spec);spec.loader.exec_module(release)
+  root=HERE.parent.parent/m.REL
+  self.assertEqual(m.blob((root/release.MODULE).read_bytes()),release.MODULE_PIN)
+  self.assertEqual(m.blob((HERE/"install-zoho-self-test.py").read_bytes()),release.PREVIOUS_PIN)
+  raw=b"\n".join([b"pool.connect()",b"const value=async(sql,args=[])=>{const {rows}=await db.query(sql,args)",release.OLD_BIND,release.OLD_SEND,b".then(()=>dual.runTest())",b"unchanged business authorization"])
+  after=release.candidate(m,raw)
+  self.assertIn(release.NEW_BIND,after);self.assertIn(release.NEW_SEND,after)
+  self.assertEqual(after.replace(release.NEW_BIND,release.OLD_BIND).replace(release.NEW_SEND,release.OLD_SEND),raw)
+  with self.assertRaises(RuntimeError):release.candidate(m,raw.replace(b"pool.connect()",b"unknown"))
+  with self.assertRaises(RuntimeError):release.candidate(m,raw+release.OLD_BIND)
 if __name__=="__main__":unittest.main()
