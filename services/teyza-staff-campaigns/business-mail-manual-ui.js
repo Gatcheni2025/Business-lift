@@ -182,6 +182,7 @@ const refreshTeyzaVoucherSend=(()=>{
  };
  button.disabled=true;
  button.onclick=async function(event){
+  if(composerChannel==='whatsapp'&&typeof refreshTeyzaWhatsAppSent==='function')return refreshTeyzaWhatsAppSent.open();
   if(composerChannel!=='email'){if(typeof previousClick==='function')return previousClick.call(this,event);return;}
   const s=selection();
   if(!ready||!valid(s)||button.disabled||!hasRequest()||pending.has(s.key))return;

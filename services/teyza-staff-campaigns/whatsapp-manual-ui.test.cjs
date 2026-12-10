@@ -1,11 +1,11 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const source=fs.readFileSync(path.join(__dirname,'whatsapp-manual-ui.js'),'utf8');
-function fixture({actions=['whatsapp_consent'],other=false,channel='whatsapp',response=true,detailsFail=false,fail=false}={}){
- const nodes=[],requests=[],placeId='ovt_'+'9'.repeat(64),entry={placeId,name:'Fixture business'},c={placeId,entry,state:{entry,actions:[...actions],trackedByOther:other}};
- let answer='9 Dec 2026 16:25 SAST',ledger=[...actions],renders=0,refreshes=0;
+function fixture({actions=['whatsapp_consent'],other=false,channel='whatsapp',response=true,detailsFail=false,fail=false,number='+27 31 555 0123',verified=true}={}){
+ const nodes=[],requests=[],placeId='ovt_'+'9'.repeat(64),entry={placeId,name:'Fixture business',area:'Fixture Area'},c={placeId,entry,info:{whatsappNumber:number,whatsappVerified:verified},state:{entry,consultantName:'Zanele Ndlovu',actions:[...actions],trackedByOther:other}};
+ let answer='9 Dec 2026 16:25 SAST',ledger=[...actions],renders=0,refreshes=0,copied='';const opened=[];
  const doc={createElement(tag){const el={tag,style:{},children:[],disabled:false,textContent:'',append(...a){this.children.push(...a);},setAttribute(){},before(){}};nodes.push(el);return el;}};
- const status=doc.createElement('p'),ctx=vm.createContext({document:doc,$:()=>status,currentContact:c,contactGeneration:1,generation:1,composerChannel:channel,prompt(){return answer;},
+ const status=doc.createElement('p'),body=doc.createElement('textarea'),main=doc.createElement('button'),ctx=vm.createContext({document:doc,$:id=>({'compose-status':status,'compose-body':body,'send-disabled':main}[id]),currentContact:c,contactGeneration:1,generation:1,composerChannel:channel,prompt(){return answer;},navigator:{clipboard:{async writeText(v){copied=v;}}},open(...args){opened.push(args);},
  async api(route,data){requests.push({route,data:JSON.parse(JSON.stringify(data))});
   if(route==='operations/event'){
    if(fail)throw Error('Request failed');
@@ -19,7 +19,8 @@ function fixture({actions=['whatsapp_consent'],other=false,channel='whatsapp',re
  const refresh=()=>vm.runInContext('refreshTeyzaWhatsAppSent()',ctx);
  const button=nodes.find(e=>e.id==='teyza-mark-whatsapp-sent');
  const panel=nodes.find(e=>e.id==='teyza-whatsapp-manual-actions');
- return {c,ctx,button,panel,status,requests,refresh,setAnswer(v){answer=v;},renders:()=>renders,refreshes:()=>refreshes};
+ const copy=nodes.find(e=>e.id==='teyza-copy-whatsapp');
+ return {c,ctx,button,copy,panel,status,body,main,requests,refresh,open:()=>vm.runInContext('refreshTeyzaWhatsAppSent.open()',ctx),copied:()=>copied,opened,setAnswer(v){answer=v;},renders:()=>renders,refreshes:()=>refreshes};
 }
 test('record actual WhatsApp message once through the existing operations ledger',async()=>{
  const f=fixture();f.refresh();assert.equal(f.button.disabled,false);assert.equal(f.panel.style.display,'block');
@@ -49,4 +50,31 @@ test('ambiguous response reconciles without sending or retrying',async()=>{
 test('unknown status stays locked, rather than claiming a sent message',async()=>{
  const f=fixture({fail:true,detailsFail:true});f.refresh();await f.button.onclick();assert.equal(f.button.disabled,true);assert.equal(f.button.textContent,'Mark WhatsApp as sent');assert.match(f.status.textContent,/Could not verify/);
  await f.button.onclick();assert.equal(f.requests.filter(r=>r.route==='operations/event').length,1);
+});
+
+test('personalized approved offer is copied and a verified WhatsApp chat opens without sending or recording',async()=>{
+ const f=fixture();f.refresh();
+ assert.match(f.body.value,/Hello Fixture business Team/);
+ assert.match(f.body.value,/Fixture Area/);assert.match(f.body.value,/Zanele Ndlovu/);
+ assert.match(f.body.value,/R1,188/);assert.match(f.body.value,/12 MONTHS FREE BUSINESS LISTING/);
+ assert.deepEqual(f.body.value.match(/https:\/\/[^\s]+/g),['https://teyza.co.za/a.html','https://teyza.co.za/i.html']);
+ assert.match(f.body.value,/Reply \*YES\*.*\*NO\*/);
+ assert.equal(f.main.disabled,false);assert.equal(f.copy.disabled,false);
+ await f.copy.onclick();assert.equal(f.copied(),f.body.value);f.open();
+ assert.equal(f.opened.length,1);const [url,target,flags]=f.opened[0];
+ assert.equal(new URL(url).origin,'https://wa.me');assert.equal(new URL(url).pathname,'/27315550123');
+ assert.equal(new URL(url).searchParams.get('text'),f.body.value);
+ assert.equal(target,'_blank');assert.equal(flags,'noopener,noreferrer');assert.equal(f.requests.length,0);
+});
+test('no promotional draft or chat when blocked, already sent, or lacking permission',async()=>{
+ for(const opts of [{actions:[]},{actions:['whatsapp_consent','opt_out']},{actions:['whatsapp_consent','whatsapp_sent']},{other:true}]){
+  const f=fixture(opts);f.refresh();assert.equal(f.body.value,'');assert.equal(f.main.disabled,true);assert.equal(f.copy.disabled,true);
+  await f.copy.onclick();f.open();assert.equal(f.opened.length,0);assert.equal(f.copied(),'');assert.equal(f.requests.length,0);
+ }
+});
+test('generic telephone and unverified or malformed WhatsApp numbers cannot open a chat',()=>{
+ for(const opts of [{verified:false},{number:null},{number:'https://example.org'},{number:'abc'}]){
+  const f=fixture(opts);f.c.info.phone='+27315550123';f.refresh();assert.equal(f.main.disabled,true);f.open();assert.equal(f.opened.length,0);
+ }
+ const f=fixture({number:'031 555 0123'});f.refresh();f.open();assert.equal(new URL(f.opened[0][0]).pathname,'/27315550123');
 });

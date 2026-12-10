@@ -1,29 +1,81 @@
 // Staff-confirmed WhatsApp activity. Reuses the existing operations/event ledger.
-// This control never sends, opens WhatsApp, creates permission or claims delivery.
+// Draft, copy and user-initiated chat handoff only. Never sends, creates permission or claims delivery.
+function teyzaWhatsAppWelcome(state={}){
+ const clean=(v,fallback,n)=>typeof v==='string'?v.replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069*_~`]/g,' ').replace(/\s+/g,' ').trim().slice(0,n)||fallback:fallback;
+ const name=clean(state.entry?.name,'Business Owner',120),area=clean(state.entry?.area,'your area',80),consultant=clean(state.consultantName,'Teyza Business Development Team',100);
+ const greeting=name==='Business Owner'?'Hello Business Owner 👋':'Hello '+name+' Team 👋';
+ const intro=consultant==='Teyza Business Development Team'?'We represent Teyza SA.':'My name is '+consultant+' from Teyza SA.';
+ return [greeting,'',intro+' We connect South African businesses with their communities.',
+  'Your business is already discoverable on the Teyza business directory. We would love to help you reach more customers in '+area+'.','',
+  '🎁 *WELCOME OFFER: 12 MONTHS FREE BUSINESS LISTING*',
+  'Claim a *R1,188 voucher* (normally R99 per month), subject to eligibility, approval and redemption.','',
+  '*With Teyza, you can:*','✅ Increase your visibility within your community.','✅ Connect directly with local customers.',
+  '✅ Explore online selling and wholesale opportunities.','✅ Support local trade and small-business growth.','',
+  '📲 *Download the Teyza App:*','Android: https://teyza.co.za/a.html','iPhone: https://teyza.co.za/i.html','',
+  'Reply *YES* for assistance or *NO* if you prefer not to receive further marketing communications.','',
+  'Kind regards,',consultant,'Business Development Team','*TEYZA SA (PTY) LTD*','☎️ 031 566 1165','📧 support@teyza.co.za'].join('\n');
+}
 const refreshTeyzaWhatsAppSent=(()=>{
  const box=document.createElement('div');box.id='teyza-whatsapp-manual-actions';box.style.cssText='display:none;margin:12px 0;padding:12px;border:1px solid #d1d5db;border-radius:8px';
  const title=document.createElement('strong');title.textContent='Manual WhatsApp tracking';
  const help=document.createElement('p');help.setAttribute('role','status');
  const mark=document.createElement('button');mark.id='teyza-mark-whatsapp-sent';mark.type='button';mark.className='primary';mark.textContent='Mark WhatsApp as sent';mark.disabled=true;
- box.append(title,help,mark);$('compose-status').before(box);
+ const copy=document.createElement('button');copy.id='teyza-copy-whatsapp';copy.type='button';copy.textContent='Copy WhatsApp message';copy.disabled=true;
+ box.append(title,help,copy,mark);$('compose-status').before(box);
  const pending=new Set();
  const uncertain=new WeakSet();
  const actions=c=>new Set(c?.state?.actions||[]);
+ const waNumber=c=>{
+  // A generic telephone number is never evidence of a WhatsApp account.
+  const info=c?.info||{},raw=info.whatsappNumber??info.whatsapp;
+  if(info.whatsappVerified!==true||typeof raw!=='string')return '';
+  let n=raw.trim().replace(/[\s().-]/g,'');
+  if(/^0[1-9]\d{8}$/.test(n))n='27'+n.slice(1);
+  else if(n.startsWith('+'))n=n.slice(1);
+  else if(n.startsWith('00'))n=n.slice(2);
+  return /^[1-9]\d{6,14}$/.test(n)?n:'';
+ };
+ const draft=c=>teyzaWhatsAppWelcome({...c.state,entry:c.state?.entry||c.entry});
  const isCurrent=(c,seq,g)=>c===currentContact&&seq===contactGeneration&&g===generation;
  function refresh(){
   const c=currentContact,a=actions(c),visible=!!c&&composerChannel==='whatsapp';
   const sent=a.has('whatsapp_sent'),blocked=a.has('opt_out')||c?.state?.trackedByOther===true;
   box.style.display=visible?'block':'none';
   mark.disabled=!visible||blocked||sent||!a.has('whatsapp_consent')||pending.has(c?.placeId)||uncertain.has(c);
+  copy.disabled=mark.disabled;
+  if(visible){
+   const body=$('compose-body'),main=$('send-disabled');
+   if(body){body.readOnly=true;body.value=copy.disabled?'':draft(c);}
+   if(main){main.textContent='Open WhatsApp';main.disabled=copy.disabled||!waNumber(c);}
+  }
   mark.textContent=sent?'WhatsApp sent (recorded)':pending.has(c?.placeId)?'Saving…':'Mark WhatsApp as sent';
-  help.textContent=sent?'WhatsApp introduction recorded by staff. No provider delivery confirmation.':blocked?'Further outreach is blocked.':uncertain.has(c)?'Record status could not be verified. Reopen this business before recording again.':pending.has(c?.placeId)?'Saving the actual sent-chat reference…':!a.has('whatsapp_consent')?'Use Record outcome to record actual WhatsApp permission before recording a sent message.':'After sending a permitted message manually, check the actual WhatsApp chat and record it here.';
+  help.textContent=sent?'WhatsApp introduction recorded by staff. No provider delivery confirmation.':blocked?'Further outreach is blocked.':uncertain.has(c)?'Record status could not be verified. Reopen this business before recording again.':pending.has(c?.placeId)?'Saving the actual sent-chat reference…':!a.has('whatsapp_consent')?'Use Record outcome to record actual WhatsApp permission before recording a sent message.':'Use the official Teyza WhatsApp account. '+(waNumber(c)?'Open the verified business chat or copy the draft.':'No verified WhatsApp number; copy the draft only for an independently verified recipient.')+' After sending a permitted message manually, check the actual chat and record it here.';
+ }
+ copy.onclick=async()=>{
+  refresh();const c=currentContact,seq=contactGeneration,g=generation;
+  if(!c||copy.disabled||composerChannel!=='whatsapp')return;
+  try{
+   if(!globalThis.navigator?.clipboard?.writeText)throw Error('Clipboard unavailable');
+   await globalThis.navigator.clipboard.writeText(draft(c));
+   if(isCurrent(c,seq,g)&&composerChannel==='whatsapp')help.textContent='WhatsApp draft copied. Use the official Teyza account. No message has been sent.';
+  }catch{
+   if(isCurrent(c,seq,g)&&composerChannel==='whatsapp')help.textContent='Clipboard unavailable. Copy the displayed message manually.';
+  }
+ };
+ function open(){
+  refresh();const c=currentContact;
+  if(!c||copy.disabled||composerChannel!=='whatsapp')return;
+  const number=waNumber(c);if(!number)return;
+  if(typeof globalThis.open!=='function'){help.textContent='Use the verified recipient in the official Teyza WhatsApp account.';return;}
+  globalThis.open('https://wa.me/'+number+'?text='+encodeURIComponent(draft(c)),'_blank','noopener,noreferrer');
+  help.textContent='Check that the sending account is the official Teyza WhatsApp account. Review and send manually. Opening the chat does not send or record anything.';
  }
  mark.onclick=async()=>{
   refresh();
   const c=currentContact,seq=contactGeneration,g=generation;
   if(!c||mark.disabled||composerChannel!=='whatsapp')return;
   const name=String(c.state?.entry?.name||c.entry?.name||'this business');
-  const value=globalThis.prompt?.('Check the actual sent WhatsApp chat for '+name+'. Enter the sent message date/time or reference (not the message body). Click OK only if the permitted message was actually sent; Cancel otherwise.');
+  const value=globalThis.prompt?.('Check the actual sent chat from the official Teyza WhatsApp account for '+name+'. Enter the sent message date/time or reference (not the message body). Click OK only if the permitted message was actually sent; Cancel otherwise.');
   if(typeof value!=='string')return;
   const evidence=value.trim();
   if(evidence.length<3||evidence.length>160||/[\x00-\x1f\x7f]/.test(evidence)){help.textContent='Enter the actual sent message date/time or reference (3–160 characters).';return;}
@@ -66,5 +118,6 @@ const refreshTeyzaWhatsAppSent=(()=>{
    }
   }else refresh();
  };
+ refresh.open=open;
  return refresh;
 })();
