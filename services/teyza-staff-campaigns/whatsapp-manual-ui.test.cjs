@@ -134,3 +134,5 @@ test('recorded email does not disable or close the independent WhatsApp panel',a
  await f.button.onclick();assert.equal(f.button.textContent,'WhatsApp sent (recorded)');
  assert.equal(f.requests.filter(r=>r.route==='operations/event').length,1);
 });
+
+require('./whatsapp-personalized-v3-ui.test.cjs');
