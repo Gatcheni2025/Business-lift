@@ -29,9 +29,12 @@ class Tests(unittest.TestCase):
   guidance=load('install-whatsapp-sent-guidance')
   self.assertEqual(m.PINS['whatsapp-manual-ui.js'],guidance.OLD_PIN)
   simple=load('install-simple-email-confirmation')
+  restored=load('install-email-status-restoration')
   for name,pin in m.PINS.items():
    if name in simple.PINS:
     self.assertEqual(pin,simple.PINS[name][0]);pin=simple.PINS[name][1]
+   if name in restored.PINS:
+    self.assertEqual(pin,restored.PINS[name][0]);pin=restored.PINS[name][1]
    if name=='whatsapp-manual-ui.js':pin=guidance.NEW_PIN
    self.assertEqual(m.blob((root/name).read_bytes()),pin,name)
 if __name__=="__main__":unittest.main()

@@ -17,5 +17,9 @@ class Tests(unittest.TestCase):
   with self.assertRaises(RuntimeError):m.candidate(raw.replace(b"old row",b"unknown"),prior,old,new)
  def test_current_pins(self):
   root=HERE.parent.parent/"services"/"teyza-staff-campaigns"
-  for key,(_,pin) in m.PINS.items():self.assertEqual(m.blob((root/key).read_bytes()),pin)
+  restored=load('install-email-status-restoration')
+  for key,(_,pin) in m.PINS.items():
+   if key in restored.PINS:
+    self.assertEqual(pin,restored.PINS[key][0]);pin=restored.PINS[key][1]
+   self.assertEqual(m.blob((root/key).read_bytes()),pin)
 if __name__=="__main__":unittest.main()

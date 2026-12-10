@@ -1,0 +1,22 @@
+import importlib.util
+from pathlib import Path
+import unittest
+HERE=Path(__file__).resolve().parent
+def load(name):
+ spec=importlib.util.spec_from_file_location(name,HERE/(name+".py"))
+ m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m);return m
+m=load("install-email-status-restoration");prior=load("install-admin-communications-format")
+class Tests(unittest.TestCase):
+ def test_exact_replacement_and_preservation(self):
+  old={"business-mail-manual-ui.js":b"old email\n"+prior.HOOK+b"\nend"}
+  new={"business-mail-manual-ui.js":b"new email\n"+prior.HOOK+b"\nend"}
+  raw=b"unchanged idle and acquisition status\nunchanged WhatsApp\n"+old["business-mail-manual-ui.js"].replace(prior.HOOK,prior.HOOK_NEW)
+  result=m.candidate(raw,prior,old,new)
+  self.assertEqual(result,b"unchanged idle and acquisition status\nunchanged WhatsApp\n"+new["business-mail-manual-ui.js"].replace(prior.HOOK,prior.HOOK_NEW))
+  self.assertEqual(m.candidate(result,prior,old,new),result)
+  with self.assertRaises(RuntimeError):m.candidate(b"unknown",prior,old,new)
+ def test_release_pin(self):
+  root=HERE.parent.parent/"services"/"teyza-staff-campaigns"
+  for key,(_,pin) in m.PINS.items():self.assertEqual(m.blob((root/key).read_bytes()),pin)
+  self.assertEqual(m.blob((root/"acquisition-channel-ui.js").read_bytes()),m.ROW_PIN)
+if __name__=="__main__":unittest.main()

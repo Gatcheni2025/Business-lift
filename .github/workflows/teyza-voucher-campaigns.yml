@@ -19,6 +19,8 @@ on:
       - 'tools/vps-deployment/test-whatsapp-sent-guidance.py'
       - 'tools/vps-deployment/install-simple-email-confirmation.py'
       - 'tools/vps-deployment/test-simple-email-confirmation.py'
+      - 'tools/vps-deployment/install-email-status-restoration.py'
+      - 'tools/vps-deployment/test-email-status-restoration.py'
       - '.github/workflows/teyza-voucher-campaigns.yml'
 permissions:
   contents: read
@@ -46,6 +48,7 @@ jobs:
       - run: python3 -m py_compile tools/vps-deployment/install-acquisition-channel-status.py tools/vps-deployment/install-whatsapp-sent-guidance.py
       - run: python3 tools/vps-deployment/test-whatsapp-sent-guidance.py
       - run: python3 -m py_compile tools/vps-deployment/install-simple-email-confirmation.py && python3 tools/vps-deployment/test-simple-email-confirmation.py
+      - run: python3 -m py_compile tools/vps-deployment/install-email-status-restoration.py && python3 tools/vps-deployment/test-email-status-restoration.py
       - run: psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -f services/teyza-staff-campaigns/test-dispatch.sql -f services/teyza-staff-campaigns/test-save-send.sql -f services/teyza-staff-campaigns/test-mailbox-correspondence.sql -f services/teyza-staff-campaigns/test-introduction-pilot.sql -f services/teyza-staff-campaigns/test-business-mail-final.sql -f services/teyza-staff-campaigns/test-acquisition-channel-status.sql
         env:
           PGPASSWORD: fixture
