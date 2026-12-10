@@ -1,0 +1,7 @@
+
+/* Teyza acquisition: persistent missing-contact review */
+button.teyza-no-contact, button.teyza-no-contact:hover, button.teyza-no-contact:focus, button.teyza-no-contact:disabled {
+ background: #b91c1c !important; color: #fff !important; border-color: #991b1b !important; opacity: 1 !important;
+}
+#teyza-contact-review { margin: 0.75rem 0; }
+#teyza-contact-review button { margin-right: 0.5rem; }

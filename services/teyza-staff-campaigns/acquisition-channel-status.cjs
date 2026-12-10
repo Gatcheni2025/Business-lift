@@ -2,8 +2,8 @@
 // Only invoke for entries already resolved by the authorized directory gateway.
 const {createHash}=require('node:crypto');
 function flags(v){
- if(!v||['emailSent','whatsappSent','optOut'].some(k=>typeof v[k]!=='boolean'))throw Error('Directory channel status unavailable');
- return {emailSent:v.emailSent,whatsappSent:v.whatsappSent,optOut:v.optOut};
+ if(!v||['emailSent','whatsappSent','optOut','noContact'].some(k=>typeof v[k]!=='boolean'))throw Error('Directory channel status unavailable');
+ return {emailSent:v.emailSent,whatsappSent:v.whatsappSent,optOut:v.optOut,noContact:v.noContact&&!v.emailSent&&!v.whatsappSent&&!v.optOut};
 }
 async function lookup(db,token,entries){
  if(!Array.isArray(entries)||entries.length>100)throw Error('Invalid directory page');
@@ -12,7 +12,7 @@ async function lookup(db,token,entries){
   if(typeof e?.placeId!=='string'||typeof e?.province!=='string')throw Error('Invalid directory entry');
   return {placeId:e.placeId,province:e.province};
  });
- const result=(await db.query('SELECT teyza.acquisition_channel_status_v1($1,$2::jsonb) AS r',[createHash('sha256').update(token).digest(),JSON.stringify(candidates)])).rows[0]?.r;
+ const result=(await db.query('SELECT teyza.acquisition_channel_review_v1($1,$2::jsonb) AS r',[createHash('sha256').update(token).digest(),JSON.stringify(candidates)])).rows[0]?.r;
  if(!result||typeof result!=='object'||Array.isArray(result))throw Error('Directory status unavailable');
  return Object.fromEntries(candidates.map(e=>[e.placeId,flags(Object.hasOwn(result,e.placeId)?result[e.placeId]:null)]));
 }
@@ -23,4 +23,30 @@ async function annotateSearch(db,token,result){
   .filter(e=>!e.channelStatus.optOut&&!(e.channelStatus.emailSent&&e.channelStatus.whatsappSent))};
 }
 async function statusForEntry(db,token,entry){return (await lookup(db,token,[entry]))[entry.placeId];}
-module.exports={annotateSearch,statusForEntry};
+const fail=(status,message)=>Object.assign(Error(message),{status});
+function missingContact(info){
+ if(!info||typeof info!=='object'||Array.isArray(info))return false;
+ // An absent/error response is not evidence. Require explicitly returned empty fields.
+ const empty=v=>v===null||v==='';
+ if(!Object.hasOwn(info,'email')||!empty(info.email))return false;
+ const wa=['whatsapp','whatsappNumber'].filter(k=>Object.hasOwn(info,k));
+ return wa.length>0&&wa.every(k=>empty(info[k]));
+}
+async function contactReview(db,token,entry,state,result,review){
+ if(state?.entry?.placeId!==entry?.placeId||!entry?.province)throw fail(403,'Business selection unavailable.');
+ let status=await statusForEntry(db,token,entry);
+ const canReview=state.trackedByOther!==true&&!status.emailSent&&!status.whatsappSent&&!status.optOut;
+ const missing=missingContact(result?.contacts);
+ if(review!==undefined){
+  if(!['missing','found'].includes(review))throw fail(400,'Invalid contact review.');
+  if(!canReview||(review==='missing'&&!missing)||(review==='found'&&!status.noContact))
+   throw fail(409,'Contact review unavailable. Reopen the business and check the current contact information.');
+  try{
+   const v=(await db.query('SELECT teyza.acquisition_review_contact_v1($1,$2,$3,$4) AS r',[createHash('sha256').update(token).digest(),entry.placeId,entry.province,review==='missing'])).rows[0]?.r;
+   status=flags(v);
+  }catch(e){if(e.code==='42501')throw fail(403,'Contact review unavailable for this business.');throw e;}
+  if(status.noContact!==(review==='missing'))throw fail(409,'Contact review not confirmed.');
+ }
+ return {channelStatus:status,contactReviewAllowed:canReview,contactMissing:missing};
+}
+module.exports={annotateSearch,statusForEntry,missingContact,contactReview};

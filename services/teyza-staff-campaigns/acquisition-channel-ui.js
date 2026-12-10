@@ -1,6 +1,7 @@
 // Acquisition rows are projections of durable, authorized status; no local storage.
 function teyzaChannelFlags(base={},patch={}){
- return {emailSent:base?.emailSent===true||patch?.emailSent===true,whatsappSent:base?.whatsappSent===true||patch?.whatsappSent===true,optOut:base?.optOut===true||patch?.optOut===true};
+ const emailSent=base?.emailSent===true||patch?.emailSent===true,whatsappSent=base?.whatsappSent===true||patch?.whatsappSent===true,optOut=base?.optOut===true||patch?.optOut===true;
+ return {emailSent,whatsappSent,optOut,noContact:!emailSent&&!whatsappSent&&!optOut&&(typeof patch?.noContact==='boolean'?patch.noContact:base?.noContact===true)};
 }
 function teyzaAcquisitionCount(){
  const results=$('results'),next=$('next');
@@ -15,10 +16,11 @@ function teyzaAcquisitionRow(e,tr,td,btn){
   e.channelStatus={...status};
   const seen=viewedContacts.has(e.placeId),done=status.emailSent&&status.whatsappSent;
   tr.classList.toggle('contact-viewed',seen||status.emailSent||status.whatsappSent);
-  btn.textContent=done?'Email and WhatsApp sent':status.emailSent?'Email sent':status.whatsappSent?'WhatsApp only sent':seen?'Contact viewed':'View contact';
+  btn.textContent=done?'Email and WhatsApp sent':status.emailSent?'Email sent':status.whatsappSent?'WhatsApp only sent':status.noContact?'No Contact':seen?'Contact viewed':'View contact';
+  btn.classList.toggle('teyza-no-contact',status.noContact);
   // Both shortcuts are independent of the shared viewed/contact flag.
-  mail.hidden=status.emailSent||status.optOut;mail.disabled=mail.hidden;
-  wa.hidden=status.whatsappSent||status.optOut;wa.disabled=wa.hidden;
+  mail.hidden=status.emailSent||status.optOut||status.noContact;mail.disabled=mail.hidden;
+  wa.hidden=status.whatsappSent||status.optOut||status.noContact;wa.disabled=wa.hidden;
   if(done||status.optOut){const attached=!!tr.parentNode;tr.remove();if(attached)teyzaAcquisitionCount();}
   return status;
  }
@@ -31,9 +33,9 @@ function teyzaAcquisitionRow(e,tr,td,btn){
  if(!st.optOut&&!(st.emailSent&&st.whatsappSent))$('results').append(tr);
 }
 function teyzaSyncAcquisitionStatus(placeId,patch){
- let merged=teyzaChannelFlags({},patch);
+ let merged={...patch};
  const rows=$('results')?.querySelectorAll('tr')||[];
- for(const row of rows)if(row.dataset.teyzaPlaceId===placeId&&typeof row.teyzaUpdateChannels==='function')merged=teyzaChannelFlags(merged,row.teyzaUpdateChannels(merged));
+ for(const row of rows)if(row.dataset.teyzaPlaceId===placeId&&typeof row.teyzaUpdateChannels==='function')merged=row.teyzaUpdateChannels(merged);
  if(currentContact?.placeId===placeId&&currentContact.state){
   currentContact.state.channelStatus=teyzaChannelFlags(currentContact.state.channelStatus,merged);
   if(currentContact.state.channelStatus.emailSent)currentContact.teyzaEmailRecorded=true;
@@ -42,7 +44,41 @@ function teyzaSyncAcquisitionStatus(placeId,patch){
 function teyzaSyncAcquisitionContact(c){
  if(!c?.state)return;
  const actions=new Set(Array.isArray(c.state.actions)?c.state.actions:[]);
- teyzaSyncAcquisitionStatus(c.placeId,teyzaChannelFlags(c.state.channelStatus,{
-  emailSent:c.teyzaEmailRecorded===true||actions.has('email_sent'),whatsappSent:actions.has('whatsapp_sent'),optOut:actions.has('opt_out')
- }));
+ const flags=c.state.channelStatus||{};
+ const patch={...flags,emailSent:flags.emailSent===true||c.teyzaEmailRecorded===true||actions.has('email_sent'),whatsappSent:flags.whatsappSent===true||actions.has('whatsapp_sent'),optOut:flags.optOut===true||actions.has('opt_out')};
+ teyzaSyncAcquisitionStatus(c.placeId,patch);
+ teyzaContactReviewControls(c);
+}
+
+// The red marker is a staff review, never an opt-out or a sent record.
+function teyzaContactReviewControls(c){
+ const anchor=$('contact-state');if(!anchor||!c?.state)return;
+ let panel=$('teyza-contact-review');
+ if(!panel){panel=document.createElement('div');panel.id='teyza-contact-review';anchor.after(panel);}
+ panel.replaceChildren();
+ const flags=c.state.channelStatus||{};
+ if(c.state.contactReviewAllowed!==true||c.state.trackedByOther===true||flags.emailSent||flags.whatsappSent||flags.optOut){panel.hidden=true;return;}
+ if(!flags.noContact&&c.state.contactMissing!==true){panel.hidden=true;return;}
+ panel.hidden=false;
+ const btn=document.createElement('button'),msg=document.createElement('p');
+ btn.type='button';btn.textContent='No Contact';btn.className='teyza-no-contact';btn.disabled=flags.noContact===true;
+ const clear=document.createElement('button');clear.type='button';clear.textContent='Contact found';clear.hidden=flags.noContact!==true;
+ msg.setAttribute('role','status');
+ msg.textContent=flags.noContact?'No Contact saved. Recheck this business if contact details become available.':'No email or WhatsApp is supplied. Record No Contact after checking both channels.';
+ panel.append(btn,clear,msg);
+ async function review(mode){
+  if(currentContact!==c||!token||contactBusy)return;
+  if(!globalThis.confirm(mode==='missing'?'Confirm no usable email or WhatsApp contact is available for this business?':'Confirm you found a usable contact. This clears No Contact only; it does not grant permission to send.'))return;
+  const seq=contactGeneration,g=generation;contactBusy=true;btn.disabled=clear.disabled=true;
+  const live=()=>g===generation&&seq===contactGeneration&&currentContact===c;
+  try{
+   const r=await api('directory/contact',{placeId:c.placeId,noContactReview:mode});
+   const st=r?.outreach;
+   if(st?.entry?.placeId!==c.placeId||st?.channelStatus?.noContact!==(mode==='missing'))throw Error('Contact review not confirmed.');
+   if(g===generation)teyzaSyncAcquisitionStatus(c.placeId,st.channelStatus);
+   if(live()){c.state={...c.state,...st};teyzaContactReviewControls(c);}
+  }catch(e){if(live()){if(e.status===401)handleError(e,'contact-status');else msg.textContent=e.message||'Contact review could not be saved. Reopen the contact to check.';}}
+  finally{if(live()){contactBusy=false;btn.disabled=c.state.channelStatus?.noContact===true;clear.disabled=false;}}
+ }
+ btn.onclick=()=>void review('missing');clear.onclick=()=>void review('found');
 }
