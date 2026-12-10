@@ -31,6 +31,7 @@ class Tests(unittest.TestCase):
   simple=load('install-simple-email-confirmation')
   restored=load('install-email-status-restoration')
   founding=load('install-founding-listing-templates')
+  contact=load('install-no-contact-status')
   for name,pin in m.PINS.items():
    if name in simple.PINS:
     self.assertEqual(pin,simple.PINS[name][0]);pin=simple.PINS[name][1]
@@ -39,5 +40,7 @@ class Tests(unittest.TestCase):
    if name=='whatsapp-manual-ui.js':pin=guidance.NEW_PIN
    if name in founding.TEMPLATES:
     self.assertEqual(pin,founding.TEMPLATES[name][0]);pin=founding.TEMPLATES[name][1]
+   if name in contact.PINS:
+    self.assertEqual(pin,contact.PINS[name][0]);pin=contact.PINS[name][1]
    self.assertEqual(m.blob((root/name).read_bytes()),pin,name)
 if __name__=="__main__":unittest.main()

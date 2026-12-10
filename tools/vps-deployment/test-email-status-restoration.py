@@ -18,5 +18,8 @@ class Tests(unittest.TestCase):
  def test_release_pin(self):
   root=HERE.parent.parent/"services"/"teyza-staff-campaigns"
   for key,(_,pin) in m.PINS.items():self.assertEqual(m.blob((root/key).read_bytes()),pin)
-  self.assertEqual(m.blob((root/"acquisition-channel-ui.js").read_bytes()),m.ROW_PIN)
+  contact=load("install-no-contact-status")
+  previous,current=contact.PINS["acquisition-channel-ui.js"]
+  self.assertEqual(previous,m.ROW_PIN)
+  self.assertEqual(m.blob((root/"acquisition-channel-ui.js").read_bytes()),current)
 if __name__=="__main__":unittest.main()

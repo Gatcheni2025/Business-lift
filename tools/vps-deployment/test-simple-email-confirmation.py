@@ -18,8 +18,11 @@ class Tests(unittest.TestCase):
  def test_current_pins(self):
   root=HERE.parent.parent/"services"/"teyza-staff-campaigns"
   restored=load('install-email-status-restoration')
+  contact=load('install-no-contact-status')
   for key,(_,pin) in m.PINS.items():
    if key in restored.PINS:
     self.assertEqual(pin,restored.PINS[key][0]);pin=restored.PINS[key][1]
+   if key in contact.PINS:
+    self.assertEqual(pin,contact.PINS[key][0]);pin=contact.PINS[key][1]
    self.assertEqual(m.blob((root/key).read_bytes()),pin)
 if __name__=="__main__":unittest.main()

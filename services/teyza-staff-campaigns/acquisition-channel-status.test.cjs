@@ -73,3 +73,22 @@ test('contact review preserves permission, ownership and send status; rejects un
  }
  extra={emailSent:true};await assert.rejects(contactReview(db,'token',entry,state,result,'missing'));
 });
+
+test('modal offers a red No Contact confirmation only for explicitly missing contact data',async()=>{
+ const nodes={},writes=[],c={placeId:'shop',state:{channelStatus:{...empty},contactReviewAllowed:true,contactMissing:true,trackedByOther:false}};
+ const node=()=>({children:[],hidden:false,disabled:false,append(...ns){this.children.push(...ns);},replaceChildren(){this.children=[];},setAttribute(){},after(n){nodes[n.id]=n;},querySelectorAll(){return this.children;}});
+ nodes['contact-state']=node();nodes.results=node();nodes.next=node();nodes['search-status']=node();
+ let confirmed=false;
+ const ctx=vm.createContext({document:{createElement:node},$:id=>nodes[id],currentContact:c,token:'t',generation:1,contactGeneration:1,contactBusy:false,confirm:()=>confirmed,api:async(route,data)=>{writes.push([route,data.noContactReview]);return {outreach:{entry:{placeId:'shop'},channelStatus:{...empty,noContact:data.noContactReview==='missing'},contactReviewAllowed:true,contactMissing:true}};}});
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'acquisition-channel-ui.js'),'utf8'),ctx);
+ const refresh=()=>vm.runInContext('teyzaContactReviewControls(currentContact)',ctx);
+ refresh();let panel=nodes['teyza-contact-review'];assert.equal(panel.hidden,false);
+ assert.equal(panel.children[0].textContent,'No Contact');assert.equal(panel.children[0].className,'teyza-no-contact');
+ panel.children[0].onclick();await new Promise(resolve=>setImmediate(resolve));assert.equal(writes.length,0);
+ confirmed=true;panel.children[0].onclick();await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(writes,[['directory/contact','missing']]);assert.equal(c.state.channelStatus.noContact,true);
+ assert.equal(panel.children[0].disabled,true);assert.equal(panel.children[1].textContent,'Contact found');
+ panel.children[1].onclick();await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(c.state.channelStatus.noContact,false);assert.equal(panel.children[0].disabled,false);
+ c.state.contactMissing=false;refresh();assert.equal(panel.hidden,true);
+});
