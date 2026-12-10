@@ -33,6 +33,7 @@ function createRoute({clock=Date.now}={}){
    // Sender is fixed; a staff attestation only records an already-sent message, never changes provider settings.
    if(['from','fromAddress','replyTo','reply_to','replyToAddress','senderAddress'].some(k=>Object.hasOwn(data,k))||(!isManual&&Object.hasOwn(data,'sender')))throw fail(400,'The official sender and reply address cannot be overridden.');
    if(isManual&&data.sender!==officialSender)throw fail(403,'Confirm the actual email was sent from '+officialSender+'.');
+   if(data.externalRecipient!==undefined&&(!isManual||data.externalRecipient!==true))throw fail(400,'External recipient is only available for actual sent-email recording.');
    if(data.body!==undefined||data.evidence!==undefined||(!isManual&&data.subject!==undefined))throw fail(400,'Unexpected correspondence payload.');
    if(isManual&&(data.attested!==true||typeof data.subject!=='string'||data.subject.trim().length===0||data.subject.length>300||/[\x00-\x1f\x7f]/.test(data.subject)||data.requestReference!==undefined))throw fail(403,'Confirm the exact email was sent from the support mailbox.');
    if(data.action==='send_requested'&&(data.attested!==true||typeof data.requestReference!=='string'||data.requestReference.trim().length<8||data.requestReference.length>160||/[\x00-\x1f\x7f]/.test(data.requestReference)))throw fail(403,'Record where and when the business actually asked for this email.');
@@ -52,9 +53,13 @@ function createRoute({clock=Date.now}={}){
    if(!same(await auth.session(token),id))throw fail(403,'Session changed.');
    if(state?.trackedByOther===true||state?.entry?.placeId!==data.placeId)
      throw fail(403,'Business is unavailable in this workspace. Reopen the contact.');
-   if(email!==normalized(contact?.contacts?.email))throw fail(400,'The directory email has changed. Reopen the contact.');
+   const directoryEmail=normalized(contact?.contacts?.email);
+   const directoryValid=directoryEmail.length<=254&&address.test(directoryEmail)&&directoryEmail!==officialSender;
+   if(data.externalRecipient===true){
+     if(directoryValid)throw fail(400,'Use the verified directory recipient for this business.');
+   }else if(email!==directoryEmail||!directoryValid)throw fail(400,'The directory email has changed. Reopen the contact.');
    const channel={sender:officialSender,replyTo:officialSender};
-   const c=contact.contacts;
+   const c=contact?.contacts||{};
    // Only an explicit WhatsApp-specific field is authoritative for presence.
    const wa=c.whatsappNumber??c.whatsapp;
    if(typeof wa==='string')channel.whatsappNumber=wa;
@@ -74,7 +79,9 @@ function createRoute({clock=Date.now}={}){
          copyDraft=teyzaBusinessIntroduction(state);previewKind='welcome_offer';
        }
      }
-     return {...result,...channel,subject:draft.emailSubject,body:draft.emailBody,previewSubject:copyDraft.emailSubject,previewBody:copyDraft.emailBody,previewKind};
+     const manual=(await db.query('SELECT teyza.mailbox_correspondence_state($1,$2,$3) AS r',[hash(token),data.placeId,email])).rows[0]?.r;
+     const manualRecordState=manual?.state==='ready'?'ready':manual?.state==='recorded'?'recorded':'locked';
+     return {...result,...channel,manualRecordState,subject:draft.emailSubject,body:draft.emailBody,previewSubject:copyDraft.emailSubject,previewBody:copyDraft.emailBody,previewKind};
    }
    if(isManual){
      // Existing ledger acquires the same place/recipient locks as the sending

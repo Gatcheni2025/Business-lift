@@ -5,11 +5,12 @@ const {createRoute}=require('./business-mail-voucher-copy-route.cjs');
 const {teyzaRequestedIntroduction}=require('./requested-introduction-email.js');
 const placeId='ovt_'+'3'.repeat(64),recipient='requested@example.org',entry={placeId,name:'Fixture Shop',area:'Fixture Area',province:'KwaZulu-Natal'};
 const requestReference='9 Dec, owner requested an email in recorded conversation';
-function fixture({changed=false,trackedByOther=false,status='ready',role='admin',permission='permission_required'}={}){
+function fixture({changed=false,missing=false,trackedByOther=false,status='ready',manualStatus=null,role='admin',permission='permission_required'}={}){
  const calls=[],id={role},token='fixture-token',route=createRoute();
  const deps={db:{async query(q,args){
    calls.push({q,args});
    if(q.includes('voucher_campaign_state'))return {rows:[{r:{state:permission}}]};
+   if(q.includes('mailbox_correspondence_state'))return {rows:[{r:{state:manualStatus??status}}]};
    if(q.includes('_state'))return {rows:[{r:{state:status}}]};
    if(q.includes('mailbox_correspondence_record')){
     assert.equal(args[1],placeId);assert.equal(args[2],recipient);
@@ -22,7 +23,7 @@ function fixture({changed=false,trackedByOther=false,status='ready',role='admin'
    assert.equal(args[6],requestReference);assert.equal(args[7],true);
    return {rows:[{r:{status:200,result:{id:'job',status:'queued'}}}]};
  }},token,id,ops:{async run(){return {entry,consultantName:'Test Consultant',trackedByOther};}},
- contacts:{async lookup(){return {contacts:{email:changed?'changed@example.org':recipient,whatsapp:null}};}},
+ contacts:{async lookup(){return {contacts:{email:missing?null:changed?'changed@example.org':recipient,whatsapp:null}};}},
  auth:{session:async()=>id},same:(a,b)=>a===b,requireAdmin(){throw Error('Role authorization is checked by the existing database');}};
  route.remember(token,placeId,{placeId});
  return {calls,run:data=>route.run({...deps,data})};
@@ -103,4 +104,18 @@ test('direct correspondence cannot override the fixed sender or reply address',a
  for(const field of ['sender','from','fromAddress','replyTo','reply_to','replyToAddress','senderAddress']){
   const f=fixture();await assert.rejects(f.run({...data,[field]:'personal@example.org'}),e=>e.status===400);assert.equal(f.calls.length,0);
  }
+});
+
+test('external Sent Items recipient is record-only and only when directory email is missing',async()=>{
+ const d={action:'mark_sent',placeId,recipient,subject:'Actual sent subject',sender:'support@teyza.co.za',attested:true,externalRecipient:true};
+ const f=fixture({missing:true});assert.equal((await f.run(d)).state,'manual_review');
+ assert.equal(f.calls.filter(x=>x.q.includes('business_mail_queue')).length,0);
+ await assert.rejects(f.run(d),e=>e.status===409);
+ for(const [g,p] of [[fixture(),d],[fixture({missing:true,trackedByOther:true}),d],[fixture({missing:true}),{...d,externalRecipient:undefined}],[fixture({missing:true}),{...d,attested:false}],[fixture({missing:true}),{action:'send_requested',placeId,recipient,requestReference,attested:true,externalRecipient:true}]]){
+  await assert.rejects(g.run(p));assert.equal(g.calls.length,0);
+ }
+});
+test('manual eligibility is separate from direct worker eligibility',async()=>{
+ const f=fixture({status:'unavailable',manualStatus:'ready'});const res=await f.run({action:'status',placeId,recipient});
+ assert.equal(res.state,'unavailable');assert.equal(res.manualRecordState,'ready');
 });

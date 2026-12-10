@@ -25,8 +25,13 @@ const refreshTeyzaVoucherSend=(()=>{
  status.before(manual);status.before(panel);
  const selection=()=>{const c=currentContact;if(!c)return null;const recipient=String(c.info?.email||'').trim().toLowerCase();return {c,recipient,key:String(c.placeId)+'|'+recipient,seq:contactGeneration,g:generation};};
  const current=s=>s&&s.c===currentContact&&s.seq===contactGeneration&&s.g===generation&&composerChannel==='email';
- const valid=s=>current(s)&&!!s.recipient&&$('compose-to').value.trim().toLowerCase()===s.recipient&&$('compose-to').checkValidity();
- const localDraftAllowed=s=>{if(!current(s)||!s.c.placeId||s.c.state?.trackedByOther===true)return false;const a=Array.isArray(s.c.state?.actions)?s.c.state.actions:[];return !a.includes('opt_out')&&!a.includes('email_sent');};
+ const address=/^[^\s@,;<>\x00-\x1f]+@[^\s@,;<>\x00-\x1f]+\.[a-z]{2,63}$/i;
+ const emailValid=v=>typeof v==='string'&&v.length<=254&&v!==officialSender&&address.test(v);
+ const valid=s=>current(s)&&emailValid(s.recipient)&&$('compose-to').value.trim().toLowerCase()===s.recipient&&$('compose-to').checkValidity();
+ const recorded=s=>!!s?.c?.teyzaEmailRecorded||s?.c?.state?.channelStatus?.emailSent===true||s?.c?.state?.actions?.includes?.('email_sent')===true;
+ const canExternal=s=>current(s)&&s.key===active?.key&&!emailValid(s.recipient)&&!!s.c.state?.entry&&!s.c.state?.trackedByOther&&!recorded(s)&&!s.c.state?.actions?.includes?.('opt_out')&&['missing_email','unavailable'].includes(manualState)&&!pending.has(s.key);
+ const canMark=s=>current(s)&&s.key===active?.key&&!recorded(s)&&localDraftAllowed(s)&&!pending.has(s.key)&&(canExternal(s)||(valid(s)&&last.sender===officialSender&&last.replyTo===officialSender&&last.manualRecordState==='ready'&&!['checking','marking','sending','queued','attempting','blocked','unconfirmed','locked','recorded','manual_review','confirmed_sent','accepted'].includes(manualState)));
+ const localDraftAllowed=s=>{if(!current(s)||!s.c.placeId||s.c.state?.trackedByOther===true||recorded(s))return false;const a=Array.isArray(s.c.state?.actions)?s.c.state.actions:[];return !a.includes('opt_out')&&!a.includes('email_sent');};
  const canCopy=s=>current(s)&&s.key===active?.key&&localDraftAllowed(s)&&!pending.has(s.key)&&((ready&&valid(s))||(!ready&&['missing_email','unavailable'].includes(manualState)));
  const offer=s=>teyzaBusinessIntroduction(s.c.state||{});
  const internalOnly=()=>!ready||(!hasRequest()&&last.previewKind!=='welcome_offer');
@@ -35,7 +40,8 @@ const refreshTeyzaVoucherSend=(()=>{
  function toggle(){
   if(composerChannel!=='email')return;
   button.disabled=!ready||!valid(active)||!hasRequest()||pending.has(active?.key);
-  mark.disabled=openZoho.disabled=!ready||!valid(active)||pending.has(active?.key);
+  mark.disabled=!canMark(active);
+  openZoho.disabled=(!ready||!valid(active))&&!canExternal(active)&&!canMark(active);
   const missing=!ready&&['missing_email','unavailable'].includes(manualState)&&localDraftAllowed(active);
   copy.disabled=!canCopy(active);
   permissionCopy.hidden=!(ready&&last.previewKind==='permission_request'&&!hasRequest());
@@ -45,7 +51,7 @@ const refreshTeyzaVoucherSend=(()=>{
    const draft=ready&&hasRequest()?{subject:last.subject,body:last.body}:ready&&last.previewKind==='welcome_offer'?{subject:last.previewSubject,body:last.previewBody}:{subject:preview.emailSubject,body:preview.emailBody};
    subject.value=draft.subject||'';body.value=draft.body||'';
   }
-  if(missing)help.textContent='Copy the latest email draft for internal preparation. Verify the business email address and permission before sending or recording it.';
+  if(missing)help.textContent='Copy the latest draft. If you already sent a permitted email from the official mailbox, use Mark email as sent and verify its actual recipient and subject in Sent Items. No address or permission is inferred.';
   else if(ready&&!hasRequest()&&last.previewKind!=='welcome_offer')help.textContent='Voucher preview only until documented marketing permission is recorded for this address. Use Copy permission request for a permitted first contact. Do not send the promotional draft without permission.';
  }
  check.addEventListener('change',toggle);request.addEventListener('input',toggle);
@@ -93,6 +99,10 @@ const refreshTeyzaVoucherSend=(()=>{
   if(!current(s))return;
   last={...facts(s),...server};
   manualState=state;
+  if(['manual_review','recorded','confirmed_sent'].includes(state)||server.manualRecordState==='recorded'){
+   s.c.teyzaEmailRecorded=true;
+   if(typeof teyzaSyncAcquisitionStatus==='function')teyzaSyncAcquisitionStatus(s.c.placeId,{emailSent:true});
+  }
   const indicatorState=state==='queued'||state==='sending'||state==='marking'?'attempting':state==='manual_review'?'recorded':
     ['pilot_only','pilot_admin','assignment_required'].includes(state)?'unavailable':state==='ready'?'not_sent':state;
   globalThis.TeyzaContactIndicators.render(indicators,{...last,emailState:indicatorState});
@@ -145,7 +155,7 @@ const refreshTeyzaVoucherSend=(()=>{
   if(composerChannel!=='email'){globalThis.TeyzaContactIndicators.render(indicators,facts(s));return;}
   const draft=offer(s);
   subject.value=draft.emailSubject;body.value=draft.emailBody;
-  if(!valid(s)){apply(s,!s.recipient?'missing_email':'unavailable');button.textContent=s.recipient?'Check business email':'Email missing';return;}
+  if(!valid(s)){apply(s,!emailValid(s.recipient)?'missing_email':'unavailable');button.textContent=emailValid(s.recipient)?'Check business email':'Email missing';return;}
   if(pending.has(s.key)){apply(s,manualState==='marking'?'marking':'sending',last);return;}
   apply(s,'checking');
   await readStatus(s,n);
@@ -170,32 +180,35 @@ const refreshTeyzaVoucherSend=(()=>{
   try{await globalThis.navigator.clipboard.writeText('Subject: '+last.previewSubject+'\n\n'+last.previewBody);if(current(s))status.textContent='Permission-request draft copied. No email sent.';}catch{if(current(s))status.textContent='Clipboard unavailable. Reopen the contact to review the permission request.';}
  };
  openZoho.onclick=()=>{
-  const s=selection();if(!ready||!valid(s)||openZoho.disabled||pending.has(s.key))return;
+  const s=selection();if(!current(s)||openZoho.disabled||pending.has(s.key)||(!ready&&!canExternal(s)&&!canMark(s)))return;
   if(typeof globalThis.open!=='function'){status.textContent='Open https://mail.zoho.com/ directly and select '+officialSender+'.';return;}
   globalThis.open(zohoMailbox,'_blank','noopener,noreferrer');
   status.textContent='In Zoho Mail, verify From and Reply-To are '+officialSender+' before sending. This action does not send an email.';
  };
  mark.onclick=async()=>{
-  const s=selection();
-  if(!ready||!valid(s)||mark.disabled||pending.has(s.key))return;
+  const s=selection();if(mark.disabled||!canMark(s))return;
+  const external=canExternal(s);
+  const recipient=external?String(globalThis.prompt?.('Enter the actual independently verified business recipient from support@teyza.co.za Sent Items. Not the sender address.','')??'').trim().toLowerCase():s.recipient;
+  if(!emailValid(recipient)){status.textContent='Enter the actual valid business email recipient.';return;}
   const expected=hasRequest()?last.subject:last.previewSubject;
-  const sentSubject=String(expected||'').trim();
+  const entered=globalThis.prompt?.('Enter the actual subject shown in Sent Items.',String(expected||subject.value||''));
+  if(typeof entered!=='string')return;
+  const sentSubject=entered.trim();
   if(!sentSubject||sentSubject.length>300||/[\x00-\x1f\x7f]/.test(sentSubject)){status.textContent='Check the actual sent email subject.';return;}
-  if(typeof globalThis.confirm!=='function'||!globalThis.confirm('Confirm you checked Sent Items in support@teyza.co.za and actually sent this permitted email to '+s.recipient+' with subject: '+sentSubject+'. This permanently records the email and does not send anything.'))return;
-  const actual=typeof globalThis.prompt==='function'?globalThis.prompt('Enter the actual From email address shown on the sent message (not your login address).'):null;
-  if(actual===null)return;
-  if(typeof actual!=='string'||actual.trim().toLowerCase()!==officialSender){status.textContent='Only an email actually sent from '+officialSender+' can be recorded. Do not record personal email.';return;}
-  if(!current(s)||!valid(s))return;
+  if(typeof globalThis.confirm!=='function'||!globalThis.confirm('Confirm you verified this business and recipient, had actual permission, and checked the message was sent from support@teyza.co.za to '+recipient+' with subject: '+sentSubject+'. This only saves an actual sent record; it does not send an email.'))return;
+  const actual=globalThis.prompt?.('Enter the actual From email address shown on the sent message (not your login address).','');
+  if(typeof actual!=='string'||actual.trim().toLowerCase()!==officialSender){status.textContent='Only an email actually sent from '+officialSender+' can be recorded.';return;}
+  if(!canMark(s))return;
   const n=++revision;stopPoll();pending.add(s.key);apply(s,'marking',last);
   try{
-   const r=await api('communications/queue',{action:'mark_sent',placeId:s.c.placeId,recipient:s.recipient,subject:sentSubject,sender:officialSender,attested:true});
+   const r=await api('communications/queue',{action:'mark_sent',placeId:s.c.placeId,recipient,subject:sentSubject,sender:officialSender,attested:true,...(external?{externalRecipient:true}:{})});
    if(r.state!=='manual_review')throw Error('The saved email record was not confirmed.');
    if(n===revision&&current(s))apply(s,'manual_review',r);
   }catch(e){
    if(n===revision&&current(s)){apply(s,'unavailable');handleError(e,'compose-status');}
   }finally{
    pending.delete(s.key);
-   if(n===revision&&current(s))await readStatus(s,n);
+   if(n===revision&&current(s)){if(external)toggle();else await readStatus(s,n);}
   }
  };
  button.disabled=true;

@@ -24,12 +24,12 @@ function fixture(initial='ready',{missing=false,permission=false,actions=[]}={})
  nodes['send-disabled'].onclick=()=>{waClicks++;};
  const ctx=vm.createContext({document:doc,$:id=>nodes[id],currentContact:{placeId,info:{email:recipient,whatsapp:null},state:{entry:{name:'Fixture shop',area:'Fixture area'},consultantName:'Test Consultant',actions}},
  composerChannel:'email',contactGeneration:1,generation:1,
- confirm(){return confirmed;},prompt(){return actualSender;},open(...args){opened.push(args);},navigator:{clipboard:{async writeText(v){copied=v;}}},
+ confirm(){return confirmed;},prompt(message,def){return message.startsWith('Enter the actual independently')?'external@example.org':message.startsWith('Enter the actual subject')?def:actualSender;},open(...args){opened.push(args);},navigator:{clipboard:{async writeText(v){copied=v;}}},
  setTimeout(fn){const id=++next;timers.set(id,fn);return id;},clearTimeout(id){timers.delete(id);},
  async api(route,payload){requests.push(JSON.parse(JSON.stringify(payload)));
   if(payload.action==='send_requested'){state='queued';return {state};}
   if(payload.action==='mark_sent'){state='manual_review';return {state};}
-  return {state,sender:serverSender,replyTo:serverSender,whatsappNumber:null,subject:'Your request - Fixture shop',body:'Thank you for asking us to contact you by email.',previewKind:permission?'permission_request':'welcome_offer',previewSubject:permission?'Connecting with Fixture shop':'Update your business on Teyza and claim your R1,188 voucher',previewBody:permission?'Please reply YES or NO.':'Dear Fixture shop Team, claim your R1,188 voucher. Please reply YES or NO.'};
+  return {state,sender:serverSender,replyTo:serverSender,manualRecordState:state==='ready'?'ready':state==='manual_review'?'recorded':'locked',whatsappNumber:null,subject:'Your request - Fixture shop',body:'Thank you for asking us to contact you by email.',previewKind:permission?'permission_request':'welcome_offer',previewSubject:permission?'Connecting with Fixture shop':'Update your business on Teyza and claim your R1,188 voucher',previewBody:permission?'Please reply YES or NO.':'Dear Fixture shop Team, claim your R1,188 voucher. Please reply YES or NO.'};
  },handleError(e,id){nodes[id].textContent=e.message;}});
  for(const name of ['contact-indicators.js','first-introduction-email.js','business-introduction-email.js','business-mail-manual-ui.js'])vm.runInContext(load(name),ctx);
  return {nodes,all,requests,ctx,refresh:()=>vm.runInContext('refreshTeyzaVoucherSend()',ctx),setState:s=>{state=s;},
@@ -99,16 +99,16 @@ test('unverified official sender locks all email actions, including the Zoho sho
  assert.equal(f.opened.length,0);assert.equal(f.requests.filter(r=>r.action!=='status').length,0);
 });
 
-test('missing email displays and copies latest internal draft but never enables sending or marking',async()=>{
+test('missing email displays latest draft and allows actual manual recording but never direct sending',async()=>{
  const f=fixture('ready',{missing:true});await f.refresh();
  const copy=f.all.find(e=>e.textContent==='Copy email'),mark=f.all.find(e=>e.textContent==='Mark email as sent'),zoho=f.all.find(e=>e.textContent==='Open Zoho Mail');
  assert.match(f.nodes['compose-body'].value,/Fixture shop Team/);
  assert.match(f.nodes['compose-body'].value,/Fixture area/);
  assert.match(f.nodes['compose-body'].value,/R1,188/);
- assert.equal(copy.disabled,false);assert.equal(mark.disabled,true);assert.equal(zoho.disabled,true);
+ assert.equal(copy.disabled,false);assert.equal(mark.disabled,false);assert.equal(zoho.disabled,false);
  f.setConfirmed(false);await copy.onclick();assert.equal(f.copied(),'');
  f.setConfirmed(true);await copy.onclick();assert.match(f.copied(),/R1,188/);
- await mark.onclick();assert.equal(f.requests.length,0);
+ f.setConfirmed(false);await mark.onclick();assert.equal(f.requests.length,0);
 });
 test('missing address does not enable copying for opted-out or previously contacted business',async()=>{
  for(const action of ['opt_out','email_sent']){
@@ -134,7 +134,7 @@ test('changed recipient after a successful lookup cannot copy or record as an au
 test('copy works for a selected missing-email contact even if legacy activity history is absent',async()=>{
  const f=fixture('ready',{missing:true});delete f.ctx.currentContact.state.actions;await f.refresh();
  const copy=f.all.find(e=>e.textContent==='Copy email'),mark=f.all.find(e=>e.textContent==='Mark email as sent');
- assert.equal(copy.disabled,false);await copy.onclick();assert.match(f.copied(),/R1,188/);assert.equal(mark.disabled,true);assert.equal(f.requests.length,0);
+ assert.equal(copy.disabled,false);await copy.onclick();assert.match(f.copied(),/R1,188/);assert.equal(mark.disabled,false);assert.equal(f.requests.length,0);
 });
 test('unavailable email lookup permits internal draft copy but not sending or recording',async()=>{
  const f=fixture('unavailable');await f.refresh();
@@ -142,4 +142,13 @@ test('unavailable email lookup permits internal draft copy but not sending or re
  await copy.onclick();assert.match(f.copied(),/R1,188/);
  assert.equal(f.all.find(e=>e.textContent==='Mark email as sent').disabled,true);
  assert.equal(f.requests.filter(x=>x.action!=='status').length,0);
+});
+
+test('record actual independently verified missing directory recipient, never send',async()=>{
+ const f=fixture('ready',{missing:true});await f.refresh();
+ const mark=f.all.find(e=>e.textContent==='Mark email as sent');assert.equal(mark.disabled,false);
+ await mark.onclick();const records=f.requests.filter(x=>x.action==='mark_sent');
+ assert.equal(records.length,1);assert.equal(records[0].recipient,'external@example.org');assert.equal(records[0].externalRecipient,true);assert.equal(records[0].sender,'support@teyza.co.za');
+ assert.equal(f.requests.filter(x=>x.action==='send_requested').length,0);assert.equal(mark.disabled,true);
+ await mark.onclick();assert.equal(f.requests.filter(x=>x.action==='mark_sent').length,1);
 });

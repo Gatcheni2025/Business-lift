@@ -42,7 +42,7 @@ const refreshTeyzaWhatsAppSent=(()=>{
  const isCurrent=(c,seq,g)=>c===currentContact&&seq===contactGeneration&&g===generation;
  function refresh(){
   const c=currentContact,a=actions(c),visible=!!c;
-  const sent=a.has('whatsapp_sent'),blocked=a.has('opt_out')||c?.state?.trackedByOther===true;
+  const sent=a.has('whatsapp_sent')||c?.state?.channelStatus?.whatsappSent===true,blocked=a.has('opt_out')||c?.state?.trackedByOther===true;
   box.style.display=visible?'block':'none';
   mark.disabled=!visible||blocked||sent||!a.has('whatsapp_consent')||pending.has(c?.placeId)||uncertain.has(c);
   copy.disabled=!visible||!c.placeId||blocked||sent||pending.has(c?.placeId)||uncertain.has(c);
@@ -100,6 +100,7 @@ const refreshTeyzaWhatsAppSent=(()=>{
    if(result?.recorded!==true)throw Error('WhatsApp record not confirmed.');
    saved=true;
    if(isCurrent(c,seq,g))c.state={...c.state,actions:[...new Set([...(c.state?.actions||[]),'whatsapp_sent'])]};
+   if(isCurrent(c,seq,g)&&typeof teyzaSyncAcquisitionStatus==='function')teyzaSyncAcquisitionStatus(c.placeId,{whatsappSent:true});
   }catch(e){
    // An ambiguous response must be checked against the authoritative ledger,
    // not counted as a send or automatically retried.
@@ -114,6 +115,7 @@ const refreshTeyzaWhatsAppSent=(()=>{
      c.state=saved?{...state,actions:[...new Set([...state.actions,'whatsapp_sent'])]}:state;
      uncertain.delete(c);
      renderContactState();
+     if(actions(c).has('whatsapp_sent')&&typeof teyzaSyncAcquisitionStatus==='function')teyzaSyncAcquisitionStatus(c.placeId,{whatsappSent:true});
     }
    }catch(e){
     if(isCurrent(c,seq,g)&&!saved)uncertain.add(c);
