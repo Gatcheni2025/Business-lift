@@ -17,6 +17,12 @@ BEGIN
  r:=teyza.acquisition_channel_status_v1(nt,e);
  ASSERT r->p->>'emailSent'='true' AND r->p->>'whatsappSent'='true';
  ASSERT r->q->>'emailSent'='false' AND r->q->>'whatsappSent'='true';
+ -- A separate session and fresh status request restore manual email only.
+ DELETE FROM teyza.nbc_operations_events WHERE place_id=p AND action='whatsapp_sent';
+ ASSERT teyza.acquisition_channel_status_v1(t,e)->p->>'emailSent'='true';
+ ASSERT teyza.acquisition_channel_status_v1(nt,e)->p->>'emailSent'='true';
+ ASSERT teyza.acquisition_channel_status_v1(nt,e)->p->>'whatsappSent'='false';
+ INSERT INTO teyza.nbc_operations_events VALUES(p,aid,'whatsapp_sent');
  ASSERT r->z->>'emailSent'='false' AND r->opt->>'optOut'='true';
  UPDATE teyza.mail_v6_jobs SET status='accepted',provider_id='123456789' WHERE id=jid;
  ASSERT teyza.acquisition_channel_status_v1(t,e)->z->>'emailSent'='true';

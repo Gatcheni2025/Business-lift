@@ -28,7 +28,7 @@ const refreshTeyzaVoucherSend=(()=>{
  const address=/^[^\s@,;<>\x00-\x1f]+@[^\s@,;<>\x00-\x1f]+\.[a-z]{2,63}$/i;
  const emailValid=v=>typeof v==='string'&&v.length<=254&&v!==officialSender&&address.test(v);
  const valid=s=>current(s)&&emailValid(s.recipient)&&$('compose-to').value.trim().toLowerCase()===s.recipient&&$('compose-to').checkValidity();
- const recorded=s=>!!s?.c?.teyzaEmailRecorded||s?.c?.state?.channelStatus?.emailSent===true||s?.c?.state?.actions?.includes?.('email_sent')===true;
+ const recorded=s=>s?.c?.teyzaEmailRecorded===true||s?.c?.state?.channelStatus?.emailSent===true||s?.c?.entry?.channelStatus?.emailSent===true||s?.c?.state?.actions?.includes?.('email_sent')===true;
  const canExternal=s=>current(s)&&s.key===active?.key&&!emailValid(s.recipient)&&!!s.c.state?.entry&&!s.c.state?.trackedByOther&&!recorded(s)&&!s.c.state?.actions?.includes?.('opt_out')&&['missing_email','unavailable'].includes(manualState)&&!pending.has(s.key);
  const actualRecipient=s=>canExternal(s)?to.value.trim().toLowerCase():s?.recipient||'';
  const canMark=s=>current(s)&&s.key===active?.key&&!recorded(s)&&localDraftAllowed(s)&&!pending.has(s.key)&&((canExternal(s)&&emailValid(actualRecipient(s))&&to.checkValidity())||(valid(s)&&last.sender===officialSender&&last.replyTo===officialSender&&last.manualRecordState==='ready'&&!['checking','marking','sending','queued','attempting','blocked','unconfirmed','locked','recorded','manual_review','confirmed_sent','accepted'].includes(manualState)));
@@ -40,6 +40,15 @@ const refreshTeyzaVoucherSend=(()=>{
  function hasRequest(){return check.checked&&request.value.trim().length>=8&&request.value.length<=160&&!/[\x00-\x1f\x7f]/.test(request.value);}
  function toggle(){
   if(composerChannel!=='email')return;
+  if(current(active)&&recorded(active)){
+   // A positive server ledger flag is final for this channel. Do not show a
+   // stale missing-address or unavailable label after reopening the business.
+   button.disabled=mark.disabled=copy.disabled=permissionCopy.disabled=openZoho.disabled=true;
+   permissionCopy.hidden=true;panel.style.display='none';
+   mark.textContent='Email sent (recorded)';button.textContent='Email sent';
+   help.textContent='Saved permanently in the communication history. Do not send the email again. WhatsApp is tracked separately.';
+   to.readOnly=originalToReadOnly;return;
+  }
   button.disabled=!ready||!valid(active)||!hasRequest()||pending.has(active?.key);
   mark.disabled=!canMark(active);
   openZoho.disabled=(!ready||!valid(active))&&!canExternal(active)&&!canMark(active);
@@ -58,7 +67,11 @@ const refreshTeyzaVoucherSend=(()=>{
  }
  check.addEventListener('change',toggle);request.addEventListener('input',toggle);to.addEventListener('input',toggle);
  const facts=s=>{
-  const c=s?.c?.info||{},m={actions:s?.c?.state?.actions||[]};
+  const c=s?.c?.info||{},st=s?.c?.state||{},a=new Set(Array.isArray(st.actions)?st.actions:[]);
+  if(recorded(s))a.add('email_sent');
+  if(st.channelStatus?.whatsappSent===true)a.add('whatsapp_sent');
+  if(st.channelStatus?.optOut===true)a.add('opt_out');
+  const m={actions:[...a]};
   if(Object.hasOwn(c,'email'))m.email=c.email??null;
   if(typeof c.whatsappNumber==='string')m.whatsappNumber=c.whatsappNumber;
   else if(typeof c.whatsapp==='string')m.whatsappNumber=c.whatsapp;
@@ -74,7 +87,7 @@ const refreshTeyzaVoucherSend=(()=>{
   queued:'The existing mail worker has the queued message. Duplicate submission is locked.',
   attempting:'The mail worker is submitting the message. Do not send again.',
   confirmed_sent:'Zoho accepted the email and a provider message reference was recorded. Inbox delivery is not independently confirmed.',
-  recorded:'Earlier email activity is recorded; verify the original message before any further action.',
+  recorded:'Email sent. This saved communication record has been restored. No repeat send is needed.',
   locked:'An email is already recorded for this business or address.',
   accepted:'An earlier Campaigns submission is locked; reconcile it in Zoho before further action.',
   unconfirmed:'Previous submission has an uncertain outcome. Check the provider; do not resend.',
@@ -99,16 +112,18 @@ const refreshTeyzaVoucherSend=(()=>{
  }
  function apply(s,state,server={}){
   if(!current(s))return;
-  last={...facts(s),...server};
+  if(recorded(s)&&!['manual_review','confirmed_sent'].includes(state))state='recorded';
+  if(server.manualRecordState==='recorded'&&!['manual_review','confirmed_sent'].includes(state))state='recorded';
   manualState=state;
   if(['manual_review','recorded','confirmed_sent'].includes(state)||server.manualRecordState==='recorded'){
    s.c.teyzaEmailRecorded=true;
    if(typeof teyzaSyncAcquisitionStatus==='function')teyzaSyncAcquisitionStatus(s.c.placeId,{emailSent:true});
   }
+  last={...facts(s),...server};
   const indicatorState=state==='queued'||state==='sending'||state==='marking'?'attempting':state==='manual_review'?'recorded':
     ['pilot_only','pilot_admin','assignment_required'].includes(state)?'unavailable':state==='ready'?'not_sent':state;
   globalThis.TeyzaContactIndicators.render(indicators,{...last,emailState:indicatorState});
-  ready=state==='ready'&&server.sender===officialSender&&server.replyTo===officialSender;
+  ready=!recorded(s)&&state==='ready'&&server.sender===officialSender&&server.replyTo===officialSender;
   manual.style.display='block';
   mark.textContent=state==='manual_review'?'Email recorded (manual)':state==='marking'?'Saving…':'Mark email as sent';
   help.textContent=state==='manual_review'?'Permanently recorded by staff. This is not a provider-confirmed delivery.':state==='ready'?'Copy the draft, open Zoho Mail, and send only from '+officialSender+'. Click Mark email as sent after checking the actual sent message. Never use a personal mailbox.':'Email actions are locked until the current status is resolved.';
@@ -157,6 +172,10 @@ const refreshTeyzaVoucherSend=(()=>{
   if(composerChannel!=='email'){globalThis.TeyzaContactIndicators.render(indicators,facts(s));return;}
   const draft=offer(s);
   subject.value=draft.emailSubject;body.value=draft.emailBody;
+  // Directory search and contact details already carry the authenticated,
+  // durable channel status, including externally addressed manual records.
+  // Restore it before testing recipient availability or starting a status poll.
+  if(recorded(s)){apply(s,'recorded');return;}
   if(!valid(s)){apply(s,!emailValid(s.recipient)?'missing_email':'unavailable');button.textContent=emailValid(s.recipient)?'Check business email':'Email missing';return;}
   if(pending.has(s.key)){apply(s,manualState==='marking'?'marking':'sending',last);return;}
   apply(s,'checking');
