@@ -30,4 +30,20 @@ class Tests(unittest.TestCase):
    with self.assertRaises(RuntimeError):m.parse_load_credentials(bad)
  def test_unknown_worker_is_rejected(self):
   with self.assertRaises(RuntimeError):m.worker_candidate(b"unknown")
+class OneClickReleaseTests(unittest.TestCase):
+ def test_pins_and_additive_migration(self):
+  spec=importlib.util.spec_from_file_location("one_click",HERE/"install-brevo-one-click.py")
+  release=importlib.util.module_from_spec(spec);spec.loader.exec_module(release)
+  root=HERE.parent.parent/m.REL
+  for name,pin in release.PINS.items():self.assertEqual(m.blob((root/name).read_bytes()),pin)
+  sql=(root/"business-mail-one-click.sql").read_bytes()
+  old=(root/"business-mail-final.sql").read_bytes()
+  self.assertIn(b"teyza.business_mail_request",release.guard_body(sql))
+  self.assertIn(b"teyza.voucher_campaign_permission",release.guard_body(sql))
+  self.assertIn(b"v.revoked_at IS NULL",release.guard_body(sql))
+  self.assertIn(b"teyza.business_mail_offer_authorization",release.guard_body(sql))
+  self.assertNotIn(b"teyza.business_mail_offer_authorization",release.guard_body(old))
+  self.assertIn(b"FOR SHARE",release.queue_body(sql))
+  self.assertIn(b"ROLLBACK;",release.dryrun(sql))
+  self.assertNotIn(b"COMMIT;",release.dryrun(sql))
 if __name__=="__main__":unittest.main()
