@@ -124,3 +124,9 @@ test('permission-only contact displays new offer for internal review and copies 
  f.setConfirmed(true);await copy.onclick();assert.match(f.copied(),/R1,188/);
  const mark=f.all.find(e=>e.textContent==='Mark email as sent');await mark.onclick();assert.equal(f.requests.find(x=>x.action==='mark_sent').subject,'Connecting with Fixture shop');
 });
+
+test('changed recipient after a successful lookup cannot copy or record as an authorized address',async()=>{
+ const f=fixture();await f.refresh();f.nodes['compose-to'].value='different@example.org';
+ const copy=f.all.find(e=>e.textContent==='Copy email'),mark=f.all.find(e=>e.textContent==='Mark email as sent');
+ await copy.onclick();await mark.onclick();assert.equal(f.copied(),'');assert.equal(f.requests.filter(x=>x.action!=='status').length,0);
+});

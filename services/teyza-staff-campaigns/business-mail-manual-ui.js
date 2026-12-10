@@ -36,7 +36,7 @@ const refreshTeyzaVoucherSend=(()=>{
   button.disabled=!ready||!valid(active)||!hasRequest()||pending.has(active?.key);
   mark.disabled=openZoho.disabled=!ready||!valid(active)||pending.has(active?.key);
   const missing=manualState==='missing_email'&&localDraftAllowed(active);
-  copy.disabled=(!ready&&!missing)||!current(active)||pending.has(active?.key);
+  copy.disabled=(!(ready&&valid(active))&&!missing)||!current(active)||pending.has(active?.key);
   permissionCopy.hidden=!(ready&&last.previewKind==='permission_request'&&!hasRequest());
   permissionCopy.disabled=permissionCopy.hidden||!valid(active)||pending.has(active?.key);
   if(current(active)){
@@ -151,7 +151,7 @@ const refreshTeyzaVoucherSend=(()=>{
  }
  copy.onclick=async()=>{
   const s=selection();
-  if(!current(s)||copy.disabled||pending.has(s.key))return;
+  if(!current(s)||copy.disabled||pending.has(s.key)||(!(ready&&valid(s))&&!(manualState==='missing_email'&&!s.recipient&&localDraftAllowed(s))))return;
   const draftOnly=internalOnly();
   if(draftOnly&&(typeof globalThis.confirm!=='function'||!globalThis.confirm('Copy this voucher draft for internal preparation only? This does not grant marketing permission or identify a recipient. Do not send without verified address and permission.')))return;
   const text='Subject: '+subject.value+'\n\n'+body.value;
