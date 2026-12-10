@@ -12,16 +12,18 @@ function teyzaAcquisitionRow(e,tr,td,btn){
  const mail=document.createElement('button'),wa=document.createElement('button');
  function mark(patch={}){
   status=teyzaChannelFlags(status,patch);
+  e.channelStatus={...status};
   const seen=viewedContacts.has(e.placeId),done=status.emailSent&&status.whatsappSent;
   tr.classList.toggle('contact-viewed',seen||status.emailSent||status.whatsappSent);
   btn.textContent=done?'Email and WhatsApp sent':status.emailSent?'Email sent':status.whatsappSent?'WhatsApp only sent':seen?'Contact viewed':'View contact';
+  // Both shortcuts are independent of the shared viewed/contact flag.
   mail.hidden=status.emailSent||status.optOut;mail.disabled=mail.hidden;
   wa.hidden=status.whatsappSent||status.optOut;wa.disabled=wa.hidden;
   if(done||status.optOut){const attached=!!tr.parentNode;tr.remove();if(attached)teyzaAcquisitionCount();}
   return status;
  }
  tr.teyzaUpdateChannels=mark;
- btn.type='button';btn.onclick=()=>openContact(e,mark);
+ btn.type='button';btn.onclick=()=>openContact(e,mark,false,status.emailSent&&!status.whatsappSent?'whatsapp':status.whatsappSent&&!status.emailSent?'email':null);
  mail.type='button';mail.className='row-email';mail.textContent='Send email';mail.onclick=()=>{if(!mail.disabled)openContact(e,mark,false,'email');};
  wa.type='button';wa.className='row-email';wa.textContent='Send WhatsApp';wa.onclick=()=>{if(!wa.disabled)openContact(e,mark,false,'whatsapp');};
  td.append(btn,mail,wa);tr.append(td);
