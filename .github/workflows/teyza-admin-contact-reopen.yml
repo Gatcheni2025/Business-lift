@@ -1,0 +1,21 @@
+name: Teyza acquisition contact reopen acceptance
+on:
+  push:
+    branches: [feature/teyza-admin-contact-reopen-20261210]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reopen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Same-page reauthorization and communications regressions
+        run: node --test tools/vps-deployment/test-admin-contact-reopen.cjs services/teyza-staff-campaigns/business-mail-manual-ui.test.cjs services/teyza-staff-campaigns/whatsapp-manual-ui.test.cjs services/teyza-staff-campaigns/acquisition-channel-status.test.cjs
+      - name: Exact patch and source pin checks
+        run: python3 -m py_compile tools/vps-deployment/install-admin-contact-reopen.py && python3 tools/vps-deployment/test-admin-contact-reopen.py
