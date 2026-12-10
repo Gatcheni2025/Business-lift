@@ -1,0 +1,32 @@
+name: Teyza unified business acquisition and national dashboard
+on:
+  push:
+    branches: [feature/teyza-acquisition-overview-20261210]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  acquisition:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Combined categories, red No Contact, protected communication regressions
+        run: node --test services/teyza-staff-campaigns/admin-acquisition-overview.test.cjs services/teyza-staff-campaigns/acquisition-channel-status.test.cjs services/teyza-staff-campaigns/business-mail-manual-ui.test.cjs services/teyza-staff-campaigns/whatsapp-manual-ui.test.cjs tools/vps-deployment/test-admin-contact-reopen.cjs
+      - name: Exact gateway, browser and release pins
+        run: python3 -m py_compile tools/vps-deployment/install-admin-acquisition-overview.py && python3 tools/vps-deployment/test-admin-acquisition-overview.py
+      - name: PostgreSQL aggregate, permission and saved-state validation
+        run: psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -f services/teyza-staff-campaigns/test-dispatch.sql -f services/teyza-staff-campaigns/test-save-send.sql -f services/teyza-staff-campaigns/test-mailbox-correspondence.sql -f services/teyza-staff-campaigns/test-introduction-pilot.sql -f services/teyza-staff-campaigns/test-business-mail-final.sql -f services/teyza-staff-campaigns/test-acquisition-channel-status.sql -f services/teyza-staff-campaigns/test-acquisition-contact-review.sql -f services/teyza-staff-campaigns/test-admin-acquisition-overview.sql
+        env:
+          PGPASSWORD: fixture
