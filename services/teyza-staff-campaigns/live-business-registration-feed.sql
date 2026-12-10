@@ -29,7 +29,7 @@ CREATE VIEW teyza_registration.dashboard_business_rows_v1 AS
   AND m.snapshot_hash=f.snapshot_hash AND m.review_revision=f.review_revision AND m.mode=f.mode
  WHERE f.registration_id IS NULL AND f.submitted_at IS NOT NULL;
 REVOKE ALL ON teyza_registration.dashboard_business_rows_v1 FROM PUBLIC,teyza_staff_app;
-CREATE FUNCTION teyza_registration.dashboard_business_feed_v1(p_token bytea,p_filter text,p_offset integer)
+CREATE FUNCTION teyza.dashboard_business_feed_v1(p_token bytea,p_filter text,p_offset integer)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,teyza_registration,teyza AS $$
 DECLARE u record; result jsonb;
 BEGIN
@@ -62,6 +62,6 @@ BEGIN
  )) INTO result;
  RETURN result;
 END $$;
-REVOKE ALL ON FUNCTION teyza_registration.dashboard_business_feed_v1(bytea,text,integer) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION teyza_registration.dashboard_business_feed_v1(bytea,text,integer) TO teyza_staff_app;
+REVOKE ALL ON FUNCTION teyza.dashboard_business_feed_v1(bytea,text,integer) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION teyza.dashboard_business_feed_v1(bytea,text,integer) TO teyza_staff_app;
 COMMIT;
