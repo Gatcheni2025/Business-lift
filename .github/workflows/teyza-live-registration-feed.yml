@@ -1,0 +1,32 @@
+name: Teyza live business registration dashboard
+on:
+  push:
+    branches: [feature/teyza-live-registration-feed-20261210]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  feed:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Live projection, access controls and existing acquisition regression
+        run: node --test services/teyza-staff-campaigns/live-business-registration-feed.test.cjs services/teyza-staff-campaigns/admin-acquisition-overview.test.cjs services/teyza-staff-campaigns/acquisition-channel-status.test.cjs tools/vps-deployment/test-admin-contact-reopen.cjs
+      - name: Exact release pins and registration UI patch
+        run: python3 -m py_compile tools/vps-deployment/install-live-business-registration-feed.py && python3 tools/vps-deployment/test-live-business-registration-feed.py
+      - name: Disposable PostgreSQL feed counts, dates, areas and permission checks
+        run: psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -f services/teyza-staff-campaigns/test-dispatch.sql -f services/teyza-staff-campaigns/test-save-send.sql -f services/teyza-staff-campaigns/test-live-business-registration-feed.sql
+        env:
+          PGPASSWORD: fixture
