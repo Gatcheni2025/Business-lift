@@ -86,7 +86,7 @@ test('voucher draft uses the exact business and consultant only with verified em
  assert.match(draft.emailBody,/Unsubscribe/);
  assert.doesNotMatch(draft.emailBody,/business financing|limited-time|in 2 minutes/i);
  const f=fixture({permission:'ready'}),r=await f.run({action:'status',placeId,recipient});
- assert.equal(r.previewKind,'welcome_offer');assert.equal(r.previewSubject,draft.emailSubject);assert.equal(r.previewBody,draft.emailBody);
+ assert.equal(r.previewKind,'welcome_offer');assert.equal(r.previewSubject,draft.emailSubject);assert.equal(r.previewBody,teyzaBusinessIntroduction({entry,consultantName:'Test Consultant'}).emailBody);
  assert.match(r.previewBody,/12 months of completely free business listing/);
  assert.doesNotMatch(r.body,/voucher|R1,188/);
  await f.run({action:'send_requested',placeId,recipient,attested:true,requestReference});
