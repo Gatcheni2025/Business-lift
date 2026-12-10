@@ -66,4 +66,30 @@ class OneClickReleaseTests(unittest.TestCase):
   for invalid in (release.guard_body(old10)+b" ",release.guard_body(old10).replace(b"10 minutes",b"15 minutes"),release.guard_body(old10).replace(b"AND c.enabled",b"AND true")):
    with self.assertRaises(RuntimeError):release.match_guard_window(invalid,old,sql)
   with self.assertRaises(RuntimeError):release.guard_with_window(sql,15)
+class ZohoReleaseTests(unittest.TestCase):
+ def test_pins_schema_and_worker(self):
+  spec=importlib.util.spec_from_file_location("zoho_release",HERE/"install-zoho-dashboard.py")
+  release=importlib.util.module_from_spec(spec);spec.loader.exec_module(release)
+  root=HERE.parent.parent/m.REL
+  for name,pin in release.PINS.items():self.assertEqual(m.blob((root/name).read_bytes()),pin)
+  for _,name,pin in release.HELPERS.values():self.assertEqual(m.blob((HERE/name).read_bytes()),pin)
+  sql=(root/"business-mail-zoho-dashboard.sql").read_bytes()
+  bodies=release.bodies(sql)
+  self.assertEqual(set(bodies),release.WORKER_SIGS|release.ADMIN_SIGS)
+  self.assertIn(b"business_mail_offer_authorization",bodies["teyza.mail_v6_dashboard_transport(uuid)"])
+  self.assertIn(b"business_mail_request",bodies["teyza.mail_v6_dashboard_transport(uuid)"])
+  self.assertIn(b"email_sent",bodies["teyza.mail_v6_dashboard_finish(uuid,text,text,text)"])
+  self.assertNotIn(b"email_sent",bodies["teyza.zoho_dashboard_test_finish(uuid,text,text,text)"])
+  patch_spec=importlib.util.spec_from_file_location("worker_patch",HERE/"zoho-dashboard-worker-candidate.py")
+  patch=importlib.util.module_from_spec(patch_spec);patch_spec.loader.exec_module(patch)
+  from unittest.mock import patch as mock_patch
+  installed=b"\n".join([m.NEW_PROVIDER,m.NEW_ACCEPT,m.NEW_FINISH,m.NEW_MAIN])
+  with mock_patch.object(m,"worker_candidate",return_value=installed):
+   raw=patch.candidate(m,b"fixture",installed)
+   self.assertIn(b"dual.sendBusiness",raw);self.assertIn(b"dual.runTest()",raw)
+   self.assertIn(b"mail_v6_dashboard_finish",raw);self.assertIn(m.NEW_PROVIDER,raw)
+   with self.assertRaises(RuntimeError):patch.candidate(m,b"fixture",b"unexpected")
+  self.assertEqual(release.bundle(m,b"prefixOLDsuffix",b"OLD",b"NEW"),b"prefixNEWsuffix")
+  self.assertEqual(release.bundle(m,b"prefixNEWsuffix",b"OLD",b"NEW"),b"prefixNEWsuffix")
+  with self.assertRaises(RuntimeError):release.bundle(m,b"OLDOLD",b"OLD",b"NEW")
 if __name__=="__main__":unittest.main()
