@@ -10,7 +10,9 @@ class Tests(unittest.TestCase):
  def test_pins(self):
   root=HERE.parent.parent/m.REL
   self.assertEqual(load("install-direct-email-composer").PINS[m.UI][1],m.PINS[m.UI][0])
-  self.assertEqual(m.blob((root/m.UI).read_bytes()),m.PINS[m.UI][1])
+  brevo=load('install-brevo-requested-mail')
+  self.assertEqual(m.PINS[m.UI][1],brevo.OLD_UI_PIN)
+  self.assertEqual(m.blob((root/m.UI).read_bytes()),brevo.NEW_UI_PIN)
   self.assertEqual(m.blob((root/m.ROUTE).read_bytes()),m.ROUTE_PIN)
  def test_exact_hook_and_preservation(self):
   old=b"old helper\n"+m.HOOK+b"\nend"

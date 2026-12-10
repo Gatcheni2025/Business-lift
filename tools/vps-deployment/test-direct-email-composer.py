@@ -10,9 +10,12 @@ class Tests(unittest.TestCase):
  def test_pins(self):
   root=HERE.parent.parent/m.REL
   controls=load('install-email-send-controls')
+  brevo=load('install-brevo-requested-mail')
   for k,(_,pin) in m.PINS.items():
    if k in controls.PINS:
     self.assertEqual(pin,controls.PINS[k][0]);pin=controls.PINS[k][1]
+   if k==brevo.UI:
+    self.assertEqual(pin,brevo.OLD_UI_PIN);pin=brevo.NEW_UI_PIN
    self.assertEqual(m.blob((root/k).read_bytes()),pin)
   self.assertEqual(m.PINS[m.UI][0],load("install-email-status-restoration").PINS[m.UI][1])
   voucher=load('install-registration-voucher-templates')

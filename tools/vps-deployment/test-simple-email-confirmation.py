@@ -22,6 +22,7 @@ class Tests(unittest.TestCase):
   overview=load('install-admin-acquisition-overview')
   direct=load('install-direct-email-composer')
   controls=load('install-email-send-controls')
+  brevo=load('install-brevo-requested-mail')
   for key,(_,pin) in m.PINS.items():
    if key in restored.PINS:
     self.assertEqual(pin,restored.PINS[key][0]);pin=restored.PINS[key][1]
@@ -33,5 +34,7 @@ class Tests(unittest.TestCase):
     self.assertEqual(pin,direct.PINS[key][0]);pin=direct.PINS[key][1]
    if key in controls.PINS:
     self.assertEqual(pin,controls.PINS[key][0]);pin=controls.PINS[key][1]
+   if key==brevo.UI:
+    self.assertEqual(pin,brevo.OLD_UI_PIN);pin=brevo.NEW_UI_PIN
    self.assertEqual(m.blob((root/key).read_bytes()),pin)
 if __name__=="__main__":unittest.main()

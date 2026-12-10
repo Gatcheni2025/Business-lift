@@ -37,6 +37,7 @@ class Tests(unittest.TestCase):
   listing=load('install-listing-update-templates')
   direct=load('install-direct-email-composer')
   controls=load('install-email-send-controls')
+  brevo=load('install-brevo-requested-mail')
   voucher=load('install-registration-voucher-templates')
   for name,pin in m.PINS.items():
    if name in simple.PINS:
@@ -60,5 +61,7 @@ class Tests(unittest.TestCase):
     self.assertEqual(pin,controls.PINS[name][0]);pin=controls.PINS[name][1]
    if name in voucher.PINS:
     self.assertEqual(pin,voucher.PINS[name][0]);pin=voucher.PINS[name][1]
+   if name==brevo.UI:
+    self.assertEqual(pin,brevo.OLD_UI_PIN);pin=brevo.NEW_UI_PIN
    self.assertEqual(m.blob((root/name).read_bytes()),pin,name)
 if __name__=="__main__":unittest.main()
