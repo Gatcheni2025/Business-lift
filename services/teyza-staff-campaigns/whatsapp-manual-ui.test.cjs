@@ -132,3 +132,11 @@ test('permission failure or ambiguous consent response never records a send or r
   assert.ok(!f.c.state.actions.includes('whatsapp_sent'));
  }
 });
+
+test('recorded email does not disable or close the independent WhatsApp panel',async()=>{
+ const f=fixture({channel:'email'});f.c.state.channelStatus={emailSent:true,whatsappSent:false,optOut:false};f.c.teyzaEmailRecorded=true;
+ f.refresh();assert.equal(f.panel.style.display,'block');assert.equal(f.button.disabled,false);assert.equal(f.copy.disabled,false);
+ assert.equal(f.panel.children.find(e=>e.id==='teyza-open-whatsapp').disabled,false);
+ await f.button.onclick();assert.equal(f.button.textContent,'WhatsApp sent (recorded)');
+ assert.equal(f.requests.filter(r=>r.route==='operations/event').length,1);
+});

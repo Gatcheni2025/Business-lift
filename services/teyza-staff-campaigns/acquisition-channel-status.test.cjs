@@ -28,7 +28,9 @@ test('both row shortcuts, immediate partial labels and final suppression on actu
  wa.onclick();assert.equal(opened[0][3],'whatsapp');
  assert.equal(second.children[0].children[0].textContent,'Email sent');assert.equal(second.children[0].children[1].hidden,true);
  assert.equal(third.children[0].children[0].textContent,'WhatsApp only sent');assert.equal(third.children[0].children[2].hidden,true);
- vm.runInContext("teyzaSyncAcquisitionStatus('none',{emailSent:true})",ctx);assert.equal(a.textContent,'Email sent');assert.equal(mail.hidden,true);
+ vm.runInContext("teyzaSyncAcquisitionStatus('none',{emailSent:true})",ctx);assert.equal(a.textContent,'Email sent');assert.equal(mail.hidden,true);assert.equal(wa.hidden,false);assert.equal(wa.disabled,false);assert.equal(nodes.results.children.length,3);
+ a.onclick();assert.equal(opened.at(-1)[3],'whatsapp');assert.equal(opened.at(-1)[0].channelStatus.emailSent,true);assert.equal(opened.at(-1)[0].channelStatus.whatsappSent,false);
+ wa.onclick();assert.equal(opened.at(-1)[3],'whatsapp');
  vm.runInContext("teyzaSyncAcquisitionStatus('none',{whatsappSent:true})",ctx);assert.equal(a.textContent,'Email and WhatsApp sent');assert.equal(nodes.results.children.length,2);
  vm.runInContext("teyzaSyncAcquisitionStatus('email',{optOut:true})",ctx);assert.equal(nodes.results.children.length,1);
 });

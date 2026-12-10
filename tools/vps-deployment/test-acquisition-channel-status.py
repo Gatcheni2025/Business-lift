@@ -28,7 +28,10 @@ class Tests(unittest.TestCase):
   # WhatsApp helper was superseded by the separately pinned, tested guidance installer.
   guidance=load('install-whatsapp-sent-guidance')
   self.assertEqual(m.PINS['whatsapp-manual-ui.js'],guidance.OLD_PIN)
+  simple=load('install-simple-email-confirmation')
   for name,pin in m.PINS.items():
+   if name in simple.PINS:
+    self.assertEqual(pin,simple.PINS[name][0]);pin=simple.PINS[name][1]
    if name=='whatsapp-manual-ui.js':pin=guidance.NEW_PIN
    self.assertEqual(m.blob((root/name).read_bytes()),pin,name)
 if __name__=="__main__":unittest.main()
