@@ -24,6 +24,8 @@ jobs:
           node-version: '22'
       - name: View tracking, area grouping and unchanged channel controls
         run: node --test services/teyza-staff-campaigns/acquisition-views.test.cjs services/teyza-staff-campaigns/acquisition-channel-status.test.cjs services/teyza-staff-campaigns/business-mail-manual-ui.test.cjs services/teyza-staff-campaigns/whatsapp-manual-ui.test.cjs
+      - name: Guarded installer and exact source pins
+        run: python3 -m py_compile tools/vps-deployment/install-acquisition-view-groups.py && python3 tools/vps-deployment/test-acquisition-view-groups.py
       - name: Durable viewed records and role isolation
         run: psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -f services/teyza-staff-campaigns/test-dispatch.sql -f services/teyza-staff-campaigns/test-save-send.sql -f services/teyza-staff-campaigns/test-mailbox-correspondence.sql -f services/teyza-staff-campaigns/test-introduction-pilot.sql -f services/teyza-staff-campaigns/test-business-mail-final.sql -f services/teyza-staff-campaigns/test-acquisition-channel-status.sql -f services/teyza-staff-campaigns/test-acquisition-contact-review.sql -f services/teyza-staff-campaigns/test-acquisition-views.sql
         env:
