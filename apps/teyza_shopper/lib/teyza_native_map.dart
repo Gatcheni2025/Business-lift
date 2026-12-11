@@ -7,6 +7,7 @@ import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' as mb;
 import 'shopper_splash.dart';
 
 const _accessToken = String.fromEnvironment('TEYZA_MAPBOX_ACCESS_TOKEN');
+const teyzaShopperStreetZoom=16.3;
 final teyzaMapboxEnabled = const bool.fromEnvironment('TEYZA_MAPBOX_ENABLED') &&
     _accessToken.startsWith('pk.');
 
@@ -126,7 +127,7 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
   mb.MapboxMap? _map;
   late final mb.CameraViewportState _initialViewport = mb.CameraViewportState(
     center: _mbPoint(widget.center), zoom: widget.preview ? 15.5 : widget.confirmed ?
-      (widget.closeUserView ? 15.5 : widget.namedPins ? 14.0 : 11.0) : 5.3,
+      (widget.closeUserView ? teyzaShopperStreetZoom : widget.namedPins ? 14.0 : 11.0) : 5.3,
     pitch: 0, bearing: 0);
   bool _ready = false, _failed = false, _updating = false, _dirty = false;
   int _generation = 0, _appliedCamera = -1, _retry = 0;
@@ -140,7 +141,7 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
   Map<String, String> _data() => {
     _businesses: teyzaMapPointsJson(widget.businesses, selected: widget.selected),
     _selected: teyzaMapPointsJson(widget.businesses, selected: widget.selected, selectionOnly: true),
-    _radius: teyzaRadiusJson(widget.center, widget.radius, confirmed: widget.confirmed && !widget.preview),
+    _radius: teyzaRadiusJson(widget.center, widget.radius, confirmed: widget.confirmed && !widget.preview && !widget.closeUserView),
     _origin: jsonEncode(_collection(widget.confirmed && !widget.preview ? [
       _point(widget.origin, {'label': widget.originIsGps ? 'You' : 'Your area'}),
     ] : [])),
@@ -241,6 +242,7 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
   }
 
   Future<void> _fit(mb.MapboxMap map) async {
+    if(!mounted||!identical(_map,map))return;
     if (widget.preview) {
       await map.setCamera(mb.CameraOptions(center: _mbPoint(widget.focus ?? widget.center),
         zoom: 15.5, pitch: 0, bearing: 0));
@@ -249,8 +251,10 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
     final padding = mb.MbxEdgeInsets(top: widget.topInset + 18,
       bottom: widget.bottomInset + 16, left: 22, right: 22);
     if (widget.focus != null) {
-      await map.flyTo(mb.CameraOptions(center: _mbPoint(widget.focus!), zoom: 16,
-        padding: padding, pitch: 0, bearing: 0), mb.MapAnimationOptions(duration: 450));
+      final camera=mb.CameraOptions(center: _mbPoint(widget.focus!), zoom: 16,
+        padding: padding, pitch: 0, bearing: 0);
+      if(MediaQuery.disableAnimationsOf(context))await map.setCamera(camera);
+      else await map.flyTo(camera,mb.MapAnimationOptions(duration:300));
       return;
     }
     if (!widget.confirmed) {
@@ -259,8 +263,10 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
       return;
     }
     if (widget.closeUserView) {
-      await map.flyTo(mb.CameraOptions(center: _mbPoint(widget.center), zoom: 15.5,
-        padding: padding, pitch: 0, bearing: 0), mb.MapAnimationOptions(duration: 450));
+      final camera=mb.CameraOptions(center: _mbPoint(widget.center), zoom: teyzaShopperStreetZoom,
+        padding: padding, pitch: 0, bearing: 0);
+      if(MediaQuery.disableAnimationsOf(context))await map.setCamera(camera);
+      else await map.flyTo(camera,mb.MapAnimationOptions(duration:350));
       return;
     }
     final lat = widget.radius / 111.195;

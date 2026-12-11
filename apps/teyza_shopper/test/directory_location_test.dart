@@ -1,4 +1,8 @@
 import 'dart:convert';
+import 'dart:async';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:teyza_shopper/shopper_splash.dart';
+import 'package:teyza_shopper/nearby_marketplace.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
@@ -28,6 +32,60 @@ void main() {
     expect(properties['name'], 'Example Spaza');
     expect(properties['category'], 'spaza');
     expect(properties['businessId'], 'shop');
+  });
+  testWidgets('Launch intro opens street view on fresh GPS even when saved fix is within 50m',(t)async{
+    SharedPreferences.setMockInitialValues({directoryLocationKey:location.encode()});
+    t.view.physicalSize=const Size(390,844);t.view.devicePixelRatio=1;
+    addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
+    final current=DirectoryLocation(LatLng(location.point.latitude+.0001,location.point.longitude),'');
+    final pending=Completer<DirectoryLocation>();
+    var refreshes=0;
+    await t.pumpWidget(MaterialApp(home:TeyzaDirectoryScreen(nativeMap:false,
+      requestSpacing:Duration.zero,showPreviewBanner:false,showLaunchIntro:true,
+      loader:(_,__,___)async=>[],refreshLocation:(){refreshes++;return pending.future;})));
+    await t.pump();
+    expect(find.byType(ShopperLaunchScreen),findsOneWidget);
+    expect(find.text('Discover local businesses'),findsOneWidget);
+    expect(find.byType(FlutterMap),findsNothing);
+    await t.pump(const Duration(seconds:1));
+    await t.pump(const Duration(milliseconds:300));
+    expect(find.text('Shop close to home'),findsOneWidget);
+    pending.complete(current);await t.pump();
+    await t.pump(const Duration(milliseconds:700));
+    await t.pump(const Duration(milliseconds:300));
+    expect(find.text('Connect with local businesses'),findsOneWidget);
+    await t.pump(const Duration(milliseconds:700));
+    await t.pumpAndSettle();
+    expect(find.byType(ShopperLaunchScreen),findsNothing);
+    expect(find.text('Confirm your location'),findsNothing);
+    expect(refreshes,1);
+    final home=t.widget<TeyzaNearbyMarketplace>(find.byType(TeyzaNearbyMarketplace));
+    expect(home.origin,current.point);
+    expect(home.originIsGps,isTrue);
+    expect(home.locationLabel,location.address);
+    final origin=find.byKey(const ValueKey('nearby-origin-marker'));
+    expect(find.descendant(of:origin,matching:find.text('You')),findsOneWidget);
+    final map=t.widget<FlutterMap>(find.byType(FlutterMap)).mapController!;
+    expect(map.camera.zoom,closeTo(teyzaShopperStreetZoom,.01));
+    expect(t.takeException(),isNull);
+    await t.pumpWidget(const SizedBox.shrink());
+  });
+  testWidgets('Unavailable GPS falls back to confirmed area without labelling it live',(t)async{
+    SharedPreferences.setMockInitialValues({directoryLocationKey:location.encode()});
+    t.view.physicalSize=const Size(390,844);t.view.devicePixelRatio=1;
+    addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
+    await t.pumpWidget(MaterialApp(home:TeyzaDirectoryScreen(nativeMap:false,
+      requestSpacing:Duration.zero,showPreviewBanner:false,
+      loader:(_,__,___)async=>[],refreshLocation:()async{throw StateError('GPS unavailable');})));
+    await t.pumpAndSettle();
+    final home=t.widget<TeyzaNearbyMarketplace>(find.byType(TeyzaNearbyMarketplace));
+    expect(home.origin,location.point);expect(home.originIsGps,isFalse);
+    final marker=find.byKey(const ValueKey('nearby-origin-marker'));
+    expect(find.descendant(of:marker,matching:find.text('Your area')),findsOneWidget);
+    expect(find.descendant(of:marker,matching:find.text('You')),findsNothing);
+    expect(find.text('Confirm your location'),findsNothing);
+    expect(t.takeException(),isNull);
+    await t.pumpWidget(const SizedBox.shrink());
   });
   testWidgets('First launch confirms real address once and restores it on reopen', (t) async {
     SharedPreferences.setMockInitialValues({});

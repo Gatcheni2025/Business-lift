@@ -14,6 +14,7 @@ import 'nearby_offer_sheet.dart';
 import 'premium_discovery_ui.dart';
 import 'shop_directions.dart';
 import 'shopper_design.dart';
+import 'shopper_splash.dart';
 import 'shopper_discovery.dart';
 import 'teyza_native_map.dart';
 import 'verified_business_directory.dart';
@@ -93,11 +94,11 @@ class TeyzaDirectoryScreen extends StatefulWidget {
   final LocalSponsoredLoader? sponsoredLoader;
   final ValueChanged<String>? onVerifiedListings;
   final VerifiedBusinessSearch? verifiedSearch;
-  final Future<DirectoryLocation> Function()? locationCapture;
-  final bool showPreviewBanner;
+  final Future<DirectoryLocation> Function()? locationCapture,refreshLocation;
+  final bool showPreviewBanner,showLaunchIntro;
   const TeyzaDirectoryScreen({super.key, this.initialPoint, this.loader, required this.nativeMap,
     required this.requestSpacing, this.accountHeader, this.accountAction, this.onAccount, this.onGrow, this.onUpdateBusiness,this.onClaimBusiness,this.onRewardSignIn,this.onOpenReferrals, this.onLocalProducts,this.onLocalCart,this.onLocalOrders,this.sponsoredLoader,this.onVerifiedListings,
-    this.locationCapture,this.verifiedSearch,this.showPreviewBanner=true,this.basketCount=0,this.basketLabel='',this.merchantLookup,this.onShopProducts});
+    this.locationCapture,this.refreshLocation,this.verifiedSearch,this.showPreviewBanner=true,this.showLaunchIntro=false,this.basketCount=0,this.basketLabel='',this.merchantLookup,this.onShopProducts});
   @override
   State<TeyzaDirectoryScreen> createState() => _DirectoryScreenState();
 }
@@ -105,6 +106,8 @@ class TeyzaDirectoryScreen extends StatefulWidget {
 class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
   LatLng? _point;
   int _locationGeneration = 0;
+  bool _launching=false,_launchClockStarted=false,_minimumElapsed=false,_startupResolved=false,_promptAfterLaunch=false;
+  Timer? _launchMinimum,_launchMaximum;
   bool get _premium => !widget.showPreviewBanner;
   String _label = 'Choose your location';
   List<String> _verifiedAreas=const [];
@@ -131,38 +134,95 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
   @override
   void initState() {
     super.initState();
+    _launching=widget.showLaunchIntro&&_premium;
     _point = widget.initialPoint;
-    if (_point != null) _label = 'Selected area';
-    else WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (_point != null) {
+      _label = 'Selected area';_startupResolved=true;
+    } else WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_premium ? _restoreLocation() : _choose());
     });
   }
 
-  void _applyLocation(DirectoryLocation location) {
-    setState(() { _point = location.point; _label = location.displayAddress; _verifiedAreas=location.verifiedAreas; _gps = true; });
+  @override
+  void didChangeDependencies(){
+    super.didChangeDependencies();
+    if(!_launching||_launchClockStarted)return;
+    _launchClockStarted=true;
+    // Short intro, with a bounded wait for location. Never block on a slow
+    // network, sign-in or reverse geocoder. Reduced motion skips the delay.
+    final reduced=MediaQuery.disableAnimationsOf(context);
+    _launchMinimum=Timer(reduced?Duration.zero:const Duration(milliseconds:2900),(){
+      _minimumElapsed=true;_finishLaunch();
+    });
+    _launchMaximum=Timer(const Duration(seconds:7),()=>_finishLaunch(force:true));
+  }
+  void _finishLaunch({bool force=false}){
+    if(!mounted||!_launching||(!force&&(!_minimumElapsed||!_startupResolved)))return;
+    _launchMinimum?.cancel();_launchMaximum?.cancel();
+    setState(()=>_launching=false);
+    if(_promptAfterLaunch)_scheduleConfirmation();
+  }
+  void _scheduleConfirmation(){
+    _promptAfterLaunch=false;
+    WidgetsBinding.instance.addPostFrameCallback((_){
+      if(mounted&&_point==null&&ModalRoute.of(context)?.isCurrent!=false)unawaited(_choose());
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+  void _markStartupReady({bool confirm=false}){
+    if(!mounted)return;
+    _startupResolved=true;
+    if(confirm)_promptAfterLaunch=true;
+    if(_launching)_finishLaunch();
+    else if(_promptAfterLaunch)_scheduleConfirmation();
+  }
+  @override
+  void dispose(){
+    ++_locationGeneration;
+    _launchMinimum?.cancel();_launchMaximum?.cancel();
+    super.dispose();
+  }
+  void _applyLocation(DirectoryLocation location,{bool live=true}) {
+    setState(() { _point = location.point; _label = location.displayAddress;
+      _verifiedAreas=location.verifiedAreas; _gps = live; });
   }
 
   Future<void> _restoreLocation() async {
     final generation = ++_locationGeneration;
     final saved = await restoreDirectoryLocation();
-    if (!mounted || generation != _locationGeneration) return;
-    if (saved == null) { await _choose(); return; }
-    _applyLocation(saved);
-    // Refresh silently only with existing OS permission.
-    if (widget.locationCapture != null) return;
+    bool current()=>mounted&&generation==_locationGeneration;
+    if (!current()) return;
+    if (saved == null) { _markStartupReady(confirm:true); return; }
+    // A cached point is not a live GPS reading. Label it as the saved area.
+    _applyLocation(saved,live:false);
+    if (widget.locationCapture != null&&widget.refreshLocation==null) {
+      _markStartupReady();return;
+    }
+    DirectoryLocation merge(DirectoryLocation fresh){
+      final close=nearbyDistanceKm(saved.point,fresh.point)<.05;
+      return DirectoryLocation(fresh.point,
+        fresh.address.isNotEmpty?fresh.address:close?saved.address:'',
+        locality:fresh.locality.isNotEmpty?fresh.locality:close?saved.locality:'',
+        subLocality:fresh.subLocality.isNotEmpty?fresh.subLocality:close?saved.subLocality:'');
+    }
     try {
-      final fresh = await captureDirectoryLocation(requestPermission: false);
-      if (!mounted || generation != _locationGeneration) return;
-      if (nearbyDistanceKm(saved.point, fresh.point) < .05 && (saved.address.isNotEmpty || fresh.address.isEmpty)) {
-        if(fresh.verifiedAreas.isNotEmpty&&(saved.locality!=fresh.locality||saved.subLocality!=fresh.subLocality)){
-          final updated=DirectoryLocation(saved.point,saved.address,locality:fresh.locality,subLocality:fresh.subLocality);
-          _applyLocation(updated);await saveDirectoryLocation(updated);
-        }
-        return;
-      }
-      _applyLocation(fresh);
-      await saveDirectoryLocation(fresh);
-    } catch (_) { /* Last confirmed location remains usable. */ }
+      final fresh = await (widget.refreshLocation?.call()??captureDirectoryLocation(
+        requestPermission:false,onFix:(point){
+          if(!current())return;
+          _applyLocation(merge(DirectoryLocation(point,'')));
+          _markStartupReady();
+        }));
+      if (!current()) return;
+      // Always keep the fresh coordinate, even if movement is under 50m.
+      final updated=merge(fresh);
+      _applyLocation(updated);
+      _markStartupReady();
+      unawaited(saveDirectoryLocation(updated));
+    } catch (_) {
+      // GPS permission, service or a fix may be unavailable; saved area is
+      // still usable but must not be represented as a current GPS fix.
+      if(current())_markStartupReady();
+    }
   }
 
   Future<void> _confirmGps() async {
@@ -329,7 +389,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
     ])));
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => _launching?const ShopperLaunchScreen(showBenefits:true,message:'Finding your neighbourhood…'):Scaffold(
     body: SafeArea(child: Column(children: [
       if (!_premium && widget.accountHeader!=null) widget.accountHeader!,
       if(widget.showPreviewBanner) Container(key: const ValueKey('internal-preview-banner'),

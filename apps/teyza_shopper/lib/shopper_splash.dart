@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'shopper_design.dart';
 
@@ -37,13 +38,75 @@ class TeyzaPreloader extends StatelessWidget {
   }
 }
 
-/// A quiet first frame, never a gate on authentication, photos or location.
-/// The home shell replaces this after its first frame; data loads in the feed.
-class ShopperLaunchScreen extends StatelessWidget {
+/// Branded opening screen. The account-enabled shopper entrypoint can opt
+/// into a short sliding benefits introduction; legacy loading stays static.
+class ShopperLaunchScreen extends StatefulWidget {
   final String message;
-  const ShopperLaunchScreen(
-      {super.key, this.message = 'Opening your neighbourhood…'});
-
+  final bool showBenefits;
+  const ShopperLaunchScreen({super.key,
+    this.message = 'Opening your neighbourhood…',this.showBenefits=false});
+  @override
+  State<ShopperLaunchScreen> createState()=>_ShopperLaunchScreenState();
+}
+class _ShopperLaunchScreenState extends State<ShopperLaunchScreen>{
+  static const _benefits=<({IconData icon,String title,String description})>[
+    (icon:Icons.location_on_outlined,title:'Discover local businesses',
+     description:'Find shops and services close to where you are.'),
+    (icon:Icons.shopping_bag_outlined,title:'Shop close to home',
+     description:'Browse products and order from participating local shops.'),
+    (icon:Icons.storefront_outlined,title:'Connect with local businesses',
+     description:'Explore services, find directions and support your neighbourhood.'),
+  ];
+  Timer? _slides;
+  int _index=0;
+  @override
+  void didChangeDependencies(){
+    super.didChangeDependencies();
+    if(!widget.showBenefits||MediaQuery.disableAnimationsOf(context)){
+      _slides?.cancel();_slides=null;
+      return;
+    }
+    if(_slides==null&&_index<_benefits.length-1){
+      _slides=Timer.periodic(const Duration(milliseconds:1000),(timer){
+        if(!mounted){timer.cancel();return;}
+        setState(()=>_index++);
+        if(_index>=_benefits.length-1){timer.cancel();_slides=null;}
+      });
+    }
+  }
+  @override
+  void dispose(){_slides?.cancel();super.dispose();}
+  Widget _benefit(BuildContext context){
+    final item=_benefits[_index];
+    final reduced=MediaQuery.disableAnimationsOf(context);
+    return Column(mainAxisSize:MainAxisSize.min,children:[
+      AnimatedSwitcher(key:const ValueKey('shopper-benefit-slides'),
+        duration:reduced?Duration.zero:const Duration(milliseconds:280),
+        transitionBuilder:(child,animation)=>FadeTransition(opacity:animation,
+          child:SlideTransition(position:Tween<Offset>(begin:const Offset(.28,0),end:Offset.zero)
+            .animate(CurvedAnimation(parent:animation,curve:Curves.easeOut)),child:child)),
+        child:Column(key:ValueKey('shopper-benefit-$_index'),mainAxisSize:MainAxisSize.min,children:[
+          Container(width:76,height:76,decoration:BoxDecoration(
+            color:Colors.white.withValues(alpha:.12),borderRadius:BorderRadius.circular(24)),
+            child:Icon(item.icon,size:42,color:TeyzaDesign.mint)),
+          const SizedBox(height:20),
+          Text(item.title,textAlign:TextAlign.center,
+            style:const TextStyle(color:Colors.white,fontSize:24,fontWeight:FontWeight.w800)),
+          const SizedBox(height:9),
+          Text(item.description,textAlign:TextAlign.center,
+            style:const TextStyle(color:TeyzaDesign.mint,fontSize:15,height:1.35)),
+        ])),
+      const SizedBox(height:18),
+      Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+        for(var i=0;i<_benefits.length;i++)AnimatedContainer(
+          duration:reduced?Duration.zero:const Duration(milliseconds:220),
+          margin:const EdgeInsets.symmetric(horizontal:3),height:6,
+          width:i==_index?22:6,
+          decoration:BoxDecoration(color:i==_index?TeyzaDesign.gold:Colors.white38,
+            borderRadius:BorderRadius.circular(9))),
+      ]),
+    ]);
+  }
   @override
   Widget build(BuildContext context) => Scaffold(
         backgroundColor: TeyzaDesign.deepTeal,
@@ -54,21 +117,23 @@ class ShopperLaunchScreen extends StatelessWidget {
           padding: const EdgeInsets.all(32),
           child: Semantics(
               liveRegion: true,
-              label: 'Teyza. $message',
+              label: 'Teyza. ${widget.message}',
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 const TeyzaWordmark(width: 240, darkSurface: true),
                 const SizedBox(height: 22),
-                const Text('Good things, close to home.',
+                if(widget.showBenefits)_benefit(context)else ...[
+                  const Text('Good things, close to home.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Colors.white, fontSize: 21,
                       fontWeight: FontWeight.w800)),
-                const SizedBox(height: 10),
-                const Text('Shop · Discover · Order · Grow',
+                  const SizedBox(height: 10),
+                  const Text('Shop · Discover · Order · Grow',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: TeyzaDesign.mint, fontSize: 14,
                       fontWeight: FontWeight.w700)),
-                const SizedBox(height: 44),
-                TeyzaPreloader(message: message, darkSurface: true, showLogo: false),
+                ],
+                const SizedBox(height: 36),
+                TeyzaPreloader(message: widget.message, darkSurface: true, showLogo: false),
               ])),
         )))),
       );

@@ -25,14 +25,14 @@ import 'teyza_referrals.dart';
 void main(){
   WidgetsFlutterBinding.ensureInitialized();
   configureTeyzaMapbox();
-  runApp(const TeyzaAccountsApp());
+  runApp(const TeyzaAccountsApp(showLaunchIntro:true));
 }
 
 class TeyzaAccountsApp extends StatefulWidget {
   final ShopperSession? session;
   final LatLng? initialPoint;
   final NearbyDirectoryLoader? loader;
-  final bool nativeMap;
+  final bool nativeMap,showLaunchIntro;
   final Duration requestSpacing;
   final Future<bool> Function(Uri)? openWebsite;
   final String? initialRoute;
@@ -41,7 +41,7 @@ class TeyzaAccountsApp extends StatefulWidget {
   final LocalSponsoredLoader? sponsoredLoader;
   final Future<DirectoryOwnerSnapshot> Function(ShopperSession)? ownerLookup;
   const TeyzaAccountsApp({super.key,this.session,this.initialPoint,this.loader,
-    this.nativeMap=true,this.requestSpacing=const Duration(milliseconds:850),
+    this.nativeMap=true,this.showLaunchIntro=false,this.requestSpacing=const Duration(milliseconds:850),
     this.openWebsite,this.initialRoute,this.verifiedSearch,this.localCatalogueLoader,this.sponsoredLoader,this.ownerLookup});
   @override
   State<TeyzaAccountsApp> createState()=>_TeyzaAccountsAppState();
@@ -126,10 +126,10 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
     navigator.currentState?.push(MaterialPageRoute<void>(builder:(_)=>Scaffold(appBar:AppBar(title:const Text('My orders')),
       body:ShopOrdersPanel(session:session,api:teyzaVpsCommerceEnabled?VpsCommerceApi(session):null,onLogin:()=>unawaited(checkoutLogin())))));
   }
-  Widget directory()=>ListenableBuilder(listenable:basket,builder:(context,_)=>TeyzaDirectoryScreen(
+  Widget directory({bool intro=false})=>ListenableBuilder(listenable:basket,builder:(context,_)=>TeyzaDirectoryScreen(
     initialPoint:widget.initialPoint,loader:widget.loader,
     nativeMap:widget.nativeMap&&teyzaMapboxEnabled,
-    requestSpacing:widget.requestSpacing,showPreviewBanner:false,
+    requestSpacing:widget.requestSpacing,showPreviewBanner:false,showLaunchIntro:intro,
     onAccount:()=>navigator.currentState?.push(accountRoute()),
     onRewardSignIn:rewardLogin,onOpenReferrals:openReferrals,
     onUpdateBusiness:()=>unawaited(signup()),onClaimBusiness:(id)=>unawaited(signup(placeId:id)),
@@ -158,7 +158,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
     onGenerateInitialRoutes:(name){
       final returned=returnRoute(RouteSettings(name:name));
       return [MaterialPageRoute<void>(settings:const RouteSettings(name:'/'),
-        builder:(_)=>directory()),if(returned!=null)returned];
+        builder:(_)=>directory(intro:widget.showLaunchIntro&&returned==null)),if(returned!=null)returned];
     });
 }
 

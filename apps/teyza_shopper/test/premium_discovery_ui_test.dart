@@ -47,8 +47,11 @@ void main() {
       await t.tap(radius);await t.pumpAndSettle();
       await t.tap(find.text('$km km').last);await t.pumpAndSettle();
     }
+    final startupZoom=map.camera.zoom;
+    expect(startupZoom,closeTo(teyzaShopperStreetZoom,.01));
     await choose(1);
     var previous=map.camera.zoom;
+    expect(previous,lessThan(startupZoom));
     for(final km in [3,5,10,20]){
       await choose(km);
       expect(map.camera.zoom,lessThan(previous));
@@ -65,9 +68,18 @@ void main() {
     final scroll=find.descendant(of:carousel,matching:find.byType(Scrollable)).first;
     final scrollPosition=t.state<ScrollableState>(scroll).position;
     final width=340.0;
-    await t.timedDrag(carousel,Offset(-width,0),const Duration(milliseconds:800));
-    await t.pumpAndSettle();
+    final gesture=await t.startGesture(t.getCenter(carousel));
+    await gesture.moveBy(const Offset(-40,0));await t.pump();
+    await gesture.moveBy(const Offset(-210,0));await t.pump();
+    await t.pump();
     final second=find.byKey(const ValueKey('explore-carousel-fixture-1'));
+    expect(t.widget<PublicDiscoveryCard>(second).selected,isTrue,
+      reason:'Camera selection updates while the shopper is still dragging.');
+    final duringDrag=t.getCenter(find.byKey(const ValueKey('nearby-marker-fixture-1')));
+    final mapBounds=t.getRect(find.byType(FlutterMap));
+    expect(duringDrag.dx,closeTo(mapBounds.center.dx,12));
+    await gesture.moveBy(const Offset(-90,0));await t.pump(const Duration(milliseconds:450));
+    await gesture.up();await t.pumpAndSettle();
     expect(t.widget<PublicDiscoveryCard>(second).selected,isTrue);
     expect(map.camera.zoom,greaterThan(radiusZoom));
     final mapRect=t.getRect(find.byType(FlutterMap));

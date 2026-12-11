@@ -48,7 +48,7 @@ Future<bool> saveDirectoryLocation(DirectoryLocation value) async {
   } catch (_) { return false; }
 }
 
-Future<DirectoryLocation> captureDirectoryLocation({bool requestPermission = true}) async {
+Future<DirectoryLocation> captureDirectoryLocation({bool requestPermission = true,ValueChanged<LatLng>? onFix}) async {
   if (!await Geolocator.isLocationServiceEnabled()) throw StateError('Turn on device location.');
   var permission = await Geolocator.checkPermission();
   if (requestPermission && permission == LocationPermission.denied) permission = await Geolocator.requestPermission();
@@ -59,6 +59,8 @@ Future<DirectoryLocation> captureDirectoryLocation({bool requestPermission = tru
     const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 20)));
   if (!validNearbyPoint(current.latitude, current.longitude)) throw StateError('Invalid GPS position.');
   final point = LatLng(current.latitude, current.longitude);
+  // Camera can use the live fix immediately, without waiting for geocoding.
+  onFix?.call(point);
   var address='',locality='',subLocality='';
   try {
     // Native platform reverse geocoding: no Google Places or legacy backend.

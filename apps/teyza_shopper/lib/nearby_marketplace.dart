@@ -166,6 +166,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   List<String?> _carouselIds=const [];
   double _carouselWidth=1;
   bool _carouselDragged=false;
+  String? _carouselCandidate;
   int _carouselIntent=0;
   ScrollController? _list;
   double _mapHeight = 0, _mapWidth = 0;
@@ -181,8 +182,9 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   double get _topInset => widget.premiumDiscovery ? (widget.premiumHeader == null ? 112.0 : 162.0) : 194.0;
   bool get _hasFloatingBasket=>widget.premiumDiscovery&&widget.basketCount>0&&widget.onLocalCart!=null;
   double get _navInset => widget.premiumDiscovery ? (_hasFloatingBasket?132.0:64.0) : 0.0;
-  // The selected radius governs the initial view and all explicit radius fits.
-  bool _closeUserView = false;
+  // Start at the shopper's street, not the entire discovery radius.
+  // Explicit radius selection still fits the full geographic search area.
+  bool _closeUserView = true;
   final _searchController = TextEditingController();
   int _tab = 0;
   int _cameraRevision = 0;
@@ -251,7 +253,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   String _cacheKey(LatLng point, int radius) =>
       '${point.latitude.toStringAsFixed(5)},${point.longitude.toStringAsFixed(5)},$radius';
   double get _zoom => widget.premiumDiscovery && _closeUserView && widget.locationConfirmed
-      ? 15.5 : 11.5 - math.log(_radius / 5) / math.ln2;
+      ? teyzaShopperStreetZoom : 11.5 - math.log(_radius / 5) / math.ln2;
 
   @override
   void initState() {
@@ -288,7 +290,8 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
       _cancelDirectoryWait?.call();
       _busy = false;
       _mapMoved = false;
-      _closeUserView = false;
+      _closeUserView = true;
+      _resetCarousel();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         _fitRadius();
@@ -405,7 +408,8 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     }
     _nativeFocus=null;
     if (!_mapReady || _mapHeight < _topInset + 110 || !widget.locationConfirmed) return;
-    final fitKm = widget.premiumDiscovery && _closeUserView ? .20 : _radius.toDouble();
+    final street=widget.premiumDiscovery&&_closeUserView;
+    final fitKm = street ? .12 : _radius.toDouble();
     final lat = fitKm / 111.195;
     final lon = lat / math.max(.15, math.cos(_center.latitude * math.pi / 180));
     _map.fitCamera(CameraFit.bounds(bounds: LatLngBounds(
@@ -413,7 +417,8 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
         (_center.longitude - lon).clamp(-180.0, 180.0).toDouble()),
       LatLng((_center.latitude + lat).clamp(-85.0, 85.0).toDouble(),
         (_center.longitude + lon).clamp(-180.0, 180.0).toDouble())),
-      padding: _cameraPadding, minZoom: 3, maxZoom: 17));
+      padding: _cameraPadding, minZoom: street?teyzaShopperStreetZoom:3,
+      maxZoom: street?teyzaShopperStreetZoom:17));
   }
 
   void _scrollTop() {
@@ -423,7 +428,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   }
 
   void _resetCarousel(){
-    _carouselDragged=false;
+    _carouselDragged=false;_carouselCandidate=null;
     final intent=++_carouselIntent;
     WidgetsBinding.instance.addPostFrameCallback((_){
       if(mounted&&intent==_carouselIntent&&_carouselScroll.hasClients)_carouselScroll.jumpTo(0);
@@ -469,10 +474,9 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
 
   void _select(NearbyMapBusiness item,{bool fromCarousel=false}) {
     if(!mounted)return;
-    _carouselDragged=false;
-    ++_carouselIntent;
+    if(!fromCarousel){_carouselDragged=false;_carouselCandidate=null;++_carouselIntent;}
     if (_sheet.isAttached && _sheet.size > _initialSheet) _sheet.jumpTo(_initialSheet);
-    setState(() { _selected = item.id; _mapMoved = false;
+    setState(() { _selected = item.id; _mapMoved = false;_closeUserView=false;
       _nativeFocus = item.point; _cameraRevision++; });
     if(!widget.nativeMap)_focusFallback(item.point);
     if(!fromCarousel&&widget.premiumDiscovery&&_carouselScroll.hasClients){
@@ -574,7 +578,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
       children: [
         if (_tiles) TileLayer(urlTemplate: _tileTemplate,
           userAgentPackageName: 'com.asiyedriver.asiye', maxNativeZoom: 18),
-        if (widget.locationConfirmed) CircleLayer(circles: [CircleMarker(point: _center,
+        if (widget.locationConfirmed&&!(widget.premiumDiscovery&&_closeUserView)) CircleLayer(circles: [CircleMarker(point: _center,
           radius: _radius * 1000.0, useRadiusInMeter: true,
           color: const Color(0x26008063), borderColor: const Color(0xAA008063), borderStrokeWidth: 2)]),
         if (widget.locationConfirmed) MarkerLayer(markers: [Marker(point: widget.origin,
@@ -621,7 +625,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
         style:FilledButton.styleFrom(visualDensity:VisualDensity.compact,padding:const EdgeInsets.symmetric(horizontal:12,vertical:4)),icon: const Icon(Icons.search,size:16), label: const Text('Search this area',style:TextStyle(fontSize:12))))),
     Positioned(top: _topInset + 36, right: 12, child: Material(color: Colors.white,
       shape: const CircleBorder(), elevation: 2, child: IconButton(
-        tooltip: 'Return to confirmed area', onPressed: () => _changeCenter(widget.origin),
+        tooltip: 'Return to confirmed area', onPressed: () => _changeCenter(widget.origin,closeUser:widget.premiumDiscovery),
         icon: const Icon(Icons.my_location, color: _forest)))),
     Positioned(top: _topInset + 89, right: 12, child: Material(color: Colors.white,
       shape: const CircleBorder(), elevation: 2, child: IconButton(
@@ -969,17 +973,20 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
           if(n.metrics.axis!=Axis.horizontal||n.depth!=0||_carouselIds.isEmpty)return false;
           if((n is ScrollStartNotification&&n.dragDetails!=null)||
              (n is ScrollUpdateNotification&&n.dragDetails!=null&&!_carouselDragged)){
-            _carouselDragged=true;
+            _carouselDragged=true;_carouselCandidate=null;
             ++_carouselIntent;
           }
-          if(n is! ScrollEndNotification||!_carouselDragged)return false;
-          _carouselDragged=false;
+          if(!_carouselDragged)return false;
+          if(n is! ScrollUpdateNotification&&n is! ScrollEndNotification)return false;
+          if(n is ScrollEndNotification)_carouselDragged=false;
           final index=(n.metrics.pixels/width).round().clamp(0,_carouselIds.length-1).toInt();
           final id=_carouselIds[index];
-          // Advertisements, examples and address-only listings have no map pin.
-          // They must not change camera or search origin.
-          if(id==null)return false;
+          // Track the centered card continuously, not just at gesture end.
+          // Coalesce pending camera actions and ignore cards without a pin.
+          if(id==_carouselCandidate&&!(n is ScrollEndNotification&&id!=_selected))return false;
+          _carouselCandidate=id;
           final intent=++_carouselIntent;
+          if(id==null)return false;
           WidgetsBinding.instance.addPostFrameCallback((_){
             if(!mounted||intent!=_carouselIntent)return;
             for(final item in _results){
