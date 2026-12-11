@@ -239,3 +239,5 @@ require('./business-mail-one-click-ui.test.cjs');
 require('./business-mail-zoho-ui.test.cjs');
 
 require('./business-mail-zoho-self-test-ui.test.cjs');
+
+require('./business-mail-visible-actions-ui.test.cjs');

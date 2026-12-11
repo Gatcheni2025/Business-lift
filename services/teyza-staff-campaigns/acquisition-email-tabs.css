@@ -1,0 +1,8 @@
+
+/* Acquisition filters and permanently visible manual mail controls. */
+.teyza-email-tabs{margin:12px 0;padding:12px;border:1px solid #cbd5e1;border-radius:10px}
+.teyza-email-tab-actions{display:flex;flex-wrap:wrap;gap:8px}
+.teyza-email-tab-actions button[aria-pressed="true"]{background:#175a45;color:#fff;border-color:#175a45;font-weight:700}
+#results tr[hidden]{display:none!important}
+#teyza-manual-email-actions:not([hidden]){display:block;margin:12px 0}
+#teyza-manual-email-actions .quick-actions{display:flex;flex-wrap:wrap;gap:8px}
