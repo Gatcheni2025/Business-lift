@@ -226,7 +226,7 @@ function renderPayment(){
  $('paymentConsentText').textContent=service==='sell'?'I authorise R99 now and R99 monthly thereafter until I cancel. This is separate from my listing membership.':
   !offer?'Save a once-off campaign to confirm the final price.':'I authorise a once-off R'+(offer.amount/100).toFixed(2)+' payment for '+(offer.blocks*7)+' days of advertising, after campaign review.';
  $('paymentConsentRow').hidden=Boolean(existingSell||outstanding)||!canBuy;
- $('paymentStart').hidden=ad?Boolean(campaignHeld&&!canResume):!(canResume||canBuy&&!outstanding&&!existingSell);
+ $('paymentStart').hidden=ad?(!atPayment||Boolean(campaignHeld&&!canResume)):!(canResume||canBuy&&!outstanding&&!existingSell);
  $('paymentStart').textContent=canResume?'Resume Paystack checkout':ad?(offer?'Pay R'+(offer.amount/100).toFixed(2)+' with Paystack':'Continue to advertising payment'):'Pay R99 with Paystack';
  $('paymentStart').disabled=paymentBusy||busy||paymentChecking||(!canResume&&(!canBuy||Boolean(outstanding)||existingSell||!$('paymentConsent').checked));
  if(ad){$('backPreview').hidden=!atPayment||Boolean(outstanding);$('backPreview').textContent=editingPaid()?'Edit advertisement':ongoing?'Choose fixed duration':'Edit advertisement / draft';}

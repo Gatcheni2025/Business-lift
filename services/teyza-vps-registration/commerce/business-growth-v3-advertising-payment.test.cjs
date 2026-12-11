@@ -105,7 +105,7 @@ test('ongoing campaign remains an explicitly unbillable preference with optional
 });
 test('location pending overrides stale advertising eligibility in the browser',async()=>{
  const f=await setup({service:'advertise',mapPending:true,eligible:true});
- assert.equal(f.$('paymentStart').hidden,false);assert.equal(f.$('paymentStart').disabled,true);
+ assert.equal(f.$('paymentStart').hidden,true);assert.equal(f.$('paymentStart').disabled,true);
  assert.equal(f.$('paymentLocationHelp').hidden,false);
  assert.match(f.$('paymentSummary').textContent,/Confirm your business address/);
  f.$('paymentConsent').checked=true;await f.app.startPayment();
