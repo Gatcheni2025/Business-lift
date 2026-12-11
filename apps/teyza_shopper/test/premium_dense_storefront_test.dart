@@ -92,7 +92,10 @@ void main(){
   await t.tap(find.widgetWithText(FilledButton,'Sign in').hitTestable());await t.pumpAndSettle();
   expect(signedIn,1);
   expect(find.text('Signed in'),findsOneWidget);
-  await t.pageBack();await t.pumpAndSettle();
+  final closeOffer=find.byKey(const ValueKey('close-teyza-reward-offer'));
+    await t.ensureVisible(closeOffer);await t.pumpAndSettle();
+    await t.tap(closeOffer.hitTestable());await t.pumpAndSettle();
+    expect(closeOffer,findsNothing);
   final demo=find.byKey(const ValueKey('illustrative-storefront-grocery'));
   final demoAction=find.descendant(of:demo,matching:find.text('View business'));
   await reveal(demo,demoAction);
@@ -113,6 +116,9 @@ void main(){
   expect(find.text('Cashback or a Teyza voucher'),findsWidgets);
   expect(find.textContaining('provide proof of purchase'),findsOneWidget);
   expect(find.text('Prepare claim email'),findsOneWidget);
+  await t.ensureVisible(closeOffer);await t.pumpAndSettle();
+  await t.tap(closeOffer.hitTestable());await t.pumpAndSettle();
+  expect(closeOffer,findsNothing);
   expect(t.takeException(),isNull);
   await t.pumpWidget(const SizedBox.shrink());
  });
@@ -145,7 +151,10 @@ void main(){
    expect(t.widget<OutlinedButton>(claim).onPressed,isNull);
    await t.tap(find.widgetWithText(FilledButton,'Sign in').hitTestable());await t.pumpAndSettle();
    expect(t.widget<OutlinedButton>(claim).onPressed,isNotNull);
-   await t.pageBack();await t.pumpAndSettle();
+   final closeOffer=find.byKey(const ValueKey('close-teyza-reward-offer'));
+    await t.ensureVisible(closeOffer);await t.pumpAndSettle();
+    await t.tap(closeOffer.hitTestable());await t.pumpAndSettle();
+    expect(closeOffer,findsNothing);
    expect(t.takeException(),isNull);
   }
   }

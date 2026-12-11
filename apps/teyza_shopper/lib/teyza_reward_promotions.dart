@@ -25,7 +25,11 @@ class TeyzaRewardCard extends StatelessWidget {
   showModalBottomSheet<void>(context:context,useSafeArea:true,isScrollControlled:true,showDragHandle:true,
    builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>SingleChildScrollView(padding:const EdgeInsets.fromLTRB(20,0,20,24),
     child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-     const Align(alignment:Alignment.centerLeft,child:Text('TEYZA PROMOTION',style:TextStyle(fontSize:11,fontWeight:FontWeight.w900,color:_teal))),
+     Row(children:[
+      const Expanded(child:Text('TEYZA PROMOTION',style:TextStyle(fontSize:11,fontWeight:FontWeight.w900,color:_teal))),
+      IconButton(key:const ValueKey('close-teyza-reward-offer'),tooltip:'Close offer',
+       onPressed:()=>Navigator.of(ctx).pop(),icon:const Icon(Icons.close)),
+     ]),
      const SizedBox(height:8),
      Text(offer.heading,style:Theme.of(ctx).textTheme.headlineSmall),
      Text(offer.benefit,style:const TextStyle(fontSize:21,fontWeight:FontWeight.w900,color:_teal)),
