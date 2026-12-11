@@ -45,6 +45,8 @@ void main(){
   expect(requests,1);
  });
  testWidgets('Dashboard shows personal link, separate share counts and inviter-only approved reward choice',(t)async{
+  t.view.physicalSize=const Size(390,844);t.view.devicePixelRatio=1;
+  addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
   final s=ReferralSession();addTearDown(s.dispose);
   var requests=0;
   await t.pumpWidget(MaterialApp(home:ReferralDashboardPage(session:s,request:(action,data)async{
@@ -57,11 +59,18 @@ void main(){
   expect(find.text('Share actions'),findsOneWidget);expect(find.text('People joined'),findsOneWidget);
   final scroll=find.byType(Scrollable).first;
   final voucher=find.byKey(const ValueKey('reward-voucher-'+rewardId));
-  await t.scrollUntilVisible(voucher,220,scrollable:scroll);
-  await t.ensureVisible(voucher);await t.tap(voucher.hitTestable());await t.pumpAndSettle();
-  expect(requests,1);expect(find.text('Meal voucher requested — awaiting Teyza fulfilment'),findsOneWidget);
-  expect(find.byKey(const ValueKey('reward-voucher-'+rewardId)),findsNothing);
-  expect(find.text('Total rewards fulfilled: R0.00'),findsWidgets);
+  await t.scrollUntilVisible(voucher,180,scrollable:scroll);await t.pumpAndSettle();
+  await Scrollable.ensureVisible(t.element(voucher),alignment:.5);await t.pumpAndSettle();
+  expect(voucher.hitTestable(),findsOneWidget);
+  await t.tap(voucher.hitTestable());await t.pumpAndSettle();
+  expect(requests,1);
+  final pending=find.text('Meal voucher requested — awaiting Teyza fulfilment');
+  await t.scrollUntilVisible(pending,100,scrollable:scroll);await t.pumpAndSettle();
+  expect(pending,findsOneWidget);
+  expect(voucher,findsNothing);
+  final total=find.byKey(const ValueKey('referral-fulfilled-total'));
+  await t.scrollUntilVisible(total,-120,scrollable:scroll);await t.pumpAndSettle();
+  expect(t.widget<Text>(total).data,'Total rewards fulfilled: R0.00');
   expect(t.takeException(),isNull);
  });
  testWidgets('Invited shopper has receipt and photo submission but no own referral credit',(t)async{
