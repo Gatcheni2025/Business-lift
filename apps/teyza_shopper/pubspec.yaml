@@ -17,6 +17,11 @@ dependencies:
   google_maps_flutter: ^2.17.1
   flutter_map: 8.2.2
   mapbox_maps_flutter: 3.36.1
+  # Keep the federated implementation packages compatible with the 3.36 facade.
+  # 3.37 removes ProjectionPlatformInterface used by the 3.36.1 facade.
+  mapbox_maps_flutter_platform_interface: '>=3.36.0 <3.37.0'
+  mapbox_maps_flutter_mobile: '>=3.36.0 <3.37.0'
+  mapbox_maps_flutter_web: '>=3.36.0 <3.37.0'
   latlong2: 0.9.1
   image_picker: ^1.2.4
   camera: 0.12.1
