@@ -7,6 +7,7 @@ import 'package:teyza_shopper/public_discovery_card.dart';
 import 'package:teyza_shopper/nearby_marketplace.dart';
 import 'package:teyza_shopper/shopper_discovery.dart';
 import 'package:teyza_shopper/teyza_reward_promotions.dart';
+import 'package:teyza_shopper/shopper_design.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 void main(){
@@ -76,10 +77,15 @@ void main(){
   final carousel=find.byKey(const ValueKey('explore-business-carousel'));
   expect(t.widget<ListView>(carousel).scrollDirection,Axis.horizontal);
   final scroll=find.descendant(of:carousel,matching:find.byType(Scrollable)).first;
+  Future<void> reveal(Finder card,Finder action)async{
+   await t.scrollUntilVisible(card,250,scrollable:scroll);await t.pumpAndSettle();
+   await t.ensureVisible(action);await t.pumpAndSettle();
+   expect(action.hitTestable(),findsOneWidget);
+  }
   final airtime=find.byKey(const ValueKey('teyza-reward-airtime'));
-  await t.scrollUntilVisible(airtime,250,scrollable:scroll);await t.pumpAndSettle();
-  expect(airtime.hitTestable(),findsOneWidget);
-  await t.tap(find.descendant(of:airtime,matching:find.text('See offer & sign in →')).hitTestable());
+  final airtimeAction=find.descendant(of:airtime,matching:find.text('See offer & sign in →'));
+  await reveal(airtime,airtimeAction);
+  await t.tap(airtimeAction.hitTestable());
   await t.pumpAndSettle();
   expect(find.text('R5 airtime or 1 GB of data'),findsWidgets);
   expect(find.text('Prepare claim email'),findsOneWidget);
@@ -88,21 +94,21 @@ void main(){
   expect(find.text('Signed in'),findsOneWidget);
   await t.pageBack();await t.pumpAndSettle();
   final demo=find.byKey(const ValueKey('illustrative-storefront-grocery'));
-  await t.scrollUntilVisible(demo,250,scrollable:scroll);await t.pumpAndSettle();
-  expect(demo.hitTestable(),findsOneWidget);
+  final demoAction=find.descendant(of:demo,matching:find.text('View business'));
+  await reveal(demo,demoAction);
   expect(find.byKey(const ValueKey('nearby-marker-one')),findsOneWidget);
   expect(find.byKey(const ValueKey('nearby-marker-two')),findsOneWidget);
   expect(find.byKey(const ValueKey('nearby-marker-illustrative-storefront-grocery')),findsNothing);
-  await t.tap(find.descendant(of:demo,matching:find.text('View business')).hitTestable());
+  await t.tap(demoAction.hitTestable());
   await t.pumpAndSettle();expect(find.byType(SampleStorefrontPage),findsOneWidget);
   expect(find.text('Unverified'),findsOneWidget);
   expect(find.byKey(const ValueKey('demo-read-only-notice')),findsOneWidget);
   expect(t.takeException(),isNull);
   await t.pageBack();await t.pumpAndSettle();
   final referral=find.byKey(const ValueKey('teyza-reward-referral'));
-  await t.scrollUntilVisible(referral,250,scrollable:scroll);await t.pumpAndSettle();
-  expect(referral.hitTestable(),findsOneWidget);
-  await t.tap(find.descendant(of:referral,matching:find.text('See offer & sign in →')).hitTestable());
+  final referralAction=find.descendant(of:referral,matching:find.text('See offer & sign in →'));
+  await reveal(referral,referralAction);
+  await t.tap(referralAction.hitTestable());
   await t.pumpAndSettle();
   expect(find.text('Cashback or a Teyza voucher'),findsWidgets);
   expect(find.textContaining('provide proof of purchase'),findsOneWidget);
@@ -126,9 +132,10 @@ void main(){
   t.view.physicalSize=const Size(390,844);t.view.devicePixelRatio=1;
   addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
   var signedIn=0;
+  for(final width in [300.0,340.0]){
   for(final offer in TeyzaRewardOffer.values){
-   await t.pumpWidget(MaterialApp(home:Scaffold(body:Align(alignment:Alignment.topCenter,
-    child:SizedBox(width:340,height:256,child:TeyzaRewardCard(offer:offer,onSignIn:()async{signedIn++;return true;}))))));
+   await t.pumpWidget(MaterialApp(theme:TeyzaDesign.theme(),home:Scaffold(body:Align(alignment:Alignment.topCenter,
+    child:SizedBox(width:width,height:256,child:TeyzaRewardCard(offer:offer,onSignIn:()async{signedIn++;return true;}))))));
    await t.pumpAndSettle();
    expect(t.takeException(),isNull);
    expect(find.text('TEYZA  •  PROMOTION'),findsOneWidget);
@@ -141,6 +148,7 @@ void main(){
    await t.pageBack();await t.pumpAndSettle();
    expect(t.takeException(),isNull);
   }
-  expect(signedIn,2);
+  }
+  expect(signedIn,4);
  });
 }

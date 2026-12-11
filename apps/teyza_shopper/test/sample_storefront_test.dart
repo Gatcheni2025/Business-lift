@@ -43,7 +43,8 @@ void main(){
   final scroll=find.descendant(of:find.byType(SampleStorefrontPage),matching:find.byType(Scrollable)).first;
   await t.scrollUntilVisible(find.byKey(const ValueKey('sample-product-0')),150,scrollable:scroll);
   await t.pumpAndSettle();
-  expect(find.text('R15.99'),findsOneWidget);
+  final firstPrice=find.byKey(const ValueKey('sample-product-0'));
+  expect(t.widget<Text>(firstPrice).data,'R15.99');
   await t.tap(find.byKey(const ValueKey('sample-product-0')).hitTestable());await t.pumpAndSettle();
   expect(find.byType(AlertDialog),findsNothing);
   for(final label in ['Sample Storefront','Shop preview','Preview checkout','Shop here','Book preview','Proceed to checkout','Teyza Verified']){
