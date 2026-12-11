@@ -223,9 +223,9 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
     Text('No live ${services?'services':'products'} within $radiusKm km.',style:const TextStyle(fontSize:12)),
     if(widget.merchantId==null&&radiusKm<10)FilledButton(key:const ValueKey('local-expand-10km'),onPressed:(){setState(()=>radiusKm=10);unawaited(load());},child:const Text('Expand search to 10 km')),
    ]))),
-   const SizedBox(height:6),Row(children:[Expanded(child:Text(services?'Explore example services':'Explore example products',style:const TextStyle(fontSize:16,fontWeight:FontWeight.w800))),
-    TextButton(onPressed:preview,child:const Text('View sample'))]),
-   const Text('Sample catalogue · Not available for purchase',style:TextStyle(fontSize:11,color:TeyzaDesign.muted)),
+   const SizedBox(height:6),Row(children:[Expanded(child:Text(sample.name,style:const TextStyle(fontSize:16,fontWeight:FontWeight.w800))),
+    TextButton(onPressed:preview,child:const Text('View business'))]),
+   const Text('Unverified · Illustrative catalogue · View only',style:TextStyle(fontSize:11,color:TeyzaDesign.muted)),
    const SizedBox(height:6),SampleCatalogueGrid(store:sample,limit:6,onPreview:(_)=>preview()),
    const SizedBox(height:8),
    Card(color:const Color(0xFFEAF4F2),elevation:0,child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[

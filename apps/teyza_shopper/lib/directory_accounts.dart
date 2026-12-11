@@ -121,6 +121,10 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
     nativeMap:widget.nativeMap&&teyzaMapboxEnabled,
     requestSpacing:widget.requestSpacing,showPreviewBanner:false,
     onAccount:()=>navigator.currentState?.push(accountRoute()),
+    onRewardSignIn:()async{
+      if(session.userId!=null&&session.idToken!=null&&!session.anonymousShopper)return true;
+      return checkoutLogin();
+    },
     onUpdateBusiness:()=>unawaited(signup()),onClaimBusiness:(id)=>unawaited(signup(placeId:id)),
     onLocalProducts:(point,radius,area)=>openLocalCommerce(point,radius,area),
     onLocalCart:(point,radius,area)=>openLocalCommerce(point,radius,area,cart:true),

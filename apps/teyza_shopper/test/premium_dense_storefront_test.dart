@@ -4,6 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:teyza_shopper/sample_storefront.dart';
 import 'package:teyza_shopper/public_discovery_card.dart';
+import 'package:teyza_shopper/nearby_marketplace.dart';
+import 'package:teyza_shopper/shopper_discovery.dart';
+import 'package:teyza_shopper/teyza_reward_promotions.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 void main(){
  testWidgets('All bundled example photos decode and both storefronts are isolated',(t)async{
   await t.runAsync(()async{
@@ -30,37 +35,112 @@ void main(){
   expect(find.text('Claim 12 months free →'),findsOneWidget);
   expect(t.takeException(),isNull);
  });
- testWidgets('Compact claim actions fit standard phone and stack at accessible text sizes',(t)async{
+ testWidgets('Compact owner action remains usable at normal and large text sizes',(t)async{
   t.view.physicalSize=const Size(390,844);t.view.devicePixelRatio=1;
   addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
   var claimed=0;
-  Widget fixture(double scale)=>MaterialApp(home:MediaQuery(
-   data:MediaQueryData(size:const Size(390,844),textScaler:TextScaler.linear(scale)),
-   child:Scaffold(body:ListView(children:[
-    PublicDiscoveryCard(name:'Fixture laundry',description:'Laundry and cleaning',location:'0.8 km',compact:true,onOpen:(){},onClaim:(){claimed++;}),
-   ]))));
-  await t.pumpWidget(fixture(1));await t.pumpAndSettle();
-  final sample=find.byKey(const ValueKey('open-sample-storefront'));
-  final claim=find.widgetWithText(FilledButton,'Claim 12 months free →');
-  expect(t.getCenter(sample).dy,closeTo(t.getCenter(claim).dy,2));
-  expect(t.getSize(sample).height,greaterThanOrEqualTo(48));
-  expect(t.getSize(claim).height,greaterThanOrEqualTo(48));
-  await t.tap(claim.hitTestable());await t.pumpAndSettle();expect(claimed,1);
-  await t.pumpWidget(fixture(1.6));await t.pumpAndSettle();
-  expect(t.getBottomLeft(sample).dy,lessThanOrEqualTo(t.getTopLeft(claim).dy));
-  expect(find.text('Subject to eligibility, approval and voucher redemption.'),findsOneWidget);
-  expect(t.takeException(),isNull);
+  for(final scale in [1.0,1.6]){
+   await t.pumpWidget(MaterialApp(home:MediaQuery(
+    data:MediaQueryData(size:const Size(390,844),textScaler:TextScaler.linear(scale)),
+    child:Scaffold(body:ListView(children:[
+     PublicDiscoveryCard(name:'Fixture laundry',description:'Laundry and cleaning',location:'0.8 km',compact:true,onOpen:(){},onClaim:(){claimed++;}),
+    ])))));
+   await t.pumpAndSettle();
+   final claim=find.widgetWithText(FilledButton,'Claim 12 months free →');
+   expect(t.getSize(claim).height,greaterThanOrEqualTo(48));
+   expect(find.text('See example verified shop'),findsNothing);
+   expect(find.text('Subject to eligibility, approval and voucher redemption.'),findsOneWidget);
+   await t.tap(claim.hitTestable());await t.pumpAndSettle();
+   expect(t.takeException(),isNull);
+  }
+  expect(claimed,2);
  });
- testWidgets('Direct sample entry opens a storefront without a real directory record',(t)async{
+ testWidgets('Home scrolls horizontally; illustrative cards and promotions do not change real counts or maps',(t)async{
+  SharedPreferences.setMockInitialValues({});
   t.view.physicalSize=const Size(390,844);t.view.devicePixelRatio=1;
   addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
-  await t.pumpWidget(MaterialApp(home:Scaffold(body:SampleShowcaseLink(onRegister:(){}))));
-  await t.tap(find.byKey(const ValueKey('home-sample-storefront')));await t.pumpAndSettle();
-  expect(find.byType(SampleStorefrontPage),findsOneWidget);
-  expect(find.text('Sample only · No real orders or charges'),findsOneWidget);
-  await t.tap(find.text('Laundry example'));await t.pumpAndSettle();
-  expect(find.text('Fresh & Clean Laundry'),findsOneWidget);
-  expect(find.text('Example services'),findsOneWidget);
+  const point=LatLng(-29.8587,31.0218);
+  NearbyMapBusiness real(String id,double lat,bool verified)=>NearbyMapBusiness(
+   id:id,name:'Real fixture '+id,category:'spaza',description:'Groceries',
+   point:LatLng(lat,point.longitude),verified:verified,onProfile:(){},onDirections:(){});
+  var signedIn=0;
+  await t.pumpWidget(MaterialApp(home:Scaffold(body:TeyzaNearbyMarketplace(
+   origin:point,locationLabel:'Durban',premiumDiscovery:true,nativeMap:false,requestSpacing:Duration.zero,
+   onChooseLocation:(){},onRegister:(){},onRewardSignIn:()async{signedIn++;return true;},
+   loadDirectory:(_,__,___)async=><OnlineShop>[],
+   compose:(_)=>[real('one',point.latitude+.001,true),real('two',point.latitude+.002,false)],
+  ))));
+  await t.pumpAndSettle();
+  expect(find.text('2 nearby'),findsOneWidget);
+  expect(find.text('See a sample storefront'),findsNothing);
+  final carousel=find.byKey(const ValueKey('explore-business-carousel'));
+  expect(t.widget<ListView>(carousel).scrollDirection,Axis.horizontal);
+  final scroll=find.descendant(of:carousel,matching:find.byType(Scrollable)).first;
+  final airtime=find.byKey(const ValueKey('teyza-reward-airtime'));
+  await t.scrollUntilVisible(airtime,250,scrollable:scroll);await t.pumpAndSettle();
+  expect(airtime.hitTestable(),findsOneWidget);
+  await t.tap(find.descendant(of:airtime,matching:find.text('See offer & sign in →')).hitTestable());
+  await t.pumpAndSettle();
+  expect(find.text('R5 airtime or 1 GB of data'),findsWidgets);
+  expect(find.text('Prepare claim email'),findsOneWidget);
+  await t.tap(find.widgetWithText(FilledButton,'Sign in').hitTestable());await t.pumpAndSettle();
+  expect(signedIn,1);
+  expect(find.text('Signed in'),findsOneWidget);
+  await t.pageBack();await t.pumpAndSettle();
+  final demo=find.byKey(const ValueKey('illustrative-storefront-grocery'));
+  await t.scrollUntilVisible(demo,250,scrollable:scroll);await t.pumpAndSettle();
+  expect(demo.hitTestable(),findsOneWidget);
+  expect(find.byKey(const ValueKey('nearby-marker-one')),findsOneWidget);
+  expect(find.byKey(const ValueKey('nearby-marker-two')),findsOneWidget);
+  expect(find.byKey(const ValueKey('nearby-marker-illustrative-storefront-grocery')),findsNothing);
+  await t.tap(find.descendant(of:demo,matching:find.text('View business')).hitTestable());
+  await t.pumpAndSettle();expect(find.byType(SampleStorefrontPage),findsOneWidget);
+  expect(find.text('Unverified'),findsOneWidget);
+  expect(find.byKey(const ValueKey('demo-read-only-notice')),findsOneWidget);
   expect(t.takeException(),isNull);
+  await t.pageBack();await t.pumpAndSettle();
+  final referral=find.byKey(const ValueKey('teyza-reward-referral'));
+  await t.scrollUntilVisible(referral,250,scrollable:scroll);await t.pumpAndSettle();
+  expect(referral.hitTestable(),findsOneWidget);
+  await t.tap(find.descendant(of:referral,matching:find.text('See offer & sign in →')).hitTestable());
+  await t.pumpAndSettle();
+  expect(find.text('Cashback or a Teyza voucher'),findsWidgets);
+  expect(find.textContaining('provide proof of purchase'),findsOneWidget);
+  expect(find.text('Prepare claim email'),findsOneWidget);
+  expect(t.takeException(),isNull);
+  await t.pumpWidget(const SizedBox.shrink());
+ });
+ testWidgets('Laundry storefront retains its six view-only services',(t)async{
+  t.view.physicalSize=const Size(390,844);t.view.devicePixelRatio=1;
+  addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
+  await t.pumpWidget(MaterialApp(home:SampleStorefrontPage(store:sampleLaundry,onRegister:(){})));
+  await t.pumpAndSettle();
+  expect(find.text('Fresh & Clean Laundry'),findsWidgets);
+  expect(find.text('Unverified'),findsOneWidget);
+  expect(find.text('Services'),findsOneWidget);
+  expect(find.byIcon(Icons.add_circle),findsNothing);
+  expect(find.text('Book preview'),findsNothing);
+  expect(t.takeException(),isNull);
+ });
+ testWidgets('Both promotion cards fit the normal carousel and disclose the manual claim process',(t)async{
+  t.view.physicalSize=const Size(390,844);t.view.devicePixelRatio=1;
+  addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
+  var signedIn=0;
+  for(final offer in TeyzaRewardOffer.values){
+   await t.pumpWidget(MaterialApp(home:Scaffold(body:Align(alignment:Alignment.topCenter,
+    child:SizedBox(width:340,height:256,child:TeyzaRewardCard(offer:offer,onSignIn:()async{signedIn++;return true;}))))));
+   await t.pumpAndSettle();
+   expect(t.takeException(),isNull);
+   expect(find.text('TEYZA  •  PROMOTION'),findsOneWidget);
+   await t.tap(find.text('See offer & sign in →').hitTestable());await t.pumpAndSettle();
+   expect(find.textContaining('Rewards are not automatic'),findsOneWidget);
+   final claim=find.widgetWithText(OutlinedButton,'Prepare claim email');
+   expect(t.widget<OutlinedButton>(claim).onPressed,isNull);
+   await t.tap(find.widgetWithText(FilledButton,'Sign in').hitTestable());await t.pumpAndSettle();
+   expect(t.widget<OutlinedButton>(claim).onPressed,isNotNull);
+   await t.pageBack();await t.pumpAndSettle();
+   expect(t.takeException(),isNull);
+  }
+  expect(signedIn,2);
  });
 }

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'shopper_splash.dart';
 import 'directory_profile_info.dart';
-import 'sample_storefront.dart';
 
 const _forest = Color(0xFF005D4C);
 
@@ -197,7 +196,6 @@ class _NearbyOfferSheetState extends State<NearbyOfferSheet> {
           const SizedBox(height:6),const Text(updateBusinessBenefits),
           const SizedBox(height:6),const Text(updateBusinessTerms,style:TextStyle(fontSize:12)),
           const SizedBox(height:10),
-          TextButton.icon(onPressed:()=>openSampleStorefront(context,onRegister:data.onUpdateBusiness!,services:data.service),icon:const Icon(Icons.auto_awesome_outlined),label:const Text('See example verified shop')),
           FilledButton.icon(key:const ValueKey('directory-update-business'),onPressed:()=>_closeThen(data.onUpdateBusiness!),
             icon:const Icon(Icons.storefront_outlined),label:const Text(updateBusinessTitle)),
         ]))),

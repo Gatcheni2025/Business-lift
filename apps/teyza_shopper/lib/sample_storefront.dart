@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'public_discovery_card.dart';
 
 /// Deliberately separate from the live Shop, Product, payment and basket types.
 /// Photographic crops are illustrative assets from the supplied reference mockup.
@@ -59,44 +60,37 @@ class SampleProductImage extends StatelessWidget{
 Future<void> openSampleStorefront(BuildContext context,{required VoidCallback onRegister,bool services=false}) async {
  await Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>SampleStorefrontPage(onRegister:onRegister,store:services?sampleLaundry:sampleStorefront)));
 }
-class SampleShowcaseLink extends StatelessWidget{
+/// Normal discovery presentation, but never a real directory record.
+class SampleBusinessCard extends StatelessWidget{
+ final SampleStorefront store;
  final VoidCallback onRegister;
- final bool services;
- const SampleShowcaseLink({super.key,required this.onRegister,this.services=false});
- @override Widget build(BuildContext context)=>Material(color:const Color(0xFFFFF3D8),borderRadius:BorderRadius.circular(13),
-  child:InkWell(key:const ValueKey('home-sample-storefront'),borderRadius:BorderRadius.circular(13),
-    onTap:()=>openSampleStorefront(context,onRegister:onRegister,services:services),
-    child:Padding(padding:const EdgeInsets.all(7),child:Row(children:[
-      ClipRRect(borderRadius:BorderRadius.circular(8),child:SizedBox(width:58,height:40,child:SamplePhoto(services?1:0))),
-      const SizedBox(width:9),const Expanded(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Text('See a sample storefront',style:TextStyle(fontWeight:FontWeight.w800,fontSize:14)),
-        Text('Explore example products & services',maxLines:2,style:TextStyle(fontSize:11)),
-      ])),const Icon(Icons.chevron_right,color:Color(0xFF0D5456)),
-    ]))));
+ const SampleBusinessCard({super.key,required this.store,required this.onRegister});
+ @override Widget build(BuildContext context)=>PublicDiscoveryCard(
+   name:store.name,description:store.description,location:'Illustrative catalogue · View only',
+   compact:true,isDemoShowcase:true,verified:false,shopEnabled:false,
+   artwork:SamplePhoto(store.photoTile),
+   onOpen:()=>openSampleStorefront(context,onRegister:onRegister,services:store.services));
 }
 class SampleCatalogueGrid extends StatelessWidget {
  final SampleStorefront store;
- final void Function(int) onPreview;
+ final void Function(int)? onPreview;
  final int? limit;
- const SampleCatalogueGrid({super.key,required this.store,required this.onPreview,this.limit});
+ const SampleCatalogueGrid({super.key,required this.store,this.onPreview,this.limit});
  @override Widget build(BuildContext context)=>LayoutBuilder(builder:(context,size){
   final textScale=MediaQuery.textScalerOf(context).scale(14)/14;
   final cols=size.maxWidth>=520?4:size.maxWidth>=330&&textScale<=1.25?3:2;
   final count=limit==null?store.products.length:store.products.length.clamp(0,limit!).toInt();
-  final extent=150.0+(textScale>1?(textScale-1)*88:0);
+  final extent=132.0+(textScale>1?(textScale-1)*88:0);
   return GridView.builder(shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),itemCount:count,
     gridDelegate:SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:cols,crossAxisSpacing:7,mainAxisSpacing:7,mainAxisExtent:extent),
     itemBuilder:(context,i){final p=store.products[i];return Material(color:Colors.white,
       shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(12),side:const BorderSide(color:Color(0xFFE4E9E5))),
-      clipBehavior:Clip.antiAlias,child:InkWell(onTap:()=>onPreview(i),child:Padding(padding:const EdgeInsets.all(7),child:Column(
+      clipBehavior:Clip.antiAlias,child:InkWell(onTap:onPreview==null?null:()=>onPreview!(i),child:Padding(padding:const EdgeInsets.all(7),child:Column(
         crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Expanded(child:ClipRRect(borderRadius:BorderRadius.circular(7),child:SampleProductImage(p))),
         const SizedBox(height:4),Text(p.name,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12,fontWeight:FontWeight.w800)),
         if(p.detail.isNotEmpty)Text(p.detail,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:10)),
-        Row(children:[Expanded(child:Text(p.price,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Color(0xFF0D5456),fontSize:13,fontWeight:FontWeight.w900))),
-         IconButton(key:ValueKey('sample-product-$i'),tooltip:'Preview '+p.name,padding:EdgeInsets.zero,visualDensity:VisualDensity.compact,
-           constraints:const BoxConstraints(minWidth:32,minHeight:40),onPressed:()=>onPreview(i),
-           icon:const Icon(Icons.add_circle,color:Color(0xFF0D5456),size:24))]),
+        Text(p.price,key:ValueKey('sample-product-$i'),maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Color(0xFF0D5456),fontSize:13,fontWeight:FontWeight.w900)),
       ]))));});
  });
 }
@@ -105,39 +99,31 @@ class SampleStorefrontPage extends StatelessWidget {
  final SampleStorefront store;
  const SampleStorefrontPage({super.key,required this.onRegister,this.store=sampleStorefront});
  static const accent=Color(0xFF0D5456);
- void showPrompt(BuildContext context){
-  showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Make this your storefront'),
-   content:const Text('This is a sample storefront showing what Teyza merchants can do. Want your shop to look like this?'),
-   actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Keep exploring')),
-    FilledButton(onPressed:(){Navigator.pop(ctx);onRegister();},child:const Text('Register / claim'))]));
- }
  @override Widget build(BuildContext context)=>Scaffold(
   backgroundColor:const Color(0xFFF6F8F6),
-  appBar:AppBar(backgroundColor:accent,foregroundColor:Colors.white,title:const Text('Sample Storefront')),
+  appBar:AppBar(backgroundColor:accent,foregroundColor:Colors.white,title:Text(store.name,maxLines:1,overflow:TextOverflow.ellipsis)),
   body:SafeArea(bottom:false,child:ListView(padding:const EdgeInsets.fromLTRB(12,8,12,12),children:[
    ClipRRect(borderRadius:BorderRadius.circular(16),child:SizedBox(height:145,child:Stack(fit:StackFit.expand,children:[
     SamplePhoto(store.photoTile),
-    const Positioned(right:8,bottom:8,child:DecoratedBox(decoration:BoxDecoration(color:Color(0xFF7642A5),borderRadius:BorderRadius.all(Radius.circular(12))),
-     child:Padding(padding:EdgeInsets.symmetric(horizontal:10,vertical:6),child:Text('Sample Storefront',style:TextStyle(color:Colors.white,fontSize:12,fontWeight:FontWeight.w800))))),
+    const Positioned(right:8,bottom:8,child:DecoratedBox(decoration:BoxDecoration(color:Color(0xFF5F6B69),borderRadius:BorderRadius.all(Radius.circular(12))),
+     child:Padding(padding:EdgeInsets.symmetric(horizontal:10,vertical:6),child:Text('Unverified',style:TextStyle(color:Colors.white,fontSize:12,fontWeight:FontWeight.w800))))),
    ]))),
    const SizedBox(height:8),Row(children:[CircleAvatar(radius:24,backgroundColor:accent,child:Icon(store.services?Icons.local_laundry_service:Icons.storefront,color:Colors.white)),
     const SizedBox(width:8),Expanded(child:Text(store.name,style:const TextStyle(fontSize:21,fontWeight:FontWeight.w900)))]),
    Text(store.description,style:const TextStyle(fontSize:12)),
-   const SizedBox(height:5),const Text('Example hours 07:00–19:00 · Cash / Card (examples)',style:TextStyle(fontSize:11,color:accent,fontWeight:FontWeight.w700)),
-   const SizedBox(height:8),
-   Row(children:[Expanded(child:FilledButton.icon(onPressed:()=>showPrompt(context),icon:Icon(store.services?Icons.calendar_month:Icons.shopping_cart_outlined,size:17),
-    label:Text(store.services?'Book preview':'Shop preview'),style:FilledButton.styleFrom(backgroundColor:accent))),
-    const SizedBox(width:6),OutlinedButton(onPressed:()=>openSampleStorefront(context,onRegister:onRegister,services:!store.services),child:Text(store.services?'Grocery example':'Laundry example'))]),
-   const SizedBox(height:5),Text(store.services?'Example services':'Example products',style:const TextStyle(fontSize:18,fontWeight:FontWeight.w900)),
-   const Text('Illustrative prices and images. Not for purchase.',style:TextStyle(fontSize:11)),const SizedBox(height:5),
-   SampleCatalogueGrid(store:store,onPreview:(_)=>showPrompt(context)),
-   OutlinedButton(key:const ValueKey('sample-checkout'),onPressed:()=>showPrompt(context),child:const Text('Preview checkout')),
+   const SizedBox(height:6),
+   const Text('Illustrative catalogue. Not a trading business; online orders and bookings are unavailable.',key:ValueKey('demo-read-only-notice'),style:TextStyle(fontSize:12,color:accent,fontWeight:FontWeight.w600)),
+   const SizedBox(height:10),
+   Text(store.services?'Services':'Products',style:const TextStyle(fontSize:18,fontWeight:FontWeight.w900)),
+   const Text('Illustrative prices and images · View only',style:TextStyle(fontSize:11)),
+   const SizedBox(height:5),
+   SampleCatalogueGrid(store:store),
   ])),
   bottomNavigationBar:SafeArea(child:Material(color:const Color(0xFFEAF4F2),child:Padding(padding:const EdgeInsets.fromLTRB(12,6,12,8),
    child:Column(mainAxisSize:MainAxisSize.min,children:[
-     const Text('Sample only · No real orders or charges',style:TextStyle(fontSize:11,fontWeight:FontWeight.w700)),
+     const Text('Online orders unavailable',style:TextStyle(fontSize:11,fontWeight:FontWeight.w700)),
      FilledButton(key:const ValueKey('sample-register'),onPressed:onRegister,style:FilledButton.styleFrom(backgroundColor:accent,minimumSize:const Size.fromHeight(44)),
-      child:const Text('Want your shop to look like this? →',textAlign:TextAlign.center)),
+      child:const Text('Register your own business →',textAlign:TextAlign.center)),
      const Text('12 months free listing subject to eligibility, approval and voucher redemption. Selling is separate.',textAlign:TextAlign.center,style:TextStyle(fontSize:10)),
    ])))));
 }

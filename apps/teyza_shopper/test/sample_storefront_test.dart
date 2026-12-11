@@ -16,33 +16,42 @@ void main(){
   expect(teyzaRegistrationUri(placeId:'sample').hasQuery,isFalse);
   expect(teyzaRegistrationUri(placeId:'https://example.org').host,'teyza.co.za');
  });
- testWidgets('Unclaimed card hides negative labels and opens safe sample preview',(t)async{
-  t.view.physicalSize=const Size(390,844);
-  t.view.devicePixelRatio=1;
+ testWidgets('Real unclaimed business retains claim without sample banners',(t)async{
+  t.view.physicalSize=const Size(390,844);t.view.devicePixelRatio=1;
   addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
   var registered=0;
-  await t.pumpWidget(MaterialApp(home:Scaffold(body:PublicDiscoveryCard(name:'Fixture laundry',description:'Laundry',location:'Alexandra',onOpen:(){},onClaim:(){registered++;}))));
-  expect(find.text('No ratings yet'),findsNothing);
-  expect(find.text('Payment methods not listed'),findsNothing);
-  expect(find.text('Independent listing'),findsNothing);
-  expect(find.text('Claim 12 months free →'),findsOneWidget);
-  await t.tap(find.byKey(const ValueKey('open-sample-storefront')).hitTestable());await t.pumpAndSettle();
+  await t.pumpWidget(MaterialApp(home:Scaffold(body:PublicDiscoveryCard(name:'Fixture laundry',description:'Laundry',location:'Alexandra',onOpen:(){},onClaim:(){registered++;})))); 
+  for(final label in ['No ratings yet','Payment methods not listed','Independent listing','See example verified shop','See a sample storefront']){
+   expect(find.text(label),findsNothing);
+  }
+  await t.tap(find.text('Claim 12 months free →').hitTestable());await t.pumpAndSettle();
+  expect(registered,1);expect(t.takeException(),isNull);
+ });
+ testWidgets('Illustrative storefront opens as an unverified view-only business',(t)async{
+  t.view.physicalSize=const Size(390,844);t.view.devicePixelRatio=1;
+  addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
+  var registered=0;
+  await t.pumpWidget(MaterialApp(home:Scaffold(body:SampleBusinessCard(store:sampleStorefront,onRegister:(){registered++;}))));
+  expect(find.text('Unverified'),findsOneWidget);
+  expect(find.text('Illustrative catalogue · View only'),findsOneWidget);
+  expect(find.text('Teyza Verified'),findsNothing);
+  expect(find.text('See a sample storefront'),findsNothing);
+  await t.tap(find.text('View business').hitTestable());await t.pumpAndSettle();
   expect(find.byType(SampleStorefrontPage),findsOneWidget);
-  expect(find.text('Sample Storefront'),findsWidgets);
+  expect(find.text('Unverified'),findsOneWidget);
+  expect(find.byKey(const ValueKey('demo-read-only-notice')),findsOneWidget);
   final scroll=find.descendant(of:find.byType(SampleStorefrontPage),matching:find.byType(Scrollable)).first;
-  await t.scrollUntilVisible(find.text('Example products'),150,scrollable:scroll);
-  await t.pumpAndSettle();expect(find.text('Example products'),findsOneWidget);
   await t.scrollUntilVisible(find.byKey(const ValueKey('sample-product-0')),150,scrollable:scroll);
-  await t.ensureVisible(find.byKey(const ValueKey('sample-product-0')));
-  await t.tap(find.byKey(const ValueKey('sample-product-0')));await t.pumpAndSettle();
-  expect(find.text('Make this your storefront'),findsOneWidget);
+  await t.pumpAndSettle();
+  expect(find.text('R15.99'),findsOneWidget);
+  await t.tap(find.byKey(const ValueKey('sample-product-0')).hitTestable());await t.pumpAndSettle();
+  expect(find.byType(AlertDialog),findsNothing);
+  for(final label in ['Sample Storefront','Shop preview','Preview checkout','Shop here','Book preview','Proceed to checkout','Teyza Verified']){
+   expect(find.text(label),findsNothing);
+  }
+  expect(find.byIcon(Icons.add_circle),findsNothing);
   expect(registered,0);
-  await t.tap(find.text('Register / claim'));await t.pumpAndSettle();expect(registered,1);
-  await t.scrollUntilVisible(find.byKey(const ValueKey('sample-checkout')),150,scrollable:scroll,maxScrolls:30);
-  await t.pumpAndSettle();await t.tap(find.byKey(const ValueKey('sample-checkout')).hitTestable());await t.pumpAndSettle();
-  expect(find.text('Make this your storefront'),findsOneWidget);
-  await t.tap(find.text('Keep exploring'));await t.pumpAndSettle();
-  expect(registered,1);
+  await t.tap(find.byKey(const ValueKey('sample-register')).hitTestable());await t.pumpAndSettle();expect(registered,1);
   expect(t.takeException(),isNull);
  });
 }

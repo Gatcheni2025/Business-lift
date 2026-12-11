@@ -16,6 +16,7 @@ import 'verified_business_directory.dart';
 import 'public_discovery_card.dart';
 import 'local_sponsored_discovery.dart';
 import 'sample_storefront.dart';
+import 'teyza_reward_promotions.dart';
 
 const nearbyMapRadii = <int>[1, 3, 5, 10, 20];
 const nearbyDefaultRadius = 3;
@@ -130,6 +131,7 @@ class TeyzaNearbyMarketplace extends StatefulWidget {
   final bool nativeMap, premiumDiscovery;
   final Widget? premiumHeader;
   final VoidCallback? onNotifications,onAccount,onGrow,onRegister;
+  final Future<bool> Function()? onRewardSignIn;
   final LocalCommerceAction? onLocalProducts,onLocalCart;
   final VoidCallback? onLocalOrders;
   final int basketCount;
@@ -150,7 +152,7 @@ class TeyzaNearbyMarketplace extends StatefulWidget {
     required this.compose, required this.onChooseLocation,
     this.externalLauncher, this.onRefreshMerchants,
     this.locationConfirmed = true, this.originIsGps = false, this.nativeMap = false,
-    this.onNotifications, this.onAccount, this.onGrow,this.onRegister, this.onLocalProducts,this.onLocalCart,this.onLocalOrders,this.sponsoredLoader,this.onSponsoredBusiness,this.onVerifiedListings,this.verifiedAreas=const [],this.verifiedSearch, this.premiumDiscovery = false, this.premiumHeader,
+    this.onNotifications, this.onAccount, this.onGrow,this.onRegister,this.onRewardSignIn, this.onLocalProducts,this.onLocalCart,this.onLocalOrders,this.sponsoredLoader,this.onSponsoredBusiness,this.onVerifiedListings,this.verifiedAreas=const [],this.verifiedSearch, this.premiumDiscovery = false, this.premiumHeader,
     this.basketCount=0,this.basketLabel='',this.requestSpacing = const Duration(milliseconds: 850)});
   @override
   State<TeyzaNearbyMarketplace> createState() => _TeyzaNearbyMarketplaceState();
@@ -159,10 +161,14 @@ class TeyzaNearbyMarketplace extends StatefulWidget {
 class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with WidgetsBindingObserver {
   final _map = MapController();
   final _sheet = DraggableScrollableController();
+  final _carouselScroll=ScrollController();
+  List<String?> _carouselIds=const [];
+  double _carouselWidth=1;
   ScrollController? _list;
   double _mapHeight = 0;
-  // A content-sized vertical list replaces the fixed-height horizontal card.
-  double get _initialSheet => widget.premiumDiscovery ? (_mapHeight>0?(340.0/math.max(1.0,_mapHeight-_navInset)).clamp(.42,.64).toDouble():.50) : .44;
+  // Compact horizontal cards; increase height only for accessible text.
+  double get _carouselHeight=>256.0+math.max(0.0,MediaQuery.textScalerOf(context).scale(14)/14-1)*180;
+  double get _initialSheet => widget.premiumDiscovery ? (_mapHeight>0?((_carouselHeight+72)/math.max(1.0,_mapHeight-_navInset)).clamp(.38,.66).toDouble():.44) : .44;
   double get _topInset => widget.premiumDiscovery ? (widget.premiumHeader == null ? 112.0 : 162.0) : 194.0;
   bool get _hasFloatingBasket=>widget.premiumDiscovery&&widget.basketCount>0&&widget.onLocalCart!=null;
   double get _navInset => widget.premiumDiscovery ? (_hasFloatingBasket?132.0:64.0) : 0.0;
@@ -290,7 +296,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     _adGeneration++;_adRefresh?.cancel();
     _cancelDirectoryWait?.call();
     _searchController.dispose();
-    _sheet.dispose(); _map.dispose();
+    _carouselScroll.dispose(); _sheet.dispose(); _map.dispose();
     super.dispose();
   }
 
@@ -407,13 +413,19 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     });
   }
 
+  void _resetCarousel(){
+    WidgetsBinding.instance.addPostFrameCallback((_){
+      if(mounted&&_carouselScroll.hasClients)_carouselScroll.jumpTo(0);
+    });
+  }
+
   void _changeCenter(LatLng center, {bool closeUser = false}) {
     if (!widget.locationConfirmed) { widget.onChooseLocation(); return; }
     if (!validNearbyPoint(center.latitude, center.longitude)) return;
     setState(() { _center = center; _selected = null; _mapMoved = false;
       _closeUserView = closeUser; _directory = []; _failed = []; });
     if (_sheet.isAttached) _sheet.jumpTo(_initialSheet);
-    _scrollTop(); _fitRadius(); unawaited(_refresh());
+    _scrollTop(); _resetCarousel(); _fitRadius(); unawaited(_refresh());
   }
 
   void _changeRadius(int? value) {
@@ -424,7 +436,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
       if (changed) { _directory = []; _failed = []; }
     });
     if (_sheet.isAttached) _sheet.jumpTo(_initialSheet);
-    _scrollTop(); _fitRadius();
+    _scrollTop(); _resetCarousel(); _fitRadius();
     if (changed) unawaited(_refresh());
   }
 
@@ -433,7 +445,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
       _category = category; _query = query; _selected = null;
       if (favorites != null) _favoritesOnly = favorites;
     });
-    _scrollTop();
+    _scrollTop(); _resetCarousel();
   }
 
   void _select(NearbyMapBusiness item) {
@@ -446,6 +458,13 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
         LatLng(item.point.latitude - .001, item.point.longitude - .001),
         LatLng(item.point.latitude + .001, item.point.longitude + .001)),
         padding: _cameraPadding, maxZoom: 16, minZoom: 13));
+    }
+    if(widget.premiumDiscovery&&_carouselScroll.hasClients){
+      final index=_carouselIds.indexOf(item.id);
+      if(index>=0){
+        final target=(index*_carouselWidth).clamp(0.0,_carouselScroll.position.maxScrollExtent).toDouble();
+        unawaited(_carouselScroll.animateTo(target,duration:const Duration(milliseconds:220),curve:Curves.easeOut));
+      }
     }
     _scrollTop();
   }
@@ -617,7 +636,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     }
     final item=entry as NearbyMapBusiness;
     return PublicDiscoveryCard(key:ValueKey((compact?'explore-carousel-':'nearby-card-')+item.id),
-      name:item.name,description:item.description,location:item.verified&&item.address.trim().isNotEmpty?item.address.trim():_distance(item),verified:item.verified,selected:item.id==_selected,hours:item.hoursLabel,sampleServices:!nearbyProductBusiness(item.category),
+      name:item.name,description:item.description,location:item.verified&&item.address.trim().isNotEmpty?item.address.trim():_distance(item),verified:item.verified,selected:item.id==_selected,hours:item.hoursLabel,
       details:item.publicDetails,rating:item.rating,ratingCount:item.ratingCount,compact:compact,
       artwork:item.publicDetails.logoUrl.isEmpty?_businessImage(item):ExploreCategoryArt(category:item.category,light:true),shopEnabled:item.verified&&item.onShop!=null,
       onChat:(item.verified&&item.id.startsWith('directory-')?ListingChat.forBusiness(context,item.id.substring('directory-'.length),item.name):null)??item.onChat,
@@ -854,7 +873,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
           DropdownMenuItem(value: false, child: Text('Nearest')),
           DropdownMenuItem(value: true, child: Text('Verified first')),
         ],
-        onChanged: (v) { if (v != null) setState(() => _verifiedFirst = v); });
+        onChanged: (v) { if (v != null) {setState(() {_verifiedFirst=v;_selected=null;});_resetCarousel();} });
       final refresh = IconButton(tooltip: 'Refresh nearby',
         visualDensity: VisualDensity.compact,
         onPressed: _busy ? null : () => unawaited(_refreshAll()),
@@ -883,23 +902,59 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
 
   List<_DiscoveryCarouselEntry> _discoveryRows(List<Object> items) {
     final ordered=<_DiscoveryCarouselEntry>[];
-    final selected=items.where((e)=>e is NearbyMapBusiness&&e.id==_selected);
-    final sorted=<Object>[...selected,...items.where((e)=>!selected.contains(e))];
-    final ads=widget.locationConfirmed&&_center==widget.origin&&!_favoritesOnly&&_query.trim().isEmpty&&_category=='all'
-      ?eligibleDiscoveryAds(_localAds,DateTime.now()):<Map<String,dynamic>>[];
+    // Illustrative records never enter the directory, radius filter, map, real
+    // business counts or favourites. Preserve the actual business sort order.
+    final homeBrowse=widget.locationConfirmed&&_center==widget.origin&&!_favoritesOnly&&_query.trim().isEmpty;
+    final previews=<SampleStorefront>[
+      if(homeBrowse&&widget.onRegister!=null&&['all','spaza','retail'].contains(_category))sampleStorefront,
+      if(homeBrowse&&widget.onRegister!=null&&['all','services'].contains(_category))sampleLaundry,
+    ];
+    final ads=homeBrowse&&_category=='all'?eligibleDiscoveryAds(_localAds,DateTime.now()):<Map<String,dynamic>>[];
+    final verifiedCount=_verifiedFirst?items.where(discoveryBusinessVerified).length:0;
+    final insertAt=math.min(items.length,math.max(1,verifiedCount));
     var nextAd=0;
-    for(var i=0;i<sorted.length;i++){
-      ordered.add(_DiscoveryCarouselEntry(business:sorted[i]));
+    for(var i=0;i<=items.length;i++){
+      if(i==insertAt)ordered.addAll(previews.map((s)=>_DiscoveryCarouselEntry(showcase:s)));
+      if(i==items.length)break;
+      ordered.add(_DiscoveryCarouselEntry(business:items[i]));
       if((i+1)%3==0&&nextAd<ads.length)ordered.add(_DiscoveryCarouselEntry(ad:ads[nextAd++]));
     }
     while(nextAd<ads.length)ordered.add(_DiscoveryCarouselEntry(ad:ads[nextAd++]));
+    if(homeBrowse&&_category=='all'&&widget.onRewardSignIn!=null){
+      ordered.insert(math.min(1,ordered.length),const _DiscoveryCarouselEntry(reward:TeyzaRewardOffer.airtime));
+      ordered.insert(math.min(4,ordered.length),const _DiscoveryCarouselEntry(reward:TeyzaRewardOffer.referral));
+    }
     return ordered;
   }
 
   Widget _discoveryRow(_DiscoveryCarouselEntry row) {
+    if(row.reward!=null)return TeyzaRewardCard(key:ValueKey('teyza-reward-'+row.reward!.name),offer:row.reward!,onSignIn:widget.onRewardSignIn!);
+    if(row.showcase!=null)return SampleBusinessCard(
+      key:ValueKey(row.showcase!.services?'illustrative-storefront-laundry':'illustrative-storefront-grocery'),
+      store:row.showcase!,onRegister:widget.onRegister!);
     if(row.ad!=null)return Padding(padding:const EdgeInsets.symmetric(horizontal:10,vertical:3),
       child:LocalSponsoredCard(ad:row.ad!,onOpenBusiness:validVpsAd(row.ad!,DateTime.now())&&row.ad!['destinationType']!='advertisement'?()=>unawaited(_openSponsoredBusiness(row.ad!)):null));
     return _unifiedCard(row.business!,compact:true);
+  }
+
+  Widget _carousel(List<_DiscoveryCarouselEntry> ordered){
+    if(ordered.isEmpty)return const SizedBox.shrink();
+    return LayoutBuilder(builder:(context,size){
+      final width=math.min(size.maxWidth-16,340.0).clamp(1.0,340.0).toDouble();
+      _carouselIds=[for(final row in ordered)row.business is NearbyMapBusiness?(row.business as NearbyMapBusiness).id:null];
+      _carouselWidth=width;
+      return SizedBox(height:_carouselHeight,child:NotificationListener<ScrollEndNotification>(
+        onNotification:(n){
+          if(n.metrics.axis!=Axis.horizontal||n.depth!=0||_carouselIds.isEmpty)return false;
+          final index=(n.metrics.pixels/width).round().clamp(0,_carouselIds.length-1).toInt();
+          final id=_carouselIds[index];
+          if(mounted&&id!=_selected)setState(()=>_selected=id);
+          return false;
+        },
+        child:ListView.builder(controller:_carouselScroll,key:const ValueKey('explore-business-carousel'),
+          scrollDirection:Axis.horizontal,padding:const EdgeInsets.symmetric(horizontal:8),itemCount:ordered.length,
+          itemBuilder:(_,i)=>SizedBox(width:width,child:Align(alignment:Alignment.topCenter,child:_discoveryRow(ordered[i]))))));
+    });
   }
 
   void _openCategory(String id, {bool favorites = false}) {
@@ -907,7 +962,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     FocusScope.of(context).unfocus();
     setState(() { _tab = 0; _category = id; _query = ''; _favoritesOnly = favorites;
       _selected = null; _nativeFocus = null; });
-    _scrollTop();
+    _scrollTop(); _resetCarousel();
     if (_sheet.isAttached) _sheet.jumpTo(_initialSheet);
   }
 
@@ -994,13 +1049,13 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
                         const Expanded(child: Text('Some categories could not refresh. Other results remain available.')),
                         TextButton(onPressed: _busy ? null : () => unawaited(_refreshAll()), child: const Text('Retry')),
                       ])),
-                      if(widget.premiumDiscovery&&widget.onRegister!=null)Padding(padding:const EdgeInsets.fromLTRB(10,0,10,8),child:SampleShowcaseLink(onRegister:widget.onRegister!,services:!nearbyProductBusiness(_category)&&_category!='all')),
                       if (!widget.premiumDiscovery&&selected != null) _details(selected),
-                      if (combined.isEmpty && !_busy) _emptyResults(),
+                      if (!widget.premiumDiscovery&&combined.isEmpty&&!_busy) _emptyResults(),
                       if(!widget.premiumDiscovery&&widget.onVerifiedListings!=null) Align(alignment:Alignment.centerRight,child:TextButton(onPressed:()=>widget.onVerifiedListings!(_query.trim()),child:const Text('Search all businesses'))),
                     ],
                   ])),
-                  if(widget.premiumDiscovery&&widget.locationConfirmed) SliverList(key:const ValueKey('nearby-business-rows'),delegate:SliverChildBuilderDelegate((_,i)=>_discoveryRow(discoveryRows[i]),childCount:discoveryRows.length)),
+                  if(widget.premiumDiscovery&&widget.locationConfirmed) SliverToBoxAdapter(child:_carousel(discoveryRows)),
+                  if(widget.premiumDiscovery&&widget.locationConfirmed&&combined.isEmpty&&!_busy)SliverToBoxAdapter(child:_emptyResults()),
                   if(widget.premiumDiscovery)const SliverToBoxAdapter(child:SizedBox(height:12)),
                   if(!widget.premiumDiscovery) SliverList(delegate: SliverChildBuilderDelegate(
                     (_, i) => widget.premiumDiscovery||listEntries[i] is VerifiedBusinessListing?_unifiedCard(listEntries[i]):_card(listEntries[i] as NearbyMapBusiness),
@@ -1032,5 +1087,7 @@ List<Object> verifiedBusinessPriority(Iterable<Object> rows){
 class _DiscoveryCarouselEntry {
  final Object? business;
  final Map<String,dynamic>? ad;
- const _DiscoveryCarouselEntry({this.business,this.ad});
+ final SampleStorefront? showcase;
+ final TeyzaRewardOffer? reward;
+ const _DiscoveryCarouselEntry({this.business,this.ad,this.showcase,this.reward});
 }
