@@ -39,3 +39,6 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -d teyza_approved_ads_fixture -f services/teyza-vps-registration/commerce/test-approved-advertising-checkout.sql
         env:
           PGPASSWORD: fixture
+
+      - name: Automatic advertising deployment pins and unchanged selling policy
+        run: python3 -m py_compile tools/vps-deployment/enable-approved-advertising-checkout.py && python3 tools/vps-deployment/test-approved-advertising-checkout.py
