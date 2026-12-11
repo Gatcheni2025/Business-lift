@@ -70,8 +70,9 @@ void main() {
     final second=find.byKey(const ValueKey('explore-carousel-fixture-1'));
     expect(t.widget<PublicDiscoveryCard>(second).selected,isTrue);
     expect(map.camera.zoom,greaterThan(radiusZoom));
-    final screen=map.camera.latLngToScreenPoint(points[1]);
     final mapRect=t.getRect(find.byType(FlutterMap));
+    // Measure the real rendered pin, not a projection method from another SDK.
+    final screen=t.getCenter(find.byKey(const ValueKey('nearby-marker-fixture-1')))-mapRect.topLeft;
     final sheet=t.getRect(find.byKey(const ValueKey('nearby-results-sheet')));
     expect(screen.dx,closeTo(mapRect.width/2,12));
     expect(screen.dy,closeTo((124+sheet.top-mapRect.top-12)/2,18));
@@ -80,7 +81,7 @@ void main() {
     final last=find.byKey(const ValueKey('explore-carousel-fixture-2'));
     expect(t.widget<PublicDiscoveryCard>(last).selected,isTrue);
     expect(scrollPosition.pixels,closeTo(scrollPosition.maxScrollExtent,20));
-    final lastScreen=map.camera.latLngToScreenPoint(points[2]);
+    final lastScreen=t.getCenter(find.byKey(const ValueKey('nearby-marker-fixture-2')))-mapRect.topLeft;
     expect(lastScreen.dx,closeTo(mapRect.width/2,12));
     expect(lastScreen.dy,closeTo((124+sheet.top-mapRect.top-12)/2,18));
     await choose(10);
