@@ -32,3 +32,10 @@ jobs:
         run: psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -f services/teyza-vps-registration/commerce/test-catch-up-selling-clearance.sql
         env:
           PGPASSWORD: fixture
+
+      - name: Automatic approved-business advertising, distinct from selling and duplicate protection
+        run: |
+          createdb -h localhost -U postgres teyza_approved_ads_fixture
+          psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -d teyza_approved_ads_fixture -f services/teyza-vps-registration/commerce/test-approved-advertising-checkout.sql
+        env:
+          PGPASSWORD: fixture
