@@ -135,7 +135,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
       final signedIn=session.idToken!=null&&session.userId!=null&&!session.anonymousShopper;
       return TextButton.icon(key:const ValueKey('directory-header-login'),
         onPressed:()=>navigator.currentState?.push(accountRoute()),
-        icon:const Icon(Icons.person_outline_rounded,size:19),
+        style:TextButton.styleFrom(foregroundColor:Colors.white,padding:const EdgeInsets.symmetric(horizontal:6)),icon:const Icon(Icons.person_outline_rounded,size:19),
         label:Text(signedIn?'Account':'Sign in'));
     })));
   @override

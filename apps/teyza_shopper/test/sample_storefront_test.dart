@@ -7,6 +7,7 @@ void main(){
  test('Sample products have no live merchant or order identifiers',(){
   expect(sampleStorefront.isDemoShowcase,isTrue);
   expect(sampleStorefront.products.length,8);
+  expect(sampleLaundry.isDemoShowcase,isTrue);expect(sampleLaundry.products.length,6);
   expect(sampleStorefront.products.every((p)=>p.cents>0),isTrue);
  });
  test('Only exact directory IDs are forwarded as untrusted claim hints',(){
@@ -37,7 +38,7 @@ void main(){
   expect(find.text('Make this your storefront'),findsOneWidget);
   expect(registered,0);
   await t.tap(find.text('Register / claim'));await t.pumpAndSettle();expect(registered,1);
-  await t.scrollUntilVisible(find.byKey(const ValueKey('sample-checkout')),280,scrollable:scroll,maxScrolls:30);
+  await t.scrollUntilVisible(find.byKey(const ValueKey('sample-checkout')),150,scrollable:scroll,maxScrolls:30);
   await t.pumpAndSettle();await t.tap(find.byKey(const ValueKey('sample-checkout')).hitTestable());await t.pumpAndSettle();
   expect(find.text('Make this your storefront'),findsOneWidget);
   await t.tap(find.text('Keep exploring'));await t.pumpAndSettle();

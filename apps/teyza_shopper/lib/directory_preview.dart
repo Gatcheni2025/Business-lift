@@ -312,15 +312,18 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
     } finally { _offerOpen = false; }
   }
 
-  Widget _premiumHeader()=>Material(color:Colors.white.withValues(alpha:.98),elevation:2,shadowColor:const Color(0x10000000),
-    borderRadius:BorderRadius.circular(16),child:Padding(padding:const EdgeInsets.symmetric(horizontal:10,vertical:2),child:Row(children:[
-      Expanded(child:InkWell(key:const ValueKey('directory-header-location'),onTap:()=>unawaited(_choose()),borderRadius:BorderRadius.circular(12),
-        child:Padding(padding:const EdgeInsets.symmetric(vertical:10),child:Row(children:[
-          const Icon(Icons.location_on_outlined,color:Color(0xFF0D5456),size:20),const SizedBox(width:4),
-          Expanded(child:Text(_point==null?'Confirm location':_label,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:13,fontWeight:FontWeight.w800,color:Color(0xFF0D5456)))),
-          const Icon(Icons.expand_more,size:18),
-        ])))),
-      if(widget.accountAction!=null)widget.accountAction!,
+  Widget _premiumHeader()=>Material(color:const Color(0xFF0D5456),elevation:2,shadowColor:const Color(0x10000000),
+    borderRadius:BorderRadius.circular(15),child:Padding(padding:const EdgeInsets.fromLTRB(10,3,10,4),child:Column(mainAxisSize:MainAxisSize.min,children:[
+      Row(children:[const TeyzaWordmark(width:98,darkSurface:true),const Spacer(),
+        if(widget.accountAction!=null)Theme(data:Theme.of(context).copyWith(textButtonTheme:TextButtonThemeData(style:TextButton.styleFrom(foregroundColor:Colors.white))),child:widget.accountAction!),
+      ]),
+      InkWell(key:const ValueKey('directory-header-location'),onTap:()=>unawaited(_choose()),borderRadius:BorderRadius.circular(10),
+        child:Padding(padding:const EdgeInsets.symmetric(vertical:3),child:Row(children:[
+          const Icon(Icons.location_on_outlined,color:Colors.white,size:17),const SizedBox(width:4),
+          Expanded(child:Text(_point==null?'Confirm location':_verifiedAreas.isNotEmpty?_verifiedAreas.toSet().join(', '):_label,
+            maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12,fontWeight:FontWeight.w700,color:Colors.white))),
+          const Icon(Icons.expand_more,color:Colors.white,size:17),
+        ]))),
     ])));
 
   @override
@@ -339,7 +342,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
         locationLabel: _label, locationConfirmed: _point != null,
         originIsGps: _gps, nativeMap: widget.nativeMap,
         premiumDiscovery: _premium, premiumHeader: _premium ? _premiumHeader() : null,
-        onAccount:widget.onAccount,onGrow:widget.onGrow,onLocalProducts:widget.onLocalProducts,onLocalCart:widget.onLocalCart,onLocalOrders:widget.onLocalOrders,sponsoredLoader:widget.sponsoredLoader,onSponsoredBusiness:_openAdBusiness,onVerifiedListings:widget.onVerifiedListings,
+        onAccount:widget.onAccount,onGrow:widget.onGrow,onRegister:widget.showPreviewBanner?null:widget.onUpdateBusiness,onLocalProducts:widget.onLocalProducts,onLocalCart:widget.onLocalCart,onLocalOrders:widget.onLocalOrders,sponsoredLoader:widget.sponsoredLoader,onSponsoredBusiness:_openAdBusiness,onVerifiedListings:widget.onVerifiedListings,
         verifiedAreas:_verifiedAreas,verifiedSearch:widget.verifiedSearch,basketCount:widget.basketCount,basketLabel:widget.basketLabel,
         requestSpacing: widget.requestSpacing,
         onChooseLocation: () => unawaited(_choose()),

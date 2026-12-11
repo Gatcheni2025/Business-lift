@@ -11,6 +11,7 @@ import 'vps_commerce_api.dart';
 import 'shopper_chat.dart';
 import 'shopper_design.dart';
 import 'business_registration_link.dart';
+import 'sample_storefront.dart';
 import 'business_services_page.dart' show businessOfferTerms;
 
 
@@ -207,21 +208,33 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
  Widget productRow(ShopProduct e){
   final p=e.product;
   return Card(child:ListTile(key:ValueKey('local-product-'+e.shop.id+'-'+p.id),
-    leading:const CircleAvatar(backgroundColor:Color(0xFFE5F4EB),child:Icon(Icons.shopping_bag_outlined,color:TeyzaDesign.forest)),
+    leading:ClipRRect(borderRadius:BorderRadius.circular(8),child:SizedBox(width:54,height:54,child:Uri.tryParse(p.picture)?.scheme=='https'&&Uri.tryParse(p.picture)?.host=='teyza.co.za'?Image.network(p.picture,fit:BoxFit.cover,errorBuilder:(_,__,___)=>const Icon(Icons.shopping_bag_outlined,color:TeyzaDesign.forest)):const ColoredBox(color:Color(0xFFE5F4EB),child:Icon(Icons.shopping_bag_outlined,color:TeyzaDesign.forest)))),
     title:Text(p.name),subtitle:Text(e.shop.name+' · '+rand(p.priceCents)),
     onTap:working?null:()=>buy(e),trailing:FilledButton.icon(key:ValueKey('local-buy-'+e.shop.id+'-'+p.id),onPressed:working?null:()=>buy(e),icon:const Icon(Icons.add,size:18),label:const Text('Buy'))));
  }
  Widget emptyNearby(){
-  return Card(color:const Color(0xFFEAF4F2),elevation:0,child:Padding(padding:const EdgeInsets.all(18),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-   const Icon(Icons.shopping_basket_outlined,size:46,color:Color(0xFF0D5456)),const SizedBox(height:10),
-   Text(services?'Discover more local services':'No products on sale near you',key:const ValueKey('local-products-empty'),textAlign:TextAlign.center,style:Theme.of(context).textTheme.titleLarge),
-   Text('Within $radiusKm km. Try a wider area or check back soon.',textAlign:TextAlign.center),
-   if(widget.merchantId==null&&radiusKm<10)FilledButton(key:const ValueKey('local-expand-10km'),onPressed:(){setState(()=>radiusKm=10);unawaited(load());},child:const Text('Expand search to 10 km')),
-   const Divider(height:24),const Text('Own a local business?',style:TextStyle(fontWeight:FontWeight.w800)),
-   const Text('Claim 12 months free listing and discover tools to list your products. Optional selling is a separate paid service.'),
-   OutlinedButton(key:const ValueKey('local-register-business'),onPressed:()=>openLocalMerchantRegistration(context),child:const Text('Register your business')),
-   const Text('Subject to eligibility, approval and voucher redemption.',style:TextStyle(fontSize:12)),
-  ])));
+  final sample=services?sampleLaundry:sampleStorefront;
+  void register()=>unawaited(openLocalMerchantRegistration(context));
+  void preview()=>unawaited(openSampleStorefront(context,onRegister:register,services:services));
+  return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+   Card(color:const Color(0xFFEAF4F2),elevation:0,child:Padding(padding:const EdgeInsets.all(10),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    Row(children:[Icon(services?Icons.home_repair_service_outlined:Icons.shopping_basket_outlined,size:32,color:const Color(0xFF0D5456)),const SizedBox(width:8),
+      Expanded(child:Text(services?'Discover more local services':'No products on sale near you',key:const ValueKey('local-products-empty'),style:const TextStyle(fontSize:16,fontWeight:FontWeight.w800)))]),
+    Text('No live ${services?'services':'products'} within $radiusKm km.',style:const TextStyle(fontSize:12)),
+    if(widget.merchantId==null&&radiusKm<10)FilledButton(key:const ValueKey('local-expand-10km'),onPressed:(){setState(()=>radiusKm=10);unawaited(load());},child:const Text('Expand search to 10 km')),
+   ]))),
+   const SizedBox(height:6),Row(children:[Expanded(child:Text(services?'Explore example services':'Explore example products',style:const TextStyle(fontSize:16,fontWeight:FontWeight.w800))),
+    TextButton(onPressed:preview,child:const Text('View sample'))]),
+   const Text('Sample catalogue · Not available for purchase',style:TextStyle(fontSize:11,color:TeyzaDesign.muted)),
+   const SizedBox(height:6),SampleCatalogueGrid(store:sample,limit:6,onPreview:(_)=>preview()),
+   const SizedBox(height:8),
+   Card(color:const Color(0xFFEAF4F2),elevation:0,child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    const Row(children:[Icon(Icons.storefront,color:Color(0xFF0D5456)),SizedBox(width:7),Expanded(child:Text('Own a local business?',style:TextStyle(fontWeight:FontWeight.w800)))]),
+    const Text('Claim your listing for 12 months free. Selling is a separate paid service.'),
+    OutlinedButton(key:const ValueKey('local-register-business'),onPressed:register,child:const Text('Register your business →')),
+    const Text('Subject to eligibility, approval and voucher redemption.',style:TextStyle(fontSize:11)),
+   ]))),
+  ]);
  }
  Widget catalogue(){
   final groups=categories;
@@ -267,13 +280,13 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
   TextButton(onPressed:working?null:()=>setState(()=>cart=false),child:const Text('Continue shopping')),
  ]);
  @override Widget build(BuildContext context)=>Scaffold(
-  appBar:AppBar(title:Text(cart?'Your basket':widget.merchantName??'Products near you'),actions:[
+  appBar:AppBar(backgroundColor:const Color(0xFF0D5456),foregroundColor:Colors.white,title:Text(cart?'Your basket':widget.merchantName??'Products near you'),actions:[
    IconButton(tooltip:'Refresh products',onPressed:loading||working?null:()=>unawaited(load()),icon:const Icon(Icons.refresh)),
   ]),
   floatingActionButton:!cart&&basket.count>0&&(widget.merchantId==null||basket.shop?.id==widget.merchantId)?FloatingActionButton.extended(
    key:const ValueKey('local-cart-open'),onPressed:working?null:()=>setState(()=>cart=true),
    icon:const Icon(Icons.shopping_cart_outlined),label:Text('View basket · '+basket.count.toString()+' · '+rand(basket.total))):null,
-  body:SafeArea(child:ListView(padding:EdgeInsets.fromLTRB(16,16,16,!cart&&basket.count>0?100:16),children:[
+  body:SafeArea(child:ListView(padding:EdgeInsets.fromLTRB(12,8,12,!cart&&basket.count>0?100:12),children:[
    if(loading||working)const LinearProgressIndicator(),
    if(error!=null)Card(child:ListTile(title:Text(error!),trailing:TextButton(onPressed:working?null:()=>unawaited(load()),child:const Text('Retry')))),
    if(notice.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(vertical:8),child:Text(notice)),

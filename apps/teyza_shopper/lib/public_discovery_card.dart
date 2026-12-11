@@ -53,8 +53,8 @@ VoidCallback businessCallAction(BuildContext context,{required bool verified,Str
     onCall??(RegExp(r'^\+27[0-9]{9}$').hasMatch(phone)?()=>openPublicContact(context,Uri(scheme:'tel',path:phone)):
     ()=>showBusinessContactNotice(context,'This business has not published a verified contact number yet.'));
 class PublicDiscoveryCard extends StatelessWidget{
- final String name,description,location;
- final bool verified,shopEnabled,compact;
+ final String name,description,location,hours;
+ final bool verified,shopEnabled,compact,selected,sampleServices;
  final PublicCardDetails details;
  final double? rating;
  final int ratingCount;
@@ -63,7 +63,7 @@ class PublicDiscoveryCard extends StatelessWidget{
  final VoidCallback? onChat,onCall,onFavorite,onClaim;
  final bool favorite;
  const PublicDiscoveryCard({super.key,required this.name,required this.description,required this.location,
-   required this.onOpen,this.verified=false,this.shopEnabled=false,this.compact=false,this.details=const PublicCardDetails(),
+   required this.onOpen,this.verified=false,this.shopEnabled=false,this.compact=false,this.selected=false,this.sampleServices=false,this.hours='',this.details=const PublicCardDetails(),
    this.rating,this.ratingCount=0,this.artwork,this.onChat,this.onCall,this.onFavorite,this.onClaim,this.favorite=false});
  @override Widget build(BuildContext context){
   final call=businessCallAction(context,verified:verified,phone:details.phone,onCall:onCall);
@@ -75,19 +75,18 @@ class PublicDiscoveryCard extends StatelessWidget{
   final claim=!verified?onClaim:null;
   const accent=Color(0xFF0D5456);
   final actionStyle=IconButton.styleFrom(backgroundColor:const Color(0xFFEAF4F2),foregroundColor:accent,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(13)));
-  return Card(elevation:0,margin:compact?const EdgeInsets.only(right:9,bottom:3):const EdgeInsets.fromLTRB(12,0,12,9),
-   shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18)),
-   color:Colors.white,child:Padding(padding:const EdgeInsets.all(11),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    if(compact)InkWell(onTap:onOpen,borderRadius:BorderRadius.circular(12),child:ClipRRect(borderRadius:BorderRadius.circular(12),child:SizedBox(height:55,width:double.infinity,child:image))),
-    if(compact)const SizedBox(height:6),
+  return Card(elevation:compact?1:0,margin:const EdgeInsets.fromLTRB(10,0,10,7),
+   shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(15),side:BorderSide(color:selected?accent:const Color(0xFFE4EAE5),width:selected?1.5:1)),
+   color:Colors.white,child:Padding(padding:const EdgeInsets.all(8),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     InkWell(onTap:onOpen,borderRadius:BorderRadius.circular(12),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-     if(!compact)...[ClipRRect(borderRadius:BorderRadius.circular(12),child:SizedBox(width:72,height:72,child:image)),const SizedBox(width:9)],
+     ClipRRect(borderRadius:BorderRadius.circular(10),child:SizedBox(width:76,height:76,child:image)),const SizedBox(width:9),
      Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Row(children:[Expanded(child:Text(name,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:15))),
        if(verified)const Tooltip(message:'Teyza Verified',child:Icon(Icons.verified,color:Color(0xFFBC8400),size:18))]),
       if(verified)const Text('Teyza Verified',maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:11,fontWeight:FontWeight.w800,color:Color(0xFF08754D))),
       Text(description,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12,color:TeyzaDesign.forest)),
-      Text(location,maxLines:verified?2:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11)),
+      Text(location,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11)),
+      if(hours.isNotEmpty)Text(hours,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11,fontWeight:FontWeight.w700,color:accent)),
       if(goodRating)Row(children:[const Icon(Icons.star_rounded,color:Color(0xFFBC8400),size:15),const SizedBox(width:3),
        Expanded(child:Text(rating!.toStringAsFixed(1)+' ('+ratingCount.toString()+')',maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11)))])
       else if(!verified)const Text('Discover nearby',style:TextStyle(fontSize:11,color:accent,fontWeight:FontWeight.w700)),
@@ -97,12 +96,12 @@ class PublicDiscoveryCard extends StatelessWidget{
     ])),
     const SizedBox(height:5),
     if(verified&&(details.cashAccepted||details.onlinePaymentsAccepted))Text(details.paymentLabel,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:accent,fontSize:11,fontWeight:FontWeight.w600)),
-    if(claim!=null)Align(alignment:Alignment.centerLeft,child:TextButton.icon(key:const ValueKey('open-sample-storefront'),style:TextButton.styleFrom(padding:EdgeInsets.zero,alignment:Alignment.centerLeft),onPressed:()=>openSampleStorefront(context,onRegister:claim),icon:const Icon(Icons.auto_awesome_outlined,size:17),label:const Text('See example verified shop'))),
-    if(compact)const Spacer()else const SizedBox(height:6),
+    if(claim!=null)Material(color:const Color(0xFFFFF3D8),borderRadius:BorderRadius.circular(9),child:InkWell(key:const ValueKey('open-sample-storefront'),onTap:()=>openSampleStorefront(context,onRegister:claim,services:sampleServices),child:const Padding(padding:EdgeInsets.symmetric(horizontal:7,vertical:7),child:Row(children:[Icon(Icons.auto_awesome,color:Color(0xFFAA7313),size:17),SizedBox(width:5),Expanded(child:Text('See example verified shop',style:TextStyle(fontSize:12,fontWeight:FontWeight.w800))),Icon(Icons.chevron_right,size:16)])))),
+    const SizedBox(height:4),
     Row(children:[
-     IconButton(tooltip:'Chat',style:actionStyle,onPressed:chat,icon:const Icon(Icons.chat_bubble_outline,size:21)),
-     const SizedBox(width:4),IconButton(tooltip:'Call',style:actionStyle,onPressed:call,icon:const Icon(Icons.call_outlined,size:21)),
-     const SizedBox(width:4),Expanded(child:FilledButton(onPressed:claim??onOpen,style:FilledButton.styleFrom(backgroundColor:accent,padding:const EdgeInsets.symmetric(horizontal:6)),
+     if(!compact||verified)...[IconButton(tooltip:'Chat',style:actionStyle,onPressed:chat,icon:const Icon(Icons.chat_bubble_outline,size:19)),
+     const SizedBox(width:4),IconButton(tooltip:'Call',style:actionStyle,onPressed:call,icon:const Icon(Icons.call_outlined,size:19)),const SizedBox(width:4)],
+     Expanded(child:FilledButton(onPressed:claim??onOpen,style:FilledButton.styleFrom(backgroundColor:accent,minimumSize:const Size(0,42),padding:const EdgeInsets.symmetric(horizontal:6,vertical:6)),
       child:Text(claim!=null?'Claim 12 months free →':shopEnabled?'Shop here':'View business',maxLines:2,textAlign:TextAlign.center,overflow:TextOverflow.ellipsis))),
     ]),
     if(claim!=null)const Padding(padding:EdgeInsets.only(top:3),child:Text('Subject to eligibility, approval and voucher redemption.',maxLines:2,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:10,color:TeyzaDesign.muted))),

@@ -28,13 +28,8 @@ List<Object> teyzaMapColorExpression() => [
   for (final entry in teyzaMapCategoryColors.entries) ...[entry.key, entry.value],
   '#005d4c',
 ];
-// Category monograms use the style's existing font stack; native fallback uses full icons.
-const _categoryLetters = <Object>[
-  'match', ['get', 'category'], 'spaza', 'S', 'retail', 'R', 'food', 'F',
-  'beauty', 'B', 'wholesale', 'W', 'manufacturing', 'M', 'home', 'H',
-  'auto', 'A', 'professional', 'P', 'logistics', 'L', 'events', 'E',
-  'services', 'V', '•',
-];
+// Category pictograms from the existing Mapbox Streets sprite; circles remain a safe fallback.
+const _categorySprites=<Object>['match',['get','category'],'spaza','grocery','retail','shop','food','restaurant','beauty','hairdresser','wholesale','shop','manufacturing','industry','home','hardware','auto','car','professional','commercial','logistics','warehouse','events','theatre','services','hospital','shop'];
 
 class TeyzaMapPoint {
   final String id, category, name;
@@ -184,7 +179,8 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
       }, filter: ['!', ['has', 'point_count']], layout: {'circle-sort-key':['case',['get','verified'],1,0]});
       await _layer(map, 'teyza-pin-labels', 'symbol', _businesses, {'text-color': '#ffffff'},
         filter: ['!', ['has', 'point_count']], layout: {
-          'text-field': ['case',['get','verified'],'✓',_categoryLetters],
+          'icon-image': ['image',_categorySprites], 'icon-size':1.05,'icon-allow-overlap':true,'icon-ignore-placement':true,
+          'text-field': ['case',['get','verified'],'✓',''],
           'text-size': widget.namedPins ? 16 : 10, 'text-allow-overlap': true, 'text-ignore-placement': true,
         });
       if (widget.namedPins) await _layer(map, 'teyza-business-names', 'symbol', _businesses, {
@@ -205,7 +201,7 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
         {'circle-color': colors, 'circle-radius': 17, 'circle-stroke-color': '#ffffff',
           'circle-stroke-width': 3});
       await _layer(map, 'teyza-active-label', 'symbol', _selected, {'text-color': '#ffffff'},
-        layout: {'text-field': ['case',['get','verified'],'✓',_categoryLetters], 'text-size': 15, 'text-allow-overlap': true,
+        layout: {'icon-image':['image',_categorySprites],'icon-size':1.25,'icon-allow-overlap':true,'icon-ignore-placement':true,'text-field': ['case',['get','verified'],'✓',''], 'text-size': 15, 'text-allow-overlap': true,
           'text-ignore-placement': true});
       if (widget.namedPins) await _layer(map, 'teyza-active-name', 'symbol', _selected, {
         'text-color': colors, 'text-halo-color': '#ffffff', 'text-halo-width': 2,
