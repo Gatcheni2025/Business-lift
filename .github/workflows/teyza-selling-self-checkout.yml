@@ -23,7 +23,7 @@ jobs:
         with:
           node-version: '22'
       - name: Selling, advertising, Paystack and owner-bound checkout regressions
-        run: node --test services/teyza-vps-registration/commerce/business-growth-payment-ui.test.cjs services/teyza-vps-registration/commerce/business-growth-template-payment-ui.test.cjs services/teyza-vps-registration/commerce/selling-checkout.test.cjs services/teyza-vps-registration/commerce/payment-runtime.test.cjs services/teyza-vps-registration/commerce/payment-live-entry.test.cjs services/teyza-vps-registration/commerce/growth-checkout.test.cjs
+        run: node --test services/teyza-vps-registration/commerce/business-growth-advertising-payment.test.cjs services/teyza-vps-registration/commerce/business-growth-v3-advertising-payment.test.cjs services/teyza-vps-registration/commerce/business-growth-payment-ui.test.cjs services/teyza-vps-registration/commerce/business-growth-template-payment-ui.test.cjs services/teyza-vps-registration/commerce/selling-checkout.test.cjs services/teyza-vps-registration/commerce/payment-runtime.test.cjs services/teyza-vps-registration/commerce/payment-live-entry.test.cjs services/teyza-vps-registration/commerce/growth-checkout.test.cjs
       - run: node --check web/app-first/public/js/business-growth.mjs && node --check web/app-first/public/js/business-growth-v3.mjs
       - run: python3 -m py_compile tools/vps-deployment/install-selling-self-checkout.py && python3 tools/vps-deployment/test-selling-self-checkout.py
       - name: Isolated selling eligibility catch-up, history and duplicate protection
