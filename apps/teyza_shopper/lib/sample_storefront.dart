@@ -139,5 +139,5 @@ class SampleStorefrontPage extends StatelessWidget {
      FilledButton(key:const ValueKey('sample-register'),onPressed:onRegister,style:FilledButton.styleFrom(backgroundColor:accent,minimumSize:const Size.fromHeight(44)),
       child:const Text('Want your shop to look like this? →',textAlign:TextAlign.center)),
      const Text('12 months free listing subject to eligibility, approval and voucher redemption. Selling is separate.',textAlign:TextAlign.center,style:TextStyle(fontSize:10)),
-   ]))))));
+   ])))));
 }
