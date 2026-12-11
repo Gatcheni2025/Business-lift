@@ -87,7 +87,7 @@ class PublicDiscoveryCard extends StatelessWidget{
        const SizedBox(width:5),
        const Expanded(child:Text('See example verified shop',style:TextStyle(fontSize:12,fontWeight:FontWeight.w800))),
        if(!dense)const Icon(Icons.chevron_right,size:16),
-      ]))))));
+      ])))));
   Widget primaryAction({bool dense=false})=>FilledButton(
    onPressed:claim??onOpen,
    style:FilledButton.styleFrom(backgroundColor:accent,
