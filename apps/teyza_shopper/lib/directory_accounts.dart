@@ -60,8 +60,8 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
     if(widget.session==null)session.dispose();
     super.dispose();
   }
-  Future<void> signup()async{
-    final uri=Uri.parse(teyzaBusinessRegistrationUrl);
+  Future<void> signup({String? placeId})async{
+    final uri=teyzaRegistrationUri(placeId:placeId);
     var opened=false;
     try{
       opened=await (widget.openWebsite?.call(uri)??launchUrl(uri,mode:LaunchMode.externalApplication));
@@ -121,7 +121,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
     nativeMap:widget.nativeMap&&teyzaMapboxEnabled,
     requestSpacing:widget.requestSpacing,showPreviewBanner:false,
     onAccount:()=>navigator.currentState?.push(accountRoute()),
-    onUpdateBusiness:()=>unawaited(signup()),
+    onUpdateBusiness:()=>unawaited(signup()),onClaimBusiness:(id)=>unawaited(signup(placeId:id)),
     onLocalProducts:(point,radius,area)=>openLocalCommerce(point,radius,area),
     onLocalCart:(point,radius,area)=>openLocalCommerce(point,radius,area,cart:true),
     onLocalOrders:openLocalOrders,
@@ -136,7 +136,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
       return TextButton.icon(key:const ValueKey('directory-header-login'),
         onPressed:()=>navigator.currentState?.push(accountRoute()),
         icon:const Icon(Icons.person_outline_rounded,size:19),
-        label:Text(signedIn?'Account':'Login'));
+        label:Text(signedIn?'Account':'Sign in'));
     })));
   @override
   Widget build(BuildContext context)=>MaterialApp(

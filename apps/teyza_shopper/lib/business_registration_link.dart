@@ -5,6 +5,13 @@ import 'package:url_launcher/url_launcher.dart';
 const teyzaBusinessRegistrationReady = bool.fromEnvironment(
   'TEYZA_WEB_REGISTRATION_READY', defaultValue: false);
 const teyzaBusinessRegistrationUrl = 'https://teyza.co.za/business-registration-public.html';
+/// This is a claim hint, never evidence or an approval. The secure website must
+/// independently match the exact directory record and verify owner authority.
+Uri teyzaRegistrationUri({String? placeId}) {
+ final base=Uri.parse(teyzaBusinessRegistrationUrl);
+ if(placeId==null||!RegExp(r'^ovt_[a-f0-9]{64}$').hasMatch(placeId))return base;
+ return base.replace(queryParameters:{'claim':placeId});
+}
 // The entry page may be published before the secure submission service.
 // This flag permits opening the information page, never a registration grant.
 const teyzaBusinessRegistrationEntryAvailable = bool.fromEnvironment(

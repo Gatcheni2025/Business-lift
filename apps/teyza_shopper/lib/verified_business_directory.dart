@@ -101,7 +101,7 @@ void openVerifiedBusinessProfile(BuildContext context,VerifiedBusinessListing it
       ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.location_on_outlined),title:Text(item.address),
         subtitle:Text([item.area,item.city,item.province].where((s)=>s.isNotEmpty).join(', '))),
       if(item.mapPending)const Text('Business address verified. Map placement is awaiting verification.'),
-      const SizedBox(height:12),Text(item.details.paymentLabel),
+      if(item.details.cashAccepted||item.details.onlinePaymentsAccepted)...[const SizedBox(height:12),Text(item.details.paymentLabel)],
       Wrap(spacing:10,children:[OutlinedButton.icon(onPressed:businessChatAction(context,verified:true,onChat:ListingChat.forBusiness(context,item.id,item.name)),icon:const Icon(Icons.chat_bubble_outline),label:const Text('Chat')),OutlinedButton.icon(onPressed:businessCallAction(context,verified:true,phone:item.details.phone),icon:const Icon(Icons.call_outlined),label:const Text('Call'))]),
       const SizedBox(height:12),
       const Text('This is a business listing. Online selling and advertising require separate service activation.'),

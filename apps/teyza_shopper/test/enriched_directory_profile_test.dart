@@ -70,7 +70,7 @@ void main(){
         payment:'Not listed',empty:'No products',directoryInfo:info,onUpdateBusiness:(){updates++;}),premium:true),
       child:const Text('Open fixture'))))));
     await t.tap(find.text('Open fixture'));await t.pumpAndSettle();
-    expect(find.text('Independent business listing'),findsOneWidget);
+    expect(find.text('Discover nearby'),findsOneWidget);
     expect(find.text('About this business'),findsOneWidget);
     expect(find.text('Typical category offerings'),findsOneWidget);
     expect(find.text('Shop now'),findsNothing);

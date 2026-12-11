@@ -121,7 +121,7 @@ class TeyzaExploreNavigation extends StatelessWidget {
   }
   @override
   Widget build(BuildContext context) => Material(color: Colors.white.withValues(alpha: .98),
-    elevation: 8, shadowColor: const Color(0x33003A46), borderRadius: BorderRadius.circular(24),
+    elevation: 3, shadowColor: const Color(0x10000000), borderRadius: const BorderRadius.vertical(top:Radius.circular(24)),
     clipBehavior: Clip.antiAlias, child: SizedBox(height: 64, child: Row(children: [
       _destination(0, 'Home', Icons.home_rounded, Icons.home_outlined),
       _destination(5, 'Explore', Icons.explore_rounded, Icons.explore_outlined),

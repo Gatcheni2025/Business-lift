@@ -1,0 +1,27 @@
+name: Teyza premium storefront acceptance
+on:
+  push:
+    branches: [feature/teyza-premium-storefront-20261211]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  app_checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+      - name: Analyze and verify complete app
+        working-directory: apps/teyza_shopper
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-fatal-infos
+          flutter test test/sample_storefront_test.dart test/premium_discovery_ui_test.dart test/enriched_directory_profile_test.dart test/directory_accounts_test.dart --reporter expanded
+          flutter test --reporter expanded

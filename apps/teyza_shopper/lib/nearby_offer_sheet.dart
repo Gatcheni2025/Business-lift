@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'shopper_splash.dart';
 import 'directory_profile_info.dart';
+import 'sample_storefront.dart';
 
 const _forest = Color(0xFF005D4C);
 
@@ -196,6 +197,7 @@ class _NearbyOfferSheetState extends State<NearbyOfferSheet> {
           const SizedBox(height:6),const Text(updateBusinessBenefits),
           const SizedBox(height:6),const Text(updateBusinessTerms,style:TextStyle(fontSize:12)),
           const SizedBox(height:10),
+          TextButton.icon(onPressed:()=>openSampleStorefront(context,onRegister:()=>_closeThen(data.onUpdateBusiness!)),icon:const Icon(Icons.auto_awesome_outlined),label:const Text('See example verified shop')),
           FilledButton.icon(key:const ValueKey('directory-update-business'),onPressed:()=>_closeThen(data.onUpdateBusiness!),
             icon:const Icon(Icons.storefront_outlined),label:const Text(updateBusinessTitle)),
         ]))),
@@ -225,7 +227,7 @@ class _NearbyOfferSheetState extends State<NearbyOfferSheet> {
           child: Icon(Icons.storefront_outlined, color: data.accent, size: 62)))),
       if(data.directoryInfo?.photo!=null) DirectoryPhotoCredit(photo:data.directoryInfo!.photo!),
       const SizedBox(height: 13),
-      if(data.directoryInfo!=null) const Text('Independent business listing',style:TextStyle(fontSize:12,color:Color(0xFF53675D),fontWeight:FontWeight.w600)),
+      if(data.directoryInfo!=null) const Text('Discover nearby',style:TextStyle(fontSize:12,color:Color(0xFF53675D),fontWeight:FontWeight.w600)),
       if (data.verified) const Row(children: [
         Icon(Icons.verified, color: Color(0xFFB78200), size: 19), SizedBox(width: 5),
         Text('Teyza Verified', style: TextStyle(fontWeight: FontWeight.w800, color: _forest)),
@@ -268,7 +270,7 @@ class _NearbyOfferSheetState extends State<NearbyOfferSheet> {
           _pill(Icons.shopping_bag_outlined, data.online, data.accent),
           _pill(Icons.local_shipping_outlined, data.delivery, data.accent),
           _pill(Icons.storefront_outlined, data.collection, data.accent),
-          _pill(Icons.credit_card_outlined, data.payment, data.accent),
+          if(data.payment.isNotEmpty&&data.payment!='Payment methods not listed')_pill(Icons.credit_card_outlined, data.payment, data.accent),
         ]),
         const SizedBox(height: 14),
         if(data.directoryInfo!=null) _directoryInfo(data,overview:true) else offerings(),
@@ -339,7 +341,7 @@ class _NearbyOfferSheetState extends State<NearbyOfferSheet> {
           _pill(Icons.shopping_bag_outlined, data.online, data.accent),
           _pill(Icons.local_shipping_outlined, data.delivery, data.accent),
           _pill(Icons.storefront_outlined, data.collection, data.accent),
-          _pill(Icons.credit_card_outlined, data.payment, data.accent),
+          if(data.payment.isNotEmpty&&data.payment!='Payment methods not listed')_pill(Icons.credit_card_outlined, data.payment, data.accent),
         ])),
       if (data.offers.isEmpty) ...[
         if (hasLocation) ...[const SizedBox(height: 16), _location(data, compact: false)],

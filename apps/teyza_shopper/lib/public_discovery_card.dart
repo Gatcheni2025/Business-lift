@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'shopper_design.dart';
+import 'sample_storefront.dart';
 
 /// The saved public street address takes precedence over area-only labels.
 String verifiedPublicAddress(String address, Iterable<String> locality) {
@@ -59,11 +60,11 @@ class PublicDiscoveryCard extends StatelessWidget{
  final int ratingCount;
  final Widget? artwork;
  final VoidCallback onOpen;
- final VoidCallback? onChat,onCall,onFavorite;
+ final VoidCallback? onChat,onCall,onFavorite,onClaim;
  final bool favorite;
  const PublicDiscoveryCard({super.key,required this.name,required this.description,required this.location,
    required this.onOpen,this.verified=false,this.shopEnabled=false,this.compact=false,this.details=const PublicCardDetails(),
-   this.rating,this.ratingCount=0,this.artwork,this.onChat,this.onCall,this.onFavorite,this.favorite=false});
+   this.rating,this.ratingCount=0,this.artwork,this.onChat,this.onCall,this.onFavorite,this.onClaim,this.favorite=false});
  @override Widget build(BuildContext context){
   final call=businessCallAction(context,verified:verified,phone:details.phone,onCall:onCall);
   final chat=businessChatAction(context,verified:verified,onChat:onChat);
@@ -71,9 +72,12 @@ class PublicDiscoveryCard extends StatelessWidget{
   final fallback=artwork??ColoredBox(color:TeyzaDesign.softMint,child:Center(child:Text(name.trim().isEmpty?'T':name.trim().substring(0,1).toUpperCase(),
      style:const TextStyle(color:TeyzaDesign.forest,fontSize:26,fontWeight:FontWeight.bold))));
   final image=PublicBusinessArtwork(details:details,verified:verified,fallback:fallback);
+  final claim=!verified?onClaim:null;
+  const accent=Color(0xFF0D5456);
+  final actionStyle=IconButton.styleFrom(backgroundColor:const Color(0xFFEAF4F2),foregroundColor:accent,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(13)));
   return Card(elevation:0,margin:compact?const EdgeInsets.only(right:9,bottom:3):const EdgeInsets.fromLTRB(12,0,12,9),
-   shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),side:BorderSide(color:verified?const Color(0xFF82B69B):const Color(0xFFE1EAE4),width:verified?1.4:1)),
-   color:verified?const Color(0xFFE5F4EB):Colors.white,child:Padding(padding:const EdgeInsets.all(11),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+   shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18)),
+   color:Colors.white,child:Padding(padding:const EdgeInsets.all(11),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     InkWell(onTap:onOpen,borderRadius:BorderRadius.circular(12),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
      ClipRRect(borderRadius:BorderRadius.circular(12),child:SizedBox(width:72,height:72,child:image)),
      const SizedBox(width:9),
@@ -83,22 +87,24 @@ class PublicDiscoveryCard extends StatelessWidget{
       if(verified)const Text('Teyza Verified',maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:11,fontWeight:FontWeight.w800,color:Color(0xFF08754D))),
       Text(description,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12,color:TeyzaDesign.forest)),
       Text(location,maxLines:verified?2:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11)),
-      Row(children:[Icon(goodRating?Icons.star_rounded:Icons.star_border_rounded,color:const Color(0xFFBC8400),size:15),const SizedBox(width:3),
-       Expanded(child:Text(goodRating?rating!.toStringAsFixed(1)+' ('+ratingCount.toString()+')':'No ratings yet',maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11)))]),
+      if(goodRating)Row(children:[const Icon(Icons.star_rounded,color:Color(0xFFBC8400),size:15),const SizedBox(width:3),
+       Expanded(child:Text(rating!.toStringAsFixed(1)+' ('+ratingCount.toString()+')',maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11)))])
+      else if(!verified)const Text('Discover nearby',style:TextStyle(fontSize:11,color:accent,fontWeight:FontWeight.w700)),
      ])),
      if(onFavorite!=null)SizedBox(width:32,height:32,child:IconButton(padding:EdgeInsets.zero,tooltip:favorite?'Remove favourite':'Save favourite',
        onPressed:onFavorite,icon:Icon(favorite?Icons.favorite:Icons.favorite_border,size:18))),
     ])),
     const SizedBox(height:5),
-    Text(details.paymentLabel,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:TeyzaDesign.forest,fontSize:11,fontWeight:FontWeight.w600)),
-    if(!verified)const Text('Independent listing',maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:10,color:Color(0xFF53675D))),
+    if(verified&&(details.cashAccepted||details.onlinePaymentsAccepted))Text(details.paymentLabel,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:accent,fontSize:11,fontWeight:FontWeight.w600)),
+    if(claim!=null)Align(alignment:Alignment.centerLeft,child:TextButton.icon(key:const ValueKey('open-sample-storefront'),style:TextButton.styleFrom(padding:EdgeInsets.zero,alignment:Alignment.centerLeft),onPressed:()=>openSampleStorefront(context,onRegister:claim),icon:const Icon(Icons.auto_awesome_outlined,size:17),label:const Text('See example verified shop'))),
     if(compact)const Spacer()else const SizedBox(height:6),
     Row(children:[
-     IconButton(tooltip:'Chat',onPressed:chat,icon:const Icon(Icons.chat_bubble_outline,size:21)),
-     IconButton(tooltip:'Call',onPressed:call,icon:const Icon(Icons.call_outlined,size:21)),
-     const SizedBox(width:4),Expanded(child:FilledButton(onPressed:onOpen,style:FilledButton.styleFrom(padding:const EdgeInsets.symmetric(horizontal:6)),
-      child:Text(shopEnabled?'Shop here':'View business',maxLines:1,overflow:TextOverflow.ellipsis))),
+     IconButton(tooltip:'Chat',style:actionStyle,onPressed:chat,icon:const Icon(Icons.chat_bubble_outline,size:21)),
+     const SizedBox(width:4),IconButton(tooltip:'Call',style:actionStyle,onPressed:call,icon:const Icon(Icons.call_outlined,size:21)),
+     const SizedBox(width:4),Expanded(child:FilledButton(onPressed:claim??onOpen,style:FilledButton.styleFrom(backgroundColor:accent,padding:const EdgeInsets.symmetric(horizontal:6)),
+      child:Text(claim!=null?'Claim 12 months free →':shopEnabled?'Shop here':'View business',maxLines:2,textAlign:TextAlign.center,overflow:TextOverflow.ellipsis))),
     ]),
+    if(claim!=null)const Padding(padding:EdgeInsets.only(top:3),child:Text('Subject to eligibility, approval and voucher redemption.',maxLines:2,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:10,color:TeyzaDesign.muted))),
    ])));
  }
 }

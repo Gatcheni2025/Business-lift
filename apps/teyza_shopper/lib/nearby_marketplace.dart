@@ -78,7 +78,7 @@ class NearbyMapBusiness {
   final bool verified;
   final PublicCardDetails publicDetails;
   final VoidCallback onProfile, onDirections;
-  final VoidCallback? onChat, onShop, onOffers, onOpenDetails;
+  final VoidCallback? onChat, onShop, onOffers, onOpenDetails, onClaim;
   final String offerLabel, hoursLabel, tradingHours;
   final double? rating;
   final int ratingCount;
@@ -87,7 +87,7 @@ class NearbyMapBusiness {
     required this.category, required this.description, required this.point,
     required this.onProfile, required this.onDirections, this.address = '',
     this.photo = '', this.phone = '', this.verified = false, this.publicDetails=const PublicCardDetails(),this.onChat,
-    this.onShop, this.onOffers, this.onOpenDetails, this.resolvePhone, this.offerLabel = 'View business',
+    this.onShop, this.onOffers, this.onOpenDetails, this.onClaim, this.resolvePhone, this.offerLabel = 'View business',
     this.hoursLabel = '', this.tradingHours = '', this.rating, this.ratingCount = 0});
 }
 
@@ -158,13 +158,16 @@ class TeyzaNearbyMarketplace extends StatefulWidget {
 class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with WidgetsBindingObserver {
   final _map = MapController();
   final _sheet = DraggableScrollableController();
+  final _carouselScroll=ScrollController();
+  List<String?> _carouselIds=const [];
+  double _carouselWidth=1;
   ScrollController? _list;
   double _mapHeight = 0;
-  double get _carouselHeight=>228.0+math.max(0.0,MediaQuery.textScalerOf(context).scale(14)/14-1)*145;
+  double get _carouselHeight=>260.0+math.max(0.0,MediaQuery.textScalerOf(context).scale(14)/14-1)*145;
   double get _initialSheet => widget.premiumDiscovery ? (_mapHeight>0?((_carouselHeight+96)/math.max(1.0,_mapHeight-_navInset)).clamp(.38,.66).toDouble():.44) : .44;
-  double get _topInset => widget.premiumDiscovery ? (widget.premiumHeader == null ? 112.0 : 172.0) : 194.0;
+  double get _topInset => widget.premiumDiscovery ? (widget.premiumHeader == null ? 112.0 : 162.0) : 194.0;
   bool get _hasFloatingBasket=>widget.premiumDiscovery&&widget.basketCount>0&&widget.onLocalCart!=null;
-  double get _navInset => widget.premiumDiscovery ? (_hasFloatingBasket?136.0:80.0) : 0.0;
+  double get _navInset => widget.premiumDiscovery ? (_hasFloatingBasket?138.0:74.0) : 0.0;
   // Start at street level on the confirmed GPS point. Explicit radius
   // selections use geographic bounds, including tapping the current radius.
   bool _closeUserView = true;
@@ -289,7 +292,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     _adGeneration++;_adRefresh?.cancel();
     _cancelDirectoryWait?.call();
     _searchController.dispose();
-    _sheet.dispose(); _map.dispose();
+    _carouselScroll.dispose(); _sheet.dispose(); _map.dispose();
     super.dispose();
   }
 
@@ -446,6 +449,13 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
         LatLng(item.point.latitude + .001, item.point.longitude + .001)),
         padding: _cameraPadding, maxZoom: 16, minZoom: 13));
     }
+    if(widget.premiumDiscovery){
+      final index=_carouselIds.indexOf(item.id);
+      if(index>=0&&_carouselScroll.hasClients){
+        final target=(index*_carouselWidth).clamp(0.0,_carouselScroll.position.maxScrollExtent).toDouble();
+        unawaited(_carouselScroll.animateTo(target,duration:const Duration(milliseconds:220),curve:Curves.easeOut));
+      }
+    }
     _scrollTop();
   }
 
@@ -480,7 +490,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     point: item.point, width: item.verified?154:128, height: item.verified?82:68, child: Semantics(button: true, label: item.name,
       child: GestureDetector(key: ValueKey('nearby-marker-' + item.id), onTap: () => _select(item),
         child: Stack(alignment: Alignment.center, children: [
-          Icon(item.verified?Icons.verified:Icons.flag_rounded, color: item.verified?const Color(0xFF178348):_categoryColor(item.category), size: selected ? 30 : 24),
+          Container(width:selected?42:34,height:selected?42:34,decoration:BoxDecoration(shape:BoxShape.circle,color:_categoryColor(item.category),border:Border.all(color:Colors.white,width:selected?3:2),boxShadow:const [BoxShadow(color:Color(0x22000000),blurRadius:7)]),child:Icon(item.verified?Icons.verified:teyzaDiscoveryIcon(item.category),color:Colors.white,size:selected?24:19)),
           Positioned(left: 0, right: 0, bottom: 0, child: Material(color: Colors.white,
             borderRadius: BorderRadius.circular(6), elevation: 1,
             child: Padding(padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2), child:
@@ -621,7 +631,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
       artwork:item.publicDetails.logoUrl.isEmpty?_businessImage(item):ExploreCategoryArt(category:item.category,light:true),shopEnabled:item.verified&&item.onShop!=null,
       onChat:(item.verified&&item.id.startsWith('directory-')?ListingChat.forBusiness(context,item.id.substring('directory-'.length),item.name):null)??item.onChat,
       onOpen:(){_select(item);(item.onShop??item.onOpenDetails??item.onProfile)();},
-      onFavorite:()=>unawaited(_toggleFavorite(item.id)),favorite:_favorites.contains(item.id));
+      onClaim:item.onClaim,onFavorite:()=>unawaited(_toggleFavorite(item.id)),favorite:_favorites.contains(item.id));
   }
   Widget _card(NearbyMapBusiness item) => Card(
     elevation: 0, margin: const EdgeInsets.fromLTRB(12, 0, 12, 9), color: Colors.white,
@@ -729,23 +739,19 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
             tooltip: 'Account', onPressed: widget.onAccount,
             icon: const Icon(Icons.person_outline_rounded, color: _forest))),
       ])),
-    if (widget.premiumDiscovery) Padding(padding: const EdgeInsets.fromLTRB(10, 7, 10, 3),
-      child: Row(children: [
-        Expanded(child: Material(color: Colors.white, borderRadius: BorderRadius.circular(22), elevation: 2,
-          child: TextField(key: const ValueKey('nearby-business-search'), controller: _searchController,
-            onChanged: (s) => _changeFilter(_category,s),textInputAction:TextInputAction.search,
+    if (widget.premiumDiscovery) Padding(padding:const EdgeInsets.fromLTRB(10,7,10,3),
+      child:Container(height:48,decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(16),
+        boxShadow:const [BoxShadow(color:Color(0x10000000),blurRadius:12,offset:Offset(0,4))]),
+        child:Row(children:[
+          Expanded(child:TextField(key:const ValueKey('nearby-business-search'),controller:_searchController,
+            onChanged:(s)=>_changeFilter(_category,s),textInputAction:TextInputAction.search,
             onSubmitted:widget.onVerifiedListings==null?null:(s){if(s.trim().length>=2)widget.onVerifiedListings!(s.trim());},
-            decoration:const InputDecoration(
-              hintText: 'Find shops & services', prefixIcon: Icon(Icons.search_rounded, color: _forest),
-              filled: false, isDense: true, border: InputBorder.none, contentPadding: EdgeInsets.symmetric(vertical: 14))))),
-        const SizedBox(width: 7),
-        Material(color: Colors.white, elevation: 2, borderRadius: BorderRadius.circular(18),
-          child: SizedBox(width: 82, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: DropdownButton<int>(key: const ValueKey('nearby-radius'), value: _radius, isExpanded: true,
-              underline: const SizedBox.shrink(), items: nearbyMapRadii.map((r) => DropdownMenuItem(value: r,
-                child: Text('$r km', maxLines: 1, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12)))).toList(),
-              onChanged: _changeRadius)))),
-      ])) else Padding(padding: const EdgeInsets.fromLTRB(12, 2, 12, 5),
+            decoration:const InputDecoration(hintText:'Find shops & services',prefixIcon:Icon(Icons.search_rounded,color:_forest),filled:false,isDense:true,border:InputBorder.none,contentPadding:EdgeInsets.symmetric(vertical:12)))),
+          const VerticalDivider(width:1,indent:10,endIndent:10),
+          SizedBox(width:84,child:Padding(padding:const EdgeInsets.symmetric(horizontal:8),child:DropdownButton<int>(
+            key:const ValueKey('nearby-radius'),value:_radius,isExpanded:true,underline:const SizedBox.shrink(),
+            items:nearbyMapRadii.map((r)=>DropdownMenuItem(value:r,child:Text('$r km',maxLines:1,style:const TextStyle(fontWeight:FontWeight.w700,fontSize:12)))).toList(),onChanged:_changeRadius))),
+        ]))) else Padding(padding: const EdgeInsets.fromLTRB(12, 2, 12, 5),
       child: Material(color: Colors.white, borderRadius: BorderRadius.circular(30),
         elevation: 2, child: TextField(
           key: const ValueKey('nearby-business-search'), controller: _searchController,
@@ -838,7 +844,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     child: LayoutBuilder(builder: (context, constraints) {
       final compact = constraints.maxWidth < 340 ||
         MediaQuery.textScalerOf(context).scale(17) > 21;
-      final heading = Text('$count businesses near you',
+      final heading = Text(widget.premiumDiscovery?'$count nearby':'$count businesses near you',
         maxLines: compact ? 3 : 2, overflow: TextOverflow.ellipsis,
         style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900,
           color: Color(0xFF142720)));
@@ -887,7 +893,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
 
   Widget _carousel(List<Object> items, NearbyMapBusiness? selected) {
     final ordered=<_DiscoveryCarouselEntry>[];
-    final sorted=_verifiedFirst?items:<Object>[if(selected!=null)selected,...items.where((b)=>b!=selected)];
+    final sorted=items; // Keep the card order stable when a map pin is highlighted.
     final ads=widget.locationConfirmed&&_center==widget.origin&&!_favoritesOnly&&_query.trim().isEmpty&&_category=='all'
       ?eligibleDiscoveryAds(_localAds,DateTime.now()):<Map<String,dynamic>>[];
     var nextAd=0;
@@ -900,9 +906,14 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     return LayoutBuilder(builder:(context,size){
       final height=_carouselHeight;
       final width=math.min(size.maxWidth-16,340.0).clamp(1.0,340.0).toDouble();
-      return SizedBox(height:height,child:ListView.builder(key:const ValueKey('explore-business-carousel'),
+      _carouselIds=[for(final row in ordered)row.business is NearbyMapBusiness?(row.business as NearbyMapBusiness).id:null];_carouselWidth=width;
+      return SizedBox(height:height,child:NotificationListener<ScrollEndNotification>(onNotification:(n){
+        if(n.metrics.axis!=Axis.horizontal||n.depth!=0||_carouselIds.isEmpty)return false;
+        final index=(n.metrics.pixels/width).round().clamp(0,_carouselIds.length-1).toInt(),id=_carouselIds[index];
+        if(id!=null&&id!=_selected&&mounted)setState(()=>_selected=id);return false;
+      },child:ListView.builder(controller:_carouselScroll,key:const ValueKey('explore-business-carousel'),
         scrollDirection:Axis.horizontal,padding:const EdgeInsets.symmetric(horizontal:10),itemCount:ordered.length,
-        itemBuilder:(_,i)=>SizedBox(width:width,child:ordered[i].ad!=null?LocalSponsoredCard(ad:ordered[i].ad!,onOpenBusiness:validVpsAd(ordered[i].ad!,DateTime.now())&&ordered[i].ad!['destinationType']!='advertisement'?()=>unawaited(_openSponsoredBusiness(ordered[i].ad!)):null):_unifiedCard(ordered[i].business!,compact:true))));
+        itemBuilder:(_,i)=>SizedBox(width:width,child:ordered[i].ad!=null?LocalSponsoredCard(ad:ordered[i].ad!,onOpenBusiness:validVpsAd(ordered[i].ad!,DateTime.now())&&ordered[i].ad!['destinationType']!='advertisement'?()=>unawaited(_openSponsoredBusiness(ordered[i].ad!)):null):_unifiedCard(ordered[i].business!,compact:true)))));
     });
   }
 
@@ -951,17 +962,16 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
         return Stack(children: [
           Positioned.fill(child: _mapView(items, selected)),
           Positioned(top: 0, left: 0, right: 0, child: _floatingControls()),
-          Positioned.fill(left: widget.premiumDiscovery ? 8 : 0, right: widget.premiumDiscovery ? 8 : 0,
+          Positioned.fill(left: 0, right: 0,
             bottom: _navInset, child: DraggableScrollableSheet(controller: _sheet, initialChildSize: _initialSheet,
-            minChildSize: widget.premiumDiscovery?_initialSheet:.22, maxChildSize: widget.premiumDiscovery?_initialSheet:.92,
+            minChildSize: widget.premiumDiscovery?.25:.22, maxChildSize: widget.premiumDiscovery?.88:.92,
             builder: (context, scroll) {
               _list = scroll;
-              return Material(color: const Color(0xFFF6F9F6), elevation: 8,
-                shape: RoundedRectangleBorder(borderRadius: widget.premiumDiscovery ? BorderRadius.circular(25)
-                  : const BorderRadius.vertical(top: Radius.circular(26))),
+              return Material(color: Colors.white, elevation: 3,shadowColor:const Color(0x10000000),
+                shape: const RoundedRectangleBorder(borderRadius:BorderRadius.vertical(top:Radius.circular(24))),
                 clipBehavior: Clip.antiAlias, child: CustomScrollView(controller: scroll, slivers: [
                   SliverToBoxAdapter(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    if(!widget.premiumDiscovery) GestureDetector(behavior: HitTestBehavior.opaque,
+                    GestureDetector(behavior: HitTestBehavior.opaque,
                       onTap: () {
                         if (_sheet.isAttached) _sheet.animateTo(_sheet.size > .6 ? _initialSheet : .88,
                           duration: const Duration(milliseconds: 240), curve: Curves.easeOut);
@@ -988,7 +998,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
                             icon: const Icon(Icons.my_location), label: const Text('Choose location')),
                         ]))
                     else ...[
-                      if(widget.premiumDiscovery)const SizedBox(height:8),
+                      if(widget.premiumDiscovery)const SizedBox(height:2),
                       _resultsHeader(combined.length),
                       Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 9),
                         child: Text(addressRows.isEmpty?'Within $_radius km · straight-line distance':'Mapped within $_radius km · ${addressRows.length} address-based listings',
@@ -1000,7 +1010,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
                       ])),
                       if (widget.premiumDiscovery) ...[
                         _carousel(combined, selected),
-                        if(combined.isNotEmpty)const Padding(padding:EdgeInsets.fromLTRB(14,3,14,5),child:Text('Swipe to discover more businesses',style:TextStyle(fontSize:11,color:Color(0xFF53675D)))),
+                        if(combined.isNotEmpty)const Padding(padding:EdgeInsets.fromLTRB(14,3,14,14),child:Text('Swipe to discover more businesses',style:TextStyle(fontSize:11,color:Color(0xFF53675D)))),
                       ] else if (selected != null) _details(selected),
                       if (combined.isEmpty && !_busy) _emptyResults(),
                       if(!widget.premiumDiscovery&&widget.onVerifiedListings!=null) Align(alignment:Alignment.centerRight,child:TextButton(onPressed:()=>widget.onVerifiedListings!(_query.trim()),child:const Text('Search all businesses'))),
@@ -1019,7 +1029,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
               onFavorites: () => _openCategory('all', favorites: true))
               : ExploreCommerceEmpty(orders: _tab == 3, onExplore: () => _navigate(5))),
           if (_hasFloatingBasket) Positioned(right:16,bottom:82,child:FloatingActionButton.extended(heroTag:'home-basket',key:const ValueKey('home-floating-basket'),onPressed:()=>_openLocal(widget.onLocalCart!),icon:const Icon(Icons.shopping_cart_outlined),label:Text('Basket · '+widget.basketCount.toString()+' · '+widget.basketLabel))),
-          if (widget.premiumDiscovery) Positioned(left: 12, right: 12, bottom: 7,
+          if (widget.premiumDiscovery) Positioned(left: 0, right: 0, bottom: 0,
             child: TeyzaExploreNavigation(selectedIndex: _tab,onSelect:_navigate,onGrow:widget.onGrow,
                onProducts:widget.onLocalProducts==null?null:()=>_openLocal(widget.onLocalProducts!))),
         ]);

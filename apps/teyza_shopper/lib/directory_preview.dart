@@ -51,6 +51,7 @@ class TeyzaDirectoryPreview extends StatelessWidget {
 List<NearbyMapBusiness> composeDirectoryPreview(List<OnlineShop> records, {
   required void Function(OnlineShop, String, String, LatLng) show,
   required void Function(OnlineShop, LatLng) directions,
+  void Function(OnlineShop)? claim,
 }) {
   final result = <NearbyMapBusiness>[];
   final ids = <String>{};
@@ -67,6 +68,7 @@ List<NearbyMapBusiness> composeDirectoryPreview(List<OnlineShop> records, {
       category: category.$1, description: label, address: item.address,
       point: point, photo:item.verifiedListing?item.publicDetails.logoUrl:'',verified: item.verifiedListing && item.origin == 'teyza_verified',publicDetails:item.verifiedListing?item.publicDetails:const PublicCardDetails(),rating:item.verifiedListing?item.rating:null,ratingCount:item.verifiedListing?(item.ratingCount??0):0,onProfile: open, onOffers: open, onOpenDetails: open,
       onDirections: () => directions(item, point),
+      onClaim:!item.verifiedListing&&item.origin=='overture_maps'&&claim!=null?()=>claim(item):null,
       offerLabel: 'View business'));
   }
   return result;
@@ -79,6 +81,7 @@ class TeyzaDirectoryScreen extends StatefulWidget {
   final Duration requestSpacing;
   final Widget? accountHeader, accountAction;
   final VoidCallback? onAccount,onGrow,onUpdateBusiness;
+  final ValueChanged<String>? onClaimBusiness;
   final LocalCommerceAction? onLocalProducts,onLocalCart;
   final VoidCallback? onLocalOrders;
   final int basketCount;
@@ -91,7 +94,7 @@ class TeyzaDirectoryScreen extends StatefulWidget {
   final Future<DirectoryLocation> Function()? locationCapture;
   final bool showPreviewBanner;
   const TeyzaDirectoryScreen({super.key, this.initialPoint, this.loader, required this.nativeMap,
-    required this.requestSpacing, this.accountHeader, this.accountAction, this.onAccount, this.onGrow, this.onUpdateBusiness, this.onLocalProducts,this.onLocalCart,this.onLocalOrders,this.sponsoredLoader,this.onVerifiedListings,
+    required this.requestSpacing, this.accountHeader, this.accountAction, this.onAccount, this.onGrow, this.onUpdateBusiness,this.onClaimBusiness, this.onLocalProducts,this.onLocalCart,this.onLocalOrders,this.sponsoredLoader,this.onVerifiedListings,
     this.locationCapture,this.verifiedSearch,this.showPreviewBanner=true,this.basketCount=0,this.basketLabel='',this.merchantLookup,this.onShopProducts});
   @override
   State<TeyzaDirectoryScreen> createState() => _DirectoryScreenState();
@@ -283,7 +286,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
         final independent = !item.verifiedListing && item.origin=='overture_maps';
         final info = independent?DirectoryProfileInfo.describe(name:item.name,area:item.area,categoryLabel:label,group:group,photo:item.directoryPhoto):null;
         return NearbyOfferData(
-        directoryInfo:info,onUpdateBusiness:independent&&!widget.showPreviewBanner?widget.onUpdateBusiness:null,
+        directoryInfo:info,onUpdateBusiness:independent&&!widget.showPreviewBanner?(widget.onClaimBusiness==null?widget.onUpdateBusiness:()=>widget.onClaimBusiness!(item.id)):null,
         heading: service ? 'Services & offerings' : 'Products & offerings',
         description: label, address: item.address, accent: teyzaMapCategoryColor(group),
         distance: _point == null ? '' : '${nearbyDistanceKm(_point!, point).toStringAsFixed(1)} km away',
@@ -294,7 +297,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
         unavailable: selling?'':widget.showPreviewBanner ? 'Directory preview only. Live merchant services are not connected.' : independent?'Online orders are not available for this independent listing yet.':'This business has no verified online offerings available yet.',
         online: selling?'Cash checkout available':'Online orders not available',
         delivery:selling&&merchant.delivery?'R37 local delivery':'Delivery not enabled', collection:selling&&merchant.pickup?'Free collection':'Collection not enabled',
-        verified:item.verifiedListing,payment: item.verifiedListing?item.publicDetails.paymentLabel:'Payment methods not listed',
+        verified:item.verifiedListing,payment:item.verifiedListing&&(item.publicDetails.cashAccepted||item.publicDetails.onlinePaymentsAccepted)?item.publicDetails.paymentLabel:'',
         chat:widget.showPreviewBanner?null:businessChatAction(context,verified:item.verifiedListing,onChat:ListingChat.forBusiness(context,item.id,item.name)),
         call:widget.showPreviewBanner?null:businessCallAction(context,verified:item.verifiedListing,phone:item.publicDetails.phone),
         empty: 'No products on sale at this business yet.',
@@ -309,24 +312,15 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
     } finally { _offerOpen = false; }
   }
 
-  Widget _premiumHeader() => Material(color: Colors.white.withValues(alpha: .98),
-    elevation: 4, borderRadius: BorderRadius.circular(21), clipBehavior: Clip.antiAlias, child: Padding(
-    padding: const EdgeInsets.fromLTRB(12, 5, 8, 5), child: Row(children: [
-      const TeyzaWordmark(width: 88),
-      const SizedBox(width: 10),
-      Expanded(child: InkWell(key: const ValueKey('directory-header-location'),
-        onTap: () => unawaited(_choose()), borderRadius: BorderRadius.circular(12),
-        child: Padding(padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 3),
-          child: Row(children: [
-            const Icon(Icons.location_on_outlined, color: Color(0xFF005D4C), size: 18),
-            const SizedBox(width: 4),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              const Text('YOUR LOCATION', maxLines: 1, style: TextStyle(fontSize: 9, letterSpacing: .6, color: Color(0xFF53675D), fontWeight: FontWeight.w700)),
-              Text(_point == null ? 'Confirm location' : _label, maxLines: 2, overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF005D4C))),
-            ])),
-          ])))),
-      if (widget.accountAction != null) widget.accountAction!,
+  Widget _premiumHeader()=>Material(color:Colors.white.withValues(alpha:.98),elevation:2,shadowColor:const Color(0x10000000),
+    borderRadius:BorderRadius.circular(16),child:Padding(padding:const EdgeInsets.symmetric(horizontal:10,vertical:2),child:Row(children:[
+      Expanded(child:InkWell(key:const ValueKey('directory-header-location'),onTap:()=>unawaited(_choose()),borderRadius:BorderRadius.circular(12),
+        child:Padding(padding:const EdgeInsets.symmetric(vertical:10),child:Row(children:[
+          const Icon(Icons.location_on_outlined,color:Color(0xFF0D5456),size:20),const SizedBox(width:4),
+          Expanded(child:Text(_point==null?'Confirm location':_label,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:13,fontWeight:FontWeight.w800,color:Color(0xFF0D5456)))),
+          const Icon(Icons.expand_more,size:18),
+        ])))),
+      if(widget.accountAction!=null)widget.accountAction!,
     ])));
 
   @override
@@ -354,6 +348,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
           category: kind, radiusKm: radius,includeApproved: !widget.showPreviewBanner||approvedListingsReady),
         compose: (rows) => composeDirectoryPreview(rows,
           show: (item, group, label, point) => unawaited(_show(item, group, label, point)),
-          directions: (item, point) => unawaited(_directions(item, point))))),
+          directions: (item, point) => unawaited(_directions(item, point)),
+          claim:widget.showPreviewBanner||widget.onClaimBusiness==null?null:(item)=>widget.onClaimBusiness!(item.id))))),
     ])));
 }
