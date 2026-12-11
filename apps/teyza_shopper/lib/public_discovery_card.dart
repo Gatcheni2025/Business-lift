@@ -75,6 +75,27 @@ class PublicDiscoveryCard extends StatelessWidget{
   final claim=!verified?onClaim:null;
   const accent=Color(0xFF0D5456);
   final actionStyle=IconButton.styleFrom(backgroundColor:const Color(0xFFEAF4F2),foregroundColor:accent,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(13)));
+  Widget sampleAction({bool dense=false})=>Material(
+   color:const Color(0xFFFFF3D8),borderRadius:BorderRadius.circular(9),
+   child:InkWell(key:const ValueKey('open-sample-storefront'),
+    borderRadius:BorderRadius.circular(9),
+    onTap:()=>openSampleStorefront(context,onRegister:claim!,services:sampleServices),
+    child:ConstrainedBox(constraints:const BoxConstraints(minHeight:48),
+     child:Padding(padding:EdgeInsets.symmetric(horizontal:dense?6:7,vertical:6),
+      child:Row(children:[
+       const Icon(Icons.auto_awesome,color:Color(0xFFAA7313),size:17),
+       const SizedBox(width:5),
+       const Expanded(child:Text('See example verified shop',style:TextStyle(fontSize:12,fontWeight:FontWeight.w800))),
+       if(!dense)const Icon(Icons.chevron_right,size:16),
+      ]))))));
+  Widget primaryAction({bool dense=false})=>FilledButton(
+   onPressed:claim??onOpen,
+   style:FilledButton.styleFrom(backgroundColor:accent,
+    minimumSize:Size(0,dense?48:42),padding:const EdgeInsets.symmetric(horizontal:6,vertical:6),
+    textStyle:dense?const TextStyle(fontSize:12,fontWeight:FontWeight.w700):null),
+   child:Text(claim!=null?'Claim 12 months free →':shopEnabled?'Shop here':'View business',
+    maxLines:claim!=null?null:2,textAlign:TextAlign.center,
+    overflow:claim!=null?null:TextOverflow.ellipsis));
   return Card(elevation:compact?1:0,margin:const EdgeInsets.fromLTRB(10,0,10,7),
    shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(15),side:BorderSide(color:selected?accent:const Color(0xFFE4EAE5),width:selected?1.5:1)),
    color:Colors.white,child:Padding(padding:const EdgeInsets.all(8),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -96,15 +117,31 @@ class PublicDiscoveryCard extends StatelessWidget{
     ])),
     const SizedBox(height:5),
     if(verified&&(details.cashAccepted||details.onlinePaymentsAccepted))Text(details.paymentLabel,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:accent,fontSize:11,fontWeight:FontWeight.w600)),
-    if(claim!=null)Material(color:const Color(0xFFFFF3D8),borderRadius:BorderRadius.circular(9),child:InkWell(key:const ValueKey('open-sample-storefront'),onTap:()=>openSampleStorefront(context,onRegister:claim,services:sampleServices),child:const Padding(padding:EdgeInsets.symmetric(horizontal:7,vertical:7),child:Row(children:[Icon(Icons.auto_awesome,color:Color(0xFFAA7313),size:17),SizedBox(width:5),Expanded(child:Text('See example verified shop',style:TextStyle(fontSize:12,fontWeight:FontWeight.w800))),Icon(Icons.chevron_right,size:16)])))),
-    const SizedBox(height:4),
-    Row(children:[
-     if(!compact||verified)...[IconButton(tooltip:'Chat',style:actionStyle,onPressed:chat,icon:const Icon(Icons.chat_bubble_outline,size:19)),
-     const SizedBox(width:4),IconButton(tooltip:'Call',style:actionStyle,onPressed:call,icon:const Icon(Icons.call_outlined,size:19)),const SizedBox(width:4)],
-     Expanded(child:FilledButton(onPressed:claim??onOpen,style:FilledButton.styleFrom(backgroundColor:accent,minimumSize:const Size(0,42),padding:const EdgeInsets.symmetric(horizontal:6,vertical:6)),
-      child:Text(claim!=null?'Claim 12 months free →':shopEnabled?'Shop here':'View business',maxLines:2,textAlign:TextAlign.center,overflow:TextOverflow.ellipsis))),
-    ]),
-    if(claim!=null)const Padding(padding:EdgeInsets.only(top:3),child:Text('Subject to eligibility, approval and voucher redemption.',maxLines:2,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:10,color:TeyzaDesign.muted))),
+    if(compact&&claim!=null)
+     LayoutBuilder(builder:(context,constraints){
+      // At standard phone widths, both owner actions share a row.
+      // Small displays and larger accessible text use full-width stacked actions.
+      final sideBySide=constraints.maxWidth>=310&&MediaQuery.textScalerOf(context).scale(14)<=17.5;
+      if(sideBySide)return Row(children:[
+       Expanded(child:sampleAction(dense:true)),const SizedBox(width:6),
+       Expanded(child:primaryAction(dense:true)),
+      ]);
+      return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+       sampleAction(),const SizedBox(height:4),primaryAction(dense:true),
+      ]);
+     })
+    else ...[
+     if(claim!=null)sampleAction(),
+     const SizedBox(height:4),
+     Row(children:[
+      if(!compact||verified)...[
+       IconButton(tooltip:'Chat',style:actionStyle,onPressed:chat,icon:const Icon(Icons.chat_bubble_outline,size:19)),
+       const SizedBox(width:4),IconButton(tooltip:'Call',style:actionStyle,onPressed:call,icon:const Icon(Icons.call_outlined,size:19)),const SizedBox(width:4),
+      ],
+      Expanded(child:primaryAction()),
+     ]),
+    ],
+    if(claim!=null)const Padding(padding:EdgeInsets.only(top:3),child:Text('Subject to eligibility, approval and voucher redemption.',style:TextStyle(fontSize:10,color:TeyzaDesign.muted))),
    ])));
  }
 }
