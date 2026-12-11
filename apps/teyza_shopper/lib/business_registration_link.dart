@@ -83,3 +83,12 @@ Future<void> openTeyzaBusinessRegistration(BuildContext context) async {
   if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
     const SnackBar(content: Text('Could not open the registration website. Try again later.')));
 }
+
+// The directory account entrypoint hands off to the same official public registration URL.
+// Website itself enforces registration availability and verified identity.
+Future<void> openLocalMerchantRegistration(BuildContext context) async {
+ try {
+  if(await launchUrl(teyzaRegistrationUri(),mode:LaunchMode.externalApplication))return;
+ }catch(_){}
+ if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not open the registration website. Try again later.')));
+}

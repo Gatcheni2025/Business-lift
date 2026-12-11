@@ -967,7 +967,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
           Positioned(top: 0, left: 0, right: 0, child: _floatingControls()),
           Positioned.fill(left: 0, right: 0,
             bottom: _navInset, child: DraggableScrollableSheet(controller: _sheet, initialChildSize: _initialSheet,
-            minChildSize: widget.premiumDiscovery?.25:.22, maxChildSize: widget.premiumDiscovery?.88:.92,
+            minChildSize: widget.premiumDiscovery ? .25 : .22, maxChildSize: widget.premiumDiscovery ? .88 : .92,
             builder: (context, scroll) {
               _list = scroll;
               return Material(color: Colors.white, elevation: 3,shadowColor:const Color(0x10000000),

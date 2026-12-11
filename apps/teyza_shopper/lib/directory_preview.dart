@@ -349,6 +349,6 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
         compose: (rows) => composeDirectoryPreview(rows,
           show: (item, group, label, point) => unawaited(_show(item, group, label, point)),
           directions: (item, point) => unawaited(_directions(item, point)),
-          claim:widget.showPreviewBanner||widget.onClaimBusiness==null?null:(item)=>widget.onClaimBusiness!(item.id))))),
+          claim:widget.showPreviewBanner||widget.onClaimBusiness==null?null:(item)=>widget.onClaimBusiness!(item.id)))),
     ])));
 }

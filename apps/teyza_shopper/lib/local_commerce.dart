@@ -219,7 +219,7 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
    if(widget.merchantId==null&&radiusKm<10)FilledButton(key:const ValueKey('local-expand-10km'),onPressed:(){setState(()=>radiusKm=10);unawaited(load());},child:const Text('Expand search to 10 km')),
    const Divider(height:24),const Text('Own a local business?',style:TextStyle(fontWeight:FontWeight.w800)),
    const Text('Claim 12 months free listing and discover tools to list your products. Optional selling is a separate paid service.'),
-   OutlinedButton(key:const ValueKey('local-register-business'),onPressed:()=>openTeyzaBusinessRegistration(context),child:const Text('Register your business')),
+   OutlinedButton(key:const ValueKey('local-register-business'),onPressed:()=>openLocalMerchantRegistration(context),child:const Text('Register your business')),
    const Text('Subject to eligibility, approval and voucher redemption.',style:TextStyle(fontSize:12)),
   ])));
  }
