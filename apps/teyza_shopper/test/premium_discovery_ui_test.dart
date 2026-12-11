@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:teyza_shopper/teyza_native_map.dart';
+import 'package:teyza_shopper/public_discovery_card.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:teyza_shopper/directory_preview.dart';
 import 'package:teyza_shopper/nearby_offer_sheet.dart';
@@ -11,6 +14,83 @@ void main() {
   test('Radius expansion follows the exact supported sequence', () {
     expect([1, 3, 5, 10, 20].map(nextNearbyRadius).toList(), [3, 5, 10, 20, null]);
   });
+  test('Native geographic fallback fits each radius with strictly decreasing zoom',(){
+    const point=LatLng(-29.8587,31.0218);
+    final zooms=nearbyMapRadii.map((r)=>teyzaRadiusFitZoom(point,r,340,360)).toList();
+    for(var i=1;i<zooms.length;i++)expect(zooms[i],lessThan(zooms[i-1]));
+    expect(teyzaRadiusFitZoom(point,5,340,180),lessThan(teyzaRadiusFitZoom(point,5,340,360)));
+  });
+
+  testWidgets('Radius controls refit camera and carousel gestures center real businesses',(t)async{
+    SharedPreferences.setMockInitialValues({});
+    t.view.physicalSize=const Size(390,844);
+    t.view.devicePixelRatio=1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    const origin=LatLng(-29.8587,31.0218);
+    final points=[LatLng(origin.latitude+.001,origin.longitude),
+      LatLng(origin.latitude+.003,origin.longitude+.001),
+      LatLng(origin.latitude+.005,origin.longitude-.001)];
+    final entries=[for(var i=0;i<points.length;i++)NearbyMapBusiness(
+      id:'fixture-$i',name:'Fixture $i',category:'spaza',description:'Local shop',
+      point:points[i],onProfile:(){},onDirections:(){})];
+    final radii=<int>[];
+    await t.pumpWidget(MaterialApp(home:Scaffold(body:TeyzaNearbyMarketplace(
+      origin:origin,locationLabel:'Durban',premiumDiscovery:true,nativeMap:false,
+      requestSpacing:Duration.zero,onChooseLocation:(){},
+      loadDirectory:(_,__,radius)async{radii.add(radius);return <OnlineShop>[];},
+      compose:(_)=>entries))));
+    await t.pumpAndSettle();
+    final map=t.widget<FlutterMap>(find.byType(FlutterMap)).mapController!;
+    final radius=find.byKey(const ValueKey('nearby-radius'));
+    Future<void> choose(int km)async{
+      await t.tap(radius);await t.pumpAndSettle();
+      await t.tap(find.text('$km km').last);await t.pumpAndSettle();
+    }
+    await choose(1);
+    var previous=map.camera.zoom;
+    for(final km in [3,5,10,20]){
+      await choose(km);
+      expect(map.camera.zoom,lessThan(previous));
+      expect(radii,contains(km));
+      previous=map.camera.zoom;
+    }
+    await choose(1);
+    expect(map.camera.zoom,greaterThan(previous));
+    final radiusZoom=map.camera.zoom;
+    final carousel=find.byKey(const ValueKey('explore-business-carousel'));
+    expect(t.getSize(carousel).height,184);
+    // A real horizontal drag selects the closest card and changes the camera,
+    // unlike a programmatic reset from the radius control.
+    final scroll=find.descendant(of:carousel,matching:find.byType(Scrollable)).first;
+    final scrollPosition=t.state<ScrollableState>(scroll).position;
+    final width=340.0;
+    await t.timedDrag(carousel,Offset(-width,0),const Duration(milliseconds:800));
+    await t.pumpAndSettle();
+    final second=find.byKey(const ValueKey('explore-carousel-fixture-1'));
+    expect(t.widget<PublicDiscoveryCard>(second).selected,isTrue);
+    expect(map.camera.zoom,greaterThan(radiusZoom));
+    final screen=map.camera.latLngToScreenPoint(points[1]);
+    final mapRect=t.getRect(find.byType(FlutterMap));
+    final sheet=t.getRect(find.byKey(const ValueKey('nearby-results-sheet')));
+    expect(screen.dx,closeTo(mapRect.width/2,12));
+    expect(screen.dy,closeTo((124+sheet.top-mapRect.top-12)/2,18));
+    await t.timedDrag(carousel,Offset(-width-60,0),const Duration(milliseconds:800));
+    await t.pumpAndSettle();
+    final last=find.byKey(const ValueKey('explore-carousel-fixture-2'));
+    expect(t.widget<PublicDiscoveryCard>(last).selected,isTrue);
+    expect(scrollPosition.pixels,closeTo(scrollPosition.maxScrollExtent,20));
+    final lastScreen=map.camera.latLngToScreenPoint(points[2]);
+    expect(lastScreen.dx,closeTo(mapRect.width/2,12));
+    expect(lastScreen.dy,closeTo((124+sheet.top-mapRect.top-12)/2,18));
+    await choose(10);
+    expect(map.camera.zoom,lessThan(radiusZoom));
+    expect(scrollPosition.pixels,0);
+    expect(t.widget<PublicDiscoveryCard>(find.byKey(const ValueKey('explore-carousel-fixture-0'))).selected,isFalse);
+    expect(t.takeException(),isNull);
+    await t.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('Premium navigation explores real categories, cart and orders without enabling commerce', (t) async {
     SharedPreferences.setMockInitialValues({});
     t.view.physicalSize = const Size(390, 844);

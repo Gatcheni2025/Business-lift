@@ -72,7 +72,8 @@ class PublicDiscoveryCard extends StatelessWidget{
   final fallback=artwork??ColoredBox(color:TeyzaDesign.softMint,child:Center(child:Text(name.trim().isEmpty?'T':name.trim().substring(0,1).toUpperCase(),
      style:const TextStyle(color:TeyzaDesign.forest,fontSize:26,fontWeight:FontWeight.bold))));
   final image=PublicBusinessArtwork(details:details,verified:verified,fallback:fallback);
-  final claim=!verified&&!isDemoShowcase?onClaim:null;
+  // Shopper discovery cards open businesses, not business-owner onboarding.
+  final claim=!compact&&!verified&&!isDemoShowcase?onClaim:null;
   const accent=Color(0xFF0D5456);
   final actionStyle=IconButton.styleFrom(backgroundColor:const Color(0xFFEAF4F2),foregroundColor:accent,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(13)));
   Widget primaryAction()=>FilledButton(

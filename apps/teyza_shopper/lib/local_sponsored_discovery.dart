@@ -77,7 +77,7 @@ class LocalSponsoredCard extends StatelessWidget{
       const SizedBox(height:4),Text(message,maxLines:2,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:12,color:body)),
       const SizedBox(height:4),Text(onOpenBusiness==null?'View offer':'View business →',maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:12,color:accent,fontWeight:FontWeight.w800)),
     ]));
-    final art=ClipRRect(borderRadius:BorderRadius.circular(12),child:ColoredBox(color:photoBackground,child:Stack(alignment:Alignment.topRight,children:[photo((limits.maxWidth-32)*.44,155),Material(color:Colors.white,shape:const CircleBorder(),child:IconButton(tooltip:'Advertisement details',visualDensity:VisualDensity.compact,iconSize:16,onPressed:details,icon:const Icon(Icons.info_outline,color:TeyzaDesign.forest)))])));
+    final art=ClipRRect(borderRadius:BorderRadius.circular(12),child:ColoredBox(color:photoBackground,child:Stack(alignment:Alignment.topRight,children:[photo((limits.maxWidth-32)*.44,140),Material(color:Colors.white,shape:const CircleBorder(),child:IconButton(tooltip:'Advertisement details',visualDensity:VisualDensity.compact,iconSize:16,onPressed:details,icon:const Icon(Icons.info_outline,color:TeyzaDesign.forest)))])));
     return Padding(padding:const EdgeInsets.all(11),child:Row(children:imageFirst?[art,const SizedBox(width:10),copy]:[copy,const SizedBox(width:10),art]));
    })));
  }

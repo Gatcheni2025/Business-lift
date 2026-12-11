@@ -79,6 +79,21 @@ String teyzaRadiusJson(LatLng center, int radiusKm, {required bool confirmed}) {
   ]));
 }
 
+/// Web Mercator fallback when Mapbox has not returned a fitted zoom yet.
+/// The visible map area excludes controls and the business sheet.
+double teyzaRadiusFitZoom(LatLng center,int radiusKm,double width,double height){
+  final lat=radiusKm/111.195;
+  final lon=lat/math.max(.15,math.cos(center.latitude*math.pi/180));
+  double y(double latitude){
+    final a=latitude.clamp(-85.0,85.0).toDouble()*math.pi/180;
+    return math.log(math.tan(math.pi/4+a/2))/(2*math.pi);
+  }
+  final xSpan=math.max(1e-9,2*lon/360);
+  final ySpan=math.max(1e-9,(y(center.latitude+lat)-y(center.latitude-lat)).abs());
+  final scale=math.min(math.max(1.0,width)/(512*xSpan),math.max(1.0,height)/(512*ySpan));
+  return (math.log(scale)/math.ln2).clamp(3.0,17.0).toDouble();
+}
+
 class TeyzaNativeMap extends StatefulWidget {
   final LatLng center, origin;
   final int radius, cameraRevision;
@@ -258,8 +273,22 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
         (widget.center.latitude + lat).clamp(-85.0, 85.0).toDouble(),
         (widget.center.longitude + lon).clamp(-180.0, 180.0).toDouble())),
       infiniteBounds: false);
-    final camera = await map.cameraForCoordinateBounds(bounds, padding, 0, 0, 17, null);
-    await map.flyTo(camera, mb.MapAnimationOptions(duration: 450));
+    // Always apply the search center and the actual overlay padding explicitly.
+    // A native bounds calculation is preferred; the geographic zoom fallback
+    // keeps radius changes working even during a platform-view layout race.
+    final center=widget.center,radius=widget.radius,revision=widget.cameraRevision;
+    final viewport=context.size??MediaQuery.sizeOf(context);
+    var zoom=teyzaRadiusFitZoom(center,radius,viewport.width-44,
+      viewport.height-widget.topInset-widget.bottomInset-34);
+    try {
+      final fitted=await map.cameraForCoordinateBounds(bounds,padding,0,0,17,null);
+      final candidate=fitted.zoom;
+      if(candidate!=null&&candidate.isFinite&&candidate>=3&&candidate<=17)zoom=candidate;
+    } catch (_) { /* Use the Mercator fit rather than losing the camera action. */ }
+    if(!mounted||!identical(_map,map)||revision!=widget.cameraRevision||
+       center!=widget.center||radius!=widget.radius||widget.focus!=null)return;
+    await map.flyTo(mb.CameraOptions(center:_mbPoint(center),zoom:zoom,
+      padding:padding,pitch:0,bearing:0),mb.MapAnimationOptions(duration:450));
   }
 
   void _schedule() {

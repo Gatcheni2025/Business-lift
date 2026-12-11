@@ -33,28 +33,29 @@ void main(){
   ]))));
   expect(t.getSize(find.byKey(const ValueKey('first'))).height,lessThan(190));
   expect(t.getSize(find.byKey(const ValueKey('second'))).height,lessThan(230));
-  expect(find.text('Claim 12 months free →'),findsOneWidget);
+  expect(find.text('Claim 12 months free →'),findsNothing);
+  expect(find.text('View business'),findsNWidgets(2));
   expect(t.takeException(),isNull);
  });
- testWidgets('Compact owner action remains usable at normal and large text sizes',(t)async{
+ testWidgets('Compact shopper action opens business at normal and large text sizes',(t)async{
   t.view.physicalSize=const Size(390,844);t.view.devicePixelRatio=1;
   addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
-  var claimed=0;
+  var claimed=0,opened=0;
   for(final scale in [1.0,1.6]){
    await t.pumpWidget(MaterialApp(home:MediaQuery(
     data:MediaQueryData(size:const Size(390,844),textScaler:TextScaler.linear(scale)),
     child:Scaffold(body:ListView(children:[
-     PublicDiscoveryCard(name:'Fixture laundry',description:'Laundry and cleaning',location:'0.8 km',compact:true,onOpen:(){},onClaim:(){claimed++;}),
+     PublicDiscoveryCard(name:'Fixture laundry',description:'Laundry and cleaning',location:'0.8 km',compact:true,onOpen:(){opened++;},onClaim:(){claimed++;}),
     ])))));
    await t.pumpAndSettle();
-   final claim=find.widgetWithText(FilledButton,'Claim 12 months free →');
+   final claim=find.widgetWithText(FilledButton,'View business');
    expect(t.getSize(claim).height,greaterThanOrEqualTo(48));
    expect(find.text('See example verified shop'),findsNothing);
-   expect(find.text('Subject to eligibility, approval and voucher redemption.'),findsOneWidget);
+   expect(find.text('Subject to eligibility, approval and voucher redemption.'),findsNothing);
    await t.tap(claim.hitTestable());await t.pumpAndSettle();
    expect(t.takeException(),isNull);
   }
-  expect(claimed,2);
+  expect(claimed,0);expect(opened,2);
  });
  testWidgets('Home scrolls horizontally; illustrative cards and promotions do not change real counts or maps',(t)async{
   SharedPreferences.setMockInitialValues({});
@@ -72,10 +73,12 @@ void main(){
    compose:(_)=>[real('one',point.latitude+.001,true),real('two',point.latitude+.002,false)],
   ))));
   await t.pumpAndSettle();
-  expect(find.text('2 nearby'),findsOneWidget);
+  expect(t.widget<Text>(find.byKey(const ValueKey('nearby-results-title'))).data,'Nearby');
+  expect(find.text('2 nearby'),findsNothing);
   expect(find.text('See a sample storefront'),findsNothing);
   final carousel=find.byKey(const ValueKey('explore-business-carousel'));
   expect(t.widget<ListView>(carousel).scrollDirection,Axis.horizontal);
+  expect(t.getSize(carousel).height,184);
   final scroll=find.descendant(of:carousel,matching:find.byType(Scrollable)).first;
   Future<void> reveal(Finder card,Finder action)async{
    await t.scrollUntilVisible(card,250,scrollable:scroll);await t.pumpAndSettle();
@@ -143,7 +146,7 @@ void main(){
   for(final width in [300.0,340.0]){
   for(final offer in TeyzaRewardOffer.values){
    await t.pumpWidget(MaterialApp(theme:TeyzaDesign.theme(),home:Scaffold(body:Align(alignment:Alignment.topCenter,
-    child:SizedBox(width:width,height:256,child:TeyzaRewardCard(offer:offer,onSignIn:()async{signedIn++;return true;},onOpenReferrals:(){}))))));
+    child:SizedBox(width:width,height:184,child:TeyzaRewardCard(offer:offer,onSignIn:()async{signedIn++;return true;},onOpenReferrals:(){}))))));
    await t.pumpAndSettle();
    expect(t.takeException(),isNull);
    expect(find.text('TEYZA  •  PROMOTION'),findsOneWidget);
