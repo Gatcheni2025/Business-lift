@@ -75,7 +75,7 @@ class PublicDiscoveryCard extends StatelessWidget{
   // Shopper discovery cards open businesses, not business-owner onboarding.
   final claim=!compact&&!verified&&!isDemoShowcase?onClaim:null;
   const accent=Color(0xFF0D5456);
-  final actionStyle=IconButton.styleFrom(backgroundColor:const Color(0xFFEAF4F2),foregroundColor:accent,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(13)));
+  final actionStyle=IconButton.styleFrom(backgroundColor:const Color(0xFFEAF4F2),foregroundColor:accent,disabledForegroundColor:const Color(0xFF8B9691),disabledBackgroundColor:const Color(0xFFF0F2F1),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(13)));
   Widget primaryAction()=>FilledButton(
    onPressed:claim??onOpen,
    style:FilledButton.styleFrom(backgroundColor:accent,
@@ -106,9 +106,9 @@ class PublicDiscoveryCard extends StatelessWidget{
     if(verified&&(details.cashAccepted||details.onlinePaymentsAccepted))Text(details.paymentLabel,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:accent,fontSize:11,fontWeight:FontWeight.w600)),
     const SizedBox(height:4),
     Row(children:[
-     if(!isDemoShowcase&&(!compact||verified))...[
-      IconButton(tooltip:'Chat',style:actionStyle,onPressed:chat,icon:const Icon(Icons.chat_bubble_outline,size:19)),
-      const SizedBox(width:4),IconButton(tooltip:'Call',style:actionStyle,onPressed:call,icon:const Icon(Icons.call_outlined,size:19)),const SizedBox(width:4),
+     if(isDemoShowcase||!compact||verified)...[
+      IconButton(key:isDemoShowcase?const ValueKey('sample-card-chat'):null,tooltip:'Chat',style:actionStyle,onPressed:isDemoShowcase?null:chat,icon:const Icon(Icons.chat_bubble_outline,size:19)),
+      const SizedBox(width:4),IconButton(key:isDemoShowcase?const ValueKey('sample-card-call'):null,tooltip:'Call',style:actionStyle,onPressed:isDemoShowcase?null:call,icon:const Icon(Icons.call_outlined,size:19)),const SizedBox(width:4),
      ],
      Expanded(child:primaryAction()),
     ]),

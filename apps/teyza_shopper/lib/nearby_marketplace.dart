@@ -929,17 +929,18 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     // business counts or favourites. Preserve the actual business sort order.
     final homeBrowse=widget.locationConfirmed&&_center==widget.origin&&!_favoritesOnly&&_query.trim().isEmpty;
     final previews=<SampleStorefront>[
-      if(homeBrowse&&widget.onRegister!=null&&['all','spaza','retail'].contains(_category))sampleStorefront,
+      if(homeBrowse&&widget.onRegister!=null&&['all','spaza','retail'].contains(_category))sampleMarketCatalogue,
       if(homeBrowse&&widget.onRegister!=null&&['all','services'].contains(_category))sampleLaundry,
     ];
     final ads=homeBrowse&&_category=='all'?eligibleDiscoveryAds(_localAds,DateTime.now()):<Map<String,dynamic>>[];
-    final verifiedCount=_verifiedFirst?items.where(discoveryBusinessVerified).length:0;
-    final insertAt=math.min(items.length,math.max(1,verifiedCount));
-    var nextAd=0;
-    for(var i=0;i<=items.length;i++){
-      if(i==insertAt)ordered.addAll(previews.map((s)=>_DiscoveryCarouselEntry(showcase:s)));
-      if(i==items.length)break;
+    // At most one example per real row, preserving real merchant ordering.
+    // With no real rows, show one example rather than a run of fictitious shops.
+    var nextAd=0,nextPreview=0;
+    if(items.isEmpty&&previews.isNotEmpty)ordered.add(_DiscoveryCarouselEntry(showcase:previews[nextPreview++]));
+    for(var i=0;i<items.length;i++){
       ordered.add(_DiscoveryCarouselEntry(business:items[i]));
+      if(nextPreview<previews.length&&(i==nextPreview*3||i==items.length-1))
+        ordered.add(_DiscoveryCarouselEntry(showcase:previews[nextPreview++]));
       if((i+1)%3==0&&nextAd<ads.length)ordered.add(_DiscoveryCarouselEntry(ad:ads[nextAd++]));
     }
     while(nextAd<ads.length)ordered.add(_DiscoveryCarouselEntry(ad:ads[nextAd++]));

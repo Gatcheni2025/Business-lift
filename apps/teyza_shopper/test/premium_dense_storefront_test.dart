@@ -100,6 +100,15 @@ void main(){
     await t.tap(closeOffer.hitTestable());await t.pumpAndSettle();
     expect(closeOffer,findsNothing);
   final demo=find.byKey(const ValueKey('illustrative-storefront-grocery'));
+  // The next real business separates the two sample storefronts.
+  final list=t.widget<ListView>(carousel);
+  final delegate=list.childrenDelegate as SliverChildBuilderDelegate;
+  final builder=delegate.builder;
+  final ctx=t.element(carousel);
+  Key? itemKey(int i){final item=builder(ctx,i) as SizedBox;return (item.child as Align).child?.key;}
+  expect(itemKey(2),const ValueKey('illustrative-storefront-grocery'));
+  expect(itemKey(3),const ValueKey('explore-carousel-two'));
+  expect(itemKey(5),const ValueKey('illustrative-storefront-laundry'));
   final demoAction=find.descendant(of:demo,matching:find.text('View business'));
   await reveal(demo,demoAction);
   expect(find.byKey(const ValueKey('nearby-marker-one')),findsOneWidget);

@@ -19,6 +19,7 @@ import 'shopper_discovery.dart';
 import 'teyza_native_map.dart';
 import 'verified_business_directory.dart';
 import 'public_discovery_card.dart';
+import 'premium_product_tile.dart';
 import 'local_sponsored_discovery.dart';
 import 'shopper_home.dart' show Shop,rand;
 
@@ -355,7 +356,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
         businessImage: independent?DirectoryProfileArtwork(photo:info?.photo,fallback:ExploreCategoryArt(category:group,light:true)):PublicBusinessArtwork(details:item.publicDetails,verified:item.verifiedListing,fallback:ExploreCategoryArt(category:group,light:true)),
         service: service&&!selling, canBuy: selling,
         shop:selling?()=>widget.onShopProducts!(item.id,item.name,point):null,
-        offers:selling?[for(final p in merchant.products.where((p)=>p.inStock&&p.stock>0&&p.priceCents>0))NearbyOffer(id:p.id,name:p.name,price:rand(p.priceCents),availability:'In stock')]:const [],
+        offers:selling?[for(final p in merchant.products.where((p)=>p.inStock&&p.stock>0&&p.priceCents>0))NearbyOffer(id:p.id,name:p.name,price:rand(p.priceCents),availability:'In stock',image:PremiumPublishedProductImage(p.picture))]:const [],
         unavailable: selling?'':widget.showPreviewBanner ? 'Directory preview only. Live merchant services are not connected.' : independent?'Online orders are not available for this independent listing yet.':'This business has no verified online offerings available yet.',
         online: selling?'Cash checkout available':'Online orders not available',
         delivery:selling&&merchant.delivery?'R37 local delivery':'Delivery not enabled', collection:selling&&merchant.pickup?'Free collection':'Collection not enabled',

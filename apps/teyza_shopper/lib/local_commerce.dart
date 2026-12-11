@@ -12,6 +12,7 @@ import 'shopper_chat.dart';
 import 'shopper_design.dart';
 import 'business_registration_link.dart';
 import 'sample_storefront.dart';
+import 'premium_product_tile.dart';
 import 'business_services_page.dart' show businessOfferTerms;
 
 
@@ -63,6 +64,42 @@ List<ShopProduct> localSaleableProducts(Iterable<Shop> shops,LatLng point,int ra
  });
  return result;
 }
+/// Use existing catalogue category names for matching examples to live stock.
+String localCatalogueCategory(String value){
+ final normalized=teyzaProductCategory(value).trim();
+ final key=normalized.toLowerCase();
+ const aliases={'groceries':'Pantry','staples':'Pantry','toiletries':'Personal Care',
+  'soft drinks':'Drinks','beverages':'Drinks','household goods':'Household'};
+ if(aliases.containsKey(key))return aliases[key]!;
+ const known=['Fruit & Veg','Dairy & Eggs','Bakery','Meat','Pantry','Tea & Coffee','Drinks','Snacks',
+  'Personal Care','Household','Baby Care','General Goods','Stationery','Pet Care'];
+ for(final category in known){if(category.toLowerCase()==key)return category;}
+ return normalized.isEmpty||key=='all'?'Other':normalized;
+}
+
+/// The example catalogue is deliberately never converted into ShopProduct.
+/// Every live item consumes one example slot in its own category; no search
+/// query or selected tab can make displaced examples reappear.
+List<SampleProduct> remainingLocalExamples(Iterable<ShopProduct> live,Iterable<SampleProduct> examples){
+ final remaining=examples.toList();
+ final counts=<String,int>{};
+ String clean(String s)=>s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'),' ').trim();
+ bool similar(String a,String b){
+  final x=clean(a),y=clean(b);
+  return x.length>=3&&y.length>=3&&(' '+x+' ').contains(' '+y+' ')||
+   x.length>=3&&y.length>=3&&(' '+y+' ').contains(' '+x+' ');
+ }
+ for(final item in live){
+  final group=localCatalogueCategory(item.product.category);
+  final match=remaining.indexWhere((p)=>p.category==group&&similar(p.name,item.product.name));
+  if(match>=0)remaining.removeAt(match);
+  else counts[group]=(counts[group]??0)+1;
+ }
+ final skipped=<String,int>{};
+ return [for(final example in remaining)
+  if((skipped.update(example.category,(n)=>n+1,ifAbsent:()=>1))>(counts[example.category]??0))example];
+}
+
 class LocalCommerceBasket extends ChangeNotifier {
  final ShopperSession session;
  late String? _account=_signedUid;
@@ -198,19 +235,32 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
   Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>ShopperChatPage(session:widget.session,
    initialShop:ShopperConversation(shop.id,shop.name),initialMessage:'Hi, please confirm availability and a quote for '+(offer['name']??'this service').toString()+'.')));
  }
+ List<SampleProduct> get catalogueExamples=>widget.merchantId==null&&!services?
+   remainingLocalExamples(products,sampleMarketCatalogue.products):const [];
  List<String> get categories{
-  final values=services?merchants.expand((s)=>s.serviceHighlights).map((e)=>(e['type']??'Other').toString()):
-   products.map((p)=>teyzaProductCategory(p.product.category));
-  final sorted=values.where((v)=>v.isNotEmpty&&v!='All').toSet().toList()..sort();
-  return ['All',...sorted];
+  if(services){
+   final groups=merchants.expand((s)=>s.serviceHighlights).map((e)=>(e['type']??'Other').toString())
+     .where((v)=>v.isNotEmpty&&v!='All').toSet().toList()..sort();
+   return ['All',...groups];
+  }
+  // Live categories first, with example-only categories following.
+  final live=products.map((p)=>localCatalogueCategory(p.product.category)).toSet().toList()..sort();
+  final examples=catalogueExamples.map((p)=>p.category).where((g)=>!live.contains(g)).toSet().toList()..sort();
+  return ['All',...live,...examples];
  }
  bool matches(String value)=>value.toLowerCase().contains(query.trim().toLowerCase());
+ Widget productImage(Product p)=>PremiumPublishedProductImage(p.picture);
  Widget productRow(ShopProduct e){
   final p=e.product;
-  return Card(child:ListTile(key:ValueKey('local-product-'+e.shop.id+'-'+p.id),
-    leading:ClipRRect(borderRadius:BorderRadius.circular(8),child:SizedBox(width:54,height:54,child:Uri.tryParse(p.picture)?.scheme=='https'&&Uri.tryParse(p.picture)?.host=='teyza.co.za'?Image.network(p.picture,fit:BoxFit.cover,errorBuilder:(_,__,___)=>const Icon(Icons.shopping_bag_outlined,color:TeyzaDesign.forest)):const ColoredBox(color:Color(0xFFE5F4EB),child:Icon(Icons.shopping_bag_outlined,color:TeyzaDesign.forest)))),
-    title:Text(p.name),subtitle:Text(e.shop.name+' · '+rand(p.priceCents)),
-    onTap:working?null:()=>buy(e),trailing:FilledButton.icon(key:ValueKey('local-buy-'+e.shop.id+'-'+p.id),onPressed:working?null:()=>buy(e),icon:const Icon(Icons.add,size:18),label:const Text('Buy'))));
+  return PremiumProductTile(key:ValueKey('local-product-'+e.shop.id+'-'+p.id),
+   name:p.name,subtitle:e.shop.name,price:rand(p.priceCents),image:productImage(p),
+   buyKey:ValueKey('local-buy-'+e.shop.id+'-'+p.id),onBuy:working?null:()=>buy(e));
+ }
+ Widget exampleTile(SampleProduct example){
+  void preview()=>unawaited(openSampleStorefront(context,onRegister:()=>unawaited(openLocalMerchantRegistration(context))));
+  return PremiumProductTile(key:ValueKey('local-example-'+example.name),
+   name:example.name,subtitle:example.detail,price:example.price,image:SampleProductImage(example),
+   example:true,buyKey:ValueKey('local-example-buy-'+example.name),onView:preview);
  }
  Widget emptyNearby(){
   final sample=services?sampleLaundry:sampleStorefront;
@@ -223,43 +273,71 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
     Text('No live ${services?'services':'products'} within $radiusKm km.',style:const TextStyle(fontSize:12)),
     if(widget.merchantId==null&&radiusKm<10)FilledButton(key:const ValueKey('local-expand-10km'),onPressed:(){setState(()=>radiusKm=10);unawaited(load());},child:const Text('Expand search to 10 km')),
    ]))),
-   const SizedBox(height:6),Row(children:[Expanded(child:Text(sample.name,style:const TextStyle(fontSize:16,fontWeight:FontWeight.w800))),
-    TextButton(onPressed:preview,child:const Text('View business'))]),
-   const Text('Unverified · Illustrative catalogue · View only',style:TextStyle(fontSize:11,color:TeyzaDesign.muted)),
-   const SizedBox(height:6),SampleCatalogueGrid(store:sample,limit:6,onPreview:(_)=>preview()),
-   const SizedBox(height:8),
-   Card(color:const Color(0xFFEAF4F2),elevation:0,child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    const Row(children:[Icon(Icons.storefront,color:Color(0xFF0D5456)),SizedBox(width:7),Expanded(child:Text('Own a local business?',style:TextStyle(fontWeight:FontWeight.w800)))]),
-    const Text('Claim your listing for 12 months free. Selling is a separate paid service.'),
-    OutlinedButton(key:const ValueKey('local-register-business'),onPressed:register,child:const Text('Register your business →')),
-    const Text('Subject to eligibility, approval and voucher redemption.',style:TextStyle(fontSize:11)),
-   ]))),
+   if(services)...[
+    const SizedBox(height:6),Row(children:[Expanded(child:Text(sample.name,style:const TextStyle(fontSize:16,fontWeight:FontWeight.w800))),
+     TextButton(onPressed:preview,child:const Text('View business'))]),
+    const Text('Unverified · Illustrative catalogue · View only',style:TextStyle(fontSize:11,color:TeyzaDesign.muted)),
+    const SizedBox(height:6),SampleCatalogueGrid(store:sample,limit:6,onPreview:(_)=>preview()),
+   ],
   ]);
  }
+ Widget registrationPromotion()=>Card(color:const Color(0xFFEAF4F2),elevation:0,
+  child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    const Row(children:[Icon(Icons.storefront,color:Color(0xFF0D5456)),SizedBox(width:7),Expanded(child:Text('Own a local business?',style:TextStyle(fontWeight:FontWeight.w800)))]),
+    const Text('Claim your listing for 12 months free. Selling is a separate paid service.'),
+    OutlinedButton(key:const ValueKey('local-register-business'),onPressed:()=>unawaited(openLocalMerchantRegistration(context)),child:const Text('Register your business →')),
+    const Text('Subject to eligibility, approval and voucher redemption.',style:TextStyle(fontSize:11)),
+  ])));
  Widget catalogue(){
   final groups=categories;
-  final available=products.where((e)=>(category=='All'||teyzaProductCategory(e.product.category)==category)&&matches(e.product.name+' '+e.shop.name)).toList();
+  final active=groups.contains(category)?category:'All';
+  final available=products.where((e)=>(active=='All'||localCatalogueCategory(e.product.category)==active)&&
+    matches(e.product.name+' '+e.shop.name+' '+localCatalogueCategory(e.product.category))).toList();
+  final examples=catalogueExamples.where((p)=>(active=='All'||p.category==active)&&
+    matches(p.name+' '+p.detail+' '+p.category)).toList();
   final offers=<(Shop,Map<String,dynamic>)>[for(final s in merchants)for(final e in s.serviceHighlights)
-    if(e['name'] is String&&(e['name'] as String).trim().isNotEmpty&&(category=='All'||e['type']==category)&&matches(e['name'].toString()+' '+s.name))(s,e)];
+    if(e['name'] is String&&(e['name'] as String).trim().isNotEmpty&&(active=='All'||e['type']==active)&&matches(e['name'].toString()+' '+s.name))(s,e)];
+  Widget? categoryArtwork(String group){
+   if(services)return group=='All'?const Icon(Icons.grid_view_rounded,color:TeyzaDesign.forest):const Icon(Icons.home_repair_service_outlined,color:TeyzaDesign.forest);
+   for(final item in products){if(localCatalogueCategory(item.product.category)==group)return productImage(item.product);}
+   for(final example in catalogueExamples){if(example.category==group)return SampleProductImage(example);}
+   return null;
+  }
   return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-   Text(widget.merchantName==null?'Within '+radiusKm.toString()+' km':widget.merchantName!,style:Theme.of(context).textTheme.titleMedium),
-   const SizedBox(height:10),
+   Text(widget.merchantName==null?'Discover products within '+radiusKm.toString()+' km':widget.merchantName!,
+    style:Theme.of(context).textTheme.titleMedium),
+   const SizedBox(height:8),
+   TextField(onChanged:(v)=>setState(()=>query=v),decoration:InputDecoration(
+    prefixIcon:const Icon(Icons.search),hintText:services?'Search local services':'Search products')),
+   const SizedBox(height:12),
    SegmentedButton<bool>(segments:const [ButtonSegment(value:false,label:Text('Products'),icon:Icon(Icons.shopping_bag_outlined)),
     ButtonSegment(value:true,label:Text('Services'),icon:Icon(Icons.home_repair_service_outlined))],selected:{services},onSelectionChanged:(v)=>setState((){services=v.first;category='All';})),
    const SizedBox(height:12),
-   TextField(onChanged:(v)=>setState(()=>query=v),decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'Search products or services')),
-   const SizedBox(height:12),Wrap(spacing:7,runSpacing:5,children:[
-    for(final g in groups)ChoiceChip(label:Text(g),selected:category==g,onSelected:(_)=>setState(()=>category=g))
-   ]),const SizedBox(height:10),
-   if(!services&&products.isEmpty&&!loading&&error==null)(widget.merchantId==null?emptyNearby():const Padding(padding:EdgeInsets.symmetric(vertical:25),child:Text('No products on sale at this business',key:ValueKey('local-products-empty'),textAlign:TextAlign.center))),
-   if(!services&&products.isNotEmpty&&available.isEmpty)const Text('No products match this category or search.'),
+   const Text('Categories',style:TextStyle(fontSize:18,fontWeight:FontWeight.w800)),
+   const SizedBox(height:8),
+   PremiumProductCategories(categories:groups,selected:active,onSelect:(g)=>setState(()=>category=g),artwork:categoryArtwork),
+   const SizedBox(height:14),
+   if(!services&&examples.isNotEmpty)const Padding(padding:EdgeInsets.only(bottom:10),
+    child:Text('Live local stock comes first. Example products and prices are illustrative and cannot be purchased.',
+     key:ValueKey('local-example-disclosure'),style:TextStyle(fontSize:12,color:TeyzaDesign.muted))),
+   if(!services&&products.isEmpty&&!loading&&error==null)(widget.merchantId==null?emptyNearby():const Padding(padding:EdgeInsets.symmetric(vertical:25),
+    child:Text('No products on sale at this business',key:ValueKey('local-products-empty'),textAlign:TextAlign.center))),
+   if(!services&&available.isEmpty&&examples.isEmpty&&products.isNotEmpty)const Text('No products match this category or search.'),
+   if(!services&&available.isEmpty&&examples.isEmpty&&products.isEmpty&&query.trim().isNotEmpty)const Text('No products match this category or search.'),
    if(services&&offers.isEmpty&&!loading&&error==null)(widget.merchantId==null?emptyNearby():const Text('No published services match this area and category.')),
-   if(!services)for(final g in groups.where((g)=>g!='All'&&(category=='All'||category==g)))...[
-    if(available.any((e)=>teyzaProductCategory(e.product.category)==g))Text(g,style:Theme.of(context).textTheme.titleMedium),
-    for(final e in available.where((e)=>teyzaProductCategory(e.product.category)==g))productRow(e),
+   if(!services)for(final g in groups.where((g)=>g!='All'&&(active=='All'||active==g)))...[
+    if(available.any((e)=>localCatalogueCategory(e.product.category)==g)||examples.any((p)=>p.category==g))...[
+     Padding(padding:const EdgeInsets.fromLTRB(1,8,1,10),child:Text(g,style:const TextStyle(fontSize:19,fontWeight:FontWeight.w900))),
+     PremiumProductGrid(key:ValueKey('local-grid-'+g),children:[
+      for(final e in available.where((e)=>localCatalogueCategory(e.product.category)==g))productRow(e),
+      for(final p in examples.where((p)=>p.category==g))exampleTile(p),
+     ]),
+     const SizedBox(height:12),
+    ],
    ]else for(final offer in offers)Card(child:ListTile(title:Text(offer.$2['name'].toString()),
      subtitle:Text(offer.$1.name+'\n'+businessOfferTerms(offer.$2)),
      trailing:OutlinedButton(onPressed:()=>enquire(offer.$1,offer.$2),child:const Text('Enquire')))),
+   if(widget.merchantId==null&&!loading&&error==null&&(services?offers.isEmpty:products.isEmpty))registrationPromotion(),
   ]);
  }
  Widget cartPage()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -280,6 +358,7 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
   TextButton(onPressed:working?null:()=>setState(()=>cart=false),child:const Text('Continue shopping')),
  ]);
  @override Widget build(BuildContext context)=>Scaffold(
+  backgroundColor:const Color(0xFFFCFDFC),
   appBar:AppBar(backgroundColor:const Color(0xFF0D5456),foregroundColor:Colors.white,title:Text(cart?'Your basket':widget.merchantName??'Products near you'),actions:[
    IconButton(tooltip:'Refresh products',onPressed:loading||working?null:()=>unawaited(load()),icon:const Icon(Icons.refresh)),
   ]),

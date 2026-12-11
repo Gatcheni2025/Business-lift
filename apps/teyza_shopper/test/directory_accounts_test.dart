@@ -9,6 +9,9 @@ import 'package:teyza_shopper/vps_commerce_api.dart';
 import 'package:teyza_shopper/verified_business_directory.dart';
 import 'package:teyza_shopper/public_discovery_card.dart';
 import 'package:teyza_shopper/local_commerce.dart';
+import 'package:teyza_shopper/sample_storefront.dart';
+import 'package:teyza_shopper/premium_product_tile.dart';
+import 'package:teyza_shopper/shopper_home.dart' show ShopProduct;
 import 'package:teyza_shopper/local_sponsored_discovery.dart';
 import 'package:teyza_shopper/nearby_marketplace.dart';
 import 'package:teyza_shopper/shopper_home.dart' show Shop,Product;
@@ -423,6 +426,52 @@ test('Approved business profile is parsed only for confirmed approval',()async{
   expect(find.text('Products near you'),findsOneWidget);
   expect(find.text('No products on sale near you'),findsOneWidget);
   expect(find.text('Grow on Teyza'),findsNothing);
+  await t.pumpWidget(const SizedBox.shrink());
+ });
+ test('Real products replace only the matching category examples, preferring equivalent names',(){
+  const milk=Product('milk','Milk','Dairy','',1500,4);
+  const eggs=Product('eggs','Eggs','Dairy & Eggs','',2400,3);
+  const shop=Shop('merchant','Verified shop','Durban','','',true,false,[milk,eggs],
+    latitude:-29.74,longitude:30.99,identityVerified:true);
+  final all=sampleMarketCatalogue.products;
+  final first=remainingLocalExamples([ShopProduct(shop,milk)],all);
+  expect(first.where((x)=>x.category=='Dairy & Eggs').map((x)=>x.name),['Free-range eggs']);
+  expect(first.length,all.length-1);
+  final second=remainingLocalExamples([ShopProduct(shop,milk),ShopProduct(shop,eggs)],all);
+  expect(second.where((x)=>x.category=='Dairy & Eggs'),isEmpty);
+  expect(second.where((x)=>x.category=='Pantry').length,all.where((x)=>x.category=='Pantry').length);
+ });
+ testWidgets('Premium local catalogue replaces examples on refresh and keeps them out of the basket',(t)async{
+  t.view.physicalSize=const Size(440,1050);t.view.devicePixelRatio=1;
+  addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
+  final session=PublicStatusSession();addTearDown(session.dispose);
+  final basket=LocalCommerceBasket(session);addTearDown(basket.dispose);
+  const milk=Product('milk','Milk','Dairy','',1500,4);
+  const eggs=Product('eggs','Eggs','Dairy & Eggs','',2400,3);
+  var stock=<Product>[milk];
+  Shop merchant()=>Shop('merchant','Verified shop','Durban','','',true,false,stock,
+    latitude:-29.74,longitude:30.99,identityVerified:true);
+  Widget page({String? merchantId})=>MaterialApp(home:LocalCommercePage(
+    point:const LatLng(-29.74,30.99),radiusKm:3,area:'Durban',session:session,basket:basket,
+    onSignIn:()async=>false,loader:()async=>[merchant()],merchantId:merchantId));
+  await t.pumpWidget(page());await t.pumpAndSettle();
+  await t.tap(find.byKey(const ValueKey('catalogue-category-Dairy & Eggs')));await t.pumpAndSettle();
+  final grid=find.byKey(const ValueKey('local-grid-Dairy & Eggs'));
+  expect(t.widget<PremiumProductGrid>(grid).children.map((w)=>w.key),[
+   const ValueKey('local-product-merchant-milk'),const ValueKey('local-example-Free-range eggs')]);
+  expect(t.widget<IconButton>(find.byKey(const ValueKey('local-example-buy-Free-range eggs'))).onPressed,isNull);
+  expect(basket.count,0);
+  stock=[milk,eggs];
+  await t.tap(find.byTooltip('Refresh products'));await t.pumpAndSettle();
+  expect(t.widget<PremiumProductGrid>(grid).children.map((w)=>w.key),[
+   const ValueKey('local-product-merchant-eggs'),const ValueKey('local-product-merchant-milk')]);
+  expect(find.byKey(const ValueKey('local-example-buy-Free-range eggs')),findsNothing);
+  expect(basket.count,0);
+  await t.pumpWidget(const SizedBox.shrink());
+  await t.pumpWidget(page(merchantId:'merchant'));await t.pumpAndSettle();
+  expect(find.byKey(const ValueKey('local-example-disclosure')),findsNothing);
+  expect(find.byKey(const ValueKey('catalogue-category-Pantry')),findsNothing);
+  expect(t.takeException(),isNull);
   await t.pumpWidget(const SizedBox.shrink());
  });
  testWidgets('Local Buy updates the shared basket and opens the verified checkout',(t)async{
