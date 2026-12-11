@@ -132,6 +132,7 @@ class TeyzaNearbyMarketplace extends StatefulWidget {
   final Widget? premiumHeader;
   final VoidCallback? onNotifications,onAccount,onGrow,onRegister;
   final Future<bool> Function()? onRewardSignIn;
+  final VoidCallback? onOpenReferrals;
   final LocalCommerceAction? onLocalProducts,onLocalCart;
   final VoidCallback? onLocalOrders;
   final int basketCount;
@@ -152,7 +153,7 @@ class TeyzaNearbyMarketplace extends StatefulWidget {
     required this.compose, required this.onChooseLocation,
     this.externalLauncher, this.onRefreshMerchants,
     this.locationConfirmed = true, this.originIsGps = false, this.nativeMap = false,
-    this.onNotifications, this.onAccount, this.onGrow,this.onRegister,this.onRewardSignIn, this.onLocalProducts,this.onLocalCart,this.onLocalOrders,this.sponsoredLoader,this.onSponsoredBusiness,this.onVerifiedListings,this.verifiedAreas=const [],this.verifiedSearch, this.premiumDiscovery = false, this.premiumHeader,
+    this.onNotifications, this.onAccount, this.onGrow,this.onRegister,this.onRewardSignIn,this.onOpenReferrals, this.onLocalProducts,this.onLocalCart,this.onLocalOrders,this.sponsoredLoader,this.onSponsoredBusiness,this.onVerifiedListings,this.verifiedAreas=const [],this.verifiedSearch, this.premiumDiscovery = false, this.premiumHeader,
     this.basketCount=0,this.basketLabel='',this.requestSpacing = const Duration(milliseconds: 850)});
   @override
   State<TeyzaNearbyMarketplace> createState() => _TeyzaNearbyMarketplaceState();
@@ -928,7 +929,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   }
 
   Widget _discoveryRow(_DiscoveryCarouselEntry row) {
-    if(row.reward!=null)return TeyzaRewardCard(key:ValueKey('teyza-reward-'+row.reward!.name),offer:row.reward!,onSignIn:widget.onRewardSignIn!);
+    if(row.reward!=null)return TeyzaRewardCard(key:ValueKey('teyza-reward-'+row.reward!.name),offer:row.reward!,onSignIn:widget.onRewardSignIn!,onOpenReferrals:widget.onOpenReferrals);
     if(row.showcase!=null)return SampleBusinessCard(
       key:ValueKey(row.showcase!.services?'illustrative-storefront-laundry':'illustrative-storefront-grocery'),
       store:row.showcase!,onRegister:widget.onRegister!);

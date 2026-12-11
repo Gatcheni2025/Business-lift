@@ -4,6 +4,7 @@ import 'listing_chat.dart';
 import 'package:geolocator/geolocator.dart';
 import 'directory_owner_status.dart';
 import 'shopper_auth.dart';
+import 'teyza_referrals.dart';
 import 'shopper_design.dart';
 import 'business_operations.dart';
 import 'vps_commerce_api.dart';
@@ -290,6 +291,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
       TextButton(onPressed:checking||!sameOwner?null:refresh,child:const Text('Refresh')),
     ]))):ListView(padding:const EdgeInsets.all(16),children:[
       if(checking)const LinearProgressIndicator(),
+      if(tab==0)Card(color:const Color(0xFFEAF4F2),child:ListTile(key:const ValueKey('business-share-earn'),leading:const Icon(Icons.card_giftcard,color:Color(0xFF0D5456)),title:const Text('Share & Earn R50'),subtitle:const Text('Your personal link and referral rewards'),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>ReferralDashboardPage(session:widget.session))))),
       switch(tab){1=>products(),3=>advertising(),4=>profile(),5=>orders(),6=>chat(),7=>support(),_=>home()},
     ])),
     bottomNavigationBar:approved?SafeArea(child:NavigationBar(selectedIndex:tab==5?1:tab==6?3:tab==4?4:0,onDestinationSelected:(index){

@@ -30,7 +30,7 @@ async function boundedJson(response,limit){
   return result;
  }catch(_){throw unavailable();}finally{reader.releaseLock();}
 }
-function createVerifier({apiKey,fetchImpl=globalThis.fetch,clock=Date.now}={}){
+function createVerifier({apiKey,fetchImpl=globalThis.fetch,clock=Date.now,includeAccountCreatedAt=false}={}){
  if(typeof apiKey!=='string'||!/^AIza[A-Za-z0-9_-]{30,80}$/.test(apiKey))throw Error('Existing Teyza web authentication key required.');
  let cache=null,lastRefresh=-Infinity,inflight=null;
  async function request(url,init={}){
@@ -113,7 +113,8 @@ function createVerifier({apiKey,fetchImpl=globalThis.fetch,clock=Date.now}={}){
   return Object.freeze({firebaseUid:claims.sub,provider:providers[providerId],providerId,
    providerSubject:identities[0],email:u.email,emailVerified:true,authTime:claims.auth_time,
    // This is current linked-account metadata, NOT evidence of a newly entered OTP.
-   linkedPhone:typeof u.phoneNumber==='string'?u.phoneNumber:null});
+   linkedPhone:typeof u.phoneNumber==='string'?u.phoneNumber:null,
+   ...(includeAccountCreatedAt?{accountCreatedAt:typeof u.createdAt==='string'&&/^\d{10,15}$/.test(u.createdAt)&&Number.isSafeInteger(Number(u.createdAt))?Number(u.createdAt):null}:{})});
  };
 }
 // Explicit, project-scoped provider namespace for the future identity import.

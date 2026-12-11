@@ -113,9 +113,11 @@ void main(){
   await reveal(referral,referralAction);
   await t.tap(referralAction.hitTestable());
   await t.pumpAndSettle();
-  expect(find.text('Cashback or a Teyza voucher'),findsWidgets);
-  expect(find.textContaining('provide proof of purchase'),findsOneWidget);
-  expect(find.text('Prepare claim email'),findsOneWidget);
+  expect(find.text('R50 cash back or a meal voucher'),findsWidgets);
+  expect(find.textContaining('scan a receipt or photograph'),findsOneWidget);
+  expect(find.textContaining('only the person who shared'),findsOneWidget);
+  expect(find.byKey(const ValueKey('open-referral-dashboard')),findsOneWidget);
+  expect(find.text('Prepare claim email'),findsNothing);
   await t.ensureVisible(closeOffer);await t.pumpAndSettle();
   await t.tap(closeOffer.hitTestable());await t.pumpAndSettle();
   expect(closeOffer,findsNothing);
@@ -141,13 +143,13 @@ void main(){
   for(final width in [300.0,340.0]){
   for(final offer in TeyzaRewardOffer.values){
    await t.pumpWidget(MaterialApp(theme:TeyzaDesign.theme(),home:Scaffold(body:Align(alignment:Alignment.topCenter,
-    child:SizedBox(width:width,height:256,child:TeyzaRewardCard(offer:offer,onSignIn:()async{signedIn++;return true;}))))));
+    child:SizedBox(width:width,height:256,child:TeyzaRewardCard(offer:offer,onSignIn:()async{signedIn++;return true;},onOpenReferrals:(){}))))));
    await t.pumpAndSettle();
    expect(t.takeException(),isNull);
    expect(find.text('TEYZA  •  PROMOTION'),findsOneWidget);
    await t.tap(find.text('See offer & sign in →').hitTestable());await t.pumpAndSettle();
    expect(find.textContaining('Rewards are not automatic'),findsOneWidget);
-   final claim=find.widgetWithText(OutlinedButton,'Prepare claim email');
+   final claim=offer==TeyzaRewardOffer.airtime?find.widgetWithText(OutlinedButton,'Prepare claim email'):find.byKey(const ValueKey('open-referral-dashboard'));
    expect(t.widget<OutlinedButton>(claim).onPressed,isNull);
    await t.tap(find.widgetWithText(FilledButton,'Sign in').hitTestable());await t.pumpAndSettle();
    expect(t.widget<OutlinedButton>(claim).onPressed,isNotNull);

@@ -20,6 +20,7 @@ import 'shopper_home.dart' show Shop,rand;
 import 'local_sponsored_discovery.dart';
 import 'shop_orders.dart';
 import 'vps_commerce_api.dart';
+import 'teyza_referrals.dart';
 
 void main(){
   WidgetsFlutterBinding.ensureInitialized();
@@ -76,12 +77,21 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
     settings:settings,builder:(_)=>DirectoryAccountPage(session:session,provider:provider,
       onSignup:signup,snapshotLookup:widget.ownerLookup,autoOpenBusiness:true));
   Route<void>? returnRoute(RouteSettings settings){
+    final invite=referralCodeFromRoute(settings.name??'');
+    if(invite!=null)return MaterialPageRoute<void>(settings:settings,builder:(_)=>ReferralEntryPage(session:session,signIn:rewardLogin,code:invite));
     final provider=registrationReturnProvider(settings.name??'');
     return provider==null?null:accountRoute(provider:provider,settings:settings);
   }
-  Future<bool> checkoutLogin()async{
+  Future<bool> rewardLogin()async{
+    if(referralSignedIn(session))return true;
+    return checkoutLogin(reward:true);
+  }
+  void openReferrals(){
+    navigator.currentState?.push(MaterialPageRoute<void>(builder:(_)=>ReferralEntryPage(session:session,signIn:rewardLogin)));
+  }
+  Future<bool> checkoutLogin({bool reward=false})async{
     final n=navigator.currentState;if(n==null)return false;
-    final result=await n.push<bool>(MaterialPageRoute(builder:(_)=>DirectoryAccountPage(session:session,onSignup:signup,checkoutIntent:true)));
+    final result=await n.push<bool>(MaterialPageRoute(builder:(_)=>DirectoryAccountPage(session:session,onSignup:signup,checkoutIntent:true,rewardIntent:reward)));
     return result==true&&session.userId!=null&&session.idToken!=null&&!session.anonymousShopper;
   }
   Future<void> openBusinessChat(String id,String name) async {
@@ -121,10 +131,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
     nativeMap:widget.nativeMap&&teyzaMapboxEnabled,
     requestSpacing:widget.requestSpacing,showPreviewBanner:false,
     onAccount:()=>navigator.currentState?.push(accountRoute()),
-    onRewardSignIn:()async{
-      if(session.userId!=null&&session.idToken!=null&&!session.anonymousShopper)return true;
-      return checkoutLogin();
-    },
+    onRewardSignIn:rewardLogin,onOpenReferrals:openReferrals,
     onUpdateBusiness:()=>unawaited(signup()),onClaimBusiness:(id)=>unawaited(signup(placeId:id)),
     onLocalProducts:(point,radius,area)=>openLocalCommerce(point,radius,area),
     onLocalCart:(point,radius,area)=>openLocalCommerce(point,radius,area,cart:true),
@@ -161,8 +168,8 @@ class DirectoryAccountPage extends StatefulWidget{
   final Future<void> Function() onSignup;
   final DirectoryOwnerStatusLookup? statusLookup;
   final Future<DirectoryOwnerSnapshot> Function(ShopperSession)? snapshotLookup;
-  final bool autoOpenBusiness,checkoutIntent,chatIntent;
-  const DirectoryAccountPage({super.key,required this.session,required this.onSignup,this.provider,this.statusLookup,this.snapshotLookup,this.autoOpenBusiness=false,this.checkoutIntent=false,this.chatIntent=false});
+  final bool autoOpenBusiness,checkoutIntent,chatIntent,rewardIntent;
+  const DirectoryAccountPage({super.key,required this.session,required this.onSignup,this.provider,this.statusLookup,this.snapshotLookup,this.autoOpenBusiness=false,this.checkoutIntent=false,this.chatIntent=false,this.rewardIntent=false});
   @override
   State<DirectoryAccountPage> createState()=>_DirectoryAccountPageState();
 }
@@ -304,7 +311,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
         child:Text('Continue with '+label))));
   }
   @override
-  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(widget.chatIntent?'Sign in to chat':widget.checkoutIntent?'Sign in to checkout':'My Teyza account')),
+  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(widget.chatIntent?'Sign in to chat':widget.rewardIntent?'Sign in to Share & Earn':widget.checkoutIntent?'Sign in to checkout':'My Teyza account')),
     body:SafeArea(child:ListenableBuilder(listenable:session,builder:(context,_){
       final busy=running||session.isBusy;
       final hint=widget.provider;
@@ -326,8 +333,9 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
             const Text('To continue with your original registration account, sign out and sign in again using the requested provider.'),
           const SizedBox(height:12),
 
-          if(widget.checkoutIntent)FilledButton(onPressed:busy?null:()=>Navigator.of(context).pop(true),child:Text(widget.chatIntent?'Continue to chat':'Continue to checkout'))
+          if(widget.checkoutIntent)FilledButton(onPressed:busy?null:()=>Navigator.of(context).pop(true),child:Text(widget.chatIntent?'Continue to chat':widget.rewardIntent?'Continue to Share & Earn':'Continue to checkout'))
           else ...[
+          Card(color:const Color(0xFFEAF4F2),child:ListTile(key:const ValueKey('account-share-earn'),leading:const Icon(Icons.card_giftcard,color:Color(0xFF0D5456)),title:const Text('Share & Earn R50'),subtitle:const Text('Your personal invitation link, friends joined and rewards'),trailing:const Icon(Icons.chevron_right),onTap:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>ReferralDashboardPage(session:session))))),
           OutlinedButton.icon(onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(
             builder:(_)=>businessMessages(session))),icon:const Icon(Icons.chat_bubble_outline),label:const Text('My conversations')),
           Text('Business account',style:Theme.of(context).textTheme.titleLarge),
@@ -379,7 +387,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
             icon:const Icon(Icons.open_in_new),label:const Text('Check business registration on website')),
         const SizedBox(height:8),
         const Text('Business signup and verification take place on the website. Sign-in alone never grants business approval.'),
-        TextButton(onPressed:()=>widget.checkoutIntent?Navigator.of(context).pop(false):Navigator.of(context).popUntil((r)=>r.isFirst),child:Text(widget.chatIntent?'Back to businesses':widget.checkoutIntent?'Back to basket':'Back to businesses'))
+        TextButton(onPressed:()=>widget.checkoutIntent?Navigator.of(context).pop(false):Navigator.of(context).popUntil((r)=>r.isFirst),child:Text(widget.chatIntent||widget.rewardIntent?'Back to businesses':widget.checkoutIntent?'Back to basket':'Back to businesses'))
       ]);
     })));
 }

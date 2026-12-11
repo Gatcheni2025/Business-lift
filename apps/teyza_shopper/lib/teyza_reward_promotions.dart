@@ -9,15 +9,16 @@ extension TeyzaRewardCopy on TeyzaRewardOffer {
  bool get isAirtime=>this==TeyzaRewardOffer.airtime;
  String get amount=>isAirtime?'R5 or 1 GB':'R50';
  String get heading=>isAirtime?'Airtime or data on us':'A meal or cash on us';
- String get benefit=>isAirtime?'R5 airtime or 1 GB of data':'Cashback or a Teyza voucher';
- String get summary=>isAirtime?'Download Teyza and place an order with a Teyza Verified business.':'Introduce a local business to Teyza, then shop at that same business.';
- String get subject=>isAirtime?'Teyza airtime or data promotion':'Teyza R50 business introduction promotion';
+ String get benefit=>isAirtime?'R5 airtime or 1 GB of data':'R50 cash back or a meal voucher';
+ String get summary=>isAirtime?'Download Teyza and place an order with a Teyza Verified business.':'Share Teyza with friends or family. Earn R50 after a new friend joins and makes a qualifying purchase.';
+ String get subject=>'Teyza airtime or data promotion';
 }
 
 class TeyzaRewardCard extends StatelessWidget {
  final TeyzaRewardOffer offer;
  final Future<bool> Function() onSignIn;
- const TeyzaRewardCard({super.key,required this.offer,required this.onSignIn});
+ final VoidCallback? onOpenReferrals;
+ const TeyzaRewardCard({super.key,required this.offer,required this.onSignIn,this.onOpenReferrals});
  static const _teal=Color(0xFF0D5456);
  static const _gold=Color(0xFFFFD477);
  void _details(BuildContext context){
@@ -39,10 +40,10 @@ class TeyzaRewardCard extends StatelessWidget {
       const Text('2. Place a genuine order on Teyza with a verified business.'),
       const Text('3. Keep the order reference and contact Teyza to claim your reward.'),
      ]else...[
-      const Text('1. Introduce a local business to Teyza.'),
-      const Text('2. Shop at the same business.'),
-      const Text('3. Sign in and provide proof of purchase and the business you introduced.'),
-      const Text('4. Teyza reviews your claim for R50 cash back or a R50 Teyza voucher to spend with a participating local business.'),
+      const Text('1. Sign in and share your personal Teyza invitation link with friends or family.'),
+      const Text('2. Your friend downloads Teyza, signs in and links your invitation.'),
+      const Text('3. They shop or use a service listed on Teyza, then scan a receipt or photograph their purchase.'),
+      const Text('4. After verification, only the person who shared the link receives R50 cash back or a R50 Teyza voucher.'),
      ],
      const SizedBox(height:12),
      const Text('Qualifying claims are subject to campaign terms and verification. Rewards are not automatic. Never send passwords, OTPs or card details.'),
@@ -53,16 +54,16 @@ class TeyzaRewardCard extends StatelessWidget {
       try{success=await onSignIn();}catch(_){}
       if(ctx.mounted)update((){authenticated=success;working=false;});
      },style:FilledButton.styleFrom(backgroundColor:_teal),icon:Icon(authenticated?Icons.check_circle_outline:Icons.person_outline),label:Text(authenticated?'Signed in':'Sign in')),
-     OutlinedButton.icon(onPressed:!authenticated||working?null:()async{
+     if(!offer.isAirtime)OutlinedButton.icon(key:const ValueKey('open-referral-dashboard'),onPressed:!authenticated||working||onOpenReferrals==null?null:(){Navigator.of(ctx).pop();onOpenReferrals!();},icon:const Icon(Icons.card_giftcard_outlined),label:const Text('Open Share & Earn dashboard')),
+     if(offer.isAirtime)OutlinedButton.icon(onPressed:!authenticated||working?null:()async{
       var verified=false;try{verified=await onSignIn();}catch(_){}
       if(!ctx.mounted)return;
       if(!verified){update(()=>authenticated=false);return;}
       await openPublicContact(ctx,Uri(scheme:'mailto',path:'support@teyza.co.za',queryParameters:{
       'subject':offer.subject,
-      'body':offer.isAirtime?'Hello Teyza, I would like to claim the airtime or data offer.\nBusiness name:\nOrder reference:\nPlease advise on reward verification.':
-        'Hello Teyza, I would like to claim the R50 introduction offer.\nBusiness introduced:\nPurchase date and order reference:\nI will attach proof of purchase.\nPlease advise on verification and reward options.',
+      'body':'Hello Teyza, I would like to claim the airtime or data offer.\nBusiness name:\nOrder reference:\nPlease advise on reward verification.',
      }));},icon:const Icon(Icons.mail_outline),label:const Text('Prepare claim email')),
-     const Text('Email opens a draft for you to review and send. No reward is issued by this screen.',style:TextStyle(fontSize:11)),
+     if(offer.isAirtime)const Text('Email opens a draft for you to review and send. No reward is issued by this screen.',style:TextStyle(fontSize:11))else const Text('Share & Earn requires the Teyza referral service. If it is unavailable, no referral or reward is recorded.',style:TextStyle(fontSize:11)),
     ]))));
  }
  @override Widget build(BuildContext context){
@@ -87,7 +88,7 @@ class TeyzaRewardCard extends StatelessWidget {
         Text(offer.heading,style:const TextStyle(color:Colors.white,fontSize:15,fontWeight:FontWeight.w800,height:1.15)),
         const SizedBox(height:4),
         Text(offer.isAirtime?'R5 airtime or 1 GB data. Download, sign in and order at a verified business.':
-         'R50 cash back or voucher. Introduce a business, shop there and send proof.',
+         'Share with friends or family. Earn R50 when a new friend joins and makes a qualifying purchase.',
          style:const TextStyle(color:Colors.white,fontSize:12,height:1.18)),
        ]))),
       const SizedBox(height:5),
