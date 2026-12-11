@@ -117,9 +117,12 @@ void main() {
       directoryLoader: (_, category, __) async => category == 'spaza' ? [listing] : [],
     )));
     await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.star_border_rounded), findsWidgets);
     final card = find.byKey(const ValueKey('nearby-card-directory-unapproved'));
     await tester.ensureVisible(card);
+    // Unknown ratings are intentionally omitted in the premium redesign.
+    expect(find.text('Discover nearby'), findsWidgets);
+    expect(find.byIcon(Icons.star_border_rounded), findsNothing);
+    expect(find.byTooltip('No ratings yet'), findsNothing);
     await tester.tap(card);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('nearby-offer-sheet')), findsOneWidget);
