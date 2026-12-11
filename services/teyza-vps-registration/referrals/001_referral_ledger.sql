@@ -89,7 +89,7 @@ BEGIN
   IF j.inviter_uid<>sender.uid THEN RETURN jsonb_build_object('status',409); END IF;
  ELSIF p_action='reward_request' THEN
   IF coalesce(d->>'id','')!~'^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$' OR coalesce(d->>'choice','') NOT IN ('cash','voucher') THEN RETURN jsonb_build_object('status',400); END IF;
-  SELECT c.* INTO prior FROM claims c JOIN attributions j USING(invitee_uid) WHERE c.id=(d->>'id')::uuid AND j.inviter_uid=p_uid AND c.state='approved' FOR UPDATE OF c;
+  SELECT c.* INTO prior FROM claims c JOIN attributions attribution ON attribution.invitee_uid=c.invitee_uid WHERE c.id=(d->>'id')::uuid AND attribution.inviter_uid=p_uid AND c.state='approved' FOR UPDATE OF c;
   IF NOT FOUND OR prior.reward_choice IS NOT NULL AND prior.reward_choice<>d->>'choice' THEN RETURN jsonb_build_object('status',409); END IF;
   UPDATE claims SET reward_choice=d->>'choice',requested_at=coalesce(requested_at,clock_timestamp()) WHERE id=prior.id;
  ELSIF p_action='claim_ready' THEN
