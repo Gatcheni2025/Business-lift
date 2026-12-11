@@ -21,6 +21,7 @@ jobs:
       - name: Analyze and verify complete app
         working-directory: apps/teyza_shopper
         run: |
+          flutter pub get
           flutter pub get --enforce-lockfile
           flutter analyze --no-fatal-infos
           flutter test test/sample_storefront_test.dart test/premium_discovery_ui_test.dart test/enriched_directory_profile_test.dart test/directory_accounts_test.dart --reporter expanded

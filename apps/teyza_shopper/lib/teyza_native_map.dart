@@ -28,7 +28,7 @@ List<Object> teyzaMapColorExpression() => [
   for (final entry in teyzaMapCategoryColors.entries) ...[entry.key, entry.value],
   '#005d4c',
 ];
-// Unicode category pictograms use the style's existing font stack; no new map provider.
+// Category monograms use the style's existing font stack; native fallback uses full icons.
 const _categoryLetters = <Object>[
   'match', ['get', 'category'], 'spaza', 'S', 'retail', 'R', 'food', 'F',
   'beauty', 'B', 'wholesale', 'W', 'manufacturing', 'M', 'home', 'H',

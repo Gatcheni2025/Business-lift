@@ -26,8 +26,9 @@ const sampleStorefront=SampleStorefront('Neighbourhood Market · Sample',
     SampleProduct('Snack selection','snacks.webp',1299),
     SampleProduct('Bath soap · 175 g','soap.webp',1599),
   ]);
-Future<void> openSampleStorefront(BuildContext context,{required VoidCallback onRegister}) =>
- Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>SampleStorefrontPage(onRegister:onRegister)));
+Future<void> openSampleStorefront(BuildContext context,{required VoidCallback onRegister}) async {
+ await Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>SampleStorefrontPage(onRegister:onRegister)));
+}
 class SampleStorefrontPage extends StatelessWidget {
  final VoidCallback onRegister;
  const SampleStorefrontPage({super.key,required this.onRegister});

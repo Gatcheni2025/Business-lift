@@ -78,9 +78,10 @@ class PublicDiscoveryCard extends StatelessWidget{
   return Card(elevation:0,margin:compact?const EdgeInsets.only(right:9,bottom:3):const EdgeInsets.fromLTRB(12,0,12,9),
    shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18)),
    color:Colors.white,child:Padding(padding:const EdgeInsets.all(11),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    if(compact)InkWell(onTap:onOpen,borderRadius:BorderRadius.circular(12),child:ClipRRect(borderRadius:BorderRadius.circular(12),child:SizedBox(height:55,width:double.infinity,child:image))),
+    if(compact)const SizedBox(height:6),
     InkWell(onTap:onOpen,borderRadius:BorderRadius.circular(12),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-     ClipRRect(borderRadius:BorderRadius.circular(12),child:SizedBox(width:72,height:72,child:image)),
-     const SizedBox(width:9),
+     if(!compact)...[ClipRRect(borderRadius:BorderRadius.circular(12),child:SizedBox(width:72,height:72,child:image)),const SizedBox(width:9)],
      Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Row(children:[Expanded(child:Text(name,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:15))),
        if(verified)const Tooltip(message:'Teyza Verified',child:Icon(Icons.verified,color:Color(0xFFBC8400),size:18))]),
