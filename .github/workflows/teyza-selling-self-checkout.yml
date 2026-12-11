@@ -26,6 +26,8 @@ jobs:
         run: node --test services/teyza-vps-registration/commerce/business-growth-advertising-payment.test.cjs services/teyza-vps-registration/commerce/business-growth-v3-advertising-payment.test.cjs services/teyza-vps-registration/commerce/business-growth-payment-ui.test.cjs services/teyza-vps-registration/commerce/business-growth-template-payment-ui.test.cjs services/teyza-vps-registration/commerce/selling-checkout.test.cjs services/teyza-vps-registration/commerce/payment-runtime.test.cjs services/teyza-vps-registration/commerce/payment-live-entry.test.cjs services/teyza-vps-registration/commerce/growth-checkout.test.cjs
       - run: node --check web/app-first/public/js/business-growth.mjs && node --check web/app-first/public/js/business-growth-v3.mjs
       - run: python3 -m py_compile tools/vps-deployment/install-selling-self-checkout.py && python3 tools/vps-deployment/test-selling-self-checkout.py
+      - name: Guarded advertising website installer and exact source pins
+        run: python3 -m py_compile tools/vps-deployment/install-advertising-payment-ui.py && python3 tools/vps-deployment/test-advertising-payment-ui.py && node --check web/app-first/public/js/business-growth-advertising-payment.mjs && node --check web/app-first/public/js/business-growth-v3-advertising-payment.mjs
       - name: Isolated selling eligibility catch-up, history and duplicate protection
         run: psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -f services/teyza-vps-registration/commerce/test-catch-up-selling-clearance.sql
         env:
