@@ -41,6 +41,53 @@ jobs:
       TEYZA_IOS_PROFILE_BASE64: ${{ secrets.TEYZA_IOS_PROFILE_BASE64 }}
       TEYZA_IOS_KEYCHAIN_PASSWORD: ${{ secrets.TEYZA_IOS_KEYCHAIN_PASSWORD }}
     steps:
+      - name: Verify freshly queued Apple provisioning profile before building
+        shell: bash
+        run: |
+          set -euo pipefail
+          temp_dir="$(mktemp -d "$RUNNER_TEMP/teyza-profile-check.XXXXXX")"
+          chmod 700 "$temp_dir"
+          trap 'rm -rf "$temp_dir"' EXIT
+          export PROFILE_CHECK_DIR="$temp_dir"
+          python3 - <<'PY'
+          import base64, os
+          from pathlib import Path
+          raw=os.environ.get('TEYZA_IOS_PROFILE_BASE64','')
+          if not raw:
+              raise SystemExit('::error::Missing TEYZA_IOS_PROFILE_BASE64.')
+          p=Path(os.environ['PROFILE_CHECK_DIR'])/'profile.mobileprovision'
+          p.write_bytes(base64.b64decode(raw,validate=True))
+          p.chmod(0o600)
+          PY
+          security cms -D -i "$temp_dir/profile.mobileprovision" > "$temp_dir/profile.plist"
+          python3 - <<'PY'
+          import hashlib, os, plistlib, datetime
+          from pathlib import Path
+          root=Path(os.environ['PROFILE_CHECK_DIR'])
+          profile=plistlib.loads((root/'profile.plist').read_bytes())
+          ent=profile.get('Entitlements',{})
+          key='com.apple.developer.associated-domains'
+          domains=ent.get(key)
+          print('Profile created (UTC):',profile.get('CreationDate'),flush=True)
+          print('Profile expires (UTC):',profile.get('ExpirationDate'),flush=True)
+          print('Profile SHA256:',hashlib.sha256((root/'profile.mobileprovision').read_bytes()).hexdigest(),flush=True)
+          print('Associated Domains entitlement present:',key in ent,flush=True)
+          print('Associated Domains entitlement value type:',type(domains).__name__,flush=True)
+          print('Associated Domains authorizes Teyza:',isinstance(domains,list) and any(x in domains for x in ('*','applinks:*','applinks:teyza.co.za')),flush=True)
+          expected=os.environ['TEYZA_APPLE_TEAM_ID']+'.'+os.environ['TEYZA_IOS_BUNDLE_ID']
+          if ent.get('application-identifier')!=expected:
+              raise SystemExit('::error::Wrong provisioning profile: Teyza app identity does not match.')
+          if 'Default' not in ent.get('com.apple.developer.applesignin',[]):
+              raise SystemExit('::error::Apple Sign In missing.')
+          if not isinstance(domains,list) or not any(x in domains for x in ('*','applinks:*','applinks:teyza.co.za')):
+              raise SystemExit('::error::Decoded provisioning profile does not authorize Teyza Associated Domains. Compare the printed creation date and SHA256 against the newly downloaded profile.')
+          if profile.get('ProvisionedDevices') or profile.get('ProvisionsAllDevices') or ent.get('get-task-allow'):
+              raise SystemExit('::error::An App Store distribution profile is required.')
+          expiry=profile.get('ExpirationDate')
+          if not isinstance(expiry,datetime.datetime) or expiry.replace(tzinfo=datetime.timezone.utc)<=datetime.datetime.now(datetime.timezone.utc):
+              raise SystemExit('::error::Provisioning profile expired.')
+          print('Fresh profile preflight passed; retaining full Apple signing and IPA entitlement verification.')
+          PY
       - name: Verify successful Android release source and artifacts
         env:
           GH_TOKEN: ${{ github.token }}
