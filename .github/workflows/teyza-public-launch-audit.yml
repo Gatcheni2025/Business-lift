@@ -1,0 +1,18 @@
+name: Teyza read-only public launch audit
+on:
+  push:
+    branches: [audit/teyza-launch-readiness-20261212]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public_audit:
+    if: github.repository == 'Gatcheni2025/Business-lift' && github.ref == 'refs/heads/audit/teyza-launch-readiness-20261212'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Audit public website, store routes, directory and service readiness
+        run: python3 -I tools/vps-deployment/audit-public-launch-readiness.py
