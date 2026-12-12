@@ -113,7 +113,9 @@ void main(){
   int count=9,copies=0;final events=<String>[];
   ReferralSnapshot current()=>ReferralSnapshot.fromJson({...fixture(),
    'challenge':{'confirmedShares':count,'joined':0,'linked':false,'status':count>=10?'earned':'locked',
-    'earnedDate':count>=10?'2026-12-12':null,'rewardChoice':null}});
+    'earnedDate':count>=10?'2026-12-12':null,'rewardChoice':null,'rewardCents':5000},
+   'continuing':{'unlocked':count>=10,'completed':0,'earnedCents':0,'availableCents':0,
+    'pendingCents':0,'fulfilledCents':0,'request':null}});
   await t.pumpWidget(MaterialApp(home:ReferralChallengePage(session:s,
    copy:(link)async{expect(link,referralShareUri(code).toString());copies++;},
    request:(action,data)async{
@@ -139,8 +141,17 @@ void main(){
   expect(find.text('Retry confirmation'),findsOneWidget);
   await t.ensureVisible(confirm);await t.tap(confirm);await t.pumpAndSettle();
   expect(events.length,2);expect(events[0],events[1]);
+  // The expanded dashboard lazily builds its header; return to it after retry.
+  final scrollable=find.byType(Scrollable).first;
+  t.state<ScrollableState>(scrollable).position.jumpTo(0);
+  await t.pumpAndSettle();
+  expect(find.byKey(const ValueKey('challenge-error')),findsNothing);
   expect(find.text('10 / 10 invitations confirmed'),findsOneWidget);
   expect(find.text('Reward earned'),findsOneWidget);
+  expect(find.text('R50 earned'),findsOneWidget);
+  final balance=find.byKey(const ValueKey('continuing-available'));
+  await t.scrollUntilVisible(balance,180,scrollable:scrollable);
+  expect(t.widget<Text>(balance).data,'R0.00');
   final submit=find.byKey(const ValueKey('referral-submit-proof'));
   await t.scrollUntilVisible(submit,180,scrollable:find.byType(Scrollable).first);
   expect(t.widget<FilledButton>(submit).onPressed,isNull);
