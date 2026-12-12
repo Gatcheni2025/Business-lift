@@ -13,6 +13,7 @@ import re
 import stat
 import subprocess
 import tempfile
+import time
 
 DOMAIN="https://teyza.co.za"
 PACKAGE="com.asiyedriver.asiye"
@@ -168,6 +169,45 @@ def health():
          and value.get("automaticPayouts") is False,"Referral service is not healthy")
     return value
 
+def wait_for_verification(check, timeout=25, interval=1):
+    """A successful systemctl reload only submits the Nginx reload request.
+    Allow the new worker generation to begin serving before deciding to roll back.
+    Every original acceptance check must still pass.
+    """
+    deadline=time.monotonic()+timeout
+    attempts=0
+    while True:
+        attempts+=1
+        try:
+            check()
+            if attempts>1:
+                print("Live routes verified after Nginx reload settled.",flush=True)
+            return
+        except (RuntimeError,ValueError,OSError,subprocess.TimeoutExpired) as exc:
+            if attempts==1:
+                print("Waiting for live Nginx configuration:",str(exc),flush=True)
+            remaining=deadline-time.monotonic()
+            if remaining<=0:
+                raise RuntimeError("Live routing still failed after reload verification window: "+str(exc)) from exc
+            time.sleep(min(interval,remaining))
+
+def report_route_status():
+    # Report only HTTP statuses using synthetic codes, never customer links,
+    # configuration contents, private credentials or unexpected redirect URLs.
+    code="a"*32
+    for label,path,agent in [
+      ("legacy invitation","/referral.html","Android"),
+      ("general smart link","/i/","Android"),
+      ("Android smart link","/i/"+code,"Android"),
+      ("iPhone smart link","/i/"+code,"iPhone"),
+      ("Android association",DAL,"Android"),
+    ]:
+        try:
+            status,_,_=probe(path,agent)
+            print("LIVE DIAGNOSTIC:",label,"HTTP",status,flush=True)
+        except Exception:
+            print("LIVE DIAGNOSTIC:",label,"probe unavailable",flush=True)
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("operation",choices=["preflight","install"])
@@ -215,12 +255,15 @@ def main():
                 need(run(["nginx","-T"])==before.replace(original,candidate,1),
                      "Unexpected nginx changes")
                 run(["systemctl","reload","nginx"])
-            verify_routes()
-            for path,expected,match in verify:
-                need(match(existing_json(path),expected),"Association verification failed: "+path)
-            need(health()==old_health,"Referral service changed")
+            def verify_live():
+                verify_routes()
+                for path,expected,match in verify:
+                    need(match(existing_json(path),expected),"Association verification failed: "+path)
+                need(health()==old_health,"Referral service changed")
+            wait_for_verification(verify_live)
         except BaseException:
             if changed:
+                report_route_status()
                 need(site.read_bytes()==candidate,"Concurrent change; inspect backup")
                 atomic(site,original,mode)
                 run(["nginx","-t"]);run(["systemctl","reload","nginx"])

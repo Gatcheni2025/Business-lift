@@ -1,6 +1,7 @@
 import importlib.util
 from pathlib import Path
 import unittest
+from unittest.mock import patch, Mock
 
 spec=importlib.util.spec_from_file_location("smart",Path(__file__).with_name("install-smart-referral-links.py"))
 smart=importlib.util.module_from_spec(spec)
@@ -32,5 +33,20 @@ class SmartReferral(unittest.TestCase):
         with self.assertRaises(RuntimeError):smart.add_routes(candidate,[(smart.DAL,android)])
         with self.assertRaises(RuntimeError):smart.fingerprint("not-a-certificate")
         with self.assertRaises(RuntimeError):smart.apple_association("6827037733")
+
+
+    def test_reload_waits_for_transient_404_and_rechecks_every_rule(self):
+        check=Mock(side_effect=[RuntimeError("Smart invitation routing failed: HTTP 404"),None])
+        with patch.object(smart.time,"sleep") as sleep:
+            smart.wait_for_verification(check)
+        self.assertEqual(check.call_count,2)
+        sleep.assert_called_once()
+
+    def test_persistent_404_stops_without_accepting_a_broken_route(self):
+        check=Mock(side_effect=RuntimeError("HTTP 404"))
+        with patch.object(smart.time,"monotonic",side_effect=[0,26]):
+            with self.assertRaisesRegex(RuntimeError,"still failed"):
+                smart.wait_for_verification(check,timeout=25)
+        self.assertEqual(check.call_count,1)
 
 if __name__=="__main__":unittest.main()
