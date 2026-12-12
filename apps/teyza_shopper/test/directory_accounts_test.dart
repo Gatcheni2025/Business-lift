@@ -8,6 +8,7 @@ import 'package:teyza_shopper/business_operations.dart';
 import 'package:teyza_shopper/vps_commerce_api.dart';
 import 'package:teyza_shopper/verified_business_directory.dart';
 import 'package:teyza_shopper/public_discovery_card.dart';
+import 'package:teyza_shopper/nearby_offer_sheet.dart';
 import 'package:teyza_shopper/local_commerce.dart';
 import 'package:teyza_shopper/local_market_categories.dart';
 import 'package:teyza_shopper/shopper_discovery.dart' show OnlineShop;
@@ -282,8 +283,15 @@ test('Approved business profile is parsed only for confirmed approval',()async{
   await t.tap(find.text('Search verified businesses'));await t.pumpAndSettle();
   await t.tap(find.widgetWithText(ListTile,'Fixture shop'));await t.pumpAndSettle();
   expect(find.text('Teyza Verified'),findsOneWidget);
-  expect(find.text('Verified address'),findsOneWidget);
-  expect(find.text('Business address verified. Map placement is awaiting verification.'),findsOneWidget);
+  expect(find.byType(NearbyOfferSheet),findsOneWidget);
+  expect(find.text('Business listing'),findsNothing);
+  final address=find.text('Verified address');
+  final scroll=find.descendant(of:find.byKey(const ValueKey('nearby-offer-sheet')),matching:find.byType(Scrollable)).first;
+  await t.scrollUntilVisible(address,180,scrollable:scroll);await t.pumpAndSettle();
+  expect(address,findsOneWidget);
+  final pending=find.text('Business address verified. Map placement is awaiting verification.');
+  await t.scrollUntilVisible(pending,100,scrollable:scroll);await t.pumpAndSettle();
+  expect(pending,findsOneWidget);
  });
 
  test('Business preferences are bound to the approved registration and do not activate services',()async{

@@ -352,6 +352,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
         directoryInfo:info,onUpdateBusiness:independent&&!widget.showPreviewBanner?(widget.onClaimBusiness==null?widget.onUpdateBusiness:()=>widget.onClaimBusiness!(item.id)):null,
         heading: service ? 'Services & offerings' : 'Products & offerings',
         description: label, address: item.address, accent: teyzaMapCategoryColor(group),
+        overview:item.verifiedListing?item.name+' is a Teyza Verified business'+(item.area.isEmpty?'':' in '+item.area)+'. Contact the business to confirm current offerings and prices.':'',
         distance: _point == null ? '' : '${nearbyDistanceKm(_point!, point).toStringAsFixed(1)} km away',
         businessImage: independent?DirectoryProfileArtwork(photo:info?.photo,fallback:ExploreCategoryArt(category:group,light:true)):PublicBusinessArtwork(details:item.publicDetails,verified:item.verifiedListing,fallback:ExploreCategoryArt(category:group,light:true)),
         service: service&&!selling, canBuy: selling,
@@ -363,7 +364,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
         verified:item.verifiedListing,payment:item.verifiedListing&&(item.publicDetails.cashAccepted||item.publicDetails.onlinePaymentsAccepted)?item.publicDetails.paymentLabel:'',
         chat:widget.showPreviewBanner?null:businessChatAction(context,verified:item.verifiedListing,onChat:ListingChat.forBusiness(context,item.id,item.name)),
         call:widget.showPreviewBanner?null:businessCallAction(context,verified:item.verifiedListing,phone:item.publicDetails.phone),
-        empty: 'No products on sale at this business yet.',
+        empty: service?'No published services or prices yet.':'No products on sale at this business yet.',
         mapPreview: widget.nativeMap ? TeyzaNativeMap(
           center: point, origin: point, radius: 1, confirmed: true,
           preview: true, cameraRevision: 0, topInset: 0, bottomInset: 0,

@@ -24,7 +24,7 @@ void main(){
   });
   expect(sampleStorefront.isDemoShowcase&&sampleLaundry.isDemoShowcase,isTrue);
  });
- testWidgets('Compact rows are content-sized with no Spacer and fit standard phone',(t)async{
+ testWidgets('Compact business rows have equal outer dimensions at normal text size',(t)async{
   t.view.physicalSize=const Size(390,844);t.view.devicePixelRatio=1;
   addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
   await t.pumpWidget(MaterialApp(home:Scaffold(body:ListView(children:[
@@ -93,7 +93,7 @@ void main(){
   final delegate=list.childrenDelegate as SliverChildBuilderDelegate;
   final builder=delegate.builder;
   final ctx=t.element(carousel);
-  Key? itemKey(int i){final item=builder(ctx,i) as SizedBox;return (item.child as Align).child?.key;}
+  Key? itemKey(int i){final item=builder(ctx,i) as SizedBox;return ((item.child as Align).child as SizedBox).child?.key;}
   expect(itemKey(2),const ValueKey('illustrative-storefront-grocery'));
   expect(itemKey(3),const ValueKey('explore-carousel-two'));
   expect(itemKey(4),const ValueKey('illustrative-storefront-laundry'));

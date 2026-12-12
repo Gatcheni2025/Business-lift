@@ -1,7 +1,7 @@
 name: Teyza premium storefront signed Android QA
 on:
   push:
-    branches: [feature/teyza-premium-storefront-20261211]
+    branches: [feature/teyza-premium-storefront-20261211, feature/teyza-one-link-20261212]
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,7 +26,7 @@ env:
 
 jobs:
   vps_contract:
-    if: github.repository == 'Gatcheni2025/Business-lift' && github.ref == 'refs/heads/feature/teyza-premium-storefront-20261211'
+    if: github.repository == 'Gatcheni2025/Business-lift' && (github.ref == 'refs/heads/feature/teyza-premium-storefront-20261211' || github.ref == 'refs/heads/feature/teyza-one-link-20261212')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -118,7 +118,7 @@ jobs:
           PY
 
   mapbox_contract:
-    if: github.repository == 'Gatcheni2025/Business-lift' && github.ref == 'refs/heads/feature/teyza-premium-storefront-20261211'
+    if: github.repository == 'Gatcheni2025/Business-lift' && (github.ref == 'refs/heads/feature/teyza-premium-storefront-20261211' || github.ref == 'refs/heads/feature/teyza-one-link-20261212')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -226,6 +226,8 @@ jobs:
           flutter test --reporter expanded
 
   android:
+    # Do not publish a new signed app until its smart link is live.
+    if: github.ref == 'refs/heads/feature/teyza-premium-storefront-20261211'
     needs: checks
     runs-on: ubuntu-latest
     timeout-minutes: 60

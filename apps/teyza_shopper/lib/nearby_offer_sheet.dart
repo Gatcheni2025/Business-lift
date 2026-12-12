@@ -18,7 +18,7 @@ class NearbyOffer {
 
 class NearbyOfferData {
   final String heading, description, online, delivery, collection, payment, empty;
-  final String address, hours, unavailable, distance;
+  final String address, hours, unavailable, distance, overview, locationNotice;
   final bool verified, service, canBuy;
   final Color accent;
   final Widget? mapPreview, businessImage;
@@ -31,7 +31,7 @@ class NearbyOfferData {
     required this.online, required this.delivery, required this.collection,
     required this.payment, required this.empty, this.verified = false,
     this.service = false, this.canBuy = false, this.address = '', this.distance = '',
-    this.hours = '', this.unavailable = '', this.accent = _forest,
+    this.hours = '', this.unavailable = '', this.overview = '', this.locationNotice = '', this.accent = _forest,
     this.mapPreview, this.businessImage, this.offers = const [],
     this.basket, this.chat, this.call, this.booking, this.directions,this.shop,
     this.cartCount, this.cartSummary,this.directoryInfo,this.onUpdateBusiness});
@@ -162,6 +162,7 @@ class _NearbyOfferSheetState extends State<NearbyOfferSheet> {
             child: data.mapPreview)),
         if (data.address.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8),
           child: Text(data.address, style: const TextStyle(fontSize: 12))),
+        if(data.locationNotice.isNotEmpty) Padding(padding:const EdgeInsets.only(top:8),child:Text(data.locationNotice,style:const TextStyle(fontSize:12,color:Color(0xFF53675D)))),
         if (data.directions != null) Padding(padding: const EdgeInsets.only(top: 6),
           child: OutlinedButton.icon(
             key: const ValueKey('nearby-offer-directions'),
@@ -225,7 +226,7 @@ class _NearbyOfferSheetState extends State<NearbyOfferSheet> {
           child: Icon(Icons.storefront_outlined, color: data.accent, size: 62)))),
       if(data.directoryInfo?.photo!=null) DirectoryPhotoCredit(photo:data.directoryInfo!.photo!),
       const SizedBox(height: 13),
-      if(data.directoryInfo!=null) const Text('Discover nearby',style:TextStyle(fontSize:12,color:Color(0xFF53675D),fontWeight:FontWeight.w600)),
+      if(!data.verified) const Text('Discover nearby',style:TextStyle(fontSize:12,color:Color(0xFF53675D),fontWeight:FontWeight.w600)),
       if (data.verified) const Row(children: [
         Icon(Icons.verified, color: Color(0xFFB78200), size: 19), SizedBox(width: 5),
         Text('Teyza Verified', style: TextStyle(fontWeight: FontWeight.w800, color: _forest)),
@@ -264,12 +265,18 @@ class _NearbyOfferSheetState extends State<NearbyOfferSheet> {
       ])),
       const Divider(height: 20),
       if (_section == 0) ...[
-        if (data.canBuy && data.verified) Wrap(spacing: 6, runSpacing: 6, children: [
-          _pill(Icons.shopping_bag_outlined, data.online, data.accent),
-          _pill(Icons.local_shipping_outlined, data.delivery, data.accent),
-          _pill(Icons.storefront_outlined, data.collection, data.accent),
+        if (data.verified) Wrap(spacing: 6, runSpacing: 6, children: [
+          if(data.canBuy)...[
+           _pill(Icons.shopping_bag_outlined, data.online, data.accent),
+           _pill(Icons.local_shipping_outlined, data.delivery, data.accent),
+           _pill(Icons.storefront_outlined, data.collection, data.accent),
+          ],
           if(data.payment.isNotEmpty&&data.payment!='Payment methods not listed')_pill(Icons.credit_card_outlined, data.payment, data.accent),
         ]),
+        if(data.verified&&data.overview.isNotEmpty)...[
+         const SizedBox(height:12),const Text('About this business',style:TextStyle(fontSize:19,fontWeight:FontWeight.w900)),
+         const SizedBox(height:6),Text(data.overview),
+        ],
         const SizedBox(height: 14),
         if(data.directoryInfo!=null) _directoryInfo(data,overview:true) else offerings(),
         if (data.directoryInfo==null&&data.offers.length > 6) TextButton(onPressed: () => setState(() => _section = 1),
@@ -278,7 +285,11 @@ class _NearbyOfferSheetState extends State<NearbyOfferSheet> {
       ] else if (_section == 1) (data.directoryInfo!=null?_directoryInfo(data,overview:false):offerings())
       else if (_section == 2) const Padding(padding: EdgeInsets.symmetric(vertical: 16),
         child: Text('No verified reviews are available to display.'))
-      else if (hasLocation) _location(data, compact: false)
+      else if (hasLocation) Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        if(data.overview.isNotEmpty)...[Text(data.overview),const SizedBox(height:12)],
+        _location(data, compact: false),
+        if(data.verified&&data.payment.isNotEmpty)Padding(padding:const EdgeInsets.only(top:10),child:Text(data.payment)),
+      ])
       else const Text('No additional business information has been published.'),
     ]);
   }

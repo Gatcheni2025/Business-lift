@@ -5,6 +5,12 @@ import 'listing_chat.dart';
 import 'package:http/http.dart' as http;
 import 'shopper_design.dart';
 import 'public_discovery_card.dart';
+import 'nearby_offer_sheet.dart';
+import 'business_categories.dart';
+import 'premium_discovery_ui.dart';
+import 'nearby_marketplace.dart' show nearbyProductBusiness;
+import 'teyza_native_map.dart' show teyzaMapCategoryColor;
+import 'shop_directions.dart';
 
 class VerifiedBusinessListing {
   final String id,name,address,city,area,province,type,category;
@@ -91,21 +97,30 @@ class _VerifiedBusinessDirectoryPageState extends State<VerifiedBusinessDirector
     ])));
 }
 
-void openVerifiedBusinessProfile(BuildContext context,VerifiedBusinessListing item)=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(context)=>Scaffold(
-    appBar:AppBar(title:const Text('Business listing')),body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
-      ClipRRect(borderRadius:BorderRadius.circular(22),child:SizedBox(height:180,child:PublicBusinessArtwork(details:item.details,verified:true,fallback:Container(decoration:const BoxDecoration(gradient:TeyzaDesign.brandGradient),child:const Center(child:Icon(Icons.storefront_outlined,size:60,color:Colors.white)))))),
-      const SizedBox(height:18),
-      Text(item.name,style:Theme.of(context).textTheme.headlineSmall),
-      const ListTile(contentPadding:EdgeInsets.zero,leading:Icon(Icons.verified,color:TeyzaDesign.leaf),title:Text('Teyza Verified')),
-      Text(item.type.replaceAll('_',' ')),
-      ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.location_on_outlined),title:Text(item.address),
-        subtitle:Text([item.area,item.city,item.province].where((s)=>s.isNotEmpty).join(', '))),
-      if(item.mapPending)const Text('Business address verified. Map placement is awaiting verification.'),
-      if(item.details.cashAccepted||item.details.onlinePaymentsAccepted)...[const SizedBox(height:12),Text(item.details.paymentLabel)],
-      Wrap(spacing:10,children:[OutlinedButton.icon(onPressed:businessChatAction(context,verified:true,onChat:ListingChat.forBusiness(context,item.id,item.name)),icon:const Icon(Icons.chat_bubble_outline),label:const Text('Chat')),OutlinedButton.icon(onPressed:businessCallAction(context,verified:true,phone:item.details.phone),icon:const Icon(Icons.call_outlined),label:const Text('Call'))]),
-      const SizedBox(height:12),
-      const Text('This is a business listing. Online selling and advertising require separate service activation.'),
-    ])))));
+/// All approved listings use the same premium profile as map-based discovery.
+void openVerifiedBusinessProfile(BuildContext context,VerifiedBusinessListing item){
+ final classification=teyzaDiscoveryClassification(shopCategory:item.category=='retail'?'variety':item.category,
+  businessType:item.type,placeTypes:const [],name:item.name);
+ final group=classification.$1,label=teyzaDiscoveryCategoryLabel(classification.$2);
+ final address=verifiedPublicAddress(item.address,[item.area,item.city,item.province]);
+ final service=!nearbyProductBusiness(group);
+ final direction=item.address.trim().isEmpty?null:shopDirectionsUri(name:item.name,address:[item.address,item.area,item.city].where((x)=>x.trim().isNotEmpty).toSet().join(', '));
+ final locality=[item.area,item.city].where((s)=>s.trim().isNotEmpty).toSet().join(', ');
+ unawaited(showNearbyOffers(context,item.name,()async=>NearbyOfferData(
+  heading:service?'Services & offerings':'Products & offerings',
+  description:label,verified:true,service:service,canBuy:false,
+  overview:item.name+' is a Teyza Verified business'+(locality.isEmpty?'':' in '+locality)+'. Published contact and payment information is shown below. Contact the business to confirm current offerings and prices.',
+  address:address,accent:teyzaMapCategoryColor(group),
+  locationNotice:item.mapPending?'Business address verified. Map placement is awaiting verification.':'',
+  businessImage:PublicBusinessArtwork(details:item.details,verified:true,fallback:ExploreCategoryArt(category:group,light:true)),
+  chat:businessChatAction(context,verified:true,onChat:ListingChat.forBusiness(context,item.id,item.name)),
+  call:businessCallAction(context,verified:true,phone:item.details.phone),
+  directions:direction==null?null:()=>unawaited(openPublicContact(context,direction)),
+  payment:item.details.paymentLabel,online:'Online orders not available',delivery:'Delivery not enabled',collection:'Collection not enabled',
+  empty:service?'No published services or prices yet.':'No published products or prices yet.',
+  unavailable:'Online ordering and bookings require separate activation.',
+ ),premium:true));
+}
 
 List<String> verifiedLookupQueries(String query,List<String> areas){
  final q=query.trim();
@@ -146,7 +161,7 @@ class _VerifiedBusinessResultsPanelState extends State<VerifiedBusinessResultsPa
       final found=<String,VerifiedBusinessListing>{};bool error=false;
       for(final q in requested){
         try{
-          final rows=await widget.search(q);
+          final rows=await widget.search(q).timeout(const Duration(seconds:20));
           if(!mounted||seq!=generation)return;
           for(final row in rows){found[row.id.isNotEmpty?row.id:row.name+'\u0000'+row.address]=row;}
         }catch(_){error=true;}

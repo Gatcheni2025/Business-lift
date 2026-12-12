@@ -99,30 +99,27 @@ class TeyzaRewardCard extends StatelessWidget {
     decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,
      colors:offer.isAirtime?const [Color(0xFF063D40),Color(0xFF0B7372)]:const [Color(0xFF153E34),Color(0xFF087353)])),
     child:Padding(padding:const EdgeInsets.all(10),
-     child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      // Keep the action and terms visible even if enlarged accessibility text
-      // needs additional room. The body has no fixed-height text rows.
-      Flexible(fit:FlexFit.loose,child:SingleChildScrollView(
-       child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+     child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      // No nested vertical scroll in the horizontal home carousel.
+      Expanded(child:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.start,children:[
         Row(children:[
          const Expanded(child:Text('TEYZA  •  PROMOTION',maxLines:1,overflow:TextOverflow.ellipsis,
           style:TextStyle(color:Colors.white,fontSize:10,fontWeight:FontWeight.w900,height:1.1,letterSpacing:.5))),
-         Icon(icon,color:_gold,size:22),
+         Icon(icon,color:_gold,size:18),
         ]),
-        Text(offer.amount,style:const TextStyle(color:_gold,fontSize:29,fontWeight:FontWeight.w900,height:1.05)),
-        Text(offer.heading,style:const TextStyle(color:Colors.white,fontSize:15,fontWeight:FontWeight.w800,height:1.15)),
-        const SizedBox(height:4),
-        Text(offer.isAirtime?'R5 airtime or 1 GB data. Download, sign in and order at a verified business.':
-         'Share with 10 friends. Claim R50 with purchase proof, then keep earning R1 per successful referral.',
-         style:const TextStyle(color:Colors.white,fontSize:12,height:1.18)),
-       ]))),
+        Text(offer.amount,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:_gold,fontSize:27,fontWeight:FontWeight.w900,height:1.05)),
+        Text(offer.heading,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white,fontSize:13,fontWeight:FontWeight.w800,height:1.1)),
+        const SizedBox(height:3),
+        Flexible(child:Text(offer.isAirtime?'Place an order with a verified business.':'Share with 10 friends. Claim with purchase proof.',
+         maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white,fontSize:11,height:1.1))),
+       ])),
       const SizedBox(height:5),
       FilledButton(onPressed:()=>_details(context),
        style:FilledButton.styleFrom(backgroundColor:_gold,foregroundColor:const Color(0xFF123E3D),
         minimumSize:const Size(0,48),padding:const EdgeInsets.symmetric(horizontal:8,vertical:4),
         textStyle:const TextStyle(fontSize:13,fontWeight:FontWeight.w800,height:1.15)),
        child:Text(offer.isAirtime?'See offer & sign in →':'Invite & Earn →',textAlign:TextAlign.center)),
-      const Text('Terms and purchase verification apply.',style:TextStyle(color:Colors.white70,fontSize:10,height:1.15)),
+      const Text('Terms and purchase verification apply.',maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(color:Colors.white70,fontSize:10,height:1.15)),
      ])))));
  }
 }

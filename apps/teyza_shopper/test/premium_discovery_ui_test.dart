@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
@@ -189,4 +190,48 @@ void main() {
     expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox.shrink());
   });
+  testWidgets('First directory load is atomic, then premium business cards only swipe sideways',(t)async{
+    SharedPreferences.setMockInitialValues({});
+    t.view.physicalSize=const Size(390,844);t.view.devicePixelRatio=1;
+    addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
+    const point=LatLng(-29.74,30.99);
+    final gate=Completer<List<OnlineShop>>();
+    final first=OnlineShop('first','Approved shop','Durban','Street address','fixture','teyza_verified','',
+      point.latitude,point.longitude,shopCategory:'spaza',verifiedListing:true,categorizationVerified:true,
+      publicDetails:const PublicCardDetails(cashAccepted:true));
+    final second=OnlineShop('second','Independent shop','Durban','Street address','fixture','overture_maps','',
+      point.latitude+.001,point.longitude,shopCategory:'variety');
+    final calls=<String>[];
+    await t.pumpWidget(MaterialApp(home:Scaffold(body:TeyzaNearbyMarketplace(
+      origin:point,locationLabel:'Durban',premiumDiscovery:true,nativeMap:false,requestSpacing:Duration.zero,
+      onChooseLocation:(){},
+      loadDirectory:(_,kind,__)async{calls.add(kind);if(kind=='spaza')return [first];if(kind=='variety')return gate.future;return [];},
+      compose:(rows)=>[for(final row in rows)NearbyMapBusiness(id:row.id,name:row.name,category:row.shopCategory,
+       description:'Local shop',point:LatLng(row.lat!,row.lng!),verified:row.verifiedListing,publicDetails:row.publicDetails,onProfile:(){},onDirections:(){})],
+    ))));
+    await t.pump();await t.pump(const Duration(milliseconds:1200));
+    expect(calls,contains('variety'));
+    expect(find.byKey(const ValueKey('nearby-initial-preloader')),findsOneWidget);
+    expect(find.byKey(const ValueKey('explore-business-carousel')),findsNothing);
+    expect(find.byKey(const ValueKey('nearby-marker-first')),findsNothing);
+    gate.complete([second]);await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('nearby-initial-preloader')),findsNothing);
+    final carousel=find.byKey(const ValueKey('explore-business-carousel'));
+    final dock=find.byKey(const ValueKey('nearby-results-sheet'));
+    final before=t.getRect(dock);
+    final firstCard=find.byKey(const ValueKey('explore-carousel-first'));
+    expect(t.getSize(firstCard).height,184);
+    final offset=t.state<ScrollableState>(find.descendant(of:carousel,matching:find.byType(Scrollable)).first).position.pixels;
+    await t.drag(carousel,const Offset(0,-140));await t.pumpAndSettle();
+    expect(t.getRect(dock),before);
+    expect(t.state<ScrollableState>(find.descendant(of:carousel,matching:find.byType(Scrollable)).first).position.pixels,offset);
+    await t.drag(carousel,const Offset(-350,0));await t.pumpAndSettle();
+    final secondCard=find.byKey(const ValueKey('explore-carousel-second'));
+    expect(t.getSize(secondCard).height,184);
+    expect(t.getRect(dock),before);
+    expect(find.byType(DraggableScrollableSheet),findsNothing);
+    expect(t.takeException(),isNull);
+    await t.pumpWidget(const SizedBox.shrink());
+  });
+
 }

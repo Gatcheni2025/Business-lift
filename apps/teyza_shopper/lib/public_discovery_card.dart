@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'shopper_design.dart';
@@ -31,7 +32,9 @@ class PublicBusinessArtwork extends StatelessWidget {
  const PublicBusinessArtwork({super.key,required this.details,required this.verified,required this.fallback});
  @override Widget build(BuildContext context){
   if(!verified||details.logoUrl.isEmpty)return fallback;
-  return Image.network(details.logoUrl,fit:BoxFit.cover,width:double.infinity,errorBuilder:(_,__,___)=>fallback);
+  return Image.network(details.logoUrl,fit:BoxFit.cover,width:double.infinity,
+   frameBuilder:(_,child,frame,synchronous)=>synchronous||frame!=null?child:fallback,
+   errorBuilder:(_,__,___)=>fallback);
  }
 }
 Future<void> openPublicContact(BuildContext context,Uri uri)async{
@@ -51,6 +54,8 @@ VoidCallback businessCallAction(BuildContext context,{required bool verified,Str
     !verified?()=>showBusinessContactNotice(context,'Not yet verified by Teyza'):
     onCall??(RegExp(r'^\+27[0-9]{9}$').hasMatch(phone)?()=>openPublicContact(context,Uri(scheme:'tel',path:phone)):
     ()=>showBusinessContactNotice(context,'This business has not published a verified contact number yet.'));
+// Shared outer dimensions for mapped, address-only, independent and example cards.
+double premiumBusinessCardHeight(BuildContext context)=>184+math.max(0.0,MediaQuery.textScalerOf(context).scale(14)/14-1)*180;
 class PublicDiscoveryCard extends StatelessWidget{
  final String name,description,location,hours;
  final bool verified,shopEnabled,compact,selected,isDemoShowcase;
@@ -83,7 +88,52 @@ class PublicDiscoveryCard extends StatelessWidget{
    child:Text(claim!=null?'Claim 12 months free →':verified&&shopEnabled?'Shop here':'View business',
     maxLines:claim!=null?null:2,textAlign:TextAlign.center,
     overflow:claim!=null?null:TextOverflow.ellipsis));
-  return Card(elevation:compact?1:0,margin:const EdgeInsets.fromLTRB(10,0,10,7),
+  if(compact){
+   final growth=math.max(0.0,MediaQuery.textScalerOf(context).scale(14)/14-1);
+   final status=verified?'Teyza Verified':isDemoShowcase?'Example · View only':'Unverified';
+   final statusColor=verified?const Color(0xFF08754D):TeyzaDesign.muted;
+   final meta=<String>[
+    if(goodRating)rating!.toStringAsFixed(1)+' ('+ratingCount.toString()+')',
+    if(verified&&(details.cashAccepted||details.onlinePaymentsAccepted))details.paymentLabel,
+    if(hours.isNotEmpty)hours,
+   ];
+   return SizedBox(height:premiumBusinessCardHeight(context),child:Card(
+    key:const ValueKey('premium-business-card-surface'),elevation:1,margin:const EdgeInsets.fromLTRB(10,0,10,7),
+    clipBehavior:Clip.antiAlias,color:Colors.white,
+    shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),
+     side:BorderSide(color:selected?accent:const Color(0xFFE1EAE4),width:selected?1.5:1)),
+    child:Padding(padding:const EdgeInsets.all(10),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+     InkWell(onTap:onOpen,borderRadius:BorderRadius.circular(12),
+      child:SizedBox(height:82+growth*104,child:Row(crossAxisAlignment:CrossAxisAlignment.center,children:[
+       ClipRRect(borderRadius:BorderRadius.circular(12),child:SizedBox(width:76,height:76,child:image)),
+       const SizedBox(width:9),
+       Expanded(child:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Row(children:[Expanded(child:Text(name,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w900,fontSize:15))),
+         if(verified)const Tooltip(message:'Teyza Verified',child:Icon(Icons.verified,color:Color(0xFFBC8400),size:17))]),
+        Text(status,maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:11,fontWeight:FontWeight.w800,color:statusColor)),
+        Text(description,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12,color:TeyzaDesign.forest)),
+        Text(location,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11)),
+       ])),
+       if(!isDemoShowcase&&onFavorite!=null)SizedBox(width:30,height:32,child:IconButton(padding:EdgeInsets.zero,tooltip:favorite?'Remove favourite':'Save favourite',
+        onPressed:onFavorite,icon:Icon(favorite?Icons.favorite:Icons.favorite_border,size:18))),
+      ]))),
+     const SizedBox(height:4),
+     SizedBox(height:20+growth*25,child:Row(children:[
+      Icon(goodRating?Icons.star_rounded:verified?Icons.verified_outlined:Icons.info_outline,
+       color:goodRating?const Color(0xFFBC8400):statusColor,size:15),
+      const SizedBox(width:5),Expanded(child:Text(meta.isEmpty?(verified?'Verified business':isDemoShowcase?'Illustrative catalogue':'Discover nearby'):meta.join(' · '),
+       maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11,color:accent,fontWeight:FontWeight.w600))),
+     ])),
+     const Spacer(),
+     Row(children:[
+      IconButton(key:isDemoShowcase?const ValueKey('sample-card-chat'):null,tooltip:'Chat',style:actionStyle,onPressed:isDemoShowcase?null:chat,icon:const Icon(Icons.chat_bubble_outline,size:19)),
+      const SizedBox(width:4),
+      IconButton(key:isDemoShowcase?const ValueKey('sample-card-call'):null,tooltip:'Call',style:actionStyle,onPressed:isDemoShowcase?null:call,icon:const Icon(Icons.call_outlined,size:19)),
+      const SizedBox(width:4),Expanded(child:primaryAction()),
+     ]),
+    ]))));
+  }
+  return Card(elevation:0,margin:const EdgeInsets.fromLTRB(10,0,10,7),
    shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(15),side:BorderSide(color:selected?accent:const Color(0xFFE4EAE5),width:selected?1.5:1)),
    color:Colors.white,child:Padding(padding:const EdgeInsets.all(8),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     InkWell(onTap:onOpen,borderRadius:BorderRadius.circular(12),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
