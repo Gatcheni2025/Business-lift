@@ -25,12 +25,30 @@ void main(){
   expect(referralCodeFromRoute('https://teyza.co.za/referral.html?code=$code'),code);
   expect(referralCodeFromRoute('/referral.html?code=$code'),code);
   expect(referralCodeFromRoute('https://teyza.co.za/referrals.html?code=$code'),code);
-  expect(referralShareMessage(code),'Discover shops, products and services near you with Teyza.\n\n🎁 Share and earn R50 when you share with 10 friends.\n\nTo get started, download or open Teyza using my personal invitation link:\n'+referralShareUri(code).toString()+'\n\nInstalling the Teyza App? Reopen my invitation after installation and sign in.');
-  expect(referralShareMessage(code),isNot(contains('APK')));
+  final play=referralShareUri(code);
+  expect(play.scheme,'https');
+  expect(play.host,'play.google.com');
+  expect(play.path,'/store/apps/details');
+  expect(play.queryParameters,{'id':'com.asiyedriver.asiye','referrer':'teyza_invite='+code});
+  expect(teyzaIosStore,'https://apps.apple.com/za/app/id6827037733');
+  expect(referralCodeFromInput(play.toString()),code);
+  expect(referralCodeFromInput(code),code);
+  expect(referralCodeFromInput('https://teyza.co.za/referral.html?code=$code'),code);
+  expect(referralCodeFromInput('https://evil.example/store/apps/details?id=com.asiyedriver.asiye&referrer=teyza_invite%3D$code'),isNull);
+  expect(referralCodeFromInput('https://play.google.com/store/apps/details?id=other.app&referrer=teyza_invite%3D$code'),isNull);
+  expect(referralCodeFromInput('https://play.google.com/store/apps/details?id=com.asiyedriver.asiye&referrer=teyza_invite%3D$code&referrer=teyza_invite%3D$code'),isNull);
+  final message=referralShareMessage(code);
+  expect(message,'Discover shops, products and services near you with Teyza.\n\n🎁 Share and earn R50 when you share with 10 friends.\n\nTo get started, download or open Teyza using my personal invitation:\n\n📱 Android – Google Play:\n'+play.toString()+'\n\n🍎 iPhone – App Store:\n'+teyzaIosStore+'\n\nInvitation code: '+code+'\n\nInstalling the Teyza App? Sign in and enter my invitation code in Share & Earn.');
+  expect(message,isNot(contains('APK')));
+  expect(message,isNot(contains('teyza.co.za/referral.html')));
+  expect(message,isNot(contains('pcampaignid')));
+  expect(generalTeyzaInvitation(),contains(teyzaPlayStoreUri().toString()));
+  expect(generalTeyzaInvitation(),contains(teyzaIosStore));
+  expect(generalTeyzaInvitation(),isNot(contains('referrer=')));
   for(final bad in ['https://example.org/referral?code=$code','teyza://other/referral?code=$code','/referral?code=$code&uid=other','/referral?code=$code&code=$code','/referral?code=bad','/referral?code=$code#fragment']){
    expect(referralCodeFromRoute(bad),isNull);
   }
-  expect(referralShareUri(code).toString(),'https://teyza.co.za/referral.html?code=$code');
+  expect(()=>referralShareUri('bad'),throwsFormatException);
  });
  test('Server totals must be consistent; fake reward amounts cannot render',(){
   expect(ReferralSnapshot.fromJson(fixture()).joined,2);
@@ -121,7 +139,7 @@ void main(){
    'continuing':{'unlocked':count>=10,'completed':0,'earnedCents':0,'availableCents':0,
     'pendingCents':0,'fulfilledCents':0,'request':null}});
   await t.pumpWidget(MaterialApp(home:ReferralChallengePage(session:s,
-   copy:(link)async{expect(link,referralShareUri(code).toString());copies++;},
+   copy:(message)async{expect(message,referralShareMessage(code));copies++;},
    request:(action,data)async{
     if(action=='challenge_dashboard')return current();
     expect(action,'challenge_confirm');expect(data['confirmed'],true);
@@ -167,7 +185,7 @@ void main(){
   final s=ReferralSession();addTearDown(s.dispose);
   var launch=0;
   await t.pumpWidget(MaterialApp(home:ReferralChallengePage(session:s,request:(_,__)async{throw StateError('Unavailable');},
-   launch:(uri)async{expect(uri.host,'wa.me');expect(uri.queryParameters['text'],contains('/app/teyza.apk'));launch++;return true;})));
+   launch:(uri)async{expect(uri.host,'wa.me');expect(uri.queryParameters['text'],generalTeyzaInvitation());launch++;return true;})));
   await t.pumpAndSettle();
   expect(find.byKey(const ValueKey('challenge-personal-link')),findsNothing);
   final share=find.byKey(const ValueKey('challenge-general-share'));

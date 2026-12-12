@@ -11,11 +11,37 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'shopper_auth.dart';
 
 const referralEndpoint='https://teyza.co.za/api/referrals/v1';
-const teyzaDirectApk='https://teyza.co.za/app/teyza.apk';
+const teyzaAndroidPackage='com.asiyedriver.asiye';
+const teyzaIosStore='https://apps.apple.com/za/app/id6827037733';
 bool validReferralCode(String code)=>RegExp(r'^[a-f0-9]{32}$').hasMatch(code);
-Uri referralShareUri(String code){
- if(!validReferralCode(code))throw const FormatException('Invalid invitation code');
- return Uri.https('teyza.co.za','/referral.html',{'code':code});
+Uri teyzaPlayStoreUri({String? invitationCode}){
+ if(invitationCode!=null&&!validReferralCode(invitationCode))throw const FormatException('Invalid invitation code');
+ return Uri.https('play.google.com','/store/apps/details',{
+  'id':teyzaAndroidPackage,
+  if(invitationCode!=null)'referrer':'teyza_invite='+invitationCode,
+ });
+}
+/// Direct official store URL, with only the parameters needed for attribution.
+Uri referralShareUri(String code)=>teyzaPlayStoreUri(invitationCode:code);
+String generalTeyzaInvitation()=>'Discover shops, products and services near you with Teyza.\n\n📱 Android – Google Play:\n'+teyzaPlayStoreUri().toString()+'\n\n🍎 iPhone – App Store:\n'+teyzaIosStore;
+/// Manual entry is available on both platforms, including already installed
+/// Android apps and iOS where the store does not deliver a personal code.
+String? referralCodeFromInput(String input){
+ final value=input.trim();
+ if(validReferralCode(value.toLowerCase()))return value.toLowerCase();
+ if(value.length>500)return null;
+ final previous=referralCodeFromRoute(value);
+ if(previous!=null)return previous;
+ final u=Uri.tryParse(value);
+ if(u==null||u.scheme!='https'||u.host!='play.google.com'||u.hasPort||u.hasFragment||u.userInfo.isNotEmpty||
+   u.path!='/store/apps/details'||u.queryParametersAll.length!=2||
+   u.queryParametersAll['id']?.length!=1||u.queryParameters['id']!=teyzaAndroidPackage||
+   u.queryParametersAll['referrer']?.length!=1)return null;
+ final referrer=u.queryParameters['referrer']!;
+ const prefix='teyza_invite=';
+ if(!referrer.startsWith(prefix))return null;
+ final code=referrer.substring(prefix.length);
+ return validReferralCode(code)?code:null;
 }
 String? referralCodeFromRoute(String route){
  final u=Uri.tryParse(route);
@@ -26,7 +52,7 @@ String? referralCodeFromRoute(String route){
  final codes=u.queryParametersAll['code'];
  return codes!=null&&codes.length==1&&validReferralCode(codes.single)?codes.single:null;
 }
-String referralShareMessage(String code)=>'Discover shops, products and services near you with Teyza.\n\n🎁 Share and earn R50 when you share with 10 friends.\n\nTo get started, download or open Teyza using my personal invitation link:\n'+referralShareUri(code).toString()+'\n\nInstalling the Teyza App? Reopen my invitation after installation and sign in.';
+String referralShareMessage(String code)=>'Discover shops, products and services near you with Teyza.\n\n🎁 Share and earn R50 when you share with 10 friends.\n\nTo get started, download or open Teyza using my personal invitation:\n\n📱 Android – Google Play:\n'+referralShareUri(code).toString()+'\n\n🍎 iPhone – App Store:\n'+teyzaIosStore+'\n\nInvitation code: '+code+'\n\nInstalling the Teyza App? Sign in and enter my invitation code in Share & Earn.';
 String _eventId()=>List.generate(16,(_)=>Random.secure().nextInt(256).toRadixString(16).padLeft(2,'0')).join();
 bool referralSignedIn(ShopperSession s)=>s.userId!=null&&s.idToken!=null&&!s.anonymousShopper;
 
@@ -220,7 +246,7 @@ class _ReferralDashboardPageState extends State<ReferralDashboardPage>{
   final message=referralShareMessage(s.code);
   try{
    if(whatsapp){if(!await launchUrl(Uri.https('wa.me','/',{'text':message}),mode:LaunchMode.externalApplication))throw StateError('WhatsApp could not open. Copy the link instead.');}
-   else{await Clipboard.setData(ClipboardData(text:referralShareUri(s.code).toString()));}
+   else{await Clipboard.setData(ClipboardData(text:message));}
    if(!mounted||!sameUser)return;
    await perform('share',{'eventId':_eventId()},message:whatsapp?'WhatsApp opened. Send your invitation to a friend.':'Invitation link copied.');
   }catch(e){if(mounted)setState(()=>error='Could not share the link. Try copying it instead.');}
@@ -268,10 +294,10 @@ class _ReferralDashboardPageState extends State<ReferralDashboardPage>{
     ]else...[
      const SizedBox(height:12),
      if(!widget.historicalOnly)Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      const Text('Your personal invitation link',style:TextStyle(fontSize:16,fontWeight:FontWeight.w800)),
-      const SizedBox(height:6),SelectableText(referralShareUri(s.code).toString(),key:const ValueKey('referral-personal-link')),
+      const Text('Your personal invitation',style:TextStyle(fontSize:16,fontWeight:FontWeight.w800)),
+      const SizedBox(height:6),const Text('Google Play & App Store · Invitation code'),SelectableText(s.code,key:const ValueKey('referral-personal-link')),
       const SizedBox(height:7),FilledButton.icon(key:const ValueKey('referral-share-whatsapp'),onPressed:busy?null:()=>share(true),icon:const Icon(Icons.share),label:const Text('Share with friends or family')),
-      OutlinedButton.icon(key:const ValueKey('referral-copy'),onPressed:busy?null:()=>share(false),icon:const Icon(Icons.copy),label:const Text('Copy my link')),
+      OutlinedButton.icon(key:const ValueKey('referral-copy'),onPressed:busy?null:()=>share(false),icon:const Icon(Icons.copy),label:const Text('Copy invitation')),
      ]))),
      Card(child:Padding(padding:const EdgeInsets.all(10),child:Column(children:[
       Row(children:[stat('Share actions',s.shareActions.toString()),stat('People joined',s.joined.toString())]),
@@ -402,8 +428,8 @@ class _ReferralChallengePageState extends State<ReferralChallengePage>{
   }
  }
  Future<void> linkInvitation()async{
-  final value=code.text.trim().toLowerCase();
-  if(!validReferralCode(value)){setState(()=>error='Enter a valid invitation code.');return;}
+  final value=referralCodeFromInput(code.text);
+  if(value==null){setState(()=>error='Enter a valid invitation code or paste the personal Google Play link.');return;}
   if(await perform('challenge_join',{'code':value},message:'Invitation linked. You can now discover businesses and share your own link.'))await acknowledgePlayInvitation(value);
  }
  Future<bool> storePending(String event,bool confirmed)async{
@@ -444,13 +470,13 @@ class _ReferralChallengePageState extends State<ReferralChallengePage>{
   if(tracked&&s==null)return;
   setState((){busy=true;error=null;notice=null;});
   try{
-   final message=tracked?referralShareMessage(s!.code):'Discover shops, products and services near you with Teyza. Download Teyza for Android: '+teyzaDirectApk+'\nFor iPhone: https://apps.apple.com/za/app/id6827037733';
+   final message=tracked?referralShareMessage(s!.code):generalTeyzaInvitation();
    if(tracked&&!await storePending(pendingId??_eventId(),false))return;
    if(!mounted||!sameUser)return;
    if(whatsapp){
     if(!await launchMessage(message))throw StateError('WhatsApp could not open. Copy the invitation instead.');
-   }else{await copyText(tracked?referralShareUri(s!.code).toString():teyzaDirectApk);}
-   if(mounted&&sameUser)setState(()=>notice=tracked?'Send to one different friend, then confirm below. Copying or opening WhatsApp is not counted.':'Shared a general download link. This is not a tracked referral.');
+   }else{await copyText(message);}
+   if(mounted&&sameUser)setState(()=>notice=tracked?'Send to one different friend, then confirm below. Copying or opening WhatsApp is not counted.':'Shared general app-store links. This is not a tracked referral.');
   }catch(e){if(mounted&&sameUser)setState(()=>error=e is StateError?e.message.toString():'Could not share. Try copying the link.');}
   finally{if(mounted)setState(()=>busy=false);}
  }
@@ -574,7 +600,7 @@ class _ReferralChallengePageState extends State<ReferralChallengePage>{
       FilledButton(onPressed:busy||!sameUser?null:()=>refresh(),child:const Text('Load my referral dashboard')),
       const Text('You can still share Teyza while the service is unavailable. General download links do not count towards a reward.'),
       OutlinedButton.icon(key:const ValueKey('challenge-general-share'),onPressed:busy||!sameUser?null:()=>share(whatsapp:true,tracked:false),icon:const Icon(Icons.share),label:const Text('Share Teyza (not tracked)')),
-      TextButton(onPressed:busy||!sameUser?null:()=>share(whatsapp:false,tracked:false),child:const Text('Copy download link')),
+      TextButton(onPressed:busy||!sameUser?null:()=>share(whatsapp:false,tracked:false),child:const Text('Copy app download links')),
      ]),
     ]else...[
      if(!widget.vouchersOnly)...[
@@ -584,11 +610,13 @@ class _ReferralChallengePageState extends State<ReferralChallengePage>{
       const Text('Sent counts are your confirmations, not WhatsApp delivery reports. Joined counts are verified new accounts that linked your invitation. Joining is not required for your R50 challenge. Successful new sign-ins are required for the continuing R1 reward.',style:TextStyle(fontSize:11)),
      ]),
      panel([
-      const Text('Your personal invitation link',style:TextStyle(fontSize:17,fontWeight:FontWeight.w800)),
+      const Text('Your personal invitation',style:TextStyle(fontSize:17,fontWeight:FontWeight.w800)),
       const SizedBox(height:6),
-      SelectableText(referralShareUri(s.code).toString(),key:const ValueKey('challenge-personal-link')),
+      const Text('Google Play & App Store · Invitation code',style:TextStyle(fontSize:12,color:_teal,fontWeight:FontWeight.w700)),
+      SelectableText(s.code,key:const ValueKey('challenge-personal-link')),
+      const SizedBox(height:6),
       FilledButton.icon(key:const ValueKey('challenge-share'),onPressed:busy||pendingConfirmed?null:()=>share(whatsapp:true),icon:const Icon(Icons.share),label:const Text('Share via WhatsApp')),
-      OutlinedButton.icon(key:const ValueKey('challenge-copy'),onPressed:busy||pendingConfirmed?null:()=>share(whatsapp:false),icon:const Icon(Icons.copy),label:const Text('Copy invitation link')),
+      OutlinedButton.icon(key:const ValueKey('challenge-copy'),onPressed:busy||pendingConfirmed?null:()=>share(whatsapp:false),icon:const Icon(Icons.copy),label:const Text('Copy invitation')),
       if(pendingId!=null)...[
        const Divider(),
        Text(pendingConfirmed?'Confirmation saved. Retry if your connection failed.':'After sending to a different friend, confirm this invitation.'),
@@ -647,7 +675,8 @@ class _ReferralChallengePageState extends State<ReferralChallengePage>{
      ]),
      if(!widget.vouchersOnly&&!c.linked)panel([
       const Text('Were you invited?',style:TextStyle(fontWeight:FontWeight.w800,fontSize:16)),
-      TextField(controller:code,key:const ValueKey('challenge-code-input'),maxLength:32,autocorrect:false,decoration:const InputDecoration(labelText:'Invitation code')),
+      const Text('Paste the invitation code from your friend’s message to complete their referral.',style:TextStyle(fontSize:12)),
+      TextField(controller:code,key:const ValueKey('challenge-code-input'),maxLength:500,autocorrect:false,decoration:const InputDecoration(labelText:'Invitation code or Google Play link',counterText:'')),
       OutlinedButton(onPressed:busy?null:linkInvitation,child:const Text('Link invitation')),
      ]),
      if(s.referred||s.joined>0||s.availableRewards.isNotEmpty)
