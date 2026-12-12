@@ -96,8 +96,20 @@ void main(){
   await t.pumpWidget(MaterialApp(home:DirectoryAccountPage(session:session,onSignup:()async{},statusLookup:(_)async=>status)));
   await t.pumpAndSettle();
   expect(find.text('Business registration status unavailable'),findsOneWidget);
+  expect(find.byKey(const ValueKey('account-view-vouchers')),findsOneWidget);
   expect(find.byKey(const ValueKey('business-signup-website')),findsNothing);
-  expect(find.byKey(const ValueKey('directory-check-registration-website')),findsOneWidget);
+  // The new voucher menu makes the account list longer. Exercise the
+  // registration fallback on a real phone-sized, lazily built viewport.
+  final scroll=find.byType(Scrollable).first;
+  final checkWebsite=find.byKey(const ValueKey('directory-check-registration-website'));
+  await t.scrollUntilVisible(checkWebsite,140,scrollable:scroll);
+  await Scrollable.ensureVisible(t.element(checkWebsite),alignment:.5);
+  await t.pumpAndSettle();
+  expect(checkWebsite.hitTestable(),findsOneWidget);
+  expect(t.widget<OutlinedButton>(checkWebsite).onPressed,isNotNull);
+  expect(find.byKey(const ValueKey('business-signup-website')),findsNothing);
+  t.state<ScrollableState>(scroll).position.jumpTo(0);
+  await t.pumpAndSettle();
   status=DirectoryOwnerStatus.approved;
   t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
   t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
