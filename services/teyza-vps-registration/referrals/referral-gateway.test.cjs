@@ -49,7 +49,9 @@ test('New challenge counts only explicit confirmed events, not launch or copy',a
  assert.match(f.calls[0].sql,/teyza_referrals\.challenge_request/);
  assert.equal((await f.send('challenge_join',{code:'b'.repeat(32)})).status,200);
  assert.equal((await f.send('challenge_reward_request',{choice:'data'})).status,200);
- assert.equal((await f.send('challenge_reward_request',{choice:'cash'})).status,400);
+ assert.equal((await f.send('challenge_reward_request',{choice:'cash'})).status,200);
+ assert.equal((await f.send('challenge_reward_request',{choice:'wicode'})).status,200);
+ assert.equal((await f.send('challenge_reward_request',{choice:'unknown'})).status,400);
 });
 test('New challenge proof is gated by server eligibility before image scanning',async()=>{
  const denied=fixture({ready:false});
@@ -67,4 +69,14 @@ test('Production challenge disables new legacy acquisition without losing histor
  assert.equal((await f.send('join',{code:'a'.repeat(32)})).status,409);
  assert.equal((await f.send('dashboard',{})).status,200);
  assert.equal((await f.send('challenge_confirm',{eventId:'b'.repeat(32),confirmed:true})).status,200);
+});
+
+test('Continuing claims cannot specify amount or beneficiary',async()=>{
+ const f=fixture();
+ const data={choice:'cash',eventId:'b'.repeat(32)};
+ for(const invalid of [{...data,amountCents:10000},{...data,ownerUid:'other'},{...data,choice:'other'},{...data,eventId:'bad'}])
+  assert.equal((await f.send('challenge_continuing_request',invalid)).status,400);
+ assert.equal(f.calls.length,0);
+ assert.equal((await f.send('challenge_continuing_request',data)).status,200);
+ assert.equal(f.calls[0].args[3],'challenge_continuing_request');
 });

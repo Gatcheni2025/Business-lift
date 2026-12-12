@@ -125,7 +125,7 @@ void main(){
   await reveal(referral,referralAction);
   await t.tap(referralAction.hitTestable());
   await t.pumpAndSettle();
-  expect(find.text('Voucher, data or airtime'),findsWidgets);
+  expect(find.text('Earn R50'),findsWidgets);
   expect(find.textContaining('scan a receipt or photograph'),findsOneWidget);
   expect(find.textContaining('only the person who shared'),findsOneWidget);
   expect(find.byKey(const ValueKey('open-referral-dashboard')),findsOneWidget);
@@ -163,7 +163,9 @@ void main(){
    expect(find.textContaining('Rewards are not automatic'),findsOneWidget);
    final claim=offer==TeyzaRewardOffer.airtime?find.widgetWithText(OutlinedButton,'Prepare claim email'):find.byKey(const ValueKey('open-referral-dashboard'));
    expect(t.widget<OutlinedButton>(claim).onPressed,isNull);
-   await t.tap(find.widgetWithText(FilledButton,'Sign in').hitTestable());await t.pumpAndSettle();
+   final signIn=find.widgetWithText(FilledButton,'Sign in');
+   await t.ensureVisible(signIn);await t.pumpAndSettle();
+   await t.tap(signIn.hitTestable());await t.pumpAndSettle();
    expect(t.widget<OutlinedButton>(claim).onPressed,isNotNull);
    final closeOffer=find.byKey(const ValueKey('close-teyza-reward-offer'));
     await t.ensureVisible(closeOffer);await t.pumpAndSettle();
@@ -174,4 +176,17 @@ void main(){
   }
   expect(signedIn,4);
  });
+ testWidgets('Compact unverified real business exposes contact icons without opening chat or calling',(t)async{
+  var called=0;
+  await t.pumpWidget(MaterialApp(home:Scaffold(body:PublicDiscoveryCard(name:'Unverified shop',
+   description:'Local retailer',location:'Durban',compact:true,onOpen:(){},onChat:(){called++;},onCall:(){called++;}))));
+  for(final action in ['Chat','Call']){
+   await t.tap(find.byTooltip(action));await t.pumpAndSettle();
+   expect(find.text('Not yet verified by Teyza'),findsOneWidget);
+   expect(called,0);
+   await t.tap(find.text('OK'));await t.pumpAndSettle();
+  }
+  expect(find.text('View business'),findsOneWidget);expect(t.takeException(),isNull);
+ });
+
 }

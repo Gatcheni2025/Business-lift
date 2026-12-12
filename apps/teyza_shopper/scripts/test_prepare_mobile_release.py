@@ -24,6 +24,7 @@ class NativePermissionTests(unittest.TestCase):
             prepare.ROOT=Path(folder)
             manifest=prepare.ROOT/'android/app/src/main/AndroidManifest.xml';manifest.parent.mkdir(parents=True)
             manifest.write_text('<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application><activity android:name=".MainActivity" android:launchMode="singleTop" android:taskAffinity="" /></application></manifest>')
+            activity=prepare.ROOT/'android/app/src/main/kotlin/za/co/teyza/teyza_shopper/MainActivity.kt';activity.parent.mkdir(parents=True);activity.write_text('package za.co.teyza.teyza_shopper\nimport io.flutter.embedding.android.FlutterActivity\nclass MainActivity: FlutterActivity()')
             gradle=prepare.ROOT/'android/app/build.gradle.kts';gradle.write_text('applicationId = "za.co.teyza.teyza_shopper"\nminSdk = flutter.minSdkVersion')
             prepare.android('test')
             root=ET.parse(manifest).getroot();key='{http://schemas.android.com/apk/res/android}'
@@ -45,6 +46,11 @@ class NativePermissionTests(unittest.TestCase):
             self.assertEqual({v.get(key+'name') for v in route_filter.findall('category')},
               {'android.intent.category.DEFAULT','android.intent.category.BROWSABLE'})
             self.assertIn('applicationId = "com.asiyedriver.asiye"',gradle.read_text())
+            self.assertIn('com.android.installreferrer:installreferrer:2.2',gradle.read_text())
+            self.assertIn('za.co.teyza/referral-install',activity.read_text())
+            self.assertIn('teyza_invite',activity.with_name('ReferralInstallBridge.kt').read_text())
+            self.assertIn('endConnection()',activity.with_name('ReferralInstallBridge.kt').read_text())
+            before=activity.read_text();prepare.configure_referral_install();self.assertEqual(before,activity.read_text())
             values=ET.parse(prepare.ROOT/'android/app/src/main/res/values/teyza_firebase.xml').getroot()
             self.assertEqual({v.get('name'):v.text for v in values}['google_app_id'],'1:983479810697:android:aabbcc')
     def test_ios_push_and_camera_configuration_precedes_app_launch(self):

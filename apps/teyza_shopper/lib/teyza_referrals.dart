@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -17,8 +18,9 @@ Uri referralShareUri(String code){
 }
 String? referralCodeFromRoute(String route){
  final u=Uri.tryParse(route);
- if(u==null||u.hasFragment||u.userInfo.isNotEmpty||u.hasPort||u.path!='/referral'||
-    !(u.scheme=='teyza'&&u.host=='open'||!u.hasScheme&&!u.hasAuthority)||
+ if(u==null||u.hasFragment||u.userInfo.isNotEmpty||u.hasPort||
+    !((u.path=='/referral'&&(u.scheme=='teyza'&&u.host=='open'||!u.hasScheme&&!u.hasAuthority))||
+      (u.path=='/referral.html'&&u.scheme=='https'&&u.host=='teyza.co.za'))||
     u.queryParametersAll.length!=1)return null;
  final codes=u.queryParametersAll['code'];
  return codes!=null&&codes.length==1&&validReferralCode(codes.single)?codes.single:null;
@@ -31,12 +33,60 @@ class ReferralReward{
  final String id;final String? choice;
  const ReferralReward(this.id,this.choice);
 }
+/// Google Play retains the invitation during install. Other platforms use
+/// the original invitation link or its visible code; no fingerprinting.
+const _referrerChannel=MethodChannel('za.co.teyza/referral-install');
+Future<String?> playInstallInvitation()async{
+ if(kIsWeb||defaultTargetPlatform!=TargetPlatform.android)return null;
+ try{
+  final code=await _referrerChannel.invokeMethod<String>('read').timeout(const Duration(seconds:8));
+  return code!=null&&validReferralCode(code)?code:null;
+ }catch(_){return null;}
+}
+Future<void> acknowledgePlayInvitation(String code)async{
+ if(kIsWeb||defaultTargetPlatform!=TargetPlatform.android||!validReferralCode(code))return;
+ try{await _referrerChannel.invokeMethod<void>('acknowledge',code).timeout(const Duration(seconds:3));}catch(_){}
+}
+
+const referralRewardChoices=['data','airtime','cash','wicode'];
+String referralMoney(int cents)=>'R'+(cents/100).toStringAsFixed(2);
+String referralRewardLabel(String choice)=>switch(choice){
+ 'data'=>'Data voucher','airtime'=>'Airtime voucher','cash'=>'Cash','wicode'=>'wiCode retail voucher',_=>'Voucher'
+};
+
+class ContinuingReferralSnapshot{
+ final bool unlocked;
+ final int completed,earnedCents,availableCents,pendingCents,fulfilledCents;
+ final String? choice,status;
+ final int? requestedCents;
+ const ContinuingReferralSnapshot({required this.unlocked,required this.completed,
+ required this.earnedCents,required this.availableCents,required this.pendingCents,
+ required this.fulfilledCents,this.choice,this.status,this.requestedCents});
+ factory ContinuingReferralSnapshot.fromJson(Object? raw){
+  if(raw is! Map<String,dynamic>)throw const FormatException('Invalid continuing reward response');
+  int n(String k){final x=raw[k];if(x is! int||x<0||x>100000000000)throw const FormatException('Invalid continuing reward amount');return x;}
+  final unlocked=raw['unlocked'],completed=n('completed'),earned=n('earnedCents'),
+    available=n('availableCents'),pending=n('pendingCents'),fulfilled=n('fulfilledCents');
+  final r=raw['request'];
+  if(unlocked is! bool||completed*100!=earned||available+pending+fulfilled!=earned||
+      [available,pending,fulfilled].any((n)=>n%100!=0)||(!unlocked&&earned!=0)||
+      (r==null&&pending!=0))throw const FormatException('Invalid continuing reward totals');
+  if(r!=null&&(r is! Map<String,dynamic>||!referralRewardChoices.contains(r['choice'])||
+     !const ['pending_review','approved'].contains(r['status'])||r['amountCents']!=pending||pending<=0))
+   throw const FormatException('Invalid continuing reward request');
+  final claim=r as Map<String,dynamic>?;
+  return ContinuingReferralSnapshot(unlocked:unlocked,completed:completed,earnedCents:earned,
+   availableCents:available,pendingCents:pending,fulfilledCents:fulfilled,
+   choice:claim?['choice'] as String?,status:claim?['status'] as String?,requestedCents:claim?['amountCents'] as int?);
+ }
+}
 class ReferralChallengeSnapshot{
  final int confirmedShares,joined;
+ final int? rewardCents;
  final bool linked;
  final String status;
  final String? earnedDate,rewardChoice;
- const ReferralChallengeSnapshot({required this.confirmedShares,required this.joined,required this.linked,required this.status,this.earnedDate,this.rewardChoice});
+ const ReferralChallengeSnapshot({required this.confirmedShares,required this.joined,required this.linked,required this.status,this.earnedDate,this.rewardChoice,this.rewardCents});
  factory ReferralChallengeSnapshot.fromJson(Object? raw){
   if(raw is! Map<String,dynamic>)throw const FormatException('Invalid challenge response');
   final n=raw['confirmedShares'],j=raw['joined'],linked=raw['linked'],state=raw['status'],date=raw['earnedDate'],choice=raw['rewardChoice'];
@@ -44,11 +94,12 @@ class ReferralChallengeSnapshot{
     !const ['locked','earned','pending_review','approved','rejected','fulfilled'].contains(state)||
     (n<10)!=(state=='locked')||(n<10)!=(date==null)||
     (date!=null&&(date is! String||DateTime.tryParse(date)==null))||
-    (choice!=null&&!const ['voucher','data','airtime'].contains(choice))||
+    (raw['rewardCents']!=null&&raw['rewardCents']!=5000)||
+    (choice!=null&&!const ['voucher','data','airtime','cash','wicode'].contains(choice))||
     (choice!=null&&!const ['approved','fulfilled'].contains(state))||(state=='fulfilled'&&choice==null)){
    throw const FormatException('Invalid challenge totals');
   }
-  return ReferralChallengeSnapshot(confirmedShares:n,joined:j,linked:linked,status:state,earnedDate:date as String?,rewardChoice:choice as String?);
+  return ReferralChallengeSnapshot(confirmedShares:n,joined:j,linked:linked,status:state,earnedDate:date as String?,rewardChoice:choice as String?,rewardCents:raw['rewardCents'] as int?);
  }
 }
 class ReferralSnapshot{
@@ -58,7 +109,8 @@ class ReferralSnapshot{
  final String? myProofStatus;
  final List<ReferralReward> availableRewards;
  final ReferralChallengeSnapshot? challenge;
- const ReferralSnapshot({required this.code,required this.shareActions,required this.joined,required this.pending,required this.approved,required this.fulfilled,required this.fulfilledCents,required this.referred,this.myProofStatus,this.availableRewards=const [],this.challenge});
+ final ContinuingReferralSnapshot? continuing;
+ const ReferralSnapshot({required this.code,required this.shareActions,required this.joined,required this.pending,required this.approved,required this.fulfilled,required this.fulfilledCents,required this.referred,this.myProofStatus,this.availableRewards=const [],this.challenge,this.continuing});
  factory ReferralSnapshot.fromJson(Map<String,dynamic> v){
   int n(String k){final x=v[k];if(x is! int||x<0||x>1000000000)throw const FormatException('Invalid rewards response');return x;}
   final code=v['code'],referred=v['referred'],status=v['myProofStatus'];
@@ -73,7 +125,9 @@ class ReferralSnapshot{
    rewards.add(ReferralReward(r['id'] as String,r['choice'] as String?));
   }
   final out=ReferralSnapshot(code:code,shareActions:n('shareActions'),joined:n('joined'),pending:n('pending'),approved:n('approved'),
-   fulfilled:n('fulfilled'),fulfilledCents:n('fulfilledCents'),referred:referred,myProofStatus:status as String?,availableRewards:List.unmodifiable(rewards),challenge:v.containsKey('challenge')?ReferralChallengeSnapshot.fromJson(v['challenge']):null);
+   fulfilled:n('fulfilled'),fulfilledCents:n('fulfilledCents'),referred:referred,myProofStatus:status as String?,availableRewards:List.unmodifiable(rewards),challenge:v.containsKey('challenge')?ReferralChallengeSnapshot.fromJson(v['challenge']):null,
+   continuing:v.containsKey('continuing')?ContinuingReferralSnapshot.fromJson(v['continuing']):null);
+  if(out.continuing!=null&&(out.challenge==null||out.continuing!.unlocked!=(out.challenge!.confirmedShares>=10)||out.continuing!.completed>out.challenge!.joined))throw const FormatException('Invalid continuing reward eligibility');
   if(out.fulfilledCents!=out.fulfilled*5000||out.pending+out.approved+out.fulfilled>out.joined||out.availableRewards.length>out.approved||!referred&&status!=null)throw const FormatException('Invalid rewards totals');
   return out;
  }
@@ -84,7 +138,7 @@ class ReferralApi{
  final http.Client? client;
  const ReferralApi(this.session,{this.client});
  Future<ReferralSnapshot> call(String action,Map<String,dynamic> data)async{
-  if(!const ['dashboard','share','join','claim','reward_request','challenge_dashboard','challenge_confirm','challenge_join','challenge_claim','challenge_reward_request'].contains(action))throw StateError('Invalid referral action.');
+  if(!const ['dashboard','share','join','claim','reward_request','challenge_dashboard','challenge_confirm','challenge_join','challenge_claim','challenge_reward_request','challenge_continuing_request'].contains(action))throw StateError('Invalid referral action.');
   if(!referralSignedIn(session))throw StateError('Sign in to continue.');
   final uid=session.userId,token=await session.freshIdToken();
   if(uid!=session.userId||!referralSignedIn(session))throw StateError('Account changed. Reopen Share & Earn.');
@@ -115,13 +169,14 @@ class ReferralEntryPage extends StatelessWidget{
    const Icon(Icons.card_giftcard_rounded,size:54,color:Color(0xFF0D5456)),
    const SizedBox(height:12),
    Text(code==null?'Share Teyza with friends and family':'You have been invited to Teyza',style:Theme.of(context).textTheme.headlineSmall),
-   const SizedBox(height:8),const Text('Invite ten friends to discover Teyza. Earn your reward after ten confirmed shares, then submit your own purchase proof to claim. Friends do not need to register or shop for you to earn.'),
+   const SizedBox(height:8),Text(code==null?'Earn R50 after ten confirmed shares, then submit your own purchase proof to claim. Once earned, R1 unlocks for every eligible new friend who joins using your link.':'Sign in or create an eligible new account to complete your friend’s invitation. You can explore local businesses without buying anything.'),
    const SizedBox(height:12),if(code!=null)SelectableText('Invitation code: '+code!),
    FilledButton(onPressed:()async{
     if((referralSignedIn(session)||await signIn())&&context.mounted&&referralSignedIn(session)){
      Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder:(_)=>ReferralChallengePage(session:session,initialCode:code)));
     }
    },child:Text(referralSignedIn(session)?'Continue to Share & Earn':'Sign in to continue')),
+   if(code!=null)TextButton(onPressed:()async{await acknowledgePlayInvitation(code!);if(context.mounted)Navigator.of(context).maybePop();},child:const Text('Not now')),
   ])));
 }
 class ReferralDashboardPage extends StatefulWidget{
@@ -342,7 +397,7 @@ class _ReferralChallengePageState extends State<ReferralChallengePage>{
  Future<void> linkInvitation()async{
   final value=code.text.trim().toLowerCase();
   if(!validReferralCode(value)){setState(()=>error='Enter a valid invitation code.');return;}
-  await perform('challenge_join',{'code':value},message:'Invitation linked. You can now discover businesses and share your own link.');
+  if(await perform('challenge_join',{'code':value},message:'Invitation linked. You can now discover businesses and share your own link.'))await acknowledgePlayInvitation(value);
  }
  Future<bool> storePending(String event,bool confirmed)async{
   try{
@@ -436,6 +491,46 @@ class _ReferralChallengePageState extends State<ReferralChallengePage>{
   }
  }
 
+ /// Store the same claim event across retries so a lost response cannot
+ /// withdraw newly arrived credits a second time.
+ Future<void> requestContinuing(String choice)async{
+  if(busy||!sameUser||snapshot?.continuing?.unlocked!=true||
+    (snapshot?.continuing?.availableCents??0)<=0)return;
+  setState(()=>busy=true);
+  String? event;
+  try{
+   final prefs=await SharedPreferences.getInstance();
+   final key='teyza.referral.withdrawal.v3.'+uid!;
+   final saved=prefs.getString(key)?.split(':');
+   if(saved!=null&&saved.length==2&&validReferralCode(saved.first)&&referralRewardChoices.contains(saved.last)){
+    if(choice!=saved.last){setState(()=>error='Retry your saved '+referralRewardLabel(saved.last)+' request first.');return;}
+    event=saved.first;
+   }else{
+    event=_eventId();
+    if(!await prefs.setString(key,event+':'+choice))throw StateError('Could not save request');
+   }
+   if(!mounted||!sameUser)return;
+   setState(()=>busy=false);
+   if(await perform('challenge_continuing_request',{'eventId':event,'choice':choice},message:'Reward request recorded. Awaiting Teyza verification and fulfilment.')){
+    await prefs.remove(key);
+   }
+  }catch(_){if(mounted&&sameUser)setState(()=>error='Could not save the reward request. Please refresh or retry.');}
+  finally{if(mounted)setState(()=>busy=false);}
+ }
+ List<Widget> rewardChoices(String prefix,ValueChanged<String> choose){
+  return [
+   OutlinedButton.icon(key:ValueKey(prefix+'-voucher'),onPressed:busy?null:()async{
+    final choice=await showDialog<String>(context:context,builder:(ctx)=>SimpleDialog(
+     title:const Text('Choose your voucher'),children:[
+      SimpleDialogOption(onPressed:()=>Navigator.pop(ctx,'data'),child:const Text('Data voucher')),
+      SimpleDialogOption(onPressed:()=>Navigator.pop(ctx,'airtime'),child:const Text('Airtime voucher')),
+     ]));
+    if(choice!=null&&mounted&&!busy&&sameUser)choose(choice);
+   },icon:const Icon(Icons.phone_android_outlined),label:const Text('Voucher · data or airtime')),
+   OutlinedButton.icon(key:ValueKey(prefix+'-cash'),onPressed:busy?null:()=>choose('cash'),icon:const Icon(Icons.payments_outlined),label:const Text('Cash')),
+   OutlinedButton.icon(key:ValueKey(prefix+'-wicode'),onPressed:busy?null:()=>choose('wicode'),icon:const Icon(Icons.card_giftcard_outlined),label:const Text('wiCode retail voucher')),
+  ];
+ }
  Widget stat(String title,int value)=>Expanded(child:Column(children:[
   Text(value.toString(),style:const TextStyle(fontSize:26,color:_teal,fontWeight:FontWeight.w900)),
   Text(title,textAlign:TextAlign.center,style:const TextStyle(fontSize:12))]));
@@ -443,7 +538,7 @@ class _ReferralChallengePageState extends State<ReferralChallengePage>{
   shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),side:const BorderSide(color:Color(0xFFE1EAE5))),
   child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:children)));
  @override Widget build(BuildContext context){
-  final s=snapshot,c=s?.challenge;
+  final s=snapshot,c=s?.challenge,ongoing=s?.continuing;
   final ready=c?.status=='earned';
   return Scaffold(backgroundColor:const Color(0xFFF6F8F6),
    appBar:AppBar(backgroundColor:_teal,foregroundColor:Colors.white,title:const Text('Share & Earn'),
@@ -453,8 +548,9 @@ class _ReferralChallengePageState extends State<ReferralChallengePage>{
      gradient:const LinearGradient(colors:[Color(0xFF063D40),Color(0xFF087353)]),
      borderRadius:BorderRadius.circular(20)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       const Text('INVITE · SHOP · EARN',style:TextStyle(color:Colors.white,fontWeight:FontWeight.w800,letterSpacing:1)),
-      Text(c!=null&&c.confirmedShares>=10?'Reward earned':'10 friends',style:const TextStyle(color:_gold,fontSize:34,fontWeight:FontWeight.w900)),
-      const Text('Share with 10 different friends. Claim your reward with your own local purchase proof.',style:TextStyle(color:Colors.white,fontSize:14)),
+      Text(c!=null&&c.confirmedShares>=10?'Reward earned':'Earn R50',style:const TextStyle(color:_gold,fontSize:34,fontWeight:FontWeight.w900)),
+      if(c!=null&&c.rewardCents==5000&&c.confirmedShares>=10)const Text('R50 earned',style:TextStyle(color:_gold,fontSize:24,fontWeight:FontWeight.w900)),
+      const Text('Share with 10 different friends. Submit your own local purchase proof to claim R50. Earn R1 per successful referral after unlocking R50.',style:TextStyle(color:Colors.white,fontSize:14)),
       if(c!=null)...[
        const SizedBox(height:14),
        LinearProgressIndicator(value:min(c.confirmedShares,10)/10,color:_gold,backgroundColor:Colors.white24,borderRadius:BorderRadius.circular(8)),
@@ -477,7 +573,7 @@ class _ReferralChallengePageState extends State<ReferralChallengePage>{
      panel([
       Row(children:[stat('Invitations sent (confirmed)',c.confirmedShares),stat('Friends joined',c.joined)]),
       const SizedBox(height:9),
-      const Text('Sent counts are your confirmations, not WhatsApp delivery reports. Joined counts are verified new accounts that linked your invitation. Joining is not required for your reward.',style:TextStyle(fontSize:11)),
+      const Text('Sent counts are your confirmations, not WhatsApp delivery reports. Joined counts are verified new accounts that linked your invitation. Joining is not required for your R50 challenge. Successful new sign-ins are required for the continuing R1 reward.',style:TextStyle(fontSize:11)),
      ]),
      panel([
       const Text('Your personal invitation link',style:TextStyle(fontSize:17,fontWeight:FontWeight.w800)),
@@ -492,19 +588,32 @@ class _ReferralChallengePageState extends State<ReferralChallengePage>{
        if(!pendingConfirmed)TextButton(onPressed:busy?null:()async{setState(()=>busy=true);await clearPending();if(mounted)setState(()=>busy=false);},child:const Text('Cancel this invitation')),
       ],
      ]),
+     if(c.confirmedShares>=10)panel([
+      const Text('Keep earning · R1 per successful referral',style:TextStyle(fontSize:18,fontWeight:FontWeight.w900,color:_teal)),
+      const Text('Unlocked after earning R50. You do not have to withdraw R50 first. Each eligible new friend who signs in and links your invitation after unlocking earns R1.'),
+      if(ongoing==null)const Text('Continuing referral service is not active yet. Refresh after the upgrade.')else...[
+       Text(referralMoney(ongoing.availableCents),key:const ValueKey('continuing-available'),style:const TextStyle(fontSize:28,fontWeight:FontWeight.w900,color:_teal)),
+       const Text('Available to request'),
+       Row(children:[stat('Completed referrals',ongoing.completed),stat('R1 earned',ongoing.earnedCents~/100)]),
+       Text('Pending: '+referralMoney(ongoing.pendingCents)+'  ·  Fulfilled: '+referralMoney(ongoing.fulfilledCents)),
+       if(ongoing.status!=null)Text(referralRewardLabel(ongoing.choice!)+' requested — awaiting '+(ongoing.status=='approved'?'fulfilment':'review')),
+       if(ongoing.availableCents>0&&ongoing.status==null)...rewardChoices('continuing-reward',(choice){requestContinuing(choice);}),
+      ],
+      const Text('No credit for copies, repeat accounts or self-referrals. Earlier referrals do not receive retroactive R1 credit. Claims are verified before fulfilment.',style:TextStyle(fontSize:11)),
+     ]),
      panel([
-      const Text('Claim your reward',style:TextStyle(fontSize:18,fontWeight:FontWeight.w900)),
+      const Text('Claim your R50 reward',style:TextStyle(fontSize:18,fontWeight:FontWeight.w900)),
+      const Text('Choose a data or airtime voucher, cash, or a wiCode retail voucher. Proof must be approved first.'),
       if(c.status=='locked')Text('Share with '+(10-c.confirmedShares).toString()+' more different friends to unlock your reward.'),
-      if(c.status=='earned')const Text('Congratulations! Submit a receipt or photo of your own purchase from a listed business.'),
+      if(c.status=='earned')const Text('Congratulations! Your R50 challenge is earned. Submit a receipt or photo of your own purchase from a listed business to claim it.'),
       if(c.status=='pending_review')const Text('Purchase proof submitted — awaiting verification.'),
       if(c.status=='rejected')const Text('Purchase proof was not approved. Contact Teyza support for review.'),
       if(c.status=='fulfilled')const Text('Reward fulfilled by Teyza.'),
       if(c.status=='approved')...[
-       if(c.rewardChoice!=null)Text('Requested: '+c.rewardChoice!+' — awaiting fulfilment.')else...[
+       if(c.rewardChoice!=null)Text('Requested: '+referralRewardLabel(c.rewardChoice!)+' — awaiting fulfilment.')else...[
         const Text('Purchase verified. Choose your reward type. Teyza will confirm availability and fulfilment.'),
-        for(final choice in ['voucher','data','airtime'])OutlinedButton(
-         key:ValueKey('challenge-reward-'+choice),onPressed:busy?null:()=>perform('challenge_reward_request',{'choice':choice},message:'Reward requested.'),
-         child:Text(choice[0].toUpperCase()+choice.substring(1))),
+        if(c.rewardCents==5000)...rewardChoices('challenge-reward',(choice){perform('challenge_reward_request',{'choice':choice},message:'Reward requested.');})else
+         for(final choice in ['voucher','data','airtime'])OutlinedButton(key:ValueKey('challenge-reward-'+choice),onPressed:busy?null:()=>perform('challenge_reward_request',{'choice':choice},message:'Reward requested.'),child:Text(referralRewardLabel(choice))),
        ],
       ],
       if(ready)...[
@@ -522,7 +631,7 @@ class _ReferralChallengePageState extends State<ReferralChallengePage>{
       FilledButton(key:const ValueKey('referral-submit-proof'),onPressed:busy||image==null||date==null||!consent?null:submit,child:const Text('Submit proof for review')),
 
       ],
-      const Text('Voucher, data or airtime. Reward values are subject to published campaign terms. One reward per eligible account. No automatic payouts.',style:TextStyle(fontSize:11)),
+      const Text('One R50 challenge per eligible account. wiCode retailer availability and voucher denominations depend on the issuer. No automatic payouts.',style:TextStyle(fontSize:11)),
      ]),
      if(!c.linked)panel([
       const Text('Were you invited?',style:TextStyle(fontWeight:FontWeight.w800,fontSize:16)),

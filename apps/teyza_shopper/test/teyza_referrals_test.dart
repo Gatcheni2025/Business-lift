@@ -22,6 +22,7 @@ void main(){
  test('Only the exact invitation route is accepted and share URL contains no account identity',(){
   expect(referralCodeFromRoute('teyza://open/referral?code=$code'),code);
   expect(referralCodeFromRoute('/referral?code=$code'),code);
+  expect(referralCodeFromRoute('https://teyza.co.za/referral.html?code=$code'),code);
   for(final bad in ['https://example.org/referral?code=$code','teyza://other/referral?code=$code','/referral?code=$code&uid=other','/referral?code=$code&code=$code','/referral?code=bad','/referral?code=$code#fragment']){
    expect(referralCodeFromRoute(bad),isNull);
   }
@@ -158,6 +159,18 @@ void main(){
   await t.ensureVisible(share);await t.tap(share);await t.pumpAndSettle();
   expect(launch,1);expect(find.byKey(const ValueKey('challenge-progress')),findsNothing);
   expect(t.takeException(),isNull);await t.pumpWidget(const SizedBox.shrink());
+ });
+
+ test('Continuing reward is locked before R50 and balances must reconcile',(){
+  Map<String,dynamic> state(int count,int joined,bool unlocked,int cents)=>{...fixture(),
+   'challenge':{'confirmedShares':count,'joined':joined,'linked':false,
+    'status':count>=10?'earned':'locked','earnedDate':count>=10?'2026-12-12':null,'rewardChoice':null,'rewardCents':5000},
+   'continuing':{'unlocked':unlocked,'completed':cents~/100,'earnedCents':cents,'availableCents':cents,'pendingCents':0,'fulfilledCents':0,'request':null}};
+  expect(ReferralSnapshot.fromJson(state(9,1,false,0)).continuing!.unlocked,isFalse);
+  expect(ReferralSnapshot.fromJson(state(10,2,true,100)).continuing!.availableCents,100);
+  expect(()=>ReferralSnapshot.fromJson(state(9,1,false,100)),throwsFormatException);
+  expect(()=>ReferralSnapshot.fromJson(state(10,0,true,100)),throwsFormatException);
+  expect(referralMoney(5000),'R50.00');
  });
 
 }

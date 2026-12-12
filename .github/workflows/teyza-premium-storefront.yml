@@ -170,7 +170,8 @@ jobs:
           node --check services/teyza-vps-registration/referrals/referral-runtime.cjs
           node --check services/teyza-vps-registration/referrals/review-referral-claims.cjs
           node --check web/app-first/public/js/referral-entry.js
-          python3 -m py_compile tools/vps-deployment/install-share10-referrals.py
+          node --test web/app-first/public/js/referral-entry.test.cjs
+          python3 -m py_compile tools/vps-deployment/install-share10-referrals.py tools/vps-deployment/upgrade-referrals-v3.py
           python3 tools/vps-deployment/test-share10-installer.py
       - name: Verify referral attribution, duplicate purchase protection and inviter-only reward ledger
         run: |
@@ -178,6 +179,8 @@ jobs:
           docker exec -i ${{ job.services.referral_db.id }} psql -U postgres -d referrals_test -v ON_ERROR_STOP=1 < services/teyza-vps-registration/referrals/test-referral-ledger.sql
           docker exec -i ${{ job.services.referral_db.id }} psql -U postgres -d referrals_test -v ON_ERROR_STOP=1 < services/teyza-vps-registration/referrals/002_share10_challenge.sql
           docker exec -i ${{ job.services.referral_db.id }} psql -U postgres -d referrals_test -v ON_ERROR_STOP=1 < services/teyza-vps-registration/referrals/test-share10-challenge.sql
+          docker exec -i ${{ job.services.referral_db.id }} psql -U postgres -d referrals_test -v ON_ERROR_STOP=1 < services/teyza-vps-registration/referrals/003_continuing_rewards.sql
+          docker exec -i ${{ job.services.referral_db.id }} psql -U postgres -d referrals_test -v ON_ERROR_STOP=1 < services/teyza-vps-registration/referrals/test-continuing-rewards.sql
   checks:
     needs: [vps_contract, mapbox_contract, referral_contract]
     runs-on: ubuntu-latest

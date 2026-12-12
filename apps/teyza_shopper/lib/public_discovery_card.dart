@@ -106,7 +106,7 @@ class PublicDiscoveryCard extends StatelessWidget{
     if(verified&&(details.cashAccepted||details.onlinePaymentsAccepted))Text(details.paymentLabel,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:accent,fontSize:11,fontWeight:FontWeight.w600)),
     const SizedBox(height:4),
     Row(children:[
-     if(isDemoShowcase||!compact||verified)...[
+     ...[
       IconButton(key:isDemoShowcase?const ValueKey('sample-card-chat'):null,tooltip:'Chat',style:actionStyle,onPressed:isDemoShowcase?null:chat,icon:const Icon(Icons.chat_bubble_outline,size:19)),
       const SizedBox(width:4),IconButton(key:isDemoShowcase?const ValueKey('sample-card-call'):null,tooltip:'Call',style:actionStyle,onPressed:isDemoShowcase?null:call,icon:const Icon(Icons.call_outlined,size:19)),const SizedBox(width:4),
      ],

@@ -53,7 +53,20 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
   @override
   void initState(){
     super.initState();
-    if(widget.session==null)unawaited(session.restore());
+    if(widget.session==null){
+      unawaited(session.restore());
+      // Explicit deep links take priority over a Play install invitation.
+      WidgetsBinding.instance.addPostFrameCallback((_)=>unawaited(_restorePlayInvite()));
+    }
+  }
+  Future<void> _restorePlayInvite()async{
+    final route=widget.initialRoute??WidgetsBinding.instance.platformDispatcher.defaultRouteName;
+    if(route!='/'&&route.isNotEmpty)return;
+    final code=await playInstallInvitation();
+    if(!mounted||code==null)return;
+    final nav=navigator.currentState;
+    if(nav==null||nav.canPop())return;
+    nav.push(MaterialPageRoute<void>(builder:(_)=>ReferralEntryPage(session:session,signIn:rewardLogin,code:code)));
   }
   @override
   void dispose(){

@@ -18,6 +18,95 @@ FIREBASE_API_KEY = "AIzaSyC0dFsNcfwuYUbdCN6K2xrG3Ycx6tPvl_U"
 NATIVE_CONFIG = ROOT / "assets/config/firebase_native.json"
 
 
+def configure_referral_install():
+    """Use the official Play referrer; retain codes until accepted or dismissed."""
+    activity = ROOT / "android/app/src/main/kotlin/za/co/teyza/teyza_shopper/MainActivity.kt"
+    source = activity.read_text()
+    marker = 'za.co.teyza/referral-install'
+    if marker not in source:
+        pattern = r'class MainActivity\s*:\s*FlutterActivity\(\)\s*(?:\{\s*\})?\s*$'
+        replacement = '''class MainActivity: FlutterActivity() {
+    override fun configureFlutterEngine(flutterEngine: io.flutter.embedding.engine.FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        val bridge = ReferralInstallBridge(applicationContext)
+        io.flutter.plugin.common.MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "za.co.teyza/referral-install")
+            .setMethodCallHandler { call, result -> bridge.handle(call, result) }
+    }
+}
+'''
+        source,count = re.subn(pattern,lambda _:replacement,source)
+        if count != 1:
+            raise SystemExit("Unexpected generated MainActivity; refusing to replace existing native code.")
+        activity.write_text(source)
+    activity.with_name("ReferralInstallBridge.kt").write_text('''package za.co.teyza.teyza_shopper
+
+import android.content.Context
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import com.android.installreferrer.api.InstallReferrerClient
+import com.android.installreferrer.api.InstallReferrerStateListener
+import io.flutter.plugin.common.MethodChannel
+
+internal class ReferralInstallBridge(private val context: Context) {
+    private val prefs = context.getSharedPreferences("teyza_install_invite", Context.MODE_PRIVATE)
+    private val valid = Regex("^[a-f0-9]{32}$")
+    fun handle(call: io.flutter.plugin.common.MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "acknowledge" -> {
+                if (call.arguments == prefs.getString("code", null)) prefs.edit().remove("code").apply()
+                result.success(null)
+            }
+            "read" -> read(result)
+            else -> result.notImplemented()
+        }
+    }
+    private fun read(result: MethodChannel.Result) {
+        val saved = prefs.getString("code", null)
+        if (prefs.getBoolean("resolved", false)) {
+            result.success(saved?.takeIf { valid.matches(it) })
+            return
+        }
+        val client = InstallReferrerClient.newBuilder(context).build()
+        val main = Handler(Looper.getMainLooper())
+        var done = false
+        fun finish(code: String?, permanent: Boolean) {
+            main.post {
+                if (done) return@post
+                done = true
+                try { client.endConnection() } catch (_: Exception) {}
+                if (permanent) {
+                    // Store the code before returning it, including across process death.
+                    val savedOk = prefs.edit().putBoolean("resolved", true).putString("code", code).commit()
+                    result.success(if (savedOk) code else null)
+                } else result.success(null)
+            }
+        }
+        main.postDelayed({ finish(null, false) }, 6000)
+        try {
+            client.startConnection(object : InstallReferrerStateListener {
+                override fun onInstallReferrerSetupFinished(responseCode: Int) {
+                    when(responseCode) {
+                        InstallReferrerClient.InstallReferrerResponse.OK -> {
+                            try {
+                                val referrer = client.installReferrer.installReferrer
+                                val uri = Uri.parse("https://teyza.co.za/?" + referrer)
+                                val codes = uri.getQueryParameters("teyza_invite")
+                                val code = codes.singleOrNull()?.takeIf { valid.matches(it) }
+                                finish(code, true)
+                            } catch (_: Exception) { finish(null, false) }
+                        }
+                        InstallReferrerClient.InstallReferrerResponse.FEATURE_NOT_SUPPORTED -> finish(null, true)
+                        else -> finish(null, false)
+                    }
+                }
+                override fun onInstallReferrerServiceDisconnected() { finish(null, false) }
+            })
+        } catch (_: Exception) { finish(null, false) }
+    }
+}
+''')
+
 def android_launch_screen():
     """Keep native startup and the first Flutter frame on the same light canvas."""
     res = ROOT / "android/app/src/main/res"
@@ -226,7 +315,11 @@ def android(signing):
                                 replacement, source)
         if count != 1:
             raise SystemExit("Expected one Flutter template signing entry; refusing an ambiguous release.")
+    dependency = 'implementation("com.android.installreferrer:installreferrer:2.2")'
+    if dependency not in source:
+        source += '\n\ndependencies {\n    ' + dependency + '\n}\n'
     gradle.write_text(source)
+    configure_referral_install()
     android_launch_screen()
     print("Android identity:", ANDROID_ID, "| signing:", signing)
 

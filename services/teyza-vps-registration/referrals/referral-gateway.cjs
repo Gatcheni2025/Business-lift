@@ -32,7 +32,7 @@ function createReferralGateway({db,verify,processImage,key,enabled=false,legacyA
  return async req=>{
   let admitted=false,raw=null,jpeg=null,bytes=null,sealed=null;
   try{
-   if(req.method==='GET'&&req.url===ROUTE+'/health')return {status:200,body:{ok:true,schema:2,referralsEnabled:enabled===true,share10:enabled===true,automaticPayouts:false}};
+   if(req.method==='GET'&&req.url===ROUTE+'/health')return {status:200,body:{ok:true,schema:3,referralsEnabled:enabled===true,share10:enabled===true,continuingRewards:enabled===true,automaticPayouts:false}};
    if(req.method!=='POST'||req.url!==ROUTE)return deny(404);
    if(!enabled)return deny(503);
    const h=req.headers||{};
@@ -62,7 +62,8 @@ function createReferralGateway({db,verify,processImage,key,enabled=false,legacyA
    if(action==='challenge_dashboard'&&exact(data,[]))return await query(identity,action,{});
    if(action==='challenge_confirm'&&exact(data,['eventId','confirmed'])&&code(data.eventId)&&data.confirmed===true)return await query(identity,action,data);
    if(action==='challenge_join'&&exact(data,['code'])&&code(data.code))return await query(identity,action,data);
-   if(action==='challenge_reward_request'&&exact(data,['choice'])&&['voucher','data','airtime'].includes(data.choice))return await query(identity,action,data);
+   if(action==='challenge_reward_request'&&exact(data,['choice'])&&['voucher','data','airtime','cash','wicode'].includes(data.choice))return await query(identity,action,data);
+   if(action==='challenge_continuing_request'&&exact(data,['choice','eventId'])&&['data','airtime','cash','wicode'].includes(data.choice)&&code(data.eventId))return await query(identity,action,data);
    if(!['claim','challenge_claim'].includes(action)||!exact(data,['merchant','address','purchaseDate','kind','mime','image','consent'])||
     data.consent!==true||!bounded(data.merchant,2,180)||!bounded(data.address,3,300)||
     typeof data.purchaseDate!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(data.purchaseDate)||

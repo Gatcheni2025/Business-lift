@@ -10,6 +10,8 @@ async function main(){
  let key,plain;
  try{
   const [rawCmd,...args]=process.argv.slice(2);
+  if(rawCmd==='continuing-list'&&!args.length){console.log(JSON.stringify((await db.query('SELECT * FROM teyza_referrals.continuing_review_queue()')).rows,null,2));return;}
+  if(rawCmd==='continuing-review'&&args.length===4){const [id,decision,reference,note]=args;const r=(await db.query('SELECT teyza_referrals.continuing_review($1::uuid,$2,$3,$4) AS accepted',[id,decision,reference==='-'?null:reference,note])).rows[0];if(r?.accepted!==true)throw Error('Review not accepted');console.log('Review recorded. No payment was initiated.');return;}
   const challenge=rawCmd?.startsWith('challenge-')===true;
   const cmd=challenge?rawCmd.slice(10):rawCmd;
   const prefix=challenge?'challenge_':'';
