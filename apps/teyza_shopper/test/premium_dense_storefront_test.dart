@@ -218,30 +218,41 @@ void main(){
   expect(businessInitials('  Rivermere Ventures  '),'RV');
   expect(businessInitials('Teyza'),'T');
  });
- testWidgets('Illustrated business cards have aligned contacts and block unverified actions',(t)async{
+ testWidgets('Illustrated business cards have genuine stars, aligned actions and verified-only chat',(t)async{
   t.view.physicalSize=const Size(390,844);t.view.devicePixelRatio=1;
   addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
   var opened=0,contacts=0;
   await t.pumpWidget(MaterialApp(home:Scaffold(body:ListView(children:[
    for(final verified in [true,false])PublicDiscoveryCard(key:ValueKey(verified),businessCard:true,compact:true,
     name:verified?'GreenLeaf Market':'Rivermere Ventures',description:'Local business',location:'Durban, KwaZulu-Natal',
-    verified:verified,onOpen:(){opened++;},onChat:(){contacts++;},onCall:(){contacts++;}),
+    verified:verified,rating:verified?4.5:null,ratingCount:verified?12:0,onOpen:(){opened++;},onChat:(){contacts++;},onCall:(){contacts++;}),
   ]))));
   final approved=find.byKey(const ValueKey(true)),independent=find.byKey(const ValueKey(false));
   expect(t.getSize(approved),t.getSize(independent));
   expect(find.text('GM'),findsOneWidget);expect(find.text('RV'),findsOneWidget);
   expect(find.text('Available after verification'),findsOneWidget);
-  for(final key in ['business-card-chat','business-card-phone']){
-   final active=find.descendant(of:approved,matching:find.byKey(ValueKey(key)));
-   final inactive=find.descendant(of:independent,matching:find.byKey(ValueKey(key)));
-   expect(t.widget<FilledButton>(active).onPressed,isNotNull);
-   expect(t.widget<FilledButton>(inactive).onPressed,isNull);
-   await t.tap(active);await t.pumpAndSettle();
-   await t.tap(inactive,warnIfMissed:false);await t.pumpAndSettle();
+  final rated=find.descendant(of:approved,matching:find.byKey(const ValueKey('business-card-rating')));
+  final unrated=find.descendant(of:independent,matching:find.byKey(const ValueKey('business-card-rating')));
+  expect(find.descendant(of:rated,matching:find.byIcon(Icons.star_rounded)),findsNWidgets(4));
+  expect(find.descendant(of:rated,matching:find.byIcon(Icons.star_half_rounded)),findsOneWidget);
+  expect(find.descendant(of:unrated,matching:find.byIcon(Icons.star_border_rounded)),findsNWidgets(5));
+  expect(find.byTooltip('No ratings yet'),findsOneWidget);
+  expect(find.byTooltip('Rating 4.5 out of 5 (12 reviews)'),findsOneWidget);
+  expect(find.text('Phone'),findsNothing);
+  final active=find.descendant(of:approved,matching:find.byKey(const ValueKey('business-card-chat')));
+  final inactive=find.descendant(of:independent,matching:find.byKey(const ValueKey('business-card-chat')));
+  expect(t.widget<FilledButton>(active).onPressed,isNotNull);
+  expect(t.widget<FilledButton>(inactive).onPressed,isNull);
+  await t.tap(active);await t.pumpAndSettle();
+  await t.tap(inactive,warnIfMissed:false);await t.pumpAndSettle();
+  expect(contacts,1);
+  for(final card in [approved,independent]){
+   final view=find.descendant(of:card,matching:find.byKey(const ValueKey('business-card-view')));
+   expect(find.descendant(of:view,matching:find.text('View business')),findsOneWidget);
+   expect(t.widget<FilledButton>(view).onPressed,isNotNull);
+   await t.ensureVisible(view);await t.pumpAndSettle();await t.tap(view.hitTestable());await t.pumpAndSettle();
   }
-  expect(contacts,2);
-  await t.tap(find.descendant(of:independent,matching:find.text('View business')));
-  expect(opened,1);expect(t.takeException(),isNull);
+  expect(opened,2);expect(t.takeException(),isNull);
  });
 
 }

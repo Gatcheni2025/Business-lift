@@ -119,8 +119,8 @@ class PublicDiscoveryCard extends StatelessWidget{
     if(verified&&(details.cashAccepted||details.onlinePaymentsAccepted))details.paymentLabel,
     if(hours.isNotEmpty)hours,
    ];
-   Widget action(String text,IconData icon,VoidCallback callback,String key)=>Expanded(child:Tooltip(message:text,
-    child:FilledButton(key:ValueKey(key),onPressed:verified?callback:null,
+   Widget action(String text,IconData icon,VoidCallback? callback,String key)=>Expanded(child:Tooltip(message:text,
+    child:FilledButton(key:ValueKey(key),onPressed:callback,
      style:FilledButton.styleFrom(backgroundColor:brand,disabledBackgroundColor:const Color(0xFFE6E8E8),
       disabledForegroundColor:const Color(0xFF737C80),foregroundColor:Colors.white,
       minimumSize:const Size(0,42),padding:const EdgeInsets.symmetric(horizontal:6,vertical:6),
@@ -153,8 +153,17 @@ class PublicDiscoveryCard extends StatelessWidget{
          const SizedBox(width:4),Flexible(child:Text(status,maxLines:1,overflow:TextOverflow.ellipsis,
           style:TextStyle(fontSize:11,fontWeight:FontWeight.w800,color:statusColor)))]))),
        const Spacer(),
-       TextButton(onPressed:onOpen,style:TextButton.styleFrom(visualDensity:VisualDensity.compact,padding:const EdgeInsets.symmetric(horizontal:3),minimumSize:const Size(0,30),tapTargetSize:MaterialTapTargetSize.shrinkWrap),
-        child:Text(verified&&shopEnabled?'Shop here':'View business',style:TextStyle(color:brand,fontSize:11,fontWeight:FontWeight.w800))),
+       // Show a genuine published rating; an unrated listing gets five empty
+       // stars, never a fabricated five-star endorsement.
+       SizedBox(height:30,child:Tooltip(message:goodRating?
+        'Rating ${rating!.toStringAsFixed(1)} out of 5 ($ratingCount reviews)':'No ratings yet',
+        child:Row(key:const ValueKey('business-card-rating'),mainAxisSize:MainAxisSize.min,children:[
+         for(var index=0;index<5;index++)Icon(
+          !goodRating?Icons.star_border_rounded:
+          rating!-index>=.75?Icons.star_rounded:
+          rating!-index>=.25?Icons.star_half_rounded:Icons.star_border_rounded,
+          size:15,color:goodRating&&rating!-index>=.25?const Color(0xFFBC8400):const Color(0xFFB0B9B5)),
+        ]))),
       ]),
       Text(name,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:19,fontWeight:FontWeight.w900,height:1.13,color:Color(0xFF102D2F))),
       Text(description,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12,height:1.2,color:Color(0xFF53675D))),
@@ -164,8 +173,8 @@ class PublicDiscoveryCard extends StatelessWidget{
       const SizedBox(height:4),
       Text(meta.isEmpty?(verified?'Verified business':isDemoShowcase?'Illustrative catalogue':'Discover nearby'):meta.join(' · '),maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:10,color:statusColor,fontWeight:FontWeight.w600)),
       const Spacer(),
-      Row(children:[action('Chat',Icons.chat_bubble_outline,chat,isDemoShowcase?'sample-card-chat':'business-card-chat'),
-       const SizedBox(width:8),action('Phone',Icons.call_outlined,call,isDemoShowcase?'sample-card-call':'business-card-phone')]),
+      Row(children:[action('Chat',Icons.chat_bubble_outline,verified?chat:null,isDemoShowcase?'sample-card-chat':'business-card-chat'),
+       const SizedBox(width:8),action('View business',Icons.storefront_outlined,onOpen,'business-card-view')]),
       const SizedBox(height:3),
       Text(verified?'Contact this verified business':isDemoShowcase?'Example · No contact available':'Available after verification',
        textAlign:TextAlign.center,maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:10,color:statusColor,fontWeight:FontWeight.w600)),

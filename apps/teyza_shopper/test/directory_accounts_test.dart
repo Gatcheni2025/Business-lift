@@ -354,11 +354,17 @@ test('Approved business profile is parsed only for confirmed approval',()async{
   expect(find.byType(PublicDiscoveryCard),findsWidgets);
   final contact=t.widget<FilledButton>(find.byKey(const ValueKey('business-card-chat')).first);
   expect(contact.onPressed,isNotNull);
-  // Contact controls are always visible; an unpublished number must never
-  // launch a dialler or reveal private directory contact data.
-  final call=find.byTooltip('Phone');
-  expect(call,findsOneWidget);
+  // The card opens the full profile; telephone contact is retained there,
+  // without exposing unpublished numbers or enabling unverified contact.
+  expect(find.byTooltip('Phone'),findsNothing);
+  final view=find.byKey(const ValueKey('business-card-view'));
+  expect(view,findsOneWidget);
+  await t.ensureVisible(view);await t.pumpAndSettle();
+  await t.tap(view.hitTestable());await t.pumpAndSettle();
+  expect(find.byType(NearbyOfferSheet),findsOneWidget);
+  final call=find.byKey(const ValueKey('nearby-profile-call'));
   await t.ensureVisible(call);await t.pumpAndSettle();
+  expect(call.hitTestable(),findsOneWidget);
   await t.tap(call.hitTestable());await t.pumpAndSettle();
   expect(find.text('This business has not published a verified contact number yet.'),findsOneWidget);
   await t.tap(find.text('OK'));await t.pumpAndSettle();
