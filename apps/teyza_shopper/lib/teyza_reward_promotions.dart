@@ -23,6 +23,7 @@ class TeyzaRewardCard extends StatelessWidget {
  static const _gold=Color(0xFFFFD477);
  void _details(BuildContext context){
   var authenticated=false,working=false;
+  String? loginError;
   showModalBottomSheet<void>(context:context,useSafeArea:true,isScrollControlled:true,showDragHandle:true,
    builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>SingleChildScrollView(padding:const EdgeInsets.fromLTRB(20,0,20,24),
     child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -41,9 +42,10 @@ class TeyzaRewardCard extends StatelessWidget {
       const Text('3. Keep the order reference and contact Teyza to claim your reward.'),
      ]else...[
       const Text('1. Sign in and share your personal Teyza invitation link with friends or family.'),
-      const Text('2. Confirm each invitation you sent to a different friend. Ten confirmed shares unlock your reward.'),
-      const Text('3. Shop at a listed business, then scan a receipt or photograph your own purchase.'),
-      const Text('4. After verification, only the person who shared the link can redeem R50.'),
+      const Text('2. Confirm each invitation you send to a different friend.'),
+      const Text('3. Once your invitations reach 10 people, you earn R50.'),
+      const Text('4. To claim, log in to your account, select View vouchers, click Claim and add your nearest Teyza shop.'),
+      const Text('Submit your receipt or a photo of your purchase for verification.'),
       const ListTile(leading:Icon(Icons.phone_android_outlined),title:Text('Voucher'),subtitle:Text('Data or airtime')),
       const ListTile(leading:Icon(Icons.payments_outlined),title:Text('Cash'),subtitle:Text('Verified payout request')),
       const ListTile(leading:Icon(Icons.card_giftcard_outlined),title:Text('wiCode voucher'),subtitle:Text('Use at participating retailers, subject to issuer availability')),
@@ -52,13 +54,25 @@ class TeyzaRewardCard extends StatelessWidget {
      const SizedBox(height:12),
      const Text('Qualifying claims are subject to campaign terms and verification. Rewards are not automatic. Never send passwords, OTPs or card details.'),
      const SizedBox(height:12),
-     FilledButton.icon(onPressed:working||authenticated?null:()async{
+     if(loginError!=null)Text(loginError!,style:TextStyle(color:Theme.of(ctx).colorScheme.error)),
+     if(offer.isAirtime)FilledButton.icon(onPressed:working||authenticated?null:()async{
       update(()=>working=true);
       var success=false;
       try{success=await onSignIn();}catch(_){}
       if(ctx.mounted)update((){authenticated=success;working=false;});
      },style:FilledButton.styleFrom(backgroundColor:_teal),icon:Icon(authenticated?Icons.check_circle_outline:Icons.person_outline),label:Text(authenticated?'Signed in':'Sign in')),
-     if(!offer.isAirtime)OutlinedButton.icon(key:const ValueKey('open-referral-dashboard'),onPressed:!authenticated||working||onOpenReferrals==null?null:(){Navigator.of(ctx).pop();onOpenReferrals!();},icon:const Icon(Icons.card_giftcard_outlined),label:const Text('Open Share & Earn dashboard')),
+     if(!offer.isAirtime)FilledButton.icon(key:const ValueKey('open-referral-dashboard'),
+      onPressed:working||onOpenReferrals==null?null:()async{
+       update((){working=true;loginError=null;});
+       bool success=false;
+       try{success=await onSignIn();}catch(_){}
+       if(!ctx.mounted)return;
+       if(!success){update((){working=false;loginError='Sign in to start sharing.';});return;}
+       Navigator.of(ctx).pop();
+       onOpenReferrals!();
+      },style:FilledButton.styleFrom(backgroundColor:_teal),
+      icon:Icon(working?Icons.hourglass_top:Icons.share_outlined),
+      label:Text(working?'Opening your account…':'Earn now')),
      if(offer.isAirtime)OutlinedButton.icon(onPressed:!authenticated||working?null:()async{
       var verified=false;try{verified=await onSignIn();}catch(_){}
       if(!ctx.mounted)return;
@@ -107,7 +121,7 @@ class TeyzaRewardCard extends StatelessWidget {
        style:FilledButton.styleFrom(backgroundColor:_gold,foregroundColor:const Color(0xFF123E3D),
         minimumSize:const Size(0,48),padding:const EdgeInsets.symmetric(horizontal:8,vertical:4),
         textStyle:const TextStyle(fontSize:13,fontWeight:FontWeight.w800,height:1.15)),
-       child:const Text('See offer & sign in →',textAlign:TextAlign.center)),
+       child:Text(offer.isAirtime?'See offer & sign in →':'Invite & Earn →',textAlign:TextAlign.center)),
       const Text('Terms and purchase verification apply.',style:TextStyle(color:Colors.white70,fontSize:10,height:1.15)),
      ])))));
  }

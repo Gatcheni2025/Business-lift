@@ -21,7 +21,7 @@ String? referralCodeFromRoute(String route){
  final u=Uri.tryParse(route);
  if(u==null||u.hasFragment||u.userInfo.isNotEmpty||u.hasPort||
     !((u.path=='/referral'&&(u.scheme=='teyza'&&u.host=='open'||!u.hasScheme&&!u.hasAuthority))||
-      (u.path=='/referral.html'&&(u.scheme=='https'&&u.host=='teyza.co.za'||!u.hasScheme&&!u.hasAuthority)))||
+      (const ['/referral.html','/referrals.html'].contains(u.path)&&(u.scheme=='https'&&u.host=='teyza.co.za'||!u.hasScheme&&!u.hasAuthority)))||
     u.queryParametersAll.length!=1)return null;
  final codes=u.queryParametersAll['code'];
  return codes!=null&&codes.length==1&&validReferralCode(codes.single)?codes.single:null;
@@ -330,7 +330,8 @@ class ReferralChallengePage extends StatefulWidget {
  final ReferralRequest? request;
  final Future<bool> Function(Uri)? launch;
  final Future<void> Function(String)? copy;
- const ReferralChallengePage({super.key,required this.session,this.initialCode,this.request,this.launch,this.copy});
+ final bool startSharing,vouchersOnly;
+ const ReferralChallengePage({super.key,required this.session,this.initialCode,this.request,this.launch,this.copy,this.startSharing=false,this.vouchersOnly=false});
  @override State<ReferralChallengePage> createState()=>_ReferralChallengePageState();
 }
 class _ReferralChallengePageState extends State<ReferralChallengePage>{
@@ -341,6 +342,7 @@ class _ReferralChallengePageState extends State<ReferralChallengePage>{
  ReferralSnapshot? snapshot;
  String? error,notice,pendingId;
  bool busy=false,consent=false,pendingConfirmed=false;
+ late bool claimExpanded=!widget.vouchersOnly;
  bool get sameUser=>referralSignedIn(widget.session)&&uid==widget.session.userId;
  ReferralRequest get request=>widget.request??ReferralApi(widget.session).call;
  String get pendingKey=>'teyza.referral.pending.v2.'+uid!;
@@ -393,6 +395,10 @@ class _ReferralChallengePageState extends State<ReferralChallengePage>{
   if(!await perform('challenge_dashboard',{})||!mounted||!sameUser)return;
   if(initial&&snapshot!.challenge!.linked==false&&validReferralCode(widget.initialCode??'')){
    await linkInvitation();
+  }
+  // Deliberate Earn now tap; never auto-send or overwrite unfinished confirmation.
+  if(initial&&widget.startSharing&&!widget.vouchersOnly&&mounted&&sameUser&&pendingId==null&&snapshot!=null){
+   await share(whatsapp:true);
   }
  }
  Future<void> linkInvitation()async{
@@ -542,7 +548,7 @@ class _ReferralChallengePageState extends State<ReferralChallengePage>{
   final s=snapshot,c=s?.challenge,ongoing=s?.continuing;
   final ready=c?.status=='earned';
   return Scaffold(backgroundColor:const Color(0xFFF6F8F6),
-   appBar:AppBar(backgroundColor:_teal,foregroundColor:Colors.white,title:const Text('Share & Earn'),
+   appBar:AppBar(backgroundColor:_teal,foregroundColor:Colors.white,title:Text(widget.vouchersOnly?'My vouchers':'Share & Earn'),
     actions:[IconButton(tooltip:'Refresh referral dashboard',onPressed:busy||!sameUser?null:()=>refresh(),icon:const Icon(Icons.refresh))]),
    body:SafeArea(child:ListView(padding:const EdgeInsets.all(12),children:[
     Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(
@@ -571,6 +577,7 @@ class _ReferralChallengePageState extends State<ReferralChallengePage>{
       TextButton(onPressed:busy||!sameUser?null:()=>share(whatsapp:false,tracked:false),child:const Text('Copy download link')),
      ]),
     ]else...[
+     if(!widget.vouchersOnly)...[
      panel([
       Row(children:[stat('Invitations sent (confirmed)',c.confirmedShares),stat('Friends joined',c.joined)]),
       const SizedBox(height:9),
@@ -589,6 +596,8 @@ class _ReferralChallengePageState extends State<ReferralChallengePage>{
        if(!pendingConfirmed)TextButton(onPressed:busy?null:()async{setState(()=>busy=true);await clearPending();if(mounted)setState(()=>busy=false);},child:const Text('Cancel this invitation')),
       ],
      ]),
+     OutlinedButton.icon(key:const ValueKey('challenge-view-vouchers'),onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>ReferralChallengePage(session:widget.session,vouchersOnly:true))),icon:const Icon(Icons.confirmation_number_outlined),label:const Text('View vouchers')),
+     ],
      if(c.confirmedShares>=10)panel([
       const Text('Keep earning · R1 per successful referral',style:TextStyle(fontSize:18,fontWeight:FontWeight.w900,color:_teal)),
       const Text('Unlocked after earning R50. You do not have to withdraw R50 first. Each eligible new friend who signs in and links your invitation after unlocking earns R1.'),
@@ -617,9 +626,11 @@ class _ReferralChallengePageState extends State<ReferralChallengePage>{
          for(final choice in ['voucher','data','airtime'])OutlinedButton(key:ValueKey('challenge-reward-'+choice),onPressed:busy?null:()=>perform('challenge_reward_request',{'choice':choice},message:'Reward requested.'),child:Text(referralRewardLabel(choice))),
        ],
       ],
-      if(ready)...[
-      TextField(controller:merchant,maxLength:180,decoration:const InputDecoration(labelText:'Listed business name')),
-      TextField(controller:address,maxLength:300,decoration:const InputDecoration(labelText:'Business address / area')),
+      if(ready&&!claimExpanded)FilledButton.icon(key:const ValueKey('voucher-claim'),onPressed:busy?null:()=>setState(()=>claimExpanded=true),icon:const Icon(Icons.card_giftcard_outlined),label:const Text('Claim')),
+      if(ready&&claimExpanded)...[
+      const Text('Add the nearest Teyza shop where you made your purchase.'),
+      TextField(controller:merchant,maxLength:180,key:const ValueKey('voucher-shop-name'),decoration:const InputDecoration(labelText:'Nearest Teyza shop name')),
+      TextField(controller:address,maxLength:300,key:const ValueKey('voucher-shop-address'),decoration:const InputDecoration(labelText:'Shop address / area')),
       OutlinedButton.icon(onPressed:busy?null:()async{
        final now=DateTime.now();final chosen=await showDatePicker(context:context,initialDate:date??now,firstDate:DateTime(now.year-1),lastDate:now);
        if(chosen!=null&&mounted)setState(()=>date=chosen);
@@ -634,7 +645,7 @@ class _ReferralChallengePageState extends State<ReferralChallengePage>{
       ],
       const Text('One R50 challenge per eligible account. wiCode retailer availability and voucher denominations depend on the issuer. No automatic payouts.',style:TextStyle(fontSize:11)),
      ]),
-     if(!c.linked)panel([
+     if(!widget.vouchersOnly&&!c.linked)panel([
       const Text('Were you invited?',style:TextStyle(fontWeight:FontWeight.w800,fontSize:16)),
       TextField(controller:code,key:const ValueKey('challenge-code-input'),maxLength:32,autocorrect:false,decoration:const InputDecoration(labelText:'Invitation code')),
       OutlinedButton(onPressed:busy?null:linkInvitation,child:const Text('Link invitation')),

@@ -40,9 +40,10 @@ class NativePermissionTests(unittest.TestCase):
             self.assertEqual(activity.get(key+'launchMode'),'singleTop')
             self.assertEqual(activity.get(key+'name'),'za.co.teyza.teyza_shopper.MainActivity')
             routes=[entry for intent in activity.findall('intent-filter') for entry in intent.findall('data')]
-            self.assertEqual([(entry.get(key+'scheme'),entry.get(key+'host')) for entry in routes],[('teyza','open'),('https','teyza.co.za')])
+            self.assertEqual([(entry.get(key+'scheme'),entry.get(key+'host')) for entry in routes],[('teyza','open'),('https','teyza.co.za'),('https','teyza.co.za')])
             verified=next(i for i in activity.findall('intent-filter') if i.get(key+'autoVerify')=='true')
             self.assertEqual(verified.find('data').get(key+'path'),'/referral.html')
+            self.assertEqual({i.find('data').get(key+'path') for i in activity.findall('intent-filter') if i.get(key+'autoVerify')=='true'},{'/referral.html','/referrals.html'})
             self.assertEqual(verified.find('action').get(key+'name'),'android.intent.action.VIEW')
             route_filter=activity.find('intent-filter')
             self.assertEqual(route_filter.find('action').get(key+'name'),'android.intent.action.VIEW')

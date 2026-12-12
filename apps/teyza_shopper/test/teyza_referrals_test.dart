@@ -24,6 +24,7 @@ void main(){
   expect(referralCodeFromRoute('/referral?code=$code'),code);
   expect(referralCodeFromRoute('https://teyza.co.za/referral.html?code=$code'),code);
   expect(referralCodeFromRoute('/referral.html?code=$code'),code);
+  expect(referralCodeFromRoute('https://teyza.co.za/referrals.html?code=$code'),code);
   expect(referralShareMessage(code),'Discover shops, products and services near you with Teyza.\n\n🎁 Share and earn R50 when you share with 10 friends.\n\nTo get started, download or open Teyza using my personal invitation link:\n'+referralShareUri(code).toString()+'\n\nInstalling the Teyza App? Reopen my invitation after installation and sign in.');
   expect(referralShareMessage(code),isNot(contains('APK')));
   for(final bad in ['https://example.org/referral?code=$code','teyza://other/referral?code=$code','/referral?code=$code&uid=other','/referral?code=$code&code=$code','/referral?code=bad','/referral?code=$code#fragment']){
@@ -185,6 +186,48 @@ void main(){
   expect(()=>ReferralSnapshot.fromJson(state(9,1,false,100)),throwsFormatException);
   expect(()=>ReferralSnapshot.fromJson(state(10,0,true,100)),throwsFormatException);
   expect(referralMoney(5000),'R50.00');
+ });
+
+ testWidgets('View vouchers opens claim form only after R50 earned and never shares automatically',(t)async{
+  SharedPreferences.setMockInitialValues({});
+  t.view.physicalSize=const Size(440,1200);t.view.devicePixelRatio=1;
+  addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
+  final s=ReferralSession();addTearDown(s.dispose);
+  var calls=0;
+  await t.pumpWidget(MaterialApp(home:ReferralChallengePage(session:s,vouchersOnly:true,
+   request:(action,data)async{expect(action,'challenge_dashboard');calls++;
+    return ReferralSnapshot.fromJson({...fixture(),'challenge':{'confirmedShares':10,'joined':0,'linked':false,'status':'earned',
+    'earnedDate':'2026-12-12','rewardCents':5000,'rewardChoice':null}});})));
+  await t.pumpAndSettle();
+  expect(find.text('My vouchers'),findsOneWidget);
+  expect(find.byKey(const ValueKey('challenge-share')),findsNothing);
+  expect(find.byKey(const ValueKey('voucher-shop-name')),findsNothing);
+  final claim=find.byKey(const ValueKey('voucher-claim'));
+  await t.scrollUntilVisible(claim,150,scrollable:find.byType(Scrollable).first);
+  await t.ensureVisible(claim);await t.pumpAndSettle();await t.tap(claim.hitTestable());await t.pumpAndSettle();
+  expect(find.byKey(const ValueKey('voucher-shop-name')),findsOneWidget);
+  expect(find.byKey(const ValueKey('voucher-shop-address')),findsOneWidget);
+  expect(calls,1);expect(t.takeException(),isNull);
+  await t.pumpWidget(const SizedBox.shrink());
+ });
+
+ testWidgets('Earn now launches the personal invitation only once and does not confirm it',(t)async{
+  SharedPreferences.setMockInitialValues({});
+  t.view.physicalSize=const Size(440,1100);t.view.devicePixelRatio=1;
+  addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
+  final s=ReferralSession();addTearDown(s.dispose);
+  var launched=0,requests=0;
+  final snapshot=ReferralSnapshot.fromJson({...fixture(),'challenge':{'confirmedShares':0,'joined':0,'linked':false,'status':'locked','earnedDate':null,'rewardChoice':null}});
+  await t.pumpWidget(MaterialApp(home:ReferralChallengePage(session:s,startSharing:true,
+   request:(action,data)async{expect(action,'challenge_dashboard');requests++;return snapshot;},
+   launch:(uri)async{expect(uri.host,'wa.me');expect(uri.queryParameters['text'],referralShareMessage(code));launched++;return true;})));
+  await t.pumpAndSettle();
+  expect(launched,1);expect(requests,1);
+  expect(find.text('0 / 10 invitations confirmed'),findsOneWidget);
+  await t.tap(find.byTooltip('Refresh referral dashboard'));await t.pumpAndSettle();
+  expect(launched,1);expect(requests,2);
+  expect(find.text('0 / 10 invitations confirmed'),findsOneWidget);
+  await t.pumpWidget(const SizedBox.shrink());
  });
 
 }

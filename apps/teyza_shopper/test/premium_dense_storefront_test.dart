@@ -112,13 +112,15 @@ void main(){
   await t.pageBack();await t.pumpAndSettle();
   t.state<ScrollableState>(scroll).position.jumpTo(0);await t.pumpAndSettle();
   final referral=find.byKey(const ValueKey('teyza-reward-referral'));
-  final referralAction=find.descendant(of:referral,matching:find.text('See offer & sign in →'));
+  final referralAction=find.descendant(of:referral,matching:find.text('Invite & Earn →'));
   await reveal(referral,referralAction);
   await t.tap(referralAction.hitTestable());
   await t.pumpAndSettle();
   expect(find.text('Earn R50'),findsWidgets);
-  expect(find.textContaining('scan a receipt or photograph'),findsOneWidget);
-  expect(find.textContaining('only the person who shared'),findsOneWidget);
+  expect(find.textContaining('Once your invitations reach 10 people'),findsOneWidget);
+  expect(find.textContaining('View vouchers, click Claim'),findsOneWidget);
+  expect(find.widgetWithText(FilledButton,'Sign in'),findsNothing);
+  expect(find.widgetWithText(FilledButton,'Earn now'),findsOneWidget);
   expect(find.byKey(const ValueKey('open-referral-dashboard')),findsOneWidget);
   expect(find.text('Prepare claim email'),findsNothing);
   final more=find.byKey(const ValueKey('teyza-more-promotions'));
@@ -159,9 +161,19 @@ void main(){
    await t.pumpAndSettle();
    expect(t.takeException(),isNull);
    expect(find.text('TEYZA  •  PROMOTION'),findsOneWidget);
-   await t.tap(find.text('See offer & sign in →').hitTestable());await t.pumpAndSettle();
+   await t.tap(find.text(offer.isAirtime?'See offer & sign in →':'Invite & Earn →').hitTestable());await t.pumpAndSettle();
    expect(find.textContaining('Rewards are not automatic'),findsOneWidget);
-   final claim=offer==TeyzaRewardOffer.airtime?find.widgetWithText(OutlinedButton,'Prepare claim email'):find.byKey(const ValueKey('open-referral-dashboard'));
+   if(!offer.isAirtime){
+    final earn=find.byKey(const ValueKey('open-referral-dashboard'));
+    expect(find.widgetWithText(FilledButton,'Sign in'),findsNothing);
+    await t.ensureVisible(earn);await t.pumpAndSettle();
+    expect(t.widget<FilledButton>(earn).onPressed,isNotNull);
+    await t.tap(earn.hitTestable());await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('close-teyza-reward-offer')),findsNothing);
+    expect(t.takeException(),isNull);
+    continue;
+   }
+   final claim=find.widgetWithText(OutlinedButton,'Prepare claim email');
    expect(t.widget<OutlinedButton>(claim).onPressed,isNull);
    final signIn=find.widgetWithText(FilledButton,'Sign in');
    await t.ensureVisible(signIn);await t.pumpAndSettle();
@@ -187,6 +199,18 @@ void main(){
    await t.tap(find.text('OK'));await t.pumpAndSettle();
   }
   expect(find.text('View business'),findsOneWidget);expect(t.takeException(),isNull);
+ });
+
+ testWidgets('Earn now requires successful login before opening sharing',(t)async{
+  var opened=0,logins=0;
+  await t.pumpWidget(MaterialApp(home:Scaffold(body:SizedBox(height:184,width:340,child:TeyzaRewardCard(
+   offer:TeyzaRewardOffer.referral,onSignIn:()async{logins++;return logins==2;},onOpenReferrals:(){opened++;})))));
+  await t.pumpAndSettle();await t.tap(find.text('Invite & Earn →'));await t.pumpAndSettle();
+  final earn=find.byKey(const ValueKey('open-referral-dashboard'));
+  await t.ensureVisible(earn);await t.pumpAndSettle();await t.tap(earn.hitTestable());await t.pumpAndSettle();
+  expect(logins,1);expect(opened,0);expect(find.text('Sign in to start sharing.'),findsOneWidget);
+  await t.ensureVisible(earn);await t.pumpAndSettle();await t.tap(earn.hitTestable());await t.pumpAndSettle();
+  expect(logins,2);expect(opened,1);expect(earn,findsNothing);
  });
 
 }

@@ -101,7 +101,8 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
     return checkoutLogin(reward:true);
   }
   void openReferrals(){
-    navigator.currentState?.push(MaterialPageRoute<void>(builder:(_)=>ReferralEntryPage(session:session,signIn:rewardLogin)));
+    if(!referralSignedIn(session))return;
+    navigator.currentState?.push(MaterialPageRoute<void>(builder:(_)=>ReferralChallengePage(session:session,startSharing:true)));
   }
   Future<bool> checkoutLogin({bool reward=false})async{
     final n=navigator.currentState;if(n==null)return false;
@@ -312,7 +313,10 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
     setState((){running=true;error=null;});
     try{
       await action();
-      if(mounted&&provider!=null&&signedIn)setState(()=>selectedProvider=provider);
+      if(mounted&&provider!=null&&signedIn){
+        setState(()=>selectedProvider=provider);
+        if(widget.checkoutIntent&&widget.rewardIntent&&ModalRoute.of(context)?.isCurrent==true)Navigator.of(context).pop(true);
+      }
     }catch(e){
       if(mounted)setState(()=>error=directorySignInMessage(e,provider));
     }finally{if(mounted)setState(()=>running=false);}
@@ -352,6 +356,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
           if(widget.checkoutIntent)FilledButton(onPressed:busy?null:()=>Navigator.of(context).pop(true),child:Text(widget.chatIntent?'Continue to chat':widget.rewardIntent?'Continue to Share & Earn':'Continue to checkout'))
           else ...[
           Card(color:const Color(0xFFEAF4F2),child:ListTile(key:const ValueKey('account-share-earn'),leading:const Icon(Icons.card_giftcard,color:Color(0xFF0D5456)),title:const Text('Share & Earn'),subtitle:const Text('Your invitation link, invitations sent and rewards'),trailing:const Icon(Icons.chevron_right),onTap:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>ReferralChallengePage(session:session))))),
+          Card(child:ListTile(key:const ValueKey('account-view-vouchers'),leading:const Icon(Icons.confirmation_number_outlined,color:Color(0xFF0D5456)),title:const Text('View vouchers'),subtitle:const Text('Earned rewards, claims and verification status'),trailing:const Icon(Icons.chevron_right),onTap:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>ReferralChallengePage(session:session,vouchersOnly:true))))),
           OutlinedButton.icon(onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(
             builder:(_)=>businessMessages(session))),icon:const Icon(Icons.chat_bubble_outline),label:const Text('My conversations')),
           Text('Business account',style:Theme.of(context).textTheme.titleLarge),

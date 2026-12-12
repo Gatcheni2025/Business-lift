@@ -36,6 +36,8 @@ class DirectInstall(unittest.TestCase):
     def test_exact_routes_and_certificate(self):
         config=b"server {\n location = /referral.html { return 200; }\n location = /api/commerce/v1 { return 401; }\n}"
         changed=p.candidate_proxy(config,Path("/opt/teyza-referrals"))
+        self.assertIn(b"location = /referrals.html",changed)
+        self.assertIn(b"return 302 /referral.html$is_args$args;",changed)
         self.assertIn(b"location = /app/teyza.apk",changed)
         self.assertIn(b"location = /.well-known/assetlinks.json",changed)
         self.assertIn(b'application/vnd.android.package-archive',changed)
