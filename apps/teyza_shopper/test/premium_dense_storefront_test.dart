@@ -125,7 +125,7 @@ void main(){
   await reveal(referral,referralAction);
   await t.tap(referralAction.hitTestable());
   await t.pumpAndSettle();
-  expect(find.text('R50 cash back or a meal voucher'),findsWidgets);
+  expect(find.text('Voucher, data or airtime'),findsWidgets);
   expect(find.textContaining('scan a receipt or photograph'),findsOneWidget);
   expect(find.textContaining('only the person who shared'),findsOneWidget);
   expect(find.byKey(const ValueKey('open-referral-dashboard')),findsOneWidget);

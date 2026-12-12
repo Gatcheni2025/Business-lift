@@ -5,10 +5,10 @@ const key=Buffer.alloc(32,5),now=Date.parse('2026-12-11T09:00:00Z');
 const account={firebaseUid:'new-user',email:'new@example.invalid',emailVerified:true,providerId:'google.com',accountCreatedAt:now-1000};
 const jpeg=Buffer.from([255,216,255,1,2,3,255,217]);
 const proof={merchant:'Local market',address:'Durban, KZN',purchaseDate:'2026-12-11',kind:'receipt',mime:'image/jpeg',image:jpeg.toString('base64'),consent:true};
-function fixture({enabled=true,verified=account,ready=true}={}){
+function fixture({enabled=true,verified=account,ready=true,legacyAcquisitionEnabled=true}={}){
  const calls=[],scans=[];
- const db={query:async(sql,args)=>{calls.push({sql,args:args.map(a=>Buffer.isBuffer(a)?Buffer.from(a):a)});return {rows:[{response:args[3]==='claim_ready'&&!ready?{status:409}:{status:200,result:{joined:0,shareActions:0}}}]};}};
- const handler=createReferralGateway({db,verify:async()=>verified,processImage:async(b,m)=>{scans.push(m);return Buffer.from(jpeg);},key,enabled,clock:()=>now});
+ const db={query:async(sql,args)=>{calls.push({sql,args:args.map(a=>Buffer.isBuffer(a)?Buffer.from(a):a)});return {rows:[{response:args[3].endsWith('claim_ready')&&!ready?{status:409}:{status:200,result:{joined:0,shareActions:0}}}]};}};
+ const handler=createReferralGateway({db,verify:async()=>verified,processImage:async(b,m)=>{scans.push(m);return Buffer.from(jpeg);},key,enabled,legacyAcquisitionEnabled,clock:()=>now});
  const send=(action,data,patch={})=>{const b=Buffer.from(JSON.stringify({action,data}));return handler({url:ROUTE,method:'POST',headers:{authorization:'Bearer test.token.fixture.secret','content-type':'application/json','content-length':String(b.length),...patch},readBytes:async()=>b});};
  return {calls,scans,send};
 }
@@ -38,4 +38,33 @@ test('ineligible shopper cannot upload evidence; accepted image is scanned then 
 test('image consent and type are mandatory, upload cannot carry recipient or reward fields',async()=>{
  const f=fixture();for(const p of [{...proof,image:'%%%'},{...proof,mime:'application/pdf'},{...proof,consent:false},{...proof,referrer:'someone'}])assert.equal((await f.send('claim',p)).status,400);
  assert.equal(f.calls.length,0);
+});
+
+test('New challenge counts only explicit confirmed events, not launch or copy',async()=>{
+ const f=fixture();
+ assert.equal((await f.send('challenge_confirm',{eventId:'a'.repeat(32),confirmed:false})).status,400);
+ assert.equal((await f.send('challenge_confirm',{eventId:'a'.repeat(32),confirmed:true,recipient:'friend'})).status,400);
+ assert.equal(f.calls.length,0);
+ assert.equal((await f.send('challenge_confirm',{eventId:'a'.repeat(32),confirmed:true})).status,200);
+ assert.match(f.calls[0].sql,/teyza_referrals\.challenge_request/);
+ assert.equal((await f.send('challenge_join',{code:'b'.repeat(32)})).status,200);
+ assert.equal((await f.send('challenge_reward_request',{choice:'data'})).status,200);
+ assert.equal((await f.send('challenge_reward_request',{choice:'cash'})).status,400);
+});
+test('New challenge proof is gated by server eligibility before image scanning',async()=>{
+ const denied=fixture({ready:false});
+ assert.equal((await denied.send('challenge_claim',proof)).status,409);
+ assert.equal(denied.scans.length,0);
+ const f=fixture();
+ assert.equal((await f.send('challenge_claim',proof)).status,200);
+ assert.deepEqual(f.calls.map(c=>c.args[3]),['challenge_claim_ready','challenge_claim']);
+ assert.deepEqual(unseal(key,account.firebaseUid,f.calls[1].args[6],f.calls[1].args[5]),jpeg);
+});
+
+test('Production challenge disables new legacy acquisition without losing historical claims',async()=>{
+ const f=fixture({legacyAcquisitionEnabled:false});
+ assert.equal((await f.send('share',{eventId:'a'.repeat(32)})).status,409);
+ assert.equal((await f.send('join',{code:'a'.repeat(32)})).status,409);
+ assert.equal((await f.send('dashboard',{})).status,200);
+ assert.equal((await f.send('challenge_confirm',{eventId:'b'.repeat(32),confirmed:true})).status,200);
 });

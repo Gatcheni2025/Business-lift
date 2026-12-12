@@ -7,10 +7,10 @@ enum TeyzaRewardOffer { airtime, referral }
 
 extension TeyzaRewardCopy on TeyzaRewardOffer {
  bool get isAirtime=>this==TeyzaRewardOffer.airtime;
- String get amount=>isAirtime?'R5 or 1 GB':'R50';
- String get heading=>isAirtime?'Airtime or data on us':'A meal or cash on us';
- String get benefit=>isAirtime?'R5 airtime or 1 GB of data':'R50 cash back or a meal voucher';
- String get summary=>isAirtime?'Download Teyza and place an order with a Teyza Verified business.':'Share Teyza with friends or family. Earn R50 after a new friend joins and makes a qualifying purchase.';
+ String get amount=>isAirtime?'R5 or 1 GB':'10 FRIENDS';
+ String get heading=>isAirtime?'Airtime or data on us':'Invite. Shop. Earn.';
+ String get benefit=>isAirtime?'R5 airtime or 1 GB of data':'Voucher, data or airtime';
+ String get summary=>isAirtime?'Download Teyza and place an order with a Teyza Verified business.':'Share Teyza with 10 different friends. Submit your own purchase proof to claim your reward.';
  String get subject=>'Teyza airtime or data promotion';
 }
 
@@ -41,9 +41,9 @@ class TeyzaRewardCard extends StatelessWidget {
       const Text('3. Keep the order reference and contact Teyza to claim your reward.'),
      ]else...[
       const Text('1. Sign in and share your personal Teyza invitation link with friends or family.'),
-      const Text('2. Your friend downloads Teyza, signs in and links your invitation.'),
-      const Text('3. They shop or use a service listed on Teyza, then scan a receipt or photograph their purchase.'),
-      const Text('4. After verification, only the person who shared the link receives R50 cash back or a R50 Teyza voucher.'),
+      const Text('2. Confirm each invitation you sent to a different friend. Ten confirmed shares unlock your reward.'),
+      const Text('3. Shop at a listed business, then scan a receipt or photograph your own purchase.'),
+      const Text('4. After verification, only the person who shared the link can redeem a voucher, data or airtime.'),
      ],
      const SizedBox(height:12),
      const Text('Qualifying claims are subject to campaign terms and verification. Rewards are not automatic. Never send passwords, OTPs or card details.'),
@@ -88,7 +88,7 @@ class TeyzaRewardCard extends StatelessWidget {
         Text(offer.heading,style:const TextStyle(color:Colors.white,fontSize:15,fontWeight:FontWeight.w800,height:1.15)),
         const SizedBox(height:4),
         Text(offer.isAirtime?'R5 airtime or 1 GB data. Download, sign in and order at a verified business.':
-         'Share with friends or family. Earn R50 when a new friend joins and makes a qualifying purchase.',
+         'Share with 10 friends. Submit your own purchase proof to claim your reward.',
          style:const TextStyle(color:Colors.white,fontSize:12,height:1.18)),
        ]))),
       const SizedBox(height:5),

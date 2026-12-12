@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'shopper_auth.dart';
 
 const referralEndpoint='https://teyza.co.za/api/referrals/v1';
@@ -22,7 +23,7 @@ String? referralCodeFromRoute(String route){
  final codes=u.queryParametersAll['code'];
  return codes!=null&&codes.length==1&&validReferralCode(codes.single)?codes.single:null;
 }
-String referralShareMessage(String code)=>'Discover shops and services near you with Teyza. Join using my invitation link, then shop at a listed business and submit your proof of purchase. '+referralShareUri(code).toString();
+String referralShareMessage(String code)=>'Discover shops, products and services near you with Teyza. Download or open Teyza using my personal invitation link. '+referralShareUri(code).toString();
 String _eventId()=>List.generate(16,(_)=>Random.secure().nextInt(256).toRadixString(16).padLeft(2,'0')).join();
 bool referralSignedIn(ShopperSession s)=>s.userId!=null&&s.idToken!=null&&!s.anonymousShopper;
 
@@ -30,13 +31,34 @@ class ReferralReward{
  final String id;final String? choice;
  const ReferralReward(this.id,this.choice);
 }
+class ReferralChallengeSnapshot{
+ final int confirmedShares,joined;
+ final bool linked;
+ final String status;
+ final String? earnedDate,rewardChoice;
+ const ReferralChallengeSnapshot({required this.confirmedShares,required this.joined,required this.linked,required this.status,this.earnedDate,this.rewardChoice});
+ factory ReferralChallengeSnapshot.fromJson(Object? raw){
+  if(raw is! Map<String,dynamic>)throw const FormatException('Invalid challenge response');
+  final n=raw['confirmedShares'],j=raw['joined'],linked=raw['linked'],state=raw['status'],date=raw['earnedDate'],choice=raw['rewardChoice'];
+  if(n is! int||n<0||n>10000||j is! int||j<0||j>1000000000||linked is! bool||state is! String||
+    !const ['locked','earned','pending_review','approved','rejected','fulfilled'].contains(state)||
+    (n<10)!=(state=='locked')||(n<10)!=(date==null)||
+    (date!=null&&(date is! String||DateTime.tryParse(date)==null))||
+    (choice!=null&&!const ['voucher','data','airtime'].contains(choice))||
+    (choice!=null&&!const ['approved','fulfilled'].contains(state))||(state=='fulfilled'&&choice==null)){
+   throw const FormatException('Invalid challenge totals');
+  }
+  return ReferralChallengeSnapshot(confirmedShares:n,joined:j,linked:linked,status:state,earnedDate:date as String?,rewardChoice:choice as String?);
+ }
+}
 class ReferralSnapshot{
  final String code;
  final int shareActions,joined,pending,approved,fulfilled,fulfilledCents;
  final bool referred;
  final String? myProofStatus;
  final List<ReferralReward> availableRewards;
- const ReferralSnapshot({required this.code,required this.shareActions,required this.joined,required this.pending,required this.approved,required this.fulfilled,required this.fulfilledCents,required this.referred,this.myProofStatus,this.availableRewards=const []});
+ final ReferralChallengeSnapshot? challenge;
+ const ReferralSnapshot({required this.code,required this.shareActions,required this.joined,required this.pending,required this.approved,required this.fulfilled,required this.fulfilledCents,required this.referred,this.myProofStatus,this.availableRewards=const [],this.challenge});
  factory ReferralSnapshot.fromJson(Map<String,dynamic> v){
   int n(String k){final x=v[k];if(x is! int||x<0||x>1000000000)throw const FormatException('Invalid rewards response');return x;}
   final code=v['code'],referred=v['referred'],status=v['myProofStatus'];
@@ -51,7 +73,7 @@ class ReferralSnapshot{
    rewards.add(ReferralReward(r['id'] as String,r['choice'] as String?));
   }
   final out=ReferralSnapshot(code:code,shareActions:n('shareActions'),joined:n('joined'),pending:n('pending'),approved:n('approved'),
-   fulfilled:n('fulfilled'),fulfilledCents:n('fulfilledCents'),referred:referred,myProofStatus:status as String?,availableRewards:List.unmodifiable(rewards));
+   fulfilled:n('fulfilled'),fulfilledCents:n('fulfilledCents'),referred:referred,myProofStatus:status as String?,availableRewards:List.unmodifiable(rewards),challenge:v.containsKey('challenge')?ReferralChallengeSnapshot.fromJson(v['challenge']):null);
   if(out.fulfilledCents!=out.fulfilled*5000||out.pending+out.approved+out.fulfilled>out.joined||out.availableRewards.length>out.approved||!referred&&status!=null)throw const FormatException('Invalid rewards totals');
   return out;
  }
@@ -62,7 +84,7 @@ class ReferralApi{
  final http.Client? client;
  const ReferralApi(this.session,{this.client});
  Future<ReferralSnapshot> call(String action,Map<String,dynamic> data)async{
-  if(!const ['dashboard','share','join','claim','reward_request'].contains(action))throw StateError('Invalid referral action.');
+  if(!const ['dashboard','share','join','claim','reward_request','challenge_dashboard','challenge_confirm','challenge_join','challenge_claim','challenge_reward_request'].contains(action))throw StateError('Invalid referral action.');
   if(!referralSignedIn(session))throw StateError('Sign in to continue.');
   final uid=session.userId,token=await session.freshIdToken();
   if(uid!=session.userId||!referralSignedIn(session))throw StateError('Account changed. Reopen Share & Earn.');
@@ -74,7 +96,7 @@ class ReferralApi{
    final result=await remote.send(req).timeout(const Duration(seconds:90));
    if(result.statusCode!=200){
     await result.stream.drain<void>().timeout(const Duration(seconds:10));
-    throw StateError(switch(result.statusCode){401=>'Sign in again to continue.',409=>'This invitation or purchase is not eligible, or is already recorded.',429=>'Too many requests. Try again later.',_=>'Share & Earn is not available yet. Please try again later.'});
+    throw StateError(switch(result.statusCode){401=>'Sign in again using your verified Teyza account. (REF-HTTP-401)',403=>'The referral service could not authorize this account. (REF-HTTP-403)',409=>'This invitation or purchase is not eligible, or is already recorded. (REF-HTTP-409)',429=>'Too many requests. Try again later. (REF-HTTP-429)',_=>'Share & Earn is unavailable. Refresh to try again. (REF-HTTP-'+result.statusCode.toString()+')'});
    }
    final bytes=<int>[];await for(final chunk in result.stream.timeout(const Duration(seconds:15))){if(bytes.length+chunk.length>65536)throw const FormatException('Response too large');bytes.addAll(chunk);}
    final body=jsonDecode(utf8.decode(bytes));
@@ -93,18 +115,18 @@ class ReferralEntryPage extends StatelessWidget{
    const Icon(Icons.card_giftcard_rounded,size:54,color:Color(0xFF0D5456)),
    const SizedBox(height:12),
    Text(code==null?'Share Teyza with friends and family':'You have been invited to Teyza',style:Theme.of(context).textTheme.headlineSmall),
-   const SizedBox(height:8),const Text('When a new friend joins through your link and makes a qualifying purchase at a listed business, you can earn R50 cash back or a R50 meal voucher. Only the inviter receives this referral reward.'),
+   const SizedBox(height:8),const Text('Invite ten friends to discover Teyza. Earn your reward after ten confirmed shares, then submit your own purchase proof to claim. Friends do not need to register or shop for you to earn.'),
    const SizedBox(height:12),if(code!=null)SelectableText('Invitation code: '+code!),
    FilledButton(onPressed:()async{
     if((referralSignedIn(session)||await signIn())&&context.mounted&&referralSignedIn(session)){
-     Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder:(_)=>ReferralDashboardPage(session:session,initialCode:code)));
+     Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder:(_)=>ReferralChallengePage(session:session,initialCode:code)));
     }
    },child:Text(referralSignedIn(session)?'Continue to Share & Earn':'Sign in to continue')),
   ])));
 }
 class ReferralDashboardPage extends StatefulWidget{
- final ShopperSession session;final String? initialCode;final ReferralRequest? request;
- const ReferralDashboardPage({super.key,required this.session,this.initialCode,this.request});
+ final ShopperSession session;final String? initialCode;final ReferralRequest? request;final bool historicalOnly;
+ const ReferralDashboardPage({super.key,required this.session,this.initialCode,this.request,this.historicalOnly=false});
  @override State<ReferralDashboardPage> createState()=>_ReferralDashboardPageState();
 }
 class _ReferralDashboardPageState extends State<ReferralDashboardPage>{
@@ -176,7 +198,7 @@ class _ReferralDashboardPageState extends State<ReferralDashboardPage>{
   final s=snapshot;
   return Scaffold(appBar:AppBar(backgroundColor:_teal,foregroundColor:Colors.white,title:const Text('Share & Earn'),actions:[IconButton(tooltip:'Refresh referral dashboard',onPressed:busy||!sameUser?null:()=>perform('dashboard',{}),icon:const Icon(Icons.refresh))]),
    body:SafeArea(child:ListView(padding:const EdgeInsets.all(12),children:[
-    Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xFF063D40),Color(0xFF087353)]),borderRadius:BorderRadius.circular(16)),child:const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    if(!widget.historicalOnly)Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xFF063D40),Color(0xFF087353)]),borderRadius:BorderRadius.circular(16)),child:const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
      Text('A meal or cash on us!',style:TextStyle(color:Colors.white,fontWeight:FontWeight.w800,fontSize:18)),
      Text('R50',style:TextStyle(color:Color(0xFFFFD477),fontSize:46,fontWeight:FontWeight.w900,height:1.1)),
      Text('Share with friends or family. A qualifying first purchase by a new shopper you invited earns you R50 cash back or a Teyza voucher.',style:TextStyle(color:Colors.white,fontSize:13)),
@@ -189,7 +211,7 @@ class _ReferralDashboardPageState extends State<ReferralDashboardPage>{
      OutlinedButton(onPressed:busy||!sameUser?null:()=>perform('dashboard',{}),child:const Text('Load my referral dashboard')),
     ]else...[
      const SizedBox(height:12),
-     Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+     if(!widget.historicalOnly)Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       const Text('Your personal invitation link',style:TextStyle(fontSize:16,fontWeight:FontWeight.w800)),
       const SizedBox(height:6),SelectableText(referralShareUri(s.code).toString(),key:const ValueKey('referral-personal-link')),
       const SizedBox(height:7),FilledButton.icon(key:const ValueKey('referral-share-whatsapp'),onPressed:busy?null:()=>share(true),icon:const Icon(Icons.share),label:const Text('Share with friends or family')),
@@ -211,7 +233,7 @@ class _ReferralDashboardPageState extends State<ReferralDashboardPage>{
        ],
       ]))),
      ],
-     if(!s.referred)...[
+     if(!s.referred&&!widget.historicalOnly)...[
       const SizedBox(height:8),const Text('Were you invited?',style:TextStyle(fontWeight:FontWeight.w800,fontSize:16)),
       TextField(controller:code,key:const ValueKey('referral-code-input'),maxLength:32,autocorrect:false,decoration:const InputDecoration(labelText:'Invitation code',helperText:'Enter the code from your friend’s link.')),
       OutlinedButton(key:const ValueKey('referral-join'),onPressed:busy?null:(){
@@ -219,7 +241,7 @@ class _ReferralDashboardPageState extends State<ReferralDashboardPage>{
        if(!validReferralCode(value)){setState(()=>error='Enter a valid invitation code.');return;}
        perform('join',{'code':value},message:'Invitation linked. Shop at a listed business and submit your purchase proof.');
       },child:const Text('Link invitation')),
-     ]else if(s.myProofStatus==null)...[
+     ]else if(s.referred&&s.myProofStatus==null)...[
       const SizedBox(height:10),const Text('Submit proof of purchase',style:TextStyle(fontSize:18,fontWeight:FontWeight.w800)),
       const Text('Visit a real shop or service listed on Teyza. Your proof is reviewed for your inviter’s reward, not a reward for you.'),
       TextField(controller:merchant,maxLength:180,decoration:const InputDecoration(labelText:'Listed business name')),
@@ -234,12 +256,283 @@ class _ReferralDashboardPageState extends State<ReferralDashboardPage>{
       if(image!=null)const ListTile(leading:Icon(Icons.check_circle_outline,color:_teal),title:Text('Photo ready for secure upload'),subtitle:Text('Make sure the business, purchase and date are clear.')),
       CheckboxListTile(contentPadding:EdgeInsets.zero,value:consent,onChanged:busy?null:(v)=>setState(()=>consent=v??false),title:const Text('I agree to submit this photo for purchase verification.'),subtitle:const Text('Avoid faces, card details and unrelated personal information. Teyza reviewers use this evidence to assess the referral reward.')),
       FilledButton(key:const ValueKey('referral-submit-proof'),onPressed:busy||image==null||date==null||!consent?null:submit,child:const Text('Submit proof for review')),
-     ]else...[
+     ]else if(s.myProofStatus!=null)...[
       ListTile(leading:const Icon(Icons.receipt_long_outlined),title:const Text('My submitted purchase proof'),subtitle:Text(statusLabel(s.myProofStatus!))),
       const Text('Any qualifying reward belongs to the person who invited you.'),
      ],
     ],
     const SizedBox(height:14),const Text('One qualifying first purchase per new referred account. No self-referrals. Campaign eligibility and genuine purchase verification apply. Cash or voucher fulfilment is handled by Teyza; no automatic payouts.',style:TextStyle(fontSize:12)),
+   ])));
+ }
+}
+
+
+/// New share-ten campaign; the authenticated server owns all totals.
+class ReferralChallengePage extends StatefulWidget {
+ final ShopperSession session;
+ final String? initialCode;
+ final ReferralRequest? request;
+ final Future<bool> Function(Uri)? launch;
+ final Future<void> Function(String)? copy;
+ const ReferralChallengePage({super.key,required this.session,this.initialCode,this.request,this.launch,this.copy});
+ @override State<ReferralChallengePage> createState()=>_ReferralChallengePageState();
+}
+class _ReferralChallengePageState extends State<ReferralChallengePage>{
+ static const _teal=Color(0xFF0D5456),_gold=Color(0xFFFFD477);
+ late final String? uid=widget.session.userId;
+ late final TextEditingController code=TextEditingController(text:widget.initialCode??'');
+ final merchant=TextEditingController(),address=TextEditingController();
+ ReferralSnapshot? snapshot;
+ String? error,notice,pendingId;
+ bool busy=false,consent=false,pendingConfirmed=false;
+ bool get sameUser=>referralSignedIn(widget.session)&&uid==widget.session.userId;
+ ReferralRequest get request=>widget.request??ReferralApi(widget.session).call;
+ String get pendingKey=>'teyza.referral.pending.v2.'+uid!;
+ String kind='receipt';
+ DateTime? date;
+ Uint8List? image;
+ String? mime;
+ @override void initState(){
+  super.initState();
+  // Bind this page to the account that opened it before async work starts.
+  if(uid==null){error='Sign in to continue.';}
+  widget.session.addListener(_sessionChanged);
+  WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)refresh(initial:true);});
+ }
+ void _sessionChanged(){if(mounted&&!sameUser){
+  image?.fillRange(0,image!.length,0);
+  setState((){snapshot=null;image=null;pendingId=null;pendingConfirmed=false;error='Account changed. Sign in and reopen Share & Earn.';});
+ }}
+ @override void dispose(){
+  widget.session.removeListener(_sessionChanged);code.dispose();merchant.dispose();address.dispose();
+  image?.fillRange(0,image!.length,0);super.dispose();
+ }
+ Future<bool> perform(String action,Map<String,dynamic> data,{String? message})async{
+  if(busy||!sameUser)return false;
+  setState((){busy=true;error=null;notice=null;});
+  try{
+   final next=await request(action,data);
+   if(!mounted||!sameUser)return false;
+   if(next.challenge==null)throw StateError('The new referral service is not active. Please refresh later. (REF-SCHEMA)');
+   setState((){snapshot=next;notice=message;});
+   return true;
+  }catch(e){
+   if(mounted&&sameUser)setState(()=>error=e is StateError?e.message.toString():'Share & Earn could not refresh. Please try again.');
+   return false;
+  }finally{if(mounted)setState(()=>busy=false);}
+ }
+ Future<void> refresh({bool initial=false})async{
+  if(!sameUser||busy)return;
+  if(initial){
+   setState(()=>busy=true);
+   try{
+    final p=await SharedPreferences.getInstance();
+    if(!mounted||!sameUser)return;
+    final parts=p.getString(pendingKey)?.split(':');
+    if(parts!=null&&parts.length==2&&validReferralCode(parts[0])&&['prepared','confirmed'].contains(parts[1])){
+     setState((){pendingId=parts[0];pendingConfirmed=parts[1]=='confirmed';});
+    }
+   }catch(_){}finally{if(mounted)setState(()=>busy=false);}
+  }
+  if(!await perform('challenge_dashboard',{})||!mounted||!sameUser)return;
+  if(initial&&snapshot!.challenge!.linked==false&&validReferralCode(widget.initialCode??'')){
+   await linkInvitation();
+  }
+ }
+ Future<void> linkInvitation()async{
+  final value=code.text.trim().toLowerCase();
+  if(!validReferralCode(value)){setState(()=>error='Enter a valid invitation code.');return;}
+  await perform('challenge_join',{'code':value},message:'Invitation linked. You can now discover businesses and share your own link.');
+ }
+ Future<bool> storePending(String event,bool confirmed)async{
+  try{
+   final p=await SharedPreferences.getInstance();
+   if(!mounted||!sameUser)return false;
+   if(!await p.setString(pendingKey,event+':'+(confirmed?'confirmed':'prepared')))throw StateError('Save failed');
+   if(!mounted||!sameUser)return false;
+   setState((){pendingId=event;pendingConfirmed=confirmed;});
+   return true;
+  }catch(_){
+   if(mounted&&sameUser)setState(()=>error='Could not save this invitation safely. Try again.');
+   return false;
+  }
+ }
+ Future<void> clearPending()async{
+  if(!sameUser)return;
+  try{
+   final p=await SharedPreferences.getInstance();
+   if(!mounted||!sameUser)return;
+   if(!await p.remove(pendingKey))throw StateError('Clear failed');
+   if(mounted&&sameUser)setState((){pendingId=null;pendingConfirmed=false;});
+  }catch(_){
+   if(mounted&&sameUser)setState(()=>error='Could not clear the saved invitation. Retry confirmation; it will not count twice.');
+  }
+ }
+ Future<bool> launchMessage(String message)async{
+  final uri=Uri.https('wa.me','/',{'text':message});
+  return widget.launch==null?launchUrl(uri,mode:LaunchMode.externalApplication):widget.launch!(uri);
+ }
+ Future<void> copyText(String text)async{
+  if(widget.copy!=null){await widget.copy!(text);return;}
+  await Clipboard.setData(ClipboardData(text:text));
+ }
+ Future<void> share({required bool whatsapp,bool tracked=true})async{
+  if(busy||!sameUser||(pendingConfirmed&&tracked))return;
+  final s=snapshot;
+  if(tracked&&s==null)return;
+  setState((){busy=true;error=null;notice=null;});
+  try{
+   final message=tracked?referralShareMessage(s!.code):'Discover shops and services near you with Teyza. https://teyza.co.za/download.html';
+   if(tracked&&!await storePending(pendingId??_eventId(),false))return;
+   if(!mounted||!sameUser)return;
+   if(whatsapp){
+    if(!await launchMessage(message))throw StateError('WhatsApp could not open. Copy the invitation instead.');
+   }else{await copyText(tracked?referralShareUri(s!.code).toString():'https://teyza.co.za/download.html');}
+   if(mounted&&sameUser)setState(()=>notice=tracked?'Send to one different friend, then confirm below. Copying or opening WhatsApp is not counted.':'Shared a general download link. This is not a tracked referral.');
+  }catch(e){if(mounted&&sameUser)setState(()=>error=e is StateError?e.message.toString():'Could not share. Try copying the link.');}
+  finally{if(mounted)setState(()=>busy=false);}
+ }
+ Future<void> confirmSent()async{
+  if(busy||!sameUser||pendingId==null||snapshot?.challenge==null)return;
+  final event=pendingId!;
+  if(!pendingConfirmed){
+   final yes=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+    title:const Text('Invitation sent?'),
+    content:const Text('Confirm that you actually sent this link to one friend you have not counted before. Do not count copies, cancellations or repeated invitations to the same person.'),
+    actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Not yet')),
+     FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Yes, sent'))]))??false;
+   if(!yes||!mounted||!sameUser||busy||pendingId!=event)return;
+   setState(()=>busy=true);
+   final saved=await storePending(event,true);
+   if(!mounted)return;
+   setState(()=>busy=false);
+   if(!saved||!sameUser)return;
+  }
+  if(await perform('challenge_confirm',{'eventId':event,'confirmed':true},message:'Invitation recorded by Teyza.')){
+   if(mounted&&sameUser){setState(()=>busy=true);await clearPending();if(mounted)setState(()=>busy=false);}
+  }
+ }
+ Future<void> pick(ImageSource source)async{
+  if(busy||!sameUser)return;
+  try{
+   final file=await ImagePicker().pickImage(source:source,maxWidth:1800,maxHeight:1800,imageQuality:80);
+   if(file==null)return;
+   if(await file.length()>3*1024*1024)throw StateError('Use an image smaller than 3 MB.');
+   final bytes=await file.readAsBytes();
+   final type=bytes.length>=3&&bytes[0]==255&&bytes[1]==216&&bytes[2]==255?'image/jpeg':
+    bytes.length>=8&&bytes[0]==137&&bytes[1]==80&&bytes[2]==78&&bytes[3]==71?'image/png':null;
+   if(bytes.length>3*1024*1024||type==null)throw StateError('Choose a JPEG or PNG under 3 MB.');
+   if(!mounted||!sameUser){bytes.fillRange(0,bytes.length,0);return;}
+   image?.fillRange(0,image!.length,0);
+   setState((){image=bytes;mime=type;error=null;});
+  }catch(e){if(mounted)setState(()=>error=e is StateError?e.message.toString():'Could not capture the photo. Please try again.');}
+ }
+ Future<void> submit()async{
+  final bytes=image,d=date;if(bytes==null||d==null||!consent||!sameUser||busy)return;
+  if(merchant.text.trim().length<2||address.text.trim().length<3){setState(()=>error='Enter the listed business name and address.');return;}
+  final y=d.year.toString().padLeft(4,'0'),m=d.month.toString().padLeft(2,'0'),day=d.day.toString().padLeft(2,'0');
+  if(await perform('challenge_claim',{'merchant':merchant.text.trim(),'address':address.text.trim(),'purchaseDate':'$y-$m-$day','kind':kind,'mime':mime,'image':base64Encode(bytes),'consent':true},message:'Your purchase proof was submitted. Teyza will verify it before you can redeem your reward.')){
+   if(mounted){bytes.fillRange(0,bytes.length,0);setState(()=>image=null);}
+  }
+ }
+
+ Widget stat(String title,int value)=>Expanded(child:Column(children:[
+  Text(value.toString(),style:const TextStyle(fontSize:26,color:_teal,fontWeight:FontWeight.w900)),
+  Text(title,textAlign:TextAlign.center,style:const TextStyle(fontSize:12))]));
+ Widget panel(List<Widget> children)=>Card(elevation:0,color:Colors.white,
+  shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),side:const BorderSide(color:Color(0xFFE1EAE5))),
+  child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:children)));
+ @override Widget build(BuildContext context){
+  final s=snapshot,c=s?.challenge;
+  final ready=c?.status=='earned';
+  return Scaffold(backgroundColor:const Color(0xFFF6F8F6),
+   appBar:AppBar(backgroundColor:_teal,foregroundColor:Colors.white,title:const Text('Share & Earn'),
+    actions:[IconButton(tooltip:'Refresh referral dashboard',onPressed:busy||!sameUser?null:()=>refresh(),icon:const Icon(Icons.refresh))]),
+   body:SafeArea(child:ListView(padding:const EdgeInsets.all(12),children:[
+    Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(
+     gradient:const LinearGradient(colors:[Color(0xFF063D40),Color(0xFF087353)]),
+     borderRadius:BorderRadius.circular(20)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      const Text('INVITE · SHOP · EARN',style:TextStyle(color:Colors.white,fontWeight:FontWeight.w800,letterSpacing:1)),
+      Text(c!=null&&c.confirmedShares>=10?'Reward earned':'10 friends',style:const TextStyle(color:_gold,fontSize:34,fontWeight:FontWeight.w900)),
+      const Text('Share with 10 different friends. Claim your reward with your own local purchase proof.',style:TextStyle(color:Colors.white,fontSize:14)),
+      if(c!=null)...[
+       const SizedBox(height:14),
+       LinearProgressIndicator(value:min(c.confirmedShares,10)/10,color:_gold,backgroundColor:Colors.white24,borderRadius:BorderRadius.circular(8)),
+       const SizedBox(height:7),
+       Text(min(c.confirmedShares,10).toString()+' / 10 invitations confirmed',key:const ValueKey('challenge-progress'),style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w800)),
+      ],
+    ])),
+    if(busy)const LinearProgressIndicator(),
+    if(error!=null)Padding(padding:const EdgeInsets.symmetric(vertical:10),child:Text(error!,key:const ValueKey('challenge-error'),style:TextStyle(color:Theme.of(context).colorScheme.error))),
+    if(notice!=null)Padding(padding:const EdgeInsets.symmetric(vertical:8),child:Text(notice!,style:const TextStyle(color:_teal,fontWeight:FontWeight.w700))),
+    if(c==null||s==null)...[
+     panel([
+      const Text('Your tracked invitation link is loaded from Teyza after sign-in. It is not generated on this phone.'),
+      FilledButton(onPressed:busy||!sameUser?null:()=>refresh(),child:const Text('Load my referral dashboard')),
+      const Text('You can still share Teyza while the service is unavailable. General download links do not count towards a reward.'),
+      OutlinedButton.icon(key:const ValueKey('challenge-general-share'),onPressed:busy||!sameUser?null:()=>share(whatsapp:true,tracked:false),icon:const Icon(Icons.share),label:const Text('Share Teyza (not tracked)')),
+      TextButton(onPressed:busy||!sameUser?null:()=>share(whatsapp:false,tracked:false),child:const Text('Copy download link')),
+     ]),
+    ]else...[
+     panel([
+      Row(children:[stat('Invitations sent (confirmed)',c.confirmedShares),stat('Friends joined',c.joined)]),
+      const SizedBox(height:9),
+      const Text('Sent counts are your confirmations, not WhatsApp delivery reports. Joined counts are verified new accounts that linked your invitation. Joining is not required for your reward.',style:TextStyle(fontSize:11)),
+     ]),
+     panel([
+      const Text('Your personal invitation link',style:TextStyle(fontSize:17,fontWeight:FontWeight.w800)),
+      const SizedBox(height:6),
+      SelectableText(referralShareUri(s.code).toString(),key:const ValueKey('challenge-personal-link')),
+      FilledButton.icon(key:const ValueKey('challenge-share'),onPressed:busy||pendingConfirmed?null:()=>share(whatsapp:true),icon:const Icon(Icons.share),label:const Text('Share via WhatsApp')),
+      OutlinedButton.icon(key:const ValueKey('challenge-copy'),onPressed:busy||pendingConfirmed?null:()=>share(whatsapp:false),icon:const Icon(Icons.copy),label:const Text('Copy invitation link')),
+      if(pendingId!=null)...[
+       const Divider(),
+       Text(pendingConfirmed?'Confirmation saved. Retry if your connection failed.':'After sending to a different friend, confirm this invitation.'),
+       FilledButton.icon(key:const ValueKey('challenge-confirm'),onPressed:busy?null:confirmSent,icon:const Icon(Icons.check_circle_outline),label:Text(pendingConfirmed?'Retry confirmation':'I sent this to a friend')),
+       if(!pendingConfirmed)TextButton(onPressed:busy?null:()async{setState(()=>busy=true);await clearPending();if(mounted)setState(()=>busy=false);},child:const Text('Cancel this invitation')),
+      ],
+     ]),
+     panel([
+      const Text('Claim your reward',style:TextStyle(fontSize:18,fontWeight:FontWeight.w900)),
+      if(c.status=='locked')Text('Share with '+(10-c.confirmedShares).toString()+' more different friends to unlock your reward.'),
+      if(c.status=='earned')const Text('Congratulations! Submit a receipt or photo of your own purchase from a listed business.'),
+      if(c.status=='pending_review')const Text('Purchase proof submitted — awaiting verification.'),
+      if(c.status=='rejected')const Text('Purchase proof was not approved. Contact Teyza support for review.'),
+      if(c.status=='fulfilled')const Text('Reward fulfilled by Teyza.'),
+      if(c.status=='approved')...[
+       if(c.rewardChoice!=null)Text('Requested: '+c.rewardChoice!+' — awaiting fulfilment.')else...[
+        const Text('Purchase verified. Choose your reward type. Teyza will confirm availability and fulfilment.'),
+        for(final choice in ['voucher','data','airtime'])OutlinedButton(
+         key:ValueKey('challenge-reward-'+choice),onPressed:busy?null:()=>perform('challenge_reward_request',{'choice':choice},message:'Reward requested.'),
+         child:Text(choice[0].toUpperCase()+choice.substring(1))),
+       ],
+      ],
+      if(ready)...[
+      TextField(controller:merchant,maxLength:180,decoration:const InputDecoration(labelText:'Listed business name')),
+      TextField(controller:address,maxLength:300,decoration:const InputDecoration(labelText:'Business address / area')),
+      OutlinedButton.icon(onPressed:busy?null:()async{
+       final now=DateTime.now();final chosen=await showDatePicker(context:context,initialDate:date??now,firstDate:DateTime(now.year-1),lastDate:now);
+       if(chosen!=null&&mounted)setState(()=>date=chosen);
+      },icon:const Icon(Icons.calendar_month),label:Text(date==null?'Select purchase date':MaterialLocalizations.of(context).formatMediumDate(date!))),
+      SegmentedButton<String>(segments:const [ButtonSegment(value:'receipt',label:Text('Receipt')),ButtonSegment(value:'purchase_photo',label:Text('Purchase photo'))],selected:{kind},onSelectionChanged:busy?null:(v)=>setState(()=>kind=v.single)),
+      const SizedBox(height:8),
+      Row(children:[Expanded(child:OutlinedButton.icon(key:const ValueKey('referral-camera'),onPressed:busy?null:()=>pick(ImageSource.camera),icon:const Icon(Icons.camera_alt_outlined),label:const Text('Take photo'))),const SizedBox(width:8),Expanded(child:OutlinedButton.icon(onPressed:busy?null:()=>pick(ImageSource.gallery),icon:const Icon(Icons.photo_library_outlined),label:const Text('Choose photo')))]),
+      if(image!=null)const ListTile(leading:Icon(Icons.check_circle_outline,color:_teal),title:Text('Photo ready for secure upload'),subtitle:Text('Make sure the business, purchase and date are clear.')),
+      CheckboxListTile(contentPadding:EdgeInsets.zero,value:consent,onChanged:busy?null:(v)=>setState(()=>consent=v??false),title:const Text('I agree to submit this photo for purchase verification.'),subtitle:const Text('Avoid faces, card details and unrelated personal information. Teyza reviewers use this evidence to assess your own reward.')),
+      FilledButton(key:const ValueKey('referral-submit-proof'),onPressed:busy||image==null||date==null||!consent?null:submit,child:const Text('Submit proof for review')),
+
+      ],
+      const Text('Voucher, data or airtime. Reward values are subject to published campaign terms. One reward per eligible account. No automatic payouts.',style:TextStyle(fontSize:11)),
+     ]),
+     if(!c.linked)panel([
+      const Text('Were you invited?',style:TextStyle(fontWeight:FontWeight.w800,fontSize:16)),
+      TextField(controller:code,key:const ValueKey('challenge-code-input'),maxLength:32,autocorrect:false,decoration:const InputDecoration(labelText:'Invitation code')),
+      OutlinedButton(onPressed:busy?null:linkInvitation,child:const Text('Link invitation')),
+     ]),
+     if(s.referred||s.joined>0||s.availableRewards.isNotEmpty)
+      TextButton(onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>ReferralDashboardPage(session:widget.session,historicalOnly:true))),
+       child:const Text('Previous campaign rewards')),
+    ],
    ])));
  }
 }

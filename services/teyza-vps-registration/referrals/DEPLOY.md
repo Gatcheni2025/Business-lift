@@ -1,0 +1,17 @@
+# Share & Earn — ten-friend challenge
+
+The new campaign is additive. It retains the historical R50 ledger for existing claims but stops legacy acquisition at the production gateway. One reward per account is earned after ten explicitly self-confirmed sends. The inviter's own verified local purchase is required before choosing a voucher, data or airtime. Reward amounts are not configured or issued automatically.
+
+## Counts
+
+The personal link is provisioned by the authenticated VPS. A copied link or opening WhatsApp is **not** a send. The app stores one pending random event per account, asks the shopper to confirm that they actually sent it to a different friend, and retries that same event after connectivity failure. The ledger enforces idempotence and a rate limit. Confirmations are self-reported, not verified recipient or delivery data. No contacts are uploaded. The new joined count includes only eligible verified new accounts that link the invitation. Joining is not a condition of earning.
+
+## Acceptance and install
+
+After the reviewed premium storefront CI run has passed, an authorized VPS root operator downloads tools/vps-deployment/install-share10-referrals.py from its exact commit, verifies the Git blob fingerprint, and runs it with preflight --commit <exact commit>. The preflight detects preexisting referral schema, roles, service, or proxy routes and stops rather than overwriting any partial installation. It verifies the existing authenticated commerce configuration, shared node-postgres dependency, private evidence scanner, site anchor, and source fingerprints. A fresh installation uses install --commit <exact commit>. This creates dedicated peer-authenticated DB roles, a private evidence key, an isolated systemd runtime, and exact nginx routes for the referral API and invitation page only. A private backup is taken first. No historical account, Paystack, payment, Google billing, or business-registration status changes are made. A failed activation restores the previous public proxy and disables the new service; any private staged state remains for inspection. Do not rerun blindly. Existing or partly installed services require a separate reviewed migration and preservation of the existing evidence key.
+
+Verify /api/referrals/v1/health returns schema 2, referralsEnabled true, share10 true and automaticPayouts false, and /referral.html opens. Test signed-in link provisioning, sharing, cancellation, retry, and the tenth confirmation on a physical device before campaign publicity. The general download link remains available untracked during an outage.
+
+## Private review
+
+The isolated reviewer account may run the existing CLI with challenge-list, challenge-evidence, challenge-review and challenge-purge commands. It uses the dedicated peer DB role and the protected referral-key. For example, as root, use the verified runtime's NODE_PATH and runuser -u teyza_referral_reviewer -- env NODE_PATH=<verified shared modules> CREDENTIALS_DIRECTORY=/etc/teyza-referrals node /opt/teyza-referrals/referrals/review-referral-claims.cjs challenge-list. Export evidence only into a reviewer-owned private directory; never put it in a web directory. Review requires a real directory listing and independently verified transaction fingerprint. No review call initiates a payment. Existing historical review commands remain separate. Decide and publish campaign reward quantities before fulfilment. An Admin browser UI for reviewing this new queue is not included in this candidate.

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:teyza_shopper/shopper_auth.dart';
 import 'package:teyza_shopper/teyza_referrals.dart';
 
@@ -96,4 +97,67 @@ void main(){
   expect(find.byKey(const ValueKey('referral-submit-proof')),findsNothing);
   expect(t.takeException(),isNull);
  });
+ test('Share-ten progress is separate from historic launch count and reward ledger',(){
+  ReferralSnapshot parse(int count,String state)=>ReferralSnapshot.fromJson({...fixture(),
+    'challenge':{'confirmedShares':count,'joined':0,'linked':false,'status':state,'earnedDate':count>=10?'2026-12-12':null,'rewardChoice':null}});
+  expect(parse(9,'locked').challenge!.confirmedShares,9);
+  expect(parse(10,'earned').challenge!.status,'earned');
+  expect(()=>parse(9,'earned'),throwsFormatException);
+ });
+ testWidgets('Copy and cancellation do not count; failed confirmation retries the same event',(t)async{
+  SharedPreferences.setMockInitialValues({});
+  t.view.physicalSize=const Size(440,1100);t.view.devicePixelRatio=1;
+  addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
+  final s=ReferralSession();addTearDown(s.dispose);
+  int count=9,copies=0;final events=<String>[];
+  ReferralSnapshot current()=>ReferralSnapshot.fromJson({...fixture(),
+   'challenge':{'confirmedShares':count,'joined':0,'linked':false,'status':count>=10?'earned':'locked',
+    'earnedDate':count>=10?'2026-12-12':null,'rewardChoice':null}});
+  await t.pumpWidget(MaterialApp(home:ReferralChallengePage(session:s,
+   copy:(link)async{expect(link,referralShareUri(code).toString());copies++;},
+   request:(action,data)async{
+    if(action=='challenge_dashboard')return current();
+    expect(action,'challenge_confirm');expect(data['confirmed'],true);
+    events.add(data['eventId'] as String);
+    if(events.length==1){count=10;throw StateError('Connection dropped after save');}
+    expect(events[0],events[1]);return current();
+   })));
+  await t.pumpAndSettle();
+  expect(find.byKey(const ValueKey('challenge-personal-link')),findsOneWidget);
+  expect(find.text('9 / 10 invitations confirmed'),findsOneWidget);
+  final copy=find.byKey(const ValueKey('challenge-copy'));
+  await t.tap(copy);await t.pumpAndSettle();
+  await t.tap(copy);await t.pumpAndSettle();
+  expect(copies,2);expect(events,isEmpty);
+  final confirm=find.byKey(const ValueKey('challenge-confirm'));
+  await t.ensureVisible(confirm);await t.tap(confirm);await t.pumpAndSettle();
+  await t.tap(find.text('Not yet'));await t.pumpAndSettle();expect(events,isEmpty);
+  await t.tap(confirm);await t.pumpAndSettle();
+  await t.tap(find.text('Yes, sent'));await t.pumpAndSettle();
+  expect(events.length,1);
+  expect(find.text('Retry confirmation'),findsOneWidget);
+  await t.ensureVisible(confirm);await t.tap(confirm);await t.pumpAndSettle();
+  expect(events.length,2);expect(events[0],events[1]);
+  expect(find.text('10 / 10 invitations confirmed'),findsOneWidget);
+  expect(find.text('Reward earned'),findsOneWidget);
+  final submit=find.byKey(const ValueKey('referral-submit-proof'));
+  await t.scrollUntilVisible(submit,180,scrollable:find.byType(Scrollable).first);
+  expect(t.widget<FilledButton>(submit).onPressed,isNull);
+  expect(t.takeException(),isNull);
+  await t.pumpWidget(const SizedBox.shrink());
+ });
+ testWidgets('Offline generic download link never manufactures referral credit',(t)async{
+  SharedPreferences.setMockInitialValues({});
+  final s=ReferralSession();addTearDown(s.dispose);
+  var launch=0;
+  await t.pumpWidget(MaterialApp(home:ReferralChallengePage(session:s,request:(_,__)async{throw StateError('Unavailable');},
+   launch:(uri)async{expect(uri.host,'wa.me');expect(uri.queryParameters['text'],contains('/download.html'));launch++;return true;})));
+  await t.pumpAndSettle();
+  expect(find.byKey(const ValueKey('challenge-personal-link')),findsNothing);
+  final share=find.byKey(const ValueKey('challenge-general-share'));
+  await t.ensureVisible(share);await t.tap(share);await t.pumpAndSettle();
+  expect(launch,1);expect(find.byKey(const ValueKey('challenge-progress')),findsNothing);
+  expect(t.takeException(),isNull);await t.pumpWidget(const SizedBox.shrink());
+ });
+
 }
