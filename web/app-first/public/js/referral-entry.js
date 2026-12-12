@@ -29,8 +29,8 @@ if(typeof document!=='undefined')(()=>{
  const out=document.getElementById('invite-code'),copy=document.getElementById('copy-code'),open=document.getElementById('open-app'),download=document.getElementById('download-app');
  out.textContent=routes.code;out.hidden=false;copy.hidden=false;
  open.href=routes.open;open.hidden=false;
- download.href=routes.download;download.textContent=routes.download===APK?'Download signed Android APK':'Open App Store';
- if(routes.android)msg.textContent='Opening Teyza or downloading the Android APK. After installing, reopen this invitation and sign in.';
+ download.href=routes.download;download.textContent=routes.download===APK?'Download the Teyza App':'Open App Store';
+ if(routes.android)msg.textContent='Opening Teyza or downloading the Teyza App. After installing, reopen this invitation and sign in.';
  copy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(routes.code);msg.textContent='Invitation code copied. Paste it in Teyza after signing in.';}catch{msg.textContent='Select and copy the invitation code above.';}});
  if(routes.android){
   let stop=()=>{};

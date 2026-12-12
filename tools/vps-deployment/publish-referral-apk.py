@@ -21,8 +21,8 @@ ORIGINAL="bf824d2f2d753117d5158a55bdc2618dc0695f5b"
 HELPER="tools/vps-deployment/install-share10-referrals.py"
 HELPER_PIN="3baa33c51daaba56243543df623db4e0bd7bc184"
 WEB_PINS={
- "referral.html":"c306df5e9cf3ada3e9776f37a9f82638f73c8fd3",
- "js/referral-entry.js":"2ff3a33fa9a611872d5a5045c030fc9fd58b2d40",
+ "referral.html":"2b3b45b4e30e7fe045411e9c40d5ada24b00dd24",
+ "js/referral-entry.js":"fcc331e1f23ba79cd83e67623a4b839de7429a45",
 }
 VERSION="1.0.87+99"
 APK_NAME="teyza-"+VERSION.replace("+","-")+"-signed.apk"

@@ -24,10 +24,8 @@ void main(){
   expect(referralCodeFromRoute('/referral?code=$code'),code);
   expect(referralCodeFromRoute('https://teyza.co.za/referral.html?code=$code'),code);
   expect(referralCodeFromRoute('/referral.html?code=$code'),code);
-  expect(referralShareMessage(code),startsWith('Discover shops, products and services near you with Teyza.'));
-  expect(referralShareMessage(code),contains('R50 after sharing with 10 friends'));
-  expect(referralShareMessage(code),contains(referralShareUri(code).toString()));
-  expect(referralShareMessage(code),contains('Reopen this invitation after installation'));
+  expect(referralShareMessage(code),'Discover shops, products and services near you with Teyza.\n\n🎁 Share and earn R50 when you share with 10 friends.\n\nTo get started, download or open Teyza using my personal invitation link:\n'+referralShareUri(code).toString()+'\n\nInstalling the Teyza App? Reopen my invitation after installation and sign in.');
+  expect(referralShareMessage(code),isNot(contains('APK')));
   for(final bad in ['https://example.org/referral?code=$code','teyza://other/referral?code=$code','/referral?code=$code&uid=other','/referral?code=$code&code=$code','/referral?code=bad','/referral?code=$code#fragment']){
    expect(referralCodeFromRoute(bad),isNull);
   }

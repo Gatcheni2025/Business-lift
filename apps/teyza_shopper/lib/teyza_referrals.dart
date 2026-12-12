@@ -26,7 +26,7 @@ String? referralCodeFromRoute(String route){
  final codes=u.queryParametersAll['code'];
  return codes!=null&&codes.length==1&&validReferralCode(codes.single)?codes.single:null;
 }
-String referralShareMessage(String code)=>'Discover shops, products and services near you with Teyza.\n\nShare and earn R50 after sharing with 10 friends. Submit your own local purchase proof to claim your reward.\n\nOnce you earn R50, keep earning R1 for every eligible new friend who joins through your link.\n\nOpen or download Teyza using my personal invitation link:\n'+referralShareUri(code).toString()+'\n\nInstalling the APK? Reopen this invitation after installation and sign in to complete the referral.';
+String referralShareMessage(String code)=>'Discover shops, products and services near you with Teyza.\n\n🎁 Share and earn R50 when you share with 10 friends.\n\nTo get started, download or open Teyza using my personal invitation link:\n'+referralShareUri(code).toString()+'\n\nInstalling the Teyza App? Reopen my invitation after installation and sign in.';
 String _eventId()=>List.generate(16,(_)=>Random.secure().nextInt(256).toRadixString(16).padLeft(2,'0')).join();
 bool referralSignedIn(ShopperSession s)=>s.userId!=null&&s.idToken!=null&&!s.anonymousShopper;
 
