@@ -945,8 +945,9 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     }
     while(nextAd<ads.length)ordered.add(_DiscoveryCarouselEntry(ad:ads[nextAd++]));
     if(homeBrowse&&_category=='all'&&widget.onRewardSignIn!=null){
-      ordered.insert(math.min(1,ordered.length),const _DiscoveryCarouselEntry(reward:TeyzaRewardOffer.airtime));
-      ordered.insert(math.min(4,ordered.length),const _DiscoveryCarouselEntry(reward:TeyzaRewardOffer.referral));
+      // R50 is the only standalone earning promotion in the home carousel.
+      // The order-based airtime offer is linked under More promotions.
+      ordered.insert(math.min(1,ordered.length),const _DiscoveryCarouselEntry(reward:TeyzaRewardOffer.referral));
     }
     return ordered;
   }

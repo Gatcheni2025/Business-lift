@@ -171,7 +171,8 @@ jobs:
           node --check services/teyza-vps-registration/referrals/review-referral-claims.cjs
           node --check web/app-first/public/js/referral-entry.js
           node --test web/app-first/public/js/referral-entry.test.cjs
-          python3 -m py_compile tools/vps-deployment/install-share10-referrals.py tools/vps-deployment/upgrade-referrals-v3.py
+          python3 -m py_compile tools/vps-deployment/install-share10-referrals.py tools/vps-deployment/upgrade-referrals-v3.py tools/vps-deployment/publish-referral-apk.py
+          python3 tools/vps-deployment/test-publish-referral-apk.py
           python3 tools/vps-deployment/test-share10-installer.py
       - name: Verify referral attribution, duplicate purchase protection and inviter-only reward ledger
         run: |
@@ -318,6 +319,16 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Upload direct Android installer and verified signing manifest
+        if: env.SIGNING_MODE == 'signed'
+        uses: actions/upload-artifact@v4
+        with:
+          name: teyza-referral-direct-install
+          path: |
+            apps/teyza_shopper/build/release/teyza-*-signed.apk
+            apps/teyza_shopper/build/release/release-manifest.json
+          if-no-files-found: error
+          retention-days: 30
       - name: Upload signed Android AAB and beta evidence
         uses: actions/upload-artifact@v4
         with:

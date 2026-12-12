@@ -85,20 +85,8 @@ void main(){
    await t.ensureVisible(action);await t.pumpAndSettle();
    expect(action.hitTestable(),findsOneWidget);
   }
-  final airtime=find.byKey(const ValueKey('teyza-reward-airtime'));
-  final airtimeAction=find.descendant(of:airtime,matching:find.text('See offer & sign in →'));
-  await reveal(airtime,airtimeAction);
-  await t.tap(airtimeAction.hitTestable());
-  await t.pumpAndSettle();
-  expect(find.text('R5 airtime or 1 GB of data'),findsWidgets);
-  expect(find.text('Prepare claim email'),findsOneWidget);
-  await t.tap(find.widgetWithText(FilledButton,'Sign in').hitTestable());await t.pumpAndSettle();
-  expect(signedIn,1);
-  expect(find.text('Signed in'),findsOneWidget);
+  expect(find.byKey(const ValueKey('teyza-reward-airtime')),findsNothing);
   final closeOffer=find.byKey(const ValueKey('close-teyza-reward-offer'));
-    await t.ensureVisible(closeOffer);await t.pumpAndSettle();
-    await t.tap(closeOffer.hitTestable());await t.pumpAndSettle();
-    expect(closeOffer,findsNothing);
   final demo=find.byKey(const ValueKey('illustrative-storefront-grocery'));
   // The next real business separates the two sample storefronts.
   final list=t.widget<ListView>(carousel);
@@ -108,7 +96,9 @@ void main(){
   Key? itemKey(int i){final item=builder(ctx,i) as SizedBox;return (item.child as Align).child?.key;}
   expect(itemKey(2),const ValueKey('illustrative-storefront-grocery'));
   expect(itemKey(3),const ValueKey('explore-carousel-two'));
-  expect(itemKey(5),const ValueKey('illustrative-storefront-laundry'));
+  expect(itemKey(4),const ValueKey('illustrative-storefront-laundry'));
+  expect(itemKey(1),const ValueKey('teyza-reward-referral'));
+  expect(delegate.childCount,5);
   final demoAction=find.descendant(of:demo,matching:find.text('View business'));
   await reveal(demo,demoAction);
   expect(find.byKey(const ValueKey('nearby-marker-one')),findsOneWidget);
@@ -120,6 +110,7 @@ void main(){
   expect(find.byKey(const ValueKey('demo-read-only-notice')),findsOneWidget);
   expect(t.takeException(),isNull);
   await t.pageBack();await t.pumpAndSettle();
+  t.state<ScrollableState>(scroll).position.jumpTo(0);await t.pumpAndSettle();
   final referral=find.byKey(const ValueKey('teyza-reward-referral'));
   final referralAction=find.descendant(of:referral,matching:find.text('See offer & sign in →'));
   await reveal(referral,referralAction);
@@ -130,6 +121,15 @@ void main(){
   expect(find.textContaining('only the person who shared'),findsOneWidget);
   expect(find.byKey(const ValueKey('open-referral-dashboard')),findsOneWidget);
   expect(find.text('Prepare claim email'),findsNothing);
+  final more=find.byKey(const ValueKey('teyza-more-promotions'));
+  await t.ensureVisible(more);await t.pumpAndSettle();
+  await t.tap(more.hitTestable());await t.pumpAndSettle();
+  expect(find.text('R5 airtime or 1 GB of data'),findsWidgets);
+  expect(find.text('Prepare claim email'),findsOneWidget);
+  final signIn=find.widgetWithText(FilledButton,'Sign in');
+  await t.ensureVisible(signIn);await t.pumpAndSettle();await t.tap(signIn.hitTestable());await t.pumpAndSettle();
+  expect(signedIn,1);expect(find.text('Signed in'),findsOneWidget);
+  expect(find.byKey(const ValueKey('open-referral-dashboard')),findsNothing);
   await t.ensureVisible(closeOffer);await t.pumpAndSettle();
   await t.tap(closeOffer.hitTestable());await t.pumpAndSettle();
   expect(closeOffer,findsNothing);

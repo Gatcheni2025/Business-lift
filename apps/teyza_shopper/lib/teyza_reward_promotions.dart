@@ -67,7 +67,14 @@ class TeyzaRewardCard extends StatelessWidget {
       'subject':offer.subject,
       'body':'Hello Teyza, I would like to claim the airtime or data offer.\nBusiness name:\nOrder reference:\nPlease advise on reward verification.',
      }));},icon:const Icon(Icons.mail_outline),label:const Text('Prepare claim email')),
-     if(offer.isAirtime)const Text('Email opens a draft for you to review and send. No reward is issued by this screen.',style:TextStyle(fontSize:11))else const Text('Share & Earn requires the Teyza referral service. If it is unavailable, no referral or reward is recorded.',style:TextStyle(fontSize:11)),
+     if(offer.isAirtime)const Text('Email opens a draft for you to review and send. No reward is issued by this screen.',style:TextStyle(fontSize:11))else ...[
+      const Text('Share & Earn requires the Teyza referral service. If it is unavailable, no referral or reward is recorded.',style:TextStyle(fontSize:11)),
+      const Divider(height:24),
+      OutlinedButton.icon(key:const ValueKey('teyza-more-promotions'),onPressed:working?null:(){
+       Navigator.of(ctx).pop();
+       if(context.mounted)TeyzaRewardCard(offer:TeyzaRewardOffer.airtime,onSignIn:onSignIn)._details(context);
+      },icon:const Icon(Icons.local_offer_outlined),label:const Text('More promotions')),
+     ],
     ]))));
  }
  @override Widget build(BuildContext context){

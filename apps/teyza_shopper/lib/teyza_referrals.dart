@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'shopper_auth.dart';
 
 const referralEndpoint='https://teyza.co.za/api/referrals/v1';
+const teyzaDirectApk='https://teyza.co.za/app/teyza.apk';
 bool validReferralCode(String code)=>RegExp(r'^[a-f0-9]{32}$').hasMatch(code);
 Uri referralShareUri(String code){
  if(!validReferralCode(code))throw const FormatException('Invalid invitation code');
@@ -20,12 +21,12 @@ String? referralCodeFromRoute(String route){
  final u=Uri.tryParse(route);
  if(u==null||u.hasFragment||u.userInfo.isNotEmpty||u.hasPort||
     !((u.path=='/referral'&&(u.scheme=='teyza'&&u.host=='open'||!u.hasScheme&&!u.hasAuthority))||
-      (u.path=='/referral.html'&&u.scheme=='https'&&u.host=='teyza.co.za'))||
+      (u.path=='/referral.html'&&(u.scheme=='https'&&u.host=='teyza.co.za'||!u.hasScheme&&!u.hasAuthority)))||
     u.queryParametersAll.length!=1)return null;
  final codes=u.queryParametersAll['code'];
  return codes!=null&&codes.length==1&&validReferralCode(codes.single)?codes.single:null;
 }
-String referralShareMessage(String code)=>'Discover shops, products and services near you with Teyza. Download or open Teyza using my personal invitation link. '+referralShareUri(code).toString();
+String referralShareMessage(String code)=>'Discover shops, products and services near you with Teyza.\n\nShare and earn R50 after sharing with 10 friends. Submit your own local purchase proof to claim your reward.\n\nOnce you earn R50, keep earning R1 for every eligible new friend who joins through your link.\n\nOpen or download Teyza using my personal invitation link:\n'+referralShareUri(code).toString()+'\n\nInstalling the APK? Reopen this invitation after installation and sign in to complete the referral.';
 String _eventId()=>List.generate(16,(_)=>Random.secure().nextInt(256).toRadixString(16).padLeft(2,'0')).join();
 bool referralSignedIn(ShopperSession s)=>s.userId!=null&&s.idToken!=null&&!s.anonymousShopper;
 
@@ -437,12 +438,12 @@ class _ReferralChallengePageState extends State<ReferralChallengePage>{
   if(tracked&&s==null)return;
   setState((){busy=true;error=null;notice=null;});
   try{
-   final message=tracked?referralShareMessage(s!.code):'Discover shops and services near you with Teyza. https://teyza.co.za/download.html';
+   final message=tracked?referralShareMessage(s!.code):'Discover shops, products and services near you with Teyza. Download Teyza for Android: '+teyzaDirectApk+'\nFor iPhone: https://apps.apple.com/za/app/id6827037733';
    if(tracked&&!await storePending(pendingId??_eventId(),false))return;
    if(!mounted||!sameUser)return;
    if(whatsapp){
     if(!await launchMessage(message))throw StateError('WhatsApp could not open. Copy the invitation instead.');
-   }else{await copyText(tracked?referralShareUri(s!.code).toString():'https://teyza.co.za/download.html');}
+   }else{await copyText(tracked?referralShareUri(s!.code).toString():teyzaDirectApk);}
    if(mounted&&sameUser)setState(()=>notice=tracked?'Send to one different friend, then confirm below. Copying or opening WhatsApp is not counted.':'Shared a general download link. This is not a tracked referral.');
   }catch(e){if(mounted&&sameUser)setState(()=>error=e is StateError?e.message.toString():'Could not share. Try copying the link.');}
   finally{if(mounted)setState(()=>busy=false);}

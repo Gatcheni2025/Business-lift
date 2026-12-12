@@ -23,6 +23,11 @@ void main(){
   expect(referralCodeFromRoute('teyza://open/referral?code=$code'),code);
   expect(referralCodeFromRoute('/referral?code=$code'),code);
   expect(referralCodeFromRoute('https://teyza.co.za/referral.html?code=$code'),code);
+  expect(referralCodeFromRoute('/referral.html?code=$code'),code);
+  expect(referralShareMessage(code),startsWith('Discover shops, products and services near you with Teyza.'));
+  expect(referralShareMessage(code),contains('R50 after sharing with 10 friends'));
+  expect(referralShareMessage(code),contains(referralShareUri(code).toString()));
+  expect(referralShareMessage(code),contains('Reopen this invitation after installation'));
   for(final bad in ['https://example.org/referral?code=$code','teyza://other/referral?code=$code','/referral?code=$code&uid=other','/referral?code=$code&code=$code','/referral?code=bad','/referral?code=$code#fragment']){
    expect(referralCodeFromRoute(bad),isNull);
   }
@@ -163,7 +168,7 @@ void main(){
   final s=ReferralSession();addTearDown(s.dispose);
   var launch=0;
   await t.pumpWidget(MaterialApp(home:ReferralChallengePage(session:s,request:(_,__)async{throw StateError('Unavailable');},
-   launch:(uri)async{expect(uri.host,'wa.me');expect(uri.queryParameters['text'],contains('/download.html'));launch++;return true;})));
+   launch:(uri)async{expect(uri.host,'wa.me');expect(uri.queryParameters['text'],contains('/app/teyza.apk'));launch++;return true;})));
   await t.pumpAndSettle();
   expect(find.byKey(const ValueKey('challenge-personal-link')),findsNothing);
   final share=find.byKey(const ValueKey('challenge-general-share'));

@@ -477,6 +477,8 @@ test('Approved business profile is parsed only for confirmed approval',()async{
   await t.pumpWidget(const SizedBox.shrink());
  });
  testWidgets('Local Buy updates the shared basket and opens the verified checkout',(t)async{
+  t.view.physicalSize=const Size(440,1100);t.view.devicePixelRatio=1;
+  addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
   final session=PublicStatusSession();addTearDown(session.dispose);
   final basket=LocalCommerceBasket(session);addTearDown(basket.dispose);
   const stock=Product('milk','Milk','Dairy','',1500,4);
@@ -486,8 +488,13 @@ test('Approved business profile is parsed only for confirmed approval',()async{
     onSignIn:()async=>false,loader:()async=>[shop],checkoutOpener:(_,merchant,items)async{
       count++;expect(merchant.id,'merchant');expect(items.single['quantity'],1);expect(items.single['priceCents'],1500);return false;
     })));
-  await t.pumpAndSettle();await t.ensureVisible(find.byKey(const ValueKey('local-buy-merchant-milk')));
-  await t.tap(find.byKey(const ValueKey('local-buy-merchant-milk')));await t.pumpAndSettle();
+  await t.pumpAndSettle();
+  final buy=find.byKey(const ValueKey('local-buy-merchant-milk'));
+  await t.scrollUntilVisible(buy,160,scrollable:find.byType(Scrollable).first);await t.pumpAndSettle();
+  await Scrollable.ensureVisible(t.element(buy),alignment:.5);await t.pumpAndSettle();
+  expect(buy.hitTestable(),findsOneWidget);
+  expect(t.widget<IconButton>(buy).onPressed,isNotNull);
+  await t.tap(buy.hitTestable());await t.pumpAndSettle();
   expect(basket.count,1);expect(basket.total,1500);
   expect(find.byKey(const ValueKey('local-basket-checkout')),findsNothing);
   await t.tap(find.byKey(const ValueKey('local-cart-open')));await t.pumpAndSettle();
