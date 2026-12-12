@@ -352,11 +352,11 @@ test('Approved business profile is parsed only for confirmed approval',()async{
   await t.pump();await t.pump(const Duration(milliseconds:400));await t.pumpAndSettle();
   expect(queries,['Address-only salon']);expect(find.text('Verified business matches'),findsNothing);
   expect(find.byType(PublicDiscoveryCard),findsWidgets);
-  final contact=t.widget<IconButton>(find.widgetWithIcon(IconButton,Icons.chat_bubble_outline).first);
+  final contact=t.widget<FilledButton>(find.byKey(const ValueKey('business-card-chat')).first);
   expect(contact.onPressed,isNotNull);
   // Contact controls are always visible; an unpublished number must never
   // launch a dialler or reveal private directory contact data.
-  final call=find.byTooltip('Call');
+  final call=find.byTooltip('Phone');
   expect(call,findsOneWidget);
   await t.ensureVisible(call);await t.pumpAndSettle();
   await t.tap(call.hitTestable());await t.pumpAndSettle();
@@ -366,7 +366,10 @@ test('Approved business profile is parsed only for confirmed approval',()async{
   await t.testTextInput.receiveAction(TextInputAction.search);await t.pumpAndSettle();
   expect(find.text('Verified businesses'),findsOneWidget);
   await t.tap(find.widgetWithText(ListTile,'Address-only salon').last);await t.pumpAndSettle();
-  expect(find.text('Business listing'),findsOneWidget);expect(find.text('Verified address'),findsOneWidget);
+  expect(find.byType(NearbyOfferSheet),findsOneWidget);expect(find.text('Business listing'),findsNothing);
+  final profile=find.byKey(const ValueKey('nearby-offer-sheet'));
+  final address=find.descendant(of:profile,matching:find.text('Verified address'));
+  expect(address,findsOneWidget);
   await t.pumpWidget(const SizedBox.shrink());
  });
  testWidgets('Locality-based profiles are shown without fake map coordinates',(t)async{

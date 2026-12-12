@@ -63,7 +63,7 @@ void main() {
     expect(map.camera.zoom,greaterThan(previous));
     final radiusZoom=map.camera.zoom;
     final carousel=find.byKey(const ValueKey('explore-business-carousel'));
-    expect(t.getSize(carousel).height,184);
+    expect(t.getSize(carousel).height,292);
     // A real horizontal drag selects the closest card and changes the camera,
     // unlike a programmatic reset from the radius control.
     final scroll=find.descendant(of:carousel,matching:find.byType(Scrollable)).first;
@@ -220,14 +220,14 @@ void main() {
     final dock=find.byKey(const ValueKey('nearby-results-sheet'));
     final before=t.getRect(dock);
     final firstCard=find.byKey(const ValueKey('explore-carousel-first'));
-    expect(t.getSize(firstCard).height,184);
+    expect(t.getSize(firstCard).height,292);
     final offset=t.state<ScrollableState>(find.descendant(of:carousel,matching:find.byType(Scrollable)).first).position.pixels;
     await t.drag(carousel,const Offset(0,-140));await t.pumpAndSettle();
     expect(t.getRect(dock),before);
     expect(t.state<ScrollableState>(find.descendant(of:carousel,matching:find.byType(Scrollable)).first).position.pixels,offset);
     await t.drag(carousel,const Offset(-350,0));await t.pumpAndSettle();
     final secondCard=find.byKey(const ValueKey('explore-carousel-second'));
-    expect(t.getSize(secondCard).height,184);
+    expect(t.getSize(secondCard).height,292);
     expect(t.getRect(dock),before);
     expect(find.byType(DraggableScrollableSheet),findsNothing);
     expect(t.takeException(),isNull);

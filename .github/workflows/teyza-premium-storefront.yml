@@ -194,7 +194,10 @@ jobs:
           persist-credentials: false
       - name: Confirm original production gate and account discovery entrypoint
         run: |
-          test "$GITHUB_REF" = refs/heads/feature/teyza-premium-storefront-20261211
+          case "$GITHUB_REF" in
+            refs/heads/feature/teyza-premium-storefront-20261211|refs/heads/feature/teyza-one-link-20261212) ;;
+            *) echo "Unexpected validation branch"; exit 1 ;;
+          esac
           grep -q 'Require current seller service before a signed store build' .github/workflows/teyza-mobile-release.yml
           grep -q 'TEYZA_MOBILE_ENDPOINT' apps/teyza_shopper/lib/teyza_mobile_api.dart
           test -f apps/teyza_shopper/lib/directory_accounts.dart

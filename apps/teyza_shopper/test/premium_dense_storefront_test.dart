@@ -78,7 +78,7 @@ void main(){
   expect(find.text('See a sample storefront'),findsNothing);
   final carousel=find.byKey(const ValueKey('explore-business-carousel'));
   expect(t.widget<ListView>(carousel).scrollDirection,Axis.horizontal);
-  expect(t.getSize(carousel).height,184);
+  expect(t.getSize(carousel).height,292);
   final scroll=find.descendant(of:carousel,matching:find.byType(Scrollable)).first;
   Future<void> reveal(Finder card,Finder action)async{
    await t.scrollUntilVisible(card,250,scrollable:scroll);await t.pumpAndSettle();
@@ -211,6 +211,37 @@ void main(){
   expect(logins,1);expect(opened,0);expect(find.text('Sign in to start sharing.'),findsOneWidget);
   await t.ensureVisible(earn);await t.pumpAndSettle();await t.tap(earn.hitTestable());await t.pumpAndSettle();
   expect(logins,2);expect(opened,1);expect(earn,findsNothing);
+ });
+
+ test('Initials are deterministic when the business has no logo',(){
+  expect(businessInitials('GreenLeaf Market'),'GM');
+  expect(businessInitials('  Rivermere Ventures  '),'RV');
+  expect(businessInitials('Teyza'),'T');
+ });
+ testWidgets('Illustrated business cards have aligned contacts and block unverified actions',(t)async{
+  t.view.physicalSize=const Size(390,844);t.view.devicePixelRatio=1;
+  addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
+  var opened=0,contacts=0;
+  await t.pumpWidget(MaterialApp(home:Scaffold(body:ListView(children:[
+   for(final verified in [true,false])PublicDiscoveryCard(key:ValueKey(verified),businessCard:true,compact:true,
+    name:verified?'GreenLeaf Market':'Rivermere Ventures',description:'Local business',location:'Durban, KwaZulu-Natal',
+    verified:verified,onOpen:(){opened++;},onChat:(){contacts++;},onCall:(){contacts++;}),
+  ]))));
+  final approved=find.byKey(const ValueKey(true)),independent=find.byKey(const ValueKey(false));
+  expect(t.getSize(approved),t.getSize(independent));
+  expect(find.text('GM'),findsOneWidget);expect(find.text('RV'),findsOneWidget);
+  expect(find.text('Available after verification'),findsOneWidget);
+  for(final key in ['business-card-chat','business-card-phone']){
+   final active=find.descendant(of:approved,matching:find.byKey(ValueKey(key)));
+   final inactive=find.descendant(of:independent,matching:find.byKey(ValueKey(key)));
+   expect(t.widget<FilledButton>(active).onPressed,isNotNull);
+   expect(t.widget<FilledButton>(inactive).onPressed,isNull);
+   await t.tap(active);await t.pumpAndSettle();
+   await t.tap(inactive,warnIfMissed:false);await t.pumpAndSettle();
+  }
+  expect(contacts,2);
+  await t.tap(find.descendant(of:independent,matching:find.text('View business')));
+  expect(opened,1);expect(t.takeException(),isNull);
  });
 
 }

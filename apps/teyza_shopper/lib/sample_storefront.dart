@@ -82,10 +82,11 @@ Future<void> openSampleStorefront(BuildContext context,{required VoidCallback on
 class SampleBusinessCard extends StatelessWidget{
  final SampleStorefront store;
  final VoidCallback onRegister;
- const SampleBusinessCard({super.key,required this.store,required this.onRegister});
+ final bool businessCard;
+ const SampleBusinessCard({super.key,required this.store,required this.onRegister,this.businessCard=false});
  @override Widget build(BuildContext context)=>PublicDiscoveryCard(
    name:store.name,description:store.description,location:'Illustrative catalogue · View only',
-   compact:true,isDemoShowcase:true,verified:false,shopEnabled:false,
+   compact:true,businessCard:businessCard,isDemoShowcase:true,verified:false,shopEnabled:false,
    artwork:SamplePhoto(store.photoTile),
    onOpen:()=>openSampleStorefront(context,onRegister:onRegister,services:store.services));
 }

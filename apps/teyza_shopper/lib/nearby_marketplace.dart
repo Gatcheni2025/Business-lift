@@ -172,7 +172,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   double _mapHeight = 0, _mapWidth = 0;
   // Reserve only the compact card and header space. Keep accessible text room.
   double get _textGrowth => math.max(0.0,MediaQuery.textScalerOf(context).scale(14)/14-1);
-  double get _carouselHeight=>premiumBusinessCardHeight(context);
+  double get _carouselHeight=>illustratedBusinessCardHeight(context);
   double get _premiumPanelHeight {
     final stackedHeader=_mapWidth-22<340||MediaQuery.textScalerOf(context).scale(17)>21;
     return _carouselHeight+(stackedHeader?110.0:86.0)+_textGrowth*54;
@@ -667,14 +667,14 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
         businessType:entry.type,placeTypes:const [],name:entry.name).$1;
       return PublicDiscoveryCard(key:ValueKey('verified-card-'+entry.id),name:entry.name,
         description:teyzaDiscoveryCategoryLabel(group),location:verifiedPublicAddress(entry.address,[entry.area,entry.city]),
-        verified:true,details:entry.details,compact:compact,artwork:ExploreCategoryArt(category:group,light:true),
+        verified:true,details:entry.details,compact:compact,businessCard:compact&&widget.premiumDiscovery,artwork:ExploreCategoryArt(category:group,light:true),
         onChat:ListingChat.forBusiness(context,entry.id,entry.name),
         onOpen:()=>openVerifiedBusinessProfile(context,entry));
     }
     final item=entry as NearbyMapBusiness;
     return PublicDiscoveryCard(key:ValueKey((compact?'explore-carousel-':'nearby-card-')+item.id),
-      name:item.name,description:item.description,location:item.verified&&item.address.trim().isNotEmpty?item.address.trim():_distance(item),verified:item.verified,selected:item.id==_selected,hours:item.hoursLabel,
-      details:item.publicDetails,rating:item.rating,ratingCount:item.ratingCount,compact:compact,
+      name:item.name,description:item.description,location:item.address.trim().isNotEmpty?item.address.trim()+' · '+_distance(item):_distance(item),verified:item.verified,selected:item.id==_selected,hours:item.hoursLabel,
+      details:item.publicDetails,rating:item.rating,ratingCount:item.ratingCount,compact:compact,businessCard:compact&&widget.premiumDiscovery,
       artwork:item.publicDetails.logoUrl.isEmpty?_businessImage(item):ExploreCategoryArt(category:item.category,light:true),shopEnabled:item.verified&&item.onShop!=null,
       onChat:(item.verified&&item.id.startsWith('directory-')?ListingChat.forBusiness(context,item.id.substring('directory-'.length),item.name):null)??item.onChat,
       onOpen:(){_select(item);(item.onShop??item.onOpenDetails??item.onProfile)();},
@@ -971,7 +971,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     if(row.reward!=null)return TeyzaRewardCard(key:ValueKey('teyza-reward-'+row.reward!.name),offer:row.reward!,onSignIn:widget.onRewardSignIn!,onOpenReferrals:widget.onOpenReferrals);
     if(row.showcase!=null)return SampleBusinessCard(
       key:ValueKey(row.showcase!.services?'illustrative-storefront-laundry':'illustrative-storefront-grocery'),
-      store:row.showcase!,onRegister:widget.onRegister!);
+      store:row.showcase!,onRegister:widget.onRegister!,businessCard:true);
     if(row.ad!=null)return Padding(padding:const EdgeInsets.symmetric(horizontal:10,vertical:3),
       child:LocalSponsoredCard(ad:row.ad!,onOpenBusiness:validVpsAd(row.ad!,DateTime.now())&&row.ad!['destinationType']!='advertisement'?()=>unawaited(_openSponsoredBusiness(row.ad!)):null));
     return _unifiedCard(row.business!,compact:true);
