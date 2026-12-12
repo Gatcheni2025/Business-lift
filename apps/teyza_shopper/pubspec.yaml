@@ -1,7 +1,7 @@
 name: teyza_shopper
 description: Teyza - discover local shops, categorized businesses and verified local stock.
 publish_to: none
-version: 1.0.85+97
+version: 1.0.86+98
 
 environment:
   sdk: ">=3.12.0 <4.0.0"

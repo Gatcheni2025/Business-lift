@@ -9,6 +9,8 @@ import 'package:teyza_shopper/vps_commerce_api.dart';
 import 'package:teyza_shopper/verified_business_directory.dart';
 import 'package:teyza_shopper/public_discovery_card.dart';
 import 'package:teyza_shopper/local_commerce.dart';
+import 'package:teyza_shopper/local_market_categories.dart';
+import 'package:teyza_shopper/shopper_discovery.dart' show OnlineShop;
 import 'package:teyza_shopper/sample_storefront.dart';
 import 'package:teyza_shopper/premium_product_tile.dart';
 import 'package:teyza_shopper/shopper_home.dart' show ShopProduct;
@@ -508,4 +510,90 @@ test('Approved business profile is parsed only for confirmed approval',()async{
   expect(find.text('Grow'),findsOneWidget);
   await t.pumpWidget(const SizedBox.shrink());
  });
+ test('Market categories remain stable and legacy types map to the correct destinations',(){
+  expect(shoppingMarketCategories.length,16);
+  expect(serviceMarketCategories.length,31);
+  expect(localShoppingGroup('Dairy & Eggs'),'Groceries');
+  expect(localShoppingGroup('Clothes'),'Clothing & fashion');
+  expect(localShoppingGroup('Fashion & accessories'),'Clothing & fashion');
+  expect(localShoppingGroup('Household'),'Homeware & furniture');
+  expect(localShoppingGroup('Electronics'),'Electronics & appliances');
+  expect(localServiceGroup('Other service',name:'Roof waterproofing'),'Roofing & waterproofing');
+  expect(localServiceGroup('Electrical',name:'Replace circuit breaker'),'Electrical');
+  String? group(bool services,String type,String name,List<String> types)=>localDirectoryMarketGroup(
+    services:services,shopCategory:'variety',businessType:type,types:types,name:name);
+  expect(group(true,'plumber','Example company',[]),'Plumbing');
+  expect(group(true,'electrician','Example company',[]),'Electrical');
+  expect(group(true,'building','Example company',[]),'Building & construction');
+  expect(group(true,'','Local plumber',['plumber']),'Plumbing');
+  expect(group(true,'clothing_shop','Fashion shop',[]),isNull);
+  expect(group(false,'clothing_shop','Fashion shop',[]),'Clothing & fashion');
+  expect(group(false,'','Neighbourhood Pharmacy',['pharmacy']),'Health & pharmacy');
+  expect(group(false,'plumber','Example company',[]),isNull);
+ });
+ testWidgets('Services category shows matching local directory providers and published price guides only',(t)async{
+  t.view.physicalSize=const Size(440,1300);t.view.devicePixelRatio=1;
+  addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
+  final session=PublicStatusSession();addTearDown(session.dispose);
+  final basket=LocalCommerceBasket(session);addTearDown(basket.dispose);
+  const plumber=OnlineShop('local-plumber','Independent plumber','Durban','Local street','fixture','overture_maps','',-29.74,30.99,shopCategory:'variety',types:['plumber']);
+  const electrician=OnlineShop('local-electrician','Independent electrician','Durban','Other street','fixture','overture_maps','',-29.74,30.99,shopCategory:'variety',types:['electrician']);
+  const distant=OnlineShop('distant','Distant plumber','Durban','Far away','fixture','overture_maps','',-29.2,30.99,shopCategory:'variety',types:['plumber']);
+  const merchant=Shop('service-provider','Verified service provider','Durban','','',false,false,[],
+   identityVerified:true,latitude:-29.74,longitude:30.99,shopCategory:'variety',serviceHighlights:[
+    {'kind':'service','name':'Repair leaking tap','type':'Plumbing','priceCents':45000},
+    {'kind':'service','name':'Replace circuit breaker','type':'Electrical','priceCents':65000},
+    {'kind':'product','name':'Plumbing supplies','type':'Plumbing','priceCents':50000},
+   ]);
+  final queries=<String>[];
+  await t.pumpWidget(MaterialApp(home:LocalCommercePage(point:const LatLng(-29.74,30.99),radiusKm:3,area:'Durban',
+    session:session,basket:basket,onSignIn:()async=>false,loader:()async=>[merchant],
+    directoryLoader:(_,kind,__,query)async{queries.add(query);return kind=='variety'?[plumber,electrician,distant]:[];})));
+  await t.pumpAndSettle();
+  await t.tap(find.text('Services'));await t.pumpAndSettle();
+  final plumbing=find.byKey(const ValueKey('market-category-Plumbing'));
+  await t.ensureVisible(plumbing);await t.tap(plumbing);await t.pumpAndSettle();
+  expect(queries,contains('plumb'));
+  expect(find.text('Repair leaking tap'),findsOneWidget);
+  expect(find.textContaining('Price guide: R450.00'),findsOneWidget);
+  expect(find.text('Replace circuit breaker'),findsNothing);
+  expect(find.text('Plumbing supplies'),findsNothing);
+  final provider=find.byKey(const ValueKey('local-directory-local-plumber'));
+  expect(provider,findsOneWidget);
+  expect(find.byKey(const ValueKey('local-directory-local-electrician')),findsNothing);
+  expect(find.byKey(const ValueKey('local-directory-distant')),findsNothing);
+  expect(find.text('Fresh & Clean Laundry'),findsNothing);
+  expect(find.descendant(of:provider,matching:find.text('Price not published')),findsOneWidget);
+  final chat=find.descendant(of:provider,matching:find.byTooltip('Chat'));
+  await t.ensureVisible(chat);await t.pumpAndSettle();await t.tap(chat);await t.pumpAndSettle();
+  expect(find.text('Not yet verified by Teyza'),findsOneWidget);
+  await t.tap(find.text('OK'));await t.pumpAndSettle();
+  expect(basket.count,0);expect(t.takeException(),isNull);
+  await t.pumpWidget(const SizedBox.shrink());
+ });
+ testWidgets('Shopping categories remain present and clothing filters out grocery stock and examples',(t)async{
+  t.view.physicalSize=const Size(440,1100);t.view.devicePixelRatio=1;
+  addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
+  final session=PublicStatusSession();addTearDown(session.dispose);
+  final basket=LocalCommerceBasket(session);addTearDown(basket.dispose);
+  const shirt=Product('shirt','Cotton shirt','Clothing','',12500,4);
+  const milk=Product('milk','Milk','Dairy','',1500,4);
+  const shop=Shop('merchant','Local retailer','Durban','','',true,false,[shirt,milk],
+   latitude:-29.74,longitude:30.99,identityVerified:true);
+  await t.pumpWidget(MaterialApp(home:LocalCommercePage(point:const LatLng(-29.74,30.99),radiusKm:3,area:'Durban',
+   session:session,basket:basket,onSignIn:()async=>false,loader:()async=>[shop])));
+  await t.pumpAndSettle();
+  final seeAll=find.byKey(const ValueKey('market-all-categories'));
+  await t.ensureVisible(seeAll);await t.tap(seeAll);await t.pumpAndSettle();
+  expect(find.text('All shopping categories'),findsOneWidget);
+  final clothing=find.byKey(const ValueKey('all-market-category-Clothing & fashion'));
+  await t.ensureVisible(clothing);await t.tap(clothing);await t.pumpAndSettle();
+  expect(find.byKey(const ValueKey('local-product-merchant-shirt')),findsOneWidget);
+  expect(find.byKey(const ValueKey('local-product-merchant-milk')),findsNothing);
+  expect(find.byKey(const ValueKey('local-example-disclosure')),findsNothing);
+  expect(find.text('R125.00'),findsOneWidget);
+  expect(basket.count,0);expect(t.takeException(),isNull);
+  await t.pumpWidget(const SizedBox.shrink());
+ });
+
 }

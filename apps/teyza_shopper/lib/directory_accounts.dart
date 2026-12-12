@@ -21,6 +21,7 @@ import 'local_sponsored_discovery.dart';
 import 'shop_orders.dart';
 import 'vps_commerce_api.dart';
 import 'teyza_referrals.dart';
+import 'shopper_discovery.dart' show findOnlineShops;
 
 void main(){
   WidgetsFlutterBinding.ensureInitialized();
@@ -133,7 +134,9 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
     final n=navigator.currentState;if(n==null)return;
     n.push(MaterialPageRoute<void>(builder:(_)=>LocalCommercePage(point:point,radiusKm:radius,area:area,
       session:session,basket:basket,initialCart:cart,onSignIn:checkoutLogin,merchantId:merchantId,merchantName:merchantName,
-      loader:widget.localCatalogueLoader??(widget.loader!=null?()async=>[]:null))));
+      loader:widget.localCatalogueLoader??(widget.loader!=null?()async=>[]:null),
+      directoryLoader:(center,kind,km,query)=>widget.loader?.call(center,kind,km)??findOnlineShops(
+       area:area,latitude:center.latitude,longitude:center.longitude,category:kind,radiusKm:km,query:query))));
   }
   void openLocalOrders(){
     navigator.currentState?.push(MaterialPageRoute<void>(builder:(_)=>Scaffold(appBar:AppBar(title:const Text('My orders')),

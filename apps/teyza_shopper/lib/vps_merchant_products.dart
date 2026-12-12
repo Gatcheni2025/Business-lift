@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'shopper_auth.dart';
 import 'teyza_mobile_api.dart';
 import 'vps_commerce_api.dart';
+import 'local_market_categories.dart';
 
 class VpsMerchantProductsPage extends StatefulWidget{
  final ShopperSession session;
@@ -47,7 +48,11 @@ class _VpsMerchantProductsState extends State<VpsMerchantProductsPage>{
     title:Text(old==null?'Add product':'Edit product'),
     content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
      TextField(controller:name,maxLength:120,decoration:const InputDecoration(labelText:'Product name')),
-     TextField(controller:category,maxLength:80,decoration:const InputDecoration(labelText:'Category')),
+     DropdownButton<String>(key:const ValueKey('merchant-market-category'),isExpanded:true,
+      hint:const Text('Choose a shopping category'),
+      items:shoppingMarketCategories.map((g)=>DropdownMenuItem(value:g.label,child:Text(g.label,overflow:TextOverflow.ellipsis))).toList(),
+      onChanged:(v){if(v!=null)update(()=>category.text=v);}),
+     TextField(controller:category,maxLength:80,decoration:const InputDecoration(labelText:'Category',helperText:'Choose above or enter a specific product type')),
      TextField(controller:price,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Price (R)')),
      TextField(controller:stock,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Available stock')),
      SwitchListTile(title:const Text('Publish for sale'),value:published,onChanged:(v)=>update(()=>published=v)),

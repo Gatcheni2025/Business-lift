@@ -79,15 +79,16 @@ class PremiumProductGrid extends StatelessWidget{
 class PremiumProductCategories extends StatelessWidget{
  final List<String> categories;
  final String selected;
+ final String keyPrefix;
  final ValueChanged<String> onSelect;
  final Widget? Function(String) artwork;
  const PremiumProductCategories({super.key,required this.categories,required this.selected,
-  required this.onSelect,required this.artwork});
+  required this.onSelect,required this.artwork,this.keyPrefix='catalogue-category-'});
  @override Widget build(BuildContext context)=>SingleChildScrollView(
   scrollDirection:Axis.horizontal,child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
    for(final group in categories)Padding(padding:const EdgeInsets.only(right:10),
     child:Semantics(button:true,selected:group==selected,child:InkWell(
-     key:ValueKey('catalogue-category-'+group),borderRadius:BorderRadius.circular(14),
+     key:ValueKey(keyPrefix+group),borderRadius:BorderRadius.circular(14),
      onTap:()=>onSelect(group),child:SizedBox(width:78,child:Column(children:[
       Container(width:58,height:58,padding:const EdgeInsets.all(3),
        decoration:BoxDecoration(shape:BoxShape.circle,color:const Color(0xFFEAF4F2),
