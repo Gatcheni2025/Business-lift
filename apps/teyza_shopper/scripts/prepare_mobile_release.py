@@ -269,14 +269,14 @@ def android(signing):
         ET.SubElement(intent, 'category', {key + 'name': 'android.intent.category.BROWSABLE'})
         ET.SubElement(intent, 'data', {key + 'scheme': 'teyza', key + 'host': 'open'})
     # Narrow, verified HTTPS invitation links, not the whole website.
-    for invite_path in ("/referral.html","/referrals.html"):
-        verified_invite = any(data.get(key+'scheme')=='https' and data.get(key+'host')=='teyza.co.za' and data.get(key+'path')==invite_path and item.get(key+'autoVerify')=='true' for item in main.findall('intent-filter') for data in item.findall('data'))
+    for path_key,invite_path in (("path","/referral.html"),("path","/referrals.html"),("pathPrefix","/i/")):
+        verified_invite = any(data.get(key+'scheme')=='https' and data.get(key+'host')=='teyza.co.za' and data.get(key+path_key)==invite_path and item.get(key+'autoVerify')=='true' for item in main.findall('intent-filter') for data in item.findall('data'))
         if not verified_invite:
             intent=ET.SubElement(main,'intent-filter',{key+'autoVerify':'true'})
             ET.SubElement(intent,'action',{key+'name':'android.intent.action.VIEW'})
             ET.SubElement(intent,'category',{key+'name':'android.intent.category.DEFAULT'})
             ET.SubElement(intent,'category',{key+'name':'android.intent.category.BROWSABLE'})
-            ET.SubElement(intent,'data',{key+'scheme':'https',key+'host':'teyza.co.za',key+'path':invite_path})
+            ET.SubElement(intent,'data',{key+'scheme':'https',key+'host':'teyza.co.za',key+path_key:invite_path})
     for name, value in [("firebase_messaging_auto_init_enabled", "false"),
                         ("firebase_analytics_collection_enabled", "false")]:
         ET.SubElement(manifest.find("application"), "meta-data", {key + "name": name, key + "value": value})
@@ -531,7 +531,7 @@ def ios(signing='unsigned'):
         plistlib.dump(info, file, sort_keys=False)
     entitlements = ROOT / "ios/Runner/Runner.entitlements"
     with entitlements.open("wb") as file:
-        plistlib.dump({"com.apple.developer.applesignin":["Default"], "aps-environment":"production"}, file)
+        plistlib.dump({"com.apple.developer.applesignin":["Default"], "aps-environment":"production", "com.apple.developer.associated-domains":["applinks:teyza.co.za"]}, file)
     project = ROOT / "ios/Runner.xcodeproj/project.pbxproj"
     source = project.read_text()
     source = re.sub(r"PRODUCT_BUNDLE_IDENTIFIER = [^;]+;",

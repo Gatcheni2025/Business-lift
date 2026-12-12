@@ -40,10 +40,10 @@ class NativePermissionTests(unittest.TestCase):
             self.assertEqual(activity.get(key+'launchMode'),'singleTop')
             self.assertEqual(activity.get(key+'name'),'za.co.teyza.teyza_shopper.MainActivity')
             routes=[entry for intent in activity.findall('intent-filter') for entry in intent.findall('data')]
-            self.assertEqual([(entry.get(key+'scheme'),entry.get(key+'host')) for entry in routes],[('teyza','open'),('https','teyza.co.za'),('https','teyza.co.za')])
+            self.assertEqual([(entry.get(key+'scheme'),entry.get(key+'host')) for entry in routes],[('teyza','open'),('https','teyza.co.za'),('https','teyza.co.za'),('https','teyza.co.za')])
             verified=next(i for i in activity.findall('intent-filter') if i.get(key+'autoVerify')=='true')
             self.assertEqual(verified.find('data').get(key+'path'),'/referral.html')
-            self.assertEqual({i.find('data').get(key+'path') for i in activity.findall('intent-filter') if i.get(key+'autoVerify')=='true'},{'/referral.html','/referrals.html'})
+            self.assertEqual({i.find('data').get(key+'path') or i.find('data').get(key+'pathPrefix') for i in activity.findall('intent-filter') if i.get(key+'autoVerify')=='true'},{'/referral.html','/referrals.html','/i/'})
             self.assertEqual(verified.find('action').get(key+'name'),'android.intent.action.VIEW')
             route_filter=activity.find('intent-filter')
             self.assertEqual(route_filter.find('action').get(key+'name'),'android.intent.action.VIEW')
@@ -70,6 +70,7 @@ class NativePermissionTests(unittest.TestCase):
             self.assertIn('NSCameraUsageDescription',info);self.assertIn('remote-notification',info['UIBackgroundModes'])
             self.assertFalse(info['FirebaseMessagingAutoInitEnabled']);self.assertEqual(info['TeyzaFirebaseAppId'],'1:983479810697:ios:aabbcc')
             self.assertEqual(plistlib.loads((runner/'Runner.entitlements').read_bytes())['aps-environment'],'production')
+            self.assertEqual(plistlib.loads((runner/'Runner.entitlements').read_bytes())['com.apple.developer.associated-domains'],['applinks:teyza.co.za'])
             delegate=(runner/'AppDelegate.swift').read_text();self.assertLess(delegate.index('FirebaseApp.configure'),delegate.index('return super.application'))
     def test_website_or_other_project_app_id_is_rejected(self):
         with patch.dict(os.environ,{'TEYZA_FIREBASE_ANDROID_APP_ID':'1:983479810697:web:aabbcc'}):

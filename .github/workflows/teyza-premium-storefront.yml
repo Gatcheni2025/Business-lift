@@ -173,6 +173,8 @@ jobs:
           node --test web/app-first/public/js/referral-entry.test.cjs
           python3 -m py_compile tools/vps-deployment/install-share10-referrals.py tools/vps-deployment/upgrade-referrals-v3.py tools/vps-deployment/publish-referral-apk.py
           python3 tools/vps-deployment/test-publish-referral-apk.py
+          python3 -m py_compile tools/vps-deployment/install-smart-referral-links.py
+          python3 tools/vps-deployment/test-smart-referral-links.py
           python3 tools/vps-deployment/test-share10-installer.py
       - name: Verify referral attribution, duplicate purchase protection and inviter-only reward ledger
         run: |

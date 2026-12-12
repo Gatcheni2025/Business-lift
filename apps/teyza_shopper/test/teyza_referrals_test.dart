@@ -25,12 +25,17 @@ void main(){
   expect(referralCodeFromRoute('https://teyza.co.za/referral.html?code=$code'),code);
   expect(referralCodeFromRoute('/referral.html?code=$code'),code);
   expect(referralCodeFromRoute('https://teyza.co.za/referrals.html?code=$code'),code);
-  final play=referralShareUri(code);
-  expect(play.scheme,'https');
-  expect(play.host,'play.google.com');
-  expect(play.path,'/store/apps/details');
+  final link=referralShareUri(code);
+  expect(link.toString(),'https://teyza.co.za/i/$code');
+  expect(referralCodeFromRoute(link.toString()),code);
+  expect(referralCodeFromRoute('/i/$code'),code);
+  expect(referralCodeFromInput(link.toString()),code);
+  expect(referralCodeFromRoute('https://evil.example/i/$code'),isNull);
+  expect(referralCodeFromRoute('https://teyza.co.za/i/$code?other=1'),isNull);
+  expect(referralCodeFromRoute('https://teyza.co.za/i/$code/extra'),isNull);
+  expect(referralCodeFromRoute('https://teyza.co.za/i/'),isNull);
+  final play=teyzaPlayStoreUri(invitationCode:code);
   expect(play.queryParameters,{'id':'com.asiyedriver.asiye','referrer':'teyza_invite='+code});
-  expect(teyzaIosStore,'https://apps.apple.com/za/app/id6827037733');
   expect(referralCodeFromInput(play.toString()),code);
   expect(referralCodeFromInput(code),code);
   expect(referralCodeFromInput('https://teyza.co.za/referral.html?code=$code'),code);
@@ -38,13 +43,11 @@ void main(){
   expect(referralCodeFromInput('https://play.google.com/store/apps/details?id=other.app&referrer=teyza_invite%3D$code'),isNull);
   expect(referralCodeFromInput('https://play.google.com/store/apps/details?id=com.asiyedriver.asiye&referrer=teyza_invite%3D$code&referrer=teyza_invite%3D$code'),isNull);
   final message=referralShareMessage(code);
-  expect(message,'Discover shops, products and services near you with Teyza.\n\n🎁 Share and earn R50 when you share with 10 friends.\n\nTo get started, download or open Teyza using my personal invitation:\n\n📱 Android – Google Play:\n'+play.toString()+'\n\n🍎 iPhone – App Store:\n'+teyzaIosStore+'\n\nInvitation code: '+code+'\n\nInstalling the Teyza App? Sign in and enter my invitation code in Share & Earn.');
+  expect(message,'Discover shops, products and services near you with Teyza.\n\n🎁 Share and earn R50 when you share with 10 friends.\n\nTo get started, download or open Teyza using my personal invitation link:\n\n'+link.toString()+'\n\nInstalling the Teyza App? Reopen my invitation after installation and sign in.');
+  expect(RegExp(r'https://').allMatches(message).length,1);
   expect(message,isNot(contains('APK')));
-  expect(message,isNot(contains('teyza.co.za/referral.html')));
-  expect(message,isNot(contains('pcampaignid')));
-  expect(generalTeyzaInvitation(),contains(teyzaPlayStoreUri().toString()));
-  expect(generalTeyzaInvitation(),contains(teyzaIosStore));
-  expect(generalTeyzaInvitation(),isNot(contains('referrer=')));
+  expect(generalTeyzaInvitation(),contains('https://teyza.co.za/i/'));
+  expect(RegExp(r'https://').allMatches(generalTeyzaInvitation()).length,1);
   for(final bad in ['https://example.org/referral?code=$code','teyza://other/referral?code=$code','/referral?code=$code&uid=other','/referral?code=$code&code=$code','/referral?code=bad','/referral?code=$code#fragment']){
    expect(referralCodeFromRoute(bad),isNull);
   }
