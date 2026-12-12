@@ -174,7 +174,7 @@ class PublicDiscoveryCard extends StatelessWidget{
   }
   if(compact){
    final growth=math.max(0.0,MediaQuery.textScalerOf(context).scale(14)/14-1);
-   final status=verified?'Teyza Verified':isDemoShowcase?'Example · View only':'Unverified';
+   final status=verified?'Teyza Verified':'Unverified';
    final statusColor=verified?const Color(0xFF08754D):TeyzaDesign.muted;
    final meta=<String>[
     if(goodRating)rating!.toStringAsFixed(1)+' ('+ratingCount.toString()+')',
@@ -205,7 +205,7 @@ class PublicDiscoveryCard extends StatelessWidget{
      SizedBox(height:20+growth*25,child:Row(children:[
       Icon(goodRating?Icons.star_rounded:verified?Icons.verified_outlined:Icons.info_outline,
        color:goodRating?const Color(0xFFBC8400):statusColor,size:15),
-      const SizedBox(width:5),Expanded(child:Text(meta.isEmpty?(verified?'Verified business':isDemoShowcase?'Illustrative catalogue':'Discover nearby'):meta.join(' · '),
+      const SizedBox(width:5),Expanded(child:Text(meta.isEmpty?(verified?'Verified business':isDemoShowcase?'Illustrative catalogue · View only':'Discover nearby'):meta.join(' · '),
        maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11,color:accent,fontWeight:FontWeight.w600))),
      ])),
      const Spacer(),

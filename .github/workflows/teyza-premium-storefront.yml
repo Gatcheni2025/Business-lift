@@ -229,8 +229,9 @@ jobs:
           flutter test --reporter expanded
 
   android:
-    # Do not publish a new signed app until its smart link is live.
-    if: github.ref == 'refs/heads/feature/teyza-premium-storefront-20261211'
+    # Signed, private device-test artifacts only. No store or VPS publication.
+    # The owner requested a signed APK to inspect the illustrated card layout.
+    if: github.repository == 'Gatcheni2025/Business-lift' && (github.ref == 'refs/heads/feature/teyza-premium-storefront-20261211' || github.ref == 'refs/heads/feature/teyza-one-link-20261212')
     needs: checks
     runs-on: ubuntu-latest
     timeout-minutes: 60
