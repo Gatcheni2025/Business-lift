@@ -13,12 +13,12 @@
 
 <div class="tip"><strong>Simple rule:</strong> choose how most orders are delivered. You can still make exceptions per order later.</div>
 <section class="card"><h2>1. Delivery method</h2><p>Select your main fulfilment method.</p><div class="mode-grid">
-<button class="mode active" data-mode="courier"><i class="ph ph-package"></i><strong>Courier</strong><span>A courier collects and delivers parcels</span></button>
+<button class="mode active" data-mode="courier"><i class="ph ph-package"></i><strong>The Courier Guy</strong><span>National delivery — live quotations</span></button>
 <button class="mode" data-mode="own_driver"><i class="ph ph-car"></i><strong>My driver</strong><span>Your team handles local delivery</span></button>
 <button class="mode" data-mode="pickup"><i class="ph ph-storefront"></i><strong>Customer pickup</strong><span>Customers collect from you</span></button>
 <button class="mode" data-mode="digital"><i class="ph ph-cloud-arrow-down"></i><strong>Digital / service</strong><span>No physical parcel is required</span></button>
 </div></section>
-<section class="card"><h2>2. Delivery details</h2><p>Your dispatch address is the business address you verified on the map. Choose a service and set your customer fee.</p><div class="grid">
+<section class="card"><h2>2. Delivery details</h2><p>Your dispatch address is the business address you verified on the map. National shipping uses live Courier Guy rates. Local delivery and collection retain their fixed prices.</p><div class="grid">
 <div class="field"><label>Delivery service</label><select id="deliveryService"></select></div>
 <div class="field"><label>Verified dispatch / collection address</label><input id="pickupAddress" readonly placeholder="Confirm your business address first"></div>
 <div class="field"><label>Standard delivery fee (R)</label><input id="baseDeliveryFee" type="number" min="0" step="0.01" value="0"></div>
@@ -29,5 +29,5 @@
 
 </main><footer class="workspace-footer"><span>TEYZA · Everyone can sell.</span><a href="seller-onboarding.html">Need a hand? Open the setup guide ↗</a></footer></div>
 <script src="assets/workspace.js?v=4"></script><script type="module" src="js/auth.js"></script><script type="module" src="js/guard.js?v=3"></script>
-<script type="module" src="js/delivery-settings.js?v=3"></script>
+<script type="module" src="js/delivery-settings.js?v=tcg1"></script>
 <script>if(new URLSearchParams(location.search).get('embedded')==='1'){document.documentElement.classList.add('embedded-onboarding');document.body.classList.add('embedded-onboarding-body');}</script></body></html>
