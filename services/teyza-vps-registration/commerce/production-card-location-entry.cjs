@@ -55,7 +55,7 @@ async function main(){
  let db;
  try{
   if(process.env.TEYZA_COMMERCE_ACCEPTED!=='true')throw Error('Merchant not accepted');
-  const {Pool}=require('pg'),{createRuntime,createServer,checkRole}=require('/opt/teyza-shopper-card-runtime/merchant-runtime.cjs');
+  const {Pool}=require('pg'),{createRuntime,createServer,checkRole}=require('/opt/teyza-shopper-card-runtime/production-card-merchant-runtime.cjs');
   const {createVerifier}=require(ROOT+'/owner-auth-compat.cjs');
   db=new Pool({connectionString:'postgresql://teyza_commerce_api@localhost/teyza_staff?host=%2Fvar%2Frun%2Fpostgresql',max:4,connectionTimeoutMillis:4000,statement_timeout:8000});
   db.on('error',()=>process.stderr.write('Merchant database interrupted.\n'));
