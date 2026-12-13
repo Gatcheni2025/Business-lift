@@ -39,11 +39,13 @@ List<Shop> parseVpsCatalogue(List<Map<String,dynamic>> rows){
   }
   if(products.isEmpty||(r['pickupEnabled']!=true&&r['deliveryEnabled']!=true))continue;
   final cardReady=commerce['onlinePaymentsReady']==true&&commerce['onlinePaymentsEnabled']==true;
+  final cashAccepted=r['cashAccepted']!=false;
+  if(!cashAccepted&&!cardReady)continue;
   result.add(Shop(id,r['name'] as String,(r['area']??'').toString(),'','',r['pickupEnabled']==true,r['deliveryEnabled']==true,products,
    latitude:lat.toDouble(),longitude:lon.toDouble(),shopCategory:category as String,identityVerified:true,vpsCommerce:true,
    businessType:(r['businessType']??'').toString(),address:(r['address']??'').toString(),city:(r['city']??'').toString(),
    deliveryFeeCents:3700,onlineOrdersEnabled:true,onlineOrdersReady:true,onlinePaymentsEnabled:cardReady,onlinePaymentsReady:cardReady,
-   onlinePaymentsReason:cardReady?'':(commerce['onlinePaymentsReason'] is String?commerce['onlinePaymentsReason'] as String:'settlement_pending'),acceptsCard:false,liveChat:false));
+   cashAccepted:cashAccepted,onlinePaymentsReason:cardReady?'':(commerce['onlinePaymentsReason'] is String?commerce['onlinePaymentsReason'] as String:'settlement_pending'),acceptsCard:false,liveChat:false));
  }
  return result;
 }
@@ -294,7 +296,7 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
      await Navigator.of(context).push<bool>(MaterialPageRoute(builder:(_)=>ShopperCheckoutPage(
       session:widget.session,shopId:shop.id,shopName:shop.name,items:items,
       api:shop.vpsCommerce?VpsCommerceApi(widget.session):null,
-      delivery:shop.delivery,collection:shop.pickup,deliveryFeeCents:shop.deliveryFeeCents,acceptsCard:shop.acceptsCard==true,
+      delivery:shop.delivery,collection:shop.pickup,deliveryFeeCents:shop.deliveryFeeCents,acceptsCard:shop.acceptsCard==true,cashAccepted:shop.cashAccepted,
       onlineOrdersEnabled:shop.onlineOrdersEnabled&&shop.onlineOrdersReady,
       onlinePaymentsEnabled:shop.onlinePaymentsEnabled,onlinePaymentsReady:shop.onlinePaymentsReady,onlinePaymentsReason:shop.onlinePaymentsReason,
       cashDiscountPercent:shop.cashDiscountPercent,savedPhone:widget.session.phoneNumber??'')));
