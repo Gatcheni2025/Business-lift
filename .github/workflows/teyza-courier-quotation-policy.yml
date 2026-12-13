@@ -87,6 +87,7 @@ jobs:
       - name: Verify Courier Guy and existing local order tracking
         working-directory: apps/teyza_shopper
         run: |
+          flutter pub get
           flutter pub get --enforce-lockfile
           flutter analyze --no-fatal-infos
           flutter test test/order_tracking_test.dart test/shopper_online_checkout_test.dart --reporter expanded
