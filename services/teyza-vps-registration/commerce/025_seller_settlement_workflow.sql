@@ -2,7 +2,8 @@
 -- No default fee policy. No charges or provider operations are triggered by migration.
 BEGIN;
 CREATE ROLE teyza_seller_bank_reviewer LOGIN NOINHERIT;
-GRANT USAGE ON SCHEMA teyza_registration TO teyza_seller_bank_reviewer;
+CREATE ROLE teyza_seller_bank_api LOGIN NOINHERIT;
+GRANT USAGE ON SCHEMA teyza_registration TO teyza_seller_bank_reviewer,teyza_seller_bank_api;
 CREATE TABLE teyza_registration.seller_settlement_policy(
  policy_id uuid PRIMARY KEY,
  commission_bps integer NOT NULL CHECK(commission_bps BETWEEN 0 AND 9999),
@@ -40,7 +41,7 @@ CREATE TABLE teyza_registration.seller_settlement_audit(
  created_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 REVOKE ALL ON TABLE teyza_registration.seller_settlement_policy,teyza_registration.seller_bank_terms_consent,
- teyza_registration.seller_settlement_attempts,teyza_registration.seller_settlement_audit FROM PUBLIC,teyza_commerce_api,teyza_commerce_payment,teyza_staff_app,teyza_seller_bank_reviewer;
+ teyza_registration.seller_settlement_attempts,teyza_registration.seller_settlement_audit FROM PUBLIC,teyza_commerce_api,teyza_commerce_payment,teyza_staff_app,teyza_seller_bank_reviewer,teyza_seller_bank_api;
 
 CREATE FUNCTION teyza_registration.seller_bank_policy(p_uid text,p_provider text,p_subject text,p_email text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog,teyza_registration,pg_temp AS $fn$
@@ -113,8 +114,9 @@ DECLARE who uuid; b seller_bank_intake%ROWTYPE; a applications%ROWTYPE; t seller
 BEGIN
  who:=seller_bank_review_actor(p_token,p_request);
  IF p_confirm IS DISTINCT FROM true OR p_action NOT IN ('validate','create','link','reject') THEN RETURN jsonb_build_object('status',400); END IF;
- SELECT * INTO b FROM seller_bank_intake WHERE request_id=p_request FOR UPDATE;
+ SELECT * INTO b FROM seller_bank_intake WHERE request_id=p_request;
  SELECT * INTO a FROM applications WHERE registration_id=b.registration_id FOR UPDATE;
+ SELECT * INTO b FROM seller_bank_intake WHERE request_id=p_request FOR UPDATE;
  IF b.state<>'pending_review' OR b.sealed_details IS NULL OR a.owner_id<>b.owner_id OR a.status<>'approved'
  THEN RETURN jsonb_build_object('status',409); END IF;
  SELECT * INTO t FROM seller_settlement_attempts WHERE request_id=p_request FOR UPDATE;
@@ -148,7 +150,7 @@ BEGIN
  IF next_state IS NOT NULL THEN INSERT INTO seller_settlement_audit(request_id,actor,operation) VALUES(p_request,who,next_state); END IF;
  RETURN jsonb_build_object('status',200,'result',jsonb_build_object('requestId',p_request,'registrationId',b.registration_id,
  'ownerId',b.owner_id,'reviewerId',who,'businessName',a.record#>>'{business,name}',
- 'termsConsentReference',p_request,'commissionBps',p.commission_bps,'feeBearer',p.fee_bearer,'validationFeeCents',p.validation_fee_cents,
+ 'termsConsentReference',p_request,'policyId',p.policy_id,'commissionBps',p.commission_bps,'feeBearer',p.fee_bearer,'validationFeeCents',p.validation_fee_cents,
  'bankCode',b.bank_code,'bankLast4',b.bank_last4,'sealed',encode(b.sealed_details,'base64'),
  'state',t.state,'providerCode',t.provider_code,'providerId',t.provider_id));
 EXCEPTION WHEN unique_violation THEN RETURN jsonb_build_object('status',409);
@@ -213,7 +215,8 @@ REVOKE ALL ON FUNCTION teyza_registration.seller_bank_policy(text,text,text,text
  teyza_registration.seller_bank_review_link(bytea,uuid,text,bigint,text,text,text,integer,timestamptz) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION teyza_registration.seller_bank_submit(text,text,text,text,text,uuid,text,text,bytea,text) FROM teyza_commerce_payment;
 GRANT EXECUTE ON FUNCTION teyza_registration.seller_bank_policy(text,text,text,text),
- teyza_registration.seller_bank_submit_v2(text,text,text,text,text,uuid,text,text,bytea,text,uuid) TO teyza_commerce_payment;
+ teyza_registration.seller_bank_submit_v2(text,text,text,text,text,uuid,text,text,bytea,text,uuid),
+ teyza_registration.shopper_card_bank_status(text,text,text,text) TO teyza_seller_bank_api;
 GRANT EXECUTE ON FUNCTION teyza_registration.seller_bank_review_queue(bytea),
  teyza_registration.seller_bank_review_claim(bytea,uuid,text,boolean),
  teyza_registration.seller_bank_review_result(bytea,uuid,text,text,bigint),
