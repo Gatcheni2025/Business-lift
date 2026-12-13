@@ -20,9 +20,9 @@ const sandbox={
  window:{addEventListener(type,handler){if(type==='message')sendMessage=handler}},location:{origin:'https://teyza.co.za',assign:path=>navigated=path},
  auth:{},onAuthStateChanged(_auth,handler){onAuth=handler},
  getWorkspaceSection:async(_user,section)=>({data:settings[section]||{}}),
- methods:[{code:'paxi_standard',mode:'courier',provider:'PAXI',name:'PAXI',guide:59.95,detail:'Standard bag'}],
- methodByCode:()=>({code:'paxi_standard',mode:'courier',provider:'PAXI',guide:59.95,detail:'Standard bag'}),
- methodFromSaved:()=>({code:'paxi_standard',mode:'courier',provider:'PAXI',guide:59.95,detail:'Standard bag'}),
+ methods:[{code:'own_driver',mode:'own_driver',provider:'Own driver',name:'Local delivery',guide:37,detail:'Local delivery'}],
+ methodByCode:()=>({code:'own_driver',mode:'own_driver',provider:'Own driver',guide:37,detail:'Local delivery'}),
+ methodFromSaved:()=>({code:'own_driver',mode:'own_driver',provider:'Own driver',guide:37,detail:'Local delivery'}),
  saveWorkspaceSection:async(_user,section,data)=>{settings[section]=data;saves.push(section);
   if(section==='delivery'){ready.deliveryComplete=true}
   if(['banking','payfast','paymentPreferences'].includes(section)){ready.productReady=true}
@@ -41,9 +41,9 @@ const click=async selector=>nodes.get(selector).listeners.click({currentTarget:n
  assert.equal(steps[0].hidden,false,'foreign messages must not advance setup');
  sendMessage({origin:'https://teyza.co.za',source:frame.contentWindow,data:{type:'teyza-onboarding-progress'}});
  await new Promise(resolve=>setImmediate(resolve));assert.equal(steps[1].hidden,false);
- assert.equal(nodes.get('[data-ob-address]').textContent,'12 Main Road');nodes.get('[data-ob-fee]').value='25';
+ assert.equal(nodes.get('[data-ob-address]').textContent,'12 Main Road');nodes.get('[data-ob-fee]').value='37';
  await click('[data-ob-save-delivery]');assert.deepEqual(saves,['delivery']);assert.equal(steps[2].hidden,false);
- assert.equal(settings.delivery.pickupAddress,'12 Main Road');assert.equal(settings.delivery.baseDeliveryFee,25);
+ assert.equal(settings.delivery.pickupAddress,'12 Main Road');assert.equal(settings.delivery.baseDeliveryFee,37);
  nodes.get('[data-ob-bank]').value='Test bank';nodes.get('[data-ob-branch]').value='123456';nodes.get('[data-ob-holder]').value='A Seller';nodes.get('[data-ob-account]').value='12345678';
  await click('[data-ob-save-payment]');assert.deepEqual(saves,['delivery','banking']);assert.equal(navigated,'products.html#new-product');
  console.log('PASS: popup stays on verification until saved, ignores foreign messages, and advances through delivery and payment');
