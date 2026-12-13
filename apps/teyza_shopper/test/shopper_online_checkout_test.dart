@@ -212,6 +212,14 @@ Future<void> capture(WidgetTester tester, GlobalKey key, String name) async {
 }
 
 void main() {
+  test('VPS online card minimum is exactly R100 including delivery', () {
+    expect(shopperCardMinimumMet(9999), isFalse);
+    expect(shopperCardMinimumMet(10000), isTrue);
+    expect(shopperCardMinimumMet(10001), isTrue);
+    expect(shopperCardMinimumMet(6300 + 3700), isTrue);
+    expect(shopperCardMinimumMet(6299 + 3700), isFalse);
+    expect(shopperCardMinimumMet(null), isFalse);
+  });
   testWidgets(
       'Online payment is offered from the live quote independently of card-at-shop acceptance',
       (tester) async {
