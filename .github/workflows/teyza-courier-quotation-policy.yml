@@ -9,6 +9,10 @@ on:
       - 'services/teyza-vps-registration/commerce/courier-guy-booking-adapter*.cjs'
       - 'services/teyza-vps-registration/commerce/030_courier_guy_quote_admission.sql'
       - 'services/teyza-vps-registration/commerce/031_courier_order_acceptance.sql'
+      - 'services/teyza-vps-registration/commerce/032_courier_tracking_projection.sql'
+      - 'apps/teyza_shopper/lib/order_tracking.dart'
+      - 'apps/teyza_shopper/lib/shop_orders.dart'
+      - 'apps/teyza_shopper/test/order_tracking_test.dart'
       - 'services/teyza-vps-registration/commerce/test-courier-*.sql'
       - 'tools/vps-deployment/connect-courier-guy-rates.py'
       - 'js/delivery-methods.js'
@@ -64,6 +68,25 @@ jobs:
       - name: Exercise national order and payment database with no provider access
         working-directory: services/teyza-vps-registration/commerce
         run: |
-          for file in test-courier-schema-fixture.sql 029_courier_order_ledger.sql 030_courier_guy_quote_admission.sql 031_courier_order_acceptance.sql test-courier-order-acceptance.sql; do
+          for file in test-courier-schema-fixture.sql 029_courier_order_ledger.sql 030_courier_guy_quote_admission.sql 031_courier_order_acceptance.sql 032_courier_tracking_projection.sql test-courier-order-acceptance.sql; do
             psql -h localhost -U postgres -d teyza_staff -X -v ON_ERROR_STOP=1 -f "$file"
           done
+
+  mobile_tracking:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+      - name: Verify Courier Guy and existing local order tracking
+        working-directory: apps/teyza_shopper
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-fatal-infos
+          flutter test test/order_tracking_test.dart test/shopper_online_checkout_test.dart --reporter expanded
