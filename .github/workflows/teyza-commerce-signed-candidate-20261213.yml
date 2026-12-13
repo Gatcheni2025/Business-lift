@@ -1,4 +1,4 @@
-name: Teyza 1.0.92 consolidated signed candidate
+name: Teyza 1.0.93 consolidated signed candidate
 on:
   push:
     branches: [feature/teyza-admin-launch-dashboard-20261213]
@@ -25,10 +25,10 @@ env:
   TEYZA_IOS_BUNDLE_ID: ${{ vars.TEYZA_IOS_BUNDLE_ID || 'za.co.teyza.shopper' }}
   SIGNING_MODE: signed
   QA_SIGNING_ONLY: 'true'
-  SOURCE_RUN: '49098385996'
-  SOURCE_SHA: '3f9bc3e06eef1fb8a3b120b7c58468712394ddd7'
-  APP_VERSION: '1.0.92'
-  BUILD_NUMBER: '104'
+  SOURCE_RUN: '49107765828'
+  SOURCE_SHA: '777654d45704519024142f5b50425fbca18ecf4e'
+  APP_VERSION: '1.0.93'
+  BUILD_NUMBER: '105'
   APPLE_APP_ID: '6827037733'
 
 jobs:
@@ -117,11 +117,13 @@ jobs:
           assert health.get('merchantEnabled') is True
           pay=get('/payment/health')
           assert pay.get('provider')=='paystack' and pay.get('checkoutReady') is True and pay.get('testReady') is False
-          assert pay.get('customerCardPaymentsReady') is False and pay.get('sellingMonthlyCents')==9900 and pay.get('advertisingSevenDaysCents')==2900
+          assert pay.get('customerCardPaymentsReady') is True and pay.get('sellingMonthlyCents')==9900 and pay.get('advertisingSevenDaysCents')==2900
+          assert health.get('customerCardPaymentsEnabled') is True and pay.get('sellingCheckoutReady') is True and pay.get('advertisingCheckoutReady') is True
           q='?latitude=-29.85&longitude=31.02&radius=3000'
           assert isinstance(get('/catalogue'+q).get('entries'),list)
           modern=get('/catalogue'+q+'&version=2')
           assert modern.get('schema')==2 and isinstance(modern.get('entries'),list)
+          assert all(row.get('nationalDeliveryReady') is False for row in modern['entries'])
           assert isinstance(get('/ads'+q).get('ads'),list)
           print('LIVE READ-ONLY COMMERCE CONTRACT PASSED. No payment started.')
           PY
@@ -196,12 +198,12 @@ jobs:
   checks:
     needs: [vps_contract, mapbox_contract, referral_contract]
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: 3f9bc3e06eef1fb8a3b120b7c58468712394ddd7
+          ref: 777654d45704519024142f5b50425fbca18ecf4e
       - name: Confirm exact validated candidate source
         env:
           GH_TOKEN: ${{ github.token }}
@@ -209,6 +211,8 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
           grep -Fx "version: $APP_VERSION+$BUILD_NUMBER" apps/teyza_shopper/pubspec.yaml
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" | jq -e --arg sha "$SOURCE_SHA" '.head_sha==$sha and .path==".github/workflows/teyza-commerce-mobile-validation-20261213.yml"' >/dev/null
+          timeout 900 gh run watch "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --exit-status
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" | jq -e --arg sha "$SOURCE_SHA" '.head_sha==$sha and .conclusion=="success" and .path==".github/workflows/teyza-commerce-mobile-validation-20261213.yml"' >/dev/null
       - name: Confirm original production gate and account discovery entrypoint
         run: |
@@ -220,7 +224,7 @@ jobs:
           grep -q 'TEYZA_MOBILE_ENDPOINT' apps/teyza_shopper/lib/teyza_mobile_api.dart
           test -f apps/teyza_shopper/lib/directory_accounts.dart
           echo '### Signed commerce QA candidate' >> "$GITHUB_STEP_SUMMARY"
-          echo 'Native account sign-in, VPS merchant catalogue, cash orders, shopper tracking and website growth checkout links. No customer card settlement, automatic advertising renewals, Google Places or public store release.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Native account sign-in, VPS merchant catalogue, enabled eligible-seller card admission, cash orders, Courier Guy tracking display and website growth checkout links. National checkout and automatic bookings remain disabled. No Google Places or public store release.' >> "$GITHUB_STEP_SUMMARY"
           test -n "$TEYZA_GOOGLE_WEB_CLIENT_ID"
           test -n "$TEYZA_GOOGLE_IOS_CLIENT_ID"
           test -n "$TEYZA_FACEBOOK_APP_ID"
@@ -267,7 +271,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: 3f9bc3e06eef1fb8a3b120b7c58468712394ddd7
+          ref: 777654d45704519024142f5b50425fbca18ecf4e
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -433,7 +437,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: 3f9bc3e06eef1fb8a3b120b7c58468712394ddd7
+          ref: 777654d45704519024142f5b50425fbca18ecf4e
       - name: Verify pinned source and exact app version
         run: |
           set -euo pipefail
@@ -624,7 +628,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: 3f9bc3e06eef1fb8a3b120b7c58468712394ddd7
+          ref: 777654d45704519024142f5b50425fbca18ecf4e
       - uses: actions/download-artifact@v4
         with:
           name: teyza-premium-ios-signed-ipa
