@@ -115,14 +115,21 @@ def main():
   for k,v in source.items():need(hashlib.sha256(v).hexdigest()==PINS[k],"Production fingerprint differs: "+k)
   gw,html=source["gateway.cjs"],source["index.html"];need(fetch("/admin/")==html,"Served HTML differs")
   need(b"const id=await auth.session(token);" in gw and b"if(!same(await auth.session(token),id))" in gw,"Session guards missing")
-  matches=[]
-  for route in re.findall(rb'src=["\x27](/admin/[A-Za-z0-9._-]+\.js)["\x27]',html):
-   route=route.decode();path=ROOT/route.rsplit("/",1)[1]
-   if path.is_file():
-    raw=read(path)
-    if RESET in raw and LOAD in raw:matches.append((path,route,raw))
-  need(len(matches)==1,"Cannot identify active dashboard bundle")
-  js,route,raw=matches[0];need(fetch(route)==raw,"Served bundle differs")
+  # Admin gateway exposes named URLs that do not match disk basenames.
+  bundles={
+   "/admin/staff-v72-advertising-studio-v5.js":"app-advertising-studio-v5.js",
+   "/admin/staff-v72-advertising-studio-v5-idle10.js":"app-advertising-studio-v5-idle10.js",
+  }
+  scripts=re.findall(rb'<script\b[^>]*\bsrc\s*=\s*["\x27]([^"\x27]+)["\x27]',html,re.I)
+  active=[(src.decode().split("?",1)[0],bundles[src.decode().split("?",1)[0]])
+          for src in scripts if src.decode().split("?",1)[0] in bundles]
+  need(len(active)==1,"Expected exactly one supported Admin bundle URL")
+  route,name=active[0];js=ROOT/name
+  need(js.is_file(),"Mapped Admin bundle is missing: "+name)
+  raw=read(js)
+  need(raw.count(RESET)==1 and raw.count(LOAD)==1,"Acquisition dashboard hooks differ in "+name)
+  need(fetch(route)==raw,"Served bundle differs: "+route)
+  print("Active Admin bundle:",route,"->",name,flush=True)
   need(b"teyza-referral-overview" not in raw and b"referralOverview" not in gw,"Existing or mixed update")
   ng=swap(gw,ANCHOR,DISPATCH+ANCHOR)
   nj=swap(swap(raw,RESET,RESET+b"teyzaResetReferralOverview();"),LOAD,LOAD+b"void teyzaLoadReferralOverview();")+b"\n"+UI+b"\n"
