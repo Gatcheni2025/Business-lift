@@ -6,6 +6,7 @@ on:
       - '.github/workflows/teyza-courier-quotation-policy.yml'
       - 'services/teyza-vps-registration/commerce/courier-quote-policy*.cjs'
       - 'services/teyza-vps-registration/commerce/courier-guy-quote-service*.cjs'
+      - 'services/teyza-vps-registration/commerce/courier-guy-booking-adapter*.cjs'
       - 'services/teyza-vps-registration/commerce/030_courier_guy_quote_admission.sql'
       - 'tools/vps-deployment/connect-courier-guy-rates.py'
 permissions:
@@ -24,4 +25,4 @@ jobs:
       - name: Validate exact provider rates and quote binding without credentials or provider calls
         run: |
           python3 -I tools/vps-deployment/connect-courier-guy-rates.py self-test
-          node --test services/teyza-vps-registration/commerce/courier-quote-policy.test.cjs services/teyza-vps-registration/commerce/courier-guy-quote-service.test.cjs
+          node --test services/teyza-vps-registration/commerce/courier-quote-policy.test.cjs services/teyza-vps-registration/commerce/courier-guy-quote-service.test.cjs services/teyza-vps-registration/commerce/courier-guy-booking-adapter.test.cjs
