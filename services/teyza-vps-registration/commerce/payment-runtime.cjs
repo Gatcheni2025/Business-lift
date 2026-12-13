@@ -17,7 +17,7 @@ async function checkRole(db){
  const r=(await db.query("SELECT current_user AS role,has_function_privilege(current_user,'teyza_registration.commerce_selling_first_paid(text,text,text,timestamptz,text,integer,text,timestamptz)','EXECUTE') AS selling,has_function_privilege(current_user,'teyza_registration.commerce_advertising_by_reference(text,text)','EXECUTE') AS advertising,has_function_privilege(current_user,'teyza_registration.commerce_owner_catalogue(text,text,text,text,uuid,integer,jsonb)','EXECUTE') AS catalogue,has_table_privilege(current_user,'teyza_registration.commerce_growth_payments','SELECT,INSERT,UPDATE,DELETE') AS direct")).rows[0];
  if(r?.role!==ROLE||r.selling!==true||r.advertising!==true||r.catalogue!==false||r.direct!==false)throw Error('Payment database role isolation failed');
 }
-function createPaymentRuntime({db,verify,growth,selling,secret,environment='test',enabled=false,liveAccepted=false,clock=Date.now}={}){
+function createPaymentRuntime({db,verify,growth,selling,shopperCards=null,sellerBank=null,secret,environment='test',enabled=false,liveAccepted=false,clock=Date.now}={}){
  const ready=enabled===true&&Boolean(db&&verify&&growth&&selling&&secret)&&['test','live'].includes(environment)&&(environment!=='live'||liveAccepted===true);
  let since=-Infinity,total=0,inflight=0;
  async function references(v){
@@ -32,7 +32,7 @@ function createPaymentRuntime({db,verify,growth,selling,secret,environment='test
  return async req=>{
   let reserved=false;
   try{
-   if(req?.method==='GET'&&req.url===ROUTE+'/health')return ok({schema:1,checkoutReady:ready&&environment==='live',testReady:ready&&environment==='test',provider:'paystack',sellingMonthlyCents:9900,advertisingSevenDaysCents:2900,customerCardPaymentsReady:false,termsVersion:TERMS});
+   if(req?.method==='GET'&&req.url===ROUTE+'/health')return ok({schema:1,checkoutReady:ready&&environment==='live',testReady:ready&&environment==='test',provider:'paystack',sellingMonthlyCents:9900,advertisingSevenDaysCents:2900,customerCardPaymentsReady:ready&&environment==='live'&&shopperCards!==null&&await shopperCards.ready(),termsVersion:TERMS});
    if(!ready)return deny(503);
    if(req?.method!=='POST'||![ROUTE,HOOK].includes(req.url))return deny(404);
    const h=req.headers||{},hook=req.url===HOOK;
@@ -48,6 +48,7 @@ function createPaymentRuntime({db,verify,growth,selling,secret,environment='test
     if(!Buffer.isBuffer(raw)||raw.length!==len||!timingSafeEqual(createHmac('sha512',secret).update(raw).digest(),Buffer.from(sig,'hex')))return deny(401);
     let event;try{event=JSON.parse(raw.toString('utf8'));}catch{return deny(400);}
     if(event?.data?.domain!==environment)return ok({accepted:true});
+    if(event.event==='charge.success'&&typeof event.data.reference==='string'&&/^TZO-[a-f0-9]{32}$/.test(event.data.reference)&&shopperCards)await shopperCards.webhook(raw,sig);
     if(event.event==='charge.success'&&ref(event.data.reference))await growth.verifyProviderReference(event.data.reference);
     await selling.webhook(raw,sig);
     return ok({accepted:true});
@@ -58,6 +59,29 @@ function createPaymentRuntime({db,verify,growth,selling,secret,environment='test
     !['google.com','apple.com','facebook.com'].includes(v.providerId)||typeof v.email!=='string')return deny(401);
    const raw=await req.readBytes(len);if(!Buffer.isBuffer(raw)||raw.length!==len)return deny(400);
    let body;try{body=JSON.parse(raw.toString('utf8'));}catch{return deny(400);}
+   // Shopper orders and bank submissions are separate from subscription ownership.
+   if(exact(body,['action','data'])){
+    const {action,data}=body;
+    if(action==='order_paystack_checkout'){
+     if(!shopperCards)return deny(503);
+     if(!exact(data,['orderId'])||!uuid(data.orderId))return deny(400);
+     return ok(await shopperCards.start(v,data.orderId));
+    }
+    if(action==='order_paystack_verify'){
+     if(!shopperCards)return deny(503);
+     if(!exact(data,['reference'])||typeof data.reference!=='string'||!/^TZO-[a-f0-9]{32}$/.test(data.reference))return deny(400);
+     return ok(await shopperCards.verify(v,data.reference));
+    }
+    if(action==='seller_bank_status'||action==='seller_bank_list'){
+     if(!sellerBank)return deny(503);if(!exact(data,[]))return deny(400);
+     return ok(await (action==='seller_bank_status'?sellerBank.status(v):sellerBank.banks(v)));
+    }
+    if(action==='seller_bank_submit'){
+     if(!sellerBank)return deny(503);
+     return ok(await sellerBank.submit(v,data));
+    }
+    return deny(404);
+   }
    if(!exact(body,['action','business','data'])||!uuid(body.business))return deny(400);
    const {action,business,data}=body;
    const own=await references(v);if(own.registrationId!==business)return deny(403);
