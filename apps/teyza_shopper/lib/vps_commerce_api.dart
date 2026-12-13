@@ -29,14 +29,15 @@ Future<Map<String,dynamic>> _decode(http.Client remote,http.Request request)asyn
 class VpsCommerceApi extends TeyzaMobileApi{
  const VpsCommerceApi(super.session,{super.client});
  @override Future<Map<String,dynamic>> call(String action,[Map<String,dynamic> data=const {}])async{
-  if(!const ['chat_open','chat_list','chat_read','chat_send','chat_report','chat_block','merchant_products','merchant_product_save','order_quote','order_request','order_list','order_update'].contains(action))throw StateError('This commerce service is not active yet.');
+  if(!const ['chat_open','chat_list','chat_read','chat_send','chat_report','chat_block','merchant_products','merchant_product_save','order_quote','order_request','order_list','order_update','order_paystack_checkout','order_paystack_verify','seller_bank_status','seller_bank_submit','seller_bank_list'].contains(action))throw StateError('This commerce service is not active yet.');
   final uid=session.userId;
   if(uid==null||session.idToken==null||session.anonymousShopper)throw StateError('Sign in to continue.');
   final token=await session.freshIdToken();
   if(uid!=session.userId||session.idToken==null)throw StateError('Your account changed. Reopen this page.');
   final remote=client??http.Client();
   try{
-   final request=http.Request('POST',Uri.parse(vpsCommerceEndpoint))
+   final paymentAction=const ['order_paystack_checkout','order_paystack_verify','seller_bank_status','seller_bank_submit','seller_bank_list'].contains(action);
+   final request=http.Request('POST',Uri.parse(paymentAction?'$vpsCommerceEndpoint/payment':vpsCommerceEndpoint))
     ..headers.addAll({'Authorization':'Bearer '+token,'Content-Type':'application/json','Accept':'application/json'})
     ..body=jsonEncode({'action':action,'data':data});
    final result=await _decode(remote,request);
