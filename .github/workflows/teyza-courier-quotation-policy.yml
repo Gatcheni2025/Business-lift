@@ -8,6 +8,8 @@ on:
       - 'services/teyza-vps-registration/commerce/courier-guy-quote-service*.cjs'
       - 'services/teyza-vps-registration/commerce/courier-guy-booking-adapter*.cjs'
       - 'services/teyza-vps-registration/commerce/030_courier_guy_quote_admission.sql'
+      - 'services/teyza-vps-registration/commerce/031_courier_order_acceptance.sql'
+      - 'services/teyza-vps-registration/commerce/test-courier-*.sql'
       - 'tools/vps-deployment/connect-courier-guy-rates.py'
       - 'js/delivery-methods.js'
       - 'js/delivery-settings.js'
@@ -40,3 +42,28 @@ jobs:
           node --input-type=module --check < js/onboarding-v2.js
           node tests/location-delivery.cjs
           node tests/onboarding-popup.cjs
+
+  national_order_database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: synthetic-ci-only
+          POSTGRES_DB: teyza_staff
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres -d teyza_staff" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGPASSWORD: synthetic-ci-only
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exercise national order and payment database with no provider access
+        working-directory: services/teyza-vps-registration/commerce
+        run: |
+          for file in test-courier-schema-fixture.sql 029_courier_order_ledger.sql 030_courier_guy_quote_admission.sql 031_courier_order_acceptance.sql test-courier-order-acceptance.sql; do
+            psql -h localhost -U postgres -d teyza_staff -X -v ON_ERROR_STOP=1 -f "$file"
+          done
