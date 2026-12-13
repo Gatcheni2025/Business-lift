@@ -2,7 +2,7 @@
 """Install isolated seller banking and settlement review; shopper cards stay disabled.
 No live provider POST, fee policy publication, subscription change or transfer.
 """
-import fcntl,hashlib,json,os,pwd,re,secrets,stat,subprocess,tempfile,time,uuid
+import argparse,fcntl,grp,hashlib,json,os,pwd,re,secrets,stat,subprocess,tempfile,time,uuid
 from pathlib import Path
 REF="20df1f7ff1d9979ebd8e7ae995bb2f2d58f77058"
 BASE="https://raw.githubusercontent.com/Gatcheni2025/Business-lift/"+REF+"/services/teyza-vps-registration/commerce/"
@@ -220,7 +220,7 @@ def main():
  modules=env.get(b"NODE_PATH",b"").decode();key=env.get(b"TEYZA_FIREBASE_WEB_API_KEY",b"").decode()
  need(re.fullmatch(r"/[A-Za-z0-9_./-]+",modules) and trusted(Path(modules)).is_dir(),"Existing node modules path unavailable")
  need(re.fullmatch(r"AIza[A-Za-z0-9_-]{30,80}",key),"Existing social authentication key unavailable");del env
- staff_user=show("teyza-staff.service","User");staff_group=show("teyza-staff.service","Group") or pwd.getpwnam(staff_user).pw_name
+ staff_user=show("teyza-staff.service","User");staff_group=show("teyza-staff.service","Group") or grp.getgrgid(pwd.getpwnam(staff_user).pw_gid).gr_name
  need(staff_user and staff_user!="root" and re.fullmatch(r"[a-zA-Z0-9_-]+",staff_user) and re.fullmatch(r"[a-zA-Z0-9_-]+",staff_group),"Staff socket ownership differs")
  for user in (API,REVIEW):
   try:pwd.getpwnam(user);raise RuntimeError("Existing system account: "+user)
@@ -300,9 +300,34 @@ def main():
  print("SELLER_BANKING_AND_ADMIN_REVIEW_INSTALLED",flush=True)
  print("Existing selling/advertising checkout preserved. No provider POST, charges or transfers initiated.",flush=True)
  print("Settlement policy unpublished; seller submissions require published owner-approved terms. Shopper card release remains disabled.",flush=True)
+def publish_policy(a):
+ os.umask(0o077);need(os.geteuid()==0,"Root required")
+ need(a.confirm_policy=="PUBLISH-SELLER-TERMS","Explicit commercial policy confirmation required")
+ need(a.commission_bps is not None and 0<=a.commission_bps<=9999 and a.fee_bearer in ("account","subaccount"),"Specify commission and processing-fee payer")
+ protected()
+ need(out(["systemctl","is-active",BANK])=="active" and out(["systemctl","is-active",SOCKET])=="active","Seller banking workflow not active")
+ need(json.loads(http(PUBLIC,ROUTE+"/health",expected=200)[1]).get("bankingServiceReady") is True,"Seller banking health unavailable")
+ current=sql("SELECT jsonb_build_object('id',policy_id,'commissionBps',commission_bps,'feeBearer',fee_bearer,'validationFeeCents',validation_fee_cents)::text FROM teyza_registration.seller_settlement_policy WHERE retired_at IS NULL;")
+ if current:
+  p=json.loads(current)
+  need(p.get("commissionBps")==a.commission_bps and p.get("feeBearer")==a.fee_bearer and p.get("validationFeeCents")==300,"Different published policy exists; no overwrite")
+  print("SELLER_SETTLEMENT_POLICY_ALREADY_PUBLISHED",json.dumps(p,sort_keys=True),flush=True);return
+ pid=str(uuid.uuid4())
+ # Only the operator's explicit chosen terms enter the DB. No Paystack request.
+ sql("BEGIN; LOCK TABLE teyza_registration.seller_settlement_policy IN EXCLUSIVE MODE; INSERT INTO teyza_registration.seller_settlement_policy(policy_id,commission_bps,fee_bearer,validation_fee_cents) VALUES('"+pid+"'::uuid,"+str(a.commission_bps)+",'"+a.fee_bearer+"',300); COMMIT;")
+ print("SELLER_SETTLEMENT_POLICY_PUBLISHED",json.dumps({"id":pid,"commissionBps":a.commission_bps,"feeBearer":a.fee_bearer,"validationFeeCents":300},sort_keys=True),flush=True)
+ print("Sellers must accept terms before submitting banking details. Each bank validation requires independent Admin authorization. No charges initiated.",flush=True)
 if __name__=="__main__":
  try:
+  p=argparse.ArgumentParser()
+  p.add_argument("operation",choices=["install","publish-policy"],nargs="?",default="install")
+  p.add_argument("--commission-bps",type=int)
+  p.add_argument("--fee-bearer",choices=["account","subaccount"])
+  p.add_argument("--confirm-policy")
+  a=p.parse_args()
   with open("/run/lock/teyza-commerce-install.lock","a") as lock:
-   fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);main()
+   fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+   if a.operation=="publish-policy":publish_policy(a)
+   else:main()
  except (RuntimeError,OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as e:
   print("STOPPED:",str(e) if type(e) is RuntimeError else type(e).__name__,flush=True);raise SystemExit(1)
