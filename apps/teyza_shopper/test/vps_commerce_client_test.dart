@@ -17,27 +17,40 @@ void main(){
  test('dedicated endpoint has authenticated operations with no cloud fallback',()async{
   final session=Session();addTearDown(session.dispose);
   final client=MockClient((request)async{
-   expect(request.url.toString(),vpsCommerceEndpoint);expect(request.method,'POST');
+   expect(request.method,'POST');
    expect(request.headers['authorization'],'Bearer fixture-token');
-   expect(jsonDecode(request.body),{'action':'order_list','data':{'asOwner':true}});
-   return http.Response('{"ok":true,"orders":[]}',200);
+   final body=jsonDecode(request.body) as Map;
+   if(body['action']=='order_list'){
+    expect(request.url.toString(),vpsCommerceEndpoint);
+    expect(body['data'],{'asOwner':true});
+    return http.Response('{"ok":true,"orders":[]}',200);
+   }
+   expect(body['action'],'order_paystack_checkout');
+   expect(request.url.toString(),'$vpsCommerceEndpoint/payment');
+   expect(body['data'],{'orderId':id});
+   return http.Response('{"ok":true,"reference":"fixture"}',200);
   });addTearDown(client.close);
   final api=VpsCommerceApi(session,client:client);
   expect((await api.call('order_list',{'asOwner':true}))['orders'],isEmpty);
-  await expectLater(api.call('order_paystack_checkout',{}),throwsStateError);
+  expect((await api.call('order_paystack_checkout',{'orderId':id}))['reference'],'fixture');
+  await expectLater(api.call('unknown_action',{}),throwsStateError);
  });
  test('approved VPS retail merchants can sell verified stock, never fake products',()async{
   final row={'id':id,'name':'Local store','source':'vps_commerce_v1','identityVerified':true,'shopCategory':'variety','latitude':-29.74,'longitude':30.99,'deliveryFeeCents':3700,'pickupEnabled':true,
    'commerce':{'onlineOrdersEnabled':true,'onlineOrdersReady':true,'onlinePaymentsReady':false},'products':[{'id':pid,'name':'Bread','priceCents':2000,'stock':3,'inStock':true}]};
   final client=MockClient((r)async{
-   expect(r.url.host,'teyza.co.za');expect(r.url.path,'/api/commerce/v1/catalogue');expect(r.url.queryParameters['radius'],'3000');
-   return http.Response(jsonEncode({'ok':true,'schema':1,'entries':[row]}),200);
+   expect(r.url.host,'teyza.co.za');expect(r.url.path,'/api/commerce/v1/catalogue');expect(r.url.queryParameters['radius'],'3000');expect(r.url.queryParameters['version'],'2');
+   return http.Response(jsonEncode({'ok':true,'schema':2,'entries':[row]}),200);
   });addTearDown(client.close);
   final rows=await fetchVpsCommerceFeed('catalogue',const LatLng(-29.74,30.99),3,client:client);
   expect(parseVpsCatalogue(rows).single.canShop,isTrue);
   expect(parseVpsCatalogue([{...row,'identityVerified':false}]),isEmpty);
   expect(parseVpsCatalogue([{...row,'products':[]}]),isEmpty);
   expect(parseVpsCatalogue([{...row,'deliveryFeeCents':1500}]),isEmpty);
+  final cardOnly={...row,'cashAccepted':false,'commerce':{'onlineOrdersEnabled':true,'onlineOrdersReady':true,'onlinePaymentsReady':true,'onlinePaymentsEnabled':true}};
+  final shop=parseVpsCatalogue([cardOnly]).single;
+  expect(shop.cashAccepted,isFalse);expect(shop.onlinePaymentsReady,isTrue);expect(shop.acceptsCard,isFalse);expect(shop.canShop,isTrue);
+  expect(parseVpsCatalogue([{...row,'cashAccepted':false}]),isEmpty);
  });
  test('VPS ad needs a verified source, valid identifiers and an unexpired date',(){
   final now=DateTime(2026,12,8);
