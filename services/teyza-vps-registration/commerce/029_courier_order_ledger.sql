@@ -55,6 +55,9 @@ DECLARE q teyza_registration.courier_quotes%ROWTYPE;
  o teyza_registration.commerce_orders%ROWTYPE;
  p teyza_registration.shopper_order_payments%ROWTYPE;
 BEGIN
+ IF TG_OP='INSERT' AND (NEW.state<>'awaiting_booking' OR NEW.claimed_at IS NOT NULL OR NEW.provider_shipment_id IS NOT NULL OR NEW.carrier_charge_cents IS NOT NULL) THEN
+  RAISE EXCEPTION 'Shipment must start without a provider booking' USING ERRCODE='23514';
+ END IF;
  IF TG_OP='UPDATE' THEN
   IF NEW.order_id IS DISTINCT FROM OLD.order_id OR NEW.quote_id IS DISTINCT FROM OLD.quote_id
      OR NEW.booking_reference IS DISTINCT FROM OLD.booking_reference
@@ -92,6 +95,21 @@ BEGIN
  THEN RAISE EXCEPTION 'Carrier charge differs from approved quote; review required' USING ERRCODE='23514'; END IF;
  RETURN NEW;
 END $fn$;
+CREATE FUNCTION teyza_registration.courier_quote_guard()
+RETURNS trigger LANGUAGE plpgsql SET search_path TO pg_catalog,teyza_registration,pg_temp AS $fn$
+BEGIN
+ IF ROW(NEW.quote_id,NEW.carrier,NEW.registration_id,NEW.shopper_uid,NEW.fulfilment_fingerprint,NEW.service_code,NEW.currency,NEW.subtotal_cents,NEW.delivery_fee_cents,NEW.issued_at,NEW.expires_at)
+ IS DISTINCT FROM ROW(OLD.quote_id,OLD.carrier,OLD.registration_id,OLD.shopper_uid,OLD.fulfilment_fingerprint,OLD.service_code,OLD.currency,OLD.subtotal_cents,OLD.delivery_fee_cents,OLD.issued_at,OLD.expires_at)
+ OR OLD.order_id IS NOT NULL AND (NEW.order_id IS DISTINCT FROM OLD.order_id OR NEW.accepted_at IS DISTINCT FROM OLD.accepted_at)
+ THEN RAISE EXCEPTION 'Courier quotation is immutable' USING ERRCODE='23514'; END IF;
+ IF OLD.order_id IS NULL AND NEW.order_id IS NOT NULL AND (NEW.expires_at<=clock_timestamp() OR NEW.accepted_at>clock_timestamp()) THEN
+  RAISE EXCEPTION 'Courier quote expired or invalid' USING ERRCODE='23514';
+ END IF;
+ RETURN NEW;
+END $fn$;
+CREATE TRIGGER courier_quote_guard BEFORE UPDATE ON teyza_registration.courier_quotes
+ FOR EACH ROW EXECUTE FUNCTION teyza_registration.courier_quote_guard();
+REVOKE ALL ON FUNCTION teyza_registration.courier_quote_guard() FROM PUBLIC;
 CREATE TRIGGER courier_shipment_guard BEFORE INSERT OR UPDATE ON teyza_registration.courier_shipments
  FOR EACH ROW EXECUTE FUNCTION teyza_registration.courier_shipment_guard();
 REVOKE ALL ON TABLE teyza_registration.courier_quotes,teyza_registration.courier_shipments,teyza_registration.courier_shipment_events
