@@ -13,13 +13,13 @@ function check(p){
  !['account','subaccount'].includes(p.feeBearer)||!text(p.businessName,2)||
  !text(p.accountHolder,2)||typeof p.bankCode!=='string'||!/^[0-9]{3,12}$/.test(p.bankCode)||
  typeof p.accountNumber!=='string'||!/^[0-9]{5,20}$/.test(p.accountNumber)||
- !['personal','business'].includes(p.accountType)||!text(p.documentNumber,3,40)||
- (p.accountType==='personal'?!['identityNumber','passportNumber'].includes(p.documentType):p.documentType!=='businessRegistrationNumber'))fail();
+ !['personal','business'].includes(p.accountType))fail();
  return p;
 }
 function validationRequest(p){
  check(p);
- if(p.validationClaimed!==true||p.validationFeeAuthorized!==true)fail();
+ if(p.validationClaimed!==true||p.validationFeeAuthorized!==true||!text(p.documentNumber,3,40)||
+ (p.accountType==='personal'?!['identityNumber','passportNumber'].includes(p.documentType):p.documentType!=='businessRegistrationNumber'))fail();
  return {bank_code:p.bankCode,country_code:'ZA',account_number:p.accountNumber,account_name:p.accountHolder,
  account_type:p.accountType,document_type:p.documentType,document_number:p.documentNumber};
 }
