@@ -61,12 +61,13 @@ test('bank intake is owner scoped and sealed before persistence',async()=>{
  let stored;
  const db={query:async(sql,args)=>{
   if(sql.includes('shopper_card_bank_status'))return result(ok({registrationId:reg,bankStatus:'not_submitted'}));
-  if(sql.includes('seller_bank_submit')){stored=args;return result(ok({registrationId:reg,bankStatus:'pending_review',bankLast4:'6789'}));}
+  if(sql.includes('seller_bank_policy'))return result(ok({registrationId:reg,policy:{id,commissionBps:0,feeBearer:'subaccount',validationFeeCents:300}}));
+  if(sql.includes('seller_bank_submit_v2')){stored=args;return result(ok({registrationId:reg,bankStatus:'pending_review',bankLast4:'6789'}));}
   throw Error('Unknown SQL');
  }};
  const fetchImpl=async()=>({ok:true,json:async()=>({status:true,data:[{active:true,currency:'ZAR',code:'632005',name:'Fixture Bank'}]})});
  const intake=createSellerBankIntake({db,secret,key,enabled:true,fetchImpl});
- const payload={registrationId:reg,requestId:id,bankCode:'632005',accountNumber:'0123456789',accountHolder:'Fixture Owner',accountType:'business',consent:true};
+ const payload={registrationId:reg,requestId:id,bankCode:'632005',accountNumber:'0123456789',accountHolder:'Fixture Owner',accountType:'business',consent:true,policyId:id,termsAccepted:true};
  const out=await intake.submit(identity,payload);
  assert.equal(out.bankLast4,'6789');assert.equal(out.bankStatus,'pending_review');
  assert.ok(Buffer.isBuffer(stored[8]));assert.equal(stored[8].includes(Buffer.from(payload.accountNumber)),false);
