@@ -3,7 +3,8 @@
 // Do not expose this as an endpoint. No live API call on import.
 // The exact production shipment response has not yet been observed; unknown
 // outcomes are review-required and must never trigger a second POST.
-const {createCourierGuyQuoteService}=require('./courier-guy-quote-service.cjs');
+const {createCourierGuyQuoteService,cents:exactRateCents}=require('./courier-guy-quote-service.cjs');
+const {createHash}=require('node:crypto');
 const HOST='https://api.portal.thecourierguy.co.za';
 const fail=()=>{throw Error('Courier shipment requires review');};
 const text=(v,n)=>typeof v==='string'&&v.length>0&&v.length<=n&&v.trim()===v&&!/[\x00-\x1f\x7f]/.test(v);
@@ -40,18 +41,20 @@ function createCourierBookingAdapter({secret,fetchImpl=globalThis.fetch,ledger,e
   const selected=fresh.rates.find(r=>r.serviceCode===p.serviceCode);
   if(!selected||selected.deliveryFeeCents!==p.deliveryFeeCents)fail();
   const body={...fresh.body,collection_contact:collection,delivery_contact:delivery,
-    service_level_code:p.serviceCode,custom_tracking_reference:p.bookingReference};
+    service_level_code:p.serviceCode,customer_reference:p.bookingReference};
   // Compare-and-set before side effect. A timeout after this point is
   // ambiguous: manual provider reconciliation, never retry the POST.
   if(await ledger.claim(orderId,p.bookingReference,p.deliveryFeeCents)!==true)fail();
   try{
    const x=await request('/shipments','POST',body);
-   if(!x||!Number.isSafeInteger(x.id)||x.id<1||x.custom_tracking_reference!==p.bookingReference||
-     !tracking(x.short_tracking_reference)||x.service_level_code!==p.serviceCode)fail();
-   // Booking response must prove the charged amount. Do not infer it from
-   // the preceding quote; the exact live charge field requires confirmation.
-   if(!Number.isSafeInteger(x.total_charge_cents)||x.total_charge_cents!==p.deliveryFeeCents)fail();
-   const record={providerShipmentId:String(x.id),trackingReference:x.short_tracking_reference,carrierChargeCents:x.total_charge_cents};
+   if(!x||!Number.isSafeInteger(x.id)||x.id<1||x.customer_reference!==p.bookingReference||
+     !tracking(x.short_tracking_reference)||x.service_level_code!==p.serviceCode||x.status!=='submitted')fail();
+   // ShipLogic SDK response fixtures report a rate in rand. This is still
+   // candidate contract evidence, not a verified live charge. Only a
+   // confirmed carrier response contract may enable the booking worker.
+   const charged=exactRateCents(x.rate);
+   if(charged!==p.deliveryFeeCents)fail();
+   const record={providerShipmentId:String(x.id),trackingReference:x.short_tracking_reference,carrierChargeCents:charged};
    if(await ledger.record(orderId,p.bookingReference,record)!==true)fail();
    return record;
   }catch(e){
@@ -59,17 +62,45 @@ function createCourierBookingAdapter({secret,fetchImpl=globalThis.fetch,ledger,e
    throw e;
   }
  }
- async function track(orderId){
+ async function booked(orderId){
   if(!uuid(orderId))fail();
   const p=await ledger.readShipment(orderId);
   if(!p||p.orderId!==orderId||!tracking(p.trackingReference)||!ref(p.bookingReference)||!/^[1-9][0-9]{0,19}$/.test(p.providerShipmentId))fail();
+  return p;
+ }
+ async function track(orderId){
+  const p=await booked(orderId);
   const x=await request('/tracking/shipments?tracking_reference='+encodeURIComponent(p.trackingReference));
-  if(!x||String(x.shipment_id)!==p.providerShipmentId||x.custom_tracking_reference!==p.bookingReference||!text(x.status,80))fail();
-  // An authenticated caller can display the provider status and tracking URL.
-  // Never expose addresses, contact details or raw provider responses.
-  return {trackingReference:p.trackingReference,status:x.status,
+  if(!Array.isArray(x?.shipments)||x.shipments.length>100)fail();
+  const found=x.shipments.filter(s=>String(s.shipment_id)===p.providerShipmentId&&s.customer_reference===p.bookingReference&&s.short_tracking_reference===p.trackingReference);
+  if(found.length!==1)fail();
+  const item=found[0];
+  if(!text(item.status,80)||!Array.isArray(item.tracking_events)||item.tracking_events.length>1000)fail();
+  const events=[];
+  for(const event of item.tracking_events){
+   if(!Number.isSafeInteger(event.id)||event.id<1||!text(event.status,80)||typeof event.date!=='string'||!Number.isFinite(Date.parse(event.date)))fail();
+   // Do not expose carrier staff, delivery address, recipient or free-form
+   // message fields. Derive a stable deduplication fingerprint from IDs.
+   events.push({eventFingerprint:createHash('sha256').update(p.providerShipmentId+':'+event.id).digest('hex'),status:event.status,occurredAt:new Date(event.date).toISOString()});
+  }
+  return {trackingReference:p.trackingReference,status:item.status,events,
    trackingUrl:'https://portal.thecourierguy.co.za/track?ref='+encodeURIComponent(p.trackingReference)};
  }
- return {book,track};
+ async function waybill(orderId){
+  // The caller must authorize the seller or authorized fulfilment staff.
+  // This returns a fresh signed label link, never a customer-facing secret.
+  const p=await booked(orderId);
+  const x=await request('/shipments/label?id='+encodeURIComponent(p.providerShipmentId));
+  const value=x?.url;
+  if(typeof value!=='string'||value.length>4000)fail();
+  const u=new URL(value);
+  // Only known AWS S3 HTTPS URL forms; no redirects or credential forwarding.
+  if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash||
+    !/^(?:[a-z0-9][a-z0-9.-]*\.)?s3(?:[.-][a-z0-9-]+)?\.amazonaws\.com$/.test(u.hostname)||
+    !u.pathname.endsWith('.pdf')||!u.searchParams.has('X-Amz-Signature')||
+    !u.searchParams.has('X-Amz-Expires'))fail();
+  return {trackingReference:p.trackingReference,waybillUrl:value};
+ }
+ return {book,track,waybill};
 }
 module.exports={createCourierBookingAdapter};
