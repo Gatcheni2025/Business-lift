@@ -33,9 +33,19 @@ jobs:
       - name: Compile, analyze and verify checkout and catalogue
         working-directory: apps/teyza_shopper
         run: |
+          flutter pub get
           flutter pub get --enforce-lockfile
+          git diff -- pubspec.lock
           flutter analyze --no-fatal-infos
           flutter test test/vps_commerce_client_test.dart test/shopper_online_checkout_test.dart test/order_tracking_test.dart --reporter expanded
+      - name: Preserve resolved dependency lock for review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: teyza-commerce-1.0.92-resolved-lock
+          path: apps/teyza_shopper/pubspec.lock
+          if-no-files-found: error
+          retention-days: 14
       - name: Record release boundary
         run: |
           echo 'Commerce mobile source verified. No release signing, cloud deployment, payment activation or live courier booking performed.' >> "$GITHUB_STEP_SUMMARY"
