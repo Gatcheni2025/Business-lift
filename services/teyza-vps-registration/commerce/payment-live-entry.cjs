@@ -20,7 +20,7 @@ function readAdmission(file=ADMISSION){
   return parseAdmission(fs.readFileSync(file,'utf8'));
  }catch{return null;}
 }
-function createLiveHandler({db,verify,growth,selling,secret,createPaymentRuntime,admission=readAdmission}){
+function createLiveHandler({db,verify,growth,selling,secret,createPaymentRuntime,shopperCards=null,sellerBank=null,admission=readAdmission}){
  function allowed(service,reg){
   const x=admission();
   return !!(x&&Array.isArray(x[service])&&x[service].includes(reg));
@@ -37,7 +37,7 @@ function createLiveHandler({db,verify,growth,selling,secret,createPaymentRuntime
    return adapter.start(identity,data);
   };
  }
- const handler=createPaymentRuntime({db,verify,secret,environment:'live',enabled:true,liveAccepted:true,
+ const handler=createPaymentRuntime({db,verify,secret,shopperCards,sellerBank,environment:'live',enabled:true,liveAccepted:true,
     growth:{...growth,start:guard('advertise',growth)},
     selling:{...selling,start:guard('sell',selling)}});
  return async req=>{
@@ -80,7 +80,18 @@ async function main(){
   const options={db,secret,environment:'live',enabled:true,liveAccepted:true};
   const growth=createGrowthCheckout(options),selling=createSellingCheckout({...options,planCode,listingPlanCode});
   await selling.checkPlan();
-  const server=createServer(createLiveHandler({db,verify,growth,selling,secret,createPaymentRuntime}));
+  let shopperCards=null,sellerBank=null;
+  if(env.TEYZA_SHOPPER_CARD_ACCEPTED==='true'){
+   const {createShopperCardCheckout}=require(ROOT+'/commerce/shopper-card-checkout.cjs');
+   const fingerprintKey=fs.readFileSync(path.join(dir,'seller-settlement-fingerprint-key'));
+   shopperCards=createShopperCardCheckout({db,secret,fingerprintKey,enabled:true});
+  }
+  if(env.TEYZA_SELLER_BANK_INTAKE_ACCEPTED==='true'){
+   const {createSellerBankIntake}=require(ROOT+'/commerce/seller-bank-intake.cjs');
+   const key=fs.readFileSync(path.join(dir,'seller-bank-intake-key'));
+   sellerBank=createSellerBankIntake({db,secret,key,enabled:true});
+  }
+  const server=createServer(createLiveHandler({db,verify,growth,selling,secret,createPaymentRuntime,shopperCards,sellerBank}));
   server.on('error',()=>{bytes.fill(0);db.end().finally(()=>process.exit(1));});
   server.listen(18792,'127.0.0.1',()=>process.stdout.write('Live Paystack receiver ready; new purchases require root admission.\n'));
   const stop=()=>server.close(()=>{bytes.fill(0);db.end().finally(()=>process.exit(0));});
