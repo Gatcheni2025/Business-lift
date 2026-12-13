@@ -4,7 +4,7 @@ No schema rerun or payment initiation; card admission stays off.
 """
 import fcntl,hashlib,hmac,json,os,re,secrets,stat,subprocess,tempfile,time,urllib.request
 from pathlib import Path
-REF="f34ac889cbb817d82268e9ac50ea37bb50ab4ffc"
+REF="caa48539e92309202a9047be94bdf168e1d4b144"
 BASE="https://raw.githubusercontent.com/Gatcheni2025/Business-lift/"+REF+"/services/teyza-vps-registration/commerce/"
 CURRENT=Path("/opt/teyza-commerce/current")
 RELEASE=Path("/opt/teyza-commerce/35e8a5a0ab40263da010e6b50c4ca36b41fd1d72")
@@ -25,10 +25,10 @@ BASE_PINS={
  "payment-runtime.cjs":"aa6f1b19cde4983abe9b21f35047de1a2c79480a",
  "selling-checkout.cjs":"1012259235729abe9f14d04e3330225ee333948d"}
 OVERLAYS={
- "production-card-merchant-gateway.cjs":("efa9b959c8926e6e598a567368e69b01be0ac4e5",RELEASE/"commerce/merchant-gateway.cjs",M),
- "merchant-runtime.cjs":("917dddd2e2604a4b167d80f0c3c9817f38d5e7e0",RELEASE/"commerce/merchant-runtime.cjs",M),
+ "production-card-location-entry.cjs":("beedee200fe7290e2e76962996f54a78fd0b96dc",LOC,M),
  "payment-runtime.cjs":("8d328f3fd1a48b39a084597df1e8112197d993b7",RELEASE/"commerce/payment-runtime.cjs",P),
  "payment-live-entry.cjs":("88913aeabd34e999c0ee6563fa937608994e6d2a",ENTRY,P)}
+STANDALONE={"production-card-merchant-gateway.cjs":"efa9b959c8926e6e598a567368e69b01be0ac4e5","production-card-merchant-runtime.cjs":"9b44bcc0fae522aa7a860f7499d86c8cd49afcd7"}
 def need(ok,msg):
  if not ok:raise RuntimeError(msg)
 def run(args,data=None,timeout=60,check=True):
@@ -67,8 +67,11 @@ def payment_health():
  h=public("/api/commerce/v1/payment/health")
  need(h.get("ok") is True and h.get("checkoutReady") is True and h.get("testReady") is False and h.get("provider")=="paystack" and h.get("sellingMonthlyCents")==9900 and h.get("advertisingSevenDaysCents")==2900 and h.get("customerCardPaymentsReady") is False,"Existing Paystack readiness differs")
  return h
-def merchant_health():
- need(public("/api/commerce/v1/health").get("merchantEnabled") is True,"Merchant unavailable")
+def merchant_health(connected=False):
+ h=public("/api/commerce/v1/health")
+ need(h.get("merchantEnabled") is True,"Merchant unavailable")
+ if connected:need(h.get("shopperCardRuntimeConnected") is True and h.get("customerCardPaymentsEnabled") is False,"Updated merchant runtime not serving expected health")
+ return h
 def bank_health():
  need(public("/api/commerce/v1/banking/health").get("bankingServiceReady") is True,"Banking unavailable")
 def wait(fn):
@@ -115,7 +118,7 @@ def main():
  need(not os.path.lexists(ROOT) and all(not os.path.lexists(x) for x in DROP.values()),"Existing shopper runtime; do not reinstall")
  before=baseline()
  data={}
- for name,(pin,dest,unit) in OVERLAYS.items():
+ for name,pin in {**{n:v[0] for n,v in OVERLAYS.items()},**STANDALONE}.items():
   b=run(["curl","--disable","--noproxy","*","--proto","=https","--tlsv1.2","-fsS","--max-time","45","--max-filesize","500000",BASE+name]).stdout
   need(blob(b)==pin,"Release source pin mismatch: "+name)
   run([NODE,"--check","-"],b);data[name]=b
@@ -143,7 +146,8 @@ def main():
   # services receive namespace-local, read-only source overlays.
   restarted.append(P);run(["systemctl","restart",P]);wait(payment_health);mounted(P)
   signed_webhook_probe()
-  restarted.append(M);run(["systemctl","restart",M]);wait(merchant_health);mounted(M)
+  restarted.append(M);run(["systemctl","restart",M]);wait(lambda:merchant_health(True));mounted(M)
+  print("PASS: approved-location entry explicitly loads the isolated merchant runtime.",flush=True)
   public("/api/commerce/v1/payment","POST",'{"action":"order_paystack_checkout","data":{}}',401)
   public("/api/commerce/v1","POST",'{"action":"order_quote","data":{}}',401)
   for path in ("/api/commerce/v1/catalogue","/api/commerce/v1/ads"):
@@ -170,6 +174,13 @@ def main():
 if __name__=="__main__":
  try:
   with open("/run/lock/teyza-commerce-install.lock","a") as lock:
-   fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);main()
+   # Only retry acquisition, never rerun a failed deployment.
+   for attempt in range(20):
+    try:
+     fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);break
+    except BlockingIOError:
+     if attempt==19:raise
+     time.sleep(3)
+   main()
  except (RuntimeError,OSError,ValueError,KeyError,subprocess.SubprocessError) as e:
   print("STOPPED:",str(e) if type(e) is RuntimeError else type(e).__name__,flush=True);raise SystemExit(1)
