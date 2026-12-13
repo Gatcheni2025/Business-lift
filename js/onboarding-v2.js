@@ -1,7 +1,7 @@
 import {onAuthStateChanged} from "https://www.gstatic.com/firebasejs/12.17.1/firebase-auth.js";
 import {auth} from "./firebase-config.js";
 import {getWorkspaceSection,saveWorkspaceSection} from "./business-context.js?v=2";
-import {methods,methodByCode,methodFromSaved} from "./delivery-methods.js";
+import {methods,methodByCode,methodFromSaved} from "./delivery-methods.js?v=tcg1";
 
 const modal=document.querySelector("#teyzaOnboarding"),message=document.querySelector("[data-ob-message]");
 const frame=document.querySelector("[data-ob-business-frame]");
@@ -12,7 +12,9 @@ const bankSelect=q("[data-ob-bank]"),branchInput=q("[data-ob-branch]");
 deliverySelect.innerHTML=methods.map(method=>`<option value="${method.code}">${method.name}</option>`).join("");
 function deliveryGuide(method){
   const guide=q("[data-ob-guide]");guide.replaceChildren();
-  guide.append(document.createTextNode(method.detail+(method.guide===null?" Quote needed.":` Published guide: R${method.guide.toFixed(2)}.`)+" Set your own customer fee; actual carrier charges can vary. "));
+  guide.append(document.createTextNode(method.detail));
+  q("[data-ob-fee]").readOnly=true;
+  q("[data-ob-save-delivery]").disabled=method.mode==="courier";
   if(method.source){const link=document.createElement("a");link.href=method.source;link.target="_blank";link.rel="noopener noreferrer";link.textContent="See provider price ↗";guide.append(link);}
 }
 deliverySelect.addEventListener("change",()=>{const method=methodByCode(deliverySelect.value);deliveryGuide(method);q("[data-ob-fee]").value=method.guide===null?"":method.guide.toFixed(2);});
@@ -72,7 +74,7 @@ function fillDelivery(data){
   const method=methodFromSaved(data);
   deliverySelect.value=method.code;deliveryGuide(method);
   q("[data-ob-address]").textContent=state.businessVerification?.location?.address||"Verify your business address first";
-  q("[data-ob-fee]").value=data.baseDeliveryFee??method.guide??"";
+  q("[data-ob-fee]").value=method.guide===null?"":method.guide.toFixed(2);
 }
 function fillPayment(banking,payfast,other){
   setSavedBank(banking.bankName||"",banking.branchCode||"");
@@ -141,7 +143,8 @@ q("[data-ob-save-delivery]").addEventListener("click",async event=>{
   const button=event.currentTarget;button.disabled=true;
   try{
     const method=methodByCode(deliverySelect.value),location=state.businessVerification?.location||{},address=String(location.address||"").trim();
-    const fee=Number(q("[data-ob-fee]").value);
+    if(method.mode==="courier")throw new Error("National delivery checkout is not yet available. Choose local delivery or collection.");
+    const fee=method.guide;
     if(!state.businessVerification?.locationConfirmed||!address)throw new Error("Confirm your business address on the map before setting delivery.");
     if(q("[data-ob-fee]").value===""||!Number.isFinite(fee)||fee<0)throw new Error("Enter the delivery fee you will charge customers.");
     await saveWorkspaceSection(user,"delivery",{fulfilmentMode:method.mode,serviceCode:method.code,courierPreference:method.provider,pickupAddress:address,pickupLocation:{lat:location.lat,lng:location.lng},baseDeliveryFee:fee,trackingEnabled:true});
