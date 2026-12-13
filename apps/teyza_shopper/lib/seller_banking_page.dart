@@ -26,14 +26,15 @@ class _SellerBankingPageState extends State<SellerBankingPage>{
  Map<String,dynamic>? status;
  String? bank,error;
  String accountType='business',requestId=_requestId();
- bool consent=false,busy=false;
+ bool consent=false,termsAccepted=false,busy=false;
+ Map<String,dynamic>? get policy=>status?['policy'] is Map?Map<String,dynamic>.from(status!['policy'] as Map):null;
  bool get sameOwner=>mounted&&uid!=null&&widget.session.userId==uid&&widget.session.idToken!=null&&!widget.session.anonymousShopper;
- bool get editable=>sameOwner&&!busy&&status!=null&&const ['not_submitted','expired','rejected'].contains(status!['bankStatus']);
+ bool get editable=>sameOwner&&!busy&&status!=null&&policy!=null&&const ['not_submitted','expired','rejected'].contains(status!['bankStatus']);
  @override void initState(){super.initState();widget.session.addListener(accountChanged);load();}
  void accountChanged(){
   if(!sameOwner&&mounted){
    holder.clear();number.clear();
-   setState((){status=null;banks=[];bank=null;consent=false;error='Your account changed. Reopen seller banking.';});
+   setState((){status=null;banks=[];bank=null;consent=false;termsAccepted=false;error='Your account changed. Reopen seller banking.';});
   }
  }
  @override void dispose(){widget.session.removeListener(accountChanged);holder.dispose();number.dispose();super.dispose();}
@@ -44,26 +45,26 @@ class _SellerBankingPageState extends State<SellerBankingPage>{
    final r=await api.call('seller_bank_status');
    if(!sameOwner)return;
    if(r['registrationId']!=widget.registrationId)throw StateError('Business changed');
-   final canEdit=const ['not_submitted','expired','rejected'].contains(r['bankStatus']);
+   final canEdit=r['policy'] is Map&&const ['not_submitted','expired','rejected'].contains(r['bankStatus']);
    final list=canEdit?await api.call('seller_bank_list'):<String,dynamic>{'banks':[]};
    if(!sameOwner)return;
    if(list['banks'] is! List)throw const FormatException('Invalid bank list');
    final safe=(list['banks'] as List).whereType<Map>().map((x)=>Map<String,dynamic>.from(x)).where((x)=>x['code'] is String&&x['name'] is String).toList();
    final codes=<String>{};safe.removeWhere((x)=>!codes.add(x['code'] as String));
-   setState((){status=r;banks=safe;if(!codes.contains(bank))bank=null;});
+   setState((){if(policy?['id']!=(r['policy'] is Map?(r['policy'] as Map)['id']:null))termsAccepted=false;status=r;banks=safe;if(!codes.contains(bank))bank=null;});
   }catch(_){if(sameOwner)setState(()=>error='Seller banking is not available. Refresh or contact Teyza support.');}
   finally{if(mounted)setState(()=>busy=false);}
  }
  Future<void> submit()async{
-  if(!editable||!consent||bank==null||holder.text.trim().length<2||!RegExp(r'^[0-9]{5,20}$').hasMatch(number.text))return;
+  if(!editable||!consent||!termsAccepted||bank==null||holder.text.trim().length<2||!RegExp(r'^[0-9]{5,20}$').hasMatch(number.text))return;
   setState((){busy=true;error=null;});
   try{
    final r=await api.call('seller_bank_submit',{'registrationId':widget.registrationId,'requestId':requestId,
-    'bankCode':bank,'accountHolder':holder.text.trim(),'accountNumber':number.text,'accountType':accountType,'consent':true});
+    'bankCode':bank,'accountHolder':holder.text.trim(),'accountNumber':number.text,'accountType':accountType,'consent':true,'policyId':policy!['id'],'termsAccepted':true});
    if(!sameOwner)return;
    if(r['registrationId']!=widget.registrationId||r['bankStatus']!='pending_review')throw StateError('Submission status changed');
    holder.clear();number.clear();
-   setState((){status={...status!,...r};bank=null;consent=false;requestId=_requestId();});
+   setState((){status={...status!,...r};bank=null;consent=false;termsAccepted=false;requestId=_requestId();});
   }catch(_){if(sameOwner)setState(()=>error='Submission could not be confirmed. Refresh your banking status before trying again.');}
   finally{if(mounted)setState(()=>busy=false);}
  }
@@ -86,6 +87,7 @@ class _SellerBankingPageState extends State<SellerBankingPage>{
     if(status?['cardPaymentsEligible']==true)const Text('Eligible to receive online customer payments.'),
     if(state=='pending_review')const Text('Your details are encrypted and pending independent verification. Online card payments will remain unavailable until approval.'),
     if(state=='verified'&&status?['cardPaymentsEligible']!=true)const Text('Bank account verified. Selling subscription and payment activation must also be ready.'),
+    if(status!=null&&policy==null&&state=='not_submitted')const Text('Settlement terms are awaiting publication. Banking setup will open after the terms are available.'),
     if(editable)...[
      const SizedBox(height:16),
      DropdownButtonFormField<String>(value:bank,isExpanded:true,decoration:const InputDecoration(labelText:'Bank'),
@@ -101,7 +103,14 @@ class _SellerBankingPageState extends State<SellerBankingPage>{
        inputFormatters:[FilteringTextInputFormatter.digitsOnly,LengthLimitingTextInputFormatter(20)],decoration:const InputDecoration(labelText:'Bank account number')),
      CheckboxListTile(value:consent,onChanged:(v)=>setState(()=>consent=v==true),controlAffinity:ListTileControlAffinity.leading,
       title:const Text('I own or am authorised to use this bank account. I consent to secure processing and independent verification for Paystack settlements.')),
-     FilledButton.icon(onPressed:consent&&bank!=null?submit:null,icon:const Icon(Icons.lock_outline),label:const Text('Submit banking details')),
+     Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      const Text('Settlement terms',style:TextStyle(fontWeight:FontWeight.bold)),
+      Text('Teyza commission: '+((policy!['commissionBps'] as num)/100).toStringAsFixed(2)+'%'),
+      Text(policy!['feeBearer']=='subaccount'?'Paystack transaction fees are deducted from the seller share.':'Teyza bears Paystack transaction fees.'),
+      const Text('Paystack may charge Teyza for bank validation. This form does not debit your account.'),
+      CheckboxListTile(value:termsAccepted,onChanged:(v)=>setState(()=>termsAccepted=v==true),controlAffinity:ListTileControlAffinity.leading,title:const Text('I accept these settlement terms.')),
+     ]))),
+     FilledButton.icon(onPressed:consent&&termsAccepted&&bank!=null?submit:null,icon:const Icon(Icons.lock_outline),label:const Text('Submit banking details')),
      const Text('Submitting these details does not activate card payments or initiate a transfer.'),
     ],
     if(error!=null)...[const SizedBox(height:12),Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error))],
