@@ -12,8 +12,8 @@ async function checkRole(db){
  const r=(await db.query("SELECT current_user AS role,has_function_privilege(current_user,'teyza_registration.commerce_local_catalogue(double precision,double precision,integer)','EXECUTE') AS catalogue,has_function_privilege(current_user,'teyza_registration.commerce_growth_record_paid(text,text,text,timestamptz,integer,text)','EXECUTE') AS payment,has_table_privilege(current_user,'teyza_registration.commerce_orders','SELECT,INSERT,UPDATE,DELETE') AS direct")).rows[0];
  if(r?.role!==ROLE||r.catalogue!==true||r.payment!==false||r.direct!==false)throw Error('Commerce database role isolation failed');
 }
-function createRuntime({db,verify,enabled=false,clock=Date.now}={}){
- const privateHandler=createMerchantGateway({db,verify,enabled,clock});
+function createRuntime({db,verify,enabled=false,cardEnabled=process.env.TEYZA_SHOPPER_CARD_ACCEPTED==='true',clock=Date.now}={}){
+ const privateHandler=createMerchantGateway({db,verify,enabled,cardEnabled,clock});
  let window=-Infinity,requests=0,inflight=0;
  return async req=>{
   try{
