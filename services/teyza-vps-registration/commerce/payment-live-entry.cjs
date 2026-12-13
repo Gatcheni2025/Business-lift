@@ -82,7 +82,7 @@ async function main(){
   await selling.checkPlan();
   let shopperCards=null,sellerBank=null;
   if(env.TEYZA_SHOPPER_CARD_ACCEPTED==='true'){
-   const {createShopperCardCheckout}=require(ROOT+'/commerce/shopper-card-checkout.cjs');
+   const {createShopperCardCheckout}=require('/opt/teyza-seller-banking/shopper-card-checkout.cjs');
    const fingerprintKey=fs.readFileSync(path.join(dir,'seller-settlement-fingerprint-key'));
    shopperCards=createShopperCardCheckout({db,secret,fingerprintKey,enabled:true});
   }
