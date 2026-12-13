@@ -1,0 +1,41 @@
+name: Teyza commerce 1.0.92 mobile validation
+on:
+  push:
+    branches: [feature/teyza-admin-launch-dashboard-20261213]
+    paths:
+      - '.github/workflows/teyza-commerce-mobile-validation-20261213.yml'
+      - 'apps/teyza_shopper/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: teyza-commerce-mobile-validation-20261213
+  cancel-in-progress: true
+jobs:
+  mobile:
+    if: github.repository == 'Gatcheni2025/Business-lift' && github.ref == 'refs/heads/feature/teyza-admin-launch-dashboard-20261213'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+      - name: Verify candidate version and new VPS contract
+        run: |
+          grep -Fx 'version: 1.0.92+104' apps/teyza_shopper/pubspec.yaml
+          node --check services/teyza-vps-registration/commerce/production-card-merchant-runtime-v2.cjs
+          python3 -m py_compile tools/vps-deployment/install-card-catalogue-v2.py
+      - name: Compile, analyze and verify checkout and catalogue
+        working-directory: apps/teyza_shopper
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-fatal-infos
+          flutter test test/vps_commerce_client_test.dart test/shopper_online_checkout_test.dart test/order_tracking_test.dart --reporter expanded
+      - name: Record release boundary
+        run: |
+          echo 'Commerce mobile source verified. No release signing, cloud deployment, payment activation or live courier booking performed.' >> "$GITHUB_STEP_SUMMARY"
