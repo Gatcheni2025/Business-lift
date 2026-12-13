@@ -19,7 +19,7 @@ function unseal(key,p){
  const raw=Buffer.concat([d.update(sealed.subarray(29)),d.final()]);
  try{
   const x=JSON.parse(raw.toString('utf8'));
-  if(x.consentVersion!=='teyza-bank-intake-v2'||x.termsAccepted!==true||!uuid(x.policyId)||x.bankCode!==p.bankCode||
+  if(x.consentVersion!=='teyza-bank-intake-v2'||x.termsAccepted!==true||x.policyId!==p.policyId||x.bankCode!==p.bankCode||
    typeof x.accountNumber!=='string'||!/^[0-9]{5,20}$/.test(x.accountNumber)||x.accountNumber.slice(-4)!==p.bankLast4||
    !['business','personal'].includes(x.accountType))throw fail(409);
   return {bankCode:x.bankCode,accountNumber:x.accountNumber,accountHolder:x.accountHolder,accountType:x.accountType};
