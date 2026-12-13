@@ -36,8 +36,9 @@ class VpsCommerceApi extends TeyzaMobileApi{
   if(uid!=session.userId||session.idToken==null)throw StateError('Your account changed. Reopen this page.');
   final remote=client??http.Client();
   try{
-   final paymentAction=const ['order_paystack_checkout','order_paystack_verify','seller_bank_status','seller_bank_submit','seller_bank_list'].contains(action);
-   final request=http.Request('POST',Uri.parse(paymentAction?'$vpsCommerceEndpoint/payment':vpsCommerceEndpoint))
+   final paymentAction=const ['order_paystack_checkout','order_paystack_verify'].contains(action);
+   final bankingAction=const ['seller_bank_status','seller_bank_submit','seller_bank_list'].contains(action);
+   final request=http.Request('POST',Uri.parse(bankingAction?'$vpsCommerceEndpoint/banking':paymentAction?'$vpsCommerceEndpoint/payment':vpsCommerceEndpoint))
     ..headers.addAll({'Authorization':'Bearer '+token,'Content-Type':'application/json','Accept':'application/json'})
     ..body=jsonEncode({'action':action,'data':data});
    final result=await _decode(remote,request);
