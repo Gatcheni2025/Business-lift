@@ -4,11 +4,11 @@ No provider POST, no payment runtime changes, no card release activation.
 """
 import fcntl,hashlib,json,os,re,stat,subprocess,tempfile,time
 from pathlib import Path
-REF="6a989113c25f010765707326511ac37fc31b3091"
+REF="ae7fbb8fbda67d15a5b0b7424be9bdca5325726c"
 BASE="https://raw.githubusercontent.com/Gatcheni2025/Business-lift/"+REF+"/"
 C="services/teyza-vps-registration/commerce/"
 PINS={
- "migration":(C+"026_shopper_financial_reconciliation.sql","d87dddea158322d734e74713235078e40c4c0695"),
+ "migration":(C+"026_shopper_financial_reconciliation.sql","f28b878dcbce990542ee59ee0ccf3e7177fc4a34"),
  "previous":(C+"024_admin_shopper_commerce_overview.sql","14aa94db4c5d46871db241059c19053d7a10a92c"),
  "ui":(C+"admin-seller-bank-ui.js","e0ef4bfc78210ff08c3a5187f0c9de3f55f17894"),
  "worker":("tools/vps-deployment/reconcile-shopper-finance.py","f040a9c65bf73bad209e95240f41b0fc54301278")}
@@ -136,7 +136,7 @@ def main():
   test=Path(tmp)/"worker.py";test.write_bytes(workerdata)
   print(out(["python3","-I",test,"--self-test"]),flush=True)
  mig=data["migration"].decode()
- need(mig.count("BEGIN;")==1 and mig.count("COMMIT;")==1,"Unexpected migration transaction")
+ need(mig.count("BEGIN;")==1 and mig.count("COMMIT;")==1 and len(re.findall(r"^CREATE(?: OR REPLACE)? FUNCTION ",mig,re.M))==2 and mig.rstrip().endswith("COMMIT;"),"Unexpected migration transaction")
  if not exists:sql(mig.replace("COMMIT;",ACL+"\nROLLBACK;"))
  else:sql("BEGIN;\n"+ACL+"\nROLLBACK;")
  print("PASS: finance migration, Admin access and provider fixtures.",flush=True)
@@ -187,6 +187,11 @@ def main():
 if __name__=="__main__":
  try:
   with open("/run/lock/teyza-commerce-install.lock","a") as lock:
-   fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);main()
+   for attempt in range(20):
+    try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);break
+    except BlockingIOError:
+     if attempt==19:raise
+     time.sleep(3)
+   main()
  except (RuntimeError,OSError,ValueError,KeyError,subprocess.SubprocessError) as e:
   print("STOPPED:",str(e) if type(e) is RuntimeError else type(e).__name__,flush=True);raise SystemExit(1)
