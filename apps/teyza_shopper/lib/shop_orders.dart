@@ -723,6 +723,11 @@ class ShopperCheckoutPage extends StatefulWidget {
   State<ShopperCheckoutPage> createState() => _CheckoutState();
 }
 
+const int shopperCardMinimumCents = 10000;
+bool shopperCardMinimumMet(num? totalCents) =>
+    totalCents != null && totalCents.isFinite &&
+    totalCents >= shopperCardMinimumCents;
+
 class _CheckoutState extends State<ShopperCheckoutPage> {
   late final String? uid = widget.session.userId;
   late final api = widget.api ?? TeyzaMobileApi(widget.session);
@@ -763,7 +768,9 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
       ? commerce['shopperPaymentEligible'] == true
       : widget.session.emailVerified &&
           widget.session.email?.isNotEmpty == true;
-  bool get canPayOnline => onlineReady && emailEligible;
+  bool get belowCardMinimum => usingVps && quote != null &&
+      !shopperCardMinimumMet(quote!['totalCents'] as num?);
+  bool get canPayOnline => onlineReady && emailEligible && !belowCardMinimum;
   String get onlineReason => onlineReady && !emailEligible
       ? 'shopper_email_required'
       : commerce['onlinePaymentsReason']?.toString() ??
@@ -805,6 +812,7 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
 
   Future<void> selectPayment(String preference) async {
     if (working || uid != widget.session.userId || (!widget.cashAccepted && preference == 'cash')) return;
+    if (preference == 'card_online' && belowCardMinimum) return;
     setState(() {
       paymentMethod = preference;
       paymentTouched = true;
@@ -952,6 +960,10 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
     }
     if (usingVps && (quote!['paymentMethod'] != paymentMethod || quote!['mode'] != mode || quote!['currency'] != 'ZAR')) {
       setState(() { quote = null; error = 'The payment option changed. Refresh the order total.'; });
+      return;
+    }
+    if (paymentMethod == 'card_online' && belowCardMinimum) {
+      setState(() => error = 'Online card payments require a total of at least R100, including delivery.');
       return;
     }
     if (paymentMethod == 'card_online' && !canPayOnline) {
@@ -1138,6 +1150,10 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
                                     ? null
                                     : (_) => selectPayment('card_online')),
                         ]),
+                        if (usingVps && !widget.wholesale)
+                          const Padding(padding: EdgeInsets.only(top: 8), child: Text('Minimum online card payment: R100 (including delivery). Cash orders have no minimum.')),
+                        if (belowCardMinimum && onlineReady)
+                          Text(widget.cashAccepted ? 'Pay cash or add more items to pay online.' : 'Add more items to reach the R100 minimum.'),
                         if (paymentMethod == 'card_at_shop')
                           const Padding(
                               padding: EdgeInsets.only(top: 8),
@@ -1150,7 +1166,7 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
                                   'After the shop confirms, open Orders to pay securely with Paystack. Teyza never stores your card details.',
                                   style: TextStyle(
                                       color: TeyzaDesign.muted, height: 1.5))),
-                        if (!widget.wholesale && !canPayOnline) ...[
+                        if (!widget.wholesale && (!onlineReady || !emailEligible)) ...[
                           const SizedBox(height: 12),
                           Text(shopperOnlinePaymentMessage(onlineReason),
                               style: const TextStyle(
@@ -1277,7 +1293,8 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
                       onPressed: !editable ||
                               checking ||
                               quote == null ||
-                              !widget.onlineOrdersEnabled
+                              !widget.onlineOrdersEnabled ||
+                              (paymentMethod == 'card_online' && belowCardMinimum)
                           ? null
                           : submit,
                       child: Padding(
