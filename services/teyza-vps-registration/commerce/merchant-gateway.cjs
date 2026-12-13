@@ -8,7 +8,7 @@ const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).
 const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(x);
 const deny=status=>({status,body:{ok:false,error:'Commerce request unavailable.'}});
 const ok=body=>({status:200,body:{ok:true,...body}});
-function createMerchantGateway({db,verify,growth=null,enabled=false,clock=Date.now}={}){
+function createMerchantGateway({db,verify,growth=null,enabled=false,cardEnabled=false,clock=Date.now}={}){
  if(!db||typeof db.query!=='function'||typeof verify!=='function')throw Error('Merchant gateway dependencies required');
  let window=0,total=0,inflight=0;const owners=new Map();
  async function query(sql,args){
@@ -73,17 +73,26 @@ function createMerchantGateway({db,verify,growth=null,enabled=false,clock=Date.n
    if(action==='order_quote'||action==='order_request'){
     const base=['shopId','mode','items','paymentMethod','deliveryLatitude','deliveryLongitude'];
     if(!exact(data,action==='order_request'?[...base,'requestId','expectedQuoteId','phone','address']:base)||
-     !uuid(data.shopId)||!['collection','delivery'].includes(data.mode)||data.paymentMethod!=='cash'||!Array.isArray(data.items)||data.items.length<1||data.items.length>40||
+     !uuid(data.shopId)||!['collection','delivery'].includes(data.mode)||!(data.paymentMethod==='cash'||cardEnabled===true&&data.paymentMethod==='card_online')||!Array.isArray(data.items)||data.items.length<1||data.items.length>40||
      !data.items.every(i=>exact(i,['id','quantity'])&&uuid(i.id)&&Number.isSafeInteger(i.quantity)&&i.quantity>=1&&i.quantity<=99)||
      (data.mode==='collection'?(data.deliveryLatitude!==null||data.deliveryLongitude!==null):
      (!Number.isFinite(data.deliveryLatitude)||data.deliveryLatitude< -35||data.deliveryLatitude> -22||!Number.isFinite(data.deliveryLongitude)||data.deliveryLongitude<16||data.deliveryLongitude>34)))return deny(400);
     const args=[v.firebaseUid,data.shopId,data.mode,JSON.stringify(data.items),data.deliveryLatitude,data.deliveryLongitude];
+    const card=data.paymentMethod==='card_online';
+    let cardReady=false;
+    if(cardEnabled===true){
+     cardReady=(await db.query('SELECT teyza_registration.shopper_card_seller_ready($1) AS ready',[data.shopId])).rows[0]?.ready===true;
+    }
+    if(card&&!cardReady)return deny(409);
     if(action==='order_quote'){
-     const q=await query('SELECT teyza_registration.commerce_quote_local($1,$2,$3,$4::jsonb,$5,$6) AS response',args);
-     if(q.status!==200)return q;const {ok:_,...quote}=q.body;return ok({quote});
+     const fn=card?'commerce_card_quote':'commerce_quote_local';
+     const q=await query('SELECT teyza_registration.'+fn+'($1,$2,$3,$4::jsonb,$5,$6) AS response',args);
+     if(q.status!==200)return q;const {ok:_,...quote}=q.body;
+     if(cardReady){quote.commerce={...quote.commerce,onlinePaymentsReady:true,onlinePaymentsEnabled:true,onlinePaymentsReason:'',shopperPaymentEligible:true};}
+     return ok({quote});
     }
     if(typeof data.requestId!=='string'||typeof data.expectedQuoteId!=='string'||typeof data.phone!=='string'||typeof data.address!=='string')return deny(400);
-    return await query('SELECT teyza_registration.commerce_order_request($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,$10,$11::uuid) AS response',
+    return await query('SELECT teyza_registration.'+(card?'commerce_card_order_request':'commerce_order_request')+'($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,$10,$11::uuid) AS response',
      [...args,data.requestId,data.expectedQuoteId,data.phone,data.address,randomUUID()]);
    }
    if(action==='order_list'){
