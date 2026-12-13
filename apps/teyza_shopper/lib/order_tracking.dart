@@ -16,6 +16,9 @@ class OrderTrackingCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mode=order['mode'],status=order['status'];
+    if (mode == 'courier') {
+      return CourierTrackingCard(order: order, stale: stale);
+    }
     final delivery=mode=='delivery';
     final stages=['requested','confirmed','preparing',delivery?'out_for_delivery':'ready','completed'];
     final labels=['Order placed','Confirmed by seller','Preparing your order',delivery?'Out for delivery':'Ready for collection',delivery?'Delivered':'Collected'];
@@ -47,6 +50,86 @@ class OrderTrackingCard extends StatelessWidget {
             ])),
         if(updated!=null)Padding(padding:const EdgeInsets.only(top:8),child:Text('Last order update: '+locale.formatShortDate(updated)+' / '+locale.formatTimeOfDay(TimeOfDay.fromDateTime(updated)),style:const TextStyle(fontSize:12))),
         if(delivery&&status!='cancelled'&&status!='completed')const Padding(padding:EdgeInsets.only(top:8),child:Text('Tracking updates when the shop changes your order status. Live courier location is not available.',style:TextStyle(fontSize:12,color:TeyzaDesign.muted))),
+      ]),
+    );
+  }
+}
+
+class CourierTrackingCard extends StatelessWidget {
+  final Map<String, dynamic> order;
+  final bool stale;
+  const CourierTrackingCard({super.key, required this.order, this.stale = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final raw = order['courier'];
+    final courier = raw is Map && raw['provider'] == 'courier_guy' ? raw : null;
+    final reference = courier?['trackingReference'];
+    final validReference = reference is String &&
+        RegExp(r'^[A-Za-z0-9_-]{1,100}$').hasMatch(reference);
+    final status = courier?['shipmentStatus'];
+    final text = switch (status) {
+      'booking_claimed' => 'Booking with The Courier Guy',
+      'booking_review' => 'Shipment booking needs review',
+      'booked' => 'Shipment booked',
+      'in_transit' => 'In transit',
+      'delivered' => 'Delivered',
+      'cancelled' => 'Shipment cancelled',
+      'returned' => 'Returned to sender',
+      _ => 'Awaiting shipment booking',
+    };
+    final events = courier?['events'];
+    final locale = MaterialLocalizations.of(context);
+    String eventLabel(Object? status) => switch (status) {
+      'submitted' => 'Shipment submitted',
+      'collected' => 'Collected from seller',
+      'at-hub' => 'At courier hub',
+      'in-transit' => 'In transit',
+      'out-for-delivery' => 'Out for delivery',
+      'delivered' => 'Delivered',
+      'cancelled' => 'Shipment cancelled',
+      'returned' => 'Returned to sender',
+      _ => 'Carrier status update',
+    };
+    return Container(
+      key: const ValueKey('courier-tracking-card'),
+      margin: const EdgeInsets.symmetric(vertical: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF5F8F5),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: TeyzaDesign.border),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const Text('The Courier Guy',
+          style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 8),
+        if (stale) const Text('Last known status - refresh unavailable.'),
+        if (order['status'] == 'cancelled')
+          const Text('Order cancelled. Check refund status separately.')
+        else
+          Text(text, key: const ValueKey('courier-shipment-status')),
+        if (validReference) SelectableText('Tracking reference: $reference')
+        else const Text('Tracking reference will appear after verified booking.'),
+        if (validReference && events is List)
+          for (final event in events.take(10))
+            if (event is Map && event['occurredAt'] is int &&
+                event['occurredAt'] > 0 &&
+                event['occurredAt'] <= DateTime.now().millisecondsSinceEpoch + 300000)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  eventLabel(event['status']) + ' - ' +
+                  locale.formatShortDate(DateTime.fromMillisecondsSinceEpoch(
+                    event['occurredAt'] as int).toLocal()) +
+                  ' / ' + locale.formatTimeOfDay(TimeOfDay.fromDateTime(
+                    DateTime.fromMillisecondsSinceEpoch(event['occurredAt'] as int).toLocal())),
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+        const SizedBox(height: 8),
+        const Text('Tracking reflects confirmed carrier updates, not live GPS.',
+          style: TextStyle(fontSize: 12, color: TeyzaDesign.muted)),
       ]),
     );
   }
