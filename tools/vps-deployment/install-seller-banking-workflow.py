@@ -207,11 +207,43 @@ def unit_text(node,modules,key,staff_user,staff_group):
          "\nLoadCredential=seller-settlement-fingerprint-key:"+str(FP)+"\nEnvironment=TEYZA_SELLER_PROVIDER_WRITES_ACCEPTED=true\nExecStart="+node+" "+str(ROOT/"seller-bank-review-runtime.cjs")+"\n")
  socket=("[Unit]\nDescription=Teyza private Admin settlement review socket\n\n[Socket]\nListenStream=/run/teyza-seller-bank-review.sock\nSocketMode=0600\nSocketUser="+staff_user+"\nSocketGroup="+staff_group+"\nRemoveOnStop=true\n\n[Install]\nWantedBy=sockets.target\n")
  return {UNITS/BANK:api.encode(),UNITS/WORKER:worker.encode(),UNITS/SOCKET:socket.encode()}
-def main():
+def resume_schema(files,backup):
+ need(backup==Path("/root/teyza-seller-banking-backup-uy5ysvyl") and trusted(backup)==backup and stat.S_IMODE(backup.stat().st_mode)==0o700,"Unexpected recovery backup")
+ # Match the exact already committed migrations, not the pre-migration order functions.
+ parts=[]
+ for n in sorted(k for k in files if re.match(r"02[1-5]_.*\.sql$",k)):
+  src=files[n].decode()
+  need(src.count("\nBEGIN;\n")==1 and src.count("\nCOMMIT;")==1,"Unexpected SQL transaction: "+n)
+  parts.append(src.replace("\nBEGIN;\n","\n",1).replace("\nCOMMIT;","\n",1))
+ expected="BEGIN;\nSET LOCAL lock_timeout='8s';\nSET LOCAL statement_timeout='60s';\n"+"\n".join(parts)
+ need(private(backup/"migration.sql")== (expected+"\nCOMMIT;").encode(),"Recovery migration differs")
+ # The last definition wins for the functions refined by later migrations.
+ definitions={}
+ for src in parts:
+  for m in re.finditer(r"CREATE(?: OR REPLACE)? FUNCTION teyza_registration\.([a-z_0-9]+)\(.*?AS \$fn\$(.*?)\$fn\$;",src,re.S):
+   definitions[m[1]]=hashlib.sha256(m[2].encode()).hexdigest()
+ need(len(definitions)>=20,"Incomplete migration function inventory")
+ for name,digest in definitions.items():
+  match=sql("SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='teyza_registration' AND p.proname='"+name+"' AND p.proowner=(SELECT oid FROM pg_roles WHERE rolname='postgres') AND encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='"+digest+"';")
+  need(match=="1","Installed function differs: "+name)
+ tables=("shopper_order_payments","shopper_card_terms","shopper_card_release","seller_bank_intake","seller_settlement_policy","seller_bank_terms_consent","seller_settlement_attempts","seller_settlement_audit")
+ for n in tables:
+  need(sql("SELECT count(*) FROM teyza_registration."+n+";")=="0","Existing banking or card records: "+n)
+ need(sql("SELECT count(*) FROM pg_trigger WHERE tgrelid='teyza_registration.commerce_orders'::regclass AND tgname='shopper_card_order_guard' AND tgenabled='O';")=="1","Order guard missing")
+ sql("BEGIN;\n"+ACL+"\nROLLBACK;")
+ for user in (API,REVIEW):
+  need(sql("SELECT count(*) FROM pg_roles r WHERE rolname='"+user+"' AND rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls AND NOT rolinherit AND NOT EXISTS(SELECT 1 FROM pg_auth_members m WHERE m.member=r.oid);")=="1","Unexpected database role: "+user)
+  u=pwd.getpwnam(user)
+  need(u.pw_uid>0 and u.pw_shell=="/usr/sbin/nologin" and not any(user in g.gr_mem and g.gr_gid!=u.pw_gid for g in grp.getgrall()),"Unexpected system account: "+user)
+ for p in (STAFF/"gateway.cjs",STAFF/"index.html"):
+  need(p.read_bytes()==private(backup/p.name),"Admin asset changed since interrupted installation: "+p.name)
+ need(trusted(SITE).read_bytes()==private(backup/"nginx-site.conf"),"Nginx changed since interrupted installation")
+ print("PASS: committed migration and both restricted service accounts verified; no migration rerun.",flush=True)
+def main(resume=False):
  os.umask(0o077);need(os.geteuid()==0,"Root required")
  protected()
  need(not ROOT.exists() and not ETC.exists(),"Existing seller banking install; do not replace")
- need(sql("SELECT (to_regclass('teyza_registration.shopper_order_payments') IS NULL AND to_regclass('teyza_registration.seller_bank_intake') IS NULL AND to_regclass('teyza_registration.seller_settlement_policy') IS NULL AND NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname IN ('"+API+"','"+REVIEW+"')))::int;")=="1","Existing or partial schema; inspect before retry")
+ if not resume:need(sql("SELECT (to_regclass('teyza_registration.shopper_order_payments') IS NULL AND to_regclass('teyza_registration.seller_bank_intake') IS NULL AND to_regclass('teyza_registration.seller_settlement_policy') IS NULL AND NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname IN ('"+API+"','"+REVIEW+"')))::int;")=="1","Existing or partial schema; inspect before retry")
  secret=private(SECRET).decode().strip();need(re.fullmatch(r"sk_live_[A-Za-z0-9]{20,128}",secret),"Live payment credential unavailable");del secret
  payment_pid=show("teyza-commerce-payment.service","MainPID");need(payment_pid.isdigit() and int(payment_pid)>1,"Payment PID unavailable")
  proc=Path("/proc")/payment_pid
@@ -222,9 +254,10 @@ def main():
  need(re.fullmatch(r"AIza[A-Za-z0-9_-]{30,80}",key),"Existing social authentication key unavailable");del env
  staff_user=show("teyza-staff.service","User");staff_group=show("teyza-staff.service","Group") or grp.getgrgid(pwd.getpwnam(staff_user).pw_gid).gr_name
  need(staff_user and staff_user!="root" and re.fullmatch(r"[a-zA-Z0-9_-]+",staff_user) and re.fullmatch(r"[a-zA-Z0-9_-]+",staff_group),"Staff socket ownership differs")
- for user in (API,REVIEW):
-  try:pwd.getpwnam(user);raise RuntimeError("Existing system account: "+user)
-  except KeyError:pass
+ if not resume:
+  for user in (API,REVIEW):
+   try:pwd.getpwnam(user);raise RuntimeError("Existing system account: "+user)
+   except KeyError:pass
  for p in (UNITS/BANK,UNITS/WORKER,UNITS/SOCKET,STAFF/NEW_FILE,STAFF/"admin-seller-bank-client.cjs"):
   need(not os.path.lexists(p),"Existing installation file: "+p.name)
  files=fetch_all()
@@ -233,23 +266,31 @@ def main():
   if raw.startswith(b"<!") or raw.lstrip().startswith(b"<"):continue
   run([node,"--check","-"],raw)
  for p,raw,_ in created_admin:run([node,"--check","-"],raw)
- with tempfile.TemporaryDirectory(prefix="teyza-bank-test-",dir="/root") as tmp:
-  tmp=Path(tmp)
-  for n,b in files.items():
-   if n.endswith((".cjs",".js")):(tmp/n).write_bytes(b);run([node,"--check",tmp/n])
-  p=run([node,"--test",tmp/"seller-bank-review.test.cjs",tmp/"shopper-commerce-release.test.cjs"])
-  print(p.stdout.decode(),flush=True)
- mig=migration(files)
- sql(mig+"\n"+ACL+"\nROLLBACK;")
- print("PASS: new settlement workflow, database role isolation and existing order function checks.",flush=True)
- backup=Path(tempfile.mkdtemp(prefix="teyza-seller-banking-backup-",dir="/root"))
- for p,b,_ in changes:(backup/p.name).write_bytes(b)
- (backup/"nginx-site.conf").write_bytes(nginx[1]);(backup/"migration.sql").write_text(mig+"\nCOMMIT;")
- print("Private recovery backup:",backup,flush=True)
- # DB migration is additive and card gate remains closed. If later routing fails,
- # retain the schema rather than risk deleting any bank or payment records.
- sql(mig+"\n"+ACL+"\nCOMMIT;")
- account(API);account(REVIEW)
+ if resume:
+  backup=Path("/root/teyza-seller-banking-backup-uy5ysvyl")
+  resume_schema(files,backup)
+ else:
+  with tempfile.TemporaryDirectory(prefix="teyza-bank-test-",dir="/root") as tmp:
+   tmp=Path(tmp)
+   for n,b in files.items():
+    if n.endswith((".cjs",".js")):(tmp/n).write_bytes(b);run([node,"--check",tmp/n])
+   p=run([node,"--test",tmp/"seller-bank-review.test.cjs",tmp/"shopper-commerce-release.test.cjs"])
+   print(p.stdout.decode(),flush=True)
+  mig=migration(files)
+  sql(mig+"\n"+ACL+"\nROLLBACK;")
+  print("PASS: new settlement workflow, database role isolation and existing order function checks.",flush=True)
+  backup=Path(tempfile.mkdtemp(prefix="teyza-seller-banking-backup-",dir="/root"))
+  for p,b,_ in changes:(backup/p.name).write_bytes(b)
+  (backup/"nginx-site.conf").write_bytes(nginx[1]);(backup/"migration.sql").write_text(mig+"\nCOMMIT;")
+  print("Private recovery backup:",backup,flush=True)
+  # DB migration is additive and card gate remains closed. If later routing fails,
+  # retain the schema rather than risk deleting any bank or payment records.
+  sql(mig+"\n"+ACL+"\nCOMMIT;")
+  account(API);account(REVIEW)
+ # Database CONNECT is distinct from schema USAGE and function EXECUTE.
+ # Grant only these two service roles access to this one database.
+ sql("GRANT CONNECT ON DATABASE teyza_staff TO "+API+", "+REVIEW+";")
+ print("CONNECT granted only to the two banking service roles.",flush=True)
  for user in (API,REVIEW):need(sql("SELECT current_user;",user=user)==user,"New database peer authentication unavailable")
  ROOT.mkdir(mode=0o755);ETC.mkdir(mode=0o700)
  atomic(ETC/"intake-key",secrets.token_bytes(32),0o600)
@@ -320,7 +361,7 @@ def publish_policy(a):
 if __name__=="__main__":
  try:
   p=argparse.ArgumentParser()
-  p.add_argument("operation",choices=["install","publish-policy"],nargs="?",default="install")
+  p.add_argument("operation",choices=["install","resume","publish-policy"],nargs="?",default="install")
   p.add_argument("--commission-bps",type=int)
   p.add_argument("--fee-bearer",choices=["account","subaccount"])
   p.add_argument("--confirm-policy")
@@ -328,6 +369,6 @@ if __name__=="__main__":
   with open("/run/lock/teyza-commerce-install.lock","a") as lock:
    fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
    if a.operation=="publish-policy":publish_policy(a)
-   else:main()
+   else:main(resume=a.operation=="resume")
  except (RuntimeError,OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as e:
   print("STOPPED:",str(e) if type(e) is RuntimeError else type(e).__name__,flush=True);raise SystemExit(1)
