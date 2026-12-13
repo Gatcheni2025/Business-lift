@@ -77,12 +77,12 @@ Future<List<Map<String,dynamic>>> fetchVpsCommerceFeed(String kind,LatLng point,
  if(!const ['catalogue','ads'].contains(kind)||!point.latitude.isFinite||!point.longitude.isFinite||
   point.latitude< -35||point.latitude> -22||point.longitude<16||point.longitude>34||radiusKm<1||radiusKm>20)throw const FormatException('Invalid commerce area');
  final uri=Uri.parse(vpsCommerceEndpoint+'/'+kind).replace(queryParameters:{
-  'latitude':point.latitude.toStringAsFixed(7),'longitude':point.longitude.toStringAsFixed(7),'radius':(radiusKm*1000).toString()});
+  'latitude':point.latitude.toStringAsFixed(7),'longitude':point.longitude.toStringAsFixed(7),'radius':(radiusKm*1000).toString(),if(kind=='catalogue')'version':'2'});
  final remote=client??http.Client();
  try{
   final r=await _decode(remote,http.Request('GET',uri)..headers['Accept']='application/json');
   final rows=r[kind=='catalogue'?'entries':'ads'];
-  if(r['schema']!=1||rows is! List||rows.length>(kind=='catalogue'?50:8)||rows.any((v)=>v is! Map<String,dynamic>))throw const FormatException('Invalid commerce feed');
+  if(r['schema']!=(kind=='catalogue'?2:1)||rows is! List||rows.length>(kind=='catalogue'?50:8)||rows.any((v)=>v is! Map<String,dynamic>))throw const FormatException('Invalid commerce feed');
   return rows.cast<Map<String,dynamic>>();
  }finally{if(client==null)remote.close();}
 }
