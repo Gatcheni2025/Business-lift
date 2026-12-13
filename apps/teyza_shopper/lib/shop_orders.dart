@@ -905,7 +905,8 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
       error = null;
     });
     try {
-      final result = await api.call('order_quote', request);
+      final submittedRequest = request;
+      final result = await api.call('order_quote', submittedRequest);
       if (!mounted || uid != widget.session.userId || ticket != quoteRequest)
         return;
       if (result['quote'] is! Map)
@@ -915,6 +916,10 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
       if (current['quoteId'] is! String || current['totalCents'] is! num)
         throw StateError(
             'Could not check the current order total. Please retry.');
+      if (usingVps && (current['paymentMethod'] != submittedRequest['paymentMethod'] ||
+          current['currency'] != 'ZAR' || current['mode'] != submittedRequest['mode'])) {
+        throw StateError('The payment method or currency changed. Refresh the order total.');
+      }
       if (!widget.wholesale && !validLocalOrderQuote(current, mode)) {
         throw StateError('Local delivery must be R37 and collection must be free. The server quote does not match. Please try again later.');
       }
@@ -942,6 +947,10 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
         !widget.onlineOrdersEnabled) return;
     if (!widget.wholesale && !validLocalOrderQuote(quote!, mode)) {
       setState(() { quote = null; error = 'The delivery price must be verified before placing an order.'; });
+      return;
+    }
+    if (usingVps && (quote!['paymentMethod'] != paymentMethod || quote!['mode'] != mode || quote!['currency'] != 'ZAR')) {
+      setState(() { quote = null; error = 'The payment option changed. Refresh the order total.'; });
       return;
     }
     if (paymentMethod == 'card_online' && !canPayOnline) {
