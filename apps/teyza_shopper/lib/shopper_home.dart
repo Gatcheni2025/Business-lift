@@ -115,6 +115,7 @@ class Shop {
   final String address, city, googlePlaceId, directoryPlaceId;
   final String logo;
   final bool pickup, delivery;
+  final bool cashAccepted;
   final bool onlineOrdersEnabled, onlineOrdersReady;
   final bool onlinePaymentsEnabled, onlinePaymentsReady;
   final String onlineOrdersReason, onlinePaymentsReason;
@@ -161,6 +162,7 @@ class Shop {
       this.onlineOrdersReason = '',
       this.onlinePaymentsReason = '',
       this.acceptsCard,
+      this.cashAccepted = true,
       this.cashback,
       this.sponsored = false,
       this.identityVerified = false,
@@ -6149,6 +6151,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                   collection: shop.pickup,
                   deliveryFeeCents: shop.deliveryFeeCents,
                   acceptsCard: shop.acceptsCard == true,
+                  cashAccepted: shop.cashAccepted,
                   onlineOrdersEnabled:
                       shop.onlineOrdersEnabled && shop.onlineOrdersReady,
                   onlinePaymentsEnabled: shop.onlinePaymentsEnabled,
