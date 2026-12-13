@@ -239,10 +239,15 @@ def resume_schema(files,backup):
   need(p.read_bytes()==private(backup/p.name),"Admin asset changed since interrupted installation: "+p.name)
  need(trusted(SITE).read_bytes()==private(backup/"nginx-site.conf"),"Nginx changed since interrupted installation")
  print("PASS: committed migration and both restricted service accounts verified; no migration rerun.",flush=True)
-def main(resume=False):
+def main(resume=False,runtime_resume=False):
  os.umask(0o077);need(os.geteuid()==0,"Root required")
  protected()
- need(not ROOT.exists() and not ETC.exists(),"Existing seller banking install; do not replace")
+ if runtime_resume:
+  need(resume and ROOT.is_dir() and ETC.is_dir() and not ROOT.is_symlink() and not ETC.is_symlink(),"Missing interrupted runtime")
+  need(trusted(ROOT)==ROOT and trusted(ETC)==ETC,"Untrusted runtime or credential path")
+  need(stat.S_IMODE(ROOT.stat().st_mode) in (0o700,0o755) and stat.S_IMODE(ETC.stat().st_mode)==0o700,"Unexpected banking directory modes")
+ else:
+  need(not ROOT.exists() and not ETC.exists(),"Existing seller banking install; do not replace")
  if not resume:need(sql("SELECT (to_regclass('teyza_registration.shopper_order_payments') IS NULL AND to_regclass('teyza_registration.seller_bank_intake') IS NULL AND to_regclass('teyza_registration.seller_settlement_policy') IS NULL AND NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname IN ('"+API+"','"+REVIEW+"')))::int;")=="1","Existing or partial schema; inspect before retry")
  secret=private(SECRET).decode().strip();need(re.fullmatch(r"sk_live_[A-Za-z0-9]{20,128}",secret),"Live payment credential unavailable");del secret
  payment_pid=show("teyza-commerce-payment.service","MainPID");need(payment_pid.isdigit() and int(payment_pid)>1,"Payment PID unavailable")
@@ -259,7 +264,9 @@ def main(resume=False):
    try:pwd.getpwnam(user);raise RuntimeError("Existing system account: "+user)
    except KeyError:pass
  for p in (UNITS/BANK,UNITS/WORKER,UNITS/SOCKET,STAFF/NEW_FILE,STAFF/"admin-seller-bank-client.cjs"):
-  need(not os.path.lexists(p),"Existing installation file: "+p.name)
+  if runtime_resume and p.parent==UNITS:
+   need(p.is_file() and not p.is_symlink() and trusted(p)==p,"Unexpected installed unit: "+p.name)
+  else:need(not os.path.lexists(p),"Existing installation file: "+p.name)
  files=fetch_all()
  changes,created_admin,auth=admin_plan(files);nginx=nginx_plan()
  for _,_,raw in changes:
@@ -292,22 +299,48 @@ def main(resume=False):
  sql("GRANT CONNECT ON DATABASE teyza_staff TO "+API+", "+REVIEW+";")
  print("CONNECT granted only to the two banking service roles.",flush=True)
  for user in (API,REVIEW):need(sql("SELECT current_user;",user=user)==user,"New database peer authentication unavailable")
- ROOT.mkdir(mode=0o755);ETC.mkdir(mode=0o700)
- atomic(ETC/"intake-key",secrets.token_bytes(32),0o600)
- if FP.exists():private(FP,32)
- else:
-  need(sql("SELECT count(*) FROM teyza_registration.seller_settlement_reviews;")=="0","Existing settlement fingerprints require original key")
-  FP.parent.mkdir(mode=0o700,exist_ok=True);need(trusted(FP.parent)==FP.parent and stat.S_IMODE(FP.parent.stat().st_mode)==0o700,"Settlement key directory differs")
-  atomic(FP,secrets.token_bytes(32),0o600)
- for n,b in files.items():
-  if n.endswith(".cjs") and not n.endswith(".test.cjs") and not n.startswith("admin-"):atomic(ROOT/n,b)
  units=unit_text(node,modules,key,staff_user,staff_group)
- for p,b in units.items():atomic(p,b)
+ runtime_files={n:b for n,b in files.items() if n.endswith(".cjs") and not n.endswith(".test.cjs") and not n.startswith("admin-")}
+ if runtime_resume:
+  need({p.name for p in ROOT.iterdir()}==set(runtime_files),"Unexpected banking runtime contents")
+  need({p.name for p in ETC.iterdir()}=={"intake-key"},"Unexpected credential directory contents")
+  for n,b in runtime_files.items():
+   p=ROOT/n
+   need(not p.is_symlink() and trusted(p)==p and p.is_file() and p.read_bytes()==b and stat.S_IMODE(p.stat().st_mode)==0o644,"Existing banking source differs: "+n)
+  private(ETC/"intake-key",32);private(FP,32)
+  for p,b in units.items():
+   need(not p.is_symlink() and trusted(p)==p and p.read_bytes()==b,"Existing service unit differs: "+p.name)
+   need(show(p.name,"DropInPaths")=="","Unexpected banking service override: "+p.name)
+   need(show(p.name,"ActiveState") in ("inactive","failed"),"Banking service still running: "+p.name)
+  print("PASS: existing runtime files, service units and original private encryption keys verified.",flush=True)
+ else:
+  ROOT.mkdir(mode=0o755);ETC.mkdir(mode=0o700)
+  atomic(ETC/"intake-key",secrets.token_bytes(32),0o600)
+  if FP.exists():private(FP,32)
+  else:
+   need(sql("SELECT count(*) FROM teyza_registration.seller_settlement_reviews;")=="0","Existing settlement fingerprints require original key")
+   FP.parent.mkdir(mode=0o700,exist_ok=True);need(trusted(FP.parent)==FP.parent and stat.S_IMODE(FP.parent.stat().st_mode)==0o700,"Settlement key directory differs")
+   atomic(FP,secrets.token_bytes(32),0o600)
+  for n,b in runtime_files.items():atomic(ROOT/n,b)
+  for p,b in units.items():atomic(p,b)
+ # mkdir respects umask 077; explicitly set the intended mode for code only.
+ # All files here are hash-verified application source; credentials are elsewhere.
+ os.chmod(ROOT,0o755)
+ need(stat.S_IMODE(ETC.stat().st_mode)==0o700,"Credential directory permissions changed")
+ for user,source in ((API,"seller-bank-intake.cjs"),(REVIEW,"seller-bank-review.cjs")):
+  cmd=["runuser","-u",user,"--","/usr/bin/env","--chdir="+str(ROOT),"NODE_PATH="+modules,node,"-e","require('pg');require(process.argv[1]);require(process.argv[2]);console.log('runtime access verified')",str(ROOT/source),"/opt/teyza-commerce/current/owner-auth-compat.cjs"]
+  p=run(cmd,check=False,timeout=20)
+  if p.returncode:
+   print("Runtime access probe failed for "+user+": "+p.stderr.decode(errors="replace")[-1600:],flush=True)
+   raise RuntimeError("Banking runtime dependency access failed; no routing changes")
+  print("PASS: "+user+" can enter the runtime and load its dependencies.",flush=True)
+ print("Application directory permissions corrected; private credentials unchanged.",flush=True)
  changed=[];new=[];started=False;reloaded=False
  try:
   run(["systemd-analyze","verify",*units])
   run(["systemctl","daemon-reload"])
-  run(["systemctl","start",BANK,SOCKET]);started=True
+  started=True
+  run(["systemctl","start",BANK,SOCKET])
   for i in range(15):
    try:
     h=json.loads(run(["curl","--disable","--noproxy","*","-fsS","--max-time","3","http://127.0.0.1:18795"+ROUTE+"/health"]).stdout)
@@ -331,6 +364,10 @@ def main(resume=False):
   need(sql("SELECT teyza_registration.shopper_card_release_ready()::text;")=="false","Card release gate unexpectedly open")
   run(["systemctl","enable",BANK,SOCKET])
  except BaseException:
+  for service in (BANK,WORKER):
+   p=run(["journalctl","-u",service,"-n","15","--no-pager","-o","cat"],check=False)
+   # Runtime errors are generic by design. Do not emit credential or configuration files.
+   print(service+":\n"+p.stdout.decode(errors="replace")[-2600:],flush=True)
   for p,b,a,meta in reversed(changed):
    need(p.read_bytes()==a,"Concurrent change; inspect recovery backup");atomic(p,b,meta=meta)
   if any(p==nginx[0] for p,_,_,_ in changed):run(["nginx","-t"]);run(["systemctl","reload","nginx"])
@@ -361,7 +398,7 @@ def publish_policy(a):
 if __name__=="__main__":
  try:
   p=argparse.ArgumentParser()
-  p.add_argument("operation",choices=["install","resume","publish-policy"],nargs="?",default="install")
+  p.add_argument("operation",choices=["install","resume","resume-runtime","publish-policy"],nargs="?",default="install")
   p.add_argument("--commission-bps",type=int)
   p.add_argument("--fee-bearer",choices=["account","subaccount"])
   p.add_argument("--confirm-policy")
@@ -369,6 +406,6 @@ if __name__=="__main__":
   with open("/run/lock/teyza-commerce-install.lock","a") as lock:
    fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
    if a.operation=="publish-policy":publish_policy(a)
-   else:main(resume=a.operation=="resume")
+   else:main(resume=a.operation in ("resume","resume-runtime"),runtime_resume=a.operation=="resume-runtime")
  except (RuntimeError,OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as e:
   print("STOPPED:",str(e) if type(e) is RuntimeError else type(e).__name__,flush=True);raise SystemExit(1)
