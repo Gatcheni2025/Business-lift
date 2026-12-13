@@ -8,6 +8,7 @@ import 'teyza_referrals.dart';
 import 'shopper_design.dart';
 import 'business_operations.dart';
 import 'vps_commerce_api.dart';
+import 'seller_banking_page.dart';
 import 'shop_orders.dart';
 import 'vps_merchant_products.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -210,6 +211,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(child:actionTile(Icons.account_balance_wallet_outlined,'Get paid','Cash & online payments',()=>settings(BusinessOperationsSection.payments))),Expanded(child:actionTile(Icons.local_shipping_outlined,'Delivery','Collection & delivery',()=>settings(BusinessOperationsSection.delivery)))]),
     Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(child:actionTile(Icons.notifications_outlined,'Notifications','Email & phone alerts',()=>settings(BusinessOperationsSection.notifications))),Expanded(child:tile(Icons.support_agent,'Teyza support','Get assistance',7))]),
     Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(child:tile(Icons.storefront_outlined,'Business profile','View verified details',4)),Expanded(child:tile(Icons.card_membership_outlined,'Membership','Review current listing',4))]),
+    if(teyzaVpsCommerceEnabled&&snapshot.registrationId!=null) actionTile(Icons.account_balance_outlined,'Banking & settlements','Add your bank account to receive customer payments',()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>SellerBankingPage(session:widget.session,registrationId:snapshot.registrationId!)))),
     actionTile(Icons.contact_phone_outlined,'Chat and call','Publish verified contact details',()=>settings(BusinessOperationsSection.contacts)),
   ]);
   Widget products()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
