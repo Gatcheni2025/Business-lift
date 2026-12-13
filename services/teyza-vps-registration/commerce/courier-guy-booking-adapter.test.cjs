@@ -13,8 +13,9 @@ function fixture({data=p,fee=141.13,response={},enabled=true,claimed=true}={}){
   record:async()=>{saved++;return true;},review:async()=>{reviews++;},readShipment:async()=>({orderId:id,bookingReference:reference,providerShipmentId:'123',trackingReference:'EXAMPLE'})},
   fetchImpl:async(url,req)=>{
    if(url.endsWith('/rates')){calls.push('rates');return {status:200,text:async()=>JSON.stringify({rates:[{service_level:{code:'ECO',name:'Economy'},rate:fee}]})};}
-   if(url.endsWith('/shipments')){calls.push('book');return {status:201,text:async()=>JSON.stringify(response)};}
-   if(url.includes('/tracking/shipments?'))return {status:200,text:async()=>JSON.stringify({shipment_id:123,custom_tracking_reference:reference,status:'delivered'})};
+   if(url.endsWith('/shipments')){calls.push('book');assert.equal(JSON.parse(req.body).customer_reference,reference);return {status:201,text:async()=>JSON.stringify(response)};}
+   if(url.includes('/tracking/shipments?'))return {status:200,text:async()=>JSON.stringify({shipments:[{shipment_id:123,customer_reference:reference,short_tracking_reference:'EXAMPLE',status:'delivered',tracking_events:[{id:456,status:'delivered',date:'2026-12-13T12:00:00Z',source:'private',message:'private'}]}]})};
+   if(url.endsWith('/shipments/label?id=123'))return {status:200,text:async()=>JSON.stringify({url:'https://s3.eu-west-1.amazonaws.com/shiplogic-labels/fixture.pdf?X-Amz-Expires=86400&X-Amz-Signature=fixture'})};
    assert.fail('unexpected provider request');
  }});
  return {adapter,calls,counts:()=>[saved,reviews]};
@@ -29,13 +30,15 @@ test('changed price and duplicate claim never submit shipment',async()=>{
  const duplicate=fixture({claimed:false});await assert.rejects(()=>duplicate.adapter.book(id));assert.deepEqual(duplicate.calls,['rates','claim']);
 });
 test('unrecognized provider response enters review, never retries booking',async()=>{
- const f=fixture({response:{id:123,custom_tracking_reference:reference,short_tracking_reference:'EXAMPLE',service_level_code:'ECO'}});
+ const f=fixture({response:{id:123,customer_reference:reference,short_tracking_reference:'EXAMPLE',service_level_code:'ECO',status:'submitted'}});
  await assert.rejects(()=>f.adapter.book(id));
  assert.deepEqual(f.calls,['rates','claim','book']);assert.deepEqual(f.counts(),[0,1]);
 });
 test('strict success fixture and sanitized tracking projection',async()=>{
- const f=fixture({response:{id:123,custom_tracking_reference:reference,short_tracking_reference:'EXAMPLE',service_level_code:'ECO',total_charge_cents:14113}});
+ const f=fixture({response:{id:123,customer_reference:reference,short_tracking_reference:'EXAMPLE',service_level_code:'ECO',status:'submitted',rate:141.13}});
  assert.deepEqual(await f.adapter.book(id),{providerShipmentId:'123',trackingReference:'EXAMPLE',carrierChargeCents:14113});
  assert.deepEqual(f.counts(),[1,0]);
- assert.deepEqual(await f.adapter.track(id),{trackingReference:'EXAMPLE',status:'delivered',trackingUrl:'https://portal.thecourierguy.co.za/track?ref=EXAMPLE'});
+ const tracked=await f.adapter.track(id);
+ assert.equal(tracked.trackingReference,'EXAMPLE');assert.equal(tracked.status,'delivered');assert.equal(tracked.events.length,1);assert.equal(tracked.events[0].status,'delivered');assert.equal(tracked.events[0].occurredAt,'2026-12-13T12:00:00.000Z');assert.equal(Object.hasOwn(tracked.events[0],'source'),false);assert.equal(tracked.trackingUrl,'https://portal.thecourierguy.co.za/track?ref=EXAMPLE');
+ assert.match((await f.adapter.waybill(id)).waybillUrl,/shiplogic-labels\/fixture\.pdf/);
 });
