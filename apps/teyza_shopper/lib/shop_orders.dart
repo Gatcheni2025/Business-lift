@@ -166,6 +166,8 @@ class _OrdersState extends State<ShopOrdersPanel> with WidgetsBindingObserver {
   }
 
   List<String> nextSteps(Map<String, dynamic> order) {
+    // National dispatch and completion come from the carrier, not the seller.
+    if (order['mode'] == 'courier') return [];
     if (widget.asOwner &&
         ['card_online', 'paystack'].contains(order['paymentMethod']) &&
         order['paymentStatus'] != 'paid' &&
@@ -487,7 +489,7 @@ class _OrdersState extends State<ShopOrdersPanel> with WidgetsBindingObserver {
                                       fontWeight: FontWeight.w700,
                                       color: TeyzaDesign.ink))),
                           Icon(
-                              order['mode'] == 'delivery'
+                              ['delivery', 'courier'].contains(order['mode'])
                                   ? Icons.local_shipping_outlined
                                   : Icons.shopping_bag_outlined,
                               color: TeyzaDesign.forest)
@@ -499,17 +501,19 @@ class _OrdersState extends State<ShopOrdersPanel> with WidgetsBindingObserver {
                             label: Text(orderLabels[order['status']] ??
                                 'Awaiting confirmation')),
                         Text(
-                            order['mode'] == 'delivery'
-                                ? 'Delivery'
-                                : 'Collection',
+                            order['mode'] == 'courier'
+                                ? 'National delivery · The Courier Guy'
+                                : order['mode'] == 'delivery'
+                                    ? 'Delivery'
+                                    : 'Collection',
                             style:
                                 const TextStyle(fontWeight: FontWeight.w700)),
-                        if (order['mode'] == 'delivery')
+                        if (['delivery', 'courier'].contains(order['mode']))
                           Text(order['address']?.toString() ?? ''),
                         if (widget.asOwner)
                           Text(
                               'Contact: ' + (order['phone']?.toString() ?? '')),
-                        if (!widget.asOwner && order['orderType'] != 'wholesale_stock')
+                        if ((!widget.asOwner || order['mode'] == 'courier') && order['orderType'] != 'wholesale_stock')
                           OrderTrackingCard(order: order, stale: error != null),
                         const Divider(height: 24),
                         for (final item in mobileRows(order['items']))
@@ -528,7 +532,7 @@ class _OrdersState extends State<ShopOrdersPanel> with WidgetsBindingObserver {
                         Text('Items: ' +
                             money(
                                 (order['subtotalCents'] as num? ?? 0).toInt())),
-                        if (order['mode'] == 'delivery')
+                        if (['delivery', 'courier'].contains(order['mode']))
                           Text('Delivery: ' +
                               money((order['deliveryFeeCents'] as num? ?? 0)
                                   .toInt())),
