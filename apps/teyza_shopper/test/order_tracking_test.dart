@@ -24,4 +24,17 @@ void main(){
   expect(find.text('Order cancelled'),findsOneWidget);
   expect(find.text('Delivered'),findsNothing);
  });
+ testWidgets('national tracking never infers delivery from payment or seller status',(tester) async {
+  Future<void> show(Map<String,dynamic> row)=>tester.pumpWidget(MaterialApp(home:Scaffold(body:OrderTrackingCard(order:row))));
+  await show({'mode':'courier','status':'completed','paymentStatus':'paid'});
+  expect(find.text('Awaiting shipment booking'),findsOneWidget);
+  expect(find.text('Delivered'),findsNothing);
+  await show({'mode':'courier','status':'confirmed','courier':{
+    'provider':'courier_guy','trackingReference':'EXAMPLE','shipmentStatus':'in_transit',
+    'events':[{'status':'at-hub','occurredAt':1797134400000}]
+  }});
+  expect(find.text('In transit'),findsOneWidget);
+  expect(find.text('Tracking reference: EXAMPLE'),findsOneWidget);
+  expect(find.text('Ready for collection'),findsNothing);
+ });
 }
