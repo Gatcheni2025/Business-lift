@@ -150,6 +150,44 @@ BEGIN
  RETURN jsonb_build_object('status',200,'result',teyza_registration.commerce_order_projection(o));
 END $fn$;
 REVOKE ALL ON FUNCTION teyza_registration.courier_order_accept(text,uuid,text,uuid,text) FROM PUBLIC,teyza_commerce_api,teyza_commerce_payment,teyza_staff_app;
+-- Separate private payment claim: do not modify the existing local card
+-- checkout function. The national payment runtime must call this function
+-- after revalidating the seller's current Paystack destination.
+CREATE FUNCTION teyza_registration.courier_card_claim(p_uid text,p_email text,p_id uuid,p_reference text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog,teyza_registration,pg_temp AS $fn$
+DECLARE o teyza_registration.commerce_orders%ROWTYPE;p teyza_registration.shopper_order_payments%ROWTYPE;
+ q teyza_registration.courier_quotes%ROWTYPE;s teyza_registration.seller_settlement_reviews%ROWTYPE;
+ t teyza_registration.shopper_card_terms%ROWTYPE;
+BEGIN
+ IF p_uid IS NULL OR length(p_uid) NOT BETWEEN 1 AND 128 OR p_id IS NULL OR p_email IS NULL
+ OR p_email!~'^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$' OR length(p_email)>254
+ OR coalesce(p_reference,'')!~'^TZO-[a-f0-9]{32}$' THEN RETURN jsonb_build_object('status',400); END IF;
+ SELECT * INTO o FROM teyza_registration.commerce_orders WHERE order_id=p_id FOR UPDATE;
+ IF NOT FOUND OR o.shopper_uid<>p_uid OR o.mode<>'courier' OR o.payment_method<>'card' THEN RETURN jsonb_build_object('status',404); END IF;
+ IF o.status<>'confirmed' OR NOT o.reserved OR NOT teyza_registration.courier_release_ready()
+ OR NOT teyza_registration.shopper_card_seller_ready(o.registration_id) THEN RETURN jsonb_build_object('status',409); END IF;
+ SELECT * INTO q FROM teyza_registration.courier_quotes WHERE order_id=o.order_id FOR SHARE;
+ IF NOT FOUND OR q.carrier<>'courier_guy' OR q.accepted_at IS NULL OR q.total_cents<>o.total_cents OR q.delivery_fee_cents<>o.delivery_fee_cents
+ THEN RETURN jsonb_build_object('status',409); END IF;
+ SELECT * INTO p FROM teyza_registration.shopper_order_payments WHERE order_id=p_id;
+ IF FOUND THEN
+  IF p.environment<>'live' OR lower(p.shopper_email)<>lower(p_email) OR p.platform_cents<>q.delivery_fee_cents
+  OR p.fee_bearer<>'subaccount' THEN RETURN jsonb_build_object('status',409); END IF;
+  RETURN jsonb_build_object('status',200,'result',teyza_registration.shopper_card_payment_projection(p,o,false)||
+   jsonb_build_object('nationalDelivery',true,'deliveryFeeCents',q.delivery_fee_cents,'subtotalCents',q.subtotal_cents));
+ END IF;
+ IF q.expires_at<=clock_timestamp() OR NOT teyza_registration.shopper_card_minimum_met(o.total_cents::bigint)
+ THEN RETURN jsonb_build_object('status',409); END IF;
+ SELECT * INTO s FROM teyza_registration.seller_settlement_reviews WHERE registration_id=o.registration_id FOR SHARE;
+ SELECT * INTO t FROM teyza_registration.shopper_card_terms WHERE registration_id=o.registration_id FOR SHARE;
+ IF s.registration_id IS NULL OR t.registration_id IS NULL OR s.revoked_at IS NOT NULL OR t.revoked_at IS NOT NULL
+ OR t.commission_bps<>0 OR s.commission_bps<>0 OR t.fee_bearer<>'subaccount' THEN RETURN jsonb_build_object('status',409); END IF;
+ INSERT INTO teyza_registration.shopper_order_payments(order_id,reference,environment,shopper_email,amount_cents,subaccount,subaccount_id,settlement_fingerprint,platform_cents,fee_bearer)
+ VALUES(o.order_id,p_reference,'live',lower(p_email),o.total_cents,s.provider_subaccount,s.provider_id,s.provider_fingerprint,q.delivery_fee_cents,'subaccount') RETURNING * INTO p;
+ RETURN jsonb_build_object('status',200,'result',teyza_registration.shopper_card_payment_projection(p,o,true)||
+   jsonb_build_object('nationalDelivery',true,'deliveryFeeCents',q.delivery_fee_cents,'subtotalCents',q.subtotal_cents));
+END $fn$;
+REVOKE ALL ON FUNCTION teyza_registration.courier_card_claim(text,text,uuid,text) FROM PUBLIC,teyza_commerce_api,teyza_commerce_payment,teyza_staff_app;
 DO $verify$ BEGIN
  IF teyza_registration.courier_release_ready() OR
  has_function_privilege('teyza_commerce_api','teyza_registration.courier_order_accept(text,uuid,text,uuid,text)','EXECUTE')
