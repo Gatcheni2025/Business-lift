@@ -19,6 +19,7 @@ async function checkRole(db){
 }
 function createPaymentRuntime({db,verify,growth,selling,shopperCards=null,sellerBank=null,secret,environment='test',enabled=false,liveAccepted=false,clock=Date.now}={}){
  const ready=enabled===true&&Boolean(db&&verify&&growth&&selling&&secret)&&['test','live'].includes(environment)&&(environment!=='live'||liveAccepted===true);
+ async function cardReady(){try{return ready&&environment==='live'&&shopperCards!==null&&await shopperCards.ready()===true;}catch{return false;}}
  let since=-Infinity,total=0,inflight=0;
  async function references(v){
   const r=(await db.query('SELECT teyza_registration.commerce_payment_references($1,$2,$3,$4,$5) AS response',
@@ -32,7 +33,7 @@ function createPaymentRuntime({db,verify,growth,selling,shopperCards=null,seller
  return async req=>{
   let reserved=false;
   try{
-   if(req?.method==='GET'&&req.url===ROUTE+'/health')return ok({schema:1,checkoutReady:ready&&environment==='live',testReady:ready&&environment==='test',provider:'paystack',sellingMonthlyCents:9900,advertisingSevenDaysCents:2900,customerCardPaymentsReady:ready&&environment==='live'&&shopperCards!==null&&await shopperCards.ready(),termsVersion:TERMS});
+   if(req?.method==='GET'&&req.url===ROUTE+'/health')return ok({schema:1,checkoutReady:ready&&environment==='live',testReady:ready&&environment==='test',provider:'paystack',sellingMonthlyCents:9900,advertisingSevenDaysCents:2900,customerCardPaymentsReady:await cardReady(),termsVersion:TERMS});
    if(!ready)return deny(503);
    if(req?.method!=='POST'||![ROUTE,HOOK].includes(req.url))return deny(404);
    const h=req.headers||{},hook=req.url===HOOK;
@@ -48,7 +49,7 @@ function createPaymentRuntime({db,verify,growth,selling,shopperCards=null,seller
     if(!Buffer.isBuffer(raw)||raw.length!==len||!timingSafeEqual(createHmac('sha512',secret).update(raw).digest(),Buffer.from(sig,'hex')))return deny(401);
     let event;try{event=JSON.parse(raw.toString('utf8'));}catch{return deny(400);}
     if(event?.data?.domain!==environment)return ok({accepted:true});
-    if(event.event==='charge.success'&&typeof event.data.reference==='string'&&/^TZO-[a-f0-9]{32}$/.test(event.data.reference)&&shopperCards)await shopperCards.webhook(raw,sig);
+    if(event.event==='charge.success'&&typeof event.data.reference==='string'&&/^TZO-[a-f0-9]{32}$/.test(event.data.reference)&&shopperCards){await shopperCards.webhook(raw,sig);return ok({accepted:true});}
     if(event.event==='charge.success'&&ref(event.data.reference))await growth.verifyProviderReference(event.data.reference);
     await selling.webhook(raw,sig);
     return ok({accepted:true});
