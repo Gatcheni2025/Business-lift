@@ -19,7 +19,7 @@ function createSellerBankIntake({db,secret,key,enabled=false,fetchImpl=globalThi
   if(!uuid(r.result?.registrationId))throw fail(503);
   return r.result;
  }
- async function status(v){return result(await query('shopper_card_bank_status',ids(v)));}
+ async function status(v){const auth=ids(v);const r=result(await query('shopper_card_bank_status',auth));const policy=result(await query('seller_bank_policy',auth));if(policy.registrationId!==r.registrationId)throw fail(403);return {...r,policy:policy.policy};}
  async function banks(v){
   ids(v);await status(v);
   const response=await fetchImpl('https://api.paystack.co/bank?currency=ZAR&enabled_for_verification=true',{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(12000),headers:{Authorization:'Bearer '+secret,Accept:'application/json'}});
@@ -29,20 +29,20 @@ function createSellerBankIntake({db,secret,key,enabled=false,fetchImpl=globalThi
  }
  async function submit(v,d){
   const auth=ids(v);
-  if(!exact(d,['registrationId','requestId','bankCode','accountNumber','accountHolder','accountType','consent'])||
-   !uuid(d.registrationId)||!uuid(d.requestId)||!bankCode(d.bankCode)||typeof d.accountNumber!=='string'||!/^[0-9]{5,20}$/.test(d.accountNumber)||
+  if(!exact(d,['registrationId','requestId','bankCode','accountNumber','accountHolder','accountType','consent','policyId','termsAccepted'])||
+   !uuid(d.registrationId)||!uuid(d.requestId)||!uuid(d.policyId)||d.termsAccepted!==true||!bankCode(d.bankCode)||typeof d.accountNumber!=='string'||!/^[0-9]{5,20}$/.test(d.accountNumber)||
    typeof d.accountHolder!=='string'||d.accountHolder.trim().length<2||d.accountHolder.length>200||/\p{C}/u.test(d.accountHolder)||
    !['personal','business'].includes(d.accountType)||d.consent!==true)throw fail(400);
-  const owner=await status(v);if(owner.registrationId!==d.registrationId)throw fail(403);
+  const owner=await status(v);if(owner.registrationId!==d.registrationId)throw fail(403);if(owner.policy?.id!==d.policyId)throw fail(409);
   const allowed=await banks(v);if(!allowed.banks.some(b=>b.code===d.bankCode))throw fail(400);
   const aad=Buffer.from('teyza-seller-bank-v1\0'+d.registrationId+'\0'+d.requestId);
-  const plain=Buffer.from(JSON.stringify({bankCode:d.bankCode,accountNumber:d.accountNumber,accountHolder:d.accountHolder.trim(),accountType:d.accountType,consentVersion:'teyza-bank-intake-v1'}));
+  const plain=Buffer.from(JSON.stringify({bankCode:d.bankCode,accountNumber:d.accountNumber,accountHolder:d.accountHolder.trim(),accountType:d.accountType,consentVersion:'teyza-bank-intake-v2',policyId:d.policyId,termsAccepted:true}));
   try{
    const nonce=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,nonce);cipher.setAAD(aad);
    const body=Buffer.concat([cipher.update(plain),cipher.final()]);
    const sealed=Buffer.concat([Buffer.from([1]),nonce,cipher.getAuthTag(),body]);
    const fingerprint=createHmac('sha256',key).update('request-v1\0').update(aad).update(plain).digest('hex');
-   return result(await query('seller_bank_submit',[...auth,d.registrationId,d.requestId,d.bankCode,d.accountNumber.slice(-4),sealed,fingerprint]));
+   return result(await query('seller_bank_submit_v2',[...auth,d.registrationId,d.requestId,d.bankCode,d.accountNumber.slice(-4),sealed,fingerprint,d.policyId]));
   }finally{plain.fill(0);}
  }
  return {status,banks,submit};
