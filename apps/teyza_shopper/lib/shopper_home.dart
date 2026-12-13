@@ -30,6 +30,7 @@ import 'premium_navigation.dart';
 import 'teyza_marketplace_hub.dart';
 import 'teyza_merchant_grid.dart';
 import 'teyza_mobile_api.dart';
+import 'vps_commerce_api.dart';
 import 'shop_orders.dart';
 import 'product_catalogue.dart';
 import 'discover_catalogue.dart';
@@ -3054,7 +3055,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                           : tab == 3
                               ? ShopOrdersPanel(
                                   session: session,
-                                  api: widget.sellerMobileApi,
+                                  api: widget.sellerMobileApi ?? (teyzaVpsCommerceEnabled ? VpsCommerceApi(session) : null),
                                   onLogin: () => _requestShopperSignIn(
                                       _ShopperAction.orders))
                               : tab == 5
@@ -6141,7 +6142,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
           MaterialPageRoute(
               builder: (_) => ShopperCheckoutPage(
                   session: session,
-                  api: widget.sellerMobileApi,
+                  api: widget.sellerMobileApi ?? (shop.vpsCommerce ? VpsCommerceApi(session) : null),
                   shopId: shop.id,
                   shopName: shop.name,
                   delivery: shop.delivery,
