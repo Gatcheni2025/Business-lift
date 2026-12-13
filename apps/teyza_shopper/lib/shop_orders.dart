@@ -690,7 +690,7 @@ class ShopperCheckoutPage extends StatefulWidget {
   final ShopperSession session;
   final String shopId, shopName;
   final List<Map<String, dynamic>> items;
-  final bool delivery, collection, acceptsCard;
+  final bool delivery, collection, acceptsCard, cashAccepted;
   final int deliveryFeeCents, cashDiscountPercent;
   final String savedDeliveryAddress, savedPhone;
   final TeyzaMobileApi? api;
@@ -709,6 +709,7 @@ class ShopperCheckoutPage extends StatefulWidget {
       this.deliveryFeeCents = 0,
       this.cashDiscountPercent = 0,
       this.acceptsCard = false,
+      this.cashAccepted = true,
       this.api,
       this.wholesale = false,
       this.savedDeliveryAddress = '',
@@ -726,7 +727,7 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
   late final String? uid = widget.session.userId;
   late final api = widget.api ?? TeyzaMobileApi(widget.session);
   late String mode = widget.collection ? 'collection' : 'delivery';
-  late String paymentMethod = widget.wholesale ? 'arrange_with_shop' : 'cash';
+  late String paymentMethod = widget.wholesale ? 'arrange_with_shop' : (widget.cashAccepted ? 'cash' : 'card_online');
   final address = TextEditingController(), phone = TextEditingController();
   final requestId = 'r' + DateTime.now().microsecondsSinceEpoch.toString();
   DirectoryLocation? deliveryLocation;
@@ -803,7 +804,7 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
   }
 
   Future<void> selectPayment(String preference) async {
-    if (working || uid != widget.session.userId) return;
+    if (working || uid != widget.session.userId || (!widget.cashAccepted && preference == 'cash')) return;
     setState(() {
       paymentMethod = preference;
       paymentTouched = true;
@@ -1052,7 +1053,7 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
                   const SizedBox(height: 24),
                   section('01', 'Collection or delivery', [
                     if (!widget.wholesale)
-                      const Padding(padding: EdgeInsets.only(bottom: 12), child: Text('Local delivery: R37.00 / Collection: FREE', style: TextStyle(fontWeight: FontWeight.w700))),
+                      const Padding(padding: EdgeInsets.only(bottom: 12), child: Text('Local delivery within the shop’s service area: R37.00 / Collection: FREE', style: TextStyle(fontWeight: FontWeight.w700))),
                     if (hasOptions)
                       SegmentedButton<String>(
                           segments: [
@@ -1079,14 +1080,14 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
                                         paymentMethod ==
                                             ShopperPaymentPreferenceStore
                                                 .cardAtShop)
-                                      paymentMethod = 'cash';
+                                      paymentMethod = widget.cashAccepted ? 'cash' : 'card_online';
                                   });
                                   loadQuote();
                                 }),
                     const SizedBox(height: 12),
                     Text(
                         mode == 'delivery'
-                            ? 'The shop confirms delivery to your saved address.'
+                            ? 'The shop confirms delivery within its local service area. National courier delivery requires a separate confirmed courier quotation.'
                             : 'Collect your order after the shop tells you it is ready.',
                         style: const TextStyle(
                             color: TeyzaDesign.muted, fontSize: 13)),
@@ -1109,7 +1110,7 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
                                             'arrange_with_shop');
                                         loadQuote();
                                       }),
-                          ChoiceChip(
+                          if (widget.cashAccepted) ChoiceChip(
                               label: Text(mode == 'delivery'
                                   ? 'Cash on delivery'
                                   : 'Cash'),
@@ -1133,7 +1134,6 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
                                 selected: paymentMethod == 'card_online',
                                 onSelected: !editable ||
                                         !canPayOnline ||
-                                        quote == null ||
                                         checking
                                     ? null
                                     : (_) => selectPayment('card_online')),
