@@ -1,0 +1,25 @@
+name: Teyza courier quotation policy validation
+on:
+  push:
+    branches: [feature/teyza-admin-launch-dashboard-20261213]
+    paths:
+      - '.github/workflows/teyza-courier-quotation-policy.yml'
+      - 'services/teyza-vps-registration/commerce/courier-quote-policy*.cjs'
+      - 'tools/vps-deployment/connect-courier-guy-rates.py'
+permissions:
+  contents: read
+jobs:
+  quote_policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate exact provider rates and quote binding without credentials or provider calls
+        run: |
+          python3 -I tools/vps-deployment/connect-courier-guy-rates.py self-test
+          node --test services/teyza-vps-registration/commerce/courier-quote-policy.test.cjs
