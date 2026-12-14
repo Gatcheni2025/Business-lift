@@ -157,7 +157,7 @@ BEGIN
  'deliveryFeeCents',3700,'collectionFeeCents',0,'cashAccepted',coalesce(s.preferences->>'cashAccepted'='true',false),'nationalDeliveryReady',false,'products',(SELECT coalesce(jsonb_agg(p.item ORDER BY p.item->>'name',p.item->>'id'),'[]'::jsonb) FROM (
  SELECT jsonb_build_object('id',product_id,'name',name,'category',category,'priceCents',price_cents,'stock',stock,'inStock',true) AS item
  FROM teyza_registration.commerce_products WHERE registration_id=s.registration_id AND published AND stock>0 ORDER BY name,product_id LIMIT 100) p),
- 'services',jsonb_build_object('cardPayments',s.card_ready,'liveChat',true,'onlinePaymentsEnabled',s.card_ready),
+ 'services',jsonb_build_object('cardPayments',false,'liveChat',true,'onlinePaymentsEnabled',s.card_ready),
  'commerce',jsonb_build_object('onlineOrdersEnabled',true,'onlineOrdersReady',true,'onlinePaymentsReady',s.card_ready,'onlinePaymentsEnabled',s.card_ready,'onlinePaymentsReason',CASE WHEN s.card_ready THEN '' ELSE 'settlement_pending' END)
  ) || (teyza_registration.listing_card_public_fields(s.registration_id) - ARRAY['cashAccepted','onlinePaymentsAccepted']) ORDER BY s.metres,s.registration_id),'[]'::jsonb) INTO entries FROM selected s;
  RETURN jsonb_build_object('status',200,'result',jsonb_build_object('entries',entries));
