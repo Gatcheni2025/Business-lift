@@ -41,11 +41,12 @@ List<Shop> parseVpsCatalogue(List<Map<String,dynamic>> rows){
   final cardReady=commerce['onlinePaymentsReady']==true&&commerce['onlinePaymentsEnabled']==true;
   final cashAccepted=r['cashAccepted']!=false;
   if(!cashAccepted&&!cardReady)continue;
-  result.add(Shop(id,r['name'] as String,(r['area']??'').toString(),'','',r['pickupEnabled']==true,r['deliveryEnabled']==true,products,
+  final public=PublicCardDetails.parse(r);
+  result.add(Shop(id,r['name'] as String,(r['area']??'').toString(),public.logoUrl,public.phone,r['pickupEnabled']==true,r['deliveryEnabled']==true,products,
    latitude:lat.toDouble(),longitude:lon.toDouble(),shopCategory:category as String,identityVerified:true,vpsCommerce:true,
-   businessType:(r['businessType']??'').toString(),address:(r['address']??'').toString(),city:(r['city']??'').toString(),
+   logo:public.logoUrl,businessListingIntroduction:public.aboutBusiness,businessType:(r['businessType']??'').toString(),address:(r['address']??'').toString(),city:(r['city']??'').toString(),
    deliveryFeeCents:3700,onlineOrdersEnabled:true,onlineOrdersReady:true,onlinePaymentsEnabled:cardReady,onlinePaymentsReady:cardReady,
-   cashAccepted:cashAccepted,onlinePaymentsReason:cardReady?'':(commerce['onlinePaymentsReason'] is String?commerce['onlinePaymentsReason'] as String:'settlement_pending'),acceptsCard:false,liveChat:false));
+   cashAccepted:cashAccepted,onlinePaymentsReason:cardReady?'':(commerce['onlinePaymentsReason'] is String?commerce['onlinePaymentsReason'] as String:'settlement_pending'),acceptsCard:cardReady,liveChat:r['services'] is Map&&(r['services'] as Map)['liveChat']==true));
  }
  return result;
 }
