@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -264,14 +265,31 @@ void main(){
       addTearDown(s.dispose);
       final incoming = List.filled(32, 'b').join();
       final play = Completer<String?>();
+      const channel = MethodChannel('za.co.teyza/referral-install');
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final acknowledged = <Object?>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'acknowledge');
+        acknowledged.add(call.arguments);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
       final actions = <String>[];
       final sent = <Uri>[];
       final share = mode != 'accept';
       final fail = mode == 'failed join';
-      await t.pumpWidget(MaterialApp(home: ReferralEntryPage(
+      final nav = GlobalKey<NavigatorState>();
+      if (!share) s.idToken = null;
+      await t.pumpWidget(MaterialApp(navigatorKey: nav, home: ReferralEntryPage(
         session: s,
         installInvitation: play.future,
-        signIn: () async => false,
+        signIn: () async {
+          final ok = await nav.currentState!.push<bool>(MaterialPageRoute(
+            builder: (_) => const Scaffold(body: Text('Test sign-in')),
+          ));
+          if (ok == true) s.idToken = 'test-token';
+          return ok == true;
+        },
         request: (action, data) async {
           actions.add(action);
           if (action == 'challenge_join') {
@@ -303,9 +321,15 @@ void main(){
         await t.pump();
         expect(actions, isEmpty);
         play.complete(incoming);
+      } else {
+        await t.pumpAndSettle();
+        expect(find.text('Test sign-in'), findsOneWidget);
+        expect(actions, isEmpty);
+        nav.currentState!.pop(true);
       }
       await t.pumpAndSettle();
       expect(actions, ['challenge_dashboard', 'challenge_join']);
+      expect(acknowledged, fail ? isEmpty : equals([incoming]));
       if (fail) expect(find.text('Invitation could not be linked.'), findsOneWidget);
       if (share && !fail) {
         expect(sent.single.queryParameters['text'], referralShareMessage(code));

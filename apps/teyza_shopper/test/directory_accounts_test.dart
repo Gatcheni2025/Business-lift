@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
@@ -657,6 +658,13 @@ test('Approved business profile is parsed only for confirmed approval',()async{
 
   testWidgets('First launch welcomes guests once, allows cancelled login and keeps browsing free', (t) async {
     SharedPreferences.setMockInitialValues({});
+    const channel = MethodChannel('za.co.teyza/referral-install');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'read');
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     final s = ShopperSession()..isReady = true;
     addTearDown(s.dispose);
     t.view.physicalSize = const Size(320, 568);

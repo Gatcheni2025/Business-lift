@@ -239,12 +239,13 @@ class _ReferralEntryPageState extends State<ReferralEntryPage> {
     setState(() => _working = true);
     try {
       if (!referralSignedIn(widget.session) && !await widget.signIn()) return;
-      if (!mounted) return;
+      if (!mounted || !referralSignedIn(widget.session)) return;
+      final signedInUser = widget.session.userId;
       // The Play referrer may arrive during sign-in. Wait for it before
       // requesting the new shopper’s own share link.
       final code = widget.code ?? await widget.installInvitation;
-      if (!mounted || ModalRoute.isCurrentOf(context) != true ||
-          !referralSignedIn(widget.session)) return;
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true ||
+          !referralSignedIn(widget.session) || widget.session.userId != signedInUser) return;
       final page = ReferralChallengePage(
         session: widget.session, initialCode: code, startSharing: share,
         request: widget.request, launch: widget.launch,
@@ -489,8 +490,15 @@ class _ReferralChallengePageState extends State<ReferralChallengePage>{
    }catch(_){}finally{if(mounted)setState(()=>busy=false);}
   }
   if(!await perform('challenge_dashboard',{})||!mounted||!sameUser)return;
-  if(initial&&snapshot!.challenge!.linked==false&&validReferralCode(widget.initialCode??'')){
-   await linkInvitation();
+  final incoming = widget.initialCode;
+  if (initial && incoming != null && validReferralCode(incoming)) {
+    if (!snapshot!.challenge!.linked) {
+      await linkInvitation();
+      // Keep any linking error visible. Opening WhatsApp would clear it.
+      if (!mounted || !sameUser || snapshot?.challenge?.linked != true) return;
+    } else {
+      await acknowledgePlayInvitation(incoming);
+    }
   }
   // Deliberate Earn now tap; never auto-send or overwrite unfinished confirmation.
   if(initial&&widget.startSharing&&!widget.vouchersOnly&&mounted&&sameUser&&pendingId==null&&snapshot!=null){
@@ -500,7 +508,13 @@ class _ReferralChallengePageState extends State<ReferralChallengePage>{
  Future<void> linkInvitation()async{
   final value=referralCodeFromInput(code.text);
   if(value==null){setState(()=>error='Enter a valid invitation code or paste the personal invitation link.');return;}
-  if(await perform('challenge_join',{'code':value},message:'Invitation linked. You can now discover businesses and share your own link.'))await acknowledgePlayInvitation(value);
+  if (!await perform('challenge_join', {'code': value}) || !mounted || !sameUser) return;
+  if (snapshot?.challenge?.linked != true) {
+    setState(() => error = 'Invitation could not be linked. Try again.');
+    return;
+  }
+  setState(() => notice = 'Invitation linked. You can now discover businesses and share your own link.');
+  await acknowledgePlayInvitation(value);
  }
  Future<bool> storePending(String event,bool confirmed)async{
   try{
