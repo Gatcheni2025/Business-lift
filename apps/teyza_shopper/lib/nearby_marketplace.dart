@@ -666,14 +666,14 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
       final group=teyzaDiscoveryClassification(shopCategory:entry.category=='retail'?'variety':entry.category,
         businessType:entry.type,placeTypes:const [],name:entry.name).$1;
       return PublicDiscoveryCard(key:ValueKey('verified-card-'+entry.id),name:entry.name,
-        description:teyzaDiscoveryCategoryLabel(group),location:verifiedPublicAddress(entry.address,[entry.area,entry.city]),
+        description:entry.details.aboutBusiness.isNotEmpty?entry.details.aboutBusiness:teyzaDiscoveryCategoryLabel(group),location:verifiedPublicAddress(entry.address,[entry.area,entry.city]),
         verified:true,details:entry.details,compact:compact,businessCard:compact&&widget.premiumDiscovery,artwork:ExploreCategoryArt(category:group,light:true),
         onChat:ListingChat.forBusiness(context,entry.id,entry.name),
         onOpen:()=>openVerifiedBusinessProfile(context,entry));
     }
     final item=entry as NearbyMapBusiness;
     return PublicDiscoveryCard(key:ValueKey((compact?'explore-carousel-':'nearby-card-')+item.id),
-      name:item.name,description:item.description,location:item.address.trim().isNotEmpty?item.address.trim()+' · '+_distance(item):_distance(item),verified:item.verified,selected:item.id==_selected,hours:item.hoursLabel,
+      name:item.name,description:item.verified&&item.publicDetails.aboutBusiness.isNotEmpty?item.publicDetails.aboutBusiness:item.description,location:item.address.trim().isNotEmpty?item.address.trim()+' · '+_distance(item):_distance(item),verified:item.verified,selected:item.id==_selected,hours:item.hoursLabel,
       details:item.publicDetails,rating:item.rating,ratingCount:item.ratingCount,compact:compact,businessCard:compact&&widget.premiumDiscovery,
       artwork:item.publicDetails.logoUrl.isEmpty?_businessImage(item):ExploreCategoryArt(category:item.category,light:true),shopEnabled:item.verified&&item.onShop!=null,
       onChat:(item.verified&&item.id.startsWith('directory-')?ListingChat.forBusiness(context,item.id.substring('directory-'.length),item.name):null)??item.onChat,
