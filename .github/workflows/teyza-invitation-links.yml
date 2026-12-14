@@ -52,8 +52,9 @@ jobs:
           print('Associated Android signing certificates', len(certs))
           status,_,data = get('/.well-known/apple-app-site-association')
           apple_links = json.loads(data) if status==200 and data.lstrip().startswith(b'{') else {}
+          print('Apple domain association', status, 'JSON keys',list(apple_links), 'iOS rules', apple_links.get('applinks',{}).get('details',[])[:5])
           results['iOS universal link'] = any(
-              any(re.fullmatch(r'[A-Z0-9]{10}\.za\.co\.teyza\.shopper', identity)
+              any(identity == 'AC775BUGG5.za.co.teyza.shopper'
                   for identity in [entry.get('appID',''),*entry.get('appIDs',[])])
               and ('/i/*' in entry.get('paths',[]) or any(c.get('/')=='/i/*' and not c.get('exclude') for c in entry.get('components',[])))
               for entry in apple_links.get('applinks',{}).get('details',[]))
