@@ -4,6 +4,8 @@ import 'package:http/http.dart' as http;
 import 'shopper_auth.dart';
 import 'shopper_design.dart';
 import 'order_tracking.dart';
+import 'seller_banking_page.dart';
+import 'vps_commerce_api.dart';
 
 const ownerOperationsUrl='https://teyza.co.za/api/registration/v1/public-evidence/owner-operations';
 const operationBooleanKeys=['cashAccepted','onlinePaymentRequested','pickupEnabled','deliveryEnabled',
@@ -164,8 +166,15 @@ class _BusinessOperationsPageState extends State<BusinessOperationsPage>{
     BusinessOperationsSection.payments=>[
       const Text('Choose how customers can pay your business. Your public listing will show cash acceptance; online payments appear only after verified activation.'),
       toggle('cashAccepted','Accept cash','Show cash acceptance on your business listing.'),
-      toggle('onlinePaymentRequested','Request online payments','Requires verified payment-provider and payout setup.'),
-      const Text('Online payments are not active. These settings do not authorize charges, collect card details or connect a bank account.'),
+      const ListTile(contentPadding:EdgeInsets.zero,leading:Icon(Icons.credit_card),
+        title:Text('Accept card payments'),
+        subtitle:Text('Confirm your banking details and complete independent verification to receive customer card payments through Paystack.')),
+      if(teyzaVpsCommerceEnabled&&widget.registrationId!=null)
+        FilledButton.icon(key:const ValueKey('ops-confirm-card-payments'),
+          onPressed:busy||!sameOwner?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(
+            builder:(_)=>SellerBankingPage(session:widget.session,registrationId:widget.registrationId!))),
+          icon:const Icon(Icons.account_balance_outlined),label:const Text('Confirm card payments')),
+      const Text('Your banking page shows the current verification and payment eligibility status. Card payments are enabled only after the business qualifies.'),
     ],
     BusinessOperationsSection.delivery=>[
       const Text('Choose how customers will receive future orders.'),
@@ -185,7 +194,8 @@ class _BusinessOperationsPageState extends State<BusinessOperationsPage>{
       if(draft!.containsKey('publishCall'))toggle('publishCall','Show call button','Publish your verified registration phone for customer calls.'),
       if(draft!.containsKey('publishWhatsApp'))toggle('publishWhatsApp','Show WhatsApp on my profile','Offer WhatsApp as an additional way to reach you.'),
       if(!draft!.containsKey('publishCall'))const Text('Public contact settings require the updated server.'),
-      const Text('Customers can always message your approved business in Teyza. These options control public phone and WhatsApp only.'),
+      const ListTile(contentPadding:EdgeInsets.zero,leading:Icon(Icons.chat_bubble_outline),title:Text('Teyza chat'),subtitle:Text('Required for verified businesses. Customers can message you in Teyza.'),trailing:Icon(Icons.lock_outline)),
+      const Text('Public phone and WhatsApp are optional. In-app chat is separate and cannot be switched off here.'),
     ],
     BusinessOperationsSection.notifications=>[
       const Text('Your notification inbox will show verified order updates and customer messages when connected. No live events are available from this service yet.'),
