@@ -46,7 +46,7 @@ List<Shop> parseVpsCatalogue(List<Map<String,dynamic>> rows){
    latitude:lat.toDouble(),longitude:lon.toDouble(),shopCategory:category as String,identityVerified:true,vpsCommerce:true,
    logo:public.logoUrl,businessListingIntroduction:public.aboutBusiness,businessType:(r['businessType']??'').toString(),address:(r['address']??'').toString(),city:(r['city']??'').toString(),
    deliveryFeeCents:3700,onlineOrdersEnabled:true,onlineOrdersReady:true,onlinePaymentsEnabled:cardReady,onlinePaymentsReady:cardReady,
-   cashAccepted:cashAccepted,onlinePaymentsReason:cardReady?'':(commerce['onlinePaymentsReason'] is String?commerce['onlinePaymentsReason'] as String:'settlement_pending'),acceptsCard:cardReady,liveChat:r['services'] is Map&&(r['services'] as Map)['liveChat']==true));
+   cashAccepted:cashAccepted,onlinePaymentsReason:cardReady?'':(commerce['onlinePaymentsReason'] is String?commerce['onlinePaymentsReason'] as String:'settlement_pending'),acceptsCard:false,liveChat:r['services'] is Map&&(r['services'] as Map)['liveChat']==true));
  }
  return result;
 }
