@@ -244,7 +244,7 @@ class IncomingInvitation with WidgetsBindingObserver {
   Future<void> _enqueue(Future<void> Function() operation) {
     return _tail = _tail.then((_) async {
       if (!_disposed) await operation();
-    }).catchError((Object _) {
+    }).onError<Exception>((_, _) {
       // An unavailable device store must not block browsing or sign-in.
     });
   }
@@ -313,7 +313,7 @@ class IncomingInvitation with WidgetsBindingObserver {
       } on StateError catch (e) {
         // A permanent eligibility conflict cannot become credit on a retry.
         if (!e.message.toString().contains('REF-HTTP-409')) return;
-      } catch (_) {
+      } on Exception {
         return; // Retry transient failures on resume or the next launch.
       }
     }

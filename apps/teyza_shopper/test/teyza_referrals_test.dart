@@ -356,9 +356,10 @@ void main(){
     addTearDown(session.dispose);
     final actions = <String>[];
     final accepted = <String>[];
+    final payloads = <Map<String,dynamic>>[];
     IncomingInvitation tracker() => IncomingInvitation(session, request: (action,data) async {
       actions.add(action);
-      expect(data, {'code':code});
+      payloads.add(data);
       return ReferralSnapshot.fromJson({...fixture(), 'challenge':{
         'progressBasis':'verified_signins','confirmedShares':0,'joined':0,'linked':true,
         'status':'locked','earnedDate':null,'rewardChoice':null}});
@@ -372,8 +373,10 @@ void main(){
     expect(actions,isEmpty);
     session.login('new-friend');
     await t.pumpAndSettle();
-    expect(await restored.settled(code), isTrue);
+    final done = await restored.settled(code);
     expect(actions,['challenge_join']);
+    expect(payloads,[{'code':code}]);
+    expect(done, isTrue);
     expect(accepted,[code]);
     session.login('new-friend');
     await t.pumpAndSettle();

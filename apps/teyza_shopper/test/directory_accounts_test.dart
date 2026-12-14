@@ -736,4 +736,35 @@ test('Approved business profile is parsed only for confirmed approval',()async{
     expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox.shrink());
   });
+  testWidgets('An explicit invitation arriving during first launch replaces the welcome and survives guest browsing', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    const channel = MethodChannel('za.co.teyza/referral-install');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final s = ShopperSession()..isReady = true;
+    addTearDown(s.dispose);
+    final code = List.filled(32, 'b').join();
+    await t.pumpWidget(TeyzaAccountsApp(
+      session: s, nativeMap: false, initialRoute: '/', showLaunchIntro: true,
+      initialPoint: const LatLng(-29.74, 30.99),
+      requestSpacing: Duration.zero, loader: (_, _, _) async => [],
+    ));
+    await t.pumpAndSettle();
+    final nav = Navigator.of(t.element(find.byType(ShopperWelcome)));
+    nav.pushNamed('/i/$code');
+    await t.pumpAndSettle();
+    expect(find.byType(ShopperWelcome, skipOffstage: false), findsOneWidget);
+    expect(t.widget<ShopperWelcome>(find.byType(ShopperWelcome)).invitation, code);
+    final explore = find.byKey(const ValueKey('welcome-explore'));
+    await t.ensureVisible(explore);
+    await t.pumpAndSettle();
+    await t.tap(explore);
+    await t.pumpAndSettle();
+    expect(find.byType(ShopperWelcome), findsNothing);
+    final store = await SharedPreferences.getInstance();
+    expect(store.getStringList('teyza.referral.incoming.v1')?.first, code);
+    expect(s.userId, isNull);
+    await t.pumpWidget(const SizedBox.shrink());
+  });
 }
