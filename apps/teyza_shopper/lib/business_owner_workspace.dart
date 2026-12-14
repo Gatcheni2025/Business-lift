@@ -7,7 +7,6 @@ import 'shopper_auth.dart';
 import 'shopper_design.dart';
 import 'business_operations.dart';
 import 'vps_commerce_api.dart';
-import 'seller_banking_page.dart';
 import 'owner_registration_documents.dart';
 import 'shop_orders.dart';
 import 'vps_merchant_products.dart';
@@ -279,7 +278,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     const SizedBox(height:14),ownerCard(),
     const SizedBox(height:12),
     Card(margin:EdgeInsets.zero,child:Column(children:[
-      ListTile(leading:const Icon(Icons.location_on_outlined,color:TeyzaDesign.forest),title:const Text('Business address',style:TextStyle(fontWeight:FontWeight.w700)),
+      ListTile(leading:const Icon(Icons.location_on_outlined,color:TeyzaDesign.forest),title:const Text('Confirm business address',style:TextStyle(fontWeight:FontWeight.w700)),
         subtitle:Text(snapshot.profile?.address.isNotEmpty==true?'Review saved address':'Address requires confirmation'),
         trailing:const Icon(Icons.chevron_right),onTap:checking||locating?null:confirmBusinessAddress),
       if(snapshot.mapPublicationPending==true) ...[
