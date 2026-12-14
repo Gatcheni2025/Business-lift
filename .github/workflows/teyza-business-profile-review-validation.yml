@@ -5,6 +5,10 @@ on:
     paths:
       - '.github/workflows/teyza-business-profile-review-validation.yml'
       - 'apps/teyza_shopper/lib/business_owner_workspace.dart'
+      - 'apps/teyza_shopper/lib/owner_registration_documents.dart'
+      - 'apps/teyza_shopper/test/directory_accounts_test.dart'
+      - 'services/teyza-vps-registration/041_owner_private_profile_documents.sql'
+      - 'services/teyza-vps-registration/public-evidence-gateway-owner-documents.cjs'
       - 'apps/teyza_shopper/lib/business_operations.dart'
       - 'apps/teyza_shopper/lib/seller_banking_page.dart'
       - 'apps/teyza_shopper/lib/vps_commerce_api.dart'
@@ -39,6 +43,7 @@ jobs:
           for file in production-card-merchant-gateway-v2.cjs admin-ad-studio-public-profile.cjs admin-ad-navigation-ui-public-profile.js seller-bank-intake-proof.cjs seller-banking-runtime-proof.cjs seller-bank-review-proof.cjs seller-bank-review-runtime-proof.cjs admin-seller-bank-ui-proof.js; do
             node --check "$file"
           done
+          node --check ../public-evidence-gateway-owner-documents.cjs
           node --test business-profile-bank-proof.test.cjs seller-bank-review.test.cjs admin-ad-studio-v5.test.cjs listing-chat-gateway.test.cjs
   mobile:
     runs-on: ubuntu-latest
