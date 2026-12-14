@@ -24,6 +24,8 @@ dependencies:
   mapbox_maps_flutter_web: '>=3.36.0 <3.37.0'
   latlong2: 0.9.1
   image_picker: ^1.2.4
+  qr_flutter: ^4.1.0
+  video_player: ^2.9.2
   camera: 0.12.1
   firebase_auth: 6.5.4
   firebase_core: 4.11.0

@@ -1,0 +1,43 @@
+name: Teyza local benefits
+on:
+  push:
+    branches: [feature/teyza-local-benefits-20261214]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: teyza-local-benefits-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    defaults:
+      run:
+        working-directory: apps/teyza_shopper
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+      - run: flutter pub get && flutter pub get --enforce-lockfile
+      - name: Normalise new Dart sources
+        run: |
+          for file in lib/local_benefits*.dart test/local_benefits*.dart; do
+            if [ -f "$file" ]; then dart format "$file"; fi
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: source-check
+          path: |
+            apps/teyza_shopper/pubspec.lock
+            apps/teyza_shopper/lib/local_benefits*.dart
+            apps/teyza_shopper/test/local_benefits*.dart
+          retention-days: 2
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test --reporter expanded
