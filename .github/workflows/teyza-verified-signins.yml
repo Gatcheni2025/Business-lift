@@ -41,3 +41,20 @@ jobs:
           for file in 001_referral_ledger.sql 002_share10_challenge.sql 003_continuing_rewards.sql 004_verified_signins.sql test-verified-signins.sql; do
             docker exec -i "$DB" psql -X -U postgres -d referrals_test -v ON_ERROR_STOP=1 < "$file"
           done
+      - name: Verify deployed function fingerprints and repeatable dry run in the isolated test database
+        env:
+          DB: ${{ job.services.db.id }}
+        run: |
+          python3 - <<'PY'
+          import os,runpy,pathlib,subprocess
+          check=runpy.run_path('tools/vps-deployment/upgrade-verified-signins.py')
+          check['PSQL'][:]=['docker','exec','-i',os.environ['DB'],'psql','-X','-Aqt','-v','ON_ERROR_STOP=1','-U','postgres','-d','referrals_test']
+          sql=check['sql']
+          new=pathlib.Path('services/teyza-vps-registration/referrals/004_verified_signins.sql').read_bytes()
+          expected=check['bodies'](new)
+          assert len(expected)==6
+          actual=check['state']()
+          assert all(actual.get(k)==v for k,v in expected.items())
+          sql(new.strip()[:-7]+b'ROLLBACK;')
+          assert check['state']()==actual
+          PY
