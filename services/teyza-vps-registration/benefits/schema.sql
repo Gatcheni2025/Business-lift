@@ -13,10 +13,10 @@ $$;
 REVOKE ALL ON FUNCTION tz_local.owner_id(text,text,text,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION tz_local.owner_id(text,text,text,text) TO teyza_local_api;
 
-CREATE FUNCTION tz_local.directory() RETURNS TABLE(id text,name text,area text,address text,category text,
+CREATE FUNCTION tz_local.directory() RETURNS TABLE(id text,name text,area text,city text,province text,address text,category text,
  lat float8,lon float8,phone text,logo text,about text,selling boolean,pickup boolean)
  LANGUAGE sql SECURITY DEFINER STABLE SET search_path=pg_catalog,teyza_registration,pg_temp AS $$
- SELECT a.registration_id::text,a.record#>>'{business,name}',a.record#>>'{location,area}',
+ SELECT a.registration_id::text,a.record#>>'{business,name}',a.record#>>'{location,area}',a.record#>>'{location,city}',a.record#>>'{location,province}',
  a.record#>>'{location,address}',a.record#>>'{business,category}',
  CASE WHEN jsonb_typeof(a.record#>'{location,latitude}')='number' THEN (a.record#>>'{location,latitude}')::float8 END,
  CASE WHEN jsonb_typeof(a.record#>'{location,longitude}')='number' THEN (a.record#>>'{location,longitude}')::float8 END,
@@ -133,13 +133,16 @@ CREATE TABLE tz_local.visits(
  day date NOT NULL DEFAULT (now() AT TIME ZONE 'Africa/Johannesburg')::date,
  PRIMARY KEY(shop,customer,kind,day)
 );
+CREATE TABLE tz_local.muted(
+ customer text NOT NULL,shop text NOT NULL, PRIMARY KEY(customer,shop)
+);
 CREATE TABLE tz_local.flags(
  customer text NOT NULL,kind text NOT NULL,object_id uuid NOT NULL,created timestamptz NOT NULL DEFAULT now(),
  PRIMARY KEY(customer,kind,object_id)
 );
 DO $$ DECLARE name text; BEGIN
  FOREACH name IN ARRAY ARRAY['settings','follows','watches','birthdays','posts','requests','matches','quotes',
- 'slots','programs','stamps','vouchers','reviews','warranties','pickup','visits','flags'] LOOP
+ 'slots','programs','stamps','vouchers','reviews','warranties','pickup','visits','flags','muted'] LOOP
  EXECUTE format('GRANT SELECT,INSERT,UPDATE,DELETE ON tz_local.%I TO teyza_local_api',name);
  END LOOP;
 END $$;

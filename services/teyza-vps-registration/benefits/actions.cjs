@@ -27,7 +27,7 @@ function position(d){
 }
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const distance='12742*asin(sqrt(least(1,greatest(0,power(sin(radians(s.lat-$1::float8)/2),2)+cos(radians(s.lat))*cos(radians($1::float8))*power(sin(radians(s.lon-$2::float8)/2),2)))))';
-const listing='s.id,s.name,s.lat,s.lon,s.area,s.address,s.phone,s.logo,s.about,s.category,s.selling,s.pickup,t.opens,t.closes,t.days,t.wholesale,t.tagline';
+const listing='s.id,s.name,s.lat,s.lon,s.area,s.city,s.province,s.address,s.phone,s.logo,s.about,s.category,s.selling,s.pickup,t.opens,t.closes,t.days,t.wholesale,t.tagline';
 const spotlight="EXISTS(SELECT 1 FROM featured f WHERE f.shop=s.id AND f.product IS NULL AND f.post IS NULL AND now() BETWEEN f.starts AND f.ends)";
 const posts="p.id,p.shop,p.kind,p.title,p.price,p.created,p.expires,p.mime,EXISTS(SELECT 1 FROM featured f WHERE f.shop=p.shop AND f.post=p.id AND now() BETWEEN f.starts AND f.ends) promoted";
 const common=" FROM shops s LEFT JOIN settings t ON t.shop=s.id ";
@@ -65,8 +65,8 @@ async function execute(q,v,action,d,media){
   const found=term.length>=3;
   const shops=await all('SELECT '+listing+','+ratings+','+spotlight+' promoted,round(('+distance+')::numeric,1)::float8 km,'+
    'EXISTS(SELECT 1 FROM follows WHERE customer=$4 AND shop=s.id) following'+common+
-   'WHERE s.lat IS NOT NULL AND s.lon IS NOT NULL AND ('+within+' OR ($5 AND (strpos(lower(s.name),lower($6))>0 OR strpos(lower(s.area),lower($6))>0))) '+
-   'AND (NOT $5 OR strpos(lower(s.name),lower($6))>0 OR strpos(lower(s.area),lower($6))>0) ORDER BY promoted DESC,km,s.id LIMIT 80',...args,u,found,term);
+   'WHERE s.lat IS NOT NULL AND s.lon IS NOT NULL AND NOT EXISTS (SELECT FROM muted WHERE customer=$4 AND shop=s.id) AND ('+within+' OR ($5 AND (strpos(lower(s.name),lower($6))>0 OR strpos(lower(concat_ws(chr(32),s.area,s.city,s.province)),lower($6))>0))) '+
+   'AND (NOT $5 OR strpos(lower(s.name),lower($6))>0 OR strpos(lower(concat_ws(chr(32),s.area,s.city,s.province)),lower($6))>0) ORDER BY promoted DESC,km,s.id LIMIT 80',...args,u,found,term);
   const ids=shops.map(r=>r.id);
   const products=await all('SELECT p.id,p.name,p.shop,p.price,p.category,p.stock>0 available,EXISTS(SELECT 1 FROM watches WHERE customer=$1 AND product=p.id) watching,'+
    'EXISTS(SELECT 1 FROM featured f WHERE f.shop=p.shop AND f.product=p.id AND now() BETWEEN f.starts AND f.ends) promoted FROM stock p WHERE p.shop=ANY($2::text[]) ORDER BY promoted DESC,p.name,p.price LIMIT 1200',u,ids);
@@ -94,12 +94,22 @@ async function execute(q,v,action,d,media){
   check(!(await one("SELECT 1 FROM requests WHERE customer=$1 AND created>now()-interval '1 day' OFFSET 9",u)),'You can send ten requests in 24 hours.',429);
   const r=await must('INSERT INTO requests(customer,buyer,topic,title,qty,budget,method) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id',u,buyer,topic,title,number(d.qty,1,1000000),d.budget==null?null:number(d.budget),choice(d.method,['Collect','Delivery','At business','On site']));
   const matches=await all('INSERT INTO matches(request,shop,km) SELECT $4,s.id,round(('+distance+')::numeric,1)'+common+'WHERE '+within+
-   ' AND ($5::text IS NULL OR (t.wholesale AND s.id<>$5)) ORDER BY '+distance+' LIMIT 50 RETURNING shop',...coords,r.id,buyer);
+   ' AND NOT EXISTS(SELECT FROM muted WHERE customer=$6 AND shop=s.id) AND ($5::text IS NULL OR (t.wholesale AND s.id<>$5)) ORDER BY '+distance+' LIMIT 50 RETURNING shop',...coords,r.id,buyer,u);
   check(matches.length,'No eligible businesses in this radius. Try a wider area.',409);
   return {id:r.id,count:matches.length};
  };
  if(action==='near')return near();
  if(action==='request')return newRequest(d.topic==='wholesale'?await owner():null);
+ if(action==='mute'){
+  const key=id(d.shop);
+  if(bool(d.enabled)){
+   await ready(key);
+   await all('INSERT INTO muted VALUES ($1,$2) ON CONFLICT DO NOTHING',u,key);
+   await all('DELETE FROM follows WHERE customer=$1 AND shop=$2',u,key);
+   await all('DELETE FROM watches w USING stock p WHERE w.customer=$1 AND w.product=p.id AND p.shop=$2',u,key);
+  }else await all('DELETE FROM muted WHERE customer=$1 AND shop=$2',u,key);
+  return {};
+ }
  if(action==='follow'||action==='watch'){
   const follow=action==='follow', key=id(d.id);
   if(bool(d.enabled)){
@@ -177,6 +187,7 @@ async function execute(q,v,action,d,media){
    if(!c?.available)conflict();
    return must('INSERT INTO vouchers(shop,customer,benefit,program,batch) VALUES($1,$2,$3,$4,$5) RETURNING id',c.shop,u,c.reward,c.id,c.issued+1);
   }
+  const muted=await all('SELECT s.id,s.name FROM muted m JOIN shops s ON s.id=m.shop WHERE m.customer=$1',u);
   const favs=await all('SELECT '+listing+common+' JOIN follows f ON f.shop=s.id WHERE f.customer=$1 ORDER BY s.name',u);
   const watches=await all('SELECT p.id,p.name,p.price,p.shop,s.name business,p.stock>0 available FROM watches w JOIN stock p ON p.id=w.product JOIN shops s ON s.id=p.shop WHERE w.customer=$1',u);
   const notices=await all("SELECT "+posts+",s.name FROM posts p JOIN shops s ON s.id=p.shop JOIN follows f ON f.shop=p.shop AND f.customer=$1 WHERE "+active+" AND NOT EXISTS(SELECT FROM flags WHERE customer=$1 AND object_id=p.id AND kind='post') ORDER BY p.created DESC LIMIT 100",u);
@@ -185,7 +196,7 @@ async function execute(q,v,action,d,media){
   const vouchers=await all("SELECT v.id,v.shop,s.name,v.benefit,v.used,v.created FROM vouchers v JOIN shops s ON s.id=v.shop WHERE v.customer=$1 ORDER BY v.created DESC LIMIT 120",u);
   const bookings=await all("SELECT b.id,b.shop,s.name,b.title,b.start_at,b.end_at,b.price,b.cancelled FROM slots b LEFT JOIN shops s ON s.id=b.shop WHERE b.customer=$1 ORDER BY b.start_at DESC LIMIT 100",u);
   const bday=await one("SELECT md,md=to_char("+day+",'MM-DD') today FROM birthdays WHERE customer=$1",u);
-  return {...await activity(null),favs,watches,notices,newStock,cards,receipts,vouchers,bookings,bday};
+  return {...await activity(null),muted,favs,watches,notices,newStock,cards,receipts,vouchers,bookings,bday};
  }
  const shop=await owner();
  if(action==='seller'){

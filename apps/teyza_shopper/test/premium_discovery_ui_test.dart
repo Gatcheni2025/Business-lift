@@ -13,7 +13,8 @@ import 'package:teyza_shopper/shopper_discovery.dart';
 
 void main() {
   test('Radius expansion follows the exact supported sequence', () {
-    expect([1, 3, 5, 10, 20].map(nextNearbyRadius).toList(), [3, 5, 10, 20, null]);
+    expect(nearbyMapRadii, [1, 3, 5, 10, 20, 30, 50]);
+    expect(nearbyMapRadii.map(nextNearbyRadius).toList(), [3, 5, 10, 20, 30, 50, null]);
   });
   test('Native geographic fallback fits each radius with strictly decreasing zoom',(){
     const point=LatLng(-29.8587,31.0218);
@@ -146,8 +147,8 @@ void main() {
       loader: (_, __, radius) async { requests.add(radius); return <OnlineShop>[]; })));
     await t.pumpAndSettle();
     final increase = find.byKey(const ValueKey('nearby-increase-radius'));
-    expect(requests, contains(1));
-    for (final radius in [3, 5, 10, 20]) {
+    expect(requests, contains(3));
+    for (final radius in [5, 10, 20, 30, 50]) {
       await t.ensureVisible(increase);
       await t.tap(increase);
       await t.pumpAndSettle();

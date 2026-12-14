@@ -25,6 +25,14 @@ test('two independent owners, two shoppers and an ineligible catalogue',async t=
  await assert.rejects(own('seller',{owner:b}),{status:403});
  await assert.rejects(shop('near',{...area,km:21}),{status:400});
  await assert.rejects(shop('near',{...area,lat:null}),{status:400});
+ const remote={...area,lat:-26.26,lon:27.85,km:50};
+ assert.equal((await shop('near',remote)).shops.length,0);
+ assert.equal((await shop('near',{...remote,search:'Durban'})).shops.length,3);
+ assert.equal((await shop('near',{...area,lat:-30.20,km:30})).shops.length,0);
+ assert.equal((await shop('near',{...area,lat:-30.20,km:50})).shops.length,3);
+ await shop('mute',{shop:b,enabled:true});
+ assert.equal((await shop('near',area)).shops.length,2);
+ await shop('mute',{shop:b,enabled:false});
  const home=await shop('near',area);
  assert.equal(home.shops.length,3);
  assert.equal(home.products.length,2);
