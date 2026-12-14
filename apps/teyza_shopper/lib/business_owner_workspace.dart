@@ -8,6 +8,7 @@ import 'shopper_design.dart';
 import 'business_operations.dart';
 import 'vps_commerce_api.dart';
 import 'seller_banking_page.dart';
+import 'owner_registration_documents.dart';
 import 'shop_orders.dart';
 import 'vps_merchant_products.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -95,8 +96,29 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     setState((){checking=false;snapshot=sameOwner?value:const DirectoryOwnerSnapshot(DirectoryOwnerStatus.unavailable);});
   }
   Future<void> grow()async{
-    final choice=await Navigator.of(context).push<int>(MaterialPageRoute(builder:(_)=>const BusinessGrowthPage()));
-    if(mounted&&approved&&choice!=null)setState(()=>tab=choice==0?3:1);
+    if(!approved||checking)return;
+    final choice=await showModalBottomSheet<int>(context:context,showDragHandle:true,
+      backgroundColor:Colors.white,shape:const RoundedRectangleBorder(borderRadius:BorderRadius.vertical(top:Radius.circular(28))),
+      builder:(ctx)=>SafeArea(child:Padding(padding:const EdgeInsets.fromLTRB(20,4,20,22),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        Text('Grow your business',style:Theme.of(ctx).textTheme.headlineSmall),
+        const SizedBox(height:6),const Text('Choose what you want to do on Teyza.'),
+        const SizedBox(height:16),
+        Card(color:const Color(0xFFEAF4F2),child:ListTile(key:const ValueKey('growth-sell-option'),contentPadding:const EdgeInsets.all(14),
+          leading:const CircleAvatar(backgroundColor:TeyzaDesign.forest,foregroundColor:Colors.white,child:Icon(Icons.storefront_outlined)),
+          title:const Text('Sell on Teyza',style:TextStyle(fontWeight:FontWeight.w800)),subtitle:const Text('Add products and sell · R99/month'),
+          trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.pop(ctx,1))),
+        Card(color:const Color(0xFFF8F3E8),child:ListTile(key:const ValueKey('growth-advertise-option'),contentPadding:const EdgeInsets.all(14),
+          leading:const CircleAvatar(backgroundColor:Color(0xFF866727),foregroundColor:Colors.white,child:Icon(Icons.campaign_outlined)),
+          title:const Text('Advertise your business',style:TextStyle(fontWeight:FontWeight.w800)),subtitle:const Text('Reach more customers · R29/7 days'),
+          trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.pop(ctx,3))),
+      ]))));
+    if(mounted&&approved&&choice!=null)setState(()=>tab=choice);
+  }
+  void registrationDocuments(){
+    final reg=snapshot.registrationId;
+    if(!approved||checking||reg==null)return;
+    Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>OwnerRegistrationDocumentsPage(
+      session:widget.session,registrationId:reg,profile:snapshot.profile)));
   }
   void settings(BusinessOperationsSection section){
     if(!approved||checking)return;
@@ -214,33 +236,69 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
   String get name=>snapshot.profile?.name??'Your approved business';
   String get publication=>snapshot.mapPublicationPending==true?'Address-only business listing':
     snapshot.mapPublicationPending==false?'Location recorded · public visibility not yet confirmed':'Map publication status unavailable';
+  Widget ownerCard({bool showOpen=true}){
+    final p=snapshot.profile;
+    return Container(key:const ValueKey('owner-registration-profile-card'),padding:const EdgeInsets.all(18),
+      decoration:BoxDecoration(gradient:TeyzaDesign.brandGradient,borderRadius:BorderRadius.circular(24)),
+      child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        Row(crossAxisAlignment:CrossAxisAlignment.center,children:[
+          Container(width:56,height:56,decoration:BoxDecoration(color:Colors.white.withValues(alpha:.17),borderRadius:BorderRadius.circular(16)),
+            child:const Icon(Icons.storefront_outlined,color:Colors.white,size:30)),
+          const SizedBox(width:13),
+          Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text(name,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white,fontSize:22,fontWeight:FontWeight.w800)),
+            const SizedBox(height:4),const Row(children:[Icon(Icons.verified,color:Colors.white,size:16),SizedBox(width:6),Expanded(child:Text('Teyza Verified',style:TextStyle(color:Colors.white,fontWeight:FontWeight.w600)))]),
+          ])),
+        ]),
+        if(p!=null&&p.address.isNotEmpty)...[
+          const SizedBox(height:14),Row(crossAxisAlignment:CrossAxisAlignment.start,children:[const Icon(Icons.location_on_outlined,color:Colors.white,size:17),const SizedBox(width:6),Expanded(child:Text(p.address,style:const TextStyle(color:Colors.white,fontSize:13)))])],
+        const SizedBox(height:14),
+        Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:10),decoration:BoxDecoration(color:Colors.white.withValues(alpha:.13),borderRadius:BorderRadius.circular(13)),
+          child:Row(children:[const Icon(Icons.card_membership_outlined,color:Colors.white,size:19),const SizedBox(width:8),
+            Expanded(child:Text(snapshot.membershipActive==true?(p?.freeListingActive==true?'Free listing active':'Listing membership active'):'Listing membership not confirmed',
+              style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w700,fontSize:13)))])),
+        if(showOpen)...[
+          const SizedBox(height:10),
+          FilledButton.tonalIcon(key:const ValueKey('owner-view-registration-card'),onPressed:checking?null:registrationDocuments,
+            icon:const Icon(Icons.badge_outlined),label:const Text('View profile & documents')),
+        ],
+      ]));
+  }
+  Widget dashboardAction(IconData icon,String title,String detail,VoidCallback action)=>Material(
+    color:Colors.white,borderRadius:BorderRadius.circular(18),child:InkWell(onTap:checking?null:action,borderRadius:BorderRadius.circular(18),
+      child:Container(padding:const EdgeInsets.all(13),decoration:BoxDecoration(borderRadius:BorderRadius.circular(18),border:Border.all(color:TeyzaDesign.border)),
+        child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Container(width:39,height:39,decoration:BoxDecoration(color:TeyzaDesign.softMint,borderRadius:BorderRadius.circular(12)),child:Icon(icon,color:TeyzaDesign.forest,size:21)),
+          const SizedBox(height:10),Text(title,style:const TextStyle(fontSize:15,fontWeight:FontWeight.w800)),
+          const SizedBox(height:3),Text(detail,style:const TextStyle(fontSize:12,color:TeyzaDesign.muted)),
+        ]))));
+  Widget dashboardRow(Widget left,Widget right)=>Padding(padding:const EdgeInsets.only(bottom:10),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(child:left),const SizedBox(width:10),Expanded(child:right)]));
   Widget home()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    Container(padding:const EdgeInsets.all(20),decoration:BoxDecoration(gradient:TeyzaDesign.brandGradient,
-      borderRadius:BorderRadius.circular(24)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      const Icon(Icons.verified_outlined,color:Colors.white,size:34),const SizedBox(height:12),
-      Text(name,style:const TextStyle(color:Colors.white,fontSize:25,fontWeight:FontWeight.w800)),
-      const Text('Approved business',style:TextStyle(color:Colors.white)),
-      const SizedBox(height:18),
-      Text(snapshot.membershipActive==true?(snapshot.profile?.freeListingActive==true?'Free listing membership active':'Listing membership active'):'Listing membership not confirmed',style:const TextStyle(color:Colors.white,fontSize:18,fontWeight:FontWeight.bold)),
-      const SizedBox(height:6),Text(publication,style:const TextStyle(color:Colors.white)),
+    const Text('Business overview',style:TextStyle(fontSize:23,fontWeight:FontWeight.w800)),
+    const SizedBox(height:5),const Text('Manage your profile, customers and payments.',style:TextStyle(color:TeyzaDesign.muted)),
+    const SizedBox(height:14),ownerCard(),
+    const SizedBox(height:12),
+    Card(margin:EdgeInsets.zero,child:Column(children:[
+      ListTile(leading:const Icon(Icons.location_on_outlined,color:TeyzaDesign.forest),title:const Text('Business address',style:TextStyle(fontWeight:FontWeight.w700)),
+        subtitle:Text(snapshot.profile?.address.isNotEmpty==true?'Review saved address':'Address requires confirmation'),
+        trailing:const Icon(Icons.chevron_right),onTap:checking||locating?null:confirmBusinessAddress),
+      if(snapshot.mapPublicationPending==true) ...[
+        const Divider(height:1,indent:16,endIndent:16),
+        ListTile(leading:const Icon(Icons.my_location,color:TeyzaDesign.forest),title:const Text('Set my shop map pin'),subtitle:Text(locating?'Checking location…':'Request public map placement'),trailing:const Icon(Icons.chevron_right),onTap:checking||locating?null:captureShopLocation),
+        if(mapReviewMessage!=null)Padding(padding:const EdgeInsets.all(12),child:Text(mapReviewMessage!)),
+      ],
     ])),
-    if(snapshot.mapPublicationPending==true)...[
-      OutlinedButton.icon(onPressed:checking||locating?null:captureShopLocation,
-        icon:const Icon(Icons.my_location),label:Text(locating?'Checking location…':'Set my shop map pin')),
-      if(mapReviewMessage!=null)Text(mapReviewMessage!),
-      const SizedBox(height:12),
-      panel('Confirm your business address','Review and confirm your saved premises address. Map placement is a separate step.'),
-      OutlinedButton.icon(onPressed:checking||locating?null:confirmBusinessAddress,icon:const Icon(Icons.location_on_outlined),label:const Text('Confirm business address')),
-    ],
-    const SizedBox(height:18),Text('Manage your business',style:Theme.of(context).textTheme.titleLarge),
-    const SizedBox(height:8),
-    Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(child:tile(Icons.shopping_bag_outlined,'Orders','Order activity',5)),Expanded(child:tile(Icons.chat_bubble_outline,'Customer chat','Customer enquiries',6))]),
-    Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(child:tile(Icons.inventory_2_outlined,'Products','Selling plan · R99/month',1)),Expanded(child:tile(Icons.campaign_outlined,'Advertising','R29 per 7 days',3))]),
-    Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(child:actionTile(Icons.account_balance_wallet_outlined,'Get paid','Cash & online payments',()=>settings(BusinessOperationsSection.payments))),Expanded(child:actionTile(Icons.local_shipping_outlined,'Delivery','Collection & delivery',()=>settings(BusinessOperationsSection.delivery)))]),
-    Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(child:actionTile(Icons.notifications_outlined,'Notifications','Email & phone alerts',()=>settings(BusinessOperationsSection.notifications))),Expanded(child:tile(Icons.support_agent,'Teyza support','Get assistance',7))]),
-    Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(child:tile(Icons.storefront_outlined,'Business profile','View verified details',4)),Expanded(child:tile(Icons.card_membership_outlined,'Membership','Review current listing',4))]),
-    if(teyzaVpsCommerceEnabled&&snapshot.registrationId!=null) actionTile(Icons.account_balance_outlined,'Banking & settlements','Add your bank account to receive customer payments',()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>SellerBankingPage(session:widget.session,registrationId:snapshot.registrationId!)))),
-    actionTile(Icons.contact_phone_outlined,'Chat and call','Publish verified contact details',()=>settings(BusinessOperationsSection.contacts)),
+    const SizedBox(height:22),Text('Manage business',style:Theme.of(context).textTheme.titleLarge),
+    const SizedBox(height:10),
+    dashboardRow(dashboardAction(Icons.shopping_bag_outlined,'Orders','Manage customer orders',()=>select(5)),dashboardAction(Icons.chat_bubble_outline,'Messages','Customer enquiries',()=>select(6))),
+    dashboardRow(dashboardAction(Icons.inventory_2_outlined,'Products','Catalogue & stock',()=>select(1)),dashboardAction(Icons.account_balance_wallet_outlined,'Get paid','Cash & card payments',()=>settings(BusinessOperationsSection.payments))),
+    dashboardRow(dashboardAction(Icons.local_shipping_outlined,'Delivery','Collection & delivery',()=>settings(BusinessOperationsSection.delivery)),dashboardAction(Icons.contact_phone_outlined,'Contacts','Chat, phone & WhatsApp',()=>settings(BusinessOperationsSection.contacts))),
+    const SizedBox(height:6),
+    Card(margin:EdgeInsets.zero,child:Column(children:[
+      ListTile(leading:const Icon(Icons.notifications_outlined),title:const Text('Notifications'),trailing:const Icon(Icons.chevron_right),onTap:()=>settings(BusinessOperationsSection.notifications)),
+      const Divider(height:1,indent:16,endIndent:16),
+      ListTile(leading:const Icon(Icons.support_agent),title:const Text('Teyza support'),trailing:const Icon(Icons.chevron_right),onTap:()=>select(7)),
+    ])),
   ]);
   Widget products()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     panel('Sell on Teyza','R99 per month for the selling subscription. Your existing listing membership does not include selling.'),
@@ -293,7 +351,9 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     final p=snapshot.profile;
     final date=p?.membershipEndsAt?.toLocal();
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      panel(name,p==null?'Verified profile details are not available yet. Refresh your business account.':'Approved · '+p.businessType.replaceAll('_',' ')),
+      ownerCard(),
+      const SizedBox(height:12),
+      Card(child:ListTile(leading:const Icon(Icons.folder_copy_outlined,color:TeyzaDesign.forest),title:const Text('Registration & uploaded documents'),subtitle:const Text('Private business verification records'),trailing:const Icon(Icons.chevron_right),onTap:checking?null:registrationDocuments)),
       if(p!=null)...[
         ListTile(leading:const Icon(Icons.location_on_outlined),title:Text(p.address.isEmpty?'Address unavailable':p.address),subtitle:Text([p.area,p.city,p.province].where((s)=>s.isNotEmpty).join(', '))),
         ListTile(leading:const Icon(Icons.category_outlined),title:const Text('Business category'),subtitle:Text(p.category)),
@@ -311,6 +371,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     ]);
   }
   @override Widget build(BuildContext context)=>Scaffold(
+    backgroundColor:const Color(0xFFF5F7F6),
     appBar:AppBar(title:Text(switch(tab){4=>'Business profile',1=>'Products',3=>'Advertising',5=>'Manage orders',6=>'Customer messages',7=>'Support',_=>'My business'}),
       actions:[
         if(approved)IconButton(key:const ValueKey('business-bell'),tooltip:'Notifications',onPressed:checking?null:()=>settings(BusinessOperationsSection.notifications),icon:const Icon(Icons.notifications_outlined)),
