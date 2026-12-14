@@ -41,3 +41,32 @@ jobs:
           retention-days: 2
       - run: flutter analyze --no-fatal-infos
       - run: flutter test --reporter expanded
+  service:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      pg:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: local-test
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      PGHOST: 127.0.0.1
+      PGDATABASE: postgres
+      PGUSER: postgres
+      PGPASSWORD: local-test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify isolated roles, stock, seller and shopper journeys
+        working-directory: services/teyza-vps-registration/benefits
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f fixture.sql -f schema.sql
+          npm install --prefix "$RUNNER_TEMP/test" --ignore-scripts --no-audit --no-fund pg@8.16.3
+          NODE_PATH="$RUNNER_TEMP/test/node_modules" node --test *.test.cjs
