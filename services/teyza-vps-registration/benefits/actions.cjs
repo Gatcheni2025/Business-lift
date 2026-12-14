@@ -23,7 +23,7 @@ function bool(n){check(typeof n==='boolean');return n;}
 function choice(n,values){check(values.includes(n));return n;}
 function position(d){
  check(Number.isFinite(d.lat)&&Number.isFinite(d.lon)&&d.lat>=-35&&d.lat<=-22&&d.lon>=16&&d.lon<=34,'Choose a location in South Africa.');
- return [d.lat,d.lon,choice(d.km,[1,3,5,10,20])];
+ return [d.lat,d.lon,choice(d.km,[1,3,5,10,20,30,50])];
 }
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const distance='12742*asin(sqrt(least(1,greatest(0,power(sin(radians(s.lat-$1::float8)/2),2)+cos(radians(s.lat))*cos(radians($1::float8))*power(sin(radians(s.lon-$2::float8)/2),2)))))';

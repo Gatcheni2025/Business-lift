@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'business_categories.dart';
 import 'directory_profile_info.dart';
 import 'directory_location.dart';
+import 'local_benefits_area.dart';
 import 'nearby_marketplace.dart';
 import 'nearby_offer_sheet.dart';
 import 'premium_discovery_ui.dart';
@@ -86,7 +87,7 @@ class TeyzaDirectoryScreen extends StatefulWidget {
   final Future<bool> Function()? onRewardSignIn;
   final VoidCallback? onOpenReferrals;
   final ValueChanged<String>? onClaimBusiness;
-  final LocalCommerceAction? onLocalProducts,onLocalCart;
+  final LocalCommerceAction? onLocalProducts,onLocalCart,onBenefits;
   final VoidCallback? onLocalOrders;
   final int basketCount;
   final String basketLabel;
@@ -98,7 +99,7 @@ class TeyzaDirectoryScreen extends StatefulWidget {
   final Future<DirectoryLocation> Function()? locationCapture,refreshLocation;
   final bool showPreviewBanner,showLaunchIntro;
   const TeyzaDirectoryScreen({super.key, this.initialPoint, this.loader, required this.nativeMap,
-    required this.requestSpacing, this.accountHeader, this.accountAction, this.onAccount, this.onGrow, this.onUpdateBusiness,this.onClaimBusiness,this.onRewardSignIn,this.onOpenReferrals, this.onLocalProducts,this.onLocalCart,this.onLocalOrders,this.sponsoredLoader,this.onVerifiedListings,
+    required this.requestSpacing, this.accountHeader, this.accountAction, this.onAccount, this.onGrow, this.onUpdateBusiness,this.onClaimBusiness,this.onRewardSignIn,this.onOpenReferrals, this.onLocalProducts,this.onLocalCart,this.onBenefits,this.onLocalOrders,this.sponsoredLoader,this.onVerifiedListings,
     this.locationCapture,this.refreshLocation,this.verifiedSearch,this.showPreviewBanner=true,this.showLaunchIntro=false,this.basketCount=0,this.basketLabel='',this.merchantLookup,this.onShopProducts});
   @override
   State<TeyzaDirectoryScreen> createState() => _DirectoryScreenState();
@@ -226,14 +227,35 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
     }
   }
 
+  (LatLng,String,List<String>,bool)? _home;
+  bool _exploring=false;
+  int _browseKm=3;
+  Future<void> _browse() async {
+    ++_locationGeneration;
+    final chosen=await Navigator.of(context).push<Object>(MaterialPageRoute(builder:(_)=>LocalAreaPicker(presets:_areas,allowReturn:_home!=null)));
+    if(!mounted||chosen==null)return;
+    if(chosen=='gps'){await _confirmGps();return;}
+    if(chosen=='home'&&_home!=null){
+      final saved=_home!;
+      setState((){_point=saved.$1;_label=saved.$2;_verifiedAreas=saved.$3;_gps=saved.$4;_home=null;_exploring=false;});
+    }else if(chosen is DirectoryLocation){
+      if(!_exploring&&_point!=null)_home=(_point!,_label,_verifiedAreas,_gps);
+      _exploring=true;
+      _applyLocation(chosen,live:false);
+    }
+  }
   Future<void> _confirmGps() async {
+    bool chooseArea=false;
     ++_locationGeneration;
     final location = await showModalBottomSheet<DirectoryLocation>(context: context,
       useSafeArea: true, isScrollControlled: true, showDragHandle: true,
       backgroundColor: Colors.white,
-      builder: (_) => DirectoryLocationConfirmation(
+      builder: (sheet) => DirectoryLocationConfirmation(browse:(){chooseArea=true;Navigator.pop(sheet);},
         capture: widget.locationCapture ?? () => captureDirectoryLocation()));
-    if (!mounted || location == null) return;
+    if (!mounted) return;
+    if(chooseArea){await _browse();return;}
+    if(location==null)return;
+    _exploring=false;_home=null;
     _applyLocation(location);
     final saved = await saveDirectoryLocation(location);
     if (!saved && mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -378,15 +400,17 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
 
   Widget _premiumHeader()=>Material(color:const Color(0xFF0D5456),elevation:2,shadowColor:const Color(0x10000000),
     borderRadius:BorderRadius.circular(15),child:Padding(padding:const EdgeInsets.fromLTRB(10,3,10,4),child:Column(mainAxisSize:MainAxisSize.min,children:[
-      Row(children:[const TeyzaWordmark(width:98,darkSurface:true),const Spacer(),
+      Row(children:[const Flexible(child:TeyzaWordmark(width:98,darkSurface:true)),const SizedBox(width:4),
+        if(widget.onBenefits!=null)TextButton(key:const ValueKey('open-local'),style:TextButton.styleFrom(foregroundColor:const Color(0xffddf198),minimumSize:const Size(44,36),padding:const EdgeInsets.symmetric(horizontal:6)),onPressed:()=>_point==null?_choose():widget.onBenefits!(_point!,_browseKm,_label),child:const Text('Local')),
+        const Spacer(),
         if(widget.accountAction!=null)Theme(data:Theme.of(context).copyWith(textButtonTheme:TextButtonThemeData(style:TextButton.styleFrom(foregroundColor:Colors.white))),child:widget.accountAction!),
       ]),
-      InkWell(key:const ValueKey('directory-header-location'),onTap:()=>unawaited(_choose()),borderRadius:BorderRadius.circular(10),
+      InkWell(key:const ValueKey('directory-header-location'),onTap:()=>unawaited(_browse()),borderRadius:BorderRadius.circular(10),
         child:Padding(padding:const EdgeInsets.symmetric(vertical:3),child:Row(children:[
           const Icon(Icons.location_on_outlined,color:Colors.white,size:17),const SizedBox(width:4),
-          Expanded(child:Text(_point==null?'Confirm location':_verifiedAreas.isNotEmpty?_verifiedAreas.toSet().join(', '):_label,
+          Expanded(child:Text(_point==null?'Search area':_exploring?'Exploring · '+_label:_verifiedAreas.isNotEmpty?_verifiedAreas.toSet().join(', '):_label,
             maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12,fontWeight:FontWeight.w700,color:Colors.white))),
-          const Icon(Icons.expand_more,color:Colors.white,size:17),
+          const Text('Change area',style:TextStyle(color:Colors.white,fontSize:12)),const Icon(Icons.expand_more,color:Colors.white,size:17),
         ]))),
     ])));
 
@@ -405,7 +429,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
         origin: _point ?? const LatLng(-28.5, 25),
         locationLabel: _label, locationConfirmed: _point != null,
         originIsGps: _gps, nativeMap: widget.nativeMap,
-        premiumDiscovery: _premium, premiumHeader: _premium ? _premiumHeader() : null,
+        browsingArea:_exploring,onRadiusChanged:(km)=>_browseKm=km,premiumDiscovery: _premium, premiumHeader: _premium ? _premiumHeader() : null,
         onAccount:widget.onAccount,onGrow:widget.onGrow,onRewardSignIn:widget.showPreviewBanner?null:widget.onRewardSignIn,onOpenReferrals:widget.showPreviewBanner?null:widget.onOpenReferrals,onRegister:widget.showPreviewBanner?null:widget.onUpdateBusiness,onLocalProducts:widget.onLocalProducts,onLocalCart:widget.onLocalCart,onLocalOrders:widget.onLocalOrders,sponsoredLoader:widget.sponsoredLoader,onSponsoredBusiness:_openAdBusiness,onVerifiedListings:widget.onVerifiedListings,
         verifiedAreas:_verifiedAreas,verifiedSearch:widget.verifiedSearch,basketCount:widget.basketCount,basketLabel:widget.basketLabel,
         requestSpacing: widget.requestSpacing,

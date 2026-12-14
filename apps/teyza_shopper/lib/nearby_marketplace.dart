@@ -18,7 +18,7 @@ import 'local_sponsored_discovery.dart';
 import 'sample_storefront.dart';
 import 'teyza_reward_promotions.dart';
 
-const nearbyMapRadii = <int>[1, 3, 5, 10, 20];
+const nearbyMapRadii = <int>[1, 3, 5, 10, 20, 30, 50];
 const nearbyDefaultRadius = 3;
 
 int? nextNearbyRadius(int radius) {
@@ -127,7 +127,8 @@ typedef NearbyBusinessComposer = List<NearbyMapBusiness> Function(
 class TeyzaNearbyMarketplace extends StatefulWidget {
   final LatLng origin;
   final String locationLabel;
-  final bool locationConfirmed, originIsGps;
+  final bool locationConfirmed, originIsGps,browsingArea;
+  final ValueChanged<int>? onRadiusChanged;
   final bool nativeMap, premiumDiscovery;
   final Widget? premiumHeader;
   final VoidCallback? onNotifications,onAccount,onGrow,onRegister;
@@ -152,7 +153,7 @@ class TeyzaNearbyMarketplace extends StatefulWidget {
     required this.locationLabel, required this.loadDirectory,
     required this.compose, required this.onChooseLocation,
     this.externalLauncher, this.onRefreshMerchants,
-    this.locationConfirmed = true, this.originIsGps = false, this.nativeMap = false,
+    this.locationConfirmed = true, this.originIsGps = false,this.browsingArea=false,this.onRadiusChanged, this.nativeMap = false,
     this.onNotifications, this.onAccount, this.onGrow,this.onRegister,this.onRewardSignIn,this.onOpenReferrals, this.onLocalProducts,this.onLocalCart,this.onLocalOrders,this.sponsoredLoader,this.onSponsoredBusiness,this.onVerifiedListings,this.verifiedAreas=const [],this.verifiedSearch, this.premiumDiscovery = false, this.premiumHeader,
     this.basketCount=0,this.basketLabel='',this.requestSpacing = const Duration(milliseconds: 850)});
   @override
@@ -210,7 +211,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   bool _mapReady = false, _busy = false, _mapMoved = false, _directoryReady=false;
   bool get _waitingForFirstRows=>widget.locationConfirmed&&(!_directoryReady||
     (widget.verifiedSearch!=null&&widget.onVerifiedListings!=null&&_currentAddressScope.isNotEmpty&&_addressScope!=_currentAddressScope));
-  late int _radius = widget.premiumDiscovery ? 1 : nearbyDefaultRadius;
+  int _radius = nearbyDefaultRadius;
   int _request = 0;
   VoidCallback? _cancelDirectoryWait;
   String _category = 'all', _query = '';
@@ -284,7 +285,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   void didUpdateWidget(covariant TeyzaNearbyMarketplace oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.origin != widget.origin ||
-        oldWidget.locationConfirmed != widget.locationConfirmed) {
+        oldWidget.locationConfirmed != widget.locationConfirmed || oldWidget.browsingArea!=widget.browsingArea) {
       _center = widget.origin;
       _adGeneration++;_localAds=[];
       if(widget.sponsoredLoader!=null)WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)unawaited(_loadLocalAds());});
@@ -294,7 +295,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
       _cancelDirectoryWait?.call();
       _busy = false;
       _mapMoved = false;
-      _closeUserView = true;
+      _closeUserView = !widget.browsingArea;
       _resetCarousel();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -468,7 +469,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     });
     if (_sheet.isAttached) _sheet.jumpTo(_initialSheet);
     _scrollTop(); _resetCarousel(); _fitRadius();
-    if (changed) unawaited(_refresh());
+    if (changed) {widget.onRadiusChanged?.call(value);unawaited(_refresh());}
   }
 
   void _changeFilter(String category, String query, {bool? favorites}) {
@@ -607,7 +608,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
                 child: Center(child: FittedBox(fit: BoxFit.scaleDown,
                   child: Material(color: Colors.white, borderRadius: BorderRadius.circular(8),
                     child: Padding(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      child: Text(widget.originIsGps ? 'You' : 'Your area',
+                      child: Text(widget.originIsGps ? 'You' : 'Search area',
                         maxLines: 1, style: const TextStyle(fontSize: 11,
                           fontWeight: FontWeight.w800, color: Color(0xFF164C93))))))),
               ),
@@ -875,7 +876,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
           icon: const Icon(Icons.zoom_out_map, size: 17),
           label: Text('Increase radius to $next km'))
         else ...[
-          const Text('Maximum search radius: 20 km.', style: TextStyle(fontSize: 11)),
+          const Text('Maximum search radius: 50 km.', style: TextStyle(fontSize: 11)),
           if (hasFilters) OutlinedButton(
             key: const ValueKey('nearby-clear-filters'),
             onPressed: () { _searchController.clear(); _changeFilter('all', '', favorites: false); },
@@ -1079,7 +1080,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
 
   void _openLocal(LocalCommerceAction action){
     if(!widget.locationConfirmed){widget.onChooseLocation();return;}
-    action(widget.origin,_radius,widget.locationLabel);
+    action(_center,_radius,widget.locationLabel);
   }
   @override
   Widget build(BuildContext context) {

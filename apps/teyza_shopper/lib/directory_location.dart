@@ -86,7 +86,8 @@ Future<DirectoryLocation> captureDirectoryLocation({bool requestPermission = tru
 
 class DirectoryLocationConfirmation extends StatefulWidget {
   final Future<DirectoryLocation> Function() capture;
-  const DirectoryLocationConfirmation({super.key, required this.capture});
+  final VoidCallback? browse;
+  const DirectoryLocationConfirmation({super.key, required this.capture,this.browse});
   @override
   State<DirectoryLocationConfirmation> createState() => _DirectoryLocationConfirmationState();
 }
@@ -138,6 +139,7 @@ class _DirectoryLocationConfirmationState extends State<DirectoryLocationConfirm
           onPressed: _useGps && !_busy && _result != null ? () => Navigator.pop(context, _result) : null,
           child: const Padding(padding: EdgeInsets.symmetric(vertical: 10), child: Text('Confirm'))),
         const SizedBox(height: 6),
+        if(widget.browse!=null) TextButton.icon(onPressed:widget.browse,icon:const Icon(Icons.travel_explore),label:const Text('Search another area')),
         const Text('We remember your confirmed location on this device. You can change it anytime.',
           textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Color(0xFF53675D))),
       ])));

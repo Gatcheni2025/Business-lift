@@ -18,6 +18,7 @@ import 'shopper_splash.dart';
 import 'shopper_welcome.dart';
 import 'teyza_native_map.dart';
 import 'local_commerce.dart';
+import 'local_benefits.dart';
 import 'shopper_home.dart' show Shop,rand;
 import 'local_sponsored_discovery.dart';
 import 'shop_orders.dart';
@@ -189,6 +190,16 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
       directoryLoader:(center,kind,km,query)=>widget.loader?.call(center,kind,km)??findOnlineShops(
        area:area,latitude:center.latitude,longitude:center.longitude,category:kind,radiusKm:km,query:query))));
   }
+  Future<void> showBenefits(LatLng point,int km,String area,{bool prices=false})async{
+    final n=navigator.currentState;
+    if(n==null)return;
+    if(!referralSignedIn(session)){
+      final ok=await n.push<bool>(MaterialPageRoute(builder:(_)=>DirectoryAccountPage(session:session,onSignup:signup,checkoutIntent:true,localIntent:true)));
+      if(ok!=true||!mounted||!n.mounted||!referralSignedIn(session))return;
+    }
+    await n.push<void>(MaterialPageRoute(builder:(_)=>LocalBenefits(session:session,centre:point,area:area,km:km,prices:prices,chat:openBusinessChat,
+      buy:(id,name,location)=>openLocalCommerce(location,1,name,merchantId:id,merchantName:name))));
+  }
   void openLocalOrders(){
     navigator.currentState?.push(MaterialPageRoute<void>(builder:(_)=>Scaffold(appBar:AppBar(title:const Text('My orders')),
       body:ShopOrdersPanel(session:session,api:teyzaVpsCommerceEnabled?VpsCommerceApi(session):null,onLogin:()=>unawaited(checkoutLogin())))));
@@ -200,7 +211,8 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
     onAccount:()=>navigator.currentState?.push(accountRoute()),
     onRewardSignIn:rewardLogin,onOpenReferrals:openReferrals,
     onUpdateBusiness:()=>unawaited(signup()),onClaimBusiness:(id)=>unawaited(signup(placeId:id)),
-    onLocalProducts:(point,radius,area)=>openLocalCommerce(point,radius,area),
+    onBenefits:showBenefits,
+    onLocalProducts:(point,radius,area){if(radius>20){unawaited(showBenefits(point,radius,area,prices:true));}else{openLocalCommerce(point,radius,area);}},
     onLocalCart:(point,radius,area)=>openLocalCommerce(point,radius,area,cart:true),
     onLocalOrders:openLocalOrders,
     basketCount:basket.count,basketLabel:rand(basket.total),
@@ -278,8 +290,8 @@ class DirectoryAccountPage extends StatefulWidget{
   final Future<void> Function() onSignup;
   final DirectoryOwnerStatusLookup? statusLookup;
   final Future<DirectoryOwnerSnapshot> Function(ShopperSession)? snapshotLookup;
-  final bool autoOpenBusiness,checkoutIntent,chatIntent,rewardIntent;
-  const DirectoryAccountPage({super.key,required this.session,required this.onSignup,this.provider,this.statusLookup,this.snapshotLookup,this.autoOpenBusiness=false,this.checkoutIntent=false,this.chatIntent=false,this.rewardIntent=false});
+  final bool autoOpenBusiness,checkoutIntent,chatIntent,rewardIntent,localIntent;
+  const DirectoryAccountPage({super.key,required this.session,required this.onSignup,this.provider,this.statusLookup,this.snapshotLookup,this.autoOpenBusiness=false,this.checkoutIntent=false,this.chatIntent=false,this.rewardIntent=false,this.localIntent=false});
   @override
   State<DirectoryAccountPage> createState()=>_DirectoryAccountPageState();
 }
@@ -408,7 +420,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
       await action();
       if(mounted&&provider!=null&&signedIn){
         setState(()=>selectedProvider=provider);
-        if(widget.checkoutIntent&&widget.rewardIntent&&ModalRoute.of(context)?.isCurrent==true)Navigator.of(context).pop(true);
+        if(widget.checkoutIntent&&(widget.rewardIntent||widget.localIntent)&&ModalRoute.of(context)?.isCurrent==true)Navigator.of(context).pop(true);
       }
     }catch(e){
       if(mounted)setState(()=>error=directorySignInMessage(e,provider));
@@ -424,7 +436,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
         child:Text('Continue with '+label))));
   }
   @override
-  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(widget.chatIntent?'Sign in to chat':widget.rewardIntent?'Sign in to Share & Earn':widget.checkoutIntent?'Sign in to checkout':'My Teyza account')),
+  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(widget.localIntent?'Sign in to Teyza Local':widget.chatIntent?'Sign in to chat':widget.rewardIntent?'Sign in to Share & Earn':widget.checkoutIntent?'Sign in to checkout':'My Teyza account')),
     body:SafeArea(child:ListenableBuilder(listenable:session,builder:(context,_){
       final busy=running||session.isBusy;
       final hint=widget.provider;
@@ -446,7 +458,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
             const Text('To continue with your original registration account, sign out and sign in again using the requested provider.'),
           const SizedBox(height:12),
 
-          if(widget.checkoutIntent)FilledButton(onPressed:busy?null:()=>Navigator.of(context).pop(true),child:Text(widget.chatIntent?'Continue to chat':widget.rewardIntent?'Continue to Share & Earn':'Continue to checkout'))
+          if(widget.checkoutIntent)FilledButton(onPressed:busy?null:()=>Navigator.of(context).pop(true),child:Text(widget.localIntent?'Continue to Local':widget.chatIntent?'Continue to chat':widget.rewardIntent?'Continue to Share & Earn':'Continue to checkout'))
           else ...[
           Card(color:const Color(0xFFEAF4F2),child:ListTile(key:const ValueKey('account-share-earn'),leading:const Icon(Icons.card_giftcard,color:Color(0xFF0D5456)),title:const Text('Share & Earn'),subtitle:const Text('Your invitation link, verified sign-ins and rewards'),trailing:const Icon(Icons.chevron_right),onTap:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>ReferralChallengePage(session:session))))),
           Card(child:ListTile(key:const ValueKey('account-view-vouchers'),leading:const Icon(Icons.confirmation_number_outlined,color:Color(0xFF0D5456)),title:const Text('View vouchers'),subtitle:const Text('Earned rewards, claims and verification status'),trailing:const Icon(Icons.chevron_right),onTap:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>ReferralChallengePage(session:session,vouchersOnly:true))))),
@@ -501,7 +513,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
             icon:const Icon(Icons.open_in_new),label:const Text('Check business registration on website')),
         const SizedBox(height:8),
         const Text('Business signup and verification take place on the website. Sign-in alone never grants business approval.'),
-        TextButton(onPressed:()=>widget.checkoutIntent?Navigator.of(context).pop(false):Navigator.of(context).popUntil((r)=>r.isFirst),child:Text(widget.chatIntent||widget.rewardIntent?'Back to businesses':widget.checkoutIntent?'Back to basket':'Back to businesses'))
+        TextButton(onPressed:()=>widget.checkoutIntent?Navigator.of(context).pop(false):Navigator.of(context).popUntil((r)=>r.isFirst),child:Text(widget.localIntent||widget.chatIntent||widget.rewardIntent?'Back to businesses':widget.checkoutIntent?'Back to basket':'Back to businesses'))
       ]);
     })));
 }

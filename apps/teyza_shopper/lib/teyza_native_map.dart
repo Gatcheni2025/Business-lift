@@ -143,7 +143,7 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
     _selected: teyzaMapPointsJson(widget.businesses, selected: widget.selected, selectionOnly: true),
     _radius: teyzaRadiusJson(widget.center, widget.radius, confirmed: widget.confirmed && !widget.preview && !widget.closeUserView),
     _origin: jsonEncode(_collection(widget.confirmed && !widget.preview ? [
-      _point(widget.origin, {'label': widget.originIsGps ? 'You' : 'Your area'}),
+      _point(widget.origin, {'label': widget.originIsGps ? 'You' : 'Search area'}),
     ] : [])),
   };
 

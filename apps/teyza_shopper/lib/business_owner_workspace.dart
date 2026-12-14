@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'local_benefits.dart';
 import 'listing_chat.dart';
 import 'package:geolocator/geolocator.dart';
 import 'directory_owner_status.dart';
@@ -292,6 +293,9 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     dashboardRow(dashboardAction(Icons.shopping_bag_outlined,'Orders','Manage customer orders',()=>select(5)),dashboardAction(Icons.chat_bubble_outline,'Messages','Customer enquiries',()=>select(6))),
     dashboardRow(dashboardAction(Icons.inventory_2_outlined,'Products','Catalogue & stock',()=>select(1)),dashboardAction(Icons.account_balance_wallet_outlined,'Get paid','Cash & card payments',()=>settings(BusinessOperationsSection.payments))),
     dashboardRow(dashboardAction(Icons.local_shipping_outlined,'Delivery','Collection & delivery',()=>settings(BusinessOperationsSection.delivery)),dashboardAction(Icons.contact_phone_outlined,'Contacts','Chat, phone & WhatsApp',()=>settings(BusinessOperationsSection.contacts))),
+    if(approved&&snapshot.registrationId!=null) Card(color:const Color(0xffe7f3e9),child:ListTile(
+      key:const ValueKey('seller-local-tools'),leading:const Icon(Icons.insights,color:TeyzaDesign.forest),title:const Text('Business tools'),subtitle:const Text('Requests, specials, bookings, loyalty & insights'),trailing:const Icon(Icons.chevron_right),
+      onTap:checking?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>LocalBenefits(session:widget.session,owner:snapshot.registrationId,products:()=>select(1)))))),
     const SizedBox(height:6),
     Card(margin:EdgeInsets.zero,child:Column(children:[
       ListTile(leading:const Icon(Icons.notifications_outlined),title:const Text('Notifications'),trailing:const Icon(Icons.chevron_right),onTap:()=>settings(BusinessOperationsSection.notifications)),
