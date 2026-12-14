@@ -1,0 +1,43 @@
+name: Teyza verified invitation sign-ins
+on:
+  push:
+    branches: [feature/teyza-admin-launch-dashboard-20261213]
+    paths:
+      - '.github/workflows/teyza-verified-signins.yml'
+      - 'services/teyza-vps-registration/referrals/**'
+      - 'tools/vps-deployment/upgrade-verified-signins.py'
+      - 'apps/teyza_shopper/lib/teyza_referrals.dart'
+      - 'apps/teyza_shopper/pubspec.yaml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ledger:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      db:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: referrals_test
+        options: >-
+          --health-cmd "pg_isready -U postgres -d referrals_test"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify actual authenticated gateway, migrations and reward accounting
+        working-directory: services/teyza-vps-registration/referrals
+        env:
+          DB: ${{ job.services.db.id }}
+        run: |
+          set -eu
+          node --test ../owner-auth-compat.test.cjs referral-gateway.test.cjs
+          for file in 001_referral_ledger.sql 002_share10_challenge.sql 003_continuing_rewards.sql 004_verified_signins.sql test-verified-signins.sql; do
+            docker exec -i "$DB" psql -X -U postgres -d referrals_test -v ON_ERROR_STOP=1 < "$file"
+          done
