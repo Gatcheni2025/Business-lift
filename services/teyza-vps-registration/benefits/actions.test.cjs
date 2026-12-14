@@ -108,3 +108,36 @@ test('two independent owners, two shoppers and an ineligible catalogue',async t=
  await assert.rejects(own('seller'),{status:403});
  assert.ok(!(await shop('near',area)).shops.some(s=>s.id===a));
 });
+
+test('HTTP boundary combines verifier, restricted runtime role and PostgreSQL results',async t=>{
+ const {createServer}=require('./server.cjs');
+ const {Pool}=require('pg');
+ const pool=new Pool({max:2,options:'-c role=teyza_local_api'});
+ const api=createServer({pool,verify:async token=>{
+  if(token!=='fixture'.repeat(6))throw Error('Invalid fixture');
+  return {firebaseUid:'b',providerId:'google.com',providerSubject:'b',emailVerified:true,email:'test@example.org'};
+ }});
+ await new Promise(resolve=>api.listen(0,'127.0.0.1',resolve));
+ t.after(async()=>{await new Promise(done=>api.close(done));await pool.end();});
+ const url='http://127.0.0.1:'+api.address().port+'/local/';
+ const post=async(action,data)=>fetch(url+'v1',{method:'POST',headers:{authorization:'Bearer '+'fixture'.repeat(6),'Content-Type':'application/json'},body:JSON.stringify({action,data})});
+ assert.equal((await pool.query('SELECT current_user AS u')).rows[0].u,'teyza_local_api');
+ await assert.rejects(pool.query('SELECT * FROM teyza_registration.commerce_orders'),{code:'42501'});
+ await assert.rejects(pool.query('DELETE FROM tz_local.featured'),{code:'42501'});
+ assert.deepEqual(await (await fetch(url+'health')).json(),{ok:true,version:1,chargesEnabled:false});
+ const mine=await post('mine',{});
+ assert.equal(mine.status,200);
+ assert.equal((await mine.json()).result.receipts.length,0);
+ assert.equal((await post('settings',{owner:a,tagline:'ignored'})).status,403);
+ const settings=await post('settings',{owner:b,opens:480,closes:1200,days:[2],online:true,wholesale:true,alert:3,tagline:'Fruit and vegetables'});
+ assert.equal(settings.status,200);
+ const site=await fetch(url+'b/'+b);
+ assert.equal(site.status,200);
+ const html=await site.text();
+ assert.ok(html.includes('Fruit and vegetables'));
+ assert.doesNotMatch(html,/example\.org|payment_method|shopper_uid|providerSubject/);
+ const data=await (await post('near',{lat:-29.85,lon:31.02,km:30})).json();
+ assert.ok(data.result.shops.some(x=>x.id===b));
+ assert.equal((await post('visit',{shop:b,kind:'call'})).status,200);
+ assert.equal((await post('submit_charge',{owner:b,price:123})).status,403);
+});
