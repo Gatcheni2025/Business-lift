@@ -5763,8 +5763,8 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                 subtitle: 'A closer look at ' +
                     shop.name +
                     ' · independently managed on Teyza'),
-            if(shop.enhancedListingActive && shop.businessListingIntroduction.isNotEmpty)
-              Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('From the business owner',style:TextStyle(fontWeight:FontWeight.w800)),const SizedBox(height:8),Text(shop.businessListingIntroduction)]))),
+            if(shop.identityVerified && shop.businessListingIntroduction.isNotEmpty && (shop.vpsCommerce||shop.enhancedListingActive))
+              Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('About my business',style:TextStyle(fontWeight:FontWeight.w800)),const SizedBox(height:8),Text(shop.businessListingIntroduction)]))),
             Material(
                 key: ValueKey('teyza-premium-about-${shop.id}'),
                 color: Colors.white,
