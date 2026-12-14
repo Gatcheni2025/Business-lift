@@ -1,0 +1,61 @@
+name: Teyza business profile, contacts and private banking proof validation
+on:
+  push:
+    branches: [feature/teyza-admin-launch-dashboard-20261213]
+    paths:
+      - '.github/workflows/teyza-business-profile-review-validation.yml'
+      - 'apps/teyza_shopper/lib/business_owner_workspace.dart'
+      - 'apps/teyza_shopper/lib/business_operations.dart'
+      - 'apps/teyza_shopper/lib/seller_banking_page.dart'
+      - 'apps/teyza_shopper/lib/vps_commerce_api.dart'
+      - 'apps/teyza_shopper/lib/public_discovery_card.dart'
+      - 'apps/teyza_shopper/lib/verified_business_directory.dart'
+      - 'apps/teyza_shopper/lib/local_commerce.dart'
+      - 'apps/teyza_shopper/lib/nearby_marketplace.dart'
+      - 'services/teyza-vps-registration/commerce/*proof*'
+      - 'services/teyza-vps-registration/commerce/*public-profile*'
+      - 'services/teyza-vps-registration/commerce/production-card-merchant-gateway-v2.cjs'
+      - 'services/teyza-vps-registration/commerce/033_public_profile_about_chat.sql'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: teyza-business-profile-review-validation
+  cancel-in-progress: true
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify source and private proof / chat / Admin authorization fixtures
+        working-directory: services/teyza-vps-registration/commerce
+        run: |
+          for file in production-card-merchant-gateway-v2.cjs admin-ad-studio-public-profile.cjs admin-ad-navigation-ui-public-profile.js seller-bank-intake-proof.cjs seller-banking-runtime-proof.cjs seller-bank-review-proof.cjs seller-bank-review-runtime-proof.cjs admin-seller-bank-ui-proof.js; do
+            node --check "$file"
+          done
+          node --test business-profile-bank-proof.test.cjs seller-bank-review.test.cjs admin-ad-studio-v5.test.cjs listing-chat-gateway.test.cjs
+  mobile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+      - name: Verify approved owner workspace, public profile, payment and local order behavior
+        working-directory: apps/teyza_shopper
+        run: |
+          flutter pub get
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-fatal-infos
+          flutter test test/directory_accounts_test.dart test/owner_access_test.dart test/verified_public_profile_display_test.dart test/vps_commerce_client_test.dart test/order_tracking_test.dart test/shopper_online_checkout_test.dart --reporter expanded
