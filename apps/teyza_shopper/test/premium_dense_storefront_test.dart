@@ -117,7 +117,7 @@ void main(){
   await t.tap(referralAction.hitTestable());
   await t.pumpAndSettle();
   expect(find.text('Earn R50'),findsWidgets);
-  expect(find.textContaining('Once you confirm 10 invitations'),findsOneWidget);
+  expect(find.textContaining('Once Teyza verifies 10 new sign-ins'),findsOneWidget);
   expect(find.textContaining('View vouchers, tap Claim'),findsOneWidget);
   expect(find.widgetWithText(FilledButton,'Sign in'),findsNothing);
   expect(find.widgetWithText(FilledButton,'Earn now'),findsOneWidget);
@@ -163,7 +163,7 @@ void main(){
    expect(find.text('TEYZA  •  PROMOTION'),findsOneWidget);
    if (!offer.isAirtime) {
      expect(find.text('Invite.Earn.Shop'), findsOneWidget);
-     expect(find.text('Share with 10 friends and earn R50. Log in to claim.'), findsOneWidget);
+     expect(find.text('Earn R50 when 10 new friends sign in through your link. Log in to claim.'), findsOneWidget);
    }
    await t.tap(find.text(offer.isAirtime?'See offer & sign in →':'Invite & Earn →').hitTestable());await t.pumpAndSettle();
    expect(find.textContaining('Rewards are not automatic'),findsOneWidget);

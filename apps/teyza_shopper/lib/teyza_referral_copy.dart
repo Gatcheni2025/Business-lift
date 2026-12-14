@@ -1,2 +1,2 @@
 const referralHeadline = 'Invite.Earn.Shop';
-const referralSummary = 'Share with 10 friends and earn R50. Log in to claim.';
+const referralSummary = 'Earn R50 when 10 new friends sign in through your link. Log in to claim.';

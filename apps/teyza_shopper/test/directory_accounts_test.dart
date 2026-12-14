@@ -727,7 +727,7 @@ test('Approved business profile is parsed only for confirmed approval',()async{
     ));
     await t.pumpAndSettle();
     expect(t.widget<ShopperWelcome>(find.byType(ShopperWelcome)).invitation, code);
-    expect(find.text('Sign in to accept invitation'), findsOneWidget);
+    expect(find.text('Sign in to Teyza'), findsOneWidget);
     expect(find.byKey(const ValueKey('directory-header-login'), skipOffstage: false), findsNothing);
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();

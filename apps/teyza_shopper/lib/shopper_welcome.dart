@@ -78,8 +78,8 @@ class ShopperWelcome extends StatelessWidget {
                         if (invitation != null) ...[
                           const SizedBox(height: 8),
                           Text(signedIn
-                              ? 'Accept your friend’s invitation to link it to your account.'
-                              : 'Sign in to accept your friend’s invitation. To accept later, reopen their link.',
+                              ? 'Teyza checks your invitation automatically when you sign in.'
+                              : 'Sign in now or when you’re ready. Teyza will link your invitation automatically.',
                               style: const TextStyle(color: Colors.white)),
                         ],
                       ],
@@ -90,7 +90,7 @@ class ShopperWelcome extends StatelessWidget {
                     OutlinedButton(
                       key: const ValueKey('welcome-accept'),
                       onPressed: onAccept,
-                      child: Text(signedIn ? 'Accept invitation' : 'Sign in to accept invitation',
+                      child: Text(signedIn ? 'View my rewards' : 'Sign in to Teyza',
                           textAlign: TextAlign.center),
                     ),
                   ],
@@ -132,7 +132,7 @@ class ShopperWelcome extends StatelessWidget {
                           const SizedBox(height: 4),
                           const Text(referralSummary),
                           const SizedBox(height: 5),
-                          Text('Confirm each share. A receipt or purchase photo is required to claim. '
+                          Text('Teyza counts sign-ins automatically. A receipt or purchase photo is required to claim. '
                               'After R50, earn R1 for each eligible new friend who joins.',
                               style: type.bodySmall),
                           const SizedBox(height: 12),

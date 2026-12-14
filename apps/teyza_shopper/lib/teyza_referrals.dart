@@ -68,7 +68,7 @@ String? referralCodeFromRoute(String route){
 }
 String referralShareMessage(String code) =>
     'Need some cash during the festive season?\n\n'
-    'Share and earn R50 when you share Teyza with 10 friends.\n\n'
+    'Share Teyza and earn R50 when 10 new friends sign in through your link.\n\n'
     'Download the Teyza App and discover shops, products and services near you.\n\n'
     'To get started, download Teyza using this link\n'
     '${referralShareUri(code)}\n\n'
@@ -129,12 +129,13 @@ class ContinuingReferralSnapshot{
  }
 }
 class ReferralChallengeSnapshot{
- final int confirmedShares,joined;
+ final int joined;
+ final bool verifiedProgress;
  final int? rewardCents;
  final bool linked;
  final String status;
  final String? earnedDate,rewardChoice;
- const ReferralChallengeSnapshot({required this.confirmedShares,required this.joined,required this.linked,required this.status,this.earnedDate,this.rewardChoice,this.rewardCents});
+ const ReferralChallengeSnapshot({required this.verifiedProgress,required this.joined,required this.linked,required this.status,this.earnedDate,this.rewardChoice,this.rewardCents});
  factory ReferralChallengeSnapshot.fromJson(Object? raw){
   if(raw is! Map<String,dynamic>)throw const FormatException('Invalid challenge response');
   final n=raw['confirmedShares'],j=raw['joined'],linked=raw['linked'],state=raw['status'],date=raw['earnedDate'],choice=raw['rewardChoice'];
@@ -147,7 +148,13 @@ class ReferralChallengeSnapshot{
     (choice!=null&&!const ['approved','fulfilled'].contains(state))||(state=='fulfilled'&&choice==null)){
    throw const FormatException('Invalid challenge totals');
   }
-  return ReferralChallengeSnapshot(confirmedShares:n,joined:j,linked:linked,status:state,earnedDate:date as String?,rewardChoice:choice as String?,rewardCents:raw['rewardCents'] as int?);
+  final verified = raw['progressBasis'] == 'verified_signins';
+  if (verified && n != min(j, 10000)) throw const FormatException('Mismatched invitation totals');
+  // During an upgrade a v3 response can still provide a verified join count,
+  // but its self-reported unlock, dates and reward options are untrusted.
+  return ReferralChallengeSnapshot(verifiedProgress:verified,joined:j,linked:linked,
+    status:verified?state:'locked',earnedDate:verified?date as String?:null,
+    rewardChoice:verified?choice as String?:null,rewardCents:raw['rewardCents'] as int?);
  }
 }
 class ReferralSnapshot{
@@ -174,8 +181,8 @@ class ReferralSnapshot{
   }
   final out=ReferralSnapshot(code:code,shareActions:n('shareActions'),joined:n('joined'),pending:n('pending'),approved:n('approved'),
    fulfilled:n('fulfilled'),fulfilledCents:n('fulfilledCents'),referred:referred,myProofStatus:status as String?,availableRewards:List.unmodifiable(rewards),challenge:v.containsKey('challenge')?ReferralChallengeSnapshot.fromJson(v['challenge']):null,
-   continuing:v.containsKey('continuing')?ContinuingReferralSnapshot.fromJson(v['continuing']):null);
-  if(out.continuing!=null&&(out.challenge==null||out.continuing!.unlocked!=(out.challenge!.confirmedShares>=10)||out.continuing!.completed>out.challenge!.joined))throw const FormatException('Invalid continuing reward eligibility');
+   continuing:v.containsKey('continuing')&&v['challenge']?['progressBasis']=='verified_signins'?ContinuingReferralSnapshot.fromJson(v['continuing']):null);
+  if(out.continuing!=null&&(out.challenge==null||out.continuing!.unlocked!=(out.challenge!.joined>=10)||out.continuing!.completed>out.challenge!.joined))throw const FormatException('Invalid continuing reward eligibility');
   if(out.fulfilledCents!=out.fulfilled*5000||out.pending+out.approved+out.fulfilled>out.joined||out.availableRewards.length>out.approved||!referred&&status!=null)throw const FormatException('Invalid rewards totals');
   return out;
  }
@@ -186,7 +193,7 @@ class ReferralApi{
  final http.Client? client;
  const ReferralApi(this.session,{this.client});
  Future<ReferralSnapshot> call(String action,Map<String,dynamic> data)async{
-  if(!const ['dashboard','share','join','claim','reward_request','challenge_dashboard','challenge_confirm','challenge_join','challenge_claim','challenge_reward_request','challenge_continuing_request'].contains(action))throw StateError('Invalid referral action.');
+  if(!const ['dashboard','share','join','claim','reward_request','challenge_dashboard','challenge_join','challenge_claim','challenge_reward_request','challenge_continuing_request'].contains(action))throw StateError('Invalid referral action.');
   if(!referralSignedIn(session))throw StateError('Sign in to continue.');
   final uid=session.userId,token=await session.freshIdToken();
   if(uid!=session.userId||!referralSignedIn(session))throw StateError('Account changed. Reopen Share & Earn.');
@@ -208,17 +215,132 @@ class ReferralApi{
   }finally{if(client==null)remote.close();}
  }
 }
+/// Incoming invitations belong to the recipient. No share, clipboard or
+/// WhatsApp event is allowed to write this state or to award credit.
+class IncomingInvitation with WidgetsBindingObserver {
+  static const _key = 'teyza.referral.incoming.v1';
+  final ShopperSession session;
+  final ReferralRequest request;
+  final Future<void> Function(String) acknowledge;
+  String? _code, _boundUid;
+  int _received = 0;
+  bool _disposed = false;
+  Future<void> _tail = Future.value();
+  String? _lastUser;
+
+  IncomingInvitation(this.session, {ReferralRequest? request,
+      this.acknowledge = acknowledgePlayInvitation})
+      : request = request ?? ReferralApi(session).call {
+    session.addListener(_sessionChanged);
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  void dispose() {
+    _disposed = true;
+    session.removeListener(_sessionChanged);
+    WidgetsBinding.instance.removeObserver(this);
+  }
+
+  Future<void> _enqueue(Future<void> Function() operation) {
+    return _tail = _tail.then((_) async {
+      if (!_disposed) await operation();
+    }).catchError((Object _) {
+      // An unavailable device store must not block browsing or sign-in.
+    });
+  }
+
+  Future<void> restore() => _enqueue(() async {
+    final prefs = await SharedPreferences.getInstance();
+    final entry = prefs.getStringList(_key);
+    if (entry == null || entry.length != 3 || !validReferralCode(entry[0])) return;
+    _code = entry[0];
+    _received = int.tryParse(entry[1]) ?? 0;
+    _boundUid = entry[2].isEmpty ? null : entry[2];
+    await _verify();
+  });
+
+  Future<void> capture(String code) => _enqueue(() async {
+    if (!validReferralCode(code)) return;
+    if (_code != code) {
+      _code = code;
+      _boundUid = null;
+      _received = DateTime.now().millisecondsSinceEpoch;
+      await _persist();
+    }
+    await _verify();
+  });
+
+  Future<void> _persist() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (_code == null) {
+        await prefs.remove(_key);
+      } else {
+        await prefs.setStringList(_key, [_code!, '$_received', _boundUid ?? '']);
+      }
+    } catch (_) { /* Keep the pending code in memory. */ }
+  }
+
+  void _sessionChanged() {
+    if (session.isBusy || !session.isReady) return;
+    final uid = referralSignedIn(session) ? session.userId : null;
+    if (uid == _lastUser) return;
+    _lastUser = uid;
+    if (uid != null) unawaited(_enqueue(_verify));
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_enqueue(_verify));
+  }
+
+  Future<void> _verify() async {
+    final code = _code;
+    if (_disposed || code == null) return;
+    final expired = DateTime.now().millisecondsSinceEpoch - _received >
+        const Duration(days: 7).inMilliseconds;
+    if (!expired) {
+      if (session.isBusy || !session.isReady || !referralSignedIn(session)) return;
+      final uid = session.userId!;
+      if (_boundUid != null && _boundUid != uid) return;
+      _boundUid = uid;
+      _lastUser = uid;
+      await _persist();
+      if (_disposed || session.userId != uid || !referralSignedIn(session)) return;
+      try {
+        final result = await request('challenge_join', {'code': code});
+        if (result.challenge?.linked != true) return;
+      } on StateError catch (e) {
+        // A permanent eligibility conflict cannot become credit on a retry.
+        if (!e.message.toString().contains('REF-HTTP-409')) return;
+      } catch (_) {
+        return; // Retry transient failures on resume or the next launch.
+      }
+    }
+    _code = null;
+    _boundUid = null;
+    await _persist();
+    await acknowledge(code);
+  }
+
+  Future<bool> settled(String incoming) async {
+    await _tail;
+    return !_disposed && _code != incoming;
+  }
+}
+
 class ReferralEntryPage extends StatefulWidget {
   final ShopperSession session;
   final Future<bool> Function() signIn;
   final String? code;
   final Future<String?>? installInvitation;
+  final IncomingInvitation? tracker;
   final ReferralRequest? request;
   final Future<bool> Function(Uri)? launch;
 
   const ReferralEntryPage({
     super.key, required this.session, required this.signIn,
-    this.code, this.installInvitation, this.request, this.launch,
+    this.code, this.installInvitation, this.tracker, this.request, this.launch,
   });
 
   @override
@@ -246,8 +368,20 @@ class _ReferralEntryPageState extends State<ReferralEntryPage> {
       final code = widget.code ?? await widget.installInvitation;
       if (!mounted || ModalRoute.of(context)?.isCurrent != true ||
           !referralSignedIn(widget.session) || widget.session.userId != signedInUser) return;
+      final tracker = widget.tracker;
+      if (code != null && tracker != null) {
+        final done = await tracker.settled(code);
+        if (!mounted || widget.session.userId != signedInUser ||
+            !referralSignedIn(widget.session) || ModalRoute.of(context)?.isCurrent != true) return;
+        if (!done) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Invitation saved. Teyza will retry when you return to the app.')));
+          unawaited(tracker.capture(code));
+          return;
+        }
+      }
       final page = ReferralChallengePage(
-        session: widget.session, initialCode: code, startSharing: share,
+        session: widget.session, initialCode: tracker == null ? code : null, startSharing: share,
         request: widget.request, launch: widget.launch,
       );
       Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => page));
@@ -268,8 +402,6 @@ class _ReferralEntryPageState extends State<ReferralEntryPage> {
         onShare: _working ? null : () => _continue(share: true),
         onAccept: _working ? null : () => _continue(share: false),
         onExplore: () {
-          final code = widget.code ?? invite.data;
-          if (code != null) unawaited(acknowledgePlayInvitation(code));
           Navigator.of(context).maybePop();
         },
       ),
@@ -431,24 +563,24 @@ class ReferralChallengePage extends StatefulWidget {
  const ReferralChallengePage({super.key,required this.session,this.initialCode,this.request,this.launch,this.copy,this.startSharing=false,this.vouchersOnly=false});
  @override State<ReferralChallengePage> createState()=>_ReferralChallengePageState();
 }
-class _ReferralChallengePageState extends State<ReferralChallengePage>{
+class _ReferralChallengePageState extends State<ReferralChallengePage> with WidgetsBindingObserver {
  static const _teal=Color(0xFF0D5456),_gold=Color(0xFFFFD477);
  late final String? uid=widget.session.userId;
  late final TextEditingController code=TextEditingController(text:widget.initialCode??'');
  final merchant=TextEditingController(),address=TextEditingController();
  ReferralSnapshot? snapshot;
- String? error,notice,pendingId;
- bool busy=false,consent=false,pendingConfirmed=false;
+ String? error,notice;
+ bool busy=false,consent=false;
  late bool claimExpanded=!widget.vouchersOnly;
  bool get sameUser=>referralSignedIn(widget.session)&&uid==widget.session.userId;
  ReferralRequest get request=>widget.request??ReferralApi(widget.session).call;
- String get pendingKey=>'teyza.referral.pending.v2.'+uid!;
  String kind='receipt';
  DateTime? date;
  Uint8List? image;
  String? mime;
  @override void initState(){
   super.initState();
+  WidgetsBinding.instance.addObserver(this);
   // Bind this page to the account that opened it before async work starts.
   if(uid==null){error='Sign in to continue.';}
   widget.session.addListener(_sessionChanged);
@@ -456,9 +588,14 @@ class _ReferralChallengePageState extends State<ReferralChallengePage>{
  }
  void _sessionChanged(){if(mounted&&!sameUser){
   image?.fillRange(0,image!.length,0);
-  setState((){snapshot=null;image=null;pendingId=null;pendingConfirmed=false;error='Account changed. Sign in and reopen Share & Earn.';});
+  setState((){snapshot=null;image=null;error='Account changed. Sign in and reopen Share & Earn.';});
  }}
+ @override void didChangeAppLifecycleState(AppLifecycleState state) {
+  if (state == AppLifecycleState.resumed && mounted && sameUser && !busy &&
+      ModalRoute.of(context)?.isCurrent == true) unawaited(refresh());
+ }
  @override void dispose(){
+  WidgetsBinding.instance.removeObserver(this);
   widget.session.removeListener(_sessionChanged);code.dispose();merchant.dispose();address.dispose();
   image?.fillRange(0,image!.length,0);super.dispose();
  }
@@ -478,17 +615,6 @@ class _ReferralChallengePageState extends State<ReferralChallengePage>{
  }
  Future<void> refresh({bool initial=false})async{
   if(!sameUser||busy)return;
-  if(initial){
-   setState(()=>busy=true);
-   try{
-    final p=await SharedPreferences.getInstance();
-    if(!mounted||!sameUser)return;
-    final parts=p.getString(pendingKey)?.split(':');
-    if(parts!=null&&parts.length==2&&validReferralCode(parts[0])&&['prepared','confirmed'].contains(parts[1])){
-     setState((){pendingId=parts[0];pendingConfirmed=parts[1]=='confirmed';});
-    }
-   }catch(_){}finally{if(mounted)setState(()=>busy=false);}
-  }
   if(!await perform('challenge_dashboard',{})||!mounted||!sameUser)return;
   final incoming = widget.initialCode;
   if (initial && incoming != null && validReferralCode(incoming)) {
@@ -500,8 +626,8 @@ class _ReferralChallengePageState extends State<ReferralChallengePage>{
       await acknowledgePlayInvitation(incoming);
     }
   }
-  // Deliberate Earn now tap; never auto-send or overwrite unfinished confirmation.
-  if(initial&&widget.startSharing&&!widget.vouchersOnly&&mounted&&sameUser&&pendingId==null&&snapshot!=null){
+  // Only an explicit Share tap can open the WhatsApp composer.
+  if(initial&&widget.startSharing&&!widget.vouchersOnly&&mounted&&sameUser&&snapshot!=null){
    await share(whatsapp:true);
   }
  }
@@ -516,30 +642,6 @@ class _ReferralChallengePageState extends State<ReferralChallengePage>{
   setState(() => notice = 'Invitation linked. You can now discover businesses and share your own link.');
   await acknowledgePlayInvitation(value);
  }
- Future<bool> storePending(String event,bool confirmed)async{
-  try{
-   final p=await SharedPreferences.getInstance();
-   if(!mounted||!sameUser)return false;
-   if(!await p.setString(pendingKey,event+':'+(confirmed?'confirmed':'prepared')))throw StateError('Save failed');
-   if(!mounted||!sameUser)return false;
-   setState((){pendingId=event;pendingConfirmed=confirmed;});
-   return true;
-  }catch(_){
-   if(mounted&&sameUser)setState(()=>error='Could not save this invitation safely. Try again.');
-   return false;
-  }
- }
- Future<void> clearPending()async{
-  if(!sameUser)return;
-  try{
-   final p=await SharedPreferences.getInstance();
-   if(!mounted||!sameUser)return;
-   if(!await p.remove(pendingKey))throw StateError('Clear failed');
-   if(mounted&&sameUser)setState((){pendingId=null;pendingConfirmed=false;});
-  }catch(_){
-   if(mounted&&sameUser)setState(()=>error='Could not clear the saved invitation. Retry confirmation; it will not count twice.');
-  }
- }
  Future<bool> launchMessage(String message)async{
   final uri=Uri.https('wa.me','/',{'text':message});
   return widget.launch==null?launchUrl(uri,mode:LaunchMode.externalApplication):widget.launch!(uri);
@@ -549,40 +651,19 @@ class _ReferralChallengePageState extends State<ReferralChallengePage>{
   await Clipboard.setData(ClipboardData(text:text));
  }
  Future<void> share({required bool whatsapp,bool tracked=true})async{
-  if(busy||!sameUser||(pendingConfirmed&&tracked))return;
+  if(busy||!sameUser)return;
   final s=snapshot;
   if(tracked&&s==null)return;
   setState((){busy=true;error=null;notice=null;});
   try{
    final message=tracked?referralShareMessage(s!.code):generalTeyzaInvitation();
-   if(tracked&&!await storePending(pendingId??_eventId(),false))return;
    if(!mounted||!sameUser)return;
    if(whatsapp){
     if(!await launchMessage(message))throw StateError('WhatsApp could not open. Copy the invitation instead.');
    }else{await copyText(message);}
-   if(mounted&&sameUser)setState(()=>notice=tracked?'Send to one different friend, then confirm below. Copying or opening WhatsApp is not counted.':'Shared general app-store links. This is not a tracked referral.');
+   if(mounted&&sameUser)setState(()=>notice=tracked?'Your progress updates automatically when a new friend signs in through your link.':'Shared general app-store links. This is not a tracked referral.');
   }catch(e){if(mounted&&sameUser)setState(()=>error=e is StateError?e.message.toString():'Could not share. Try copying the link.');}
   finally{if(mounted)setState(()=>busy=false);}
- }
- Future<void> confirmSent()async{
-  if(busy||!sameUser||pendingId==null||snapshot?.challenge==null)return;
-  final event=pendingId!;
-  if(!pendingConfirmed){
-   final yes=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
-    title:const Text('Invitation sent?'),
-    content:const Text('Confirm that you actually sent this link to one friend you have not counted before. Do not count copies, cancellations or repeated invitations to the same person.'),
-    actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Not yet')),
-     FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Yes, sent'))]))??false;
-   if(!yes||!mounted||!sameUser||busy||pendingId!=event)return;
-   setState(()=>busy=true);
-   final saved=await storePending(event,true);
-   if(!mounted)return;
-   setState(()=>busy=false);
-   if(!saved||!sameUser)return;
-  }
-  if(await perform('challenge_confirm',{'eventId':event,'confirmed':true},message:'Invitation recorded by Teyza.')){
-   if(mounted&&sameUser){setState(()=>busy=true);await clearPending();if(mounted)setState(()=>busy=false);}
-  }
  }
  Future<void> pick(ImageSource source)async{
   if(busy||!sameUser)return;
@@ -665,14 +746,14 @@ class _ReferralChallengePageState extends State<ReferralChallengePage>{
      gradient:const LinearGradient(colors:[Color(0xFF063D40),Color(0xFF087353)]),
      borderRadius:BorderRadius.circular(20)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       const Text(referralHeadline,style:TextStyle(color:Colors.white,fontWeight:FontWeight.w800,letterSpacing:1)),
-      Text(c!=null&&c.confirmedShares>=10?'Reward earned':'Earn R50',style:const TextStyle(color:_gold,fontSize:34,fontWeight:FontWeight.w900)),
-      if(c!=null&&c.rewardCents==5000&&c.confirmedShares>=10)const Text('R50 earned',style:TextStyle(color:_gold,fontSize:24,fontWeight:FontWeight.w900)),
-      const Text('Share with 10 friends and earn R50. Confirm each invitation, then open View vouchers to claim.',style:TextStyle(color:Colors.white,fontSize:14)),
+      Text(c!=null&&c.verifiedProgress&&c.joined>=10?'Reward earned':'Earn R50',style:const TextStyle(color:_gold,fontSize:34,fontWeight:FontWeight.w900)),
+      if(c!=null&&c.verifiedProgress&&c.rewardCents==5000&&c.joined>=10)const Text('R50 earned',style:TextStyle(color:_gold,fontSize:24,fontWeight:FontWeight.w900)),
+      const Text('Earn R50 when 10 new friends sign in through your link. Open View vouchers to claim.',style:TextStyle(color:Colors.white,fontSize:14)),
       if(c!=null)...[
        const SizedBox(height:14),
-       LinearProgressIndicator(value:min(c.confirmedShares,10)/10,color:_gold,backgroundColor:Colors.white24,borderRadius:BorderRadius.circular(8)),
+       LinearProgressIndicator(value:min(c.joined,10)/10,color:_gold,backgroundColor:Colors.white24,borderRadius:BorderRadius.circular(8)),
        const SizedBox(height:7),
-       Text(min(c.confirmedShares,10).toString()+' / 10 invitations confirmed',key:const ValueKey('challenge-progress'),style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w800)),
+       Text(min(c.joined,10).toString()+' / 10 verified sign-ins',key:const ValueKey('challenge-progress'),style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w800)),
       ],
     ])),
     if(busy)const LinearProgressIndicator(),
@@ -689,9 +770,9 @@ class _ReferralChallengePageState extends State<ReferralChallengePage>{
     ]else...[
      if(!widget.vouchersOnly)...[
      panel([
-      Row(children:[stat('Invitations sent (confirmed)',c.confirmedShares),stat('Friends joined',c.joined)]),
-      const SizedBox(height:9),
-      const Text('Sent counts are your confirmations, not WhatsApp delivery reports. Joined counts are verified new accounts that linked your invitation. Joining is not required for your R50 challenge. Successful new sign-ins are required for the continuing R1 reward.',style:TextStyle(fontSize:11)),
+      Row(children:[stat('Verified sign-ins',c.joined),stat('Still needed',max(0,10-c.joined))]),
+       const SizedBox(height:9),
+       const Text('Each eligible new account counts once after sign-in. Sending, copying or opening a link alone earns nothing.'),
      ]),
      panel([
       const Text('Your personal invitation',style:TextStyle(fontSize:17,fontWeight:FontWeight.w800)),
@@ -699,18 +780,12 @@ class _ReferralChallengePageState extends State<ReferralChallengePage>{
       SelectableText(referralShareUri(s.code).toString(),key:const ValueKey('challenge-personal-link')),
       const Text('One link for Android and iPhone.',style:TextStyle(fontSize:12,color:_teal,fontWeight:FontWeight.w700)),
       const SizedBox(height:6),
-      FilledButton.icon(key:const ValueKey('challenge-share'),onPressed:busy||pendingConfirmed?null:()=>share(whatsapp:true),icon:const Icon(Icons.share),label:const Text('Share via WhatsApp')),
-      OutlinedButton.icon(key:const ValueKey('challenge-copy'),onPressed:busy||pendingConfirmed?null:()=>share(whatsapp:false),icon:const Icon(Icons.copy),label:const Text('Copy invitation')),
-      if(pendingId!=null)...[
-       const Divider(),
-       Text(pendingConfirmed?'Confirmation saved. Retry if your connection failed.':'After sending to a different friend, confirm this invitation.'),
-       FilledButton.icon(key:const ValueKey('challenge-confirm'),onPressed:busy?null:confirmSent,icon:const Icon(Icons.check_circle_outline),label:Text(pendingConfirmed?'Retry confirmation':'I sent this to a friend')),
-       if(!pendingConfirmed)TextButton(onPressed:busy?null:()async{setState(()=>busy=true);await clearPending();if(mounted)setState(()=>busy=false);},child:const Text('Cancel this invitation')),
-      ],
+      FilledButton.icon(key:const ValueKey('challenge-share'),onPressed:busy?null:()=>share(whatsapp:true),icon:const Icon(Icons.share),label:const Text('Share via WhatsApp')),
+      OutlinedButton.icon(key:const ValueKey('challenge-copy'),onPressed:busy?null:()=>share(whatsapp:false),icon:const Icon(Icons.copy),label:const Text('Copy invitation')),
      ]),
      OutlinedButton.icon(key:const ValueKey('challenge-view-vouchers'),onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>ReferralChallengePage(session:widget.session,vouchersOnly:true))),icon:const Icon(Icons.confirmation_number_outlined),label:const Text('View vouchers')),
      ],
-     if(c.confirmedShares>=10)panel([
+     if(c.verifiedProgress&&c.joined>=10)panel([
       const Text('Keep earning · R1 per successful referral',style:TextStyle(fontSize:18,fontWeight:FontWeight.w900,color:_teal)),
       const Text('Unlocked after earning R50. You do not have to withdraw R50 first. Each eligible new friend who signs in and links your invitation after unlocking earns R1.'),
       if(ongoing==null)const Text('Continuing referral service is not active yet. Refresh after the upgrade.')else...[
@@ -726,7 +801,8 @@ class _ReferralChallengePageState extends State<ReferralChallengePage>{
      panel([
       const Text('Claim your R50 reward',style:TextStyle(fontSize:18,fontWeight:FontWeight.w900)),
       const Text('Choose a data or airtime voucher, cash, or a wiCode retail voucher. Proof must be approved first.'),
-      if(c.status=='locked')Text('Share with '+(10-c.confirmedShares).toString()+' more different friends to unlock your reward.'),
+      if(!c.verifiedProgress)const Text('Verified sign-ins are tracked. Reward claims will be available after the server update.')
+       else if(c.status=='locked')Text('You need '+(10-c.joined).toString()+' more verified sign-ins to unlock R50.'),
       if(c.status=='earned')const Text('Congratulations! Your R50 challenge is earned. Submit a receipt or photo of your own purchase from a listed business to claim it.'),
       if(c.status=='pending_review')const Text('Purchase proof submitted — awaiting verification.'),
       if(c.status=='rejected')const Text('Purchase proof was not approved. Contact Teyza support for review.'),

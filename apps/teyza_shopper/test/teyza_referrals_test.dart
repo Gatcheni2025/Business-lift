@@ -10,6 +10,7 @@ import 'package:teyza_shopper/shopper_auth.dart';
 import 'package:teyza_shopper/teyza_referrals.dart';
 
 class ReferralSession extends ShopperSession{
+ void login(String id) {userId = id; idToken = 'fixture-token'; anonymousShopper = false; notifyListeners();}
  ReferralSession(){isReady=true;userId='signed-in-fixture';idToken='test-token';}
  @override Future<String> freshIdToken()async=>'test-token';
 }
@@ -46,7 +47,7 @@ void main(){
   expect(referralCodeFromInput('https://play.google.com/store/apps/details?id=com.asiyedriver.asiye&referrer=teyza_invite%3D$code&referrer=teyza_invite%3D$code'),isNull);
   final message=referralShareMessage(code);
   expect(message, 'Need some cash during the festive season?\n\n'
-    'Share and earn R50 when you share Teyza with 10 friends.\n\n'
+    'Share Teyza and earn R50 when 10 new friends sign in through your link.\n\n'
     'Download the Teyza App and discover shops, products and services near you.\n\n'
     'To get started, download Teyza using this link\n'
     '$link\n\nInstalling the Teyza App? Reopen my invitation after installation and sign in.');
@@ -131,54 +132,49 @@ void main(){
  });
  test('Share-ten progress is separate from historic launch count and reward ledger',(){
   ReferralSnapshot parse(int count,String state)=>ReferralSnapshot.fromJson({...fixture(),
-    'challenge':{'confirmedShares':count,'joined':0,'linked':false,'status':state,'earnedDate':count>=10?'2026-12-12':null,'rewardChoice':null}});
-  expect(parse(9,'locked').challenge!.confirmedShares,9);
+    'challenge':{'progressBasis':'verified_signins','confirmedShares':count,'joined':count,'linked':false,'status':state,'earnedDate':count>=10?'2026-12-12':null,'rewardChoice':null}});
+  expect(parse(9,'locked').challenge!.joined,9);
   expect(parse(10,'earned').challenge!.status,'earned');
   expect(()=>parse(9,'earned'),throwsFormatException);
  });
- testWidgets('Copy and cancellation do not count; failed confirmation retries the same event',(t)async{
-  SharedPreferences.setMockInitialValues({});
+ testWidgets('Copy and WhatsApp do not count. Only a server-verified sign-in advances progress',(t)async{
+  SharedPreferences.setMockInitialValues({'teyza.referral.pending.v2.signed-in-fixture':'$code:confirmed'});
   t.view.physicalSize=const Size(440,1100);t.view.devicePixelRatio=1;
   addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
   final s=ReferralSession();addTearDown(s.dispose);
-  int count=9,copies=0;final events=<String>[];
-  ReferralSnapshot current()=>ReferralSnapshot.fromJson({...fixture(),
-   'challenge':{'confirmedShares':count,'joined':0,'linked':false,'status':count>=10?'earned':'locked',
-    'earnedDate':count>=10?'2026-12-12':null,'rewardChoice':null,'rewardCents':5000},
-   'continuing':{'unlocked':count>=10,'completed':0,'earnedCents':0,'availableCents':0,
-    'pendingCents':0,'fulfilledCents':0,'request':null}});
+  int count=9,copies=0,launches=0;
+  final events=<String>[];
   await t.pumpWidget(MaterialApp(home:ReferralChallengePage(session:s,
    copy:(message)async{expect(message,referralShareMessage(code));copies++;},
+   launch:(uri)async{launches++;return true;},
    request:(action,data)async{
-    if(action=='challenge_dashboard')return current();
-    expect(action,'challenge_confirm');expect(data['confirmed'],true);
-    events.add(data['eventId'] as String);
-    if(events.length==1){count=10;throw StateError('Connection dropped after save');}
-    expect(events[0],events[1]);return current();
+    events.add(action);
+    return ReferralSnapshot.fromJson({...fixture(),
+      'challenge':{'progressBasis':'verified_signins','confirmedShares':count,'joined':count,'linked':false,'status':count>=10?'earned':'locked',
+        'earnedDate':count>=10?'2026-12-12':null,'rewardChoice':null,'rewardCents':5000},
+      'continuing':{'unlocked':count>=10,'completed':0,'earnedCents':0,'availableCents':0,
+        'pendingCents':0,'fulfilledCents':0,'request':null}});
    })));
   await t.pumpAndSettle();
-  expect(find.byKey(const ValueKey('challenge-personal-link')),findsOneWidget);
   expect(find.text('Invite.Earn.Shop'), findsOneWidget);
-  expect(find.text('9 / 10 invitations confirmed'),findsOneWidget);
-  final copy=find.byKey(const ValueKey('challenge-copy'));
-  await t.tap(copy);await t.pumpAndSettle();
-  await t.tap(copy);await t.pumpAndSettle();
-  expect(copies,2);expect(events,isEmpty);
-  final confirm=find.byKey(const ValueKey('challenge-confirm'));
-  await t.ensureVisible(confirm);await t.tap(confirm);await t.pumpAndSettle();
-  await t.tap(find.text('Not yet'));await t.pumpAndSettle();expect(events,isEmpty);
-  await t.tap(confirm);await t.pumpAndSettle();
-  await t.tap(find.text('Yes, sent'));await t.pumpAndSettle();
-  expect(events.length,1);
-  expect(find.text('Retry confirmation'),findsOneWidget);
-  await t.ensureVisible(confirm);await t.tap(confirm);await t.pumpAndSettle();
-  expect(events.length,2);expect(events[0],events[1]);
-  // The expanded dashboard lazily builds its header; return to it after retry.
+  expect(find.text('9 / 10 verified sign-ins'), findsOneWidget);
+  for (final action in ['challenge-copy','challenge-share']) {
+    final button = find.byKey(ValueKey(action));
+    await t.ensureVisible(button);
+    await t.pumpAndSettle();
+    await t.tap(button);
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('challenge-confirm')),findsNothing);
+    expect(find.text('I sent this to a friend'),findsNothing);
+  }
+  expect(copies,1);expect(launches,1);expect(events,['challenge_dashboard']);
+  count=10;
+  await t.tap(find.byTooltip('Refresh referral dashboard'));await t.pumpAndSettle();
+  expect(events,['challenge_dashboard','challenge_dashboard']);
   final scrollable=find.byType(Scrollable).first;
   t.state<ScrollableState>(scrollable).position.jumpTo(0);
   await t.pumpAndSettle();
-  expect(find.byKey(const ValueKey('challenge-error')),findsNothing);
-  expect(find.text('10 / 10 invitations confirmed'),findsOneWidget);
+  expect(find.text('10 / 10 verified sign-ins'),findsOneWidget);
   expect(find.text('Reward earned'),findsOneWidget);
   expect(find.text('R50 earned'),findsOneWidget);
   final balance=find.byKey(const ValueKey('continuing-available'));
@@ -206,12 +202,12 @@ void main(){
 
  test('Continuing reward is locked before R50 and balances must reconcile',(){
   Map<String,dynamic> state(int count,int joined,bool unlocked,int cents)=>{...fixture(),
-   'challenge':{'confirmedShares':count,'joined':joined,'linked':false,
+   'challenge':{'progressBasis':'verified_signins','confirmedShares':count,'joined':joined,'linked':false,
     'status':count>=10?'earned':'locked','earnedDate':count>=10?'2026-12-12':null,'rewardChoice':null,'rewardCents':5000},
    'continuing':{'unlocked':unlocked,'completed':cents~/100,'earnedCents':cents,'availableCents':cents,'pendingCents':0,'fulfilledCents':0,'request':null}};
-  expect(ReferralSnapshot.fromJson(state(9,1,false,0)).continuing!.unlocked,isFalse);
-  expect(ReferralSnapshot.fromJson(state(10,2,true,100)).continuing!.availableCents,100);
-  expect(()=>ReferralSnapshot.fromJson(state(9,1,false,100)),throwsFormatException);
+  expect(ReferralSnapshot.fromJson(state(9,9,false,0)).continuing!.unlocked,isFalse);
+  expect(ReferralSnapshot.fromJson(state(11,11,true,100)).continuing!.availableCents,100);
+  expect(()=>ReferralSnapshot.fromJson(state(9,9,false,100)),throwsFormatException);
   expect(()=>ReferralSnapshot.fromJson(state(10,0,true,100)),throwsFormatException);
   expect(referralMoney(5000),'R50.00');
  });
@@ -224,7 +220,7 @@ void main(){
   var calls=0;
   await t.pumpWidget(MaterialApp(home:ReferralChallengePage(session:s,vouchersOnly:true,
    request:(action,data)async{expect(action,'challenge_dashboard');calls++;
-    return ReferralSnapshot.fromJson({...fixture(),'challenge':{'confirmedShares':10,'joined':0,'linked':false,'status':'earned',
+    return ReferralSnapshot.fromJson({...fixture(),'challenge':{'progressBasis':'verified_signins','confirmedShares':10,'joined':10,'linked':false,'status':'earned',
     'earnedDate':'2026-12-12','rewardCents':5000,'rewardChoice':null}});})));
   await t.pumpAndSettle();
   expect(find.text('My vouchers'),findsOneWidget);
@@ -245,16 +241,16 @@ void main(){
   addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
   final s=ReferralSession();addTearDown(s.dispose);
   var launched=0,requests=0;
-  final snapshot=ReferralSnapshot.fromJson({...fixture(),'challenge':{'confirmedShares':0,'joined':0,'linked':false,'status':'locked','earnedDate':null,'rewardChoice':null}});
+  final snapshot=ReferralSnapshot.fromJson({...fixture(),'challenge':{'progressBasis':'verified_signins','confirmedShares':0,'joined':0,'linked':false,'status':'locked','earnedDate':null,'rewardChoice':null}});
   await t.pumpWidget(MaterialApp(home:ReferralChallengePage(session:s,startSharing:true,
    request:(action,data)async{expect(action,'challenge_dashboard');requests++;return snapshot;},
    launch:(uri)async{expect(uri.host,'wa.me');expect(uri.queryParameters['text'],referralShareMessage(code));launched++;return true;})));
   await t.pumpAndSettle();
   expect(launched,1);expect(requests,1);
-  expect(find.text('0 / 10 invitations confirmed'),findsOneWidget);
+  expect(find.text('0 / 10 verified sign-ins'),findsOneWidget);
   await t.tap(find.byTooltip('Refresh referral dashboard'));await t.pumpAndSettle();
   expect(launched,1);expect(requests,2);
-  expect(find.text('0 / 10 invitations confirmed'),findsOneWidget);
+  expect(find.text('0 / 10 verified sign-ins'),findsOneWidget);
   await t.pumpWidget(const SizedBox.shrink());
  });
 
@@ -299,7 +295,7 @@ void main(){
           return ReferralSnapshot.fromJson({
             ...fixture(),
             'challenge': {
-              'confirmedShares': 0, 'joined': 0, 'linked': action == 'challenge_join',
+              'progressBasis': 'verified_signins', 'confirmedShares': 0, 'joined': 0, 'linked': action == 'challenge_join',
               'status': 'locked', 'earnedDate': null, 'rewardChoice': null,
             },
           });
@@ -341,4 +337,73 @@ void main(){
       await t.pumpWidget(const SizedBox.shrink());
     });
   }
+  test('Legacy sender confirmations cannot unlock a reward on the updated app', () {
+    final parsed = ReferralSnapshot.fromJson({...fixture(),
+      'challenge':{'confirmedShares':10,'joined':1,'linked':false,
+        'status':'earned','earnedDate':'2026-12-12','rewardChoice':null},
+      'continuing':{'unlocked':true,'completed':0,'earnedCents':0,'availableCents':0,
+        'pendingCents':0,'fulfilledCents':0,'request':null},
+    });
+    expect(parsed.challenge!.joined, 1);
+    expect(parsed.challenge!.status, 'locked');
+    expect(parsed.challenge!.verifiedProgress, isFalse);
+    expect(parsed.continuing, isNull);
+  });
+
+  testWidgets('Guest link survives restart and signs in automatically, once, without opening the reward page', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    final session = ReferralSession()..idToken = null..userId = null;
+    addTearDown(session.dispose);
+    final actions = <String>[];
+    final accepted = <String>[];
+    IncomingInvitation tracker() => IncomingInvitation(session, request: (action,data) async {
+      actions.add(action);
+      expect(data, {'code':code});
+      return ReferralSnapshot.fromJson({...fixture(), 'challenge':{
+        'progressBasis':'verified_signins','confirmedShares':0,'joined':0,'linked':true,
+        'status':'locked','earnedDate':null,'rewardChoice':null}});
+    }, acknowledge:(value) async { accepted.add(value); });
+    final initial = tracker();
+    await initial.capture(code);
+    expect(actions,isEmpty);
+    initial.dispose();
+    final restored = tracker();
+    await restored.restore();
+    expect(actions,isEmpty);
+    session.login('new-friend');
+    await t.pumpAndSettle();
+    expect(await restored.settled(code), isTrue);
+    expect(actions,['challenge_join']);
+    expect(accepted,[code]);
+    session.login('new-friend');
+    await t.pumpAndSettle();
+    restored.dispose();
+    final again = tracker();
+    await again.restore();
+    expect(actions,['challenge_join']);
+    again.dispose();
+  });
+
+  testWidgets('An interrupted verification retries on the original account only', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    final session = ReferralSession();
+    addTearDown(session.dispose);
+    final users = <String?>[];
+    final tracker = IncomingInvitation(session,request:(action,data) async {
+      users.add(session.userId);
+      if (users.length == 1) throw StateError('offline');
+      return ReferralSnapshot.fromJson({...fixture(),'challenge':{
+        'progressBasis':'verified_signins','confirmedShares':0,'joined':0,'linked':true,
+        'status':'locked','earnedDate':null,'rewardChoice':null}});
+    },acknowledge: (_) async {});
+    addTearDown(tracker.dispose);
+    await tracker.capture(code);
+    session.login('different-user');
+    await t.pumpAndSettle();
+    expect(await tracker.settled(code),isFalse);
+    session.login('signed-in-fixture');
+    await t.pumpAndSettle();
+    expect(await tracker.settled(code),isTrue);
+    expect(users,['signed-in-fixture','signed-in-fixture']);
+  });
 }

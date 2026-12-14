@@ -43,8 +43,8 @@ class TeyzaRewardCard extends StatelessWidget {
       const Text('3. Keep the order reference and contact Teyza to claim your reward.'),
      ]else...[
       const Text('1. Sign in and share your personal Teyza link with 10 friends.'),
-      const Text('2. Confirm each invitation you send to a different friend.'),
-      const Text('3. Once you confirm 10 invitations, you earn R50.'),
+      const Text('2. Each new friend opens your link and signs in to Teyza.'),
+      const Text('3. Once Teyza verifies 10 new sign-ins, you earn R50.'),
       const Text('4. Log in to claim. Open View vouchers, tap Claim and enter the business where you shopped.'),
       const Text('Submit your receipt or a photo of your purchase for verification.'),
       const ListTile(leading:Icon(Icons.phone_android_outlined),title:Text('Voucher'),subtitle:Text('Data or airtime')),

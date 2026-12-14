@@ -54,14 +54,26 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
   late final ShopperSession session=widget.session??ShopperSession();
   late final LocalCommerceBasket basket=LocalCommerceBasket(session);
   Route<void>? _firstWelcome;
+  late final IncomingInvitation invitations = IncomingInvitation(session);
+  bool _explicitInvite = false;
+  Future<String?> _readPlay() async {
+    final code = await playInstallInvitation();
+    if (!mounted || _explicitInvite || code == null) return null;
+    unawaited(invitations.capture(code));
+    return code;
+  }
   @override
   void initState(){
     super.initState();
+    final initial = widget.initialRoute ?? WidgetsBinding.instance.platformDispatcher.defaultRouteName;
+    if (referralCodeFromRoute(initial) == null && widget.showLaunchIntro) {
+      unawaited(invitations.restore());
+    }
     if(widget.session==null)unawaited(session.restore());
   }
 
   Future<bool> _startDirectory() async {
-    final play = playInstallInvitation();
+    final play = _readPlay();
     final firstVisit = await needsShopperWelcome();
     if (!mounted) return false;
     final nav = navigator.currentState;
@@ -70,7 +82,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
       // Show the welcome immediately. Android can resolve the install link
       // while the shopper reads the benefits or signs in.
       final page = MaterialPageRoute<void>(builder: (_) => ReferralEntryPage(
-        session: session, signIn: rewardLogin, installInvitation: play,
+        session: session, signIn: rewardLogin, tracker: invitations, installInvitation: play,
       ));
       _firstWelcome = page;
       await nav.push(page);
@@ -87,12 +99,13 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
     final nav = navigator.currentState;
     if (nav == null || nav.canPop()) return;
     nav.push(MaterialPageRoute<void>(builder: (_) => ReferralEntryPage(
-      session: session, signIn: rewardLogin, code: code,
+      session: session, signIn: rewardLogin, tracker: invitations, code: code,
     )));
   }
 
   @override
   void dispose(){
+    invitations.dispose();
     basket.dispose();
     if(widget.session==null)session.dispose();
     super.dispose();
@@ -115,6 +128,8 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
   Route<void>? returnRoute(RouteSettings settings){
     final invite=referralCodeFromRoute(settings.name??'');
     if (invite != null) {
+      _explicitInvite = true;
+      unawaited(invitations.capture(invite));
       // An explicit link opened during onboarding supersedes the generic
       // welcome, including an outstanding Android install referrer.
       final previous = _firstWelcome;
@@ -126,7 +141,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
         });
       }
       return MaterialPageRoute<void>(settings: settings, builder: (_) =>
-        ReferralEntryPage(session: session, signIn: rewardLogin, code: invite));
+        ReferralEntryPage(session: session, signIn: rewardLogin, tracker: invitations, code: invite));
     }
     final provider=registrationReturnProvider(settings.name??'');
     return provider==null?null:accountRoute(provider:provider,settings:settings);
@@ -433,7 +448,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
 
           if(widget.checkoutIntent)FilledButton(onPressed:busy?null:()=>Navigator.of(context).pop(true),child:Text(widget.chatIntent?'Continue to chat':widget.rewardIntent?'Continue to Share & Earn':'Continue to checkout'))
           else ...[
-          Card(color:const Color(0xFFEAF4F2),child:ListTile(key:const ValueKey('account-share-earn'),leading:const Icon(Icons.card_giftcard,color:Color(0xFF0D5456)),title:const Text('Share & Earn'),subtitle:const Text('Your invitation link, invitations sent and rewards'),trailing:const Icon(Icons.chevron_right),onTap:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>ReferralChallengePage(session:session))))),
+          Card(color:const Color(0xFFEAF4F2),child:ListTile(key:const ValueKey('account-share-earn'),leading:const Icon(Icons.card_giftcard,color:Color(0xFF0D5456)),title:const Text('Share & Earn'),subtitle:const Text('Your invitation link, verified sign-ins and rewards'),trailing:const Icon(Icons.chevron_right),onTap:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>ReferralChallengePage(session:session))))),
           Card(child:ListTile(key:const ValueKey('account-view-vouchers'),leading:const Icon(Icons.confirmation_number_outlined,color:Color(0xFF0D5456)),title:const Text('View vouchers'),subtitle:const Text('Earned rewards, claims and verification status'),trailing:const Icon(Icons.chevron_right),onTap:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>ReferralChallengePage(session:session,vouchersOnly:true))))),
           OutlinedButton.icon(onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(
             builder:(_)=>businessMessages(session))),icon:const Icon(Icons.chat_bubble_outline),label:const Text('My conversations')),
