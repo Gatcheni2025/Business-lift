@@ -7,6 +7,8 @@ on:
       - 'apps/teyza_shopper/lib/business_owner_workspace.dart'
       - 'apps/teyza_shopper/lib/owner_registration_documents.dart'
       - 'apps/teyza_shopper/test/directory_accounts_test.dart'
+      - 'apps/teyza_shopper/pubspec.yaml'
+      - 'services/teyza-vps-registration/public-evidence-owner-documents.test.cjs'
       - 'services/teyza-vps-registration/041_owner_private_profile_documents.sql'
       - 'services/teyza-vps-registration/public-evidence-gateway-owner-documents.cjs'
       - 'apps/teyza_shopper/lib/business_operations.dart'
@@ -44,6 +46,7 @@ jobs:
             node --check "$file"
           done
           node --check ../public-evidence-gateway-owner-documents.cjs
+          node --test ../public-evidence-owner-documents.test.cjs
           node --test business-profile-bank-proof.test.cjs seller-bank-review.test.cjs admin-ad-studio-v5.test.cjs listing-chat-gateway.test.cjs
   mobile:
     runs-on: ubuntu-latest
