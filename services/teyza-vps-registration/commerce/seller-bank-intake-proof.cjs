@@ -19,7 +19,7 @@ function createSellerBankIntake({db,secret,key,enabled=false,fetchImpl=globalThi
   if(!uuid(r.result?.registrationId))throw fail(503);
   return r.result;
  }
- async function status(v){const auth=ids(v);const r=result(await query('shopper_card_bank_status',auth));const policy=result(await query('seller_bank_policy',auth));if(policy.registrationId!==r.registrationId)throw fail(403);return {...r,policy:policy.policy};}
+ async function status(v){const auth=ids(v);const r=result(await query('shopper_card_bank_status',auth));const policy=result(await query('seller_bank_policy',auth));if(policy.registrationId!==r.registrationId)throw fail(403);return {...r,policy:policy.policy,proofOfAccountRequired:true};}
  async function banks(v){
   ids(v);await status(v);
   const response=await fetchImpl('https://api.paystack.co/bank?currency=ZAR&enabled_for_verification=true',{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(12000),headers:{Authorization:'Bearer '+secret,Accept:'application/json'}});
@@ -59,6 +59,7 @@ function createSellerBankIntake({db,secret,key,enabled=false,fetchImpl=globalThi
   clean(clock());const u=uploads.get(auth[0]);
   if(!u||u.busy||u.registrationId!==d.registrationId||u.requestId!==d.requestId||u.received!==u.size)throw fail(409);
   const allowed=await banks(v);if(!allowed.banks.some(b=>b.code===d.bankCode))throw fail(400);
+  if(uploads.get(auth[0])!==u||u.busy||u.expires<=clock())throw fail(409);
   const aad=Buffer.from('teyza-seller-bank-v1\0'+d.registrationId+'\0'+d.requestId);
   const plain=Buffer.from(JSON.stringify({bankCode:d.bankCode,accountNumber:d.accountNumber,accountHolder:d.accountHolder.trim(),accountType:d.accountType,consentVersion:'teyza-bank-intake-v2',policyId:d.policyId,termsAccepted:true}));
   u.busy=true;let proof,scanned,sealedProof;
