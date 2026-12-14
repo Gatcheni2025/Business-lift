@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'public_discovery_card.dart';
+import 'teyza_referral_copy.dart';
 
 /// First-party campaign artwork only. Not directory inventory, an order,
 /// an entitlement, a balance, or an automatic reward/payment service.
@@ -8,9 +9,9 @@ enum TeyzaRewardOffer { airtime, referral }
 extension TeyzaRewardCopy on TeyzaRewardOffer {
  bool get isAirtime=>this==TeyzaRewardOffer.airtime;
  String get amount=>isAirtime?'R5 or 1 GB':'R50';
- String get heading=>isAirtime?'Airtime or data on us':'Invite. Shop. Earn.';
+ String get heading=>isAirtime?'Airtime or data on us':referralHeadline;
  String get benefit=>isAirtime?'R5 airtime or 1 GB of data':'Earn R50';
- String get summary=>isAirtime?'Download Teyza and place an order with a Teyza Verified business.':'Share Teyza with 10 different friends. Claim R50 with your own purchase proof.';
+ String get summary=>isAirtime?'Download Teyza and place an order with a Teyza Verified business.':referralSummary;
  String get subject=>'Teyza airtime or data promotion';
 }
 
@@ -41,10 +42,10 @@ class TeyzaRewardCard extends StatelessWidget {
       const Text('2. Place a genuine order on Teyza with a verified business.'),
       const Text('3. Keep the order reference and contact Teyza to claim your reward.'),
      ]else...[
-      const Text('1. Sign in and share your personal Teyza invitation link with friends or family.'),
+      const Text('1. Sign in and share your personal Teyza link with 10 friends.'),
       const Text('2. Confirm each invitation you send to a different friend.'),
-      const Text('3. Once your invitations reach 10 people, you earn R50.'),
-      const Text('4. To claim, log in to your account, select View vouchers, click Claim and add your nearest Teyza shop.'),
+      const Text('3. Once you confirm 10 invitations, you earn R50.'),
+      const Text('4. Log in to claim. Open View vouchers, tap Claim and enter the business where you shopped.'),
       const Text('Submit your receipt or a photo of your purchase for verification.'),
       const ListTile(leading:Icon(Icons.phone_android_outlined),title:Text('Voucher'),subtitle:Text('Data or airtime')),
       const ListTile(leading:Icon(Icons.payments_outlined),title:Text('Cash'),subtitle:Text('Verified payout request')),
@@ -110,7 +111,7 @@ class TeyzaRewardCard extends StatelessWidget {
         Text(offer.amount,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:_gold,fontSize:27,fontWeight:FontWeight.w900,height:1.05)),
         Text(offer.heading,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white,fontSize:13,fontWeight:FontWeight.w800,height:1.1)),
         const SizedBox(height:3),
-        Flexible(child:Text(offer.isAirtime?'Place an order with a verified business.':'Share with 10 friends. Claim with purchase proof.',
+        Flexible(child:Text(offer.isAirtime?'Place an order with a verified business.':offer.summary,
          maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white,fontSize:11,height:1.1))),
        ])),
       const SizedBox(height:5),
@@ -119,7 +120,7 @@ class TeyzaRewardCard extends StatelessWidget {
         minimumSize:const Size(0,48),padding:const EdgeInsets.symmetric(horizontal:8,vertical:4),
         textStyle:const TextStyle(fontSize:13,fontWeight:FontWeight.w800,height:1.15)),
        child:Text(offer.isAirtime?'See offer & sign in →':'Invite & Earn →',textAlign:TextAlign.center)),
-      const Text('Terms and purchase verification apply.',maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(color:Colors.white70,fontSize:10,height:1.15)),
+      Text(offer.isAirtime?'Terms and purchase verification apply.':'Terms and verification apply.',maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white70,fontSize:10,height:1.15)),
      ])))));
  }
 }

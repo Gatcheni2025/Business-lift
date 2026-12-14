@@ -4,6 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:teyza_shopper/directory_accounts.dart';
+import 'package:teyza_shopper/directory_location.dart';
+import 'package:teyza_shopper/shopper_welcome.dart';
+import 'package:teyza_shopper/teyza_referrals.dart';
 import 'package:teyza_shopper/business_operations.dart';
 import 'package:teyza_shopper/vps_commerce_api.dart';
 import 'package:teyza_shopper/verified_business_directory.dart';
@@ -652,4 +655,77 @@ test('Approved business profile is parsed only for confirmed approval',()async{
   await t.pumpWidget(const SizedBox.shrink());
  });
 
+  testWidgets('First launch welcomes guests once, allows cancelled login and keeps browsing free', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    final s = ShopperSession()..isReady = true;
+    addTearDown(s.dispose);
+    t.view.physicalSize = const Size(320, 568);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    Widget app() => TeyzaAccountsApp(
+      session: s, nativeMap: false, initialRoute: '/', showLaunchIntro: true,
+      initialPoint: const LatLng(-29.74, 30.99),
+      requestSpacing: Duration.zero, loader: (_, _, _) async => [],
+    );
+    await t.pumpWidget(app());
+    await t.pumpAndSettle();
+    expect(find.text('Thank you for selecting Teyza!'), findsOneWidget);
+    expect(find.text('Shop online'), findsOneWidget);
+    expect(find.text('Talk to local businesses'), findsOneWidget);
+    expect(find.text('Grow your business'), findsOneWidget);
+    expect(find.text('Confirm your location'), findsNothing);
+    expect(find.byType(ReferralChallengePage), findsNothing);
+    final share = find.byKey(const ValueKey('welcome-share'));
+    await t.ensureVisible(share);
+    await t.pumpAndSettle();
+    await t.tap(share);
+    await t.pumpAndSettle();
+    expect(find.text('Sign in to Share & Earn'), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(find.byType(ShopperWelcome), findsOneWidget);
+    final explore = find.byKey(const ValueKey('welcome-explore'));
+    await t.ensureVisible(explore);
+    await t.pumpAndSettle();
+    t.view.physicalSize = const Size(390, 844);
+    await t.pumpAndSettle();
+    await t.tap(explore);
+    await t.pumpAndSettle();
+    expect(find.byType(ShopperWelcome), findsNothing);
+    expect(find.byKey(const ValueKey('directory-header-login')), findsOneWidget);
+    expect(s.userId, isNull);
+    await t.pumpWidget(const SizedBox.shrink());
+    await t.pumpWidget(app());
+    await t.pump(const Duration(seconds: 4));
+    await t.pumpAndSettle();
+    expect(find.byType(ShopperWelcome), findsNothing);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('Personal link opens a single welcome before location, even on an existing install', (t) async {
+    SharedPreferences.setMockInitialValues({
+      directoryLocationKey: const DirectoryLocation(LatLng(-29.74, 30.99), 'Durban').encode(),
+    });
+    expect(await needsShopperWelcome(), isFalse);
+    final s = ShopperSession()..isReady = true;
+    addTearDown(s.dispose);
+    final code = List.filled(32, 'c').join();
+    await t.pumpWidget(TeyzaAccountsApp(
+      session: s, nativeMap: false, initialRoute: '/i/$code', showLaunchIntro: true,
+      initialPoint: const LatLng(-29.74, 30.99),
+      requestSpacing: Duration.zero, loader: (_, _, _) async => [],
+    ));
+    await t.pumpAndSettle();
+    expect(t.widget<ShopperWelcome>(find.byType(ShopperWelcome)).invitation, code);
+    expect(find.text('Sign in to accept invitation'), findsOneWidget);
+    expect(find.byKey(const ValueKey('directory-header-login'), skipOffstage: false), findsNothing);
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(find.byType(ShopperWelcome), findsNothing);
+    expect(find.byKey(const ValueKey('directory-header-login')), findsOneWidget);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox.shrink());
+  });
 }

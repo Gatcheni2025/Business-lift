@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
@@ -9,6 +10,8 @@ import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'shopper_auth.dart';
+import 'shopper_welcome.dart';
+import 'teyza_referral_copy.dart';
 
 const referralEndpoint='https://teyza.co.za/api/referrals/v1';
 const teyzaAndroidPackage='com.asiyedriver.asiye';
@@ -63,7 +66,14 @@ String? referralCodeFromRoute(String route){
  final codes=u.queryParametersAll['code'];
  return codes!=null&&codes.length==1&&validReferralCode(codes.single)?codes.single:null;
 }
-String referralShareMessage(String code)=>'Discover shops, products and services near you with Teyza.\n\n🎁 Share and earn R50 when you share with 10 friends.\n\nTo get started, download or open Teyza using my personal invitation link:\n\n'+referralShareUri(code).toString()+'\n\nInstalling the Teyza App? Reopen my invitation after installation and sign in.';
+String referralShareMessage(String code) =>
+    'Need some cash during the festive season?\n\n'
+    'Share and earn R50 when you share Teyza with 10 friends.\n\n'
+    'Download the Teyza App and discover shops, products and services near you.\n\n'
+    'To get started, download Teyza using this link\n'
+    '${referralShareUri(code)}\n\n'
+    'Installing the Teyza App? Reopen my invitation after installation and sign in.';
+
 String _eventId()=>List.generate(16,(_)=>Random.secure().nextInt(256).toRadixString(16).padLeft(2,'0')).join();
 bool referralSignedIn(ShopperSession s)=>s.userId!=null&&s.idToken!=null&&!s.anonymousShopper;
 
@@ -198,25 +208,74 @@ class ReferralApi{
   }finally{if(client==null)remote.close();}
  }
 }
-class ReferralEntryPage extends StatelessWidget{
- final ShopperSession session;final Future<bool> Function() signIn;final String? code;
- const ReferralEntryPage({super.key,required this.session,required this.signIn,this.code});
- @override Widget build(BuildContext context)=>Scaffold(
-  appBar:AppBar(title:const Text('Share & Earn')),
-  body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
-   const Icon(Icons.card_giftcard_rounded,size:54,color:Color(0xFF0D5456)),
-   const SizedBox(height:12),
-   Text(code==null?'Share Teyza with friends and family':'You have been invited to Teyza',style:Theme.of(context).textTheme.headlineSmall),
-   const SizedBox(height:8),Text(code==null?'Earn R50 after ten confirmed shares, then submit your own purchase proof to claim. Once earned, R1 unlocks for every eligible new friend who joins using your link.':'Sign in or create an eligible new account to complete your friend’s invitation. You can explore local businesses without buying anything.'),
-   const SizedBox(height:12),if(code!=null)SelectableText('Invitation code: '+code!),
-   FilledButton(onPressed:()async{
-    if((referralSignedIn(session)||await signIn())&&context.mounted&&referralSignedIn(session)){
-     Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder:(_)=>ReferralChallengePage(session:session,initialCode:code)));
-    }
-   },child:Text(referralSignedIn(session)?'Continue to Share & Earn':'Sign in to continue')),
-   if(code!=null)TextButton(onPressed:()async{await acknowledgePlayInvitation(code!);if(context.mounted)Navigator.of(context).maybePop();},child:const Text('Not now')),
-  ])));
+class ReferralEntryPage extends StatefulWidget {
+  final ShopperSession session;
+  final Future<bool> Function() signIn;
+  final String? code;
+  final Future<String?>? installInvitation;
+  final ReferralRequest? request;
+  final Future<bool> Function(Uri)? launch;
+
+  const ReferralEntryPage({
+    super.key, required this.session, required this.signIn,
+    this.code, this.installInvitation, this.request, this.launch,
+  });
+
+  @override
+  State<ReferralEntryPage> createState() => _ReferralEntryPageState();
 }
+
+class _ReferralEntryPageState extends State<ReferralEntryPage> {
+  bool _working = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(rememberShopperWelcome());
+  }
+
+  Future<void> _continue({required bool share}) async {
+    if (_working) return;
+    setState(() => _working = true);
+    try {
+      if (!referralSignedIn(widget.session) && !await widget.signIn()) return;
+      if (!mounted) return;
+      // The Play referrer may arrive during sign-in. Wait for it before
+      // requesting the new shopper’s own share link.
+      final code = widget.code ?? await widget.installInvitation;
+      if (!mounted || ModalRoute.isCurrentOf(context) != true ||
+          !referralSignedIn(widget.session)) return;
+      final page = ReferralChallengePage(
+        session: widget.session, initialCode: code, startSharing: share,
+        request: widget.request, launch: widget.launch,
+      );
+      Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => page));
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<String?>(
+    future: widget.installInvitation,
+    initialData: widget.code,
+    builder: (context, invite) => ListenableBuilder(
+      listenable: widget.session,
+      builder: (context, _) => ShopperWelcome(
+        invitation: widget.code ?? invite.data,
+        signedIn: referralSignedIn(widget.session),
+        onShare: _working ? null : () => _continue(share: true),
+        onAccept: _working ? null : () => _continue(share: false),
+        onExplore: () {
+          final code = widget.code ?? invite.data;
+          if (code != null) unawaited(acknowledgePlayInvitation(code));
+          Navigator.of(context).maybePop();
+        },
+      ),
+    ),
+  );
+}
+
 class ReferralDashboardPage extends StatefulWidget{
  final ShopperSession session;final String? initialCode;final ReferralRequest? request;final bool historicalOnly;
  const ReferralDashboardPage({super.key,required this.session,this.initialCode,this.request,this.historicalOnly=false});
@@ -591,10 +650,10 @@ class _ReferralChallengePageState extends State<ReferralChallengePage>{
     Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(
      gradient:const LinearGradient(colors:[Color(0xFF063D40),Color(0xFF087353)]),
      borderRadius:BorderRadius.circular(20)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      const Text('INVITE · SHOP · EARN',style:TextStyle(color:Colors.white,fontWeight:FontWeight.w800,letterSpacing:1)),
+      const Text(referralHeadline,style:TextStyle(color:Colors.white,fontWeight:FontWeight.w800,letterSpacing:1)),
       Text(c!=null&&c.confirmedShares>=10?'Reward earned':'Earn R50',style:const TextStyle(color:_gold,fontSize:34,fontWeight:FontWeight.w900)),
       if(c!=null&&c.rewardCents==5000&&c.confirmedShares>=10)const Text('R50 earned',style:TextStyle(color:_gold,fontSize:24,fontWeight:FontWeight.w900)),
-      const Text('Share with 10 different friends. Submit your own local purchase proof to claim R50. Earn R1 per successful referral after unlocking R50.',style:TextStyle(color:Colors.white,fontSize:14)),
+      const Text('Share with 10 friends and earn R50. Confirm each invitation, then open View vouchers to claim.',style:TextStyle(color:Colors.white,fontSize:14)),
       if(c!=null)...[
        const SizedBox(height:14),
        LinearProgressIndicator(value:min(c.confirmedShares,10)/10,color:_gold,backgroundColor:Colors.white24,borderRadius:BorderRadius.circular(8)),

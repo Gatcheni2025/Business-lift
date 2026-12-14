@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -43,7 +44,11 @@ void main(){
   expect(referralCodeFromInput('https://play.google.com/store/apps/details?id=other.app&referrer=teyza_invite%3D$code'),isNull);
   expect(referralCodeFromInput('https://play.google.com/store/apps/details?id=com.asiyedriver.asiye&referrer=teyza_invite%3D$code&referrer=teyza_invite%3D$code'),isNull);
   final message=referralShareMessage(code);
-  expect(message,'Discover shops, products and services near you with Teyza.\n\n🎁 Share and earn R50 when you share with 10 friends.\n\nTo get started, download or open Teyza using my personal invitation link:\n\n'+link.toString()+'\n\nInstalling the Teyza App? Reopen my invitation after installation and sign in.');
+  expect(message, 'Need some cash during the festive season?\n\n'
+    'Share and earn R50 when you share Teyza with 10 friends.\n\n'
+    'Download the Teyza App and discover shops, products and services near you.\n\n'
+    'To get started, download Teyza using this link\n'
+    '$link\n\nInstalling the Teyza App? Reopen my invitation after installation and sign in.');
   expect(RegExp(r'https://').allMatches(message).length,1);
   expect(message,isNot(contains('APK')));
   expect(generalTeyzaInvitation(),contains('https://teyza.co.za/i/'));
@@ -152,6 +157,7 @@ void main(){
    })));
   await t.pumpAndSettle();
   expect(find.byKey(const ValueKey('challenge-personal-link')),findsOneWidget);
+  expect(find.text('Invite.Earn.Shop'), findsOneWidget);
   expect(find.text('9 / 10 invitations confirmed'),findsOneWidget);
   final copy=find.byKey(const ValueKey('challenge-copy'));
   await t.tap(copy);await t.pumpAndSettle();
@@ -251,4 +257,64 @@ void main(){
   await t.pumpWidget(const SizedBox.shrink());
  });
 
+  for (final mode in ['accept', 'share', 'failed join']) {
+    testWidgets('Welcome $mode keeps the incoming code separate from the new personal link', (t) async {
+      SharedPreferences.setMockInitialValues({});
+      final s = ReferralSession();
+      addTearDown(s.dispose);
+      final incoming = List.filled(32, 'b').join();
+      final play = Completer<String?>();
+      final actions = <String>[];
+      final sent = <Uri>[];
+      final share = mode != 'accept';
+      final fail = mode == 'failed join';
+      await t.pumpWidget(MaterialApp(home: ReferralEntryPage(
+        session: s,
+        installInvitation: play.future,
+        signIn: () async => false,
+        request: (action, data) async {
+          actions.add(action);
+          if (action == 'challenge_join') {
+            expect(data, {'code': incoming});
+            if (fail) throw StateError('Invitation could not be linked.');
+          }
+          return ReferralSnapshot.fromJson({
+            ...fixture(),
+            'challenge': {
+              'confirmedShares': 0, 'joined': 0, 'linked': action == 'challenge_join',
+              'status': 'locked', 'earnedDate': null, 'rewardChoice': null,
+            },
+          });
+        },
+        launch: (uri) async { sent.add(uri); return true; },
+      )));
+      await t.pumpAndSettle();
+      expect(actions, isEmpty);
+      expect(sent, isEmpty);
+      if (!share) {
+        play.complete(incoming);
+        await t.pumpAndSettle();
+      }
+      final button = find.byKey(ValueKey(share ? 'welcome-share' : 'welcome-accept'));
+      await t.ensureVisible(button);
+      await t.pumpAndSettle();
+      await t.tap(button);
+      if (share) {
+        await t.pump();
+        expect(actions, isEmpty);
+        play.complete(incoming);
+      }
+      await t.pumpAndSettle();
+      expect(actions, ['challenge_dashboard', 'challenge_join']);
+      if (fail) expect(find.text('Invitation could not be linked.'), findsOneWidget);
+      if (share && !fail) {
+        expect(sent.single.queryParameters['text'], referralShareMessage(code));
+        expect(sent.single.toString(), isNot(contains(incoming)));
+      } else {
+        expect(sent, isEmpty);
+      }
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox.shrink());
+    });
+  }
 }

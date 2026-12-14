@@ -14,6 +14,8 @@ import 'nearby_marketplace.dart';
 import 'shopper_auth.dart';
 import 'shopper_chat.dart' show ShopperConversation;
 import 'shopper_design.dart';
+import 'shopper_splash.dart';
+import 'shopper_welcome.dart';
 import 'teyza_native_map.dart';
 import 'local_commerce.dart';
 import 'shopper_home.dart' show Shop,rand;
@@ -51,24 +53,44 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
   final navigator=GlobalKey<NavigatorState>();
   late final ShopperSession session=widget.session??ShopperSession();
   late final LocalCommerceBasket basket=LocalCommerceBasket(session);
+  Route<void>? _firstWelcome;
   @override
   void initState(){
     super.initState();
-    if(widget.session==null){
-      unawaited(session.restore());
-      // Explicit deep links take priority over a Play install invitation.
-      WidgetsBinding.instance.addPostFrameCallback((_)=>unawaited(_restorePlayInvite()));
+    if(widget.session==null)unawaited(session.restore());
+  }
+
+  Future<bool> _startDirectory() async {
+    final play = playInstallInvitation();
+    final firstVisit = await needsShopperWelcome();
+    if (!mounted) return false;
+    final nav = navigator.currentState;
+    if (nav == null || nav.canPop()) return false;
+    if (firstVisit && !referralSignedIn(session)) {
+      // Show the welcome immediately. Android can resolve the install link
+      // while the shopper reads the benefits or signs in.
+      final page = MaterialPageRoute<void>(builder: (_) => ReferralEntryPage(
+        session: session, signIn: rewardLogin, installInvitation: play,
+      ));
+      _firstWelcome = page;
+      await nav.push(page);
+      _firstWelcome = null;
+      return false;
     }
+    unawaited(_restorePlayInvite(play));
+    return true;
   }
-  Future<void> _restorePlayInvite()async{
-    final route=widget.initialRoute??WidgetsBinding.instance.platformDispatcher.defaultRouteName;
-    if(route!='/'&&route.isNotEmpty)return;
-    final code=await playInstallInvitation();
-    if(!mounted||code==null)return;
-    final nav=navigator.currentState;
-    if(nav==null||nav.canPop())return;
-    nav.push(MaterialPageRoute<void>(builder:(_)=>ReferralEntryPage(session:session,signIn:rewardLogin,code:code)));
+
+  Future<void> _restorePlayInvite(Future<String?> play) async {
+    final code = await play;
+    if (!mounted || code == null) return;
+    final nav = navigator.currentState;
+    if (nav == null || nav.canPop()) return;
+    nav.push(MaterialPageRoute<void>(builder: (_) => ReferralEntryPage(
+      session: session, signIn: rewardLogin, code: code,
+    )));
   }
+
   @override
   void dispose(){
     basket.dispose();
@@ -92,7 +114,20 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
       onSignup:signup,snapshotLookup:widget.ownerLookup,autoOpenBusiness:true));
   Route<void>? returnRoute(RouteSettings settings){
     final invite=referralCodeFromRoute(settings.name??'');
-    if(invite!=null)return MaterialPageRoute<void>(settings:settings,builder:(_)=>ReferralEntryPage(session:session,signIn:rewardLogin,code:invite));
+    if (invite != null) {
+      // An explicit link opened during onboarding supersedes the generic
+      // welcome, including an outstanding Android install referrer.
+      final previous = _firstWelcome;
+      if (previous != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && previous.isActive && !previous.isCurrent) {
+            navigator.currentState?.removeRoute(previous);
+          }
+        });
+      }
+      return MaterialPageRoute<void>(settings: settings, builder: (_) =>
+        ReferralEntryPage(session: session, signIn: rewardLogin, code: invite));
+    }
     final provider=registrationReturnProvider(settings.name??'');
     return provider==null?null:accountRoute(provider:provider,settings:settings);
   }
@@ -175,8 +210,51 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
     onGenerateInitialRoutes:(name){
       final returned=returnRoute(RouteSettings(name:name));
       return [MaterialPageRoute<void>(settings:const RouteSettings(name:'/'),
-        builder:(_)=>directory(intro:widget.showLaunchIntro&&returned==null)),if(returned!=null)returned];
+        builder: (_) => _DirectoryStart(
+          start: widget.showLaunchIntro && returned == null ? _startDirectory : null,
+          directory: (intro) => directory(intro: intro),
+        )),if(returned!=null)returned];
     });
+}
+
+// Mount the directory only when it can actually show the location prompt.
+// Once mounted, keep its map and basket alive underneath subsequent routes.
+class _DirectoryStart extends StatefulWidget {
+  final Future<bool> Function()? start;
+  final Widget Function(bool intro) directory;
+  const _DirectoryStart({required this.start, required this.directory});
+
+  @override
+  State<_DirectoryStart> createState() => _DirectoryStartState();
+}
+
+class _DirectoryStartState extends State<_DirectoryStart> {
+  bool? _intro;
+  bool _opened = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final start = widget.start;
+    if (start == null) {
+      _intro = false;
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        final intro = await start();
+        if (mounted) setState(() => _intro = intro);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_intro == null || (!_opened && ModalRoute.isCurrentOf(context) != true)) {
+      return const ShopperLaunchScreen();
+    }
+    _opened = true;
+    return widget.directory(_intro!);
+  }
 }
 
 class DirectoryAccountPage extends StatefulWidget{
