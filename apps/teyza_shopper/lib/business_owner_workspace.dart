@@ -4,7 +4,6 @@ import 'listing_chat.dart';
 import 'package:geolocator/geolocator.dart';
 import 'directory_owner_status.dart';
 import 'shopper_auth.dart';
-import 'teyza_referrals.dart';
 import 'shopper_design.dart';
 import 'business_operations.dart';
 import 'vps_commerce_api.dart';
@@ -150,6 +149,35 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
       if(mounted&&approved)setState(()=>mapReviewMessage='Could not confirm your location. Check that GPS and internet access are available, then try again.');
     }finally{if(mounted)setState(()=>locating=false);}
   }
+  Future<void> confirmBusinessAddress() async {
+    final business=snapshot.registrationId;
+    final address=snapshot.profile?.address.trim()??'';
+    if(!approved||checking||locating||business==null)return;
+    if(address.isEmpty){
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Your saved address is missing. Contact Teyza support to correct it.')));
+      return;
+    }
+    final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:const Text('Confirm business address'),
+      content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+        const Text('Check that this is your current business address.'),
+        const SizedBox(height:12),Text(address,style:const TextStyle(fontWeight:FontWeight.w700)),
+        const SizedBox(height:12),
+        const Text('If the address is incorrect, choose Cancel and contact support for a verified correction. Confirming this address does not buy an advert.'),
+      ]),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Confirm address'))],
+    ));
+    if(confirmed!=true||!mounted||!approved||snapshot.registrationId!=business)return;
+    setState(()=>locating=true);
+    try{
+      final state=await ownerMapReview(widget.session,business,capture:{'method':'confirm_address','confirm':true});
+      if(!mounted||!approved||snapshot.registrationId!=business)return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(state=='not_required'?'Business address confirmed.':'Address confirmation requires review.')));
+    }catch(_){
+      if(mounted&&approved)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not confirm the address. Refresh your business account and try again.')));
+    }finally{if(mounted)setState(()=>locating=false);}
+  }
   Future<void> contactSupport()async{
     if(!approved||checking)return;
     final uri=Uri(scheme:'mailto',path:'support@teyza.co.za',query:'subject=Teyza%20business%20support');
@@ -201,8 +229,8 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
         icon:const Icon(Icons.my_location),label:Text(locating?'Checking location…':'Set my shop map pin')),
       if(mapReviewMessage!=null)Text(mapReviewMessage!),
       const SizedBox(height:12),
-      panel('Confirm your business address','Your business is approved. Confirm your saved address to advertise. Map placement is separate and is not required for payment.'),
-      OutlinedButton.icon(onPressed:checking?null:()=>openGrowthWebsite(true),icon:const Icon(Icons.location_on_outlined),label:const Text('Confirm business address')),
+      panel('Confirm your business address','Review and confirm your saved premises address. Map placement is a separate step.'),
+      OutlinedButton.icon(onPressed:checking||locating?null:confirmBusinessAddress,icon:const Icon(Icons.location_on_outlined),label:const Text('Confirm business address')),
     ],
     const SizedBox(height:18),Text('Manage your business',style:Theme.of(context).textTheme.titleLarge),
     const SizedBox(height:8),
@@ -273,6 +301,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
       panel('Listing membership',snapshot.membershipActive==true?(p?.freeListingActive==true?'Free listing active':'Active'):'Not confirmed'),
       if(date!=null) ListTile(leading:const Icon(Icons.event_outlined),title:const Text('Current membership ends'),subtitle:Text(MaterialLocalizations.of(context).formatFullDate(date))),
       panel('Public map',publication),
+      ListTile(leading:const Icon(Icons.location_on_outlined),title:const Text('Confirm business address'),onTap:checking||locating?null:confirmBusinessAddress),
       ListTile(leading:const Icon(Icons.contact_phone_outlined),title:const Text('Public contact details'),onTap:()=>settings(BusinessOperationsSection.contacts)),
       ListTile(leading:const Icon(Icons.account_balance_wallet_outlined),title:const Text('Get paid'),onTap:()=>settings(BusinessOperationsSection.payments)),
       ListTile(leading:const Icon(Icons.local_shipping_outlined),title:const Text('Delivery & collection'),onTap:()=>settings(BusinessOperationsSection.delivery)),
@@ -293,7 +322,6 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
       TextButton(onPressed:checking||!sameOwner?null:refresh,child:const Text('Refresh')),
     ]))):ListView(padding:const EdgeInsets.all(16),children:[
       if(checking)const LinearProgressIndicator(),
-      if(tab==0)Card(color:const Color(0xFFEAF4F2),child:ListTile(key:const ValueKey('business-share-earn'),leading:const Icon(Icons.card_giftcard,color:Color(0xFF0D5456)),title:const Text('Share & Earn R50'),subtitle:const Text('Your personal link and referral rewards'),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>ReferralDashboardPage(session:widget.session))))),
       switch(tab){1=>products(),3=>advertising(),4=>profile(),5=>orders(),6=>chat(),7=>support(),_=>home()},
     ])),
     bottomNavigationBar:approved?SafeArea(child:NavigationBar(selectedIndex:tab==5?1:tab==6?3:tab==4?4:0,onDestinationSelected:(index){
