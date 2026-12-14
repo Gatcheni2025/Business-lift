@@ -6,11 +6,26 @@ on:
       - '.github/workflows/teyza-invitation-links.yml'
       - 'apps/teyza_shopper/lib/teyza_referrals.dart'
       - 'tools/vps-deployment/route-mobile-invitations.py'
+      - 'tools/vps-deployment/test-route-mobile-invitations.py'
       - 'services/teyza-vps-registration/referrals/004_verified_signins.sql'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
+  candidate_nginx:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test the proposed migration in a disposable Nginx instance
+        run: |
+          if ! test -x /usr/sbin/nginx; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends nginx
+          fi
+          python3 -I tools/vps-deployment/test-route-mobile-invitations.py
   public_links:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -63,16 +78,15 @@ jobs:
               print(name, 'PASS' if ok else 'FAIL')
           print('Public Android certificate IDs', sorted(certs))
           import urllib.parse
-          patterns=[('/i/'+code,'short'),('/referral.html?code='+code,'legacy'),('/referrals.html?code='+code,'plural'),('/i/','no-code')]
-          for agent in ['Android 14','iPhone','iPad','Mozilla/5.0 (Linux; Android 13; wv) WhatsApp/2','Mozilla/5.0 (Windows NT 10.0)']:
+          patterns=[('/i/'+code,'short'),('/referral.html?code='+code,'legacy'),('/referrals.html?code='+code,'plural'),('/i/','no-code'),('/referral.html','legacy-no-code'),('/referrals.html','plural-no-code')]
+          for agent in ['Android 14','iPhone','iPad','Macintosh','Mozilla/5.0 (Linux; Android 13; wv) WhatsApp/2','Mozilla/5.0 (Windows NT 10.0)']:
               for path, label in patterns:
                   status,target,data=get(path,agent)
-                  expected=(play if label=='no-code' else play+'&referrer=teyza_invite%3D'+code) if 'Android' in agent else apple
+                  expected=(play if label.endswith('no-code') else play+'&referrer=teyza_invite%3D'+code) if agent not in ('iPhone','iPad','Macintosh') else apple
                   dest=urllib.parse.urlsplit(target or '')
                   print('Route',label,agent,'HTTP',status,'target',dest.netloc,dest.path.replace(code,'[test]'),'html',b'<html' in data[:500].lower(),'code preserved',bool(target and code in target))
-                  if 'Windows' not in agent:
-                      results[label+' '+agent]=status==302 and target==expected
-          for route in ['/i/bad','/i/'+code+'?unexpected=true']:
+                  results[label+' '+agent]=status==302 and target==expected
+          for route in ['/i/bad','/i/'+code+'?unexpected=true','/referral.html?code=bad','/referrals.html?code='+code+'&code='+code]:
               status,target,_=get(route,'Android')
               results['Reject invalid '+route.split('?')[0].replace(code,'code')]=status in (400,404) and not target
           for route in ['/i/*','/referral.html','/referrals.html']:
