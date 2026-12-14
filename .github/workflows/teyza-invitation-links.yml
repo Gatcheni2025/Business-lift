@@ -1,10 +1,11 @@
 name: Teyza public invitation link checks
 on:
   push:
-    branches: [feature/teyza-admin-launch-dashboard-20261213]
+    branches: [feature/teyza-admin-launch-dashboard-20261213, feature/teyza-local-benefits-20261214]
     paths:
       - '.github/workflows/teyza-invitation-links.yml'
       - 'apps/teyza_shopper/lib/teyza_referrals.dart'
+      - 'tools/vps-deployment/route-mobile-invitations.py'
       - 'services/teyza-vps-registration/referrals/004_verified_signins.sql'
   workflow_dispatch:
 permissions:
@@ -60,5 +61,31 @@ jobs:
               for entry in apple_links.get('applinks',{}).get('details',[]))
           for name, ok in results.items():
               print(name, 'PASS' if ok else 'FAIL')
+          print('Public Android certificate IDs', sorted(certs))
+          import urllib.parse
+          patterns=[('/i/'+code,'short'),('/referral.html?code='+code,'legacy'),('/referrals.html?code='+code,'plural'),('/i/','no-code')]
+          for agent in ['Android 14','iPhone','iPad','Mozilla/5.0 (Linux; Android 13; wv) WhatsApp/2','Mozilla/5.0 (Windows NT 10.0)']:
+              for path, label in patterns:
+                  status,target,data=get(path,agent)
+                  expected=(play if label=='no-code' else play+'&referrer=teyza_invite%3D'+code) if 'Android' in agent else apple
+                  dest=urllib.parse.urlsplit(target or '')
+                  print('Route',label,agent,'HTTP',status,'target',dest.netloc,dest.path.replace(code,'[test]'),'html',b'<html' in data[:500].lower(),'code preserved',bool(target and code in target))
+                  if 'Windows' not in agent:
+                      results[label+' '+agent]=status==302 and target==expected
+          for route in ['/i/bad','/i/'+code+'?unexpected=true']:
+              status,target,_=get(route,'Android')
+              results['Reject invalid '+route.split('?')[0].replace(code,'code')]=status in (400,404) and not target
+          for route in ['/i/*','/referral.html','/referrals.html']:
+              results['Apple covers '+route]=any(entry.get('appID')=='AC775BUGG5.za.co.teyza.shopper' and route in entry.get('paths',[]) for entry in apple_links.get('applinks',{}).get('details',[]))
+          try:
+              cdn=http.client.HTTPSConnection('app-site-association.cdn-apple.com',timeout=10)
+              cdn.request('GET','/a/v1/teyza.co.za')
+              response=cdn.getresponse()
+              a=response.read(65536)
+              print('Apple CDN HTTP',response.status,'matches ID and paths',all(item in a for item in [b'AC775BUGG5.za.co.teyza.shopper',b'/i/*',b'/referral.html',b'/referrals.html']))
+              cdn.close()
+          except Exception as e:
+              print('Apple CDN check unavailable',type(e).__name__)
+          print('Mobile route failures',[name for name,ok in results.items() if not ok])
           assert all(results.values())
           PY
