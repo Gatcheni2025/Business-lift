@@ -40,6 +40,7 @@ jobs:
             apps/teyza_shopper/test/local_benefits*.dart
           retention-days: 2
       - run: flutter analyze --no-fatal-infos
+      - run: flutter test test/local_benefits_test.dart --reporter expanded
       - run: flutter test --reporter expanded
   service:
     runs-on: ubuntu-latest
@@ -70,3 +71,20 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f fixture.sql -f schema.sql
           npm install --prefix "$RUNNER_TEMP/test" --ignore-scripts --no-audit --no-fund pg@8.16.3
           NODE_PATH="$RUNNER_TEMP/test/node_modules" node --test *.test.cjs
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read public 30 km and 50 km search contracts
+        run: |
+          python3 - <<'PY'
+          import json,urllib.request,urllib.parse,time
+          for radius in (30000,50000):
+            for endpoint,provider in [('https://api.teyza.co.za/v1/directory-search','overture_maps'),('https://teyza.co.za/api/registration/v1/approved-listings','teyza_verified')]:
+              url=endpoint+'?'+urllib.parse.urlencode(dict(category='spaza',lat='-29.7402',lon='30.9920',radius=radius))
+              with urllib.request.urlopen(url,timeout=25) as r:
+                result=json.load(r)
+                assert result['provider']==provider and isinstance(result['entries'],list)
+                print(provider,radius,'metres, entries',len(result['entries']))
+              time.sleep(1)
+          PY

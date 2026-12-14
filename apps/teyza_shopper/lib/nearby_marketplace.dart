@@ -563,7 +563,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
       Positioned.fill(child: TeyzaNativeMap(
         closeUserView: widget.premiumDiscovery && _closeUserView,
         center: _center, origin: widget.origin, radius: _radius,
-        confirmed: widget.locationConfirmed, originIsGps: widget.originIsGps,
+        confirmed: widget.locationConfirmed, originIsGps: widget.originIsGps, browsingArea:widget.browsingArea,
         cameraRevision: _cameraRevision, namedPins: widget.premiumDiscovery,
         topInset: _topInset, bottomInset: _bottomInset,
         businesses: [for (final item in items)
@@ -608,7 +608,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
                 child: Center(child: FittedBox(fit: BoxFit.scaleDown,
                   child: Material(color: Colors.white, borderRadius: BorderRadius.circular(8),
                     child: Padding(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      child: Text(widget.originIsGps ? 'You' : 'Search area',
+                      child: Text(widget.originIsGps ? 'You' : widget.browsingArea ? 'Search area' : 'Your area',
                         maxLines: 1, style: const TextStyle(fontSize: 11,
                           fontWeight: FontWeight.w800, color: Color(0xFF164C93))))))),
               ),

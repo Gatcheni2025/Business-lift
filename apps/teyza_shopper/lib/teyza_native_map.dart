@@ -98,7 +98,7 @@ double teyzaRadiusFitZoom(LatLng center,int radiusKm,double width,double height)
 class TeyzaNativeMap extends StatefulWidget {
   final LatLng center, origin;
   final int radius, cameraRevision;
-  final bool confirmed, originIsGps, preview, namedPins, closeUserView;
+  final bool confirmed, originIsGps, browsingArea, preview, namedPins, closeUserView;
   final double topInset, bottomInset;
   final List<TeyzaMapPoint> businesses;
   final String? selected;
@@ -110,7 +110,7 @@ class TeyzaNativeMap extends StatefulWidget {
     required this.radius, required this.confirmed, required this.businesses,
     required this.cameraRevision, required this.topInset, required this.bottomInset,
     required this.onSelect, required this.onCenterChanged, required this.onPan,
-    this.selected, this.focus, this.originIsGps = false, this.preview = false, this.namedPins = false,
+    this.selected, this.focus, this.originIsGps = false, this.browsingArea=false, this.preview = false, this.namedPins = false,
     this.closeUserView = false});
   @override
   State<TeyzaNativeMap> createState() => _TeyzaNativeMapState();
@@ -143,7 +143,7 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
     _selected: teyzaMapPointsJson(widget.businesses, selected: widget.selected, selectionOnly: true),
     _radius: teyzaRadiusJson(widget.center, widget.radius, confirmed: widget.confirmed && !widget.preview && !widget.closeUserView),
     _origin: jsonEncode(_collection(widget.confirmed && !widget.preview ? [
-      _point(widget.origin, {'label': widget.originIsGps ? 'You' : 'Search area'}),
+      _point(widget.origin, {'label': widget.originIsGps ? 'You' : widget.browsingArea ? 'Search area' : 'Your area'}),
     ] : [])),
   };
 
