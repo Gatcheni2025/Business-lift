@@ -19,6 +19,7 @@ import 'package:teyza_shopper/local_sponsored_discovery.dart';
 import 'package:teyza_shopper/nearby_marketplace.dart';
 import 'package:teyza_shopper/shopper_home.dart' show Shop,Product;
 import 'package:teyza_shopper/directory_owner_status.dart';
+import 'package:teyza_shopper/owner_registration_documents.dart';
 import 'package:teyza_shopper/shopper_auth.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -43,6 +44,22 @@ class FixtureBusinessOperationsApi extends BusinessOperationsApi {
 }
 
 void main(){
+ test('Owner document retrieval rejects mismatched business and uses authenticated no-store request',()async{
+  final session=PublicStatusSession();addTearDown(session.dispose);
+  const id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  var responseId=id;
+  final client=MockClient((request)async{
+    expect(request.url.toString(),publicFinalStatusUrl);
+    expect(request.method,'GET');expect(request.headers['authorization'],'Bearer fixture-token');
+    expect(request.headers['x-teyza-owner-document'],'list');
+    expect(request.headers['cache-control'],'no-store');
+    return http.Response(jsonEncode({'schema':1,'registrationId':responseId,'documents':[{'slot':'legal','kind':'company_registration','available':true}]}),200);
+  });addTearDown(client.close);
+  expect((await readOwnerRegistrationDocument(session,id,'list',client:client))['documents'],hasLength(1));
+  responseId='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  await expectLater(readOwnerRegistrationDocument(session,id,'list',client:client),throwsStateError);
+ });
+
  test('Owner GPS review uses the authenticated shop and validates the receipt',()async{
   final session=PublicStatusSession();addTearDown(session.dispose);
   const business='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
