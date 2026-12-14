@@ -109,7 +109,7 @@ void openVerifiedBusinessProfile(BuildContext context,VerifiedBusinessListing it
  unawaited(showNearbyOffers(context,item.name,()async=>NearbyOfferData(
   heading:service?'Services & offerings':'Products & offerings',
   description:label,verified:true,service:service,canBuy:false,
-  overview:item.name+' is a Teyza Verified business'+(locality.isEmpty?'':' in '+locality)+'. Published contact and payment information is shown below. Contact the business to confirm current offerings and prices.',
+  overview:item.details.aboutBusiness.isNotEmpty?item.details.aboutBusiness:item.name+' is a Teyza Verified business'+(locality.isEmpty?'':' in '+locality)+'. Published contact and payment information is shown below. Contact the business to confirm current offerings and prices.',
   address:address,accent:teyzaMapCategoryColor(group),
   locationNotice:item.mapPending?'Business address verified. Map placement is awaiting verification.':'',
   businessImage:PublicBusinessArtwork(details:item.details,verified:true,fallback:ExploreCategoryArt(category:group,light:true)),
