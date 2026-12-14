@@ -1,0 +1,63 @@
+name: Teyza public invitation link checks
+on:
+  push:
+    branches: [feature/teyza-admin-launch-dashboard-20261213]
+    paths:
+      - '.github/workflows/teyza-invitation-links.yml'
+      - 'apps/teyza_shopper/lib/teyza_referrals.dart'
+      - 'services/teyza-vps-registration/referrals/004_verified_signins.sql'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public_links:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Test invitation routing and store attribution without creating accounts or rewards
+        run: |
+          python3 - <<'PY'
+          import http.client, json, re, secrets
+          def get(path, agent='Teyza-Invitation-Check'):
+              connection = http.client.HTTPSConnection('teyza.co.za', timeout=20)
+              try:
+                  connection.request('GET', path, headers={'User-Agent': agent})
+                  res = connection.getresponse()
+                  return res.status, res.getheader('Location'), res.read(65536)
+              finally:
+                  connection.close()
+          package = 'com.asiyedriver.asiye'
+          play = 'https://play.google.com/store/apps/details?id=' + package
+          apple = 'https://apps.apple.com/za/app/id6827037733'
+          code = secrets.token_hex(16)
+          results = {}
+          for name, agent, url, target in [
+              ('Android install referrer','Mozilla/5.0 (Linux; Android 14)','/i/'+code,play+'&referrer=teyza_invite%3D'+code),
+              ('iPhone store','Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)','/i/'+code,apple),
+              ('Android ordinary link','Android','/i/',play),
+              ('iPhone ordinary link','iPhone','/i/',apple)]:
+              status, redirect, _ = get(url,agent)
+              results[name] = status==302 and redirect==target
+          status,_,data = get('/api/referrals/v1/health')
+          health = json.loads(data) if status==200 else {}
+          print('Public referral health', status, {k:health.get(k) for k in ('schema','referralsEnabled','share10','continuingRewards','automaticPayouts')})
+          results['Referral service'] = status==200 and health.get('referralsEnabled') is True and health.get('automaticPayouts') is False
+          status,_,data = get('/.well-known/assetlinks.json')
+          links = json.loads(data) if status==200 and data.lstrip().startswith(b'[') else []
+          certs = {cert.lower().replace(':','') for row in links
+                   if row.get('target',{}).get('package_name') == package
+                   and 'delegate_permission/common.handle_all_urls' in row.get('relation',[])
+                   for cert in row['target'].get('sha256_cert_fingerprints',[])}
+          results['APK App Links certificate'] = 'e7aa9602193078e8279614f0bdb361830696a0ac1821e22077ecf8e692c199b7' in certs
+          print('Associated Android signing certificates', len(certs))
+          status,_,data = get('/.well-known/apple-app-site-association')
+          apple_links = json.loads(data) if status==200 and data.lstrip().startswith(b'{') else {}
+          results['iOS universal link'] = any(
+              any(re.fullmatch(r'[A-Z0-9]{10}\.za\.co\.teyza\.shopper', identity)
+                  for identity in [entry.get('appID',''),*entry.get('appIDs',[])])
+              and ('/i/*' in entry.get('paths',[]) or any(c.get('/')=='/i/*' and not c.get('exclude') for c in entry.get('components',[])))
+              for entry in apple_links.get('applinks',{}).get('details',[]))
+          for name, ok in results.items():
+              print(name, 'PASS' if ok else 'FAIL')
+          assert all(results.values())
+          PY
