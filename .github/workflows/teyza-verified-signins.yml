@@ -1,7 +1,7 @@
 name: Teyza verified invitation sign-ins
 on:
   push:
-    branches: [feature/teyza-admin-launch-dashboard-20261213]
+    branches: [feature/teyza-local-benefits-20261214]
     paths:
       - '.github/workflows/teyza-verified-signins.yml'
       - 'services/teyza-vps-registration/referrals/**'

@@ -1,7 +1,7 @@
-name: Teyza commerce 1.0.96 mobile validation
+name: Teyza commerce 1.0.97 mobile validation
 on:
   push:
-    branches: [feature/teyza-admin-launch-dashboard-20261213]
+    branches: [feature/teyza-local-benefits-20261214]
     paths:
       - '.github/workflows/teyza-commerce-mobile-validation-20261213.yml'
       - 'apps/teyza_shopper/**'
@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   mobile:
-    if: github.repository == 'Gatcheni2025/Business-lift' && github.ref == 'refs/heads/feature/teyza-admin-launch-dashboard-20261213'
+    if: github.repository == 'Gatcheni2025/Business-lift' && github.ref == 'refs/heads/feature/teyza-local-benefits-20261214'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -27,7 +27,7 @@ jobs:
           cache: true
       - name: Verify candidate version and new VPS contract
         run: |
-          grep -Fx 'version: 1.0.96+108' apps/teyza_shopper/pubspec.yaml
+          grep -Fx 'version: 1.0.97+109' apps/teyza_shopper/pubspec.yaml
           node --check services/teyza-vps-registration/commerce/production-card-merchant-runtime-v2.cjs
           python3 -m py_compile tools/vps-deployment/install-card-catalogue-v2.py
       - name: Compile, analyze and verify checkout and catalogue
@@ -41,12 +41,12 @@ jobs:
       - name: Verify first launch, invitations, rewards and nearby discovery
         working-directory: apps/teyza_shopper
         run: |
-          flutter test test/teyza_referrals_test.dart test/premium_dense_storefront_test.dart test/directory_accounts_test.dart test/directory_location_test.dart test/shopper_splash_test.dart test/business_registration_return_test.dart --reporter expanded
+          flutter test test/local_benefits_test.dart test/teyza_referrals_test.dart test/premium_dense_storefront_test.dart test/directory_accounts_test.dart test/directory_location_test.dart test/shopper_splash_test.dart test/business_registration_return_test.dart --reporter expanded
       - name: Preserve resolved dependency lock for review
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: teyza-commerce-1.0.96-resolved-lock
+          name: teyza-commerce-1.0.97-resolved-lock
           path: apps/teyza_shopper/pubspec.lock
           if-no-files-found: error
           retention-days: 14

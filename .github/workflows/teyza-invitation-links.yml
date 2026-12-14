@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/teyza-invitation-links.yml'
       - 'apps/teyza_shopper/lib/teyza_referrals.dart'
+      - 'apps/teyza_shopper/pubspec.yaml'
       - 'tools/vps-deployment/route-mobile-invitations.py'
       - 'tools/vps-deployment/test-route-mobile-invitations.py'
       - 'services/teyza-vps-registration/referrals/004_verified_signins.sql'
