@@ -1,0 +1,44 @@
+name: Teyza business review and profile checks
+on:
+  push:
+    branches: [feature/teyza-business-review-20261215]
+permissions:
+  contents: read
+jobs:
+  assets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check anonymous static HTML and asset compatibility only
+        run: |
+          python3 - <<'PY'
+          import urllib.request, re, hashlib, pathlib
+          def fetch(url):
+              with urllib.request.urlopen(url,timeout=25) as f:
+                  assert f.geturl()==url
+                  b=f.read(4000000)
+              return b
+          host='https://admin.teyza.co.za'
+          root=fetch(host+'/admin/')
+          print('Admin HTML SHA-256',hashlib.sha256(root).hexdigest())
+          assets=re.findall(rb'(?:src|href)="(/admin/[-a-zA-Z0-9.]+\.(?:js|css))"',root)
+          print(assets)
+          for route in assets:
+              b=fetch(host+route.decode())
+              print(route,hashlib.sha256(b).hexdigest())
+              if route.endswith(b'.js'):
+                  for s in [b'function resetVerification()',b'function loadVerification(',b'function isVerificationAdmin()',b'function show(panel,title)',b'organizeRealReviewWorkspace',b'function resetRealReview()',b'function openVerification(',b'teyzaResetReferralOverview();',b"if(panel==='business-verification')",b'loadRealReview(',b'function clearVerificationDetail()']:
+                      print(s,b.count(s))
+          url='https://teyza.co.za'
+          form=fetch(url+'/business-registration-public.html')
+          print('Registration assets',re.findall(rb'src="(/[a-zA-Z0-9/.-]+\.mjs)"',form))
+          asset=fetch(url+'/registration-release/js/registration-real-evidence.mjs')
+          print('Registration SHA-256',hashlib.sha256(asset).hexdigest())
+          for variant in ['','-gps-v2']:
+              print('Registration module matches',variant,asset==pathlib.Path('web/app-first/public/js/registration-real-evidence'+variant+'.mjs').read_bytes())
+          for anchor in [b'function mountRealEvidence',b'function displaySearch',b'URLSearchParams',b'for(const row of found.candidates)',b"button('Claim my business'",b'function checkedSearch']:
+              print(anchor,asset.count(anchor))
+          PY
