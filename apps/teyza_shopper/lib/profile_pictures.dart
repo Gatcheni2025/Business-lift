@@ -23,8 +23,8 @@ bool _signedIn(ShopperSession session, String? uid) =>
 class _Photo {
   final String revision;
   final Uint8List? current, pending;
-  final bool declined;
-  _Photo(this.revision, this.current, this.pending, this.declined);
+  final bool declined, instant;
+  _Photo(this.revision, this.current, this.pending, this.declined, this.instant);
   factory _Photo.read(LocalRow row, bool seller) {
     Uint8List? decode(Object? value) {
       if (value == null) return null;
@@ -38,7 +38,7 @@ class _Photo {
     if (rev is! String || rev.isEmpty || rev.length > 110 ||
         !row.containsKey('photo') || row['declined'] is! bool ||
         (!seller && row['pending'] != null)) throw const FormatException();
-    return _Photo(rev, decode(row['photo']), decode(row['pending']), row['declined'] == true);
+    return _Photo(rev, decode(row['photo']), decode(row['pending']), row['declined'] == true, row['instant'] == true);
   }
 }
 
@@ -214,13 +214,18 @@ class _PictureEditorState extends State<PictureEditor> {
     if (busy || !valid || (op!='read' && saved==null)) return;
     setState(() {busy = true; error = null;});
     try {
+      // Older servers only accept review submissions. Never silently queue a save.
+      if (business && op=='save' && !saved!.instant) {
+        throw StateError('Direct updates are unavailable. Refresh your picture and try again.');
+      }
       final body = <String,dynamic>{'op':op,if(business)'owner':owner,
-        if(op!='read')'revision':saved!.revision,if(op=='save')'media':await snapshot()};
+        if(op!='read')'revision':business && op=='save' ? 'live:'+saved!.revision : saved!.revision,
+        if(op=='save')'media':await snapshot()};
       if (!valid) return;
       final response = await (widget.request ?? LocalApi(widget.session).call)('profilePicture',body);
       if (!valid) return;
       final photo = _Photo.read(response,business);
-      if (op=='save' && (business ? photo.pending : photo.current)==null ||
+      if (op=='save' && (photo.current==null || business && (!photo.instant || photo.pending!=null)) ||
           op=='remove' && (photo.current!=null||photo.pending!=null) ||
           op=='cancel' && photo.pending!=null) throw const FormatException();
       setState(() {saved = photo; selection = null;});
@@ -230,8 +235,8 @@ class _PictureEditorState extends State<PictureEditor> {
         } else {
           _shopperChanges.value++;
         }
-        final msg = op=='remove'?'Picture removed.':op=='cancel'?'Submission cancelled.':
-          business?'Picture sent to Admin for review.':'Profile picture saved.';
+        final msg = op=='remove'?'Picture removed.':op=='cancel'?'Previous upload discarded.':
+          business?'Business picture updated.':'Profile picture saved.';
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(msg)));
         Navigator.of(context).pop(true);
       }
@@ -261,7 +266,7 @@ class _PictureEditorState extends State<PictureEditor> {
         ListView(padding:const EdgeInsets.all(20),children:[
           if(busy)const LinearProgressIndicator(),
           if(business)Text(widget.label??'My business',style:Theme.of(context).textTheme.headlineSmall),
-          Text(business?'Choose a logo or shop photo. Customers will see it on your shop card and public profile after Admin approval.':
+          Text(business?'Your logo or shop photo appears on your shop card and public profile as soon as you save it.':
             'Only you can see this photo. Your business logo stays separate.'),
           const SizedBox(height:20),
           if(error!=null)Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(children:[
@@ -276,9 +281,9 @@ class _PictureEditorState extends State<PictureEditor> {
             const SizedBox(height:8),
             const Text('Pinch to zoom and drag to position your picture.',textAlign:TextAlign.center),
             TextButton.icon(onPressed:busy?null:()=>transform.value=Matrix4.identity(),icon:const Icon(Icons.restart_alt),label:const Text('Reset crop')),
-            if(business)const Padding(padding:EdgeInsets.only(bottom:12),child:Text('By submitting, you confirm you can publish this image. Keep private documents and personal details out of the photo.')),
+            if(business)const Padding(padding:EdgeInsets.only(bottom:12),child:Text('Only save images you have permission to share. Keep personal details and documents out of the photo.')),
             FilledButton.icon(key:const ValueKey('save-picture'),onPressed:busy||!ready?null:()=>send('save'),
-              icon:const Icon(Icons.check),label:Text(business?'Submit for review':'Save picture')),
+              icon:const Icon(Icons.check),label:const Text('Save picture')),
             TextButton(onPressed:busy?null:()=>setState(()=>selection=null),child:const Text('Discard changes')),
           ] else if(data!=null)...[
             Center(child:_Image(data.current,business,148)),
@@ -287,16 +292,16 @@ class _PictureEditorState extends State<PictureEditor> {
             if(data.pending!=null)Card(color:const Color(0xffe8f4ef),child:Padding(padding:const EdgeInsets.all(12),
               child:Column(children:[
                 _Image(data.pending,true,88),const SizedBox(height:6),
-                const Text('Waiting for Admin review',style:TextStyle(fontWeight:FontWeight.bold)),
-                TextButton(onPressed:busy?null:()=>send('cancel'),child:const Text('Cancel submission')),
+                const Text('Previous upload · not yet public',style:TextStyle(fontWeight:FontWeight.bold)),
+                TextButton(onPressed:busy?null:()=>send('cancel'),child:const Text('Discard previous upload')),
               ]))),
-            if(data.declined)const Text('The last image was declined. Choose a clear logo or shop photo and submit again.'),
+            if(data.declined)const Text('Your previous upload was not published. Choose a new logo or photo.'),
             const SizedBox(height:16),
             FilledButton.icon(key:const ValueKey('picture-gallery'),onPressed:busy?null:()=>choose(ImageSource.gallery),
               icon:const Icon(Icons.photo_library_outlined),label:Text(business?'Choose logo or photo':'Choose from gallery')),
             OutlinedButton.icon(onPressed:busy?null:()=>choose(ImageSource.camera),icon:const Icon(Icons.camera_alt_outlined),label:const Text('Take a photo')),
             if(data.current!=null || data.pending!=null)
-              OutlinedButton.icon(onPressed:busy?null:()=>select(data.pending??data.current),icon:const Icon(Icons.crop),label:Text(data.pending!=null?'Edit submission':'Edit picture')),
+              OutlinedButton.icon(onPressed:busy?null:()=>select(data.pending??data.current),icon:const Icon(Icons.crop),label:Text(data.pending!=null?'Use previous upload':'Edit picture')),
             if(data.current!=null)TextButton.icon(key:const ValueKey('remove-picture'),onPressed:busy?null:remove,
               style:TextButton.styleFrom(foregroundColor:const Color(0xffa12b32)),icon:const Icon(Icons.delete_outline),label:const Text('Remove picture')),
           ],

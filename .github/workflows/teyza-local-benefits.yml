@@ -1,7 +1,7 @@
 name: Teyza local benefits
 on:
   push:
-    branches: [feature/teyza-profile-photos-112]
+    branches: [feature/teyza-business-signin-113]
     paths: ['apps/teyza_shopper/**', 'services/teyza-vps-registration/benefits/**', '.github/workflows/teyza-local-benefits.yml', 'tools/vps-deployment/*local*']
   workflow_dispatch:
 permissions:

@@ -17,7 +17,7 @@ class TestSession extends ShopperSession {
   void switchUser(){ userId='another'; notifyListeners(); }
 }
 LocalRow picture({String? photo, String? pending, bool declined=false}) =>
-  {'photo':photo,'pending':pending,'declined':declined,'revision':'test-rev'};
+  {'photo':photo,'pending':pending,'instant':true,'declined':declined,'revision':'test-rev'};
 Future<void> launch(WidgetTester t, TestSession session, LocalRequest call,{bool owner=false, PicturePicker? pick}) async {
   t.view.physicalSize=const Size(390,880);
   t.view.devicePixelRatio=1;
@@ -64,9 +64,9 @@ void main(){
     final s=TestSession();addTearDown(s.dispose);
     final calls=<LocalRow>[];
     await launch(t,s,(_,d)async{calls.add(d);return picture(photo:jpeg,pending:d['op']=='read'?jpeg:null);},owner:true);
-    expect(find.text('Waiting for Admin review'),findsOneWidget);
+    expect(find.text('Previous upload · not yet public'),findsOneWidget);
     expect(find.text('Current public picture'),findsOneWidget);
-    await t.tap(find.text('Cancel submission'));await t.pumpAndSettle();
+    await t.tap(find.text('Discard previous upload'));await t.pumpAndSettle();
     expect(calls.last,{'op':'cancel','owner':shop,'revision':'test-rev'});
   });
   testWidgets('A switched account cannot view or save the previous response',(t)async{
@@ -90,12 +90,14 @@ void main(){
     expect(find.text('Remove picture'),findsNothing);
     expect(find.text('Save picture'),findsNothing);
   });
-  testWidgets('Shopper can crop a photo and submit PNG bytes without an owner ID',(t)async{
+  for (final seller in [false,true]) {
+  testWidgets('Crop and save a picture with the correct identity, seller=$seller',(t)async{
     final s=TestSession();addTearDown(s.dispose);
     final content=base64Decode(jpeg);
     final calls=<LocalRow>[];
-    await launch(t,s,(_,d)async{calls.add(d);return picture(photo:d['op']=='save'?jpeg:null);},pick:(_)async=>content);
-    await t.tap(find.text('Choose from gallery'));
+    await launch(t,s,(_,d)async{calls.add(d);return picture(photo:d['op']=='save'?jpeg:null);},owner:seller,pick:(_)async=>content);
+    expect(find.text('Submit for review'),findsNothing);
+    await t.tap(find.byKey(const ValueKey('picture-gallery')));
     for(var n=0;n<40&&find.text('Save picture').evaluate().isEmpty;n++){
       await t.runAsync(()=>Future<void>.delayed(const Duration(milliseconds:15)));await t.pump();
     }
@@ -106,8 +108,11 @@ void main(){
     }
     await t.pumpAndSettle();
     expect(calls.last['op'],'save');
-    expect(calls.last.containsKey('owner'),isFalse);
+    expect(calls.last['owner'],seller?shop:null);
+    expect(calls.last['revision'],seller?'live:test-rev':'test-rev');
+    expect(find.text('Open'), findsOneWidget);
     final png=ByteData.sublistView(base64Decode(calls.last['media'] as String));
     expect(png.getUint32(16),640);expect(png.getUint32(20),640);
   });
+  }
 }

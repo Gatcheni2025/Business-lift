@@ -1,7 +1,7 @@
-name: Teyza commerce 1.0.100 mobile validation
+name: Teyza commerce 1.0.101 mobile validation
 on:
   push:
-    branches: [feature/teyza-profile-photos-112]
+    branches: [feature/teyza-business-signin-113]
     paths:
       - '.github/workflows/teyza-commerce-mobile-validation-20261213.yml'
       - 'apps/teyza_shopper/**'
@@ -9,11 +9,11 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: teyza-commerce-mobile-validation-20261213-apk112
+  group: teyza-commerce-mobile-validation-20261213-apk113
   cancel-in-progress: true
 jobs:
   mobile:
-    if: github.repository == 'Gatcheni2025/Business-lift' && github.ref == 'refs/heads/feature/teyza-profile-photos-112'
+    if: github.repository == 'Gatcheni2025/Business-lift' && github.ref == 'refs/heads/feature/teyza-business-signin-113'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -27,7 +27,7 @@ jobs:
           cache: true
       - name: Verify candidate version and new VPS contract
         run: |
-          grep -Fx 'version: 1.0.100+112' apps/teyza_shopper/pubspec.yaml
+          grep -Fx 'version: 1.0.101+113' apps/teyza_shopper/pubspec.yaml
           node --check services/teyza-vps-registration/commerce/production-card-merchant-runtime-v2.cjs
           python3 -m py_compile tools/vps-deployment/install-card-catalogue-v2.py
       - name: Compile, analyze and verify checkout and catalogue
@@ -46,7 +46,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: teyza-commerce-1.0.100-resolved-lock
+          name: teyza-commerce-1.0.101-resolved-lock
           path: apps/teyza_shopper/pubspec.lock
           if-no-files-found: error
           retention-days: 14
