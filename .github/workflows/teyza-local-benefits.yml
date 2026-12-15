@@ -1,7 +1,8 @@
 name: Teyza local benefits
 on:
   push:
-    branches: [feature/teyza-local-benefits-20261214]
+    branches: [feature/teyza-map-shopping-apk-110]
+    paths: ['apps/teyza_shopper/**', 'services/teyza-vps-registration/benefits/**', '.github/workflows/teyza-local-benefits.yml', 'tools/vps-deployment/*local*']
   workflow_dispatch:
 permissions:
   contents: read
