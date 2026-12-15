@@ -346,7 +346,7 @@ void main() {
   });
 
   testWidgets(
-    'Dismiss once, widen the map and open price check without a benefits menu',
+    'No automatic referral popup, widen the map and open price check without a benefits menu',
     (t) async {
       const home = DirectoryLocation(
         LatLng(-29.8587, 31.0218),
@@ -446,10 +446,6 @@ void main() {
       );
       await t.pump(const Duration(seconds: 3));
       await t.pumpAndSettle();
-      expect(key('earn-popup'), findsOneWidget);
-      await capture(t, 'Share-and-Earn');
-      await t.tap(key('close-teyza-reward-offer'));
-      await t.pumpAndSettle();
       expect(key('earn-popup'), findsNothing);
       expect(key('teyza-reward-referral'), findsNothing);
       expect(find.text('Search another area').hitTestable(), findsOneWidget);
@@ -487,7 +483,7 @@ void main() {
       await t.pumpWidget(const SizedBox.shrink());
     },
   );
-  testWidgets('Claim carries the exact unclaimed listing and stops after approval', (t) async {
+  testWidgets('Public cards never claim ownership, while signup retains validated claim hints', (t) async {
     final id='ovt_'+'a'*64;
     final independent=OnlineShop(id,'Kiosk','Durban','Durban','','overture_maps','',-29.85,31.02);
     final approved=OnlineShop('approved','Kiosk','Durban','Durban','','teyza_verified','',-29.85,31.02,
@@ -496,8 +492,12 @@ void main() {
     final rows=composeDirectoryPreview([independent],show:(_,__,___,____){},directions:(_,__){},claim:(row)=>opened=teyzaRegistrationUri(placeId:row.id));
     await phone(t, Scaffold(body:PublicDiscoveryCard(name:'Kiosk',description:'Retail',location:'Durban',verified:false,
       details:const PublicCardDetails(),compact:true,businessCard:true,onClaim:rows.single.onClaim,onOpen:(){})));
-    await t.tap(key('business-card-claim'));
-    expect(opened?.queryParameters['claim'],id);
+    expect(key('business-card-claim'),findsNothing);
+    await t.tap(key('business-card-chat'));await t.pumpAndSettle();
+    expect(find.text('Not online'),findsOneWidget);
+    expect(opened,isNull);
+    await t.tap(find.text('OK'));await t.pumpAndSettle();
+    expect(teyzaRegistrationUri(placeId:id).queryParameters['claim'],id);
     expect(verifiedOverview(approved),'Fresh local fruit');
     final merged=composeDirectoryPreview([independent,approved],show:(_,__,___,____){},directions:(_,__){},claim:(_)=>fail('Approved business must not be claimable'));
     expect(merged.single.verified,isTrue);
