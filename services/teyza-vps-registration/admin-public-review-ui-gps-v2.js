@@ -247,6 +247,28 @@ async function loadRealReview(offset=0,pageHint=0,focusApplication=null){
      for(const key of requested)if(Object.hasOwn(names,key))el('p',names[key]+(key==='teyza:listing'?' — '+(row.mode==='voucher'?'12 months free':'listing membership'):' — interest only; separate activation required'),parent);
      el('p','No selling or advertising charges are authorised by this application.',parent);
     }
+    // TEYZA-COMMERCIAL-REGISTRATION-HISTORY-V1: private Admin application record.
+    if(row.state==='approved'&&row.commercialReview){
+     const cr=row.commercialReview,history=el('section',undefined,card);history.className='panel';
+     el('h4','Historical registration and commercial services',history);
+     el('p',cr.listingActive===true?'Business approved · Listing membership active':'Listing membership inactive or business no longer eligible',history);
+     if(cr.historyCurrent!==true)el('p','Historical payment inventory is not current. New recurring payments require a current inventory.',history);
+     const labels={eligible:'Eligible for R99 monthly selling checkout',existing_selling:'Existing selling subscription — resume or manage it; no second subscription',listing_inactive:'Listing membership inactive',owner_binding_review:'Verify owner/account binding',selling_revoked:'Selling clearance revoked',selling_linked_to_other_registration:'Selling subscription linked to another registration — reconcile the existing billing',selling_payment_review:'Existing selling payment or subscription needs reconciliation',history_refresh_required:'Waiting for read-only payment inventory refresh',historical_billing_review:'Unclassified or prior selling subscription found — reconcile before a duplicate charge'};
+     el('p','Sell on Teyza: '+(labels[cr.sellingState]||'Review unavailable'),history);
+     el('p','Advertise on Teyza: '+(cr.advertisingEligible===true?(cr.advertisingAddressReady===true?'Eligible for R29 / 7 days':'Eligible — owner must confirm the saved business address'):'Not eligible'),history);
+     const old=el('details',undefined,history);el('summary','Previous registrations and payment history',old);
+     const businesses=Array.isArray(cr.businesses)?cr.businesses:[],subscriptions=Array.isArray(cr.subscriptions)?cr.subscriptions:[];
+     if(!businesses.length&&!subscriptions.length)el('p',cr.historyCurrent===true?'No matching historical records found.':'History not confirmed.',old);
+     else el('p','Potential historical matches — verify ownership before acting. Previous listing payments are separate from selling.',old);
+     for(const b of businesses)el('p','Previous registration: '+(b.name||'Unnamed business')+' · '+(b.approvalStatus||'Status unavailable'),old);
+     for(const s of subscriptions){
+      const kind={listing:'Listing membership',selling:'Selling subscription',advertising:'Advertising subscription',unclassified:'Unclassified subscription'}[s.kind]||'Unclassified subscription';
+      const amount=Number.isSafeInteger(s.amountCents)&&s.currency==='ZAR'?new Intl.NumberFormat('en-ZA',{style:'currency',currency:'ZAR'}).format(s.amountCents/100):'Amount unavailable';
+      const next=typeof s.nextPaymentAt==='string'&&Number.isFinite(Date.parse(s.nextPaymentAt))?new Intl.DateTimeFormat('en-ZA',{dateStyle:'medium',timeZone:'Africa/Johannesburg'}).format(new Date(s.nextPaymentAt)):'Not recorded';
+      el('p',kind+' · '+(s.plan||'Plan unavailable')+' · '+amount+' / '+(s.interval||'interval unavailable')+' · '+(s.status||'Status unavailable')+' · Next payment: '+next,old);
+     }
+     el('p','Read-only history. This view never imports, cancels, transfers or charges a subscription.',history);
+    }
     if(row.state!=='pending_review'){showRequestedServices(card);if(row.reason)el('p','Decision reason: '+row.reason,card);if(row.historyReview?.state==='reconciled'){el('h4','Migration approval recorded',card);el('p','Private Admin note: '+row.historyReview.note,card);el('p','Reviewed: '+row.historyReview.reviewedAt,card);}continue;}
     if(row.evidenceState==='pending_review'){
      showRequestedServices(card);

@@ -56,7 +56,7 @@ async function getReport({secret,fetchImpl=globalThis.fetch,clock=Date.now}={}){
  }
  const subscriptions=await pageList('subscription',{},s=>{
   if(s?.domain!=='live'||!code(s.subscription_code)||!email(s.customer?.email)||!money(s.amount)||typeof s.status!=='string'||typeof s.plan?.currency!=='string'||typeof s.plan?.interval!=='string'||typeof s.plan?.name!=='string')throw fail();
-  return {key:s.subscription_code,row:{code:s.subscription_code,email:s.customer.email.toLowerCase(),status:s.status.slice(0,40),amount:s.amount,currency:s.plan.currency.slice(0,8),interval:s.plan.interval.slice(0,40),plan:s.plan.name.slice(0,120),nextPaymentAt:date(s.next_payment_date)?s.next_payment_date:null}};
+  return {key:s.subscription_code,row:{code:s.subscription_code,email:s.customer.email.toLowerCase(),status:s.status.slice(0,40),amount:s.amount,currency:s.plan.currency.slice(0,8),interval:s.plan.interval.slice(0,40),plan:s.plan.name.slice(0,120),planCode:typeof s.plan?.plan_code==='string'&&/^PLN_[A-Za-z0-9]+$/.test(s.plan.plan_code)?s.plan.plan_code:null,nextPaymentAt:date(s.next_payment_date)?s.next_payment_date:null}};
  });
  if(subscriptions.length>5000)throw fail();
  // Freeze query upper bound; do not count failed, reversed or pending rows

@@ -1,0 +1,41 @@
+name: Teyza approved commercial checkout and registration history
+on:
+  push:
+    branches: [feature/teyza-business-signin-113]
+    paths:
+      - 'tools/vps-deployment/*commercial-registration-history*'
+      - 'services/teyza-vps-registration/finance-provider-sync*'
+      - '.github/workflows/teyza-commercial-registration-history.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  commercial:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          python3 -m py_compile tools/vps-deployment/install-commercial-registration-history.py
+          python3 tools/vps-deployment/install-commercial-registration-history.py test
+          node --check services/teyza-vps-registration/admin-public-review-ui-gps-v2.js
+          node --check services/teyza-vps-registration/admin-public-review-ui.js
+          node --test services/teyza-vps-registration/finance-provider-sync.test.cjs
+      - name: Approved history, billing conflict, inactive and revoked listings, pause and idempotence
+        env:
+          PGPASSWORD: fixture-only
+        run: psql -X -h localhost -U postgres -d postgres -f tools/vps-deployment/test-commercial-registration-history.sql
