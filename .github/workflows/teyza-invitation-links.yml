@@ -1,7 +1,7 @@
 name: Teyza public invitation link checks
 on:
   push:
-    branches: [feature/teyza-admin-launch-dashboard-20261213, feature/teyza-map-shopping-apk-110]
+    branches: [feature/teyza-admin-launch-dashboard-20261213, feature/teyza-map-shopping-apk-111]
     paths:
       - '.github/workflows/teyza-invitation-links.yml'
       - 'apps/teyza_shopper/lib/teyza_referrals.dart'

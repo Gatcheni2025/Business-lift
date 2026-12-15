@@ -1,7 +1,8 @@
 name: Teyza business review and profile checks
 on:
   push:
-    branches: [feature/teyza-business-review-20261215]
+    branches: [feature/teyza-business-review-20261215, feature/teyza-map-shopping-apk-111]
+    paths: ['apps/teyza_shopper/**', 'tools/vps-deployment/*business-review*', '.github/workflows/teyza-business-review.yml']
 permissions:
   contents: read
 jobs:
