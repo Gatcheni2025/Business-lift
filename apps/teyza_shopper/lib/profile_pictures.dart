@@ -7,6 +7,7 @@ import 'package:flutter/rendering.dart';
 import 'package:image_picker/image_picker.dart';
 import 'local_benefits_api.dart';
 import 'shopper_auth.dart';
+import 'seller_selfie_camera.dart';
 import 'vps_commerce_api.dart';
 
 const _pine = Color(0xff07575a);
@@ -23,8 +24,8 @@ bool _signedIn(ShopperSession session, String? uid) =>
 class _Photo {
   final String revision;
   final Uint8List? current, pending;
-  final bool declined, instant;
-  _Photo(this.revision, this.current, this.pending, this.declined, this.instant);
+  final bool declined, instant, instantSupported;
+  _Photo(this.revision, this.current, this.pending, this.declined, this.instant, this.instantSupported);
   factory _Photo.read(LocalRow row, bool seller) {
     Uint8List? decode(Object? value) {
       if (value == null) return null;
@@ -38,7 +39,7 @@ class _Photo {
     if (rev is! String || rev.isEmpty || rev.length > 110 ||
         !row.containsKey('photo') || row['declined'] is! bool ||
         (!seller && row['pending'] != null)) throw const FormatException();
-    return _Photo(rev, decode(row['photo']), decode(row['pending']), row['declined'] == true, row['instant'] == true);
+    return _Photo(rev, decode(row['photo']), decode(row['pending']), row['declined'] == true, row['instant'] == true, row['instant'] is bool);
   }
 }
 
@@ -133,7 +134,8 @@ class PictureEditor extends StatefulWidget {
   final String? business, label;
   final LocalRequest? request;
   final PicturePicker? pick;
-  const PictureEditor({super.key,required this.session,this.business,this.label,this.request,this.pick});
+  final SelfieCamera Function()? cameraFactory;
+  const PictureEditor({super.key,required this.session,this.business,this.label,this.request,this.pick,this.cameraFactory});
   @override
   State<PictureEditor> createState() => _PictureEditorState();
 }
@@ -185,6 +187,11 @@ class _PictureEditorState extends State<PictureEditor> {
     try {
       if (widget.pick != null) {
         await select(await widget.pick!(source));
+      } else if (source==ImageSource.camera) {
+        final bytes=await Navigator.of(context).push<Uint8List>(MaterialPageRoute(
+          builder:(_)=>SellerSelfieCameraPage(session:widget.session,profilePicture:true,
+            preferFront:!business,cameraFactory:widget.cameraFactory)));
+        if(valid)await select(bytes);
       } else {
         final file = await ImagePicker().pickImage(source:source, maxWidth:1600,
           maxHeight:1600, imageQuality:90, requestFullMetadata:false);
@@ -216,7 +223,9 @@ class _PictureEditorState extends State<PictureEditor> {
     try {
       // Older servers only accept review submissions. Never silently queue a save.
       if (business && op=='save' && !saved!.instant) {
-        throw StateError('Direct updates are unavailable. Refresh your picture and try again.');
+        throw StateError(saved!.instantSupported
+          ?'This business cannot publish pictures yet. Check your listing and public visibility consent.'
+          :'Direct picture saving is not enabled on the server yet. Contact Teyza support. Your selected picture has not been discarded.');
       }
       final body = <String,dynamic>{'op':op,if(business)'owner':owner,
         if(op!='read')'revision':business && op=='save' ? 'live:'+saved!.revision : saved!.revision,
@@ -228,7 +237,7 @@ class _PictureEditorState extends State<PictureEditor> {
       if (op=='save' && (photo.current==null || business && (!photo.instant || photo.pending!=null)) ||
           op=='remove' && (photo.current!=null||photo.pending!=null) ||
           op=='cancel' && photo.pending!=null) throw const FormatException();
-      setState(() {saved = photo; selection = null;});
+      setState(() {saved = photo; if(op!='read')selection = null;});
       if (op!='read') {
         if (business) {
           businessPictureChanges.value++;
