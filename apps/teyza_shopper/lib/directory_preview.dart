@@ -10,7 +10,6 @@ import 'business_categories.dart';
 import 'directory_profile_info.dart';
 import 'directory_location.dart';
 import 'local_benefits_area.dart';
-import 'benefits_hub.dart';
 import 'map_shopping.dart';
 import 'nearby_marketplace.dart';
 import 'nearby_offer_sheet.dart';
@@ -174,7 +173,6 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
     _launchMinimum?.cancel();_launchMaximum?.cancel();
     setState(()=>_launching=false);
     if(_promptAfterLaunch)_scheduleConfirmation();
-    else _scheduleOffer();
   }
   void _scheduleConfirmation(){
     _promptAfterLaunch=false;
@@ -189,7 +187,6 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
     if(confirm)_promptAfterLaunch=true;
     if(_launching)_finishLaunch();
     else if(_promptAfterLaunch)_scheduleConfirmation();
-    else _scheduleOffer();
   }
   @override
   void dispose(){
@@ -306,7 +303,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
       } else if (_areas.containsKey(selected)) {
         setState(() { _point = _areas[selected]; _label = selected; _gps = false; });
       }
-    } finally { _choosing = false; if(mounted)_scheduleOffer(); }
+    } finally { _choosing = false; }
   }
 
   Future<void> _locate() async {
@@ -389,7 +386,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
         final independent = !item.verifiedListing && item.origin=='overture_maps';
         final info = independent?DirectoryProfileInfo.describe(name:item.name,area:item.area,categoryLabel:label,group:group,photo:item.directoryPhoto):null;
         return NearbyOfferData(
-        directoryInfo:info,onUpdateBusiness:independent&&!widget.showPreviewBanner&&claimableDirectoryId(item.id)&&widget.onClaimBusiness!=null?()=>widget.onClaimBusiness!(item.id):null,
+        directoryInfo:info,
         heading: service ? 'Services & offerings' : 'Products & offerings',
         description: label, address: item.verifiedListing?verifiedPublicAddress(item.address,[item.area]):item.address, accent: teyzaMapCategoryColor(group),
         overview:verifiedOverview(item),
@@ -416,22 +413,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
     } finally { _offerOpen = false; }
   }
 
-  bool _offerShown=false;
   String get _areaTitle=>_exploring?_label:_verifiedAreas.isNotEmpty?_verifiedAreas.toSet().join(', '):_label;
-  bool get _canShare=>widget.onRewardSignIn!=null&&widget.onOpenReferrals!=null;
-  void _earn(){
-    if(_canShare)showEarnPopup(context,widget.onRewardSignIn!,widget.onOpenReferrals!);
-  }
-  // A first-visit welcome or a deep link has its own invitation flow.
-  void _scheduleOffer(){
-    if(!widget.showLaunchIntro||!_premium||_offerShown||!_canShare)return;
-    WidgetsBinding.instance.addPostFrameCallback((_){
-      if(!mounted||_launching||_choosing||_offerShown||ModalRoute.of(context)?.isCurrent!=true)return;
-      _offerShown=true;
-      _earn();
-    });
-    WidgetsBinding.instance.ensureVisualUpdate();
-  }
   Widget _premiumHeader(VoidCallback onPrices,bool comparing)=>Material(color:TeyzaDesign.forest,elevation:2,shadowColor:const Color(0x10000000),
     borderRadius:BorderRadius.circular(18),child:Padding(padding:const EdgeInsets.fromLTRB(10,3,10,10),child:Column(mainAxisSize:MainAxisSize.min,children:[
       Row(children:[
@@ -485,7 +467,6 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
           category: kind, radiusKm: radius,includeApproved: !widget.showPreviewBanner||approvedListingsReady),
         compose: (rows) => composeDirectoryPreview(rows,
           show: (item, group, label, point) => unawaited(_show(item, group, label, point)),
-          directions: (item, point) => unawaited(_directions(item, point)),
-          claim:widget.showPreviewBanner||widget.onClaimBusiness==null?null:(item)=>widget.onClaimBusiness!(item.id)))),
+          directions: (item, point) => unawaited(_directions(item, point))))),
     ])));
 }

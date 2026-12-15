@@ -78,7 +78,7 @@ void main(){
   expect(find.text('See a sample storefront'),findsNothing);
   final carousel=find.byKey(const ValueKey('explore-business-carousel'));
   expect(t.widget<ListView>(carousel).scrollDirection,Axis.horizontal);
-  expect(t.getSize(carousel).height,292);
+  expect(t.getSize(carousel).height,244);
   final scroll=find.descendant(of:carousel,matching:find.byType(Scrollable)).first;
   Future<void> reveal(Finder card,Finder action)async{
    await t.scrollUntilVisible(card,250,scrollable:scroll);await t.pumpAndSettle();
@@ -223,11 +223,11 @@ void main(){
  testWidgets('Illustrated business cards have genuine stars, aligned actions and verified-only chat',(t)async{
   t.view.physicalSize=const Size(390,844);t.view.devicePixelRatio=1;
   addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
-  var opened=0,contacts=0;
+  var opened=0,contacts=0,claims=0;
   await t.pumpWidget(MaterialApp(home:Scaffold(body:ListView(children:[
    for(final verified in [true,false])PublicDiscoveryCard(key:ValueKey(verified),businessCard:true,compact:true,
     name:verified?'GreenLeaf Market':'Rivermere Ventures',description:'Local business',location:'Durban, KwaZulu-Natal',
-    verified:verified,rating:verified?4.5:null,ratingCount:verified?12:0,onOpen:(){opened++;},onChat:(){contacts++;},onCall:(){contacts++;}),
+    verified:verified,rating:verified?4.5:null,ratingCount:verified?12:0,onOpen:(){opened++;},onChat:(){contacts++;},onCall:(){contacts++;},onClaim:(){claims++;}),
   ]))));
   final approved=find.byKey(const ValueKey(true)),independent=find.byKey(const ValueKey(false));
   expect(t.getSize(approved),t.getSize(independent));
@@ -244,9 +244,11 @@ void main(){
   final active=find.descendant(of:approved,matching:find.byKey(const ValueKey('business-card-chat')));
   final inactive=find.descendant(of:independent,matching:find.byKey(const ValueKey('business-card-chat')));
   expect(t.widget<FilledButton>(active).onPressed,isNotNull);
-  expect(t.widget<FilledButton>(inactive).onPressed,isNull);
+  expect(t.widget<FilledButton>(inactive).onPressed,isNotNull);
   await t.tap(active);await t.pumpAndSettle();
-  await t.tap(inactive,warnIfMissed:false);await t.pumpAndSettle();
+  await t.tap(inactive);await t.pumpAndSettle();
+  expect(find.text('Not online'),findsOneWidget);
+  await t.tap(find.text('OK'));await t.pumpAndSettle();
   expect(contacts,1);
   for(final card in [approved,independent]){
    final view=find.descendant(of:card,matching:find.byKey(const ValueKey('business-card-view')));
@@ -254,7 +256,7 @@ void main(){
    expect(t.widget<FilledButton>(view).onPressed,isNotNull);
    await t.ensureVisible(view);await t.pumpAndSettle();await t.tap(view.hitTestable());await t.pumpAndSettle();
   }
-  expect(opened,2);expect(t.takeException(),isNull);
+  expect(opened,2);expect(claims,0);expect(find.text('Claim my business'),findsNothing);expect(t.takeException(),isNull);
  });
 
 }

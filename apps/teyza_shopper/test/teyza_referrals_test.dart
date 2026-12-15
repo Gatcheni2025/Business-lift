@@ -254,7 +254,7 @@ void main(){
   await t.pumpWidget(const SizedBox.shrink());
  });
 
-  for (final mode in ['accept', 'share', 'failed join']) {
+  for (final mode in ['accept', 'signed-in accept', 'failed join']) {
     testWidgets('Welcome $mode keeps the incoming code separate from the new personal link', (t) async {
       SharedPreferences.setMockInitialValues({});
       final s = ReferralSession();
@@ -272,10 +272,10 @@ void main(){
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
       final actions = <String>[];
       final sent = <Uri>[];
-      final share = mode != 'accept';
+      final alreadySignedIn = mode == 'signed-in accept';
       final fail = mode == 'failed join';
       final nav = GlobalKey<NavigatorState>();
-      if (!share) s.idToken = null;
+      if (!alreadySignedIn) s.idToken = null;
       await t.pumpWidget(MaterialApp(navigatorKey: nav, home: ReferralEntryPage(
         session: s,
         installInvitation: play.future,
@@ -305,19 +305,14 @@ void main(){
       await t.pumpAndSettle();
       expect(actions, isEmpty);
       expect(sent, isEmpty);
-      if (!share) {
-        play.complete(incoming);
-        await t.pumpAndSettle();
-      }
-      final button = find.byKey(ValueKey(share ? 'welcome-share' : 'welcome-accept'));
+      expect(find.byKey(const ValueKey('welcome-share')),findsNothing);
+      play.complete(incoming);
+      await t.pumpAndSettle();
+      final button = find.byKey(const ValueKey('welcome-accept'));
       await t.ensureVisible(button);
       await t.pumpAndSettle();
       await t.tap(button);
-      if (share) {
-        await t.pump();
-        expect(actions, isEmpty);
-        play.complete(incoming);
-      } else {
+      if (!alreadySignedIn) {
         await t.pumpAndSettle();
         expect(find.text('Test sign-in'), findsOneWidget);
         expect(actions, isEmpty);
@@ -327,12 +322,7 @@ void main(){
       expect(actions, ['challenge_dashboard', 'challenge_join']);
       expect(acknowledged, fail ? isEmpty : equals([incoming]));
       if (fail) expect(find.text('Invitation could not be linked.'), findsOneWidget);
-      if (share && !fail) {
-        expect(sent.single.queryParameters['text'], referralShareMessage(code));
-        expect(sent.single.toString(), isNot(contains(incoming)));
-      } else {
-        expect(sent, isEmpty);
-      }
+      expect(sent, isEmpty);
       expect(t.takeException(), isNull);
       await t.pumpWidget(const SizedBox.shrink());
     });

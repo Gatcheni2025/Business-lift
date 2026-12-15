@@ -20,7 +20,6 @@ import 'shopper_welcome.dart';
 import 'teyza_native_map.dart';
 import 'local_commerce.dart';
 import 'map_shopping.dart';
-import 'benefits_hub.dart';
 import 'local_benefits_api.dart';
 import 'shopper_home.dart' show Shop,rand;
 import 'local_sponsored_discovery.dart';
@@ -155,10 +154,6 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
     if(referralSignedIn(session))return true;
     return checkoutLogin(reward:true);
   }
-  void openReferrals(){
-    if(!referralSignedIn(session))return;
-    navigator.currentState?.push(MaterialPageRoute<void>(builder:(_)=>ReferralChallengePage(session:session,startSharing:true)));
-  }
   Future<bool> checkoutLogin({bool reward=false})async{
     final n=navigator.currentState;if(n==null)return false;
     final result=await n.push<bool>(MaterialPageRoute(builder:(_)=>DirectoryAccountPage(session:session,onSignup:signup,checkoutIntent:true,rewardIntent:reward)));
@@ -251,12 +246,11 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
     nativeMap:widget.nativeMap&&teyzaMapboxEnabled,
     requestSpacing:widget.requestSpacing,showPreviewBanner:false,showLaunchIntro:intro,
     onAccount:()=>navigator.currentState?.push(accountRoute()),
-    onRewardSignIn:rewardLogin,onOpenReferrals:openReferrals,
-    onUpdateBusiness:()=>unawaited(signup()),onClaimBusiness:(id)=>unawaited(signup(placeId:id)),
+    onUpdateBusiness:()=>unawaited(signup()),
     shopping:MapShopping(session:session,catalogue:catalogueAt,buy:buyFromMap,signIn:shoppingLogin,
       chat:openBusinessChat,request:widget.localRequest,
       openShop:(id,name,point)=>openLocalCommerce(point,1,name,merchantId:id,merchantName:name),
-      share:()=>showEarnPopup(navigator.currentState!.overlay!.context,rewardLogin,openReferrals),
+      share:()=>navigator.currentState?.push(accountRoute()),
       seller:()=>navigator.currentState?.push(accountRoute(seller:true))),
     onLocalProducts:(point,radius,area)=>openLocalCommerce(point,radius,area),
     onLocalCart:(point,radius,area)=>openLocalCommerce(point,radius,area,cart:true),
@@ -514,8 +508,11 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
 
           if(widget.checkoutIntent)FilledButton(onPressed:busy?null:()=>Navigator.of(context).pop(true),child:Text(widget.localIntent?'Continue shopping':widget.chatIntent?'Continue to chat':widget.rewardIntent?'Continue to Share & Earn':'Continue to checkout'))
           else ...[
+          if(!businessIntent)...[
+          Text('Shopper rewards',style:Theme.of(context).textTheme.titleLarge),
           Card(color:const Color(0xFFEAF4F2),child:ListTile(key:const ValueKey('account-share-earn'),leading:const Icon(Icons.card_giftcard,color:Color(0xFF0D5456)),title:const Text('Share & Earn'),subtitle:const Text('Your invitation link, verified sign-ins and rewards'),trailing:const Icon(Icons.chevron_right),onTap:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>ReferralChallengePage(session:session))))),
           Card(child:ListTile(key:const ValueKey('account-view-vouchers'),leading:const Icon(Icons.confirmation_number_outlined,color:Color(0xFF0D5456)),title:const Text('View vouchers'),subtitle:const Text('Earned rewards, claims and verification status'),trailing:const Icon(Icons.chevron_right),onTap:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>ReferralChallengePage(session:session,vouchersOnly:true))))),
+          ],
           OutlinedButton.icon(onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(
             builder:(_)=>businessMessages(session))),icon:const Icon(Icons.chat_bubble_outline),label:const Text('My conversations')),
           Text('Business account',style:Theme.of(context).textTheme.titleLarge),

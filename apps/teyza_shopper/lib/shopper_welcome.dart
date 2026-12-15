@@ -3,7 +3,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'directory_location.dart' show directoryLocationKey;
 import 'shopper_design.dart';
-import 'teyza_referral_copy.dart';
 
 const _welcomeSeen = 'teyza.shopper.welcome.v1';
 
@@ -118,34 +117,6 @@ class ShopperWelcome extends StatelessWidget {
                       ),
                     ),
                   const SizedBox(height: 8),
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: TeyzaDesign.softOrange,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Text(referralHeadline, style: type.titleLarge),
-                          const SizedBox(height: 4),
-                          const Text(referralSummary),
-                          const SizedBox(height: 5),
-                          Text('Teyza counts sign-ins automatically. A receipt or purchase photo is required to claim. '
-                              'After R50, earn R1 for each eligible new friend who joins.',
-                              style: type.bodySmall),
-                          const SizedBox(height: 12),
-                          FilledButton.icon(
-                            key: const ValueKey('welcome-share'),
-                            onPressed: onShare,
-                            icon: const Icon(Icons.share_outlined, size: 20),
-                            label: const Text('Share & earn R50', textAlign: TextAlign.center),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
                   TextButton(
                     key: const ValueKey('welcome-explore'),
                     onPressed: onExplore,

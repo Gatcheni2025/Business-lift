@@ -765,7 +765,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
       artwork:item.publicDetails.logoUrl.isEmpty?_businessImage(item):ExploreCategoryArt(category:item.category,light:true),shopEnabled:item.verified&&item.onShop!=null,
       onChat:(item.verified&&item.id.startsWith('directory-')?ListingChat.forBusiness(context,item.id.substring('directory-'.length),item.name):null)??item.onChat,
       onOpen:(){_select(item);(item.onShop??item.onOpenDetails??item.onProfile)();},
-      onClaim:item.onClaim,onFavorite:()=>unawaited(_toggleFavorite(item.id)),favorite:_favorites.contains(item.id));
+      onFavorite:()=>unawaited(_toggleFavorite(item.id)),favorite:_favorites.contains(item.id));
   }
   Widget _card(NearbyMapBusiness item) => Card(
     elevation: 0, margin: const EdgeInsets.fromLTRB(12, 0, 12, 9), color: Colors.white,

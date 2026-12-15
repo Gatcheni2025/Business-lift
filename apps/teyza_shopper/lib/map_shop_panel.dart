@@ -8,7 +8,6 @@ const _actions = [
   ('Rewards', 'Loyalty', Icons.loyalty_outlined),
   ('Receipts', 'Receipts', Icons.receipt_long_outlined),
   ('Businesses', 'Follow shops', Icons.storefront_outlined),
-  ('invite', 'Share & Earn', Icons.redeem_outlined),
   ('sell', 'My business', Icons.add_business_outlined),
 ];
 
@@ -53,10 +52,6 @@ extension _MapPanel on _TeyzaNearbyMarketplaceState {
   void _startShopping(String action) async {
     final api = widget.shopping;
     if (api == null || _shop.buying) return;
-    if (action == 'invite') {
-      api.share();
-      return;
-    }
     if (action == 'sell') {
       api.seller();
       return;

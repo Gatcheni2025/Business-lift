@@ -684,15 +684,7 @@ test('Approved business profile is parsed only for confirmed approval',()async{
     expect(find.text('Grow your business'), findsOneWidget);
     expect(find.text('Confirm your location'), findsNothing);
     expect(find.byType(ReferralChallengePage), findsNothing);
-    final share = find.byKey(const ValueKey('welcome-share'));
-    await t.ensureVisible(share);
-    await t.pumpAndSettle();
-    await t.tap(share);
-    await t.pumpAndSettle();
-    expect(find.text('Sign in to Share & Earn'), findsOneWidget);
-    await t.binding.handlePopRoute();
-    await t.pumpAndSettle();
-    expect(find.byType(ShopperWelcome), findsOneWidget);
+    expect(find.byKey(const ValueKey('welcome-share')),findsNothing);
     final explore = find.byKey(const ValueKey('welcome-explore'));
     await t.ensureVisible(explore);
     await t.pumpAndSettle();

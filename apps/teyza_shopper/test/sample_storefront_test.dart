@@ -16,16 +16,17 @@ void main(){
   expect(teyzaRegistrationUri(placeId:'sample').hasQuery,isFalse);
   expect(teyzaRegistrationUri(placeId:'https://example.org').host,'teyza.co.za');
  });
- testWidgets('Real unclaimed business retains claim without sample banners',(t)async{
+ testWidgets('Real unclaimed business opens its public profile without a claim shortcut',(t)async{
   t.view.physicalSize=const Size(390,844);t.view.devicePixelRatio=1;
   addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
-  var registered=0;
-  await t.pumpWidget(MaterialApp(home:Scaffold(body:PublicDiscoveryCard(name:'Fixture laundry',description:'Laundry',location:'Alexandra',onOpen:(){},onClaim:(){registered++;})))); 
+  var registered=0,opened=0;
+  await t.pumpWidget(MaterialApp(home:Scaffold(body:PublicDiscoveryCard(name:'Fixture laundry',description:'Laundry',location:'Alexandra',onOpen:(){opened++;},onClaim:(){registered++;})))); 
   for(final label in ['No ratings yet','Payment methods not listed','Independent listing','See example verified shop','See a sample storefront']){
    expect(find.text(label),findsNothing);
   }
-  await t.tap(find.text('Claim my business').hitTestable());await t.pumpAndSettle();
-  expect(registered,1);expect(t.takeException(),isNull);
+  expect(find.text('Claim my business'),findsNothing);
+  await t.tap(find.text('View business').hitTestable());await t.pumpAndSettle();
+  expect(registered,0);expect(opened,1);expect(t.takeException(),isNull);
  });
  testWidgets('Illustrative storefront opens as an unverified view-only business',(t)async{
   t.view.physicalSize=const Size(390,844);t.view.devicePixelRatio=1;
