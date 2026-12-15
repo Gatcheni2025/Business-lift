@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:teyza_shopper/profile_pictures.dart';
+import 'package:teyza_shopper/seller_selfie_camera.dart';
 import 'package:teyza_shopper/shopper_auth.dart';
 import 'package:teyza_shopper/business_owner_workspace.dart';
 import 'package:teyza_shopper/directory_accounts.dart';
@@ -18,18 +19,71 @@ class TestSession extends ShopperSession {
 }
 LocalRow picture({String? photo, String? pending, bool declined=false}) =>
   {'photo':photo,'pending':pending,'instant':true,'declined':declined,'revision':'test-rev'};
-Future<void> launch(WidgetTester t, TestSession session, LocalRequest call,{bool owner=false, PicturePicker? pick}) async {
+class TestPictureCamera implements SelfieCamera {
+  @override Future<void> initialize() async {}
+  @override Widget preview()=>const ColoredBox(color:Colors.black);
+  @override Future<Uint8List> capture() async=>base64Decode(jpeg);
+  @override Future<void> dispose() async {}
+}
+Future<void> launch(WidgetTester t, TestSession session, LocalRequest call,{bool owner=false, PicturePicker? pick,SelfieCamera Function()? cameraFactory}) async {
   t.view.physicalSize=const Size(390,880);
   t.view.devicePixelRatio=1;
   addTearDown(t.view.resetPhysicalSize);
   addTearDown(t.view.resetDevicePixelRatio);
   await t.pumpWidget(MaterialApp(home:Scaffold(body:Builder(builder:(ctx)=>TextButton(
     onPressed:()=>Navigator.of(ctx).push(MaterialPageRoute<bool>(builder:(_)=>PictureEditor(
-      session:session,business:owner?shop:null,request:call,pick:pick))),child:const Text('Open'))))));
+      session:session,business:owner?shop:null,request:call,pick:pick,cameraFactory:cameraFactory))),child:const Text('Open'))))));
   await t.tap(find.text('Open'));
   await t.pumpAndSettle();
 }
 void main(){
+  testWidgets('In-app shop camera returns captured bytes to editor without an upload', (t) async {
+    final s=TestSession();addTearDown(s.dispose);
+    final calls=<LocalRow>[];
+    await launch(t,s,(_,d)async{calls.add(d);return picture();},owner:true,cameraFactory:TestPictureCamera.new);
+    await t.tap(find.text('Take a photo'));await t.pumpAndSettle();
+    expect(find.text('Take picture'),findsOneWidget);
+    await t.tap(find.text('Take picture'));await t.pumpAndSettle();
+    expect(find.text('Use this picture'),findsOneWidget);
+    await t.tap(find.text('Use this picture'));await t.pump();
+    for(var n=0;n<50&&find.text('Save picture').evaluate().isEmpty;n++){
+      await t.runAsync(()=>Future<void>.delayed(const Duration(milliseconds:15)));await t.pump();
+    }
+    await t.pumpAndSettle();
+    expect(find.text('Save picture'),findsOneWidget);
+    expect(calls,hasLength(1));
+    expect(calls.single['op'],'read');
+    expect(t.takeException(),isNull);
+  });
+  testWidgets('A server refresh preserves a selected image and never queues it for review',(t)async{
+    final s=TestSession();addTearDown(s.dispose);
+    final calls=<LocalRow>[];var active=false;
+    await launch(t,s,(_,d)async{
+      calls.add(d);
+      final row=picture(photo:d['op']=='save'?jpeg:null);
+      if(!active)row.remove('instant');
+      return row;
+    },owner:true,pick:(_)async=>base64Decode(jpeg));
+    await t.tap(find.byKey(const ValueKey('picture-gallery')));
+    for(var n=0;n<50&&find.text('Save picture').evaluate().isEmpty;n++){
+      await t.runAsync(()=>Future<void>.delayed(const Duration(milliseconds:15)));await t.pump();
+    }
+    await t.pumpAndSettle();
+    await t.tap(find.text('Save picture'));await t.pumpAndSettle();
+    expect(find.textContaining('Direct picture saving is not enabled'),findsOneWidget);
+    expect(calls,hasLength(1));
+    active=true;
+    await t.tap(find.text('Refresh picture'));await t.pumpAndSettle();
+    expect(find.text('Save picture'),findsOneWidget);
+    await t.tap(find.text('Save picture'));await t.pump();
+    for(var n=0;n<75&&calls.length<3;n++){
+      await t.runAsync(()=>Future<void>.delayed(const Duration(milliseconds:15)));await t.pump();
+    }
+    await t.pumpAndSettle();
+    expect(calls.last['revision'],'live:test-rev');
+    expect(calls.last['op'],'save');
+    expect(find.text('Open'),findsOneWidget);
+  });
   testWidgets('Both roles can find their picture editor on the dashboard',(t) async {
     final s=TestSession();addTearDown(s.dispose);
     await t.pumpWidget(MaterialApp(home:DirectoryAccountPage(session:s,onSignup:()async{},
