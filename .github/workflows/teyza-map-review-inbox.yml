@@ -1,0 +1,35 @@
+name: Teyza missing map-location inbox
+on:
+  push:
+    branches: [feature/teyza-business-signin-113]
+    paths:
+      - 'tools/vps-deployment/install-map-review-inbox.py'
+      - 'tools/vps-deployment/test-map-review-inbox.sql'
+      - '.github/workflows/teyza-map-review-inbox.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inbox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m py_compile tools/vps-deployment/install-map-review-inbox.py
+          python3 tools/vps-deployment/install-map-review-inbox.py test
+      - name: Test approved missing pins, correction, GPS, permissions and pagination
+        env:
+          PGPASSWORD: fixture-only
+        run: psql -X -h localhost -U postgres -d postgres -f tools/vps-deployment/test-map-review-inbox.sql
