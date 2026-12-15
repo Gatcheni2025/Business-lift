@@ -13,14 +13,16 @@ String verifiedPublicAddress(String address, Iterable<String> locality) {
 }
 class PublicCardDetails {
  final bool cashAccepted,onlinePaymentsAccepted;
- final String phone,whatsapp,logoUrl,aboutBusiness;
- const PublicCardDetails({this.cashAccepted=false,this.onlinePaymentsAccepted=false,this.phone='',this.whatsapp='',this.logoUrl='',this.aboutBusiness=''});
+ final String phone,whatsapp,logoUrl,coverUrl,aboutBusiness;
+ const PublicCardDetails({this.cashAccepted=false,this.onlinePaymentsAccepted=false,this.phone='',this.whatsapp='',this.logoUrl='',this.coverUrl='',this.aboutBusiness=''});
  static PublicCardDetails parse(Map value){
   String number(String key){final x=value[key];return x is String&&RegExp(r'^\+27[0-9]{9}$').hasMatch(x)?x:'';}
-  final u=Uri.tryParse(value['logoUrl'] is String?value['logoUrl'] as String:'');
-  final logo=u!=null&&u.scheme=='https'&&u.host=='teyza.co.za'&&u.port==443&&u.userInfo.isEmpty&&!u.hasQuery&&!u.hasFragment&&u.path.startsWith('/public-business-logos/')?u.toString():'';
+  String publicPicture(String key){
+   final u=Uri.tryParse(value[key] is String?value[key] as String:'');
+   return u!=null&&u.scheme=='https'&&u.host=='teyza.co.za'&&u.port==443&&u.userInfo.isEmpty&&!u.hasQuery&&!u.hasFragment&&u.path.startsWith('/public-business-logos/')?u.toString():'';
+  }
   return PublicCardDetails(cashAccepted:value['cashAccepted']==true,onlinePaymentsAccepted:value['onlinePaymentsAccepted']==true,
-    phone:number('publicPhone'),whatsapp:number('publicWhatsApp'),logoUrl:logo,
+    phone:number('publicPhone'),whatsapp:number('publicWhatsApp'),logoUrl:publicPicture('logoUrl'),coverUrl:publicPicture('coverUrl'),
     aboutBusiness:value['aboutBusiness'] is String&&(value['aboutBusiness'] as String).length<=1000?(value['aboutBusiness'] as String).trim():'');
  }
  String get paymentLabel=>onlinePaymentsAccepted?(cashAccepted?'Cash and online payment':'Online payment only'):
@@ -37,6 +39,17 @@ class PublicBusinessArtwork extends StatelessWidget {
   return Image.network(details.logoUrl,fit:fit,width:double.infinity,
    frameBuilder:(_,child,frame,synchronous)=>synchronous||frame!=null?child:fallback,
    errorBuilder:(_,__,___)=>fallback);
+ }
+}
+class PublicBusinessCover extends StatelessWidget {
+ final PublicCardDetails details;
+ final bool verified;
+ const PublicBusinessCover({super.key,required this.details,required this.verified});
+ @override Widget build(BuildContext context){
+  const fallback=ColoredBox(color:Color(0xffdceee7),child:Center(child:Icon(Icons.storefront_outlined,color:Color(0xff07575a),size:46)));
+  if(!verified||details.coverUrl.isEmpty)return fallback;
+  return Image.network(details.coverUrl,width:double.infinity,height:double.infinity,fit:BoxFit.cover,
+    frameBuilder:(_,child,frame,synchronous)=>synchronous||frame!=null?child:fallback,errorBuilder:(_,__,___)=>fallback);
  }
 }
 Future<void> openPublicContact(BuildContext context,Uri uri)async{

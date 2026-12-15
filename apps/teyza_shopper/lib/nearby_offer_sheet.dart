@@ -21,7 +21,7 @@ class NearbyOfferData {
   final String address, hours, unavailable, distance, overview, locationNotice;
   final bool verified, service, canBuy;
   final Color accent;
-  final Widget? mapPreview, businessImage;
+  final Widget? mapPreview, businessImage, businessCover;
   final List<NearbyOffer> offers;
   final VoidCallback? basket, chat, call, booking, directions, shop, onUpdateBusiness;
   final DirectoryProfileInfo? directoryInfo;
@@ -32,7 +32,7 @@ class NearbyOfferData {
     required this.payment, required this.empty, this.verified = false,
     this.service = false, this.canBuy = false, this.address = '', this.distance = '',
     this.hours = '', this.unavailable = '', this.overview = '', this.locationNotice = '', this.accent = _forest,
-    this.mapPreview, this.businessImage, this.offers = const [],
+    this.mapPreview, this.businessImage, this.businessCover, this.offers = const [],
     this.basket, this.chat, this.call, this.booking, this.directions,this.shop,
     this.cartCount, this.cartSummary,this.directoryInfo,this.onUpdateBusiness});
 }
@@ -221,7 +221,13 @@ class _NearbyOfferSheetState extends State<NearbyOfferSheet> {
       else for (final item in data.offers) _offer(item, data),
     ]);
     return ListView(padding: const EdgeInsets.fromLTRB(14, 3, 14, 22), children: [
-      ClipRRect(borderRadius: BorderRadius.circular(20), child: SizedBox(height: 158,
+      if(data.verified&&data.businessCover!=null)
+        SizedBox(height:190,child:Stack(clipBehavior:Clip.none,children:[
+          Positioned.fill(bottom:20,child:ClipRRect(borderRadius:BorderRadius.circular(20),child:data.businessCover!)),
+          Positioned(left:14,bottom:0,child:Container(width:68,height:68,padding:const EdgeInsets.all(4),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(16)),
+            child:ClipRRect(borderRadius:BorderRadius.circular(12),child:data.businessImage??const ColoredBox(color:Color(0xffe6f2ef),child:Icon(Icons.storefront_outlined,color:_forest))))),
+        ]))
+      else ClipRRect(borderRadius: BorderRadius.circular(20), child: SizedBox(height: 158,
         child: data.businessImage ?? ColoredBox(color: data.accent.withValues(alpha: .10),
           child: Icon(Icons.storefront_outlined, color: data.accent, size: 62)))),
       if(data.directoryInfo?.photo!=null) DirectoryPhotoCredit(photo:data.directoryInfo!.photo!),

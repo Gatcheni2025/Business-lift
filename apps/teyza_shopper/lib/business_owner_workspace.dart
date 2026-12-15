@@ -285,18 +285,31 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
   String get publication=>snapshot.mapPublicationPending==true?'Address-only business listing':
     snapshot.mapPublicationPending==false?'Location recorded · public visibility not yet confirmed':'Map publication status unavailable';
   bool editingPhoto=false;
-  Future<void> editLogo()async{
+  Future<void> editLogo()=>editBusinessPicture();
+  Future<void> editCover()=>editBusinessPicture(cover:true);
+  Future<void> editBusinessPicture({bool cover=false})async{
     final reg=snapshot.registrationId;
     if(editingPhoto||!approved||checking||reg==null)return;
     editingPhoto=true;
-    final old=published?.details.logoUrl;
+    final old=cover?published?.details.coverUrl:published?.details.logoUrl;
     try{
-      final saved=await editProfilePicture(context,widget.session,business:reg,label:name);
+      final saved=await editProfilePicture(context,widget.session,business:reg,label:name,cover:cover);
       if(!mounted||!approved||snapshot.registrationId!=reg)return;
       if(saved&&old!=null&&old.isNotEmpty)unawaited(NetworkImage(old).evict());
       if(saved){
         setState(()=>published=null);
         await loadStorefront();
+      }
+    }finally{editingPhoto=false;}
+  }
+  Future<void> editAbout()async{
+    final reg=snapshot.registrationId;
+    if(editingPhoto||!approved||checking||reg==null)return;
+    editingPhoto=true;
+    try{
+      final changed=await Navigator.of(context).push<bool>(MaterialPageRoute(builder:(_)=>BusinessAboutEditor(session:widget.session,business:reg)));
+      if(changed==true&&mounted&&approved&&snapshot.registrationId==reg){
+        setState(()=>published=null);await loadStorefront();
       }
     }finally{editingPhoto=false;}
   }
@@ -309,6 +322,11 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     return Container(key:const ValueKey('owner-registration-profile-card'),padding:const EdgeInsets.all(18),
       decoration:BoxDecoration(gradient:TeyzaDesign.brandGradient,borderRadius:BorderRadius.circular(24)),
       child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        if(snapshot.registrationId!=null)...[
+          ClipRRect(borderRadius:BorderRadius.circular(16),child:AspectRatio(aspectRatio:16/9,child:PublicBusinessCover(details:details,verified:listing!=null))),
+          Align(alignment:Alignment.centerLeft,child:TextButton.icon(key:const ValueKey('seller-edit-cover'),style:TextButton.styleFrom(foregroundColor:Colors.white),onPressed:checking?null:editCover,icon:const Icon(Icons.photo_camera_outlined),label:Text(details.coverUrl.isEmpty?'Add shop cover photo':'Edit shop cover photo'))),
+          const SizedBox(height:8),
+        ],
         Row(crossAxisAlignment:CrossAxisAlignment.center,children:[
           InkWell(onTap:checking||snapshot.registrationId==null?null:editLogo,
             borderRadius:BorderRadius.circular(16),
@@ -333,6 +351,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
         if(type.isNotEmpty)...[
           const SizedBox(height:10),Text(type,style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w700)),
         ],
+        if(snapshot.registrationId!=null)TextButton.icon(key:const ValueKey('seller-edit-about'),style:TextButton.styleFrom(foregroundColor:Colors.white),onPressed:checking?null:editAbout,icon:const Icon(Icons.edit_note),label:const Text('Edit about the business')),
         if(details.aboutBusiness.isNotEmpty)...[
           const SizedBox(height:4),Text(details.aboutBusiness,key:const ValueKey('owner-public-about'),maxLines:3,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white)),
         ],

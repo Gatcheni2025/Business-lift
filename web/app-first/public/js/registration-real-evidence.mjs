@@ -102,11 +102,19 @@ export async function mountRealEvidence(container,{api,geolocation=globalThis.na
     const panel=el('section'),panelTitle=el('h4','Choose your business listing',panel);
     const message=el('p','Checking membership availability.',panel);message.setAttribute('role','status');
     const choices=el('div',undefined,panel);
-    const serviceDraft={selling:false,advertising:false};let savedMembership=null;
+    const serviceDraft={selling:false,advertising:false,aboutBusiness:''};let savedMembership=null;
     function renderFinalForm(){
      choices.replaceChildren();panelTitle.textContent='Complete your application';message.textContent='Choose the Teyza services you would like to use. Your business listing is included; selling and advertising are optional.';
      onStage(9);
      const free=savedMembership?.state==='voucher_reserved';
+     let aboutInput=null;
+     if(finalOnly){
+      const field=el('label','About the business',choices);field.className='field';
+      aboutInput=el('textarea',undefined,field);aboutInput.rows=5;aboutInput.maxLength=1000;aboutInput.required=true;aboutInput.style.cssText='width:100%;min-height:110px;padding:12px;border:1px solid #c8ded5;border-radius:12px;font:inherit;resize:vertical';
+      aboutInput.placeholder='Tell customers what you sell or what services you offer.';aboutInput.value=serviceDraft.aboutBusiness;
+      aboutInput.addEventListener('input',()=>{serviceDraft.aboutBusiness=aboutInput.value;});
+      el('p','This description will be shown publicly after approval. Keep private information and documents out of it.',choices);
+     }
      const options=el('fieldset',undefined,choices);options.className='teyza-service-options';
      el('legend','Choose your Teyza services',options);
      function option(title,price,benefits){
@@ -139,9 +147,11 @@ export async function mountRealEvidence(container,{api,geolocation=globalThis.na
      const agree=check('I accept the listing terms and confirm the business details are correct. Verification images stay private.',choices);
      button('Submit business application',choices,async()=>{
       if(!agree.checked){message.textContent='Confirm the declaration before submitting.';return;}
+      const about=aboutInput?.value.trim().replace(/\s+/g,' ');
+      if(aboutInput&&(!about||about.length<10||about.length>1000)){message.textContent='Enter 10–1,000 characters about the business.';aboutInput.focus();return;}
       sync();
       const services=['teyza:listing',...(serviceDraft.selling?['teyza:selling']:[]),...(serviceDraft.advertising?['teyza:advertising']:[])];
-      const r=await api.finalSubmit(review.revision,services);showFinal(r,true);
+      const r=await api.finalSubmit(review.revision,services,about);showFinal(r,true);
      });
      if(free){const back=button('Previous step',choices,()=>{sync();showMembership(savedMembership,true);});back.className='secondary block wizard-back';}
     }

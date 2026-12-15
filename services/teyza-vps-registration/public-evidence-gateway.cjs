@@ -126,7 +126,9 @@ function createPublicEvidence({db,verify,processImage,encryptionKey,fetchImpl,cl
     if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(h['content-type']||''))return deny(400);
     let body;try{const bytes=await req.readBytes(len);if(!Buffer.isBuffer(bytes)||bytes.length!==len)return deny(400);body=JSON.parse(bytes.toString('utf8'));}catch{return deny(400);}
     if(finalReady===true&&Object.hasOwn(finalActions,action)){
-     if(!exact(body,growth?['revision','draft']:finalActions[action]))return deny(400);
+     const withAbout=action==='final-submit'&&Object.hasOwn(body??{},'aboutBusiness');
+     if(!exact(body,growth?['revision','draft']:withAbout?[...finalActions[action],'aboutBusiness']:finalActions[action]))return deny(400);
+     if(withAbout&&(typeof body.aboutBusiness!=='string'||body.aboutBusiness.trim()!==body.aboutBusiness||body.aboutBusiness.length<10||body.aboutBusiness.length>1000||/[\x00-\x1f\x7f]/.test(body.aboutBusiness)))return deny(400);
      const ids=[v.firebaseUid,v.providerId,v.providerSubject,v.email];
      if(growth){
       if(!Number.isSafeInteger(body.revision)||body.revision<0||body.revision>=1000000000||!body.draft||typeof body.draft!=='object')return deny(400);
@@ -152,8 +154,8 @@ function createPublicEvidence({db,verify,processImage,encryptionKey,fetchImpl,cl
      if(action==='card-status')return ok(await paymentService.lookup(v,token));
      const submitting=action==='final-submit';
      if(submitting&&(!Number.isSafeInteger(body.reviewRevision)||body.reviewRevision<1||!Array.isArray(body.services)||body.services.length<1||body.services.length>20||body.services.some(x=>typeof x!=='string'||x.length<2||x.length>80)||body.termsVersion!=='public-final-v1'||body.confirm!==true))return deny(400);
-     const result=(await db.query(submitting?'SELECT teyza_registration.public_final_submit($1,$2,$3,$4,$5,$6::jsonb,$7,$8) AS response':'SELECT teyza_registration.public_final_status($1,$2,$3,$4) AS response',
-      submitting?[...ids,body.reviewRevision,JSON.stringify(body.services),body.termsVersion,true]:ids)).rows[0]?.response;
+     const result=(await db.query(submitting?(withAbout?'SELECT teyza_registration.public_final_submit_with_about($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9) AS response':'SELECT teyza_registration.public_final_submit($1,$2,$3,$4,$5,$6::jsonb,$7,$8) AS response'):'SELECT teyza_registration.public_final_status($1,$2,$3,$4) AS response',
+      submitting?[...ids,body.reviewRevision,JSON.stringify(body.services),body.termsVersion,true,...(withAbout?[body.aboutBusiness]:[])]:ids)).rows[0]?.response;
      if(result?.status!==200)return deny([400,403,404,409,429].includes(result?.status)?result.status:503);
      const x=result.result;
      if(x?.schema!==1||!['not_submitted','pending_review','needs_correction','rejected','withdrawn','approved','verification_expired'].includes(x.state)||!Number.isSafeInteger(x.revision)||x.businessApproved!==(x.state==='approved')||typeof x.membershipActive!=='boolean'||(x.membershipActive&&!x.businessApproved))return deny(503);
