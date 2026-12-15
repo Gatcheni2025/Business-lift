@@ -248,7 +248,7 @@ def main(apply):
     if os.geteuid() != 0:
         raise RuntimeError('Run on the Teyza VPS using sudo.')
     os.umask(0o077)
-    with open('/run/teyza-review-desk.lock', 'a') as lock, \\
+    with open('/run/teyza-review-desk.lock', 'a') as lock, \
          open('/run/teyza-local-install.lock', 'a') as lock2:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         fcntl.flock(lock2, fcntl.LOCK_EX | fcntl.LOCK_NB)
