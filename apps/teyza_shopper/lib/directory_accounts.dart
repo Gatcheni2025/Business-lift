@@ -431,7 +431,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
     };
     final detail = checkingOwner ? 'Your shopper account is still available.' : switch (status) {
       DirectoryOwnerStatus.notRegistered => 'You can shop with this account. Click below to register your business.',
-      DirectoryOwnerStatus.pendingReview => 'Your business registration has been submitted successfully. Teyza Admin is reviewing your application. We will notify you after the decision. You can refresh your status here.',
+      DirectoryOwnerStatus.pendingReview => 'Teyza Admin is reviewing your application. We’ll notify you when a decision is made.',
       DirectoryOwnerStatus.approved => 'Your business is approved. Open your business workspace to view your profile, listing and optional growth services.',
       DirectoryOwnerStatus.draft || DirectoryOwnerStatus.needsCorrection => 'Continue the secure website registration using the same sign-in account.',
       DirectoryOwnerStatus.rejected || DirectoryOwnerStatus.accountReview => 'Contact Teyza support or check your registration on the website.',
@@ -488,16 +488,17 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
       final busy=running||session.isBusy;
       final hint=widget.provider;
       return ListView(padding:const EdgeInsets.all(20),children:[
-        const Center(child:TeyzaWordmark(width:158)),
-        const SizedBox(height:24),
-        Text(signedIn?'Welcome to Teyza':businessIntent?'Business owner sign-in':'Shopper sign-in',style:Theme.of(context).textTheme.headlineSmall),
-        const SizedBox(height:8),
-        if(hint!=null)Text('Use the same '+registrationProviderLabel(hint)+' account you used on the registration website.'),
+        if(!signedIn)...[
+          const Center(child:TeyzaWordmark(width:158)),
+          const SizedBox(height:24),
+          Text(businessIntent?'Business owner sign-in':'Shopper sign-in',style:Theme.of(context).textTheme.headlineSmall),
+          const SizedBox(height:8),
+          if(hint!=null)Text('Use the same '+registrationProviderLabel(hint)+' account you used on the registration website.'),
+        ],
         if(busy||!session.isReady)const LinearProgressIndicator(),
         if(error!=null)Padding(padding:const EdgeInsets.symmetric(vertical:12),
           child:Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error))),
         if(signedIn)...[
-          const SizedBox(height:16),
           ListTile(key:const ValueKey('shopper-edit-picture'),contentPadding:EdgeInsets.zero,
             leading:PersonalPicture(session,size:50),
             title:Text(session.name?.trim().isNotEmpty==true?session.name!:'Teyza account'),

@@ -23,6 +23,7 @@ dependencies:
   mapbox_maps_flutter_mobile: '>=3.36.0 <3.37.0'
   mapbox_maps_flutter_web: '>=3.36.0 <3.37.0'
   latlong2: 0.9.1
+  # Shared by the personal picture editor and seller logo submissions.
   image_picker: ^1.2.4
   qr_flutter: ^4.1.0
   video_player: ^2.9.2
