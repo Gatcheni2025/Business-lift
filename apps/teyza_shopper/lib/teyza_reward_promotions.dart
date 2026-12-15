@@ -22,7 +22,7 @@ class TeyzaRewardCard extends StatelessWidget {
  const TeyzaRewardCard({super.key,required this.offer,required this.onSignIn,this.onOpenReferrals});
  static const _teal=Color(0xFF0D5456);
  static const _gold=Color(0xFFFFD477);
- void _details(BuildContext context){
+ void showDetails(BuildContext context){
   var authenticated=false,working=false;
   String? loginError;
   showModalBottomSheet<void>(context:context,useSafeArea:true,isScrollControlled:true,showDragHandle:true,
@@ -87,7 +87,7 @@ class TeyzaRewardCard extends StatelessWidget {
       const Divider(height:24),
       OutlinedButton.icon(key:const ValueKey('teyza-more-promotions'),onPressed:working?null:(){
        Navigator.of(ctx).pop();
-       if(context.mounted)TeyzaRewardCard(offer:TeyzaRewardOffer.airtime,onSignIn:onSignIn)._details(context);
+       if(context.mounted)TeyzaRewardCard(offer:TeyzaRewardOffer.airtime,onSignIn:onSignIn).showDetails(context);
       },icon:const Icon(Icons.local_offer_outlined),label:const Text('More promotions')),
      ],
     ]))));
@@ -96,7 +96,7 @@ class TeyzaRewardCard extends StatelessWidget {
   final icon=offer.isAirtime?Icons.wifi_rounded:Icons.card_giftcard_rounded;
   return Card(margin:const EdgeInsets.fromLTRB(10,0,10,7),elevation:0,
    clipBehavior:Clip.antiAlias,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(15)),
-   child:InkWell(onTap:()=>_details(context),child:Ink(
+   child:InkWell(onTap:()=>showDetails(context),child:Ink(
     decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,
      colors:offer.isAirtime?const [Color(0xFF063D40),Color(0xFF0B7372)]:const [Color(0xFF153E34),Color(0xFF087353)])),
     child:Padding(padding:const EdgeInsets.all(10),
@@ -115,7 +115,7 @@ class TeyzaRewardCard extends StatelessWidget {
          maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white,fontSize:11,height:1.1))),
        ])),
       const SizedBox(height:5),
-      FilledButton(onPressed:()=>_details(context),
+      FilledButton(onPressed:()=>showDetails(context),
        style:FilledButton.styleFrom(backgroundColor:_gold,foregroundColor:const Color(0xFF123E3D),
         minimumSize:const Size(0,48),padding:const EdgeInsets.symmetric(horizontal:8,vertical:4),
         textStyle:const TextStyle(fontSize:13,fontWeight:FontWeight.w800,height:1.15)),

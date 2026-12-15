@@ -123,8 +123,8 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
         const SnackBar(content:Text('Could not open the business registration website. Please try again.')));
     }
   }
-  Route<void> accountRoute({String? provider,RouteSettings? settings})=>MaterialPageRoute<void>(
-    settings:settings,builder:(_)=>DirectoryAccountPage(session:session,provider:provider,
+  Route<void> accountRoute({String? provider,String? benefitTab,RouteSettings? settings})=>MaterialPageRoute<void>(
+    settings:settings,builder:(_)=>DirectoryAccountPage(session:session,provider:provider,benefitTab:benefitTab,
       onSignup:signup,snapshotLookup:widget.ownerLookup,autoOpenBusiness:true));
   Route<void>? returnRoute(RouteSettings settings){
     final invite=referralCodeFromRoute(settings.name??'');
@@ -190,14 +190,14 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
       directoryLoader:(center,kind,km,query)=>widget.loader?.call(center,kind,km)??findOnlineShops(
        area:area,latitude:center.latitude,longitude:center.longitude,category:kind,radiusKm:km,query:query))));
   }
-  Future<void> showBenefits(LatLng point,int km,String area,{bool prices=false})async{
+  Future<void> showBenefits(LatLng point,int km,String area,{bool prices=false,String? initialTab})async{
     final n=navigator.currentState;
     if(n==null)return;
     if(!referralSignedIn(session)){
       final ok=await n.push<bool>(MaterialPageRoute(builder:(_)=>DirectoryAccountPage(session:session,onSignup:signup,checkoutIntent:true,localIntent:true)));
       if(ok!=true||!mounted||!n.mounted||!referralSignedIn(session))return;
     }
-    await n.push<void>(MaterialPageRoute(builder:(_)=>LocalBenefits(session:session,centre:point,area:area,km:km,prices:prices,chat:openBusinessChat,
+    await n.push<void>(MaterialPageRoute(builder:(_)=>LocalBenefits(session:session,centre:point,area:area,km:km,prices:prices,initialTab:initialTab,chat:openBusinessChat,
       buy:(id,name,location)=>openLocalCommerce(location,1,name,merchantId:id,merchantName:name))));
   }
   void openLocalOrders(){
@@ -211,7 +211,8 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
     onAccount:()=>navigator.currentState?.push(accountRoute()),
     onRewardSignIn:rewardLogin,onOpenReferrals:openReferrals,
     onUpdateBusiness:()=>unawaited(signup()),onClaimBusiness:(id)=>unawaited(signup(placeId:id)),
-    onBenefits:showBenefits,
+    onBenefits:(p,km,area,tab)=>unawaited(showBenefits(p,km,area,initialTab:tab)),
+    onSellerBenefit:(tab)=>navigator.currentState?.push(accountRoute(benefitTab:tab)),
     onLocalProducts:(point,radius,area){if(radius>20){unawaited(showBenefits(point,radius,area,prices:true));}else{openLocalCommerce(point,radius,area);}},
     onLocalCart:(point,radius,area)=>openLocalCommerce(point,radius,area,cart:true),
     onLocalOrders:openLocalOrders,
@@ -286,12 +287,12 @@ class _DirectoryStartState extends State<_DirectoryStart> {
 
 class DirectoryAccountPage extends StatefulWidget{
   final ShopperSession session;
-  final String? provider;
+  final String? provider,benefitTab;
   final Future<void> Function() onSignup;
   final DirectoryOwnerStatusLookup? statusLookup;
   final Future<DirectoryOwnerSnapshot> Function(ShopperSession)? snapshotLookup;
   final bool autoOpenBusiness,checkoutIntent,chatIntent,rewardIntent,localIntent;
-  const DirectoryAccountPage({super.key,required this.session,required this.onSignup,this.provider,this.statusLookup,this.snapshotLookup,this.autoOpenBusiness=false,this.checkoutIntent=false,this.chatIntent=false,this.rewardIntent=false,this.localIntent=false});
+  const DirectoryAccountPage({super.key,required this.session,required this.onSignup,this.provider,this.benefitTab,this.statusLookup,this.snapshotLookup,this.autoOpenBusiness=false,this.checkoutIntent=false,this.chatIntent=false,this.rewardIntent=false,this.localIntent=false});
   @override
   State<DirectoryAccountPage> createState()=>_DirectoryAccountPageState();
 }
@@ -299,7 +300,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
   String? error;
   bool running=false;
   String? selectedProvider;
-  late bool businessIntent = widget.provider != null;
+  late bool businessIntent = widget.provider != null || widget.benefitTab != null;
   DirectoryOwnerStatus? ownerStatus;
   bool? membershipActive;
   DirectoryOwnerSnapshot? ownerSnapshot;
@@ -311,7 +312,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
   void openDashboard(){
     final current=ownerSnapshot;
     if(!mounted||!signedIn||checkingOwner||checkedUid!=session.userId||current==null||current.status!=DirectoryOwnerStatus.approved)return;
-    Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>BusinessOwnerWorkspace(session:session,initial:current,onRegistration:widget.onSignup,
+    Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>BusinessOwnerWorkspace(session:session,initial:current,benefitTab:widget.benefitTab,onRegistration:widget.onSignup,
       lookup:widget.snapshotLookup!=null?()=>widget.snapshotLookup!(session):widget.statusLookup==null?null:()async=>DirectoryOwnerSnapshot(await widget.statusLookup!(session)))));
   }
   ShopperSession get session=>widget.session;

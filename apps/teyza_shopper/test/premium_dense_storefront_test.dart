@@ -68,7 +68,7 @@ void main(){
   var signedIn=0;
   await t.pumpWidget(MaterialApp(home:Scaffold(body:TeyzaNearbyMarketplace(
    origin:point,locationLabel:'Durban',premiumDiscovery:true,nativeMap:false,requestSpacing:Duration.zero,
-   onChooseLocation:(){},onRegister:(){},onRewardSignIn:()async{signedIn++;return true;},
+   onChooseLocation:(){},onRegister:(){},
    loadDirectory:(_,__,___)async=><OnlineShop>[],
    compose:(_)=>[real('one',point.latitude+.001,true),real('two',point.latitude+.002,false)],
   ))));
@@ -94,11 +94,11 @@ void main(){
   final builder=delegate.builder;
   final ctx=t.element(carousel);
   Key? itemKey(int i){final item=builder(ctx,i) as SizedBox;return ((item.child as Align).child as SizedBox).child?.key;}
-  expect(itemKey(2),const ValueKey('illustrative-storefront-grocery'));
-  expect(itemKey(3),const ValueKey('explore-carousel-two'));
-  expect(itemKey(4),const ValueKey('illustrative-storefront-laundry'));
-  expect(itemKey(1),const ValueKey('teyza-reward-referral'));
-  expect(delegate.childCount,5);
+  expect(itemKey(1),const ValueKey('illustrative-storefront-grocery'));
+  expect(itemKey(2),const ValueKey('explore-carousel-two'));
+  expect(itemKey(3),const ValueKey('illustrative-storefront-laundry'));
+  expect(find.byKey(const ValueKey('teyza-reward-referral')),findsNothing);
+  expect(delegate.childCount,4);
   final demoAction=find.descendant(of:demo,matching:find.text('View business'));
   await reveal(demo,demoAction);
   expect(find.byKey(const ValueKey('nearby-marker-one')),findsOneWidget);
@@ -111,10 +111,8 @@ void main(){
   expect(t.takeException(),isNull);
   await t.pageBack();await t.pumpAndSettle();
   t.state<ScrollableState>(scroll).position.jumpTo(0);await t.pumpAndSettle();
-  final referral=find.byKey(const ValueKey('teyza-reward-referral'));
-  final referralAction=find.descendant(of:referral,matching:find.text('Invite & Earn →'));
-  await reveal(referral,referralAction);
-  await t.tap(referralAction.hitTestable());
+  TeyzaRewardCard(offer:TeyzaRewardOffer.referral,onSignIn:()async{signedIn++;return true;},
+   onOpenReferrals:(){}).showDetails(t.element(carousel));
   await t.pumpAndSettle();
   expect(find.text('Earn R50'),findsWidgets);
   expect(find.textContaining('Once Teyza verifies 10 new sign-ins'),findsOneWidget);

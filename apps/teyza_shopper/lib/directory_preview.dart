@@ -10,6 +10,7 @@ import 'business_categories.dart';
 import 'directory_profile_info.dart';
 import 'directory_location.dart';
 import 'local_benefits_area.dart';
+import 'benefits_hub.dart';
 import 'nearby_marketplace.dart';
 import 'nearby_offer_sheet.dart';
 import 'premium_discovery_ui.dart';
@@ -87,7 +88,9 @@ class TeyzaDirectoryScreen extends StatefulWidget {
   final Future<bool> Function()? onRewardSignIn;
   final VoidCallback? onOpenReferrals;
   final ValueChanged<String>? onClaimBusiness;
-  final LocalCommerceAction? onLocalProducts,onLocalCart,onBenefits;
+  final LocalCommerceAction? onLocalProducts,onLocalCart;
+  final void Function(LatLng,int,String,String)? onBenefits;
+  final ValueChanged<String>? onSellerBenefit;
   final VoidCallback? onLocalOrders;
   final int basketCount;
   final String basketLabel;
@@ -99,7 +102,7 @@ class TeyzaDirectoryScreen extends StatefulWidget {
   final Future<DirectoryLocation> Function()? locationCapture,refreshLocation;
   final bool showPreviewBanner,showLaunchIntro;
   const TeyzaDirectoryScreen({super.key, this.initialPoint, this.loader, required this.nativeMap,
-    required this.requestSpacing, this.accountHeader, this.accountAction, this.onAccount, this.onGrow, this.onUpdateBusiness,this.onClaimBusiness,this.onRewardSignIn,this.onOpenReferrals, this.onLocalProducts,this.onLocalCart,this.onBenefits,this.onLocalOrders,this.sponsoredLoader,this.onVerifiedListings,
+    required this.requestSpacing, this.accountHeader, this.accountAction, this.onAccount, this.onGrow, this.onUpdateBusiness,this.onClaimBusiness,this.onRewardSignIn,this.onOpenReferrals, this.onLocalProducts,this.onLocalCart,this.onBenefits,this.onSellerBenefit,this.onLocalOrders,this.sponsoredLoader,this.onVerifiedListings,
     this.locationCapture,this.refreshLocation,this.verifiedSearch,this.showPreviewBanner=true,this.showLaunchIntro=false,this.basketCount=0,this.basketLabel='',this.merchantLookup,this.onShopProducts});
   @override
   State<TeyzaDirectoryScreen> createState() => _DirectoryScreenState();
@@ -163,6 +166,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
     _launchMinimum?.cancel();_launchMaximum?.cancel();
     setState(()=>_launching=false);
     if(_promptAfterLaunch)_scheduleConfirmation();
+    else _scheduleOffer();
   }
   void _scheduleConfirmation(){
     _promptAfterLaunch=false;
@@ -177,6 +181,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
     if(confirm)_promptAfterLaunch=true;
     if(_launching)_finishLaunch();
     else if(_promptAfterLaunch)_scheduleConfirmation();
+    else _scheduleOffer();
   }
   @override
   void dispose(){
@@ -232,8 +237,13 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
   int _browseKm=3;
   Future<void> _browse() async {
     ++_locationGeneration;
-    final chosen=await Navigator.of(context).push<Object>(MaterialPageRoute(builder:(_)=>LocalAreaPicker(presets:_areas,allowReturn:_home!=null)));
+    final chosen=await Navigator.of(context).push<Object>(MaterialPageRoute(builder:(_)=>LocalAreaPicker(presets:_areas,allowReturn:_home!=null,
+      currentArea:_point==null?null:_areaTitle,radius:_browseKm,radii:nearbyMapRadii)));
     if(!mounted||chosen==null)return;
+    if(chosen is int&&nearbyMapRadii.contains(chosen)){
+      setState(()=>_browseKm=chosen);
+      return;
+    }
     if(chosen=='gps'){await _confirmGps();return;}
     if(chosen=='home'&&_home!=null){
       final saved=_home!;
@@ -288,7 +298,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
       } else if (_areas.containsKey(selected)) {
         setState(() { _point = _areas[selected]; _label = selected; _gps = false; });
       }
-    } finally { _choosing = false; }
+    } finally { _choosing = false; if(mounted)_scheduleOffer(); }
   }
 
   Future<void> _locate() async {
@@ -398,20 +408,56 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
     } finally { _offerOpen = false; }
   }
 
-  Widget _premiumHeader()=>Material(color:const Color(0xFF0D5456),elevation:2,shadowColor:const Color(0x10000000),
-    borderRadius:BorderRadius.circular(15),child:Padding(padding:const EdgeInsets.fromLTRB(10,3,10,4),child:Column(mainAxisSize:MainAxisSize.min,children:[
-      Row(children:[const Flexible(child:TeyzaWordmark(width:98,darkSurface:true)),const SizedBox(width:4),
-        if(widget.onBenefits!=null)TextButton(key:const ValueKey('open-local'),style:TextButton.styleFrom(foregroundColor:const Color(0xffddf198),minimumSize:const Size(44,36),padding:const EdgeInsets.symmetric(horizontal:6)),onPressed:()=>_point==null?_choose():widget.onBenefits!(_point!,_browseKm,_label),child:const Text('Local')),
-        const Spacer(),
-        if(widget.accountAction!=null)Theme(data:Theme.of(context).copyWith(textButtonTheme:TextButtonThemeData(style:TextButton.styleFrom(foregroundColor:Colors.white))),child:widget.accountAction!),
+  bool _offerShown=false;
+  String get _areaTitle=>_exploring?_label:_verifiedAreas.isNotEmpty?_verifiedAreas.toSet().join(', '):_label;
+  bool get _canShare=>widget.onRewardSignIn!=null&&widget.onOpenReferrals!=null;
+  void _earn(){
+    if(_canShare)showEarnPopup(context,widget.onRewardSignIn!,widget.onOpenReferrals!);
+  }
+  // A first-visit welcome or a deep link has its own invitation flow.
+  void _scheduleOffer(){
+    if(!widget.showLaunchIntro||!_premium||_offerShown||!_canShare)return;
+    WidgetsBinding.instance.addPostFrameCallback((_){
+      if(!mounted||_launching||_choosing||_offerShown||ModalRoute.of(context)?.isCurrent!=true)return;
+      _offerShown=true;
+      _earn();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+  void _benefits(){
+    Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>BenefitsHub(
+      onRegister:widget.onUpdateBusiness,
+      onSeller:widget.onSellerBenefit!,
+      onShopper:(tab)async{
+        if(tab=='invite'){_earn();return;}
+        if(_point==null)await _choose();
+        if(!mounted||_point==null)return;
+        widget.onBenefits!(_point!,_browseKm,_label,tab);
+      })));
+  }
+
+  Widget _premiumHeader()=>Material(color:TeyzaDesign.forest,elevation:2,shadowColor:const Color(0x10000000),
+    borderRadius:BorderRadius.circular(18),child:Padding(padding:const EdgeInsets.fromLTRB(10,3,10,10),child:Column(mainAxisSize:MainAxisSize.min,children:[
+      Row(children:[
+        const Expanded(child:Align(alignment:Alignment.centerLeft,child:FittedBox(fit:BoxFit.scaleDown,child:TeyzaWordmark(width:94,darkSurface:true)))),
+        const SizedBox(width:6),
+        if(widget.onBenefits!=null&&widget.onSellerBenefit!=null)Flexible(flex:2,fit:FlexFit.loose,child:FittedBox(fit:BoxFit.scaleDown,child:TextButton.icon(
+          key:const ValueKey('open-local'),onPressed:_benefits,
+          style:TextButton.styleFrom(foregroundColor:TeyzaDesign.deepTeal,backgroundColor:const Color(0xffd8f796),
+            minimumSize:const Size(44,36),padding:const EdgeInsets.symmetric(horizontal:12)),
+          icon:const Icon(Icons.redeem_rounded,size:18),label:const Text('Benefits',style:TextStyle(fontWeight:FontWeight.bold,fontSize:15))))),
+        if(widget.accountAction!=null)FittedBox(fit:BoxFit.scaleDown,child:Theme(data:Theme.of(context).copyWith(textButtonTheme:TextButtonThemeData(style:TextButton.styleFrom(foregroundColor:Colors.white))),child:widget.accountAction!)),
       ]),
-      InkWell(key:const ValueKey('directory-header-location'),onTap:()=>unawaited(_browse()),borderRadius:BorderRadius.circular(10),
-        child:Padding(padding:const EdgeInsets.symmetric(vertical:3),child:Row(children:[
-          const Icon(Icons.location_on_outlined,color:Colors.white,size:17),const SizedBox(width:4),
-          Expanded(child:Text(_point==null?'Search area':_exploring?'Exploring · '+_label:_verifiedAreas.isNotEmpty?_verifiedAreas.toSet().join(', '):_label,
-            maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12,fontWeight:FontWeight.w700,color:Colors.white))),
-          const Text('Change area',style:TextStyle(color:Colors.white,fontSize:12)),const Icon(Icons.expand_more,color:Colors.white,size:17),
-        ]))),
+      Material(color:Colors.white,borderRadius:BorderRadius.circular(12),child:
+       InkWell(key:const ValueKey('directory-header-location'),onTap:()=>unawaited(_browse()),borderRadius:BorderRadius.circular(12),
+        child:Padding(padding:const EdgeInsets.symmetric(horizontal:10,vertical:12),child:Row(children:[
+          const Icon(Icons.place_outlined,color:TeyzaDesign.forest,size:20),const SizedBox(width:5),
+          Expanded(child:Text(_point==null?'Choose location':_areaTitle,
+            maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:15,fontWeight:FontWeight.w700,color:TeyzaDesign.ink))),
+          const SizedBox(width:6),
+          const Flexible(flex:2,fit:FlexFit.loose,child:Text('Search another area',style:TextStyle(color:TeyzaDesign.teal,fontWeight:FontWeight.bold,fontSize:14))),
+          const Icon(Icons.chevron_right,color:TeyzaDesign.teal,size:19),
+        ])))),
     ])));
 
   @override
@@ -429,8 +475,8 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
         origin: _point ?? const LatLng(-28.5, 25),
         locationLabel: _label, locationConfirmed: _point != null,
         originIsGps: _gps, nativeMap: widget.nativeMap,
-        browsingArea:_exploring,onRadiusChanged:(km)=>_browseKm=km,premiumDiscovery: _premium, premiumHeader: _premium ? _premiumHeader() : null,
-        onAccount:widget.onAccount,onGrow:widget.onGrow,onRewardSignIn:widget.showPreviewBanner?null:widget.onRewardSignIn,onOpenReferrals:widget.showPreviewBanner?null:widget.onOpenReferrals,onRegister:widget.showPreviewBanner?null:widget.onUpdateBusiness,onLocalProducts:widget.onLocalProducts,onLocalCart:widget.onLocalCart,onLocalOrders:widget.onLocalOrders,sponsoredLoader:widget.sponsoredLoader,onSponsoredBusiness:_openAdBusiness,onVerifiedListings:widget.onVerifiedListings,
+        browsingArea:_exploring,requestedRadius:_browseKm,onRadiusChanged:(km)=>_browseKm=km,premiumDiscovery: _premium, premiumHeader: _premium ? _premiumHeader() : null,
+        onAccount:widget.onAccount,onGrow:widget.onGrow,onRegister:widget.showPreviewBanner?null:widget.onUpdateBusiness,onLocalProducts:widget.onLocalProducts,onLocalCart:widget.onLocalCart,onLocalOrders:widget.onLocalOrders,sponsoredLoader:widget.sponsoredLoader,onSponsoredBusiness:_openAdBusiness,onVerifiedListings:widget.onVerifiedListings,
         verifiedAreas:_verifiedAreas,verifiedSearch:widget.verifiedSearch,basketCount:widget.basketCount,basketLabel:widget.basketLabel,
         requestSpacing: widget.requestSpacing,
         onChooseLocation: () => unawaited(_choose()),

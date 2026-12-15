@@ -139,6 +139,7 @@ class LocalBenefits extends StatefulWidget {
   final String? owner;
   final int km;
   final bool prices;
+  final String? initialTab;
   final String area;
   final LocalRequest? request;
   final void Function(String id, String name, LatLng point)? buy;
@@ -152,6 +153,7 @@ class LocalBenefits extends StatefulWidget {
     this.km = 3,
     this.area = '',
     this.prices = false,
+    this.initialTab,
     this.buy,
     this.chat,
     this.request,
@@ -214,7 +216,10 @@ class _LocalState extends State<LocalBenefits> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     radius = widget.km;
-    tab = widget.prices ? 'Prices' : tabs.first;
+    tab = tabs.contains(widget.initialTab)
+        ? widget.initialTab!
+        : widget.prices && !owner ? 'Prices' : tabs.first;
+    if (tab != tabs.first) revealTab();
     widget.session.addListener(sessionChange);
     WidgetsBinding.instance.addObserver(this);
     tick = Timer.periodic(const Duration(minutes: 1), (_) {
@@ -385,9 +390,20 @@ class _LocalState extends State<LocalBenefits> with WidgetsBindingObserver {
     if (mounted) setState(change);
   }
 
+  final activeTab = GlobalKey();
+  void revealTab() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final context = activeTab.currentContext;
+      if (mounted && context != null) {
+        Scrollable.ensureVisible(context, alignment: .5);
+      }
+    });
+  }
+
   void switchTo(String next) {
     setState(() {
       tab = next;
+      revealTab();
       query = '';
     });
   }
@@ -541,7 +557,7 @@ class _LocalState extends State<LocalBenefits> with WidgetsBindingObserver {
                         padding: const EdgeInsets.only(right: 7),
                         child: ChoiceChip(
                           key: ValueKey('local-$t'),
-                          label: Text(t),
+                          label: Text(t, key: tab == t ? activeTab : null),
                           selected: tab == t,
                           showCheckmark: false,
                           backgroundColor: const Color(0xff23615c),

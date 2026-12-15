@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'local_benefits.dart';
+import 'benefits_hub.dart';
 import 'listing_chat.dart';
 import 'package:geolocator/geolocator.dart';
 import 'directory_owner_status.dart';
@@ -65,10 +66,11 @@ class _BusinessGrowthPageState extends State<BusinessGrowthPage> {
 class BusinessOwnerWorkspace extends StatefulWidget {
   final ShopperSession session;
   final DirectoryOwnerSnapshot initial;
+  final String? benefitTab;
   final Future<DirectoryOwnerSnapshot> Function()? lookup;
   final Future<void> Function() onRegistration;
   const BusinessOwnerWorkspace({super.key,required this.session,required this.initial,
-    required this.onRegistration,this.lookup});
+    required this.onRegistration,this.lookup,this.benefitTab});
   @override State<BusinessOwnerWorkspace> createState()=>_BusinessOwnerWorkspaceState();
 }
 class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with WidgetsBindingObserver {
@@ -81,6 +83,19 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
   @override void initState(){
     super.initState();WidgetsBinding.instance.addObserver(this);
     widget.session.addListener(changed);
+    final start=widget.benefitTab;
+    if(start!=null)WidgetsBinding.instance.addPostFrameCallback((_)=>openBenefit(start));
+  }
+  void openBenefit(String start){
+    if(!mounted||!approved||checking||snapshot.registrationId==null)return;
+    final dashboard=ModalRoute.of(context);
+    final registration= snapshot.registrationId!;
+    Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>LocalBenefits(
+      session:widget.session,owner:registration,initialTab:start,products:(){
+        if(!mounted||!approved||dashboard?.isActive!=true)return;
+        Navigator.of(context).popUntil((r)=>r==dashboard);
+        select(1);
+      })));
   }
   bool accountChanged=false;
   void changed(){if(mounted&&!sameOwner)setState((){accountChanged=true;snapshot=const DirectoryOwnerSnapshot(DirectoryOwnerStatus.unavailable);});}
@@ -277,6 +292,13 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     const Text('Business overview',style:TextStyle(fontSize:23,fontWeight:FontWeight.w800)),
     const SizedBox(height:5),const Text('Manage your profile, customers and payments.',style:TextStyle(color:TeyzaDesign.muted)),
     const SizedBox(height:14),ownerCard(),
+    if(approved&&snapshot.registrationId!=null)...[
+      const SizedBox(height:12),
+      SellerBenefitsPanel(onOpen:openBenefit,onAll:(){
+        if(!approved||checking)return;
+        Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>BenefitsHub(onSeller:openBenefit)));
+      }),
+    ],
     const SizedBox(height:12),
     Card(margin:EdgeInsets.zero,child:Column(children:[
       ListTile(leading:const Icon(Icons.location_on_outlined,color:TeyzaDesign.forest),title:const Text('Confirm business address',style:TextStyle(fontWeight:FontWeight.w700)),
@@ -293,9 +315,6 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     dashboardRow(dashboardAction(Icons.shopping_bag_outlined,'Orders','Manage customer orders',()=>select(5)),dashboardAction(Icons.chat_bubble_outline,'Messages','Customer enquiries',()=>select(6))),
     dashboardRow(dashboardAction(Icons.inventory_2_outlined,'Products','Catalogue & stock',()=>select(1)),dashboardAction(Icons.account_balance_wallet_outlined,'Get paid','Cash & card payments',()=>settings(BusinessOperationsSection.payments))),
     dashboardRow(dashboardAction(Icons.local_shipping_outlined,'Delivery','Collection & delivery',()=>settings(BusinessOperationsSection.delivery)),dashboardAction(Icons.contact_phone_outlined,'Contacts','Chat, phone & WhatsApp',()=>settings(BusinessOperationsSection.contacts))),
-    if(approved&&snapshot.registrationId!=null) Card(color:const Color(0xffe7f3e9),child:ListTile(
-      key:const ValueKey('seller-local-tools'),leading:const Icon(Icons.insights,color:TeyzaDesign.forest),title:const Text('Business tools'),subtitle:const Text('Requests, specials, bookings, loyalty & insights'),trailing:const Icon(Icons.chevron_right),
-      onTap:checking?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>LocalBenefits(session:widget.session,owner:snapshot.registrationId,products:()=>select(1)))))),
     const SizedBox(height:6),
     Card(margin:EdgeInsets.zero,child:Column(children:[
       ListTile(leading:const Icon(Icons.notifications_outlined),title:const Text('Notifications'),trailing:const Icon(Icons.chevron_right),onTap:()=>settings(BusinessOperationsSection.notifications)),

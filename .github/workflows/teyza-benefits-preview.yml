@@ -1,0 +1,41 @@
+name: Teyza benefits and discovery preview
+on:
+  push:
+    branches: [feature/teyza-benefits-discovery-20261215]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/teyza_shopper
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+      - run: flutter pub get && flutter pub get --enforce-lockfile
+      - run: dart format lib/benefits_hub.dart lib/local_benefits_area.dart lib/local_benefits.dart test/benefits_preview_test.dart
+      - name: Render app screens with sample shops
+        run: flutter test test/benefits_preview_test.dart --reporter expanded --dart-define=TEYZA_RENDER=true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: teyza-screens
+          path: |
+            apps/teyza_shopper/build/teyza-previews/*.png
+            apps/teyza_shopper/lib/benefits_hub.dart
+            apps/teyza_shopper/lib/local_benefits_area.dart
+            apps/teyza_shopper/lib/local_benefits.dart
+            apps/teyza_shopper/test/benefits_preview_test.dart
+          retention-days: 3
+      - if: always()
+        run: flutter analyze --no-fatal-infos
+      - if: always()
+        run: flutter test --reporter expanded

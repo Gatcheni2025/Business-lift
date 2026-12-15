@@ -16,7 +16,6 @@ import 'verified_business_directory.dart';
 import 'public_discovery_card.dart';
 import 'local_sponsored_discovery.dart';
 import 'sample_storefront.dart';
-import 'teyza_reward_promotions.dart';
 
 const nearbyMapRadii = <int>[1, 3, 5, 10, 20, 30, 50];
 const nearbyDefaultRadius = 3;
@@ -132,8 +131,7 @@ class TeyzaNearbyMarketplace extends StatefulWidget {
   final bool nativeMap, premiumDiscovery;
   final Widget? premiumHeader;
   final VoidCallback? onNotifications,onAccount,onGrow,onRegister;
-  final Future<bool> Function()? onRewardSignIn;
-  final VoidCallback? onOpenReferrals;
+  final int? requestedRadius;
   final LocalCommerceAction? onLocalProducts,onLocalCart;
   final VoidCallback? onLocalOrders;
   final int basketCount;
@@ -154,7 +152,7 @@ class TeyzaNearbyMarketplace extends StatefulWidget {
     required this.compose, required this.onChooseLocation,
     this.externalLauncher, this.onRefreshMerchants,
     this.locationConfirmed = true, this.originIsGps = false,this.browsingArea=false,this.onRadiusChanged, this.nativeMap = false,
-    this.onNotifications, this.onAccount, this.onGrow,this.onRegister,this.onRewardSignIn,this.onOpenReferrals, this.onLocalProducts,this.onLocalCart,this.onLocalOrders,this.sponsoredLoader,this.onSponsoredBusiness,this.onVerifiedListings,this.verifiedAreas=const [],this.verifiedSearch, this.premiumDiscovery = false, this.premiumHeader,
+    this.onNotifications, this.onAccount, this.onGrow,this.onRegister,this.requestedRadius, this.onLocalProducts,this.onLocalCart,this.onLocalOrders,this.sponsoredLoader,this.onSponsoredBusiness,this.onVerifiedListings,this.verifiedAreas=const [],this.verifiedSearch, this.premiumDiscovery = false, this.premiumHeader,
     this.basketCount=0,this.basketLabel='',this.requestSpacing = const Duration(milliseconds: 850)});
   @override
   State<TeyzaNearbyMarketplace> createState() => _TeyzaNearbyMarketplaceState();
@@ -182,12 +180,12 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     if(!widget.premiumDiscovery||_mapHeight<=0)return .44;
     return (_premiumPanelHeight/math.max(1.0,_mapHeight-_navInset)).clamp(.25,.72).toDouble();
   }
-  double get _topInset => widget.premiumDiscovery ? (widget.premiumHeader == null ? 112.0 : 162.0) : 194.0;
+  double get _topInset => widget.premiumDiscovery ? (widget.premiumHeader == null ? 112.0 : 211.0) : 194.0;
   bool get _hasFloatingBasket=>widget.premiumDiscovery&&widget.basketCount>0&&widget.onLocalCart!=null;
   double get _navInset => widget.premiumDiscovery ? (_hasFloatingBasket?132.0:64.0) : 0.0;
   // Start at the shopper's street, not the entire discovery radius.
   // Explicit radius selection still fits the full geographic search area.
-  bool _closeUserView = true;
+  late bool _closeUserView = _radius==nearbyDefaultRadius && !widget.browsingArea;
   final _searchController = TextEditingController();
   int _tab = 0;
   int _cameraRevision = 0;
@@ -211,7 +209,8 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   bool _mapReady = false, _busy = false, _mapMoved = false, _directoryReady=false;
   bool get _waitingForFirstRows=>widget.locationConfirmed&&(!_directoryReady||
     (widget.verifiedSearch!=null&&widget.onVerifiedListings!=null&&_currentAddressScope.isNotEmpty&&_addressScope!=_currentAddressScope));
-  int _radius = nearbyDefaultRadius;
+  late int _radius = nearbyMapRadii.contains(widget.requestedRadius)
+      ? widget.requestedRadius! : nearbyDefaultRadius;
   int _request = 0;
   VoidCallback? _cancelDirectoryWait;
   String _category = 'all', _query = '';
@@ -284,6 +283,12 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   @override
   void didUpdateWidget(covariant TeyzaNearbyMarketplace oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final requested=widget.requestedRadius;
+    if(requested!=oldWidget.requestedRadius && requested!=_radius && nearbyMapRadii.contains(requested)){
+      WidgetsBinding.instance.addPostFrameCallback((_){
+        if(mounted&&widget.requestedRadius==requested&&_radius!=requested)_changeRadius(requested);
+      });
+    }
     if (oldWidget.origin != widget.origin ||
         oldWidget.locationConfirmed != widget.locationConfirmed || oldWidget.browsingArea!=widget.browsingArea) {
       _center = widget.origin;
@@ -295,7 +300,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
       _cancelDirectoryWait?.call();
       _busy = false;
       _mapMoved = false;
-      _closeUserView = !widget.browsingArea;
+      _closeUserView = !widget.browsingArea && _radius==nearbyDefaultRadius;
       _resetCarousel();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -794,10 +799,11 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
             onChanged:(s)=>_changeFilter(_category,s),textInputAction:TextInputAction.search,
             onSubmitted:widget.onVerifiedListings==null?null:(s){if(s.trim().length>=2)widget.onVerifiedListings!(s.trim());},
             decoration:const InputDecoration(hintText:'Find shops & services',prefixIcon:Icon(Icons.search_rounded,color:_forest),filled:false,isDense:true,border:InputBorder.none,contentPadding:EdgeInsets.symmetric(vertical:12)))),
-          const VerticalDivider(width:1,indent:10,endIndent:10),
-          SizedBox(width:84,child:Padding(padding:const EdgeInsets.symmetric(horizontal:8),child:DropdownButton<int>(
+          Container(width:82,margin:const EdgeInsets.all(4),padding:const EdgeInsets.symmetric(horizontal:8),
+            decoration:BoxDecoration(color:const Color(0xffe4f4ec),borderRadius:BorderRadius.circular(12)),
+            child:DropdownButton<int>(icon:const Icon(Icons.expand_more,color:_forest),
             key:const ValueKey('nearby-radius'),value:_radius,isExpanded:true,underline:const SizedBox.shrink(),
-            items:nearbyMapRadii.map((r)=>DropdownMenuItem(value:r,child:Text('$r km',maxLines:1,style:const TextStyle(fontWeight:FontWeight.w700,fontSize:12)))).toList(),onChanged:_changeRadius))),
+            items:nearbyMapRadii.map((r)=>DropdownMenuItem(value:r,child:Text('$r km',maxLines:1,style:const TextStyle(color:_forest,fontWeight:FontWeight.w700,fontSize:14)))).toList(),onChanged:_changeRadius)),
         ]))) else Padding(padding: const EdgeInsets.fromLTRB(12, 2, 12, 5),
       child: Material(color: Colors.white, borderRadius: BorderRadius.circular(30),
         elevation: 2, child: TextField(
@@ -891,7 +897,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     child: LayoutBuilder(builder: (context, constraints) {
       final compact = constraints.maxWidth < 340 ||
         MediaQuery.textScalerOf(context).scale(17) > 21;
-      final heading = Text(widget.premiumDiscovery?'Nearby':'$count businesses near you',
+      final heading = Text(widget.browsingArea?'In '+widget.locationLabel:widget.premiumDiscovery?'Nearby':'$count businesses near you',
         key:const ValueKey('nearby-results-title'),
         maxLines: compact ? 3 : 2, overflow: TextOverflow.ellipsis,
         style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900,
@@ -960,16 +966,10 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
       if((i+1)%3==0&&nextAd<ads.length)ordered.add(_DiscoveryCarouselEntry(ad:ads[nextAd++]));
     }
     while(nextAd<ads.length)ordered.add(_DiscoveryCarouselEntry(ad:ads[nextAd++]));
-    if(homeBrowse&&_category=='all'&&widget.onRewardSignIn!=null){
-      // R50 is the only standalone earning promotion in the home carousel.
-      // The order-based airtime offer is linked under More promotions.
-      ordered.insert(math.min(1,ordered.length),const _DiscoveryCarouselEntry(reward:TeyzaRewardOffer.referral));
-    }
     return ordered;
   }
 
   Widget _discoveryRow(_DiscoveryCarouselEntry row) {
-    if(row.reward!=null)return TeyzaRewardCard(key:ValueKey('teyza-reward-'+row.reward!.name),offer:row.reward!,onSignIn:widget.onRewardSignIn!,onOpenReferrals:widget.onOpenReferrals);
     if(row.showcase!=null)return SampleBusinessCard(
       key:ValueKey(row.showcase!.services?'illustrative-storefront-laundry':'illustrative-storefront-grocery'),
       store:row.showcase!,onRegister:widget.onRegister!,businessCard:true);
@@ -1202,6 +1202,5 @@ class _DiscoveryCarouselEntry {
  final Object? business;
  final Map<String,dynamic>? ad;
  final SampleStorefront? showcase;
- final TeyzaRewardOffer? reward;
- const _DiscoveryCarouselEntry({this.business,this.ad,this.showcase,this.reward});
+ const _DiscoveryCarouselEntry({this.business,this.ad,this.showcase});
 }
