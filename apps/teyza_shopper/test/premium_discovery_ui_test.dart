@@ -24,6 +24,25 @@ void main() {
     expect(teyzaRadiusFitZoom(point,5,340,180),lessThan(teyzaRadiusFitZoom(point,5,340,360)));
   });
 
+  test('Tight groups prioritise verified shops and spread on zoom without moving pins', () {
+    const centre = LatLng(-29.8587, 31.0218);
+    const rows = [
+      TeyzaMapPoint('nearby', LatLng(-29.8587, 31.0228), 'retail', false),
+      TeyzaMapPoint('same', centre, 'food', false),
+      TeyzaMapPoint('approved', centre, 'beauty', true),
+      TeyzaMapPoint('farther', LatLng(-29.8587, 31.23), 'retail', false),
+      TeyzaMapPoint('price', centre, 'retail', true, price: 'R12'),
+    ];
+    for (final fallback in [true, false]) {
+      expect(teyzaCompactPins(rows, 13, flutterMap: fallback), {'nearby', 'same'});
+      expect(teyzaCompactPins(rows, 18, flutterMap: fallback), {'same'});
+    }
+    final points = jsonDecode(teyzaMapPointsJson(rows, zoom: 13))['features'] as List;
+    expect(points, hasLength(rows.length));
+    expect(points.first['properties']['compact'], isTrue);
+    expect(points.last['properties']['compact'], isNull);
+  });
+
   test('Mapbox separates the selected shop from its neighbours at the same address', () {
     const here = LatLng(-29.8587, 31.0218);
     const shops = [
@@ -71,6 +90,9 @@ void main() {
     Finder label(String id) => find.descendant(of: pin(id), matching: find.byType(Text));
     final carousel = find.byKey(const ValueKey('explore-business-carousel'));
     expect(dim('a'), findsNothing);
+    expect(label('a'), findsOneWidget);
+    expect(label('b'), findsNothing);
+    expect(find.byKey(const ValueKey('nearby-compact-b')), findsOneWidget);
     final drag = await t.startGesture(t.getCenter(carousel));
     await drag.moveBy(const Offset(-40, 0)); await t.pump();
     await drag.moveBy(const Offset(-210, 0)); await t.pump();
@@ -90,7 +112,9 @@ void main() {
     await t.tap(find.byTooltip('Fit search radius')); await t.pumpAndSettle();
     expect(dim('a'), findsNothing);
     expect(dim('b'), findsNothing);
-    expect(label('c'), findsOneWidget);
+    expect(dim('c'), findsNothing);
+    expect(label('a'), findsOneWidget);
+    expect(pin('c'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 

@@ -567,16 +567,17 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   }
   Color _categoryColor(String category) => teyzaMapCategoryColor(category);
 
-  Marker _backgroundPin(NearbyMapBusiness item) => Marker(
+  Marker _backgroundPin(NearbyMapBusiness item, {bool dim = true}) => Marker(
     point: item.point, width: 40, height: 40,
     child: Semantics(button: true, label: item.name, child: GestureDetector(
       key: ValueKey('nearby-marker-' + item.id),
       behavior: HitTestBehavior.opaque,
       onTap: () => _select(item),
       child: Center(child: Container(
-        key: ValueKey('nearby-dimmed-' + item.id), width: 12, height: 12,
+        key: ValueKey((dim ? 'nearby-dimmed-' : 'nearby-compact-') + item.id),
+        width: 12, height: 12,
         decoration: BoxDecoration(shape: BoxShape.circle,
-          color: _categoryColor(item.category).withValues(alpha: .28),
+          color: _categoryColor(item.category).withValues(alpha: dim ? .28 : .56),
           border: Border.all(color: const Color(0x80FFFFFF))))),
     )),
   );
@@ -676,15 +677,23 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
                           fontWeight: FontWeight.w800, color: Color(0xFF164C93))))))),
               ),
             ]))]),
-        MarkerLayer(markers: [
-          for (final item in items.where((b) => b.id != selected?.id))
-            if (widget.premiumDiscovery && selected != null && selected.price == null)
-              _backgroundPin(item)
-            else
-              _marker(item, false),
-          if (selected != null) _marker(selected, true),
-        ]),
-      ])),
+        Builder(builder: (context) {
+          final dim = widget.premiumDiscovery && selected != null && selected.price == null;
+          final compact = widget.premiumDiscovery && selected == null && !_pricing
+              ? teyzaCompactPins(items.map((item) => TeyzaMapPoint(item.id, item.point,
+                  item.category, item.verified, price: item.price)),
+                  MapCamera.of(context).zoom, flutterMap: true)
+              : const <String>{};
+          return MarkerLayer(markers: [
+            for (final item in items)
+              if (item.id != selected?.id && (dim || compact.contains(item.id)))
+                _backgroundPin(item, dim: dim),
+            if (!dim)
+              for (final item in items)
+                if (item.id != selected?.id && !compact.contains(item.id)) _marker(item, false),
+            if (selected != null) _marker(selected, true),
+          ]);
+        }),      ])),
     if (!widget.nativeMap) Positioned(top: _topInset + 8, left: 12, right: 64, child: Align(alignment: Alignment.topLeft,
       child: Material(color: Colors.white, borderRadius: BorderRadius.circular(13),
         child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),

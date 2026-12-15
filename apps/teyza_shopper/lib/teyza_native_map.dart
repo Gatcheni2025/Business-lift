@@ -48,16 +48,58 @@ Map<String, Object?> _point(LatLng p, Map<String, Object?> properties) => {
   'geometry': {'type': 'Point', 'coordinates': [p.longitude, p.latitude]},
 };
 
+/// Select non-overlapping pins in screen space without moving shop coordinates.
+/// Search adjacent grid cells as well so two shops on a cell edge never stack.
+/// Mapbox handles its own text collisions. Flutter markers include a name plate.
+Set<String> teyzaCompactPins(Iterable<TeyzaMapPoint> points, double zoom,
+    {bool flutterMap = false}) {
+  final scale = (flutterMap ? 256.0 : 512.0) * math.pow(2, zoom);
+  final width = flutterMap ? 156.0 : 44.0;
+  final height = flutterMap ? 84.0 : 44.0;
+  final occupied = <(int, int), Offset>{};
+  final compact = <String>{};
+  bool overlaps(Offset point, int x, int y) {
+    for (var i = x - 1; i <= x + 1; i++) {
+      for (var j = y - 1; j <= y + 1; j++) {
+        final other = occupied[(i, j)];
+        if (other != null && (point.dx - other.dx).abs() < width &&
+            (point.dy - other.dy).abs() < height) return true;
+      }
+    }
+    return false;
+  }
+  // Preserve the current ordering within each priority group.
+  for (final verified in [true, false]) {
+    for (final p in points) {
+      if (p.verified != verified || p.price != null) continue;
+      final lat = p.coordinate.latitude.clamp(-85.0, 85.0) * math.pi / 180;
+      final pixel = Offset(scale * p.coordinate.longitude / 360,
+          scale * math.log(math.tan(math.pi / 4 + lat / 2)) / (2 * math.pi));
+      final x = (pixel.dx / width).floor();
+      final y = (pixel.dy / height).floor();
+      if (overlaps(pixel, x, y)) {
+        compact.add(p.id);
+      } else {
+        occupied[(x, y)] = pixel;
+      }
+    }
+  }
+  return compact;
+}
+
 String teyzaMapPointsJson(Iterable<TeyzaMapPoint> points, {String? selected,
-    bool selectionOnly = false, bool focusSelection = false}) {
+    bool selectionOnly = false, bool focusSelection = false, double? zoom}) {
   // Keep other shops at their true coordinates and allow price comparisons.
   final dim = focusSelection && !selectionOnly && selected != null &&
       points.any((point) => point.id == selected && point.price == null);
+  final compact = zoom != null && !selectionOnly && !dim
+      ? teyzaCompactPins(points, zoom) : const <String>{};
   return jsonEncode(_collection([
     for (final p in points)
       if (selectionOnly ? p.id == selected : p.id != selected)
         _point(p.coordinate, {
           if (dim) 'muted': true,
+          if (compact.contains(p.id)) 'compact': true,
           'businessId': p.id, 'category': p.category, 'verified': p.verified, 'name': p.name, if(p.price!=null) 'price': p.price,
         }),
   ]));
@@ -137,6 +179,7 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
     pitch: 0, bearing: 0);
   bool _ready = false, _failed = false, _updating = false, _dirty = false;
   int _generation = 0, _appliedCamera = -1, _retry = 0;
+  double _pinZoom = 14;
   final _lastData = <String, String>{};
 
   mb.Point _mbPoint(LatLng point) =>
@@ -146,7 +189,8 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
 
   Map<String, String> _data() => {
     _businesses: teyzaMapPointsJson(widget.businesses, selected: widget.selected,
-        focusSelection: widget.namedPins && !widget.preview),
+        focusSelection: widget.namedPins && !widget.preview,
+        zoom: widget.namedPins && !widget.preview ? _pinZoom : null),
     _selected: teyzaMapPointsJson(widget.businesses, selected: widget.selected, selectionOnly: true),
     _radius: teyzaRadiusJson(widget.center, widget.radius, confirmed: widget.confirmed && !widget.preview && !widget.closeUserView),
     _origin: jsonEncode(_collection(widget.confirmed && !widget.preview ? [
@@ -196,15 +240,17 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
           'text-size': 13, 'text-allow-overlap': true, 'text-ignore-placement': true});
       final colors = <Object>['case',['get','verified'],'#178348',teyzaMapColorExpression()];
       const muted = ['has', 'muted'];
-      const showLabel = ['!', muted];
+      const compact = ['has', 'compact'];
+      const small = ['any', muted, compact];
+      const showLabel = ['!', small];
       await _layer(map, _pins, 'circle', _businesses, {
         'circle-color': colors,
-        'circle-radius': ['case', muted, 5, ['get','verified'],widget.namedPins?17:13,widget.namedPins?14:10],
-        'circle-opacity': ['case', muted, .28, 1],
+        'circle-radius': ['case', small, 5, ['get','verified'],widget.namedPins?17:13,widget.namedPins?14:10],
+        'circle-opacity': ['case', muted, .28, compact, .56, 1],
         'circle-stroke-color': '#ffffff',
-        'circle-stroke-opacity': ['case', muted, .5, 1],
-        'circle-stroke-width': ['case', muted, 1, 2.5],
-      }, filter: ['!', ['has', 'point_count']], layout: {'circle-sort-key':['case',['get','verified'],1,0]});
+        'circle-stroke-opacity': ['case', small, .5, 1],
+        'circle-stroke-width': ['case', small, 1, 2.5],
+      }, filter: ['!', ['has', 'point_count']], layout: {'circle-sort-key':['case',small,-1,['get','verified'],1,0]});
       await _layer(map, 'teyza-pin-labels', 'symbol', _businesses, {'text-color': '#ffffff'},
         filter: ['all', showLabel, ['!', ['has', 'point_count']]], layout: {
           'icon-image': ['image',_categorySprites], 'icon-size':1.05,'icon-allow-overlap':true,'icon-ignore-placement':true,
@@ -444,7 +490,13 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
       onMapIdleListener: (_) async {
         try {
           final state = await _map?.getCameraState();
-          if (mounted && state != null) widget.onCenterChanged(_latLng(state.center));
+          if (!mounted || state == null) return;
+          widget.onCenterChanged(_latLng(state.center));
+          // Re-evaluate after zooming, never on every frame of a pan or flight.
+          if (widget.namedPins && !widget.preview && (_pinZoom - state.zoom).abs() > .02) {
+            _pinZoom = state.zoom;
+            if (widget.selected == null) _schedule();
+          }
         } catch (_) { /* Ignore stale platform views. */ }
       },
     )),
