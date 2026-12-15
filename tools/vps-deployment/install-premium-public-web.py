@@ -18,9 +18,16 @@ def need(ok, message):
     if not ok:
         raise RuntimeError(message)
 
-def changes(raw, pairs):
+OPTIONAL_HOME_COPY = frozenset({
+    'Create a Teyza business profile for free. Approved shops can be discovered locally, with paid options for product selling and visibility.',
+})
+
+def changes(raw, pairs, preserve_missing=()):
     for before, after in pairs:
         if after in raw and before not in raw:
+            continue
+        if before in preserve_missing and before not in raw:
+            print('PRESERVED: existing live business-plan wording.', flush=True)
             continue
         need(raw.count(before) == 1, 'Expected unique public markup differs: '+before[:100])
         raw = raw.replace(before, after, 1)
@@ -35,7 +42,7 @@ def transform(route, raw):
     elif route == '/':
         if 'p-photo-mosaic' in s and 'preview-profile-copy' in s:
             return raw
-        s = changes(s, PATCH['home'])
+        s = changes(s, PATCH['home'], OPTIONAL_HOME_COPY)
     elif route == DEMO:
         if 'illustrative nearby map' in s and 'separate cover, logo' in s:
             return raw
@@ -131,6 +138,25 @@ def test():
             need(reg.count('data-provider="'+provider+'"')==1,'Provider contract changed')
         for image in ('phone-shopping.webp','spaza-owner.webp','local-delivery.webp','essentials.webp','demo-bread.webp','wordmark.svg'):
             need((root/'assets/app'/image).is_file(),'Missing existing media: '+image)
+    # Reconstruct the original home page and simulate the VPS copy variation.
+    if (root/'index.html').exists():
+        original=home
+        for before, after in reversed(PATCH['home']):
+            need(original.count(after)==1,'Unexpected updated homepage fixture')
+            original=original.replace(after,before,1)
+        copy=next(iter(OPTIONAL_HOME_COPY))
+        alternate='Existing approved business listing and seller membership information.'
+        need(original.count(copy)==1,'Missing original business-plan wording')
+        variant=original.replace(copy,alternate,1)
+        updated=transform('/',variant.encode()).decode()
+        need(alternate in updated and 'p-photo-mosaic' in updated and 'preview-profile-copy' in updated,'Live marketing copy preservation failed')
+        need(transform('/',updated.encode()).decode()==updated,'Live variant is not idempotent')
+        try:
+            transform('/',original.replace(copy,copy+copy,1).encode())
+        except RuntimeError:
+            pass
+        else:
+            raise RuntimeError('Duplicate old markup was accepted')
     print('PREMIUM PUBLIC WEBSITE SOURCE CHECKS PASSED',flush=True)
 
 def main():

@@ -37,7 +37,7 @@ const root=path.resolve('web/app-first/public');
    await page.screenshot({path:'premium-website-previews/home-'+label+'.png',fullPage:true});
    await page.locator('[data-demo-step="1"]').click();
    assert(await page.locator('.preview-profile-copy').isVisible());
-   await page.locator('[data-demo-next="2"]').click();
+   await page.locator('[data-demo-panel="1"] [data-demo-next="2"]').click();
    await page.locator('[data-demo-add="milk"]').click();
    await page.locator('[data-demo-basket]').click();
    await page.locator('[data-demo-request]').click();
