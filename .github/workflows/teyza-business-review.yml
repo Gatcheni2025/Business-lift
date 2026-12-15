@@ -41,4 +41,33 @@ jobs:
               print('Registration module matches',variant,asset==pathlib.Path('web/app-first/public/js/registration-real-evidence'+variant+'.mjs').read_bytes())
           for anchor in [b'function mountRealEvidence',b'function displaySearch',b'URLSearchParams',b'for(const row of found.candidates)',b"button('Claim my business'",b'function checkedSearch']:
               print(anchor,asset.count(anchor))
+          print('CSS tag',re.findall(rb'<link[^>]*staff-v72.css[^>]*>',root))
+          print('Registration hooks')
+          for line in asset.decode().splitlines():
+              if any(k in line for k in ['function displaySearch','function claim(kind','for(const row of found.candidates)',"claim('new',","claim('existing',",'found=checkedSearch','savedSignature','if(page===3)','if(page===4)','container.ownerDocument','function render(){','function mountRealEvidence','URLSearchParams']):
+                  print('hook',line[:450])
+          for line in b.decode().splitlines():
+              if 'business-verification' in line and "if(panel===" in line:
+                  k=line.index("if(panel==='business-verification')") if "if(panel==='business-verification')" in line else -1
+                  if k>=0: print('hook',line[k:k+195])
           PY
+  mobile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/teyza_shopper
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+      - run: flutter pub get && flutter pub get --enforce-lockfile
+      - run: flutter analyze --no-fatal-infos
+      - if: always()
+        run: flutter test test/benefits_preview_test.dart --reporter expanded
+      - run: flutter test --reporter expanded

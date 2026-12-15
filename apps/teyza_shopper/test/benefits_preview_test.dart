@@ -1,4 +1,8 @@
 import 'dart:io';
+import 'package:teyza_shopper/public_discovery_card.dart';
+import 'package:teyza_shopper/verified_business_directory.dart';
+import 'package:teyza_shopper/business_registration_link.dart';
+import 'package:teyza_shopper/directory_preview.dart' show composeDirectoryPreview, verifiedOverview;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -483,6 +487,22 @@ void main() {
       await t.pumpWidget(const SizedBox.shrink());
     },
   );
+  testWidgets('Claim carries the exact unclaimed listing and stops after approval', (t) async {
+    final id='ovt_'+'a'*64;
+    final independent=OnlineShop(id,'Kiosk','Durban','Durban','','overture_maps','',-29.85,31.02);
+    final approved=OnlineShop('approved','Kiosk','Durban','Durban','','teyza_verified','',-29.85,31.02,
+      placeId:id,verifiedListing:true,publicDetails:const PublicCardDetails(aboutBusiness:'Fresh local fruit'));
+    Uri? opened;
+    final rows=composeDirectoryPreview([independent],show:(_,__,___,____){},directions:(_,__){},claim:(row)=>opened=teyzaRegistrationUri(placeId:row.id));
+    await phone(t, Scaffold(body:PublicDiscoveryCard(name:'Kiosk',description:'Retail',location:'Durban',verified:false,
+      details:const PublicCardDetails(),compact:true,businessCard:true,onClaim:rows.single.onClaim,onOpen:(){})));
+    await t.tap(key('business-card-claim'));
+    expect(opened?.queryParameters['claim'],id);
+    expect(verifiedOverview(approved),'Fresh local fruit');
+    final merged=composeDirectoryPreview([independent,approved],show:(_,__,___,____){},directions:(_,__){},claim:(_)=>fail('Approved business must not be claimable'));
+    expect(merged.single.verified,isTrue);
+    expect(merged.single.onClaim,isNull);
+  });
   testWidgets('Seller shortcuts are above the address and management cards', (
     t,
   ) async {
@@ -497,6 +517,10 @@ void main() {
       BusinessOwnerWorkspace(
         session: session,
         onRegistration: () async {},
+        publishedSearch: (_) async => const [
+          VerifiedBusinessListing(id:'another',name:'Market Corner',address:'Other',area:'',city:'',province:'',type:'',mapPending:false,details:PublicCardDetails(aboutBusiness:'Wrong shop')),
+          VerifiedBusinessListing(id:'sample-1',name:'Market Corner',address:'West Street, Durban',area:'Durban Central',city:'Durban',province:'KwaZulu-Natal',type:'Grocer',mapPending:true,details:PublicCardDetails(aboutBusiness:'Groceries and fresh fruit')),
+        ],
         initial: const DirectoryOwnerSnapshot(
           DirectoryOwnerStatus.approved,
           registrationId: 'sample-1',
@@ -514,6 +538,10 @@ void main() {
         ),
       ),
     );
+    expect(find.text('Groceries and fresh fruit'), findsOneWidget);
+    expect(find.text('Wrong shop'), findsNothing);
+    expect(key('owner-public-preview'),findsOneWidget);
+    expect(key('owner-map-status'),findsOneWidget);
     await capture(t, 'Seller-dashboard');
     expect(key('seller-local-tools').hitTestable(), findsOneWidget);
     expect(

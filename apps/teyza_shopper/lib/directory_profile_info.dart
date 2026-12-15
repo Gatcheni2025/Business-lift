@@ -90,7 +90,7 @@ class DirectoryPhotoCredit extends StatelessWidget {
     child: Text('Photo: '+photo.credit+' · '+photo.licence+' · Source',style:const TextStyle(fontSize:11))));
 }
 
-const updateBusinessTitle = 'Update your business on Teyza';
+const updateBusinessTitle = 'Claim my business';
 const updateBusinessVoucher = 'Claim your R1,188 listing voucher';
 const updateBusinessBenefits = 'Help more customers discover your business, connect with local suppliers and support jobs, trade and small-business growth in South Africa.';
 const updateBusinessTerms = 'Eligible businesses can receive 12 months of business listing (normally R99 per month) after approval and voucher redemption. Selling and advertising remain optional paid services.';

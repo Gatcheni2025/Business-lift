@@ -10,6 +10,8 @@ import 'shopper_design.dart';
 import 'business_operations.dart';
 import 'vps_commerce_api.dart';
 import 'owner_registration_documents.dart';
+import 'verified_business_directory.dart';
+import 'public_discovery_card.dart';
 import 'shop_orders.dart';
 import 'vps_merchant_products.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -68,8 +70,9 @@ class BusinessOwnerWorkspace extends StatefulWidget {
   final DirectoryOwnerSnapshot initial;
   final Future<DirectoryOwnerSnapshot> Function()? lookup;
   final Future<void> Function() onRegistration;
+  final VerifiedBusinessSearch? publishedSearch;
   const BusinessOwnerWorkspace({super.key,required this.session,required this.initial,
-    required this.onRegistration,this.lookup});
+    required this.onRegistration,this.lookup,this.publishedSearch});
   @override State<BusinessOwnerWorkspace> createState()=>_BusinessOwnerWorkspaceState();
 }
 class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with WidgetsBindingObserver {
@@ -82,6 +85,37 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
   @override void initState(){
     super.initState();WidgetsBinding.instance.addObserver(this);
     widget.session.addListener(changed);
+    unawaited(loadStorefront());
+  }
+
+  VerifiedBusinessListing? published;
+  int profileRequest=0;
+  Future<void> loadStorefront() async {
+    final reg=snapshot.registrationId,p=snapshot.profile,request=++profileRequest;
+    if(!approved||reg==null||reg.isEmpty||p==null||snapshot.membershipActive!=true)return;
+    bool current()=>mounted&&approved&&profileRequest==request&&snapshot.registrationId==reg;
+    if(snapshot.mapPublicationPending==true&&teyzaVpsCommerceEnabled){
+      unawaited(ownerMapReview(widget.session,reg).then((state){
+        if(!current()||locating||mapReviewMessage!=null)return;
+        setState(()=>mapReviewMessage=switch(state){
+          'pending_review'=>'Location sent to Admin. Waiting for review.',
+          'needs_correction'=>'Admin requested a location correction. Capture the shop pin again.',
+          'not_required'=>'Location recorded. Refresh your business profile.',
+          _=>'Confirm your location at the shop to request a map pin.'
+        });
+      },onError:(Object _){if(current()&&!locating&&mapReviewMessage==null)setState(()=>mapReviewMessage='Could not refresh the location review. Try again.');}));
+    }
+    final query=p.name.trim();
+    if(query.length<2)return;
+    try{
+      final search=widget.publishedSearch;
+      if(search==null&&!teyzaVpsCommerceEnabled)return;
+      final rows=await (search??findVerifiedBusinesses)(query.length<=80?query:query.substring(0,80));
+      if(!current())return;
+      // Never substitute a similarly named business or a private registration image.
+      final match=rows.where((item)=>item.id==reg).firstOrNull;
+      if(match!=null)setState(()=>published=match);
+    }catch(_){ /* Keep the owner's registration summary available offline. */ }
   }
   void openBenefit(String start){
     if(!mounted||!approved||checking||snapshot.registrationId==null)return;
@@ -105,7 +139,8 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     try{value=await (widget.lookup?.call()??fetchDirectoryOwnerSnapshot(widget.session));}
     catch(_){value=const DirectoryOwnerSnapshot(DirectoryOwnerStatus.unavailable);}
     if(!mounted)return;
-    setState((){checking=false;snapshot=sameOwner?value:const DirectoryOwnerSnapshot(DirectoryOwnerStatus.unavailable);});
+    setState((){checking=false;published=null;mapReviewMessage=null;snapshot=sameOwner?value:const DirectoryOwnerSnapshot(DirectoryOwnerStatus.unavailable);});
+    unawaited(loadStorefront());
   }
   Future<void> grow()async{
     if(!approved||checking)return;
@@ -207,7 +242,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     try{
       final state=await ownerMapReview(widget.session,business,capture:{'method':'confirm_address','confirm':true});
       if(!mounted||!approved||snapshot.registrationId!=business)return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(state=='not_required'?'Business address confirmed.':'Address confirmation requires review.')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(state=='not_required'?'Address confirmed. Map placement is checked separately.':'Address confirmation requires review.')));
     }catch(_){
       if(mounted&&approved)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not confirm the address. Refresh your business account and try again.')));
     }finally{if(mounted)setState(()=>locating=false);}
@@ -250,20 +285,41 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     snapshot.mapPublicationPending==false?'Location recorded · public visibility not yet confirmed':'Map publication status unavailable';
   Widget ownerCard({bool showOpen=true}){
     final p=snapshot.profile;
+    final listing=published;
+    final details=listing?.details??const PublicCardDetails();
+    final area=[p?.area,p?.city,p?.province].whereType<String>().map((v)=>v.trim()).where((v)=>v.isNotEmpty&&!(p?.address??'').toLowerCase().contains(v.toLowerCase())).toSet().join(', ');
+    final type=p?.businessType.replaceAll('_',' ').trim()??'';
     return Container(key:const ValueKey('owner-registration-profile-card'),padding:const EdgeInsets.all(18),
       decoration:BoxDecoration(gradient:TeyzaDesign.brandGradient,borderRadius:BorderRadius.circular(24)),
       child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Row(crossAxisAlignment:CrossAxisAlignment.center,children:[
           Container(width:56,height:56,decoration:BoxDecoration(color:Colors.white.withValues(alpha:.17),borderRadius:BorderRadius.circular(16)),
-            child:const Icon(Icons.storefront_outlined,color:Colors.white,size:30)),
+            child:ClipRRect(borderRadius:BorderRadius.circular(16),child:PublicBusinessArtwork(
+              details:details,verified:listing!=null,fallback:const Icon(Icons.storefront_outlined,color:Colors.white,size:30)))),
           const SizedBox(width:13),
           Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Text(name,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white,fontSize:22,fontWeight:FontWeight.w800)),
             const SizedBox(height:4),const Row(children:[Icon(Icons.verified,color:Colors.white,size:16),SizedBox(width:6),Expanded(child:Text('Teyza Verified',style:TextStyle(color:Colors.white,fontWeight:FontWeight.w600)))]),
           ])),
         ]),
+        if(type.isNotEmpty)...[
+          const SizedBox(height:10),Text(type,style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w700)),
+        ],
+        if(details.aboutBusiness.isNotEmpty)...[
+          const SizedBox(height:4),Text(details.aboutBusiness,key:const ValueKey('owner-public-about'),maxLines:3,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white)),
+        ],
         if(p!=null&&p.address.isNotEmpty)...[
           const SizedBox(height:14),Row(crossAxisAlignment:CrossAxisAlignment.start,children:[const Icon(Icons.location_on_outlined,color:Colors.white,size:17),const SizedBox(width:6),Expanded(child:Text(p.address,style:const TextStyle(color:Colors.white,fontSize:13)))])],
+        if(area.isNotEmpty)Padding(padding:const EdgeInsets.only(top:3,left:23),child:Text(area,style:const TextStyle(color:Colors.white))),
+        if(snapshot.mapPublicationPending!=null||listing!=null)
+          Padding(padding:const EdgeInsets.only(top:8),child:Text(
+            (listing?.mapPending??snapshot.mapPublicationPending)==true?'Address listed · Map pin pending':
+            listing==null?'Location recorded · Publication unconfirmed':'Public profile · Location recorded',
+            key:const ValueKey('owner-map-status'),style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w600))),
+        if(listing!=null)TextButton.icon(key:const ValueKey('owner-public-preview'),
+          style:TextButton.styleFrom(foregroundColor:Colors.white),
+          onPressed:checking?null:()=>openVerifiedBusinessProfile(context,listing),
+          icon:const Icon(Icons.visibility_outlined),label:const Text('View public profile')),
         const SizedBox(height:14),
         Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:10),decoration:BoxDecoration(color:Colors.white.withValues(alpha:.13),borderRadius:BorderRadius.circular(13)),
           child:Row(children:[const Icon(Icons.card_membership_outlined,color:Colors.white,size:19),const SizedBox(width:8),

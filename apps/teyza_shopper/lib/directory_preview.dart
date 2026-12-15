@@ -53,14 +53,22 @@ class TeyzaDirectoryPreview extends StatelessWidget {
 // Every record in this lane is discovery-only, regardless of provider metadata.
 // No authentication token, private merchant record, contact lookup, booking,
 // chat, order, catalogue refresh or payment callback exists in this entrypoint.
+bool claimableDirectoryId(String id)=>RegExp(r'^ovt_[a-f0-9]{64}$').hasMatch(id);
+String verifiedOverview(OnlineShop item){
+  final profile=item.publicDetails.aboutBusiness.trim();
+  if(!item.verifiedListing||item.origin!='teyza_verified')return '';
+  return profile.isNotEmpty?profile:item.name+' is a Teyza Verified business'+(item.area.isEmpty?'':' in '+item.area)+'. Contact the business to confirm current offerings and prices.';
+}
 List<NearbyMapBusiness> composeDirectoryPreview(List<OnlineShop> records, {
   required void Function(OnlineShop, String, String, LatLng) show,
   required void Function(OnlineShop, LatLng) directions,
   void Function(OnlineShop)? claim,
 }) {
   final result = <NearbyMapBusiness>[];
+  final owned=records.where((r)=>r.origin=='teyza_verified'&&r.verifiedListing&&validNearbyPoint(r.lat,r.lng)&&r.placeId.isNotEmpty).map((r)=>r.placeId).toSet();
   final ids = <String>{};
   for (final item in records) {
+    if(item.origin=='overture_maps'&&owned.contains(item.id))continue;
     if ((item.origin != 'overture_maps' && !(item.origin == 'teyza_verified' && item.verifiedListing)) || item.id.trim().isEmpty ||
         item.name.trim().isEmpty || !validNearbyPoint(item.lat, item.lng) ||
         !ids.add(item.id)) continue;
@@ -73,7 +81,7 @@ List<NearbyMapBusiness> composeDirectoryPreview(List<OnlineShop> records, {
       category: category.$1, description: label, address: item.address,
       point: point, photo:item.verifiedListing?item.publicDetails.logoUrl:'',verified: item.verifiedListing && item.origin == 'teyza_verified',publicDetails:item.verifiedListing?item.publicDetails:const PublicCardDetails(),rating:item.verifiedListing?item.rating:null,ratingCount:item.verifiedListing?(item.ratingCount??0):0,onProfile: open, onOffers: open, onOpenDetails: open,
       onDirections: () => directions(item, point),
-      onClaim:!item.verifiedListing&&item.origin=='overture_maps'&&claim!=null?()=>claim(item):null,
+      onClaim:!item.verifiedListing&&item.origin=='overture_maps'&&claim!=null&&claimableDirectoryId(item.id)?()=>claim(item):null,
       offerLabel: 'View business'));
   }
   return result;
@@ -381,10 +389,10 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
         final independent = !item.verifiedListing && item.origin=='overture_maps';
         final info = independent?DirectoryProfileInfo.describe(name:item.name,area:item.area,categoryLabel:label,group:group,photo:item.directoryPhoto):null;
         return NearbyOfferData(
-        directoryInfo:info,onUpdateBusiness:independent&&!widget.showPreviewBanner?(widget.onClaimBusiness==null?widget.onUpdateBusiness:()=>widget.onClaimBusiness!(item.id)):null,
+        directoryInfo:info,onUpdateBusiness:independent&&!widget.showPreviewBanner&&claimableDirectoryId(item.id)&&widget.onClaimBusiness!=null?()=>widget.onClaimBusiness!(item.id):null,
         heading: service ? 'Services & offerings' : 'Products & offerings',
-        description: label, address: item.address, accent: teyzaMapCategoryColor(group),
-        overview:item.verifiedListing?item.name+' is a Teyza Verified business'+(item.area.isEmpty?'':' in '+item.area)+'. Contact the business to confirm current offerings and prices.':'',
+        description: label, address: item.verifiedListing?verifiedPublicAddress(item.address,[item.area]):item.address, accent: teyzaMapCategoryColor(group),
+        overview:verifiedOverview(item),
         distance: _point == null ? '' : '${nearbyDistanceKm(_point!, point).toStringAsFixed(1)} km away',
         businessImage: independent?DirectoryProfileArtwork(photo:info?.photo,fallback:ExploreCategoryArt(category:group,light:true)):PublicBusinessArtwork(details:item.publicDetails,verified:item.verifiedListing,fallback:ExploreCategoryArt(category:group,light:true)),
         service: service&&!selling, canBuy: selling,

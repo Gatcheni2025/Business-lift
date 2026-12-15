@@ -102,7 +102,7 @@ class PublicDiscoveryCard extends StatelessWidget{
    onPressed:claim??onOpen,
    style:FilledButton.styleFrom(backgroundColor:accent,
     minimumSize:const Size(0,48),padding:const EdgeInsets.symmetric(horizontal:6,vertical:6)),
-   child:Text(claim!=null?'Claim 12 months free →':verified&&shopEnabled?'Shop here':'View business',
+   child:Text(claim!=null?'Claim my business':verified&&shopEnabled?'Shop here':'View business',
     maxLines:claim!=null?null:2,textAlign:TextAlign.center,
     overflow:claim!=null?null:TextOverflow.ellipsis));
   if(businessCard){
@@ -174,10 +174,12 @@ class PublicDiscoveryCard extends StatelessWidget{
       const SizedBox(height:4),
       Text(meta.isEmpty?(verified?'Verified business':isDemoShowcase?'Illustrative catalogue':'Discover nearby'):meta.join(' · '),maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:10,color:statusColor,fontWeight:FontWeight.w600)),
       const Spacer(),
-      Row(children:[action('Chat',Icons.chat_bubble_outline,verified?chat:null,isDemoShowcase?'sample-card-chat':'business-card-chat'),
+      Row(children:[if(!verified&&!isDemoShowcase&&onClaim!=null)
+         action('Claim my business',Icons.add_business_outlined,onClaim,'business-card-claim')
+        else action('Chat',Icons.chat_bubble_outline,verified?chat:null,isDemoShowcase?'sample-card-chat':'business-card-chat'),
        const SizedBox(width:8),action('View business',Icons.storefront_outlined,onOpen,'business-card-view')]),
       const SizedBox(height:3),
-      Text(verified?'Contact this verified business':isDemoShowcase?'Example · No contact available':'Available after verification',
+      Text(verified?'Contact this verified business':isDemoShowcase?'Example · No contact available':onClaim!=null?'Ownership requires Admin approval':'Available after verification',
        textAlign:TextAlign.center,maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:10,color:statusColor,fontWeight:FontWeight.w600)),
      ]))),
     ])));
