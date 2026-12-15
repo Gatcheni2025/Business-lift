@@ -139,7 +139,7 @@ function teyzaBusinessDesk(){
  function current(){return active&&!root.hidden&&isVerificationAdmin();}
  function reset(){
    active=false;seq++;offset=0;list.replaceChildren();status.textContent='';
-   buttons.get('locations').textContent='Locations';filter.value='pending';
+   buttons.get('locations').textContent='Locations';buttons.get('locations').removeAttribute('title');filter.value='pending';
    tools.open=false;root.dataset.desk='applications';
  }
  function choose(k){

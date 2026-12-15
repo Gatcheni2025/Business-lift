@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
@@ -21,6 +22,76 @@ void main() {
     final zooms=nearbyMapRadii.map((r)=>teyzaRadiusFitZoom(point,r,340,360)).toList();
     for(var i=1;i<zooms.length;i++)expect(zooms[i],lessThan(zooms[i-1]));
     expect(teyzaRadiusFitZoom(point,5,340,180),lessThan(teyzaRadiusFitZoom(point,5,340,360)));
+  });
+
+  test('Mapbox separates the selected shop from its neighbours at the same address', () {
+    const here = LatLng(-29.8587, 31.0218);
+    const shops = [
+      TeyzaMapPoint('a', here, 'retail', true, name: 'First'),
+      TeyzaMapPoint('b', here, 'food', false, name: 'Second'),
+    ];
+    List features(String? id, {bool active = false, List<TeyzaMapPoint> rows = shops}) =>
+        jsonDecode(teyzaMapPointsJson(rows, selected: id, selectionOnly: active,
+            focusSelection: true))['features'] as List;
+    for (final id in ['a', 'b']) {
+      final other = features(id).single;
+      final active = features(id, active: true).single;
+      expect(active['properties']['businessId'], id);
+      expect(active['properties']['muted'], isNull);
+      expect(other['properties']['businessId'], isNot(id));
+      expect(other['properties']['muted'], isTrue);
+      expect(other['geometry'], active['geometry']);
+    }
+    for (final id in [null, 'no-longer-in-results']) {
+      expect(features(id).every((f) => f['properties']['muted'] == null), isTrue);
+    }
+    expect(features('p', rows: [
+      ...shops, const TeyzaMapPoint('p', here, 'retail', true, price: 'R10'),
+    ]).every((f) => f['properties']['muted'] == null), isTrue);
+  });
+
+  testWidgets('Swiping across overlapping pins keeps one name visible and restores the area', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    t.view.physicalSize = const Size(390, 844);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    const origin = LatLng(-29.8587, 31.0218);
+    final rows = [for (final id in ['a','b','c']) NearbyMapBusiness(
+      id: id, name: 'Shop ' + id, category: 'spaza', description: 'Local shop',
+      point: id == 'c' ? const LatLng(-29.8587, 31.0234) : origin,
+      onProfile: () {}, onDirections: () {})];
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: TeyzaNearbyMarketplace(
+      origin: origin, locationLabel: 'Durban', premiumDiscovery: true, nativeMap: false,
+      requestSpacing: Duration.zero, onChooseLocation: () {},
+      loadDirectory: (_, _, _) async => <OnlineShop>[], compose: (_) => rows))));
+    await t.pumpAndSettle();
+    Finder pin(String id) => find.byKey(ValueKey('nearby-marker-' + id));
+    Finder dim(String id) => find.byKey(ValueKey('nearby-dimmed-' + id));
+    Finder label(String id) => find.descendant(of: pin(id), matching: find.byType(Text));
+    final carousel = find.byKey(const ValueKey('explore-business-carousel'));
+    expect(dim('a'), findsNothing);
+    final drag = await t.startGesture(t.getCenter(carousel));
+    await drag.moveBy(const Offset(-40, 0)); await t.pump();
+    await drag.moveBy(const Offset(-210, 0)); await t.pump();
+    await t.pump();
+    expect(dim('a'), findsOneWidget);
+    expect(label('a'), findsNothing);
+    expect(dim('b'), findsNothing);
+    expect(label('b'), findsOneWidget);
+    expect(t.getCenter(pin('a')), t.getCenter(pin('b')));
+    await drag.moveBy(const Offset(-90, 0)); await t.pump(const Duration(milliseconds: 450));
+    await drag.up(); await t.pumpAndSettle();
+    expect(label('b'), findsOneWidget);
+    expect(dim('c'), findsOneWidget);
+    await t.tap(dim('c')); await t.pumpAndSettle();
+    expect(label('c'), findsOneWidget);
+    expect(dim('b'), findsOneWidget);
+    await t.tap(find.byTooltip('Fit search radius')); await t.pumpAndSettle();
+    expect(dim('a'), findsNothing);
+    expect(dim('b'), findsNothing);
+    expect(label('c'), findsOneWidget);
+    expect(t.takeException(), isNull);
   });
 
   testWidgets('Radius controls refit camera and carousel gestures center real businesses',(t)async{

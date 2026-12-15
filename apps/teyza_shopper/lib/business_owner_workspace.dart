@@ -313,7 +313,8 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
         if(area.isNotEmpty)Padding(padding:const EdgeInsets.only(top:3,left:23),child:Text(area,style:const TextStyle(color:Colors.white))),
         if(snapshot.mapPublicationPending!=null||listing!=null)
           Padding(padding:const EdgeInsets.only(top:8),child:Text(
-            (listing?.mapPending??snapshot.mapPublicationPending)==true?'Address listed · Map pin pending':
+            (listing?.mapPending??snapshot.mapPublicationPending)==true?
+              (listing==null?'Map pin pending':'Address listed · Map pin pending'):
             listing==null?'Location recorded · Publication unconfirmed':'Public profile · Location recorded',
             key:const ValueKey('owner-map-status'),style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w600))),
         if(listing!=null)TextButton.icon(key:const ValueKey('owner-public-preview'),

@@ -567,16 +567,42 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   }
   Color _categoryColor(String category) => teyzaMapCategoryColor(category);
 
+  Marker _backgroundPin(NearbyMapBusiness item) => Marker(
+    point: item.point, width: 40, height: 40,
+    child: Semantics(button: true, label: item.name, child: GestureDetector(
+      key: ValueKey('nearby-marker-' + item.id),
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _select(item),
+      child: Center(child: Container(
+        key: ValueKey('nearby-dimmed-' + item.id), width: 12, height: 12,
+        decoration: BoxDecoration(shape: BoxShape.circle,
+          color: _categoryColor(item.category).withValues(alpha: .28),
+          border: Border.all(color: const Color(0x80FFFFFF))))),
+    )),
+  );
+
+  void _clearMapSelection() {
+    _carouselCandidate = null;
+    _carouselDragged = false;
+    ++_carouselIntent;
+    if (_selected == null) return;
+    setState(() { _selected = null; _nativeFocus = null; });
+  }
+
   Marker _marker(NearbyMapBusiness item, bool selected) => item.price!=null&&!selected ? _priceMarker(item) : widget.premiumDiscovery ? Marker(
-    point: item.point, width: item.verified?154:128, height: item.verified?82:68, child: Semantics(button: true, label: item.name,
+    point: item.point, width: selected ? 186 : item.verified?154:128,
+    height: selected ? 140 : item.verified?82:68,
+    child: Semantics(button: true, label: item.name, selected: selected,
       child: GestureDetector(key: ValueKey('nearby-marker-' + item.id), onTap: () => _select(item),
         child: Stack(alignment: Alignment.center, children: [
+          if (selected) IgnorePointer(child: Container(width: 62, height: 62,
+            decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0x3300876B)))),
           Container(width:selected?42:34,height:selected?42:34,decoration:BoxDecoration(shape:BoxShape.circle,color:_categoryColor(item.category),border:Border.all(color:Colors.white,width:selected?3:2),boxShadow:const [BoxShadow(color:Color(0x22000000),blurRadius:7)]),child:Icon(item.verified?Icons.verified:teyzaDiscoveryIcon(item.category),color:Colors.white,size:selected?24:19)),
-          Positioned(left: 0, right: 0, bottom: 0, child: Material(color: Colors.white,
+          Positioned(left: 0, right: 0, top: selected ? 96 : null, bottom: selected ? null : 0, child: Material(color: Colors.white,
             borderRadius: BorderRadius.circular(6), elevation: 1,
             child: Padding(padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2), child:
-              Text(_shopping?item.name:item.verified?'Teyza Verified\n'+item.name:item.name, maxLines: item.verified||_shopping?2:1, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 10, color: _categoryColor(item.category), fontWeight: FontWeight.w700))))),
+              Text(_shopping?item.name:item.verified?'Teyza Verified\n'+item.name:item.name, maxLines: selected||item.verified||_shopping?2:1, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: selected ? 12 : 10, color: _categoryColor(item.category), fontWeight: FontWeight.w700))))),
         ])))) : Marker(
     point: item.point, width: selected ? 50 : 36, height: selected ? 50 : 36,
     child: Semantics(button: true, label: item.name, selected: selected,
@@ -603,7 +629,8 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
         topInset: _topInset, bottomInset: _bottomInset,
         businesses: [for (final item in items)
           TeyzaMapPoint(item.id, item.point, item.category, item.verified, name: item.name, price: item.price)],
-        selected: selected?.id, focus: _nativeFocus,
+        selected: selected?.id, focus: selected == null ? null : _nativeFocus,
+        onClearSelection: widget.premiumDiscovery && !_shopping ? _clearMapSelection : null,
         onSelect: (id) {
           for (final item in items) {
             if (item.id == id) { _select(item); break; }
@@ -615,6 +642,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     else Positioned.fill(child: FlutterMap(mapController: _map,
       options: MapOptions(initialCenter: _center, initialZoom: _zoom,
         minZoom: 3, maxZoom: 18, backgroundColor: const Color(0xFFE1EDE4),
+        onTap: widget.premiumDiscovery && !_shopping ? (_, _) => _clearMapSelection() : null,
         onMapReady: () {
           _mapReady = true;
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -649,8 +677,12 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
               ),
             ]))]),
         MarkerLayer(markers: [
-          for (final item in items.where((b) => b.id != _selected)) _marker(item, false),
-          for (final item in items.where((b) => b.id == _selected)) _marker(item, true),
+          for (final item in items.where((b) => b.id != selected?.id))
+            if (widget.premiumDiscovery && selected != null && selected.price == null)
+              _backgroundPin(item)
+            else
+              _marker(item, false),
+          if (selected != null) _marker(selected, true),
         ]),
       ])),
     if (!widget.nativeMap) Positioned(top: _topInset + 8, left: 12, right: 64, child: Align(alignment: Alignment.topLeft,
@@ -681,7 +713,8 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     Positioned(top: _topInset + 89, right: 12, child: Material(color: Colors.white,
       shape: const CircleBorder(), elevation: 2, child: IconButton(
         tooltip: 'Fit search radius', onPressed: () {
-          setState(() { _selected = null; _mapMoved = false; _closeUserView = false; });
+          _clearMapSelection();
+          setState(() { _mapMoved = false; _closeUserView = false; });
           if (_sheet.isAttached) _sheet.jumpTo(_initialSheet);
           _fitRadius();
         }, icon: const Icon(Icons.zoom_out_map, color: _forest)))),
@@ -1036,13 +1069,16 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
           final index=(n.metrics.pixels/width).round().clamp(0,_carouselIds.length-1).toInt();
           final id=_carouselIds[index];
           // Track the centered card continuously, not just at gesture end.
-          // Coalesce pending camera actions and ignore cards without a pin.
-          if(id==_carouselCandidate&&!(n is ScrollEndNotification&&id!=_selected))return false;
+          // A sponsor or address-only card has no pin of its own.
+          if (id == _carouselCandidate && id == _selected && !_mapMoved) return false;
           _carouselCandidate=id;
           final intent=++_carouselIntent;
-          if(id==null)return false;
           WidgetsBinding.instance.addPostFrameCallback((_){
-            if(!mounted||intent!=_carouselIntent)return;
+            if(!mounted||intent!=_carouselIntent||_shopping)return;
+            if (id == null) {
+              if (_selected != null) setState(() { _selected = null; _nativeFocus = null; });
+              return;
+            }
             for(final item in _results){
               if(item.id==id){if(id!=_selected||_mapMoved)_select(item,fromCarousel:true);break;}
             }

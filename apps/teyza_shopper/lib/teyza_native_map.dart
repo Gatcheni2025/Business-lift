@@ -49,11 +49,15 @@ Map<String, Object?> _point(LatLng p, Map<String, Object?> properties) => {
 };
 
 String teyzaMapPointsJson(Iterable<TeyzaMapPoint> points, {String? selected,
-    bool selectionOnly = false}) {
+    bool selectionOnly = false, bool focusSelection = false}) {
+  // Keep other shops at their true coordinates and allow price comparisons.
+  final dim = focusSelection && !selectionOnly && selected != null &&
+      points.any((point) => point.id == selected && point.price == null);
   return jsonEncode(_collection([
     for (final p in points)
       if (selectionOnly ? p.id == selected : p.id != selected)
         _point(p.coordinate, {
+          if (dim) 'muted': true,
           'businessId': p.id, 'category': p.category, 'verified': p.verified, 'name': p.name, if(p.price!=null) 'price': p.price,
         }),
   ]));
@@ -107,12 +111,13 @@ class TeyzaNativeMap extends StatefulWidget {
   final ValueChanged<String> onSelect;
   final ValueChanged<LatLng> onCenterChanged;
   final VoidCallback onPan;
+  final VoidCallback? onClearSelection;
   const TeyzaNativeMap({super.key, required this.center, required this.origin,
     required this.radius, required this.confirmed, required this.businesses,
     required this.cameraRevision, required this.topInset, required this.bottomInset,
     required this.onSelect, required this.onCenterChanged, required this.onPan,
     this.selected, this.focus, this.originIsGps = false, this.browsingArea=false, this.preview = false, this.namedPins = false,
-    this.closeUserView = false});
+    this.closeUserView = false, this.onClearSelection});
   @override
   State<TeyzaNativeMap> createState() => _TeyzaNativeMapState();
 }
@@ -140,7 +145,8 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
     LatLng(point.coordinates.lat.toDouble(), point.coordinates.lng.toDouble());
 
   Map<String, String> _data() => {
-    _businesses: teyzaMapPointsJson(widget.businesses, selected: widget.selected),
+    _businesses: teyzaMapPointsJson(widget.businesses, selected: widget.selected,
+        focusSelection: widget.namedPins && !widget.preview),
     _selected: teyzaMapPointsJson(widget.businesses, selected: widget.selected, selectionOnly: true),
     _radius: teyzaRadiusJson(widget.center, widget.radius, confirmed: widget.confirmed && !widget.preview && !widget.closeUserView),
     _origin: jsonEncode(_collection(widget.confirmed && !widget.preview ? [
@@ -189,24 +195,29 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
         layout: {'text-field': ['to-string', ['get', 'point_count_abbreviated']],
           'text-size': 13, 'text-allow-overlap': true, 'text-ignore-placement': true});
       final colors = <Object>['case',['get','verified'],'#178348',teyzaMapColorExpression()];
+      const muted = ['has', 'muted'];
+      const showLabel = ['!', muted];
       await _layer(map, _pins, 'circle', _businesses, {
-        'circle-color': colors, 'circle-radius': ['case',['get','verified'],widget.namedPins?17:13,widget.namedPins?14:10],
+        'circle-color': colors,
+        'circle-radius': ['case', muted, 5, ['get','verified'],widget.namedPins?17:13,widget.namedPins?14:10],
+        'circle-opacity': ['case', muted, .28, 1],
         'circle-stroke-color': '#ffffff',
-        'circle-stroke-width': 2.5,
+        'circle-stroke-opacity': ['case', muted, .5, 1],
+        'circle-stroke-width': ['case', muted, 1, 2.5],
       }, filter: ['!', ['has', 'point_count']], layout: {'circle-sort-key':['case',['get','verified'],1,0]});
       await _layer(map, 'teyza-pin-labels', 'symbol', _businesses, {'text-color': '#ffffff'},
-        filter: ['!', ['has', 'point_count']], layout: {
+        filter: ['all', showLabel, ['!', ['has', 'point_count']]], layout: {
           'icon-image': ['image',_categorySprites], 'icon-size':1.05,'icon-allow-overlap':true,'icon-ignore-placement':true,
           'text-field': ['case',['get','verified'],'✓',''],
           'text-size': widget.namedPins ? 16 : 10, 'text-allow-overlap': true, 'text-ignore-placement': true,
         });
       if (widget.namedPins) await _layer(map, 'teyza-business-names', 'symbol', _businesses, {
         'text-color': '#173A3A', 'text-halo-color': '#ffffff', 'text-halo-width': 2.5,
-      }, layout: {'text-field': ['case',['get','verified'],'',['get','name']], 'text-size': 11,
+      }, filter: showLabel, layout: {'text-field': ['case',['get','verified'],'',['get','name']], 'text-size': 11,
         'symbol-sort-key':['case',['get','verified'],0,1],
         'text-offset': [0, 1.65], 'text-anchor': 'top', 'text-max-width': 12,
         'text-allow-overlap': false, 'text-ignore-placement': false});
-      if(widget.namedPins) await _layer(map,'teyza-verified-labels','symbol',_businesses,{'text-color':'#08653f','text-halo-color':'#ffffff','text-halo-width':2.5},filter:['==',['get','verified'],true],layout:{
+      if(widget.namedPins) await _layer(map,'teyza-verified-labels','symbol',_businesses,{'text-color':'#08653f','text-halo-color':'#ffffff','text-halo-width':2.5},filter:['all',showLabel,['==',['get','verified'],true]],layout:{
         'text-field':['case',['has','price'],['get','price'],['concat','Teyza Verified · ',['get','name']]],
         'text-size':13, 'text-variable-anchor':['top','bottom','left','right'],
         'text-radial-offset':1.65, 'text-max-width':16,'text-allow-overlap':false});
@@ -215,25 +226,25 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
       await _layer(map, 'teyza-location-dot', 'circle', _origin,
         {'circle-color': '#1677ee', 'circle-radius': 7,
           'circle-stroke-color': '#ffffff', 'circle-stroke-width': 3});
+      await _layer(map, 'teyza-location-label', 'symbol', _origin, {
+        'text-color': '#164c93', 'text-halo-color': '#ffffff',
+        'text-halo-width': 2,
+      }, layout: {
+        'text-field': ['get', 'label'], 'text-size': 13, 'text-offset': [0, -1.9],
+        'text-anchor': 'bottom', 'text-allow-overlap': false, 'text-ignore-placement': true,
+      });
       await _layer(map, 'teyza-selection-halo', 'circle', _selected,
-        {'circle-color': '#00876b', 'circle-radius': 26, 'circle-opacity': .18});
+        {'circle-color': '#00876b', 'circle-radius': widget.namedPins ? 31 : 26, 'circle-opacity': .20});
       await _layer(map, _active, 'circle', _selected,
-        {'circle-color': colors, 'circle-radius': 17, 'circle-stroke-color': '#ffffff',
+        {'circle-color': colors, 'circle-radius': widget.namedPins ? 20 : 17, 'circle-stroke-color': '#ffffff',
           'circle-stroke-width': 3});
       await _layer(map, 'teyza-active-label', 'symbol', _selected, {'text-color': '#ffffff'},
         layout: {'icon-image':['image',_categorySprites],'icon-size':1.25,'icon-allow-overlap':true,'icon-ignore-placement':true,'text-field': ['case',['get','verified'],'✓',''], 'text-size': 15, 'text-allow-overlap': true,
           'text-ignore-placement': true});
       if (widget.namedPins) await _layer(map, 'teyza-active-name', 'symbol', _selected, {
         'text-color': colors, 'text-halo-color': '#ffffff', 'text-halo-width': 2,
-      }, layout: {'text-field': ['case',['has','price'],['get','name'],['get','verified'],['concat','Teyza Verified · ',['get','name']],['get','name']], 'text-size': 13, 'text-offset': [0, 1.8],
+      }, layout: {'text-field': ['case',['has','price'],['get','name'],['get','verified'],['concat','Teyza Verified · ',['get','name']],['get','name']], 'text-size': 14, 'text-offset': [0, 1.95],
         'text-anchor': 'top', 'text-max-width': 16, 'text-allow-overlap': true});
-      await _layer(map, 'teyza-location-label', 'symbol', _origin, {
-        'text-color': '#164c93', 'text-halo-color': '#ffffff',
-        'text-halo-width': 2,
-      }, layout: {
-        'text-field': ['get', 'label'], 'text-size': 13, 'text-offset': [0, 1.3],
-        'text-anchor': 'top', 'text-allow-overlap': true, 'text-ignore-placement': true,
-      });
       if (!mounted || gen != _generation) return;
       _lastData.addAll(data);
       _ready = true;
@@ -344,6 +355,14 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
         mb.RenderedQueryOptions(layerIds: [_active, _pins,
           if (widget.namedPins) ...['teyza-active-name','teyza-verified-labels','teyza-business-names'] else _clusters]));
       if (!mounted) return;
+      // A dot underneath the highlighted shop must never steal its tap.
+      if (widget.namedPins && widget.selected != null && features.any((hit) {
+        final properties = hit?.queriedFeature.feature['properties'];
+        return properties is Map && properties['businessId'] == widget.selected;
+      })) {
+        widget.onSelect(widget.selected!);
+        return;
+      }
       for (final hit in features) {
         if (hit == null) continue;
         final feature = hit.queriedFeature.feature;
@@ -376,6 +395,7 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
           return;
         }
       }
+      if (features.isEmpty && widget.selected != null) widget.onClearSelection?.call();
     } catch (_) { /* The list remains usable even if feature queries fail. */ }
   }
 
