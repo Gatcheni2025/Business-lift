@@ -54,11 +54,19 @@ def write(p,b,m):
     finally:
         if os.path.lexists(name):os.unlink(name)
 def verify(expected):
-    for attempt in range(6):
-        if fetch()==expected:
-            probe();return
-        time.sleep(1)
-    raise RuntimeError('Admin bundle did not match')
+    for attempt in range(15):
+        try:
+            need(run('systemctl','is-active','teyza-staff.service').strip()==b'active','Staff service not active')
+            need(fetch()==expected,'Admin bundle did not match')
+            probe()
+            return
+        except (RuntimeError,OSError,subprocess.TimeoutExpired):
+            if attempt==14:raise
+            time.sleep(2)
+def restart_and_verify(expected):
+    # Staff serves a cached bundle; reload only this unit, not commerce or payment.
+    run('systemctl','restart','teyza-staff.service')
+    verify(expected)
 def counts():
     # Counts only. Never print business addresses, coordinates, or identities.
     q="SELECT json_build_object('approvedMapPending',count(*)) FROM teyza_registration.applications a WHERE a.status='approved' AND (coalesce(a.record#>>'{location,mapPublicationPending}','false')='true' OR CASE WHEN jsonb_typeof(a.record#>'{location,latitude}')='number' AND jsonb_typeof(a.record#>'{location,longitude}')='number' THEN NOT ((a.record#>>'{location,latitude}')::numeric BETWEEN -35 AND -22 AND (a.record#>>'{location,longitude}')::numeric BETWEEN 16 AND 34) ELSE true END);"
@@ -68,7 +76,13 @@ def main(action):
         assert 'Path' not in main.__code__.co_varnames, 'Path must be imported at module scope for installation'
         Path('map-inbox.sql').write_text(SQL)
         assert 'awaiting_capture' in SQL and 'growth-location-decide' in patch('\n'.join(a for a,b in DATA['patches']))
-        print('Map inbox candidate source prepared');return
+        from unittest.mock import patch as mock_patch, call
+        from unittest.mock import Mock
+        calls=Mock()
+        with mock_patch.dict(globals(),{'run':calls.run,'verify':calls.verify}):
+            restart_and_verify(b'fixture')
+        assert calls.mock_calls==[call.run('systemctl','restart','teyza-staff.service'),call.verify(b'fixture')]
+        print('Map inbox candidate source and staff restart verification prepared');return
     need(os.geteuid()==0,'Run on the Teyza VPS with sudo')
     os.umask(0o077)
     with open('/run/teyza-review-desk.lock','a') as lock:
@@ -77,6 +91,7 @@ def main(action):
         old=read(JS);meta=JS.stat();new=patch(old.decode()).encode()
         need(fetch()==old,'Served staff bundle differs')
         probe();state=dbstate()
+        need(run('systemctl','is-active','teyza-staff.service').strip()==b'active','Staff service is not active')
         pid=run('systemctl','show','teyza-staff.service','-p','MainPID','--value').decode().strip()
         need(pid.isdigit() and int(pid)>1 and os.access('/proc/'+pid+'/exe',os.X_OK),'Existing staff Node.js runtime not available')
         node='/proc/'+pid+'/exe'
@@ -91,13 +106,21 @@ def main(action):
         try:
             need(dbstate()==state and read(JS)==old,'Concurrent update')
             sql(transaction(SQL+verify_sql(),'COMMIT'));committed=True
-            if new!=old:write(JS,new,meta);changed=True
-            verify(new);need(dbstate()=='new','Database source differs')
+            if new!=old:
+                write(JS,new,meta);changed=True
+                print('Reloading Admin service to activate the new location bundle.',flush=True)
+                restart_and_verify(new)
+            else:
+                verify(new)
+            need(dbstate()=='new','Database source differs')
         except BaseException:
             if changed:
                 need(read(JS)==new,'Concurrent change; inspect private backup');write(JS,old,meta)
             if committed and state=='old':sql(transaction(DATA['old'],'COMMIT'))
-            print('Previous inbox restored. Backup:',backup,flush=True);raise
+            if changed:restart_and_verify(old)
+            else:verify(old)
+            need(dbstate()==state,'Database rollback source differs')
+            print('Previous inbox restored and verified. Backup:',backup,flush=True);raise
         print('MAP REVIEW INBOX ACTIVE. All approved missing-location records are visible. No approvals or billing changed.',flush=True)
         print('Private backup:',backup,flush=True)
 if __name__=='__main__':
