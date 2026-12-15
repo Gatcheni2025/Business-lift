@@ -12,6 +12,7 @@ import 'directory_preview.dart';
 import 'directory_owner_status.dart';
 import 'nearby_marketplace.dart';
 import 'shopper_auth.dart';
+import 'profile_pictures.dart';
 import 'shopper_chat.dart' show ShopperConversation;
 import 'shopper_design.dart';
 import 'shopper_splash.dart';
@@ -270,7 +271,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
       final signedIn=session.idToken!=null&&session.userId!=null&&!session.anonymousShopper;
       return TextButton.icon(key:const ValueKey('directory-header-login'),
         onPressed:()=>navigator.currentState?.push(accountRoute()),
-        style:TextButton.styleFrom(foregroundColor:Colors.white,padding:const EdgeInsets.symmetric(horizontal:6)),icon:const Icon(Icons.person_outline_rounded,size:19),
+        style:TextButton.styleFrom(foregroundColor:Colors.white,padding:const EdgeInsets.symmetric(horizontal:6)),icon:signedIn?PersonalPicture(session,size:24):const Icon(Icons.person_outline_rounded,size:19),
         label:Text(signedIn?'Account':'Sign in'));
     })));
   @override
@@ -497,9 +498,15 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
           child:Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error))),
         if(signedIn)...[
           const SizedBox(height:16),
-          ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.verified_user_outlined),
+          ListTile(key:const ValueKey('shopper-edit-picture'),contentPadding:EdgeInsets.zero,
+            leading:PersonalPicture(session,size:50),
             title:Text(session.name?.trim().isNotEmpty==true?session.name!:'Teyza account'),
-            subtitle:Text(session.email??'Signed in')),
+            subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text(session.email??'Signed in'),
+              if(!widget.checkoutIntent)const Text('Edit profile picture',style:TextStyle(color:Color(0xff07575a),fontWeight:FontWeight.w700)),
+            ]),
+            trailing:widget.checkoutIntent?null:const Icon(Icons.add_a_photo_outlined),
+            onTap:busy||widget.checkoutIntent?null:()=>editProfilePicture(context,session)),
           if(hint!=null&&selectedProvider!=hint)
             const Text('To continue with your original registration account, sign out and sign in again using the requested provider.'),
           const SizedBox(height:12),

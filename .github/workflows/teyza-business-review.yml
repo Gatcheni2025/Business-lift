@@ -66,5 +66,5 @@ jobs:
       - run: flutter pub get && flutter pub get --enforce-lockfile
       - run: flutter analyze --no-fatal-infos
       - if: always()
-        run: flutter test test/benefits_preview_test.dart --reporter expanded
+        run: flutter test test/profile_pictures_test.dart test/benefits_preview_test.dart --reporter expanded
       - run: flutter test --reporter expanded

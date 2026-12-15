@@ -1,7 +1,7 @@
 name: Teyza business profile, contacts and private banking proof validation
 on:
   push:
-    branches: [feature/teyza-map-shopping-apk-111]
+    branches: [feature/teyza-profile-photos-112]
     paths:
       - '.github/workflows/teyza-business-profile-review-validation.yml'
       - 'apps/teyza_shopper/lib/business_owner_workspace.dart'
@@ -26,7 +26,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: teyza-business-profile-review-validation-apk111
+  group: teyza-business-profile-review-validation-apk112
   cancel-in-progress: true
 jobs:
   server:

@@ -19,6 +19,7 @@ import 'sample_storefront.dart';
 import 'map_shopping.dart';
 import 'local_benefits.dart';
 import 'local_benefits_api.dart';
+import 'profile_pictures.dart' show businessPictureChanges;
 part 'map_shop_panel.dart';
 
 const nearbyMapRadii = <int>[1, 3, 5, 10, 20, 30, 50];
@@ -276,9 +277,16 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   double get _zoom => widget.premiumDiscovery && _closeUserView && widget.locationConfirmed
       ? teyzaShopperStreetZoom : 11.5 - math.log(_radius / 5) / math.ln2;
 
+  void _pictureChanged() {
+    if (!mounted) return;
+    _cache.clear();
+    if (widget.locationConfirmed) unawaited(_refreshAll());
+  }
+
   @override
   void initState() {
     super.initState();
+    businessPictureChanges.addListener(_pictureChanged);
     widget.shopping?.session.addListener(_accountUpdated);
     WidgetsBinding.instance.addObserver(this);
     _center = widget.origin;
@@ -339,6 +347,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   @override
   void dispose() {
     ++_request;
+    businessPictureChanges.removeListener(_pictureChanged);
     WidgetsBinding.instance.removeObserver(this);
     _adGeneration++;_adRefresh?.cancel();
     _cancelDirectoryWait?.call();

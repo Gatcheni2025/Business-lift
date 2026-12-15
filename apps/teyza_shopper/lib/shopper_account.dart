@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'shopper_auth.dart';
+import 'profile_pictures.dart';
 import 'shopper_design.dart';
 import 'registration_options.dart';
 import 'business_registration_link.dart';
@@ -566,17 +567,13 @@ class ShopperAccountPanelState extends State<ShopperAccountPanel> {
                   ])),
               if (!_largeAccountText) ...[
                 const SizedBox(width: 16),
-                CircleAvatar(
-                    radius: 28,
-                    backgroundColor: const Color(0xFF285A48),
-                    child: Icon(
-                        widget.session.phoneVerified
-                            ? Icons.verified_user_outlined
-                            : Icons.person_outline_rounded,
-                        color: TeyzaDesign.mint,
-                        size: 29)),
+                PersonalPicture(widget.session),
               ],
             ])),
+        if (!widget.session.anonymousShopper && widget.session.userId != null)
+          TextButton.icon(
+            onPressed: working ? null : () => editProfilePicture(context, widget.session),
+            icon: const Icon(Icons.add_a_photo_outlined), label: const Text('Edit profile picture')),
         const SizedBox(height: 14),
         if (_largeAccountText) ...[
           _shortcut('My orders', 'Track your shopping',

@@ -6,6 +6,7 @@ import 'listing_chat.dart';
 import 'package:geolocator/geolocator.dart';
 import 'directory_owner_status.dart';
 import 'shopper_auth.dart';
+import 'profile_pictures.dart';
 import 'shopper_design.dart';
 import 'business_operations.dart';
 import 'vps_commerce_api.dart';
@@ -283,6 +284,22 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
   String get name=>snapshot.profile?.name??'Your approved business';
   String get publication=>snapshot.mapPublicationPending==true?'Address-only business listing':
     snapshot.mapPublicationPending==false?'Location recorded · public visibility not yet confirmed':'Map publication status unavailable';
+  bool editingPhoto=false;
+  Future<void> editLogo()async{
+    final reg=snapshot.registrationId;
+    if(editingPhoto||!approved||checking||reg==null)return;
+    editingPhoto=true;
+    final old=published?.details.logoUrl;
+    try{
+      final saved=await editProfilePicture(context,widget.session,business:reg,label:name);
+      if(!mounted||!approved||snapshot.registrationId!=reg)return;
+      if(saved&&old!=null&&old.isNotEmpty)unawaited(NetworkImage(old).evict());
+      if(saved){
+        setState(()=>published=null);
+        await loadStorefront();
+      }
+    }finally{editingPhoto=false;}
+  }
   Widget ownerCard({bool showOpen=true}){
     final p=snapshot.profile;
     final listing=published;
@@ -293,15 +310,26 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
       decoration:BoxDecoration(gradient:TeyzaDesign.brandGradient,borderRadius:BorderRadius.circular(24)),
       child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Row(crossAxisAlignment:CrossAxisAlignment.center,children:[
-          Container(width:56,height:56,decoration:BoxDecoration(color:Colors.white.withValues(alpha:.17),borderRadius:BorderRadius.circular(16)),
-            child:ClipRRect(borderRadius:BorderRadius.circular(16),child:PublicBusinessArtwork(
-              details:details,verified:listing!=null,fallback:const Icon(Icons.storefront_outlined,color:Colors.white,size:30)))),
+          InkWell(onTap:checking||snapshot.registrationId==null?null:editLogo,
+            borderRadius:BorderRadius.circular(16),
+            child:Stack(children:[
+              Container(width:64,height:64,decoration:BoxDecoration(color:Colors.white.withValues(alpha:.17),borderRadius:BorderRadius.circular(16)),
+                child:ClipRRect(borderRadius:BorderRadius.circular(16),child:PublicBusinessArtwork(
+                  details:details,verified:listing!=null,fit:BoxFit.contain,fallback:const Icon(Icons.storefront_outlined,color:Colors.white,size:30)))),
+              if(snapshot.registrationId!=null)const Positioned(right:0,bottom:0,child:CircleAvatar(radius:12,backgroundColor:Colors.white,
+                child:Icon(Icons.photo_camera_outlined,size:15,color:TeyzaDesign.forest))),
+            ])),
           const SizedBox(width:13),
           Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Text(name,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white,fontSize:22,fontWeight:FontWeight.w800)),
             const SizedBox(height:4),const Row(children:[Icon(Icons.verified,color:Colors.white,size:16),SizedBox(width:6),Expanded(child:Text('Teyza Verified',style:TextStyle(color:Colors.white,fontWeight:FontWeight.w600)))]),
           ])),
         ]),
+        if(snapshot.registrationId!=null)Align(alignment:Alignment.centerLeft,
+          child:TextButton.icon(key:const ValueKey('seller-edit-picture'),
+            style:TextButton.styleFrom(foregroundColor:Colors.white),
+            onPressed:checking?null:editLogo,icon:const Icon(Icons.edit_outlined,size:18),
+            label:Text(details.logoUrl.isEmpty?'Add logo or shop photo':'Edit logo or shop photo'))),
         if(type.isNotEmpty)...[
           const SizedBox(height:10),Text(type,style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w700)),
         ],
@@ -426,6 +454,10 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       ownerCard(),
       const SizedBox(height:12),
+      Card(child:ListTile(key:const ValueKey('owner-personal-photo'),
+        leading:PersonalPicture(widget.session,size:42),title:const Text('Edit personal profile picture'),
+        subtitle:const Text('Private to your shopper account'),trailing:const Icon(Icons.chevron_right),
+        onTap:checking?null:()=>editProfilePicture(context,widget.session))),
       Card(child:ListTile(leading:const Icon(Icons.folder_copy_outlined,color:TeyzaDesign.forest),title:const Text('Registration & uploaded documents'),subtitle:const Text('Private business verification records'),trailing:const Icon(Icons.chevron_right),onTap:checking?null:registrationDocuments)),
       if(p!=null)...[
         ListTile(leading:const Icon(Icons.location_on_outlined),title:Text(p.address.isEmpty?'Address unavailable':p.address),subtitle:Text([p.area,p.city,p.province].where((s)=>s.isNotEmpty).join(', '))),

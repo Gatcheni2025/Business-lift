@@ -474,8 +474,8 @@ def ios(signing='unsigned'):
     info.update({
         "CFBundleDisplayName": "Teyza",
         "CFBundleName": "Teyza",
-        "NSCameraUsageDescription": "Photograph your ID, passport or company registration, take an owner selfie, or photograph your shop products.",
-        "NSPhotoLibraryUsageDescription": "Choose a private seller registration document photo or a product photo for your shop catalogue.",
+        "NSCameraUsageDescription": "Take a profile picture, a shop or product photo, or capture private documents and a selfie for seller verification.",
+        "NSPhotoLibraryUsageDescription": "Choose a profile photo, a business logo, a product photo or a private seller verification document.",
         "NSLocationWhenInUseUsageDescription": "Use your location to find nearby shops or, when you are at your shop, save its map pin. You can also enter a location manually.",
         "UIBackgroundModes": ["fetch", "remote-notification"],
         "FirebaseMessagingAutoInitEnabled": False,
