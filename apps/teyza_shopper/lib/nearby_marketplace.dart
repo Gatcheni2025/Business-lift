@@ -79,6 +79,7 @@ String nearbyOfferLabel(String category, {required bool canShop}) {
 
 class NearbyMapBusiness {
   final String id, name, category, description, address, photo, phone;
+  final String? price;
   final LatLng point;
   final bool verified;
   final PublicCardDetails publicDetails;
@@ -88,7 +89,7 @@ class NearbyMapBusiness {
   final double? rating;
   final int ratingCount;
   final Future<String> Function()? resolvePhone;
-  const NearbyMapBusiness({required this.id, required this.name,
+  const NearbyMapBusiness({required this.id, required this.name, this.price,
     required this.category, required this.description, required this.point,
     required this.onProfile, required this.onDirections, this.address = '',
     this.photo = '', this.phone = '', this.verified = false, this.publicDetails=const PublicCardDetails(),this.onChat,
@@ -188,7 +189,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   double get _textGrowth => math.max(0.0,MediaQuery.textScalerOf(context).scale(14)/14-1);
   double get _carouselHeight=>illustratedBusinessCardHeight(context);
   double get _premiumPanelHeight {
-    if(_shopping)return math.min(353.0+_textGrowth*65,math.max(140.0,(_mapHeight-_navInset)*.52));
+    if(_shopping)return math.min((_pricing?405.0:353.0)+_textGrowth*65,math.max(140.0,(_mapHeight-_navInset)*.52));
     final stackedHeader=_mapWidth-22<340||MediaQuery.textScalerOf(context).scale(17)>21;
     return _carouselHeight+(stackedHeader?110.0:86.0)+_textGrowth*54;
   }
@@ -566,7 +567,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   }
   Color _categoryColor(String category) => teyzaMapCategoryColor(category);
 
-  Marker _marker(NearbyMapBusiness item, bool selected) => widget.premiumDiscovery ? Marker(
+  Marker _marker(NearbyMapBusiness item, bool selected) => item.price!=null&&!selected ? _priceMarker(item) : widget.premiumDiscovery ? Marker(
     point: item.point, width: item.verified?154:128, height: item.verified?82:68, child: Semantics(button: true, label: item.name,
       child: GestureDetector(key: ValueKey('nearby-marker-' + item.id), onTap: () => _select(item),
         child: Stack(alignment: Alignment.center, children: [
@@ -601,7 +602,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
         cameraRevision: _cameraRevision, namedPins: widget.premiumDiscovery,
         topInset: _topInset, bottomInset: _bottomInset,
         businesses: [for (final item in items)
-          TeyzaMapPoint(item.id, item.point, item.category, item.verified, name: item.name)],
+          TeyzaMapPoint(item.id, item.point, item.category, item.verified, name: item.name, price: item.price)],
         selected: selected?.id, focus: _nativeFocus,
         onSelect: (id) {
           for (final item in items) {

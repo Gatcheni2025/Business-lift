@@ -207,18 +207,19 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
     if(!teyzaVpsCommerceEnabled)throw StateError('Commerce unavailable');
     return parseVpsCatalogue(await fetchVpsCommerceFeed('catalogue',point,km));
   }
-  Future<String?> buyFromMap(MapOffer offer)async{
+  Future<String?> buyFromMap(MapOffer offer, bool Function() stillCurrent)async{
     final n=navigator.currentState;
     if(n==null)return null;
     final route=n.canPop();
     final uid=session.userId;
-    bool current()=>mounted&&n.mounted&&uid==session.userId&&n.canPop()==route;
+    bool current()=>mounted&&n.mounted&&uid==session.userId&&n.canPop()==route&&stillCurrent();
     bool replace=false;
     final old=basket.shop?.id;
     if(basket.count>0&&old!=offer.shopId){
+      final previousName=basket.shop!.name;
       replace=await showDialog<bool>(context:n.overlay!.context,builder:(ctx)=>AlertDialog(
         title:const Text('Start a new basket?'),
-        content:Text('Your basket contains items from '+basket.shop!.name+'. You can order from one shop at a time.'),
+        content:Text('Your basket contains items from '+previousName+'. You can order from one shop at a time.'),
         actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Keep basket')),
           FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Start new basket'))]))??false;
       if(!current()||!replace)return null;
