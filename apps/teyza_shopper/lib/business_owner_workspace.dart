@@ -313,7 +313,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
       }
     }finally{editingPhoto=false;}
   }
-  Widget ownerCard({bool showOpen=true}){
+  Widget ownerCard({bool showOpen=true,bool compact=false}){
     final p=snapshot.profile;
     final listing=published;
     final details=listing?.details??const PublicCardDetails();
@@ -322,7 +322,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     return Container(key:const ValueKey('owner-registration-profile-card'),padding:const EdgeInsets.all(18),
       decoration:BoxDecoration(gradient:TeyzaDesign.brandGradient,borderRadius:BorderRadius.circular(24)),
       child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        if(snapshot.registrationId!=null)...[
+        if(!compact&&snapshot.registrationId!=null)...[
           ClipRRect(borderRadius:BorderRadius.circular(16),child:AspectRatio(aspectRatio:16/9,child:PublicBusinessCover(details:details,verified:listing!=null))),
           Align(alignment:Alignment.centerLeft,child:TextButton.icon(key:const ValueKey('seller-edit-cover'),style:TextButton.styleFrom(foregroundColor:Colors.white),onPressed:checking?null:editCover,icon:const Icon(Icons.photo_camera_outlined),label:Text(details.coverUrl.isEmpty?'Add shop cover photo':'Edit shop cover photo'))),
           const SizedBox(height:8),
@@ -351,7 +351,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
         if(type.isNotEmpty)...[
           const SizedBox(height:10),Text(type,style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w700)),
         ],
-        if(snapshot.registrationId!=null)TextButton.icon(key:const ValueKey('seller-edit-about'),style:TextButton.styleFrom(foregroundColor:Colors.white),onPressed:checking?null:editAbout,icon:const Icon(Icons.edit_note),label:const Text('Edit about the business')),
+        if(!compact&&snapshot.registrationId!=null)TextButton.icon(key:const ValueKey('seller-edit-about'),style:TextButton.styleFrom(foregroundColor:Colors.white),onPressed:checking?null:editAbout,icon:const Icon(Icons.edit_note),label:const Text('Edit about the business')),
         if(details.aboutBusiness.isNotEmpty)...[
           const SizedBox(height:4),Text(details.aboutBusiness,key:const ValueKey('owner-public-about'),maxLines:3,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white)),
         ],
@@ -392,7 +392,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
   Widget home()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     const Text('Business overview',style:TextStyle(fontSize:23,fontWeight:FontWeight.w800)),
     const SizedBox(height:5),const Text('Manage your profile, customers and payments.',style:TextStyle(color:TeyzaDesign.muted)),
-    const SizedBox(height:14),ownerCard(),
+    const SizedBox(height:14),ownerCard(compact:true),
     if(approved&&snapshot.registrationId!=null)...[
       const SizedBox(height:12),
       SellerActions(onOpen:openBenefit),

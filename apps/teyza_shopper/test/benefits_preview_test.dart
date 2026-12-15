@@ -544,6 +544,11 @@ void main() {
     expect(key('owner-map-status'),findsOneWidget);
     await capture(t, 'Seller-dashboard');
     expect(key('seller-local-tools').hitTestable(), findsOneWidget);
+    await t.tap(find.text('Profile'));await t.pumpAndSettle();
+    expect(key('seller-edit-cover'),findsOneWidget);
+    expect(key('seller-edit-about'),findsOneWidget);
+    await t.tap(find.text('Home'));await t.pumpAndSettle();
+    expect(key('seller-local-tools').hitTestable(),findsOneWidget);
     expect(
       t.getTopLeft(key('seller-local-tools')).dy,
       lessThan(t.getTopLeft(find.text('Confirm business address')).dy),

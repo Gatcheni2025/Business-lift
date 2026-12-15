@@ -20,6 +20,14 @@ void main(){
   final rejected=PublicCardDetails.parse({'logoUrl':'https://teyza.co.za/private-evidence/example.jpg','publicPhone':'123','publicWhatsApp':null});
   expect(rejected.logoUrl,'');expect(rejected.phone,'');expect(rejected.whatsapp,'');
  });
+ test('A shop cover and logo remain independent public pictures',(){
+  const logo='https://teyza.co.za/public-business-logos/logo.jpg';
+  const cover='https://teyza.co.za/public-business-logos/cover.jpg';
+  final d=PublicCardDetails.parse({'logoUrl':logo,'coverUrl':cover,'aboutBusiness':'Fresh local produce'});
+  expect(d.logoUrl,logo);expect(d.coverUrl,cover);expect(d.aboutBusiness,'Fresh local produce');
+  final rejected=PublicCardDetails.parse({'logoUrl':logo,'coverUrl':'https://teyza.co.za/private-evidence/photo.jpg'});
+  expect(rejected.logoUrl,logo);expect(rejected.coverUrl,'');
+ });
  testWidgets('Verified card shows street address and real contact callbacks',(t)async{
   var chats=0,calls=0;
   await t.pumpWidget(MaterialApp(home:Scaffold(body:Center(child:SizedBox(width:330,height:228,child:PublicDiscoveryCard(
