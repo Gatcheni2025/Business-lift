@@ -69,4 +69,48 @@ BEGIN
  ASSERT teyza_registration.public_business_photo_read(reg,digest) IS NULL;
  ASSERT teyza_registration.listing_card_public_fields(reg)->>'logoUrl' IS NULL;
 END $$;
+-- Start with an existing upload from the old review-only client.
+DO $$
+DECLARE reg text:='00000000-0000-4000-a000-000000000003';
+  img bytea:=decode('ffd8ff'||repeat('05',153)||'ffd9','hex'); ans jsonb;
+BEGIN
+  ans:=tz_local.edit_picture_v1('owner','google.com','verified','shop@example.test',reg,'read',NULL,NULL);
+  ans:=tz_local.edit_picture_v1('owner','google.com','verified','shop@example.test',reg,'save',ans->>'revision',img);
+  ASSERT decode(ans->>'pending','base64')=img;
+END $$;
+\i instant-pictures.sql
+-- Re-running the same migration must be safe.
+\i instant-pictures.sql
+DO $$
+DECLARE reg text:='00000000-0000-4000-a000-000000000003';
+  img bytea:=decode('ffd8ff'||repeat('05',153)||'ffd9','hex');
+  newer bytea:=decode('ffd8ff'||repeat('06',155)||'ffd9','hex');
+  ans jsonb; oldrev text; digest text;
+BEGIN
+  ans:=tz_local.edit_picture_v1('owner','google.com','verified','shop@example.test',reg,'read',NULL,NULL);
+  ASSERT ans->>'instant'='true' AND decode(ans->>'pending','base64')=img;
+  oldrev:=ans->>'revision';
+  ASSERT tz_local.edit_picture_v1('owner','google.com','verified','shop@example.test',reg,'save',oldrev,img)->>'code'='409';
+  ASSERT tz_local.edit_picture_v1('other','google.com','verified','shop@example.test',reg,'save','live:'||oldrev,img)->>'code'='403';
+  ans:=tz_local.edit_picture_v1('owner','google.com','verified','shop@example.test',reg,'save','live:'||oldrev,img);
+  ASSERT decode(ans->>'photo','base64')=img AND ans->>'pending' IS NULL AND ans->>'instant'='true';
+  digest:=encode(sha256(img),'hex');
+  ASSERT teyza_registration.public_business_photo_read(reg,digest)=img;
+  ASSERT teyza_registration.listing_card_public_fields(reg)->>'logoUrl'='https://teyza.co.za/public-business-logos/'||reg||'-'||digest||'.jpg';
+  ASSERT teyza_registration.staff_logo_v1('review','list',NULL,0)->>'total'='0';
+  ASSERT EXISTS(SELECT FROM teyza_registration.public_business_photo_audit a WHERE a.registration_id=reg AND a.sha256=digest AND a.actor_kind='owner' AND a.owner_id=a.reviewer_id);
+  ASSERT tz_local.edit_picture_v1('owner','google.com','verified','shop@example.test',reg,'save','live:'||oldrev,newer)->>'code'='409';
+  ans:=tz_local.edit_picture_v1('owner','google.com','verified','shop@example.test',reg,'save','live:'||(ans->>'revision'),newer);
+  ASSERT decode(ans->>'photo','base64')=newer AND ans->>'pending' IS NULL;
+  ASSERT teyza_registration.public_business_photo_read(reg,digest) IS NULL;
+  ASSERT (SELECT status FROM teyza_registration.applications WHERE registration_id=reg)='approved';
+  UPDATE teyza_registration.applications SET record=jsonb_set(record,'{business,locationPublicationConsent}','false') WHERE registration_id=reg;
+  ASSERT tz_local.edit_picture_v1('owner','google.com','verified','shop@example.test',reg,'read',NULL,NULL)->>'instant'='false';
+  ASSERT tz_local.edit_picture_v1('owner','google.com','verified','shop@example.test',reg,'save','live:'||(ans->>'revision'),img)->>'code'='403';
+  UPDATE teyza_registration.applications SET status='pending' WHERE registration_id=reg;
+  ASSERT tz_local.edit_picture_v1('owner','google.com','verified','shop@example.test',reg,'save','live:'||(ans->>'revision'),img)->>'code'='403';
+  ans:=tz_local.edit_picture_v1('shopper2','','','',NULL,'save','empty',img);
+  ASSERT decode(ans->>'photo','base64')=img AND ans->>'pending' IS NULL;
+  ASSERT tz_local.edit_picture_v1('different','','','',NULL,'read',NULL,NULL)->>'photo' IS NULL;
+END $$;
 ROLLBACK;
