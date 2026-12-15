@@ -118,6 +118,8 @@ void main(){
   await t.pumpWidget(MaterialApp(home:DirectoryAccountPage(session:session,onSignup:()async{},statusLookup:(_)async=>status)));
   await t.pumpAndSettle();
   expect(find.text('Business registration status unavailable'),findsOneWidget);
+  expect(find.text('Shopper rewards'),findsOneWidget);
+  expect(find.byKey(const ValueKey('account-share-earn')),findsOneWidget);
   expect(find.byKey(const ValueKey('account-view-vouchers')),findsOneWidget);
   expect(find.byKey(const ValueKey('business-signup-website')),findsNothing);
   // The new voucher menu makes the account list longer. Exercise the
