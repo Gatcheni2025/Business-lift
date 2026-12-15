@@ -24,7 +24,7 @@ void main(){
   for(final label in ['No ratings yet','Payment methods not listed','Independent listing','See example verified shop','See a sample storefront']){
    expect(find.text(label),findsNothing);
   }
-  await t.tap(find.text('Claim 12 months free →').hitTestable());await t.pumpAndSettle();
+  await t.tap(find.text('Claim my business').hitTestable());await t.pumpAndSettle();
   expect(registered,1);expect(t.takeException(),isNull);
  });
  testWidgets('Illustrative storefront opens as an unverified view-only business',(t)async{

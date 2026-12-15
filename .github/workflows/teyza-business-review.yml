@@ -5,52 +5,42 @@ on:
 permissions:
   contents: read
 jobs:
-  assets:
+  admin:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ephemeral-test-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Check anonymous static HTML and asset compatibility only
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check deployed HTML, JS and registration assets without staff credentials
+        run: python3 tools/vps-deployment/test-business-review.py
+      - name: Exercise new inbox with private PostgreSQL fixtures
+        env:
+          PGPASSWORD: ephemeral-test-only
+        run: psql -U postgres -h localhost -d postgres -X -f tools/vps-deployment/test-business-review.sql
+      - name: Check claims against server directory results
+        if: always()
+        run: node --test services/teyza-vps-registration/directory-claim.test.cjs web/app-first/public/js/registration-claim.test.mjs
+      - name: Run Chrome with synthetic records on the patched Admin and signup screens
+        if: always()
         run: |
-          python3 - <<'PY'
-          import urllib.request, re, hashlib, pathlib
-          def fetch(url):
-              with urllib.request.urlopen(url,timeout=25) as f:
-                  assert f.geturl()==url
-                  b=f.read(4000000)
-              return b
-          host='https://admin.teyza.co.za'
-          root=fetch(host+'/admin/')
-          print('Admin HTML SHA-256',hashlib.sha256(root).hexdigest())
-          assets=re.findall(rb'(?:src|href)="(/admin/[-a-zA-Z0-9.]+\.(?:js|css))"',root)
-          print(assets)
-          for route in assets:
-              b=fetch(host+route.decode())
-              print(route,hashlib.sha256(b).hexdigest())
-              if route.endswith(b'.js'):
-                  for s in [b'function resetVerification()',b'function loadVerification(',b'function isVerificationAdmin()',b'function show(panel,title)',b'organizeRealReviewWorkspace',b'function resetRealReview()',b'function openVerification(',b'teyzaResetReferralOverview();',b"if(panel==='business-verification')",b'loadRealReview(',b'function clearVerificationDetail()']:
-                      print(s,b.count(s))
-          url='https://teyza.co.za'
-          form=fetch(url+'/business-registration-public.html')
-          print('Registration assets',re.findall(rb'src="(/[a-zA-Z0-9/.-]+\.mjs)"',form))
-          asset=fetch(url+'/registration-release/js/registration-real-evidence.mjs')
-          print('Registration SHA-256',hashlib.sha256(asset).hexdigest())
-          for variant in ['','-gps-v2']:
-              print('Registration module matches',variant,asset==pathlib.Path('web/app-first/public/js/registration-real-evidence'+variant+'.mjs').read_bytes())
-          for anchor in [b'function mountRealEvidence',b'function displaySearch',b'URLSearchParams',b'for(const row of found.candidates)',b"button('Claim my business'",b'function checkedSearch']:
-              print(anchor,asset.count(anchor))
-          print('CSS tag',re.findall(rb'<link[^>]*staff-v72.css[^>]*>',root))
-          print('Registration hooks')
-          for line in asset.decode().splitlines():
-              if any(k in line for k in ['function displaySearch','function claim(kind','for(const row of found.candidates)',"claim('new',","claim('existing',",'found=checkedSearch','savedSignature','if(page===3)','if(page===4)','container.ownerDocument','function render(){','function mountRealEvidence','URLSearchParams']):
-                  print('hook',line[:450])
-          for line in b.decode().splitlines():
-              if 'business-verification' in line and "if(panel===" in line:
-                  k=line.index("if(panel==='business-verification')") if "if(panel==='business-verification')" in line else -1
-                  if k>=0: print('hook',line[k:k+195])
-          PY
+          npm install --ignore-scripts --no-save --no-audit --no-fund playwright-core@1.56.1
+          node tools/vps-deployment/test-business-review.mjs
   mobile:
     runs-on: ubuntu-latest
     timeout-minutes: 20
