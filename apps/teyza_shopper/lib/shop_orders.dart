@@ -1122,6 +1122,7 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
                           if (widget.wholesale)
                             ChoiceChip(
                                 label: const Text('Arrange with supplier'),
+                                labelStyle: const TextStyle(fontFamily: 'PT Sans'),
                                 selected: paymentMethod == 'arrange_with_shop',
                                 onSelected: !editable
                                     ? null
@@ -1134,6 +1135,7 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
                               label: Text(mode == 'delivery'
                                   ? 'Cash on delivery'
                                   : 'Cash'),
+                              labelStyle: const TextStyle(fontFamily: 'PT Sans'),
                               selected: paymentMethod == 'cash',
                               onSelected: !editable
                                   ? null
@@ -1141,6 +1143,7 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
                           if (mode == 'collection' && acceptsInPersonCard)
                             ChoiceChip(
                                 label: const Text('Card at the shop'),
+                                labelStyle: const TextStyle(fontFamily: 'PT Sans'),
                                 selected: paymentMethod == 'card_at_shop',
                                 onSelected: !editable
                                     ? null
@@ -1151,6 +1154,7 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
                                 avatar: const Icon(Icons.lock_outline_rounded,
                                     size: 17),
                                 label: const Text('Pay online'),
+                                labelStyle: const TextStyle(fontFamily: 'PT Sans'),
                                 selected: paymentMethod == 'card_online',
                                 onSelected: !editable ||
                                         !canPayOnline ||

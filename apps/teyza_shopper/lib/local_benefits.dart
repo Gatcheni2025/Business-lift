@@ -271,7 +271,8 @@ class _LocalState extends State<LocalBenefits> with WidgetsBindingObserver {
     if (!embedded ||
         id is! String ||
         widget.onShowShop == null ||
-        id == widget.selectedShop)
+        id == widget.selectedShop ||
+        !places().any((s) => s['id'] == id))
       return [];
     return [_btn('Show on map', () => widget.onShowShop!(id))];
   }

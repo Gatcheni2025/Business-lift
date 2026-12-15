@@ -182,7 +182,12 @@ extension _MapPanel on _TeyzaNearbyMarketplaceState {
     if (_pricing) {
       for (final e in _groupRows(_matches)) {
         if (!pins.containsKey(e.shopId) || e.key == _shop.chosen) {
-          add(e.shopId, localMoney(e.cents) + ' · ' + e.shopName, e.point, price: localMoney(e.cents));
+          add(
+            e.shopId,
+            localMoney(e.cents) + ' · ' + e.shopName,
+            e.point,
+            price: localMoney(e.cents),
+          );
         }
       }
     } else {
@@ -204,31 +209,71 @@ extension _MapPanel on _TeyzaNearbyMarketplaceState {
   Marker _priceMarker(NearbyMapBusiness item) {
     final west = item.point.longitude < _center.longitude;
     return Marker(
-      point: item.point, width: 144, height: 76,
-      child: Stack(alignment: Alignment.center, children: [
-        Positioned(
-          left: west ? 2 : 70, top: 0, width: 72, height: 44,
-          child: Semantics(button: true, label: item.name,
-            child: GestureDetector(
-              key: ValueKey('nearby-marker-' + item.id),
-              behavior: HitTestBehavior.opaque,
-              onTap: () => _select(item),
-              child: Align(alignment: Alignment.topCenter,
-                child: Container(height: 30,
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: TeyzaDesign.forest,
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: Colors.white, width: 2),
-                    boxShadow: const [BoxShadow(color: Color(0x20000000), blurRadius: 5)]),
-                  child: FittedBox(fit: BoxFit.scaleDown,
-                    child: Text(item.price!, style: const TextStyle(
-                      color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold)))))))),
-        GestureDetector(onTap: () => _select(item),
-          child: Container(width: 14, height: 14,
-            decoration: BoxDecoration(shape: BoxShape.circle, color: TeyzaDesign.forest,
-              border: Border.all(color: Colors.white, width: 2)))),
-      ]));
+      point: item.point,
+      width: 144,
+      height: 76,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Positioned(
+            left: west ? 2 : 70,
+            top: 0,
+            width: 72,
+            height: 44,
+            child: Semantics(
+              button: true,
+              label: item.name,
+              child: GestureDetector(
+                key: ValueKey('nearby-marker-' + item.id),
+                behavior: HitTestBehavior.opaque,
+                onTap: () => _select(item),
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: Container(
+                    height: 30,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: TeyzaDesign.forest,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: Colors.white, width: 2),
+                      boxShadow: const [
+                        BoxShadow(color: Color(0x20000000), blurRadius: 5),
+                      ],
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        item.price!,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          GestureDetector(
+            onTap: () => _select(item),
+            child: Container(
+              width: 14,
+              height: 14,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: TeyzaDesign.forest,
+                border: Border.all(color: Colors.white, width: 2),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   void _focusShop(NearbyMapBusiness pin, {String? offer}) {
@@ -334,9 +379,15 @@ extension _MapPanel on _TeyzaNearbyMarketplaceState {
     final epoch = _shop.version;
     _edit(() => _shop.buying = true);
     try {
-      final message = await widget.shopping!.buy(e, () => mounted &&
-        epoch == _shop.version && ModalRoute.of(context)?.isCurrent == true &&
-        _groupRows(_matches).any((row) => row.key == e.key));
+      final message = await widget.shopping!.buy(
+        e,
+        _shop.delivery,
+        () =>
+            mounted &&
+            epoch == _shop.version &&
+            ModalRoute.of(context)?.isCurrent == true &&
+            _groupRows(_matches).any((row) => row.key == e.key),
+      );
       if (!mounted || epoch != _shop.version) return;
       if (message != null) {
         ScaffoldMessenger.of(

@@ -167,19 +167,23 @@ class LocalCommercePage extends StatefulWidget {
  final String area;
  final ShopperSession session;
  final LocalCommerceBasket basket;
- final bool initialCart;
+ final bool initialCart,preferDelivery;
  final String? merchantId,merchantName;
  final LocalCatalogueLoader? loader;
  final LocalDirectoryLoader? directoryLoader;
  final Future<bool> Function() onSignIn;
  final LocalCheckoutOpener? checkoutOpener;
  const LocalCommercePage({super.key,required this.point,required this.radiusKm,required this.area,required this.session,required this.basket,
-  required this.onSignIn,this.initialCart=false,this.loader,this.directoryLoader,this.checkoutOpener,this.merchantId,this.merchantName});
+  required this.onSignIn,this.initialCart=false,this.preferDelivery=false,this.loader,this.directoryLoader,this.checkoutOpener,this.merchantId,this.merchantName});
  @override State<LocalCommercePage> createState()=>_LocalCommercePageState();
 }
 class _LocalCommercePageState extends State<LocalCommercePage> {
  late bool cart=widget.initialCart;
- String? deliveryShop;
+ late String? deliveryShop=widget.preferDelivery?widget.basket.shop?.id:null;
+ bool get delivering{
+  final shop=basket.shop;
+  return shop!=null&&shop.delivery&&(!shop.pickup||deliveryShop==shop.id);
+ }
  late int radiusKm=widget.radiusKm;
  bool loading=true,working=false,services=false;
  String category='All',marketCategory='All',query='',notice='';
@@ -298,7 +302,7 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
      await Navigator.of(context).push<bool>(MaterialPageRoute(builder:(_)=>ShopperCheckoutPage(
       session:widget.session,shopId:shop.id,shopName:shop.name,items:items,
       api:shop.vpsCommerce?VpsCommerceApi(widget.session):null,
-      preferDelivery:deliveryShop==shop.id&&shop.delivery,
+      preferDelivery:delivering,
       delivery:shop.delivery,collection:shop.pickup,deliveryFeeCents:shop.deliveryFeeCents,acceptsCard:shop.acceptsCard==true,cashAccepted:shop.cashAccepted,
       onlineOrdersEnabled:shop.onlineOrdersEnabled&&shop.onlineOrdersReady,
       onlinePaymentsEnabled:shop.onlinePaymentsEnabled,onlinePaymentsReady:shop.onlinePaymentsReady,onlinePaymentsReason:shop.onlinePaymentsReason,
@@ -495,8 +499,7 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
   ]);
  }
  Widget _fulfilment(bool delivery,String title,String subtitle){
-  final active=basket.shop!.delivery&&(!basket.shop!.pickup||deliveryShop==basket.shop!.id);
-  final selected=active==delivery;
+  final selected=delivering==delivery;
   return Padding(padding:const EdgeInsets.only(top:8),child:Material(
     color:selected?const Color(0xffe4f4ec):Colors.white,
     shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(16),side:BorderSide(color:selected?TeyzaDesign.forest:TeyzaDesign.border)),
@@ -525,6 +528,11 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
      _fulfilment(false,'Free collection','Collect from '+basket.shop!.name+' when your order is ready.'),
    ],
    const SizedBox(height:12),
+   if(delivering)...[
+    Text('Estimated total '+rand(basket.total+basket.shop!.deliveryFeeCents),
+     key:const ValueKey('delivery-estimate'),style:Theme.of(context).textTheme.titleLarge),
+    const SizedBox(height:4),
+   ],
    const Text('Checkout confirms stock, prices and the final total.'),
    const SizedBox(height:12),FilledButton.icon(key:const ValueKey('local-basket-checkout'),onPressed:working||loading||error!=null?null:checkout,
      icon:const Icon(Icons.lock_outline),label:const Text('Continue to checkout')),

@@ -50,12 +50,15 @@ List<MapOffer> findMapOffers(
 }) {
   final words = normaliseItem(text).split(' ');
   final size = RegExp(r'^\d+(?:[.,]\d+)?(?:kg|ml|g|l|mg|pack)$');
-  final units = words.where(size.hasMatch).map((w) =>
-    RegExp(r'(?:^|[^0-9a-z.,])' + RegExp.escape(w) + r'\b')).toList();
+  final units = words
+      .where(size.hasMatch)
+      .map((w) => RegExp(r'(?:^|[^0-9a-z.,])' + RegExp.escape(w) + r'\b'))
+      .toList();
   final rows = source.where((e) {
     if (deliveryOnly && e.deliveryCents == null) return false;
     final target = normaliseItem(e.productName + ' ' + e.category);
-    return words.every(target.contains) && units.every((size) => size.hasMatch(target));
+    return words.every(target.contains) &&
+        units.every((size) => size.hasMatch(target));
   }).toList();
   rows.sort((a, b) {
     final price = a.cents.compareTo(b.cents);
@@ -74,7 +77,7 @@ class MapShopping {
   final ShopperSession session;
   final Future<List<Shop>> Function(LatLng, int) catalogue;
   final Future<bool> Function() signIn;
-  final Future<String?> Function(MapOffer, bool Function() stillCurrent) buy;
+  final Future<String?> Function(MapOffer, bool preferDelivery, bool Function() stillCurrent) buy;
   final void Function(String, String, LatLng) openShop;
   final Future<void> Function(String, String) chat;
   final VoidCallback share, seller;
@@ -127,7 +130,8 @@ class MapShopping {
     final shops = <String, LocalRow>{};
     for (final s in (result['shops'] as List).whereType<LocalRow>()) {
       if (s['selling'] == true &&
-          s['id'] is String && (s['id'] as String).trim().isNotEmpty &&
+          s['id'] is String &&
+          (s['id'] as String).trim().isNotEmpty &&
           s['lat'] is num &&
           s['lon'] is num &&
           s['name'] is String &&
@@ -141,7 +145,8 @@ class MapShopping {
           p['available'] != true ||
           p['price'] is! int ||
           p['price'] < 1 ||
-          p['id'] is! String || (p['id'] as String).trim().isEmpty ||
+          p['id'] is! String ||
+          (p['id'] as String).trim().isEmpty ||
           p['name'] is! String ||
           (p['name'] as String).trim().isEmpty)
         continue;

@@ -180,7 +180,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
     final available=localSaleableProducts(rows,point,1).where((p)=>p.shop.id==id);
     return available.isEmpty?null:available.first.shop;
   }
-  void openLocalCommerce(LatLng point,int radius,String area,{bool cart=false,String? merchantId,String? merchantName}){
+  void openLocalCommerce(LatLng point,int radius,String area,{bool cart=false,bool preferDelivery=false,String? merchantId,String? merchantName}){
     if(cart&&basket.shop!=null&&basket.shop!.latitude!=null&&basket.shop!.longitude!=null){
       // Revalidate the saved merchant, not an unrelated map center.
       point=LatLng(basket.shop!.latitude!,basket.shop!.longitude!);radius=1;
@@ -188,7 +188,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
     }
     final n=navigator.currentState;if(n==null)return;
     n.push(MaterialPageRoute<void>(builder:(_)=>LocalCommercePage(point:point,radiusKm:radius,area:area,
-      session:session,basket:basket,initialCart:cart,onSignIn:checkoutLogin,merchantId:merchantId,merchantName:merchantName,
+      session:session,basket:basket,initialCart:cart,preferDelivery:preferDelivery,onSignIn:checkoutLogin,merchantId:merchantId,merchantName:merchantName,
       loader:widget.localCatalogueLoader??(widget.loader!=null?()async=>[]:null),
       directoryLoader:(center,kind,km,query)=>widget.loader?.call(center,kind,km)??findOnlineShops(
        area:area,latitude:center.latitude,longitude:center.longitude,category:kind,radiusKm:km,query:query))));
@@ -207,7 +207,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
     if(!teyzaVpsCommerceEnabled)throw StateError('Commerce unavailable');
     return parseVpsCatalogue(await fetchVpsCommerceFeed('catalogue',point,km));
   }
-  Future<String?> buyFromMap(MapOffer offer, bool Function() stillCurrent)async{
+  Future<String?> buyFromMap(MapOffer offer, bool preferDelivery, bool Function() stillCurrent)async{
     final n=navigator.currentState;
     if(n==null)return null;
     final route=n.canPop();
@@ -238,7 +238,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
       return 'Some items in your basket changed. Review the basket before adding more.';
     }
     if(!basket.add(row.shop,row.product,replace:replace))return 'You already have the available quantity in your basket.';
-    openLocalCommerce(offer.point,1,row.shop.area,cart:true);
+    openLocalCommerce(offer.point,1,row.shop.area,cart:true,preferDelivery:preferDelivery);
     return null;
   }
   void openLocalOrders(){
