@@ -132,7 +132,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
   bool accountChanged=false;
   void changed(){if(mounted&&!sameOwner)setState((){accountChanged=true;snapshot=const DirectoryOwnerSnapshot(DirectoryOwnerStatus.unavailable);});}
   @override void dispose(){widget.session.removeListener(changed);WidgetsBinding.instance.removeObserver(this);super.dispose();}
-  @override void didChangeAppLifecycleState(AppLifecycleState state){if(state==AppLifecycleState.resumed&&sameOwner)unawaited(refresh());}
+  @override void didChangeAppLifecycleState(AppLifecycleState state){if(state==AppLifecycleState.resumed&&sameOwner&&!editingPhoto&&ModalRoute.isCurrentOf(context)==true)unawaited(refresh());}
   Future<void> refresh()async{
     if(!sameOwner||checking)return;
     setState(()=>checking=true);
