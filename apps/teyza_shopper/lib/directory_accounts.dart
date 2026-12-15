@@ -396,7 +396,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
   }
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && mounted && signedIn && !session.isBusy) {
+    if (state == AppLifecycleState.resumed && mounted && signedIn && !session.isBusy && ModalRoute.isCurrentOf(context)==true) {
       unawaited(_checkOwner());
     }
   }
