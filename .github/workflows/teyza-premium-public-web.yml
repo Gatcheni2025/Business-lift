@@ -1,0 +1,34 @@
+name: Teyza premium public website
+on:
+  push:
+    branches: [feature/teyza-business-signin-113]
+    paths:
+      - 'web/app-first/public/**'
+      - 'tools/vps-deployment/install-premium-public-web.py'
+      - '.github/workflows/teyza-premium-public-web.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  website:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check static website and provider contracts
+        run: |
+          python3 tools/vps-deployment/install-premium-public-web.py test
+          python3 -m py_compile tools/vps-deployment/install-premium-public-web.py
+          node --check web/app-first/public/assets/app-demo.js
+      - name: Test responsive website using a real browser
+        run: |
+          npm install --no-save --no-audit --no-fund playwright-core@1.56.1
+          node tools/vps-deployment/test-premium-public-web.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: teyza-premium-website-previews
+          path: premium-website-previews/
+          if-no-files-found: warn
