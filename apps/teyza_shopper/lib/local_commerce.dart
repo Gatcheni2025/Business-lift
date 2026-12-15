@@ -179,6 +179,7 @@ class LocalCommercePage extends StatefulWidget {
 }
 class _LocalCommercePageState extends State<LocalCommercePage> {
  late bool cart=widget.initialCart;
+ String? deliveryShop;
  late int radiusKm=widget.radiusKm;
  bool loading=true,working=false,services=false;
  String category='All',marketCategory='All',query='',notice='';
@@ -297,6 +298,7 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
      await Navigator.of(context).push<bool>(MaterialPageRoute(builder:(_)=>ShopperCheckoutPage(
       session:widget.session,shopId:shop.id,shopName:shop.name,items:items,
       api:shop.vpsCommerce?VpsCommerceApi(widget.session):null,
+      preferDelivery:deliveryShop==shop.id&&shop.delivery,
       delivery:shop.delivery,collection:shop.pickup,deliveryFeeCents:shop.deliveryFeeCents,acceptsCard:shop.acceptsCard==true,cashAccepted:shop.cashAccepted,
       onlineOrdersEnabled:shop.onlineOrdersEnabled&&shop.onlineOrdersReady,
       onlinePaymentsEnabled:shop.onlinePaymentsEnabled,onlinePaymentsReady:shop.onlinePaymentsReady,onlinePaymentsReason:shop.onlinePaymentsReason,
@@ -492,9 +494,20 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
    if(widget.merchantId==null&&!loading&&error==null&&(services?offers.isEmpty:available.isEmpty))registrationPromotion(),
   ]);
  }
+ Widget _fulfilment(bool delivery,String title,String subtitle){
+  final active=basket.shop!.delivery&&(!basket.shop!.pickup||deliveryShop==basket.shop!.id);
+  final selected=active==delivery;
+  return Padding(padding:const EdgeInsets.only(top:8),child:Material(
+    color:selected?const Color(0xffe4f4ec):Colors.white,
+    shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(16),side:BorderSide(color:selected?TeyzaDesign.forest:TeyzaDesign.border)),
+    child:ListTile(key:ValueKey(delivery?'basket-delivery':'basket-collection'),
+      selected:selected,leading:Icon(delivery?Icons.local_shipping_outlined:Icons.storefront_outlined),
+      title:Text(title,style:const TextStyle(fontWeight:FontWeight.bold)),subtitle:Text(subtitle),
+      trailing:Icon(selected?Icons.check_circle:Icons.radio_button_off,color:selected?TeyzaDesign.forest:TeyzaDesign.muted),
+      onTap:loading||working?null:()=>setState(()=>deliveryShop=delivery?basket.shop!.id:null))));
+ }
  Widget cartPage()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-  Text('Your basket',style:Theme.of(context).textTheme.headlineSmall),
-  if(basket.shop!=null)Text(basket.shop!.name),
+  if(basket.shop!=null)Text(basket.shop!.name,style:Theme.of(context).textTheme.headlineSmall),
   if(basket.count==0)const Padding(padding:EdgeInsets.all(20),child:Text('Your basket is empty.')),
   for(final p in basket.items)Card(child:ListTile(title:Text(p.name),subtitle:Text(rand(p.priceCents)+' × '+(basket.quantities[p.id]??0).toString()),
     trailing:Row(mainAxisSize:MainAxisSize.min,children:[
@@ -503,11 +516,20 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
     ]))),
   if(basket.count>0)...[
    Text('Subtotal '+rand(basket.total),style:Theme.of(context).textTheme.titleLarge),
-   const Text('The server confirms stock, fulfilment, prices and available payment methods at checkout.'),
+   if(basket.shop!.delivery||basket.shop!.pickup)...[
+    const SizedBox(height:20),
+    const Text('How would you like your order?',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
+    if(basket.shop!.delivery)
+     _fulfilment(true,'Delivery · '+rand(basket.shop!.deliveryFeeCents),'Confirm your address at checkout to check the delivery area.'),
+    if(basket.shop!.pickup)
+     _fulfilment(false,'Free collection','Collect from '+basket.shop!.name+' when your order is ready.'),
+   ],
+   const SizedBox(height:12),
+   const Text('Checkout confirms stock, prices and the final total.'),
    const SizedBox(height:12),FilledButton.icon(key:const ValueKey('local-basket-checkout'),onPressed:working||loading||error!=null?null:checkout,
      icon:const Icon(Icons.lock_outline),label:const Text('Continue to checkout')),
   ],
-  TextButton(onPressed:working?null:()=>setState(()=>cart=false),child:const Text('Continue shopping')),
+  TextButton(onPressed:working?null:(){if(widget.initialCart&&Navigator.of(context).canPop()){Navigator.of(context).pop();}else{setState(()=>cart=false);}},child:const Text('Continue shopping')),
  ]);
  @override Widget build(BuildContext context)=>Scaffold(
   backgroundColor:const Color(0xFFFCFDFC),

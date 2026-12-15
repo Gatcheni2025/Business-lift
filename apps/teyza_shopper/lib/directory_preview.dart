@@ -11,6 +11,7 @@ import 'directory_profile_info.dart';
 import 'directory_location.dart';
 import 'local_benefits_area.dart';
 import 'benefits_hub.dart';
+import 'map_shopping.dart';
 import 'nearby_marketplace.dart';
 import 'nearby_offer_sheet.dart';
 import 'premium_discovery_ui.dart';
@@ -89,8 +90,7 @@ class TeyzaDirectoryScreen extends StatefulWidget {
   final VoidCallback? onOpenReferrals;
   final ValueChanged<String>? onClaimBusiness;
   final LocalCommerceAction? onLocalProducts,onLocalCart;
-  final void Function(LatLng,int,String,String)? onBenefits;
-  final ValueChanged<String>? onSellerBenefit;
+  final MapShopping? shopping;
   final VoidCallback? onLocalOrders;
   final int basketCount;
   final String basketLabel;
@@ -102,7 +102,7 @@ class TeyzaDirectoryScreen extends StatefulWidget {
   final Future<DirectoryLocation> Function()? locationCapture,refreshLocation;
   final bool showPreviewBanner,showLaunchIntro;
   const TeyzaDirectoryScreen({super.key, this.initialPoint, this.loader, required this.nativeMap,
-    required this.requestSpacing, this.accountHeader, this.accountAction, this.onAccount, this.onGrow, this.onUpdateBusiness,this.onClaimBusiness,this.onRewardSignIn,this.onOpenReferrals, this.onLocalProducts,this.onLocalCart,this.onBenefits,this.onSellerBenefit,this.onLocalOrders,this.sponsoredLoader,this.onVerifiedListings,
+    required this.requestSpacing, this.accountHeader, this.accountAction, this.onAccount, this.onGrow, this.onUpdateBusiness,this.onClaimBusiness,this.onRewardSignIn,this.onOpenReferrals, this.onLocalProducts,this.onLocalCart,this.shopping,this.onLocalOrders,this.sponsoredLoader,this.onVerifiedListings,
     this.locationCapture,this.refreshLocation,this.verifiedSearch,this.showPreviewBanner=true,this.showLaunchIntro=false,this.basketCount=0,this.basketLabel='',this.merchantLookup,this.onShopProducts});
   @override
   State<TeyzaDirectoryScreen> createState() => _DirectoryScreenState();
@@ -424,28 +424,16 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
     });
     WidgetsBinding.instance.ensureVisualUpdate();
   }
-  void _benefits(){
-    Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>BenefitsHub(
-      onRegister:widget.onUpdateBusiness,
-      onSeller:widget.onSellerBenefit!,
-      onShopper:(tab)async{
-        if(tab=='invite'){_earn();return;}
-        if(_point==null)await _choose();
-        if(!mounted||_point==null)return;
-        widget.onBenefits!(_point!,_browseKm,_label,tab);
-      })));
-  }
-
-  Widget _premiumHeader()=>Material(color:TeyzaDesign.forest,elevation:2,shadowColor:const Color(0x10000000),
+  Widget _premiumHeader(VoidCallback onPrices,bool comparing)=>Material(color:TeyzaDesign.forest,elevation:2,shadowColor:const Color(0x10000000),
     borderRadius:BorderRadius.circular(18),child:Padding(padding:const EdgeInsets.fromLTRB(10,3,10,10),child:Column(mainAxisSize:MainAxisSize.min,children:[
       Row(children:[
         const Expanded(flex:4,child:Align(alignment:Alignment.centerLeft,child:FittedBox(fit:BoxFit.scaleDown,child:TeyzaWordmark(width:94,darkSurface:true)))),
         const SizedBox(width:6),
-        if(widget.onBenefits!=null&&widget.onSellerBenefit!=null)Expanded(flex:5,child:FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerRight,child:TextButton.icon(
-          key:const ValueKey('open-local'),onPressed:_benefits,
+        if(widget.shopping!=null)Expanded(flex:5,child:FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerRight,child:TextButton.icon(
+          key:const ValueKey('price-check'),onPressed:onPrices,
           style:TextButton.styleFrom(foregroundColor:TeyzaDesign.deepTeal,backgroundColor:const Color(0xffd8f796),
             minimumSize:const Size(44,36),padding:const EdgeInsets.symmetric(horizontal:12)),
-          icon:const Icon(Icons.redeem_rounded,size:18),label:const Text('Benefits',style:TextStyle(fontWeight:FontWeight.bold,fontSize:15))))),
+          icon:Icon(comparing?Icons.storefront_outlined:Icons.sell_outlined,size:18),label:Text(comparing?'Shops':'Price check',style:const TextStyle(fontWeight:FontWeight.bold,fontSize:15))))),
         if(widget.accountAction!=null)...[
           const SizedBox(width:6),
           ConstrainedBox(constraints:const BoxConstraints(maxWidth:102),child:FittedBox(fit:BoxFit.scaleDown,child:Theme(
@@ -479,7 +467,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
         origin: _point ?? const LatLng(-28.5, 25),
         locationLabel: _label, locationConfirmed: _point != null,
         originIsGps: _gps, nativeMap: widget.nativeMap,
-        browsingArea:_exploring,requestedRadius:_browseKm,onRadiusChanged:(km)=>_browseKm=km,premiumDiscovery: _premium, premiumHeader: _premium ? _premiumHeader() : null,
+        browsingArea:_exploring,requestedRadius:_browseKm,onRadiusChanged:(km)=>_browseKm=km,premiumDiscovery: _premium, shopping:_premium?widget.shopping:null,headerBuilder:_premium?_premiumHeader:null,
         onAccount:widget.onAccount,onGrow:widget.onGrow,onRegister:widget.showPreviewBanner?null:widget.onUpdateBusiness,onLocalProducts:widget.onLocalProducts,onLocalCart:widget.onLocalCart,onLocalOrders:widget.onLocalOrders,sponsoredLoader:widget.sponsoredLoader,onSponsoredBusiness:_openAdBusiness,onVerifiedListings:widget.onVerifiedListings,
         verifiedAreas:_verifiedAreas,verifiedSearch:widget.verifiedSearch,basketCount:widget.basketCount,basketLabel:widget.basketLabel,
         requestSpacing: widget.requestSpacing,

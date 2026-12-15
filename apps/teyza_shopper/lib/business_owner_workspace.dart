@@ -66,11 +66,10 @@ class _BusinessGrowthPageState extends State<BusinessGrowthPage> {
 class BusinessOwnerWorkspace extends StatefulWidget {
   final ShopperSession session;
   final DirectoryOwnerSnapshot initial;
-  final String? benefitTab;
   final Future<DirectoryOwnerSnapshot> Function()? lookup;
   final Future<void> Function() onRegistration;
   const BusinessOwnerWorkspace({super.key,required this.session,required this.initial,
-    required this.onRegistration,this.lookup,this.benefitTab});
+    required this.onRegistration,this.lookup});
   @override State<BusinessOwnerWorkspace> createState()=>_BusinessOwnerWorkspaceState();
 }
 class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with WidgetsBindingObserver {
@@ -83,8 +82,6 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
   @override void initState(){
     super.initState();WidgetsBinding.instance.addObserver(this);
     widget.session.addListener(changed);
-    final start=widget.benefitTab;
-    if(start!=null)WidgetsBinding.instance.addPostFrameCallback((_)=>openBenefit(start));
   }
   void openBenefit(String start){
     if(!mounted||!approved||checking||snapshot.registrationId==null)return;
@@ -294,10 +291,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     const SizedBox(height:14),ownerCard(),
     if(approved&&snapshot.registrationId!=null)...[
       const SizedBox(height:12),
-      SellerBenefitsPanel(onOpen:openBenefit,onAll:(){
-        if(!approved||checking)return;
-        Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>BenefitsHub(onSeller:openBenefit)));
-      }),
+      SellerActions(onOpen:openBenefit),
     ],
     const SizedBox(height:12),
     Card(margin:EdgeInsets.zero,child:Column(children:[

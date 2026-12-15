@@ -21,7 +21,7 @@ jobs:
           flutter-version: '3.50.1'
           cache: true
       - run: flutter pub get && flutter pub get --enforce-lockfile
-      - run: dart format lib/benefits_hub.dart lib/local_benefits_area.dart lib/local_benefits.dart test/benefits_preview_test.dart
+      - run: dart format lib/map_shopping.dart lib/map_shop_panel.dart lib/benefits_hub.dart lib/local_benefits_area.dart lib/local_benefits.dart test/benefits_preview_test.dart
       - name: Render app screens with sample shops
         run: flutter test test/benefits_preview_test.dart --reporter expanded --dart-define=TEYZA_RENDER=true
       - uses: actions/upload-artifact@v4
@@ -31,6 +31,8 @@ jobs:
           path: |
             apps/teyza_shopper/build/teyza-previews/*.png
             apps/teyza_shopper/lib/benefits_hub.dart
+            apps/teyza_shopper/lib/map_shopping.dart
+            apps/teyza_shopper/lib/map_shop_panel.dart
             apps/teyza_shopper/lib/local_benefits_area.dart
             apps/teyza_shopper/lib/local_benefits.dart
             apps/teyza_shopper/test/benefits_preview_test.dart

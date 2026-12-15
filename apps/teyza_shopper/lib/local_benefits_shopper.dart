@@ -73,6 +73,7 @@ extension _Shopping on _LocalState {
         _s(s['tagline']),
       ].where((v) => v.isNotEmpty).join(' · '),
       [
+        ...mapButton(s['id']),
         _btn('View business', () => interact(s, 'view'), primary: true),
         _btn(
           follow ? 'Unfollow' : 'Follow',
@@ -159,6 +160,7 @@ extension _Shopping on _LocalState {
     _s(b['title']),
     "${_s(shop(b['shop'])['name'])}\n${_time(b['start_at'])} SAST · ${localMoney(b['price'])}",
     [
+      if(sheet==null)...mapButton(b['shop']),
       _btn('Book appointment', () {
         if (sheet != null) Navigator.pop(sheet);
         confirm(
@@ -220,6 +222,8 @@ extension _Shopping on _LocalState {
             }, 'Voucher added to Rewards'),
             primary: true,
           ),
+        if(s.isNotEmpty)...mapButton(p['shop']),
+        if(embedded&&s['selling']==true&&widget.buy!=null)buy(s),
         if (s.isNotEmpty) _btn('View business', () => interact(s, 'view')),
         _btn(
           'Report',
@@ -277,6 +281,12 @@ extension _Shopping on _LocalState {
   );
   Widget today() {
     final list = nearby('feed').where((p) => _future(p['expires'])).toList();
+    if(embedded)return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      if(list.isEmpty)_empty('No current deals in this area. Try a wider search.'),
+      for(final item in list.where((p)=>p['kind']!='status'))post(item),
+      if(list.any((p)=>p['kind']=='status'))_heading('Shop updates'),
+      for(final item in list.where((p)=>p['kind']=='status'))post(item),
+    ]);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -410,6 +420,10 @@ extension _Shopping on _LocalState {
     final list = nearby(
       'shops',
     ).where((s) => !openOnly || tradingNow(s, DateTime.now()) == true);
+    if(embedded)return [
+      if(list.isEmpty)_empty('No participating shops here yet. Try another area.'),
+      for(final s in list)business(s),
+    ];
     return [
       areaControls(),
       _heading(
@@ -463,14 +477,23 @@ extension _Shopping on _LocalState {
         _btn('Show again',()=>mutate('mute', {'shop':s['id'],'enabled':false})),
       ]),
 
-    _heading('Back in stock', 'Alerts appear here when you open Local.'),
+    if(embedded)...[
+      for(final p in nearby('products').where((p)=>p['available']!=true&&p['watching']!=true))
+        _card(_s(p['name']),_s(shop(p['shop'])['name'])+' · Out of stock',[
+          ...mapButton(p['shop']),
+          _btn('Notify when in stock',()=>mutate('watch',{'id':p['id'],'enabled':true},'Stock alerts updated')),
+        ]),
+    ],
+    _heading('Back in stock', 'Check availability for items you follow.'),
     if (rows('watches').isEmpty)
-      _empty('Watch a sold-out product under Prices.'),
+      _empty('No products on your watch list yet.'),
     for (final w in rows('watches'))
       _card(
         _s(w['name']),
         "${w['business']} · ${w['available'] == true ? 'Available now' : 'Still unavailable'}",
         [
+          if(shop(w['shop']).isNotEmpty)...mapButton(w['shop']),
+          if(embedded&&w['available']==true&&shop(w['shop']).isNotEmpty)buy(shop(w['shop'])),
           _btn(
             'Stop watching',
             () => mutate('watch', {'id': w['id'], 'enabled': false}),
@@ -495,6 +518,11 @@ extension _Shopping on _LocalState {
     for (final s in rows('favs')) business(s),
   ];
   List<Widget> rewards() => [
+    if(embedded)for(final c in nearby('cards').where((p)=>!rows('cards').any((r)=>r['shop']==p['shop'])))
+      _card(_s(shop(c['shop'])['name']),_s(c['reward']),[
+        ...mapButton(c['shop']),
+        _btn('Follow shop',()=>mutate('follow',{'id':c['shop'],'enabled':true},'Shop followed')),
+      ]),
     _heading(
       'Birthday treats',
       'Save only your month and day to claim one participating offer per business each year.',
@@ -525,6 +553,7 @@ extension _Shopping on _LocalState {
         _s(c['name']),
         "${c['reward']} · ${c['target']} ${c['unit'] == 'visit' ? 'orders' : 'rand spent'}\n${c['points']} lifetime points · ${c['issued']} issued${c['ended'] != null ? ' · Card closed' : ''}",
         [
+          if(shop(c['shop']).isNotEmpty)...mapButton(c['shop']),
           if ((c['available'] as int) > 0)
             _btn(
               'Get voucher',
@@ -547,6 +576,7 @@ extension _Shopping on _LocalState {
         _s(v['benefit']),
         "${v['name']} · ${v['used'] == null ? 'Available' : 'Redeemed'}",
         [
+          if(shop(v['shop']).isNotEmpty)...mapButton(v['shop']),
           if (v['used'] == null)
             _btn(
               'Show voucher',
@@ -575,6 +605,7 @@ extension _Shopping on _LocalState {
         _s(r['name'], 'Teyza order'),
         "${r['status']} · ${_time(r['updated_at'])}\n${localMoney(r['total'])}",
         [
+          if(shop(r['shop']).isNotEmpty)...mapButton(r['shop']),
           if (r['eligible'] == true) ...[
             if (r['stars'] == null)
               _btn('Write review', () async {
@@ -679,6 +710,7 @@ extension _Shopping on _LocalState {
               _s(b['title']),
               "${b['name']} · ${_time(b['start_at'])} · ${localMoney(b['price'])}${b['cancelled'] == true ? ' · Cancelled by the business' : ''}",
               [
+                if(shop(b['shop']).isNotEmpty)...mapButton(b['shop']),
                 if (_future(b['start_at']) && b['cancelled'] != true)
                   _btn(
                     'Cancel appointment',

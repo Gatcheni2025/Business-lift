@@ -694,7 +694,7 @@ class ShopperCheckoutPage extends StatefulWidget {
   final ShopperSession session;
   final String shopId, shopName;
   final List<Map<String, dynamic>> items;
-  final bool delivery, collection, acceptsCard, cashAccepted;
+  final bool delivery, collection, acceptsCard, cashAccepted, preferDelivery;
   final int deliveryFeeCents, cashDiscountPercent;
   final String savedDeliveryAddress, savedPhone;
   final TeyzaMobileApi? api;
@@ -709,6 +709,7 @@ class ShopperCheckoutPage extends StatefulWidget {
       required this.shopName,
       required this.items,
       required this.delivery,
+      this.preferDelivery = false,
       required this.collection,
       this.deliveryFeeCents = 0,
       this.cashDiscountPercent = 0,
@@ -735,7 +736,7 @@ bool shopperCardMinimumMet(num? totalCents) =>
 class _CheckoutState extends State<ShopperCheckoutPage> {
   late final String? uid = widget.session.userId;
   late final api = widget.api ?? TeyzaMobileApi(widget.session);
-  late String mode = widget.collection ? 'collection' : 'delivery';
+  late String mode = widget.collection && !(widget.delivery && widget.preferDelivery) ? 'collection' : 'delivery';
   late String paymentMethod = widget.wholesale ? 'arrange_with_shop' : (widget.cashAccepted ? 'cash' : 'card_online');
   final address = TextEditingController(), phone = TextEditingController();
   final requestId = 'r' + DateTime.now().microsecondsSinceEpoch.toString();
@@ -1069,7 +1070,10 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
                   const SizedBox(height: 24),
                   section('01', 'Collection or delivery', [
                     if (!widget.wholesale)
-                      const Padding(padding: EdgeInsets.only(bottom: 12), child: Text('Local delivery within the shop’s service area: R37.00 / Collection: FREE', style: TextStyle(fontWeight: FontWeight.w700))),
+                      Padding(padding: const EdgeInsets.only(bottom: 12), child: Text([
+                        if(widget.delivery)'Local delivery in the shop’s service area · R37.00',
+                        if(widget.collection)'Free collection',
+                      ].join('  /  '), style: const TextStyle(fontWeight: FontWeight.w700))),
                     if (hasOptions)
                       SegmentedButton<String>(
                           segments: [

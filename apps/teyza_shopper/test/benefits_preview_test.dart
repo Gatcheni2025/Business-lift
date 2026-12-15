@@ -6,7 +6,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:teyza_shopper/benefits_hub.dart';
+import 'package:teyza_shopper/directory_accounts.dart' show TeyzaAccountsApp;
+import 'package:teyza_shopper/map_shopping.dart';
+import 'package:teyza_shopper/shopper_home.dart' show Product,Shop;
+import 'package:teyza_shopper/shop_orders.dart' show ShopperCheckoutPage;
 import 'package:teyza_shopper/business_owner_workspace.dart';
 import 'package:teyza_shopper/directory_location.dart';
 import 'package:teyza_shopper/directory_owner_status.dart';
@@ -37,7 +40,7 @@ Future<void> phone(WidgetTester t, Widget home) async {
   await t.pumpWidget(
     RepaintBoundary(
       key: canvas,
-      child: MaterialApp(
+      child: home is TeyzaAccountsApp?home:MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: TeyzaDesign.theme(),
         home: home,
@@ -63,9 +66,72 @@ Future<void> capture(WidgetTester t, String screen) async {
   });
 }
 
+const centre=LatLng(-29.8587,31.0218);
+const merchants=[
+ Shop('west','Market Corner','Durban','','',true,true,[
+   Product('milk-a','Full cream milk 2 L','Dairy','',3299,3),
+   Product('milk-c','Full cream milk 1 L','Dairy','',1750,1),
+   Product('out','Full cream milk 2 L','Dairy','',100,0),
+ ],latitude:-29.8586,longitude:31.0120,vpsCommerce:true,identityVerified:true,deliveryFeeCents:3700),
+ Shop('east','Garden Grocer','Durban','','',true,false,[
+   Product('milk-b','Full cream milk 2 L','Dairy','',3699,2),
+ ],latitude:-29.8589,longitude:31.0273,vpsCommerce:true,identityVerified:true),
+];
 void main() {
+ testWidgets('Compare identical sizes, focus the shop, buy that SKU and choose delivery',(t)async{
+   SharedPreferences.setMockInitialValues({directoryLocationKey:const DirectoryLocation(centre,'Durban',locality:'Durban').encode()});
+   final session=ShopperSession()..isReady=true..userId='shopper'..idToken='fixture'..anonymousShopper=false;
+   await phone(t,TeyzaAccountsApp(session:session,initialPoint:centre,nativeMap:false,
+     loader:(_,__,___)async=>[],requestSpacing:Duration.zero,localCatalogueLoader:()async=>merchants));
+   await t.tap(key('price-check'));await t.pumpAndSettle();
+   await t.enterText(key('price-product-search'),'milk 2L');
+   await t.testTextInput.receiveAction(TextInputAction.search);
+   await t.pumpAndSettle();
+   await capture(t,'Price-check');
+   expect(key('map-offer-west/milk-a'),findsOneWidget);
+   expect(key('map-offer-east/milk-b'),findsOneWidget);
+   expect(key('map-offer-west/milk-c'),findsNothing);
+   expect(key('map-offer-west/out'),findsNothing);
+   expect(find.text('Best price'),findsOneWidget);
+   await t.tap(key('map-locate-west/milk-a'));
+   await t.pumpAndSettle();
+   expect(find.text('On map'),findsOneWidget);
+   await capture(t,'Shop-on-map');
+   await t.tap(key('price-filter-Delivery'));
+   await t.pumpAndSettle();
+   expect(key('map-offer-east/milk-b'),findsNothing);
+   await t.tap(key('map-buy-west/milk-a'));await t.pumpAndSettle();
+   expect(find.text('Full cream milk 2 L'),findsOneWidget);
+   await t.tap(key('basket-delivery'));await t.pumpAndSettle();
+   await capture(t,'Basket');
+   await t.ensureVisible(key('local-basket-checkout'));
+   await t.tap(key('local-basket-checkout'));await t.pumpAndSettle();
+   final page=t.widget<ShopperCheckoutPage>(find.byType(ShopperCheckoutPage));
+   expect(page.shopId,'west');expect(page.items.single['id'],'milk-a');
+   expect(page.preferDelivery,isTrue);expect(page.deliveryFeeCents,3700);
+   await capture(t,'Delivery');
+   await t.pumpWidget(const SizedBox.shrink());session.dispose();
+ });
+ testWidgets('Deal pins and the selected shop stay on the shopping map',(t)async{
+   SharedPreferences.setMockInitialValues({});
+   final session=ShopperSession()..isReady=true..userId='shopper'..idToken='fixture'..anonymousShopper=false;
+   await phone(t,TeyzaAccountsApp(session:session,initialPoint:centre,nativeMap:false,
+     loader:(_,__,___)async=>[],requestSpacing:Duration.zero,localRequest:(action,data)async=>
+       action=='near'?{
+          'shops':[{'id':'west','name':'Market Corner','selling':true,'pickup':true,'lat':-29.8586,'lon':31.0120}],
+          'feed':[{'shop':'west','title':'Fresh bread','kind':'deal','price':1599,'expires':DateTime.now().toUtc().add(const Duration(days:1)).toIso8601String()}],
+       }:{}));
+   await t.tap(key('map-action-Today'));await t.pumpAndSettle();
+   expect(find.text('Fresh bread'),findsOneWidget);
+   await t.tap(find.text('Show on map'));await t.pumpAndSettle();
+   expect(find.text('Show all'),findsOneWidget);
+   expect(key('nearby-marker-west'),findsOneWidget);
+   await capture(t,'Deals');
+   await t.pumpWidget(const SizedBox.shrink());session.dispose();
+ });
+
   testWidgets(
-    'Dismiss once, discover both roles without login and open chosen tools',
+    'Dismiss once, widen the map and open price check without a benefits menu',
     (t) async {
       const home = DirectoryLocation(
         LatLng(-29.8587, 31.0218),
@@ -76,7 +142,7 @@ void main() {
         directoryLocationKey: home.encode(),
       });
       int? radius;
-      String? shopper, seller;
+      final guest=ShopperSession()..isReady=true;
       int logins = 0, shares = 0;
       await phone(
         t,
@@ -86,10 +152,8 @@ void main() {
           showLaunchIntro: true,
           requestSpacing: Duration.zero,
           refreshLocation: () async => home,
-          onBenefits: (p, km, area, tab) {
-            shopper = tab;
-          },
-          onSellerBenefit: (tab) => seller = tab,
+          shopping:MapShopping(session:guest,catalogue:(_,__)async=>[],buy:(_)async=>null,
+            signIn:()async=>false,openShop:(_,__,___){},chat:(_,__)async{},share:(){},seller:(){}),
           onUpdateBusiness: () {},
           onRewardSignIn: () async {
             logins++;
@@ -156,7 +220,8 @@ void main() {
       expect(key('earn-popup'), findsNothing);
       expect(key('teyza-reward-referral'), findsNothing);
       expect(find.text('Search another area').hitTestable(), findsOneWidget);
-      expect(find.text('Benefits').hitTestable(), findsOneWidget);
+      expect(find.text('Benefits'), findsNothing);
+      expect(key('price-check').hitTestable(),findsOneWidget);
       await capture(t, 'Home');
       final search=key('nearby-business-search');
       await t.enterText(search,'Parkside');
@@ -176,46 +241,16 @@ void main() {
       await t.pumpAndSettle();
       expect((await restoreDirectoryLocation())?.point, home.point);
       expect(key('earn-popup'), findsNothing);
-      await t.tap(key('open-local'));
+      await t.tap(key('price-check'));
       await t.pumpAndSettle();
-      await capture(t, 'Shopper-benefits');
-      await t.tap(key('benefit-Prices'));
-      expect(shopper, 'Prices');
-      await t.tap(key('benefits-sellers'));
+      expect(find.text('Search within 20 km'),findsOneWidget);
+      await t.tap(find.text('Search within 20 km'));
       await t.pumpAndSettle();
-      await capture(t, 'Seller-benefits');
-      await t.tap(key('benefit-Publish'));
-      expect(seller, 'Publish');
-      expect(logins, 0);
-      await t.tap(key('benefits-shoppers'));
+      expect(find.textContaining('No matching in-stock'),findsOneWidget);
+      await t.tap(key('close-map-panel'));
       await t.pumpAndSettle();
-      final invite = key('benefit-invite');
-      await t.scrollUntilVisible(
-        invite,
-        200,
-        scrollable: find
-            .descendant(
-              of: find.byType(BenefitsHub),
-              matching: find.byType(Scrollable),
-            )
-            .first,
-      );
-      await t.ensureVisible(invite);
-      await t.pumpAndSettle();
-      await t.tap(invite);
-      await t.pumpAndSettle();
-      await t.tap(find.text('Continue shopping'));
-      await t.pumpAndSettle();
-      expect(logins, 0);
-      await t.tap(invite);
-      await t.pumpAndSettle();
-      await t.tap(key('open-referral-dashboard'));
-      await t.pumpAndSettle();
-      expect(logins, 1);
-      expect(shares, 1);
-      await t.pageBack();
-      await t.pumpAndSettle();
-      expect(key('earn-popup'), findsNothing);
+      expect(key('earn-popup'),findsNothing);
+      expect(logins+shares,0);
       await t.pumpWidget(const SizedBox.shrink());
     },
   );
@@ -258,8 +293,9 @@ void main() {
     );
     await t.tap(key('seller-local-tools'));
     await t.pumpAndSettle();
-    expect(key('benefit-Publish'), findsOneWidget);
-    expect(key('benefits-shoppers'), findsNothing);
+    expect(key('seller-shortcut-Publish'), findsOneWidget);
+    expect(key('seller-shortcut-Wholesale'), findsOneWidget);
+    expect(find.text('Seller benefits'), findsNothing);
     await t.pumpWidget(const SizedBox.shrink());
     session.dispose();
   });

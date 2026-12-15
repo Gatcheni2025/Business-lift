@@ -145,6 +145,10 @@ class LocalBenefits extends StatefulWidget {
   final void Function(String id, String name, LatLng point)? buy;
   final Future<void> Function(String id, String name)? chat;
   final VoidCallback? products;
+  final ValueChanged<List<LocalRow>>? onPlaces;
+  final ValueChanged<String>? onShowShop,onPickAction;
+  final VoidCallback? onClearShop;
+  final String? selectedShop;
   const LocalBenefits({
     super.key,
     required this.session,
@@ -158,6 +162,7 @@ class LocalBenefits extends StatefulWidget {
     this.chat,
     this.request,
     this.products,
+    this.onPlaces,this.onShowShop,this.selectedShop,this.onPickAction,this.onClearShop,
   });
   @override
   State<LocalBenefits> createState() => _LocalState();
@@ -178,8 +183,55 @@ class _LocalState extends State<LocalBenefits> with WidgetsBindingObserver {
   Timer? tick;
   String? error;
   LocalRow data = {}, near = {};
-  List<LocalRow> rows(String key) => _rows(data[key]);
-  List<LocalRow> nearby(String key) => _rows(near[key]);
+  bool get embedded=>widget.onPlaces!=null;
+  List<LocalRow> viewRows(List<LocalRow> list,String key){
+    final id=widget.selectedShop;
+    if(id==null)return list;
+    if(key=='shops'||key=='favs')return list.where((r)=>r['id']==id).toList();
+    if(key=='requests')return list.where((r)=>_rows(data['quotes']).any((q)=>q['shop']==id&&q['request']==r['id'])).toList();
+    return list.where((r)=>r['shop']==null||r['shop']==id).toList();
+  }
+  List<LocalRow> rows(String key) => viewRows(_rows(data[key]),key);
+  List<LocalRow> nearby(String key) => viewRows(_rows(near[key]),key);
+  List<LocalRow> places(){
+    final all=<String,LocalRow>{};
+    for(final s in [..._rows(near['shops']),..._rows(data['favs'])]){
+      if(s['id'] is String&&s['lat'] is num&&s['lon'] is num)all[s['id']]=s;
+    }
+    final ids=<String>{};
+    void include(List<LocalRow> list){
+      for(final r in list){
+        if(r['shop'] is String)ids.add(r['shop']);
+      }
+    }
+    switch(tab){
+      case 'Today':include(_rows(near['feed']));break;
+      case 'Find it for me':
+        for(final q in _rows(data['quotes'])){
+          if(q['shop'] is String&&q['lat'] is num&&q['lon'] is num){
+            all[q['shop']]={...q,'id':q['shop']};ids.add(q['shop']);
+          }
+        }
+        break;
+      case 'Bookings':include(_rows(near['slots']));include(_rows(data['bookings']));break;
+      case 'Alerts':
+        include(_rows(data['watches']));include(_rows(data['notices']));
+        include(_rows(near['products']).where((p)=>p['available']!=true).toList());
+        for(final s in _rows(data['favs'])){if(s['id'] is String)ids.add(s['id']);}
+        break;
+      case 'Rewards':
+        include(_rows(data['cards']));include(_rows(data['vouchers']));include(_rows(near['cards']));
+        include(_rows(near['feed']).where((p)=>p['kind']=='birthday').toList());break;
+      case 'Receipts':include(_rows(data['receipts']));break;
+      default:
+        for(final s in _rows(near['shops'])){if(s['id'] is String)ids.add(s['id']);}
+    }
+    return [for(final id in ids)if(all.containsKey(id))all[id]!];
+  }
+  List<Widget> mapButton(dynamic id){
+    if(!embedded||id is! String||widget.onShowShop==null||id==widget.selectedShop)return [];
+    return [_btn('Show on map',()=>widget.onShowShop!(id))];
+  }
   List<String> get tabs => owner
       ? [
           'Overview',
@@ -221,7 +273,7 @@ class _LocalState extends State<LocalBenefits> with WidgetsBindingObserver {
         : widget.prices && !owner
         ? 'Prices'
         : tabs.first;
-    if (tab != tabs.first) revealTab();
+    if (!embedded && tab != tabs.first) revealTab();
     widget.session.addListener(sessionChange);
     WidgetsBinding.instance.addObserver(this);
     tick = Timer.periodic(const Duration(minutes: 1), (_) {
@@ -292,7 +344,10 @@ class _LocalState extends State<LocalBenefits> with WidgetsBindingObserver {
           }
         });
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted) {
+        setState(() => busy = false);
+        if(valid&&embedded)widget.onPlaces!(places());
+      }
     }
   }
 
@@ -403,6 +458,7 @@ class _LocalState extends State<LocalBenefits> with WidgetsBindingObserver {
   }
 
   void switchTo(String next) {
+    if(embedded){widget.onPickAction!(next);return;}
     setState(() {
       tab = next;
       revealTab();
@@ -504,6 +560,7 @@ class _LocalState extends State<LocalBenefits> with WidgetsBindingObserver {
                         ),
                         primary: true,
                       ),
+                    if (x['lat'] is num && x['lon'] is num)...mapButton(x['shop']),
                     if (x['lat'] is num && x['lon'] is num)
                       _btn(
                         'Directions',
@@ -533,12 +590,31 @@ class _LocalState extends State<LocalBenefits> with WidgetsBindingObserver {
         appBar: AppBar(),
         body: const Center(child: Text('Sign in again to open Local.')),
       );
+    if(embedded){
+      final selected=widget.selectedShop;
+      final place=selected==null?null:places().where((s)=>s['id']==selected).firstOrNull;
+      return Column(children:[
+        if(busy)const LinearProgressIndicator(minHeight:3),
+        if(place!=null)SizedBox(height:42,child:Row(children:[
+          const SizedBox(width:12),const Icon(Icons.place,color:_forest),
+          Expanded(child:Text(_s(place['name']),maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.bold))),
+          TextButton(onPressed:widget.onClearShop,child:const Text('Show all')),
+        ])),
+        Expanded(child:RefreshIndicator(onRefresh:refresh,child:ListView(
+          key:ValueKey(selected),physics:const AlwaysScrollableScrollPhysics(),
+          padding:const EdgeInsets.fromLTRB(14,0,14,18),children:[
+           if(error!=null)_card('Couldn’t refresh',error!,[_btn('Try again',refresh)]),
+           if(loaded)...shopper(),
+           if(busy&&!loaded)_empty('Loading…'),
+          ]))),
+      ]);
+    }
     return Scaffold(
       backgroundColor: const Color(0xfff4f7f2),
       appBar: AppBar(
         backgroundColor: _forest,
         foregroundColor: Colors.white,
-        title: Text(owner ? 'Seller benefits' : 'Shopper benefits'),
+        title: Text(owner ? 'Manage shop' : 'Shopping'),
         actions: [
           IconButton(
             tooltip: 'Refresh',
