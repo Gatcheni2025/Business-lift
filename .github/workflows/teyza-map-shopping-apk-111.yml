@@ -1,0 +1,388 @@
+name: Teyza 1.0.99 build 111 signed map focus APK and AAB
+on:
+  push:
+    branches: [feature/teyza-map-shopping-apk-111]
+    paths: ['.github/workflows/teyza-map-shopping-apk-111.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: teyza-map-shopping-apk-111
+  cancel-in-progress: false
+
+env:
+  TEYZA_FLUTTER_VERSION: '3.50.1'
+  TEYZA_FACEBOOK_APP_ID: ${{ vars.TEYZA_FACEBOOK_APP_ID }}
+  TEYZA_FACEBOOK_CLIENT_TOKEN: ${{ secrets.TEYZA_FACEBOOK_CLIENT_TOKEN }}
+  APP: apps/teyza_shopper
+  TEYZA_FIREBASE_ANDROID_APP_ID: ${{ vars.TEYZA_FIREBASE_ANDROID_APP_ID }}
+  TEYZA_FIREBASE_IOS_APP_ID: ${{ vars.TEYZA_FIREBASE_IOS_APP_ID || '1:983479810697:ios:4aae4823892dd145db2458' }}
+  TEYZA_GOOGLE_WEB_CLIENT_ID: ${{ vars.TEYZA_GOOGLE_WEB_CLIENT_ID }}
+  TEYZA_GOOGLE_IOS_CLIENT_ID: ${{ vars.TEYZA_GOOGLE_IOS_CLIENT_ID }}
+  TEYZA_GOOGLE_MAPS_ANDROID_KEY: ''
+  TEYZA_GOOGLE_MAPS_IOS_KEY: ''
+  TEYZA_IOS_BUNDLE_ID: ${{ vars.TEYZA_IOS_BUNDLE_ID || 'za.co.teyza.shopper' }}
+  SIGNING_MODE: signed
+  QA_SIGNING_ONLY: 'true'
+  SOURCE_RUN: '49532011971'
+  PROFILE_RUN: '49532012287'
+  LEDGER_RUN: '49532011982'
+  BENEFITS_RUN: '49532012218'
+  LINKS_RUN: '49532011978'
+  REVIEW_RUN: '49532011995'
+  SOURCE_SHA: '7f1997100d24f42e38818ad38724b7678fcc8472'
+  APP_VERSION: '1.0.99'
+  BUILD_NUMBER: '111'
+  APPLE_APP_ID: '6827037733'
+
+jobs:
+  vps_contract:
+    if: github.repository == 'Gatcheni2025/Business-lift' && github.ref == 'refs/heads/feature/teyza-map-shopping-apk-111'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify live VPS public directory without credentials
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, math, sys, urllib.parse, urllib.request
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+
+          opener = urllib.request.build_opener(NoRedirect())
+          endpoint = 'https://api.teyza.co.za/v1/directory-search'
+          # Fixed public Durban area test coordinates, not a user's GPS location.
+          lat, lon, radius = -29.7402, 30.9920, 5000
+          usable = 0
+          failures = []
+          def distance_m(a, b):
+              x = math.radians(a - lat)
+              y = math.radians(b - lon)
+              h = math.sin(x/2)**2 + math.cos(math.radians(lat))*math.cos(math.radians(a))*math.sin(y/2)**2
+              return 12742000 * math.asin(math.sqrt(max(0, min(1, h))))
+          for category in ('spaza', 'variety', 'wholesale'):
+              url = endpoint + '?' + urllib.parse.urlencode({
+                  'category': category, 'lat': f'{lat:.4f}', 'lon': f'{lon:.4f}', 'radius': radius
+              })
+              try:
+                  request = urllib.request.Request(url, headers={'Accept': 'application/json', 'User-Agent': 'Teyza-GitHub-ReadOnly-Preflight/1.0'})
+                  with opener.open(request, timeout=25) as response:
+                      if response.status != 200:
+                          raise ValueError(f'HTTP {response.status}')
+                      body = response.read(4000001)
+                  if len(body) > 4000000:
+                      raise ValueError('Public directory response exceeds safety limit')
+                  data = json.loads(body)
+                  if not isinstance(data, dict) or data.get('ok') is not True or data.get('provider') != 'overture_maps' or not isinstance(data.get('entries'), list):
+                      raise ValueError('Unexpected public directory response contract')
+                  rows = data['entries']
+                  nearby = set()
+                  for row in rows:
+                      if not isinstance(row, dict) or row.get('origin') != 'overture_maps':
+                          continue
+                      rid, name = row.get('id'), row.get('name')
+                      a, b = row.get('latitude'), row.get('longitude')
+                      if not isinstance(rid, str) or not rid.strip() or not isinstance(name, str) or not name.strip():
+                          continue
+                      if type(a) not in (float, int) or type(b) not in (float, int) or not math.isfinite(a) or not math.isfinite(b) or abs(a) > 85 or abs(b) > 180 or (a == 0 and b == 0):
+                          continue
+                      if distance_m(a, b) <= radius:
+                          nearby.add(rid)
+                  usable += len(nearby)
+                  print(f'{category}: HTTP 200; Overture entries={len(rows)}; usable unique pins within 5 km={len(nearby)}')
+              except Exception as exc:
+                  # Print only failure class and HTTP status; never print payloads or contacts.
+                  status = getattr(exc, 'code', None)
+                  failures.append(category)
+                  print(f'{category}: FAIL ({type(exc).__name__}' + (f', HTTP {status}' if status else '') + ')', file=sys.stderr)
+          if failures:
+              raise SystemExit('VPS directory contract failed for: ' + ', '.join(failures))
+          if usable == 0:
+              raise SystemExit('No usable nearby business pins at the public test location; verify VPS coverage.')
+          print('VPS PUBLIC DIRECTORY CONTRACT PASSED. No paid search fallback used.')
+          PY
+      - name: Verify existing production commerce read-only routes
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request
+          base='https://teyza.co.za/api/commerce/v1'
+          def get(path):
+              r=urllib.request.Request(base+path,headers={'Accept':'application/json','User-Agent':'Teyza-Commerce-QA-ReadOnly'})
+              with urllib.request.urlopen(r,timeout=25) as res:
+                  assert res.status==200 and res.geturl()==base+path
+                  raw=res.read(4000001)
+                  assert len(raw)<=4000000
+                  x=json.loads(raw)
+              assert x.get('ok') is True
+              return x
+          health=get('/health')
+          assert health.get('merchantEnabled') is True
+          pay=get('/payment/health')
+          assert pay.get('provider')=='paystack' and pay.get('checkoutReady') is True and pay.get('testReady') is False
+          assert pay.get('customerCardPaymentsReady') is True and pay.get('sellingMonthlyCents')==9900 and pay.get('advertisingSevenDaysCents')==2900
+          assert health.get('customerCardPaymentsEnabled') is True and pay.get('sellingCheckoutReady') is True and pay.get('advertisingCheckoutReady') is True
+          q='?latitude=-29.85&longitude=31.02&radius=3000'
+          assert isinstance(get('/catalogue'+q).get('entries'),list)
+          modern=get('/catalogue'+q+'&version=2')
+          assert modern.get('schema')==2 and isinstance(modern.get('entries'),list)
+          assert all(row.get('nationalDeliveryReady') is False for row in modern['entries'])
+          assert isinstance(get('/ads'+q).get('ads'),list)
+          print('LIVE READ-ONLY COMMERCE CONTRACT PASSED. No payment started.')
+          PY
+
+  mapbox_contract:
+    if: github.repository == 'Gatcheni2025/Business-lift' && github.ref == 'refs/heads/feature/teyza-map-shopping-apk-111'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify Mapbox public token and live light Streets style
+        env:
+          TEYZA_MAPBOX_ACCESS_TOKEN: ${{ secrets.TEYZA_MAPBOX_ACCESS_TOKEN }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.parse, urllib.request
+          token = os.environ.get('TEYZA_MAPBOX_ACCESS_TOKEN', '').strip()
+          if not token.startswith('pk.'):
+              raise SystemExit('Mapbox public token missing or invalid. Configure TEYZA_MAPBOX_ACCESS_TOKEN in GitHub Actions.')
+          for name in ('streets-v12',):
+              url = 'https://api.mapbox.com/styles/v1/mapbox/' + name + '?' + urllib.parse.urlencode({'access_token': token})
+              try:
+                  with urllib.request.urlopen(url, timeout=30) as response:
+                      if response.status != 200:
+                          raise ValueError('HTTP status')
+                      style = json.loads(response.read(5000001))
+                  if style.get('version') != 8 or not style.get('sources'):
+                      raise ValueError('Unexpected style response')
+              except Exception as exc:
+                  raise SystemExit('Mapbox ' + name + ' preflight failed: ' + type(exc).__name__) from None
+              print('MAPBOX ' + name + ': HTTP 200; style contract passed. Token not printed.')
+          PY
+
+  referral_contract:
+    runs-on: ubuntu-latest
+    services:
+      referral_db:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: referrals_test
+        options: >-
+          --health-cmd "pg_isready -U postgres -d referrals_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7f1997100d24f42e38818ad38724b7678fcc8472
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify referral API, identity and private evidence policy
+        run: |
+          node --test services/teyza-vps-registration/owner-auth-compat.test.cjs services/teyza-vps-registration/referrals/referral-gateway.test.cjs
+          node --check services/teyza-vps-registration/referrals/referral-runtime.cjs
+          node --check services/teyza-vps-registration/referrals/review-referral-claims.cjs
+          node --check web/app-first/public/js/referral-entry.js
+          node --test web/app-first/public/js/referral-entry.test.cjs
+          python3 -m py_compile tools/vps-deployment/install-share10-referrals.py tools/vps-deployment/upgrade-referrals-v3.py tools/vps-deployment/publish-referral-apk.py
+          python3 tools/vps-deployment/test-publish-referral-apk.py
+          python3 -m py_compile tools/vps-deployment/install-smart-referral-links.py
+          python3 tools/vps-deployment/test-smart-referral-links.py
+          python3 tools/vps-deployment/test-share10-installer.py
+      - name: Verify referral attribution, duplicate purchase protection and inviter-only reward ledger
+        run: |
+          docker exec -i ${{ job.services.referral_db.id }} psql -U postgres -d referrals_test -v ON_ERROR_STOP=1 < services/teyza-vps-registration/referrals/001_referral_ledger.sql
+          docker exec -i ${{ job.services.referral_db.id }} psql -U postgres -d referrals_test -v ON_ERROR_STOP=1 < services/teyza-vps-registration/referrals/test-referral-ledger.sql
+          docker exec -i ${{ job.services.referral_db.id }} psql -U postgres -d referrals_test -v ON_ERROR_STOP=1 < services/teyza-vps-registration/referrals/002_share10_challenge.sql
+          docker exec -i ${{ job.services.referral_db.id }} psql -U postgres -d referrals_test -v ON_ERROR_STOP=1 < services/teyza-vps-registration/referrals/test-share10-challenge.sql
+          docker exec -i ${{ job.services.referral_db.id }} psql -U postgres -d referrals_test -v ON_ERROR_STOP=1 < services/teyza-vps-registration/referrals/003_continuing_rewards.sql
+          docker exec -i ${{ job.services.referral_db.id }} psql -U postgres -d referrals_test -v ON_ERROR_STOP=1 < services/teyza-vps-registration/referrals/test-continuing-rewards.sql
+  checks:
+    needs: [vps_contract, mapbox_contract, referral_contract]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 7f1997100d24f42e38818ad38724b7678fcc8472
+      - name: Verify Local, commerce, seller profile and invitation checks for this build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          grep -Fx "version: $APP_VERSION+$BUILD_NUMBER" apps/teyza_shopper/pubspec.yaml
+          verify_workflow() {
+            local id="$1" expected=".github/workflows/$2.yml" data
+            data=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id")
+            jq -e --arg sha "$SOURCE_SHA" --arg file "$expected" --arg branch "$GITHUB_REF_NAME" \
+              '.head_sha==$sha and .path==$file and .head_branch==$branch and .event=="push"' <<<"$data" >/dev/null
+            if [ "$(jq -r '.status' <<<"$data")" != completed ]; then
+              timeout 900 gh run watch "$id" --repo "$GITHUB_REPOSITORY" --exit-status --interval 15
+            fi
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" | jq -e --arg sha "$SOURCE_SHA" --arg file "$expected" \
+              '.head_sha==$sha and .path==$file and .conclusion=="success"' >/dev/null
+            echo "Validated $expected on $SOURCE_SHA"
+          }
+          verify_workflow "$SOURCE_RUN" teyza-commerce-mobile-validation-20261213
+          verify_workflow "$PROFILE_RUN" teyza-business-profile-review-validation
+          verify_workflow "$LEDGER_RUN" teyza-verified-signins
+          verify_workflow "$BENEFITS_RUN" teyza-local-benefits
+          verify_workflow "$LINKS_RUN" teyza-invitation-links
+          verify_workflow "$REVIEW_RUN" teyza-business-review
+      - name: Confirm original production gate and account discovery entrypoint
+        run: |
+          case "$GITHUB_REF" in
+            refs/heads/feature/teyza-map-shopping-apk-111) ;;
+            *) echo "Unexpected validation branch"; exit 1 ;;
+          esac
+          grep -q 'Require current seller service before a signed store build' .github/workflows/teyza-mobile-release.yml
+          grep -q 'TEYZA_MOBILE_ENDPOINT' apps/teyza_shopper/lib/teyza_mobile_api.dart
+          test -f apps/teyza_shopper/lib/directory_accounts.dart
+          echo '### Teyza map price check, delivery basket and verified Share & Earn' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Native account sign-in, VPS merchant catalogue, enabled eligible-seller card admission, cash orders, Courier Guy tracking display and website growth checkout links. The Local tools include appointments. National checkout stays disabled. This signed APK is for direct Android testing.' >> "$GITHUB_STEP_SUMMARY"
+          test -n "$TEYZA_GOOGLE_WEB_CLIENT_ID"
+          test -n "$TEYZA_GOOGLE_IOS_CLIENT_ID"
+          test -n "$TEYZA_FACEBOOK_APP_ID"
+          test -n "$TEYZA_FACEBOOK_CLIENT_TOKEN"
+          python3 services/teyza-vps-registration/probe-auth-config.py
+          python3 scripts/test_teyza_signed_qa.py
+          python3 apps/teyza_shopper/scripts/test_play_version_code.py
+          python3 apps/teyza_shopper/scripts/test_prepare_mobile_release.py
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.TEYZA_FLUTTER_VERSION }}
+          cache: true
+      - name: Resolve and analyze application source
+        working-directory: apps/teyza_shopper
+        run: |
+          flutter pub get
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-fatal-infos
+      - name: Verify account and directory isolation and complete regressions
+        working-directory: apps/teyza_shopper
+        run: |
+          flutter test test/local_benefits_test.dart test/teyza_referrals_test.dart test/sample_storefront_test.dart test/premium_dense_storefront_test.dart test/enriched_directory_profile_test.dart test/premium_discovery_ui_test.dart test/directory_accounts_test.dart test/directory_location_test.dart test/directory_preview_test.dart test/nearby_marketplace_test.dart test/business_registration_return_test.dart --reporter expanded
+          flutter test --reporter expanded
+
+  android:
+    # Signed, private device-test artifacts only. No store or VPS publication.
+    if: github.repository == 'Gatcheni2025/Business-lift' && github.ref == 'refs/heads/feature/teyza-map-shopping-apk-111'
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      TEYZA_MAPBOX_ACCESS_TOKEN: ${{ secrets.TEYZA_MAPBOX_ACCESS_TOKEN }}
+      TEYZA_ANDROID_KEYSTORE_PATH: ${{ github.workspace }}/teyza-upload.jks
+      TEYZA_ANDROID_KEYSTORE_BASE64: ${{ secrets.TEYZA_ANDROID_KEYSTORE_BASE64 }}
+      TEYZA_ANDROID_STORE_PASSWORD: ${{ secrets.TEYZA_ANDROID_STORE_PASSWORD }}
+      TEYZA_ANDROID_KEY_ALIAS: ${{ secrets.TEYZA_ANDROID_KEY_ALIAS }}
+      TEYZA_ANDROID_KEY_PASSWORD: ${{ secrets.TEYZA_ANDROID_KEY_PASSWORD }}
+      TEYZA_ANDROID_GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.TEYZA_ANDROID_GOOGLE_SERVICES_JSON_BASE64 }}
+      TEYZA_PLAY_UPLOAD_CERT_SHA256: ${{ vars.TEYZA_PLAY_UPLOAD_CERT_SHA256 }}
+      TEYZA_PLAY_APP_SIGNING_CERT_SHA1: ${{ vars.TEYZA_PLAY_APP_SIGNING_CERT_SHA1 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 7f1997100d24f42e38818ad38724b7678fcc8472
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.TEYZA_FLUTTER_VERSION }}
+          cache: true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Generate Android platform
+        working-directory: apps/teyza_shopper
+        run: flutter create --platforms=android --org za.co.teyza --project-name teyza_shopper .
+      - name: Use official Gradle distribution CDN with retries
+        working-directory: apps/teyza_shopper
+        run: |
+          python3 scripts/test_configure_gradle_download.py
+          python3 scripts/configure_gradle_download.py
+          python3 scripts/prepare_ci_gradle_plugin.py
+          # GitHub Releases currently returns 504 even when Maven Central
+          # redirects Kotlin's compiler JAR. Install CI-only, group-scoped
+          # mirror in the ephemeral runner; keep local developer builds intact.
+          mkdir -p "$HOME/.gradle/init.d"
+          cp scripts/ci-kotlin-mirror.init.gradle "$HOME/.gradle/init.d/teyza-kotlin-mirror.init.gradle"
+      - name: Load existing upload key for a requested signed release
+        if: env.SIGNING_MODE == 'signed'
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import base64, os
+          from pathlib import Path
+          required=['TEYZA_ANDROID_KEYSTORE_BASE64','TEYZA_ANDROID_STORE_PASSWORD',
+                    'TEYZA_ANDROID_KEY_ALIAS','TEYZA_ANDROID_KEY_PASSWORD']
+          missing=[key for key in required if not os.environ.get(key)]
+          if missing: raise SystemExit('Missing release secrets: '+', '.join(missing))
+          path=Path(os.environ['TEYZA_ANDROID_KEYSTORE_PATH'])
+          path.write_bytes(base64.b64decode(os.environ['TEYZA_ANDROID_KEYSTORE_BASE64'],validate=True))
+          path.chmod(0o600)
+          PY
+      - name: Configure identity, permissions and explicit release signing
+        working-directory: apps/teyza_shopper
+        run: |
+          python3 scripts/prepare_mobile_release.py android --signing "$SIGNING_MODE"
+          python3 -m pip install --quiet pillow cairosvg
+          python3 scripts/make_launcher_icon.py
+      - name: Build Android App Bundle
+        working-directory: apps/teyza_shopper
+        run: flutter build appbundle --release --target=lib/directory_accounts.dart --dart-define=TEYZA_NEARBY_MAP_ENABLED=true --dart-define=TEYZA_MAPBOX_ENABLED=true --dart-define=TEYZA_MAPBOX_ACCESS_TOKEN="$TEYZA_MAPBOX_ACCESS_TOKEN" --dart-define=TEYZA_DIRECTORY_BASE_URL=https://api.teyza.co.za/v1 --dart-define=TEYZA_GOOGLE_WEB_CLIENT_ID="$TEYZA_GOOGLE_WEB_CLIENT_ID" --dart-define=TEYZA_FIREBASE_ANDROID_APP_ID="$TEYZA_FIREBASE_ANDROID_APP_ID" --dart-define=TEYZA_FIREBASE_IOS_APP_ID="$TEYZA_FIREBASE_IOS_APP_ID" --dart-define=TEYZA_NATIVE_MAPS_READY="$(test -n "$TEYZA_GOOGLE_MAPS_ANDROID_KEY" && printf true || printf false)" --dart-define=TEYZA_PAYMENT_CHANNEL=store --dart-define=TEYZA_VPS_COMMERCE_ENABLED=true
+      - name: Verify merged bundle has no advertising permissions
+        working-directory: apps/teyza_shopper
+        run: python3 scripts/check_ad_permissions.py build/app/outputs/bundle/release/app-release.aab
+      - name: Verify bundle signature and package release evidence
+        working-directory: apps/teyza_shopper
+        shell: bash
+        run: |
+          GITHUB_SHA="$SOURCE_SHA" python3 scripts/package_mobile_release.py android
+          if [ "$SIGNING_MODE" = signed ]; then
+            jarsigner -verify -verbose -certs build/app/outputs/bundle/release/app-release.aab > build/release/signature.txt
+            grep -q 'jar verified' build/release/signature.txt
+          fi
+      - name: Build and verify a production-key APK alongside the signed AAB
+        if: env.SIGNING_MODE == 'signed'
+        working-directory: apps/teyza_shopper
+        run: |
+          flutter build apk --release --target=lib/directory_accounts.dart --dart-define=TEYZA_NEARBY_MAP_ENABLED=true --dart-define=TEYZA_MAPBOX_ENABLED=true --dart-define=TEYZA_MAPBOX_ACCESS_TOKEN="$TEYZA_MAPBOX_ACCESS_TOKEN" --dart-define=TEYZA_DIRECTORY_BASE_URL=https://api.teyza.co.za/v1 --dart-define=TEYZA_GOOGLE_WEB_CLIENT_ID="$TEYZA_GOOGLE_WEB_CLIENT_ID" --dart-define=TEYZA_FIREBASE_ANDROID_APP_ID="$TEYZA_FIREBASE_ANDROID_APP_ID" --dart-define=TEYZA_FIREBASE_IOS_APP_ID="$TEYZA_FIREBASE_IOS_APP_ID" --dart-define=TEYZA_NATIVE_MAPS_READY="$(test -n "$TEYZA_GOOGLE_MAPS_ANDROID_KEY" && printf true || printf false)" --dart-define=TEYZA_PAYMENT_CHANNEL=store --dart-define=TEYZA_VPS_COMMERCE_ENABLED=true
+          python3 scripts/check_ad_permissions.py build/app/outputs/flutter-apk/app-release.apk
+          GITHUB_SHA="$SOURCE_SHA" python3 ../../scripts/package_teyza_store_apk.py
+      - name: Record actual Android commerce QA capabilities
+        working-directory: apps/teyza_shopper
+        run: python3 scripts/label_commerce_qa.py android
+      - name: Upload signed map shopping APK and verification evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: teyza-1.0.99-111-signed-apk
+          path: |
+            apps/teyza_shopper/build/release/teyza-1.0.99-111-signed.apk
+            apps/teyza_shopper/build/release/release-manifest.json
+            apps/teyza_shopper/build/release/apk-signature.txt
+          if-no-files-found: error
+          retention-days: 14
+      - name: Save the signed bundle for private verification
+        uses: actions/upload-artifact@v4
+        with:
+          name: teyza-1.0.99-111-signed-aab
+          path: |
+            apps/teyza_shopper/build/release/teyza-1.0.99-111-signed.aab
+            apps/teyza_shopper/build/release/release-manifest.json
+            apps/teyza_shopper/build/release/signature.txt
+            apps/teyza_shopper/build/release/apk-signature.txt
+          if-no-files-found: error
+          retention-days: 14
+      - name: Remove signing material
+        if: always()
+        run: rm -f "$TEYZA_ANDROID_KEYSTORE_PATH"
