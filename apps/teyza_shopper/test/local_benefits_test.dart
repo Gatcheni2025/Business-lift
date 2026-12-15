@@ -149,6 +149,25 @@ void main() {
     },
   );
   for (final owner in [false, true]) {
+    testWidgets('Open the selected benefit with its tab in view, seller = $owner', (t) async {
+      final session = LocalSession();
+      final tab = owner ? 'Reviews' : 'Receipts';
+      t.view.physicalSize = const Size(360, 740);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      await t.pumpWidget(MaterialApp(home: LocalBenefits(
+        session: session, initialTab: tab,
+        owner: owner ? 's' : null, centre: point, area: 'Durban',
+        request: (_, __) async => {},
+      )));
+      await t.pumpAndSettle();
+      final chip = find.byKey(ValueKey('local-$tab'));
+      expect(t.widget<ChoiceChip>(chip).selected, isTrue);
+      expect(chip.hitTestable(), findsOneWidget);
+      await t.pumpWidget(const SizedBox.shrink());
+      session.dispose();
+    });
     testWidgets('Narrow layout and sign out, business account = $owner', (
       t,
     ) async {

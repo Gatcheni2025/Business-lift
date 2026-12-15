@@ -218,7 +218,9 @@ class _LocalState extends State<LocalBenefits> with WidgetsBindingObserver {
     radius = widget.km;
     tab = tabs.contains(widget.initialTab)
         ? widget.initialTab!
-        : widget.prices && !owner ? 'Prices' : tabs.first;
+        : widget.prices && !owner
+        ? 'Prices'
+        : tabs.first;
     if (tab != tabs.first) revealTab();
     widget.session.addListener(sessionChange);
     WidgetsBinding.instance.addObserver(this);
@@ -503,7 +505,10 @@ class _LocalState extends State<LocalBenefits> with WidgetsBindingObserver {
                         primary: true,
                       ),
                     if (x['lat'] is num && x['lon'] is num)
-                      _btn('Directions',()=>interact({...x,'id':x['shop']},'directions')),
+                      _btn(
+                        'Directions',
+                        () => interact({...x, 'id': x['shop']}, 'directions'),
+                      ),
                     if (widget.chat != null)
                       _btn(
                         'Chat',
@@ -533,7 +538,7 @@ class _LocalState extends State<LocalBenefits> with WidgetsBindingObserver {
       appBar: AppBar(
         backgroundColor: _forest,
         foregroundColor: Colors.white,
-        title: Text(owner ? 'Business tools' : 'Teyza Local'),
+        title: Text(owner ? 'Seller benefits' : 'Shopper benefits'),
         actions: [
           IconButton(
             tooltip: 'Refresh',

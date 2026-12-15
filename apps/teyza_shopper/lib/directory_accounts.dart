@@ -437,7 +437,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
         child:Text('Continue with '+label))));
   }
   @override
-  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(widget.localIntent?'Sign in to Teyza Local':widget.chatIntent?'Sign in to chat':widget.rewardIntent?'Sign in to Share & Earn':widget.checkoutIntent?'Sign in to checkout':'My Teyza account')),
+  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(widget.localIntent?'Sign in for benefits':widget.chatIntent?'Sign in to chat':widget.rewardIntent?'Sign in to Share & Earn':widget.checkoutIntent?'Sign in to checkout':'My Teyza account')),
     body:SafeArea(child:ListenableBuilder(listenable:session,builder:(context,_){
       final busy=running||session.isBusy;
       final hint=widget.provider;
@@ -459,7 +459,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
             const Text('To continue with your original registration account, sign out and sign in again using the requested provider.'),
           const SizedBox(height:12),
 
-          if(widget.checkoutIntent)FilledButton(onPressed:busy?null:()=>Navigator.of(context).pop(true),child:Text(widget.localIntent?'Continue to Local':widget.chatIntent?'Continue to chat':widget.rewardIntent?'Continue to Share & Earn':'Continue to checkout'))
+          if(widget.checkoutIntent)FilledButton(onPressed:busy?null:()=>Navigator.of(context).pop(true),child:Text(widget.localIntent?'Continue to benefits':widget.chatIntent?'Continue to chat':widget.rewardIntent?'Continue to Share & Earn':'Continue to checkout'))
           else ...[
           Card(color:const Color(0xFFEAF4F2),child:ListTile(key:const ValueKey('account-share-earn'),leading:const Icon(Icons.card_giftcard,color:Color(0xFF0D5456)),title:const Text('Share & Earn'),subtitle:const Text('Your invitation link, verified sign-ins and rewards'),trailing:const Icon(Icons.chevron_right),onTap:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>ReferralChallengePage(session:session))))),
           Card(child:ListTile(key:const ValueKey('account-view-vouchers'),leading:const Icon(Icons.confirmation_number_outlined,color:Color(0xFF0D5456)),title:const Text('View vouchers'),subtitle:const Text('Earned rewards, claims and verification status'),trailing:const Icon(Icons.chevron_right),onTap:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>ReferralChallengePage(session:session,vouchersOnly:true))))),
@@ -514,7 +514,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
             icon:const Icon(Icons.open_in_new),label:const Text('Check business registration on website')),
         const SizedBox(height:8),
         const Text('Business signup and verification take place on the website. Sign-in alone never grants business approval.'),
-        TextButton(onPressed:()=>widget.checkoutIntent?Navigator.of(context).pop(false):Navigator.of(context).popUntil((r)=>r.isFirst),child:Text(widget.localIntent||widget.chatIntent||widget.rewardIntent?'Back to businesses':widget.checkoutIntent?'Back to basket':'Back to businesses'))
+        TextButton(onPressed:()=>widget.checkoutIntent?Navigator.of(context).pop(false):widget.benefitTab!=null?Navigator.of(context).pop():Navigator.of(context).popUntil((r)=>r.isFirst),child:Text(widget.localIntent||widget.benefitTab!=null?'Back to benefits':widget.chatIntent||widget.rewardIntent?'Back to businesses':widget.checkoutIntent?'Back to basket':'Back to businesses'))
       ]);
     })));
 }

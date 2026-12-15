@@ -108,21 +108,39 @@ class _AreaState extends State<LocalAreaPicker> {
     };
     return Scaffold(
       backgroundColor: const Color(0xfff4f8f6),
-      appBar: AppBar(backgroundColor:const Color(0xfff4f8f6),title: const Text('Explore another area',style:TextStyle(color:TeyzaDesign.ink,fontWeight:FontWeight.bold))),
+      appBar: AppBar(
+        backgroundColor: const Color(0xfff4f8f6),
+        title: const Text(
+          'Explore another area',
+          style: TextStyle(color: TeyzaDesign.ink, fontWeight: FontWeight.bold),
+        ),
+      ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            const Text('Search by name',style:TextStyle(fontSize:19,color:TeyzaDesign.ink,fontWeight:FontWeight.bold)),
-            const SizedBox(height:4),
-            const Text('Browse anywhere in South Africa without changing your saved location or delivery address.',style:TextStyle(color:TeyzaDesign.muted)),
+            const Text(
+              'Search by name',
+              style: TextStyle(
+                fontSize: 19,
+                color: TeyzaDesign.ink,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Browse anywhere in South Africa without changing your saved location or delivery address.',
+              style: TextStyle(color: TeyzaDesign.muted),
+            ),
             const SizedBox(height: 14),
             TextField(
               key: const ValueKey('area-name'),
               textInputAction: TextInputAction.search,
               maxLength: 80,
               decoration: InputDecoration(
-                filled:true, fillColor:Colors.white,counterText:'',
+                filled: true,
+                fillColor: Colors.white,
+                counterText: '',
                 labelText: 'Suburb, township or town',
                 hintText: 'e.g. Soweto, Gauteng',
                 suffixIcon: IconButton(
@@ -147,36 +165,86 @@ class _AreaState extends State<LocalAreaPicker> {
                 onPressed: busy ? null : find,
                 child: Text('Search South Africa for “$query”'),
               ),
-            if(query.isEmpty && widget.currentArea!=null && widget.radii.isNotEmpty)
-              Container(margin:const EdgeInsets.only(top:18,bottom:8),
-                padding:const EdgeInsets.fromLTRB(16,16,16,12),
-                decoration:BoxDecoration(color:Colors.white,border:Border.all(color:TeyzaDesign.border),borderRadius:BorderRadius.circular(20)),
-                child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-                  const Text('Search further away',style:TextStyle(color:TeyzaDesign.ink,fontWeight:FontWeight.bold,fontSize:19)),
-                  const SizedBox(height:5),
-                  Text('Distance from '+widget.currentArea!,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(color:TeyzaDesign.muted)),
-                  const SizedBox(height:8),
-                  Wrap(spacing:7,children:[
-                    for(final km in widget.radii)
-                      ChoiceChip(key:ValueKey('area-radius-$km'),label:Text('$km km'),selected:km==widget.radius,
-                        showCheckmark:false,selectedColor:TeyzaDesign.forest,backgroundColor:const Color(0xffedf6f1),
-                        labelStyle:TextStyle(color:km==widget.radius?Colors.white:TeyzaDesign.forest,fontWeight:FontWeight.bold),
-                        side:BorderSide.none,onSelected:(_)=>Navigator.pop(context,km)),
-                  ]),
-                ])),
-            if (widget.allowReturn)
+            if (query.isEmpty &&
+                widget.currentArea != null &&
+                widget.radii.isNotEmpty)
+              Container(
+                margin: const EdgeInsets.only(top: 18, bottom: 8),
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  border: Border.all(color: TeyzaDesign.border),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                      'Search further away',
+                      style: TextStyle(
+                        color: TeyzaDesign.ink,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 19,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      'Distance from ' + widget.currentArea!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: TeyzaDesign.muted),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 7,
+                      children: [
+                        for (final km in widget.radii)
+                          ChoiceChip(
+                            key: ValueKey('area-radius-$km'),
+                            label: Text('$km km',style:const TextStyle(fontFamily:'PT Sans',fontSize:15)),
+                            padding: const EdgeInsets.symmetric(horizontal:6),
+                            labelPadding: const EdgeInsets.symmetric(horizontal:8),
+                            selected: km == widget.radius,
+                            showCheckmark: false,
+                            selectedColor: TeyzaDesign.forest,
+                            backgroundColor: const Color(0xffedf6f1),
+                            labelStyle: TextStyle(
+                              color: km == widget.radius
+                                  ? Colors.white
+                                  : TeyzaDesign.forest,
+                              fontWeight: FontWeight.bold,
+                            ),
+                            side: BorderSide.none,
+                            onSelected: (_) => Navigator.pop(context, km),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            if (widget.allowReturn && query.isEmpty)
               ListTile(
                 leading: const Icon(Icons.my_location),
                 title: const Text('Back to my area'),
                 onTap: () => Navigator.pop(context, 'home'),
               ),
-            ListTile(
+            if(query.isEmpty) ListTile(
               leading: const Icon(Icons.gps_fixed),
               title: const Text('Use my current location'),
               onTap: () => Navigator.pop(context, 'gps'),
             ),
-            const Divider(),
-            Padding(padding:const EdgeInsets.only(top:8,bottom:4),child:Text(query.isEmpty?'Popular areas':'Matching areas',style:const TextStyle(color:TeyzaDesign.ink,fontWeight:FontWeight.bold,fontSize:18))),
+            if(places.isNotEmpty) const Divider(),
+            if(places.isNotEmpty) Padding(
+              padding: const EdgeInsets.only(top: 8, bottom: 4),
+              child: Text(
+                query.isEmpty ? 'Popular areas' : 'Matching areas',
+                style: const TextStyle(
+                  color: TeyzaDesign.ink,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 18,
+                ),
+              ),
+            ),
             for (final e in places.entries)
               ListTile(
                 leading: const Icon(Icons.place_outlined),

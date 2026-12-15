@@ -545,7 +545,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
           Positioned(left: 0, right: 0, bottom: 0, child: Material(color: Colors.white,
             borderRadius: BorderRadius.circular(6), elevation: 1,
             child: Padding(padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2), child:
-              Text(item.verified?'✓ Teyza Verified\n'+item.name:item.name, maxLines: item.verified?2:1, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis,
+              Text(item.verified?'Teyza Verified\n'+item.name:item.name, maxLines: item.verified?2:1, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 10, color: _categoryColor(item.category), fontWeight: FontWeight.w700))))),
         ])))) : Marker(
     point: item.point, width: selected ? 50 : 36, height: selected ? 50 : 36,
@@ -839,7 +839,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     ])),
     SizedBox(height: 42, child: ListView(scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.symmetric(horizontal: 12), children: [
-        _filterChip('all', 'Nearby', Icons.near_me_outlined),
+        _filterChip('all', widget.browsingArea?'All shops':'Nearby', Icons.near_me_outlined),
         _filterChip('favorites', 'Favorites', Icons.favorite_border),
         for (final id in ['spaza', 'food', 'beauty', 'services', 'retail', 'wholesale',
           'manufacturing', 'home', 'auto', 'professional', 'logistics', 'events'])
@@ -856,7 +856,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
       ? const Color(0xFFB13266) : _categoryColor(id);
     return Padding(padding: const EdgeInsets.only(right: 7),
       child: ChoiceChip(key: ValueKey('nearby-filter-' + id),
-        label: Text(label, style: TextStyle(color: active ? Colors.white : accent,
+        label: Text(label, style: TextStyle(fontFamily:'PT Sans',color: active ? Colors.white : accent,
           fontWeight: FontWeight.w700, fontSize: 12)),
         avatar: Icon(icon, size: 16, color: active ? Colors.white : accent),
         selected: active, selectedColor: accent, backgroundColor: Colors.white,

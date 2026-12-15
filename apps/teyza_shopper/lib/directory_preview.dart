@@ -439,23 +439,27 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
   Widget _premiumHeader()=>Material(color:TeyzaDesign.forest,elevation:2,shadowColor:const Color(0x10000000),
     borderRadius:BorderRadius.circular(18),child:Padding(padding:const EdgeInsets.fromLTRB(10,3,10,10),child:Column(mainAxisSize:MainAxisSize.min,children:[
       Row(children:[
-        const Expanded(child:Align(alignment:Alignment.centerLeft,child:FittedBox(fit:BoxFit.scaleDown,child:TeyzaWordmark(width:94,darkSurface:true)))),
+        const Expanded(flex:4,child:Align(alignment:Alignment.centerLeft,child:FittedBox(fit:BoxFit.scaleDown,child:TeyzaWordmark(width:94,darkSurface:true)))),
         const SizedBox(width:6),
-        if(widget.onBenefits!=null&&widget.onSellerBenefit!=null)Flexible(flex:2,fit:FlexFit.loose,child:FittedBox(fit:BoxFit.scaleDown,child:TextButton.icon(
+        if(widget.onBenefits!=null&&widget.onSellerBenefit!=null)Expanded(flex:5,child:FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerRight,child:TextButton.icon(
           key:const ValueKey('open-local'),onPressed:_benefits,
           style:TextButton.styleFrom(foregroundColor:TeyzaDesign.deepTeal,backgroundColor:const Color(0xffd8f796),
             minimumSize:const Size(44,36),padding:const EdgeInsets.symmetric(horizontal:12)),
           icon:const Icon(Icons.redeem_rounded,size:18),label:const Text('Benefits',style:TextStyle(fontWeight:FontWeight.bold,fontSize:15))))),
-        if(widget.accountAction!=null)FittedBox(fit:BoxFit.scaleDown,child:Theme(data:Theme.of(context).copyWith(textButtonTheme:TextButtonThemeData(style:TextButton.styleFrom(foregroundColor:Colors.white))),child:widget.accountAction!)),
+        if(widget.accountAction!=null)...[
+          const SizedBox(width:6),
+          ConstrainedBox(constraints:const BoxConstraints(maxWidth:102),child:FittedBox(fit:BoxFit.scaleDown,child:Theme(
+            data:Theme.of(context).copyWith(textButtonTheme:TextButtonThemeData(style:TextButton.styleFrom(foregroundColor:Colors.white))),child:widget.accountAction!))),
+        ],
       ]),
       Material(color:Colors.white,borderRadius:BorderRadius.circular(12),child:
        InkWell(key:const ValueKey('directory-header-location'),onTap:()=>unawaited(_browse()),borderRadius:BorderRadius.circular(12),
         child:Padding(padding:const EdgeInsets.symmetric(horizontal:10,vertical:12),child:Row(children:[
           const Icon(Icons.place_outlined,color:TeyzaDesign.forest,size:20),const SizedBox(width:5),
-          Expanded(child:Text(_point==null?'Choose location':_areaTitle,
+          Expanded(flex:5,child:Text(_point==null?'Choose location':_areaTitle,
             maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:15,fontWeight:FontWeight.w700,color:TeyzaDesign.ink))),
           const SizedBox(width:6),
-          const Flexible(flex:2,fit:FlexFit.loose,child:Text('Search another area',style:TextStyle(color:TeyzaDesign.teal,fontWeight:FontWeight.bold,fontSize:14))),
+          const Expanded(flex:6,child:Text('Search another area',textAlign:TextAlign.right,style:TextStyle(color:TeyzaDesign.teal,fontWeight:FontWeight.bold,fontSize:14))),
           const Icon(Icons.chevron_right,color:TeyzaDesign.teal,size:19),
         ])))),
     ])));
