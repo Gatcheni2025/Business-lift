@@ -32,6 +32,12 @@ const root=path.resolve('web/app-first/public');
    await page.screenshot({path:'premium-website-previews/registration-'+label+'.png',fullPage:true});
    await page.goto('https://teyza-preview.invalid/');
    assert(await page.locator('.p-photo-mosaic img').count()===3);
+   const newPhotos=page.locator('img[src*="teyza-diverse-"]');
+   assert.equal(await newPhotos.count(),8);
+   for(const img of await newPhotos.all()){
+     await img.scrollIntoViewIfNeeded();await img.evaluate(i=>i.decode());assert(await img.evaluate(i=>i.naturalWidth>0));
+   }
+   await page.evaluate(()=>scrollTo(0,0));
    await page.locator('.p-photo-mosaic img').first().waitFor({state:'visible'});
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
    await page.screenshot({path:'premium-website-previews/home-'+label+'.png',fullPage:true});

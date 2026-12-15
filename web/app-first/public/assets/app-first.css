@@ -659,3 +659,10 @@ h2{font-size:34px}
 @media(max-width:920px){.p-site .p-photo-mosaic{min-height:370px}.p-site .p-feature-card>.p-feature-photo{height:165px}}
 @media(max-width:700px){.p-site .p-hero-grid{grid-template-columns:1fr;gap:28px}.p-site .p-hero{padding:35px 0 45px}.p-site .p-hero h1{font-size:clamp(43px,11vw,62px)}.p-site .p-photo-mosaic{min-height:300px;aspect-ratio:1.22;gap:9px}.p-site .p-photo-mosaic figure{border-radius:17px}.p-site .p-mosaic-main figcaption{font-size:14px;padding:30px 12px 12px}.p-site .p-photo-mosaic figcaption{font-size:11px;padding-bottom:10px}.p-site .p-feature-card>.p-feature-photo{height:190px}.p-site .p-hero-actions{gap:10px}.p-site .p-hero-actions>a{flex:1 1 100%;justify-content:center}}
 @media(prefers-reduced-motion:reduce){.p-site .p-feature-card{transition:none}}
+
+/* TEYZA-DIVERSE-BUSINESS-PHOTOS */
+.p-site .preview-initials{display:grid;place-items:center;background:#dceee4;color:#165c47;font-weight:850;font-size:17px;letter-spacing:-.04em}
+.p-site .p-photo-mosaic img[src*="fashion-boutique"]{object-position:57% center}
+.p-site .p-photo-mosaic img[src*="cafe-customers"]{object-position:60% center}
+.p-site img[src*="hair-salon"]{object-position:50% 35%}
+.p-site img[src*="auto-repair"]{object-position:50% 38%}

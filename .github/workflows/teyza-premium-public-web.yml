@@ -5,6 +5,8 @@ on:
     paths:
       - 'web/app-first/public/**'
       - 'tools/vps-deployment/install-premium-public-web.py'
+      - 'tools/vps-deployment/install-diverse-business-photos.py'
+      - 'tools/vps-deployment/test-premium-public-web.cjs'
       - '.github/workflows/teyza-premium-public-web.yml'
   workflow_dispatch:
 permissions:
@@ -20,6 +22,7 @@ jobs:
       - name: Check static website and provider contracts
         run: |
           python3 tools/vps-deployment/install-premium-public-web.py test
+          python3 tools/vps-deployment/install-diverse-business-photos.py prepare
           python3 -m py_compile tools/vps-deployment/install-premium-public-web.py
           node --check web/app-first/public/assets/app-demo.js
       - name: Test responsive website using a real browser

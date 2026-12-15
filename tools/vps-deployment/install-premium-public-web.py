@@ -141,6 +141,9 @@ def test():
     # Reconstruct the original home page and simulate the VPS copy variation.
     if (root/'index.html').exists():
         original=home
+        if 'teyza-diverse-' in original:
+            import runpy
+            original=runpy.run_path('tools/vps-deployment/install-diverse-business-photos.py')['patch_page']('/',original,True)
         for before, after in reversed(PATCH['home']):
             need(original.count(after)==1,'Unexpected updated homepage fixture')
             original=original.replace(after,before,1)
