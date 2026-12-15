@@ -1,8 +1,8 @@
 name: Teyza business review and profile checks
 on:
   push:
-    branches: [feature/teyza-business-review-20261215, feature/teyza-map-shopping-apk-111]
-    paths: ['apps/teyza_shopper/**', 'tools/vps-deployment/*business-review*', '.github/workflows/teyza-business-review.yml']
+    branches: [feature/teyza-business-review-20261215, feature/teyza-map-shopping-apk-111, feature/teyza-profile-photos-112]
+    paths: ['apps/teyza_shopper/**', 'tools/vps-deployment/*business-review*', 'tools/vps-deployment/*profile-pictures*', '.github/workflows/teyza-business-review.yml']
 permissions:
   contents: read
 jobs:
@@ -33,7 +33,13 @@ jobs:
       - name: Exercise new inbox with private PostgreSQL fixtures
         env:
           PGPASSWORD: ephemeral-test-only
-        run: psql -U postgres -h localhost -d postgres -X -f tools/vps-deployment/test-business-review.sql
+        run: |
+          psql -U postgres -h localhost -d postgres -X -f tools/vps-deployment/test-business-review.sql
+          psql -U postgres -h localhost -d postgres -X -f tools/vps-deployment/test-profile-pictures.sql
+      - name: Test photo uploads through Local with a synthetic image
+        run: |
+          if ! command -v ffmpeg; then sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg; fi
+          node --test tools/vps-deployment/test-profile-pictures.cjs
       - name: Check claims against server directory results
         if: always()
         run: node --test services/teyza-vps-registration/directory-claim.test.cjs web/app-first/public/js/registration-claim.test.mjs

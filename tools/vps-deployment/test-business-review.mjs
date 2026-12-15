@@ -17,7 +17,13 @@ try{
    window.$=id=>document.getElementById(id);
    window.generation=1;
    window.isVerificationAdmin=()=>true;
-   window.api=async (endpoint,{businessInbox:q})=>{
+   window.decisions=[];
+   window.api=async (endpoint,{businessInbox:q,profileReview:v})=>{
+     if(v){
+       if(v.op==='list')return {total:1,items:[{name:'Preview shop',revision:'fixture',area:'Durban',submitted:'2026-12-14T04:00:00Z'}]};
+       if(v.op==='preview')return {image:document.createElement('canvas').toDataURL('image/jpeg').split(',')[1]};
+       window.decisions.push(v);return {state:v.op};
+     }
      if(endpoint!=='crm/list')throw Error('Wrong route');
      return {pending:1,total:1,offset:q.offset,items:[{id:'one',name:'Kiosk <shop>',approval:'approved',address:'Durban',location:'pending',accuracy:12,submitted:'2026-12-14T04:00:00Z',request:'fixture'}]};
    };
@@ -37,13 +43,22 @@ try{
  });
  for(const width of [1536,390]){
     await p.setViewportSize({width,height:844});
-    for(const [tab,id] of [['Applications','real-business-review'],['Locations (1)','business-locations'],['Owner checks','owner-identity-review'],['Finance','teyza-finance-panel'],['Test reviews','completion-pilot'],['Records','verify-filter']]){
+    for(const [tab,id] of [['Applications','real-business-review'],['Locations (1)','business-locations'],['Photos (1)','business-photos'],['Owner checks','owner-identity-review'],['Finance','teyza-finance-panel'],['Test reviews','completion-pilot'],['Records','verify-filter']]){
       await p.getByRole('button',{name:tab,exact:true}).click();
       assert(await p.locator('#'+id).isVisible(),tab+' missing');
       assert.equal(await p.locator('#real-business-review').isVisible(),tab==='Applications');
       const dims=await p.locator('#business-verification').evaluate(e=>[e.scrollWidth,e.clientWidth,Math.round(e.getBoundingClientRect().right)]);
       console.log(width,tab,dims);
       assert(dims[0]<=dims[1]+2&&dims[2]<=width+1,'Review layout spills at '+width+' '+tab);
+      if(tab==='Photos (1)'){
+        await p.getByRole('button',{name:'Review photo'}).click();
+        await p.locator('#business-photos canvas').waitFor();
+        assert.equal(await p.locator('#business-photos canvas').count(),1);
+        p.once('dialog',d=>d.accept());
+        const operation=width===390?'Decline photo':'Publish photo';
+        await p.getByRole('button',{name:operation}).click();
+        await p.waitForFunction(()=>document.querySelector('#business-photos .br-status').innerText.includes('Photo '));
+      }
       if(tab==='Locations (1)'){
         assert.equal(await p.locator('.br-row strong').innerText(),'Kiosk <shop>');
         await p.getByRole('button',{name:'View record'}).click();
@@ -51,6 +66,7 @@ try{
       }
     }
  }
+ assert.deepEqual(await p.evaluate(()=>window.decisions.map(d=>[d.op,d.confirmed])),[['approve',true],['decline',true]]);
  await p.evaluate(()=>document.getElementById('business-verification').hidden=true);
  await p.waitForFunction(()=>!document.querySelector('.br-row'));
  console.log('Admin tabs, location inbox, session cleanup and responsive layouts passed');
