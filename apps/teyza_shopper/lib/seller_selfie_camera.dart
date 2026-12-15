@@ -15,11 +15,14 @@ abstract class SelfieCamera {
 // image picker's preferred front lens and cannot return a reliable result.
 class DeviceSelfieCamera implements SelfieCamera {
   CameraController? _controller;
+  final bool profilePicture, preferFront;
+  DeviceSelfieCamera({this.profilePicture=false,this.preferFront=true});
   @override Future<void> initialize() async {
     final cameras=await availableCameras();
-    final front=cameras.where((c)=>c.lensDirection==CameraLensDirection.front);
-    if(front.isEmpty)throw StateError('This device has no front camera. Please use a phone with a front camera.');
-    final controller=CameraController(front.first,ResolutionPreset.high,enableAudio:false);
+    if(cameras.isEmpty)throw StateError('No camera is available on this device.');
+    final preferred=cameras.where((c)=>c.lensDirection==(preferFront?CameraLensDirection.front:CameraLensDirection.back));
+    if(!profilePicture&&preferred.isEmpty)throw StateError('This device has no front camera. Please use a phone with a front camera.');
+    final controller=CameraController(preferred.isEmpty?cameras.first:preferred.first,ResolutionPreset.high,enableAudio:false);
     _controller=controller;
     await controller.initialize();
   }
@@ -30,7 +33,7 @@ class DeviceSelfieCamera implements SelfieCamera {
     final file=await controller.takePicture();
     try {
       final bytes=await file.readAsBytes();
-      if(bytes.isEmpty||bytes.length>2000000)throw StateError('Please retake a clear selfie smaller than 2 MB.');
+      if(bytes.isEmpty||bytes.length>(profilePicture?8388608:2000000))throw StateError(profilePicture?'Retake a clear picture smaller than 8 MB.':'Please retake a clear selfie smaller than 2 MB.');
       return bytes;
     } finally {
       try{await File(file.path).delete();}catch(_){/* The OS also manages the camera cache. */}
@@ -53,7 +56,8 @@ String selfieCameraError(Object error){
 class SellerSelfieCameraPage extends StatefulWidget {
   final ShopperSession session;
   final SelfieCamera Function()? cameraFactory;
-  const SellerSelfieCameraPage({super.key,required this.session,this.cameraFactory});
+  final bool profilePicture, preferFront;
+  const SellerSelfieCameraPage({super.key,required this.session,this.cameraFactory,this.profilePicture=false,this.preferFront=true});
   @override State<SellerSelfieCameraPage> createState()=>_SelfieCameraState();
 }
 
@@ -98,7 +102,7 @@ class _SelfieCameraState extends State<SellerSelfieCameraPage> with WidgetsBindi
     enqueue(() async {
       await release();
       if(!current(generation))return;
-      final camera=widget.cameraFactory?.call()??DeviceSelfieCamera();
+      final camera=widget.cameraFactory?.call()??DeviceSelfieCamera(profilePicture:widget.profilePicture,preferFront:widget.preferFront);
       _camera=camera;var keep=false;
       try{
         await camera.initialize();
@@ -116,7 +120,7 @@ class _SelfieCameraState extends State<SellerSelfieCameraPage> with WidgetsBindi
       if(!current(generation))return;
       try{
         final bytes=await camera.capture();
-        if(bytes.isEmpty||bytes.length>2000000)throw StateError('Please retake a clear selfie smaller than 2 MB.');
+        if(bytes.isEmpty||bytes.length>(widget.profilePicture?8388608:2000000))throw StateError(widget.profilePicture?'Retake a clear picture smaller than 8 MB.':'Please retake a clear selfie smaller than 2 MB.');
         if(current(generation)){setState((){_photo=bytes;_ready=false;});await release();}
       }catch(error){if(current(generation))setState(()=>_error=selfieCameraError(error));}
       finally{if(current(generation))setState(()=>_capturing=false);}
@@ -136,10 +140,10 @@ class _SelfieCameraState extends State<SellerSelfieCameraPage> with WidgetsBindi
   }
   @override Widget build(BuildContext context)=>Scaffold(
     backgroundColor:const Color(0xFF010F1C),
-    appBar:AppBar(backgroundColor:const Color(0xFF010F1C),foregroundColor:Colors.white,title:const Text('Owner selfie')),
+    appBar:AppBar(backgroundColor:const Color(0xFF010F1C),foregroundColor:Colors.white,title:Text(widget.profilePicture?'Take a picture':'Owner selfie')),
     body:LayoutBuilder(builder:(context,constraints)=>SafeArea(child:ListView(padding:const EdgeInsets.fromLTRB(24,12,24,28),children:[
-      const Text('A clear photo of you',style:TextStyle(color:Colors.white,fontSize:28,fontWeight:FontWeight.w800)),
-      const SizedBox(height:10),Text(_photo==null?'Face the front camera in good light. Keep your whole face inside the guide.':'Check your photo. Your face should be clear and fully visible.',
+      Text(widget.profilePicture?'Take a clear picture':'A clear photo of you',style:const TextStyle(color:Colors.white,fontSize:28,fontWeight:FontWeight.w800)),
+      const SizedBox(height:10),Text(widget.profilePicture?(_photo==null?'Frame your picture in good light.':'Check your picture before continuing.'):(_photo==null?'Face the front camera in good light. Keep your whole face inside the guide.':'Check your photo. Your face should be clear and fully visible.'),
         style:const TextStyle(color:Color(0xFFCBD8D2),height:1.5)),
       const SizedBox(height:22),
       ClipRRect(borderRadius:BorderRadius.circular(28),child:SizedBox(height:(constraints.maxHeight*0.52).clamp(220.0,450.0),
@@ -148,23 +152,23 @@ class _SelfieCameraState extends State<SellerSelfieCameraPage> with WidgetsBindi
           else if(_ready&&_camera!=null)Center(child:_camera!.preview())
           else Center(child:_opening?const CircularProgressIndicator(color:Color(0xFF3BB77E)):
             const Icon(Icons.face_retouching_natural,size:72,color:Colors.white54)),
-          if(_ready&&_photo==null)Padding(padding:const EdgeInsets.symmetric(horizontal:32,vertical:55),child:DecoratedBox(
+          if(!widget.profilePicture&&_ready&&_photo==null)Padding(padding:const EdgeInsets.symmetric(horizontal:32,vertical:55),child:DecoratedBox(
             decoration:BoxDecoration(borderRadius:BorderRadius.circular(140),border:Border.all(color:Colors.white70,width:2)))),
           Positioned(left:16,top:16,child:Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:7),
             decoration:BoxDecoration(color:const Color(0xCC010F1C),borderRadius:BorderRadius.circular(20)),
-            child:const Text('FRONT CAMERA · PRIVATE',style:TextStyle(color:Colors.white,fontSize:10,letterSpacing:1)))),
+            child:Text(widget.profilePicture?'CAMERA · PREVIEW':'FRONT CAMERA · PRIVATE',style:const TextStyle(color:Colors.white,fontSize:10,letterSpacing:1)))),
         ])))),
       const SizedBox(height:18),if(_error!=null)Padding(padding:const EdgeInsets.only(bottom:16),
         child:Text(_error!,style:const TextStyle(color:Color(0xFFFFD2B8),height:1.4))),
       if(_photo!=null)...[
         FilledButton.icon(onPressed:_changed?null:(){if(uid==widget.session.userId)Navigator.pop(context,_photo);},
-          icon:const Icon(Icons.check_rounded),label:const Text('Use this selfie')),
+          icon:const Icon(Icons.check_rounded),label:Text(widget.profilePicture?'Use this picture':'Use this selfie')),
         TextButton(onPressed:_changed?null:(){setState(()=>_photo=null);open();},
-          child:const Text('Retake selfie',style:TextStyle(color:Colors.white))),
+          child:Text(widget.profilePicture?'Retake picture':'Retake selfie',style:const TextStyle(color:Colors.white))),
       ]else if(_ready)FilledButton.icon(onPressed:_capturing||_changed?null:takePhoto,
-        icon:const Icon(Icons.camera_alt_outlined),label:Text(_capturing?'Taking photo…':'Take selfie'))
+        icon:const Icon(Icons.camera_alt_outlined),label:Text(_capturing?'Taking photo…':widget.profilePicture?'Take picture':'Take selfie'))
       else if(!_opening&&!_changed)FilledButton.icon(onPressed:open,icon:const Icon(Icons.refresh_rounded),label:const Text('Try camera again')),
-      const SizedBox(height:12),const Text('You choose when to submit. Only authorised Teyza reviewers can view your submitted photo.',
-        textAlign:TextAlign.center,style:TextStyle(color:Color(0xFFADBCB5),fontSize:12,height:1.5)),
+      const SizedBox(height:12),Text(widget.profilePicture?'Your picture is not uploaded until you save it in the editor.':'You choose when to submit. Only authorised Teyza reviewers can view your submitted photo.',
+        textAlign:TextAlign.center,style:const TextStyle(color:Color(0xFFADBCB5),fontSize:12,height:1.5)),
     ]))));
 }
