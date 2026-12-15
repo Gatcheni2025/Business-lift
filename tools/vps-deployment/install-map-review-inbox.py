@@ -65,7 +65,7 @@ def counts():
     return sql(q)
 def main(action):
     if action=='test':
-        from pathlib import Path
+        assert 'Path' not in main.__code__.co_varnames, 'Path must be imported at module scope for installation'
         Path('map-inbox.sql').write_text(SQL)
         assert 'awaiting_capture' in SQL and 'growth-location-decide' in patch('\n'.join(a for a,b in DATA['patches']))
         print('Map inbox candidate source prepared');return
@@ -77,7 +77,10 @@ def main(action):
         old=read(JS);meta=JS.stat();new=patch(old.decode()).encode()
         need(fetch()==old,'Served staff bundle differs')
         probe();state=dbstate()
-        run('node','--check','-',data=new)
+        pid=run('systemctl','show','teyza-staff.service','-p','MainPID','--value').decode().strip()
+        need(pid.isdigit() and int(pid)>1 and os.access('/proc/'+pid+'/exe',os.X_OK),'Existing staff Node.js runtime not available')
+        node='/proc/'+pid+'/exe'
+        run(node,'--check','-',data=new)
         sql(transaction(SQL+verify_sql(),'ROLLBACK'))
         print('PREFLIGHT PASSED: Admin-only map queue, captured GPS review and existing access controls verified.',flush=True)
         print('LOCATION STATUS:',counts(),flush=True)
