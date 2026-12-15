@@ -24,7 +24,7 @@ def patch_page(route,s,reverse=False):
     pairs=D['patches'][route]
     for old,new in (reversed(pairs) if reverse else pairs):
         if reverse:old,new=new,old
-        if s.count(new)==1 and s.count(old)==0:continue
+        if s.count(new)==1 and s.count(old)==new.count(old):continue
         need(s.count(old)==1,'Page markup differs: '+route+' '+old[:80])
         s=s.replace(old,new,1)
     return s
