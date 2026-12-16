@@ -68,4 +68,5 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 tools/vps-deployment/test-membership-install.py
+      - run: python3 tools/vps-deployment/check-live-membership-117.py
       - run: python3 tools/vps-deployment/install-membership-117.py compare

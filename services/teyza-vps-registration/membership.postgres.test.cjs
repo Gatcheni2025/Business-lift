@@ -77,6 +77,22 @@ for(const tier of ['plus','listing'])test(tier+' starts only on a verified R59 p
   await c.query('SET LOCAL ROLE teyza_registration_payment');
   assert.equal(await require('./membership-worker.cjs').sweep(c,async()=>{throw Error('Unexpected charge')},Buffer.alloc(32)),0);
   await c.query('RESET ROLE');
+  // Exercise the actual SQL notification trigger, restricted mail role and Zoho adapter.
+  // Only the provider transport is replaced. No mail leaves the disposable test.
+  const sent=[];
+  async function drainMail(){
+   await c.query('SET LOCAL ROLE teyza_registration_notifier');
+   const settings={enabled:true,rolloutStart:'2020-01-01T00:00:00Z',email:{region:'us',accountId:'12345',clientId:'fixture',clientSecret:'fixture',refreshToken:'fixture'}};
+   const response=x=>({ok:true,json:async()=>x});
+   const result=await require('./registration-decision-worker.cjs').run({db:c,settings,fetchImpl:async(url,options)=>{
+    if(String(url).includes('/oauth/v2/token'))return response({access_token:'fixture'});
+    assert.equal(String(url),'https://mail.zoho.com/api/accounts/12345/messages');
+    sent.push(JSON.parse(options.body));return response({status:{code:200},data:{messageId:'123456'}});
+   }});
+   await c.query('RESET ROLE');
+   return result.accepted;
+  }
+  assert.equal(await drainMail(),0);
   await c.query('SAVEPOINT zero_setup');
   const W=require('./membership-worker.cjs'),zeroKey=crypto.randomBytes(32),secret='sk_live_'+crypto.randomBytes(16).toString('hex');
   const binding={intake:a.who,tier,email:a.id[3],purpose:'ADD_CARD',recurringConsent:true,firstChargeOnApproval:true,
@@ -101,6 +117,13 @@ for(const tier of ['plus','listing'])test(tier+' starts only on a verified R59 p
   await c.query('RESET ROLE');
   const result=await q('public_final_admin_review',[admin,a.who,pending.revision,'approve',JSON.stringify(checks),'Verified all evidence and ownership',true,ctx.snapshotHash,null]);
   assert.equal(result.status,200);
+  assert.equal(await drainMail(),1);
+  assert.equal(await drainMail(),0);
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].toAddress,a.id[3]);
+  assert.match(sent[0].subject,/approved/);
+  assert.doesNotMatch(sent[0].content,/payment confirmed|free listing membership has been activated/i);
+  console.log('Verified a single approval email to the authenticated owner using simulated Zoho.');
   await c.query('SET LOCAL ROLE teyza_registration_payment');
   const dispatched=[];
   const api=async(route,body)=>{dispatched.push([route,body]);throw Error('simulated uncertain outcome');};
