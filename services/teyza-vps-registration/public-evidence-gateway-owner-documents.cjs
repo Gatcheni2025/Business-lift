@@ -15,6 +15,10 @@ const ok=body=>({status:200,body});
 function nativeFinalProjection(x){
  const result={schema:1,state:x.state,revision:x.revision,businessApproved:x.businessApproved,membershipActive:x.membershipActive};
  if(!x.businessApproved)return result;
+ if(x.membership&&['listing','plus'].includes(x.membership.tier)){
+  const {tier,cycle,nextDue,renewalCents,paymentState,cancelled,cardOnFile,receipts}=x.membership;
+  result.membership={tier,cycle,nextDue,renewalCents,paymentState,cancelled,cardOnFile,receipts};
+ }
  if(typeof x.registrationId==='string'&&/^[a-f0-9-]{36}$/.test(x.registrationId))result.registrationId=x.registrationId;
  if(typeof x.mapPublicationPending==='boolean')result.mapPublicationPending=x.mapPublicationPending;
  const p=x.businessProfile;
@@ -144,6 +148,12 @@ function createPublicEvidence({db,verify,processImage,encryptionKey,fetchImpl,cl
     }
     if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(h['content-type']||''))return deny(400);
     let body;try{const bytes=await req.readBytes(len);if(!Buffer.isBuffer(bytes)||bytes.length!==len)return deny(400);body=JSON.parse(bytes.toString('utf8'));}catch{return deny(400);}
+    if(finalReady===true&&action==='billing-cancel'&&exact(body,['membershipAction','confirm'])){
+     if(!['retry','cancel'].includes(body.membershipAction)||body.confirm!==true)return deny(400);
+     const result=(await db.query('SELECT teyza_registration.member_manage($1,$2,$3,$4,$5) AS response',
+       [v.firebaseUid,v.providerId,v.providerSubject,v.email,body.membershipAction])).rows[0]?.response;
+     return result?.status===200?ok(result.result):deny(result?.status===409?409:503);
+    }
     if(finalReady===true&&Object.hasOwn(finalActions,action)){
      const withAbout=action==='final-submit'&&Object.hasOwn(body??{},'aboutBusiness');
      if(!exact(body,growth?['revision','draft']:withAbout?[...finalActions[action],'aboutBusiness']:finalActions[action]))return deny(400);
@@ -184,6 +194,12 @@ function createPublicEvidence({db,verify,processImage,encryptionKey,fetchImpl,cl
      if(!exact(body,membership[action]))return deny(400);
      const ids=[v.firebaseUid,v.providerId,v.providerSubject,v.email];
      const choosing=action==='membership-choose';
+     if(choosing&&['listing','plus'].includes(body.mode)){
+      if(body.reference!==null||body.confirm!==true||body.termsVersion!=='za-membership-59-v1')return deny(400);
+      const chosen=(await db.query('SELECT teyza_registration.membership_select($1,$2,$3,$4,$5,$6,$7) AS response',
+       [...ids,body.mode,body.termsVersion,true])).rows[0]?.response;
+      return chosen?.status===200?ok(chosen.result):deny([400,403,409].includes(chosen?.status)?chosen.status:503);
+     }
      if(choosing&&(!['voucher','card'].includes(body.mode)||body.confirm!==true||body.termsVersion!=='enhanced-listing-card-verification-v1-20261203'||
        (body.mode==='voucher'?(typeof body.reference!=='string'||body.reference.length<1||body.reference.length>160||/[\s\x00-\x1f\x7f]/.test(body.reference)):body.reference!==null)))return deny(400);
      const result=(await db.query(choosing?'SELECT teyza_registration.public_membership_choose($1,$2,$3,$4,$5,$6,$7,$8) AS response':'SELECT teyza_registration.public_membership_status($1,$2,$3,$4) AS response',
@@ -193,7 +209,7 @@ function createPublicEvidence({db,verify,processImage,encryptionKey,fetchImpl,cl
      if(x?.schema!==1||!['choose_membership','voucher_reserved','card_selected','needs_support'].includes(x.state)||x.businessApproved!==false||x.membershipActive!==false||x.paymentsEnabled!==false||x.finalSubmissionEnabled!==false||
        x.listingMonthlyCents!==9900||x.verificationCents!==1000||x.voucherValueCents!==118800||x.voucherMonths!==12||x.currency!=='ZAR')return deny(503);
      if(x.welcomeReference!=null&&(typeof x.welcomeReference!=='string'||!/^TZ-WELCOME-[a-f0-9]{32}$/.test(x.welcomeReference)||!['choose_membership','voucher_reserved'].includes(x.state)))return deny(503);
-     return ok({schema:1,state:x.state,welcomeReference:x.welcomeReference??null,listingMonthlyCents:9900,verificationCents:1000,voucherValueCents:118800,voucherMonths:12,currency:'ZAR',businessApproved:false,membershipActive:false,paymentsEnabled:paymentsReady===true,finalSubmissionEnabled:finalReady===true});
+     return ok({schema:1,state:x.state,paidPlan:x.paidPlan===true,welcomeReference:x.welcomeReference??null,listingMonthlyCents:9900,verificationCents:1000,voucherValueCents:118800,voucherMonths:12,currency:'ZAR',businessApproved:false,membershipActive:false,paymentsEnabled:paymentsReady===true,finalSubmissionEnabled:finalReady===true});
     }
     if(Object.hasOwn(entries,action)){
      if(!exact(body,entries[action]))return deny(400);

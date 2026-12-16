@@ -101,7 +101,26 @@ document.querySelectorAll('[data-provider]').forEach(button=>button.addEventList
        button.disabled=true;try{const r=await billingApi.cancelBilling();if(r.automaticRenewal)throw Error('Cancellation was not confirmed.');render(r);}finally{if(current())button.disabled=false;}});
      }
     };
-    try{render(await billingApi.billingStatus());}catch{if(current())status.textContent='Membership billing status is temporarily unavailable. Contact Teyza support.';}
+    if(f.membership){
+     const showPlan=x=>{
+      if(!current()||!x.membership)return;
+      section.replaceChildren(status);
+      const m=x.membership;
+      const add=(tag,text)=>{const n=document.createElement(tag);n.textContent=text;section.append(n);return n;};
+      status.textContent=(m.tier==='plus'?'Business Plus':'Business Listing')+' · '+(x.membershipActive?'Active':'Approved, awaiting activation');
+      add('p',m.cancelled?'Future payments cancelled.':m.nextDue?'Next payment R'+m.renewalCents/100+' on '+date(new Date(m.nextDue))+'.':'First payment R59. Then R'+m.renewalCents/100+' per month.');
+      const action=(text,fn)=>{const b=add('button',text);b.type='button';b.className='secondary block';b.onclick=()=>void run(async()=>{if(!current())return;b.disabled=true;try{showPlan(await fn());}finally{if(current())b.disabled=false;}});};
+      if(m.paymentState==='checkout'&&/^https:\/\/checkout\.paystack\.com\/[a-zA-Z0-9_-]+$/.test(m.checkoutUrl)){
+       const link=add('a','Pay R'+(m.cycle?m.renewalCents/100:59)+' securely with Paystack');link.href=m.checkoutUrl;link.className='primary block';
+      }else if(m.paymentState==='failed')action('Retry with another card',()=>billingApi.manageMembership('retry'));
+      else if(m.paymentState==='review')add('p','Your payment needs a review. Please contact support before paying again.');
+      else if(['queued','processing'].includes(m.paymentState))add('p','Payment is being prepared or verified. Refresh in a minute.');
+      action('Refresh payment status',()=>billingApi.finalStatus());
+      if(!m.cancelled)action('Cancel future payments',()=>window.confirm('Cancel future payments? An existing payment may still complete.')?billingApi.manageMembership('cancel'):Promise.resolve(x));
+      for(const r of m.receipts)add('p','Receipt · '+date(new Date(r.paidAt))+' · R'+r.amountCents/100+' · '+r.reference);
+     };
+     showPlan(f);
+    }else try{render(await billingApi.billingStatus());}catch{if(current())status.textContent='Membership billing status is temporarily unavailable. Contact Teyza support.';}
    }
    return;
   }

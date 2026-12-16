@@ -53,14 +53,47 @@ DirectoryOwnerStatus parsePublicFinalStatus(Object? data) {
 }
 // A diagnostic reference describes the failed stage without exposing tokens,
 // server bodies, email, UID or provider identifiers.
+class Membership {
+  final String tier, state;
+  final int cycle;
+  final DateTime? due;
+  final bool cancelled;
+  final List<String> receipts;
+  const Membership(this.tier,this.state,this.cycle,this.due,this.cancelled,this.receipts);
+  String get name => tier=='plus'?'Business Plus':'Business Listing';
+  int get rate => tier=='plus'?99:59;
+  String get status => switch(state){
+    'failed'=>'Payment failed. Update your card to retry.',
+    'review'=>'Payment under review. Contact support before paying again.',
+    'checkout'=>'R${cycle==0?59:rate} due. Complete secure checkout.',
+    'queued'||'processing'=>'Payment pending. Refresh to check progress.',
+    'cancelled'=>'Renewal cancelled.',
+    _=>'Payment confirmed.',
+  };
+  static Membership? parse(dynamic x){
+    if(x is! Map||!['listing','plus'].contains(x['tier'])||
+      !['failed','review','checkout','queued','processing','cancelled','paid'].contains(x['paymentState'])||
+      x['renewalCents']!=(x['tier']=='plus'?9900:5900)||x['cycle'] is! int||x['cycle']<0||
+      x['cancelled'] is! bool||x['receipts'] is! List)return null;
+    final receipts=<String>[];
+    for(final r in x['receipts']){
+      if(r is! Map||![5900,9900].contains(r['amountCents'])||!RegExp(r'^TZM-[a-f0-9]{32}$').hasMatch('${r['reference']}'))continue;
+      final paid=DateTime.tryParse('${r['paidAt']}');
+      if(paid!=null)receipts.add('${paid.toLocal().toString().split(' ').first} · R${r['amountCents']~/100} · ${r['reference']}');
+    }
+    return Membership(x['tier'],x['paymentState'],x['cycle'],DateTime.tryParse('${x['nextDue']}')?.toLocal(),x['cancelled'],receipts);
+  }
+}
+
 class DirectoryOwnerSnapshot {
+  final Membership? membership;
   final DirectoryOwnerStatus status;
   final bool? membershipActive;
   final bool? mapPublicationPending;
   final String? registrationId;
   final ApprovedBusinessProfile? profile;
   final String? diagnostic;
-  const DirectoryOwnerSnapshot(this.status,{this.membershipActive,this.mapPublicationPending,this.registrationId,this.profile,this.diagnostic});
+  const DirectoryOwnerSnapshot(this.status,{this.membership,this.membershipActive,this.mapPublicationPending,this.registrationId,this.profile,this.diagnostic});
 }
 
 class ApprovedBusinessProfile {
@@ -119,6 +152,7 @@ Future<DirectoryOwnerSnapshot> fetchDirectoryOwnerSnapshot(ShopperSession sessio
       final status = parsePublicFinalStatus(data);
       if (status == DirectoryOwnerStatus.unavailable) return unavailable('REG-RESPONSE');
       return DirectoryOwnerSnapshot(status,
+        membership: status==DirectoryOwnerStatus.approved&&data is Map?Membership.parse(data['membership']):null,
         membershipActive: data is Map && data['membershipActive'] is bool
           ? data['membershipActive'] as bool : null,
         mapPublicationPending: data is Map && data['mapPublicationPending'] is bool

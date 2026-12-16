@@ -1,3 +1,6 @@
+import 'seller_notifications.dart';
+import 'seller_push.dart';
+import 'teyza_mobile_api.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'local_benefits.dart';
@@ -79,6 +82,19 @@ class BusinessOwnerWorkspace extends StatefulWidget {
 class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with WidgetsBindingObserver {
   late final String? uid=widget.session.userId;
   late DirectoryOwnerSnapshot snapshot=widget.initial;
+  int unread=0;
+  StreamSubscription<void>? notices;
+  Future<void> updateUnread()async{
+    if(!sameOwner||snapshot.membership==null)return;
+    try{
+      final data=await TeyzaMobileApi(widget.session).call('notification_list');
+      if(mounted&&sameOwner)setState(()=>unread=mobileRows(data['notifications']).where((row)=>row['read']!=true).length);
+    }catch(_){/* A lost connection must not clear the unread count. */}
+  }
+  Future<void> inbox()async{
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>SellerNotificationsPage(session:widget.session)));
+    if(mounted&&sameOwner){await updateUnread();if(mounted)await refresh();}
+  }
   int tab=0, blocks=1;
   bool checking=false,continuous=false,cap=true;
   bool get sameOwner=>!accountChanged&&uid!=null&&widget.session.userId==uid&&widget.session.idToken!=null&&!widget.session.anonymousShopper;
@@ -86,6 +102,12 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
   @override void initState(){
     super.initState();WidgetsBinding.instance.addObserver(this);
     widget.session.addListener(changed);
+    if(snapshot.membership!=null){
+      unawaited(updateUnread());
+      notices=SellerPush(widget.session).updates.stream.listen((_){
+        if(mounted&&sameOwner){unawaited(updateUnread());unawaited(refresh());}
+      });
+    }
     unawaited(loadStorefront());
   }
 
@@ -131,7 +153,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
   }
   bool accountChanged=false;
   void changed(){if(mounted&&!sameOwner)setState((){accountChanged=true;snapshot=const DirectoryOwnerSnapshot(DirectoryOwnerStatus.unavailable);});}
-  @override void dispose(){widget.session.removeListener(changed);WidgetsBinding.instance.removeObserver(this);super.dispose();}
+  @override void dispose(){notices?.cancel();widget.session.removeListener(changed);WidgetsBinding.instance.removeObserver(this);super.dispose();}
   @override void didChangeAppLifecycleState(AppLifecycleState state){if(state==AppLifecycleState.resumed&&sameOwner&&!editingPhoto&&ModalRoute.isCurrentOf(context)==true)unawaited(refresh());}
   Future<void> refresh()async{
     if(!sameOwner||checking)return;
@@ -393,6 +415,16 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     const Text('Business overview',style:TextStyle(fontSize:23,fontWeight:FontWeight.w800)),
     const SizedBox(height:5),const Text('Manage your profile, customers and payments.',style:TextStyle(color:TeyzaDesign.muted)),
     const SizedBox(height:14),ownerCard(compact:true),
+    if(snapshot.membership case final Membership m)
+      Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(
+        crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          Text(m.name,style:Theme.of(context).textTheme.titleLarge),
+          Text(m.status),
+          if(m.due!=null&&!m.cancelled)Text('R${m.rate} due on ${MaterialLocalizations.of(context).formatMediumDate(m.due!)}'),
+          if(m.cycle==0&&!m.cancelled)Text('R59 first month, then R${m.rate} per month.'),
+          if(m.receipts.isNotEmpty)ExpansionTile(title:const Text('Payment receipts'),children:[for(final r in m.receipts)ListTile(title:SelectableText(r))]),
+          FilledButton(onPressed:widget.onRegistration,child:Text(m.state=='checkout'?'Complete payment':'Manage membership')),
+        ]))),
     if(approved&&snapshot.registrationId!=null)...[
       const SizedBox(height:12),
       SellerActions(onOpen:openBenefit),
@@ -421,11 +453,13 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     ])),
   ]);
   Widget products()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    panel('Sell on Teyza','R99 per month for the selling subscription. Your existing listing membership does not include selling.'),
+    if(snapshot.membership case final Membership m)
+      panel(m.name,m.tier=='plus'?'Selling is included with an active Business Plus membership.':'Business Listing does not include online selling.')
+    else panel('Sell on Teyza','R99 per month for the selling subscription. Your existing listing membership does not include selling.'),
     if(teyzaVpsCommerceEnabled) FilledButton.icon(onPressed:checking||snapshot.registrationId==null?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>VpsMerchantProductsPage(session:widget.session,registrationId:snapshot.registrationId!))),icon:const Icon(Icons.inventory_2_outlined),label:const Text('Manage products and stock'))
     else const ListTile(leading:Icon(Icons.inventory_2_outlined),title:Text('Add products'),subtitle:Text('Catalogue, pricing and stock require the verified selling entitlement and connected merchant service.')),
-    FilledButton.icon(key:const ValueKey('sell-now'),onPressed:checking?null:()=>openGrowthWebsite(false),icon:const Icon(Icons.open_in_new),label:const Text('Sell now')),
-    const Text('Continue on the secure Teyza website using your original business account. Selling is R99 per month, separate from listing. Eligible businesses can review recurring consent, pay with Paystack and manage their subscription on the website.'),
+    if(snapshot.membership==null)FilledButton.icon(key:const ValueKey('sell-now'),onPressed:checking?null:()=>openGrowthWebsite(false),icon:const Icon(Icons.open_in_new),label:const Text('Sell now')),
+    if(snapshot.membership==null)const Text('Continue on the secure Teyza website using your original business account. Selling is R99 per month, separate from listing. Eligible businesses can review recurring consent, pay with Paystack and manage their subscription on the website.'),
   ]);
   Widget advertising()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     panel('Advertise on Teyza','Promote your products or business for R29 per seven-day block. Choose the campaign duration below.'),
@@ -498,7 +532,8 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     backgroundColor:const Color(0xFFF5F7F6),
     appBar:AppBar(title:Text(switch(tab){4=>'Business profile',1=>'Products',3=>'Advertising',5=>'Manage orders',6=>'Customer messages',7=>'Support',_=>'My business'}),
       actions:[
-        if(approved)IconButton(key:const ValueKey('business-bell'),tooltip:'Notifications',onPressed:checking?null:()=>settings(BusinessOperationsSection.notifications),icon:const Icon(Icons.notifications_outlined)),
+        if(approved&&snapshot.membership!=null)IconButton(tooltip:'Membership and notifications',onPressed:checking?null:inbox,icon:Badge.count(count:unread,isLabelVisible:unread>0,child:const Icon(Icons.notifications_outlined)))
+        else if(approved)IconButton(key:const ValueKey('business-bell'),tooltip:'Notifications',onPressed:checking?null:()=>settings(BusinessOperationsSection.notifications),icon:const Icon(Icons.notifications_outlined)),
         if(approved)IconButton(tooltip:'Teyza support',onPressed:checking?null:()=>select(7),icon:const Icon(Icons.support_agent)),
         IconButton(tooltip:'Refresh verified business',onPressed:checking?null:refresh,icon:const Icon(Icons.refresh)),
       ]),

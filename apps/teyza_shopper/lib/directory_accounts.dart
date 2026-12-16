@@ -1,3 +1,5 @@
+import 'seller_push.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 // Account-enabled public discovery experience, independent of the legacy
 // commerce backend. Do not enable seller, payment or approval actions here.
 import 'dart:async';
@@ -53,7 +55,63 @@ class TeyzaAccountsApp extends StatefulWidget {
   @override
   State<TeyzaAccountsApp> createState()=>_TeyzaAccountsAppState();
 }
-class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
+class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBindingObserver{
+  SellerPush? alerts;
+  StreamSubscription<void>? updates;
+  bool checkingMembership=false;
+  String? lastUid;
+  void sessionChanged(){
+    if(lastUid==session.userId)return;
+    lastUid=session.userId;
+    if(lastUid!=null)unawaited(checkMembership());
+  }
+  @override void didChangeAppLifecycleState(AppLifecycleState state){
+    if(state==AppLifecycleState.resumed&&widget.session==null)unawaited(checkMembership());
+  }
+  Future<void> checkMembership()async{
+    if(checkingMembership||!mounted||session.userId==null||session.anonymousShopper||session.idToken==null)return;
+    final uid=session.userId;
+    checkingMembership=true;
+    try{
+      final snapshot=await fetchDirectoryOwnerSnapshot(session);
+      if(!mounted||session.userId!=uid)return;
+      if(snapshot.status==DirectoryOwnerStatus.pendingReview||snapshot.membership!=null){
+        if(alerts==null){
+          alerts=SellerPush(session);
+          updates=alerts!.updates.stream.listen((_)=>unawaited(checkMembership()));
+          alerts!.onOpen=(target){
+            if(mounted&&session.userId!=null&&target=='verification'){
+              navigator.currentState?.push(accountRoute(seller:true));
+            }
+          };
+        }
+        unawaited(alerts!.restore());
+      }
+      final plan=snapshot.membership;
+      if(plan==null||snapshot.registrationId==null)return;
+      final prefs=await SharedPreferences.getInstance();
+      final key='teyza.notice.${uid}.${snapshot.registrationId}';
+      final paid=snapshot.membershipActive==true&&plan.state=='paid';
+      final event=paid?'paid.${plan.cycle}':plan.state=='failed'?'failed.${plan.cycle}':'approved';
+      if(prefs.getString(key)==event||plan.cancelled)return;
+      final context=navigator.currentState?.overlay?.context;
+      if(!mounted||session.userId!=uid||context==null||!context.mounted)return;
+      final open=await showDialog<bool>(context:context,builder:(dialog)=>ListenableBuilder(
+        listenable:session,builder:(_,child)=>session.userId!=uid?const SizedBox.shrink():AlertDialog(
+        icon:const Icon(Icons.verified_rounded,color:Color(0xff14765b),size:48),
+        title:Text(paid?'Membership active':plan.state=='failed'?'Payment failed':'Your business is approved!'),
+        content:Text(paid?'Your ${plan.name} payment was confirmed. Your receipt is in My business.':
+          '${plan.name} · ${plan.status}'),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(dialog,false),child:const Text('Close')),
+          FilledButton(onPressed:()=>Navigator.pop(dialog,true),child:const Text('My business')),
+        ])));
+      if(!mounted||session.userId!=uid)return;
+      await prefs.setString(key,event);
+      if(open==true&&mounted&&session.userId==uid)navigator.currentState?.push(accountRoute(seller:true));
+    }catch(_){/* The dashboard can refresh independently when the device reconnects. */}
+    finally{checkingMembership=false;}
+  }
   final navigator=GlobalKey<NavigatorState>();
   late final ShopperSession session=widget.session??ShopperSession();
   late final LocalCommerceBasket basket=LocalCommerceBasket(session);
@@ -73,7 +131,11 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
     if (referralCodeFromRoute(initial) == null && widget.showLaunchIntro) {
       unawaited(invitations.restore());
     }
-    if(widget.session==null)unawaited(session.restore());
+    if(widget.session==null){
+      WidgetsBinding.instance.addObserver(this);
+      session.addListener(sessionChanged);
+      unawaited(session.restore().whenComplete(sessionChanged));
+    }
   }
 
   Future<bool> _startDirectory() async {
@@ -109,6 +171,10 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp>{
 
   @override
   void dispose(){
+    WidgetsBinding.instance.removeObserver(this);
+    session.removeListener(sessionChanged);
+    updates?.cancel();
+    alerts?.dispose();
     invitations.dispose();
     basket.dispose();
     if(widget.session==null)session.dispose();

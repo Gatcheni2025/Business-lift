@@ -252,3 +252,6 @@ SELECT pg_temp.change_member_fn('public_membership_choose(text,text,text,text,te
  $a$IF p_mode='card' THEN RETURN jsonb_build_object('status',409); END IF;
  IF p_mode IS NULL OR p_mode NOT IN$a$);
 GRANT EXECUTE ON FUNCTION combined_history_ready() TO teyza_registration_payment;
+SELECT pg_temp.change_member_fn('public_membership_projection(uuid,jsonb)',
+ $a$'welcomeReference',welcome_reference$a$,
+ $a$'paidPlan',coalesce(m.terms_version='za-membership-59-v1',false),'welcomeReference',welcome_reference$a$);

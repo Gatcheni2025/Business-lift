@@ -171,6 +171,43 @@ export async function mountRealEvidence(container,{api,geolocation=globalThis.na
     }
     function showMembership(m,stay=false){
      if(!panel.isConnected)return;savedMembership=m;onStage(8);panelTitle.textContent='Choose your business listing';choices.replaceChildren();
+     if(finalOnly&&api.savePlan&&((m.state==='choose_membership'&&!m.welcomeReference)||m.paidPlan)){
+      onStage(8);panelTitle.textContent='Choose your membership';
+      message.textContent='R0 today. Pay only after Teyza approves your business.';
+      const group=el('fieldset',undefined,choices);group.className='teyza-service-options';
+      el('legend','Monthly membership',group);
+      let selected;
+      for(const [tier,title,rate,details] of [
+       ['listing','Business Listing','R59 per month','Verified profile, map visibility, calls and enquiries. Online selling is excluded.'],
+       ['plus','Business Plus','R59 first month, then R99 per month','Everything in Listing, plus online selling, bookings and order management.']]){
+       const label=el('label',undefined,group);
+       label.style.cssText='display:block;border:1px solid #bdd6cb;border-radius:16px;padding:16px;margin:10px 0;cursor:pointer';
+       const radio=el('input',undefined,label);radio.type='radio';radio.name='teyza-plan';radio.value=tier;
+       el('strong',' '+title,label);el('h3',rate,label);el('span',details,label);
+       radio.addEventListener('change',()=>{
+        selected=tier;agree.checked=false;
+        summary.textContent='R59 after approval. Monthly renewal '+(tier==='plus'?'R99':'R59')+'. Advertising is optional and billed separately.';
+       });
+      }
+      const summary=el('p','Select a plan to see your renewal amount.',choices);
+      summary.setAttribute('aria-live','polite');
+      el('p','After approval, complete your first payment on Paystack. If your card supports repeat payments, Teyza will use it for monthly renewals until you cancel. Otherwise, you can pay manually.',choices);
+      const about=el('textarea',undefined,el('label','About your business',choices));about.maxLength=1000;about.required=true;about.value=serviceDraft.aboutBusiness;
+      about.placeholder='Tell customers what you sell or offer.';about.style.cssText='width:100%;min-height:100px;padding:12px;font:inherit';
+      const agree=check('I confirm my business details and agree to the selected plan, first payment after approval and monthly card renewals at the price shown. I can cancel future payments.',choices);
+      button('Submit for approval · R0 today',choices,async()=>{
+       if(!selected||!agree.checked){message.textContent='Select your membership and confirm the payment terms.';return;}
+       const description=about.value.trim().replace(/\s+/g,' ');
+       if(description.length<10){message.textContent='Enter at least 10 characters about your business.';about.focus();return;}
+       serviceDraft.aboutBusiness=description;
+       try{
+        await api.savePlan(selected);
+        const services=selected==='plus'?['teyza:listing','teyza:selling']:['teyza:listing'];
+        showFinal(await api.finalSubmit(review.revision,services,description),true);
+       }catch{message.textContent='Submission could not be confirmed. Refresh your status before trying again. No payment was requested.';}
+      });
+      return;
+     }
      if(m.state==='voucher_reserved'){message.textContent='Your R1,188 voucher is reserved. Enjoy 12 months free listing from final approval. No card is required and no automatic renewal is authorised.';if(m.welcomeReference)el('p','Your voucher: '+m.welcomeReference,choices);if(m.finalSubmissionEnabled){if(stay){panelTitle.textContent='Your reserved voucher';button('Continue to Teyza services',choices,renderFinalForm);}else renderFinalForm();}return;}
      if(m.state==='card_selected'){
       if(!m.paymentsEnabled){message.textContent='Your card verification option is saved. Paystack checkout is not enabled. You have not been charged.';return;}
@@ -200,7 +237,7 @@ export async function mountRealEvidence(container,{api,geolocation=globalThis.na
     }
     async function loadMembership(){try{if(finalOnly){const f=await api.finalStatus();if(!panel.isConnected)return;if(!['not_submitted','withdrawn','needs_correction'].includes(f.state)){showFinal(f);return;}}const m=await api.membershipStatus();if(!panel.isConnected)return;if(!finalOnly&&m.finalSubmissionEnabled){const f=await api.finalStatus();if(!panel.isConnected)return;if(!['not_submitted','withdrawn','needs_correction'].includes(f.state)){showFinal(f);return;}}showMembership(m);}catch{if(panel.isConnected)message.textContent='Membership options are temporarily unavailable. Your registration details are saved.';}}
     const refreshOptions=button('Refresh membership options',panel,loadMembership);if(finalOnly)refreshOptions.className='secondary block wizard-back';
-    message.textContent='Retrieving your free listing offer. No payment will be collected.';
+    message.textContent='Checking your membership options. Registration is free.';
     void loadMembership();
    }
   }else{
