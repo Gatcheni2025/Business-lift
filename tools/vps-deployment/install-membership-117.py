@@ -134,7 +134,7 @@ def compare():
                     if raw.decode().count(x)!=1:
                         print('Unmatched input',i+1,x.strip()[:55])
                         for line in raw.decode().splitlines():
-                            if x.strip()[:15] in line or name==HTML and 'offer' in line and 'R99' in line:
+                            if (name=='registration-public-identity.mjs' and any(t in line for t in ['billing','evidencePanel','finalStatus','approved','function run','new Intl.DateTimeFormat','showPlan'])) or x.strip()[:15] in line or name==HTML and 'offer' in line and 'R99' in line:
                                 print('Served public line',repr(line[:570]))
     need(not errors,'Public release differs. No changes made.')
 if __name__=='__main__':compare()
