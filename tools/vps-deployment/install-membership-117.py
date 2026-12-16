@@ -387,7 +387,8 @@ def prepare():
     const db=new Client({user:'teyza_registration_payment',database:'teyza_staff',host:'/var/run/postgresql',connectionTimeoutMillis:5000});
     if(typeof fetch!=='function')throw Error('node');
     db.connect().then(()=>db.query('SELECT 1')).then(()=>db.end()).catch(()=>process.exit(1));"""
-    modules_probe(USER,push)
+    try:modules_probe(USER,push)
+    except RuntimeError:raise RuntimeError('Check Node.js support for fetch and pg'+(' and firebase-admin' if push else '')+' under '+USER)
     run('runuser','-u',USER,'--','env','NODE_PATH='+MODULES,'/usr/bin/node','-e',probe)
     for key in ('membership-worker.cjs','membership-card.cjs','registration-decision-worker.cjs'):
         run('/usr/bin/node','--check',data=DATA[key].encode())
@@ -416,7 +417,8 @@ def install(files,push):
         run('useradd','--system','--user-group','--no-create-home','--shell','/usr/sbin/nologin',MAILUSER)
         created=True
         os.chdir('/opt')
-        modules_probe(MAILUSER)
+        try:modules_probe(MAILUSER)
+        except RuntimeError:raise RuntimeError('The approval email service needs access to the pg module.')
         for p,data,mode in [(KEY,os.urandom(32),0o600)]+[(p,b.encode(),0o644) for p,b in package(push).items()]:
             need(not os.path.lexists(p),'Concurrent install')
             install_file(p,data,mode=mode);added.append(p)
@@ -437,15 +439,9 @@ def install(files,push):
         sql(True)
         committed=True
         run('systemctl','enable','--now',CARDUNIT.name,TIMER.name,MAILTIMER.name)
-        for component in (CARDUNIT,TIMER,MAILTIMER):
-            run('systemctl','is-active','--quiet',component.name)
         for component in (MAILUNIT,UNIT):
-            run('systemctl','start','--no-block',component.name)
-        time.sleep(6)
-        for component in (MAILUNIT,UNIT):
-            need(run('systemctl','show',component.name,'-p','Result','--value').strip()==b'success',
-                 'Check worker status '+component.name)
-        active()
+            run('systemctl','start',component.name)
+        verify_install()
         print('Membership code installed. R0 registration, approval email, push and automatic collection enabled. No test card charged.')
     except BaseException:
         if not committed:
@@ -463,13 +459,53 @@ def install(files,push):
         else:
             print('Migration committed. Keep the membership key. Inspect the timer and service before restarting.')
         raise
+READINESS_SQL="""BEGIN READ ONLY;
+SET LOCAL search_path=pg_catalog,teyza_registration,pg_temp;
+SELECT jsonb_build_object(
+ 'new_memberships',count(*),
+ 'r0_card_verified',count(*) FILTER (WHERE zero_proof IS NOT NULL),
+ 'approved',count(*) FILTER (WHERE approved_at IS NOT NULL),
+ 'approved_without_r0',count(*) FILTER (WHERE approved_at IS NOT NULL AND zero_proof IS NULL),
+ 'first_r59_verified',(SELECT count(*) FROM membership_attempts WHERE cycle=0 AND state='paid' AND cents=5900),
+ 'first_payment_pending',(SELECT count(*) FROM membership_attempts WHERE cycle=0 AND state IN ('processing','checkout','queued')),
+ 'first_payment_failed_or_review',(SELECT count(*) FROM membership_attempts WHERE cycle=0 AND state IN ('failed','review')),
+ 'approval_email_accepted',(SELECT count(*) FROM decision_notification_outbox o JOIN memberships m USING(intake_id)
+  WHERE channel='email' AND decision='approved' AND status='accepted'),
+ 'approval_email_held_or_uncertain',(SELECT count(*) FROM decision_notification_outbox o JOIN memberships m USING(intake_id)
+  WHERE channel='email' AND decision='approved' AND status IN ('held','sending','needs_review')),
+ 'approval_inbox_written',(SELECT count(*) FROM membership_events WHERE kind='approved' AND delivered_at IS NOT NULL)
+) FROM memberships;
+ROLLBACK;"""
+def verify_install():
+    active()
+    run('nginx','-t')
+    card_health()
+    for name,url in URLS.items():
+        raw=TARGETS[name].read_bytes()
+        need(get(url)==raw and (name!=HTML or b'R1,188 VOUCHER' not in raw),'Check served copy of '+name)
+    need(b'Verify at R0' in get('https://teyza.co.za/membership/card'),'R0 card page unavailable')
+    for file,content in package(True).items():
+        need(file.read_bytes()==content.encode(),'Installed file differs '+str(file))
+    for component in (CARDUNIT,TIMER,MAILTIMER):
+        run('systemctl','is-active','--quiet',component.name)
+    for component in (MAILUNIT,UNIT):
+        need(run('systemctl','show',component.name,'-p','Result','--value').strip()==b'success','Check '+component.name)
+        need(run('systemctl','show',component.name,'-p','ExecMainExitTimestamp','--value').strip() not in (b'',b'n/a'),
+             'No completed run yet for '+component.name)
+    output=run('runuser','-u','postgres','--','psql','-X','-qAt','-w','-v','ON_ERROR_STOP=1','-d','teyza_staff','-f','-',data=READINESS_SQL.encode())
+    counts=json.loads(output)
+    print('Database totals for the new plans only',flush=True)
+    print(json.dumps(counts,indent=2,sort_keys=True),flush=True)
+    need(counts['approved_without_r0']==0,'Inspect approvals without R0 proof')
+    print('Email acceptance and inbox creation cannot confirm device display or delivery to an inbox.')
 def main():
     action=sys.argv[1:] or ['preflight']
     if action==['compare']:return compare()
-    need(os.geteuid()==0 and action in (['preflight'],['install-zero']),'Use sudo for preflight or install-zero')
+    need(os.geteuid()==0 and action in (['preflight'],['install-zero'],['verify']),'Use sudo for preflight, install-zero or verify')
     os.umask(0o077)
     with open('/run/teyza-membership-117.lock','a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        if action==['verify']:return verify_install()
         files,push=prepare()
         if action==['install-zero']:install(files,push)
 if __name__=='__main__':
