@@ -357,3 +357,37 @@ GRANT EXECUTE ON FUNCTION combined_history_ready() TO teyza_registration_payment
 SELECT pg_temp.change_member_fn('public_membership_projection(uuid,jsonb)',
  $a$'welcomeReference',welcome_reference$a$,
  $a$'paidPlan',coalesce(m.terms_version='za-membership-59-v1',false),'welcomeReference',welcome_reference$a$);
+
+-- Transactional email for the new memberships only. Keep earlier decisions and
+-- all WhatsApp jobs outside this worker, including already-queued legacy rows.
+CREATE ROLE teyza_member_mail NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB
+ NOCREATEROLE NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 1;
+GRANT CONNECT ON DATABASE teyza_staff TO teyza_member_mail;
+GRANT USAGE ON SCHEMA teyza_registration TO teyza_member_mail;
+CREATE FUNCTION teyza_registration.member_claim_mail(p_channel text,p_start timestamptz,p_attempt uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,teyza_registration,pg_temp AS $$
+DECLARE e record;
+BEGIN
+ IF p_channel IS DISTINCT FROM 'email' OR p_attempt IS NULL OR p_start IS NULL OR p_start>clock_timestamp()
+ THEN RETURN jsonb_build_object('status','invalid'); END IF;
+ PERFORM pg_advisory_xact_lock(7348627,1);
+ SELECT o.intake_id,o.decision_revision,m.tier,i.verified_email AS recipient,
+        coalesce(a.record#>>'{business,name}',o.payload->>'businessName') AS name
+ INTO e FROM decision_notification_outbox o
+ JOIN memberships m USING(intake_id) JOIN public_final_submissions f USING(intake_id)
+ JOIN owner_intake i USING(intake_id) JOIN applications a ON a.registration_id=f.registration_id
+ WHERE o.status='held' AND o.channel='email' AND o.created_at>=p_start
+ AND o.decision='approved' AND f.revision=o.decision_revision AND f.state='approved'
+ AND m.approved_at IS NOT NULL AND m.zero_proof IS NOT NULL AND a.status='approved'
+ AND i.canonical_owner_id=a.owner_id AND EXISTS(SELECT FROM member_card_setups z
+ WHERE z.intake_id=m.intake_id AND z.access_hash=m.zero_proof AND z.email=lower(btrim(i.verified_email)))
+ ORDER BY o.created_at,o.intake_id LIMIT 1 FOR UPDATE OF o SKIP LOCKED;
+ IF NOT FOUND THEN RETURN jsonb_build_object('status','empty'); END IF;
+ UPDATE decision_notification_outbox SET status='sending',attempt_token=p_attempt,attempted_at=clock_timestamp()
+ WHERE intake_id=e.intake_id AND decision_revision=e.decision_revision AND channel='email';
+ RETURN jsonb_build_object('status','claimed','channel','email','decision','approved',
+  'attempt',p_attempt,'recipient',e.recipient,'businessName',e.name,'tier',e.tier);
+END $$;
+REVOKE ALL ON FUNCTION member_claim_mail(text,timestamptz,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION member_claim_mail(text,timestamptz,uuid),
+ settle_registration_decision(uuid,text,text) TO teyza_member_mail;

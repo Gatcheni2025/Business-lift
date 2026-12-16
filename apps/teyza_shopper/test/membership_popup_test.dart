@@ -51,6 +51,7 @@ void main() {
         }
       };
       var finished=false;
+      await t.runAsync(() async {
       unawaited(http.runWithClient<Future<void>>(
         () async {await state.checkMembership();finished=true;},
         () => MockClient((request) async {
@@ -59,6 +60,8 @@ void main() {
           return http.Response(jsonEncode(payload),200);
         }),
       ));
+      await Future<void>.delayed(const Duration(milliseconds:100));
+      });
       await t.pump();await t.pump(const Duration(milliseconds:350));
       await t.pumpAndSettle();
       if (title == null) {
@@ -70,7 +73,10 @@ void main() {
         await t.pumpAndSettle();
       }
       await t.pump(const Duration(milliseconds:350));
-      expect(finished,isTrue,reason:status);
+      await t.runAsync(() async {
+        for(var i=0;i<25&&!finished;i++) {await Future<void>.delayed(const Duration(milliseconds:10));}
+      });
+      expect(finished,isTrue,reason:'$status HTTP calls ${seen.length}');
     }
     await update('pending_review', null);
     await update('queued', 'Your business is approved!');

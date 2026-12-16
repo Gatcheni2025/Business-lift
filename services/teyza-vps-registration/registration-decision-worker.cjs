@@ -36,6 +36,10 @@ function message(job,live){
  if(job.decision==='approved'){
   key=live?'approved_live':'approved_pending';subject='Welcome to Teyza — business approved';
   detail=live?'Your business listing is live on Teyza.':job.active?'Your listing membership is active; map publication has not yet been confirmed.':'Your business is approved; listing activation has not yet been confirmed.';
+  if(['listing','plus'].includes(job.tier)){
+   const rate=job.tier==='plus'?'R99':'R59';
+   detail='Your first payment of R59 is due on approval. Open the Teyza app to check your payment status and receipt. Your membership renews at '+rate+' per month until cancelled.';
+  }
   if(job.freeActive===true)detail+=' Your free listing membership has been activated.';
  }else if(job.decision==='needs_correction'&&reason){key='needs_correction';subject='Teyza registration — information required';detail=reason;}
  else if(job.decision==='rejected'&&reason){key='rejected';subject='Teyza registration — decision';detail=reason;}
@@ -61,17 +65,17 @@ async function sendWhatsApp(fetchImpl,c,recipient,m){
  if(typeof id!=='string'||!/^wamid\.[A-Za-z0-9_+/=.-]{1,490}$/.test(id))throw Error('whatsapp_acceptance_uncertain');
  return id;
 }
-async function run({db,settings,fetchImpl=globalThis.fetch,maxPerChannel=4}){
+async function run({db,settings,fetchImpl=globalThis.fetch,maxPerChannel=4,membershipOnly=false}){
  const c=config(settings);
  const role=(await db.query('SELECT current_user AS role')).rows[0]?.role;
- if(role!=='teyza_registration_notifier')throw Error('notification_role_mismatch');
+ if(role!==(membershipOnly?'teyza_member_mail':'teyza_registration_notifier'))throw Error('notification_role_mismatch');
  if(!Number.isSafeInteger(maxPerChannel)||maxPerChannel<1||maxPerChannel>10)throw Error('invalid_limit');
  const counts={accepted:0,needs_review:0,skipped:0};
  for(const channel of ['email','whatsapp']){
-  if(!c[channel])continue;
+  if(!c[channel]||(membershipOnly&&channel!=='email'))continue;
   for(let i=0;i<maxPerChannel;i++){
    const attempt=crypto.randomUUID();
-   const j=(await db.query('SELECT teyza_registration.claim_registration_decision($1,$2,$3) AS job',[channel,c.rolloutStart,attempt])).rows[0]?.job;
+   const j=(await db.query(membershipOnly?'SELECT teyza_registration.member_claim_mail($1,$2,$3) AS job':'SELECT teyza_registration.claim_registration_decision($1,$2,$3) AS job',[channel,c.rolloutStart,attempt])).rows[0]?.job;
    if(j?.status==='empty')break;
    if(j?.status==='skipped'){counts.skipped++;continue;}
    if(j?.status!=='claimed'||j.attempt!==attempt||j.channel!==channel)throw Error('claim_not_confirmed');
@@ -96,8 +100,9 @@ async function main(){
   if(!folder||!path.isAbsolute(folder))throw Error('notification_credential_required');
   const settings=config(JSON.parse(fs.readFileSync(path.join(folder,'notification-config'),'utf8')));
   const {Pool}=require('pg');
-  db=new Pool({connectionString:'postgresql://teyza_registration_notifier@localhost/teyza_staff?host=%2Fvar%2Frun%2Fpostgresql',max:1,connectionTimeoutMillis:4000,statement_timeout:8000});
-  const result=await run({db,settings});process.stdout.write(JSON.stringify(result)+'\n');
+  const membershipOnly=process.env.TEYZA_MEMBERSHIP_MAIL==='true';
+  db=new Pool({database:'teyza_staff',host:'/var/run/postgresql',user:membershipOnly?'teyza_member_mail':'teyza_registration_notifier',max:1,connectionTimeoutMillis:4000,statement_timeout:8000});
+  const result=await run({db,settings,membershipOnly});process.stdout.write(JSON.stringify(result)+'\n');
  }catch{process.stderr.write('Decision notification worker stopped; inspect held or uncertain attempts without replaying them.\n');process.exitCode=1;}
  finally{await db?.end();}
 }
