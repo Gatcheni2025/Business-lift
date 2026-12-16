@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en-ZA"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Verify your card · Teyza</title>
+<style nonce="NONCE_VALUE">
+*{box-sizing:border-box}body{margin:0;background:#edf4ef;color:#123f33;font:16px/1.45 system-ui,sans-serif}
+main{max-width:480px;margin:24px auto;padding:25px;border-radius:22px;background:#fff;box-shadow:0 8px 34px #123f3314}
+header,section,.pair{display:flex;align-items:center;justify-content:space-between;gap:12px}header{font-weight:750;color:#276851}
+header b{font-size:25px;letter-spacing:-1px}header span{font-size:13px}h1{font-size:25px;margin:18px 0 12px}
+section{background:#104836;color:white;border-radius:14px;padding:18px}section strong{font-size:26px}
+label{font-weight:600;display:block;margin:13px 0 0;font-size:14px}input{width:100%;font:inherit;font-size:16px;padding:11px;margin-top:5px;border:1px solid #8aa99b;border-radius:10px;color:inherit}
+input:focus{outline:3px solid #68c6a0}input[type=checkbox]{width:20px;height:20px;accent-color:#104836;vertical-align:middle}
+button{background:#146248;color:#fff;font:inherit;font-weight:700;border:none;padding:14px;margin:17px 0 10px;border-radius:13px;width:100%}
+button:disabled{opacity:.6}small{color:#445d57}a{color:#165a48}p{font-size:15px}#status{color:#914214}
+@media(max-width:510px){main{margin:0 auto;border-radius:0;padding:20px}}
+</style></head>
+<body><main>
+<header><b>Teyza</b><span>Final registration step</span></header>
+<h1>Verify your card with Paystack</h1>
+<section><b id="plan">Card verification</b><strong>R0 today</strong></section>
+<p id="price"></p>
+<small>We send your card details to Paystack for verification. Teyza does not store your card number or security code.</small>
+<form id="form" hidden autocomplete="off">
+<div class="pair"><label>First name<input id="first" maxlength="70" required></label><label>Last name<input id="last" maxlength="70" required></label></div>
+<label>Name on card<input id="holder" maxlength="120" required></label>
+<label>Card number<input id="pan" inputmode="numeric" maxlength="23" pattern="[0-9 ]{12,23}" required></label>
+<div class="pair"><label>Expiry month<input id="month" placeholder="MM" inputmode="numeric" pattern="0[1-9]|1[012]" maxlength="2" required></label><label>Expiry year<input id="year" inputmode="numeric" placeholder="YYYY" pattern="20[0-9]{2}" maxlength="4" required></label><label>CVV<input id="cvv" type="password" inputmode="numeric" pattern="[0-9]{3,4}" maxlength="4" required></label></div>
+<label><input id="accept" type="checkbox" required> <span id="terms"></span></label>
+<button id="go" type="submit">Verify at R0</button>
+</form>
+<p id="status" role="status">Return to registration to request a secure card session.</p>
+<a href="/business-registration-public.html">Back to registration</a>
+</main>
+<script nonce="NONCE_VALUE">
+'use strict';
+const el=id=>document.getElementById(id), form=el('form');
+const session=/^#(listing|plus)\.([0-9a-f]{64})$/.exec(location.hash);
+history.replaceState(null,'',location.pathname);
+function clear(){form.reset();for(const input of form.querySelectorAll('input'))input.value='';}
+window.addEventListener('pagehide',()=>{clear();form.hidden=true;});
+if(session){
+ const [,tier,ticket]=session,rate=tier==='plus'?99:59;
+ el('plan').textContent=tier==='plus'?'Business Plus':'Business Listing';
+ el('price').textContent='R59 only after Teyza approves your business. Then R'+rate+' per month. If declined, you pay nothing.';
+ el('terms').textContent='I authorise Teyza to collect R59 automatically on approval and R'+rate+' monthly thereafter until I cancel.';
+ el('status').textContent='Your bank may ask you to confirm this card.';form.hidden=false;
+ form.onsubmit=async e=>{
+  e.preventDefault();if(el('go').disabled||!el('accept').checked)return;
+  const val=id=>el(id).value.trim();
+  if(!/^[0-9]{12,19}$/.test(val('pan').replaceAll(' ',''))){el('status').textContent='Check your card number.';return;}
+  el('go').disabled=true;el('status').textContent='Opening bank verification…';
+  try{
+   const req=fetch('/membership/card/start',{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',
+    headers:{'Content-Type':'application/json'},body:JSON.stringify({ticket,tier,confirm:true,first:val('first'),last:val('last'),
+    card:{cardholder_name:val('holder'),number:val('pan').replaceAll(' ',''),expiry_month:val('month'),expiry_year:val('year'),cvv:val('cvv')}})});
+   clear();form.hidden=true;
+   const response=await req;
+   if(!response.ok)throw Error();
+   const url=new URL((await response.json()).redirect);
+   if(url.origin!=='https://api.paystack.co'||url.pathname!=='/payments/card/authentication')throw Error();
+   location.replace(url.href);
+  }catch{el('status').textContent='Card verification could not be confirmed. Return to registration and check your status before trying again. No membership charge was requested.';}
+  finally{clear();}
+ };
+}
+</script></body></html>

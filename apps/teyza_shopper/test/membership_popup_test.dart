@@ -1,3 +1,4 @@
+import dart:async;
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -49,15 +50,16 @@ void main() {
           'receipts': [], 'paymentState':status
         }
       };
-      final future = http.runWithClient<Future<void>>(
-        () => state.checkMembership() as Future<void>,
+      var finished=false;
+      unawaited(http.runWithClient<Future<void>>(
+        () async {await state.checkMembership();finished=true;},
         () => MockClient((request) async {
           if(request.url.toString() != publicFinalStatusUrl) return http.Response('',404);
           seen.add(request.headers['Authorization'] ?? '');
           return http.Response(jsonEncode(payload),200);
         }),
-      );
-      await t.pump();
+      ));
+      await t.pump();await t.pump(const Duration(milliseconds:350));
       await t.pumpAndSettle();
       if (title == null) {
         expect(find.byType(AlertDialog), findsNothing);
@@ -67,7 +69,8 @@ void main() {
         await t.tap(find.descendant(of: find.byType(AlertDialog),matching:find.text('Close')));
         await t.pumpAndSettle();
       }
-      await future;
+      await t.pump(const Duration(milliseconds:350));
+      expect(finished,isTrue,reason:status);
     }
     await update('pending_review', null);
     await update('queued', 'Your business is approved!');
