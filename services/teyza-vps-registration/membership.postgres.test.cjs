@@ -77,6 +77,40 @@ for(const tier of ['plus','listing'])test(tier+' starts only on a verified R59 p
   await c.query('SET LOCAL ROLE teyza_registration_payment');
   assert.equal(await require('./membership-worker.cjs').sweep(c,async()=>{throw Error('Unexpected charge')},Buffer.alloc(32)),0);
   await c.query('RESET ROLE');
+  await c.query('SAVEPOINT zero_setup');
+  const W=require('./membership-worker.cjs'),zeroKey=crypto.randomBytes(32),secret='sk_live_'+crypto.randomBytes(16).toString('hex');
+  const binding={intake:a.who,tier,email:a.id[3],purpose:'ADD_CARD',recurringConsent:true,firstChargeOnApproval:true,
+   consentedAt:new Date().toISOString(),firstCents:5900,renewalCents:tier==='plus'?9900:5900,accessCode:'ARC_fixture123'};
+  const d={accessCode:binding.accessCode,channel:'zero_charge_authorization',currency:'ZAR',domain:'live',status:'success',amount:0,
+   customer:{email:binding.email},paid_at:binding.consentedAt,authorization:{channel:'card',reusable:true,active:true,authorization_code:'AUTH_fixture'}};
+  const bind=async(change={},b=binding,wrong=false)=>{
+   const raw=Buffer.from(JSON.stringify({event:'zero_charge_authorization.success',data:{...d,...change}}));
+   const sig=crypto.createHmac('sha512',wrong?'bad':secret).update(raw).digest('hex');
+   return W.acceptZeroAuthorization(c,raw,sig,secret,zeroKey,b);
+  };
+  await c.query('SET LOCAL ROLE teyza_registration_payment');
+  assert.equal(await bind({},binding,true),false);
+  for(const change of [{domain:'test'},{amount:1},{accessCode:'ARC_different'},{customer:{}},{currency:'NGN'},
+    {authorization:{...d.authorization,reusable:false}},{authorization:{...d.authorization,active:false}}]){
+   assert.equal(await bind(change),false);
+  }
+  assert.equal(await bind({},{...binding,firstChargeOnApproval:false}),false);
+  assert.equal(await bind(),true);
+  assert.equal(await bind(),false);
+  assert.equal(await q('member_claim',[]),null);
+  await c.query('RESET ROLE');
+  const result=await q('public_final_admin_review',[admin,a.who,pending.revision,'approve',JSON.stringify(checks),'Verified all evidence and ownership',true,ctx.snapshotHash,null]);
+  assert.equal(result.status,200);
+  await c.query('SET LOCAL ROLE teyza_registration_payment');
+  const dispatched=[];
+  const api=async(route,body)=>{dispatched.push([route,body]);throw Error('simulated uncertain outcome');};
+  assert.equal(await W.sweep(c,api,zeroKey),1);
+  assert.equal(await W.sweep(c,api,zeroKey),0);
+  assert.equal(dispatched.length,1);
+  assert.equal(dispatched[0][0],'/transaction/charge_authorization');
+  assert.equal(dispatched[0][1].amount,5900);
+  assert.equal(dispatched[0][1].authorization_code,'AUTH_fixture');
+  await c.query('ROLLBACK TO SAVEPOINT zero_setup');
   const approved=await q('public_final_admin_review',[admin,a.who,pending.revision,'approve',JSON.stringify(checks),'Verified all evidence and ownership',true,ctx.snapshotHash,null]);
   assert.equal(approved.status,200,JSON.stringify(approved));
   assert.equal(approved.result.membershipActive,false);

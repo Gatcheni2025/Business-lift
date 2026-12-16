@@ -13,6 +13,32 @@ function open(key,id,box){
  cipher.setAAD(Buffer.from(id));cipher.setAuthTag(data.subarray(-16));
  return Buffer.concat([cipher.update(data.subarray(12,-16)),cipher.final()]).toString();
 }
+// Called only by a trusted, PCI-approved registration adapter. 'binding' is the
+// adapter's immutable server-side record of the ADD_CARD response and consent.
+// Never accept it from a browser, a callback URL, or the webhook sender.
+async function acceptZeroAuthorization(db,raw,signature,secret,key,binding){
+ if(!Buffer.isBuffer(raw)||!raw.length||raw.length>128000||typeof signature!=='string'||
+    !/^[a-f0-9]{128}$/i.test(signature)||!/^sk_live_[A-Za-z0-9]{20,128}$/.test(secret)||
+    !crypto.timingSafeEqual(crypto.createHmac('sha512',secret).update(raw).digest(),Buffer.from(signature,'hex')))return false;
+ let event;try{event=JSON.parse(raw.toString('utf8'));}catch{return false;}
+ const d=event?.data,a=d?.authorization;
+ if(binding?.purpose!=='ADD_CARD'||binding.recurringConsent!==true||binding.firstChargeOnApproval!==true||
+    binding.firstCents!==5900||!['plus','listing'].includes(binding.tier)||
+    binding.renewalCents!==(binding.tier==='plus'?9900:5900)||typeof binding.intake!=='string'||
+    typeof binding.email!=='string'||!binding.email||!Number.isFinite(Date.parse(binding.consentedAt))||
+    event?.event!=='zero_charge_authorization.success'||d?.channel!=='zero_charge_authorization'||
+    d.status!=='success'||d.domain!=='live'||d.currency!=='ZAR'||d.amount!==0||
+    typeof d.accessCode!=='string'||!/^ARC_[a-zA-Z0-9_-]{6,180}$/.test(d.accessCode)||
+    d.accessCode!==binding.accessCode||d.customer?.email?.toLowerCase()!==binding.email||
+    !Number.isFinite(Date.parse(d.paid_at))||Date.parse(d.paid_at)<Date.parse(binding.consentedAt)||
+    a?.channel!=='card'||a.reusable!==true||a.active!==true||typeof a.authorization_code!=='string'||
+    !/^AUTH_[a-zA-Z0-9]+$/.test(a.authorization_code))return false;
+ const proof=crypto.createHash('sha256').update(d.accessCode).digest('hex');
+ const box=seal(key,binding.intake,a.authorization_code);
+ const result=await db.query('SELECT teyza_registration.member_bind_zero($1,$2,$3,$4,$5,$6,$7) AS ok',
+  [binding.intake,binding.email,binding.tier,binding.consentedAt,d.paid_at,proof,box]);
+ return result.rows[0]?.ok===true;
+}
 function requestFor(a,key){
  if(!/^TZM-[a-f0-9]{32}$/.test(a.reference)||![5900,9900].includes(a.cents)||a.cycle===0&&a.cents!==5900)throw Error('Invalid attempt');
  const body={reference:a.reference,email:a.email,amount:a.cents,currency:'ZAR'};
@@ -122,5 +148,5 @@ async function main(){
   if(errors)throw Error('Reconciliation required');
  }finally{key.fill(0);await db.end();}
 }
-module.exports={seal,open,verified,requestFor,paystack,sweep,notice,notify};
+module.exports={acceptZeroAuthorization,seal,open,verified,requestFor,paystack,sweep,notice,notify};
 if(require.main===module)main().catch(()=>{console.error('Membership sweep incomplete. Reconcile existing references before any retry.');process.exitCode=1;});

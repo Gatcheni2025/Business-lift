@@ -8,6 +8,7 @@ CREATE TABLE teyza_registration.memberships (
  agreed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  approved_at timestamptz, cancelled_at timestamptz,
  cycle integer NOT NULL DEFAULT 0 CHECK(cycle>=0),
+ zero_proof text UNIQUE, zero_consent_at timestamptz, zero_verified_at timestamptz,
  due_at timestamptz, authorization_box text, authorization_email text,
  CHECK((authorization_box IS NULL)=(authorization_email IS NULL))
 );
@@ -103,11 +104,32 @@ BEGIN
  ON CONFLICT(intake_id) DO UPDATE SET review_revision=excluded.review_revision,snapshot_hash=excluded.snapshot_hash,
  selected_at=excluded.selected_at,expires_at=excluded.expires_at;
  INSERT INTO memberships(intake_id,tier,terms) VALUES(who,plan,version)
- ON CONFLICT(intake_id) DO UPDATE SET tier=excluded.tier,agreed_at=excluded.agreed_at;
+ ON CONFLICT(intake_id) DO UPDATE SET tier=excluded.tier,agreed_at=excluded.agreed_at,authorization_box=NULL,authorization_email=NULL;
  RETURN jsonb_build_object('status',200,'result',jsonb_build_object('tier',plan,'registrationCents',0));
 END $$;
 REVOKE ALL ON FUNCTION membership_select(text,text,text,text,text,text,boolean) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION membership_select(text,text,text,text,text,text,boolean) TO teyza_public_evidence;
+
+-- Only the payment role may attach a reusable authorization while the application
+-- is still awaiting approval. A signed callback is insufficient without the original
+-- server-side ADD_CARD binding and separate authorization for collection on approval.
+CREATE FUNCTION teyza_registration.member_bind_zero(who uuid,recipient text,plan text,consent_at timestamptz,verified_at timestamptz,proof text,box text)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,teyza_registration,pg_temp AS $$
+BEGIN
+ IF proof IS NULL OR proof !~ '^[a-f0-9]{64}$' OR box IS NULL OR length(box) NOT BETWEEN 44 AND 2048
+ OR consent_at IS NULL OR verified_at IS NULL OR verified_at<consent_at OR verified_at>clock_timestamp()+interval '1 minute'
+ THEN RETURN false; END IF;
+ PERFORM pg_advisory_xact_lock(7348627,1);
+ UPDATE memberships m SET authorization_box=box,authorization_email=recipient,zero_proof=proof,zero_consent_at=consent_at,zero_verified_at=verified_at
+ FROM owner_intake i JOIN public_final_submissions f USING(intake_id) JOIN public_membership_intents p USING(intake_id)
+ WHERE m.intake_id=who AND i.intake_id=who AND lower(btrim(i.verified_email))=recipient AND f.state='pending_review'
+ AND m.tier=plan AND m.agreed_at<=consent_at AND p.terms_version=m.terms AND p.expires_at>clock_timestamp()
+ AND m.approved_at IS NULL AND m.cycle=0 AND m.cancelled_at IS NULL AND m.zero_proof IS NULL
+ AND NOT EXISTS(SELECT FROM memberships prior WHERE prior.zero_proof=proof);
+ RETURN FOUND;
+END $$;
+REVOKE ALL ON FUNCTION member_bind_zero(uuid,text,text,timestamptz,timestamptz,text,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION member_bind_zero(uuid,text,text,timestamptz,timestamptz,text,text) TO teyza_registration_payment;
 
 CREATE FUNCTION teyza_registration.membership_decision() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,teyza_registration,pg_temp AS $$
