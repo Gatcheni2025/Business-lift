@@ -68,6 +68,14 @@ jobs:
           else:raise AssertionError("Could not verify the active public signup module")
           old,v2=[Path("web/app-first/public/js",key).read_bytes() for key in gps["VERSIONS"]]
           live=gps["fetch"](gps["PUBLIC"])
-          new=gps["patched"](live,old,v2)
+          # The later exact-business claim installer also updates the GPS step.
+          # Require a byte-for-byte match on that composed version too.
+          claim=runpy.run_path("tools/vps-deployment/install-business-review.py")["registration"]
+          claimed=claim(gps["patched"](old,old,v2).decode()).encode()
+          if gps["step"](live)==gps["step"](claimed):
+              new=live
+              print("Verified business claim controls and GPS")
+          else:
+              new=gps["patched"](live,old,v2)
           print("SIGNUP GPS VERIFIED LIVE" if live==new else "SIGNUP GPS UPDATE AVAILABLE FOR VPS")
           PYTHON
