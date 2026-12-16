@@ -40,7 +40,7 @@ ALTER TABLE public_listing_entitlements DROP CONSTRAINT listing_entitlement_sour
 -- Abort on drift instead of overwriting custom production definitions.
 CREATE FUNCTION pg_temp.change_member_fn(sig regprocedure, anchor text, replacement text)
 RETURNS void LANGUAGE plpgsql AS $$
-DECLARE code text:=pg_get_functiondef(sig);
+DECLARE code text:=replace(pg_get_functiondef(sig),chr(13),'');
 BEGIN
  IF array_length(string_to_array(code,anchor),1) IS DISTINCT FROM 2 THEN
   RAISE EXCEPTION 'Membership migration stopped at %: unmatched %',sig,anchor;

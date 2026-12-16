@@ -239,6 +239,14 @@ async function loadRealReview(offset=0,pageHint=0,focusApplication=null){
     const received=typeof row.submittedAt==='string'&&!Number.isNaN(Date.parse(row.submittedAt))?new Intl.DateTimeFormat('en-ZA',{dateStyle:'medium',timeStyle:'short',timeZone:'Africa/Johannesburg'}).format(new Date(row.submittedAt)):'Not available';
     const card=reviewCard(lists[2],row.name||'Business application',summary+' · Received: '+received,row.state,row.id,'View');
     el('h4',row.name||'Business application',card);el('p',[row.province,row.mode,row.state].filter(Boolean).join(' · '),card);
+    function showPayment(parent){
+     const m=row.membership;
+     el('h4',m.tier==='plus'?'Business Plus':'Business Listing',parent);
+     el('p','First payment R59 · R'+m.renewalCents/100+' monthly thereafter · '+m.paymentState.replaceAll('_',' '),parent);
+     el('p',m.cancelled?'Renewal cancelled':m.nextDue?'Payment due '+new Date(m.nextDue).toLocaleDateString('en-ZA'):row.state==='approved'?'Awaiting first payment':'Payment only after approval',parent);
+     for(const r of m.receipts)el('p',new Date(r.paidAt).toLocaleDateString('en-ZA')+' · R'+r.amountCents/100+' · '+r.reference,parent);
+    }
+    if(row.membership)showPayment(card);
     const requested=Array.isArray(row.requestedTeyzaServices)?row.requestedTeyzaServices:null;
     function showRequestedServices(parent){
      if(!requested||row.membership)return;
@@ -254,7 +262,7 @@ async function loadRealReview(offset=0,pageHint=0,focusApplication=null){
      el('p',cr.listingActive===true?'Business approved · Listing membership active':'Listing membership inactive or business no longer eligible',history);
      if(cr.historyCurrent!==true)el('p','Historical payment inventory is not current. New recurring payments require a current inventory.',history);
      const labels={eligible:'Eligible for R99 monthly selling checkout',existing_selling:'Existing selling subscription — resume or manage it; no second subscription',listing_inactive:'Listing membership inactive',owner_binding_review:'Verify owner/account binding',selling_revoked:'Selling clearance revoked',selling_linked_to_other_registration:'Selling subscription linked to another registration — reconcile the existing billing',selling_payment_review:'Existing selling payment or subscription needs reconciliation',history_refresh_required:'Waiting for read-only payment inventory refresh',historical_billing_review:'Unclassified or prior selling subscription found — reconcile before a duplicate charge'};
-     el('p','Sell on Teyza: '+(labels[cr.sellingState]||'Review unavailable'),history);
+     if(!row.membership)el('p','Sell on Teyza: '+(labels[cr.sellingState]||'Review unavailable'),history);
      el('p','Advertise on Teyza: '+(cr.advertisingEligible===true?(cr.advertisingAddressReady===true?'Eligible for R29 / 7 days':'Eligible — owner must confirm the saved business address'):'Not eligible'),history);
      const old=el('details',undefined,history);el('summary','Previous registrations and payment history',old);
      const businesses=Array.isArray(cr.businesses)?cr.businesses:[],subscriptions=Array.isArray(cr.subscriptions)?cr.subscriptions:[];
@@ -287,13 +295,8 @@ async function loadRealReview(offset=0,pageHint=0,focusApplication=null){
     if(d){for(const [i,lines] of [[0,[['Email',d.verifiedEmail],['Mobile ending',d.primaryLast4]]],[3,[['Evidence status','Accepted'],['Legal type',d.legalType]]],[4,[['Province',d.province],['Address',d.location?.address],['Area',d.location?.area],['City',d.location?.city],['Directory claim',d.claimKind]]]])for(const [label,value] of lines)if(value)el('p',label+': '+value,guide.panels[i]);}
     else el('p','Earlier evidence summary is not in this loaded queue. Check the accepted review before confirming evidence.',guide.panels[1]);
     if(d?.location?.mapPublicationPending===true)el('p','Saved address verified by Admin. Map placement and paid listing charges remain pending until location and directory verification is completed.',guide.panels[4]);
-    if(row.membership){
-     const m=row.membership;
-     el('h4',m.tier==='plus'?'Business Plus':'Business Listing',guide.panel);
-     el('p','First payment R59 · R'+m.renewalCents/100+' monthly thereafter · '+m.paymentState.replaceAll('_',' '),guide.panel);
-     el('p',m.cancelled?'Renewal cancelled':m.nextDue?'Payment due '+new Date(m.nextDue).toLocaleDateString('en-ZA'):'Payment only after approval',guide.panel);
-     for(const r of m.receipts)el('p',new Date(r.paidAt).toLocaleDateString('en-ZA')+' · R'+r.amountCents/100+' · '+r.reference,guide.panel);
-    }else el('p',row.mode==='voucher'?'12 months free listing — reserved welcome or NBC voucher.':row.mode==='card'?'Card membership: verify the required completed card verification and refund.':'Verify the recorded membership selection.',guide.panels[5]);
+    if(row.membership)showPayment(guide.panels[5]);
+    else el('p',row.mode==='voucher'?'12 months free listing — reserved welcome or NBC voucher.':row.mode==='card'?'Card membership: verify the required completed card verification and refund.':'Verify the recorded membership selection.',guide.panels[5]);
     showRequestedServices(guide.panels[5]);
     const kinds={1:['selfie'],2:['shop_front'],3:['id','passport','company_registration']};
     for(let i=0;i<groups.length;i++){

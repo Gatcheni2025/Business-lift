@@ -91,6 +91,6 @@ class DirectoryPhotoCredit extends StatelessWidget {
 }
 
 const updateBusinessTitle = 'Claim my business';
-const updateBusinessVoucher = 'Claim your R1,188 listing voucher';
+const updateBusinessVoucher = 'Choose your membership';
 const updateBusinessBenefits = 'Help more customers discover your business, connect with local suppliers and support jobs, trade and small-business growth in South Africa.';
-const updateBusinessTerms = 'Eligible businesses can receive 12 months of business listing (normally R99 per month) after approval and voucher redemption. Selling and advertising remain optional paid services.';
+const updateBusinessTerms = 'Register for R0. After approval, Listing costs R59 a month. Business Plus includes selling for R59 in month one, then R99 a month.';

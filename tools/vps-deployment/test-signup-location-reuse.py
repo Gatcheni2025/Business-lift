@@ -11,7 +11,12 @@ r=importlib.util.module_from_spec(spec);spec.loader.exec_module(r)
 class Tests(unittest.TestCase):
     def test_pins_and_patch(self):
         root=p.parents[2]
-        data={k:(root/v[0]).read_bytes() for k,v in r.PINS.items()}
+        # Test the immutable GPS installer against its exact released inputs.
+        # Current registration and review bundles have independent version histories.
+        data={}
+        for k,(name,pin) in r.PINS.items():
+            raw=(root/name).read_bytes()
+            data[k]=raw if r.blob(raw)==pin else r.fetch(k)
         for k,(_,pin) in r.PINS.items():self.assertEqual(r.blob(data[k]),pin,k)
         shell=b"function isVerificationAdmin(){return !!token&&identity?.role==='admin'&&identity.scope==='full';}\n"
         shell+=b"d=currentContact.state.drafts;d=st.drafts,choice='intro';\n"

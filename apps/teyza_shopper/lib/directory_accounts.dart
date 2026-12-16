@@ -97,7 +97,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
       final context=navigator.currentState?.overlay?.context;
       if(!mounted||session.userId!=uid||context==null||!context.mounted)return;
       final open=await showDialog<bool>(context:context,builder:(dialog)=>ListenableBuilder(
-        listenable:session,builder:(_,child)=>session.userId!=uid?const SizedBox.shrink():AlertDialog(
+        listenable:session,builder:(_,child)=>session.userId!=uid?const AlertDialog(content:Text('Account changed.')):AlertDialog(
         icon:const Icon(Icons.verified_rounded,color:Color(0xff14765b),size:48),
         title:Text(paid?'Membership active':plan.state=='failed'?'Payment failed':'Your business is approved!'),
         content:Text(paid?'Your ${plan.name} payment was confirmed. Your receipt is in My business.':

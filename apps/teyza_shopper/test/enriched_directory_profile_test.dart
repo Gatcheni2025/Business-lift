@@ -32,9 +32,9 @@ void main(){
     expect(info.overview,contains('not yet been confirmed'));
     expect(info.categoryExamples,contains('Groceries'));
     expect(DirectoryProfileInfo.describe(name:'Other business',area:'',categoryLabel:'Other services',group:'services').categoryExamples,isEmpty);
-    expect(updateBusinessVoucher,contains('R1,188'));
-    expect(updateBusinessTerms,contains('12 months'));
-    expect(updateBusinessTerms,contains('approval and voucher redemption'));
+    expect(updateBusinessVoucher,contains('membership'));
+    expect(updateBusinessTerms,contains('R59'));
+    expect(updateBusinessTerms,contains('R99'));
   });
   testWidgets('Unverified chat and call never reveal or use a directory contact',(t)async{
     var invoked=0;

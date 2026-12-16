@@ -9,9 +9,10 @@ root=Path(__file__).resolve().parents[2]
 spec=importlib.util.spec_from_file_location("gps",Path(__file__).with_name("update-signup-gps.py"))
 gps=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gps)
-old,v2=[(root/"web/app-first/public/js"/name).read_bytes() for name in gps.VERSIONS]
+old,v2=[(root/"web/app-first/public/js"/name).read_text().encode() for name in gps.VERSIONS]
+# Compare just the location step and preserve the independent membership form.
 new=gps.patched(old,old,v2)
-assert gps.patched(v2,old,v2)==new and gps.patched(new,old,v2)==new
+assert gps.patched(v2,old,v2)==v2.replace(gps.step(v2),gps.step(new),1) and gps.patched(new,old,v2)==new
 assert gps.patched(old+b"\n// installed separately",old,v2)==new+b"\n// installed separately"
 fixture="""
 const root=document.getElementById('signup'), events=[], searches=[];

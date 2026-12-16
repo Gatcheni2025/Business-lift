@@ -414,7 +414,7 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
  Widget registrationPromotion()=>Card(color:const Color(0xFFEAF4F2),elevation:0,
   child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     const Row(children:[Icon(Icons.storefront,color:Color(0xFF0D5456)),SizedBox(width:7),Expanded(child:Text('Own a local business?',style:TextStyle(fontWeight:FontWeight.w800)))]),
-    const Text('Claim your listing for 12 months free. Selling is a separate paid service.'),
+    const Text('Register for R0. After approval, Listing costs R59 a month. Business Plus includes selling for R59 in month one, then R99 a month.'),
     OutlinedButton(key:const ValueKey('local-register-business'),onPressed:()=>unawaited(openLocalMerchantRegistration(context)),child:const Text('Register your business →')),
     const Text('Subject to eligibility, approval and voucher redemption.',style:TextStyle(fontSize:11)),
   ])));

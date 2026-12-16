@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),crypto=require('node:crypto'),{Pool}=require('pg'),P=require('./registration-policy.cjs');
 if(process.env.TEST_DATABASE_URL!=='postgresql://postgres:synthetic-ci-only@127.0.0.1:5432/teyza_staff')throw Error('Disposable CI only');
-test('Business Plus starts only on a verified R59 payment after approval',async()=>{
+for(const tier of ['plus','listing'])test(tier+' starts only on a verified R59 payment after approval',async()=>{
  const pool=new Pool({connectionString:process.env.TEST_DATABASE_URL}),c=await pool.connect();
  // Unique fixture claims: an earlier canonical-store test already approved ovt_aaaa... .
  const p1='ovt_'+crypto.randomBytes(32).toString('hex'),p2='ovt_'+crypto.randomBytes(32).toString('hex'),voucher='FIXTURE-NBC-VOUCHER-01',admin=crypto.randomBytes(32),nbc=crypto.randomBytes(32),adminId=crypto.randomUUID(),nbcId=crypto.randomUUID(),terms='enhanced-listing-card-verification-v1-20261203';
@@ -27,10 +27,10 @@ test('Business Plus starts only on a verified R59 payment after approval',async(
   assert.equal((await q('real_review_admin',[admin,'ack_view',who,review.revision,result.assets[0].assetId,null,false,null])).status,409);
   assert.equal((await q('real_review_admin',[admin,'list',null,null,null,null,false,null])).result.items.some(x=>x.id===who),false);
   assert.equal((await q('public_membership_status',id)).result.welcomeReference,null);
-  const select=(confirm)=>q('membership_select',[...id,'plus','za-membership-59-v1',confirm]);
+  const select=(confirm)=>q('membership_select',[...id,tier,'za-membership-59-v1',confirm]);
   assert.equal((await select(false)).status,400);
   assert.equal((await select(true)).status,200);
-  const submission=(await q('public_final_submit',[...id,review.revision,JSON.stringify(['teyza:listing','teyza:selling']),'public-final-v1',true])).result;assert.equal(submission.state,'pending_review');
+  const submission=(await q('public_final_submit',[...id,review.revision,JSON.stringify(tier==='plus'?['teyza:listing','teyza:selling']:['teyza:listing']),'public-final-v1',true])).result;assert.equal(submission.state,'pending_review');
   assert.equal(submission.membershipActive,false);
   assert.equal((await q('public_final_admin_context',[admin,who,submission.revision])).status,409);
   assert.equal((await q('real_review_admin',[admin,'list',null,null,null,null,false,null])).result.items.some(x=>x.id===who),true);
@@ -74,10 +74,13 @@ test('Business Plus starts only on a verified R59 payment after approval',async(
   assert.equal(ctx.evidenceReviewerMatches,true);
   const checks=Object.fromEntries(P.REVIEW_CHECKS.map(k=>[k,true]));
   assert.equal(await q('member_claim',[]),null);
+  await c.query('SET LOCAL ROLE teyza_registration_payment');
+  assert.equal(await require('./membership-worker.cjs').sweep(c,async()=>{throw Error('Unexpected charge')},Buffer.alloc(32)),0);
+  await c.query('RESET ROLE');
   const approved=await q('public_final_admin_review',[admin,a.who,pending.revision,'approve',JSON.stringify(checks),'Verified all evidence and ownership',true,ctx.snapshotHash,null]);
   assert.equal(approved.status,200,JSON.stringify(approved));
   assert.equal(approved.result.membershipActive,false);
-  assert.equal(approved.result.membership.tier,'plus');
+  assert.equal(approved.result.membership.tier,tier);
   const attempt=await q('member_claim',[]);
   assert.equal(attempt.cents,5900);
   assert.equal(await q('member_claim',[]),null);
@@ -89,12 +92,12 @@ test('Business Plus starts only on a verified R59 payment after approval',async(
   assert.equal(await paid(5900),false);
   const status=(await q('public_final_status',a.id)).result;
   assert.equal(status.membershipActive,true);
-  assert.equal(status.membership.renewalCents,9900);
+  assert.equal(status.membership.renewalCents,tier==='plus'?9900:5900);
   assert.equal(status.membership.receipts.length,1);
-  assert.equal(await q('commerce_selling_active',[a.who]),true);
+  assert.equal(await q('commerce_selling_active',[a.who]),tier==='plus');
   await c.query("UPDATE teyza_registration.memberships SET due_at=clock_timestamp()-interval '1 day' WHERE intake_id=$1",[a.who]);
   await c.query("UPDATE teyza_registration.public_listing_entitlements SET starts_at=now()-interval '32 days',ends_at=now()-interval '1 day' WHERE registration_id=$1",[a.who]);
-  assert.equal((await q('member_claim',[])).cents,9900);
+  assert.equal((await q('member_claim',[])).cents,tier==='plus'?9900:5900);
   assert.equal(await q('member_claim',[]),null);
   assert.equal((await q('member_manage',[...a.id,'cancel'])).status,200);
  }finally{await c.query('ROLLBACK');c.release();await pool.end();}

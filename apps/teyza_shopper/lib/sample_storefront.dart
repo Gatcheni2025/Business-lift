@@ -158,6 +158,6 @@ class _SampleStorefrontPageState extends State<SampleStorefrontPage>{
      const Text('Online orders unavailable',style:TextStyle(fontSize:11,fontWeight:FontWeight.w700)),
      FilledButton(key:const ValueKey('sample-register'),onPressed:widget.onRegister,style:FilledButton.styleFrom(backgroundColor:accent,minimumSize:const Size.fromHeight(44)),
       child:const Text('Register your own business →',textAlign:TextAlign.center)),
-     const Text('12 months free listing subject to eligibility, approval and voucher redemption. Selling is separate.',textAlign:TextAlign.center,style:TextStyle(fontSize:10)),
+     const Text('Register for R0. After approval, Listing costs R59 a month. Business Plus includes selling for R59 in month one, then R99 a month.',textAlign:TextAlign.center,style:TextStyle(fontSize:10)),
    ])))));
 }

@@ -27,6 +27,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: python3 tools/vps-deployment/test-membership-form.py
       - name: Test registration through payment in an isolated database
         working-directory: services/teyza-vps-registration
         run: |
@@ -56,4 +57,4 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
-      - run: flutter test test/membership_test.dart test/directory_accounts_test.dart test/business_registration_return_test.dart
+      - run: flutter test test/enriched_directory_profile_test.dart test/membership_test.dart test/directory_accounts_test.dart test/business_registration_return_test.dart
