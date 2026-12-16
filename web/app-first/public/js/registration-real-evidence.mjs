@@ -157,6 +157,15 @@ export async function mountRealEvidence(container,{api,geolocation=globalThis.na
     }
     function showFinal(r,newSubmission=false){
      onStage(r.state==='approved'?10:9,'status');panelTitle.textContent='Application status';choices.replaceChildren();
+     if(r.state==='pending_review'&&r.membership?.paymentState==='card_required'){
+      panelTitle.textContent='Verify your card · R0 today';
+      message.textContent='Finish registration with Paystack. Only a verified card can go to final approval. No charge or hold today.';
+      button('Verify card at R0',choices,async()=>{
+       try{await api.startCard(r.membership.tier);}catch{message.textContent='Refresh to check verification. If you stopped during card setup, wait 10 minutes before trying again.';}
+      });
+      button('Refresh verification',choices,async()=>showFinal(await api.finalStatus()));
+      return;
+     }
      message.textContent=({pending_review:finalOnly?'Registration submitted successfully. You have completed all registration steps. Teyza will review your application and notify you of the decision.':'Application submitted. Waiting for independent final Admin approval.',approved:r.membershipActive?(r.mapPublicationPending?'Your business is approved and your listing membership is active. Map placement still needs verification.':'Your business is approved and your listing membership is active.'):'Approved. Listing activation is still pending.',needs_correction:'Admin requested a correction. '+(r.reason||''),rejected:'Application not approved. '+(r.reason||'Contact Teyza support.'),verification_expired:'Verification expired. Contact Teyza before restarting.',withdrawn:'Application withdrawn.',not_submitted:'No final application has been submitted.'})[r.state];
      if(finalOnly){panelTitle.textContent=r.state==='pending_review'?'Registration complete!':r.state==='approved'?'Welcome to Teyza':r.state==='needs_correction'?'Action required':'Application status';message.className='teyza-decision-status';}
      if(r.state==='needs_correction'&&finalOnly)button('Update your application',choices,refresh);
@@ -191,11 +200,11 @@ export async function mountRealEvidence(container,{api,geolocation=globalThis.na
       }
       const summary=el('p','Select a plan to see your renewal amount.',choices);
       summary.setAttribute('aria-live','polite');
-      el('p','After approval, complete your first payment on Paystack. If your card supports repeat payments, Teyza will use it for monthly renewals until you cancel. Otherwise, you can pay manually.',choices);
+      el('p','Next, verify your card with Paystack at R0. We will collect R59 automatically only if Teyza approves your business.',choices);
       const about=el('textarea',undefined,el('label','About your business',choices));about.maxLength=1000;about.required=true;about.value=serviceDraft.aboutBusiness;
       about.placeholder='Tell customers what you sell or offer.';about.style.cssText='width:100%;min-height:100px;padding:12px;font:inherit';
-      const agree=check('I confirm my business details and agree to the selected plan, first payment after approval and monthly card renewals at the price shown. I can cancel future payments.',choices);
-      button('Submit for approval · R0 today',choices,async()=>{
+      const agree=check('I confirm my business details and authorise R59 on approval and automatic monthly renewals at the selected rate until I cancel.',choices);
+      button('Continue to card setup · R0 today',choices,async()=>{
        if(!selected||!agree.checked){message.textContent='Select your membership and confirm the payment terms.';return;}
        const description=about.value.trim().replace(/\s+/g,' ');
        if(description.length<10){message.textContent='Enter at least 10 characters about your business.';about.focus();return;}

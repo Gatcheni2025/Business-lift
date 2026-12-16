@@ -80,6 +80,15 @@ document.querySelectorAll('[data-provider]').forEach(button=>button.addEventList
    intent.hidden=true;evidencePanel.hidden=false;evidencePanel.replaceChildren();progress(f.state==='approved'?10:9,'status');
    const p=document.createElement('p');p.textContent=({approved:f.membershipActive?(f.mapPublicationPending?'Your business is approved and membership is active. Map placement is pending verification.':'Your business is approved and membership is active.'):'Your business is approved. Listing activation is pending.',pending_review:'Registration submitted successfully. You have completed all steps. Teyza will notify you after final review.',rejected:'Your application was not approved. '+(f.reason||'Contact Teyza support.'),verification_expired:'Your verification expired. Contact Teyza support before restarting.'})[f.state];
    p.className='teyza-decision-status';evidencePanel.append(p);message('Signed in. Your registration status was loaded.');
+   if(f.state==='pending_review'&&f.membership?.paymentState==='card_required'){
+    el('page-title').textContent='Complete card verification';
+    p.textContent='R0 today. After your bank confirms your card, refresh here to check your application. If you stopped during setup, wait 10 minutes before retrying.';
+    const setup=document.createElement('button');setup.type='button';setup.className='primary block';setup.textContent='Verify card at R0';
+    setup.onclick=()=>void run(async()=>{try{await createPublicEvidenceApi({session:()=>firebase?.auth.currentUser}).startCard(f.membership.tier);}
+     catch{message('Verification may still be pending. Refresh to check your status.');}});
+    const retry=document.createElement('button');retry.type='button';retry.className='secondary block';retry.textContent='Refresh verification';retry.onclick=()=>window.location.reload();
+    evidencePanel.append(setup,retry);return;
+   }
    if(f.state==='pending_review'){el('page-title').textContent='Registration complete!';presentHandoff(evidencePanel,false);}
    if(f.state==='approved'){for(const [label,url] of [['Download for Android','https://teyza.co.za/a.html'],['Download for iPhone','https://teyza.co.za/i.html']]){const a=document.createElement('a');a.href=url;a.textContent=label;a.className='secondary block';evidencePanel.append(a);}}
    if(f.state==='approved'){

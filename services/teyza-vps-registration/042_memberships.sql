@@ -110,6 +110,80 @@ END $$;
 REVOKE ALL ON FUNCTION membership_select(text,text,text,text,text,text,boolean) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION membership_select(text,text,text,text,text,text,boolean) TO teyza_public_evidence;
 
+-- The public evidence service only grants a short, single-use registration capability.
+-- Keep card data and the Paystack access code out of the database and ordinary APIs.
+CREATE TABLE teyza_registration.member_card_setups(
+ intake_id uuid PRIMARY KEY REFERENCES memberships ON DELETE CASCADE,
+ ticket_hash text UNIQUE, expires_at timestamptz NOT NULL, selected_at timestamptz NOT NULL,
+ email text NOT NULL, tier text NOT NULL, consent_at timestamptz,
+ access_hash text UNIQUE, setup_id uuid NOT NULL DEFAULT gen_random_uuid(),
+ issued_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+REVOKE ALL ON member_card_setups FROM PUBLIC;
+CREATE FUNCTION teyza_registration.member_card_ticket(uid text,provider text,subject text,email_address text,ticket_hash_value text)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,teyza_registration,pg_temp AS $$
+DECLARE who uuid;
+BEGIN
+ IF ticket_hash_value IS NULL OR ticket_hash_value !~ '^[a-f0-9]{64}$' THEN RETURN false; END IF;
+ PERFORM pg_advisory_xact_lock(7348627,1);
+ who:=public_contact_owner(uid,provider,subject,email_address);
+ INSERT INTO member_card_setups(intake_id,ticket_hash,expires_at,selected_at,email,tier)
+ SELECT m.intake_id,ticket_hash_value,least(clock_timestamp()+interval '10 minutes',p.expires_at),
+  m.agreed_at,lower(btrim(i.verified_email)),m.tier
+ FROM memberships m JOIN owner_intake i USING(intake_id) JOIN public_membership_intents p USING(intake_id)
+ JOIN public_final_submissions f USING(intake_id)
+ WHERE m.intake_id=who AND f.state='pending_review' AND m.approved_at IS NULL AND m.authorization_box IS NULL
+ AND p.expires_at>clock_timestamp() AND m.terms=p.terms_version AND m.cancelled_at IS NULL
+ ON CONFLICT(intake_id) DO UPDATE SET ticket_hash=excluded.ticket_hash,expires_at=excluded.expires_at,
+ selected_at=excluded.selected_at,email=excluded.email,tier=excluded.tier,consent_at=NULL,access_hash=NULL,
+ setup_id=excluded.setup_id,issued_at=excluded.issued_at
+ WHERE member_card_setups.expires_at<=clock_timestamp() OR member_card_setups.consent_at IS NULL;
+ RETURN FOUND;
+END $$;
+CREATE FUNCTION teyza_registration.member_card_start(ticket text,plan text) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+SET search_path=pg_catalog,teyza_registration,pg_temp AS $$
+DECLARE r member_card_setups%ROWTYPE;
+BEGIN
+ PERFORM pg_advisory_xact_lock(7348627,1);
+ UPDATE member_card_setups s SET ticket_hash=NULL,consent_at=clock_timestamp()
+ FROM memberships m JOIN public_final_submissions f USING(intake_id) JOIN owner_intake i USING(intake_id)
+ WHERE s.ticket_hash=ticket AND s.intake_id=m.intake_id AND s.expires_at>clock_timestamp()
+ AND s.tier=plan AND m.tier=plan AND m.agreed_at=s.selected_at AND m.authorization_box IS NULL
+ AND f.state='pending_review' AND s.email=lower(btrim(i.verified_email)) AND s.consent_at IS NULL
+ RETURNING s.* INTO r;
+ IF NOT FOUND THEN RETURN NULL; END IF;
+ RETURN jsonb_build_object('email',r.email,'setup',r.setup_id);
+END $$;
+CREATE FUNCTION teyza_registration.member_card_access(id uuid,proof text) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER
+SET search_path=pg_catalog,teyza_registration,pg_temp AS $$
+BEGIN
+ IF proof IS NULL OR proof !~ '^[a-f0-9]{64}$' THEN RETURN false; END IF;
+ UPDATE member_card_setups SET access_hash=proof WHERE setup_id=id AND consent_at IS NOT NULL AND access_hash IS NULL
+ AND expires_at>clock_timestamp();
+ RETURN FOUND;
+END $$;
+CREATE FUNCTION teyza_registration.member_card_binding(proof text) RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER
+ SET search_path=pg_catalog,teyza_registration,pg_temp AS $$
+ SELECT jsonb_build_object('intake',s.intake_id,'tier',s.tier,'email',s.email,'consentedAt',s.consent_at,
+ 'firstCents',5900,'renewalCents',CASE WHEN s.tier='plus' THEN 9900 ELSE 5900 END,
+ 'purpose','ADD_CARD','recurringConsent',true,'firstChargeOnApproval',true,'complete',m.zero_proof=proof)
+ FROM member_card_setups s JOIN memberships m USING(intake_id)
+ WHERE s.access_hash=proof AND s.consent_at IS NOT NULL AND s.selected_at=m.agreed_at
+$$;
+REVOKE ALL ON FUNCTION member_card_ticket(text,text,text,text,text),member_card_start(text,text),member_card_access(uuid,text),member_card_binding(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION member_card_ticket(text,text,text,text,text) TO teyza_public_evidence;
+GRANT EXECUTE ON FUNCTION member_card_start(text,text),member_card_access(uuid,text),member_card_binding(text) TO teyza_registration_payment;
+
+-- Reject final approval before any application, entitlement, or notification is created.
+SELECT pg_temp.change_member_fn('public_final_admin_review(bytea,uuid,integer,text,jsonb,text,boolean,text,integer)',
+ $a$IF p_decision<>'approve' THEN$a$,
+ $a$IF p_decision='approve' AND EXISTS(SELECT FROM teyza_registration.memberships mem
+ JOIN teyza_registration.owner_intake own USING(intake_id)
+ WHERE mem.intake_id=p_intake AND (mem.zero_proof IS NULL OR mem.authorization_box IS NULL OR
+ mem.authorization_email IS DISTINCT FROM lower(btrim(own.verified_email)) OR mem.zero_verified_at IS NULL OR mem.cancelled_at IS NOT NULL))
+ THEN RETURN jsonb_build_object('status',409); END IF;
+ IF p_decision<>'approve' THEN$a$);
+
 -- Only the payment role may attach a reusable authorization while the application
 -- is still awaiting approval. A signed callback is insufficient without the original
 -- server-side ADD_CARD binding and separate authorization for collection on approval.
@@ -125,6 +199,8 @@ BEGIN
  WHERE m.intake_id=who AND i.intake_id=who AND lower(btrim(i.verified_email))=recipient AND f.state='pending_review'
  AND m.tier=plan AND m.agreed_at<=consent_at AND p.terms_version=m.terms AND p.expires_at>clock_timestamp()
  AND m.approved_at IS NULL AND m.cycle=0 AND m.cancelled_at IS NULL AND m.zero_proof IS NULL
+ AND EXISTS(SELECT FROM member_card_setups s WHERE s.intake_id=who AND s.email=recipient AND s.tier=plan
+   AND s.selected_at=m.agreed_at AND s.access_hash=proof AND s.consent_at=$4 AND verified_at<=s.expires_at)
  AND NOT EXISTS(SELECT FROM memberships prior WHERE prior.zero_proof=proof);
  RETURN FOUND;
 END $$;
@@ -140,6 +216,9 @@ BEGIN
  IF NEW.services IS DISTINCT FROM (CASE WHEN m.tier='plus' THEN '["teyza:listing","teyza:selling"]'::jsonb ELSE '["teyza:listing"]'::jsonb END)
  OR NEW.mode<>'card' THEN RAISE EXCEPTION 'Membership selection differs from consent'; END IF;
  IF NEW.state='approved' AND m.approved_at IS NULL THEN
+  IF m.authorization_box IS NULL OR m.zero_proof IS NULL OR m.zero_verified_at IS NULL THEN
+   RAISE EXCEPTION 'Verify the registration card first';
+  END IF;
   UPDATE memberships SET approved_at=clock_timestamp(), due_at=clock_timestamp() WHERE intake_id=m.intake_id;
   INSERT INTO membership_events VALUES(m.intake_id||'-approved',m.intake_id,'approved',5900);
  END IF;
@@ -154,7 +233,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,teyza_registration,pg_temp AS $$
  SELECT jsonb_build_object('tier',m.tier,'cycle',m.cycle,'renewalCents',CASE WHEN m.tier='plus' THEN 9900 ELSE 5900 END,
  'nextDue',CASE WHEN m.cancelled_at IS NULL AND m.cycle>0 THEN m.due_at END,
  'cancelled',m.cancelled_at IS NOT NULL,'cardOnFile',m.authorization_box IS NOT NULL,
- 'paymentState',CASE WHEN m.approved_at IS NULL THEN 'not_due' WHEN m.cancelled_at IS NOT NULL THEN 'cancelled'
+ 'paymentState',CASE WHEN m.approved_at IS NULL AND m.authorization_box IS NULL THEN 'card_required' WHEN m.approved_at IS NULL THEN 'not_due' WHEN m.cancelled_at IS NOT NULL THEN 'cancelled'
  WHEN a.cycle=m.cycle THEN a.state WHEN m.cycle>0 AND m.due_at>now() THEN 'paid' ELSE 'queued' END,
  'checkoutUrl',CASE WHEN owner_view AND a.state='checkout' AND m.cancelled_at IS NULL THEN a.checkout_url END,
  'receipts',coalesce((SELECT jsonb_agg(jsonb_build_object('amountCents',p.cents,'paidAt',p.paid_at,'reference',p.reference) ORDER BY p.cycle DESC)
@@ -205,6 +284,7 @@ DECLARE m memberships%ROWTYPE; a membership_attempts%ROWTYPE; recipient text;
 BEGIN
  SELECT x.* INTO m FROM memberships x JOIN member_eligible e USING(intake_id)
  WHERE x.cancelled_at IS NULL AND x.due_at<=clock_timestamp()
+ AND (x.cycle>0 OR (x.zero_proof IS NOT NULL AND x.authorization_email=lower(btrim(e.verified_email)) AND x.authorization_box IS NOT NULL))
  AND NOT EXISTS(SELECT FROM membership_attempts p WHERE p.intake_id=x.intake_id AND p.cycle=x.cycle)
  ORDER BY x.due_at LIMIT 1 FOR UPDATE OF x SKIP LOCKED;
  IF NOT FOUND THEN RETURN NULL; END IF;

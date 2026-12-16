@@ -295,7 +295,11 @@ async function loadRealReview(offset=0,pageHint=0,focusApplication=null){
     if(d){for(const [i,lines] of [[0,[['Email',d.verifiedEmail],['Mobile ending',d.primaryLast4]]],[3,[['Evidence status','Accepted'],['Legal type',d.legalType]]],[4,[['Province',d.province],['Address',d.location?.address],['Area',d.location?.area],['City',d.location?.city],['Directory claim',d.claimKind]]]])for(const [label,value] of lines)if(value)el('p',label+': '+value,guide.panels[i]);}
     else el('p','Earlier evidence summary is not in this loaded queue. Check the accepted review before confirming evidence.',guide.panels[1]);
     if(d?.location?.mapPublicationPending===true)el('p','Saved address verified by Admin. Map placement and paid listing charges remain pending until location and directory verification is completed.',guide.panels[4]);
-    if(row.membership)showPayment(guide.panels[5]);
+    if(row.membership){
+     showPayment(guide.panels[5]);
+     if(!row.membership.cardOnFile)guide.require(5,()=>['Owner must verify the card at R0 before approval']);
+     else el('p','Card verified at R0. Approval schedules the first R59 collection.',guide.panels[5]);
+    }
     else el('p',row.mode==='voucher'?'12 months free listing — reserved welcome or NBC voucher.':row.mode==='card'?'Card membership: verify the required completed card verification and refund.':'Verify the recorded membership selection.',guide.panels[5]);
     showRequestedServices(guide.panels[5]);
     const kinds={1:['selfie'],2:['shop_front'],3:['id','passport','company_registration']};
@@ -357,7 +361,8 @@ async function loadRealReview(offset=0,pageHint=0,focusApplication=null){
     }else el('p','All verification checks must be completed before approval. Teyza records the decision automatically; no approval comment is required.',decision);
     const approveButton=button(migration?'Approve migrated business':'Approve',decision,async()=>{
      const missing=guide.missing();if(missing.length){feedback.textContent='Cannot approve: '+missing.join('; ');return;}
-     if(!window.confirm('Approve this business application?'))return;
+     if(row.membership&&!row.membership.cardOnFile){feedback.textContent='Owner card verification is pending.';return;}
+     if(!window.confirm(row.membership?'Approve this business, notify the owner and collect R59 from the verified card?':'Approve this business application?'))return;
      const payload={id:row.id,revision:row.revision,decision:'approve',checks:values(c),reason:migration?migrationNote.value.trim().replace(/\s+/g,' '):'All required business verification checks confirmed by Admin.'};
      if(migration)payload.migrationConfirmed=true;
      const r=await apiReview('final-decide',payload);

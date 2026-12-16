@@ -63,8 +63,14 @@ export function createPublicEvidenceApi({session,fetchImpl=globalThis.fetch,cloc
     ![x.paidUntil,x.nextChargeAt].every(n=>n===null||Number.isSafeInteger(n))||(x.authorizationUrl!==null&&(typeof x.authorizationUrl!=='string'||!/^https:\/\/checkout\.paystack\.com\/resume\/[A-Za-z0-9_-]+$/.test(x.authorizationUrl))))throw Error('Listing billing status unavailable.');
   return x;
  }
- return {manageMembership:async membershipAction=>final(await call('billing-cancel',{membershipAction,confirm:true})),billingStatus:async()=>billing(await call('billing-status',{})),cancelBilling:async()=>billing(await call('billing-cancel',{confirm:true})),finalStatus:async()=>final(await call('final-status',{})),entry:{readiness:()=>readiness(true),status:()=>entry('entry-status',{}),save:(details,genuine,consent)=>entry('entry-save',{details,noticeVersion,genuine,consent}),withdraw:()=>entry('entry-withdraw',{confirm:true})},
- evidence:{manualLocation:true,finalApprovalOnly:true,readiness:()=>readiness(false),status:async()=>checkedDraft(await verified('status',{})),upload:async(file,slot,kind,consent)=>checkedDraft(await verified('upload',null,{file,slot,kind,consent})),
+ async function startCard(tier){
+  if(!['listing','plus'].includes(tier))throw Error('Unknown tier');
+  const {ticket}=await call('membership-choose',{setupCard:true});
+  if(!/^[a-f0-9]{64}$/.test(ticket))throw Error('No active card setup');
+  window.location.replace('/membership/card#'+tier+'.'+ticket);
+ }
+ return {startCard,manageMembership:async membershipAction=>final(await call('billing-cancel',{membershipAction,confirm:true})),billingStatus:async()=>billing(await call('billing-status',{})),cancelBilling:async()=>billing(await call('billing-cancel',{confirm:true})),finalStatus:async()=>final(await call('final-status',{})),entry:{readiness:()=>readiness(true),status:()=>entry('entry-status',{}),save:(details,genuine,consent)=>entry('entry-save',{details,noticeVersion,genuine,consent}),withdraw:()=>entry('entry-withdraw',{confirm:true})},
+ evidence:{startCard,manualLocation:true,finalApprovalOnly:true,readiness:()=>readiness(false),status:async()=>checkedDraft(await verified('status',{})),upload:async(file,slot,kind,consent)=>checkedDraft(await verified('upload',null,{file,slot,kind,consent})),
  search:async location=>checkedSearch(await verified('search',{location})),saveClaim:async(searchId,kind,placeId,ownerAuthorityDeclared)=>checkedDraft(await verified('claim',{searchId,kind,placeId,ownerAuthorityDeclared})),
  reviewStatus:async()=>review(await verified('review-status',{})),submit:async()=>review(await verified('submit',{confirm:true})),
  finalStatus:async()=>final(await call('final-status',{})),finalSubmit:async(reviewRevision,services,aboutBusiness)=>final(await verified('final-submit',{reviewRevision,services,termsVersion:'public-final-v1',confirm:true,...(aboutBusiness===undefined?{}:{aboutBusiness})})),

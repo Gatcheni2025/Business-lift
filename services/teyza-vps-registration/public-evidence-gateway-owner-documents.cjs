@@ -191,6 +191,12 @@ function createPublicEvidence({db,verify,processImage,encryptionKey,fetchImpl,cl
      return ok(x);
     }
     if(membershipReady===true&&Object.hasOwn(membership,action)){
+     if(action==='membership-choose'&&exact(body,['setupCard'])&&body.setupCard===true){
+      const crypto=require('node:crypto'),ticket=crypto.randomBytes(32).toString('hex');
+      const {rows}=await db.query('SELECT teyza_registration.member_card_ticket($1,$2,$3,$4,$5) AS ok',
+       [v.firebaseUid,v.providerId,v.providerSubject,v.email,crypto.createHash('sha256').update(ticket).digest('hex')]);
+      return rows[0]?.ok===true?ok({ticket}):deny(409);
+     }
      if(!exact(body,membership[action]))return deny(400);
      const ids=[v.firebaseUid,v.providerId,v.providerSubject,v.email];
      const choosing=action==='membership-choose';

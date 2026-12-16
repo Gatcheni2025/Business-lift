@@ -93,10 +93,25 @@ for(const tier of ['plus','listing'])test(tier+' starts only on a verified R59 p
    return result.accepted;
   }
   assert.equal(await drainMail(),0);
-  await c.query('SAVEPOINT zero_setup');
+  const blocked=await q('public_final_admin_review',[admin,a.who,pending.revision,'approve',JSON.stringify(checks),'Verified all evidence and ownership',true,ctx.snapshotHash,null]);
+  assert.equal(blocked.status,409);
+  assert.equal(await noEvents(a),0);
+  assert.equal((await q('public_final_status',a.id)).result.membership.paymentState,'card_required');
+  const hash=x=>crypto.createHash('sha256').update(x).digest('hex');
+  const ticket=hash('fixture');
+  await c.query('SET LOCAL ROLE teyza_public_evidence');
+  assert.equal(await q('member_card_ticket',[...a.id,ticket]),true);
+  await c.query('RESET ROLE');
+  await c.query('SET LOCAL ROLE teyza_registration_payment');
+  assert.equal(await q('member_card_start',[ticket,'other']),null);
+  const start=await q('member_card_start',[ticket,tier]);
+  assert.equal(start.email,a.id[3]);
+  assert.equal(await q('member_card_start',[ticket,tier]),null);
+  const accessCode='ARC_fixture123';
+  assert.equal(await q('member_card_access',[start.setup,hash(accessCode)]),true);
+  const binding={...await q('member_card_binding',[hash(accessCode)]),accessCode};
+  await c.query('RESET ROLE');
   const W=require('./membership-worker.cjs'),zeroKey=crypto.randomBytes(32),secret='sk_live_'+crypto.randomBytes(16).toString('hex');
-  const binding={intake:a.who,tier,email:a.id[3],purpose:'ADD_CARD',recurringConsent:true,firstChargeOnApproval:true,
-   consentedAt:new Date().toISOString(),firstCents:5900,renewalCents:tier==='plus'?9900:5900,accessCode:'ARC_fixture123'};
   const d={accessCode:binding.accessCode,channel:'zero_charge_authorization',currency:'ZAR',domain:'live',status:'success',amount:0,
    customer:{email:binding.email},paid_at:binding.consentedAt,authorization:{channel:'card',reusable:true,active:true,authorization_code:'AUTH_fixture'}};
   const bind=async(change={},b=binding,wrong=false)=>{
@@ -115,6 +130,7 @@ for(const tier of ['plus','listing'])test(tier+' starts only on a verified R59 p
   assert.equal(await bind(),false);
   assert.equal(await q('member_claim',[]),null);
   await c.query('RESET ROLE');
+  await c.query('SAVEPOINT zero_setup');
   const result=await q('public_final_admin_review',[admin,a.who,pending.revision,'approve',JSON.stringify(checks),'Verified all evidence and ownership',true,ctx.snapshotHash,null]);
   assert.equal(result.status,200);
   assert.equal(await drainMail(),1);
@@ -140,11 +156,11 @@ for(const tier of ['plus','listing'])test(tier+' starts only on a verified R59 p
   assert.equal(approved.result.membership.tier,tier);
   // Use the real payment role with a local provider double. No network requests.
   await c.query('SAVEPOINT hosted');
-  const worker=require('./membership-worker.cjs'),key=crypto.randomBytes(32),calls=[];
+  const worker=require('./membership-worker.cjs'),key=zeroKey,calls=[];
   let first;
   async function provider(route,body){
    calls.push(route);
-   if(route==='/transaction/initialize'){
+   if(route==='/transaction/charge_authorization'&&!first){
     first=body;
     return {reference:body.reference,authorization_url:'https://checkout.paystack.com/fixture123'};
    }
@@ -157,7 +173,7 @@ for(const tier of ['plus','listing'])test(tier+' starts only on a verified R59 p
   assert.equal(await worker.sweep(c,provider,key),0);
   assert.equal(first.amount,5900);
   await c.query('RESET ROLE');
-  assert.equal((await q('public_final_status',a.id)).result.membership.checkoutUrl,'https://checkout.paystack.com/fixture123');
+  assert.equal((await q('public_final_status',a.id)).result.membership.checkoutUrl,null);
   assert.equal((await q('public_final_status',b.id)).result.membership?.checkoutUrl??null,null);
   assert.equal((await q('public_final_status',a.id)).result.membershipActive,false);
   await c.query("UPDATE teyza_registration.membership_attempts SET checked_at=now()-interval '1 minute'");
@@ -174,7 +190,7 @@ for(const tier of ['plus','listing'])test(tier+' starts only on a verified R59 p
   await c.query('SET LOCAL ROLE teyza_registration_payment');
   assert.equal(await worker.sweep(c,provider,key),0);
   assert.equal(await worker.sweep(c,provider,key),0);
-  assert.deepEqual(calls,['/transaction/initialize','/transaction/verify/'+first.reference,'/transaction/charge_authorization']);
+  assert.deepEqual(calls,['/transaction/charge_authorization','/transaction/verify/'+first.reference,'/transaction/charge_authorization']);
   await c.query('ROLLBACK TO SAVEPOINT hosted');
   const attempt=await q('member_claim',[]);
   assert.equal(attempt.cents,5900);

@@ -18,8 +18,8 @@ try{
    reviewStatus:async()=>({state:'pending_review',revision:1,businessApproved:false}),
    finalStatus:async()=>({state:'not_submitted'}),chooseMembership:async()=>{throw Error('legacy')},
    membershipStatus:async()=>({state:'choose_membership',welcomeReference:null}),
-   savePlan:async t=>calls.push(t),finalSubmit:async(rev,services,about)=>{
-    calls.push([rev,services,about]);return {state:'pending_review'};
+   startCard:async t=>calls.push('verify-'+t),savePlan:async t=>calls.push(t),finalSubmit:async(rev,services,about)=>{
+    calls.push([rev,services,about]);return {state:'pending_review',membership:{tier,paymentState:'card_required'}};
    }};
   await mountRealEvidence(root,{api});await pause();
   const radios=root.querySelectorAll('input[type=radio]');
@@ -31,7 +31,9 @@ try{
   submit.click();await pause();assert(!consent.checked&&!calls.length,'require fresh consent');
   consent.click();submit.click();await pause();
   assert(JSON.stringify(calls)===JSON.stringify([tier,[1,tier==='plus'?['teyza:listing','teyza:selling']:['teyza:listing'],'Coffee and cakes']]),'submit');
-  assert(root.textContent.includes('Registration complete!'),'confirmation');
+  assert(!root.textContent.includes('Registration complete!'),'premature completion');
+  [...root.querySelectorAll('button')].find(b=>b.textContent==='Verify card at R0').click();await pause();
+  assert(calls.at(-1)==='verify-'+tier,'card step');
  }
  document.body.dataset.result='passed';
 }catch(e){document.body.dataset.result='failed';document.body.dataset.error=e.message;}
