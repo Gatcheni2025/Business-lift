@@ -244,3 +244,11 @@ GRANT SELECT ON member_eligible,membership_events,membership_attempts TO teyza_r
 GRANT SELECT(intake_id,tier,due_at,cycle,cancelled_at) ON memberships TO teyza_registration_payment;
 GRANT UPDATE(state,checkout_url,checked_at) ON membership_attempts TO teyza_registration_payment;
 GRANT INSERT,UPDATE(delivered_at) ON membership_events TO teyza_registration_payment;
+SELECT pg_temp.change_member_fn('card_begin(text,text,text,text,uuid,text,text,boolean,boolean,boolean)',
+ $a$IF m.intake_id IS NULL OR m.mode<>'card'$a$,
+ $a$IF m.intake_id IS NULL OR m.terms_version='za-membership-59-v1' OR m.mode<>'card'$a$);
+SELECT pg_temp.change_member_fn('public_membership_choose(text,text,text,text,text,text,text,boolean)',
+ 'IF p_mode IS NULL OR p_mode NOT IN',
+ $a$IF p_mode='card' THEN RETURN jsonb_build_object('status',409); END IF;
+ IF p_mode IS NULL OR p_mode NOT IN$a$);
+GRANT EXECUTE ON FUNCTION combined_history_ready() TO teyza_registration_payment;

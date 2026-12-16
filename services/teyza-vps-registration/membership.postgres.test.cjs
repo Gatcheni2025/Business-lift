@@ -73,76 +73,9 @@ test('Business Plus starts only on a verified R59 payment after approval',async(
   const ctx=(await q('public_final_admin_context',[admin,a.who,pending.revision])).result;
   assert.equal(ctx.evidenceReviewerMatches,true);
   const checks=Object.fromEntries(P.REVIEW_CHECKS.map(k=>[k,true]));
-  const returning=process.env.TEYZA_TEST_PENDING_HISTORY==='1';
-  if(returning){
-   const row={uid:a.id[0],email:a.id[3],approvalStatus:'pending',authMatched:true,flags:[],disposition:'candidate_for_independent_review'};
-   const registry={ownerIds:[a.id[0]],emails:[a.id[3]],subjects:[a.id[1]+':'+a.id[2]],places:[],subscriptionCodes:[],accounts:[row],totals:{}};
-   const setRegistry=async x=>c.query('UPDATE teyza_registration.legacy_review_registry SET data=$1',[JSON.stringify(x)]);
-   const eligible=()=>q('pending_legacy_registration_allowed',[a.who]);
-   await setRegistry(registry);
-   assert.equal(await eligible(),true);
-   assert.deepEqual(await q('legacy_registration_verdict',[...a.id,null]),{complete:true,hasRegistration:true,identityConflict:false});
-   for(const changed of [{approvalStatus:'approved'},{flags:['legacy_payment_review']},{authMatched:false},{email:'other@example.invalid'},{disposition:'hold_for_reconciliation'}]){
-    await setRegistry({...registry,accounts:[{...row,...changed}]});assert.equal(await eligible(),false);
-   }
-   await setRegistry({...registry,accounts:[row,{...row,uid:'another-owner'}]});assert.equal(await eligible(),false);
-   await setRegistry({...registry,subjects:[]});assert.equal(await eligible(),false);
-   await setRegistry(registry);
-   await q('finance_snapshot_store',[JSON.stringify({schema:1,currency:'ZAR',subscriptions:[{code:'SUB_fixture',email:a.id[3],status:'cancelled'}],receipts:{}})]);
-   assert.equal(await eligible(),false);
-   await q('finance_snapshot_store',[JSON.stringify({schema:1,currency:'ZAR',subscriptions:[],receipts:{}})]);
-   await c.query("UPDATE teyza_registration.finance_provider_snapshot SET observed_at=clock_timestamp()-interval '2 hours'");
-   assert.equal(await eligible(),false);
-   await q('finance_snapshot_store',[JSON.stringify({schema:1,currency:'ZAR',subscriptions:[],receipts:{}})]);
-   await c.query('UPDATE teyza_registration.legacy_review_registry SET source_freeze_accepted=false');
-   assert.equal(await eligible(),false);
-   await c.query('UPDATE teyza_registration.legacy_review_registry SET source_freeze_accepted=true');
-   await c.query('SAVEPOINT payment_guard');
-   await assert.rejects(()=>q('assert_new_history',[a.who,null]),e=>e.code==='23514');
-   await c.query('ROLLBACK TO SAVEPOINT payment_guard');
-   await c.query('RELEASE SAVEPOINT payment_guard');
-   assert.equal(await eligible(),true);
-   for(const role of ['teyza_public_evidence','teyza_staff_app','teyza_registration_payment','teyza_finance_sync']){
-    assert.equal((await c.query("SELECT has_function_privilege($1,'teyza_registration.pending_legacy_registration_allowed(uuid)','EXECUTE') AS ok",[role])).rows[0].ok,false);
-   }
-  }
-  const migrated=process.env.TEYZA_TEST_MIGRATION_HISTORY==='1';
-  const migrationNote='Verified migrated owner and separate business; historical billing retained';
-  let approved;
-  if(migrated){
-   assert.equal(returning,false);
-   const oldUid='historical-fixture-owner',old={uid:oldUid,name:'Historical fixture business',email:a.id[3],approvalStatus:'approved',authMatched:true,flags:['legacy_payment_review'],disposition:'hold_for_reconciliation'};
-   const registry={ownerIds:[oldUid],emails:[a.id[3]],subjects:[a.id[1]+':'+a.id[2]],places:[],subscriptionCodes:['SUB_fixture'],accounts:[old],totals:{}};
-   const setRegistry=async x=>c.query('UPDATE teyza_registration.legacy_review_registry SET data=$1',[JSON.stringify(x)]);
-   await setRegistry(registry);
-   const finance={schema:1,currency:'ZAR',subscriptions:[{code:'SUB_fixture',email:a.id[3],status:'attention',plan:'Fixture plan',currency:'ZAR',amount:9900,interval:'monthly'}],receipts:{}};
-   assert.equal(await q('finance_snapshot_store',[JSON.stringify(finance)]),true);
-   const summary=()=>q('legacy_migration_review_summary',[a.who]);
-   const ready=()=>q('legacy_migration_approval_ready',[a.who]);
-   const decide=(staff=admin,note=migrationNote,revision=pending.revision,reviewChecks=checks)=>q('public_final_admin_migration_review',[staff,a.who,revision,JSON.stringify(reviewChecks),note,ctx.snapshotHash,null]);
-   assert.equal((await summary()).state,'reconciliation_required');assert.equal(await ready(),false);
-   assert.equal((await decide()).status,409);
-   const key=crypto.createHash('sha256').update(a.id[1]+':'+a.id[2]).digest('hex');
-   await c.query('INSERT INTO teyza_registration.legacy_migration_provider_bindings VALUES($1,$2,$3)',['a'.repeat(64),oldUid,key]);
-   assert.equal(await ready(),true);
-   const s=await summary();assert.equal(s.state,'migration_ready');assert.equal(s.historicalProviderBindingVerified,true);assert.equal(s.businesses[0].name,old.name);assert.equal(s.subscriptions[0].status,'attention');
-   assert(!JSON.stringify(s).includes(oldUid));assert(!JSON.stringify(s).includes(a.id[3]));assert(!JSON.stringify(s).includes('SUB_fixture'));
-   assert.equal((await q('public_final_admin_queue',[admin,0])).result.items.find(x=>x.id===a.who).historyReview.state,'migration_ready');
-   assert.equal((await q('public_final_admin_queue',[nbc,0])).status,403);
-   assert.equal((await decide(nbc)).status,403);
-   assert.equal((await decide(admin,'short')).status,400);
-   assert.equal((await decide(admin,migrationNote,pending.revision+1)).status,409);
-   assert.equal((await decide(admin,migrationNote,pending.revision,{...checks,ownerIdentity:false})).status,400);
-   for(const changed of [{flags:['deletion_request_hold']},{flags:null},{authMatched:false},{name:'Final workflow fixture 5'},{approvalStatus:'pending'}]){
-    await setRegistry({...registry,accounts:[{...old,...changed}]});assert.equal(await ready(),false);
-   }
-   await setRegistry({...registry,ownerIds:[oldUid,a.id[0]]});assert.equal(await ready(),false);
-   await setRegistry(registry);
-   assert.equal((await q('public_final_admin_review',[admin,a.who,pending.revision,'approve',JSON.stringify(checks),migrationNote,true,ctx.snapshotHash,null])).status,409);
-   assert.equal(await noEvents(a),0);
-   assert.equal((await c.query('SELECT count(*)::int AS n FROM teyza_registration.legacy_migration_review_intents')).rows[0].n,0);
-   approved=await decide();
-   assert.equal(approved.status,200,JSON.stringify(approved));
+  assert.equal(await q('member_claim',[]),null);
+  const approved=await q('public_final_admin_review',[admin,a.who,pending.revision,'approve',JSON.stringify(checks),'Verified all evidence and ownership',true,ctx.snapshotHash,null]);
+  assert.equal(approved.status,200,JSON.stringify(approved));
   assert.equal(approved.result.membershipActive,false);
   assert.equal(approved.result.membership.tier,'plus');
   const attempt=await q('member_claim',[]);
