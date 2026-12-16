@@ -103,6 +103,7 @@ DATA={
 }
 NO_BILLING=["   p.className='teyza-decision-status';evidencePanel.append(p);message('Signed in. Your registration status was loaded.');\n", "   p.className='teyza-decision-status';evidencePanel.append(p);message('Signed in. Your registration status was loaded.');\n   if(f.state==='approved'&&f.membership){\n    const owner=firebase.auth.currentUser.uid,billingApi=createPublicEvidenceApi({session:()=>firebase?.auth.currentUser});\n    const section=document.createElement('section');evidencePanel.append(section);\n    const status=document.createElement('p');section.append(status);\n    const current=()=>section.isConnected&&firebase?.auth.currentUser?.uid===owner;\n    const date=t=>new Intl.DateTimeFormat('en-ZA',{dateStyle:'medium',timeZone:'Africa/Johannesburg'}).format(t);\n     const showPlan=x=>{\n      if(!current()||!x.membership)return;\n      section.replaceChildren(status);\n      const m=x.membership;\n      const add=(tag,text)=>{const n=document.createElement(tag);n.textContent=text;section.append(n);return n;};\n      status.textContent=(m.tier==='plus'?'Business Plus':'Business Listing')+' · '+(x.membershipActive?'Active':'Approved, awaiting activation');\n      add('p',m.cancelled?'Future payments cancelled.':m.nextDue?'Next payment R'+m.renewalCents/100+' on '+date(new Date(m.nextDue))+'.':'First payment R59. Then R'+m.renewalCents/100+' per month.');\n      const action=(text,fn)=>{const b=add('button',text);b.type='button';b.className='secondary block';b.onclick=()=>void run(async()=>{if(!current())return;b.disabled=true;try{showPlan(await fn());}finally{if(current())b.disabled=false;}});};\n      if(m.paymentState==='checkout'&&/^https:\\/\\/checkout\\.paystack\\.com\\/[a-zA-Z0-9_-]+$/.test(m.checkoutUrl)){\n       const link=add('a','Pay R'+(m.cycle?m.renewalCents/100:59)+' securely with Paystack');link.href=m.checkoutUrl;link.className='primary block';\n      }else if(m.paymentState==='failed')action('Retry with another card',()=>billingApi.manageMembership('retry'));\n      else if(m.paymentState==='review')add('p','Your payment needs a review. Please contact support before paying again.');\n      else if(['queued','processing'].includes(m.paymentState))add('p','Payment is being prepared or verified. Refresh in a minute.');\n      action('Refresh payment status',()=>billingApi.finalStatus());\n      if(!m.cancelled)action('Cancel future payments',()=>window.confirm('Cancel future payments? An existing payment may still complete.')?billingApi.manageMembership('cancel'):Promise.resolve(x));\n      for(const r of m.receipts)add('p','Receipt · '+date(new Date(r.paidAt))+' · R'+r.amountCents/100+' · '+r.reference);\n     };\n     showPlan(f);\n   }\n"]
 SITE=Path('/opt/teyza-public-registration-site')
+DATA.update({"membership-card.cjs": "'use strict';\n// Restricted registration card service. Load exclusively inside the approved PCI environment.\n// PAN and CVV go to Paystack over HTTPS during this request only. Never log request bodies.\nconst crypto=require('node:crypto'),http=require('node:http'),fs=require('node:fs');\nconst {acceptZeroAuthorization,paystack}=require('./membership-worker.cjs');\nconst site='https://teyza.co.za',route='/membership/card',back=site+'/business-registration-public.html';\nconst hash=x=>crypto.createHash('sha256').update(x).digest('hex');\nconst access=/^ARC_[a-zA-Z0-9_-]{6,180}$/;\nconst field=(x,n)=>typeof x==='string'&&x.length>0&&x.length<=n&&!/[\\x00-\\x1f\\x7f]/.test(x);\nfunction processor({db,secret,key,api=paystack(secret)}){\n const call=async(name,params)=>(await db.query('SELECT teyza_registration.member_card_'+name+'('+params.map((_,i)=>'$'+(i+1)).join(',')+') AS value',params)).rows[0]?.value;\n async function begin(data){\n  const {ticket,tier,confirm,card,first,last}=data||{};\n  if(typeof ticket!=='string'||!/^[a-f0-9]{64}$/.test(ticket)||!['listing','plus'].includes(tier)||confirm!==true||\n     !field(first,70)||!field(last,70)||!field(card?.cardholder_name,120)||!field(card.number,19)||!/^\\d{12,19}$/.test(card.number)||\n     !field(card.cvv,4)||!/^\\d{3,4}$/.test(card.cvv)||!field(card.expiry_month,2)||!/^(0[1-9]|1[012])$/.test(card.expiry_month)||\n     !field(card.expiry_year,4)||!/^20\\d\\d$/.test(card.expiry_year))return null;\n  const s=await call('start',[hash(ticket),tier]);\n  if(!s)return null;\n  const response=await api('/customer/authorization/initialize',{\n   customer:{email:s.email,first_name:first,last_name:last},currency:'ZAR',channel:'card',\n   card:{cardholder_name:card.cardholder_name,number:card.number,cvv:card.cvv,expiry_month:card.expiry_month,expiry_year:card.expiry_year},\n   purpose:'ADD_CARD',recurring_consent:true,return_url:back,callback_url:site+route+'/event'\n  });\n  const code=response?.authorizationAccessCode;\n  if(typeof code!=='string'||!access.test(code)||response.action!=='redirect'||typeof response.value!=='string')return null;\n  const url=new URL(response.value);\n  if(url.origin!=='https://api.paystack.co'||url.username||url.password||url.pathname!=='/payments/card/authentication'||\n     url.searchParams.get('accessCode')!==code||url.searchParams.size!==1||url.hash)return null;\n  if(await call('access',[s.setup,hash(code)])!==true)return null;\n  return url.href;\n }\n async function event(raw,signature){\n  if(!Buffer.isBuffer(raw)||raw.length>128000||typeof signature!=='string'||!/^[a-f0-9]{128}$/i.test(signature)||\n    !crypto.timingSafeEqual(crypto.createHmac('sha512',secret).update(raw).digest(),Buffer.from(signature,'hex')))return false;\n  const data=JSON.parse(raw.toString('utf8')),code=data?.data?.accessCode;\n  if(data?.event!=='zero_charge_authorization.success'||typeof code!=='string'||!access.test(code))return false;\n  const binding=await call('binding',[hash(code)]);\n  if(!binding)return false;\n  if(binding.complete===true)return true;\n  return acceptZeroAuthorization(db,raw,signature,secret,key,{...binding,accessCode:code});\n }\n return {begin,event};\n}\nfunction server(options){\n const service=processor(options);\n return http.createServer({maxHeaderSize:8192,requestTimeout:15000,headersTimeout:10000},async(req,res)=>{\n  res.setHeader('Cache-Control','no-store');\n  res.setHeader('X-Content-Type-Options','nosniff');\n  res.setHeader('Referrer-Policy','no-referrer');\n  res.setHeader('X-Frame-Options','DENY');\n  res.setHeader('Content-Type','application/json');\n  function finish(status,data={}){res.writeHead(status);res.end(JSON.stringify(data));}\n  const buffers=[];let raw,body;\n  try{\n   if(req.method==='GET'&&req.url===route){\n    const nonce=crypto.randomBytes(18).toString('base64');\n    res.setHeader('Content-Security-Policy',\"default-src 'none'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'; connect-src 'self'; style-src 'nonce-\"+nonce+\"'; script-src 'nonce-\"+nonce+\"'\");\n    res.setHeader('Content-Type','text/html; charset=utf-8');\n    res.end(options.page.replaceAll('NONCE_VALUE',nonce));return;\n   }\n   const setup=req.url===route+'/start';\n   if(req.method!=='POST'||(!setup&&req.url!==route+'/event'))return finish(404);\n   const h=req.headers,len=Number(h['content-length']);\n   if((setup&&h.origin!==site)||h['transfer-encoding']||!/^application\\/json(?:;\\s*charset=utf-8)?$/i.test(h['content-type']||'')||\n    !Number.isSafeInteger(len)||len<1||len>(setup?2048:128000))return finish(400);\n   for await(const chunk of req)buffers.push(chunk);\n   raw=Buffer.concat(buffers);if(raw.length!==len)return finish(400);\n   if(!setup)return finish(await service.event(raw,h['x-paystack-signature'])?200:400);\n   body=JSON.parse(raw.toString('utf8'));\n   const redirect=await service.begin(body);\n   return redirect?finish(200,{redirect}):finish(409);\n  }catch{return finish(503);}\n  finally{\n   if(body?.card&&typeof body.card==='object'){body.card.number='';body.card.cvv='';}\n   raw?.fill(0);for(const b of buffers)b.fill(0);\n  }\n });\n}\nasync function main(){\n if(process.env.TEYZA_REGISTRATION_ADD_CARD!=='zero-117')throw Error('Disabled');\n const dir=process.env.CREDENTIALS_DIRECTORY;\n const secret=fs.readFileSync(dir+'/paystack-secret','utf8').trim(),key=fs.readFileSync(dir+'/membership-key');\n if(key.length!==32||!/^sk_live_[A-Za-z0-9]{20,128}$/.test(secret))throw Error('Invalid service binding');\n const db=new (require('pg').Pool)({host:'/var/run/postgresql',user:'teyza_registration_payment',database:'teyza_staff',max:1,idleTimeoutMillis:2000,connectionTimeoutMillis:4000});\n db.on('error',()=>{});\n const page=fs.readFileSync(__dirname+'/membership-card.html','utf8');\n const socket='/run/teyza-membership-card/verify.sock';\n const app=server({db,key,secret,page});\n app.on('error',()=>process.exit(1));\n app.listen(socket,()=>fs.chmodSync(socket,0o660));\n}\nmodule.exports={processor,server};\nif(require.main===module)main().catch(()=>{console.error('Card service stopped. Check private configuration.');process.exitCode=1;});\n", "membership-card.html": "<!doctype html>\n<html lang=\"en-ZA\"><head>\n<meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>Verify your card · Teyza</title>\n<style nonce=\"NONCE_VALUE\">\n*{box-sizing:border-box}body{margin:0;background:#edf4ef;color:#123f33;font:16px/1.45 system-ui,sans-serif}\nmain{max-width:480px;margin:24px auto;padding:25px;border-radius:22px;background:#fff;box-shadow:0 8px 34px #123f3314}\nheader,section,.pair{display:flex;align-items:center;justify-content:space-between;gap:12px}header{font-weight:750;color:#276851}\nheader b{font-size:25px;letter-spacing:-1px}header span{font-size:13px}h1{font-size:25px;margin:18px 0 12px}\nsection{background:#104836;color:white;border-radius:14px;padding:18px}section strong{font-size:26px}\nlabel{font-weight:600;display:block;margin:13px 0 0;font-size:14px}input{width:100%;font:inherit;font-size:16px;padding:11px;margin-top:5px;border:1px solid #8aa99b;border-radius:10px;color:inherit}\ninput:focus{outline:3px solid #68c6a0}input[type=checkbox]{width:20px;height:20px;accent-color:#104836;vertical-align:middle}\nbutton{background:#146248;color:#fff;font:inherit;font-weight:700;border:none;padding:14px;margin:17px 0 10px;border-radius:13px;width:100%}\nbutton:disabled{opacity:.6}small{color:#445d57}a{color:#165a48}p{font-size:15px}#status{color:#914214}\n@media(max-width:510px){main{margin:0 auto;border-radius:0;padding:20px}}\n</style></head>\n<body><main>\n<header><b>Teyza</b><span>Final registration step</span></header>\n<h1>Verify your card with Paystack</h1>\n<section><b id=\"plan\">Card verification</b><strong>R0 today</strong></section>\n<p id=\"price\"></p>\n<small>We send your card details to Paystack for verification. Teyza does not store your card number or security code.</small>\n<form id=\"form\" hidden autocomplete=\"off\">\n<div class=\"pair\"><label>First name<input id=\"first\" maxlength=\"70\" required></label><label>Last name<input id=\"last\" maxlength=\"70\" required></label></div>\n<label>Name on card<input id=\"holder\" maxlength=\"120\" required></label>\n<label>Card number<input id=\"pan\" inputmode=\"numeric\" maxlength=\"23\" pattern=\"[0-9 ]{12,23}\" required></label>\n<div class=\"pair\"><label>Expiry month<input id=\"month\" placeholder=\"MM\" inputmode=\"numeric\" pattern=\"0[1-9]|1[012]\" maxlength=\"2\" required></label><label>Expiry year<input id=\"year\" inputmode=\"numeric\" placeholder=\"YYYY\" pattern=\"20[0-9]{2}\" maxlength=\"4\" required></label><label>CVV<input id=\"cvv\" type=\"password\" inputmode=\"numeric\" pattern=\"[0-9]{3,4}\" maxlength=\"4\" required></label></div>\n<label><input id=\"accept\" type=\"checkbox\" required> <span id=\"terms\"></span></label>\n<button id=\"go\" type=\"submit\">Verify at R0</button>\n</form>\n<p id=\"status\" role=\"status\">Return to registration to request a secure card session.</p>\n<a href=\"/business-registration-public.html\">Back to registration</a>\n</main>\n<script nonce=\"NONCE_VALUE\">\n'use strict';\nconst el=id=>document.getElementById(id), form=el('form');\nconst session=/^#(listing|plus)\\.([0-9a-f]{64})$/.exec(location.hash);\nhistory.replaceState(null,'',location.pathname);\nfunction clear(){form.reset();for(const input of form.querySelectorAll('input'))input.value='';}\nwindow.addEventListener('pagehide',()=>{clear();form.hidden=true;});\nif(session){\n const [,tier,ticket]=session,rate=tier==='plus'?99:59;\n el('plan').textContent=tier==='plus'?'Business Plus':'Business Listing';\n el('price').textContent='R59 only after Teyza approves your business. Then R'+rate+' per month. If declined, you pay nothing.';\n el('terms').textContent='I authorise Teyza to collect R59 automatically on approval and R'+rate+' monthly thereafter until I cancel.';\n el('status').textContent='Your bank may ask you to confirm this card.';form.hidden=false;\n form.onsubmit=async e=>{\n  e.preventDefault();if(el('go').disabled||!el('accept').checked)return;\n  const val=id=>el(id).value.trim();\n  if(!/^[0-9]{12,19}$/.test(val('pan').replaceAll(' ',''))){el('status').textContent='Check your card number.';return;}\n  el('go').disabled=true;el('status').textContent='Opening bank verification…';\n  try{\n   const req=fetch('/membership/card/start',{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',\n    headers:{'Content-Type':'application/json'},body:JSON.stringify({ticket,tier,confirm:true,first:val('first'),last:val('last'),\n    card:{cardholder_name:val('holder'),number:val('pan').replaceAll(' ',''),expiry_month:val('month'),expiry_year:val('year'),cvv:val('cvv')}})});\n   clear();form.hidden=true;\n   const response=await req;\n   if(!response.ok)throw Error();\n   const url=new URL((await response.json()).redirect);\n   if(url.origin!=='https://api.paystack.co'||url.pathname!=='/payments/card/authentication')throw Error();\n   location.replace(url.href);\n  }catch{el('status').textContent='Card verification could not be confirmed. Return to registration and check your status before trying again. No membership charge was requested.';}\n  finally{clear();}\n };\n}\n</script></body></html>\n", "registration-decision-worker.cjs": "'use strict';\nconst crypto=require('node:crypto');\nconst fs=require('node:fs');\nconst path=require('node:path');\nconst REG='https://teyza.co.za/business-registration-public.html';\nconst regions=Object.freeze({us:['https://accounts.zoho.com','https://mail.zoho.com'],eu:['https://accounts.zoho.eu','https://mail.zoho.eu'],in:['https://accounts.zoho.in','https://mail.zoho.in'],au:['https://accounts.zoho.com.au','https://mail.zoho.com.au'],jp:['https://accounts.zoho.jp','https://mail.zoho.jp'],ca:['https://accounts.zohocloud.ca','https://mail.zohocloud.ca']});\nconst variants=['approved_live','approved_pending','needs_correction','rejected'];\nconst clean=(value,max)=>typeof value==='string'?value.replace(/[\\x00-\\x1f\\x7f]/g,' ').replace(/\\s+/g,' ').trim().slice(0,max):'';\nfunction config(c){\n if(!c||typeof c!=='object'||c.enabled!==true||typeof c.rolloutStart!=='string'||!/^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ$/.test(c.rolloutStart)||!Number.isFinite(Date.parse(c.rolloutStart))||Date.parse(c.rolloutStart)>Date.now())throw Error('notification_config_required');\n if(!c.email&&!c.whatsapp)throw Error('notification_channel_required');\n if(c.email&&(!Object.hasOwn(regions,c.email.region)||!/^\\d{5,30}$/.test(c.email.accountId||'')||!['clientId','clientSecret','refreshToken'].every(k=>typeof c.email[k]==='string'&&c.email[k].length>0)))throw Error('email_config_required');\n if(c.whatsapp&&(!/^\\d{5,25}$/.test(c.whatsapp.phoneNumberId||'')||!/^v\\d+\\.\\d+$/.test(c.whatsapp.apiVersion||'')||typeof c.whatsapp.token!=='string'||c.whatsapp.token.length<20||!variants.every(k=>{\n  const t=c.whatsapp.templates?.[k];return t?.approvedContract===true&&/^[a-z0-9_]{1,512}$/.test(t.name||'')&&/^[a-z]{2,3}(?:_[A-Z]{2})?$/.test(t.language||'')&&t.bodyFields==='businessName,detail';\n })))throw Error('approved_whatsapp_contract_required');\n return c;\n}\nasync function json(fetchImpl,url,opts){\n const r=await fetchImpl(url,{...opts,redirect:'error',signal:AbortSignal.timeout(15000)});\n if(!r.ok)throw Error('provider_request_not_accepted');\n const b=await r.json();if(!b||typeof b!=='object')throw Error('invalid_provider_response');return b;\n}\nasync function listingLive(fetchImpl,job){\n const p=job.probe;\n if(job.decision!=='approved'||job.active!==true||!p||typeof p.id!=='string'||!/^[a-f0-9-]{36}$/.test(p.id)||!Number.isFinite(p.lat)||!Number.isFinite(p.lon)||p.lat< -35||p.lat> -22||p.lon<16||p.lon>34||!['spaza','variety','wholesale'].includes(p.category))return false;\n try{\n  const u=new URL('https://teyza.co.za/api/registration/v1/approved-listings');\n  u.search=new URLSearchParams({lat:String(p.lat),lon:String(p.lon),radius:'1000',category:p.category}).toString();\n  const b=await json(fetchImpl,u,{method:'GET',headers:{Accept:'application/json'}});\n  return b.schema===1&&b.provider==='teyza_verified'&&Array.isArray(b.entries)&&b.entries.some(e=>e.id===p.id&&e.teyzaVerified===true);\n }catch{return false;}\n}\nfunction message(job,live){\n const name=clean(job.businessName,120)||'Your business',reason=clean(job.reason,500);\n let key,subject,detail;\n if(job.decision==='approved'){\n  key=live?'approved_live':'approved_pending';subject='Welcome to Teyza — business approved';\n  detail=live?'Your business listing is live on Teyza.':job.active?'Your listing membership is active; map publication has not yet been confirmed.':'Your business is approved; listing activation has not yet been confirmed.';\n  if(['listing','plus'].includes(job.tier)){\n   const rate=job.tier==='plus'?'R99':'R59';\n   detail='Your first payment of R59 is due on approval. Open the Teyza app to check your payment status and receipt. Your membership renews at '+rate+' per month until cancelled.';\n  }\n  if(job.freeActive===true)detail+=' Your free listing membership has been activated.';\n }else if(job.decision==='needs_correction'&&reason){key='needs_correction';subject='Teyza registration — information required';detail=reason;}\n else if(job.decision==='rejected'&&reason){key='rejected';subject='Teyza registration — decision';detail=reason;}\n else throw Error('decision_not_supported');\n const action=key==='needs_correction'?'Sign in with your original account to correct the requested information and resubmit.':key==='rejected'?'Sign in with your original account to review the decision and contact support if needed.':'Sign in with your original account to view your business registration and membership.';\n return {key,name,detail,subject,body:(job.decision==='approved'?'Welcome to Teyza! '+name+' has been approved.':job.decision==='needs_correction'?name+' requires additional registration information.':name+' has not been approved.')+'\\n\\n'+detail+'\\n\\n'+action+'\\n'+REG+'\\n'+(job.decision==='approved'?'\\nAndroid: https://teyza.co.za/a.html\\n iPhone: https://teyza.co.za/i.html\\n':'')+'\\nTEYZA SA (PTY) LTD'};\n}\nasync function sendEmail(fetchImpl,c,recipient,m){\n if(!/^[^\\s,;<>]+@[^\\s,;<>]+\\.[^\\s,;<>]+$/.test(recipient)||recipient.length>254)throw Error('invalid_recipient');\n const [accounts,mail]=regions[c.region];\n const token=await json(fetchImpl,accounts+'/oauth/v2/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'refresh_token',client_id:c.clientId,client_secret:c.clientSecret,refresh_token:c.refreshToken})});\n if(typeof token.access_token!=='string'||!token.access_token||token.error)throw Error('email_auth_not_accepted');\n const r=await json(fetchImpl,mail+'/api/accounts/'+c.accountId+'/messages',{method:'POST',headers:{Authorization:'Zoho-oauthtoken '+token.access_token,'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({fromAddress:'support@teyza.co.za',toAddress:recipient,subject:m.subject,content:m.body,mailFormat:'plaintext',encoding:'UTF-8'})});\n const id=r?.data?.messageId;\n if(Number(r?.status?.code)!==200||!(typeof id==='string'&&/^\\d{1,40}$/.test(id)||Number.isSafeInteger(id)&&id>0))throw Error('email_acceptance_uncertain');\n return String(id);\n}\nasync function sendWhatsApp(fetchImpl,c,recipient,m){\n if(!/^\\+27[1-9]\\d{8}$/.test(recipient))throw Error('invalid_recipient');\n const t=c.templates[m.key];\n const r=await json(fetchImpl,'https://graph.facebook.com/'+c.apiVersion+'/'+c.phoneNumberId+'/messages',{method:'POST',headers:{Authorization:'Bearer '+c.token,'Content-Type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',recipient_type:'individual',to:recipient.slice(1),type:'template',template:{name:t.name,language:{code:t.language},components:[{type:'body',parameters:[{type:'text',text:m.name},{type:'text',text:m.detail}]}]}})});\n const id=r?.messages?.[0]?.id;\n if(typeof id!=='string'||!/^wamid\\.[A-Za-z0-9_+/=.-]{1,490}$/.test(id))throw Error('whatsapp_acceptance_uncertain');\n return id;\n}\nasync function run({db,settings,fetchImpl=globalThis.fetch,maxPerChannel=4,membershipOnly=false}){\n const c=config(settings);\n const role=(await db.query('SELECT current_user AS role')).rows[0]?.role;\n if(role!==(membershipOnly?'teyza_member_mail':'teyza_registration_notifier'))throw Error('notification_role_mismatch');\n if(!Number.isSafeInteger(maxPerChannel)||maxPerChannel<1||maxPerChannel>10)throw Error('invalid_limit');\n const counts={accepted:0,needs_review:0,skipped:0};\n for(const channel of ['email','whatsapp']){\n  if(!c[channel]||(membershipOnly&&channel!=='email'))continue;\n  for(let i=0;i<maxPerChannel;i++){\n   const attempt=crypto.randomUUID();\n   const j=(await db.query(membershipOnly?'SELECT teyza_registration.member_claim_mail($1,$2,$3) AS job':'SELECT teyza_registration.claim_registration_decision($1,$2,$3) AS job',[channel,c.rolloutStart,attempt])).rows[0]?.job;\n   if(j?.status==='empty')break;\n   if(j?.status==='skipped'){counts.skipped++;continue;}\n   if(j?.status!=='claimed'||j.attempt!==attempt||j.channel!==channel)throw Error('claim_not_confirmed');\n   let accepted=null;\n   try{\n    const m=message(j,await listingLive(fetchImpl,j));\n    accepted=await (channel==='email'?sendEmail:sendWhatsApp)(fetchImpl,c[channel],j.recipient,m);\n   }catch{/* Provider may have accepted before a network failure. Never retry. */}\n   const status=accepted?'accepted':'needs_review';\n   const settled=(await db.query('SELECT teyza_registration.settle_registration_decision($1,$2,$3) AS settled',[attempt,status,accepted])).rows[0]?.settled;\n   if(settled!==true)throw Error('notification_settlement_uncertain');\n   counts[status]++;\n  }\n }\n return counts;\n}\nasync function main(){\n if(process.env.TEYZA_DECISION_NOTIFICATIONS_ENABLED!=='true'){process.stdout.write('Decision notifications disabled.\\n');return;}\n let db;\n try{\n  const folder=process.env.CREDENTIALS_DIRECTORY;\n  if(!folder||!path.isAbsolute(folder))throw Error('notification_credential_required');\n  const settings=config(JSON.parse(fs.readFileSync(path.join(folder,'notification-config'),'utf8')));\n  const {Pool}=require('pg');\n  const membershipOnly=process.env.TEYZA_MEMBERSHIP_MAIL==='true';\n  db=new Pool({database:'teyza_staff',host:'/var/run/postgresql',user:membershipOnly?'teyza_member_mail':'teyza_registration_notifier',max:1,connectionTimeoutMillis:4000,statement_timeout:8000});\n  const result=await run({db,settings,membershipOnly});process.stdout.write(JSON.stringify(result)+'\\n');\n }catch{process.stderr.write('Decision notification worker stopped; inspect held or uncertain attempts without replaying them.\\n');process.exitCode=1;}\n finally{await db?.end();}\n}\nif(require.main===module)void main();\nmodule.exports={run,message,listingLive,config};\n"})
 STAFF=Path('/opt/teyza-staff-v72-email-411566186bb8da63')
 PAY=Path('/opt/teyza-registration-payment')
 EVIDENCE=Path('/opt/teyza-registration-live-services/services/teyza-vps-registration')
@@ -132,7 +133,7 @@ def patch(name,raw):
     changes=DATA[name]
     if name=='registration-public-identity.mjs' and 'billingApi' not in text:
         need('const f=await createPublicEvidenceApi(' in text and "if(f.state==='approved')" in text and 'async function run(action)' in text,'Unexpected sign-in page')
-        changes=[NO_BILLING]+[pair for pair in changes if "billingApi.billingStatus()" not in pair[0]]+[pair for pair in changes if "billingApi.billingStatus()" not in pair[0]]
+        changes=[NO_BILLING]+[pair for pair in changes if "billingApi.billingStatus()" not in pair[0]]
     for i,(old,new) in enumerate(changes):
         need(text.count(old)==1 and new not in text,name+' change '+str(i+1)+' differs from the reviewed release')
         text=text.replace(old,new,1)
@@ -156,7 +157,7 @@ SERVICE='teyza-membership-117'
 SYSTEM=Path('/etc/systemd/system')
 KEY=PAY/'private/membership-key-117'
 SECRET=PAY/'private/paystack-secret'
-WORKER=PAY/'membership-worker-117.cjs'
+WORKER=PAY/'membership-worker.cjs'
 PUSH=PAY/'private/membership-firebase.json'
 USER='teyza_registration_payment'
 TIMER=SYSTEM/(SERVICE+'.timer')
@@ -165,9 +166,9 @@ TIMER_TEXT="""[Unit]
 Description=Teyza membership approval and renewals
 
 [Timer]
-OnActiveSec=25s
-OnUnitInactiveSec=60s
-AccuracySec=5s
+OnActiveSec=10s
+OnUnitInactiveSec=15s
+AccuracySec=1s
 
 [Install]
 WantedBy=timers.target
@@ -191,9 +192,10 @@ WorkingDirectory={PAY}
 LoadCredential=membership-key:{KEY}
 LoadCredential=paystack-secret:{SECRET}
 Environment=TEYZA_MEMBERSHIP_LIVE=accepted-v1
-Environment=NODE_PATH={STAFF}/node_modules
+Environment=NODE_PATH={MODULES}
 {extra}
 ExecStart=/usr/bin/node {WORKER}
+LimitCORE=0
 TimeoutStartSec=900
 NoNewPrivileges=true
 ProtectSystem=strict
@@ -207,6 +209,139 @@ UMask=0077
 MemoryMax=256M
 TasksMax=48
 """
+import json,pwd,re
+MAILUSER='teyza_member_mail'
+MAILCONF=Path('/etc/teyza-registration-notifier/notification-config.json')
+MAILUNIT=SYSTEM/'teyza-member-mail-117.service'
+MAILTIMER=SYSTEM/'teyza-member-mail-117.timer'
+MAILSCRIPT=Path('/opt/teyza-member-mail-117.cjs')
+CARDUNIT=SYSTEM/'teyza-membership-card.service'
+CARD=PAY/'membership-card.cjs'
+PAGE=PAY/'membership-card.html'
+NGINX=Path('/etc/nginx/sites-enabled/teyza-main-domain.conf')
+SOCKET='/run/teyza-membership-card/verify.sock'
+MODULES=str(PAY/'node_modules')+':'+str(EVIDENCE/'node_modules')+':'+str(STAFF/'node_modules')
+def nginx_patch(raw):
+    anchor=b'location = /api/commerce/v1/payment {'
+    need(raw.count(anchor)==1 and b'/membership/card' not in raw and
+         b'limit_req zone=teyza_combined_evidence ' in raw and
+         b'limit_conn teyza_combined_evidence_connections ' in raw,'Registration routes differ')
+    blocks=[]
+    for suffix,method,limit in [('', 'GET',2),('/start','POST',2),('/event','POST',128)]:
+        blocks.append(f"""location = /membership/card{suffix} {{
+        limit_except {method} {{ deny all; }}
+        if ($args != "") {{ return 400; }}
+        limit_req zone=teyza_combined_evidence burst=15 nodelay;
+        limit_req_status 429;
+        limit_conn teyza_combined_evidence_connections 8;
+        limit_conn_status 429;
+        client_max_body_size {limit}k;
+        client_body_buffer_size 132k;
+        client_body_in_file_only off;
+        client_body_timeout 15s;
+        access_log off;
+        proxy_cache off;
+        proxy_buffering off;
+        proxy_request_buffering on;
+        proxy_pass_request_headers off;
+        proxy_http_version 1.1;
+        proxy_set_header Host teyza.co.za;
+        proxy_set_header Content-Type $http_content_type;
+        proxy_set_header Origin $http_origin;
+        proxy_set_header X-Paystack-Signature $http_x_paystack_signature;
+        proxy_set_header Connection close;
+        proxy_connect_timeout 3s;
+        proxy_read_timeout 25s;
+        proxy_pass http://unix:{SOCKET}:;
+    }}""")
+    return raw.replace(anchor,('\n    '.join(blocks)+'\n    ').encode()+anchor)
+def client_unit(card):
+    user=USER if card else MAILUSER
+    extra=(f"""Type=simple
+Group=www-data
+SupplementaryGroups={USER}
+WorkingDirectory={PAY}
+RuntimeDirectory=teyza-membership-card
+RuntimeDirectoryMode=0750
+LoadCredential=membership-key:{KEY}
+LoadCredential=paystack-secret:{SECRET}
+Environment=TEYZA_REGISTRATION_ADD_CARD=zero-117
+ExecStart=/usr/bin/node {CARD}
+Restart=on-failure
+RestartSec=4s""" if card else f"""Type=oneshot
+Group={MAILUSER}
+WorkingDirectory=/opt
+LoadCredential=notification-config:{MAILCONF}
+Environment=TEYZA_DECISION_NOTIFICATIONS_ENABLED=true
+Environment=TEYZA_MEMBERSHIP_MAIL=true
+ExecStart=/usr/bin/node {MAILSCRIPT}
+TimeoutStartSec=180""")
+    return f"""[Unit]
+Description=Teyza membership {"R0 card verification" if card else "approval email"}
+After=postgresql.service network-online.target
+Wants=network-online.target
+
+[Service]
+User={user}
+Environment=NODE_PATH={MODULES}
+{extra}
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+CapabilityBoundingSet=
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryMax=256M
+MemorySwapMax=0
+TasksMax=48
+""" + ('\n[Install]\nWantedBy=multi-user.target\n' if card else '')
+def package(push):
+    return {WORKER:DATA['membership-worker.cjs'],CARD:DATA['membership-card.cjs'],
+      PAGE:DATA['membership-card.html'],MAILSCRIPT:DATA['registration-decision-worker.cjs'],
+      UNIT:unit(push),TIMER:TIMER_TEXT,CARDUNIT:client_unit(True),MAILUNIT:client_unit(False),
+      MAILTIMER:TIMER_TEXT.replace('approval and renewals','approval email')}
+def check_private():
+    problems=[]
+    if not SECRET.is_file() or trusted(SECRET).st_mode&0o077 or not re.fullmatch(rb'sk_live_[A-Za-z0-9]{20,128}',SECRET.read_bytes().strip()):
+        problems.append('Registration Paystack live credential')
+    if not MAILCONF.is_file() or trusted(MAILCONF).st_mode&0o077:
+        problems.append('Private Zoho email configuration '+str(MAILCONF))
+    else:
+        try:
+            m=json.loads(MAILCONF.read_bytes())
+            need(m.get('email'),'Email disabled')
+            # Only local JSON validation. No token exchange, provider call or send.
+            run('/usr/bin/node','-e',DATA['registration-decision-worker.cjs'].split('if(require.main===module)')[0]+
+                "config(JSON.parse(fs.readFileSync(0,'utf8')));",data=MAILCONF.read_bytes())
+        except Exception:problems.append('Enabled Zoho email settings and rollout start')
+    if PUSH.is_file():
+        try:
+            info=json.loads(PUSH.read_bytes()) if not trusted(PUSH).st_mode&0o077 else {}
+            need(info.get('type')=='service_account' and info.get('project_id')=='business-lift-3c19c' and
+                 info.get('client_email') and info.get('private_key'),'Firebase project')
+        except Exception:problems.append('Private Firebase service account for business-lift-3c19c')
+    else:problems.append('Firebase push credential '+str(PUSH))
+    for p in problems:print('Required before activation -',p,flush=True)
+    return problems
+def card_health():
+    for _ in range(12):
+        try:
+            page=run('curl','--disable','-fsS','--unix-socket',SOCKET,'--max-time','3','http://localhost/membership/card')
+            if b'Verify at R0' in page and b'NONCE_VALUE' not in page:return
+        except RuntimeError:pass
+        time.sleep(1)
+    raise RuntimeError('Local R0 card service unavailable')
+def check_mail_user():
+    try:pwd.getpwnam(MAILUSER)
+    except KeyError:return
+    raise RuntimeError('Mail service account already exists. Check for an earlier install.')
+def modules_probe(user,push=False):
+    run('runuser','-u',user,'--','env','NODE_PATH='+MODULES,'/usr/bin/node','-e',
+        "require('pg');if(typeof fetch!=='function')process.exit(2);"+("require('firebase-admin');" if push else ""))
 def trusted(p):
     need(p.resolve()==p and p.is_file(),'Missing or linked '+str(p))
     for d in [p,*p.parents]:
@@ -226,6 +361,7 @@ def install_file(path,data,meta=None,mode=0o644):
 def sql(apply=False):
     txn="BEGIN; SET LOCAL statement_timeout='40s';\n"+DATA['042_memberships.sql']+"\n"
     txn+="SET LOCAL ROLE teyza_registration_payment; SELECT COUNT(*) FROM teyza_registration.member_eligible; RESET ROLE;\n"
+    txn+="ALTER ROLE teyza_member_mail LOGIN; SET LOCAL ROLE teyza_member_mail; SELECT teyza_registration.member_claim_mail('email',now(),gen_random_uuid()); RESET ROLE;\n"
     txn+=('COMMIT;' if apply else 'ROLLBACK;')
     run('runuser','-u','postgres','--','psql','-X','-qAt','-w','-v','ON_ERROR_STOP=1','-d','teyza_staff','-f','-',data=txn.encode())
 def active():
@@ -236,20 +372,26 @@ def prepare():
     run('nginx','-t')
     need(str(EVIDENCE) in run('systemctl','show','teyza-public-evidence','-p','ExecStart','--value').decode(),'Evidence runtime differs')
     need(str(STAFF)==run('systemctl','show','teyza-staff','-p','WorkingDirectory','--value').decode().strip(),'Staff runtime differs')
-    for p in [KEY,WORKER,UNIT,TIMER]:
+    check_mail_user()
+    for p in [KEY,*package(True)]:
         need(not os.path.lexists(p),'Existing membership component. Preserve and review '+str(p))
-    need(not trusted(SECRET).st_mode&0o007 and SECRET.read_bytes().strip().startswith(b'sk_live_'),'Existing live key unavailable')
-    push=PUSH.exists()
-    if push:need(not trusted(PUSH).st_mode&0o077,'Firebase credential must be private')
+    missing=check_private()
+    push=PUSH.is_file()
+    nginx=NGINX.resolve(strict=True)
+    need(nginx.is_relative_to('/etc/nginx/'),'Untrusted Nginx path')
+    meta=trusted(nginx);raw=nginx.read_bytes()
+    need(run('nginx','-T').count(raw)==1,'Nginx site is not unique')
+    nginx_change=(nginx,meta,raw,nginx_patch(raw))
     os.chdir(PAY)
     probe="""const {Client}=require('pg');
     const db=new Client({user:'teyza_registration_payment',database:'teyza_staff',host:'/var/run/postgresql',connectionTimeoutMillis:5000});
     if(typeof fetch!=='function')throw Error('node');
     db.connect().then(()=>db.query('SELECT 1')).then(()=>db.end()).catch(()=>process.exit(1));"""
-    if push:probe="require('firebase-admin');"+probe
-    run('runuser','-u',USER,'--','env','NODE_PATH='+str(STAFF/'node_modules'),'/usr/bin/node','-e',probe)
-    run('/usr/bin/node','--check',data=DATA['membership-worker.cjs'].encode())
-    files=[]
+    modules_probe(USER,push)
+    run('runuser','-u',USER,'--','env','NODE_PATH='+MODULES,'/usr/bin/node','-e',probe)
+    for key in ('membership-worker.cjs','membership-card.cjs','registration-decision-worker.cjs'):
+        run('/usr/bin/node','--check',data=DATA[key].encode())
+    files=[nginx_change]
     for name,path in TARGETS.items():
         meta=trusted(path)
         raw=path.read_bytes()
@@ -257,7 +399,8 @@ def prepare():
         files.append((path,meta,raw,patch(name,raw)))
     sql()
     print('File and database preflight passed. Database changes rolled back.',flush=True)
-    print('Firebase notification delivery configured' if push else 'Push pending. Events will remain in the database outbox.',flush=True)
+    need(not missing,'Missing private settings. No registration changes made.')
+    print('All three provider configurations present. Live provider delivery still needs verification.',flush=True)
     return files,push
 def install(files,push):
     backup=Path(tempfile.mkdtemp(prefix='teyza-membership-117-',dir='/root'))
@@ -267,46 +410,68 @@ def install(files,push):
         (backup/p.name).write_bytes(raw)
     added=[]
     changed=[]
+    created=False
     committed=False
     try:
-        for p,data,mode in [(KEY,os.urandom(32),0o600),(WORKER,DATA['membership-worker.cjs'].encode(),0o644),
-                             (UNIT,unit(push).encode(),0o644),(TIMER,TIMER_TEXT.encode(),0o644)]:
+        run('useradd','--system','--user-group','--no-create-home','--shell','/usr/sbin/nologin',MAILUSER)
+        created=True
+        os.chdir('/opt')
+        modules_probe(MAILUSER)
+        for p,data,mode in [(KEY,os.urandom(32),0o600)]+[(p,b.encode(),0o644) for p,b in package(push).items()]:
             need(not os.path.lexists(p),'Concurrent install')
             install_file(p,data,mode=mode);added.append(p)
         run('systemctl','daemon-reload')
         run('runuser','-u',USER,'--','/usr/bin/node','--check',WORKER)
+        run('systemctl','start',CARDUNIT.name)
+        card_health()
         for p,meta,raw,new in files:
             need(p.read_bytes()==raw,'File changed during deployment')
             install_file(p,new,meta);changed.append((p,meta,raw))
         run('systemctl','restart','teyza-public-evidence','teyza-staff')
+        run('nginx','-t')
+        run('systemctl','reload','nginx')
         time.sleep(3);active()
+        need(b'Verify at R0' in get('https://teyza.co.za/membership/card'),'Served card verification page differs')
         for name,url in URLS.items():
             need(get(url)==TARGETS[name].read_bytes(),'Served update differs for '+name)
         sql(True)
         committed=True
-        run('systemctl','enable','--now',TIMER.name)
-        run('systemctl','is-active','--quiet',TIMER.name)
+        run('systemctl','enable','--now',CARDUNIT.name,TIMER.name,MAILTIMER.name)
+        for component in (CARDUNIT,TIMER,MAILTIMER):
+            run('systemctl','is-active','--quiet',component.name)
+        for component in (MAILUNIT,UNIT):
+            run('systemctl','start','--no-block',component.name)
+        time.sleep(6)
+        for component in (MAILUNIT,UNIT):
+            need(run('systemctl','show',component.name,'-p','Result','--value').strip()==b'success',
+                 'Check worker status '+component.name)
         active()
-        print('Membership code installed. R0 registration and owner checkout after approval. No test payment was made.')
+        print('Membership code installed. R0 registration, approval email, push and automatic collection enabled. No test card charged.')
     except BaseException:
         if not committed:
             for p,meta,raw in reversed(changed):install_file(p,raw,meta)
+            if CARDUNIT in added:
+                try:run('systemctl','stop',CARDUNIT.name)
+                except RuntimeError:pass
             for p in reversed(added):p.unlink(missing_ok=True)
             run('systemctl','daemon-reload')
-            if changed:run('systemctl','restart','teyza-public-evidence','teyza-staff')
+            if created:run('userdel',MAILUSER)
+            if changed:
+                run('nginx','-t')
+                run('systemctl','reload','nginx')
+                run('systemctl','restart','teyza-public-evidence','teyza-staff')
         else:
             print('Migration committed. Keep the membership key. Inspect the timer and service before restarting.')
         raise
 def main():
     action=sys.argv[1:] or ['preflight']
-    need(action!=['install-hosted'],'Registration now requires the R0 adapter')
     if action==['compare']:return compare()
-    need(os.geteuid()==0 and action in (['preflight'],['install-hosted']),'Use sudo for preflight or install-hosted')
+    need(os.geteuid()==0 and action in (['preflight'],['install-zero']),'Use sudo for preflight or install-zero')
     os.umask(0o077)
     with open('/run/teyza-membership-117.lock','a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         files,push=prepare()
-        if action==['install-hosted']:install(files,push)
+        if action==['install-zero']:install(files,push)
 if __name__=='__main__':
     try:main()
     except Exception as e:

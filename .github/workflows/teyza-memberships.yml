@@ -69,5 +69,16 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 tools/vps-deployment/test-membership-install.py
+      - name: Exercise Nginx and local card verification routes
+        run: |
+          if [ ! -x /usr/sbin/nginx ]; then
+            sudo apt-get update -qq
+            cd "$RUNNER_TEMP"
+            apt-get download nginx
+            dpkg-deb -x nginx_*.deb nginx-local
+            export PATH="$PWD/nginx-local/usr/sbin:$PATH"
+            cd "$GITHUB_WORKSPACE"
+          fi
+          python3 tools/vps-deployment/test-membership-router.py
       - run: python3 tools/vps-deployment/check-live-membership-117.py
       - run: python3 tools/vps-deployment/install-membership-117.py compare
