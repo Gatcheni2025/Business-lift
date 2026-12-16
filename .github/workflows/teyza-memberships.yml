@@ -36,6 +36,9 @@ jobs:
           for f in staff-fixture.sql 0[0-3][0-9]_*.sql 040_*.sql commerce/001_*.sql commerce/002_*.sql; do
             psql "$TEST_DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -f "$f"
           done
+          # Load the deployed registration description path without unrelated local storefront roles.
+          sed -n '/^ALTER TABLE teyza_registration.public_final_submissions ADD COLUMN about_business/,/^ CHECK(/p; /^CREATE FUNCTION teyza_registration.public_final_submit_with_about/,/^GRANT EXECUTE ON FUNCTION teyza_registration.public_final_submit_with_about/p' commerce/034_owner_storefront_profile.sql | psql "$TEST_DATABASE_URL" -X -q -1 -v ON_ERROR_STOP=1
+          psql "$TEST_DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -f 041_owner_private_profile_documents.sql
           psql "$TEST_DATABASE_URL" -X -q -1 -v ON_ERROR_STOP=1 -f 042_memberships.sql
           TEYZA_TEST_DOCUMENT_REVIEW=1 node --test membership.postgres.test.cjs
           if test -f membership.test.cjs; then node --test membership.test.cjs; fi

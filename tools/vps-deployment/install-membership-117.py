@@ -135,4 +135,163 @@ def compare():
             errors.append(name)
             print(name,str(e),flush=True)
     need(not errors,'Public release differs. No changes made.')
-if __name__=='__main__':compare()
+
+SERVICE='teyza-membership-117'
+SYSTEM=Path('/etc/systemd/system')
+KEY=PAY/'private/membership-key-117'
+SECRET=PAY/'private/paystack-secret'
+WORKER=PAY/'membership-worker-117.cjs'
+PUSH=PAY/'private/membership-firebase.json'
+USER='teyza_registration_payment'
+TIMER=SYSTEM/(SERVICE+'.timer')
+UNIT=SYSTEM/(SERVICE+'.service')
+TIMER_TEXT="""[Unit]
+Description=Teyza membership approval and renewals
+
+[Timer]
+OnActiveSec=25s
+OnUnitInactiveSec=60s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
+"""
+def unit(push):
+    extra=''
+    if push:
+        extra=f"""LoadCredential=firebase:{PUSH}
+Environment=GOOGLE_APPLICATION_CREDENTIALS=%d/firebase
+Environment=TEYZA_MEMBERSHIP_PUSH=true"""
+    return f"""[Unit]
+Description=Teyza membership collections and notification outbox
+After=postgresql.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User={USER}
+Group={USER}
+WorkingDirectory={PAY}
+LoadCredential=membership-key:{KEY}
+LoadCredential=paystack-secret:{SECRET}
+Environment=TEYZA_MEMBERSHIP_LIVE=accepted-v1
+Environment=NODE_PATH={STAFF}/node_modules
+{extra}
+ExecStart=/usr/bin/node {WORKER}
+TimeoutStartSec=900
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+CapabilityBoundingSet=
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0077
+MemoryMax=256M
+TasksMax=48
+"""
+def trusted(p):
+    need(p.resolve()==p and p.is_file(),'Missing or linked '+str(p))
+    for d in [p,*p.parents]:
+        st=d.stat()
+        need(st.st_uid==0 and not st.st_mode&0o022,'Unsafe deployment path '+str(d))
+    return p.stat()
+def install_file(path,data,meta=None,mode=0o644):
+    fd,tmp=tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(fd,'wb') as f:
+            if meta: os.fchown(fd,meta.st_uid,meta.st_gid)
+            os.fchmod(fd,stat.S_IMODE(meta.st_mode) if meta else mode)
+            f.write(data);f.flush();os.fsync(fd)
+        os.replace(tmp,path)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+def sql(apply=False):
+    txn="BEGIN; SET LOCAL statement_timeout='40s';\n"+DATA['042_memberships.sql']+"\n"
+    txn+="SET LOCAL ROLE teyza_registration_payment; SELECT COUNT(*) FROM teyza_registration.member_eligible; RESET ROLE;\n"
+    txn+=('COMMIT;' if apply else 'ROLLBACK;')
+    run('runuser','-u','postgres','--','psql','-X','-qAt','-w','-v','ON_ERROR_STOP=1','-d','teyza_staff','-f','-',data=txn.encode())
+def active():
+    for svc in ('teyza-public-evidence','teyza-public-review','teyza-staff','teyza-approved-listings','teyza-public-payment'):
+        run('systemctl','is-active','--quiet',svc)
+def prepare():
+    active()
+    run('nginx','-t')
+    need(str(EVIDENCE) in run('systemctl','show','teyza-public-evidence','-p','ExecStart','--value').decode(),'Evidence runtime differs')
+    need(str(STAFF)==run('systemctl','show','teyza-staff','-p','WorkingDirectory','--value').decode().strip(),'Staff runtime differs')
+    for p in [KEY,WORKER,UNIT,TIMER]:
+        need(not os.path.lexists(p),'Existing membership component. Preserve and review '+str(p))
+    need(not trusted(SECRET).st_mode&0o007 and SECRET.read_bytes().strip().startswith(b'sk_live_'),'Existing live key unavailable')
+    push=PUSH.exists()
+    if push:need(not trusted(PUSH).st_mode&0o077,'Firebase credential must be private')
+    os.chdir(PAY)
+    probe="""const {Client}=require('pg');
+    const db=new Client({user:'teyza_registration_payment',database:'teyza_staff',host:'/var/run/postgresql',connectionTimeoutMillis:5000});
+    if(typeof fetch!=='function')throw Error('node');
+    db.connect().then(()=>db.query('SELECT 1')).then(()=>db.end()).catch(()=>process.exit(1));"""
+    if push:probe="require('firebase-admin');"+probe
+    run('runuser','-u',USER,'--','env','NODE_PATH='+str(STAFF/'node_modules'),'/usr/bin/node','-e',probe)
+    run('/usr/bin/node','--check',data=DATA['membership-worker.cjs'].encode())
+    files=[]
+    for name,path in TARGETS.items():
+        meta=trusted(path)
+        raw=path.read_bytes()
+        if name in URLS:need(get(URLS[name])==raw,'Local and public copies differ for '+name)
+        files.append((path,meta,raw,patch(name,raw)))
+    sql()
+    print('File and database preflight passed. Database changes rolled back.',flush=True)
+    print('Firebase notification delivery configured' if push else 'Push pending. Events will remain in the database outbox.',flush=True)
+    return files,push
+def install(files,push):
+    backup=Path(tempfile.mkdtemp(prefix='teyza-membership-117-',dir='/root'))
+    print('Backup',backup,flush=True)
+    for p,meta,raw,new in files:
+        need(p.read_bytes()==raw,'Concurrent change '+str(p))
+        (backup/p.name).write_bytes(raw)
+    added=[]
+    changed=[]
+    committed=False
+    try:
+        for p,data,mode in [(KEY,os.urandom(32),0o600),(WORKER,DATA['membership-worker.cjs'].encode(),0o644),
+                             (UNIT,unit(push).encode(),0o644),(TIMER,TIMER_TEXT.encode(),0o644)]:
+            need(not os.path.lexists(p),'Concurrent install')
+            install_file(p,data,mode=mode);added.append(p)
+        run('systemctl','daemon-reload')
+        run('runuser','-u',USER,'--','/usr/bin/node','--check',WORKER)
+        for p,meta,raw,new in files:
+            need(p.read_bytes()==raw,'File changed during deployment')
+            install_file(p,new,meta);changed.append((p,meta,raw))
+        run('systemctl','restart','teyza-public-evidence','teyza-staff')
+        time.sleep(3);active()
+        for name,url in URLS.items():
+            need(get(url)==TARGETS[name].read_bytes(),'Served update differs for '+name)
+        sql(True)
+        committed=True
+        run('systemctl','enable','--now',TIMER.name)
+        run('systemctl','is-active','--quiet',TIMER.name)
+        active()
+        print('Membership code installed. R0 registration and owner checkout after approval. No test payment was made.')
+    except BaseException:
+        if not committed:
+            for p,meta,raw in reversed(changed):install_file(p,raw,meta)
+            for p in reversed(added):p.unlink(missing_ok=True)
+            run('systemctl','daemon-reload')
+            if changed:run('systemctl','restart','teyza-public-evidence','teyza-staff')
+        else:
+            print('Migration committed. Keep the membership key. Inspect the timer and service before restarting.')
+        raise
+def main():
+    action=sys.argv[1:] or ['preflight']
+    if action==['compare']:return compare()
+    need(os.geteuid()==0 and action in (['preflight'],['install-hosted']),'Use sudo for preflight or install-hosted')
+    os.umask(0o077)
+    with open('/run/teyza-membership-117.lock','a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        files,push=prepare()
+        if action==['install-hosted']:install(files,push)
+if __name__=='__main__':
+    try:main()
+    except Exception as e:
+        print('STOPPED',str(e) if isinstance(e,RuntimeError) else type(e).__name__,flush=True)
+        sys.exit(1)

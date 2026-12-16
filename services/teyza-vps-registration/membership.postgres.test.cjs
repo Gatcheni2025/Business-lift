@@ -30,7 +30,7 @@ for(const tier of ['plus','listing'])test(tier+' starts only on a verified R59 p
   const select=(confirm)=>q('membership_select',[...id,tier,'za-membership-59-v1',confirm]);
   assert.equal((await select(false)).status,400);
   assert.equal((await select(true)).status,200);
-  const submission=(await q('public_final_submit',[...id,review.revision,JSON.stringify(tier==='plus'?['teyza:listing','teyza:selling']:['teyza:listing']),'public-final-v1',true])).result;assert.equal(submission.state,'pending_review');
+  const submission=(await q('public_final_submit_with_about',[...id,review.revision,JSON.stringify(tier==='plus'?['teyza:listing','teyza:selling']:['teyza:listing']),'public-final-v1',true,'Fresh coffee and cakes'])).result;assert.equal(submission.state,'pending_review');
   assert.equal(submission.membershipActive,false);
   assert.equal((await q('public_final_admin_context',[admin,who,submission.revision])).status,409);
   assert.equal((await q('real_review_admin',[admin,'list',null,null,null,null,false,null])).result.items.some(x=>x.id===who),true);
@@ -81,6 +81,44 @@ for(const tier of ['plus','listing'])test(tier+' starts only on a verified R59 p
   assert.equal(approved.status,200,JSON.stringify(approved));
   assert.equal(approved.result.membershipActive,false);
   assert.equal(approved.result.membership.tier,tier);
+  // Use the real payment role with a local provider double. No network requests.
+  await c.query('SAVEPOINT hosted');
+  const worker=require('./membership-worker.cjs'),key=crypto.randomBytes(32),calls=[];
+  let first;
+  async function provider(route,body){
+   calls.push(route);
+   if(route==='/transaction/initialize'){
+    first=body;
+    return {reference:body.reference,authorization_url:'https://checkout.paystack.com/fixture123'};
+   }
+   if(route==='/transaction/charge_authorization')return {status:'pending'};
+   return {...first,amount:5900,domain:'live',channel:'card',id:79021,status:'success',
+     customer:{email:first.email},paid_at:new Date().toISOString(),
+     authorization:{reusable:true,authorization_code:'AUTH_fixture',channel:'card'}};
+  }
+  await c.query('SET LOCAL ROLE teyza_registration_payment');
+  assert.equal(await worker.sweep(c,provider,key),0);
+  assert.equal(first.amount,5900);
+  await c.query('RESET ROLE');
+  assert.equal((await q('public_final_status',a.id)).result.membership.checkoutUrl,'https://checkout.paystack.com/fixture123');
+  assert.equal((await q('public_final_status',b.id)).result.membership?.checkoutUrl??null,null);
+  assert.equal((await q('public_final_status',a.id)).result.membershipActive,false);
+  await c.query("UPDATE teyza_registration.membership_attempts SET checked_at=now()-interval '1 minute'");
+  await c.query('SET LOCAL ROLE teyza_registration_payment');
+  assert.equal(await worker.sweep(c,provider,key),0);
+  assert.equal(await worker.sweep(c,provider,key),0);
+  const docs=new Map();
+  for(let i=0;i<2;i++)await worker.notify(c,{doc:path=>({create:async value=>{assert.equal(docs.has(path),false);docs.set(path,value);}})});
+  assert.equal(docs.size,2);
+  await c.query('RESET ROLE');
+  assert.equal((await q('public_final_status',a.id)).result.membershipActive,true);
+  await c.query("UPDATE teyza_registration.memberships SET due_at=clock_timestamp()-interval '1 day' WHERE intake_id=$1",[a.who]);
+  await c.query("UPDATE teyza_registration.public_listing_entitlements SET starts_at=now()-interval '32 days',ends_at=now()-interval '1 day' WHERE registration_id=$1",[a.who]);
+  await c.query('SET LOCAL ROLE teyza_registration_payment');
+  assert.equal(await worker.sweep(c,provider,key),0);
+  assert.equal(await worker.sweep(c,provider,key),0);
+  assert.deepEqual(calls,['/transaction/initialize','/transaction/verify/'+first.reference,'/transaction/charge_authorization']);
+  await c.query('ROLLBACK TO SAVEPOINT hosted');
   const attempt=await q('member_claim',[]);
   assert.equal(attempt.cents,5900);
   assert.equal(await q('member_claim',[]),null);
