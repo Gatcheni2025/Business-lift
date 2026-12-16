@@ -81,7 +81,9 @@ test('Business Plus starts only on a verified R59 payment after approval',async(
   const attempt=await q('member_claim',[]);
   assert.equal(attempt.cents,5900);
   assert.equal(await q('member_claim',[]),null);
-  const paid=amount=>q('member_paid',[attempt.reference,amount,attempt.email,'2000111',new Date(Date.now()+1000),null]);
+  await c.query('SELECT pg_sleep(0.02)');
+  const stamp=(await c.query("select clock_timestamp() as ts")).rows[0].ts;
+  const paid=amount=>q('member_paid',[attempt.reference,amount,attempt.email,'2000111',stamp,null]);
   assert.equal(await paid(9900),false);
   assert.equal(await paid(5900),true);
   assert.equal(await paid(5900),false);
@@ -89,6 +91,11 @@ test('Business Plus starts only on a verified R59 payment after approval',async(
   assert.equal(status.membershipActive,true);
   assert.equal(status.membership.renewalCents,9900);
   assert.equal(status.membership.receipts.length,1);
+  assert.equal(await q('commerce_selling_active',[a.who]),true);
+  await c.query("UPDATE teyza_registration.memberships SET due_at=clock_timestamp()-interval '1 day' WHERE intake_id=$1",[a.who]);
+  await c.query("UPDATE teyza_registration.public_listing_entitlements SET starts_at=now()-interval '32 days',ends_at=now()-interval '1 day' WHERE registration_id=$1",[a.who]);
+  assert.equal((await q('member_claim',[])).cents,9900);
+  assert.equal(await q('member_claim',[]),null);
   assert.equal((await q('member_manage',[...a.id,'cancel'])).status,200);
  }finally{await c.query('ROLLBACK');c.release();await pool.end();}
 });
