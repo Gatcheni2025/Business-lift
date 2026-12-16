@@ -58,3 +58,10 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
       - run: flutter test test/enriched_directory_profile_test.dart test/membership_test.dart test/directory_accounts_test.dart test/business_registration_return_test.dart
+  compare_public_release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 tools/vps-deployment/install-membership-117.py compare
