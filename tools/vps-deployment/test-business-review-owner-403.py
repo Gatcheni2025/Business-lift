@@ -19,7 +19,7 @@ try:
     CREATE TABLE teyza.accounts(id text, email text);
     CREATE TABLE teyza.identity_links(account_id text, issuer text, subject text);
     CREATE TABLE teyza_registration.owner_intake(intake_id text, auth_project text,auth_uid text,
-        provider_id text,provider_subject text,verified_email text);
+        provider_id text,provider_subject text,verified_email text,canonical_owner_id text);
     CREATE TABLE teyza_registration.public_contact_admissions(intake_id text,consent_at timestamptz);
     CREATE TABLE teyza_registration.public_final_submissions(intake_id text,state text,registration_id text);
     CREATE TABLE teyza_registration.applications(registration_id text,owner_id text,status text,record jsonb);
@@ -31,8 +31,8 @@ try:
     INSERT INTO teyza.accounts VALUES ('one','owner@example.invalid'),('two','second@example.invalid');
     INSERT INTO teyza.identity_links VALUES ('one','firebase:proj:google.com','original-subject');
     INSERT INTO teyza_registration.owner_intake VALUES
-      ('12345678-9','proj','original','google.com','original-subject','Owner@example.invalid'),
-      ('88888888-9','proj','pilot','google.com','pilot-subject','pilot@example.invalid');
+      ('12345678-9','proj','original','google.com','original-subject','Owner@example.invalid','one'),
+      ('88888888-9','proj','pilot','google.com','pilot-subject','pilot@example.invalid',NULL);
     INSERT INTO teyza_registration.public_contact_admissions VALUES ('12345678-9',now());
     INSERT INTO teyza_registration.public_final_submissions VALUES ('12345678-9','approved','reg1');
     INSERT INTO teyza_registration.applications VALUES
