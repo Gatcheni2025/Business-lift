@@ -5,10 +5,11 @@ import {photoBlob} from '/js/teyza-app-admin-model.mjs?v=20261127-idle-area';
 import {downloadMandateRequestPdf} from '/js/teyza-mandate-pdf.mjs';
 import {money,cents,statementRows} from '/js/teyza-operations-model.mjs?v=R323';
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
-const titles={acquisition:'Business Acquisition Command Centre',map:'National shop coverage',whatsapp:'WhatsApp delivery status',users:'Users & access',overview:'Your operations, at a glance.',sellers:'Business accounts',products:'Product activity',billing:'Finance & payments',support:'Support inbox',finance:'Stock finance review',field:'HR & field team'};
+const titles={procurement:'Supply Connect — procurement intelligence',acquisition:'Business Acquisition Command Centre',map:'National shop coverage',whatsapp:'WhatsApp delivery status',users:'Users & access',overview:'Your operations, at a glance.',sellers:'Business accounts',products:'Product activity',billing:'Finance & payments',support:'Support inbox',finance:'Stock finance review',field:'HR & field team'};
 export function createOperations({api,onError,getReviewSummary=()=>({loaded:false,count:0,hasMore:false})}){
  const root=document.getElementById('operationsPanel'),approvals=document.getElementById('approvalView');
  const navButtons=[...document.querySelectorAll('[data-admin-view]')];
+ let procurementRecords=[],procurementNext=null;
  let acquisitionOnly=false,onboardingAccount=false,onboardingOnly=false,registration=null;
  const permitted=v=>!acquisitionOnly||v==='acquisition';
  const enableNavigation=enabled=>{for(const item of navButtons){item.disabled=!enabled||!permitted(item.dataset.adminView);if(!permitted(item.dataset.adminView))item.hidden=true;}};
@@ -27,7 +28,7 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
  const fieldAdmin=createFieldAdmin({api:(action,data)=>request(action,data),onError,message});
  const acquisitionAdmin=createAcquisitionAdmin({api:(action,data)=>request(action,data),onError,message,canOpenSupport:()=>!acquisitionOnly,openSupport:name=>safely(async()=>{if(acquisitionOnly)return;supportSearch=name;supportFilter='all';supportSelectedId=null;supportMessages=[];await navigate('support');})});
  const coverageMap=createAdminMap({api:(action,data)=>request(action,data),report:onError});
- function clear(){coverageMap.clear();acquisitionAdmin.clear();fieldAdmin.clear();clearMandatePhoto();clearMandateDialogs();generation++;ready=false;acquisitionOnly=false;onboardingAccount=false;onboardingOnly=false;registration=null;view='map';sellers=[];next=null;selected=null;detail=null;archiveExpanded=false;sellerSnapshotLoaded=false;users=[];usersNext=null;userSelected=null;userDetail=null;tickets=[];finance=[];catalogueQueue=[];catalogueLimited=false;wholesaleAdQueue=[];wholesaleAdError=null;shopperAdQueue=[];shopperAdError=null;shopperAdPreview=null;closures=[];closuresNext=null;mandates=[];mandatesLoaded=false;mandatesLimited=false;mandateError=null;whatsappState=null;moreFinance=null;moreTickets=null;supportSelectedId=null;supportMessages=[];supportSearch='';supportFilter='all';busy=false;enableNavigation(false);root.replaceChildren();}
+ function clear(){procurementRecords=[];procurementNext=null;coverageMap.clear();acquisitionAdmin.clear();fieldAdmin.clear();clearMandatePhoto();clearMandateDialogs();generation++;ready=false;acquisitionOnly=false;onboardingAccount=false;onboardingOnly=false;registration=null;view='map';sellers=[];next=null;selected=null;detail=null;archiveExpanded=false;sellerSnapshotLoaded=false;users=[];usersNext=null;userSelected=null;userDetail=null;tickets=[];finance=[];catalogueQueue=[];catalogueLimited=false;wholesaleAdQueue=[];wholesaleAdError=null;shopperAdQueue=[];shopperAdError=null;shopperAdPreview=null;closures=[];closuresNext=null;mandates=[];mandatesLoaded=false;mandatesLimited=false;mandateError=null;whatsappState=null;moreFinance=null;moreTickets=null;supportSelectedId=null;supportMessages=[];supportSearch='';supportFilter='all';busy=false;enableNavigation(false);root.replaceChildren();}
  async function request(action,data={}){const stamp=generation;const reply=await api(action,data);if(!ready||stamp!==generation)throw Object.assign(Error('Session changed.'),{stale:true});return reply;}
  async function safely(fn){if(!ready||busy)return;busy=true;try{await fn();}catch(e){if(!e.stale)onError(e);}finally{busy=false;}}
  function button(text,fn,kind='quiet'){const b=el('button',text,'button '+kind);b.type='button';b.onclick=()=>safely(fn);return b;}
@@ -73,6 +74,7 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
   if(view==='users')userManagement();
   if(view==='overview')overview();
   if(view==='products')productsView();
+  if(view==='procurement')procurementView();
   if(view==='sellers'||view==='billing')registry();
   if(view==='support'){
     support();
@@ -1050,7 +1052,24 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
      mandateError=e.message||'The secure mandate service could not be reached.';
    }
  }
+ function procurementView(){
+  const c=card('Purchasing requirements and wholesale offers','Owner-reported records, not confirmed orders or supplier agreements. Confidential: full Admin only.');
+  const filter=el('input');filter.placeholder='Filter by area, business, category or product';filter.setAttribute('aria-label','Filter procurement records');
+  const listing=el('div');
+  function render(){
+    const f=filter.value.trim().toLowerCase();
+    const shown=procurementRecords.filter(r=>!f||[r.area,r.businessName,r.category,r.name,r.brand,r.kind].some(v=>String(v||'').toLowerCase().includes(f)));
+    listing.replaceChildren(table(['Business','Type','Area','Product / service','Unit / specification','Category','Quantity','Frequency','Unit cost / quote','Delivery','Retail price'],shown.map(r=>[
+     r.businessName,r.kind==='demand'?'Purchasing':'Supplying',r.area,r.name,[r.unit,r.brand].filter(Boolean).join(' · '),r.category,r.quantity,r.period,
+     r.priceCents==null?'Not reported':'R'+(r.priceCents/100).toFixed(2),r.deliveryCents==null?'—':'R'+(r.deliveryCents/100).toFixed(2),r.sellingCents==null?'—':'R'+(r.sellingCents/100).toFixed(2)])));
+  }
+  filter.oninput=render;c.append(filter,listing);render();
+  c.append(button('Print current report',async()=>window.print()));
+  if(procurementNext)c.append(button('Load more records',async()=>{const r=await request('ops_supply_connect_report',{after:procurementNext});procurementRecords.push(...r.records);procurementNext=r.next;show();}));
+  root.append(c);
+ }
  async function refresh(){
+   if(view==='procurement'){const r=await request('ops_supply_connect_report');procurementRecords=r.records||[];procurementNext=r.next||null;show();return;}
    if(view==='map'){show();return;}
    if(view==='whatsapp'){whatsappState=await request('ops_whatsapp_status');show();return;}
    if(view==='field'){await fieldAdmin.refresh();show();return;}
@@ -1107,6 +1126,7 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
   coverageMap.clear();acquisitionAdmin.clear();fieldAdmin.hideSensitive();clearMandatePhoto();clearMandateDialogs();
   document.dispatchEvent(new Event('teyza-admin-view-change'));
   if(v!==view){selected=null;detail=null;accountTab='summary';userSelected=null;userDetail=null;}
+  procurementRecords=[];procurementNext=null;
   generation++;view=v;
   if(v==='approvals'){show();return;}
   // Do not render clickable forms while the previous view is loading.
@@ -1136,5 +1156,5 @@ export function createOperations({api,onError,getReviewSummary=()=>({loaded:fals
  },20000);
  for(const b of navButtons)b.onclick=()=>safely(()=>navigate(b.dataset.adminView));
  document.getElementById('backToBusinessAccounts').onclick=()=>safely(()=>navigate('sellers'));
- return {clear,setAcquisitionOnly(value,pending=false){acquisitionOnly=value===true;onboardingAccount=acquisitionOnly&&pending===true;onboardingOnly=onboardingAccount;registration=null;if(acquisitionOnly)view='acquisition';enableNavigation(false);},currentView:()=>view,canPauseAcquisition:()=>ready&&view==='acquisition'&&!!root.querySelector('[data-acquisition]'),navigate,async load(){ready=true;const stamp=generation;try{await refresh();}catch(e){if(!e.stale){onError(e);if(ready)show();}}finally{if(ready&&generation===stamp)enableNavigation(true);}},hideSensitive(){coverageMap.clear();acquisitionAdmin.clear();fieldAdmin.hideSensitive();clearMandatePhoto();clearMandateDialogs();generation++;selected=null;detail=null;root.replaceChildren();},show};
+ return {clear,setAcquisitionOnly(value,pending=false){acquisitionOnly=value===true;onboardingAccount=acquisitionOnly&&pending===true;onboardingOnly=onboardingAccount;registration=null;if(acquisitionOnly)view='acquisition';enableNavigation(false);},currentView:()=>view,canPauseAcquisition:()=>ready&&view==='acquisition'&&!!root.querySelector('[data-acquisition]'),navigate,async load(){ready=true;const stamp=generation;try{await refresh();}catch(e){if(!e.stale){onError(e);if(ready)show();}}finally{if(ready&&generation===stamp)enableNavigation(true);}},hideSensitive(){procurementRecords=[];procurementNext=null;coverageMap.clear();acquisitionAdmin.clear();fieldAdmin.hideSensitive();clearMandatePhoto();clearMandateDialogs();generation++;selected=null;detail=null;root.replaceChildren();},show};
 }

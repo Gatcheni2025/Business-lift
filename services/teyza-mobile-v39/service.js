@@ -24,6 +24,7 @@ const billingCheckout=require('./billing-paystack'),EnhancedListing=require('./e
 const paystackRollout=require('./paystack-rollout');
 const orderPaystack=require('./order-paystack');
 const businessServices=require('./business-services');
+const supplyConnect=require('./supply-connect');
 // A consultant's personal application is a separate, explicitly requested
 // self-only service context. It is not an acquisition session or a staff-role
 // removal. No catalogue, payment, other-user evidence or Admin operation is
@@ -76,7 +77,7 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
     const [a,o,v,b]=await Promise.all(['teyzaSellerAccounts/','teyzaSellerOnboarding/','teyzaMobileVerification/','teyzaBilling/'].map(p=>tx.get(doc(p+uid))));
     return P.assertLive(uid,a.exists?a.data():null,o.exists?o.data():{},v.exists?v.data():null,shop,b.exists?b.data():null,clock());
   }
-  async function synchronizeCatalogue(uid,{additions=[],removedProductId=null,publishIntent=false}={}) {
+  async function synchronizeCatalogue(uid,{additions=[],procurementInputs=[],removedProductId=null,publishIntent=false}={}) {
     D.id(uid);
     return db.runTransaction(async tx=>{
       const accountRef=doc('teyzaSellerAccounts/'+uid),shopRef=doc('teyzaPublicShops/'+uid);
@@ -163,6 +164,15 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
           if(setup.sellingStatus!==sellingStatus)tx.set(setupRef,{sellingStatus,updatedAt:clock()},{merge:true});
         }
       }
+      // Write purchasing information atomically for newly added catalogue products only.
+      // Never copy cost prices to draft/public product records, or overwrite a saved
+      // purchase requirement on catalogue retries.
+      const purchasing=[];
+      for(const item of added){
+        const input=procurementInputs.find(p=>p.templateId===item.id.slice('catalog_'.length));
+        if(input)purchasing.push(supplyConnect.catalogueDemand(account,item.record,input,clock()));
+      }
+      for(const item of purchasing)tx.set(doc('teyzaSupplyConnectRecords/'+item.id),item.record);
       for(const item of added)tx.set(doc('teyzaDraftProducts/'+uid+'/items/'+item.id),item.record);
       if(next&&JSON.stringify(next)!==JSON.stringify(shop))tx.set(shopRef,{...next,updatedAt:clock()});
       return {addedIds:added.map(p=>p.id),alreadyAdded,publication:canPublish?'live':'private',
@@ -263,6 +273,7 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
     return profile;
   }
   const adminSessions=createAdminSessions({db,clock,rate,getAuthUser});
+  const supplyConnectService=supplyConnect.createSupplyConnect({db,clock,rate,workspaceScope});
   async function execute(auth, action, data={}, adminSession, context) {
     if(!auth?.uid)D.fail(401,'Sign in to continue.');
     const uid=D.id(auth.uid);
@@ -418,6 +429,7 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
       else if(!['seller_register','seller_whatsapp_preferences','verification_selfie','seller_summary','catalogue_add','catalogue_sync'].includes(action))
         D.fail(403,'Verify your email or mobile number before using seller services.');
     }
+    if(supplyConnect.actions.has(action))return supplyConnectService.execute(auth,action,data);
     if(businessServices.actions.has(action))return businessServiceManager.execute(auth,action,data);
     if(experience.actions.has(action))return sellerExperience.execute(auth,action,data);
     if(wholesaleAdvertising.actions.has(action))return advertising.execute(auth,action,data);
@@ -557,7 +569,8 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
     }
     if(action==='catalogue_add'||action==='catalogue_sync'){
       await owner(uid);await rate(uid,'catalogue-edit',30,60000);
-      return synchronizeCatalogue(uid,{additions:action==='catalogue_add'?catalogue.selection(data.products):[],
+      const procurementInputs=action==='catalogue_add'&&Array.isArray(data.products)?data.products.filter(p=>p&&p.procurement!=null).map(p=>({...p.procurement,templateId:p.templateId})):[];
+      return synchronizeCatalogue(uid,{procurementInputs,additions:action==='catalogue_add'?catalogue.selection(data.products):[],
         removedProductId:action==='catalogue_sync'&&data.removedProductId?D.id(data.removedProductId):null,
         publishIntent:true});
     }

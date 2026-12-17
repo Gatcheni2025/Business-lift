@@ -9,6 +9,7 @@ import 'shopper_auth.dart';
 import 'account_deletion_page.dart';
 import 'seller_plan.dart';
 import 'wholesale_market.dart';
+import 'supply_connect.dart';
 import 'wholesale_connections.dart';
 import 'wholesale_advertising.dart';
 import 'seller_firestore.dart';
@@ -1554,6 +1555,7 @@ class _SellerWorkspaceState extends State<SellerWorkspacePage>
                 commerce: shopCommerce,
                 onServices: () => openTool(SellerTool.services),
                 onMembership: () => openUpgrade(),
+                onSupplyConnect: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SupplyConnectPage(session: widget.session, api: widget.mobileApi))),
                 onAdvertisingBenefits: shop?.category == 'wholesale' ? null : openAdvertisingBenefits,
                 shopPhoto: shopPhoto,
                 coverUrl: businessCoverUrl,

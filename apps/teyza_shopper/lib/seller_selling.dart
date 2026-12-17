@@ -120,7 +120,8 @@ class SellerSellingDashboard extends StatelessWidget {
       onAds,
       onAdvertisingBenefits,
       onServices,
-      onMembership;
+      onMembership,
+      onSupplyConnect;
   final int unread;
   final int? productCount, publicProductCount;
   final VoidCallback? onAdd;
@@ -161,6 +162,7 @@ class SellerSellingDashboard extends StatelessWidget {
       this.onAdvertisingBenefits,
       this.onServices,
       this.onMembership,
+      this.onSupplyConnect,
       this.premiumAccount = false,
       this.hasProductAccess = false,
       this.unread = 0,
@@ -478,6 +480,14 @@ class SellerSellingDashboard extends StatelessWidget {
               tap: onBusiness,
               key: null
             ),
+            if (onSupplyConnect != null)
+              (
+                title: 'Supply Connect',
+                detail: 'Purchase stock or find business customers',
+                icon: Icons.handshake_outlined,
+                tap: onSupplyConnect!,
+                key: const ValueKey('seller-supply-connect')
+              ),
           ];
           return Wrap(spacing: 12, runSpacing: 12, children: [
             for (final action in actions)
