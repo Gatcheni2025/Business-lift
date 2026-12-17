@@ -39,6 +39,10 @@ jobs:
           psql -U postgres -h localhost -d postgres -X -f tools/vps-deployment/test-business-review.sql
           psql -U postgres -h localhost -d postgres -X -f tools/vps-deployment/test-profile-pictures.sql
           python3 -I tools/vps-deployment/test-business-review-owner-403.py
+      - name: Verify time-limited status matching and rollback on disposable PostgreSQL
+        env:
+          PGPASSWORD: ephemeral-test-only
+        run: python3 -I tools/vps-deployment/test-business-review-trace-403.py
       - name: Test photo uploads through Local with a synthetic image
         run: |
           if ! command -v ffmpeg; then sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg; fi
