@@ -91,7 +91,9 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
       if(plan==null||snapshot.registrationId==null)return;
       final prefs=await SharedPreferences.getInstance();
       final key='teyza.notice.${uid}.${snapshot.registrationId}';
-      final paid=snapshot.membershipActive==true&&plan.state=='paid';
+      if(snapshot.status!=DirectoryOwnerStatus.approved)return;
+      final paid=snapshot.verifiedMembershipActive&&plan.state=='paid';
+      if(plan.cycle>0&&!paid&&plan.state!='failed')return;
       final event=paid?'paid.${plan.cycle}':plan.state=='failed'?'failed.${plan.cycle}':'approved';
       if(prefs.getString(key)==event||plan.cancelled)return;
       final context=navigator.currentState?.overlay?.context;
@@ -100,7 +102,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
         listenable:session,builder:(_,child)=>session.userId!=uid?const AlertDialog(content:Text('Account changed.')):AlertDialog(
         icon:const Icon(Icons.verified_rounded,color:Color(0xff14765b),size:48),
         title:Text(paid?'Membership active':plan.state=='failed'?'Payment failed':'Your business is approved!'),
-        content:Text(paid?'Your ${plan.name} payment was confirmed. Your receipt is in My business.':
+        content:Text(paid?(plan.cycle==1?'Your initial R59 payment was confirmed. Your receipt is in My business.':'Your ${plan.name} renewal payment was confirmed. Your receipt is in My business.'):
           '${plan.name} · ${plan.status}'),
         actions:[
           TextButton(onPressed:()=>Navigator.pop(dialog,false),child:const Text('Close')),
@@ -472,17 +474,18 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
         : DirectoryOwnerSnapshot(await lookup(session));
     } catch (_) { /* A lookup error never means the business is unregistered. */ }
     if (!mounted || generation != statusGeneration || !signedIn || uid != session.userId) return;
-    setState(() { ownerStatus = snapshot.status; membershipActive = snapshot.membershipActive; ownerSnapshot = snapshot; statusDiagnostic = snapshot.diagnostic; checkingOwner = false; });
+    setState(() { ownerStatus = snapshot.status; membershipActive = snapshot.membershipActive==null?null:snapshot.verifiedMembershipActive; ownerSnapshot = snapshot; statusDiagnostic = snapshot.diagnostic; checkingOwner = false; });
     if(widget.autoOpenBusiness&&snapshot.status==DirectoryOwnerStatus.approved&&snapshot.profile!=null&&dashboardOpenedUid!=uid){
       WidgetsBinding.instance.addPostFrameCallback((_){if(mounted&&ModalRoute.of(context)?.isCurrent==true&&signedIn&&session.userId==uid&&ownerSnapshot?.status==DirectoryOwnerStatus.approved){dashboardOpenedUid=uid;openDashboard();}});
     }
   }
   Widget _ownerStatusCard() {
     final status = ownerStatus ?? DirectoryOwnerStatus.unavailable;
+    final cardRequired=ownerSnapshot?.membership?.state=='card_required';
     final title = checkingOwner ? 'Checking business registration…' : switch (status) {
       DirectoryOwnerStatus.notRegistered => 'Your business is not registered',
       DirectoryOwnerStatus.draft => 'Complete your website registration',
-      DirectoryOwnerStatus.pendingReview => 'Waiting for Approval',
+      DirectoryOwnerStatus.pendingReview => cardRequired?'Complete R0 card verification':'Waiting for Approval',
       DirectoryOwnerStatus.approved => 'Business approved',
       DirectoryOwnerStatus.needsCorrection => 'Registration needs correction',
       DirectoryOwnerStatus.rejected => 'Application not approved',
@@ -491,7 +494,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
     };
     final detail = checkingOwner ? 'Your shopper account is still available.' : switch (status) {
       DirectoryOwnerStatus.notRegistered => 'You can shop with this account. Click below to register your business.',
-      DirectoryOwnerStatus.pendingReview => 'Teyza Admin is reviewing your application. We’ll notify you when a decision is made.',
+      DirectoryOwnerStatus.pendingReview => cardRequired?'Finish secure card verification on the registration website. No membership fee is collected during registration.':'Teyza Admin is reviewing your application. We’ll notify you when a decision is made.',
       DirectoryOwnerStatus.approved => 'Your business is approved. Open your business workspace to view your profile, listing and optional growth services.',
       DirectoryOwnerStatus.draft || DirectoryOwnerStatus.needsCorrection => 'Continue the secure website registration using the same sign-in account.',
       DirectoryOwnerStatus.rejected || DirectoryOwnerStatus.accountReview => 'Contact Teyza support or check your registration on the website.',
@@ -512,6 +515,8 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
         if (!checkingOwner && status == DirectoryOwnerStatus.approved && membershipActive != null)
           Padding(padding: const EdgeInsets.only(top:8),child:Text(membershipActive!
             ? 'Listing membership active' : 'Listing membership not currently active')),
+        if(!checkingOwner&&status==DirectoryOwnerStatus.approved&&ownerSnapshot?.membership!=null)
+          Text(ownerSnapshot!.membership!.firstPaymentCollected?'Initial R59 payment confirmed':'Initial R59 payment not confirmed'),
         if (!checkingOwner && statusDiagnostic != null)
           Padding(padding: const EdgeInsets.only(top:8),child:Text('Support reference: '+statusDiagnostic!)),
         if (checkingOwner) const LinearProgressIndicator()
@@ -624,7 +629,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
           icon:const Icon(Icons.storefront_outlined),label:Padding(
             padding:const EdgeInsets.symmetric(vertical:12),child:Text(ownerStatus == DirectoryOwnerStatus.draft || ownerStatus == DirectoryOwnerStatus.needsCorrection
               ? 'Continue business registration' : 'Register your business'))),
-        if (signedIn && ownerStatus == DirectoryOwnerStatus.pendingReview) TextButton(onPressed: widget.onSignup,child: const Text('View submitted application on website')),
+        if (signedIn && ownerStatus == DirectoryOwnerStatus.pendingReview) TextButton(onPressed: widget.onSignup,child: Text(ownerSnapshot?.membership?.state=='card_required'?'Complete R0 card verification':'View submitted application on website')),
         if (signedIn && !checkingOwner && const [DirectoryOwnerStatus.unavailable,DirectoryOwnerStatus.accountReview,DirectoryOwnerStatus.rejected].contains(ownerStatus))
           OutlinedButton.icon(key:const ValueKey('directory-check-registration-website'),onPressed:widget.onSignup,
             icon:const Icon(Icons.open_in_new),label:const Text('Check business registration on website')),
