@@ -7,10 +7,10 @@ import 'selling_units.dart';
 
 class _ProductEntry {
   final CatalogueProduct product;
-  final price=TextEditingController(),stock=TextEditingController();
+  final price=TextEditingController(),stock=TextEditingController(),cost=TextEditingController(),purchaseQty=TextEditingController(),area=TextEditingController(),brand=TextEditingController();
   String saleUnit='original_pack';
   _ProductEntry(this.product);
-  void dispose(){price.dispose();stock.dispose();}
+  void dispose(){price.dispose();stock.dispose();cost.dispose();purchaseQty.dispose();area.dispose();brand.dispose();}
 }
 class SellerProductPickerPage extends StatefulWidget {
   final ShopperSession session;
@@ -49,14 +49,22 @@ class _SellerProductPickerState extends State<SellerProductPickerPage> {
       if(amount==null||!amount.isFinite||amount<=0||amount>999999||quantity==null||quantity<0||quantity>100000){
         setState(()=>error='Enter a valid price and stock quantity for ${entry.product.name}.');return;
       }
+      final hasPurchasing=entry.cost.text.trim().isNotEmpty||entry.purchaseQty.text.trim().isNotEmpty||entry.area.text.trim().isNotEmpty||entry.brand.text.trim().isNotEmpty;
+      final cost=double.tryParse(entry.cost.text.trim().replaceAll(',','.'));
+      final monthly=int.tryParse(entry.purchaseQty.text.trim());
+      if(hasPurchasing&&(entry.saleUnit!='original_pack'||monthly==null||monthly<1||monthly>1000000||entry.area.text.trim().isEmpty||
+          (entry.cost.text.trim().isNotEmpty&&(cost==null||!cost.isFinite||cost<=0||cost>999999)))){
+        setState(()=>error='For purchasing, enter the original pack, monthly quantity and delivery locality for ${entry.product.name}. Cost price is optional.');return;
+      }
       rows.add({'templateId':entry.product.id,'priceCents':(amount*100).round(),
-        'stockQty':quantity,'saleUnit':entry.saleUnit});
+        'stockQty':quantity,'saleUnit':entry.saleUnit,if(hasPurchasing)'procurement':{'priceCents':cost==null?null:(cost*100).round(),'quantity':monthly,'area':entry.area.text.trim(),'brand':entry.brand.text.trim()}});
     }
     setState((){saving=true;error=null;});
     try{
       Map<String,dynamic> result;
       try{result=await (widget.api??TeyzaMobileApi(widget.session)).call('catalogue_add',{'products':rows});}
       on ShopServiceUnavailable {
+        if(rows.any((row)=>row.containsKey('procurement')))throw StateError('Purchasing details need Teyza online service. Retry when connected; no local purchasing data was saved.');
         if(rows.any((row)=>row['saleUnit']!='original_pack')){
           throw StateError('Portion-priced products need Teyza online service so shoppers see the correct portion size. Check your connection and try again.');
         }
@@ -127,7 +135,15 @@ class _SellerProductPickerState extends State<SellerProductPickerPage> {
             border:const OutlineInputBorder())))
       ]),const SizedBox(height:5),
       const Align(alignment:Alignment.centerLeft,child:Text('Stock 0 shows this item as out of stock.',
-        style:TextStyle(fontSize:11,color:Color(0xFF6C7880))))
+        style:TextStyle(fontSize:11,color:Color(0xFF6C7880)))),
+      if(entry.saleUnit=='original_pack')ExpansionTile(title:const Text('Find better supplier prices (optional)'),
+        subtitle:const Text('Private purchasing details'),
+        children:[
+          TextField(controller:entry.cost,enabled:!saving,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Current cost per pack (R)')),
+          TextField(controller:entry.purchaseQty,enabled:!saving,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Monthly purchase quantity')),
+          TextField(controller:entry.area,enabled:!saving,decoration:const InputDecoration(labelText:'Delivery locality (e.g. Umlazi, Durban)')),
+          TextField(controller:entry.brand,enabled:!saving,decoration:const InputDecoration(labelText:'Brand / specification (optional)')),
+        ])
     ])));
   @override Widget build(BuildContext context)=>Scaffold(backgroundColor:const Color(0xFFF7F9F7),
     appBar:AppBar(title:Text(reviewing?'Set your prices & stock':'Choose products'),

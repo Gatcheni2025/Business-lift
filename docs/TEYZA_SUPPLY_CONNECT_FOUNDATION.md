@@ -1,0 +1,16 @@
+# Teyza Supply Connect — Foundation, build 119 candidate
+
+This branch extends release 1.0.106+118 without changing membership billing, seller verification, Mapbox, shopper checkout, or legacy wholesale order connections.
+
+## Available functionality after paired backend and app/Admin deployment
+- 73 product and service procurement categories across retail, service, industrial, agricultural, professional and wholesale businesses.
+- Existing sellers can capture optional purchasing details while selecting original-pack catalogue products (written atomically in a separate private record) or open Supply Connect, record demand and current unit cost, reuse an owned product draft (selling price read from server), record delivery locality, quantity and frequency, or offer wholesale product/service pricing and delivery fees. Approved suppliers may submit offers; pending buyers may record demand if authenticated and registered.
+- Private database records in `teyzaSupplyConnectRecords` are separate from shopper publication and product documents. Matching returns *only indicative counts* of verified businesses using exact normalized category, name, unit, specification and locality, minimum quantity and a bounded scan. No business lists, competitor prices or identity are disclosed in match responses.
+- Full Admin (existing password session gate) can view/filter and print paginated confidential reports. Transactions are not initiated by a save or match.
+- No invented price, supplier or product stock is seeded.
+
+## Release gates / subsequent work
+This is a staged foundation, not yet a live B2B ordering marketplace. Before opening offers/quotes to members, connect to the authoritative VPS R59/R99 plan and payment state rather than using outdated Firebase billing flags. Build supplier onboarding as a standalone free account and add service/product capabilities independent of legacy category; negotiate offers/counteroffers with mutually accepted versioned agreements, expiry, delivery zoning, quantities and explicit repeat order consent, plus notifications. Integrate capture directly in initial registration and the custom-product editor; the standard catalogue picker already supports private purchasing fields and current UI reuses products via the new dashboard page. Add matched pricing, collective purchasing, ordering, delivery quoting, order settlement and account erasure/retention for the new collection before commercial rollout. Match counts are not guaranteed orders. The exact-text matching currently requires identical locality and specification; a normalized locality/GTIN registry and geographic coverage will improve it. Existing generic product catalogue is unchanged: the new categories are purchasing classifications, not verified physical SKUs.
+
+## Testing
+Run `node --test supply-connect.test.js` in services/teyza-mobile-v39 and the full service test suite. Run Flutter analyze/widget tests, current Admin test suite, Firestore security-rule checks and real two-party device tests before release. Verify no broad rules permit direct client reads/writes of the new collection. Do not deploy the branch to production or trigger signed build distribution until these gates pass. Admin print output is confidential and should be handled accordingly.

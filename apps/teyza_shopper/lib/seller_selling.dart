@@ -120,7 +120,8 @@ class SellerSellingDashboard extends StatelessWidget {
       onAds,
       onAdvertisingBenefits,
       onServices,
-      onMembership;
+      onMembership,
+      onSupplyConnect;
   final int unread;
   final int? productCount, publicProductCount;
   final VoidCallback? onAdd;
@@ -161,6 +162,7 @@ class SellerSellingDashboard extends StatelessWidget {
       this.onAdvertisingBenefits,
       this.onServices,
       this.onMembership,
+      this.onSupplyConnect,
       this.premiumAccount = false,
       this.hasProductAccess = false,
       this.unread = 0,
@@ -335,6 +337,10 @@ class SellerSellingDashboard extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(18, 10, 18, 96),
       children: [
         _hero(context),
+        if (onSupplyConnect != null) ...[
+          const SizedBox(height: 12),
+          Card(child: ListTile(leading: const Icon(Icons.handshake_outlined, color: _forest), title: const Text('Supply Connect'), subtitle: const Text('Purchase stock, find suppliers or supply businesses'), trailing: const Icon(Icons.chevron_right), onTap: onSupplyConnect)),
+        ],
         if (approvedLive && (onAdvertisingBenefits != null || (isShop && !hasProductAccess && onMembership != null))) ...[
           const SizedBox(height: 16),
           _heading('Grow your business', 'Choose how you want to reach local customers.'),
