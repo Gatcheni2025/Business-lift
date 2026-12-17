@@ -158,7 +158,8 @@ jobs:
                   if style.get('version') != 8 or not style.get('sources'):
                       raise ValueError('Unexpected style response')
               except Exception as exc:
-                  raise SystemExit('Mapbox ' + name + ' preflight failed: ' + type(exc).__name__) from None
+                  status = getattr(exc, 'code', None)
+                  raise SystemExit('Mapbox ' + name + ' preflight failed: ' + type(exc).__name__ + (f', HTTP {status}' if isinstance(status, int) else '')) from None
               print('MAPBOX ' + name + ': HTTP 200; style contract passed. Token not printed.')
           PY
 
