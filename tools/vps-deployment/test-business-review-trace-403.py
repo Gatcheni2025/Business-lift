@@ -18,7 +18,7 @@ subprocess.run(conn+['-d','postgres','-c','CREATE DATABASE teyza_staff'],check=T
 trace.DB=conn+['-d','teyza_staff']
 trace.PSQL=trace.DB
 def run(stmt):
-    p=subprocess.run(trace.DB,input=trace.INTRO+stmt,text=True,capture_output=True,timeout=12)
+    p=subprocess.run(trace.DB+["-q"],input=trace.INTRO+stmt,text=True,capture_output=True,timeout=12)
     assert p.returncode==0,p.stderr
     return p.stdout.strip()
 
@@ -60,7 +60,7 @@ cases=[({},'200','M1111A'),({'email':' OWNER@example.invalid '},'200','M1111A'),
        ({'provider':'apple.com'},'403','M1011D'),({'email':'new@example.invalid'},'403','M1110D'),
        ({'uid':'other','subject':'different','email':'other@example.invalid'},'200','OTHER'),
        ({'uid':'unknown','subject':'other','email':'x@example.invalid'},'403','OTHER')]
-for args,status,_ in cases: assert lookup(**args)==status
+for args,status,_ in cases: assert lookup(**args)==status,(status,lookup(**args))
 run(trace.swap(old,live))
 assert trace.state()==live
 with ThreadPoolExecutor(1) as pool:
