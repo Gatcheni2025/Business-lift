@@ -1,4 +1,4 @@
-name: Teyza 1.0.105 build 117 signed Android and TestFlight
+name: Teyza 1.0.106 build 118 signed Android and TestFlight
 on:
   push:
     branches: [feature/teyza-business-signin-113]
@@ -25,15 +25,15 @@ env:
   TEYZA_IOS_BUNDLE_ID: ${{ vars.TEYZA_IOS_BUNDLE_ID || 'za.co.teyza.shopper' }}
   SIGNING_MODE: signed
   QA_SIGNING_ONLY: 'true'
-  SOURCE_RUN: '49793192875'
-  PROFILE_RUN: '49793192866'
-  LEDGER_RUN: '49793192943'
-  BENEFITS_RUN: '49793192948'
-  LINKS_RUN: '49793192905'
-  BUSINESS_REVIEW_RUN: '49793192911'
-  SOURCE_SHA: '47814a670f0fcf2486e723658077d00b9f5c9343'
-  APP_VERSION: '1.0.105'
-  BUILD_NUMBER: '117'
+  SOURCE_RUN: '50047275934'
+  PROFILE_RUN: '50047275791'
+  LEDGER_RUN: '50047275905'
+  BENEFITS_RUN: '50047275794'
+  LINKS_RUN: '50047275752'
+  BUSINESS_REVIEW_RUN: '50047275816'
+  SOURCE_SHA: '6b01fd41e3edd5701ba22d0e33683ccf95919b0d'
+  APP_VERSION: '1.0.106'
+  BUILD_NUMBER: '118'
   APPLE_APP_ID: '6827037733'
 
 jobs:
@@ -208,7 +208,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: 47814a670f0fcf2486e723658077d00b9f5c9343
+          ref: 6b01fd41e3edd5701ba22d0e33683ccf95919b0d
       - name: Verify Local, commerce, seller profile and invitation checks for this build
         env:
           GH_TOKEN: ${{ github.token }}
@@ -290,7 +290,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: 47814a670f0fcf2486e723658077d00b9f5c9343
+          ref: 6b01fd41e3edd5701ba22d0e33683ccf95919b0d
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -457,7 +457,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: 47814a670f0fcf2486e723658077d00b9f5c9343
+          ref: 6b01fd41e3edd5701ba22d0e33683ccf95919b0d
       - name: Verify pinned source and exact app version
         run: |
           set -euo pipefail
@@ -649,7 +649,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: 47814a670f0fcf2486e723658077d00b9f5c9343
+          ref: 6b01fd41e3edd5701ba22d0e33683ccf95919b0d
       - uses: actions/download-artifact@v4
         with:
           name: teyza-premium-ios-signed-ipa
