@@ -337,10 +337,6 @@ class SellerSellingDashboard extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(18, 10, 18, 96),
       children: [
         _hero(context),
-        if (onSupplyConnect != null) ...[
-          const SizedBox(height: 12),
-          Card(child: ListTile(leading: const Icon(Icons.handshake_outlined, color: _forest), title: const Text('Supply Connect'), subtitle: const Text('Purchase stock, find suppliers or supply businesses'), trailing: const Icon(Icons.chevron_right), onTap: onSupplyConnect)),
-        ],
         if (approvedLive && (onAdvertisingBenefits != null || (isShop && !hasProductAccess && onMembership != null))) ...[
           const SizedBox(height: 16),
           _heading('Grow your business', 'Choose how you want to reach local customers.'),
@@ -484,6 +480,14 @@ class SellerSellingDashboard extends StatelessWidget {
               tap: onBusiness,
               key: null
             ),
+            if (onSupplyConnect != null)
+              (
+                title: 'Supply Connect',
+                detail: 'Purchase stock or find business customers',
+                icon: Icons.handshake_outlined,
+                tap: onSupplyConnect!,
+                key: const ValueKey('seller-supply-connect')
+              ),
           ];
           return Wrap(spacing: 12, runSpacing: 12, children: [
             for (final action in actions)
