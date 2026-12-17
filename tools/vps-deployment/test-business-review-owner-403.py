@@ -57,9 +57,10 @@ try:
     assert not check('different@example.invalid',"' OR 1=1 --")['matches']
     assert diag.run(diag.watch(1))=='NOT_OBSERVED'
     # Keep a real SELECT active long enough to exercise aggregate activity detection.
-    with subprocess.Popen(diag.DB+['-c',"SELECT teyza_registration.public_final_status('a','b','c','d'), pg_sleep(1.5)"],
+    with subprocess.Popen(diag.DB+['-c','SELECT pg_sleep(1)','-c',"SELECT teyza_registration.public_final_status('a','b','c','d'), pg_sleep(1.5)"],
                           stdout=subprocess.DEVNULL) as client:
-        assert diag.run(diag.watch(6).replace("usename='teyza_public_evidence'","usename='postgres' AND pid<>pg_backend_pid()"))=='SEEN'
+        observed=diag.run(diag.watch(10).replace("usename='teyza_public_evidence'","usename='postgres' AND pid<>pg_backend_pid()"))
+        assert observed=='SEEN',repr(observed)
     print('Owner status: exact, mismatch, admission, older application, legacy, input, privacy and sampling checks passed')
 except subprocess.CalledProcessError as exc:
     print(exc.stderr)
