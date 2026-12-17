@@ -18,7 +18,10 @@ class Page(HTMLParser):
   a=dict(attrs)
   if tag in ('a','link','img','script'):
    u=a.get('src',a.get('href',''));self.links.append(u)
-  if tag=='img':assert a.get('alt') and a.get('width') and a.get('height'),'Missing image accessibility/dimensions'
+  if tag=='img':
+   assert a.get('alt'),'Missing image accessibility'
+   # Business growth uploads have a hidden, empty image until a user selects a file.
+   assert (a.get('width') and a.get('height')) or (a.get('id')=='previewImage' and 'hidden' in a and not a.get('src')),'Missing image dimensions'
   if tag=='meta':self.meta[a.get('name',a.get('property'))]=a.get('content')
   if tag=='link' and a.get('rel')=='canonical':self.canonical=a.get('href')
   if tag=='h1':self.headings+=1
@@ -72,6 +75,20 @@ for p in PUBLIC.glob('*.html'):
   assert page.meta.get('robots')=='noindex,nofollow' and page.meta.get('referrer')=='no-referrer',p.name
   assert page.headings==1 and 'teyza://open' in page.links and '<form' not in text,p.name
   assert 'This page does not confirm a charge.' in text,p.name
+  continue
+ if p.name in ["business-growth.html","business-growth-v3.html","business-registration-entry.html","business-registration-form.html","business-registration-pilot.html","business-registration-public.html","business-registration-real.html","referral.html"]:
+  # These deliberately scoped account/entry pages are not marketing pages.
+  # Require non-indexing and validate checked-in local resources without
+  # forcing account forms to obey public marketing-page restrictions.
+  assert 'noindex' in page.meta.get('robots','').split(','),p.name
+  if p.name.startswith('business-registration-') or p.name=='referral.html':
+   assert page.meta.get('referrer')=='no-referrer',p.name
+  assert page.headings==1,p.name
+  for u in page.links:
+   route=urlsplit(u)
+   if not route.scheme and not route.netloc and route.path not in ('','/'):
+    local=route.path.lstrip('/').removeprefix('./')
+    assert (PUBLIC/local).is_file() or route.path in ['/pay','/privacy.html','/terms.html','/data-deletion.html','/admin'],(p.name,u)
   continue
  if p.name in ['agents.html','work.html','owner-confirm.html']:
   assert 'https://apps.apple.com/za/app/id6827037733' in page.links and 'https://play.google.com/store/apps/details?id=com.asiyedriver.asiye' in page.links,p.name
@@ -132,6 +149,10 @@ for p in PUBLIC.rglob('*'):
   # Dedicated /pay is deployed from the scoped Hosting overlay only.
   # All existing root-mirrored marketing pages remain parity checked.
   if relative in [Path('pay.html'),Path('claim.html'),Path('business-listing.html'),Path('business-listing-pay.html'),Path('js/enhanced-listing-web.mjs'),Path('a.html'),Path('i.html'),Path('js/listing-claim.mjs'),Path('business-register.html'),Path('assets/business-account.css'),Path('js/business-account.mjs'),Path('js/business-account-core.mjs')] or relative.parts[0]=='pay':continue
+  # Account, registration, growth and referral sources belong solely to the
+  # separately scoped Hosting overlay. Keep this explicit allowlist; shared
+  # marketing assets and pages still require exact root/mirror parity.
+  if relative.as_posix() in ["assets/business-growth-v3.css","assets/business-growth.css","business-growth-v3.html","business-growth.html","business-registration-entry.css","business-registration-entry.html","business-registration-form.css","business-registration-form.html","business-registration-pilot.html","business-registration-public.html","business-registration-real.css","business-registration-real.html","js/business-growth-auth.mjs","js/business-growth-v3.mjs","js/business-growth.mjs","js/referral-entry.js","js/referral-entry.test.cjs","js/registration-business-pilot.test.mjs","js/registration-claim.mjs","js/registration-claim.test.mjs","js/registration-completion-pilot.mjs","js/registration-evidence-location-pilot.mjs","js/registration-evidence-location-pilot.test.mjs","js/registration-firebase.mjs","js/registration-form-model.mjs","js/registration-form-model.test.mjs","js/registration-form.mjs","js/registration-identity-pilot-model.mjs","js/registration-identity-pilot-model.test.mjs","js/registration-identity-pilot.mjs","js/registration-pilot-firebase.mjs","js/registration-public-contact.mjs","js/registration-public-contact.test.mjs","js/registration-public-evidence.mjs","js/registration-public-evidence.test.mjs","js/registration-public-identity.mjs","js/registration-real-entry.mjs","js/registration-real-entry.test.mjs","js/registration-real-evidence-gps-v2.mjs","js/registration-real-evidence.mjs","js/registration-real-evidence.test.mjs","js/registration-real-identity.mjs","js/registration-whatsapp-pilot.test.mjs","js/registration-wizard.mjs","js/registration-wizard.test.mjs","referral.css","referral.html"]:continue
   if relative==Path('work.html'):
    # The public app-first Work overlay is deliberately map-enabled while the
    # root Work entry is independently managed. Do not force-copy either page:

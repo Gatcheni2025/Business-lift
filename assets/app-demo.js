@@ -16,8 +16,8 @@
   const modes = Array.from(root.querySelectorAll('[data-demo-mode]'));
   const addButtons = Array.from(root.querySelectorAll('[data-demo-add]'));
   const descriptions = [
-    ['Start close to home', 'Explore local shops and everyday essentials in the app.'],
-    ['Find a nearby shop', 'Browse nearby shops, then open an example participating shop.'],
+    ['Start close to home', 'Explore the illustrative nearby map, distance filters and local business cards.'],
+    ['Find a nearby shop', 'Explore an example business profile with a separate cover, logo and business description.'],
     ['Choose your essentials', 'Tap Add to put example items in the basket.'],
     ['Pick a service', 'Choose delivery or collection where offered by the shop.'],
     ['Send a request in the app', 'The shop confirms availability. This preview sends no order.']
