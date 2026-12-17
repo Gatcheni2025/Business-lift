@@ -1,4 +1,4 @@
-name: Teyza commerce 1.0.105 mobile validation
+name: Teyza commerce 1.0.106 mobile validation
 on:
   push:
     branches: [feature/teyza-business-signin-113]
@@ -9,7 +9,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: teyza-commerce-mobile-validation-20261213-apk117
+  group: teyza-commerce-mobile-validation-20261213-apk118
   cancel-in-progress: true
 jobs:
   mobile:
@@ -27,7 +27,7 @@ jobs:
           cache: true
       - name: Verify candidate version and new VPS contract
         run: |
-          grep -Fx 'version: 1.0.105+117' apps/teyza_shopper/pubspec.yaml
+          grep -Fx 'version: 1.0.106+118' apps/teyza_shopper/pubspec.yaml
           node --check services/teyza-vps-registration/commerce/production-card-merchant-runtime-v2.cjs
           python3 -m py_compile tools/vps-deployment/install-card-catalogue-v2.py
       - name: Compile, analyze and verify checkout and catalogue
@@ -46,7 +46,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: teyza-commerce-1.0.105-resolved-lock
+          name: teyza-commerce-1.0.106-resolved-lock
           path: apps/teyza_shopper/pubspec.lock
           if-no-files-found: error
           retention-days: 14
