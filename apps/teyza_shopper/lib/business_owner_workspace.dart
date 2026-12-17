@@ -115,7 +115,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
   int profileRequest=0;
   Future<void> loadStorefront() async {
     final reg=snapshot.registrationId,p=snapshot.profile,request=++profileRequest;
-    if(!approved||reg==null||reg.isEmpty||p==null||snapshot.membershipActive!=true)return;
+    if(!approved||reg==null||reg.isEmpty||p==null||!snapshot.verifiedMembershipActive)return;
     bool current()=>mounted&&approved&&profileRequest==request&&snapshot.registrationId==reg;
     if(snapshot.mapPublicationPending==true&&teyzaVpsCommerceEnabled){
       unawaited(ownerMapReview(widget.session,reg).then((state){
@@ -393,7 +393,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
         const SizedBox(height:14),
         Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:10),decoration:BoxDecoration(color:Colors.white.withValues(alpha:.13),borderRadius:BorderRadius.circular(13)),
           child:Row(children:[const Icon(Icons.card_membership_outlined,color:Colors.white,size:19),const SizedBox(width:8),
-            Expanded(child:Text(snapshot.membershipActive==true?(p?.freeListingActive==true?'Free listing active':'Listing membership active'):'Listing membership not confirmed',
+            Expanded(child:Text(snapshot.verifiedMembershipActive?(p?.freeListingActive==true?'Free listing active':'Listing membership active'):'Listing membership not confirmed',
               style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w700,fontSize:13)))])),
         if(showOpen)...[
           const SizedBox(height:10),
@@ -420,10 +420,13 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
         crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           Text(m.name,style:Theme.of(context).textTheme.titleLarge),
           Text(m.status),
-          if(m.due!=null&&!m.cancelled)Text('R${m.rate} due on ${MaterialLocalizations.of(context).formatMediumDate(m.due!)}'),
-          if(m.cycle==0&&!m.cancelled)Text('R59 first month, then R${m.rate} per month.'),
+          Text(m.firstPaymentCollected?'Initial R59 payment confirmed':'Initial R59 payment not confirmed',
+            key:const ValueKey('first-membership-payment-status'),style:const TextStyle(fontWeight:FontWeight.w700)),
+          if(m.firstPaymentCollected&&m.due!=null&&!m.cancelled)Text('R${m.rate} renewal due on ${MaterialLocalizations.of(context).formatMediumDate(m.due!)}'),
+          if(!m.firstPaymentCollected&&!m.cancelled)Text('R59 first month, then R${m.rate} per month.'),
           if(m.receipts.isNotEmpty)ExpansionTile(title:const Text('Payment receipts'),children:[for(final r in m.receipts)ListTile(title:SelectableText(r))]),
-          FilledButton(onPressed:widget.onRegistration,child:Text(m.state=='checkout'?'Complete payment':'Manage membership')),
+          OutlinedButton.icon(key:const ValueKey('membership-refresh-payment'),onPressed:checking||!sameOwner?null:refresh,
+            icon:const Icon(Icons.refresh),label:Text(checking?'Checking payment status…':'Check payment status')),
         ]))),
     if(approved&&snapshot.registrationId!=null)...[
       const SizedBox(height:12),
@@ -516,7 +519,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
         ListTile(leading:const Icon(Icons.location_on_outlined),title:Text(p.address.isEmpty?'Address unavailable':p.address),subtitle:Text([p.area,p.city,p.province].where((s)=>s.isNotEmpty).join(', '))),
         ListTile(leading:const Icon(Icons.category_outlined),title:const Text('Business category'),subtitle:Text(p.category)),
       ],
-      panel('Listing membership',snapshot.membershipActive==true?(p?.freeListingActive==true?'Free listing active':'Active'):'Not confirmed'),
+      panel('Listing membership',snapshot.verifiedMembershipActive?(p?.freeListingActive==true?'Free listing active':'Active'):'Not confirmed'),
       if(date!=null) ListTile(leading:const Icon(Icons.event_outlined),title:const Text('Current membership ends'),subtitle:Text(MaterialLocalizations.of(context).formatFullDate(date))),
       panel('Public map',publication),
       ListTile(leading:const Icon(Icons.location_on_outlined),title:const Text('Confirm business address'),onTap:checking||locating?null:confirmBusinessAddress),
