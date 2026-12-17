@@ -1,6 +1,7 @@
 name: teyza_shopper
 description: Teyza - discover local shops, categorized businesses and verified local stock.
 publish_to: none
+# Build 118: verify initial membership collection without initiating checkout.
 version: 1.0.106+118
 
 environment:
