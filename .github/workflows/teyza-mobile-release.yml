@@ -655,6 +655,14 @@ jobs:
           PY
           gem install --user-install xcodeproj --no-document
           ruby scripts/configure_ios_signing.rb
+      # Keep wrapper generation compatible with the existing signing and Podfile setup,
+      # then enable SPM for the archive as the current Mapbox mobile plugin requires.
+      - name: Enable Swift Package Manager for iOS archive
+        working-directory: apps/teyza_shopper
+        shell: bash
+        run: |
+          flutter config --enable-swift-package-manager
+          flutter config --list | grep -E 'enable-swift-package-manager.*true'
       - name: Build iOS release archive or signed IPA
         working-directory: apps/teyza_shopper
         shell: bash
