@@ -38,7 +38,7 @@ void main() {
     await t.pumpAndSettle();
     final dynamic state = t.state(find.byType(TeyzaAccountsApp));
     final seen = <String>[];
-    Future<void> update(String status, String? title) async {
+    Future<void> update(String status, String? title, {bool receipt=true}) async {
       final paid = status == 'paid';
       final approved = status != 'pending_review';
       final payload = {
@@ -47,7 +47,7 @@ void main() {
         if (approved) 'registrationId':'11111111-1111-4111-8111-111111111111',
         if (approved) 'membership': {
           'tier':'plus','cycle':paid?1:0,'cancelled':false,'renewalCents':9900,
-          'receipts': [], 'paymentState':status
+          'receipts': [if(paid&&receipt) {'amountCents':5900,'reference':'TZM-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','paidAt':'2026-12-17T10:00:00Z'}], 'paymentState':status
         }
       };
       var finished=false;
@@ -56,6 +56,7 @@ void main() {
         () async {await state.checkMembership();finished=true;},
         () => MockClient((request) async {
           if(request.url.toString() != publicFinalStatusUrl) return http.Response('',404);
+          expect(request.method, 'GET');
           seen.add(request.headers['Authorization'] ?? '');
           return http.Response(jsonEncode(payload),200);
         }),
@@ -81,9 +82,10 @@ void main() {
     await update('pending_review', null);
     await update('queued', 'Your business is approved!');
     await update('checkout', null);
+    await update('paid', null, receipt:false);
     await update('paid', 'Membership active');
     await update('paid', null);
-    expect(seen, List.filled(5,'Bearer fixture-token'));
+    expect(seen, List.filled(6,'Bearer fixture-token'));
     await t.pumpWidget(const SizedBox.shrink());
   });
 }
