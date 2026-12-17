@@ -43,6 +43,7 @@ definition=pathlib.Path('services/teyza-vps-registration/021_public_final_approv
 function=definition[definition.index('CREATE FUNCTION teyza_registration.public_final_status('):definition.index('CREATE FUNCTION teyza_registration.public_final_submit(')]
 # Simulate the DOS-style newlines in the hosted routine, without psql converting them.
 run("DO $$BEGIN EXECUTE convert_from(decode('"+function.replace('\n','\r\n').encode().hex()+"','hex'),'UTF8'); END$$;")
+print(run("SELECT proconfig,proargnames FROM pg_proc WHERE oid='teyza_registration.public_final_status(text,text,text,text)'::regprocedure"))
 old=trace.verified()
 assert '\r' in old['body']
 print('Preflight, owner binding and exact CRLF source accepted')
@@ -50,6 +51,7 @@ channel='tz403_'+secrets.token_hex(12)
 live=trace.instrument(old,channel,int(time.time()*1000)+60000)
 undo=trace.swap(live,old)
 assert trace.listen(channel,0)==[]
+print('Notification loopback verified')
 def lookup(uid='old-user',provider='google.com',subject='original',email='owner@example.invalid'):
     return run(f"""SET SESSION AUTHORIZATION teyza_public_evidence;
     SELECT teyza_registration.public_final_status('{uid}','{provider}','{subject}','{email}')->>'status';""")

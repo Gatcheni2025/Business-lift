@@ -44,7 +44,7 @@ def require(ok,why):
     if not ok: raise RuntimeError(why)
 
 def sql(stmt,timeout=12):
-    p=subprocess.run(DB,input=INTRO+stmt,text=True,capture_output=True,timeout=timeout)
+    p=subprocess.run(DB+['-q'],input=INTRO+stmt,text=True,capture_output=True,timeout=timeout)
     if p.returncode:
         raise RuntimeError('PostgreSQL check failed. No database error text disclosed.')
     return p.stdout.strip()
