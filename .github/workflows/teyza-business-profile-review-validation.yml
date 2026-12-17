@@ -1,7 +1,7 @@
 name: Teyza business profile, contacts and private banking proof validation
 on:
   push:
-    branches: [feature/teyza-business-signin-113]
+    branches: [feature/teyza-business-signin-113, feature/teyza-supply-connect-119]
     paths:
       - '.github/workflows/teyza-business-profile-review-validation.yml'
       - 'apps/teyza_shopper/lib/business_owner_workspace.dart'
