@@ -1,7 +1,7 @@
 name: Teyza business review and profile checks
 on:
   push:
-    branches: [feature/teyza-business-review-20261215, feature/teyza-map-shopping-apk-111, feature/teyza-business-signin-113, feature/teyza-supply-connect-119]
+    branches: [feature/teyza-business-review-20261215, feature/teyza-map-shopping-apk-111, feature/teyza-business-signin-113, feature/teyza-supply-connect-119, fix/teyza-owner-403-check]
     paths: ['apps/teyza_shopper/**', 'tools/vps-deployment/*business-review*', 'tools/vps-deployment/*profile-pictures*', '.github/workflows/teyza-business-review.yml']
 permissions:
   contents: read
@@ -38,6 +38,7 @@ jobs:
         run: |
           psql -U postgres -h localhost -d postgres -X -f tools/vps-deployment/test-business-review.sql
           psql -U postgres -h localhost -d postgres -X -f tools/vps-deployment/test-profile-pictures.sql
+          python3 -I tools/vps-deployment/test-business-review-owner-403.py
       - name: Test photo uploads through Local with a synthetic image
         run: |
           if ! command -v ffmpeg; then sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg; fi
