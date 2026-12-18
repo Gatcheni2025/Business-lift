@@ -3,6 +3,7 @@ CREATE SCHEMA teyza_registration;
 CREATE TABLE teyza_registration.owner_intake(intake_id uuid PRIMARY KEY,verified_email text NOT NULL);
 INSERT INTO teyza_registration.owner_intake VALUES ('00000000-0000-0000-0000-000000000001','fixture@example.invalid');
 \ir schema.sql
+\ir owner-login-storage.sql
 BEGIN;
 DO $$
 BEGIN

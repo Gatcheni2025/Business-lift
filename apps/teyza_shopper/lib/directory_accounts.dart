@@ -14,6 +14,7 @@ import 'directory_preview.dart';
 import 'directory_owner_status.dart';
 import 'nearby_marketplace.dart';
 import 'shopper_auth.dart';
+import 'agent_owner_login.dart';
 import 'profile_pictures.dart';
 import 'shopper_chat.dart' show ShopperConversation;
 import 'shopper_design.dart';
@@ -409,6 +410,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
   String? error;
   bool running=false;
   String? selectedProvider;
+  bool agentPhoneReady=false;
   late bool businessIntent = widget.provider != null || widget.seller;
   late bool explicitRole;
   String? roleUid;
@@ -456,6 +458,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
     super.initState();
     explicitRole=widget.provider!=null||widget.seller;
     session.addListener(_sessionChanged);
+    if(ShopperSession.businessPhoneBuildReady&&!widget.checkoutIntent){unawaited(session.businessPhoneReady().then((ready){if(mounted)setState(()=>agentPhoneReady=ready);}));}
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _sessionChanged(); });
   }
@@ -745,6 +748,11 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
             ? 'Use the same account you registered with. If you have not registered your business, sign in or use the registration website below. Business approval is checked separately.'
             : 'Sign in with Google, Apple or Facebook to use Teyza as a shopper. No business registration is required.'),
           const SizedBox(height:16),
+          if(businessIntent&&agentPhoneReady&&hint==null&&!widget.checkoutIntent)
+            OutlinedButton.icon(key:const ValueKey('directory-login-business-phone'),onPressed:busy||!session.isReady?null:()async{
+              setState(()=>explicitRole=true);
+              await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>AgentOwnerLogin(session:session));
+            },icon:const Icon(Icons.phone_android),label:const Text('Sign in with mobile number')),
           if(session.googleSignInAvailable)providerButton('google',Icons.account_circle_outlined,
             session.signInWithGoogle,session.googleSignInConfigured||session.googleRequest!=null),
           if(session.appleSignInAvailable)providerButton('apple',Icons.apple,session.signInWithApple,true),

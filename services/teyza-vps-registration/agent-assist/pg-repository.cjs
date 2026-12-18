@@ -30,6 +30,9 @@ function createPgRepository(pool,secret){
     if(agent?.state!=='approved'||agent.phone_hash===a.phoneHash)throw err(403,'Agent not authorised.');
     const {rows:[n]}=await c.query("SELECT count(*) FILTER(WHERE agent_uid=$1) AS agent,count(*) FILTER(WHERE phone_hash=$2) AS phone,count(*) AS total FROM "+S+"cases WHERE created_at>clock_timestamp()-interval '1 hour'",[a.agentUid,a.phoneHash]);
     if(Number(n.agent)>=20||Number(n.phone)>=3||Number(n.total)>=300)throw err(429,'Invitation limit reached. Try again later.');
+    const login=await c.query("SELECT 1 FROM "+S+"owner_login_challenges WHERE phone_hash=$1 AND expires_at>clock_timestamp() AND consumed_at IS NULL LIMIT 1",[a.phoneHash]);
+    if(login.rowCount)throw err(409,'A phone verification is already in progress.');
+
     await c.query('INSERT INTO '+S+'cases(id,agent_uid,phone_hash,last4,token_hash,details,expires_at) VALUES($1,$2,$3,$4,$5,$6::jsonb,to_timestamp($7/1000.0))',[a.id,a.agentUid,a.phoneHash,a.last4,a.tokenHash,JSON.stringify(a.details),a.expiresAt]);
    });
   },
@@ -66,6 +69,44 @@ function createPgRepository(pool,secret){
     const {rows:[n]}=await c.query("SELECT count(*) FILTER(WHERE phone_hash=$1) AS phone,count(*) FILTER(WHERE source_hash=$2) AS source,count(*) AS total FROM "+S+"login_attempts WHERE created_at>clock_timestamp()-interval '10 minutes'",[phoneHash,source]);
     if(Number(n.phone)>=5||Number(n.source)>=20||Number(n.total)>=300)return false;
     await c.query('INSERT INTO '+S+'login_attempts(phone_hash,source_hash) VALUES($1,$2)',[phoneHash,source]);return true;
+   });
+  },
+  async reserveOwnerLoginOtp({phoneHash,requestKey,tokenHash}){
+   if(typeof requestKey!=='string'||!requestKey||requestKey.length>512)return null;
+   const source=createHmac('sha256',secret).update(requestKey).digest('hex');
+   return tx(async c=>{
+    await locked(c,'teyza-agent-invite-v1');
+    const {rows:[n]}=await c.query("SELECT count(*) FILTER(WHERE phone_hash=$1) AS phone,count(*) FILTER(WHERE source_hash=$2) AS source,count(*) AS total FROM "+S+"owner_login_challenges WHERE created_at>clock_timestamp()-interval '1 hour'",[phoneHash,source]);
+    if(Number(n.phone)>=3||Number(n.source)>=15||Number(n.total)>=300)return null;
+    const existing=await c.query("SELECT 1 FROM "+S+"owner_login_challenges WHERE phone_hash=$1 AND expires_at>clock_timestamp() AND consumed_at IS NULL LIMIT 1",[phoneHash]);
+    if(existing.rowCount)return null;
+    const pending=await c.query("SELECT 1 FROM "+S+"cases WHERE phone_hash=$1 AND owner_uid IS NULL AND expires_at>clock_timestamp() LIMIT 1",[phoneHash]);
+    const owner=await c.query("SELECT uid FROM "+S+"owner_bindings WHERE phone_hash=$1 AND state='verified_phone' FOR UPDATE",[phoneHash]);
+    const uid=pending.rowCount?null:owner.rows[0]?.uid??null,id=randomUUID();
+    await c.query('INSERT INTO '+S+"owner_login_challenges(id,phone_hash,source_hash,token_hash,uid,expires_at) VALUES($1,$2,$3,$4,$5,clock_timestamp()+interval '10 minutes')",[id,phoneHash,source,tokenHash,uid]);
+    return {id,uid};
+   });
+  },
+  async recordOwnerLoginOtp({id,challengeId}){
+   if(typeof challengeId!=='string'||challengeId.length>128)throw Error('Invalid challenge.');
+   const r=await query('UPDATE '+S+'owner_login_challenges SET challenge_id=$2 WHERE id=$1 AND uid IS NOT NULL AND challenge_id IS NULL AND expires_at>clock_timestamp() AND consumed_at IS NULL',[id,challengeId]);
+   if(r.rowCount!==1)throw Error('Login challenge unavailable.');
+  },
+  async reserveOwnerLoginCheck({tokenHash}){
+   const r=await query("UPDATE "+S+"owner_login_challenges c SET attempts=attempts+1,claim_id=$2,claimed_at=clock_timestamp() FROM "+S+"owner_bindings b WHERE c.token_hash=$1 AND c.uid=b.uid AND c.phone_hash=b.phone_hash AND b.state='verified_phone' AND c.challenge_id IS NOT NULL AND c.consumed_at IS NULL AND c.expires_at>clock_timestamp() AND c.attempts<5 AND (c.claimed_at IS NULL OR c.claimed_at<clock_timestamp()-interval '45 seconds') RETURNING c.id,c.uid,c.phone_hash AS \"phoneHash\",c.challenge_id AS \"challengeId\",c.claim_id AS \"claimId\"",[tokenHash,randomUUID()]);
+   return r.rows[0]??null;
+  },
+  async releaseOwnerLoginCheck({id,claimId}){
+   await query('UPDATE '+S+'owner_login_challenges SET claimed_at=NULL,claim_id=NULL WHERE id=$1 AND claim_id=$2 AND consumed_at IS NULL',[id,claimId]);
+  },
+  async consumeOwnerLoginOtp({id,claimId,uid}){
+   return tx(async c=>{
+    const b=await c.query("SELECT uid FROM "+S+"owner_bindings WHERE uid=$1 AND state='verified_phone' FOR UPDATE",[uid]);if(b.rowCount!==1)return null;
+    const r=await c.query('UPDATE '+S+'owner_login_challenges SET consumed_at=clock_timestamp() WHERE id=$1 AND claim_id=$2 AND uid=$3 AND consumed_at IS NULL AND expires_at>clock_timestamp() RETURNING uid',[id,claimId,uid]);
+    if(r.rowCount!==1)return null;
+    const proofId=randomUUID();
+    await c.query('INSERT INTO '+S+"owner_otp_proofs(id,uid,purpose,expires_at) VALUES($1,$2,'login',clock_timestamp()+interval '5 minutes')",[proofId,uid]);
+    return {proofId};
    });
   },
   async findByPhoneHash(hash){

@@ -41,12 +41,13 @@ function freshPhoneIdentity(identity,now){
  typeof identity.authTimeMs!=='number'||identity.authTimeMs>now+30000||now-identity.authTimeMs>5*60*1000)throw fail(401,'Sign in again with your phone and OTP.');
  return {uid:identity.uid,number:phone(identity.phoneNumber)};
 }
-function createAgentAssist({verify,agentProfile,adminProfile,repository,registrationAdapter,otp,ownerPasswords,secret,now=Date.now}){
+function createAgentAssist({verify,agentProfile,adminProfile,repository,registrationAdapter,otp,ownerPasswords,ownerOtpLogin,secret,now=Date.now}){
  if(typeof verify!=='function'||typeof agentProfile!=='function'||typeof adminProfile!=='function'||!repository||!registrationAdapter||!otp||typeof secret!=='string'||secret.length<32)throw Error('Agent assistance dependencies are incomplete.');
  const ready=()=>registrationAdapter.ready()===true&&otp.ready()===true&&ownerPasswords?.ready?.()===true;
+ const loginReady=()=>ready()&&ownerOtpLogin?.ready?.()===true;
  return async function handle({action,bearer,body,requestKey}){
   try{
-   if(action==='readiness')return {status:200,result:{schema:1,enabled:ready()}};
+   if(action==='readiness')return {status:200,result:{schema:1,enabled:ready(),ownerLoginEnabled:loginReady()}};
    if(!ready())throw fail(503,'Agent-assisted registration is not enabled yet.');
    // Owner possesses the private invite plus a code delivered directly to
    // their phone. No agent token is used to create an owner session.
@@ -69,6 +70,15 @@ function createAgentAssist({verify,agentProfile,adminProfile,repository,registra
     if(next?.state!=='draft'||typeof next.ownerUid!=='string'||next.ownerUid===challenge.agentUid||typeof next.customToken!=='string'||!next.customToken||typeof next.passwordRequired!=='boolean')throw fail(503,'Owner session could not be established.');
     if(!await repository.finishOtpClaim({caseId:challenge.id,claimId:challenge.claimId,ownerUid:next.ownerUid,now:now()}))throw fail(409,'This invitation was already used. Sign in again.');
     return {status:200,result:{schema:1,state:'draft',customToken:next.customToken,passwordRequired:next.passwordRequired,continueUrl:'https://teyza.co.za/business-registration-public.html'}};
+   }
+   if(action==='owner_login_otp_start'||action==='owner_login_otp_confirm'){
+    if(!loginReady())throw fail(503,'Phone login is unavailable.');
+    if(action==='owner_login_otp_start'){
+     if(!exact(body,['mobile'])||typeof requestKey!=='string'||!requestKey)throw fail(400,'Sign-in unavailable.');
+     return await ownerOtpLogin.start({mobile:body.mobile,requestKey});
+    }
+    if(!exact(body,['challenge','code']))throw fail(400,'Sign-in unavailable.');
+    return await ownerOtpLogin.confirm(body);
    }
    if(action==='owner_password_login'){
     if(!exact(body,['mobile','password'])||typeof requestKey!=='string'||!requestKey)throw fail(400,'Sign-in unavailable.');

@@ -541,6 +541,68 @@ class ShopperSession extends ChangeNotifier {
       await _save(reply,'','',version);
     }finally{if(version==_version){isBusy=false;isReady=true;_changed();}}
   }
+  // The agent phone credential transport is independent of Firebase SMS.
+  // Show it only when both the signed release and the server explicitly allow it.
+  static const businessPhoneBuildReady=bool.fromEnvironment('TEYZA_AGENT_PHONE_READY');
+  Uri _agentPhoneUri(String action)=>Uri.https('teyza.co.za','/api/registration/v1/agent-assist/$action');
+  Future<Map<String,dynamic>> _agentPhoneRequest(String action,[Map<String,String>? data]) async {
+    final req=http.Request(data==null?'GET':'POST',_agentPhoneUri(action));
+    req.followRedirects=false;
+    req.headers['Accept']='application/json';
+    if(data!=null){req.headers['Content-Type']='application/json';req.body=jsonEncode(data);}
+    final response=await _client.send(req).timeout(const Duration(seconds:18));
+    if(response.statusCode!=200){await response.stream.listen((_){}).cancel();throw StateError('Phone sign-in could not be verified.');}
+    final bytes=<int>[];
+    await for(final chunk in response.stream.timeout(const Duration(seconds:10))){
+      if(bytes.length+chunk.length>32768)throw const FormatException('Phone sign-in response unavailable.');
+      bytes.addAll(chunk);
+    }
+    final raw=jsonDecode(utf8.decode(bytes));
+    if(raw is! Map<String,dynamic>||raw['schema']!=1)throw const FormatException('Phone sign-in response unavailable.');
+    return raw;
+  }
+  Future<bool> businessPhoneReady() async {
+    if(!businessPhoneBuildReady)return false;
+    try{final r=await _agentPhoneRequest('readiness');return r['enabled']==true&&r['ownerLoginEnabled']==true;}catch(_){return false;}
+  }
+  String _businessPhone(String value){
+    var n=value.trim().replaceAll(RegExp(r'[ ()-]'),'');
+    if(RegExp(r'^0[1-9][0-9]{8}$').hasMatch(n))n='+27${n.substring(1)}';
+    if(!RegExp(r'^\+27[1-9][0-9]{8}$').hasMatch(n))throw StateError('Enter a valid South African mobile number.');
+    return n;
+  }
+  Future<String> requestBusinessPhoneOtp(String mobile) async {
+    if(!await businessPhoneReady())throw StateError('Phone sign-in is not available.');
+    final r=await _agentPhoneRequest('owner_login_otp_start',{'mobile':_businessPhone(mobile)});
+    final challenge=r['challenge'];
+    if(challenge is! String||!RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(challenge))throw StateError('Could not request a code.');
+    return challenge;
+  }
+  Future<void> _businessPhoneSignIn(String action,Map<String,String> body) async {
+    if(isBusy||idToken!=null&&!anonymousShopper)throw StateError('Sign out of your current account first.');
+    final version=++_version;
+    isBusy=true;_changed();
+    try{
+      if(!await businessPhoneReady())throw StateError('Phone sign-in is not available.');
+      if(version!=_version||_disposed)return;
+      final data=await _agentPhoneRequest(action,body);
+      final custom=data['customToken'];
+      if(custom is! String||custom.length<20||custom.length>12000||!RegExp(r'^[A-Za-z0-9_.-]+$').hasMatch(custom))throw StateError('Phone sign-in could not be verified.');
+      if(version!=_version||_disposed)return;
+      final reply=await _post('signInWithCustomToken',{'token':custom,'returnSecureToken':true});
+      if(reply['isNewUser']==true)throw StateError('Teyza could not confirm your existing business account.');
+      await _save(reply,'','',version);
+      if(version==_version&&userId!=null&&idToken!=null)useSellerWorkspace();
+    }finally{if(version==_version){isBusy=false;isReady=true;_changed();}}
+  }
+  Future<void> signInBusinessPhonePassword(String mobile,String password) async {
+    if(password.length<12||utf8.encode(password).length>512)throw StateError('Check your phone number and password.');
+    await _businessPhoneSignIn('owner_password_login',{'mobile':_businessPhone(mobile),'password':password});
+  }
+  Future<void> signInBusinessPhoneOtp(String challenge,String code) async {
+    if(!RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(challenge)||!RegExp(r'^[0-9]{6}$').hasMatch(code))throw StateError('Enter the six-digit verification code.');
+    await _businessPhoneSignIn('owner_login_otp_confirm',{'challenge':challenge,'code':code});
+  }
   Future<void> signIn(String emailAddress,String password) async {
     final version=++_version;
     isBusy=true;_changed();

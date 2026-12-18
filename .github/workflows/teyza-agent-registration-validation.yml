@@ -59,3 +59,4 @@ jobs:
         run: |
           flutter pub get
           flutter test test/agent_membership_test.dart
+          flutter test --dart-define=TEYZA_AGENT_PHONE_READY=true test/agent_phone_login_test.dart
