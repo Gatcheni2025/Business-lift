@@ -313,7 +313,12 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
           ],
           for(final p in list)ListTile(title:Text(p['name']),subtitle:Text(localMoney(p['priceCents'])),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.pop(ctx,p['id'] as String)),
         ])));
-      if(product!=null&&mounted&&sameOwner&&reg==snapshot.registrationId&&uid==widget.session.userId)await openGrowthWebsite(true,product:product);
+      if(product!=null&&mounted&&sameOwner&&reg==snapshot.registrationId&&uid==widget.session.userId){
+        final checked=await LocalApi(widget.session).call('advert_product',{'owner':reg,'id':product});
+        if(!mounted||!sameOwner||reg!=snapshot.registrationId||uid!=widget.session.userId)return;
+        if(checked['shop']!=reg||checked['product'] is! Map||checked['product']['id']!=product)throw StateError('Product unavailable.');
+        await openGrowthWebsite(true,product:product);
+      }
     }catch(_){if(mounted&&sameOwner)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not load your catalogue. Open Products and refresh.')));}
   }
   Future<void> openGrowthWebsite(bool advertising,{String? product})async{

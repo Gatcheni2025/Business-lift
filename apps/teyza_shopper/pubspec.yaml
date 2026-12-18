@@ -2,6 +2,7 @@ name: teyza_shopper
 description: Teyza - discover local shops, categorized businesses and verified local stock.
 publish_to: none
 # Build 120: business and supplier matching.
+# Build 121 includes the verified address in the profile identity.
 version: 1.0.109+121
 
 environment:
