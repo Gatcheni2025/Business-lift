@@ -20,6 +20,8 @@ async function teyzaLoadSellerBankReview(){
    el('p','Orders: '+summary.orders.total+' | Paid card orders: '+summary.payments.paid+' | Refund review: '+summary.payments.refundReview);
   }
   el('h3','Seller banking review queue');
+  el('p','Card payment activation requests');
+  el('p','Cash is the default payment choice for eligible selling businesses. Review submitted banking details and proof before enabling card payments.');
   el('p',response.providerWritesEnabled?'Provider operations require separate confirmation for each seller.':'Provider creation and paid validation are disabled.');
   if(!response.rows.length)el('p','No banking applications awaiting review.');
   for(const x of response.rows){

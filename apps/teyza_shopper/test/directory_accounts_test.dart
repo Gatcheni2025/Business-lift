@@ -398,9 +398,8 @@ test('Approved business profile is parsed only for confirmed approval',()async{
   expect(find.byKey(const ValueKey('ops-cashAccepted')),findsOneWidget);
   expect(find.byType(SwitchListTile),findsNothing);
   expect(api.posts,1);expect(api.preferences['cashAccepted'],true);expect(api.preferences['onlinePaymentRequested'],false);
-  await t.tap(find.byKey(const ValueKey('ops-save')));await t.pumpAndSettle();
-  expect(api.posts,2);expect(api.preferences['cashAccepted'],true);expect(api.preferences['onlinePaymentRequested'],false);
-  expect(find.textContaining('Preferences saved to your verified business account'),findsOneWidget);
+  expect(find.byKey(const ValueKey('ops-save')),findsNothing);
+  expect(api.posts,1);expect(api.preferences['cashAccepted'],true);expect(api.preferences['onlinePaymentRequested'],false);
   await t.pumpWidget(const SizedBox.shrink());
  });
 

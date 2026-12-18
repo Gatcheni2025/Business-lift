@@ -224,7 +224,7 @@ class _BusinessOperationsPageState extends State<BusinessOperationsPage>{
       Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(color:TeyzaDesign.softMint,borderRadius:BorderRadius.circular(18)),
         child:const Text('Business preferences · separate from live selling and payment activation')),
       const SizedBox(height:12),...content(),const SizedBox(height:16),
-      FilledButton(key:const ValueKey('ops-save'),onPressed:busy?null:save,child:const Text('Save preferences')),
+      if(widget.section!=BusinessOperationsSection.payments)FilledButton(key:const ValueKey('ops-save'),onPressed:busy?null:save,child:const Text('Save preferences')),
     ],
     if(notice!=null)Padding(padding:const EdgeInsets.symmetric(vertical:12),child:Text(notice!)),
     if(!busy&&sameOwner&&widget.registrationId!=null&&draft==null)
