@@ -1,0 +1,25 @@
+name: Teyza agent onboarding staged contracts
+on:
+  push:
+    branches: [feature/teyza-agent-registration-124]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify agent, OTP and approval-first billing contracts
+        run: |
+          node --test services/teyza-vps-registration/agent-assist/*.test.cjs
+          node --check web/app-first/public/js/agent-registration.mjs
+          node --check web/app-first/public/js/agent-registration-owner.mjs
+          node --check web/app-first/public/js/agent-assist-admin.mjs
+      - name: Staging boundary
+        run: echo 'Contract fixtures only. No live agents, SMS, registrations, payments, deployment or signed app release.' >> "$GITHUB_STEP_SUMMARY"
