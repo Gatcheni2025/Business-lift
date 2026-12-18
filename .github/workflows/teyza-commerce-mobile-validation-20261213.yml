@@ -1,7 +1,7 @@
 name: Teyza commerce 1.0.108 mobile validation
 on:
   push:
-    branches: [feature/teyza-supply-connect-119, feature/teyza-matching-120, feature/teyza-products-121]
+    branches: [feature/teyza-supply-connect-119, feature/teyza-matching-120, feature/teyza-products-121, feature/teyza-accounts-122]
     paths:
       - '.github/workflows/teyza-commerce-mobile-validation-20261213.yml'
       - 'apps/teyza_shopper/**'
@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   mobile:
-    if: github.repository == 'Gatcheni2025/Business-lift' && (github.ref == 'refs/heads/feature/teyza-products-121' || github.ref == 'refs/heads/feature/teyza-matching-120' || github.ref == 'refs/heads/feature/teyza-supply-connect-119')
+    if: github.repository == 'Gatcheni2025/Business-lift' && (github.ref == 'refs/heads/feature/teyza-accounts-122' || github.ref == 'refs/heads/feature/teyza-products-121' || github.ref == 'refs/heads/feature/teyza-matching-120' || github.ref == 'refs/heads/feature/teyza-supply-connect-119')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -27,7 +27,9 @@ jobs:
           cache: true
       - name: Verify candidate version and new VPS contract
         run: |
-          if [ "$GITHUB_REF" = refs/heads/feature/teyza-products-121 ]; then
+          if [ "$GITHUB_REF" = refs/heads/feature/teyza-accounts-122 ]; then
+            grep -Fx 'version: 1.0.110+122' apps/teyza_shopper/pubspec.yaml
+          elif [ "$GITHUB_REF" = refs/heads/feature/teyza-products-121 ]; then
             grep -Fx 'version: 1.0.109+121' apps/teyza_shopper/pubspec.yaml
           elif [ "$GITHUB_REF" = refs/heads/feature/teyza-matching-120 ]; then
             grep -Fx 'version: 1.0.108+120' apps/teyza_shopper/pubspec.yaml

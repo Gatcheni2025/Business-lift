@@ -115,12 +115,13 @@ void main(){
   addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
   final session=PublicStatusSession();addTearDown(session.dispose);
   var status=DirectoryOwnerStatus.unavailable;
-  await t.pumpWidget(MaterialApp(home:DirectoryAccountPage(session:session,onSignup:()async{},statusLookup:(_)async=>status)));
+  await t.pumpWidget(MaterialApp(home:DirectoryAccountPage(session:session,seller:true,onSignup:()async{},statusLookup:(_)async=>status)));
   await t.pumpAndSettle();
   expect(find.text('Business registration status unavailable'),findsOneWidget);
-  expect(find.text('Shopper rewards'),findsOneWidget);
-  expect(find.byKey(const ValueKey('account-share-earn')),findsOneWidget);
-  expect(find.byKey(const ValueKey('account-view-vouchers')),findsOneWidget);
+  expect(find.byKey(const ValueKey('seller-account-profile')),findsOneWidget);
+  expect(find.text('Shopper rewards'),findsNothing);
+  expect(find.byKey(const ValueKey('account-share-earn')),findsNothing);
+  expect(find.byKey(const ValueKey('account-view-vouchers')),findsNothing);
   expect(find.byKey(const ValueKey('business-signup-website')),findsNothing);
   // The new voucher menu makes the account list longer. Exercise the
   // registration fallback on a real phone-sized, lazily built viewport.
@@ -174,12 +175,49 @@ void main(){
   await t.pumpWidget(MaterialApp(home:DirectoryAccountPage(session:session,onSignup:()async{signups++;},
     statusLookup:(_)async=>DirectoryOwnerStatus.notRegistered)));
   await t.pumpAndSettle();
+  expect(find.byKey(const ValueKey('shopper-account-profile')),findsOneWidget);
+  expect(find.byKey(const ValueKey('directory-owner-status')),findsNothing);
+  final switcher=find.byKey(const ValueKey('directory-switch-seller'));
+  await t.ensureVisible(switcher);await t.tap(switcher);await t.pumpAndSettle();
   expect(find.text('Your business is not registered'),findsOneWidget);
+  expect(find.byKey(const ValueKey('seller-account-profile')),findsOneWidget);
+  expect(find.byKey(const ValueKey('shopper-account-profile')),findsNothing);
   expect(find.byKey(const ValueKey('directory-continue-shopper')),findsOneWidget);
   final signup=find.byKey(const ValueKey('business-signup-website'));
   await t.ensureVisible(signup);await t.tap(signup);await t.pumpAndSettle();
   expect(signups,1);
   expect(find.text('Waiting for Approval'),findsNothing);
+  await t.pumpWidget(const SizedBox.shrink());
+ });
+ testWidgets('Explicit shopper selection never loads or displays a seller account even for an approved owner',(t)async{
+  t.view.physicalSize=const Size(390,844);t.view.devicePixelRatio=1;
+  addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
+  final session=PublicStatusSession()..name='Shopper name'..email='shopper@example.invalid';
+  addTearDown(session.dispose);
+  session.useShopperWorkspace();
+  var calls=0;
+  Future<DirectoryOwnerSnapshot> lookup(ShopperSession _)async{
+    calls++;return const DirectoryOwnerSnapshot(DirectoryOwnerStatus.approved);
+  }
+  await t.pumpWidget(MaterialApp(home:DirectoryAccountPage(session:session,onSignup:()async{},snapshotLookup:lookup)));
+  await t.pumpAndSettle();
+  expect(calls,0);
+  expect(find.byKey(const ValueKey('shopper-account-profile')),findsOneWidget);
+  expect(find.byKey(const ValueKey('seller-account-profile')),findsNothing);
+  expect(find.byKey(const ValueKey('directory-owner-status')),findsNothing);
+  final switcher=find.byKey(const ValueKey('directory-switch-seller'));
+  await t.ensureVisible(switcher);await t.tap(switcher);await t.pumpAndSettle();
+  expect(calls,1);
+  expect(session.sellerWorkspace,true);
+  expect(find.byKey(const ValueKey('shopper-account-profile')),findsNothing);
+  expect(find.byKey(const ValueKey('seller-account-profile')),findsOneWidget);
+  expect(find.byKey(const ValueKey('account-share-earn')),findsNothing);
+  final back=find.byKey(const ValueKey('directory-continue-shopper'));
+  await t.ensureVisible(back);await t.tap(back);await t.pumpAndSettle();
+  expect(session.sellerWorkspace,false);
+  expect(find.byKey(const ValueKey('shopper-account-profile')),findsOneWidget);
+  expect(find.byKey(const ValueKey('seller-account-profile')),findsNothing);
+  expect(t.takeException(),isNull);
   await t.pumpWidget(const SizedBox.shrink());
  });
  testWidgets('Signed account discovery has signup and native sign-in, not internal banner',(t)async{

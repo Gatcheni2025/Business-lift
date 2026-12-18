@@ -1,7 +1,7 @@
 name: Teyza business review and profile checks
 on:
   push:
-    branches: [feature/teyza-business-review-20261215, feature/teyza-map-shopping-apk-111, feature/teyza-business-signin-113, feature/teyza-supply-connect-119, feature/teyza-matching-120, feature/teyza-products-121, fix/teyza-owner-403-check]
+    branches: [feature/teyza-business-review-20261215, feature/teyza-map-shopping-apk-111, feature/teyza-business-signin-113, feature/teyza-supply-connect-119, feature/teyza-matching-120, feature/teyza-products-121, feature/teyza-accounts-122, fix/teyza-owner-403-check]
     paths: ['apps/teyza_shopper/**', 'tools/vps-deployment/*business-review*', 'tools/vps-deployment/*profile-pictures*', '.github/workflows/teyza-business-review.yml']
 permissions:
   contents: read

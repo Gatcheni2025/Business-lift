@@ -3,7 +3,7 @@ description: Teyza - discover local shops, categorized businesses and verified l
 publish_to: none
 # Build 120: business and supplier matching.
 # Build 121 includes verified addresses and scoped profile regression checks.
-version: 1.0.109+121
+version: 1.0.110+122
 
 environment:
   sdk: ">=3.12.0 <4.0.0"
