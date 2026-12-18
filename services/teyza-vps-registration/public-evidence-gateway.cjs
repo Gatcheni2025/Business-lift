@@ -1,6 +1,7 @@
 'use strict';
 // Separate invitation-free gateway. The existing pilot transport is unchanged.
 // This is a candidate handler only, not a listener or deployment.
+const {isPhonePrincipal}=require('./agent-assist/phone-principal.cjs');
 const {AsyncLocalStorage}=require('node:async_hooks');
 const {createAttestation,NOTICE}=require('./real-business-attestation.cjs');
 const {createRealEvidenceLocation}=require('./real-evidence-location.cjs');
@@ -18,6 +19,7 @@ function nativeFinalProjection(x){
  if(x.membership&&['listing','plus'].includes(x.membership.tier)){
   const {tier,cycle,nextDue,renewalCents,paymentState,cancelled,cardOnFile,receipts}=x.membership;
   result.membership={tier,cycle,nextDue,renewalCents,paymentState,cancelled,cardOnFile,receipts};
+  if(['direct_r0_first','agent_approval_first'].includes(x.membership.collectionMode))result.membership.collectionMode=x.membership.collectionMode;
  }
  if(typeof x.registrationId==='string'&&/^[a-f0-9-]{36}$/.test(x.registrationId))result.registrationId=x.registrationId;
  if(typeof x.mapPublicationPending==='boolean')result.mapPublicationPending=x.mapPublicationPending;
@@ -40,7 +42,7 @@ function validOperations(x,v2=false){return exact(x,['schema','registrationId','
  validPreferences(x.preferences,v2)&&exact(x.readiness,readinessKeys)&&readinessKeys.every(k=>x.readiness[k]===false);}
 
 const fail=status=>Object.assign(Error('Secure registration unavailable'),{status});
-function createPublicEvidence({db,verify,processImage,encryptionKey,fetchImpl,clock=Date.now,enabled=false,retentionReady=false,adminReviewReady=false,membershipReady=false,finalReady=false,paymentsReady=false,paymentService=null,billingReady=false}={}){
+function createPublicEvidence({db,verify,processImage,encryptionKey,fetchImpl,clock=Date.now,enabled=false,retentionReady=false,adminReviewReady=false,membershipReady=false,finalReady=false,paymentsReady=false,paymentService=null,billingReady=false,phoneIdentityReady=false}={}){
  if(!db||typeof verify!=='function')throw Error('Public evidence dependencies required');
  if((finalReady===true||paymentsReady===true)&&(membershipReady!==true||finalReady!==true||paymentsReady!==true||!paymentService||typeof paymentService.start!=='function'||typeof paymentService.lookup!=='function'))throw Error('Complete live final registration dependencies required');
  const finalActions={'final-status':[],'owner-operations':['revision','preferences'],'final-submit':['reviewRevision','services','termsVersion','confirm'],'card-status':[],'card-start':['termsVersion','refundVerification','recurringAfterApproval','cancelFutureCharges'],...(billingReady===true?{'billing-status':[],'billing-cancel':['confirm']}: {})};
@@ -81,7 +83,10 @@ function createPublicEvidence({db,verify,processImage,encryptionKey,fetchImpl,cl
    if(++total>60||inflight>=3)return deny(429);
    inflight++;active=true;
    const token=h.authorization.slice(7),v=await verify(token);
-   if(!v||!safe(v.firebaseUid)||!safe(v.providerSubject)||!Object.hasOwn(providers,v.providerId)||providers[v.providerId]!==v.provider||v.emailVerified!==true||typeof v.email!=='string'||v.email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email))return deny(401);
+   const phoneOwner=phoneIdentityReady===true&&isPhonePrincipal(v);
+   if(!phoneOwner&&(!v||!safe(v.firebaseUid)||!safe(v.providerSubject)||!Object.hasOwn(providers,v.providerId)||providers[v.providerId]!==v.provider||v.emailVerified!==true||typeof v.email!=='string'||v.email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email)))return deny(401);
+   // Only permitted phone status lookup until evidence/runtime integration is verified.
+   if(phoneOwner&&!nativeFinalStatus)return deny(403);
    if(!quota(v.firebaseUid,now))return deny(429);
    if(!['final-status','owner-operations','card-status','billing-status','billing-cancel'].includes(action)){
     const admitted=(await db.query('SELECT teyza_registration.public_contact_admitted($1,$2,$3,$4) AS admitted',[v.firebaseUid,v.providerId,v.providerSubject,v.email])).rows[0]?.admitted;
@@ -92,7 +97,7 @@ function createPublicEvidence({db,verify,processImage,encryptionKey,fetchImpl,cl
      // Read-only mobile lookup. Same verified provider identity as the website.
      // No request body, no account creation, no proof or approval from a link.
      const ids=[v.firebaseUid,v.providerId,v.providerSubject,v.email];
-     const r=(await db.query('SELECT teyza_registration.public_final_status($1,$2,$3,$4) AS response',ids)).rows[0]?.response;
+     const r=(await db.query(phoneOwner?'SELECT teyza_agent_assist.phone_final_status($1) AS response':'SELECT teyza_registration.public_final_status($1,$2,$3,$4) AS response',phoneOwner?[v.firebaseUid]:ids)).rows[0]?.response;
      if(r?.status!==200)return deny([403,404,409,429].includes(r?.status)?r.status:503);
      const x=r.result;
      if(x?.schema!==1||!['not_submitted','pending_review','needs_correction','rejected','withdrawn','approved','verification_expired'].includes(x.state)||!Number.isSafeInteger(x.revision)||x.revision<0||x.businessApproved!==(x.state==='approved')||typeof x.membershipActive!=='boolean'||(x.membershipActive&&!x.businessApproved))return deny(503);

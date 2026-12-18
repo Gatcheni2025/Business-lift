@@ -1,7 +1,7 @@
 'use strict';
 const http=require('node:http');
 const PREFIX='/api/registration/v1/agent-assist/';
-const ACTIONS=new Set(['readiness','create','agent_list','owner_otp','owner_password_setup','owner_password_login','owner_login_otp_start','owner_login_otp_confirm','admin_create_agent','admin_list_agents']);
+const ACTIONS=new Set(['readiness','create','agent_list','owner_otp','owner_password_setup','owner_status','owner_activate','owner_password_login','owner_login_otp_start','owner_login_otp_confirm','admin_create_agent','admin_list_agents']);
 const publicActions=new Set(['readiness','owner_otp','owner_password_login','owner_login_otp_start','owner_login_otp_confirm']);
 const message=(status=503)=>({status,result:{schema:1,message:'Registration unavailable.'}});
 function createAgentHttp({handle,requestSource,allowedOrigins=['https://teyza.co.za','https://admin.teyza.co.za']}={}){

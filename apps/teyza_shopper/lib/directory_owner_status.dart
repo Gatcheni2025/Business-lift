@@ -67,6 +67,7 @@ class Membership {
   int get rate => tier=='plus'?99:59;
   String get status => switch(state){
     'card_required'=>agentAssisted?'Activate your membership after approval.':'Complete R0 card verification during registration.',
+    'activation_required'=>'Approved. Activate your membership to start trading.',
     'not_due'=>'Awaiting approval. No membership payment has been collected.',
     'failed'=>'R${cycle==0?firstRate:rate} collection failed. Contact Teyza support.',
     'review'=>'Payment under review. Check status again later.',
@@ -78,7 +79,7 @@ class Membership {
   };
   static Membership? parse(dynamic x){
     if(x is! Map||!['listing','plus'].contains(x['tier'])||
-      !['card_required','not_due','failed','review','checkout','queued','processing','cancelled','paid'].contains(x['paymentState'])||
+      !['activation_required','card_required','not_due','failed','review','checkout','queued','processing','cancelled','paid'].contains(x['paymentState'])||
       x['renewalCents']!=(x['tier']=='plus'?9900:5900)||x['cycle'] is! int||x['cycle']<0||
       x['cancelled'] is! bool||x['receipts'] is! List)return null;
     final receipts=<String>[];

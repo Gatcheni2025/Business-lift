@@ -65,10 +65,10 @@ function createAgentAssist({verify,agentProfile,adminProfile,repository,registra
     }
     // Must resolve the canonical phone owner with conflict checks; may
     // return assisted_review. It must NOT auto-approve or charge.
-    const next=await registrationAdapter.resumeVerifiedPhone({caseId:challenge.id,agentUid:challenge.agentUid,verifiedPhone:phone(proof.phoneNumber),details:challenge.details,proof});
+    const next=await registrationAdapter.resumeVerifiedPhone({caseId:challenge.id,claimId:challenge.claimId,agentUid:challenge.agentUid,verifiedPhone:phone(proof.phoneNumber),details:challenge.details,proof});
     if(next?.state==='assisted_review')return {status:409,result:{schema:1,state:'assisted_review',message:'Teyza needs to check an existing account before continuing.'}};
     if(next?.state!=='draft'||typeof next.ownerUid!=='string'||next.ownerUid===challenge.agentUid||typeof next.customToken!=='string'||!next.customToken||typeof next.passwordRequired!=='boolean')throw fail(503,'Owner session could not be established.');
-    if(!await repository.finishOtpClaim({caseId:challenge.id,claimId:challenge.claimId,ownerUid:next.ownerUid,now:now()}))throw fail(409,'This invitation was already used. Sign in again.');
+    if(next.claimCommitted!==true&&!await repository.finishOtpClaim({caseId:challenge.id,claimId:challenge.claimId,ownerUid:next.ownerUid,now:now()}))throw fail(409,'This invitation was already used. Sign in again.');
     return {status:200,result:{schema:1,state:'draft',customToken:next.customToken,passwordRequired:next.passwordRequired,continueUrl:'https://teyza.co.za/business-registration-public.html'}};
    }
    if(action==='owner_login_otp_start'||action==='owner_login_otp_confirm'){
@@ -87,6 +87,15 @@ function createAgentAssist({verify,agentProfile,adminProfile,repository,registra
    if(typeof bearer!=='string'||!bearer||bearer.length>12000)throw fail(401,'Sign in to continue.');
    const identity=await verify(bearer);
    if(!identity||typeof identity.uid!=='string'||!identity.uid||identity.disabled!==false)throw fail(401,'Sign in to continue.');
+   if(action==='owner_status'||action==='owner_activate'){
+    if(identity.signInProvider!=='custom')throw fail(403,'Phone owner sign-in required.');
+    if(action==='owner_status'){
+     if(!exact(body,[])||typeof registrationAdapter.ownerStatus!=='function')throw fail(400,'Status unavailable.');
+     return await registrationAdapter.ownerStatus(identity.uid);
+    }
+    if(!exact(body,['billingEmail','cents','termsVersion','consent'])||typeof body.billingEmail!=='string'||body.billingEmail.length>254||![5900,9900].includes(body.cents)||body.termsVersion!=='agent-activation-v1'||body.consent!==true||typeof registrationAdapter.activate!=='function')throw fail(400,'Confirm the approved membership and payment terms.');
+    return await registrationAdapter.activate(identity.uid,body);
+   }
    if(action==='owner_password_setup'){
     if(!exact(body,['password']))throw fail(400,'Check password details.');
     return await ownerPasswords.initial({bearer,password:body.password});

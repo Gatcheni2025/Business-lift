@@ -26,3 +26,14 @@ Run: node --test services/teyza-vps-registration/agent-assist/*.test.cjs
 Fixtures are in-memory only and submit no external SMS or payment calls.
 
 The Firebase identity adapter now verifies the existing project and current user, re-checks the private phone binding and eligibility before token issuance, and requires an unexpired database OTP proof or current credential version. It cannot mint a token for a new user, merge a legacy account or grant business access. Remaining mandatory adapters: new verified owner admission, staff-session authorization, shared legacy/deletion conflict checks, evidence and billing projection.
+
+## Phone verification / approval / payment bridge candidate
+
+The following additions are **not installed**; default runtime readiness remains false.
+
+- `phone-intake-bridge.sql` and `phone-intake-adapter.cjs`: project a provider-confirmed OTP into the existing intake, using a nullable email only for a separately bound phone-only principal. Do not infer ownership using a matching phone/email alone. Firebase create and SQL commit are not a distributed transaction: if admission fails after creating a Firebase user, quarantine for independent reconciliation; do not automatically delete or reuse it.
+- `phone-review-bridge.sql`: preserve existing evidence and independent review, require a separately audited historical clearance linked to an accepted source and evidence snapshot. The Admin transport/UI for this decision is still required.
+- `approval-payment-bridge.sql` and `membership-worker-agent.cjs`: defer first collection until approval and explicit owner activation; use only the existing payment worker and reconciliation. Billing email is a payment receipt/contact field, not an authentication credential. Existing direct R0-first and approved old checkouts stay unchanged.
+- Native final-status projection accepts the phone principal only with explicit readiness. Owner status/activation endpoints require a bound custom identity. The complete web evidence actions, owner activation UI, cancellation/retry policies, Admin transport, and live runtime/role configuration must be integrated before enabling any phone sign-in.
+
+**Release gates:** exercise the new SQL in a disposable copy of the live schema, then verify existing social login and payment regression, owner OTP/password, ID/passport/selfie/address, independent Admin approval, checkout, reconciled paid receipt, duplicate prevention and renewal cancel; no live provider calls in automated tests. Keep the direct R0 path and existing owner access monitor intact. No signed store build should advertise enabled agent registration until this is complete.
