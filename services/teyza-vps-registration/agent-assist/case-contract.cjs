@@ -58,7 +58,10 @@ function createAgentAssist({verify,agentProfile,adminProfile,repository,registra
     const challenge=await repository.reserveOtpAttempt({tokenHash:hash,now:now()});
     if(!challenge)throw fail(404,'Invitation or OTP unavailable. Request a new invitation.');
     const proof=await otp.check({challengeId:challenge.challengeId,code:body.code});
-    if(!proof||proof.verified!==true||proof.challengeId!==challenge.challengeId||phoneDigest(secret,proof.phoneNumber)!==challenge.phoneHash)throw fail(401,'Incorrect or expired code.');
+    if(!proof||proof.verified!==true||proof.challengeId!==challenge.challengeId||phoneDigest(secret,proof.phoneNumber)!==challenge.phoneHash){
+     if(typeof repository.releaseOtpAttempt==='function')await repository.releaseOtpAttempt({caseId:challenge.id,claimId:challenge.claimId});
+     throw fail(401,'Incorrect or expired code.');
+    }
     // Must resolve the canonical phone owner with conflict checks; may
     // return assisted_review. It must NOT auto-approve or charge.
     const next=await registrationAdapter.resumeVerifiedPhone({caseId:challenge.id,agentUid:challenge.agentUid,verifiedPhone:phone(proof.phoneNumber),details:challenge.details,proof});

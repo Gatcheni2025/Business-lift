@@ -16,11 +16,11 @@ At step 4, after the first successful OTP, owner creates a password; later OTP r
 
 - verify: server-verified Firebase project, signature, expiry, revocation and account disabled state. agentProfile validates Admin provision plus approved agent, adminProfile validates explicit management permission.
 - repository: private PostgreSQL transactions and unique agent phone digest; atomic per-agent/per-phone SMS send throttle; invitation hash and 10-minute expiry; exclusive OTP attempt reservation (maximum five), one-time proof consumption; no credentials or tokens logged. Keep case details private, enforce retention and staff roles. No retry after uncertain provider response.
-- otp: reuse existing Twilio Verify after consent; verify provider challenge and matching phone. No SMS in fixtures. registrationAdapter resumes one canonical owner idempotently; conflicts and deletion holds go to assisted review.
+- otp: reuse existing Twilio Verify after consent; explicit configuration readiness must account for overlapping direct-registration challenges on the same phone and Verify service; verify provider challenge and matching phone. No SMS in fixtures. registrationAdapter resumes one canonical owner idempotently; conflicts and deletion holds go to assisted review.
 - ownerPasswords: wire the isolated credential handler to private durable storage and server-verified fresh OTP proofs; readiness requires an explicit production-ready adapter. Subsequent OTP login and mobile sign-in still require integration.
 - activationOffer: approved identity does not mean paid membership. Integrate exact price, consent, existing Paystack reconciliation, and confirmed receipt; no automatic activation on approval. Agent cannot see banking details.
 - Reuse existing private evidence pipeline. All app and commerce status authorisation must accept the same phone identity before enabling the route. The client cannot confer approval.
-- Run read-only compatibility audit first, then migration and synthetic integration cases. Do not mount the route or send OTPs or charges merely because stub tests pass.
+- The live audit confirms owner_intake accepts only social providers and requires email. Do not relax those checks or use fabricated emails. The new private schema and repository are additive staging work; the canonical phone-only admission and final-status paths must be integrated separately. Run disposable PostgreSQL schema tests before even installing the inactive schema. No schema has been installed on the VPS. Do not mount the route or send OTPs or charges merely because stub tests pass.
 
 Run: node --test services/teyza-vps-registration/agent-assist/*.test.cjs
 Fixtures are in-memory only and submit no external SMS or payment calls.
