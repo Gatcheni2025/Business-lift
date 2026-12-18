@@ -104,11 +104,10 @@ void openVerifiedBusinessProfile(BuildContext context,VerifiedBusinessListing it
  final address=verifiedPublicAddress(item.address,[item.area,item.city,item.province]);
  final service=!nearbyProductBusiness(group);
  final direction=item.address.trim().isEmpty?null:shopDirectionsUri(name:item.name,address:[item.address,item.area,item.city].where((x)=>x.trim().isNotEmpty).toSet().join(', '));
- final locality=[item.area,item.city].where((s)=>s.trim().isNotEmpty).toSet().join(', ');
  unawaited(showNearbyOffers(context,item.name,()async=>NearbyOfferData(
   heading:service?'Services & offerings':'Products & offerings',
   description:label,verified:true,service:service,canBuy:false,
-  overview:item.details.aboutBusiness.isNotEmpty?item.details.aboutBusiness:item.name+' is a Teyza Verified business'+(locality.isEmpty?'':' in '+locality)+'. Published contact and payment information is shown below. Contact the business to confirm current offerings and prices.',
+  overview:item.details.aboutBusiness,
   address:address,accent:teyzaMapCategoryColor(group),
   locationNotice:item.mapPending?'Business address verified. Map placement is awaiting verification.':'',
   businessCover:PublicBusinessCover(details:item.details,verified:true),

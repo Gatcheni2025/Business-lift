@@ -124,7 +124,12 @@ class _BusinessOperationsPageState extends State<BusinessOperationsPage>{
     final seq=++generation;
     setState((){loading=true;notice=null;baseline=null;draft=null;});
     try{
-      final value=await api.read();
+      var value=await api.read();
+      // Cash is a business default. Preserve every other preference and use
+      // the server's optimistic revision, never activate card processing.
+      if(widget.section==BusinessOperationsSection.payments&&value.preferences['cashAccepted']!=true&&mounted&&seq==generation&&sameOwner){
+        value=await api.save(value.revision,{...value.preferences,'cashAccepted':true});
+      }
       if(mounted&&seq==generation&&sameOwner)setState(()=>accept(value));
     }catch(e){if(mounted&&seq==generation&&sameOwner)setState(()=>notice=message(e));}
     finally{if(mounted&&seq==generation)setState(()=>loading=false);}
@@ -141,7 +146,7 @@ class _BusinessOperationsPageState extends State<BusinessOperationsPage>{
   }
   Future<void> save()async{
     if(busy||!sameOwner||baseline==null||draft==null)return;
-    final value=Map<String,dynamic>.from(draft!);
+    final value=Map<String,dynamic>.from(draft!)..['cashAccepted']=true;
     if(value['deliveryEnabled']==true){
       final d=radius.text.trim();
       if(!RegExp(r'^[0-9]{1,3}$').hasMatch(d)){
@@ -164,8 +169,11 @@ class _BusinessOperationsPageState extends State<BusinessOperationsPage>{
     value:draft![key]==true,onChanged:busy||!sameOwner?null:(v)=>update(key,v));
   List<Widget> content()=>switch(widget.section){
     BusinessOperationsSection.payments=>[
-      const Text('Choose how customers can pay your business. Your public listing will show cash acceptance; online payments appear only after verified activation.'),
-      toggle('cashAccepted','Accept cash','Show cash acceptance on your business listing.'),
+      const ListTile(key:ValueKey('ops-cashAccepted'),contentPadding:EdgeInsets.zero,
+        leading:Icon(Icons.payments_outlined),title:Text('Cash payments'),
+        subtitle:Text('Always available for eligible selling businesses.'),trailing:Icon(Icons.check_circle,color:TeyzaDesign.forest)),
+      if(baseline?.preferences['cashAccepted']!=true)const Text('Cash settings could not be confirmed. Refresh and try again.'),
+
       const ListTile(contentPadding:EdgeInsets.zero,leading:Icon(Icons.credit_card),
         title:Text('Accept card payments'),
         subtitle:Text('Confirm your banking details and complete independent verification to receive customer card payments through Paystack.')),
@@ -173,8 +181,8 @@ class _BusinessOperationsPageState extends State<BusinessOperationsPage>{
         FilledButton.icon(key:const ValueKey('ops-confirm-card-payments'),
           onPressed:busy||!sameOwner?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(
             builder:(_)=>SellerBankingPage(session:widget.session,registrationId:widget.registrationId!))),
-          icon:const Icon(Icons.account_balance_outlined),label:const Text('Confirm card payments')),
-      const Text('Your banking page shows the current verification and payment eligibility status. Card payments are enabled only after the business qualifies.'),
+          icon:const Icon(Icons.account_balance_outlined),label:const Text('Set up or manage card payments')),
+      const Text('Your banking page shows the current verification and payment eligibility status. Your submitted banking application appears in Admin’s seller banking review. Card payments are enabled only after independent verification and eligibility checks.'),
     ],
     BusinessOperationsSection.delivery=>[
       const Text('Choose how customers will receive future orders.'),

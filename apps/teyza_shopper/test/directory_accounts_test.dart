@@ -385,7 +385,7 @@ test('Approved business profile is parsed only for confirmed approval',()async{
   expect(()=>BusinessOperationsSnapshot.parse({'schema':1,'registrationId':id,'revision':1,'preferences':p,'readiness':{...ready,'onlinePayments':true}},id),throwsFormatException);
   await expectLater(BusinessOperationsApi(session,'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',client:client).read(),throwsFormatException);
  });
- testWidgets('Payment preference changes are saved only on explicit submit', (t)async{
+ testWidgets('Cash defaults to active while card requests remain unchanged', (t)async{
   t.view.physicalSize=const Size(440,1000);t.view.devicePixelRatio=1;
   addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
   final session=PublicStatusSession();addTearDown(session.dispose);
@@ -395,10 +395,11 @@ test('Approved business profile is parsed only for confirmed approval',()async{
   final api=FixtureBusinessOperationsApi(session,id);
   await t.pumpWidget(MaterialApp(home:BusinessOperationsPage(session:session,registrationId:id,section:BusinessOperationsSection.payments,api:api)));
   await t.pumpAndSettle();
-  await t.tap(find.byKey(const ValueKey('ops-cashAccepted')));await t.pumpAndSettle();
-  expect(api.posts,0);
+  expect(find.byKey(const ValueKey('ops-cashAccepted')),findsOneWidget);
+  expect(find.byType(SwitchListTile),findsNothing);
+  expect(api.posts,1);expect(api.preferences['cashAccepted'],true);expect(api.preferences['onlinePaymentRequested'],false);
   await t.tap(find.byKey(const ValueKey('ops-save')));await t.pumpAndSettle();
-  expect(api.posts,1);expect(api.preferences['cashAccepted'],true);
+  expect(api.posts,2);expect(api.preferences['cashAccepted'],true);expect(api.preferences['onlinePaymentRequested'],false);
   expect(find.textContaining('Preferences saved to your verified business account'),findsOneWidget);
   await t.pumpWidget(const SizedBox.shrink());
  });

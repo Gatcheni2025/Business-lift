@@ -13,6 +13,7 @@ import 'shopper_auth.dart';
 import 'profile_pictures.dart';
 import 'shopper_design.dart';
 import 'business_operations.dart';
+import 'business_contacts.dart';
 import 'vps_commerce_api.dart';
 import 'owner_registration_documents.dart';
 import 'verified_business_directory.dart';
@@ -120,6 +121,9 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     final reg=snapshot.registrationId,p=snapshot.profile,request=++profileRequest;
     if(!approved||reg==null||reg.isEmpty||p==null||!snapshot.verifiedMembershipActive)return;
     bool current()=>mounted&&approved&&profileRequest==request&&snapshot.registrationId==reg;
+    if(teyzaVpsCommerceEnabled){
+      unawaited(checkSavedAddress(reg,request));
+    }
     if(snapshot.mapPublicationPending==true&&teyzaVpsCommerceEnabled){
       unawaited(ownerMapReview(widget.session,reg).then((state){
         if(!current()||locating||mapReviewMessage!=null)return;
@@ -179,7 +183,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     try{value=await (widget.lookup?.call()??fetchDirectoryOwnerSnapshot(widget.session));}
     catch(_){value=const DirectoryOwnerSnapshot(DirectoryOwnerStatus.unavailable);}
     if(!mounted)return;
-    setState((){checking=false;published=null;mapReviewMessage=null;snapshot=sameOwner?value:const DirectoryOwnerSnapshot(DirectoryOwnerStatus.unavailable);});
+    setState((){checking=false;published=null;mapReviewMessage=null;addressConfirmed=null;addressCheckFailed=false;snapshot=sameOwner?value:const DirectoryOwnerSnapshot(DirectoryOwnerStatus.unavailable);});
     unawaited(loadStorefront());
   }
   Future<void> grow()async{
@@ -207,11 +211,35 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>OwnerRegistrationDocumentsPage(
       session:widget.session,registrationId:reg,profile:snapshot.profile)));
   }
+  void openContacts(){
+    final id=snapshot.registrationId;
+    if(!approved||checking||id==null)return;
+    Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>BusinessContactsPage(
+      session:widget.session,registrationId:id,
+      publicSettings:()=>settings(BusinessOperationsSection.contacts))));
+  }
   void settings(BusinessOperationsSection section){
     if(!approved||checking)return;
     Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>BusinessOperationsPage(session:widget.session,registrationId:snapshot.registrationId,section:section)));
   }
   bool locating=false;
+  bool? addressConfirmed;
+  bool addressCheckFailed=false;
+  Future<void> checkSavedAddress(String reg,int request)async{
+    try{
+      final state=await ownerMapReview(widget.session,reg,capture:{'method':'confirm_address','confirm':false});
+      if(mounted&&approved&&snapshot.registrationId==reg&&profileRequest==request&&!locating){
+        setState((){addressConfirmed=state=='not_required';addressCheckFailed=false;});
+      }
+    }catch(_){
+      if(mounted&&approved&&snapshot.registrationId==reg&&profileRequest==request&&!locating){
+        setState(()=>addressCheckFailed=true);
+      }
+    }
+  }
+  bool get showAddressReminder=>addressConfirmed==false||addressCheckFailed;
+  bool get showMapReminder=>snapshot.mapPublicationPending==true&&mapReviewMessage!='Location recorded. Refresh your business profile.';
+
   String? mapReviewMessage;
   Future<void> captureShopLocation() async {
     final business=snapshot.registrationId;
@@ -282,6 +310,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     try{
       final state=await ownerMapReview(widget.session,business,capture:{'method':'confirm_address','confirm':true});
       if(!mounted||!approved||snapshot.registrationId!=business)return;
+      setState((){addressConfirmed=state=='not_required';addressCheckFailed=false;});
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(state=='not_required'?'Address confirmed. Map placement is checked separately.':'Address confirmation requires review.')));
     }catch(_){
       if(mounted&&approved)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not confirm the address. Refresh your business account and try again.')));
@@ -289,10 +318,10 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
   }
   Future<void> contactSupport()async{
     if(!approved||checking)return;
-    final uri=Uri(scheme:'mailto',path:'support@teyza.co.za',query:'subject=Teyza%20business%20support');
+    final uri=Uri.https('wa.me','/27798261972',{'text':'Hi Teyza, I need help with my business account.'});
     var opened=false;
     try{opened=await launchUrl(uri,mode:LaunchMode.externalApplication);}catch(_){}
-    if(mounted&&!opened)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Email support@teyza.co.za for assistance.')));
+    if(mounted&&!opened)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('WhatsApp could not open. Contact +27 79 826 1972 or email support@teyza.co.za.')));
   }
   Future<void> advertiseProduct()async{
     if(!approved||checking||!sameOwner||snapshot.registrationId==null)return;
@@ -418,7 +447,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
         if(type.isNotEmpty)...[
           const SizedBox(height:10),Text(type,style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w700)),
         ],
-        if(!compact&&snapshot.registrationId!=null)TextButton.icon(key:const ValueKey('seller-edit-about'),style:TextButton.styleFrom(foregroundColor:Colors.white),onPressed:checking?null:editAbout,icon:const Icon(Icons.edit_note),label:const Text('Edit about the business')),
+        if(snapshot.registrationId!=null)TextButton.icon(key:const ValueKey('seller-edit-about'),style:TextButton.styleFrom(foregroundColor:Colors.white),onPressed:checking?null:editAbout,icon:const Icon(Icons.edit_note),label:Text(details.aboutBusiness.isEmpty?'Add about your business':'Edit about your business')),
         if(details.aboutBusiness.isNotEmpty)...[
           const SizedBox(height:4),Text(details.aboutBusiness,key:const ValueKey('owner-public-about'),maxLines:3,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white)),
         ],
@@ -438,7 +467,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
         const SizedBox(height:14),
         Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:10),decoration:BoxDecoration(color:Colors.white.withValues(alpha:.13),borderRadius:BorderRadius.circular(13)),
           child:Row(children:[const Icon(Icons.card_membership_outlined,color:Colors.white,size:19),const SizedBox(width:8),
-            Expanded(child:Text(snapshot.verifiedMembershipActive?(p?.freeListingActive==true?'Free listing active':'Listing membership active'):'Listing membership not confirmed',
+            Expanded(child:Text(snapshot.verifiedMembershipActive?'Listing membership active':'Listing membership not confirmed',
               style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w700,fontSize:13)))])),
         if(showOpen)...[
           const SizedBox(height:10),
@@ -488,11 +517,11 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
       SellerActions(onOpen:openBenefit),
     ],
     const SizedBox(height:12),
-    Card(margin:EdgeInsets.zero,child:Column(children:[
-      ListTile(leading:const Icon(Icons.location_on_outlined,color:TeyzaDesign.forest),title:const Text('Confirm business address',style:TextStyle(fontWeight:FontWeight.w700)),
-        subtitle:Text(snapshot.profile?.address.isNotEmpty==true?'Review saved address':'Address requires confirmation'),
-        trailing:const Icon(Icons.chevron_right),onTap:checking||locating?null:confirmBusinessAddress),
-      if(snapshot.mapPublicationPending==true) ...[
+    if(showAddressReminder||showMapReminder)Card(margin:EdgeInsets.zero,child:Column(children:[
+      if(showAddressReminder)ListTile(leading:const Icon(Icons.location_on_outlined,color:TeyzaDesign.forest),title:Text(addressCheckFailed?'Check business address status':'Confirm business address',style:const TextStyle(fontWeight:FontWeight.w700)),
+        subtitle:Text(addressCheckFailed?'Unable to verify saved confirmation. Retry.':snapshot.profile?.address.isNotEmpty==true?'Review saved address':'Address requires confirmation'),
+        trailing:const Icon(Icons.chevron_right),onTap:checking||locating?null:addressCheckFailed?refresh:confirmBusinessAddress),
+      if(showMapReminder) ...[
         const Divider(height:1,indent:16,endIndent:16),
         ListTile(leading:const Icon(Icons.my_location,color:TeyzaDesign.forest),title:const Text('Set my shop map pin'),subtitle:Text(locating?'Checking location…':'Request public map placement'),trailing:const Icon(Icons.chevron_right),onTap:checking||locating?null:captureShopLocation),
         if(mapReviewMessage!=null)Padding(padding:const EdgeInsets.all(12),child:Text(mapReviewMessage!)),
@@ -502,7 +531,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     const SizedBox(height:10),
     dashboardRow(dashboardAction(Icons.shopping_bag_outlined,'Orders','Manage customer orders',()=>select(5)),dashboardAction(Icons.chat_bubble_outline,'Messages','Customer enquiries',()=>select(6))),
     dashboardRow(dashboardAction(Icons.inventory_2_outlined,'Products','Catalogue & stock',()=>select(1)),dashboardAction(Icons.account_balance_wallet_outlined,'Get paid','Cash & card payments',()=>settings(BusinessOperationsSection.payments))),
-    dashboardRow(dashboardAction(Icons.local_shipping_outlined,'Delivery','Collection & delivery',()=>settings(BusinessOperationsSection.delivery)),dashboardAction(Icons.contact_phone_outlined,'Contacts','Chat, phone & WhatsApp',()=>settings(BusinessOperationsSection.contacts))),
+    dashboardRow(dashboardAction(Icons.local_shipping_outlined,'Delivery','Collection & delivery',()=>settings(BusinessOperationsSection.delivery)),dashboardAction(Icons.contact_phone_outlined,'Contacts','Find & add business contacts',openContacts)),
     const SizedBox(height:6),
     Card(margin:EdgeInsets.zero,child:Column(children:[
       ListTile(leading:const Icon(Icons.notifications_outlined),title:const Text('Notifications'),trailing:const Icon(Icons.chevron_right),onTap:()=>settings(BusinessOperationsSection.notifications)),
@@ -556,10 +585,10 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
   ]);
   Widget support()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     panel('Teyza support','Get help with your profile, approval, subscriptions, products, payments and delivery.'),
-    FilledButton.icon(onPressed:checking?null:contactSupport,icon:const Icon(Icons.mail_outline),label:const Text('Email Teyza support')),
-    const Text('support@teyza.co.za'),
+    FilledButton.icon(onPressed:checking?null:contactSupport,icon:const Icon(Icons.chat_bubble_outline),label:const Text('Chat on WhatsApp')),
+    const Text('+27 79 826 1972'),
     const SizedBox(height:12),
-    const Text('Direct support email is available through your mail app. In-app support conversations are not yet connected. Never share passwords, OTPs or card details.'),
+    const Text('Opens the official Teyza WhatsApp chat. Never share passwords, OTPs or card details.'),
   ]);
   Widget profile(){
     final p=snapshot.profile;
@@ -576,10 +605,10 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
         ListTile(leading:const Icon(Icons.location_on_outlined),title:Text(p.address.isEmpty?'Address unavailable':p.address),subtitle:Text([p.area,p.city,p.province].where((s)=>s.isNotEmpty).join(', '))),
         ListTile(leading:const Icon(Icons.category_outlined),title:const Text('Business category'),subtitle:Text(p.category)),
       ],
-      panel('Listing membership',snapshot.verifiedMembershipActive?(p?.freeListingActive==true?'Free listing active':'Active'):'Not confirmed'),
+      panel('Listing membership',snapshot.verifiedMembershipActive?'Active':'Not confirmed'),
       if(date!=null) ListTile(leading:const Icon(Icons.event_outlined),title:const Text('Current membership ends'),subtitle:Text(MaterialLocalizations.of(context).formatFullDate(date))),
       panel('Public map',publication),
-      ListTile(leading:const Icon(Icons.location_on_outlined),title:const Text('Confirm business address'),onTap:checking||locating?null:confirmBusinessAddress),
+      ListTile(leading:const Icon(Icons.location_on_outlined),title:Text(addressConfirmed==true?'Business address confirmed':'Confirm business address'),subtitle:addressConfirmed==true?const Text('Contact support if the address changes.'):null,onTap:checking||locating||addressConfirmed==true?null:confirmBusinessAddress),
       ListTile(leading:const Icon(Icons.contact_phone_outlined),title:const Text('Public contact details'),onTap:()=>settings(BusinessOperationsSection.contacts)),
       ListTile(leading:const Icon(Icons.account_balance_wallet_outlined),title:const Text('Get paid'),onTap:()=>settings(BusinessOperationsSection.payments)),
       ListTile(leading:const Icon(Icons.local_shipping_outlined),title:const Text('Delivery & collection'),onTap:()=>settings(BusinessOperationsSection.delivery)),

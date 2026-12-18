@@ -474,6 +474,7 @@ def ios(signing='unsigned'):
     info.update({
         "CFBundleDisplayName": "Teyza",
         "CFBundleName": "Teyza",
+        "NSContactsUsageDescription": "Choose a contact to save privately in your Teyza business contacts. Only your selected contact is saved.",
         "NSCameraUsageDescription": "Take a profile picture, a shop or product photo, or capture private documents and a selfie for seller verification.",
         "NSPhotoLibraryUsageDescription": "Choose a profile photo, a business logo, a product photo or a private seller verification document.",
         "NSLocationWhenInUseUsageDescription": "Use your location to find nearby shops or, when you are at your shop, save its map pin. You can also enter a location manually.",
