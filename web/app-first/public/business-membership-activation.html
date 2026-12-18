@@ -1,0 +1,11 @@
+<!doctype html><html lang="en-ZA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><title>Teyza | Activate membership</title><link rel="stylesheet" href="/assets/agent-registration.css"></head><body>
+<header><a href="/"><img src="/assets/app/wordmark.svg" alt="Teyza"></a><span>Business membership</span></header>
+<main><section class="intro"><h1>Activate your business membership.</h1><p>Sign in with your verified mobile number to check your approval and securely activate your membership.</p></section>
+<p id="notice" class="notice" role="status">Checking registration availability…</p>
+<section class="panel" id="login" hidden><h2>Business owner sign-in</h2><form id="passwordForm"><label>Mobile number<input name="mobile" type="tel" autocomplete="tel" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button>Sign in</button></form>
+<form id="otpForm"><label>Mobile number<input name="mobile" type="tel" autocomplete="tel" required></label><button>Send OTP</button></form>
+<form id="codeForm" hidden><label>Verification code<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label><button>Verify code</button></form></section>
+<section id="account" class="panel" hidden><h2 id="plan">Membership status</h2><p id="state"></p>
+<form id="activate" hidden><label>Email for payment receipts<input name="email" type="email" autocomplete="email" maxlength="254" required></label><label class="check"><input type="checkbox" name="consent" required><span id="terms"></span></label><button>Confirm activation</button></form>
+<a id="checkout" hidden rel="noopener noreferrer">Continue to secure card payment</a><button id="refresh" type="button">Refresh status</button><button id="signout" type="button">Sign out</button><p class="muted">No card information is entered on this page. Payment is confirmed from Paystack, not from a return link.</p><a href="/">Return to Teyza</a></section></main>
+<script type="module" src="/js/business-membership-activation.mjs"></script></body></html>

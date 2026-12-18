@@ -498,6 +498,13 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
             key:const ValueKey('first-membership-payment-status'),style:const TextStyle(fontWeight:FontWeight.w700)),
           if(m.firstPaymentCollected&&m.due!=null&&!m.cancelled)Text('R${m.rate} renewal due on ${MaterialLocalizations.of(context).formatMediumDate(m.due!)}'),
           if(!m.firstPaymentCollected&&!m.cancelled)Text('R${m.firstRate} first month, then R${m.rate} per month.'),
+          if(m.agentAssisted&&!m.firstPaymentCollected&&!m.cancelled&&approved&&
+              const ['activation_required','checkout','queued','processing'].contains(m.state))
+            FilledButton.icon(key:const ValueKey('agent-membership-activate'),
+              onPressed:checking||!sameOwner?null:()async{
+                final opened=await launchUrl(Uri.https('teyza.co.za','/business-membership-activation.html'),mode:LaunchMode.externalApplication);
+                if(!opened&&mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not open secure membership activation.')));
+              },icon:const Icon(Icons.lock_outline),label:Text(m.state=='activation_required'?'Activate membership':'Continue membership payment')),
           if(m.receipts.isNotEmpty)ExpansionTile(title:const Text('Payment receipts'),children:[for(final r in m.receipts)ListTile(title:SelectableText(r))]),
           OutlinedButton.icon(key:const ValueKey('membership-refresh-payment'),onPressed:checking||!sameOwner?null:refresh,
             icon:const Icon(Icons.refresh),label:Text(checking?'Checking payment status…':'Check payment status')),

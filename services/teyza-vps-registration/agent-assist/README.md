@@ -51,3 +51,28 @@ grant is enabled. This is a database installation, **not** runtime deployment.
 The unchanged direct route must remain operational during the remaining
 integration. Do not enable phone readiness or replace the payment worker
 until the private runtime and end-to-end tests are complete.
+
+### Runtime and signing preparation
+
+The VPS operator has confirmed `BRIDGE_INSTALLED`. The composed
+`runtime.cjs` is a private integration module, not a deployed listener.
+It authenticates approved agent profiles against Firebase password sign-in
+and preserves the existing independent VPS Admin session boundary. It
+requires a distinct Twilio Verify service SID (same Twilio account is fine),
+a metadata-only service preflight, the existing private phone HMAC, and
+explicit owner-closure/eligibility and trusted ingress adapters. The
+`admin-phone-review.cjs` action records the reviewed evidence snapshot
+only; it does not approve a business. It still needs the Admin transport
+and its narrow SQL grant. The owner activation webpage uses the verified
+owner session, explicit recurring consent, and the existing reconciled
+membership projection. No card data is captured in the browser or app.
+
+The native app routes phone-only owner status to the phone-specific
+endpoint; it never falls back from an unmatched phone UID to a social
+registration. The candidate signed workflow is deliberately gated by
+operator confirmation of a complete live test and the read-only public
+readiness response. It creates private Android and iOS QA artifacts and
+can upload a verified signed IPA to TestFlight. The new runtime and evidence
+flow, staff review transport, agent credential provisioning, closure checks,
+payment worker and checkout page deployment are still required before
+turning on the live gate. Do not treat a successful CI fixture as live proof.

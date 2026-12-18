@@ -128,6 +128,15 @@ class ShopperSession extends ChangeNotifier {
   }
   bool get contactVerified=>emailVerified||phoneVerified;
   Future<void> Function()? beforeSignOut;
+  // Routing hint only: server still checks the verified custom token and binding.
+  bool get agentPhoneOwner {
+    try {
+      final parts=idToken?.split('.');
+      if(parts==null||parts.length!=3||!(userId??'').startsWith('teyza-phone-'))return false;
+      final claims=jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))));
+      return claims is Map&&claims['firebase'] is Map&&claims['firebase']['sign_in_provider']=='custom';
+    }catch(_){return false;}
+  }
   bool get hasAdminClaim {
     try{final parts=idToken?.split('.');if(parts==null||parts.length!=3)return false;
       final claims=jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))));

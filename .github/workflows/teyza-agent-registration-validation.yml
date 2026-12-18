@@ -21,6 +21,8 @@ jobs:
           node --check web/app-first/public/js/agent-registration.mjs
           node --check web/app-first/public/js/agent-registration-owner.mjs
           node --check web/app-first/public/js/agent-assist-admin.mjs
+          node --check web/app-first/public/js/business-membership-activation.mjs
+          python3 -m py_compile tools/vps-deployment/check-agent-live-runtime.py
       - name: Staging boundary
         run: echo 'Contract fixtures only. No live agents, SMS, registrations, payments, deployment or signed app release.' >> "$GITHUB_STEP_SUMMARY"
   database:

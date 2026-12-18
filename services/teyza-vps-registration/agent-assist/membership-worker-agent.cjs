@@ -45,7 +45,7 @@ function requestFor(a,key){
  const body={reference:a.reference,email:a.email,amount:a.cents,currency:'ZAR'};
  if(a.box)return ['/transaction/charge_authorization',{...body,authorization_code:open(key,a.intake_id,a.box)}];
  if(a.cycle===0&&!agent)throw Error('First collection requires the verified R0 authorization');
- return ['/transaction/initialize',{...body,channels:['card'],callback_url:'https://teyza.co.za/business-registration-public.html'}];
+ return ['/transaction/initialize',{...body,channels:['card'],callback_url:agent?'https://teyza.co.za/business-membership-activation.html':'https://teyza.co.za/business-registration-public.html'}];
 }
 function verified(a,v,key,domain){
  if(!['live','test'].includes(domain)||v?.domain!==domain||v.reference!==a.reference||v.currency!=='ZAR'||v.amount!==a.cents||

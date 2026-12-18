@@ -166,7 +166,13 @@ Future<DirectoryOwnerSnapshot> fetchDirectoryOwnerSnapshot(ShopperSession sessio
       try { return jsonDecode(utf8.decode(bytes)); }
       catch (_) { return null; }
     }
-    final response = await get(publicFinalStatusUrl);
+    final phoneOwner=session.agentPhoneOwner;
+    final response = phoneOwner
+      ? await client.send(http.Request('POST',Uri.https('teyza.co.za','/api/registration/v1/agent-assist/owner_status'))
+          ..followRedirects=false
+          ..headers.addAll({'Authorization':'Bearer $token','Accept':'application/json','Content-Type':'application/json'})
+          ..body='{}').timeout(const Duration(seconds:12))
+      : await get(publicFinalStatusUrl);
     if (response.statusCode == 200) {
       final data = await read(response);
       final status = parsePublicFinalStatus(data);
@@ -186,7 +192,7 @@ Future<DirectoryOwnerSnapshot> fetchDirectoryOwnerSnapshot(ShopperSession sessio
           ? ApprovedBusinessProfile.parse(data['businessProfile']) : null);
     }
     await response.stream.drain<void>().timeout(const Duration(seconds: 8));
-    if (response.statusCode != 403 || !directoryOwnerStatusReady) {
+    if (phoneOwner || response.statusCode != 403 || !directoryOwnerStatusReady) {
       return unavailable('REG-HTTP-'+response.statusCode.toString());
     }
     // Older reconciled accounts may have no public intake. Only the separately
