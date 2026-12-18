@@ -19,6 +19,8 @@ import 'verified_business_directory.dart';
 import 'public_discovery_card.dart';
 import 'shop_orders.dart';
 import 'vps_merchant_products.dart';
+import 'product_sourcing.dart';
+import 'local_benefits_api.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 // Listing approval is independent of paid commerce and advertising.
@@ -141,12 +143,20 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
       if(match!=null)setState(()=>published=match);
     }catch(_){ /* Keep the owner's registration summary available offline. */ }
   }
-  void openBenefit(String start){
+  void openSourcing(){
+    if(!approved||checking||!snapshot.verifiedMembershipActive||snapshot.registrationId==null)return;
+    final reg=snapshot.registrationId!;
+    Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>ProductSourcingPage(
+      session:widget.session,owner:reg,
+      findSuppliers:(p)=>openBenefit('Wholesale',product:p),
+      supply:()=>openBenefit('Wholesale',supplying:true))));
+  }
+  void openBenefit(String start,{LocalRow? product,bool supplying=false}){
     if(!mounted||!approved||checking||snapshot.registrationId==null)return;
     final dashboard=ModalRoute.of(context);
     final registration= snapshot.registrationId!;
     Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>LocalBenefits(
-      session:widget.session,owner:registration,initialTab:start,
+      session:widget.session,owner:registration,initialTab:start,sourcingProduct:product,initialSupplying:supplying,
       chat:(id,name) async {
         if(!mounted||!approved||checking||dashboard?.isActive!=true||
            snapshot.registrationId!=registration||!vpsCommerceId(id)||id==registration)return;
@@ -284,13 +294,36 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     try{opened=await launchUrl(uri,mode:LaunchMode.externalApplication);}catch(_){}
     if(mounted&&!opened)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Email support@teyza.co.za for assistance.')));
   }
-  Future<void> openGrowthWebsite(bool advertising)async{
+  Future<void> advertiseProduct()async{
+    if(!approved||checking||!sameOwner||snapshot.registrationId==null)return;
+    final reg=snapshot.registrationId!;
+    final uid=widget.session.userId;
+    try{
+      final result=await VpsCommerceApi(widget.session).call('merchant_products');
+      if(!mounted||!sameOwner||uid!=widget.session.userId||reg!=snapshot.registrationId)return;
+      if(result['registrationId']!=reg)throw StateError('Business changed.');
+      final list=mobileRows(result['products']).where((p)=>vpsCommerceId(p['id'])&&p['published']==true&&p['stock'] is int&&p['stock']>0&&p['name'] is String&&p['priceCents'] is int).toList();
+      final product=await showModalBottomSheet<String>(context:context,useSafeArea:true,showDragHandle:true,builder:(ctx)=>ListenableBuilder(
+        listenable:widget.session,builder:(_,__)=>!sameOwner||uid!=widget.session.userId?const Text('Sign in again.'):ListView(shrinkWrap:true,padding:const EdgeInsets.all(16),children:[
+          Text('Choose a product to promote',style:Theme.of(ctx).textTheme.titleLarge),
+          const Text('Use a published product with available stock. You will review the advert and price before payment.'),
+          if(list.isEmpty)...[
+            const Text('No published products with stock. Add products first.'),
+            FilledButton(onPressed:(){Navigator.pop(ctx);select(1);},child:const Text('Add products')),
+          ],
+          for(final p in list)ListTile(title:Text(p['name']),subtitle:Text(localMoney(p['priceCents'])),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.pop(ctx,p['id'] as String)),
+        ])));
+      if(product!=null&&mounted&&sameOwner&&reg==snapshot.registrationId&&uid==widget.session.userId)await openGrowthWebsite(true,product:product);
+    }catch(_){if(mounted&&sameOwner)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not load your catalogue. Open Products and refresh.')));}
+  }
+  Future<void> openGrowthWebsite(bool advertising,{String? product})async{
     if(!approved||checking)return;
     final reg=snapshot.registrationId;
     if(reg==null||!RegExp(r'^[a-f0-9-]{36}$').hasMatch(reg)){
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Refresh your verified business profile before continuing.')));return;
     }
     final uri=Uri.https('teyza.co.za','/business-growth.html',{'service':advertising?'advertise':'sell','business':reg,
+      if(advertising&&product!=null&&vpsCommerceId(product))'product':product,
       if(advertising)'blocks':blocks.toString(),if(advertising)'mode':continuous?'continuous':'once',
       if(advertising)'capped':(!continuous||cap).toString()});
     var opened=false;
@@ -446,7 +479,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
             ? 'Check your map location to match nearby.'
             : 'Request prices, compare quotes or supply local businesses.'),
           trailing:const Icon(Icons.chevron_right),
-          onTap:checking?null:()=>openBenefit('Wholesale'))),
+          onTap:checking?null:openSourcing)),
       SellerActions(onOpen:openBenefit),
     ],
     const SizedBox(height:12),
@@ -476,13 +509,14 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     if(snapshot.membership case final Membership m)
       panel(m.name,m.tier=='plus'?'Selling is included with an active Business Plus membership.':'Business Listing does not include online selling.')
     else panel('Sell on Teyza','R99 per month for the selling subscription. Your existing listing membership does not include selling.'),
+    if(snapshot.verifiedMembershipActive)FilledButton.icon(onPressed:checking?null:openSourcing,icon:const Icon(Icons.price_check),label:const Text('Product costs & suppliers')),
     if(teyzaVpsCommerceEnabled) FilledButton.icon(onPressed:checking||snapshot.registrationId==null?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>VpsMerchantProductsPage(session:widget.session,registrationId:snapshot.registrationId!))),icon:const Icon(Icons.inventory_2_outlined),label:const Text('Manage products and stock'))
     else const ListTile(leading:Icon(Icons.inventory_2_outlined),title:Text('Add products'),subtitle:Text('Catalogue, pricing and stock require the verified selling entitlement and connected merchant service.')),
     if(snapshot.membership==null)FilledButton.icon(key:const ValueKey('sell-now'),onPressed:checking?null:()=>openGrowthWebsite(false),icon:const Icon(Icons.open_in_new),label:const Text('Sell now')),
     if(snapshot.membership==null)const Text('Continue on the secure Teyza website using your original business account. Selling is R99 per month, separate from listing. Eligible businesses can review recurring consent, pay with Paystack and manage their subscription on the website.'),
   ]);
   Widget advertising()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    panel('Advertise on Teyza','Promote your products or business for R29 per seven-day block. Choose the campaign duration below.'),
+    panel('Advertise on Teyza','Choose a product from your selling catalogue or promote your whole business. R29 per seven-day block.'),
     SegmentedButton<bool>(segments:const [ButtonSegment(value:false,label:Text('Once-off')),ButtonSegment(value:true,label:Text('Continuous'))],
       selected:{continuous},onSelectionChanged:(value)=>setState(()=>continuous=value.single)),
     if(continuous) SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Set maximum campaign days'),value:cap,onChanged:(v)=>setState(()=>cap=v)),
@@ -493,7 +527,8 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     ],
     panel(continuous?'R29 per 7 days':'Estimated once-off total: R'+(blocks*29).toString(),
       continuous?(cap?'Planned weekly renewal up to '+(blocks*7).toString()+' days. Maximum R'+(blocks*29).toString()+'. Automatic weekly billing is not yet enabled.':'Planned weekly renewal until cancelled. Automatic weekly billing is not yet enabled.'):'One campaign for '+(blocks*7).toString()+' days; no renewal.'),
-    FilledButton.icon(key:const ValueKey('advertise-your-shop'),onPressed:checking?null:()=>openGrowthWebsite(true),icon:const Icon(Icons.open_in_new),label:const Text('Advertise your shop')),
+    FilledButton.icon(key:const ValueKey('advertise-product'),onPressed:checking?null:advertiseProduct,icon:const Icon(Icons.inventory_2_outlined),label:const Text('Promote a product')),
+    OutlinedButton.icon(key:const ValueKey('advertise-your-shop'),onPressed:checking?null:()=>openGrowthWebsite(true),icon:const Icon(Icons.storefront_outlined),label:const Text('Promote whole business')),
     const Text('Review the confirmed once-off price on the secure Teyza website. Payment requires business clearance and confirmation of your saved business address. Paid advertisements are published after Admin review. Ongoing campaigns can be saved but automatic weekly billing is not enabled.'),
   ]);
   Widget orders()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[

@@ -41,7 +41,7 @@ class SupplySuggestion {
 /// One result per opted-in business. Prices are never inferred from a profile.
 List<SupplySuggestion> nearbySuppliers({
   required String owner, required List<LocalRow> shops, required List<LocalRow> products,
-  required String query, required int km,
+  required String query, required int km, int? targetCents,
 }) {
   final byShop = <String,LocalRow>{};
   final term = query.trim();
@@ -65,6 +65,10 @@ List<SupplySuggestion> nearbySuppliers({
   }
   return found.values.toList()..sort((a,b) {
     if ((a.product == null) != (b.product == null)) return a.product == null ? 1 : -1;
+    if (targetCents!=null && a.product!=null && b.product!=null) {
+      final price=(a.product!['price'] as int).compareTo(b.product!['price'] as int);
+      if(price!=0)return price;
+    }
     return (a.shop['km'] as num).compareTo(b.shop['km'] as num);
   });
 }
@@ -81,3 +85,7 @@ int? supplyTotal(int qty, int? price, int? delivery) {
   final total = qty * price + delivery;
   return total <= 5000000 ? total : null;
 }
+
+String supplyPriceLabel(int cost,int price) => price<cost
+    ? 'Indicative saving ${localMoney(cost-price)} per unit before delivery'
+    : price==cost?'Matches current cost before delivery':'Listed price is ${localMoney(price-cost)} above current cost; request a bulk quote';

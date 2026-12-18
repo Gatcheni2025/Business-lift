@@ -147,6 +147,30 @@ async function creativeApi(action,data={}){
  const x=await r.json();if(!current(uid,g)||x.ok!==true||x.schema!==1||x.registrationId!==business||x.checkoutReady!==false)throw Error('Campaign could not be verified.');
  return x;
 }
+// Only use the selected owner's currently published catalogue item. Never pass
+// a private cost, trust a product name/price from the URL, or change an existing draft.
+async function prefillProduct(uid,g){
+ const product=q.get('product');
+ if(!product)return;
+ if(!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(product))throw Error('Choose a valid product in the Teyza app.');
+ if(drafts?.advertise?.details?.title||campaign){
+  $('imageStatus').textContent='Existing campaign loaded. Review it before changing the promoted product.';
+  return;
+ }
+ const token=await auth.currentUser.getIdToken(true);
+ if(!current(uid,g))return;
+ const r=await fetch('/local/v1',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/json',Authorization:'Bearer '+token},
+  body:JSON.stringify({action:'advert_product',data:{owner:business,id:product}}),redirect:'error',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(20000)});
+ if(!current(uid,g))return;
+ if(!r.ok)throw Error('Selected product unavailable. Return to your catalogue before preparing the advert.');
+ const x=await r.json(),p=x.result?.product;
+ if(!current(uid,g))return;
+ if(x.ok!==true||x.result?.shop!==business||p?.id!==product||typeof p.name!=='string'||!Number.isSafeInteger(p.price)||p.price<1||p.price>5000000)throw Error('Product could not be verified.');
+ $('title').value=('Shop '+p.name).slice(0,80);
+ $('message').value=('Discover '+p.name+' at '+owner.businessProfile.name+'.').slice(0,240);
+ $('offerPrice').value='R'+(p.price/100).toFixed(2);
+ $('previewConsent').checked=false;price();updatePreview();
+}
 async function chooseImage(){
  const file=$('adImage').files?.[0],uid=auth.currentUser?.uid,g=generation,seq=++imageSequence;
  if(!file)return;
@@ -356,7 +380,7 @@ async function load(user){
   $('owner').hidden=false;$('workspace').hidden=false;
   $('adForm').hidden=service!=='advertise';$('selling').hidden=service!=='sell';
   if(service==='advertise'){
-   setStep(1);const x=await creativeApi('read');if(!current(user.uid,g))return;drafts=x;campaign=x.campaign;imageBase64=b64(x.imageBase64);imageDirty=!imageBase64;$('imageConsent').checked=!!imageBase64;if(imageBase64)$('imageStatus').textContent='Saved campaign photo loaded.';fill();
+   setStep(1);const x=await creativeApi('read');if(!current(user.uid,g))return;drafts=x;campaign=x.campaign;imageBase64=b64(x.imageBase64);imageDirty=!imageBase64;$('imageConsent').checked=!!imageBase64;if(imageBase64)$('imageStatus').textContent='Saved campaign photo loaded.';fill();await prefillProduct(user.uid,g);
   }
   notice('Your approved business account is verified. Saving a draft does not initiate payment.');
   await loadLocation(user.uid,g);

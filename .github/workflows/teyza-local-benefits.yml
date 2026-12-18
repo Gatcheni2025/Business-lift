@@ -1,7 +1,7 @@
 name: Teyza local benefits
 on:
   push:
-    branches: [feature/teyza-business-signin-113, feature/teyza-supply-connect-119, feature/teyza-matching-120]
+    branches: [feature/teyza-business-signin-113, feature/teyza-supply-connect-119, feature/teyza-matching-120, feature/teyza-products-121]
     paths: ['apps/teyza_shopper/**', 'services/teyza-vps-registration/benefits/**', '.github/workflows/teyza-local-benefits.yml', 'tools/vps-deployment/*local*']
   workflow_dispatch:
 permissions:
@@ -76,7 +76,8 @@ jobs:
       - name: Verify isolated roles, stock, seller and shopper journeys
         working-directory: services/teyza-vps-registration/benefits
         run: |
-          psql -X -v ON_ERROR_STOP=1 -f fixture.sql -f schema.sql
+          psql -X -v ON_ERROR_STOP=1 -f fixture.sql -f schema.sql -f product-costing.sql
+          cp actions-product-costing.cjs actions.cjs
           npm install --prefix "$RUNNER_TEMP/test" --ignore-scripts --no-audit --no-fund pg@8.16.3
           NODE_PATH="$RUNNER_TEMP/test/node_modules" node --test *.test.cjs
   coverage:

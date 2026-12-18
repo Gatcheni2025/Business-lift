@@ -221,31 +221,36 @@ class _NearbyOfferSheetState extends State<NearbyOfferSheet> {
       else for (final item in data.offers) _offer(item, data),
     ]);
     return ListView(padding: const EdgeInsets.fromLTRB(14, 3, 14, 22), children: [
-      if(data.verified&&data.businessCover!=null)
-        SizedBox(height:190,child:Stack(clipBehavior:Clip.none,children:[
-          Positioned.fill(bottom:20,child:ClipRRect(borderRadius:BorderRadius.circular(20),child:data.businessCover!)),
-          Positioned(left:14,bottom:0,child:Container(width:68,height:68,padding:const EdgeInsets.all(4),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(16)),
-            child:ClipRRect(borderRadius:BorderRadius.circular(12),child:data.businessImage??const ColoredBox(color:Color(0xffe6f2ef),child:Icon(Icons.storefront_outlined,color:_forest))))),
-        ]))
-      else ClipRRect(borderRadius: BorderRadius.circular(20), child: SizedBox(height: 158,
-        child: data.businessImage ?? ColoredBox(color: data.accent.withValues(alpha: .10),
-          child: Icon(Icons.storefront_outlined, color: data.accent, size: 62)))),
-      if(data.directoryInfo?.photo!=null) DirectoryPhotoCredit(photo:data.directoryInfo!.photo!),
-      const SizedBox(height: 13),
-      if(!data.verified) const Text('Discover nearby',style:TextStyle(fontSize:12,color:Color(0xFF53675D),fontWeight:FontWeight.w600)),
-      if (data.verified) const Row(children: [
-        Icon(Icons.verified, color: Color(0xFFB78200), size: 19), SizedBox(width: 5),
-        Text('Teyza Verified', style: TextStyle(fontWeight: FontWeight.w800, color: _forest)),
-      ]),
-      if (data.description.isNotEmpty) Text(data.description,
-        style: TextStyle(fontSize: 15, color: data.accent, fontWeight: FontWeight.w700)),
-      const SizedBox(height: 6),
-      Wrap(spacing: 7, runSpacing: 5, children: [
-        if (data.distance.isNotEmpty) _pill(Icons.location_on_outlined, data.distance, data.accent),
-        if (data.hours.isNotEmpty) _pill(Icons.schedule, data.hours, data.accent),
-      ]),
+      Container(key:const ValueKey('premium-business-identity'),padding:const EdgeInsets.fromLTRB(16,16,16,14),
+        decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(26),
+          border:Border.all(color:const Color(0xFFE1EAE4))),
+        child:Column(children:[
+          if(data.verified)...[
+            Container(width:96,height:96,padding:const EdgeInsets.all(4),
+              decoration:BoxDecoration(shape:BoxShape.circle,border:Border.all(color:data.accent,width:2)),
+              child:Stack(clipBehavior:Clip.none,children:[
+                Positioned.fill(child:ClipOval(child:data.businessImage??ColoredBox(color:const Color(0xFFE5F4EB),child:Icon(Icons.storefront_outlined,size:43,color:data.accent)))),
+                Positioned(right:-2,bottom:-2,child:Container(padding:const EdgeInsets.all(3),
+                  decoration:const BoxDecoration(color:Colors.white,shape:BoxShape.circle),
+                  child:Icon(Icons.verified_rounded,color:data.accent,size:24))),
+              ])),
+          ]else ClipRRect(borderRadius:BorderRadius.circular(20),child:SizedBox(height:128,width:double.infinity,
+              child:data.businessImage??ColoredBox(color:data.accent.withValues(alpha:.10),child:Icon(Icons.storefront_outlined,size:44,color:data.accent)))),
+          if(data.directoryInfo?.photo!=null)DirectoryPhotoCredit(photo:data.directoryInfo!.photo!),
+          const SizedBox(height:12),
+          Text(widget.name,textAlign:TextAlign.center,style:const TextStyle(fontSize:23,fontWeight:FontWeight.w800,color:Color(0xff123b37))),
+          const SizedBox(height:4),
+          Text(data.description,textAlign:TextAlign.center,style:const TextStyle(fontSize:14,color:Color(0xff60736c))),
+          const SizedBox(height:7),
+          if(data.verified) _pill(Icons.verified,'Teyza Verified',_forest)
+          else const Text('Discover nearby',style:TextStyle(color:Color(0xff53675d),fontSize:12)),
+          if(data.distance.isNotEmpty||data.hours.isNotEmpty)Padding(padding:const EdgeInsets.only(top:10),child:Wrap(alignment:WrapAlignment.center,spacing:7,runSpacing:5,children:[
+            if(data.distance.isNotEmpty)_pill(Icons.location_on_outlined,data.distance,data.accent),
+            if(data.hours.isNotEmpty)_pill(Icons.schedule,data.hours,data.accent),
+          ])),
+        ])),
       const SizedBox(height: 11),
-      Wrap(spacing: 7, runSpacing: 7, children: [
+      Wrap(alignment:WrapAlignment.center,spacing: 7, runSpacing: 7, children: [
         if (canBuy) FilledButton.icon(key: const ValueKey('nearby-primary-action'),
           onPressed: data.shop!=null?()=>_closeThen(data.shop!):() => setState(() => _section = 1),
           icon: const Icon(Icons.shopping_cart_outlined), label: const Text('Shop now')),
@@ -282,6 +287,10 @@ class _NearbyOfferSheetState extends State<NearbyOfferSheet> {
         if(data.verified&&data.overview.isNotEmpty)...[
          const SizedBox(height:12),const Text('About this business',style:TextStyle(fontSize:19,fontWeight:FontWeight.w900)),
          const SizedBox(height:6),Text(data.overview),
+        ],
+        if(data.verified&&data.businessCover!=null)...[
+          const SizedBox(height:14),
+          ClipRRect(borderRadius:BorderRadius.circular(18),child:SizedBox(height:124,child:data.businessCover!)),
         ],
         const SizedBox(height: 14),
         if(data.directoryInfo!=null) _directoryInfo(data,overview:true) else offerings(),
@@ -397,7 +406,7 @@ class _NearbyOfferSheetState extends State<NearbyOfferSheet> {
       Container(width: 42, height: 4, decoration: BoxDecoration(
         color: const Color(0xFFBBC8C0), borderRadius: BorderRadius.circular(8))),
       Padding(padding: const EdgeInsets.fromLTRB(17, 6, 8, 4), child: Row(children: [
-        Expanded(child: Text(widget.name, maxLines: 2, overflow: TextOverflow.ellipsis,
+        Expanded(child: Text(widget.premium?'Business profile':widget.name, maxLines: 2, overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900, color: _forest))),
         IconButton(tooltip: 'Close offerings', onPressed: () => Navigator.of(context).pop(),
           icon: const Icon(Icons.close_rounded)),

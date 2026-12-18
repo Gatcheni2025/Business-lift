@@ -1,7 +1,7 @@
 name: Teyza verified invitation sign-ins
 on:
   push:
-    branches: [feature/teyza-business-signin-113, feature/teyza-supply-connect-119, feature/teyza-matching-120]
+    branches: [feature/teyza-business-signin-113, feature/teyza-supply-connect-119, feature/teyza-matching-120, feature/teyza-products-121]
     paths:
       - '.github/workflows/teyza-verified-signins.yml'
       - 'services/teyza-vps-registration/referrals/**'

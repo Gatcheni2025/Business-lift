@@ -35,7 +35,7 @@ extension _Wholesale on _LocalState {
     final qty = request['qty'];
     if (qty is! int || qty <= 0) return;
     final value = await form('Compare your costs', [
-      _F('cost', 'Current cost per unit (R)', kind: 'money'),
+      _F('cost', 'Current cost per unit (R)', kind: 'price', initial: widget.sourcingProduct!=null&&matchesSupply(_s(widget.sourcingProduct!['name']),_s(request['title']))&&widget.sourcingProduct!['costCents'] is int ? ((widget.sourcingProduct!['costCents'] as int)/100).toStringAsFixed(2):''),
       _F('delivery', 'Current delivery per order (R)', kind: 'price', initial: '0'),
     ], 'Compare', note: 'For $qty units. These figures stay on this screen and are never sent to suppliers.');
     if (!mounted || !valid || value == null) return;
@@ -127,13 +127,16 @@ extension _Wholesale on _LocalState {
             children:myRequests(),
           ),
         if (located) ...[
+          if(widget.sourcingProduct case final LocalRow p)
+            _card('Your target: ${_s(p['name'])}','Selling ${localMoney(p['priceCents'])} · Current cost ${localMoney(p['costCents'])} per unit. Your cost stays private. Compare the same pack size and include delivery.',[],icon:Icons.lock_outline),
+
           const SizedBox(height:10),
           TextField(key:const ValueKey('supply-search'),controller:matchText,
-            maxLength: 120, decoration: const InputDecoration(
+            maxLength: 120, readOnly: widget.sourcingProduct!=null, decoration: const InputDecoration(
               labelText:'Product or service', hintText:'e.g. Brown bread 700 g',
               counterText:'', prefixIcon:Icon(Icons.search),border:OutlineInputBorder()),
             onChanged:(_)=>update((){})),
-          if (rows('stock').isNotEmpty) ...[
+          if (widget.sourcingProduct==null&&rows('stock').isNotEmpty) ...[
             const SizedBox(height:8),
             SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
               for (final p in rows('stock').take(12)) Padding(
@@ -164,7 +167,8 @@ extension _Wholesale on _LocalState {
         [_btn('Retry search',loadSupply)]),
     ];
     final results = nearbySuppliers(owner:widget.owner!,shops:_rows(matchData['shops']),
-      products:_rows(matchData['products']),query:matchText.text,km:matchKm);
+      products:_rows(matchData['products']),query:matchText.text,km:matchKm,
+      targetCents:widget.sourcingProduct?['costCents'] as int?);
     return [
       _heading('Nearby suppliers · ${results.length}',
           'Matches use available product names and supplier profiles. Listed prices are indicative. Request a quote for a bulk price.'),
@@ -176,6 +180,9 @@ extension _Wholesale on _LocalState {
           if (match.product case final LocalRow p) '${p['name']} · ${localMoney(p['price'])}'
           else if (_s(match.shop['tagline']).isNotEmpty) _s(match.shop['tagline'])
           else 'Confirm products and availability with the supplier.',
+          if(widget.sourcingProduct?['costCents'] is int && match.product?['price'] is int)
+            supplyPriceLabel(widget.sourcingProduct!['costCents'] as int,match.product!['price'] as int),
+
         ].join('\n'),[
           if (widget.chat != null) _btn('Chat',()=>interact(match.shop,'chat')),
           _btn('Directions',()=>interact(match.shop,'directions')),

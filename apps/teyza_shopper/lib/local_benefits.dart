@@ -142,6 +142,8 @@ class LocalBenefits extends StatefulWidget {
   final int km;
   final bool prices;
   final String? initialTab;
+  final LocalRow? sourcingProduct;
+  final bool initialSupplying;
   final String area;
   final LocalRequest? request;
   final void Function(String id, String name, LatLng point)? buy;
@@ -160,6 +162,8 @@ class LocalBenefits extends StatefulWidget {
     this.area = '',
     this.prices = false,
     this.initialTab,
+    this.sourcingProduct,
+    this.initialSupplying=false,
     this.buy,
     this.chat,
     this.request,
@@ -319,6 +323,8 @@ class _LocalState extends State<LocalBenefits> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     radius = widget.km;
+    supplying=widget.initialSupplying;
+    if(widget.sourcingProduct!=null)matchText.text=_s(widget.sourcingProduct!['name']);
     tab = tabs.contains(widget.initialTab)
         ? widget.initialTab!
         : widget.prices && !owner
