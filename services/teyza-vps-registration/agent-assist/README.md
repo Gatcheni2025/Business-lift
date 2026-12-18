@@ -24,3 +24,5 @@ At step 4, after the first successful OTP, owner creates a password; later OTP r
 
 Run: node --test services/teyza-vps-registration/agent-assist/*.test.cjs
 Fixtures are in-memory only and submit no external SMS or payment calls.
+
+The Firebase identity adapter now verifies the existing project and current user, re-checks the private phone binding and eligibility before token issuance, and requires an unexpired database OTP proof or current credential version. It cannot mint a token for a new user, merge a legacy account or grant business access. Remaining mandatory adapters: new verified owner admission, staff-session authorization, shared legacy/deletion conflict checks, evidence and billing projection.

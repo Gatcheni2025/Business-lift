@@ -30,6 +30,8 @@ function createPgRepository(pool,secret){
     if(agent?.state!=='approved'||agent.phone_hash===a.phoneHash)throw err(403,'Agent not authorised.');
     const {rows:[n]}=await c.query("SELECT count(*) FILTER(WHERE agent_uid=$1) AS agent,count(*) FILTER(WHERE phone_hash=$2) AS phone,count(*) AS total FROM "+S+"cases WHERE created_at>clock_timestamp()-interval '1 hour'",[a.agentUid,a.phoneHash]);
     if(Number(n.agent)>=20||Number(n.phone)>=3||Number(n.total)>=300)throw err(429,'Invitation limit reached. Try again later.');
+    const active=await c.query("SELECT 1 FROM "+S+"cases WHERE phone_hash=$1 AND owner_uid IS NULL AND expires_at>clock_timestamp() LIMIT 1",[a.phoneHash]);
+    if(active.rowCount)throw err(409,'A phone verification is already in progress.');
     const login=await c.query("SELECT 1 FROM "+S+"owner_login_challenges WHERE phone_hash=$1 AND expires_at>clock_timestamp() AND consumed_at IS NULL LIMIT 1",[a.phoneHash]);
     if(login.rowCount)throw err(409,'A phone verification is already in progress.');
 
@@ -105,9 +107,15 @@ function createPgRepository(pool,secret){
     const r=await c.query('UPDATE '+S+'owner_login_challenges SET consumed_at=clock_timestamp() WHERE id=$1 AND claim_id=$2 AND uid=$3 AND consumed_at IS NULL AND expires_at>clock_timestamp() RETURNING uid',[id,claimId,uid]);
     if(r.rowCount!==1)return null;
     const proofId=randomUUID();
-    await c.query('INSERT INTO '+S+"owner_otp_proofs(id,uid,purpose,expires_at) VALUES($1,$2,'login',clock_timestamp()+interval '5 minutes')",[proofId,uid]);
+    await c.query('INSERT INTO '+S+"owner_otp_proofs(id,uid,purpose,expires_at) VALUES($1,$2,CASE WHEN EXISTS(SELECT 1 FROM "+S+"owner_credentials WHERE uid=$2) THEN 'login' ELSE 'initial_password' END,clock_timestamp()+interval '5 minutes')",[proofId,uid]);
     return {proofId};
    });
+  },
+  async ownerSessionBinding(uid){
+   const r=await query("SELECT b.uid,b.phone_hash AS \"phoneHash\",b.intake_id AS \"intakeId\",c.version AS \"credentialVersion\" FROM "+S+"owner_bindings b LEFT JOIN "+S+"owner_credentials c USING(uid) WHERE b.uid=$1 AND b.state='verified_phone'",[uid]);return r.rows[0]??null;
+  },
+  async validSessionProof(uid,id,purpose=null){
+   const r=await query("SELECT 1 FROM "+S+"owner_otp_proofs p JOIN "+S+"owner_bindings b USING(uid) WHERE p.uid=$1 AND p.id=$2 AND p.consumed_at IS NULL AND p.expires_at>clock_timestamp() AND b.state='verified_phone' AND p.purpose IN ('initial_password','login') AND ($3::text IS NULL OR p.purpose=$3)",[uid,id,purpose]);return r.rowCount===1;
   },
   async findByPhoneHash(hash){
    const r=await query("SELECT c.uid,c.version,jsonb_build_object('algorithm',c.algorithm,'salt',c.salt,'hash',c.hash) AS stored FROM "+S+"owner_credentials c JOIN "+S+"owner_bindings b USING(uid) WHERE c.phone_hash=$1 AND b.state='verified_phone'",[hash]);return r.rows[0]??null;

@@ -18,9 +18,10 @@ async function matches(value,stored){
 }
 // Adapter must check the server-side OTP proof for this exact canonical UID,
 // current account and onboarding purpose. An auth_time claim alone is not OTP.
-function createOwnerPasswords({repository,verifyRecentOwnerOtp,issueSession,accountEnabled,secret,dummyHash}){
+function createOwnerPasswords({repository,verifyRecentOwnerOtp,issueSession,accountEnabled,secret,dummyHash,ready=()=>false}){
  if(!repository||typeof verifyRecentOwnerOtp!=='function'||typeof issueSession!=='function'||typeof accountEnabled!=='function'||typeof secret!=='string'||secret.length<32||!dummyHash)throw Error('Credential service not configured.');
  return {
+  ready:()=>ready()===true,
   async initial({bearer,password}){
    try{
     if(!valid(password))return {status:400,result:{schema:1,message:'Use a password of at least 12 characters.'}};
