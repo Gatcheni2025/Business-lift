@@ -107,8 +107,10 @@ BEGIN
  OR array_length(string_to_array(code,'o.auth_uid'),1) IS DISTINCT FROM 2
  OR array_length(string_to_array(code,'WHERE'),1) IS NULL
  THEN RAISE EXCEPTION 'Unexpected member eligibility view'; END IF;
- code:=replace(code,'o.verified_email','CASE WHEN o.provider_id=''teyza.phone'' THEN (SELECT x.billing_email FROM teyza_agent_assist.activation_consents x WHERE x.intake_id=m.intake_id AND x.owner_uid=o.auth_uid) ELSE o.verified_email END AS verified_email');
+ -- Rewrite the UID projection FIRST. The billing-email subquery itself
+ -- references o.auth_uid, and must not be rewritten as a SELECT column.
  code:=replace(code,'o.auth_uid','o.auth_uid, CASE WHEN o.provider_id=''teyza.phone'' THEN ''agent_approval_first''::text ELSE ''direct_r0_first''::text END AS collection_mode');
+ code:=replace(code,'o.verified_email','CASE WHEN o.provider_id=''teyza.phone'' THEN (SELECT x.billing_email FROM teyza_agent_assist.activation_consents x WHERE x.intake_id=m.intake_id AND x.owner_uid=o.auth_uid) ELSE o.verified_email END AS verified_email');
  -- Append a predicate around the entire old view without editing its conditions.
  code:=regexp_replace(code,';\s*$','');
  EXECUTE 'CREATE OR REPLACE VIEW teyza_registration.member_eligible AS SELECT v.* FROM ('||code||') v WHERE v.collection_mode=''direct_r0_first'' OR (v.verified_email IS NOT NULL AND teyza_agent_assist.is_agent_membership(v.intake_id))';

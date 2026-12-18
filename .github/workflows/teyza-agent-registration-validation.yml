@@ -43,7 +43,9 @@ jobs:
       - name: Validate private additive schema
         env:
           PGPASSWORD: fixture-only
-        run: psql -h 127.0.0.1 -U postgres -d agent_fixture -X -v ON_ERROR_STOP=1 -f services/teyza-vps-registration/agent-assist/schema-test.sql
+        run: |
+          psql -h 127.0.0.1 -U postgres -d agent_fixture -X -v ON_ERROR_STOP=1 -f services/teyza-vps-registration/agent-assist/schema-test.sql
+          python3 services/teyza-vps-registration/agent-assist/member-eligibility-test.py
   mobile-membership:
     runs-on: ubuntu-latest
     steps:

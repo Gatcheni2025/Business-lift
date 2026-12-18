@@ -98,7 +98,7 @@ def check_phone_bridge(ref):
         ('owner-login-storage.sql','20d04e8a4df9055ad5958e076328c8f910799044e2c136590b890da6f3ac52db'),
         ('phone-intake-bridge.sql','d47c75e657b2c629ea18350753afe049ff3ae7bd273ee63a73e0a5e103e97f2e'),
         ('phone-review-bridge.sql','c28ab463e71b52006d1ef161c8e6fe287cb03030f7d4b27460ac8e9971b302c1'),
-        ('approval-payment-bridge.sql','2c6fd4d60bbc80036c32a4aaf77f8a41d8c78e948933098d02e83ff580a424c1'),
+        ('approval-payment-bridge.sql','3d919b583721fdf4b18df48103d90c157c6b198d745bb09f2d39f09bfd51de7e'),
     ]
     chunks=['BEGIN;']
     for name,expected in migrations:
@@ -110,13 +110,22 @@ def check_phone_bridge(ref):
         chunk=raw.strip()[:-7].replace('BEGIN;','',1)
         chunks+=['\\echo CHECKING '+name,chunk]
     chunks+=['ROLLBACK;','\\echo BRIDGE_ROLLBACK_PASS']
-    r=subprocess.run(['runuser','-u','postgres','--','psql','-X','-w','-qAt','-v','ON_ERROR_STOP=1','-v','VERBOSITY=terse','-d','teyza_staff','-f','-'],input=('\n'.join(chunks)+'\n').encode(),capture_output=True,timeout=90)
+    r=subprocess.run(['runuser','-u','postgres','--','psql','-X','-w','-qAt','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose','-d','teyza_staff','-f','-'],input=('\n'.join(chunks)+'\n').encode(),capture_output=True,timeout=90)
     for line in r.stdout.decode(errors='replace').splitlines():
         if re.fullmatch(r'CHECKING [a-z-]+\.sql|BRIDGE_ROLLBACK_PASS',line):print(line,flush=True)
     if r.returncode:
         # Only emit fixed developer error anchors, not database rows or secrets.
         found=re.search(r'Unexpected (?:live (?:identity|review|approval/payment) function [A-Za-z0-9_.(), ]+|member eligibility view)',r.stderr.decode(errors='replace'))
-        print('BRIDGE STOPPED: '+(found.group(0) if found else 'database schema compatibility check failed'),flush=True)
+        err=r.stderr.decode(errors='replace')
+        detail=re.search(r'psql:<stdin>:(\d+): ERROR:\s+([0-9A-Z]{5}):',err)
+        where=''
+        if detail:
+            line=int(detail.group(1))
+            source='\n'.join(chunks).splitlines()
+            markers=[(i+1,x) for i,x in enumerate(source[:line]) if x.startswith('\\echo CHECKING ')]
+            if markers:where=' | '+markers[-1][1].removeprefix('\\echo CHECKING ')+'; line '+str(line-markers[-1][0])
+            where+=' | SQLSTATE '+detail.group(2)
+        print('BRIDGE STOPPED: '+(found.group(0) if found else 'database schema compatibility check failed')+where,flush=True)
         return False
     print('Bridge SQL rollback completed. Runtime integration is still disabled.',flush=True)
     return True
