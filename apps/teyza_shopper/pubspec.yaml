@@ -2,7 +2,7 @@ name: teyza_shopper
 description: Teyza - discover local shops, categorized businesses and verified local stock.
 publish_to: none
 # Build 120: business and supplier matching.
-# Build 122 separates account profiles and remembers the signed-in role.
+# Build 122 separates profiles and retains a visible profile-photo editor.
 version: 1.0.110+122
 
 environment:

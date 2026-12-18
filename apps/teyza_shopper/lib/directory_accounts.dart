@@ -660,13 +660,13 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
             child:Icon(Icons.check,color:Colors.white,size:16))),
         ]),
         Padding(padding:const EdgeInsets.fromLTRB(18,38,18,16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            Expanded(child:Text(name,key:profile!=null?const ValueKey('approved-business-name'):null,
-              style:TextStyle(fontSize:23,fontWeight:FontWeight.w800,color:fg))),
-            if(!seller)IconButton(key:const ValueKey('shopper-edit-picture'),tooltip:'Edit profile picture',color:TeyzaDesign.forest,
-              onPressed:busy?null:()=>editProfilePicture(context,session),icon:const Icon(Icons.edit_outlined)),
-          ]),
+          Text(name,key:profile!=null?const ValueKey('approved-business-name'):null,
+            style:TextStyle(fontSize:23,fontWeight:FontWeight.w800,color:fg)),
           Text(label.isEmpty?'Business owner':label,style:TextStyle(color:sub,fontSize:14)),
+          if(!seller)TextButton.icon(key:const ValueKey('shopper-edit-picture'),
+            style:TextButton.styleFrom(foregroundColor:TeyzaDesign.forest,padding:EdgeInsets.zero),
+            onPressed:busy?null:()=>editProfilePicture(context,session),icon:const Icon(Icons.edit_outlined,size:18),
+            label:const Text('Edit profile picture')),
           if(locality.isNotEmpty)...[const SizedBox(height:6),Text(locality,style:TextStyle(color:sub))],
           const SizedBox(height:12),
           Wrap(spacing:8,runSpacing:8,children:[
