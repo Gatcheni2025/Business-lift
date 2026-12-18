@@ -493,10 +493,10 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
         if(businessIntent)session.useSellerWorkspace();else session.useShopperWorkspace();
       }
     }
-    if(roleReady&&session.hasWorkspaceChoice&&businessIntent!=session.sellerWorkspace){
+    if(session.hasWorkspaceChoice&&(!roleReady||businessIntent!=session.sellerWorkspace)){
       statusGeneration++;
       setState((){
-        businessIntent=session.sellerWorkspace;
+        roleReady=true;businessIntent=session.sellerWorkspace;
         checkedUid=null;ownerStatus=null;membershipActive=null;ownerSnapshot=null;statusDiagnostic=null;checkingOwner=false;accountListing=null;
       });
     }
@@ -565,8 +565,8 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
       DirectoryOwnerStatus.unavailable when needsOwnerHelp => 'Check your business sign-in',
       DirectoryOwnerStatus.unavailable => 'Business registration status unavailable',
     };
-    final detail = checkingOwner ? 'Your shopper account is still available.' : switch (status) {
-      DirectoryOwnerStatus.notRegistered => 'You can shop with this account. Click below to register your business.',
+    final detail = checkingOwner ? 'Checking your business registration and membership.' : switch (status) {
+      DirectoryOwnerStatus.notRegistered => 'Register your business to start using the seller workspace.',
       DirectoryOwnerStatus.pendingReview => cardRequired?'Finish secure card verification on the registration website. No membership fee is collected during registration.':'Teyza Admin is reviewing your application. We’ll notify you when a decision is made.',
       DirectoryOwnerStatus.approved => 'Your business is approved. Open your business workspace to view your profile, listing and optional growth services.',
       DirectoryOwnerStatus.draft || DirectoryOwnerStatus.needsCorrection => 'Continue the secure website registration using the same sign-in account.',
@@ -614,6 +614,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
       await action();
       if(mounted&&provider!=null&&signedIn){
         setState(()=>selectedProvider=provider);
+        if(widget.checkoutIntent&&!session.hasWorkspaceChoice)session.useShopperWorkspace();
         if(widget.checkoutIntent&&(widget.rewardIntent||widget.localIntent)&&ModalRoute.of(context)?.isCurrent==true)Navigator.of(context).pop(true);
       }
     }catch(e){
