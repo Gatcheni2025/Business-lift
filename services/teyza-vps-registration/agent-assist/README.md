@@ -37,3 +37,17 @@ The following additions are **not installed**; default runtime readiness remains
 - Native final-status projection accepts the phone principal only with explicit readiness. Owner status/activation endpoints require a bound custom identity. The complete web evidence actions, owner activation UI, cancellation/retry policies, Admin transport, and live runtime/role configuration must be integrated before enabling any phone sign-in.
 
 **Release gates:** exercise the new SQL in a disposable copy of the live schema, then verify existing social login and payment regression, owner OTP/password, ID/passport/selfie/address, independent Admin approval, checkout, reconciled paid receipt, duplicate prevention and renewal cancel; no live provider calls in automated tests. Keep the direct R0 path and existing owner access monitor intact. No signed store build should advertise enabled agent registration until this is complete.
+
+### Controlled VPS bridge installation
+
+After the base Admin directory is installed, the pinned deployment helper now
+accepts `bridge-install`. It first rolls back the four candidate migrations
+with an additional existing-owner, membership, payment and eligibility
+comparison, then creates a private schema-only backup and repeats the same
+transaction before committing. The existing payment worker receives only
+the new boolean eligibility helper permission; its view access is exercised
+under its actual role. No phone admission, activation or historical clearance
+grant is enabled. This is a database installation, **not** runtime deployment.
+The unchanged direct route must remain operational during the remaining
+integration. Do not enable phone readiness or replace the payment worker
+until the private runtime and end-to-end tests are complete.

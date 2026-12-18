@@ -91,7 +91,69 @@ REVOKE EXECUTE ON FUNCTION teyza_agent_assist.admin_create_agent(bytea,uuid,text
 REVOKE USAGE ON SCHEMA teyza_agent_assist FROM teyza_staff_app;
 DROP FUNCTION teyza_agent_assist.admin_create_agent(bytea,uuid,text,text,text,text,text,text),teyza_agent_assist.admin_agent_list(bytea);
 COMMIT;"""
-def check_phone_bridge(ref):
+BRIDGE_BEFORE="""
+SET LOCAL lock_timeout='5s';
+SET LOCAL statement_timeout='30s';
+SET LOCAL search_path=pg_catalog,teyza_registration,teyza,pg_temp;
+DO $$ BEGIN
+ IF to_regprocedure('teyza_agent_assist.bound_intake(uuid,text)') IS NOT NULL
+ OR to_regclass('teyza_agent_assist.activation_consents') IS NOT NULL
+ OR EXISTS(SELECT FROM owner_intake WHERE provider_id='teyza.phone')
+ OR EXISTS(SELECT FROM teyza_agent_assist.owner_bindings)
+ THEN RAISE EXCEPTION 'Bridge already or partially installed'; END IF;
+END $$;
+CREATE TEMP TABLE old_owners AS SELECT intake_id,
+ public_contact_owner(auth_uid,provider_id,provider_subject,verified_email) AS contact,
+ pilot_phone_intake(auth_uid,provider_id,provider_subject,verified_email) AS phone,
+ to_jsonb(o) AS row_data FROM owner_intake o;
+CREATE TEMP TABLE old_members AS SELECT intake_id, to_jsonb(m) AS row_data,
+ member_summary(intake_id,true) AS projection FROM memberships m;
+CREATE TEMP TABLE old_attempts AS SELECT reference,to_jsonb(a) AS row_data FROM membership_attempts a;
+CREATE TEMP TABLE old_eligible AS SELECT intake_id,registration_id,verified_email,auth_uid FROM member_eligible;
+SET LOCAL ROLE teyza_registration_payment;
+SELECT count(*) FROM teyza_registration.member_eligible;
+RESET ROLE;
+"""
+BRIDGE_AFTER="""
+-- A view can invoke a function using the querying role's permissions.
+-- Grant only the existing payment worker access to this boolean helper.
+GRANT USAGE ON SCHEMA teyza_agent_assist TO teyza_registration_payment;
+GRANT EXECUTE ON FUNCTION teyza_agent_assist.is_agent_membership(uuid) TO teyza_registration_payment;
+SET LOCAL ROLE teyza_registration_payment;
+SELECT count(*) FROM teyza_registration.member_eligible;
+RESET ROLE;
+CREATE FUNCTION pg_temp.normal_summary(x jsonb) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
+ SELECT CASE WHEN x IS NULL THEN NULL ELSE (x-'collectionMode')||jsonb_build_object('receipts',
+ COALESCE((SELECT jsonb_agg(value-'cycle' ORDER BY ord) FROM jsonb_array_elements(x->'receipts') WITH ORDINALITY AS r(value,ord)),'[]'::jsonb)) END
+$$;
+DO $$ BEGIN
+ IF EXISTS((SELECT * FROM old_owners EXCEPT SELECT intake_id,
+ public_contact_owner(auth_uid,provider_id,provider_subject,verified_email),
+ pilot_phone_intake(auth_uid,provider_id,provider_subject,verified_email),to_jsonb(o) FROM owner_intake o)
+ UNION ALL (SELECT intake_id,public_contact_owner(auth_uid,provider_id,provider_subject,verified_email),
+ pilot_phone_intake(auth_uid,provider_id,provider_subject,verified_email),to_jsonb(o) FROM owner_intake o EXCEPT SELECT * FROM old_owners))
+ THEN RAISE EXCEPTION 'Existing owner changed'; END IF;
+ IF EXISTS((SELECT intake_id,row_data,pg_temp.normal_summary(projection) FROM old_members EXCEPT
+ SELECT intake_id,to_jsonb(m),pg_temp.normal_summary(member_summary(intake_id,true)) FROM memberships m)
+ UNION ALL (SELECT intake_id,to_jsonb(m),pg_temp.normal_summary(member_summary(intake_id,true)) FROM memberships m EXCEPT
+ SELECT intake_id,row_data,pg_temp.normal_summary(projection) FROM old_members))
+ THEN RAISE EXCEPTION 'Existing membership changed'; END IF;
+ IF EXISTS((SELECT * FROM old_attempts EXCEPT SELECT reference,to_jsonb(a) FROM membership_attempts a)
+ UNION ALL (SELECT reference,to_jsonb(a) FROM membership_attempts a EXCEPT SELECT * FROM old_attempts))
+ THEN RAISE EXCEPTION 'Existing payment changed'; END IF;
+ IF EXISTS((SELECT * FROM old_eligible EXCEPT SELECT intake_id,registration_id,verified_email,auth_uid FROM member_eligible)
+ UNION ALL (SELECT intake_id,registration_id,verified_email,auth_uid FROM member_eligible EXCEPT SELECT * FROM old_eligible))
+ OR EXISTS(SELECT FROM member_eligible WHERE collection_mode IS DISTINCT FROM 'direct_r0_first')
+ THEN RAISE EXCEPTION 'Existing payment eligibility changed'; END IF;
+ IF EXISTS(SELECT FROM pg_roles r WHERE NOT r.rolsuper AND
+  (has_function_privilege(r.oid,'teyza_agent_assist.admit_verified_phone(uuid,uuid,text,text,text,text)','EXECUTE')
+  OR has_function_privilege(r.oid,'teyza_agent_assist.request_activation(text,text,integer,text,boolean)','EXECUTE')
+  OR has_function_privilege(r.oid,'teyza_agent_assist.record_history_clearance(bytea,uuid,text,text,text,boolean)','EXECUTE'))
+  AND NOT pg_has_role(r.oid,(SELECT proowner FROM pg_proc WHERE oid='teyza_agent_assist.admit_verified_phone(uuid,uuid,text,text,text,text)'::regprocedure),'MEMBER'))
+ THEN RAISE EXCEPTION 'Unexpected phone runtime grants'; END IF;
+END $$;
+"""
+def check_phone_bridge(ref,install=False):
     # Exercise the candidate migrations together, in one transaction that
     # always rolls back. No runtime grants, external calls or credentials.
     migrations = [
@@ -100,7 +162,7 @@ def check_phone_bridge(ref):
         ('phone-review-bridge.sql','c28ab463e71b52006d1ef161c8e6fe287cb03030f7d4b27460ac8e9971b302c1'),
         ('approval-payment-bridge.sql','3d919b583721fdf4b18df48103d90c157c6b198d745bb09f2d39f09bfd51de7e'),
     ]
-    chunks=['BEGIN;']
+    chunks=['BEGIN ISOLATION LEVEL REPEATABLE READ;',BRIDGE_BEFORE]
     for name,expected in migrations:
         if name=='owner-login-storage.sql' and sql("SELECT (to_regclass('teyza_agent_assist.owner_login_challenges') IS NOT NULL)::text;")=='true':continue
         b=run(['curl','--disable','--proto','=https','-fsS','--max-time','30','--max-filesize','30000','https://raw.githubusercontent.com/Gatcheni2025/Business-lift/'+ref+'/'+BASE+name])
@@ -109,11 +171,14 @@ def check_phone_bridge(ref):
         req(raw.count('BEGIN;')==1 and raw.strip().endswith('COMMIT;'),'Unexpected bridge transaction')
         chunk=raw.strip()[:-7].replace('BEGIN;','',1)
         chunks+=['\\echo CHECKING '+name,chunk]
-    chunks+=['ROLLBACK;','\\echo BRIDGE_ROLLBACK_PASS']
+    chunks+=['\\echo CHECKING preservation.sql',BRIDGE_AFTER,
+             'COMMIT;' if install else 'ROLLBACK;',
+             '\\echo BRIDGE_INSTALLED' if install else '\\echo BRIDGE_ROLLBACK_PASS']
     r=subprocess.run(['runuser','-u','postgres','--','psql','-X','-w','-qAt','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose','-d','teyza_staff','-f','-'],input=('\n'.join(chunks)+'\n').encode(),capture_output=True,timeout=90)
     for line in r.stdout.decode(errors='replace').splitlines():
-        if re.fullmatch(r'CHECKING [a-z-]+\.sql|BRIDGE_ROLLBACK_PASS',line):print(line,flush=True)
-    if r.returncode:
+        if re.fullmatch(r'CHECKING [a-z-]+\.sql|BRIDGE_ROLLBACK_PASS|BRIDGE_INSTALLED',line):print(line,flush=True)
+    marker='BRIDGE_INSTALLED' if install else 'BRIDGE_ROLLBACK_PASS'
+    if r.returncode or marker not in r.stdout.decode(errors='replace').splitlines():
         # Only emit fixed developer error anchors, not database rows or secrets.
         found=re.search(r'Unexpected (?:live (?:identity|review|approval/payment) function [A-Za-z0-9_.(), ]+|member eligibility view)',r.stderr.decode(errors='replace'))
         err=r.stderr.decode(errors='replace')
@@ -127,13 +192,24 @@ def check_phone_bridge(ref):
             where+=' | SQLSTATE '+detail.group(2)
         print('BRIDGE STOPPED: '+(found.group(0) if found else 'database schema compatibility check failed')+where,flush=True)
         return False
-    print('Bridge SQL rollback completed. Runtime integration is still disabled.',flush=True)
+    print('Bridge SQL '+('installed' if install else 'rollback completed')+
+          '. Existing owner, membership and payment data verified. Runtime integration is still disabled.',flush=True)
     return True
 def main():
-    p=argparse.ArgumentParser();p.add_argument('ref');p.add_argument('mode',choices=['preflight','install','bridge-preflight']);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('ref');p.add_argument('mode',choices=['preflight','install','bridge-preflight','bridge-install']);a=p.parse_args()
     req(os.geteuid()==0 and re.fullmatch('[0-9a-f]{40}',a.ref),'Run as root with full commit SHA')
-    if a.mode=='bridge-preflight':
+    if a.mode in ('bridge-preflight','bridge-install'):
         if not check_phone_bridge(a.ref):sys.exit(1)
+        if a.mode=='bridge-install':
+            backup=Path(tempfile.mkdtemp(prefix='teyza-agent-bridge-',dir='/root'))
+            os.chmod(backup,0o700)
+            dump=run(['runuser','-u','postgres','--','pg_dump','-w','-d','teyza_staff','--schema-only',
+                      '--schema=teyza_registration','--schema=teyza_agent_assist','--schema=teyza'],timeout=120)
+            req(len(dump)>1000,'Schema backup incomplete')
+            with (backup/'before-schema.sql').open('xb') as f:
+                os.fchmod(f.fileno(),0o600);f.write(dump);f.flush();os.fsync(f.fileno())
+            print('Private schema backup: '+str(backup),flush=True)
+            if not check_phone_bridge(a.ref,install=True):sys.exit(1)
         return
     data={}
     for key,(path,hashval) in FILES.items():
