@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'local_benefits.dart';
 import 'benefits_hub.dart';
 import 'listing_chat.dart';
+import 'shopper_chat.dart' show ShopperConversation;
 import 'package:geolocator/geolocator.dart';
 import 'directory_owner_status.dart';
 import 'shopper_auth.dart';
@@ -145,7 +146,13 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     final dashboard=ModalRoute.of(context);
     final registration= snapshot.registrationId!;
     Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>LocalBenefits(
-      session:widget.session,owner:registration,initialTab:start,products:(){
+      session:widget.session,owner:registration,initialTab:start,
+      chat:(id,name) async {
+        if(!mounted||!approved||checking||dashboard?.isActive!=true||
+           snapshot.registrationId!=registration||!vpsCommerceId(id)||id==registration)return;
+        await Navigator.of(context).push(MaterialPageRoute<void>(
+          builder:(_)=>businessMessages(widget.session,shop:ShopperConversation(id,name))));
+      },products:(){
         if(!mounted||!approved||dashboard?.isActive!=true)return;
         Navigator.of(context).popUntil((r)=>r==dashboard);
         select(1);
@@ -430,6 +437,16 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
         ]))),
     if(approved&&snapshot.registrationId!=null)...[
       const SizedBox(height:12),
+      if (snapshot.verifiedMembershipActive && vpsCommerceId(snapshot.registrationId))
+        Card(color:TeyzaDesign.softMint,margin:const EdgeInsets.only(bottom:12),child:ListTile(
+          key:const ValueKey('owner-supplier-matching'),
+          leading:const Icon(Icons.handshake_outlined,color:TeyzaDesign.forest),
+          title:const Text('Find suppliers & buyers',style:TextStyle(fontWeight:FontWeight.bold)),
+          subtitle:Text(snapshot.mapPublicationPending==true
+            ? 'Check your map location to match nearby.'
+            : 'Request prices, compare quotes or supply local businesses.'),
+          trailing:const Icon(Icons.chevron_right),
+          onTap:checking?null:()=>openBenefit('Wholesale'))),
       SellerActions(onOpen:openBenefit),
     ],
     const SizedBox(height:12),

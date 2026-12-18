@@ -78,6 +78,10 @@ class _EntryState extends State<_EntryForm> {
       if (cents == null || f.kind == 'money' && cents == 0)
         return 'Enter a rand amount up to R50 000';
       v = cents;
+    } else if (f.kind == 'threshold') {
+      final n = int.tryParse(text);
+      if (n == null || n < 0 || n > 9999) return 'Enter a number from 0 to 9999';
+      v = n;
     } else if (f.kind == 'number') {
       final n = int.tryParse(text);
       if (n == null || n < 1 || n > 1000000)
@@ -147,7 +151,7 @@ class _EntryState extends State<_EntryForm> {
       validator: (s) => validate(f, s),
       readOnly: pickable,
       onTap: pickable ? () => pick(f) : null,
-      keyboardType: ['money', 'price', 'number'].contains(f.kind)
+      keyboardType: ['money', 'price', 'number', 'threshold'].contains(f.kind)
           ? TextInputType.numberWithOptions(decimal: f.kind != 'number')
           : TextInputType.text,
     );

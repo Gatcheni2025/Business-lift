@@ -479,6 +479,24 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
       WidgetsBinding.instance.addPostFrameCallback((_){if(mounted&&ModalRoute.of(context)?.isCurrent==true&&signedIn&&session.userId==uid&&ownerSnapshot?.status==DirectoryOwnerStatus.approved){dashboardOpenedUid=uid;openDashboard();}});
     }
   }
+  bool get needsOwnerHelp => ownerStatus == DirectoryOwnerStatus.accountReview ||
+      (ownerStatus == DirectoryOwnerStatus.unavailable &&
+       const {'REG-HTTP-403','REG-LEGACY-403'}.contains(statusDiagnostic));
+  Future<void> requestOwnerHelp() async {
+    if (!signedIn || checkingOwner || !needsOwnerHelp) return;
+    final reference = statusDiagnostic == 'REG-LEGACY-403' ? 'REG-LEGACY-403' :
+        statusDiagnostic == 'REG-HTTP-403' ? 'REG-HTTP-403' : 'REG-REVIEW';
+    final subject = Uri.encodeComponent('Business sign-in review · $reference');
+    final body = Uri.encodeComponent('Hello Teyza, please check my business sign-in before I register again. '
+        'My business name and area are ');
+    var opened = false;
+    try {
+      opened = await launchUrl(Uri.parse('mailto:support@teyza.co.za?subject=$subject&body=$body'),
+          mode: LaunchMode.externalApplication);
+    } catch (_) { /* Show the address when no email app is available. */ }
+    if (mounted && !opened) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Email support@teyza.co.za and mention $reference.')));
+  }
   Widget _ownerStatusCard() {
     final status = ownerStatus ?? DirectoryOwnerStatus.unavailable;
     final cardRequired=ownerSnapshot?.membership?.state=='card_required';
@@ -490,6 +508,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
       DirectoryOwnerStatus.needsCorrection => 'Registration needs correction',
       DirectoryOwnerStatus.rejected => 'Application not approved',
       DirectoryOwnerStatus.accountReview => 'Business account requires review',
+      DirectoryOwnerStatus.unavailable when needsOwnerHelp => 'Check your business sign-in',
       DirectoryOwnerStatus.unavailable => 'Business registration status unavailable',
     };
     final detail = checkingOwner ? 'Your shopper account is still available.' : switch (status) {
@@ -497,6 +516,9 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
       DirectoryOwnerStatus.pendingReview => cardRequired?'Finish secure card verification on the registration website. No membership fee is collected during registration.':'Teyza Admin is reviewing your application. We’ll notify you when a decision is made.',
       DirectoryOwnerStatus.approved => 'Your business is approved. Open your business workspace to view your profile, listing and optional growth services.',
       DirectoryOwnerStatus.draft || DirectoryOwnerStatus.needsCorrection => 'Continue the secure website registration using the same sign-in account.',
+      DirectoryOwnerStatus.accountReview || DirectoryOwnerStatus.unavailable when needsOwnerHelp =>
+        'We could not link this sign-in to a business. Use the original account or ask Teyza to check ownership. '
+        'If you deleted an account, wait for closure confirmation. Please avoid registering or paying again.',
       DirectoryOwnerStatus.rejected || DirectoryOwnerStatus.accountReview => 'Contact Teyza support or check your registration on the website.',
       DirectoryOwnerStatus.unavailable => 'We could not check your business registration. This does not mean that it was rejected or that you need to register again. Refresh your status or check the registration website using the same account.',
     };
@@ -512,6 +534,16 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
         ]else if(!checkingOwner&&status==DirectoryOwnerStatus.approved)
           const Text('Business profile details have not loaded. Refresh status. (REG-PROFILE)'),
         const SizedBox(height: 6), Text(detail),
+        if (!checkingOwner && needsOwnerHelp) ...[
+          const SizedBox(height: 10),
+          FilledButton.icon(key: const ValueKey('owner-review-email'),
+            onPressed: requestOwnerHelp, icon: const Icon(Icons.mail_outline),
+            label: const Text('Email Teyza for a review')),
+          TextButton(key: const ValueKey('owner-public-directory'),
+            onPressed: () => Navigator.push(context,MaterialPageRoute<void>(
+              builder: (_) => const VerifiedBusinessDirectoryPage())),
+            child: const Text('Browse verified businesses')),
+        ],
         if (!checkingOwner && status == DirectoryOwnerStatus.approved && membershipActive != null)
           Padding(padding: const EdgeInsets.only(top:8),child:Text(membershipActive!
             ? 'Listing membership active' : 'Listing membership not currently active')),
@@ -630,7 +662,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
             padding:const EdgeInsets.symmetric(vertical:12),child:Text(ownerStatus == DirectoryOwnerStatus.draft || ownerStatus == DirectoryOwnerStatus.needsCorrection
               ? 'Continue business registration' : 'Register your business'))),
         if (signedIn && ownerStatus == DirectoryOwnerStatus.pendingReview) TextButton(onPressed: widget.onSignup,child: Text(ownerSnapshot?.membership?.state=='card_required'?'Complete R0 card verification':'View submitted application on website')),
-        if (signedIn && !checkingOwner && const [DirectoryOwnerStatus.unavailable,DirectoryOwnerStatus.accountReview,DirectoryOwnerStatus.rejected].contains(ownerStatus))
+        if (signedIn && !checkingOwner && !needsOwnerHelp && const [DirectoryOwnerStatus.unavailable,DirectoryOwnerStatus.accountReview,DirectoryOwnerStatus.rejected].contains(ownerStatus))
           OutlinedButton.icon(key:const ValueKey('directory-check-registration-website'),onPressed:widget.onSignup,
             icon:const Icon(Icons.open_in_new),label:const Text('Check business registration on website')),
         const SizedBox(height:8),

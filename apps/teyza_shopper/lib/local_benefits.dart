@@ -9,10 +9,12 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 import 'shopper_auth.dart';
 import 'local_benefits_api.dart';
+import 'supply_matching.dart';
 
 part 'local_benefits_forms.dart';
 part 'local_benefits_shopper.dart';
 part 'local_benefits_seller.dart';
+part 'local_benefits_wholesale.dart';
 
 const _forest = Color(0xff084c48),
     _lime = Color(0xffddf198),
@@ -182,6 +184,10 @@ class _LocalState extends State<LocalBenefits> with WidgetsBindingObserver {
       widget.session.idToken != null &&
       !widget.session.anonymousShopper;
   String tab = '', search = '', query = '';
+  bool supplying = false, matchLoading = false, matchFailed = false;
+  int matchVersion = 0, matchKm = 20;
+  final matchText = TextEditingController();
+  LocalRow matchData = {};
   int radius = 3;
   bool busy = false, openOnly = false, loaded = false;
   Timer? tick;
@@ -337,6 +343,9 @@ class _LocalState extends State<LocalBenefits> with WidgetsBindingObserver {
         data = {};
         near = {};
         loaded = false;
+        matchVersion++;
+        matchData = {};
+        matchText.clear();
       });
   }
 
@@ -348,6 +357,7 @@ class _LocalState extends State<LocalBenefits> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    matchText.dispose();
     tick?.cancel();
     widget.session.removeListener(sessionChange);
     WidgetsBinding.instance.removeObserver(this);
@@ -372,17 +382,26 @@ class _LocalState extends State<LocalBenefits> with WidgetsBindingObserver {
         send(owner ? 'seller' : 'mine'),
         if (!owner && widget.centre != null) send('near', location),
       ]);
+      if (owner && result.first['info'] != null && result.first['info']?['id'] != widget.owner) {
+        throw StateError('Reopen the correct business to continue.');
+      }
       if (mounted && valid)
         setState(() {
           data = result.first;
           near = result.length > 1 ? result.last : {};
           loaded = true;
         });
+      if (owner && tab == 'Wholesale' && !supplying) unawaited(loadSupply());
     } catch (e) {
       if (mounted && valid)
         setState(() {
           error = message(e);
-          if (!quiet) {
+          if (owner) {
+            matchVersion++;
+            matchData = {};
+            matchLoading = false;
+          }
+          if (!quiet || owner) {
             loaded = false;
             near = {};
             data = {};
@@ -512,9 +531,10 @@ class _LocalState extends State<LocalBenefits> with WidgetsBindingObserver {
       revealTab();
       query = '';
     });
+    if (owner && next == 'Wholesale' && !supplying && loaded) unawaited(loadSupply());
   }
 
-  Future<void> requestItem({bool wholesale = false}) async {
+  Future<void> requestItem({bool wholesale = false, String item = '', LocalRow? repeat}) async {
     final f = await form(
       wholesale ? 'Request a bulk quote' : 'Find it for me',
       [
@@ -524,25 +544,28 @@ class _LocalState extends State<LocalBenefits> with WidgetsBindingObserver {
           'title',
           'What do you need?',
           hint: 'Include the size or service details',
+          initial: _s(repeat?['title'], item),
           max: 160,
         ),
-        _F('qty', 'Quantity', kind: 'number', initial: '1'),
-        _F('budget', 'Total budget in rand', kind: 'money', optional: true),
+        _F('qty', 'Quantity', kind: 'number', initial: _s(repeat?['qty'], '1')),
+        _F('budget', wholesale ? 'Budget visible to suppliers (R, optional)' : 'Total budget in rand', kind: 'money', optional: true),
         _F(
           'method',
           'Fulfilment',
+          initial: _s(repeat?['method']),
           options: ['Collect', 'Delivery', 'At business', 'On site'],
         ),
         _F(
           'km',
           'Search radius in km',
           options: ['1', '3', '5', '10', '20', '30', '50'],
-          initial: wholesale ? '20' : '$radius',
+          initial: wholesale ? '$matchKm' : '$radius',
         ),
       ],
       'Send request',
-      note:
-          'Active for 48 hours. Businesses see your request and approximate distance. Leave out contact details.',
+      note: wholesale
+          ? 'Send to up to 50 opted-in suppliers around your business for 48 hours. This includes suppliers without a catalogue match. Leave out contact details and private costs.'
+          : 'Active for 48 hours. Businesses see your request and approximate distance. Leave out contact details.',
     );
     if (f == null) return;
     final r = await mutate('request', {
@@ -550,7 +573,8 @@ class _LocalState extends State<LocalBenefits> with WidgetsBindingObserver {
       'topic': wholesale ? 'wholesale' : _s(f['topic']).toLowerCase(),
       'km': int.parse(f['km'] as String),
     });
-    if (r != null) toast('Sent to ${r['count']} nearby businesses');
+    if (r != null) toast(wholesale ? 'Request sent to ${r['count']} nearby suppliers' :
+        'Sent to ${r['count']} nearby businesses');
   }
 
   List<Widget> myRequests() {
@@ -564,6 +588,10 @@ class _LocalState extends State<LocalBenefits> with WidgetsBindingObserver {
               ? 'Quote selected'
               : 'Closed'}",
           [
+            if (owner && r['live'] != true)
+              _btn('Request again', () => requestItem(wholesale: true, repeat: r)),
+            if (owner && rows('quotes').any((q) => q['request'] == r['id']))
+              _btn('Compare costs', () => compareSupply(r)),
             if (r['live'] == true)
               _btn(
                 'Close request',
@@ -589,6 +617,8 @@ class _LocalState extends State<LocalBenefits> with WidgetsBindingObserver {
                   "${x['name']} · ${x['km']} km · ${localMoney(x['amount'])}",
                   style: const TextStyle(fontWeight: FontWeight.w800),
                 ),
+                if (owner && r['qty'] is int && r['qty'] > 0 && x['amount'] is int)
+                  Text('Average ${localMoney(x['amount'] / r['qty'])} per unit'),
                 Text(_s(x['details'])),
                 if (x['invoiced'] != null)
                   SelectableText(
@@ -750,6 +780,8 @@ class _LocalState extends State<LocalBenefits> with WidgetsBindingObserver {
                         _btn('Try again', refresh),
                       ], icon: Icons.cloud_off),
                     if (loaded) ...(owner ? seller() : shopper()),
+                    if (owner && tab == 'Wholesale' && loaded && info.isEmpty)
+                      _empty('Confirm your map location and active listing on the dashboard.'),
                     if (busy && !loaded)
                       _empty('Loading your local businesses…'),
                   ],

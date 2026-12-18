@@ -48,7 +48,7 @@ extension _Business on _LocalState {
         _F(
           'alert',
           'Low stock threshold',
-          kind: 'number',
+          kind: 'threshold',
           initial: _s(info['alert'], '5'),
         ),
       ],
@@ -325,7 +325,11 @@ extension _Business on _LocalState {
         _card(
           _s(p['name']),
           "${p['stock']} left · ${localMoney(p['price'])}",
-          [],
+          [if (located) _btn('Find suppliers', () {
+            matchText.text = _s(p['name']);
+            supplying = false;
+            switchTo('Wholesale');
+          })],
           icon: Icons.inventory_outlined,
         ),
       Wrap(
@@ -342,17 +346,38 @@ extension _Business on _LocalState {
     ];
   }
 
-  List<Widget> leads() => [
+  List<Widget> leads({bool wholesaleOnly=false}) {
+    final items = rows('leads').where((a) => !wholesaleOnly || a['topic']=='wholesale').toList();
+    final stock = rows('stock');
+    final hints = <String,String>{};
+    if (wholesaleOnly) {
+      for (final a in items) {
+        final item = matchingStock(a,stock);
+        if (item != null) {
+          hints[_s(a['id'])] = "Stock match · ${item['name']} · ${item['stock']} available";
+        } else if (matchesSupply(_s(a['title']),_s(info['tagline']))) {
+          hints[_s(a['id'])] = 'Matches your business introduction';
+        }
+      }
+      int rank(LocalRow a) => a['selected'] != null && a['invoiced']==null ? 0 :
+          a['quote'] != null ? 3 : hints.containsKey(_s(a['id'])) ? 1 : 2;
+      items.sort((a,b) {
+        final order = rank(a).compareTo(rank(b));
+        return order != 0 ? order : _s(a['expires']).compareTo(_s(b['expires']));
+      });
+    }
+    return [
     _heading(
-      'Customers looking for you',
+      wholesaleOnly ? 'Buyer requests' : 'Customers looking for you',
       'Quote a total for the requested quantity. Your invoice reaches the buyer inside Teyza. No automatic charge.',
     ),
-    if (rows('leads').isEmpty) _empty('No open requests in your area.'),
-    for (final a in rows('leads'))
+    if (items.isEmpty) _empty('No open requests in your area.'),
+    for (final a in items)
       _card(
         _s(a['title']),
         [
           "${a['qty']} × · ${a['topic']} · ${a['method']} · ${a['km']} km",
+          if (hints.containsKey(_s(a['id']))) hints[_s(a['id'])]!,
           if (a['budget'] != null) 'Budget ${localMoney(a['budget'])}',
           if (a['quote'] != null)
             'Quoted ${localMoney(a['amount'])} · ${a['details']}',
@@ -364,7 +389,9 @@ extension _Business on _LocalState {
             'Closes ${_time(a['expires'])}',
         ].join('\n'),
         [
-          if (a['quote'] == null)
+          if (a['quote'] == null && a['topic'] == 'wholesale')
+            _btn('Prepare quote', () => wholesaleQuote(a), primary: true)
+          else if (a['quote'] == null)
             _btn('Send quote', () async {
               final f = await form(
                 'Quote for ${a['title']}',
@@ -394,6 +421,7 @@ extension _Business on _LocalState {
         icon: Icons.request_quote_outlined,
       ),
   ];
+  }
   List<Widget> publishing() => [
     _heading(
       'Publish locally',
@@ -519,30 +547,7 @@ extension _Business on _LocalState {
             ),
         ];
       case 'Wholesale':
-        return [
-          _heading(
-            'Wholesale',
-            'Request prices from suppliers around your business. Compare offers before accepting.',
-          ),
-          Wrap(
-            spacing: 6,
-            children: [
-              _btn(
-                'Request bulk prices',
-                () => requestItem(wholesale: true),
-                primary: true,
-              ),
-              _btn('Supplier settings', configure),
-            ],
-          ),
-          ...myRequests(),
-          _heading('Participating suppliers'),
-          if (rows('suppliers').isEmpty) _empty('No suppliers available yet.'),
-          for (final s in rows('suppliers'))
-            _card(_s(s['name']), _s(s['area']), [
-              _btn('Directions', () => interact(s, 'directions')),
-            ]),
-        ];
+        return wholesale();
       case 'Reviews':
         return [
           _heading(

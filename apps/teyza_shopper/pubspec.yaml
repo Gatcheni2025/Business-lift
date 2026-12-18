@@ -1,8 +1,8 @@
 name: teyza_shopper
 description: Teyza - discover local shops, categorized businesses and verified local stock.
 publish_to: none
-# Build 119: Supply Connect foundation, signed QA candidate.
-version: 1.0.107+119
+# Build 120: business and supplier matching.
+version: 1.0.108+120
 
 environment:
   sdk: ">=3.12.0 <4.0.0"
