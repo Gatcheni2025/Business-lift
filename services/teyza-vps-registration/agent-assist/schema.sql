@@ -3,7 +3,7 @@
 BEGIN;
 CREATE SCHEMA teyza_agent_assist;
 REVOKE ALL ON SCHEMA teyza_agent_assist FROM PUBLIC;
-SET LOCAL search_path=pg_catalog,teyza_agent_assist;
+SET LOCAL search_path=teyza_agent_assist,pg_catalog;
 CREATE TABLE agent_profiles (
  id uuid PRIMARY KEY,
  name text NOT NULL CHECK(length(name) BETWEEN 2 AND 160),
