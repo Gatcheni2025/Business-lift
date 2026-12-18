@@ -36,3 +36,31 @@ BEGIN
 END $$;
 ROLLBACK;
 SELECT 'Agent schema constraints passed; existing intake unchanged' AS result;
+
+-- Minimal session verifier fixture. Only the real PostgreSQL administration
+-- functions are exercised here; live session policy is independently used.
+CREATE ROLE teyza_staff_app NOLOGIN;
+CREATE FUNCTION teyza_registration.active_admin(bytea) RETURNS uuid LANGUAGE sql STABLE AS $$
+ SELECT CASE WHEN $1=decode(repeat('ab',32),'hex') THEN '00000000-0000-0000-0000-000000000042'::uuid END
+$$;
+\ir admin-agent-directory.sql
+BEGIN;
+SET LOCAL ROLE teyza_staff_app;
+DO $$
+DECLARE a jsonb; b jsonb;
+BEGIN
+ IF (teyza_agent_assist.admin_agent_list(decode(repeat('00',32),'hex'))->>'status') IS DISTINCT FROM '403'
+ OR (teyza_agent_assist.admin_create_agent(decode(repeat('00',32),'hex'),gen_random_uuid(),'Fixture','agent@example.invalid',repeat('b',64),'0000','Gauteng','Fixture')->>'status') IS DISTINCT FROM '403'
+ OR has_table_privilege(current_user,'teyza_agent_assist.agent_profiles','SELECT')
+ OR has_table_privilege(current_user,'teyza_agent_assist.agent_profiles','INSERT') THEN RAISE EXCEPTION 'Staff access not isolated'; END IF;
+ a:=teyza_agent_assist.admin_create_agent(decode(repeat('ab',32),'hex'),gen_random_uuid(),'Fixture','agent@example.invalid',repeat('b',64),'0000','Gauteng','Fixture');
+ IF a->>'status' IS DISTINCT FROM '201' OR a#>>'{result,state}' IS DISTINCT FROM 'awaiting_password_setup' OR a#>>'{result,schema}' IS DISTINCT FROM '1'
+ THEN RAISE EXCEPTION 'Expected pending profile'; END IF;
+ b:=teyza_agent_assist.admin_create_agent(decode(repeat('ab',32),'hex'),gen_random_uuid(),'Fixture','agent@example.invalid',repeat('b',64),'0000','Gauteng','Fixture');
+ IF b->>'status' IS DISTINCT FROM '409' THEN RAISE EXCEPTION 'Duplicate profile accepted'; END IF;
+ b:=teyza_agent_assist.admin_agent_list(decode(repeat('ab',32),'hex'));
+ IF jsonb_array_length(b#>'{result,agents}')<>1 OR (b#>'{result,agents,0}') ? 'phone_hash' THEN RAISE EXCEPTION 'Unexpected agent directory disclosure'; END IF;
+END $$;
+RESET ROLE;
+ROLLBACK;
+SELECT 'Admin agent directory access, duplicate prevention and pending state passed' AS result;

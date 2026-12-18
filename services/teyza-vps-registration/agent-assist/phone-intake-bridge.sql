@@ -96,7 +96,7 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION teyza_agent_assist.phone_final_status(text) FROM PUBLIC;
 -- Staff authority is the existing VPS Admin session, not a Firebase role.
-CREATE FUNCTION teyza_agent_assist.admin_create_agent(p_token bytea,p_id uuid,p_name text,p_email text,p_hash text,p_last4 text,p_province text,p_area text)
+CREATE OR REPLACE FUNCTION teyza_agent_assist.admin_create_agent(p_token bytea,p_id uuid,p_name text,p_email text,p_hash text,p_last4 text,p_province text,p_area text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
 SET search_path=pg_catalog,teyza_registration,teyza_agent_assist,pg_temp AS $$
 DECLARE staff uuid;
@@ -113,9 +113,9 @@ BEGIN
  VALUES(p_id,btrim(p_name),lower(btrim(p_email)),p_hash,p_last4,p_province,btrim(p_area),staff::text)
  ON CONFLICT DO NOTHING;
  IF NOT FOUND THEN RETURN jsonb_build_object('status',409); END IF;
- RETURN jsonb_build_object('status',201,'result',jsonb_build_object('id',p_id,'state','awaiting_password_setup'));
+ RETURN jsonb_build_object('status',201,'result',jsonb_build_object('schema',1,'id',p_id,'state','awaiting_password_setup'));
 END $$;
-CREATE FUNCTION teyza_agent_assist.admin_agent_list(p_token bytea)
+CREATE OR REPLACE FUNCTION teyza_agent_assist.admin_agent_list(p_token bytea)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
 SET search_path=pg_catalog,teyza_registration,teyza_agent_assist,pg_temp AS $$
 DECLARE staff uuid; rows jsonb;

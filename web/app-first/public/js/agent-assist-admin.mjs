@@ -6,7 +6,7 @@ export function mountAgentProvisioning(root,{request,isCurrent=()=>false}){
  const panel=node('section',null);panel.className='card';let closed=false,busy=false;
  const live=()=>!closed&&isCurrent()&&panel.isConnected;
  node('h2','Business-to-business agents',panel);
- node('p','Create an authorised agent profile. The agent receives password setup instructions for their registered email.',panel);
+ node('p','Create an authorised agent profile. Profiles remain pending until secure agent sign-in is enabled. No invitation is sent automatically.',panel);
  const form=node('form',null,panel);
  function field(label,name,type='text'){
   const l=node('label',label,form),i=node('input',null,l);i.name=name;i.type=type;i.required=true;i.maxLength=name==='phone'?32:160;return i;
@@ -28,7 +28,7 @@ export function mountAgentProvisioning(root,{request,isCurrent=()=>false}){
   e.preventDefault();if(!live()||busy||!form.reportValidity())return;busy=true;save.disabled=true;
   try{const data=Object.fromEntries(new FormData(form));const r=await request('admin_create_agent',data);
    if(!live())return;if(r.schema!==1||r.state!=='awaiting_password_setup')throw Error('Agent creation could not be confirmed.');
-   form.reset();notice.textContent='Agent profile created. The agent must set their own password and verify their email before registering businesses.';await refresh();
+   form.reset();notice.textContent='Agent profile created. Password setup and agent sign-in are not yet enabled.';await refresh();
   }catch(e){if(live())notice.textContent=e.message||'Agent creation failed.';}finally{busy=false;if(live())save.disabled=false;}
  };
  save.disabled=true;refresh().then(()=>{if(live()){notice.textContent='Agent profiles loaded.';save.disabled=false;}}).catch(()=>{if(live()){notice.textContent='Agent provisioning is not enabled. Contact Teyza support.';save.disabled=true;}});
