@@ -551,8 +551,9 @@ void main() {
     expect(key('seller-local-tools').hitTestable(),findsOneWidget);
     expect(
       t.getTopLeft(key('seller-local-tools')).dy,
-      lessThan(t.getTopLeft(find.text('Confirm business address')).dy),
+      lessThan(t.getTopLeft(find.text('Manage business')).dy),
     );
+    expect(find.text('Confirm business address'),findsNothing);
     await t.tap(key('seller-local-tools'));
     await t.pumpAndSettle();
     expect(key('seller-shortcut-Publish'), findsOneWidget);
