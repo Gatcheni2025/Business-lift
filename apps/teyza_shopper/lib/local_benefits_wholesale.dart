@@ -91,6 +91,7 @@ extension _Wholesale on _LocalState {
   List<Widget> wholesale() {
     final incoming = rows('leads').where((r) => r['topic']=='wholesale').toList();
     final open = incoming.where((r) => r['quote']==null).length;
+    String countLabel(int number,String label) => number == 1 ? '1 $label' : '$number ${label}s';
     final count = rows('requests').where((r) => r['live']==true).length;
     return [
       _heading('Find suppliers & buyers', located
@@ -121,7 +122,7 @@ extension _Wholesale on _LocalState {
         if (rows('requests').isNotEmpty)
           ExpansionTile(
             key:const ValueKey('supply-responses'),
-            title: Text('${rows('requests').length} requests · ${rows('quotes').length} quotes'),
+            title: Text("${countLabel(rows('requests').length,'request')} · ${countLabel(rows('quotes').length,'quote')}"),
             tilePadding:EdgeInsets.zero,
             children:myRequests(),
           ),

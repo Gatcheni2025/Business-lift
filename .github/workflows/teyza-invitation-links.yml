@@ -7,6 +7,7 @@ on:
       - 'apps/teyza_shopper/lib/teyza_referrals.dart'
       - 'apps/teyza_shopper/lib/directory_accounts.dart'
       - 'apps/teyza_shopper/test/directory_accounts_test.dart'
+      - 'apps/teyza_shopper/test/supply_matching_test.dart'
       - 'apps/teyza_shopper/lib/shopper_welcome.dart'
       - 'apps/teyza_shopper/test/teyza_referrals_test.dart'
       - 'apps/teyza_shopper/pubspec.yaml'

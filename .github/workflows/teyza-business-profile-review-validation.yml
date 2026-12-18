@@ -7,6 +7,7 @@ on:
       - 'apps/teyza_shopper/lib/business_owner_workspace.dart'
       - 'apps/teyza_shopper/lib/owner_registration_documents.dart'
       - 'apps/teyza_shopper/test/directory_accounts_test.dart'
+      - 'apps/teyza_shopper/test/supply_matching_test.dart'
       - 'apps/teyza_shopper/pubspec.yaml'
       - 'services/teyza-vps-registration/public-evidence-owner-documents.test.cjs'
       - 'services/teyza-vps-registration/041_owner_private_profile_documents.sql'

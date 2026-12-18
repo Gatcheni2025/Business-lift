@@ -81,10 +81,10 @@ void main() {
     await t.pumpAndSettle();
     await t.enterText(find.byKey(const ValueKey('supply-search')),'bread 700g');
     await t.pumpAndSettle();
-    expect(find.textContaining('Brown bread 700 g'),findsOneWidget);
+    expect(find.textContaining('Brown bread 700 g · R13.00'),findsOneWidget);
     expect(calls,['seller','near']);
     s.swap(); await t.pumpAndSettle();
-    expect(find.textContaining('Brown bread 700 g'),findsNothing);
+    expect(find.textContaining('Brown bread 700 g · R13.00'),findsNothing);
     expect(find.text('Sign in again to open Local.'),findsOneWidget);
     await t.pumpWidget(const SizedBox.shrink());
   });
@@ -118,6 +118,58 @@ void main() {
     expect(quotes.single['amount'],14000);
     expect(quotes.single['owner'],'me');
     expect(quotes.single['id'],'a');
+    await t.pumpWidget(const SizedBox.shrink());
+  });
+  testWidgets('Buyer reuses stock and sends only an explicit wholesale request',(t) async {
+    final s=FixtureOwner(); addTearDown(s.dispose);
+    final sent=<LocalRow>[];
+    await t.pumpWidget(MaterialApp(home:LocalBenefits(session:s,owner:'me',initialTab:'Wholesale',
+      request:(action,data)async{
+        if(action=='seller')return {'info':store,'stock':[{...bread,'stock':2}]};
+        if(action=='request'){sent.add(data);return {'count':1};}
+        return {};
+      })));
+    await t.pumpAndSettle();
+    Future<void> tap(Finder f)async{
+      await t.ensureVisible(f);await t.pumpAndSettle();
+      await t.tap(f); await t.pumpAndSettle();
+    }
+    await tap(find.widgetWithText(ActionChip,'Brown bread 700 g'));
+    await tap(find.byKey(const ValueKey('supply-request')));
+    expect(sent,isEmpty);
+    await t.enterText(find.byKey(const ValueKey('field-qty')),'30');
+    await tap(find.text('Send request'));
+    expect(sent.single,{'title':'Brown bread 700 g','method':'Collect','qty':30,
+      'budget':null,'topic':'wholesale','owner':'me','km':20});
+    await t.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('Buyer compares delivery-inclusive quotes without sharing costs',(t)async {
+    final s=FixtureOwner(); addTearDown(s.dispose);
+    final calls=<String>[];
+    await t.pumpWidget(MaterialApp(home:LocalBenefits(session:s,owner:'me',initialTab:'Wholesale',
+      request:(action,data)async{
+        calls.add(action);
+        if(action=='seller')return {'info':store,'requests':[{...lead,'live':true}],
+          'quotes':[
+            {'id':'q1','name':'A','request':'a','shop':'s1','km':3,'amount':14000,'details':'Delivery included'},
+            {'id':'q2','name':'B','request':'a','shop':'s2','km':7,'amount':17000,'details':'Delivery included'},
+          ]};
+        return {};
+      })));
+    await t.pumpAndSettle();
+    Future<void> tap(Finder f)async{
+      await t.ensureVisible(f);await t.pumpAndSettle();
+      await t.tap(f);await t.pumpAndSettle();
+    }
+    await tap(find.text('1 request · 2 quotes'));
+    await tap(find.text('Compare costs'));
+    await t.enterText(find.byKey(const ValueKey('field-cost')),'15');
+    await t.enterText(find.byKey(const ValueKey('field-delivery')),'10');
+    await tap(find.text('Compare'));
+    expect(find.textContaining('Save R20.00 per order'),findsOneWidget);
+    expect(find.textContaining('R10.00 more per order'),findsOneWidget);
+    expect(calls,['seller','near']);
     await t.pumpWidget(const SizedBox.shrink());
   });
 }
