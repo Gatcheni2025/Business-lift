@@ -1,6 +1,6 @@
 import {auth,ready} from './work-auth.mjs';
-import {startPhone,confirmPhone,clearPhone,normalisePhone} from './work-phone.mjs';
-import {onAuthStateChanged,signOut} from 'https://www.gstatic.com/firebasejs/12.17.1/firebase-auth.js';
+import {normalisePhone} from './work-phone.mjs';
+import {onAuthStateChanged,signOut,signInWithEmailAndPassword,sendPasswordResetEmail} from 'https://www.gstatic.com/firebasejs/12.17.1/firebase-auth.js';
 const $=id=>document.getElementById(id),endpoint='/api/registration/v1/agent-assist/';
 let enabled=false,gps=null,busy=false,epoch=0,invite=null;
 const notice=(t,error=false)=>{$('notice').textContent=t;$('notice').classList.toggle('error',error);};
@@ -20,8 +20,8 @@ async function list(ticket){const r=await request('agent_list');if(ticket!==epoc
  for(const x of r.cases){const div=document.createElement('div');div.className='case';const title=document.createElement('strong');title.textContent=String(x.name||'Business registration');const status=document.createElement('p');status.textContent='Status: '+String(x.state||'unknown').replaceAll('_',' ')+' · phone ending '+String(x.last4||'');div.append(title,status);$('caseRows').append(div);}
  if(!r.cases.length)$('caseRows').textContent='No registrations yet.';
 }
-$('sendCode').onclick=()=>run(async()=>{await startPhone($('agentPhone').value);$('verifyCode').hidden=false;notice('Code sent to your phone.');});
-$('confirmCode').onclick=()=>run(()=>confirmPhone($('agentCode').value));
+$('agentLogin').onsubmit=e=>{e.preventDefault();run(async()=>{const email=$('agentEmail').value.trim(),password=$('agentPassword').value;$('agentPassword').value='';try{await signInWithEmailAndPassword(auth,email,password);}catch{throw Error('Sign-in failed. Use your Admin-created email account or reset your password.');}});};
+$('resetPassword').onclick=()=>run(async()=>{const email=$('agentEmail').value.trim();if(!$('agentEmail').reportValidity())return;try{await sendPasswordResetEmail(auth,email);}catch{}notice('If an account exists, a password setup or reset email will be sent.');});
 $('signout').onclick=()=>run(()=>signOut(auth));
 $('gps').onclick=()=>run(async ticket=>{const p=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,maximumAge:0,timeout:25000}));if(ticket!==epoch)return;gps={latitude:p.coords.latitude,longitude:p.coords.longitude,accuracyM:p.coords.accuracy,capturedAt:p.timestamp};if(gps.accuracyM>100)throw Error('Location is not accurate enough. Move outside and try again.');$('gpsStatus').textContent='Captured · '+Math.round(gps.accuracyM)+' m accuracy';});
 $('registration').onsubmit=e=>{e.preventDefault();run(async ticket=>{const f=e.currentTarget||$('registration');if(!f.reportValidity())return;if(!gps||Date.now()-gps.capturedAt>300000)throw Error('Capture your current location again.');
@@ -35,4 +35,4 @@ $('registration').onsubmit=e=>{e.preventDefault();run(async ticket=>{const f=e.c
 $('copy').onclick=()=>run(async()=>{if(!invite)return;await navigator.clipboard.writeText(invite);notice('Private invitation copied. Share only with the owner.');});
 try{await ready;const r=await fetch(endpoint+'readiness',{cache:'no-store',redirect:'error'});const x=await r.json();enabled=r.ok&&x.schema===1&&x.enabled===true;}catch{}
 if(!enabled)notice('Agent registration is not enabled. Contact Teyza Admin.',true);
-else onAuthStateChanged(auth,async user=>{const ticket=++epoch;clearPhone();reset();$('agentCode').value='';$('verifyCode').hidden=true;$('login').hidden=!!user;$('signout').hidden=!user;if(!user){notice('Sign in with your Admin-registered phone number.');return;}try{await list(ticket);if(ticket!==epoch)return;$('workspace').hidden=false;$('cases').hidden=false;notice('Your approved field agent account is ready.');}catch(e){if(ticket===epoch)notice('Agent access could not be confirmed. Contact Admin.',true);}});
+else onAuthStateChanged(auth,async user=>{const ticket=++epoch;reset();$('agentPassword').value='';$('login').hidden=!!user;$('signout').hidden=!user;if(!user){notice('Sign in with your Admin-created email and password.');return;}try{await list(ticket);if(ticket!==epoch)return;$('workspace').hidden=false;$('cases').hidden=false;notice('Your approved field agent account is ready.');}catch(e){if(ticket===epoch)notice('Agent access could not be confirmed. Contact Admin.',true);}});

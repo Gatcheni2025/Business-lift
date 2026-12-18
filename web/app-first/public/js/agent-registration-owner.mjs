@@ -11,7 +11,20 @@ $('otpForm').onsubmit=async e=>{
  if(auth.currentUser){notice('Sign out of your current Teyza account before using this invitation. Open the link in a private tab if necessary.',true);return;}
  busy=true;$('confirm').disabled=true;const form=e.currentTarget,code=form.elements.code.value;form.elements.code.value='';
  try{const r=await fetch(endpoint+'owner_otp',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',cache:'no-store',redirect:'error',body:JSON.stringify({token:invite,code,consent:form.elements.consent.checked})});
- const x=await r.json();if(!r.ok||x.schema!==1||x.state!=='draft'||typeof x.customToken!=='string'||x.continueUrl!=='https://teyza.co.za/business-registration-public.html')throw Error(x.message||'Verification unavailable.');
- await signInWithCustomToken(auth,x.customToken);location.assign(x.continueUrl);
+ const x=await r.json();if(!r.ok||x.schema!==1||x.state!=='draft'||typeof x.customToken!=='string'||typeof x.passwordRequired!=='boolean'||x.continueUrl!=='https://teyza.co.za/business-registration-public.html')throw Error(x.message||'Verification unavailable.');
+ await signInWithCustomToken(auth,x.customToken);if(x.passwordRequired){$('owner').hidden=true;$('passwordSetup').hidden=false;notice('Phone verified. Create your own password.');}else location.assign(x.continueUrl);
  }catch(e){notice(e.message||'Verification unavailable. Ask Teyza for assistance.',true);}finally{busy=false;$('confirm').disabled=false;}
+};
+
+$('passwordForm').onsubmit=async e=>{
+ e.preventDefault();if(busy||!enabled||!e.currentTarget.reportValidity()||!auth.currentUser)return;
+ const f=e.currentTarget,p=f.elements.password.value,c=f.elements.confirm.value;
+ if(p!==c){notice('Passwords do not match.',true);return;}
+ f.reset();busy=true;$('passwordSave').disabled=true;
+ try{
+  const uid=auth.currentUser.uid,token=await auth.currentUser.getIdToken();
+  const r=await fetch(endpoint+'owner_password_setup',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},credentials:'omit',cache:'no-store',redirect:'error',body:JSON.stringify({password:p})});
+  const x=await r.json();if(!r.ok||auth.currentUser?.uid!==uid||x.schema!==1||x.state!=='password_created')throw Error(x.message||'Password setup could not be confirmed.');
+  location.assign('https://teyza.co.za/business-registration-public.html');
+ }catch(e){notice(e.message||'Password setup unavailable. Try again.',true);}finally{busy=false;$('passwordSave').disabled=false;}
 };

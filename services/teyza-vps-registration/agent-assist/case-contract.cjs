@@ -41,10 +41,10 @@ function freshPhoneIdentity(identity,now){
  typeof identity.authTimeMs!=='number'||identity.authTimeMs>now+30000||now-identity.authTimeMs>5*60*1000)throw fail(401,'Sign in again with your phone and OTP.');
  return {uid:identity.uid,number:phone(identity.phoneNumber)};
 }
-function createAgentAssist({verify,agentProfile,adminProfile,repository,registrationAdapter,otp,secret,now=Date.now}){
+function createAgentAssist({verify,agentProfile,adminProfile,repository,registrationAdapter,otp,ownerPasswords,secret,now=Date.now}){
  if(typeof verify!=='function'||typeof agentProfile!=='function'||typeof adminProfile!=='function'||!repository||!registrationAdapter||!otp||typeof secret!=='string'||secret.length<32)throw Error('Agent assistance dependencies are incomplete.');
- const ready=()=>registrationAdapter.ready()===true&&otp.ready()===true;
- return async function handle({action,bearer,body}){
+ const ready=()=>registrationAdapter.ready()===true&&otp.ready()===true&&ownerPasswords?.ready?.()===true;
+ return async function handle({action,bearer,body,requestKey}){
   try{
    if(action==='readiness')return {status:200,result:{schema:1,enabled:ready()}};
    if(!ready())throw fail(503,'Agent-assisted registration is not enabled yet.');
@@ -63,26 +63,34 @@ function createAgentAssist({verify,agentProfile,adminProfile,repository,registra
     // return assisted_review. It must NOT auto-approve or charge.
     const next=await registrationAdapter.resumeVerifiedPhone({caseId:challenge.id,agentUid:challenge.agentUid,verifiedPhone:phone(proof.phoneNumber),details:challenge.details,proof});
     if(next?.state==='assisted_review')return {status:409,result:{schema:1,state:'assisted_review',message:'Teyza needs to check an existing account before continuing.'}};
-    if(next?.state!=='draft'||typeof next.ownerUid!=='string'||next.ownerUid===challenge.agentUid||typeof next.customToken!=='string'||!next.customToken)throw fail(503,'Owner session could not be established.');
+    if(next?.state!=='draft'||typeof next.ownerUid!=='string'||next.ownerUid===challenge.agentUid||typeof next.customToken!=='string'||!next.customToken||typeof next.passwordRequired!=='boolean')throw fail(503,'Owner session could not be established.');
     if(!await repository.finishOtpClaim({caseId:challenge.id,claimId:challenge.claimId,ownerUid:next.ownerUid,now:now()}))throw fail(409,'This invitation was already used. Sign in again.');
-    return {status:200,result:{schema:1,state:'draft',customToken:next.customToken,continueUrl:'https://teyza.co.za/business-registration-public.html'}};
+    return {status:200,result:{schema:1,state:'draft',customToken:next.customToken,passwordRequired:next.passwordRequired,continueUrl:'https://teyza.co.za/business-registration-public.html'}};
+   }
+   if(action==='owner_password_login'){
+    if(!exact(body,['mobile','password'])||typeof requestKey!=='string'||!requestKey)throw fail(400,'Sign-in unavailable.');
+    return await ownerPasswords.login({mobile:body.mobile,password:body.password,requestKey});
    }
    if(typeof bearer!=='string'||!bearer||bearer.length>12000)throw fail(401,'Sign in to continue.');
    const identity=await verify(bearer);
    if(!identity||typeof identity.uid!=='string'||!identity.uid||identity.disabled!==false)throw fail(401,'Sign in to continue.');
+   if(action==='owner_password_setup'){
+    if(!exact(body,['password']))throw fail(400,'Check password details.');
+    return await ownerPasswords.initial({bearer,password:body.password});
+   }
    if(action==='admin_create_agent'||action==='admin_list_agents'){
     const admin=await adminProfile(bearer);
     if(admin?.uid!==identity.uid||admin.canManageAgents!==true)throw fail(403,'Administrator access required.');
     if(action==='admin_list_agents')return {status:200,result:{schema:1,agents:await repository.listAgents()}};
-    if(!exact(body,['name','phone','province','area'])||!provinces.includes(body.province))throw fail(400,'Complete the agent profile.');
+    if(!exact(body,['name','email','phone','province','area'])||!provinces.includes(body.province)||typeof body.email!=='string'||body.email.length>254||!/^\S+@[^\s@]+\.[^\s@]+$/.test(body.email.trim()))throw fail(400,'Complete the agent profile.');
     const n=phone(body.phone);
-    const a={id:crypto.randomUUID(),name:str(body.name,2,160),phoneHash:phoneDigest(secret,n),last4:n.slice(-4),province:body.province,area:str(body.area,2,120),createdBy:identity.uid};
+    const a={id:crypto.randomUUID(),name:str(body.name,2,160),email:body.email.trim().toLowerCase(),phoneHash:phoneDigest(secret,n),last4:n.slice(-4),province:body.province,area:str(body.area,2,120),createdBy:identity.uid};
     await repository.createAgent(a);
-    return {status:201,result:{schema:1,id:a.id,state:'awaiting_agent_otp'}};
+    return {status:201,result:{schema:1,id:a.id,state:'awaiting_password_setup'}};
    }
    if(action==='create'||action==='agent_list'){
     const profile=await agentProfile(bearer);
-    if(profile?.uid!==identity.uid||profile.status!=='approved'||profile.provisionedByAdmin!==true)throw fail(403,'An approved field agent account is required.');
+    if(profile?.uid!==identity.uid||profile.status!=='approved'||profile.provisionedByAdmin!==true||profile.emailVerified!==true)throw fail(403,'An approved field agent account is required.');
     if(action==='agent_list')return {status:200,result:{schema:1,cases:await repository.listAgent(identity.uid)}};
     const parsed=draft(body,now());
     if(profile.phoneHash===phoneDigest(secret,parsed.ownerPhone))throw fail(400,'An agent cannot verify their own phone as the business owner.');

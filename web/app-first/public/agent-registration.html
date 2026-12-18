@@ -3,9 +3,7 @@
 <body><header><a href="/"><img src="/assets/app/wordmark.svg" alt="Teyza"></a><span>Field team</span><button id="signout" class="secondary" hidden>Sign out</button></header>
 <main><section class="intro"><p class="eyebrow">Business onboarding</p><h1>Register a business.</h1><p>Capture the business information on site. The owner verifies their own phone, provides private identity evidence and activates the membership after approval.</p></section>
 <p id="notice" role="status" class="notice">Checking registration availability…</p>
-<section id="login" class="panel" hidden><h2>Agent sign-in</h2><p>Use the mobile number registered by your Teyza administrator.</p>
-<label>Mobile number<input id="agentPhone" autocomplete="tel" inputmode="tel" placeholder="071 234 5678"></label><div id="phoneRecaptcha"></div><button id="sendCode">Send my OTP</button>
-<div id="verifyCode" hidden><label>6-digit OTP<input id="agentCode" autocomplete="one-time-code" inputmode="numeric" maxlength="6"></label><button id="confirmCode">Sign in</button></div></section>
+<section id="login" class="panel" hidden><h2>Agent sign-in</h2><p>Use the email account created by your Teyza administrator.</p><form id="agentLogin"><label>Email<input id="agentEmail" autocomplete="username" type="email" required></label><label>Password<input id="agentPassword" type="password" autocomplete="current-password" required></label><button type="submit">Sign in</button></form><button id="resetPassword" class="secondary">Set or reset password</button></section>
 <section class="panel" id="workspace" hidden><div class="heading"><h2>Business details</h2><span class="status">Agent access verified</span></div>
 <form id="registration">
 <div class="columns"><label>Business name<input name="name" maxlength="160" required></label><label>Business role<select name="role" required><option value="business">Business / retailer</option><option value="supplier">Supplier / wholesaler</option><option value="service_provider">Service provider</option></select></label></div>
