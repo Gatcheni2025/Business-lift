@@ -598,7 +598,7 @@ test('Approved business profile is parsed only for confirmed approval',()async{
   expect(count,1);expect(basket.count,1);
   await t.pumpWidget(const SizedBox.shrink());
  });
- testWidgets('Approved account automatically opens verified dashboard from account route',(t)async{
+ testWidgets('Approved account opens seller profile first and dashboard on explicit action',(t)async{
   t.view.physicalSize=const Size(440,1050);t.view.devicePixelRatio=1;
   addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
   SharedPreferences.setMockInitialValues({});
@@ -608,7 +608,13 @@ test('Approved business profile is parsed only for confirmed approval',()async{
    loader:(_,__,___)async=>[],ownerLookup:(_)async=>const DirectoryOwnerSnapshot(DirectoryOwnerStatus.approved,membershipActive:true,profile:profile)));
   await t.pumpAndSettle();
   await t.tap(find.byKey(const ValueKey('directory-header-login')));await t.pumpAndSettle();
-  expect(find.text('My business'),findsOneWidget);expect(find.text('Approved fixture'),findsOneWidget);
+  expect(find.byKey(const ValueKey('seller-account-profile')),findsOneWidget);
+  expect(find.text('Approved fixture'),findsOneWidget);
+  expect(find.byKey(const ValueKey('shopper-account-profile')),findsNothing);
+  expect(find.text('My business'),findsNothing);
+  final manage=find.byKey(const ValueKey('directory-manage-business'));
+  await t.ensureVisible(manage);await t.tap(manage);await t.pumpAndSettle();
+  expect(find.text('My business'),findsOneWidget);
   expect(find.text('Grow'),findsOneWidget);
   await t.pumpWidget(const SizedBox.shrink());
  });
