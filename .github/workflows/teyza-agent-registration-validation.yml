@@ -44,3 +44,18 @@ jobs:
         env:
           PGPASSWORD: fixture-only
         run: psql -h 127.0.0.1 -U postgres -d agent_fixture -X -v ON_ERROR_STOP=1 -f services/teyza-vps-registration/agent-assist/schema-test.sql
+  mobile-membership:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          cache: true
+      - name: Verify first membership receipt rules
+        working-directory: apps/teyza_shopper
+        run: |
+          flutter pub get
+          flutter test test/agent_membership_test.dart

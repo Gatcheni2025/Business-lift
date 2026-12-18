@@ -598,7 +598,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
           Padding(padding: const EdgeInsets.only(top:8),child:Text(membershipActive!
             ? 'Listing membership active' : 'Listing membership not currently active')),
         if(!checkingOwner&&status==DirectoryOwnerStatus.approved&&ownerSnapshot?.membership!=null)
-          Text(ownerSnapshot!.membership!.firstPaymentCollected?'Initial R59 payment confirmed':'Initial R59 payment not confirmed'),
+          Text(ownerSnapshot!.membership!.firstPaymentCollected?'Initial R${ownerSnapshot!.membership!.firstRate} payment confirmed':'Initial R${ownerSnapshot!.membership!.firstRate} payment not confirmed'),
         if (!checkingOwner && statusDiagnostic != null)
           Padding(padding: const EdgeInsets.only(top:8),child:Text('Support reference: '+statusDiagnostic!)),
         if (checkingOwner) const LinearProgressIndicator()

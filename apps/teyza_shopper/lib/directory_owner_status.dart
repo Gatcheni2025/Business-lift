@@ -60,16 +60,18 @@ class Membership {
   final bool cancelled;
   final List<String> receipts;
   final bool firstPaymentCollected;
-  const Membership(this.tier,this.state,this.cycle,this.due,this.cancelled,this.receipts,{this.firstPaymentCollected=false});
+  final bool agentAssisted;
+  int get firstRate => agentAssisted?rate:59;
+  const Membership(this.tier,this.state,this.cycle,this.due,this.cancelled,this.receipts,{this.firstPaymentCollected=false,this.agentAssisted=false});
   String get name => tier=='plus'?'Business Plus':'Business Listing';
   int get rate => tier=='plus'?99:59;
   String get status => switch(state){
-    'card_required'=>'Complete R0 card verification during registration.',
+    'card_required'=>agentAssisted?'Activate your membership after approval.':'Complete R0 card verification during registration.',
     'not_due'=>'Awaiting approval. No membership payment has been collected.',
-    'failed'=>'R${cycle==0?59:rate} collection failed. Contact Teyza support.',
+    'failed'=>'R${cycle==0?firstRate:rate} collection failed. Contact Teyza support.',
     'review'=>'Payment under review. Check status again later.',
-    'checkout'=>'R${cycle==0?59:rate} payment not confirmed.',
-    'queued'||'processing'=>'R${cycle==0?59:rate} collection pending. Check status again later.',
+    'checkout'=>'R${cycle==0?firstRate:rate} payment not confirmed.',
+    'queued'||'processing'=>'R${cycle==0?firstRate:rate} collection pending. Check status again later.',
     'cancelled'=>'Renewal cancelled.',
     'paid' when firstPaymentCollected=>'Payment confirmed.',
     _=>'Payment not yet confirmed.',
@@ -80,17 +82,21 @@ class Membership {
       x['renewalCents']!=(x['tier']=='plus'?9900:5900)||x['cycle'] is! int||x['cycle']<0||
       x['cancelled'] is! bool||x['receipts'] is! List)return null;
     final receipts=<String>[];
-    var hasR59Receipt=false;
+    final mode=x['collectionMode'];
+    if(mode!=null&&!['direct_r0_first','agent_approval_first'].contains(mode))return null;
+    final assisted=mode=='agent_approval_first';
+    final firstCents=assisted&&x['tier']=='plus'?9900:5900;
+    var hasFirstReceipt=false;
     for(final r in x['receipts']){
       if(r is! Map||![5900,9900].contains(r['amountCents'])||!RegExp(r'^TZM-[a-f0-9]{32}$').hasMatch('${r['reference']}'))continue;
       final paid=DateTime.tryParse('${r['paidAt']}');
       if(paid!=null){
         receipts.add('${paid.toLocal().toString().split(' ').first} · R${r['amountCents']~/100} · ${r['reference']}');
-        if(r['amountCents']==5900)hasR59Receipt=true;
+        if(r['amountCents']==firstCents&&(!assisted||r['cycle']==0))hasFirstReceipt=true;
       }
     }
     return Membership(x['tier'],x['paymentState'],x['cycle'],DateTime.tryParse('${x['nextDue']}')?.toLocal(),x['cancelled'],receipts,
-      firstPaymentCollected:x['cycle']>0&&hasR59Receipt);
+      firstPaymentCollected:x['cycle']>0&&hasFirstReceipt,agentAssisted:assisted);
   }
 }
 
@@ -99,7 +105,7 @@ class DirectoryOwnerSnapshot {
   final DirectoryOwnerStatus status;
   final bool? membershipActive;
   // Legacy approved records may have no paid membership object. For a
-  // selected paid plan require both server entitlement and a verified R59 receipt.
+  // selected paid plan require both server entitlement and a verified initial membership receipt.
   bool get verifiedMembershipActive => status==DirectoryOwnerStatus.approved&&membershipActive==true&&
     (membership==null||membership!.firstPaymentCollected);
   final bool? mapPublicationPending;

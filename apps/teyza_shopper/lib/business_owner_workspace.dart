@@ -494,10 +494,10 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
         crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           Text(m.name,style:Theme.of(context).textTheme.titleLarge),
           Text(m.status),
-          Text(m.firstPaymentCollected?'Initial R59 payment confirmed':'Initial R59 payment not confirmed',
+          Text(m.firstPaymentCollected?'Initial R${m.firstRate} payment confirmed':'Initial R${m.firstRate} payment not confirmed',
             key:const ValueKey('first-membership-payment-status'),style:const TextStyle(fontWeight:FontWeight.w700)),
           if(m.firstPaymentCollected&&m.due!=null&&!m.cancelled)Text('R${m.rate} renewal due on ${MaterialLocalizations.of(context).formatMediumDate(m.due!)}'),
-          if(!m.firstPaymentCollected&&!m.cancelled)Text('R59 first month, then R${m.rate} per month.'),
+          if(!m.firstPaymentCollected&&!m.cancelled)Text('R${m.firstRate} first month, then R${m.rate} per month.'),
           if(m.receipts.isNotEmpty)ExpansionTile(title:const Text('Payment receipts'),children:[for(final r in m.receipts)ListTile(title:SelectableText(r))]),
           OutlinedButton.icon(key:const ValueKey('membership-refresh-payment'),onPressed:checking||!sameOwner?null:refresh,
             icon:const Icon(Icons.refresh),label:Text(checking?'Checking payment status…':'Check payment status')),
