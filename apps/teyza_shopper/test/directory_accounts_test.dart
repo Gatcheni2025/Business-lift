@@ -311,8 +311,10 @@ test('Approved business profile is parsed only for confirmed approval',()async{
   expect(find.text('Teyza Verified'),findsOneWidget);
   expect(find.byType(NearbyOfferSheet),findsOneWidget);
   expect(find.text('Business listing'),findsNothing);
-  final address=find.text('Verified address');
-  final scroll=find.descendant(of:find.byKey(const ValueKey('nearby-offer-sheet')),matching:find.byType(Scrollable)).first;
+  // The search result underneath the modal can display the same verified address.
+  final profile=find.byKey(const ValueKey('nearby-offer-sheet'));
+  final address=find.descendant(of:profile,matching:find.text('Verified address'));
+  final scroll=find.descendant(of:profile,matching:find.byType(Scrollable)).first;
   await t.scrollUntilVisible(address,180,scrollable:scroll);await t.pumpAndSettle();
   expect(address,findsOneWidget);
   final pending=find.text('Business address verified. Map placement is awaiting verification.');
