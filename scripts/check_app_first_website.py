@@ -23,12 +23,15 @@ def native_logo_dimensions(src):
  svg=ET.fromstring((PUBLIC/src.lstrip('/')).read_text(encoding='utf-8'))
  return svg.tag=='{http://www.w3.org/2000/svg}svg' and svg.get('viewBox')=='0 0 1280 370' and 'header img{width:120px;height:40px}' in (PUBLIC/'assets/agent-registration.css').read_text(encoding='utf-8')
 class Page(HTMLParser):
- def __init__(self,native=False):super().__init__();self.native=native;self.links=[];self.meta={};self.headings=0;self.schemas=[];self.in_schema=False;self.buffer='';self.canonical=None
+ def __init__(self,native=False,legacy_checkout=False):super().__init__();self.native=native;self.legacy_checkout=legacy_checkout;self.links=[];self.meta={};self.headings=0;self.schemas=[];self.in_schema=False;self.buffer='';self.canonical=None
  def handle_starttag(self,tag,attrs):
   a=dict(attrs)
   if tag in ('a','link','img','script'):
    u=a.get('src',a.get('href',''));self.links.append(u)
-   if self.native and not u:assert tag=='a' and a.get('id')=='whatsapp' and a.get('target')=='_blank' and a.get('rel')=='noopener noreferrer','Unexpected empty native resource'
+   if self.native and not u:
+    dynamic_whatsapp=tag=='a' and a.get('id')=='whatsapp' and a.get('target')=='_blank' and a.get('rel')=='noopener noreferrer'
+    dynamic_checkout=self.legacy_checkout and tag=='a' and a.get('id')=='checkout' and 'hidden' in a and a.get('rel')=='noopener noreferrer'
+    assert dynamic_whatsapp or dynamic_checkout,'Unexpected empty native resource'
   if tag=='img':
    assert a.get('alt'),'Missing image accessibility'
    # Business growth uploads have a hidden, empty image until a user selects a file.
@@ -43,7 +46,7 @@ class Page(HTMLParser):
   if tag=='script' and self.in_schema:self.schemas.append(json.loads(self.buffer));self.in_schema=False
 for p in PUBLIC.glob('*.html'):
  if p not in TRACKED_PUBLIC:continue
- page=Page(p.name in NATIVE_PAGES);text=p.read_text(encoding='utf-8');page.feed(text)
+ page=Page(p.name in NATIVE_PAGES,p.name=='business-membership-activation.html');text=p.read_text(encoding='utf-8');page.feed(text)
  if p.name in NATIVE_PAGES:
   assert page.meta.get('robots')=='noindex,nofollow' and page.meta.get('referrer')=='no-referrer',p.name
   assert page.headings==1 and '<form' in text and 'type="module"' in text,p.name
