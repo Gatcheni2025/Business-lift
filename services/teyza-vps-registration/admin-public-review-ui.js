@@ -211,7 +211,7 @@ async function loadRealReview(offset=0,pageHint=0,focusApplication=null){
     const matchingEvidence=valid(evidence)?evidence.value.items.find(x=>x.id===row.id):null;
     const ready=row.state==='pending_review'&&row.evidenceState==='evidence_accepted';
     const canStart=row.state==='pending_review'&&['pending_review','evidence_accepted'].includes(row.evidenceState);
-    const summary=[matchingEvidence?.details?.verifiedEmail,row.province,row.mode==='voucher'?'12 months free':row.mode,row.state==='pending_review'?(ready?'Ready for final verification and approval':'Verification required before approval'):row.state.replaceAll('_',' ')].filter(Boolean).join(' · ');
+    const summary=[matchingEvidence?.details?.verifiedEmail,row.province,row.mode==='agent_free'?'Free agent listing':row.mode==='voucher'?'12 months free':row.mode,row.state==='pending_review'?(ready?'Ready for final verification and approval':'Verification required before approval'):row.state.replaceAll('_',' ')].filter(Boolean).join(' · ');
     const received=typeof row.submittedAt==='string'&&!Number.isNaN(Date.parse(row.submittedAt))?new Intl.DateTimeFormat('en-ZA',{dateStyle:'medium',timeStyle:'short',timeZone:'Africa/Johannesburg'}).format(new Date(row.submittedAt)):'Not available';
     const card=reviewCard(lists[2],row.name||'Business application',summary+' · Received: '+received,row.state,row.id,'View');
     el('h4',row.name||'Business application',card);el('p',[row.province,row.mode,row.state].filter(Boolean).join(' · '),card);
@@ -220,7 +220,7 @@ async function loadRealReview(offset=0,pageHint=0,focusApplication=null){
      if(!requested)return;
      const names={'teyza:listing':'Shop listing','teyza:selling':'Sell on Teyza','teyza:advertising':'Advertise on Teyza'};
      el('h4','Requested Teyza services',parent);
-     for(const key of requested)if(Object.hasOwn(names,key))el('p',names[key]+(key==='teyza:listing'?' — '+(row.mode==='voucher'?'12 months free':'listing membership'):' — interest only; separate activation required'),parent);
+     for(const key of requested)if(Object.hasOwn(names,key))el('p',names[key]+(key==='teyza:listing'?' — '+(row.mode==='agent_free'?'Free listing — R0/month':row.mode==='voucher'?'12 months free':'listing membership'):' — interest only; separate activation required'),parent);
      el('p','No selling or advertising charges are authorised by this application.',parent);
     }
     // TEYZA-COMMERCIAL-REGISTRATION-HISTORY-V1: private Admin application record.
@@ -258,12 +258,13 @@ async function loadRealReview(offset=0,pageHint=0,focusApplication=null){
     }
     if(row.evidenceState!=='evidence_accepted'){el('p','Current verification is unavailable. Refresh or request assistance; approval is locked.',card);continue;}
     const guide=wizard(card,['Identity and contact','Owner selfie','Business premises','Legal document','Location and ownership','Membership','Final approval']);
-    const groups=[realFinalChecks.slice(0,2),realFinalChecks.slice(2,3),realFinalChecks.slice(3,4),realFinalChecks.slice(4,5),realFinalChecks.slice(5,8),realFinalChecks.slice(8)],c={},opened=new Set();
+    const finalChecks=row.mode==='agent_free'?realFinalChecks.map(([key,label])=>key==='billing'?['freeListing','Free listing: no card, membership fee or payment required']: [key,label]):realFinalChecks;
+    const groups=[finalChecks.slice(0,2),finalChecks.slice(2,3),finalChecks.slice(3,4),finalChecks.slice(4,5),finalChecks.slice(5,8),finalChecks.slice(8)],c={},opened=new Set();
     const prior=valid(evidence)?evidence.value.items.find(x=>x.id===row.id&&x.state==='evidence_accepted'):null,d=prior?.details;
     if(d){for(const [i,lines] of [[0,[['Email',d.verifiedEmail],['Mobile ending',d.primaryLast4]]],[3,[['Evidence status','Accepted'],['Legal type',d.legalType]]],[4,[['Province',d.province],['Address',d.location?.address],['Area',d.location?.area],['City',d.location?.city],['Directory claim',d.claimKind]]]])for(const [label,value] of lines)if(value)el('p',label+': '+value,guide.panels[i]);}
     else el('p','Earlier evidence summary is not in this loaded queue. Check the accepted review before confirming evidence.',guide.panels[1]);
     if(d?.location?.mapPublicationPending===true)el('p','Saved address verified by Admin. Map placement and paid listing charges remain pending until location and directory verification is completed.',guide.panels[4]);
-    el('p',row.mode==='voucher'?'12 months free listing — reserved welcome or NBC voucher.':row.mode==='card'?'Card membership: verify the required completed card verification and refund.':'Verify the recorded membership selection.',guide.panels[5]);
+    el('p',row.mode==='agent_free'?'Free listing: no payment or card required. Selling at R99/month is optional after approval.':row.mode==='voucher'?'12 months free listing — reserved welcome or NBC voucher.':row.mode==='card'?'Card membership: verify the required completed card verification and refund.':'Verify the recorded membership selection.',guide.panels[5]);
     showRequestedServices(guide.panels[5]);
     const kinds={1:['selfie'],2:['shop_front'],3:['id','passport','company_registration']};
     for(let i=0;i<groups.length;i++){
@@ -385,4 +386,5 @@ async function loadRealReview(offset=0,pageHint=0,focusApplication=null){
 }
 $('real-review-close').onclick=clearRealViewer;
 $('real-review-refresh').onclick=()=>loadRealReview(realFinalOffset);
+
 
