@@ -1,0 +1,39 @@
+name: Teyza VPS-native auth 125 candidate
+on:
+  push:
+    branches: [feature/teyza-agent-registration-125]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test services/teyza-vps-registration/agent-assist/*.test.cjs
+  database:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: native_auth_fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 10s
+          --health-timeout 5s --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test additive native session schema in disposable database
+        env:
+          PGPASSWORD: fixture-only
+        run: psql -h 127.0.0.1 -U postgres -d native_auth_fixture -X -v ON_ERROR_STOP=1 -f services/teyza-vps-registration/agent-assist/native-session-schema-test.sql
