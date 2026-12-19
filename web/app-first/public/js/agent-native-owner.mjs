@@ -15,8 +15,9 @@ async function run(fn){
 async function status(){
  if(!nativeToken(token))throw Error('Sign in again.');
  const r=await action('owner_status',{},token);
- if(r.state!=='pending_identity_review'||r.registrationStage!=='phone_verified')throw Error('Registration status unavailable.');
- section('status');notice('Your mobile number has been verified. Your business is not approved yet.');
+ const labels={not_submitted:['Mobile number verified','Your business evidence has not yet been submitted.'],pending_review:['Waiting for Admin review','Your submitted registration is awaiting review.'],needs_correction:['Corrections required','Contact Teyza Admin for the requested corrections.'],rejected:['Registration not approved','Contact Teyza Admin for assistance.'],withdrawn:['Registration withdrawn','Contact Teyza Admin if you want to register again.'],verification_expired:['Verification expired','Contact Teyza Admin to renew verification.'],approved:['Business approved',r.membershipActive?'Your membership is active.':'Your business is approved. Membership activation is still separate.']};
+ if(!Object.hasOwn(labels,r.state)||r.businessApproved!==(r.state==='approved')||typeof r.membershipActive!=='boolean')throw Error('Registration status unavailable.');
+ $('statusTitle').textContent=labels[r.state][0];$('statusBody').textContent=labels[r.state][1];section('status');notice('Your verified registration status is up to date.');
 }
 $('verifyForm').onsubmit=e=>{e.preventDefault();const f=e.currentTarget;run(async()=>{
  if(!inviteToken(invitation))throw Error('Invitation expired. Request a new invitation.');

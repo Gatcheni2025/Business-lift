@@ -10,7 +10,7 @@ function createPgPendingRegistration(pool,secret,{ready=()=>false}={}){
   if(typeof x!=='string'||!x||x.length>512)throw fail(400);
   return createHmac('sha256',secret).update('owner-source:'+x).digest('hex');
  };
- const eligible=uid=>call('native_owner_pending',[uid]);
+ const eligible=uid=>call('native_owner_enabled',[uid]);
  const repository={
   async create({id,agentUid,phoneHash,last4,tokenHash,details}){
    await check('native_case_create',[id,agentUid,phoneHash,last4,tokenHash,JSON.stringify(details)],429);
@@ -52,8 +52,11 @@ function createPgPendingRegistration(pool,secret,{ready=()=>false}={}){
   },
   async status(uid){
    if(ready()!==true||await eligible(uid)!==true)throw fail(403);
-   // Pending-only pilot status, not a claim of evidence submission/approval.
-   return {status:200,result:{schema:1,state:'pending_identity_review',registrationStage:'phone_verified'}};
+   // Use existing canonical final projection; do not infer approval from OTP.
+   const r=await call('native_owner_final_status',[uid]);
+   const x=r?.result;
+   if(r?.status!==200||x?.schema!==1||!['not_submitted','pending_review','needs_correction','rejected','withdrawn','approved','verification_expired'].includes(x.state)||x.businessApproved!==(x.state==='approved')||typeof x.membershipActive!=='boolean'||(x.membershipActive&&!x.businessApproved))throw fail(r?.status===403?403:503);
+   return {status:200,result:{schema:1,state:x.state,registrationStage:x.state==='not_submitted'?'phone_verified':x.state,businessApproved:x.businessApproved,membershipActive:x.membershipActive}};
   }
  };
  const verifiedPhone=async uid=>{
