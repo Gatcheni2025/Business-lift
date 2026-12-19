@@ -19,7 +19,8 @@ BEGIN
  IF NOT teyza_agent_assist.native_agent_eligible(uid) OR (teyza_agent_assist.native_agent_login_lookup('native-agent@example.invalid')->>'uid') IS DISTINCT FROM uid THEN RAISE EXCEPTION 'Native agent not eligible'; END IF;
  IF NOT teyza_agent_assist.native_agent_session_issue(uid,1,repeat('9',64)) OR NOT teyza_agent_assist.native_agent_session_issue(uid,1,repeat('8',64)) THEN RAISE EXCEPTION 'Native agent session issuance failed'; END IF;
  IF (teyza_agent_assist.native_agent_session_find(repeat('9',64))->>'uid') IS DISTINCT FROM uid THEN RAISE EXCEPTION 'Native session lookup failed'; END IF;
- IF NOT teyza_agent_assist.native_agent_session_revoke(repeat('9',64)) OR teyza_agent_assist.native_agent_session_find(repeat('9',64)) IS NOT NULL THEN RAISE EXCEPTION 'Revoked session still available'; END IF;
+ IF NOT teyza_agent_assist.native_agent_session_revoke(repeat('9',64)) THEN RAISE EXCEPTION 'Native session revoke failed'; END IF;
+ IF teyza_agent_assist.native_agent_session_find(repeat('9',64)) IS NOT NULL THEN RAISE EXCEPTION 'Revoked session still available'; END IF;
  UPDATE teyza_agent_assist.agent_profiles SET state='suspended' WHERE id=ai;
  IF teyza_agent_assist.native_agent_session_find(repeat('8',64)) IS NOT NULL OR teyza_agent_assist.native_agent_eligible(uid) OR teyza_agent_assist.native_agent_login_lookup('native-agent@example.invalid') IS NOT NULL THEN RAISE EXCEPTION 'Suspended agent still active'; END IF;
  FOR i IN 1..5 LOOP

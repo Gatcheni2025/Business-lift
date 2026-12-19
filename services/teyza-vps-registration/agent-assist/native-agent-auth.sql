@@ -89,13 +89,13 @@ BEGIN
  RETURN true;
 END $$;
 CREATE FUNCTION teyza_agent_assist.native_agent_login_lookup(p_email text)
-RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,teyza_agent_assist,pg_temp AS $$
+RETURNS jsonb LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,teyza_agent_assist,pg_temp AS $$
  SELECT jsonb_build_object('uid',a.auth_uid,'version',c.version,'stored',jsonb_build_object('algorithm',c.algorithm,'salt',c.salt,'hash',c.hash))
  FROM teyza_agent_assist.agent_profiles a JOIN teyza_agent_assist.native_agent_credentials c ON c.uid=a.auth_uid
  WHERE a.email=p_email AND a.state='approved' AND c.disabled_at IS NULL AND a.auth_uid='teyza-native-agent-'||a.id::text
 $$;
 CREATE FUNCTION teyza_agent_assist.native_agent_eligible(p_uid text)
-RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,teyza_agent_assist,pg_temp AS $$
+RETURNS boolean LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,teyza_agent_assist,pg_temp AS $$
  SELECT EXISTS(SELECT FROM teyza_agent_assist.agent_profiles a JOIN teyza_agent_assist.native_agent_credentials c ON c.uid=a.auth_uid
  WHERE a.auth_uid=p_uid AND a.state='approved' AND c.disabled_at IS NULL AND a.auth_uid='teyza-native-agent-'||a.id::text)
 $$;
@@ -118,7 +118,7 @@ BEGIN
  RETURN FOUND;
 END $$;
 CREATE FUNCTION teyza_agent_assist.native_agent_session_find(p_hash text)
-RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,teyza_agent_assist,pg_temp AS $$
+RETURNS jsonb LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,teyza_agent_assist,pg_temp AS $$
  SELECT jsonb_build_object('kind','agent','uid',s.agent_uid,'credentialVersion',s.credential_version,'authTimeMs',extract(epoch FROM s.created_at)*1000)
  FROM teyza_agent_assist.native_sessions s JOIN teyza_agent_assist.agent_profiles a ON a.auth_uid=s.agent_uid
  JOIN teyza_agent_assist.native_agent_credentials c ON c.uid=s.agent_uid
@@ -133,7 +133,7 @@ BEGIN
  RETURN FOUND;
 END $$;
 CREATE FUNCTION teyza_agent_assist.native_agent_profile(p_uid text)
-RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,teyza_agent_assist,pg_temp AS $$
+RETURNS jsonb LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,teyza_agent_assist,pg_temp AS $$
  SELECT jsonb_build_object('uid',a.auth_uid,'name',a.name,'area',a.area,'province',a.province,'state',a.state,'phoneHash',a.phone_hash)
  FROM teyza_agent_assist.agent_profiles a WHERE a.auth_uid=p_uid AND teyza_agent_assist.native_agent_eligible(p_uid)
 $$;
