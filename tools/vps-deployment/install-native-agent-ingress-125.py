@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Publish exact agent login/setup routes. No owner registration or staff edits."""
-import argparse, hashlib, json, os, re, secrets, shutil, socket, stat, subprocess, sys, tempfile, time
+import argparse, hashlib, http.client, json, os, re, secrets, shutil, socket, stat, subprocess, sys, tempfile, time
 from pathlib import Path
 SERVICE='teyza-agent-native-125.service'
 TARGET=Path('/opt/teyza-agent-native-125')
@@ -56,15 +56,57 @@ def curl(url,public=False,method='GET',data=None,origin=None,status=False):
     if origin:cmd+=['-H','Origin: '+origin]
     if status:cmd+=['-o','/dev/null','-w','%{http_code}']
     return run(cmd+[url])
+def http_probe(url,public=False):
+    cmd=['curl','--disable','--noproxy','*','-sS','--max-time','5','--request','GET',
+         '--write-out','\n%{http_code}\n%{content_type}']
+    if public:cmd+=['--resolve','teyza.co.za:443:127.0.0.1']
+    body,code,mime=run(cmd+[url]).rsplit(b'\n',2)
+    need(re.fullmatch(rb'[0-9]{3}',code),'Invalid HTTP diagnostic status')
+    return int(code),mime.decode(errors='replace'),body
+def readiness_response(label,code,mime,body):
+    # Never print response bodies, headers, secrets or provider exceptions.
+    media=mime.split(';',1)[0].strip().lower()
+    kind=media if media in ('application/json','text/html','text/plain','application/octet-stream') else 'other'
+    need(code==200,label+' HTTP '+str(code)+' ('+kind+')')
+    need(media=='application/json',label+' HTTP 200 ('+kind+'); expected JSON')
+    try:actual=json.loads(body)
+    except (ValueError,UnicodeError):raise RuntimeError(label+' HTTP 200; invalid JSON response')
+    need(actual==FLAGS,label+' readiness flags differ')
+def private_source_verified():
+    key=SECRET.read_text().strip()
+    need(re.fullmatch(r'[a-f0-9]{64}',key),'Private proxy credential format differs')
+    conn=http.client.HTTPConnection('127.0.0.1',18426,timeout=5)
+    try:
+        conn.request('GET',PREFIX+'readiness',headers={
+            'Host':'teyza.co.za','X-Teyza-Agent-Ingress':key,'X-Teyza-Agent-Source':'127.0.0.1'})
+        response=conn.getresponse()
+        readiness_response('Authorized loopback ingress',response.status,response.getheader('Content-Type',''),response.read(16384))
+    except (OSError,http.client.HTTPException):raise RuntimeError('Authorized loopback ingress unavailable')
+    finally:conn.close()
+def wait_public_ready(attempts=20):
+    # nginx reload is asynchronous: an old worker may still answer the first
+    # local request. Wait for the new worker before evaluating other routes.
+    last='Public agent readiness unavailable'
+    for i in range(attempts):
+        try:
+            readiness_response('Public agent readiness',*http_probe('https://teyza.co.za'+PREFIX+'readiness',True))
+            print('PASS: restricted HTTPS readiness on the new nginx worker',flush=True)
+            return
+        except RuntimeError as exc:
+            last=str(exc)
+            if i==0:print('Waiting for nginx reload: '+last,flush=True)
+        if i+1<attempts:time.sleep(1)
+    raise RuntimeError(last)
 def verify_private():
     need(prop('ActiveState')=='active','Private native runtime inactive')
-    need(json.loads(curl('http://127.0.0.1:18425'+PREFIX+'readiness'))==FLAGS,'Private readiness differs')
+    readiness_response('Private native readiness',*http_probe('http://127.0.0.1:18425'+PREFIX+'readiness'))
     need(curl('http://127.0.0.1:18425'+PREFIX+'create',method='POST',data='{}',status=True)==b'503','Private owner gate differs')
 def verify_public():
     verify_private()
     need(curl('http://127.0.0.1:18426'+PREFIX+'readiness',status=True)==b'403','Private proxy secret guard differs')
+    private_source_verified()
+    wait_public_ready()
     url='https://teyza.co.za'
-    need(json.loads(curl(url+PREFIX+'readiness',True))==FLAGS,'Public agent readiness differs')
     need(curl(url+PREFIX+'agent_me',True,'POST','{}',status=True)==b'401','Unauthenticated agent access not denied')
     need(curl(url+PREFIX+'agent_login',True,'POST','{}','https://example.invalid',True)==b'403','Foreign origin not denied')
     for action in ('create','agent_list','owner_otp','owner_password_login','owner_status','owner_logout'):
@@ -107,6 +149,7 @@ add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style
   proxy_connect_timeout 3s;
   proxy_read_timeout 30s;
   proxy_next_upstream off;
+  proxy_intercept_errors off;
   proxy_pass http://127.0.0.1:18426;
 }}''')
     lines.append(f'location ^~ {PREFIX} {{ return 404; }}')
@@ -174,6 +217,9 @@ def main():
                     break
                 except Exception:time.sleep(1)
             else:raise RuntimeError('Restricted runtime did not start')
+            print('PASS: private runtime and unauthenticated proxy denial',flush=True)
+            private_source_verified()
+            print('PASS: authorized loopback ingress readiness',flush=True)
             run(['systemctl','reload','nginx']);verify_public()
         except Exception:
             rollback_ok=True
@@ -186,6 +232,10 @@ def main():
                 if runtime_changed:
                     atom(ENTRY,(backup/'native-agent-main.cjs').read_bytes(),0o644)
                     run(['systemctl','daemon-reload']);run(['systemctl','restart',SERVICE])
+                    for _ in range(30):
+                        try:verify_private();break
+                        except Exception:time.sleep(1)
+                    else:raise RuntimeError('Restored private runtime readiness unavailable')
             except Exception:rollback_ok=False
             print('ROLLBACK_'+('COMPLETED' if rollback_ok else 'REVIEW_REQUIRED'),file=sys.stderr)
             raise
