@@ -6,6 +6,7 @@ const {createNativeHttp}=require('./native-http.cjs');
 const {createTwilioVerify}=require('./twilio-verify.cjs');
 const {createWhatsAppNotifications}=require('./native-whatsapp.cjs');
 const {createPgPendingRegistration}=require('./native-case-repository.cjs');
+const {createPasswordTickets}=require('./native-password-ticket.cjs');
 const {createNativeOwnerLogin}=require('./native-owner-login.cjs');
 // For a PRIVATE pending-owner pilot only. Do not expose this runtime publicly
 // or interpret its readiness as completed evidence, canonical owner or payment
@@ -31,10 +32,11 @@ async function createNativePendingRuntime({pool,secret,twilio,agentEnabled=()=>f
  const sessions=createNativeSessions({store:p.store,ownerEligible:p.eligible,agentEligible:agents.eligible});
  const auth=await createNativeAgentAuth({repository:agents,sessions,secret,ready:agentEnabled});
  const ownerLogin=await createNativeOwnerLogin({sessions,repository:p.repository,otp,secret,ownerEligible:p.eligible,verifiedPhone:p.verifiedPhone,ready});
- const dispatch=createNativeRegistration({sessions,agentAuth:auth,agentProfile:uid=>query('SELECT teyza_agent_assist.native_agent_profile($1) AS response',[uid]),agentRepository:p.repository,ownerLogin,ownerAdmission:p.ownerAdmission,otp,notifications,secret,agentReady:agentEnabled,registrationReady:ready});
+ const passwordTickets=notifications?.welcomeLink===true?createPasswordTickets({pool,secret}):null;
+ const dispatch=createNativeRegistration({sessions,agentAuth:auth,agentProfile:uid=>query('SELECT teyza_agent_assist.native_agent_profile($1) AS response',[uid]),agentRepository:p.repository,ownerLogin,ownerAdmission:p.ownerAdmission,otp,notifications,passwordTickets,secret,agentReady:agentEnabled,registrationReady:ready});
  let ownerHashBusy=0;
  const handle=async request=>{
-  if(!['owner_password_setup','owner_password_login'].includes(request?.action))return dispatch(request);
+  if(!['owner_password_setup','owner_password_login','owner_password_ticket'].includes(request?.action))return dispatch(request);
   if(ownerHashBusy>=3)return {status:429,result:{schema:1,message:'Please wait and try again.'}};
   ownerHashBusy++;
   try{return await dispatch(request);}finally{ownerHashBusy--;}
