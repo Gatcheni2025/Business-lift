@@ -1,0 +1,57 @@
+# Build 125: controlled launch gates
+
+Do not enable full registration or release the signed app on the strength of
+a successful installer or CI result alone. New agent/owner identity uses VPS
+PostgreSQL, Twilio Verify, Zoho invitations, and opaque native credentials;
+no new Google Cloud service is required.
+
+## Current evidence (19 December 2026)
+
+- Native agent sign-in, admin provisioning, invitation relay and restricted
+  HTTPS ingress were deployed. A test agent successfully signed in.
+- An owner successfully received an OTP, but the number matched existing
+  Teyza history. Duplicate protection blocked a new registration. The
+  existing-account feedback installer passed with camera policy preserved.
+- Three private photo slots (ID/passport, owner photo, business frontage)
+  and the scanner/encryption/owner-only access tests passed. A genuinely new
+  owner's live upload and subsequent review are still required.
+- The restricted pilot has a single agent and consenting mobile number,
+  for two hours. Full registration and general owner login remain closed.
+- Candidate CI run 50465742262 passed; this is not a signed mobile release.
+  The existing signed workflow and mobile status client still need the
+  native build-125 integration.
+
+## Final production acceptance
+
+1. Run the read-only launch audit. Check all relevant private services,
+   HTTPS readiness, exact pilot bindings, and unauthenticated denial.
+2. If needed, replace the one pilot number with a consenting, distinct new
+   owner via the interactive rotation command. Do not send SMS during
+   preparation or disclose credentials in chat. A database history check
+   is not proof that all legacy identities are absent; retain the actual
+   post-OTP conflict protection.
+3. Test the public agent registration page from the premises on a mobile
+   device. The owner privately receives and enters their OTP, creates a
+   password, and uploads the three photos. Test camera and file picker,
+   consent, correct slot and round-trip status; do not share ID photos,
+   password or verification code with the agent or in chat.
+4. Connect and validate real Admin review of native identity/evidence and
+   address, including company documents when required. No invented map
+   pin, duplicate owner, or auto approval. Verify the exact business and
+   the owner association, including rejection and review states.
+5. Connect the native owner to the existing membership/card setup and
+   idempotent reconciliation. Test R0 card setup before approval and R59
+   first collection only after approval; subsequent listing R59/month or
+   Plus R99/month according to consent. Prevent double collection and
+   manual or registration-triggered charges. Do not charge a real customer
+   while testing.
+6. Implement and exercise native sign-in, status retrieval, token storage,
+   expiry and revocation in the mobile app, keeping legacy sign-in separate.
+   Confirm existing owners can still access their business.
+7. Only after these gates pass, prepare signed Android APK/AAB and iOS
+   TestFlight build 125 with CI and independent production verification.
+   Enable public registration deliberately, monitor, and retain rollback.
+
+Preparation is not publication. The audit and optional strictly scoped
+rotation do not approve a business, create an identity, send an invitation,
+send SMS, submit a photo, or trigger any payment.
