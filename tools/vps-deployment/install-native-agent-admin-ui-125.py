@@ -11,6 +11,8 @@ SERVICE='teyza-staff.service'
 ROLE='teyza_staff_app'
 SCRIPT='/admin/staff-business-review-110.js'
 MARK='// TEYZA_NATIVE_AGENT_ADMIN_UI_125'
+BASE_SHA256='0f4b0f009f8547db5a981492512bbbff711a0154ffa8a6656faaf87d8bed2c65'
+BASE_BYTES=277550
 UI=r"""
 // TEYZA_NATIVE_AGENT_ADMIN_UI_125
 var nativeAgent125Cleanup;
@@ -204,13 +206,36 @@ def node():
 def check_source(data):
     with tempfile.TemporaryDirectory(prefix='teyza-admin-agent-ui-check-') as folder:
         p=Path(folder)/'check.js';p.write_bytes(data);run([node(),'--check',str(p)])
-def check_live(p):
-    require(prop('ActiveState')=='active','Admin service inactive')
-    data=p.read_bytes();require(data.count(MARK.encode())==1 and data.endswith(UI.encode()+b'\n'),'UI source differs')
-    check_source(data);denial()
+def base_ok(data):
+    return len(data)==BASE_BYTES and hashlib.sha256(data).hexdigest()==BASE_SHA256
+def gate():
+    # The live device gate deliberately denies unauthorised static asset
+    # requests. Do not forge proxy credentials to fetch the protected asset.
     body,code=direct_get(SCRIPT)
-    require(code==b'200' and body==data,'Admin did not serve exact installed script')
-    print('ADMIN_NATIVE_AGENT_UI_VERIFIED; NO_ACCOUNT_CREATED_OR_EMAIL_SENT; LIVE_AGENT_TEST_PENDING',flush=True)
+    require(code==b'403','Admin static device gate did not deny')
+    return body
+def expected_from_backup(p):
+    # Verify the exact installed bytes against an independently pinned original.
+    for folder in sorted(Path('/root').glob('teyza-agent-admin-ui-125-*')):
+        if not folder.is_dir() or folder.is_symlink():continue
+        st=folder.stat()
+        if st.st_uid!=0 or st.st_mode&0o077:continue
+        original=folder/p.name
+        if not original.is_file() or original.is_symlink():continue
+        protected(original)
+        data=original.read_bytes()
+        if base_ok(data):return patch(data.decode()).encode()
+    raise RuntimeError('Pinned private UI rollback original not found')
+def check_live(p,expected=None,gate_body=None):
+    require(prop('ActiveState')=='active','Admin service inactive')
+    data=p.read_bytes()
+    if expected is None:expected=expected_from_backup(p)
+    require(data==expected and data.count(MARK.encode())==1 and data.endswith(UI.encode()+b'\n'),'Installed Admin UI source differs')
+    check_source(data);denial()
+    body=gate()
+    if gate_body is not None:require(body==gate_body,'Admin device denial response changed')
+    require(web_status() in ('200','302','401','403'),'Admin HTTPS unavailable')
+    print('ADMIN_NATIVE_AGENT_UI_INSTALLED; DEVICE_GATE_PRESERVED; AUTHORIZED_BROWSER_TEST_PENDING; NO_ACCOUNT_CREATED_OR_EMAIL_SENT',flush=True)
 def main():
     os.umask(0o077)
     parser=argparse.ArgumentParser();parser.add_argument('mode',choices=('preflight','install','verify','self-test'));a=parser.parse_args()
@@ -222,39 +247,41 @@ def main():
     before=web_status();require(before in ('200','302','401','403'),'Existing Admin HTTPS unavailable')
     require(prop('ActiveState')=='active','Admin service inactive')
     denial()
-    original=p.read_bytes();body,code=direct_get(SCRIPT)
-    require(code==b'200' and body==original,'Existing Admin did not serve exact active script')
+    prior_gate=gate()
+    original=p.read_bytes()
+    require(base_ok(original),'Active Admin disk source differs from diagnostic SHA256 or size')
     changed=patch(original.decode()).encode();check_source(changed)
-    print('PASS: active Admin script, session anchors, local JS syntax, private route denial and patch fixtures',flush=True)
+    print('PASS: exact pinned Admin disk source, session anchors, local JS syntax, device gate and private route denial',flush=True)
     print('Active asset:',p.name,'Git blob:',out(['git','hash-object',str(p)]),flush=True)
     if a.mode=='preflight':print('PREFLIGHT_PASSED; NO_PRODUCTION_CHANGE');return
     mode=stat.S_IMODE(p.stat().st_mode)
     backup=Path(tempfile.mkdtemp(prefix='/root/teyza-agent-admin-ui-125-'))
     shutil.copy2(p,backup/p.name);print('Private Admin UI rollback backup:',backup,flush=True)
     require(p.read_bytes()==original,'Concurrent Admin script modification')
+    old_pid=prop('MainPID')
     try:
         atom(p,changed,mode)
-        # Static assets can be read from disk on each request. Restart only if needed.
-        body,code=direct_get(SCRIPT)
-        if code!=b'200' or body!=changed:run(['systemctl','restart',SERVICE])
+        # The gateway preloads asset.body when starting. Restart so the new
+        # worker loads the changed bytes while preserving the device gate.
+        run(['systemctl','restart',SERVICE])
         for _ in range(25):
             try:
+                require(prop('MainPID')!=old_pid,'Admin worker did not restart')
                 require(web_status()==before,'Admin HTTPS changed')
-                check_live(p);break
+                check_live(p,changed,prior_gate);break
             except Exception:time.sleep(1)
-        else:raise RuntimeError('Admin exact script delivery not confirmed')
+        else:raise RuntimeError('Admin restart or protected UI verification not confirmed')
     except Exception:
         try:
             atom(p,original,mode)
-            body,code=direct_get(SCRIPT)
-            if code!=b'200' or body!=original:run(['systemctl','restart',SERVICE])
+            run(['systemctl','restart',SERVICE])
             for _ in range(25):
                 try:
-                    body,code=direct_get(SCRIPT)
-                    if body==original and code==b'200' and web_status()==before:break
+                    if p.read_bytes()==original and gate()==prior_gate and web_status()==before:
+                        denial();break
                 except Exception:pass
                 time.sleep(1)
-            else:raise RuntimeError('Rollback delivery not confirmed')
+            else:raise RuntimeError('Rollback verification not confirmed')
             print('ROLLBACK_COMPLETED',file=sys.stderr)
         except Exception:print('ROLLBACK_REVIEW_REQUIRED',file=sys.stderr)
         raise
