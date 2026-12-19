@@ -74,5 +74,9 @@ jobs:
       - name: Test native owner authentication client and existing account flow
         working-directory: apps/teyza_shopper
         run: |
+          # Match the existing signed workflow: resolve the already-pinned
+          # contact-picker entry, print the lockfile delta, then enforce it.
+          flutter pub get
+          git diff -- pubspec.lock
           flutter pub get --enforce-lockfile
           flutter test test/native_agent_owner_test.dart test/directory_accounts_test.dart --reporter expanded

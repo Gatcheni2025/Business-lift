@@ -24,9 +24,11 @@ function createTwilioVerify({accountSid,serviceSid,username,password,fetchImpl=f
    const x=await r.json();
    return x?.sid===serviceSid&&(!accountSid||x.account_sid===accountSid)&&x.code_length===6&&x.psd2_enabled!==true&&x.custom_code_enabled!==true;
   },
-  async start({phoneNumber}){
+  async start({phoneNumber,channel='sms'}){
    const number=phone(phoneNumber);
-   const x=await post('Verifications',{To:number,Channel:'sms'});
+   if(!['sms','whatsapp'].includes(channel))throw Error('Unsupported delivery channel.');
+   // Verify owns failover; never initiate a second verification after an uncertain result.
+   const x=await post('Verifications',{To:number,Channel:channel});
    if(x?.service_sid!==serviceSid||(accountSid&&x.account_sid!==accountSid)||x.to!==number||x.status!=='pending'||!/^VE[0-9a-fA-F]{32}$/.test(x.sid))throw Error('Verification start could not be confirmed.');
    return {sent:true,challengeId:x.sid};
   },

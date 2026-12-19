@@ -8,7 +8,7 @@ const unavailable=()=>result(503,{message:'Agent-assisted registration is not en
 const bad=()=>result(400,{message:'Check the submitted details.'});
 // Native-only route dispatcher: no Firebase verifier or custom tokens.
 // Existing payments, evidence, and social registration remain separate.
-function createNativeRegistration({sessions,agentAuth,agentProfile,agentRepository,ownerLogin,ownerAdmission,otp,secret,agentReady=()=>false,registrationReady=()=>false,now=Date.now}={}){
+function createNativeRegistration({sessions,agentAuth,agentProfile,agentRepository,ownerLogin,ownerAdmission,otp,notifications=null,secret,agentReady=()=>false,registrationReady=()=>false,now=Date.now}={}){
  if(!sessions||!agentAuth||!agentRepository||typeof agentProfile!=='function'||typeof agentReady!=='function'||
  typeof registrationReady!=='function'||!(/^[a-f0-9]{64}$/.test(secret??'')))throw Error('Native registration dependencies required');
  const agents=()=>agentReady()===true&&agentAuth.ready()===true;
@@ -41,17 +41,22 @@ function createNativeRegistration({sessions,agentAuth,agentProfile,agentReposito
     const s=await sessions.verify(bearer,'agent'),profile=await agentProfile(s.uid);
     if(!profile||profile.uid!==s.uid||profile.state!=='approved')return deny();
     if(action==='agent_list')return exact(body,[])?result(200,{cases:await agentRepository.listAgent(s.uid)}):bad();
-    const parsed=draft(body,now());
+    const {whatsappConsent=false,...fields}=body;
+    if(typeof whatsappConsent!=='boolean')return bad();
+    const parsed=draft(fields,now());
+    const useWhatsApp=whatsappConsent&&notifications?.ready()===true;
     const hash=phoneDigest(secret,parsed.ownerPhone);
     if(profile.phoneHash===hash)return result(400,{message:'An agent cannot verify their own number as the business owner.'});
     const token=randomBytes(32).toString('base64url'),id=randomUUID();
     // The existing repository atomically enforces per-agent, phone and
     // global invitation limits, before any external SMS action.
-    await agentRepository.create({id,agentUid:s.uid,phoneHash:hash,last4:parsed.ownerPhone.slice(-4),tokenHash:tokenDigest(token),details:parsed.details,expiresAt:now()+10*60*1000});
-    const sent=await otp.start({caseId:id,phoneNumber:parsed.ownerPhone});
+    await agentRepository.create({id,agentUid:s.uid,phoneHash:hash,last4:parsed.ownerPhone.slice(-4),tokenHash:tokenDigest(token),details:{...parsed.details,...(useWhatsApp?{whatsappConsent:true}:{})},expiresAt:now()+10*60*1000});
+    const sent=await otp.start({caseId:id,phoneNumber:parsed.ownerPhone,...(useWhatsApp?{channel:'whatsapp'}:{})});
     if(sent?.sent!==true||typeof sent.challengeId!=='string')return result(503,{message:'OTP delivery could not be confirmed. Check before retrying.'});
     await agentRepository.recordOtpSent({id,challengeId:sent.challengeId});
-    return result(201,{id,state:'invited',ownerUrl:'https://teyza.co.za/agent-native-owner.html#'+token});
+    let invitationAccepted=false;
+    if(useWhatsApp){try{invitationAccepted=await notifications.invite(parsed.ownerPhone,token)===true;}catch{/* Do not retry an ambiguous provider outcome. */}}
+    return result(201,{id,state:'invited',ownerUrl:'https://teyza.co.za/agent-native-owner.html#'+token,...(useWhatsApp?{invitationAccepted,otpChannel:'whatsapp_with_sms_fallback'}:{})});
    }
    if(action==='owner_otp'){
     if(!exact(body,['token','code','consent'])||body.consent!==true||typeof body.code!=='string'||!/^\d{6}$/.test(body.code))return bad();
@@ -67,6 +72,9 @@ function createNativeRegistration({sessions,agentAuth,agentProfile,agentReposito
     // Admission and proof are committed atomically by the private adapter.
     // The native session checks the exact proof and current owner binding.
     const sessionToken=await sessions.issue({kind:'owner',uid:admitted.uid,proofId:admitted.proofId});
+    // The database admission consumes the reserved claim before this one-time
+    // notification. A transport failure must not undo admission or trigger a retry.
+    if(claim.details?.whatsappConsent===true&&notifications?.ready()===true){try{await notifications.welcome(phone(proof.phoneNumber));}catch{/* On-screen welcome still works. */}}
     return result(200,{state:'draft',passwordRequired:true,sessionToken});
    }
    if(action==='owner_password_setup'){

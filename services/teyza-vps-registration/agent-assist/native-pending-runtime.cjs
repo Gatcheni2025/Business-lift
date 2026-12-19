@@ -4,6 +4,7 @@ const {createNativeAgentAuth,createPgNativeAgentRepository}=require('./native-ag
 const {createNativeRegistration}=require('./native-registration.cjs');
 const {createNativeHttp}=require('./native-http.cjs');
 const {createTwilioVerify}=require('./twilio-verify.cjs');
+const {createWhatsAppNotifications}=require('./native-whatsapp.cjs');
 const {createPgPendingRegistration}=require('./native-case-repository.cjs');
 const {createNativeOwnerLogin}=require('./native-owner-login.cjs');
 // For a PRIVATE pending-owner pilot only. Do not expose this runtime publicly
@@ -17,6 +18,12 @@ async function createNativePendingRuntime({pool,secret,twilio,agentEnabled=()=>f
  twilio.serviceSid===twilio.directVerifyServiceSid||twilio.serviceSid===twilio.pilotVerifyServiceSid)throw Error('Dedicated Verify migration must be validated');
  const otp=createTwilioVerify({...twilio,approvedConfiguration:true});
  if(await otp.preflight()!==true)throw Error('Twilio metadata preflight failed');
+ let notifications=null;
+ // Keep working SMS and agent sign-in available if WhatsApp metadata fails.
+ if(twilio.whatsapp){
+  try{const candidate=createWhatsAppNotifications({...twilio,config:twilio.whatsapp});if(await candidate.preflight())notifications=candidate;}catch{}
+  console.log(notifications?'Native WhatsApp templates and sender verified; Verify manages SMS fallback.':'Native WhatsApp unavailable; SMS remains active.');
+ }
  const query=async(s,p)=>(await pool.query(s,p)).rows[0]?.response;
  const agents=createPgNativeAgentRepository(pool);
  const ready=()=>agentEnabled()===true&&pendingPilotReady()===true;
@@ -24,7 +31,7 @@ async function createNativePendingRuntime({pool,secret,twilio,agentEnabled=()=>f
  const sessions=createNativeSessions({store:p.store,ownerEligible:p.eligible,agentEligible:agents.eligible});
  const auth=await createNativeAgentAuth({repository:agents,sessions,secret,ready:agentEnabled});
  const ownerLogin=await createNativeOwnerLogin({sessions,repository:p.repository,otp,secret,ownerEligible:p.eligible,verifiedPhone:p.verifiedPhone,ready});
- const dispatch=createNativeRegistration({sessions,agentAuth:auth,agentProfile:uid=>query('SELECT teyza_agent_assist.native_agent_profile($1) AS response',[uid]),agentRepository:p.repository,ownerLogin,ownerAdmission:p.ownerAdmission,otp,secret,agentReady:agentEnabled,registrationReady:ready});
+ const dispatch=createNativeRegistration({sessions,agentAuth:auth,agentProfile:uid=>query('SELECT teyza_agent_assist.native_agent_profile($1) AS response',[uid]),agentRepository:p.repository,ownerLogin,ownerAdmission:p.ownerAdmission,otp,notifications,secret,agentReady:agentEnabled,registrationReady:ready});
  let ownerHashBusy=0;
  const handle=async request=>{
   if(!['owner_password_setup','owner_password_login'].includes(request?.action))return dispatch(request);

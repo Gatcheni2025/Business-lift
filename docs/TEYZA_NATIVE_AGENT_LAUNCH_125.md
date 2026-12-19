@@ -60,3 +60,11 @@ no new Google Cloud service is required.
 Preparation is not publication. The audit and optional strictly scoped
 rotation do not approve a business, create an identity, send an invitation,
 send SMS, submit a photo, or trigger any payment.
+
+
+## WhatsApp-first owner pilot (candidate)
+
+- Existing SMS verification continues by default. After explicit registration-specific WhatsApp consent, the dedicated native Verify service requests WhatsApp. Twilio Verify, not an application retry loop or Messaging Service fallback toggle, manages its supported SMS fallback. Ask Twilio to enable fallback for numbers without WhatsApp if not available on the service.
+- Connect the Teyza-owned WhatsApp sender, confirm the provider's approved Copy Code authentication template and SMS channel on the **dedicated** Verify service, then submit the two pinned transactional notification templates. Both must be approved as UTILITY before activating the sender. No OTP or customer message is sent during inspection, template submission, or installation.
+- The invitation contains a short-lived, one-use case link, not an OTP, bearer session, or password-reset credential. Only after successful new-owner OTP admission does the welcome instruct the owner to create their password in the verified browser. No new-owner welcome for existing-account conflicts. If a message submission is ambiguous, do not automatically retry. The screen and manual private invitation remain available.
+- The installer leaves public full registration, owner login and unimplemented approval/activation routes closed. Only a consenting pilot owner can test delivery and password setup. No change to the self-registration card/social-authentication flow.
