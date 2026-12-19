@@ -44,6 +44,6 @@ async function createNativePendingRuntime({pool,secret,twilio,agentEnabled=()=>f
   ownerHashBusy++;
   try{return await dispatch(request);}finally{ownerHashBusy--;}
  };
- return {handle,server:createNativeHttp({handle,requestSource})};
+ return {handle,server:createNativeHttp({handle,requestSource}),deliveryReady:()=>otp.ready()===true&&notifications?.ready()===true&&notifications?.welcomeLink===true&&passwordTickets!==null};
 }
 module.exports={createNativePendingRuntime};
