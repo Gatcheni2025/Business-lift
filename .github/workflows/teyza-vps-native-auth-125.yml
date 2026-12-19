@@ -1,7 +1,7 @@
 name: Teyza VPS-native auth 125 candidate
 on:
   push:
-    branches: [feature/teyza-agent-registration-125]
+    branches: [feature/teyza-agent-registration-125, feature/teyza-125-password-link-candidate]
   workflow_dispatch:
 permissions:
   contents: read
