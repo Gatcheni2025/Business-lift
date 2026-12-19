@@ -79,13 +79,19 @@ def patched(raw):
   const {createNativeCommerceRoute}=require(ROOT+'/agent-assist/native-commerce-route.cjs');
   const {createBillingMailClient,checkBillingMail}=require(ROOT+'/agent-assist/native-billing-mail.cjs');
   const nativeGate=(await db.query("SELECT teyza_registration.native_billing_status_route(repeat('0',64)) AS denied,has_function_privilege(current_user,'teyza_registration.native_selling_claim(text,uuid,text,text,text,boolean,boolean)','EXECUTE') AS claim")).rows[0];
-  if(nativeGate?.denied?.status!==401||nativeGate.claim!==true||await checkBillingMail()!==true)throw Error('Native billing role or relay unavailable');
-  const nativeCommerce=createNativeCommerceRoute({db,selling,sendBillingProof:createBillingMailClient(),ready:()=>true});"""
+  if(nativeGate?.denied?.status!==401||nativeGate.claim!==true){console.error('Native payment startup: database boundary rejected');throw Error('Native billing role unavailable');}
+  console.log('Native payment startup: database boundary passed');
+  if(await checkBillingMail()!==true){console.error('Native payment startup: private socket rejected');throw Error('Native billing relay unavailable');}
+  console.log('Native payment startup: private socket passed');
+  const nativeCommerce=createNativeCommerceRoute({db,selling,sendBillingProof:createBillingMailClient(),ready:()=>true});
+  console.log('Native payment startup: route adapter passed');"""
     s=exact(s,old,new)
     # Existing admission flags concern social accounts only; native data comes from its scoped DB routes.
     old="req.method==='POST'&&req.url===ROUTE&&result.status===200&&uuid(result.body?.registrationId)"
     if old in s:s=exact(s,old,"req.method==='POST'&&req.url===ROUTE&&result.status===200&&!/^Bearer vps1\\./.test(req.headers?.authorization||'')&&uuid(result.body?.registrationId)")
     need('selling:{...selling' in s,'Existing selling wrapper differs')
+    # Emit only fixed stage labels, never exceptions, credentials or provider responses.
+    s=exact(s,'await selling.checkPlan();', "console.log('Native payment startup: checking existing selling plan');await selling.checkPlan();console.log('Native payment startup: existing selling plan passed');")
     return s.encode()
 def patched_runtime(raw,candidate):
     # Only the native authorization branch is ported from the tested candidate.
@@ -103,15 +109,40 @@ def health():
 def stable(before,after):
     keys=['ok','schema','provider','checkoutReady','customerCardPaymentsReady','sellingCheckoutReady','advertisingCheckoutReady','sellingMonthlyCents','advertisingSevenDaysCents','termsVersion']
     return all(before.get(k)==after.get(k) for k in keys) and after.get('nativeCommerceReady') is True
-def billing_health():
-    return json.loads(run(['runuser','-u','teyza_commerce_payment','--','curl','--disable','--unix-socket',SOCK,'-fsS','--max-time','8','http://localhost/health'])).get('ready') is True
-def wait_for(fn):
+def billing_health(pid=None):
+    prefix=['nsenter','--target',str(pid),'--mount','--'] if pid is not None else []
+    return json.loads(run(prefix+['runuser','-u','teyza_commerce_payment','--','curl','--disable','--noproxy','*','--unix-socket',SOCK,'-fsS','--max-time','8','http://localhost/health'])).get('ready') is True
+def wait_for(fn,label):
+    last='false result'
     for _ in range(30):
         try:
-            if fn():return
-        except Exception:pass
+            if fn():
+                print('PASS: '+label,flush=True);return
+            last='unexpected result'
+        except RuntimeError as e:
+            last=str(e)
+        except Exception as e:
+            last=type(e).__name__
         time.sleep(2)
-    raise RuntimeError('Service readiness not established')
+    raise RuntimeError(label+' readiness failed: '+last)
+def payment_ready(before):
+    after=health()
+    keys=['ok','schema','provider','checkoutReady','customerCardPaymentsReady','sellingCheckoutReady','advertisingCheckoutReady','sellingMonthlyCents','advertisingSevenDaysCents','termsVersion']
+    changed=[k for k in keys if before.get(k)!=after.get(k)]
+    need(not changed,'Existing health fields changed: '+','.join(changed))
+    need(after.get('nativeCommerceReady') is True,'Native health indicator absent')
+    need(denied(),'Synthetic native session did not return HTTP 401')
+    return True
+def role_probe():
+    # A nonexistent session only. Test the actual payment role, without
+    # granting additional schema access or sending mail/payment requests.
+    result=run(['runuser','-u','teyza_commerce_payment','--','psql','-X','-w','-qAt','-d','teyza_staff','-v','ON_ERROR_STOP=1','-c',"SELECT (teyza_registration.native_billing_status_route(repeat('0',64))->>'status')='401' AND has_function_privilege(current_user,'teyza_registration.native_selling_claim(text,uuid,text,text,text,boolean,boolean)','EXECUTE');"])
+    need(result.strip()==b't','Native payment role boundary differs')
+def startup_labels(since):
+    p=subprocess.run(['journalctl','--no-pager','-u',PAY,'-u',MAIL,'--since',since,'-o','cat'],capture_output=True,timeout=15)
+    allowed=('Native payment startup: database boundary rejected','Native payment startup: database boundary passed','Native payment startup: private socket rejected','Native payment startup: private socket passed','Native payment startup: route adapter passed','Native payment startup: checking existing selling plan','Native payment startup: existing selling plan passed','Live commerce payment startup rejected.','Dedicated native billing email relay ready; no email sent at startup.','Live Paystack receiver ready; new purchases require root admission.')
+    for line in p.stdout.decode(errors='replace').splitlines():
+        if line in allowed:print(line,flush=True)
 def denied():
     # A synthetic, nonexistent bearer; no OTP, no customer, no provider call.
     b='vps1.'+'0'*43
@@ -211,6 +242,7 @@ def main():
         for p in stage.rglob('*.cjs'):run(['node','--check',p])
         run(['node','--test',stage/'agent-assist/native-commerce-route.test.cjs',stage/'agent-assist/native-billing-mail.test.cjs'])
         migration=(stage/SQL).read_bytes()
+        if installed():role_probe()
         if not installed():
             need(migration.count(b'\nCOMMIT;')==1,'Unexpected migration transaction')
             sql(migration.replace(b'\nCOMMIT;',b'\nROLLBACK;'))
@@ -226,7 +258,9 @@ def main():
             (backup/'schema.sql').write_bytes(schema)
             sql(migration)
             print('NATIVE_PAYMENT_PERMISSIONS_INSTALLED',flush=True)
+        role_probe()
         created=[];entry_changed=False;mail_started=False;made_dirs=[]
+        since=time.strftime('%Y-%m-%d %H:%M:%S')
         try:
             for name,dest in DEST.items():
                 if not dest.parent.exists():dest.parent.mkdir(mode=0o755);dest.parent.chmod(0o755);made_dirs.append(dest.parent)
@@ -241,14 +275,17 @@ def main():
             run(['systemctl','daemon-reload'])
             mail_started=True
             run(['systemctl','enable','--now',SOCKET]);run(['systemctl','start',MAIL])
-            wait_for(billing_health)
+            wait_for(billing_health,'host billing socket')
+            wait_for(lambda:billing_health(pid),'billing socket in existing payment mount namespace')
             replace(ENTRY,new);entry_changed=True
             run(['systemctl','restart',PAY])
-            wait_for(lambda:stable(before,health()) and denied())
+            wait_for(lambda:payment_ready(before),'native payment HTTP, legacy health and session denial')
             print('NATIVE_R99_PAYMENT_RUNTIME_READY; NO_PAYMENT_OR_EMAIL_SENT; OWNER_REGISTRATION_UNCHANGED')
         except Exception:
+            try:startup_labels(since)
+            except Exception:pass
             if entry_changed:
-                replace(ENTRY,original);run(['systemctl','restart',PAY]);wait_for(lambda:health().get('ok') is True)
+                replace(ENTRY,original);run(['systemctl','restart',PAY]);wait_for(lambda:health().get('ok') is True,'restored legacy payment health')
             if mail_started:subprocess.run(['systemctl','disable','--now',MAIL,SOCKET],capture_output=True)
             for p in reversed(created):p.unlink(missing_ok=True)
             for p in reversed(made_dirs):
