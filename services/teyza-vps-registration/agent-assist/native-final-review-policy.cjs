@@ -11,11 +11,11 @@ function reviewChecksForMode(mode,legacy){
 // Native history must be derived by a trusted independent query, bound to
 // the exact Admin-authenticated final snapshot; never infer absence from an
 // empty Firebase UID/email or match by phone without the historical inventory.
-async function assertNativeHistory({ctx,checkNativeHistory,tokenHash}={}){
+async function assertNativeHistory({ctx,checkNativeHistory,tokenHash,note}={}){
  if(ctx?.mode!=='agent_free'||ctx.provider!=='teyza.phone'||!uidShape.test(ctx.firebaseUid??'')||
     ctx.providerSubject!==ctx.firebaseUid||ctx.verifiedEmail!==null||!hash.test(ctx.snapshotHash??'')||
-    typeof checkNativeHistory!=='function'||!Buffer.isBuffer(tokenHash)||tokenHash.length!==32)throw fail(409);
- const h=await checkNativeHistory({tokenHash,intakeId:ctx.id,revision:ctx.revision,snapshotHash:ctx.snapshotHash});
+    typeof note!=='string'||note.trim().length<20||note.length>500||/[\x00-\x1f\x7f]/.test(note)||typeof checkNativeHistory!=='function'||!Buffer.isBuffer(tokenHash)||tokenHash.length!==32)throw fail(409);
+ const h=await checkNativeHistory({tokenHash,intakeId:ctx.id,revision:ctx.revision,snapshotHash:ctx.snapshotHash,note:note.trim(),confirm:true});
  if(h?.complete!==true||h.hasRegistration!==false||h.identityConflict!==false||h.snapshotHash!==ctx.snapshotHash||h.intakeId!==ctx.id||h.revision!==ctx.revision)throw fail(409);
  return h;
 }

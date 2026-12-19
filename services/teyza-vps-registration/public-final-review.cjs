@@ -46,7 +46,8 @@ function createFinalReview({db,checkHistoricalRegistration,checkNativeHistory=nu
    if(!exact(input.checks,required)||required.some(k=>input.checks[k]!==true))throw fail(400);
    const native=ctx.mode==='agent_free';
    if(native&&migration)throw fail(409);
-   const h=native?await assertNativeHistory({ctx,checkNativeHistory,tokenHash:digest}):
+   const nativeHistory=checkNativeHistory??(x=>query('SELECT teyza_agent_assist.native_free_admin_history($1,$2::uuid,$3,$4,$5,$6) AS response',[x.tokenHash,x.intakeId,x.revision,x.snapshotHash,x.note,x.confirm]));
+   const h=native?await assertNativeHistory({ctx,checkNativeHistory:nativeHistory,tokenHash:digest,note:input.reason}):
     await checkHistoricalRegistration({firebaseUid:ctx.firebaseUid,providerId:ctx.provider,providerSubject:ctx.providerSubject,email:ctx.verifiedEmail,placeId:ctx.placeId});
    // The legacy record remains a historical match. Only the database can
    // classify a verified, unpaid pending seller as eligible to continue.

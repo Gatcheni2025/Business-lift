@@ -295,10 +295,17 @@ async function loadRealReview(offset=0,pageHint=0,focusApplication=null){
      guide.require(i,()=>[...missingChecks(c,groups[i]),...(isDocument&&(!asset||!opened.has(asset.assetId))?['View the required private document']:[])]);
     }
     const decision=guide.panels[6],feedback=localNotice(decision);
-    const history=row.historyReview,migration=history?.state==='migration_ready';
-    const normal=['new','pending_continuation'].includes(history?.state);
-    let confirmMigration=null,migrationNote=null;
-    if(!normal){
+    const history=row.historyReview,migration=row.mode!=='agent_free'&&history?.state==='migration_ready';
+    const nativeFree=row.mode==='agent_free';
+    const normal=nativeFree||['new','pending_continuation'].includes(history?.state);
+    let confirmMigration=null,migrationNote=null,nativeNote=null,nativeConfirm=null;
+    if(nativeFree){
+     el('p','Independently review the historical owner and business records before confirming a new free listing. If any prior account or billing match is found, stop and request assisted review. The server also checks the accepted historical inventory.',decision);
+     nativeConfirm=checks([['history','I independently checked the historical identity and business records and found no existing owner or business requiring reconciliation.']],decision).history;
+     const label=el('label','Private history review note (required, 20–500 characters)',decision);nativeNote=el('textarea',undefined,label);nativeNote.maxLength=500;nativeNote.rows=4;
+     guide.require(6,()=>[...(!nativeConfirm.checked?['Confirm independent historical review']:[]),...(nativeNote.value.trim().length<20?['Record the history review findings']:[])]);
+     nativeConfirm.addEventListener('change',guide.sync);nativeNote.addEventListener('input',guide.sync);
+    }else if(!normal){
      const panel=el('section',undefined,decision);panel.className='panel';
      el('h4','Historical registration / migration review',panel);
      el('p',migration?'A verified historical owner was found. Approve the separate new business only after independently confirming ownership and reviewing the previous listing and billing.':history?.state==='unavailable'?'Historical inventory unavailable or stale. Refresh before approval.':'Historical records need identity or finance reconciliation before approval can be enabled.',panel);
@@ -326,7 +333,7 @@ async function loadRealReview(offset=0,pageHint=0,focusApplication=null){
     const approveButton=button(migration?'Approve migrated business':'Approve',decision,async()=>{
      const missing=guide.missing();if(missing.length){feedback.textContent='Cannot approve: '+missing.join('; ');return;}
      if(!window.confirm('Approve this business application?'))return;
-     const payload={id:row.id,revision:row.revision,decision:'approve',checks:values(c),reason:migration?migrationNote.value.trim().replace(/\s+/g,' '):'All required business verification checks confirmed by Admin.'};
+     const payload={id:row.id,revision:row.revision,decision:'approve',checks:values(c),reason:nativeFree?nativeNote.value.trim().replace(/\s+/g,' '):migration?migrationNote.value.trim().replace(/\s+/g,' '):'All required business verification checks confirmed by Admin.'};
      if(migration)payload.migrationConfirmed=true;
      const r=await apiReview('final-decide',payload);
      if(r.businessApproved!==true)throw Error('Approval not confirmed.');
