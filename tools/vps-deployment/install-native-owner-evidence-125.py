@@ -16,7 +16,7 @@ CONFIG=Path('/etc/teyza-agent-assist/owner-pilot.json')
 BACKUP=Path('/root/teyza-owner-evidence-125-rollback')
 ORIGIN='https://teyza.co.za'
 ACTIONS=('owner_evidence_status','owner_evidence_upload')
-FILES={'services/teyza-vps-registration/agent-assist/native-owner-pilot-evidence.sql': 'c8e2b981f17c1771d9ffef7343e4630db14b8e810ffa468cf3959362e1dc428b', 'services/teyza-vps-registration/agent-assist/native-owner-pilot-evidence.cjs': '6a1cf7bb86f6f04a9978c616909011374e83901cc025d379f11a52c6fa192925', 'services/teyza-vps-registration/agent-assist/native-owner-pilot-evidence-main.cjs': '227b6bf46e958e59f045c763125efa764de32f56a5b4c4271aa97f166beaddb3', 'services/teyza-vps-registration/agent-assist/native-owner-pilot-evidence.test.cjs': '7392679374060ce06a95bcf3419ff17dffcea1915bef931cfc777ae9f8c6caea', 'services/teyza-vps-registration/real-evidence-crypto.cjs': '7de7ecd5b5f2326c58d06d30cb9fbf8f3ce6f552c7392b721a709046bd7677ad', 'services/teyza-vps-registration/real-evidence-worker-client.cjs': '8e08b005a397f174a569fc29bc152eff0a7a5a51b4c8dc6cc47822af6b6f5206', 'web/app-first/public/agent-pilot-owner-evidence-v2.html': '5775ea5ae09ace9bf88dbbdc8c53395a9690313746ea0ac05d10a9bc8dfbb551', 'web/app-first/public/agent-pilot-registration-evidence-v2.html': 'ab36035480cc3d93d0cf48410af6cb5ec839b011ebe75b40fd411b3cf5a12156', 'web/app-first/public/js/agent-native-pilot-owner-evidence-v2.mjs': '9d041aa67baed13c6289e39a4ed78b76cc037d17d8c12315d6d8ae1c67ac6ea9', 'web/app-first/public/js/agent-native-evidence-capture.mjs': '06689dbeca563210c79cc35dc99ba13fca6649aba4cbc4bb5d5b701090384ed4', 'web/app-first/public/js/agent-native-evidence-capture.test.mjs': '3385ed12b0fb40316eb483e83367e5af4972c7c1ef6e7da6fd40731ce19876c1', 'web/app-first/public/js/agent-native-pilot-registration-evidence-v3.mjs': '742ef15d0a3d4ac3a9973b3480d21406f48d48491ba2004d003e051409b5101c'}
+FILES={'services/teyza-vps-registration/agent-assist/native-owner-pilot-evidence.sql': 'c8e2b981f17c1771d9ffef7343e4630db14b8e810ffa468cf3959362e1dc428b', 'services/teyza-vps-registration/agent-assist/native-owner-pilot-evidence.cjs': '6a1cf7bb86f6f04a9978c616909011374e83901cc025d379f11a52c6fa192925', 'services/teyza-vps-registration/agent-assist/native-owner-pilot-evidence-main.cjs': 'e10481fc1a3ae39800bb75e8288d0558e4a61e5f93c072ff5c16b3a572dcaf48', 'services/teyza-vps-registration/agent-assist/native-owner-pilot-evidence.test.cjs': '7392679374060ce06a95bcf3419ff17dffcea1915bef931cfc777ae9f8c6caea', 'services/teyza-vps-registration/real-evidence-crypto.cjs': '7de7ecd5b5f2326c58d06d30cb9fbf8f3ce6f552c7392b721a709046bd7677ad', 'services/teyza-vps-registration/real-evidence-worker-client.cjs': '8e08b005a397f174a569fc29bc152eff0a7a5a51b4c8dc6cc47822af6b6f5206', 'web/app-first/public/agent-pilot-owner-evidence-v2.html': '5775ea5ae09ace9bf88dbbdc8c53395a9690313746ea0ac05d10a9bc8dfbb551', 'web/app-first/public/agent-pilot-registration-evidence-v2.html': 'ab36035480cc3d93d0cf48410af6cb5ec839b011ebe75b40fd411b3cf5a12156', 'web/app-first/public/js/agent-native-pilot-owner-evidence-v2.mjs': '9d041aa67baed13c6289e39a4ed78b76cc037d17d8c12315d6d8ae1c67ac6ea9', 'web/app-first/public/js/agent-native-evidence-capture.mjs': '06689dbeca563210c79cc35dc99ba13fca6649aba4cbc4bb5d5b701090384ed4', 'web/app-first/public/js/agent-native-evidence-capture.test.mjs': '3385ed12b0fb40316eb483e83367e5af4972c7c1ef6e7da6fd40731ce19876c1', 'web/app-first/public/js/agent-native-pilot-registration-evidence-v3.mjs': '742ef15d0a3d4ac3a9973b3480d21406f48d48491ba2004d003e051409b5101c'}
 EXTRA={'js/agent-native-pilot-registration-evidence-v3.mjs':W+'js/agent-native-pilot-registration-evidence-v3.mjs','js/agent-native-evidence-capture.mjs':W+'js/agent-native-evidence-capture.mjs','js/agent-native-pilot-owner-evidence-v2.mjs':W+'js/agent-native-pilot-owner-evidence-v2.mjs'}
 HTML={'agent-native-owner.html':W+'agent-pilot-owner-evidence-v2.html','agent-registration.html':W+'agent-pilot-registration-evidence-v2.html'}
 def require(v,m):
@@ -28,7 +28,20 @@ def run(args,data=None,timeout=75):
 def prop(s,k):return run(['systemctl','show',s,'--no-pager','-p',k,'--value']).decode().strip()
 def fetch(ref,p):return run(['curl','--disable','--proto','=https','-fsS','--max-time','45','--max-filesize','250000',ROOT+ref+'/'+p])
 def sha(b):return hashlib.sha256(b).hexdigest()
-def sql(q):return run(['runuser','-u','postgres','--','psql','-X','-w','-qAt','-v','ON_ERROR_STOP=1','-d','teyza_staff','-f','-'],q.encode()).decode().strip()
+def sql(q):
+    p=subprocess.run(['runuser','-u','postgres','--','psql','-X','-w','-qAt','-v','ON_ERROR_STOP=1','-v','VERBOSITY=terse','-d','teyza_staff','-f','-'],input=q.encode(),capture_output=True,timeout=75)
+    if p.returncode:
+        # Only the terse primary error is reported: never SQL parameters,
+        # statements, DETAIL, CONTEXT, credentials or owner binding digests.
+        for line in p.stderr.decode(errors='replace').splitlines():
+            if 'ERROR:' in line:
+                msg=line.split('ERROR:',1)[1].strip()
+                msg=re.sub(r'[A-Fa-f0-9]{32,}','[redacted]',msg)
+                msg=re.sub(r'[0-9]{9,}','[redacted]',msg)
+                print('PostgreSQL preflight error: '+msg[:240],flush=True)
+                break
+        raise RuntimeError('PostgreSQL transaction failed ('+str(p.returncode)+')')
+    return p.stdout.decode().strip()
 def download(ref,stage):
     for p,h in FILES.items():
         b=fetch(ref,p);require(sha(b)==h,'Pinned source differs: '+p)
@@ -60,7 +73,7 @@ def migration(stage,x,commit):
     checks="""SET LOCAL ROLE teyza_agent_evidence_125;
 SELECT (teyza_agent_assist.native_pilot_evidence_context(repeat('0',64)) IS NULL
  AND NOT teyza_agent_assist.native_pilot_evidence_save(repeat('0',64),repeat('a',64),gen_random_uuid(),'legal','passport',decode(repeat('ab',12),'hex'),decode(repeat('cd',16),'hex'),decode(repeat('ef',5),'hex'),true)
- AND NOT has_table_privilege(current_user,'teyza_registration.real_evidence_assets','SELECT,INSERT,UPDATE,DELETE')
+ AND NOT has_table_privilege(current_user,(SELECT c.oid FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='teyza_registration' AND c.relname='real_evidence_assets'),'SELECT,INSERT,UPDATE,DELETE')
  AND NOT has_table_privilege(current_user,'teyza_agent_assist.native_sessions','SELECT,INSERT,UPDATE,DELETE')
  AND NOT has_table_privilege(current_user,'teyza_agent_assist.native_pilot_evidence_config','SELECT,INSERT,UPDATE,DELETE'))::text;
 RESET ROLE;
@@ -135,6 +148,7 @@ def main():
         for path in FILES:
             if path.endswith(('.cjs','.mjs')):run([str(node),'--check',str(stage/path)])
         run([str(node),'--test',str(stage/(S+'native-owner-pilot-evidence.test.cjs')),str(stage/(W+'js/agent-native-evidence-capture.test.mjs'))])
+        print("Checking live PostgreSQL migration in rollback-only transaction...",flush=True)
         migration(stage,cfg,False)
         nginx=modify_ingress(original,m,key)
         print('PASS: pinned source, existing evidence key and scanner socket, isolated SQL rollback, restricted test fixtures',flush=True)
