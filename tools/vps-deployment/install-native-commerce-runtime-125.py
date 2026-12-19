@@ -9,12 +9,13 @@ BASE='https://raw.githubusercontent.com/Gatcheni2025/Business-lift/'+REF+'/servi
 ROOT=Path('/opt/teyza-commerce/current')
 REAL=Path('/opt/teyza-commerce/35e8a5a0ab40263da010e6b50c4ca36b41fd1d72')
 ENTRY=Path('/opt/teyza-commerce-live/payment-live-entry.cjs')
+NATIVE_ENTRY=ENTRY.with_name('payment-live-entry-native-125.cjs')
 PAY='teyza-commerce-payment.service'
 MAIL='teyza-owner-billing-125.service'
 SOCKET='teyza-owner-billing-125.socket'
 SOCK='/run/teyza-owner-billing-125/mail.sock'
 UNIT=Path('/etc/systemd/system')
-DROP=UNIT/(PAY+'.d')/'90-native-commerce-125.conf'
+DROP=UNIT/(PAY+'.d')/'zz-native-commerce-125.conf'
 MAILROOT=Path('/opt/teyza-owner-billing-125')
 SOURCEHASH={
  'commerce/payment-runtime.cjs':'aa6f1b19cde4983abe9b21f35047de1a2c79480a',
@@ -90,6 +91,7 @@ def patched(raw):
     old="req.method==='POST'&&req.url===ROUTE&&result.status===200&&uuid(result.body?.registrationId)"
     if old in s:s=exact(s,old,"req.method==='POST'&&req.url===ROUTE&&result.status===200&&!/^Bearer vps1\\./.test(req.headers?.authorization||'')&&uuid(result.body?.registrationId)")
     need('selling:{...selling' in s,'Existing selling wrapper differs')
+    s=exact(s,"async function main(){","async function main(){\n console.log('Native payment startup: dedicated entry loaded');")
     # Emit only fixed stage labels, never exceptions, credentials or provider responses.
     s=exact(s,'await selling.checkPlan();', "console.log('Native payment startup: checking existing selling plan');await selling.checkPlan();console.log('Native payment startup: existing selling plan passed');")
     return s.encode()
@@ -140,7 +142,7 @@ def role_probe():
     need(result.strip()==b't','Native payment role boundary differs')
 def startup_labels(since):
     p=subprocess.run(['journalctl','--no-pager','-u',PAY,'-u',MAIL,'--since',since,'-o','cat'],capture_output=True,timeout=15)
-    allowed=('Native payment startup: database boundary rejected','Native payment startup: database boundary passed','Native payment startup: private socket rejected','Native payment startup: private socket passed','Native payment startup: route adapter passed','Native payment startup: checking existing selling plan','Native payment startup: existing selling plan passed','Live commerce payment startup rejected.','Dedicated native billing email relay ready; no email sent at startup.','Live Paystack receiver ready; new purchases require root admission.')
+    allowed=('Native payment startup: dedicated entry loaded','Native payment startup: database boundary rejected','Native payment startup: database boundary passed','Native payment startup: private socket rejected','Native payment startup: private socket passed','Native payment startup: route adapter passed','Native payment startup: checking existing selling plan','Native payment startup: existing selling plan passed','Live commerce payment startup rejected.','Dedicated native billing email relay ready; no email sent at startup.','Live Paystack receiver ready; new purchases require root admission.')
     for line in p.stdout.decode(errors='replace').splitlines():
         if line in allowed:print(line,flush=True)
 def denied():
@@ -148,6 +150,35 @@ def denied():
     b='vps1.'+'0'*43
     r=run(['curl','--disable','--noproxy','*','--max-time','10','-sS','-o','/dev/null','-w','%{http_code}','-X','POST','-H','Content-Type: application/json','-H','Authorization: Bearer '+b,'--data','{"action":"native_business_status","data":{}}','http://127.0.0.1:18792/api/commerce/v1/payment'])
     return r==b'401'
+def payment_process(expected,source=None):
+    pid=prop(PAY,'MainPID')
+    need(pid.isdigit() and int(pid)>1,'Payment process unavailable')
+    proc=Path('/proc',pid)
+    cmd=proc.joinpath('cmdline').read_bytes().rstrip(b'\0').split(b'\0')
+    need(len(cmd)==2 and cmd[1]==str(expected).encode(),'Unexpected payment command line')
+    node=cmd[0].decode()
+    need(re.fullmatch(r'/[A-Za-z0-9_./-]+/node(?:js)?',node) is not None,'Unexpected payment executable')
+    need(Path(node).resolve()==proc.joinpath('exe').resolve(),'Payment executable binding differs')
+    # Match the actual listener, not merely a process with the expected name.
+    listener=run(['ss','-H','-ltnp','sport = :18792']).decode()
+    need(len(listener.splitlines())==1 and re.search(r'\bpid='+pid+r'[,)]',listener) is not None,'Payment listener is not owned by the service main process')
+    if source is not None:
+        need(proc.joinpath('root',str(expected).lstrip('/')).read_bytes()==source,'Payment mount namespace source mismatch')
+    return pid,node
+def exact_exec(node,entry):
+    old=prop(PAY,'ExecStart')
+    # Do not discard custom arguments, prefixes or multiple ExecStart entries.
+    # The exact known single node invocation is the only supported transition.
+    need(old.count('argv[]=')==1 and ('path='+node+' ; argv[]='+node+' '+str(entry)+' ;') in old,'Effective ExecStart differs from the supported direct Node invocation')
+def native_unit(node):
+    exact_exec(node,ENTRY)
+    return ("[Unit]\nRequires="+SOCKET+"\nAfter="+SOCKET+"\n[Service]\nExecStart=\nExecStart="+node+' '+str(NATIVE_ENTRY)+"\n").encode()
+def namespace_ready(original_pid,source,variants):
+    pid,_=payment_process(NATIVE_ENTRY,source)
+    need(pid!=original_pid,'Payment PID did not change')
+    for dest,data in variants.items():
+        need(Path('/proc',pid,'root',str(dest).lstrip('/')).read_bytes()==data,'Payment variant namespace source mismatch: '+dest.name)
+    return True
 def mail_units():
     need(prop('teyza-agent-mail-125.service','ActiveState')=='active','Existing Zoho relay inactive')
     source=UNIT/'teyza-agent-mail-125.service';safe_file(source)
@@ -218,6 +249,7 @@ def main():
     need(os.geteuid()==0,'Root required')
     if args.mode=='verify':
         need(installed() and billing_health() and health().get('nativeCommerceReady') is True and denied(),'Native payment route is not ready')
+        safe_file(NATIVE_ENTRY);payment_process(NATIVE_ENTRY,NATIVE_ENTRY.read_bytes())
         print('NATIVE_R99_PAYMENT_RUNTIME_READY; NO PAYMENT_OR_EMAIL_SENT; OWNER_REGISTRATION_UNCHANGED');return
     need(ROOT.resolve()==REAL and prop(PAY,'WorkingDirectory')==str(ROOT) and prop(PAY,'User')==prop(PAY,'Group')=='teyza_commerce_payment' and prop(PAY,'ActiveState')=='active','Existing payment service differs')
     for p in (REAL,REAL/'commerce',ENTRY.parent):safe_dir(p)
@@ -225,9 +257,9 @@ def main():
         p=ROOT/name;safe_file(p);need(objhash(p.read_bytes())==h,'Existing payment source differs: '+name)
     safe_file(ENTRY);original=ENTRY.read_bytes()
     need(objhash(original)=='69f538bed57c74ceb61a500423169ca64345e3ae','Existing live payment entry differs')
-    pid=prop(PAY,'MainPID');need(pid.isdigit() and int(pid)>1,'Payment process unavailable')
-    need(str(ENTRY).encode() in Path('/proc',pid,'cmdline').read_bytes().split(b'\0'),'Existing live payment entry not active')
-    for p in [*DEST.values(),MAILROOT,UNIT/MAIL,UNIT/SOCKET,DROP]:
+    pid,node=payment_process(ENTRY,original)
+    drop=native_unit(node)
+    for p in [*DEST.values(),MAILROOT,UNIT/MAIL,UNIT/SOCKET,DROP,NATIVE_ENTRY]:
         need(not p.exists() and not p.is_symlink(),'Existing or partial native deployment; inspect before reinstall')
     before=health();need(before.get('ok') is True and before.get('provider')=='paystack' and before.get('sellingMonthlyCents')==9900,'Current Paystack readiness differs')
     new=patched(original);service,socket=mail_units()
@@ -259,14 +291,14 @@ def main():
             sql(migration)
             print('NATIVE_PAYMENT_PERMISSIONS_INSTALLED',flush=True)
         role_probe()
-        created=[];entry_changed=False;mail_started=False;made_dirs=[]
+        created=[];entry_changed=False;mail_started=False;made_dirs=[];variants={}
         since=time.strftime('%Y-%m-%d %H:%M:%S')
         try:
             for name,dest in DEST.items():
                 if not dest.parent.exists():dest.parent.mkdir(mode=0o755);dest.parent.chmod(0o755);made_dirs.append(dest.parent)
                 else:safe_dir(dest.parent)
                 src=stage/('commerce/payment-runtime-native-125.cjs' if name=='commerce/payment-runtime.cjs' else name)
-                write_new(dest,src.read_bytes());created.append(dest)
+                variants[dest]=src.read_bytes();write_new(dest,variants[dest]);created.append(dest)
             MAILROOT.mkdir(mode=0o755);MAILROOT.chmod(0o755);made_dirs.append(MAILROOT)
             for name in ('native-billing-mail.cjs','native-billing-mail-main.cjs'):
                 p=MAILROOT/name;write_new(p,(stage/'agent-assist'/name).read_bytes());created.append(p)
@@ -277,15 +309,28 @@ def main():
             run(['systemctl','enable','--now',SOCKET]);run(['systemctl','start',MAIL])
             wait_for(billing_health,'host billing socket')
             wait_for(lambda:billing_health(pid),'billing socket in existing payment mount namespace')
-            replace(ENTRY,new);entry_changed=True
+            # Use a distinct entry pathname, not an atomic replacement of the
+            # legacy entry potentially retained by a service mount namespace.
+            write_new(NATIVE_ENTRY,new);created.append(NATIVE_ENTRY)
+            if not DROP.parent.exists():
+                DROP.parent.mkdir(mode=0o755);DROP.parent.chmod(0o755);made_dirs.append(DROP.parent)
+            else:safe_dir(DROP.parent)
+            write_new(DROP,drop);created.append(DROP);entry_changed=True
+            run(['systemctl','daemon-reload'])
+            exact_exec(node,NATIVE_ENTRY)
             run(['systemctl','restart',PAY])
+            wait_for(lambda:namespace_ready(pid,new,variants),'new main PID, listener and exact in-namespace runtime sources')
             wait_for(lambda:payment_ready(before),'native payment HTTP, legacy health and session denial')
             print('NATIVE_R99_PAYMENT_RUNTIME_READY; NO_PAYMENT_OR_EMAIL_SENT; OWNER_REGISTRATION_UNCHANGED')
         except Exception:
             try:startup_labels(since)
             except Exception:pass
             if entry_changed:
-                replace(ENTRY,original);run(['systemctl','restart',PAY]);wait_for(lambda:health().get('ok') is True,'restored legacy payment health')
+                DROP.unlink(missing_ok=True)
+                run(['systemctl','daemon-reload'])
+                exact_exec(node,ENTRY)
+                run(['systemctl','restart',PAY])
+                wait_for(lambda:bool(payment_process(ENTRY,original)) and health().get('ok') is True,'restored legacy payment listener and health')
             if mail_started:subprocess.run(['systemctl','disable','--now',MAIL,SOCKET],capture_output=True)
             for p in reversed(created):p.unlink(missing_ok=True)
             for p in reversed(made_dirs):
