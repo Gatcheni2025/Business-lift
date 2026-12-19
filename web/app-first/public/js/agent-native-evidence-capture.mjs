@@ -23,7 +23,7 @@ export function locationError(error){
  if(error?.code===3)return 'Location capture timed out. Move outdoors or use a mobile phone at the business premises, then try again.';
  return 'Location capture failed. Check location services and try again.';
 }
-export function mountEvidenceCapture({root,upload,slots=EVIDENCE_SLOTS,media=globalThis.navigator?.mediaDevices}={}){
+export function mountEvidenceCapture({root,upload,slots=EVIDENCE_SLOTS,existingAssets=[],onSaved=()=>{},media=globalThis.navigator?.mediaDevices}={}){
  if(!root||typeof root.replaceChildren!=='function'||typeof upload!=='function')throw Error('Private evidence upload required.');
  const doc=root.ownerDocument,rows=[];let active=true,epoch=0,busy=false;
  function el(tag,content){const n=doc.createElement(tag);if(content)n.textContent=content;return n;}
@@ -42,7 +42,7 @@ export function mountEvidenceCapture({root,upload,slots=EVIDENCE_SLOTS,media=glo
   const snap=el('button','Capture photo');snap.type='button';snap.hidden=true;
   const cancel=el('button','Close camera');cancel.type='button';cancel.className='secondary';cancel.hidden=true;
   const consent=el('input');consent.type='checkbox';const consentLabel=el('label');consentLabel.className='check';consentLabel.append(consent,doc.createTextNode(' I consent to this image being used privately for Teyza business verification.'));
-  const status=el('p','No image selected.');status.setAttribute('role','status');
+  const saved=existingAssets.find(x=>x.slot===s.slot);if(saved&&s.kinds.includes(saved.kind))kind.value=saved.kind;const status=el('p',saved?'Image securely received. You may replace it.':'No image selected.');status.setAttribute('role','status');
   const send=el('button','Upload privately');send.type='button';send.disabled=true;
   const row={slot:s.slot,photo:null,stream:null,kind,file,camera,video,snap,cancel,consent,status,send};rows.push(row);section.append(h,kind,field,camera,video,snap,cancel,consentLabel,send,status);root.append(section);
   file.onchange=()=>{stopAll();select(row,file.files?.[0]);file.value='';};consent.onchange=controls;cancel.onclick=()=>{stopAll();status.textContent='Camera closed. Choose or take a photo.';};
@@ -50,7 +50,7 @@ export function mountEvidenceCapture({root,upload,slots=EVIDENCE_SLOTS,media=glo
    try{const stream=await media.getUserMedia({video:{facingMode:{ideal:s.facing},width:{ideal:1280},height:{ideal:960}},audio:false});if(!active||ticket!==epoch){stream.getTracks().forEach(t=>t.stop());return;}row.stream=stream;video.srcObject=stream;video.hidden=false;await video.play();if(!active||ticket!==epoch){stream.getTracks().forEach(t=>t.stop());return;}snap.hidden=false;cancel.hidden=false;status.textContent='Frame the image clearly, then capture.';}catch(e){if(ticket===epoch){stop(row);status.textContent=cameraError(e);}}
   };
   snap.onclick=()=>{if(!active||busy||!row.stream||!video.videoWidth||!video.videoHeight)return;const scale=Math.min(1,2000/Math.max(video.videoWidth,video.videoHeight));const canvas=el('canvas');canvas.width=Math.max(1,Math.round(video.videoWidth*scale));canvas.height=Math.max(1,Math.round(video.videoHeight*scale));const ctx=canvas.getContext('2d');if(!ctx){status.textContent='Photo capture failed. Try a file instead.';return;}ctx.drawImage(video,0,0,canvas.width,canvas.height);stopAll();const ticket=epoch;canvas.toBlob(blob=>{canvas.width=canvas.height=1;if(!active||ticket!==epoch)return;select(row,blob);},'image/jpeg',0.9);};
-  send.onclick=async()=>{if(!active||busy||!row.consent.checked||!validEvidenceFile(row.photo))return;stopAll();busy=true;controls();status.textContent='Uploading privately…';try{const result=await upload({slot:s.slot,kind:kind.value,bytes:row.photo,consent:true});if(!active)return;if(result?.saved!==true)throw Error('Unconfirmed upload');row.photo=null;consent.checked=false;status.textContent='Image securely received.';}catch{if(active)status.textContent='Upload could not be confirmed. Check your connection and try again.';}finally{busy=false;controls();}};
+  send.onclick=async()=>{if(!active||busy||!row.consent.checked||!validEvidenceFile(row.photo))return;stopAll();busy=true;controls();status.textContent='Uploading privately…';try{const result=await upload({slot:s.slot,kind:kind.value,bytes:row.photo,consent:true});if(!active)return;if(result?.saved!==true)throw Error('Unconfirmed upload');row.photo=null;consent.checked=false;status.textContent='Image securely received.';onSaved(result);}catch{if(active)status.textContent='Upload could not be confirmed. Check your connection and try again.';}finally{busy=false;controls();}};
  }
  controls();
  return {close(){active=false;stopAll();for(const row of rows){row.photo=null;row.file.value='';row.consent.checked=false;}root.replaceChildren();}};
