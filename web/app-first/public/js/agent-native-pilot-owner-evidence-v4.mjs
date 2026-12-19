@@ -29,6 +29,8 @@ async function showEvidence(){
 window.addEventListener('pagehide',closeCapture);
 
 let invitation=location.hash.slice(1),challenge=null,token=null,enabled=false,busy=false;
+let setupTicket=null;
+if(invitation.startsWith('setup.')&&inviteToken(invitation.slice(6))){setupTicket=invitation.slice(6);invitation='';}
 history.replaceState(null,'',location.pathname);
 const notice=(text,error=false)=>{$('notice').textContent=text;$('notice').classList.toggle('error',error);};
 function section(id){if(id!=='status')closeCapture();for(const name of ['verify','setup','login','confirm','status','existing'])if($(name))$(name).hidden=name!==id;$('signout').hidden=!nativeToken(token);}
@@ -61,8 +63,10 @@ $('verifyForm').onsubmit=e=>{e.preventDefault();const f=e.currentTarget;run(asyn
 $('setupForm').onsubmit=e=>{e.preventDefault();const f=e.currentTarget;run(async()=>{
  const d=new FormData(f),password=String(d.get('password'));
  f.reset();if(password!==d.get('confirmation'))throw Error('The passwords do not match.');
- const r=await action('owner_password_setup',{password},token);
+ const fromLink=setupTicket!==null;
+ const r=fromLink?await action('owner_password_ticket',{ticket:setupTicket,password}):await action('owner_password_setup',{password},token);
  if(r.state!=='password_created')throw Error('Password setup could not be confirmed.');
+ if(fromLink){setupTicket=null;section('login');notice('Password created. Sign in with your mobile number and password.');return;}
  await status();notice('Password created. Next time, sign in with your mobile number and password.');
 });};
 $('passwordForm').onsubmit=e=>{e.preventDefault();const f=e.currentTarget;run(async()=>{
@@ -89,6 +93,7 @@ $('signout').onclick=()=>run(async()=>{const t=token;token=null;challenge=null;i
 try{
  const r=await readiness();enabled=r.pilotEnabled===true;
  if(!enabled)throw Error('Business owner registration is not yet available.');
- if(inviteToken(invitation)){section('verify');notice('Enter the OTP sent to your mobile number.');}
+ if(setupTicket){section('setup');notice('Welcome to Teyza! Create your private password.');}
+ else if(inviteToken(invitation)){section('verify');notice('Enter the OTP sent to your mobile number.');}
  else{invitation='';section('login');notice('Sign in with your verified mobile number.');}
 }catch(e){invitation='';notice(e.message||'Registration is unavailable.',true);}
