@@ -4,7 +4,7 @@ BEGIN;
 SET LOCAL lock_timeout='5s';
 SET LOCAL statement_timeout='30s';
 SET LOCAL search_path=pg_catalog,teyza_registration,teyza_agent_assist,teyza,pg_temp;
-CREATE FUNCTION teyza_agent_assist.native_free_admin_history(
+CREATE FUNCTION teyza_registration.native_free_admin_history(
  p_token bytea,p_intake uuid,p_revision integer,p_snapshot text,p_note text,p_confirm boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
 SET search_path=pg_catalog,teyza_registration,teyza_agent_assist,teyza,pg_temp AS $$
@@ -45,17 +45,17 @@ BEGIN
  END;
  RETURN jsonb_build_object('status',200,'result',h||jsonb_build_object('intakeId',p_intake,'revision',p_revision,'snapshotHash',p_snapshot));
 END $$;
-REVOKE ALL ON FUNCTION teyza_agent_assist.native_free_admin_history(bytea,uuid,integer,text,text,boolean) FROM PUBLIC;
+REVOKE ALL ON FUNCTION teyza_registration.native_free_admin_history(bytea,uuid,integer,text,text,boolean) FROM PUBLIC;
 -- Only the isolated existing Admin review service can invoke this function.
-GRANT EXECUTE ON FUNCTION teyza_agent_assist.native_free_admin_history(bytea,uuid,integer,text,text,boolean) TO teyza_real_review;
+GRANT EXECUTE ON FUNCTION teyza_registration.native_free_admin_history(bytea,uuid,integer,text,text,boolean) TO teyza_real_review;
 DO $$ BEGIN
- IF has_function_privilege('teyza_agent_native','teyza_agent_assist.native_free_admin_history(bytea,uuid,integer,text,text,boolean)','EXECUTE')
- OR has_function_privilege('teyza_staff_app','teyza_agent_assist.native_free_admin_history(bytea,uuid,integer,text,text,boolean)','EXECUTE')
+ IF has_function_privilege('teyza_agent_native','teyza_registration.native_free_admin_history(bytea,uuid,integer,text,text,boolean)','EXECUTE')
+ OR has_function_privilege('teyza_staff_app','teyza_registration.native_free_admin_history(bytea,uuid,integer,text,text,boolean)','EXECUTE')
  THEN RAISE EXCEPTION 'Unexpected Admin history privilege'; END IF;
 END $$;
 SET LOCAL ROLE teyza_real_review;
 DO $$ BEGIN
- IF (teyza_agent_assist.native_free_admin_history(decode(repeat('00',32),'hex'),NULL,1,repeat('a',64),'Fixture invalid administrator token',true)->>'status') IS DISTINCT FROM '403'
+ IF (teyza_registration.native_free_admin_history(decode(repeat('00',32),'hex'),NULL,1,repeat('a',64),'Fixture invalid administrator token',true)->>'status') IS DISTINCT FROM '403'
  THEN RAISE EXCEPTION 'Unauthenticated native review not denied'; END IF;
 END $$;
 RESET ROLE;
