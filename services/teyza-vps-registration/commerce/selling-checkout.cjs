@@ -17,7 +17,7 @@ function verifiedPlan(p,plan,env){
  return p?.plan_code===plan&&p.domain===env&&p.amount===AMOUNT&&p.currency==='ZAR'&&p.interval==='monthly'&&
  (p.invoice_limit==null||p.invoice_limit===0)&&p.is_archived!==true&&Number.isSafeInteger(p.id)&&p.id>0;
 }
-function createSellingCheckout({db,secret,planCode,listingPlanCode,environment='test',enabled=false,liveAccepted=false,fetchImpl=globalThis.fetch,clock=Date.now}={}){
+function createSellingCheckout({db,secret,planCode,listingPlanCode,environment='test',enabled=false,liveAccepted=false,nativeEnabled=false,fetchImpl=globalThis.fetch,clock=Date.now}={}){
  if(!db||typeof db.query!=='function'||!['test','live'].includes(environment)||typeof secret!=='string'||
  !new RegExp('^sk_'+environment+'_[A-Za-z0-9]{20,128}$').test(secret)||!code(planCode,'PLN')||!code(listingPlanCode,'PLN')||planCode===listingPlanCode||
  typeof fetchImpl!=='function')throw fail(503);
@@ -27,7 +27,7 @@ function createSellingCheckout({db,secret,planCode,listingPlanCode,environment='
  return [v.firebaseUid,v.providerId,v.providerSubject,v.email];};
  async function query(sql,args){return (await db.query(sql,args)).rows[0]?.response;}
  function checked(r){
-  if(r?.status!==200)throw fail([400,403,404,409].includes(r?.status)?r.status:503);
+  if(r?.status!==200)throw fail([400,401,403,404,409].includes(r?.status)?r.status:503);
   const p=r.result;
   if(!p||!uuid(p.paymentId)||!uuid(p.registrationId)||!ref(p.reference)||p.reference!=='TZG-'+p.paymentId.replaceAll('-','')||
    p.environment!==environment||p.planCode!==planCode||p.service!=='sell'||p.amountCents!==AMOUNT||p.blocks!==1||!email(p.email)||
@@ -64,15 +64,34 @@ function createSellingCheckout({db,secret,planCode,listingPlanCode,environment='
   await plan();
   const p=checked(await query('SELECT teyza_registration.commerce_selling_claim($1,$2,$3,$4,$5,$6::uuid,$7,$8,$9) AS response',[...id,revision,randomUUID(),environment,planCode,TERMS]));
   if(p.email.toLowerCase()!==identity.email.toLowerCase()||p.draftRevision!==revision)throw fail(409);
+  return initialize(p,'https://teyza.co.za/business-growth.html?business='+p.registrationId+'&service=sell');
+ }
+ async function initialize(p,callbackUrl){
   if(!p.created)return publicPayment(p);
   if(p.state!=='initializing'||p.renewalState!=='awaiting_payment')throw fail(503);
   // No plan field here: the first checkout charges only once. Recurring setup
   // is separately reserved after verifying the first card authorization.
   const result=(await provider('/transaction/initialize','POST',{email:p.email,amount:String(AMOUNT),currency:'ZAR',channels:['card'],reference:p.reference,
-   callback_url:'https://teyza.co.za/business-growth.html?business='+p.registrationId+'&service=sell',metadata:JSON.stringify(metadata(p))})).data;
+   callback_url:callbackUrl,metadata:JSON.stringify(metadata(p))})).data;
   if(result?.reference!==p.reference||!checkout(result.authorization_url))throw fail(503);
   if(await query('SELECT teyza_registration.commerce_growth_save_checkout($1,$2,$3) AS response',[p.reference,environment,result.authorization_url])!==true)throw fail(409);
   return publicPayment({...p,state:'pending',authorizationUrl:result.authorization_url});
+ }
+ // Server-only native calls. The hash is derived from a real VPS bearer by
+ // the private route; the database verifies a current password-backed session.
+ // No social identity impersonation, client price, revision or email.
+ const nativeGate=hash=>{gate();if(nativeEnabled!==true)throw fail(503);if(typeof hash!=='string'||!/^[a-f0-9]{64}$/.test(hash))throw fail(401);};
+ async function startNative(hash,input){
+  nativeGate(hash);
+  if(!input||Object.keys(input).length!==3||input.confirm!==true||input.recurringConsent!==true||input.termsVersion!==TERMS)throw fail(400);
+  await plan();
+  const p=checked(await query('SELECT teyza_registration.native_selling_claim($1,$2::uuid,$3,$4,$5,$6,$7) AS response',[hash,randomUUID(),environment,planCode,TERMS,true,true]));
+  return initialize(p,'https://teyza.co.za/agent-native-owner.html?selling=return');
+ }
+ async function readNative(hash,reference){
+  nativeGate(hash);if(!ref(reference))throw fail(400);
+  const p=checked(await query('SELECT teyza_registration.native_selling_read($1,$2,$3) AS response',[hash,reference,environment]));
+  if(p.reference!==reference)throw fail(409);return p;
  }
  function verifyFirst(t,p){
   let m=t.metadata;if(typeof m==='string'){try{m=JSON.parse(m);}catch{throw fail(409);}}
@@ -121,7 +140,9 @@ function createSellingCheckout({db,secret,planCode,listingPlanCode,environment='
  }
  async function verify(identity,reference){gate();return publicPayment(await verifyStored(await read(identity,reference)));}
  async function manage(identity,reference){
-  gate();const p=await read(identity,reference);
+  gate();return manageStored(await read(identity,reference));
+ }
+ async function manageStored(p){
   if(!code(p.subscriptionCode,'SUB')||!code(p.customerCode,'CUS'))throw fail(409);
   const sub=(await provider('/subscription/'+p.subscriptionCode)).data;
   if(!validSubscription(sub,p.customerCode,p.subscriptionCode))throw fail(409);
@@ -161,6 +182,8 @@ function createSellingCheckout({db,secret,planCode,listingPlanCode,environment='
    [environment,subCode,d.invoice_code,t.reference,tx,new Date(paid).toISOString(),new Date(next).toISOString(),AMOUNT,'ZAR']));
   return {accepted:true};
  }
- return {start,verify,manage,webhook,status:async(identity,reference)=>{gate();return publicPayment(await read(identity,reference));},checkPlan:async()=>{gate();await plan();return {amountCents:AMOUNT,currency:'ZAR',interval:'monthly',separateFromListing:true};}};
+ return {start,verify,manage,webhook,startNative,verifyNative:async(hash,reference)=>publicPayment(await verifyStored(await readNative(hash,reference))),
+  manageNative:async(hash,reference)=>manageStored(await readNative(hash,reference)),statusNative:async(hash,reference)=>publicPayment(await readNative(hash,reference)),status:async(identity,reference)=>{gate();return publicPayment(await read(identity,reference));},checkPlan:async()=>{gate();await plan();return {amountCents:AMOUNT,currency:'ZAR',interval:'monthly',separateFromListing:true};}};
 }
 module.exports={createSellingCheckout,TERMS,nextDate};
+

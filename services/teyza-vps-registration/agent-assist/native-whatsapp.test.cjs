@@ -1,6 +1,6 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
-const {createWhatsAppNotifications,inviteBody,welcomeBody,inviteURL}=require('./native-whatsapp.cjs');
+const {createWhatsAppNotifications,inviteBody,welcomeBody,inviteURL,welcomeLinkBody,welcomeLinkURL}=require('./native-whatsapp.cjs');
 const {createTwilioVerify}=require('./twilio-verify.cjs');
 const {createNativeRegistration}=require('./native-registration.cjs');
 const {phoneDigest}=require('./case-contract.cjs');
@@ -8,18 +8,18 @@ const AC='AC'+'a'.repeat(32),VA='VA'+'b'.repeat(32),VE='VE'+'c'.repeat(32),XE='X
 const mobile='+27710000001',sender='whatsapp:+27710000002',token='t'.repeat(43);
 const config={senderSid:XE,sender,inviteContentSid:I,welcomeContentSid:W,verifyWhatsAppConfirmed:true,verifySmsFallbackConfirmed:true};
 function response(data,status=200){return {ok:status>=200&&status<300,status,json:async()=>data};}
-function provider({category='UTILITY',url=inviteURL,online=true,postStatus=201}={}){
+function provider({category='UTILITY',url=inviteURL,online=true,postStatus=201,welcomeLink=false,setupURL=welcomeLinkURL,setupTitle='Create password'}={}){
  const requests=[];
  const fetchImpl=async(urlStr,options)=>{
   requests.push({url:urlStr,method:options.method,params:options.body?Object.fromEntries(options.body):null});
   if(urlStr.endsWith(XE))return response({sid:XE,status:online?'ONLINE':'OFFLINE',sender_id:sender});
   if(urlStr.endsWith('/ApprovalRequests')){const sid=urlStr.split('/').at(-2);return response({sid,account_sid:AC,whatsapp:{status:'approved',category}});}
   if(urlStr.endsWith(I))return response({sid:I,account_sid:AC,types:{'twilio/call-to-action':{body:inviteBody,actions:[{type:'URL',url,title:'Complete registration'}]}}});
-  if(urlStr.endsWith(W))return response({sid:W,account_sid:AC,types:{'twilio/text':{body:welcomeBody}}});
+  if(urlStr.endsWith(W))return response({sid:W,account_sid:AC,types:welcomeLink?{'twilio/call-to-action':{body:welcomeLinkBody,actions:[{type:'URL',url:setupURL,title:setupTitle}]}}:{'twilio/text':{body:welcomeBody}}});
   if(urlStr.endsWith('Messages.json'))return response({sid:'SM'+'1'.repeat(32),account_sid:AC,to:'whatsapp:'+mobile,status:'queued'},postStatus);
   throw Error('Unexpected request');
  };
- return {requests,service:createWhatsAppNotifications({accountSid:AC,username:AC,password:'fixture-only',config,fetchImpl})};
+ return {requests,service:createWhatsAppNotifications({accountSid:AC,username:AC,password:'fixture-only',config:{...config,welcomeLink},fetchImpl})};
 }
 test('preflight validates exact utility templates and online sender without sending; invite and welcome contain no OTP or password',async()=>{
  const {requests,service}=provider();
@@ -85,4 +85,20 @@ test('ambiguous message delivery does not block valid owner proof, expose provid
  const v=await f.handle({action:'owner_otp',body:{token:t,code:'123456',consent:true}});
  assert.equal(v.status,200);assert.equal(v.result.passwordRequired,true);
  assert.deepEqual(f.calls.map(x=>x[0]),['whatsapp','invite','welcome']);
+});
+
+test('v2 utility welcome sends only the scoped setup ticket and refuses altered links',async()=>{
+ const {requests,service}=provider({welcomeLink:true});
+ assert.equal(await service.preflight(),true);
+ await assert.rejects(service.welcome(mobile,'vps1.'+token));
+ assert.equal(await service.welcome(mobile,token),true);
+ assert.deepEqual(requests.filter(x=>x.method==='POST').map(x=>x.params),[
+  {To:'whatsapp:'+mobile,From:sender,ContentSid:W,ContentVariables:JSON.stringify({'1':token})}
+ ]);
+ for(const v of [{setupURL:'https://other.invalid/#setup.{{1}}'},{setupTitle:'Sign in'},{category:'MARKETING'}]){
+  const bad=provider({welcomeLink:true,...v});
+  assert.equal(await bad.service.preflight(),false);
+  await assert.rejects(bad.service.welcome(mobile,token));
+  assert.ok(bad.requests.every(x=>x.method==='GET'));
+ }
 });

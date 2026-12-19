@@ -8,7 +8,7 @@ const unavailable=()=>result(503,{message:'Agent-assisted registration is not en
 const bad=()=>result(400,{message:'Check the submitted details.'});
 // Native-only route dispatcher: no Firebase verifier or custom tokens.
 // Existing payments, evidence, and social registration remain separate.
-function createNativeRegistration({sessions,agentAuth,agentProfile,agentRepository,ownerLogin,ownerAdmission,otp,notifications=null,secret,agentReady=()=>false,registrationReady=()=>false,now=Date.now}={}){
+function createNativeRegistration({sessions,agentAuth,agentProfile,agentRepository,ownerLogin,ownerAdmission,otp,notifications=null,passwordTickets=null,secret,agentReady=()=>false,registrationReady=()=>false,now=Date.now}={}){
  if(!sessions||!agentAuth||!agentRepository||typeof agentProfile!=='function'||typeof agentReady!=='function'||
  typeof registrationReady!=='function'||!(/^[a-f0-9]{64}$/.test(secret??'')))throw Error('Native registration dependencies required');
  const agents=()=>agentReady()===true&&agentAuth.ready()===true;
@@ -43,7 +43,11 @@ function createNativeRegistration({sessions,agentAuth,agentProfile,agentReposito
     if(action==='agent_list')return exact(body,[])?result(200,{cases:await agentRepository.listAgent(s.uid)}):bad();
     const {whatsappConsent=false,...fields}=body;
     if(typeof whatsappConsent!=='boolean')return bad();
-    const parsed=draft(fields,now());
+    // Legacy cached forms may still send a tier; never persist or activate it.
+    const {tier:legacyTier,...unpaidFields}=fields;
+    if(legacyTier!==undefined&&!['listing','plus'].includes(legacyTier))return bad();
+    const parsed=draft({...unpaidFields,tier:'listing'},now());
+    delete parsed.details.tier;
     const useWhatsApp=whatsappConsent&&notifications?.ready()===true;
     const hash=phoneDigest(secret,parsed.ownerPhone);
     if(profile.phoneHash===hash)return result(400,{message:'An agent cannot verify their own number as the business owner.'});
@@ -74,8 +78,19 @@ function createNativeRegistration({sessions,agentAuth,agentProfile,agentReposito
     const sessionToken=await sessions.issue({kind:'owner',uid:admitted.uid,proofId:admitted.proofId});
     // The database admission consumes the reserved claim before this one-time
     // notification. A transport failure must not undo admission or trigger a retry.
-    if(claim.details?.whatsappConsent===true&&notifications?.ready()===true){try{await notifications.welcome(phone(proof.phoneNumber));}catch{/* On-screen welcome still works. */}}
+    if(claim.details?.whatsappConsent===true&&notifications?.ready()===true){
+     try{
+      if(notifications.welcomeLink===true){
+       const ticket=await passwordTickets?.issue({uid:admitted.uid,proofId:admitted.proofId});
+       if(ticket)await notifications.welcome(phone(proof.phoneNumber),ticket);
+      }else await notifications.welcome(phone(proof.phoneNumber));
+     }catch{/* On-screen welcome still works. No automatic retry. */}
+    }
     return result(200,{state:'draft',passwordRequired:true,sessionToken});
+   }
+   if(action==='owner_password_ticket'){
+    if(!exact(body,['ticket','password'])||bearer!==null&&bearer!==undefined)return bad();
+    return passwordTickets?passwordTickets.redeem({...body,requestKey}):unavailable();
    }
    if(action==='owner_password_setup'){
     if(!exact(body,['password']))return bad();

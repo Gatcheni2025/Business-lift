@@ -20,7 +20,7 @@ function readAdmission(file=ADMISSION){
   return parseAdmission(fs.readFileSync(file,'utf8'));
  }catch{return null;}
 }
-function createLiveHandler({db,verify,growth,selling,secret,createPaymentRuntime,shopperCards=null,sellerBank=null,admission=readAdmission}){
+function createLiveHandler({db,verify,growth,selling,secret,createPaymentRuntime,shopperCards=null,sellerBank=null,nativeCommerce=null,admission=readAdmission}){
  function allowed(service,reg){
   const x=admission();
   return !!(x&&Array.isArray(x[service])&&x[service].includes(reg));
@@ -37,7 +37,7 @@ function createLiveHandler({db,verify,growth,selling,secret,createPaymentRuntime
    return adapter.start(identity,data);
   };
  }
- const handler=createPaymentRuntime({db,verify,secret,shopperCards,sellerBank,environment:'live',enabled:true,liveAccepted:true,
+ const handler=createPaymentRuntime({db,verify,secret,shopperCards,sellerBank,nativeCommerce,environment:'live',enabled:true,liveAccepted:true,
     growth:{...growth,start:guard('advertise',growth)},
     selling:{...selling,start:guard('sell',selling)}});
  return async req=>{
@@ -49,7 +49,7 @@ function createLiveHandler({db,verify,growth,selling,secret,createPaymentRuntime
   // The original owner-bound result never contains another owner's ID.
   // Keep verification, renewal and cancellation working even if admission
   // is removed, and expose the relevant purchase eligibility to the UI.
-  if(req.method==='POST'&&req.url===ROUTE&&result.status===200&&uuid(result.body?.registrationId)){
+  if(req.method==='POST'&&req.url===ROUTE&&result.status===200&&!/^Bearer vps1\./.test(req.headers?.authorization||'')&&uuid(result.body?.registrationId)){
    const reg=result.body.registrationId;
    return {...result,body:{...result.body,sellingCheckoutEligible:allowed('sell',reg),advertisingCheckoutEligible:allowed('advertise',reg)}};
   }
@@ -78,7 +78,17 @@ async function main(){
   await checkRole(db);
   const verify=createVerifier({apiKey:env.TEYZA_FIREBASE_WEB_API_KEY});
   const options={db,secret,environment:'live',enabled:true,liveAccepted:true};
-  const growth=createGrowthCheckout(options),selling=createSellingCheckout({...options,planCode,listingPlanCode});
+  const nativeEnabled=env.TEYZA_NATIVE_COMMERCE_ACCEPTED==='true';
+  const growth=createGrowthCheckout(options),selling=createSellingCheckout({...options,planCode,listingPlanCode,nativeEnabled});
+  let nativeCommerce=null;
+  if(nativeEnabled){
+   const {createNativeCommerceRoute}=require(ROOT+'/agent-assist/native-commerce-route.cjs');
+   const {createBillingMailClient,checkBillingMail}=require(ROOT+'/agent-assist/native-billing-mail.cjs');
+   const r=(await db.query("SELECT teyza_registration.native_billing_status_route(repeat('0',64)) AS denied,has_function_privilege(current_user,'teyza_registration.native_selling_claim(text,uuid,text,text,text,boolean,boolean)','EXECUTE') AS claim")).rows[0];
+   if(r?.denied?.status!==401||r.claim!==true)throw Error('Native payment role not verified');
+   if(await checkBillingMail()!==true)throw Error('Private billing relay not ready');
+   nativeCommerce=createNativeCommerceRoute({db,selling,sendBillingProof:createBillingMailClient(),ready:()=>true});
+  }
   await selling.checkPlan();
   let shopperCards=null,sellerBank=null;
   if(env.TEYZA_SHOPPER_CARD_ACCEPTED==='true'){
@@ -91,7 +101,7 @@ async function main(){
    const key=fs.readFileSync(path.join(dir,'seller-bank-intake-key'));
    sellerBank=createSellerBankIntake({db,secret,key,enabled:true});
   }
-  const server=createServer(createLiveHandler({db,verify,growth,selling,secret,createPaymentRuntime,shopperCards,sellerBank}));
+  const server=createServer(createLiveHandler({db,verify,growth,selling,secret,createPaymentRuntime,shopperCards,sellerBank,nativeCommerce}));
   server.on('error',()=>{bytes.fill(0);db.end().finally(()=>process.exit(1));});
   server.listen(18792,'127.0.0.1',()=>process.stdout.write('Live Paystack receiver ready; new purchases require root admission.\n'));
   const stop=()=>server.close(()=>{bytes.fill(0);db.end().finally(()=>process.exit(0));});
@@ -100,3 +110,4 @@ async function main(){
 }
 if(require.main===module)void main();
 module.exports={createLiveHandler,parseAdmission,readAdmission};
+
