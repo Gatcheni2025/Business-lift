@@ -27,7 +27,11 @@ async function main(){
    const response=await fetch('http://127.0.0.1:18792/api/commerce/v1/payment/health',{redirect:'error',signal:AbortSignal.timeout(2000)});
    if(!response.ok)return false;
    const h=await response.json();
-   return h.ok===true&&h.nativeCommerceReady===true&&h.provider==='paystack'&&h.sellingMonthlyCents===9900;
+   if(h.ok!==true||h.nativeCommerceReady!==true||h.provider!=='paystack'||h.sellingMonthlyCents!==9900)return false;
+   const shop=await fetch('http://127.0.0.1:18791/api/commerce/v1/health',{redirect:'error',signal:AbortSignal.timeout(2000)});
+   if(!shop.ok)return false;
+   const sh=await shop.json();
+   return sh.ok===true&&sh.merchantEnabled===true&&sh.nativeShopReady===true;
   }catch{return false;}
  };
  const g={handle:createOwnerReleaseGate({handle:r.handle,pilot:pilot.handle,releaseReady})};

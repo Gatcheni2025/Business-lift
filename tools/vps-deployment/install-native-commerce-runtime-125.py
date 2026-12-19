@@ -10,6 +10,11 @@ ROOT=Path('/opt/teyza-commerce/current')
 REAL=Path('/opt/teyza-commerce/35e8a5a0ab40263da010e6b50c4ca36b41fd1d72')
 ENTRY=Path('/opt/teyza-commerce-live/payment-live-entry.cjs')
 NATIVE_ENTRY=ENTRY.with_name('payment-live-entry-native-125.cjs')
+OVERLAY=Path('/opt/teyza-shopper-card-runtime')
+OVERLAY_ENTRY=OVERLAY/'payment-live-entry.cjs'
+OVERLAY_RUNTIME=OVERLAY/'payment-runtime.cjs'
+OVERLAY_ENTRY_HASH='88913aeabd34e999c0ee6563fa937608994e6d2a'
+OVERLAY_RUNTIME_HASH='8d328f3fd1a48b39a084597df1e8112197d993b7'
 PAY='teyza-commerce-payment.service'
 MAIL='teyza-owner-billing-125.service'
 SOCKET='teyza-owner-billing-125.socket'
@@ -103,8 +108,9 @@ def patched_runtime(raw,candidate):
     end="   const v=await verify(h.authorization.slice(7));"
     need(new.count(begin)==1 and new.count(end)==1,'Native route source boundary differs')
     branch=begin+new.split(begin,1)[1].split(end,1)[0]
-    old=exact(old,'function createPaymentRuntime({db,verify,growth,selling,secret,','function createPaymentRuntime({db,verify,growth,selling,nativeCommerce=null,secret,')
-    old=exact(old,'customerCardPaymentsReady:false,termsVersion:TERMS','customerCardPaymentsReady:false,nativeCommerceReady:ready&&environment==\'live\'&&typeof nativeCommerce==\'function\',termsVersion:TERMS')
+    # Preserve the actual shopper-card and bank adapters and their readiness probe.
+    old=exact(old,'function createPaymentRuntime({db,verify,growth,selling,shopperCards=null,sellerBank=null,secret,','function createPaymentRuntime({db,verify,growth,selling,shopperCards=null,sellerBank=null,nativeCommerce=null,secret,')
+    old=exact(old,'customerCardPaymentsReady:await cardReady(),termsVersion:TERMS',"customerCardPaymentsReady:await cardReady(),nativeCommerceReady:ready&&environment==='live'&&typeof nativeCommerce==='function',termsVersion:TERMS")
     return exact(old,end,branch+end).encode()
 def health():
     return json.loads(run(['curl','--disable','--noproxy','*','-fsS','--max-time','6','http://127.0.0.1:18792/api/commerce/v1/payment/health']))
@@ -257,12 +263,20 @@ def main():
         p=ROOT/name;safe_file(p);need(objhash(p.read_bytes())==h,'Existing payment source differs: '+name)
     safe_file(ENTRY);original=ENTRY.read_bytes()
     need(objhash(original)=='69f538bed57c74ceb61a500423169ca64345e3ae','Existing live payment entry differs')
-    pid,node=payment_process(ENTRY,original)
+    safe_dir(OVERLAY);safe_file(OVERLAY_ENTRY);safe_file(OVERLAY_RUNTIME)
+    overlay_entry=OVERLAY_ENTRY.read_bytes();overlay_runtime=OVERLAY_RUNTIME.read_bytes()
+    need(objhash(overlay_entry)==OVERLAY_ENTRY_HASH and objhash(overlay_runtime)==OVERLAY_RUNTIME_HASH,'Pinned live shopper-card overlay differs')
+    binds=prop(PAY,'BindReadOnlyPaths').split()
+    expected={str(OVERLAY_RUNTIME)+':'+str(REAL/'commerce/payment-runtime.cjs')+':rbind',str(OVERLAY_ENTRY)+':'+str(ENTRY)+':rbind'}
+    need(set(binds)==expected and len(binds)==2 and not prop(PAY,'BindPaths'),'Existing shopper-card bind mounts differ')
+    pid,node=payment_process(ENTRY,overlay_entry)
+    need(Path('/proc',pid,'root',str(ROOT/'commerce/payment-runtime.cjs').lstrip('/')).read_bytes()==overlay_runtime,'Live shopper-card runtime namespace mismatch')
+    need(Path('/proc',pid,'root',str(ROOT/'commerce/selling-checkout.cjs').lstrip('/')).read_bytes()==(ROOT/'commerce/selling-checkout.cjs').read_bytes(),'Live selling source namespace mismatch')
     drop=native_unit(node)
     for p in [*DEST.values(),MAILROOT,UNIT/MAIL,UNIT/SOCKET,DROP,NATIVE_ENTRY]:
         need(not p.exists() and not p.is_symlink(),'Existing or partial native deployment; inspect before reinstall')
     before=health();need(before.get('ok') is True and before.get('provider')=='paystack' and before.get('sellingMonthlyCents')==9900,'Current Paystack readiness differs')
-    new=patched(original);service,socket=mail_units()
+    new=patched(overlay_entry);service,socket=mail_units()
     with tempfile.TemporaryDirectory(prefix='teyza-commerce-125-') as d:
         stage=Path(d)
         for name,h in FILES.items():
@@ -270,7 +284,7 @@ def main():
             run(['curl','--disable','-fsSL','--max-time','60',BASE+name,'-o',f])
             need(objhash(f.read_bytes())==h,'Pinned file mismatch: '+name)
         (stage/'entry.cjs').write_bytes(new)
-        (stage/'commerce/payment-runtime-native-125.cjs').write_bytes(patched_runtime((ROOT/'commerce/payment-runtime.cjs').read_bytes(),(stage/'commerce/payment-runtime.cjs').read_bytes()))
+        (stage/'commerce/payment-runtime-native-125.cjs').write_bytes(patched_runtime(overlay_runtime,(stage/'commerce/payment-runtime.cjs').read_bytes()))
         for p in stage.rglob('*.cjs'):run(['node','--check',p])
         run(['node','--test',stage/'agent-assist/native-commerce-route.test.cjs',stage/'agent-assist/native-billing-mail.test.cjs'])
         migration=(stage/SQL).read_bytes()
@@ -282,6 +296,8 @@ def main():
         if args.mode=='preflight':print('PREFLIGHT_PASSED; NO_PRODUCTION_CHANGE');return
         backup=Path(tempfile.mkdtemp(prefix='teyza-commerce-runtime-125-',dir='/root'))
         (backup/'payment-live-entry.cjs').write_bytes(original)
+        (backup/'live-shopper-card-entry.cjs').write_bytes(overlay_entry)
+        (backup/'live-shopper-card-runtime.cjs').write_bytes(overlay_runtime)
         (backup/'previous-health.json').write_text(json.dumps(before))
         print('Private rollback backup:',backup,flush=True)
         if not installed():
@@ -330,7 +346,7 @@ def main():
                 run(['systemctl','daemon-reload'])
                 exact_exec(node,ENTRY)
                 run(['systemctl','restart',PAY])
-                wait_for(lambda:bool(payment_process(ENTRY,original)) and health().get('ok') is True,'restored legacy payment listener and health')
+                wait_for(lambda:bool(payment_process(ENTRY,overlay_entry)) and all(health().get(k)==v for k,v in before.items()),'restored legacy payment listener and health')
             if mail_started:subprocess.run(['systemctl','disable','--now',MAIL,SOCKET],capture_output=True)
             for p in reversed(created):p.unlink(missing_ok=True)
             for p in reversed(made_dirs):
