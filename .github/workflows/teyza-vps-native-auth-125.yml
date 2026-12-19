@@ -15,7 +15,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test services/teyza-vps-registration/agent-assist/*.test.cjs web/app-first/public/js/agent-native-evidence-capture.test.mjs web/app-first/public/js/agent-native-existing-account.test.mjs
+      - run: node --test services/teyza-vps-registration/agent-assist/*.test.cjs web/app-first/public/js/agent-native-evidence-capture.test.mjs web/app-first/public/js/agent-native-existing-account.test.mjs web/app-first/public/js/agent-native-owner-welcome.test.mjs
   database:
     runs-on: ubuntu-latest
     services:
@@ -61,3 +61,18 @@ jobs:
         env:
           PGPASSWORD: fixture-only
         run: psql -h 127.0.0.1 -U postgres -d native_auth_fixture -X -v ON_ERROR_STOP=1 -f services/teyza-vps-registration/agent-assist/native-owner-lifecycle-schema-test.sql
+  mobile-native-client:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+      - name: Test native owner authentication client and existing account flow
+        working-directory: apps/teyza_shopper
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter test test/native_agent_owner_test.dart test/directory_accounts_test.dart --reporter expanded

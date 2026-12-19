@@ -15,6 +15,8 @@ import 'directory_owner_status.dart';
 import 'nearby_marketplace.dart';
 import 'shopper_auth.dart';
 import 'agent_owner_login.dart';
+import 'native_agent_owner.dart';
+import 'native_agent_owner_page.dart';
 import 'profile_pictures.dart';
 import 'shopper_chat.dart' show ShopperConversation;
 import 'shopper_design.dart';
@@ -411,6 +413,12 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
   bool running=false;
   String? selectedProvider;
   bool agentPhoneReady=false;
+  bool nativeAgentOwnerReady=false;
+  Future<void> _checkNativeOwnerReady() async {
+    final client=NativeOwnerClient();
+    try { final ready=await client.ready(); if(mounted)setState(()=>nativeAgentOwnerReady=ready); }
+    finally { client.dispose(); }
+  }
   late bool businessIntent = widget.provider != null || widget.seller;
   late bool explicitRole;
   String? roleUid;
@@ -458,6 +466,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
     super.initState();
     explicitRole=widget.provider!=null||widget.seller;
     session.addListener(_sessionChanged);
+    if(nativeOwnerBuildReady&&!widget.checkoutIntent){unawaited(_checkNativeOwnerReady());}
     if(ShopperSession.businessPhoneBuildReady&&!widget.checkoutIntent){unawaited(session.businessPhoneReady().then((ready){if(mounted)setState(()=>agentPhoneReady=ready);}));}
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _sessionChanged(); });
@@ -748,6 +757,9 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
             ? 'Use the same account you registered with. If you have not registered your business, sign in or use the registration website below. Business approval is checked separately.'
             : 'Sign in with Google, Apple or Facebook to use Teyza as a shopper. No business registration is required.'),
           const SizedBox(height:16),
+          if(businessIntent&&nativeAgentOwnerReady&&hint==null&&!widget.checkoutIntent)
+            OutlinedButton.icon(key:const ValueKey('directory-login-native-owner'),onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>const NativeAgentOwnerPage())),
+              icon:const Icon(Icons.phone_android),label:const Text('Sign in with agent-registered mobile')),
           if(businessIntent&&agentPhoneReady&&hint==null&&!widget.checkoutIntent)
             OutlinedButton.icon(key:const ValueKey('directory-login-business-phone'),onPressed:busy||!session.isReady?null:()async{
               setState(()=>explicitRole=true);
@@ -777,3 +789,4 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
       ]);
     })));
 }
+

@@ -5,6 +5,11 @@ a successful installer or CI result alone. New agent/owner identity uses VPS
 PostgreSQL, Twilio Verify, Zoho invitations, and opaque native credentials;
 no new Google Cloud service is required.
 
+## Separate registration paths
+
+- **Self-registration via the app:** preserve the existing redirect to the registration page and Google/Apple authentication, with the existing self-registration card flow.
+- **Agent-assisted:** VPS-native Twilio OTP verification, welcome and private password setup after successful OTP, subsequent mobile-number/password sign-in, and **no R0 card verification**. Membership activation is only after independent business approval and the owner’s consent. Existing account conflicts must not create duplicate identities or reset passwords.
+
 ## Current evidence (19 December 2026)
 
 - Native agent sign-in, admin provisioning, invitation relay and restricted
@@ -39,12 +44,12 @@ no new Google Cloud service is required.
    address, including company documents when required. No invented map
    pin, duplicate owner, or auto approval. Verify the exact business and
    the owner association, including rejection and review states.
-5. Connect the native owner to the existing membership/card setup and
-   idempotent reconciliation. Test R0 card setup before approval and R59
-   first collection only after approval; subsequent listing R59/month or
-   Plus R99/month according to consent. Prevent double collection and
-   manual or registration-triggered charges. Do not charge a real customer
-   while testing.
+5. Connect the native owner to the existing agent approval-first membership
+   activation and idempotent reconciliation. No R0 or card entry during
+   agent registration. After approval, obtain the owner’s consent and offer
+   activation at the applicable agreed tier price. Prevent double collection
+   and registration-triggered charges. Do not charge a real customer while
+   testing or alter the independent self-registration card flow.
 6. Implement and exercise native sign-in, status retrieval, token storage,
    expiry and revocation in the mobile app, keeping legacy sign-in separate.
    Confirm existing owners can still access their business.

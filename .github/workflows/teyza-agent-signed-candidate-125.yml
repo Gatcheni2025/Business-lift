@@ -1,0 +1,672 @@
+name: Teyza agent registration 1.0.113 build 125 signed QA and TestFlight
+on:
+  workflow_dispatch:
+    inputs:
+      live_acceptance:
+        description: 'Confirm live native owner admission, evidence, independent Admin approval, approval-first membership (no R0) and reconciliation and native seller access'
+        type: boolean
+        required: true
+        default: false
+      upload_to_testflight:
+        description: 'Upload verified IPA to TestFlight'
+        type: boolean
+        default: true
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: teyza-commerce-signed-candidate-125
+  cancel-in-progress: false
+
+env:
+  TEYZA_FLUTTER_VERSION: '3.50.1'
+  TEYZA_FACEBOOK_APP_ID: ${{ vars.TEYZA_FACEBOOK_APP_ID }}
+  TEYZA_FACEBOOK_CLIENT_TOKEN: ${{ secrets.TEYZA_FACEBOOK_CLIENT_TOKEN }}
+  APP: apps/teyza_shopper
+  TEYZA_FIREBASE_ANDROID_APP_ID: ${{ vars.TEYZA_FIREBASE_ANDROID_APP_ID }}
+  TEYZA_FIREBASE_IOS_APP_ID: ${{ vars.TEYZA_FIREBASE_IOS_APP_ID || '1:983479810697:ios:4aae4823892dd145db2458' }}
+  TEYZA_GOOGLE_WEB_CLIENT_ID: ${{ vars.TEYZA_GOOGLE_WEB_CLIENT_ID }}
+  TEYZA_GOOGLE_IOS_CLIENT_ID: ${{ vars.TEYZA_GOOGLE_IOS_CLIENT_ID }}
+  TEYZA_GOOGLE_MAPS_ANDROID_KEY: ''
+  TEYZA_GOOGLE_MAPS_IOS_KEY: ''
+  TEYZA_IOS_BUNDLE_ID: ${{ vars.TEYZA_IOS_BUNDLE_ID || 'za.co.teyza.shopper' }}
+  SIGNING_MODE: signed
+  QA_SIGNING_ONLY: 'true'
+  SOURCE_SHA: ${{ github.sha }}
+  APP_VERSION: '1.0.113'
+  BUILD_NUMBER: '125'
+  APPLE_APP_ID: '6827037733'
+
+jobs:
+  agent_live_acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Require live operator acceptance and public readiness
+        env:
+          ACCEPTED: ${{ inputs.live_acceptance }}
+        run: |
+          set -euo pipefail
+          test "$ACCEPTED" = true
+          python3 - <<'PYTHON'
+          import json, urllib.request
+          url='https://teyza.co.za/api/registration/v1/agent-native/readiness'
+          with urllib.request.urlopen(url,timeout=15) as response:
+              assert response.geturl()==url and response.status==200
+              r=json.loads(response.read(4096))
+              assert r.get('schema')==1 and r.get('native') is True and r.get('enabled') is True and r.get('ownerLoginEnabled') is True
+              assert r.get('pilotEnabled') is not True
+              # These are explicit production integration gates, not pilot flags.
+              assert r.get('approvalEnabled') is True and r.get('ownerCommerceEnabled') is True
+              assert r.get('paymentMode')=='agent_approval_first'
+          print('Native registration, independent review, agent approval-first membership (no R0) and native commerce report ready; live acceptance must be independently verified.')
+          PYTHON
+  local_health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check the public Teyza Local health response without a login
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request
+          url='https://teyza.co.za/local/health'
+          with urllib.request.urlopen(url,timeout=20) as response:
+              assert response.geturl()==url and response.status==200
+              assert response.headers.get_content_type()=='application/json', 'Expected Teyza Local JSON'
+              health=json.loads(response.read(2048))
+              assert health.get('ok') is True and health.get('version')==1
+              print('Teyza Local v1 health OK')
+          PY
+  vps_contract:
+    if: github.repository == 'Gatcheni2025/Business-lift' && github.ref == 'refs/heads/feature/teyza-agent-registration-125'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify live VPS public directory without credentials
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, math, sys, urllib.parse, urllib.request
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+
+          opener = urllib.request.build_opener(NoRedirect())
+          endpoint = 'https://api.teyza.co.za/v1/directory-search'
+          # Fixed public Durban area test coordinates, not a user's GPS location.
+          lat, lon, radius = -29.7402, 30.9920, 5000
+          usable = 0
+          failures = []
+          def distance_m(a, b):
+              x = math.radians(a - lat)
+              y = math.radians(b - lon)
+              h = math.sin(x/2)**2 + math.cos(math.radians(lat))*math.cos(math.radians(a))*math.sin(y/2)**2
+              return 12742000 * math.asin(math.sqrt(max(0, min(1, h))))
+          for category in ('spaza', 'variety', 'wholesale'):
+              url = endpoint + '?' + urllib.parse.urlencode({
+                  'category': category, 'lat': f'{lat:.4f}', 'lon': f'{lon:.4f}', 'radius': radius
+              })
+              try:
+                  request = urllib.request.Request(url, headers={'Accept': 'application/json', 'User-Agent': 'Teyza-GitHub-ReadOnly-Preflight/1.0'})
+                  with opener.open(request, timeout=25) as response:
+                      if response.status != 200:
+                          raise ValueError(f'HTTP {response.status}')
+                      body = response.read(4000001)
+                  if len(body) > 4000000:
+                      raise ValueError('Public directory response exceeds safety limit')
+                  data = json.loads(body)
+                  if not isinstance(data, dict) or data.get('ok') is not True or data.get('provider') != 'overture_maps' or not isinstance(data.get('entries'), list):
+                      raise ValueError('Unexpected public directory response contract')
+                  rows = data['entries']
+                  nearby = set()
+                  for row in rows:
+                      if not isinstance(row, dict) or row.get('origin') != 'overture_maps':
+                          continue
+                      rid, name = row.get('id'), row.get('name')
+                      a, b = row.get('latitude'), row.get('longitude')
+                      if not isinstance(rid, str) or not rid.strip() or not isinstance(name, str) or not name.strip():
+                          continue
+                      if type(a) not in (float, int) or type(b) not in (float, int) or not math.isfinite(a) or not math.isfinite(b) or abs(a) > 85 or abs(b) > 180 or (a == 0 and b == 0):
+                          continue
+                      if distance_m(a, b) <= radius:
+                          nearby.add(rid)
+                  usable += len(nearby)
+                  print(f'{category}: HTTP 200; Overture entries={len(rows)}; usable unique pins within 5 km={len(nearby)}')
+              except Exception as exc:
+                  # Print only failure class and HTTP status; never print payloads or contacts.
+                  status = getattr(exc, 'code', None)
+                  failures.append(category)
+                  print(f'{category}: FAIL ({type(exc).__name__}' + (f', HTTP {status}' if status else '') + ')', file=sys.stderr)
+          if failures:
+              raise SystemExit('VPS directory contract failed for: ' + ', '.join(failures))
+          if usable == 0:
+              raise SystemExit('No usable nearby business pins at the public test location; verify VPS coverage.')
+          print('VPS PUBLIC DIRECTORY CONTRACT PASSED. No paid search fallback used.')
+          PY
+      - name: Verify existing production commerce read-only routes
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request
+          base='https://teyza.co.za/api/commerce/v1'
+          def get(path):
+              r=urllib.request.Request(base+path,headers={'Accept':'application/json','User-Agent':'Teyza-Commerce-QA-ReadOnly'})
+              with urllib.request.urlopen(r,timeout=25) as res:
+                  assert res.status==200 and res.geturl()==base+path
+                  raw=res.read(4000001)
+                  assert len(raw)<=4000000
+                  x=json.loads(raw)
+              assert x.get('ok') is True
+              return x
+          health=get('/health')
+          assert health.get('merchantEnabled') is True
+          pay=get('/payment/health')
+          assert pay.get('provider')=='paystack' and pay.get('checkoutReady') is True and pay.get('testReady') is False
+          assert pay.get('customerCardPaymentsReady') is True and pay.get('sellingMonthlyCents')==9900 and pay.get('advertisingSevenDaysCents')==2900
+          assert health.get('customerCardPaymentsEnabled') is True and pay.get('sellingCheckoutReady') is True and pay.get('advertisingCheckoutReady') is True
+          q='?latitude=-29.85&longitude=31.02&radius=3000'
+          assert isinstance(get('/catalogue'+q).get('entries'),list)
+          modern=get('/catalogue'+q+'&version=2')
+          assert modern.get('schema')==2 and isinstance(modern.get('entries'),list)
+          assert all(row.get('nationalDeliveryReady') is False for row in modern['entries'])
+          assert isinstance(get('/ads'+q).get('ads'),list)
+          print('LIVE READ-ONLY COMMERCE CONTRACT PASSED. No payment started.')
+          PY
+
+  mapbox_contract:
+    if: github.repository == 'Gatcheni2025/Business-lift' && github.ref == 'refs/heads/feature/teyza-agent-registration-125'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify Mapbox public token and live light Streets style
+        env:
+          TEYZA_MAPBOX_ACCESS_TOKEN: ${{ secrets.TEYZA_MAPBOX_ACCESS_TOKEN }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.parse, urllib.request
+          token = os.environ.get('TEYZA_MAPBOX_ACCESS_TOKEN', '').strip()
+          if not token.startswith('pk.'):
+              raise SystemExit('Mapbox public token missing or invalid. Configure TEYZA_MAPBOX_ACCESS_TOKEN in GitHub Actions.')
+          for name in ('streets-v12',):
+              url = 'https://api.mapbox.com/styles/v1/mapbox/' + name + '?' + urllib.parse.urlencode({'access_token': token})
+              try:
+                  with urllib.request.urlopen(url, timeout=30) as response:
+                      if response.status != 200:
+                          raise ValueError('HTTP status')
+                      style = json.loads(response.read(5000001))
+                  if style.get('version') != 8 or not style.get('sources'):
+                      raise ValueError('Unexpected style response')
+              except Exception as exc:
+                  raise SystemExit('Mapbox ' + name + ' preflight failed: ' + type(exc).__name__) from None
+              print('MAPBOX ' + name + ': HTTP 200; style contract passed. Token not printed.')
+          PY
+
+  referral_contract:
+    runs-on: ubuntu-latest
+    services:
+      referral_db:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: referrals_test
+        options: >-
+          --health-cmd "pg_isready -U postgres -d referrals_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify referral API, identity and private evidence policy
+        run: |
+          node --test services/teyza-vps-registration/owner-auth-compat.test.cjs services/teyza-vps-registration/referrals/referral-gateway.test.cjs
+          node --check services/teyza-vps-registration/referrals/referral-runtime.cjs
+          node --check services/teyza-vps-registration/referrals/review-referral-claims.cjs
+          node --check web/app-first/public/js/referral-entry.js
+          node --test web/app-first/public/js/referral-entry.test.cjs
+          python3 -m py_compile tools/vps-deployment/install-share10-referrals.py tools/vps-deployment/upgrade-referrals-v3.py tools/vps-deployment/publish-referral-apk.py
+          python3 tools/vps-deployment/test-publish-referral-apk.py
+          python3 -m py_compile tools/vps-deployment/install-smart-referral-links.py
+          python3 tools/vps-deployment/test-smart-referral-links.py
+          python3 tools/vps-deployment/test-share10-installer.py
+      - name: Verify referral attribution, duplicate purchase protection and inviter-only reward ledger
+        run: |
+          docker exec -i ${{ job.services.referral_db.id }} psql -U postgres -d referrals_test -v ON_ERROR_STOP=1 < services/teyza-vps-registration/referrals/001_referral_ledger.sql
+          docker exec -i ${{ job.services.referral_db.id }} psql -U postgres -d referrals_test -v ON_ERROR_STOP=1 < services/teyza-vps-registration/referrals/test-referral-ledger.sql
+          docker exec -i ${{ job.services.referral_db.id }} psql -U postgres -d referrals_test -v ON_ERROR_STOP=1 < services/teyza-vps-registration/referrals/002_share10_challenge.sql
+          docker exec -i ${{ job.services.referral_db.id }} psql -U postgres -d referrals_test -v ON_ERROR_STOP=1 < services/teyza-vps-registration/referrals/test-share10-challenge.sql
+          docker exec -i ${{ job.services.referral_db.id }} psql -U postgres -d referrals_test -v ON_ERROR_STOP=1 < services/teyza-vps-registration/referrals/003_continuing_rewards.sql
+          docker exec -i ${{ job.services.referral_db.id }} psql -U postgres -d referrals_test -v ON_ERROR_STOP=1 < services/teyza-vps-registration/referrals/test-continuing-rewards.sql
+  checks:
+    needs: [agent_live_acceptance, local_health, vps_contract, mapbox_contract, referral_contract]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Verify exact source and stage agent contracts
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          grep -Fx "version: $APP_VERSION+$BUILD_NUMBER" apps/teyza_shopper/pubspec.yaml
+          node --test services/teyza-vps-registration/agent-assist/*.test.cjs
+          node --check web/app-first/public/js/business-membership-activation.mjs
+      - name: Confirm original production gate and account discovery entrypoint
+        run: |
+          case "$GITHUB_REF" in
+            refs/heads/feature/teyza-agent-registration-125) ;;
+            *) echo "Unexpected validation branch"; exit 1 ;;
+          esac
+          grep -q 'Require current seller service before a signed store build' .github/workflows/teyza-mobile-release.yml
+          grep -q 'TEYZA_MOBILE_ENDPOINT' apps/teyza_shopper/lib/teyza_mobile_api.dart
+          test -f apps/teyza_shopper/lib/directory_accounts.dart
+          echo '### Teyza Local, 50 km area search and verified Share & Earn' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Native account sign-in, VPS merchant catalogue, enabled eligible-seller card admission, cash orders, Courier Guy tracking display and website growth checkout links. The Local tools include appointments. National checkout stays disabled. Private signed QA artifacts only.' >> "$GITHUB_STEP_SUMMARY"
+          test -n "$TEYZA_GOOGLE_WEB_CLIENT_ID"
+          test -n "$TEYZA_GOOGLE_IOS_CLIENT_ID"
+          test -n "$TEYZA_FACEBOOK_APP_ID"
+          test -n "$TEYZA_FACEBOOK_CLIENT_TOKEN"
+          python3 services/teyza-vps-registration/probe-auth-config.py
+          python3 scripts/test_teyza_signed_qa.py
+          python3 apps/teyza_shopper/scripts/test_play_version_code.py
+          python3 apps/teyza_shopper/scripts/test_prepare_mobile_release.py
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.TEYZA_FLUTTER_VERSION }}
+          cache: true
+      - name: Resolve and analyze application source
+        working-directory: apps/teyza_shopper
+        run: |
+          flutter pub get
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-fatal-infos
+      - name: Verify account and directory isolation and complete regressions
+        working-directory: apps/teyza_shopper
+        run: |
+          flutter test test/product_sourcing_test.dart test/supply_matching_test.dart test/local_benefits_test.dart test/teyza_referrals_test.dart test/sample_storefront_test.dart test/premium_dense_storefront_test.dart test/enriched_directory_profile_test.dart test/premium_discovery_ui_test.dart test/directory_accounts_test.dart test/directory_location_test.dart test/directory_preview_test.dart test/nearby_marketplace_test.dart test/business_registration_return_test.dart --reporter expanded
+          flutter test --dart-define=TEYZA_AGENT_PHONE_READY=true --dart-define=TEYZA_NATIVE_AGENT_OWNER_READY=true --reporter expanded
+
+  android:
+    # Signed, private device-test artifacts only. No store or VPS publication.
+    if: github.repository == 'Gatcheni2025/Business-lift' && github.ref == 'refs/heads/feature/teyza-agent-registration-125'
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      TEYZA_MAPBOX_ACCESS_TOKEN: ${{ secrets.TEYZA_MAPBOX_ACCESS_TOKEN }}
+      TEYZA_ANDROID_KEYSTORE_PATH: ${{ github.workspace }}/teyza-upload.jks
+      TEYZA_ANDROID_KEYSTORE_BASE64: ${{ secrets.TEYZA_ANDROID_KEYSTORE_BASE64 }}
+      TEYZA_ANDROID_STORE_PASSWORD: ${{ secrets.TEYZA_ANDROID_STORE_PASSWORD }}
+      TEYZA_ANDROID_KEY_ALIAS: ${{ secrets.TEYZA_ANDROID_KEY_ALIAS }}
+      TEYZA_ANDROID_KEY_PASSWORD: ${{ secrets.TEYZA_ANDROID_KEY_PASSWORD }}
+      TEYZA_ANDROID_GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.TEYZA_ANDROID_GOOGLE_SERVICES_JSON_BASE64 }}
+      TEYZA_PLAY_UPLOAD_CERT_SHA256: ${{ vars.TEYZA_PLAY_UPLOAD_CERT_SHA256 }}
+      TEYZA_PLAY_APP_SIGNING_CERT_SHA1: ${{ vars.TEYZA_PLAY_APP_SIGNING_CERT_SHA1 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.TEYZA_FLUTTER_VERSION }}
+          cache: true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Generate Android platform
+        working-directory: apps/teyza_shopper
+        run: flutter create --platforms=android --org za.co.teyza --project-name teyza_shopper .
+      - name: Use official Gradle distribution CDN with retries
+        working-directory: apps/teyza_shopper
+        run: |
+          python3 scripts/test_configure_gradle_download.py
+          python3 scripts/configure_gradle_download.py
+          python3 scripts/prepare_ci_gradle_plugin.py
+          # GitHub Releases currently returns 504 even when Maven Central
+          # redirects Kotlin's compiler JAR. Install CI-only, group-scoped
+          # mirror in the ephemeral runner; keep local developer builds intact.
+          mkdir -p "$HOME/.gradle/init.d"
+          cp scripts/ci-kotlin-mirror.init.gradle "$HOME/.gradle/init.d/teyza-kotlin-mirror.init.gradle"
+      - name: Load existing upload key for a requested signed release
+        if: env.SIGNING_MODE == 'signed'
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import base64, os
+          from pathlib import Path
+          required=['TEYZA_ANDROID_KEYSTORE_BASE64','TEYZA_ANDROID_STORE_PASSWORD',
+                    'TEYZA_ANDROID_KEY_ALIAS','TEYZA_ANDROID_KEY_PASSWORD']
+          missing=[key for key in required if not os.environ.get(key)]
+          if missing: raise SystemExit('Missing release secrets: '+', '.join(missing))
+          path=Path(os.environ['TEYZA_ANDROID_KEYSTORE_PATH'])
+          path.write_bytes(base64.b64decode(os.environ['TEYZA_ANDROID_KEYSTORE_BASE64'],validate=True))
+          path.chmod(0o600)
+          PY
+      - name: Configure identity, permissions and explicit release signing
+        working-directory: apps/teyza_shopper
+        run: |
+          python3 scripts/prepare_mobile_release.py android --signing "$SIGNING_MODE"
+          python3 -m pip install --quiet pillow cairosvg
+          python3 scripts/make_launcher_icon.py
+      - name: Build Android App Bundle
+        working-directory: apps/teyza_shopper
+        run: flutter build appbundle --release --target=lib/directory_accounts.dart --dart-define=TEYZA_NEARBY_MAP_ENABLED=true --dart-define=TEYZA_MAPBOX_ENABLED=true --dart-define=TEYZA_MAPBOX_ACCESS_TOKEN="$TEYZA_MAPBOX_ACCESS_TOKEN" --dart-define=TEYZA_DIRECTORY_BASE_URL=https://api.teyza.co.za/v1 --dart-define=TEYZA_GOOGLE_WEB_CLIENT_ID="$TEYZA_GOOGLE_WEB_CLIENT_ID" --dart-define=TEYZA_FIREBASE_ANDROID_APP_ID="$TEYZA_FIREBASE_ANDROID_APP_ID" --dart-define=TEYZA_FIREBASE_IOS_APP_ID="$TEYZA_FIREBASE_IOS_APP_ID" --dart-define=TEYZA_NATIVE_MAPS_READY="$(test -n "$TEYZA_GOOGLE_MAPS_ANDROID_KEY" && printf true || printf false)" --dart-define=TEYZA_PAYMENT_CHANNEL=store --dart-define=TEYZA_VPS_COMMERCE_ENABLED=true --dart-define=TEYZA_AGENT_PHONE_READY=true --dart-define=TEYZA_NATIVE_AGENT_OWNER_READY=true
+      - name: Verify merged bundle has no advertising permissions
+        working-directory: apps/teyza_shopper
+        run: python3 scripts/check_ad_permissions.py build/app/outputs/bundle/release/app-release.aab
+      - name: Verify bundle signature and package release evidence
+        working-directory: apps/teyza_shopper
+        shell: bash
+        run: |
+          GITHUB_SHA="$SOURCE_SHA" python3 scripts/package_mobile_release.py android
+          if [ "$SIGNING_MODE" = signed ]; then
+            jarsigner -verify -verbose -certs build/app/outputs/bundle/release/app-release.aab > build/release/signature.txt
+            grep -q 'jar verified' build/release/signature.txt
+          fi
+      - name: Build and verify a production-key APK alongside the signed AAB
+        if: env.SIGNING_MODE == 'signed'
+        working-directory: apps/teyza_shopper
+        run: |
+          flutter build apk --release --target=lib/directory_accounts.dart --dart-define=TEYZA_NEARBY_MAP_ENABLED=true --dart-define=TEYZA_MAPBOX_ENABLED=true --dart-define=TEYZA_MAPBOX_ACCESS_TOKEN="$TEYZA_MAPBOX_ACCESS_TOKEN" --dart-define=TEYZA_DIRECTORY_BASE_URL=https://api.teyza.co.za/v1 --dart-define=TEYZA_GOOGLE_WEB_CLIENT_ID="$TEYZA_GOOGLE_WEB_CLIENT_ID" --dart-define=TEYZA_FIREBASE_ANDROID_APP_ID="$TEYZA_FIREBASE_ANDROID_APP_ID" --dart-define=TEYZA_FIREBASE_IOS_APP_ID="$TEYZA_FIREBASE_IOS_APP_ID" --dart-define=TEYZA_NATIVE_MAPS_READY="$(test -n "$TEYZA_GOOGLE_MAPS_ANDROID_KEY" && printf true || printf false)" --dart-define=TEYZA_PAYMENT_CHANNEL=store --dart-define=TEYZA_VPS_COMMERCE_ENABLED=true --dart-define=TEYZA_AGENT_PHONE_READY=true --dart-define=TEYZA_NATIVE_AGENT_OWNER_READY=true
+          python3 scripts/check_ad_permissions.py build/app/outputs/flutter-apk/app-release.apk
+          GITHUB_SHA="$SOURCE_SHA" python3 ../../scripts/package_teyza_store_apk.py
+      - name: Record actual Android commerce QA capabilities
+        working-directory: apps/teyza_shopper
+        run: python3 scripts/label_commerce_qa.py android
+      - name: Upload verified signed Android APK for direct device testing
+        if: env.SIGNING_MODE == 'signed'
+        uses: actions/upload-artifact@v4
+        with:
+          name: teyza-premium-storefront-signed-apk
+          path: apps/teyza_shopper/build/release/teyza-*-signed.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload direct Android installer and verified signing manifest
+        if: env.SIGNING_MODE == 'signed'
+        uses: actions/upload-artifact@v4
+        with:
+          name: teyza-referral-direct-install
+          path: |
+            apps/teyza_shopper/build/release/teyza-*-signed.apk
+            apps/teyza_shopper/build/release/release-manifest.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload signed Android AAB and beta evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: teyza-premium-storefront-signed-aab-evidence
+          path: |
+            apps/teyza_shopper/build/release/*.aab
+            apps/teyza_shopper/build/release/*.json
+            apps/teyza_shopper/build/release/*.txt
+          if-no-files-found: error
+          retention-days: 14
+      - name: Remove signing material
+        if: always()
+        run: rm -f "$TEYZA_ANDROID_KEYSTORE_PATH"
+
+  ios:
+    if: github.repository == 'Gatcheni2025/Business-lift' && github.ref == 'refs/heads/feature/teyza-agent-registration-125'
+    needs: checks
+    runs-on: macos-latest
+    timeout-minutes: 80
+    env:
+      TEYZA_MAPBOX_ACCESS_TOKEN: ${{ secrets.TEYZA_MAPBOX_ACCESS_TOKEN }}
+      TEYZA_APPLE_TEAM_ID: ${{ vars.TEYZA_APPLE_TEAM_ID }}
+      TEYZA_IOS_CERTIFICATE_BASE64: ${{ secrets.TEYZA_IOS_CERTIFICATE_BASE64 }}
+      TEYZA_IOS_CERTIFICATE_PASSWORD: ${{ secrets.TEYZA_IOS_CERTIFICATE_PASSWORD }}
+      TEYZA_IOS_PROFILE_BASE64: ${{ secrets.TEYZA_IOS_PROFILE_BASE64 }}
+      TEYZA_IOS_KEYCHAIN_PASSWORD: ${{ secrets.TEYZA_IOS_KEYCHAIN_PASSWORD }}
+    steps:
+      - name: Verify freshly queued Apple provisioning profile before building
+        shell: bash
+        run: |
+          set -euo pipefail
+          temp_dir="$(mktemp -d "$RUNNER_TEMP/teyza-profile-check.XXXXXX")"
+          chmod 700 "$temp_dir"
+          trap 'rm -rf "$temp_dir"' EXIT
+          export PROFILE_CHECK_DIR="$temp_dir"
+          python3 - <<'PY'
+          import base64, os
+          from pathlib import Path
+          raw=os.environ.get('TEYZA_IOS_PROFILE_BASE64','')
+          if not raw:
+              raise SystemExit('::error::Missing TEYZA_IOS_PROFILE_BASE64.')
+          p=Path(os.environ['PROFILE_CHECK_DIR'])/'profile.mobileprovision'
+          p.write_bytes(base64.b64decode(raw,validate=True))
+          p.chmod(0o600)
+          PY
+          security cms -D -i "$temp_dir/profile.mobileprovision" > "$temp_dir/profile.plist"
+          python3 - <<'PY'
+          import hashlib, os, plistlib, datetime
+          from pathlib import Path
+          root=Path(os.environ['PROFILE_CHECK_DIR'])
+          profile=plistlib.loads((root/'profile.plist').read_bytes())
+          ent=profile.get('Entitlements',{})
+          key='com.apple.developer.associated-domains'
+          raw_domains=ent.get(key)
+          domains=[raw_domains] if isinstance(raw_domains,str) else raw_domains
+          print('Profile created (UTC):',profile.get('CreationDate'),flush=True)
+          print('Profile expires (UTC):',profile.get('ExpirationDate'),flush=True)
+          print('Profile SHA256:',hashlib.sha256((root/'profile.mobileprovision').read_bytes()).hexdigest(),flush=True)
+          print('Associated Domains entitlement present:',key in ent,flush=True)
+          print('Associated Domains entitlement value type:',type(raw_domains).__name__,flush=True)
+          print('Associated Domains authorizes Teyza:',isinstance(domains,list) and any(x in domains for x in ('*','applinks:*','applinks:teyza.co.za')),flush=True)
+          expected=os.environ['TEYZA_APPLE_TEAM_ID']+'.'+os.environ['TEYZA_IOS_BUNDLE_ID']
+          if ent.get('application-identifier')!=expected:
+              raise SystemExit('::error::Wrong provisioning profile: Teyza app identity does not match.')
+          if 'Default' not in ent.get('com.apple.developer.applesignin',[]):
+              raise SystemExit('::error::Apple Sign In missing.')
+          if not isinstance(domains,list) or not any(x in domains for x in ('*','applinks:*','applinks:teyza.co.za')):
+              raise SystemExit('::error::Decoded provisioning profile does not authorize Teyza Associated Domains. Compare the printed creation date and SHA256 against the newly downloaded profile.')
+          if profile.get('ProvisionedDevices') or profile.get('ProvisionsAllDevices') or ent.get('get-task-allow'):
+              raise SystemExit('::error::An App Store distribution profile is required.')
+          expiry=profile.get('ExpirationDate')
+          if not isinstance(expiry,datetime.datetime) or expiry.replace(tzinfo=datetime.timezone.utc)<=datetime.datetime.now(datetime.timezone.utc):
+              raise SystemExit('::error::Provisioning profile expired.')
+          print('Fresh profile preflight passed; retaining full Apple signing and IPA entitlement verification.')
+          PY
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Verify pinned source and exact app version
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          grep -Fx "version: $APP_VERSION+$BUILD_NUMBER" apps/teyza_shopper/pubspec.yaml
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.TEYZA_FLUTTER_VERSION }}
+          cache: true
+      - name: Generate iOS platform
+        working-directory: apps/teyza_shopper
+        run: |
+          flutter config --enable-swift-package-manager
+          flutter config --list | grep -E 'enable-swift-package-manager.*true'
+          flutter create --platforms=ios --org za.co.teyza --project-name teyza_shopper .
+          flutter pub get
+          python3 scripts/prepare_mobile_release.py ios --signing "$SIGNING_MODE"
+          ruby -c scripts/configure_ios_signing.rb
+          python3 -m venv "$RUNNER_TEMP/teyza-icons"
+          "$RUNNER_TEMP/teyza-icons/bin/pip" install --quiet pillow cairosvg
+          brew list cairo >/dev/null 2>&1 || brew install cairo
+          export DYLD_FALLBACK_LIBRARY_PATH="$(brew --prefix)/lib"
+          "$RUNNER_TEMP/teyza-icons/bin/python" scripts/make_launcher_icon.py
+          xcodebuild -version
+      - name: Verify branded iOS launch assets
+        working-directory: apps/teyza_shopper
+        run: |
+          "$RUNNER_TEMP/teyza-icons/bin/python" - <<'PY'
+          import json
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          from PIL import Image, ImageChops
+          root=Path('ios/Runner/Assets.xcassets/LaunchImage.imageset')
+          images=json.loads((root/'Contents.json').read_text())['images']
+          assert {item['scale'] for item in images}=={'1x','2x','3x'}
+          storyboard=ET.parse('ios/Runner/Base.lproj/LaunchScreen.storyboard')
+          resource=storyboard.find(".//resources/image[@name='LaunchImage']")
+          assert resource is not None and resource.get('width')=='96' and resource.get('height')=='96'
+          canvas=storyboard.find(".//view[@key='view']/color[@key='backgroundColor']")
+          assert canvas is not None and canvas.get('customColorSpace')=='sRGB'
+          assert all(abs(float(canvas.get(channel))-value/255)<1e-9
+                     for channel,value in (('red',247),('green',248),('blue',245)))
+          assert float(canvas.get('alpha'))==1
+          for item in images:
+              pixels=96*int(item['scale'].rstrip('x'))
+              with Image.open(root/item['filename']) as image:
+                  assert image.size==(pixels,pixels) and image.mode=='RGB'
+                  assert image.getpixel((0,0))==(247,248,245)
+                  assert ImageChops.difference(image,Image.new('RGB',image.size,'#F7F8F5')).getbbox()
+          print('Three branded iOS launch images verified; no template placeholders.')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: teyza-ios-launch-preview
+          path: apps/teyza_shopper/ios/Runner/Assets.xcassets/LaunchImage.imageset/*.png
+          retention-days: 30
+      - name: Install Apple distribution signing for a requested signed release
+        if: env.SIGNING_MODE == 'signed'
+        working-directory: apps/teyza_shopper
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import base64, os
+          from pathlib import Path
+          required=['TEYZA_IOS_CERTIFICATE_BASE64','TEYZA_IOS_CERTIFICATE_PASSWORD',
+                    'TEYZA_IOS_PROFILE_BASE64','TEYZA_IOS_KEYCHAIN_PASSWORD','TEYZA_APPLE_TEAM_ID']
+          missing=[key for key in required if not os.environ.get(key)]
+          if missing: raise SystemExit('Missing Apple signing settings: '+', '.join(missing))
+          for key,name in [('TEYZA_IOS_CERTIFICATE_BASE64','teyza.p12'),
+                           ('TEYZA_IOS_PROFILE_BASE64','teyza.mobileprovision')]:
+            path=Path(os.environ['RUNNER_TEMP'])/name
+            path.write_bytes(base64.b64decode(os.environ[key],validate=True)); path.chmod(0o600)
+          PY
+          keychain="$RUNNER_TEMP/teyza-signing.keychain-db"
+          security create-keychain -p "$TEYZA_IOS_KEYCHAIN_PASSWORD" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$TEYZA_IOS_KEYCHAIN_PASSWORD" "$keychain"
+          security import "$RUNNER_TEMP/teyza.p12" -P "$TEYZA_IOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: -k "$TEYZA_IOS_KEYCHAIN_PASSWORD" "$keychain"
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          cp "$RUNNER_TEMP/teyza.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/teyza.mobileprovision"
+          security cms -D -i "$RUNNER_TEMP/teyza.mobileprovision" > "$RUNNER_TEMP/teyza-profile.plist"
+          export TEYZA_IOS_PROFILE_PLIST="$RUNNER_TEMP/teyza-profile.plist"
+          # A compiled entitlement alone does not enable Sign in with Apple.
+          # The distribution provisioning profile must explicitly contain it.
+          python3 - <<'PY'
+          import os, plistlib
+          from pathlib import Path
+          profile = plistlib.loads((Path(os.environ['RUNNER_TEMP']) / 'teyza-profile.plist').read_bytes())
+          entitlements = profile.get('Entitlements', {})
+          apple = entitlements.get('com.apple.developer.applesignin', [])
+          if 'Default' not in apple:
+              raise SystemExit('::error::Apple Sign In entitlement is missing from the saved iOS provisioning profile. Enable Sign in with Apple on the Teyza Apple App ID and generate a new distribution profile.')
+          bundle = os.environ['TEYZA_IOS_BUNDLE_ID']
+          team = os.environ['TEYZA_APPLE_TEAM_ID']
+          application_id = entitlements.get('application-identifier', '')
+          if application_id != f'{team}.{bundle}':
+              raise SystemExit('::error::iOS provisioning profile app ID does not match the Teyza Team ID and bundle ID.')
+          raw_domains = entitlements.get('com.apple.developer.associated-domains', [])
+          domains = [raw_domains] if isinstance(raw_domains, str) else raw_domains
+          if not isinstance(domains, list) or not any(domain in domains for domain in ('*', 'applinks:*', 'applinks:teyza.co.za')):
+              raise SystemExit('::error::Associated Domains is missing from the saved Teyza distribution provisioning profile. Enable Associated Domains on the existing Teyza App ID and regenerate its App Store distribution profile.')
+          print('Teyza signed iOS profile confirms Apple Sign In, Associated Domains, matching bundle and Team ID.')
+          PY
+          gem install --user-install xcodeproj --no-document
+          ruby scripts/configure_ios_signing.rb
+          xcodebuild -help > "$RUNNER_TEMP/teyza-xcode-help.txt" 2>&1
+          grep -q testFlightInternalTestingOnly "$RUNNER_TEMP/teyza-xcode-help.txt"
+          python3 - <<'PY'
+          import plistlib
+          from pathlib import Path
+          p=Path('ios/ExportOptions.plist')
+          options=plistlib.loads(p.read_bytes())
+          assert options['method']=='app-store-connect'
+          options['testFlightInternalTestingOnly']=False
+          options['manageAppVersionAndBuildNumber']=False
+          p.write_bytes(plistlib.dumps(options))
+          print('Standard App Store Connect export for TestFlight beta.')
+          PY
+      - name: Build iOS release archive or signed IPA
+        working-directory: apps/teyza_shopper
+        shell: bash
+        run: |
+          if [ "$SIGNING_MODE" = signed ]; then
+            flutter build ipa --release --target=lib/directory_accounts.dart --export-options-plist=ios/ExportOptions.plist --dart-define=TEYZA_NEARBY_MAP_ENABLED=true --dart-define=TEYZA_MAPBOX_ENABLED=true --dart-define=TEYZA_MAPBOX_ACCESS_TOKEN="$TEYZA_MAPBOX_ACCESS_TOKEN" --dart-define=TEYZA_DIRECTORY_BASE_URL=https://api.teyza.co.za/v1 --dart-define=TEYZA_GOOGLE_WEB_CLIENT_ID="$TEYZA_GOOGLE_WEB_CLIENT_ID" --dart-define=TEYZA_FIREBASE_ANDROID_APP_ID="$TEYZA_FIREBASE_ANDROID_APP_ID" --dart-define=TEYZA_FIREBASE_IOS_APP_ID="$TEYZA_FIREBASE_IOS_APP_ID" --dart-define=TEYZA_GOOGLE_IOS_CLIENT_ID="$TEYZA_GOOGLE_IOS_CLIENT_ID" --dart-define=TEYZA_NATIVE_MAPS_READY="$(test -n "$TEYZA_GOOGLE_MAPS_IOS_KEY" && printf true || printf false)" --dart-define=TEYZA_PAYMENT_CHANNEL=store --dart-define=TEYZA_VPS_COMMERCE_ENABLED=true --dart-define=TEYZA_AGENT_PHONE_READY=true --dart-define=TEYZA_NATIVE_AGENT_OWNER_READY=true
+            test -n "$(find build/ios/ipa -name '*.ipa' -print -quit)"
+          else
+            flutter build ipa --release --target=lib/directory_accounts.dart --no-codesign --dart-define=TEYZA_NEARBY_MAP_ENABLED=true --dart-define=TEYZA_MAPBOX_ENABLED=true --dart-define=TEYZA_MAPBOX_ACCESS_TOKEN="$TEYZA_MAPBOX_ACCESS_TOKEN" --dart-define=TEYZA_DIRECTORY_BASE_URL=https://api.teyza.co.za/v1 --dart-define=TEYZA_GOOGLE_WEB_CLIENT_ID="$TEYZA_GOOGLE_WEB_CLIENT_ID" --dart-define=TEYZA_FIREBASE_ANDROID_APP_ID="$TEYZA_FIREBASE_ANDROID_APP_ID" --dart-define=TEYZA_FIREBASE_IOS_APP_ID="$TEYZA_FIREBASE_IOS_APP_ID" --dart-define=TEYZA_GOOGLE_IOS_CLIENT_ID="$TEYZA_GOOGLE_IOS_CLIENT_ID" --dart-define=TEYZA_NATIVE_MAPS_READY="$(test -n "$TEYZA_GOOGLE_MAPS_IOS_KEY" && printf true || printf false)" --dart-define=TEYZA_PAYMENT_CHANNEL=store --dart-define=TEYZA_VPS_COMMERCE_ENABLED=true --dart-define=TEYZA_AGENT_PHONE_READY=true --dart-define=TEYZA_NATIVE_AGENT_OWNER_READY=true
+          fi
+          GITHUB_SHA="$SOURCE_SHA" python3 scripts/package_mobile_release.py ios
+          python3 scripts/label_commerce_qa.py ios
+      - name: Verify signed iOS universal-link entitlement and publish public association identity
+        working-directory: apps/teyza_shopper
+        shell: bash
+        run: |
+          set -euo pipefail
+          set -- build/release/*.ipa
+          [ "$#" = 1 ] && test -f "$1"
+          ditto -x -k "$1" "$RUNNER_TEMP/teyza-association-check"
+          set -- "$RUNNER_TEMP"/teyza-association-check/Payload/*.app
+          [ "$#" = 1 ] && test -d "$1"
+          codesign --verify --deep --strict "$1"
+          codesign -d --entitlements :- "$1" > "$RUNNER_TEMP/teyza-signed-entitlements.plist" 2>/dev/null
+          python3 - <<'PY'
+          import json, os, plistlib, re
+          from pathlib import Path
+          ent = plistlib.loads((Path(os.environ['RUNNER_TEMP'])/'teyza-signed-entitlements.plist').read_bytes())
+          app_id = ent.get('application-identifier', '')
+          assert app_id == os.environ['TEYZA_APPLE_TEAM_ID'] + '.' + os.environ['TEYZA_IOS_BUNDLE_ID']
+          assert re.fullmatch(r'[A-Z0-9]{10}\.za\.co\.teyza\.shopper', app_id)
+          assert 'applinks:teyza.co.za' in ent.get('com.apple.developer.associated-domains', [])
+          assert 'Default' in ent.get('com.apple.developer.applesignin', [])
+          # Only public app identity, never provisioning material or credentials.
+          out = Path(os.environ['RUNNER_TEMP'])/'teyza-apple-association'
+          out.mkdir(exist_ok=True)
+          association = {'applinks': {'apps': [], 'details': [{'appID': app_id, 'paths': ['/i/*', '/referral.html', '/referrals.html']}]}}
+          (out/'apple-app-site-association').write_text(json.dumps(association,indent=2)+'\n')
+          print('Signed iOS Associated Domains verified; public association file prepared.')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: teyza-ios-public-association
+          path: ${{ runner.temp }}/teyza-apple-association/apple-app-site-association
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload iOS release archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: teyza-premium-ios-signed-ipa
+          path: apps/teyza_shopper/build/release/*
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload verified signed IPA to TestFlight
+        if: inputs.upload_to_testflight == true
+        working-directory: apps/teyza_shopper
+        env:
+          TEYZA_ASC_ISSUER_ID: ${{ secrets.TEYZA_ASC_ISSUER_ID }}
+          TEYZA_ASC_KEY_ID: ${{ secrets.TEYZA_ASC_KEY_ID }}
+          TEYZA_ASC_PRIVATE_KEY: ${{ secrets.TEYZA_ASC_PRIVATE_KEY }}
+        run: python3 scripts/upload_testflight.py build/release
+      - name: Remove Apple signing material
+        if: always()
+        shell: bash
+        run: |
+          security delete-keychain "$RUNNER_TEMP/teyza-signing.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/teyza.p12" "$RUNNER_TEMP/teyza.mobileprovision" "$RUNNER_TEMP/teyza-profile.plist"
+          rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/teyza.mobileprovision"
+
