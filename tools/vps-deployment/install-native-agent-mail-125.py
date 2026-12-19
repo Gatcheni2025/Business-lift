@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Install private agent invitation mail relay only. No email sends, public routes,
 Admin gateway modifications, payments or customer creation."""
-import argparse, hashlib, json, os, re, shlex, stat, subprocess, sys, tempfile, time
+import argparse, getpass, hashlib, json, os, re, shlex, stat, subprocess, sys, tempfile, time
 from pathlib import Path
 from pwd import getpwnam
 from grp import getgrnam
@@ -14,7 +14,8 @@ UNIT=Path('/etc/systemd/system')/SERVICE
 SOCKET_UNIT=Path('/etc/systemd/system/teyza-agent-mail-125.socket')
 SOCKET=Path('/run/teyza-agent-mail-125/mail.sock')
 ROOT='services/teyza-vps-registration/agent-assist/'
-FILES={'native-agent-mail.cjs': '26bc61e2d22eea3d46c63c03b25529dd505870c8c92409f8bb333c83bc4e5b65', 'native-agent-mail-main.cjs': 'd54caeeac0ef4abd49967cdd66de34d0198f3cdef2df83e18771e493a437c375', 'native-agent-mail.test.cjs': '47a105b51c33c049fad8fa40827860123f8b9148bdfaa37af4ce82ad569e4756'}
+DEDICATED=Path('/etc/teyza-agent-assist/zoho-agent-125.json')
+FILES={'native-agent-mail.cjs': '26bc61e2d22eea3d46c63c03b25529dd505870c8c92409f8bb333c83bc4e5b65', 'native-agent-mail-main.cjs': 'd54caeeac0ef4abd49967cdd66de34d0198f3cdef2df83e18771e493a437c375', 'native-agent-mail.test.cjs': '47a105b51c33c049fad8fa40827860123f8b9148bdfaa37af4ce82ad569e4756', 'native-agent-zoho-renew.cjs': '70737d4e49321c9edf5185f2939bdb8e43ed6d4b34d6c37da2edc339181d9bc6', 'native-agent-zoho-renew.test.cjs': '2d6a773c004f9c078e6ef582c0174a917f0c97daf6ea3c35139704bbed94b9a4'}
 FUNCS=('native_agent_invite_claim_delivery(text,text)','native_agent_invite_finish_delivery(text,text)')
 def req(x,m):
     if not x: raise RuntimeError(m)
@@ -28,7 +29,7 @@ def sql(s):return run(['runuser','-u','postgres','--','psql','-X','-w','-qAt','-
 def protected(p):
     s=p.lstat()
     req(stat.S_ISREG(s.st_mode) and not p.is_symlink() and s.st_uid==0 and not s.st_mode&0o022,'Existing credential source permissions need review')
-def find_config():
+def find_config(prefer_dedicated=True):
     req(prop(SOURCE,'ActiveState')=='active','Existing live mail service is not active')
     pid=prop(SOURCE,'MainPID')
     req(pid.isdigit() and int(pid)>1,'Existing mail process unavailable')
@@ -75,7 +76,55 @@ def find_config():
     node=Path(os.readlink('/proc/'+pid+'/exe'))
     req(node.is_file() and node.name in ('node','nodejs'),'Existing Node executable unavailable')
     run([str(node),'-e',"const p=require(process.argv[1]);if(typeof p.provider!=='function'||typeof p.validate!=='function')process.exit(1);const {createRequire}=require('node:module');if(typeof createRequire(process.argv[2])('pg').Pool!=='function')process.exit(1)",str(provider),str(staff/'gateway.cjs')])
-    return name,directive,source,provider,staff,node
+    original=json.loads((folder/name).read_bytes())
+    if prefer_dedicated:
+        req(DEDICATED.is_file(),'Dedicated Zoho authorization absent; run authorize first')
+        protected(DEDICATED)
+        req(stat.S_IMODE(DEDICATED.stat().st_mode)==0o600,'Dedicated Zoho credential must be root-only')
+        current=json.loads(DEDICATED.read_bytes())
+        req(all(current.get(k)==original.get(k) for k in ('region','accountId','inboxId','sender')),'Dedicated Zoho mailbox differs from existing binding')
+        name,directive,source='agent-zoho.json','LoadCredential',DEDICATED
+        run([str(node),'-e',"const fs=require('fs');require(process.argv[1]).validate(JSON.parse(fs.readFileSync(process.argv[2],'utf8')))",str(provider),str(source)])
+    return name,directive,source,provider,staff,node,original
+def authorize(ref,replace=False):
+    req(not DEDICATED.exists() or replace,'Dedicated authorization already exists; use verify or explicit --replace-authorization')
+    req(not UNIT.exists() and not TARGET.exists() and not SOCKET_UNIT.exists(),'Stop: existing relay must be reviewed before authorization replacement')
+    name,directive,source,provider,staff,node,original=find_config(False)
+    directory=DEDICATED.parent
+    st=directory.lstat()
+    req(stat.S_ISDIR(st.st_mode) and directory.resolve()==directory and st.st_uid==0 and not st.st_mode&0o022,'Dedicated credential directory is not protected')
+    config=original.copy()
+    with tempfile.TemporaryDirectory(prefix='teyza-zoho-authorize-') as d:
+        stage=Path(d);fetch(ref,stage)
+        run([str(node),'--test',str(stage/'native-agent-zoho-renew.test.cjs')])
+        print('Existing Zoho region: '+str(config['region']) if re.fullmatch(r'[A-Za-z0-9_.-]{1,20}',str(config['region'])) else 'Existing Zoho region configured')
+        print('Existing client ID ends with: '+str(config['clientId'])[-6:] if re.fullmatch(r'[A-Za-z0-9_.-]{8,256}',str(config['clientId'])) else 'Existing client ID configured')
+        print('Generate a grant code in the matching Zoho API Console Self Client.')
+        print('Scope: ZohoMail.messages.CREATE; select the support@teyza.co.za mailbox.')
+        print('Use a new Self Client only if the existing client cannot generate a code.')
+        choice=input('Use existing OAuth client [Enter] or new Self Client [n]? ').strip().lower()
+        req(choice in ('','n'),'Authorization cancelled')
+        if choice=='n':
+            config['clientId']=getpass.getpass('New Self Client ID (hidden): ').strip()
+            config['clientSecret']=getpass.getpass('New Self Client Secret (hidden): ').strip()
+        code=getpass.getpass('Paste the fresh grant code (hidden): ').strip()
+        req(all(isinstance(config[k],str) and 8<len(config[k])<4096 for k in ('clientId','clientSecret')) and 8<len(code)<4096,'Invalid authorization input')
+        proc=subprocess.run([str(node),str(stage/'native-agent-zoho-renew.cjs'),str(provider)],input=json.dumps({'config':config,'code':code}).encode(),capture_output=True,timeout=55)
+        if proc.returncode:
+            marker=proc.stderr.decode(errors='replace').strip()
+            raise RuntimeError('Zoho authorization failed: '+(marker if re.fullmatch(r'[A-Za-z0-9_]{1,64}',marker) else 'UNCONFIRMED'))
+        new=json.loads(proc.stdout)
+        req(isinstance(new,dict) and all(new.get(k)==config.get(k) for k in config if k!='refreshToken') and isinstance(new.get('refreshToken'),str) and new['refreshToken']!=config['refreshToken'],'Unexpected authorization response')
+        fd,tmp=tempfile.mkstemp(prefix='.zoho-agent-',dir=directory)
+        try:
+            with os.fdopen(fd,'wb') as f:
+                f.write(json.dumps(new).encode());f.flush();os.fsync(f.fileno())
+            os.chmod(tmp,0o600)
+            if replace:os.replace(tmp,DEDICATED)
+            else:os.link(tmp,DEDICATED)
+        finally:
+            if os.path.exists(tmp):os.unlink(tmp)
+    print('DEDICATED_ZOHO_AUTHORIZATION_VERIFIED; NO_EMAIL_SENT; EXISTING_MAIL_UNCHANGED')
 def role_sql(commit=False):
     grants='\n'.join('GRANT EXECUTE ON FUNCTION teyza_agent_assist.'+f+' TO '+ROLE+';' for f in FUNCS)
     return '''BEGIN;
@@ -119,15 +168,17 @@ def verify():
     print('PRIVATE_AGENT_MAIL_RELAY_VERIFIED; NO_EMAIL_SENT; ADMIN_INVITES_NOT_ENABLED')
 def main():
     os.umask(0o077)
-    p=argparse.ArgumentParser();p.add_argument('mode',choices=('preflight','install','verify'));p.add_argument('--ref',required=True);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('mode',choices=('authorize','preflight','install','verify'));p.add_argument('--ref',required=True);p.add_argument('--replace-authorization',action='store_true');a=p.parse_args()
     req(os.geteuid()==0 and re.fullmatch(r'[a-f0-9]{40}',a.ref),'Root and immutable candidate ref required')
+    if a.mode=='authorize':authorize(a.ref,a.replace_authorization);return
+    req(not a.replace_authorization,'Credential replacement is applicable only to authorize')
     if a.mode=='verify':verify();return
     req(not TARGET.exists() and not UNIT.exists() and not SOCKET_UNIT.exists() and not SOCKET.exists(),'Mail relay already or partially installed; use verify or inspect')
     try:getpwnam(ROLE)
     except KeyError:pass
     else:raise RuntimeError('Dedicated OS account already exists')
     req(sql("SELECT (to_regclass('teyza_agent_assist.native_agent_invite_deliveries') IS NOT NULL AND NOT EXISTS(SELECT FROM pg_roles WHERE rolname='teyza_agent_mail_native'))::text;")=='true','Invitation mail schema missing or role already exists')
-    name,directive,source,provider,staff,node=find_config()
+    name,directive,source,provider,staff,node,_=find_config()
     with tempfile.TemporaryDirectory(prefix='teyza-agent-mail-125-') as d:
         stage=Path(d);fetch(a.ref,stage)
         run([str(node),'--test',str(stage/'native-agent-mail.test.cjs')])
