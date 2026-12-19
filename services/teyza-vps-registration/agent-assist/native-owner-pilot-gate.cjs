@@ -1,5 +1,6 @@
 'use strict';
 const {createHash,timingSafeEqual}=require('node:crypto');
+const {passwordTicketDigest}=require('./native-password-ticket.cjs');
 const {phone,phoneDigest,tokenDigest}=require('./case-contract.cjs');
 const bearerShape=/^vps1\.[A-Za-z0-9_-]{43}$/;
 const agentShape=/^teyza-native-agent-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -44,6 +45,11 @@ function createOwnerPilotGate({handle,pool,secret,config,now=Date.now}={}){
     // Read-only check against the exact stored invitation and test binding.
     let hash;try{hash=tokenDigest(request.body?.token);}catch{return reject(404);}
     if(await q('native_pilot_case_matches',[hash,config.agentUid,config.phoneHash])!==true)return reject(404);
+    return handle(request);
+   }
+   if(a==='owner_password_ticket'){
+    let hash;try{hash=passwordTicketDigest(request.body?.ticket);}catch{return reject(404);}
+    if(await q('native_password_ticket_matches',[hash,config.phoneHash])!==true)return reject(404);
     return handle(request);
    }
    if(ownerActions.has(a)){
