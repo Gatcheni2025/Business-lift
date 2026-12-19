@@ -20,13 +20,15 @@ void main(){
   });
   test('Legacy Firebase phone transport is disabled unless explicitly compiled in',()async{
     if(ShopperSession.businessPhoneBuildReady)return;
-    final client=MockClient((_) async => throw StateError('Disabled legacy transport must not make any HTTP request'));
+    var requests=0;
+    final client=MockClient((_) async {requests++;throw StateError('Disabled legacy transport must not make any HTTP request');});
     final s=ShopperSession(client:client,store:MemoryStore());
     addTearDown(s.dispose);addTearDown(client.close);
     expect(await s.businessPhoneReady(),false);
     await expectLater(s.requestBusinessPhoneOtp('0712345678'),throwsStateError);
     await expectLater(s.signInBusinessPhoneOtp(List.filled(43,'a').join(),'123456'),throwsStateError);
     expect(s.userId,isNull);
+    expect(requests,0);
   });
   test('Explicitly enabled legacy Twilio OTP signs into existing canonical Firebase account',()async{
     final challenge=List.filled(43,'a').join();
