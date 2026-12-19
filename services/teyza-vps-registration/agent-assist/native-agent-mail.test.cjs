@@ -18,3 +18,15 @@ test('uncertain provider attempt is not retried and stays unconfirmed',async()=>
  let reserved=false,calls=0;const deliver=createNativeAgentMail({repository:{claim:async()=>{if(reserved)return false;reserved=true;return true;},finish:async(_,state)=>{assert.equal(state,'unconfirmed');return true;}},send:async()=>{calls++;throw Error('timeout');}});
  assert.equal(await deliver({to,setupUrl}),false);assert.equal(await deliver({to,setupUrl}),false);assert.equal(calls,1);
 });
+
+test('private health check returns ready without reserving or sending mail',async()=>{
+ const {createNativeAgentMailServer}=require('./native-agent-mail.cjs');
+ let calls=0;const server=createNativeAgentMailServer({deliver:async()=>{calls++;return true;}});
+ const request=(method,url)=>new Promise(resolve=>{
+  let status;const res={writeHead(code){status=code;},end(body){resolve([status,JSON.parse(body)]);}};
+  server.emit('request',{method,url},res);
+ });
+ assert.deepEqual(await request('GET','/health'),[200,{ready:true}]);
+ assert.deepEqual(await request('GET','/agent-invitation'),[404,{accepted:false}]);
+ assert.equal(calls,0);
+});

@@ -39,6 +39,7 @@ function createNativeAgentMailServer({deliver}={}){
  return http.createServer(async(req,res)=>{
   const reply=(status,accepted)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({accepted}));};
   try{
+   if(req.method==='GET'&&req.url==='/health'){res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});return res.end(JSON.stringify({ready:true}));}
    if(req.method!=='POST'||req.url!=='/agent-invitation'||req.headers['content-type']!=='application/json')return reply(404,false);
    let size=0,parts=[];for await(const chunk of req){size+=chunk.length;if(size>4096){reply(413,false);return;}parts.push(chunk);}
    const input=JSON.parse(Buffer.concat(parts).toString('utf8'));

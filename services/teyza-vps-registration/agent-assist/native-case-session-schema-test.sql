@@ -1,5 +1,6 @@
 \set ON_ERROR_STOP on
 \ir native-case-session.sql
+\ir native-owner-proof-clock.sql
 BEGIN;
 DO $$
 DECLARE ai uuid:=gen_random_uuid(); ci uuid:=gen_random_uuid(); ag text; own text; proof uuid; cl uuid; who uuid;
@@ -25,6 +26,7 @@ BEGIN
  r:=teyza_agent_assist.native_admit_verified_phone(ci,cl,own,mobile,h,sid);
  IF r->>'status' IS DISTINCT FROM '200' THEN RAISE EXCEPTION 'Native owner admission failed: %',r; END IF;
  proof:=(r->>'proofId')::uuid;who:=(r->>'intakeId')::uuid;
+ IF NOT EXISTS(SELECT FROM teyza_agent_assist.owner_otp_proofs WHERE id=proof AND expires_at-created_at=interval '5 minutes') THEN RAISE EXCEPTION 'Initial OTP proof timestamp interval differs'; END IF;
  IF NOT teyza_agent_assist.native_owner_pending(own) OR teyza_agent_assist.native_owner_phone(own)#>>'{}' IS DISTINCT FROM mobile
  OR teyza_agent_assist.native_owner_binding(own)->>'phoneHash' IS DISTINCT FROM h
  OR NOT teyza_agent_assist.native_owner_proof(own,proof,'initial_password') THEN RAISE EXCEPTION 'Native owner binding invalid'; END IF;
@@ -44,6 +46,7 @@ BEGIN
  IF r->>'uid' IS DISTINCT FROM own OR NOT teyza_agent_assist.native_owner_login_otp_sent(q,'VE'||repeat('a',32)) THEN RAISE EXCEPTION 'Owner login OTP reserve failed'; END IF;
  r:=teyza_agent_assist.native_owner_login_otp_claim(repeat('5',64));cl:=(r->>'claimId')::uuid;
  r:=teyza_agent_assist.native_owner_login_otp_consume(q,cl,own);proof:=(r->>'proofId')::uuid;
+ IF NOT EXISTS(SELECT FROM teyza_agent_assist.owner_otp_proofs WHERE id=proof AND expires_at-created_at=interval '5 minutes') THEN RAISE EXCEPTION 'Login OTP proof timestamp interval differs'; END IF;
  IF NOT teyza_agent_assist.native_owner_session_issue(own,proof,NULL,repeat('6',64))
  OR teyza_agent_assist.native_owner_login_otp_consume(q,cl,own) IS NOT NULL THEN RAISE EXCEPTION 'OTP login session or replay failure'; END IF;
  IF NOT teyza_agent_assist.native_owner_session_revoke(repeat('3',64)) THEN RAISE EXCEPTION 'Owner revoke failed'; END IF;

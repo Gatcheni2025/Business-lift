@@ -14,7 +14,7 @@ UNIT=Path('/etc/systemd/system')/SERVICE
 SOCKET_UNIT=Path('/etc/systemd/system/teyza-agent-mail-125.socket')
 SOCKET=Path('/run/teyza-agent-mail-125/mail.sock')
 ROOT='services/teyza-vps-registration/agent-assist/'
-FILES={'native-agent-mail.cjs': '76aa8752b058a99d218b46302cbf7ba32f5bcd60357bed7680b70e74721fbade', 'native-agent-mail-main.cjs': '0f457b80d155f4c0fe7e4b45d7ff33e40a88ab4e97986399f61f8f5033a02ddb', 'native-agent-mail.test.cjs': '9add028222c00f02f58767f7bf7340a90147e943a2cb958fba17bccd10b5e3ef'}
+FILES={'native-agent-mail.cjs': '26bc61e2d22eea3d46c63c03b25529dd505870c8c92409f8bb333c83bc4e5b65', 'native-agent-mail-main.cjs': 'd54caeeac0ef4abd49967cdd66de34d0198f3cdef2df83e18771e493a437c375', 'native-agent-mail.test.cjs': '47a105b51c33c049fad8fa40827860123f8b9148bdfaa37af4ce82ad569e4756'}
 FUNCS=('native_agent_invite_claim_delivery(text,text)','native_agent_invite_finish_delivery(text,text)')
 def req(x,m):
     if not x: raise RuntimeError(m)
@@ -102,9 +102,20 @@ def fetch(ref,stage):
         req(hashlib.sha256(b).hexdigest()==h,'Pinned file digest differs: '+n)
         (stage/n).write_bytes(b)
 def verify():
-    req(prop(SERVICE,'ActiveState')=='active' and SOCKET.is_socket(),'Private mail relay is not active')
-    code=out(['runuser','-u','teyza_staff_app','--','curl','--disable','-sS','--unix-socket',str(SOCKET),'--max-time','25','-o','/dev/null','-w','%{http_code}','http://localhost/health'])
-    req(code=='404','Private socket access test failed')
+    req(SOCKET.is_socket(),'Private mail relay socket is absent')
+    # Service activation may need OAuth refresh before accepting inherited socket.
+    for _ in range(12):
+        try:
+            result=out(['runuser','-u','teyza_staff_app','--','curl','--disable','-fsS','--unix-socket',str(SOCKET),'--max-time','3','http://localhost/health'])
+            if json.loads(result)=={'ready':True} and prop(SERVICE,'ActiveState')=='active':break
+        except Exception:time.sleep(1)
+    else:
+        # Only controlled error markers are printed, never provider errors or secrets.
+        logs=subprocess.run(['journalctl','-u',SERVICE,'-n','30','--no-pager','-o','cat'],capture_output=True,text=True).stdout
+        stages=re.findall(r'Private agent mail relay startup failed at ([a-z-]+); no credentials displayed\.',logs)
+        if stages:raise RuntimeError('Private mail readiness failed at '+stages[-1])
+        if 'CHDIR' in logs:raise RuntimeError('Private mail service working directory inaccessible')
+        raise RuntimeError('Private mail socket health check timed out; no email submitted')
     print('PRIVATE_AGENT_MAIL_RELAY_VERIFIED; NO_EMAIL_SENT; ADMIN_INVITES_NOT_ENABLED')
 def main():
     os.umask(0o077)
@@ -125,8 +136,13 @@ def main():
         installed_role=False;installed_user=False
         try:
             run(['useradd','--system','--user-group','--no-create-home','--shell','/usr/sbin/nologin',ROLE]);installed_user=True
+            # The dedicated user must be able to read the existing modules (not credentials).
+            try:run(['runuser','-u',ROLE,'--',str(node),'-e',"const p=require(process.argv[1]);const {createRequire}=require('node:module');if(typeof p.provider!=='function'||typeof createRequire(process.argv[2])('pg').Pool!=='function')process.exit(1)",str(provider),str(staff/'gateway.cjs')])
+            except Exception:raise RuntimeError('Dedicated mail account cannot read the existing provider or database module')
             sql(role_sql(True));installed_role=True
-            TARGET.mkdir(mode=0o755)
+            try:req(out(['runuser','-u',ROLE,'--','psql','-X','-w','-qAt','-h','/var/run/postgresql','-d',DB,'-c','SELECT current_user'])==ROLE,'Unexpected private mail database role')
+            except Exception:raise RuntimeError('Dedicated mail peer database login failed; no pg_hba changes made')
+            TARGET.mkdir(mode=0o755);TARGET.chmod(0o755)
             for n in ('native-agent-mail.cjs','native-agent-mail-main.cjs'):
                 (TARGET/n).write_bytes((stage/n).read_bytes());os.chmod(TARGET/n,0o644)
             UNIT.write_text(f"""[Unit]
