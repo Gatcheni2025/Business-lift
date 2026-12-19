@@ -3,6 +3,8 @@ const {phone}=require('./case-contract.cjs');
 const SID=(prefix,x)=>new RegExp('^'+prefix+'[0-9a-fA-F]{32}$').test(x??'');
 const inviteBody='You requested to register your business with Teyza through a field agent. Open your private registration link and enter the verification code sent to your own mobile number. Never share the code with anyone.';
 const welcomeBody='Welcome to Teyza! Your mobile number has been verified. Return to the registration page where you entered your verification code and create your private password. Next time, use your mobile number and password to sign in. Never share your password or verification code.';
+const welcomeLinkBody='Welcome to Teyza! Your mobile number has been verified. Click below to create your private password.';
+const welcomeLinkURL='https://teyza.co.za/agent-native-owner.html#setup.{{1}}';
 const inviteURL='https://teyza.co.za/agent-native-owner.html#{{1}}';
 // Provider templates must match reviewed wording, category and the fixed
 // first-party URL. No user-provided text, password, OTP, session or ID data.
@@ -29,6 +31,11 @@ function createWhatsAppNotifications({accountSid,username,password,config,fetchI
    return t?.body===inviteBody&&Array.isArray(t.actions)&&t.actions.length===1&&
        t.actions[0]?.type==='URL'&&t.actions[0]?.url===inviteURL;
   }
+  if(config.welcomeLink===true){
+   const t=x.types?.['twilio/call-to-action'];
+   return t?.body===welcomeLinkBody&&Object.keys(x.types).length===1&&Array.isArray(t.actions)&&t.actions.length===1&&
+    t.actions[0]?.type==='URL'&&t.actions[0]?.title==='Create password'&&t.actions[0]?.url===welcomeLinkURL;
+  }
   return x.types?.['twilio/text']?.body===welcomeBody&&
     Object.keys(x.types).length===1;
  }
@@ -42,6 +49,7 @@ function createWhatsAppNotifications({accountSid,username,password,config,fetchI
  }
  return {
   ready:()=>enabled,
+  welcomeLink:config.welcomeLink===true,
   async preflight(){
    enabled=false;
    try{
@@ -55,7 +63,13 @@ function createWhatsAppNotifications({accountSid,username,password,config,fetchI
    if(!/^[A-Za-z0-9_-]{43}$/.test(token??''))throw Error('Invalid invitation.');
    return send(to,config.inviteContentSid,{'1':token});
   },
-  async welcome(to){return send(to,config.welcomeContentSid);}
+  async welcome(to,ticket){
+   if(config.welcomeLink===true){
+    if(!/^[A-Za-z0-9_-]{43}$/.test(ticket??''))throw Error('Invalid setup link.');
+    return send(to,config.welcomeContentSid,{'1':ticket});
+   }
+   return send(to,config.welcomeContentSid);
+  }
  };
 }
-module.exports={createWhatsAppNotifications,inviteBody,welcomeBody,inviteURL};
+module.exports={createWhatsAppNotifications,inviteBody,welcomeBody,inviteURL,welcomeLinkBody,welcomeLinkURL};
