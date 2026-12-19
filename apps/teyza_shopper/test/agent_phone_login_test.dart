@@ -18,8 +18,17 @@ void main(){
     expect(await s.businessPhoneReady(),false);
     await expectLater(s.requestBusinessPhoneOtp('0712345678'),throwsStateError);
   });
-  test('Twilio OTP signs into existing canonical Firebase account',()async{
-    expect(ShopperSession.businessPhoneBuildReady,true);
+  test('Legacy Firebase phone transport is disabled unless explicitly compiled in',()async{
+    if(ShopperSession.businessPhoneBuildReady)return;
+    final client=MockClient((_) async => throw StateError('Disabled legacy transport must not make any HTTP request'));
+    final s=ShopperSession(client:client,store:MemoryStore());
+    addTearDown(s.dispose);addTearDown(client.close);
+    expect(await s.businessPhoneReady(),false);
+    await expectLater(s.requestBusinessPhoneOtp('0712345678'),throwsStateError);
+    await expectLater(s.signInBusinessPhoneOtp(List.filled(43,'a').join(),'123456'),throwsStateError);
+    expect(s.userId,isNull);
+  });
+  test('Explicitly enabled legacy Twilio OTP signs into existing canonical Firebase account',()async{
     final challenge=List.filled(43,'a').join();
     final client=MockClient((request) async {
       final path=request.url.path,body=request.body.isEmpty?{}:jsonDecode(request.body);
@@ -36,5 +45,5 @@ void main(){
     final c=await s.requestBusinessPhoneOtp('071 234 5678');
     await s.signInBusinessPhoneOtp(c,'123456');
     expect(s.userId,'owner-fixture');expect(s.sellerWorkspace,true);
-  });
+  },skip: ShopperSession.businessPhoneBuildReady ? false : 'Native build intentionally disables legacy Firebase phone transport');
 }
