@@ -36,10 +36,13 @@ def blob(b):return hashlib.sha1(b'blob '+str(len(b)).encode()+b'\0'+b).hexdigest
 def mode(p):
     s=p.lstat();need(stat.S_ISREG(s.st_mode) and s.st_uid==0 and s.st_nlink==1 and p.resolve()==p and not s.st_mode&0o022,'Unexpected protection: '+p.name);return stat.S_IMODE(s.st_mode)
 def atom(p,b,m):
+    # Preserve the existing service-specific group on replaced files.
+    gid=p.stat().st_gid if p.exists() else 0
     fd,t=tempfile.mkstemp(dir=p.parent,prefix='.teyza-admin-')
     try:
-        with os.fdopen(fd,'wb') as out:out.write(b);out.flush();os.fsync(out.fileno())
-        os.chmod(t,m);os.replace(t,p)
+        with os.fdopen(fd,'wb') as out:
+            out.write(b);out.flush();os.fchown(out.fileno(),0,gid);os.fchmod(out.fileno(),m);os.fsync(out.fileno())
+        os.replace(t,p)
     finally:
         if os.path.exists(t):os.unlink(t)
 def get(ref):
@@ -55,6 +58,31 @@ def closed():
     url='https://teyza.co.za/api/registration/v1/agent-native/readiness'
     x=json.loads(run(['curl','--disable','--noproxy','*','--resolve','teyza.co.za:443:127.0.0.1','-fsS','--max-time','15',url]))
     need(x.get('enabled') is False and x.get('ownerLoginEnabled') is False and x.get('pilotEnabled') is False,'Expected closed registration')
+def service_user(service):
+    user=prop(service,'User')
+    need(re.fullmatch(r'[a-z_][a-z0-9_-]*',user) and user!='root','Unexpected service account: '+service)
+    return user
+def check_module_as_service():
+    # A syntax check as root does not prove the restricted user can import code.
+    user=service_user(REVIEW)
+    js="try{const m=require(process.argv[1]);if(typeof m.createFinalReview!=='function')throw Error();process.stdout.write('MODULE_LOAD_OK')}catch(e){process.stdout.write('MODULE_LOAD_FAILED:'+(['EACCES','MODULE_NOT_FOUND','ERR_ACCESS_DENIED'].includes(e.code)?e.code:'OTHER'));process.exitCode=1}"
+    p=subprocess.run(['runuser','-u',user,'--','/opt/teyza/runtime/node-v22.23.5-linux-x64/bin/node','-e',js,str(BACKEND)],cwd='/',capture_output=True,timeout=15)
+    code=p.stdout.decode(errors='replace').strip()
+    need(p.returncode==0 and code=='MODULE_LOAD_OK','Restricted review module load failed: '+(code if code in ('MODULE_LOAD_FAILED:EACCES','MODULE_LOAD_FAILED:MODULE_NOT_FOUND','MODULE_LOAD_FAILED:ERR_ACCESS_DENIED') else 'OTHER'))
+def stable_services():
+    # Wait for startup, not just systemctl start's acknowledgement, and fail
+    # if a service enters a restart loop.
+    deadline=time.monotonic()+25
+    good=0
+    while time.monotonic()<deadline:
+        states=[prop(service,'ActiveState') for service in (STAFF,REVIEW)]
+        if all(v=='active' for v in states):
+            good+=1
+            if good>=5:return
+        else:good=0
+        if 'failed' in states:break
+        time.sleep(1)
+    raise RuntimeError('Service startup not stable: '+', '.join(service+'='+prop(service,'ActiveState')+'/'+prop(service,'SubState') for service in (STAFF,REVIEW)))
 def plan(src):
     old={};new={}
     for p in (UI,BACKEND):
@@ -70,6 +98,7 @@ def plan(src):
     need(HELPER.parent.resolve()==HELPER.parent and R.is_dir() and R.resolve()==R,'Unexpected isolated review path')
     if HELPER.parent.exists():
         need(HELPER.parent.is_dir() and HELPER.parent.stat().st_uid==0 and not HELPER.parent.stat().st_mode&0o022,'Unsafe review helper directory')
+        run(['runuser','-u',service_user(REVIEW),'--','test','-x',str(HELPER.parent)])
     new[HELPER]=(src[A+'native-final-review-policy.cjs'],0o644)
     return old,new
 def check_sql(src,apply=False):
@@ -108,10 +137,14 @@ def main():
     try:
         check_sql(src,True);committed=True
         for service in (STAFF,REVIEW):run(['systemctl','stop',service])
-        if not HELPER.parent.exists():HELPER.parent.mkdir(mode=0o755);created_dir=True
+        if not HELPER.parent.exists():
+            HELPER.parent.mkdir(mode=0o755);created_dir=True
+            # umask 077 otherwise makes this code-only directory root-only.
+            HELPER.parent.chmod(0o755)
         for path,(b,m) in new.items():atom(path,b,m)
+        check_module_as_service()
         for service in (REVIEW,STAFF):run(['systemctl','start',service])
-        time.sleep(3);verified()
+        stable_services();verified()
         need(all(p.read_bytes()==b for p,(b,_) in new.items()),'Installed source differs')
     except Exception:
         try:
@@ -121,7 +154,8 @@ def main():
             if created_dir:HELPER.parent.rmdir()
             if committed:sql('DROP FUNCTION '+SIG+';')
             for service in (REVIEW,STAFF):run(['systemctl','start',service])
-            print('PREVIOUS_ADMIN_SOURCE_RESTORED',flush=True)
+            stable_services()
+            print('PREVIOUS_ADMIN_SOURCE_RESTORED; BOTH_SERVICES_ACTIVE',flush=True)
         except Exception:print('ROLLBACK_REVIEW_REQUIRED',flush=True)
         raise
     print('NATIVE_FREE_ADMIN_HISTORY_INSTALLED; NO_APPROVAL_PAYMENT_OR_PUBLIC_RELEASE')
