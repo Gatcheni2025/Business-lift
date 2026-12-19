@@ -15,7 +15,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test services/teyza-vps-registration/agent-assist/*.test.cjs web/app-first/public/js/agent-native-evidence-capture.test.mjs
+      - run: node --test services/teyza-vps-registration/agent-assist/*.test.cjs web/app-first/public/js/agent-native-evidence-capture.test.mjs web/app-first/public/js/agent-native-existing-account.test.mjs
   database:
     runs-on: ubuntu-latest
     services:
