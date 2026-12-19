@@ -41,3 +41,7 @@ jobs:
         env:
           PGPASSWORD: fixture-only
         run: psql -h 127.0.0.1 -U postgres -d native_auth_fixture -X -v ON_ERROR_STOP=1 -f services/teyza-vps-registration/agent-assist/native-agent-auth-schema-test.sql
+      - name: Test distinct native owner identity namespace and atomic admission
+        env:
+          PGPASSWORD: fixture-only
+        run: psql -h 127.0.0.1 -U postgres -d native_auth_fixture -X -v ON_ERROR_STOP=1 -f services/teyza-vps-registration/agent-assist/native-owner-identity-schema-test.sql
