@@ -40,3 +40,25 @@ live deployment is enabled by this commit.
 
 CI fixtures are not production validation. The current signed release
 workflow must not be modified to bypass its live-readiness gates.
+
+## Private runtime phase (after native-session schema)
+
+This phase adds Admin-authorised single-use, hashed email setup invitations,
+scrypt agent credentials, rate-limited password login, scoped PostgreSQL
+agent-session functions, and an isolated HTTP route dispatcher. A private
+agent-only service uses the existing PostgreSQL driver and dedicated Twilio
+Verify credentials, preflights provider metadata, and listens only on
+127.0.0.1:18425. Its dedicated peer-authenticated database role has EXECUTE
+on agent functions only, not owner credentials, staff sessions, or payment
+tables. The installer tests the actual schema in a rollback transaction, backs
+up the agent schema, and requires existing private provider credentials.
+It never creates an agent, sends an email or SMS, contacts Paystack, alters
+nginx, starts a publicly reachable route, or changes existing services.
+This phase therefore does not yet satisfy the production release gate.
+
+The candidate native registration dispatcher is exercised with simulated
+Twilio, database admission, and session adapters. The private service
+deliberately disables owner admission until the distinct native identity
+namespace, real evidence pipeline, verified email delivery through existing
+staff Admin, and live account conflict checks are integrated. Signed build
+125 remains gated.
