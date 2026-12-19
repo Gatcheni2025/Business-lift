@@ -1,7 +1,7 @@
 'use strict';
 const http=require('node:http');
 const PREFIX='/api/registration/v1/agent-native/';
-const ACTIONS=new Set(['readiness','agent_setup','agent_login','agent_me','agent_logout','agent_list','create','owner_otp','owner_password_setup','owner_password_ticket','owner_password_login','owner_login_otp_start','owner_login_otp_confirm','owner_status','owner_logout']);
+const ACTIONS=new Set(['readiness','agent_setup','agent_login','agent_me','agent_logout','agent_list','create','owner_otp','owner_password_setup','owner_password_ticket','owner_password_login','owner_login_otp_start','owner_login_otp_confirm','owner_status','owner_logout','owner_review_context','owner_review_submit','owner_free_final_submit']);
 const generic=(status=503)=>({status,result:{schema:1,message:'Registration unavailable.'}});
 function createNativeHttp({handle,requestSource,allowedOrigins=['https://teyza.co.za']}={}){
  if(typeof handle!=='function'||typeof requestSource!=='function')throw Error('Trusted native ingress required.');

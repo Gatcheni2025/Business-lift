@@ -8,10 +8,11 @@ const {createWhatsAppNotifications}=require('./native-whatsapp.cjs');
 const {createPgPendingRegistration}=require('./native-case-repository.cjs');
 const {createPasswordTickets}=require('./native-password-ticket.cjs');
 const {createNativeOwnerLogin}=require('./native-owner-login.cjs');
+const {createOwnerReviewRoute,ownerReviewActions}=require('./native-owner-review-route.cjs');
 // For a PRIVATE pending-owner pilot only. Do not expose this runtime publicly
 // or interpret its readiness as completed evidence, canonical owner or payment
 // integration. Default gate remains disabled.
-async function createNativePendingRuntime({pool,secret,twilio,agentEnabled=()=>false,pendingPilotReady=()=>false,requestSource}={}){
+async function createNativePendingRuntime({pool,secret,twilio,agentEnabled=()=>false,pendingPilotReady=()=>false,ownerReviewReady=()=>false,requestSource}={}){
  if(!pool||typeof pool.query!=='function'||typeof agentEnabled!=='function'||typeof pendingPilotReady!=='function'||
  typeof requestSource!=='function'||!(/^[a-f0-9]{64}$/.test(secret??'')))throw Error('Native runtime dependencies required');
  if(!/^AC[0-9a-fA-F]{32}$/.test(twilio?.accountSid??'')||!/^VA[0-9a-fA-F]{32}$/.test(twilio?.serviceSid??'')||
@@ -34,8 +35,10 @@ async function createNativePendingRuntime({pool,secret,twilio,agentEnabled=()=>f
  const ownerLogin=await createNativeOwnerLogin({sessions,repository:p.repository,otp,secret,ownerEligible:p.eligible,verifiedPhone:p.verifiedPhone,ready});
  const passwordTickets=notifications?.welcomeLink===true?createPasswordTickets({pool,secret}):null;
  const dispatch=createNativeRegistration({sessions,agentAuth:auth,agentProfile:uid=>query('SELECT teyza_agent_assist.native_agent_profile($1) AS response',[uid]),agentRepository:p.repository,ownerLogin,ownerAdmission:p.ownerAdmission,otp,notifications,passwordTickets,secret,agentReady:agentEnabled,registrationReady:ready});
+ const review=createOwnerReviewRoute({pool,sessions,ready:()=>ready()&&ownerReviewReady()===true});
  let ownerHashBusy=0;
  const handle=async request=>{
+  if(ownerReviewActions.has(request?.action))return review(request);
   if(!['owner_password_setup','owner_password_login','owner_password_ticket'].includes(request?.action))return dispatch(request);
   if(ownerHashBusy>=3)return {status:429,result:{schema:1,message:'Please wait and try again.'}};
   ownerHashBusy++;

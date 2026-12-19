@@ -2,7 +2,7 @@
 const {timingSafeEqual}=require('node:crypto');
 const {isIP}=require('node:net');
 const {createNativeHttp}=require('./native-http.cjs');
-const allowed=new Set(['readiness','agent_setup','agent_login','agent_me','agent_logout','agent_list','create','owner_otp','owner_password_setup','owner_password_ticket','owner_password_login','owner_login_otp_start','owner_login_otp_confirm','owner_status','owner_logout']);
+const allowed=new Set(['readiness','agent_setup','agent_login','agent_me','agent_logout','agent_list','create','owner_otp','owner_password_setup','owner_password_ticket','owner_password_login','owner_login_otp_start','owner_login_otp_confirm','owner_status','owner_logout','owner_review_context','owner_review_submit','owner_free_final_submit']);
 const prefix='/api/registration/v1/agent-native/';
 function createOwnerPilotIngress({handle,ingressSecret}={}){
  if(typeof handle!=='function'||typeof ingressSecret!=='string'||!/^[a-f0-9]{64}$/.test(ingressSecret))throw Error('Dedicated ingress secret required');

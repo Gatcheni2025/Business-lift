@@ -6,7 +6,7 @@ const bearerShape=/^vps1\.[A-Za-z0-9_-]{43}$/;
 const agentShape=/^teyza-native-agent-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const hashShape=/^[a-f0-9]{64}$/;
 const baseActions=new Set(['agent_setup','agent_login','agent_me','agent_logout']);
-const ownerActions=new Set(['owner_password_setup','owner_status','owner_logout']);
+const ownerActions=new Set(['owner_password_setup','owner_status','owner_logout','owner_review_context','owner_review_submit','owner_free_final_submit']);
 const reject=(status=403)=>({status,result:{schema:1,message:'Controlled registration test unavailable.'}});
 function createOwnerPilotGate({handle,pool,secret,config,now=Date.now}={}){
  if(typeof handle!=='function'||typeof pool?.query!=='function'||!hashShape.test(secret??'')||
