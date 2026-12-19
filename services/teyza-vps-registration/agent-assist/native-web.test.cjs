@@ -29,11 +29,11 @@ test('native links are restricted to exact owner origin, page and fragment',asyn
  assert.equal(nativeToken(token),true);assert.equal(nativeToken('jwt.invalid'),false);
 });
 test('agent setup and login do not import social SDKs or persist authentication secrets',()=>{
- for(const file of ['agent-native-api.mjs','agent-native-registration.mjs','agent-native-setup.mjs']){
+ for(const file of ['agent-native-api.mjs','agent-native-registration.mjs','agent-native-setup.mjs','agent-native-owner.mjs']){
   const source=fs.readFileSync(path.join(root,'js',file),'utf8');
   assert.doesNotMatch(source,/localStorage|sessionStorage|document\.cookie|firebase\/|gstatic\.com/);
  }
- for(const file of ['agent-setup.html','agent-registration.html']){
+ for(const file of ['agent-setup.html','agent-registration.html','agent-native-owner.html']){
   const source=fs.readFileSync(path.join(root,file),'utf8');
   assert.match(source,/name="referrer" content="no-referrer"/);
   assert.match(source,/src="\/js\/agent-native-/);

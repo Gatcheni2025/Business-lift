@@ -1,0 +1,62 @@
+import {action,readiness,inviteToken,nativeToken,normalisePhone} from './agent-native-api.mjs';
+const $=id=>document.getElementById(id);
+let invitation=location.hash.slice(1),challenge=null,token=null,enabled=false,busy=false;
+history.replaceState(null,'',location.pathname);
+const notice=(text,error=false)=>{$('notice').textContent=text;$('notice').classList.toggle('error',error);};
+function section(id){for(const name of ['verify','setup','login','confirm','status'])$(name).hidden=name!==id;$('signout').hidden=!nativeToken(token);}
+const forms=['verifyForm','setupForm','passwordForm','startForm','confirmForm'];
+function clear(){for(const id of forms)$(id).reset();}
+async function run(fn){
+ if(!enabled||busy)return;busy=true;
+ const controls=[...document.querySelectorAll('button')].map(b=>[b,b.disabled]);controls.forEach(([b])=>b.disabled=true);
+ try{await fn();}catch(e){if(e.status===401&&token){token=null;clear();section('login');}notice(e.message||'Request could not be verified.',true);}
+ finally{busy=false;controls.forEach(([b,d])=>{if(b.isConnected)b.disabled=d;});}
+}
+async function status(){
+ if(!nativeToken(token))throw Error('Sign in again.');
+ const r=await action('owner_status',{},token);
+ if(r.state!=='pending_identity_review'||r.registrationStage!=='phone_verified')throw Error('Registration status unavailable.');
+ section('status');notice('Your mobile number has been verified. Your business is not approved yet.');
+}
+$('verifyForm').onsubmit=e=>{e.preventDefault();const f=e.currentTarget;run(async()=>{
+ if(!inviteToken(invitation))throw Error('Invitation expired. Request a new invitation.');
+ const data=new FormData(f),code=String(data.get('code'));
+ f.reset();
+ const r=await action('owner_otp',{token:invitation,code,consent:data.get('consent')==='on'});
+ if(!nativeToken(r.sessionToken)||r.state!=='draft'||r.passwordRequired!==true)throw Error('Owner verification could not be confirmed.');
+ invitation='';token=r.sessionToken;section('setup');notice('Choose your private password to continue.');
+});};
+$('setupForm').onsubmit=e=>{e.preventDefault();const f=e.currentTarget;run(async()=>{
+ const d=new FormData(f),password=String(d.get('password'));
+ f.reset();if(password!==d.get('confirmation'))throw Error('The passwords do not match.');
+ const r=await action('owner_password_setup',{password},token);
+ if(r.state!=='password_created')throw Error('Password setup could not be confirmed.');
+ await status();
+});};
+$('passwordForm').onsubmit=e=>{e.preventDefault();const f=e.currentTarget;run(async()=>{
+ const d=new FormData(f),mobile=normalisePhone(String(d.get('mobile'))),password=String(d.get('password'));
+ f.reset();const r=await action('owner_password_login',{mobile,password});
+ if(!nativeToken(r.sessionToken))throw Error('Sign-in could not be confirmed.');
+ token=r.sessionToken;await status();
+});};
+$('startForm').onsubmit=e=>{e.preventDefault();const f=e.currentTarget;run(async()=>{
+ const d=new FormData(f),mobile=normalisePhone(String(d.get('mobile')));f.reset();
+ const r=await action('owner_login_otp_start',{mobile});
+ if(!inviteToken(r.challenge))throw Error('Code delivery could not be confirmed.');
+ challenge=r.challenge;section('confirm');notice('If this number has a Teyza business account, a code will be sent.');
+});};
+$('confirmForm').onsubmit=e=>{e.preventDefault();const f=e.currentTarget;run(async()=>{
+ if(!inviteToken(challenge))throw Error('Request a new code.');
+ const code=String(new FormData(f).get('code'));f.reset();
+ const r=await action('owner_login_otp_confirm',{challenge,code});
+ if(!nativeToken(r.sessionToken))throw Error('Sign-in could not be confirmed.');
+ challenge=null;token=r.sessionToken;await status();
+});};
+$('refresh').onclick=()=>run(status);
+$('signout').onclick=()=>run(async()=>{const t=token;token=null;challenge=null;invitation='';clear();section('login');try{if(nativeToken(t))await action('owner_logout',{},t);}catch{}notice('Signed out.');});
+try{
+ const r=await readiness();enabled=r.enabled===true&&r.ownerLoginEnabled===true;
+ if(!enabled)throw Error('Business owner registration is not yet available.');
+ if(inviteToken(invitation)){section('verify');notice('Enter the OTP sent to your mobile number.');}
+ else{invitation='';section('login');notice('Sign in with your verified mobile number.');}
+}catch(e){invitation='';notice(e.message||'Registration is unavailable.',true);}
