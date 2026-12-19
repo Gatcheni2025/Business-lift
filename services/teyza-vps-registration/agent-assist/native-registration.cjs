@@ -43,7 +43,11 @@ function createNativeRegistration({sessions,agentAuth,agentProfile,agentReposito
     if(action==='agent_list')return exact(body,[])?result(200,{cases:await agentRepository.listAgent(s.uid)}):bad();
     const {whatsappConsent=false,...fields}=body;
     if(typeof whatsappConsent!=='boolean')return bad();
-    const parsed=draft(fields,now());
+    // Legacy cached forms may still send a tier; never persist or activate it.
+    const {tier:legacyTier,...unpaidFields}=fields;
+    if(legacyTier!==undefined&&!['listing','plus'].includes(legacyTier))return bad();
+    const parsed=draft({...unpaidFields,tier:'listing'},now());
+    delete parsed.details.tier;
     const useWhatsApp=whatsappConsent&&notifications?.ready()===true;
     const hash=phoneDigest(secret,parsed.ownerPhone);
     if(profile.phoneHash===hash)return result(400,{message:'An agent cannot verify their own number as the business owner.'});
