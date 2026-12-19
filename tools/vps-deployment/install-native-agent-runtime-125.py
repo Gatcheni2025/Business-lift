@@ -4,6 +4,7 @@ public routing, agent invites, SMS or payments. Existing services untouched."""
 import argparse, hashlib, json, os, re, shutil, socket, stat, subprocess, sys, tempfile, time
 from pathlib import Path
 from pwd import getpwnam
+from grp import getgrnam
 DB="teyza_staff"
 ROLE="teyza_agent_native"
 SERVICE="teyza-agent-native-125.service"
@@ -61,9 +62,18 @@ SELECT teyza_agent_assist.native_agent_eligible('not-an-agent');
 SELECT teyza_agent_assist.native_agent_session_find(repeat('0',64)) IS NULL;
 RESET ROLE;
 """+("COMMIT;\n" if commit else "ROLLBACK;\n")
-def protected(path):
+def protected(path,approved_group=None):
     s=path.lstat()
-    check(stat.S_ISREG(s.st_mode) and not path.is_symlink() and s.st_uid==0 and s.st_mode&0o077==0 and s.st_nlink==1,"Private configuration permissions differ: "+path.name)
+    mode=stat.S_IMODE(s.st_mode)
+    permitted=mode==0o600 or (approved_group is not None and approved_group!=0 and s.st_gid==approved_group and mode==0o640)
+    check(stat.S_ISREG(s.st_mode) and not path.is_symlink() and s.st_uid==0 and permitted and s.st_nlink==1,"Private configuration permissions differ: "+path.name)
+def staff_group():
+    user=out(["systemctl","show","teyza-staff.service","-p","User","--value"])
+    group=out(["systemctl","show","teyza-staff.service","-p","Group","--value"])
+    check(user not in ("","root"),"Unsafe staff service identity")
+    gid=(int(group) if group.isdigit() else getgrnam(group).gr_gid) if group else getpwnam(user).pw_gid
+    check(gid!=0,"Unsafe staff service group")
+    return gid
 def fetch(ref,stage):
     for n,h in FILES.items():
         b=run(["curl","--disable","--proto","=https","-fsS","--max-time","40","--max-filesize","50000","https://raw.githubusercontent.com/Gatcheni2025/Business-lift/"+ref+"/"+BASE+n])
@@ -110,7 +120,7 @@ def main():
     try:getpwnam(ROLE)
     except KeyError:pass
     else:raise RuntimeError("Dedicated OS user already exists; inspect before retry")
-    for name in ("phone-hmac","twilio.json"):protected(PRIVATE/name)
+    protected(PRIVATE/"phone-hmac",staff_group());protected(PRIVATE/"twilio.json")
     check(re.fullmatch("[a-f0-9]{64}",(PRIVATE/"phone-hmac").read_text().strip()),"Phone HMAC format invalid")
     t=json.loads((PRIVATE/"twilio.json").read_text());check(all(re.fullmatch("VA[0-9a-fA-F]{32}",t.get(k,"")) for k in ("serviceSid","directVerifyServiceSid","pilotVerifyServiceSid")) and t["serviceSid"] not in (t["directVerifyServiceSid"],t["pilotVerifyServiceSid"]),"Dedicated Twilio service not distinct")
     node,modroot,pgcode=staff_runtime();port_free();db_preflight()
@@ -134,7 +144,7 @@ def main():
         run(["runuser","-u",ROLE,"--",str(node),"-e",pgcode,str(modroot/"gateway.cjs")])
         sql(pg_role_sql(migration,True))
         check(out(["runuser","-u",ROLE,"--","psql","-X","-w","-qAt","-h","/var/run/postgresql","-d",DB,"-c","SELECT current_user"])==ROLE,"Dedicated peer DB login failed; do not change pg_hba")
-        TARGET.mkdir(mode=0o755)
+        TARGET.mkdir(mode=0o755);TARGET.chmod(0o755)
         for n in FILES:
             if n.endswith(".cjs") and not n.endswith(".test.cjs"):
                 shutil.copyfile(stage/n,TARGET/n);(TARGET/n).chmod(0o644)
