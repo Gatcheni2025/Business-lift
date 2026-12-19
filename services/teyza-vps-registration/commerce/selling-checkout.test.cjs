@@ -4,18 +4,21 @@ const {createSellingCheckout,TERMS,nextDate}=require('./selling-checkout.cjs');
 const now=Date.parse('2026-12-08T12:00:00Z'),secret='sk_test_'+'a'.repeat(32),planCode='PLN_selling',listingPlanCode='PLN_listing',reg='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
 const owner={firebaseUid:'fixture',providerId:'google.com',providerSubject:'subject',email:'owner@example.invalid',emailVerified:true};
 const consent={revision:1,confirm:true,recurringConsent:true,termsVersion:TERMS};
-function setup({planPatch={},already=false,ambiguous=false,environment='test',liveAccepted=false,enabled=true,wrongTx={},samePlan=false}={}){
+function setup({planPatch={},already=false,ambiguous=false,environment='test',liveAccepted=false,enabled=true,wrongTx={},samePlan=false,nativeEnabled=false,nativeDenied=false}={}){
  let row,meta,creating=0,initializing=0,renewals=0,stamp=now;const calls=[];
  const out=(response)=>({rows:[{response}]});
  const snapshot=(created=false)=>({status:200,result:{...row,created}});
  const db={query:async(sql,args)=>{
   if(sql.includes('selling_claim')){
+   const native=sql.includes('native_selling_claim');
+   if(native){assert.equal(args[0],'a'.repeat(64));assert.deepEqual(args.slice(4),[TERMS,true,true]);if(nativeDenied)return out({status:403});}
    if(row)return out(snapshot());
-   const id=args[5];row={paymentId:id,registrationId:reg,reference:'TZG-'+id.replaceAll('-',''),email:owner.email,environment,
+   const id=native?args[1]:args[5];row={paymentId:id,registrationId:reg,reference:'TZG-'+id.replaceAll('-',''),email:owner.email,environment,
     planCode,service:'sell',amountCents:9900,blocks:1,draftRevision:1,claimedAt:now,state:'initializing',renewalState:'awaiting_payment',authorizationUrl:null,paidUntil:null,nextBillingAt:null,subscriptionCode:null,customerCode:null};
    return out(snapshot(true));
   }
   if(sql.includes('save_checkout')){row.state='pending';row.authorizationUrl=args[2];return out(true);}
+  if(sql.includes('native_selling_read'))return out(args[0]==='a'.repeat(64)&&args[1]===row?.reference?snapshot():{status:404});
   if(sql.includes('selling_read'))return out(args[0]===owner.firebaseUid&&args[4]===row?.reference?snapshot():{status:404});
   if(sql.includes('selling_by_provider'))return out(row&&((args[1]===row.reference)||(args[2]&&args[2]===row.subscriptionCode))?snapshot():{status:404});
   if(sql.includes('selling_first_paid')){row.state=environment==='test'?'test_paid':'paid';row.renewalState='setup_required';row.authorizationUrl=null;row.customerCode=args[4];row.paidUntil=Date.parse(args[7]);return out(snapshot());}
@@ -43,7 +46,7 @@ function setup({planPatch={},already=false,ambiguous=false,environment='test',li
   throw Error('Unexpected provider path');
  };
  const svc=createSellingCheckout({db,secret:'sk_'+environment+'_'+'a'.repeat(32),planCode,listingPlanCode:samePlan?planCode:listingPlanCode,
- environment,enabled,liveAccepted,fetchImpl:send,clock:()=>stamp});
+ environment,enabled,liveAccepted,nativeEnabled,fetchImpl:send,clock:()=>stamp});
  return {svc,calls,creating:()=>creating,initializing:()=>initializing,renewals:()=>renewals,setTime:t=>stamp=t,row:()=>row};
 }
 test('R99 checkout verifies distinct monthly plan and saves consent; schedules exactly one future debit',async()=>{
@@ -86,4 +89,26 @@ test('renewal uses signed invoice, independent transaction and subscription veri
 });
 test('dates use monthly anniversary with Paystack 28th cap',()=>{
  assert.equal(new Date(nextDate(Date.parse('2026-12-31T12:00:00Z'))).toISOString(),'2027-01-28T00:00:00.000Z');
+});
+
+
+test('native R99 reservation uses password session digest and server consent, then existing verified payment lifecycle',async()=>{
+ const hash='a'.repeat(64),nativeConsent={confirm:true,recurringConsent:true,termsVersion:TERMS},f=setup({nativeEnabled:true});
+ const p=await f.svc.startNative(hash,nativeConsent);
+ assert.equal(p.amountCents,9900);assert.equal(p.state,'pending');assert.equal(p.automaticRenewal,false);
+ assert.equal(f.calls.find(x=>x.url.endsWith('/transaction/initialize')).body.callback_url,'https://teyza.co.za/agent-native-owner.html?selling=return');
+ assert.equal((await f.svc.startNative(hash,nativeConsent)).reference,p.reference);assert.equal(f.initializing(),1);
+ assert.equal((await f.svc.verifyNative(hash,p.reference)).renewalState,'scheduled');assert.equal(f.creating(),1);
+ assert.equal((await f.svc.statusNative(hash,p.reference)).amountCents,9900);
+ await assert.rejects(f.svc.manageNative('b'.repeat(64),p.reference),{status:404});
+ assert.match((await f.svc.manageNative(hash,p.reference)).manageUrl,/^https:\/\/paystack\.com\//);
+});
+test('native checkout remains closed by default and refuses caller price, missing consent and unapproved session',async()=>{
+ const hash='a'.repeat(64),c={confirm:true,recurringConsent:true,termsVersion:TERMS},f=setup();
+ await assert.rejects(f.svc.startNative(hash,c),{status:503});assert.equal(f.calls.length,0);
+ const g=setup({nativeEnabled:true,nativeDenied:true});
+ await assert.rejects(g.svc.startNative(hash,{...c,amountCents:5900}),{status:400});
+ await assert.rejects(g.svc.startNative(hash,{...c,recurringConsent:false}),{status:400});
+ await assert.rejects(g.svc.startNative('invalid',c),{status:401});
+ await assert.rejects(g.svc.startNative(hash,c),{status:403});assert.equal(g.initializing(),0);
 });
