@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Add native shop routes to the exact existing merchant runtime, no payment changes."""
-import argparse,hashlib,importlib.util,json,os,re,stat,subprocess,sys,tempfile
+"""Add native shop routes to the live listing-chat gateway overlay.
+Keep the approved-location/card runtime entry, merchant runtime, and legacy gateway intact."""
+import argparse,hashlib,importlib.util,json,os,re,stat,sys,tempfile
 from pathlib import Path
-
-# Reuse the pinned, locally installed payment installer helpers only.
 HELPER=Path('/root/teyza-commerce-runtime-125.py')
 HELPER_HASH='f43bbd88f7c1f732744db0fa15acb282305dda1a'
 ROOT=Path('/opt/teyza-commerce/current')
@@ -11,33 +10,34 @@ REAL=Path('/opt/teyza-commerce/35e8a5a0ab40263da010e6b50c4ca36b41fd1d72')
 SERVICE='teyza-commerce.service'
 DIR=Path('/etc/systemd/system')/(SERVICE+'.d')
 DROP=DIR/'zz-native-shop-125.conf'
-ENTRY=ROOT/'commerce/merchant-runtime.cjs'
-GATE=ROOT/'commerce/merchant-gateway.cjs'
-NEW_ENTRY=ENTRY.with_name('merchant-runtime-native-125.cjs')
-NEW_GATE=GATE.with_name('merchant-gateway-native-125.cjs')
-ROUTE=ROOT/'agent-assist/native-shop-route.cjs'
+ACTIVE_ENTRY=Path('/opt/teyza-approved-location/approved-location-entry.cjs')
+ENTRY_OVERLAY=Path('/opt/teyza-shopper-card-runtime/production-card-location-entry.cjs')
+ENTRY_HASH='beedee200fe7290e2e76962996f54a78fd0b96dc'
+GATE=REAL/'commerce/merchant-gateway.cjs'
+GATE_OVERLAY=Path('/opt/teyza-listing-chat/merchant-gateway.cjs')
+NEW_GATE=REAL/'commerce/merchant-gateway-native-125.cjs'
+ROUTE=REAL/'agent-assist/native-shop-route.cjs'
 REF='367c960e24db296622aad97669b0a983798425df'
 BASE='https://raw.githubusercontent.com/Gatcheni2025/Business-lift/'+REF+'/services/teyza-vps-registration/agent-assist/'
 HASHES={'native-shop-route.cjs':'aa7731b8e98ecc05110e52c4086ac227684109a4','native-shop-route.test.cjs':'ec6e8cccbc2050b54d67c577afaf457229302bf5'}
 def objhash(data):return hashlib.sha1(('blob '+str(len(data))+'\0').encode()+data).hexdigest()
 def require(x,m):
     if not x:raise RuntimeError(m)
-def patch(entry,gate):
-    def exact(s,a,b):
-        require(s.count(a)==1,'Merchant source anchor differs: '+a[:50]);return s.replace(a,b)
-    e=entry.decode();g=gate.decode()
-    e=exact(e,"require('./merchant-gateway.cjs')","require('./merchant-gateway-native-125.cjs')")
-    e=exact(e,'merchantEnabled:enabled===true,paymentsEnabled:false','merchantEnabled:enabled===true,nativeShopReady:enabled===true,paymentsEnabled:false')
-    g=exact(g,"const {randomUUID}=require('node:crypto');","const {randomUUID}=require('node:crypto');\nconst {createNativeShopRoute}=require('../agent-assist/native-shop-route.cjs');")
-    g=exact(g,'let window=0,total=0,inflight=0;', 'const nativeShop=createNativeShopRoute({db,enabled});\n let window=0,total=0,inflight=0;')
-    g=exact(g,'   const v=await verify(h.authorization.slice(7));',"""   if(/^Bearer vps1\\.[A-Za-z0-9_-]{43}$/.test(h.authorization)){
+def patch(gate):
+    s=gate.decode()
+    anchor='const v=await verify(h.authorization.slice(7));'
+    require(s.count(anchor)==1,'Live listing-chat authorization anchor differs')
+    for marker in ("function createMerchantGateway({","const len=Number(h['content-length'])","typeof h.authorization","await req.readBytes(len)","if(enabled!==true)","if(!exact(body,"):
+        require(marker in s,'Live listing-chat gateway contract differs: '+marker)
+    require('native-shop-route.cjs' not in s,'Native shop route already present')
+    return s.replace(anchor,"""if(/^Bearer vps1\\.[A-Za-z0-9_-]{43}$/.test(h.authorization)){
     const raw=await req.readBytes(len);if(!Buffer.isBuffer(raw)||raw.length!==len)return deny(400);
     let body;try{body=JSON.parse(raw.toString('utf8'));}catch{return deny(400);}
     if(!exact(body,['action','data'])||typeof body.action!=='string')return deny(400);
-    return nativeShop({bearer:h.authorization.slice(7),action:body.action,data:body.data});
+    const {createNativeShopRoute}=require('../agent-assist/native-shop-route.cjs');
+    return createNativeShopRoute({db,enabled})({bearer:h.authorization.slice(7),action:body.action,data:body.data});
    }
-   const v=await verify(h.authorization.slice(7));""")
-    return e.encode(),g.encode()
+   """+anchor).encode()
 def main():
     a=argparse.ArgumentParser();a.add_argument('mode',choices=['preflight','install','verify']);args=a.parse_args()
     require(os.geteuid()==0,'Root required')
@@ -46,63 +46,74 @@ def main():
     def prop(k):return m.prop(SERVICE,k)
     def health():return json.loads(m.run(['curl','--disable','--noproxy','*','-fsS','--max-time','6','http://127.0.0.1:18791/api/commerce/v1/health']))
     def denied():
-        return m.run(['curl','--disable','--noproxy','*','-sS','--max-time','8','-o','/dev/null','-w','%{http_code}','-X','POST','-H','Content-Type: application/json','-H','Authorization: Bearer vps1.'+'0'*43,'--data','{"action":"merchant_products","data":{}}','http://127.0.0.1:18791/api/commerce/v1'])==b'401'
-    def process(entry,source):
+        body=m.run(['curl','--disable','--noproxy','*','-sS','--max-time','8','-w','\n%{http_code}','-X','POST','-H','Content-Type: application/json','-H','Authorization: Bearer vps1.'+'0'*43,'--data','{"action":"merchant_products","data":{}}','http://127.0.0.1:18791/api/commerce/v1'])
+        raw,status=body.rsplit(b'\n',1)
+        return status==b'401' and json.loads(raw)=={'ok':False,'schema':1,'error':'Shop request unavailable.'}
+    def process(gate):
         pid=prop('MainPID');require(pid.isdigit() and int(pid)>1,'Merchant main process unavailable')
         proc=Path('/proc',pid);cmd=proc.joinpath('cmdline').read_bytes().rstrip(b'\0').split(b'\0')
-        require(len(cmd)==2 and cmd[1]==str(entry).encode(),'Unexpected merchant command line')
+        require(len(cmd)==2 and cmd[1]==str(ACTIVE_ENTRY).encode(),'Unexpected approved-location merchant command line')
         node=cmd[0].decode();require(re.fullmatch(r'/[A-Za-z0-9_./-]+/node(?:js)?',node) and Path(node).resolve()==proc.joinpath('exe').resolve(),'Unexpected merchant executable')
         listener=m.run(['ss','-H','-ltnp','sport = :18791']).decode()
         require(len(listener.splitlines())==1 and re.search(r'\bpid='+pid+r'[,)]',listener),'Merchant listener differs')
-        require(proc.joinpath('root',str(entry).lstrip('/')).read_bytes()==source,'Merchant namespace source differs')
+        require(objhash(proc.joinpath('root',str(ACTIVE_ENTRY).lstrip('/')).read_bytes())==ENTRY_HASH,'Live approved-location/card entry differs')
+        require(proc.joinpath('root',str(GATE).lstrip('/')).read_bytes()==gate,'Merchant gateway namespace source differs')
         return pid,node
-    def exec_exact(node,entry):
-        s=prop('ExecStart');require(s.count('argv[]=')==1 and ('path='+node+' ; argv[]='+node+' '+str(entry)+' ;') in s,'Merchant effective ExecStart differs')
     def role_probe():
         r=m.run(['runuser','-u','teyza_commerce_api','--','psql','-X','-w','-qAt','-d','teyza_staff','-v','ON_ERROR_STOP=1','-c',"SELECT (teyza_registration.native_shop_catalogue(repeat('0',64),NULL,NULL,NULL)->>'status')='401' AND (teyza_registration.native_shop_orders(repeat('0',64))->>'status')='401' AND (teyza_registration.native_shop_order_update(repeat('0',64),NULL,NULL)->>'status')='401';"])
         require(r.strip()==b't','Native shop role denial failed')
+    def bind(src,dst):return str(src)+':'+str(dst)+':rbind'
+    def bindings(gateway):
+        expected={bind(gateway,GATE),bind(ENTRY_OVERLAY,ACTIVE_ENTRY)}
+        actual=prop('BindReadOnlyPaths').split()
+        require(set(actual)==expected and len(actual)==2 and not prop('BindPaths'),'Merchant bind overlay differs')
     if args.mode=='verify':
-        role_probe();process(NEW_ENTRY,NEW_ENTRY.read_bytes());require(health().get('nativeShopReady') is True and denied(),'Native shop runtime not ready')
+        role_probe();bindings(NEW_GATE);process(NEW_GATE.read_bytes());require(health().get('ok') is True and denied(),'Native shop runtime not ready')
         print('NATIVE_SHOP_RUNTIME_READY; NO PRODUCT ORDER OR PAYMENT CHANGE');return
     require(ROOT.resolve()==REAL and prop('User')==prop('Group')=='teyza_commerce_api' and prop('WorkingDirectory')==str(ROOT) and prop('ActiveState')=='active','Existing merchant service differs')
-    for p in (REAL,REAL/'commerce'):m.safe_dir(p)
-    for p,h in [(ENTRY,'1665e1ecbb7adbd115cb3e84b740f25950d3979e'),(GATE,'5b5cbc3d59378ed691eb8c199d13516700935eab')]:
-        m.safe_file(p);require(objhash(p.read_bytes())==h,'Pinned merchant file differs: '+p.name)
-    old=ENTRY.read_bytes();pid,node=process(ENTRY,old);exec_exact(node,ENTRY)
-    require(Path('/proc',pid,'root',str(GATE).lstrip('/')).read_bytes()==GATE.read_bytes(),'Merchant gateway namespace source differs')
-    for p in (NEW_ENTRY,NEW_GATE,ROUTE,DROP):require(not p.exists() and not p.is_symlink(),'Existing native shop stage; inspect first: '+p.name)
-    before=health();require(before.get('merchantEnabled') is True and before.get('ok') is True,'Merchant readiness differs')
-    role_probe();e,g=patch(old,GATE.read_bytes())
+    for p in (REAL,REAL/'commerce',GATE_OVERLAY.parent,ENTRY_OVERLAY.parent):m.safe_dir(p)
+    for p in (GATE_OVERLAY,ENTRY_OVERLAY,GATE):m.safe_file(p)
+    require(objhash(ENTRY_OVERLAY.read_bytes())==ENTRY_HASH and objhash(GATE.read_bytes())=='5b5cbc3d59378ed691eb8c199d13516700935eab','Pinned approved-location/card entry or base gateway differs')
+    bindings(GATE_OVERLAY)
+    old=GATE_OVERLAY.read_bytes();pid,node=process(old)
+    print('Live listing-chat gateway blob:',objhash(old),flush=True)
+    for p in (NEW_GATE,ROUTE,DROP):require(not p.exists() and not p.is_symlink(),'Existing native shop stage; inspect first: '+p.name)
+    before=health();require(before.get('ok') is True,'Merchant readiness differs')
+    role_probe();g=patch(old)
     with tempfile.TemporaryDirectory(prefix='teyza-shop-125-') as d:
         stage=Path(d)
         for name,h in HASHES.items():
             f=stage/name;m.run(['curl','--disable','-fsSL','--max-time','60',BASE+name,'-o',f]);require(objhash(f.read_bytes())==h,'Pinned route source mismatch')
-        for n,b in [('merchant-runtime-native-125.cjs',e),('merchant-gateway-native-125.cjs',g)]: (stage/n).write_bytes(b)
+        (stage/'merchant-gateway-native-125.cjs').write_bytes(g)
         for p in stage.glob('*.cjs'):m.run(['node','--check',p])
         m.run(['node','--test',stage/'native-shop-route.test.cjs'])
-        print('PASS: exact merchant source, role isolation, shop route fixtures and original health',flush=True)
+        print('PASS: live listing-chat gateway anchor, exact card/location entry, role denial and route fixtures',flush=True)
         if args.mode=='preflight':print('PREFLIGHT_PASSED; NO_PRODUCTION_CHANGE');return
         created=[];dirs=[];changed=False
-        backup=Path(tempfile.mkdtemp(prefix='teyza-shop-runtime-125-',dir='/root'));(backup/'previous-health.json').write_text(json.dumps(before))
+        backup=Path(tempfile.mkdtemp(prefix='teyza-shop-runtime-125-',dir='/root'))
+        (backup/'previous-health.json').write_text(json.dumps(before));(backup/'listing-chat-gateway.cjs').write_bytes(old)
         print('Private rollback backup:',backup,flush=True)
+        require(GATE_OVERLAY.read_bytes()==old and process(old)[0]==pid,'Live merchant changed during preflight')
         try:
             for p in (ROUTE.parent,DIR):
                 if not p.exists():p.mkdir(mode=0o755);p.chmod(0o755);dirs.append(p)
                 else:m.safe_dir(p)
-            for p,b in [(NEW_ENTRY,e),(NEW_GATE,g),(ROUTE,(stage/'native-shop-route.cjs').read_bytes()),(DROP,('[Service]\nExecStart=\nExecStart='+node+' '+str(NEW_ENTRY)+'\n').encode())]:
+            # Replace only the gateway bind source. Retain the exact approved-location/card entry bind.
+            drop=('[Service]\nBindReadOnlyPaths=\nBindReadOnlyPaths='+bind(NEW_GATE,GATE)+' '+bind(ENTRY_OVERLAY,ACTIVE_ENTRY)+'\n').encode()
+            for p,b in [(NEW_GATE,g),(ROUTE,(stage/'native-shop-route.cjs').read_bytes()),(DROP,drop)]:
                 m.write_new(p,b);created.append(p)
-            changed=True;m.run(['systemctl','daemon-reload']);exec_exact(node,NEW_ENTRY);m.run(['systemctl','restart',SERVICE])
+            changed=True;m.run(['systemctl','daemon-reload']);bindings(NEW_GATE);m.run(['systemctl','restart',SERVICE])
             def ready():
-                newpid,_=process(NEW_ENTRY,e);require(newpid!=pid,'Merchant PID unchanged')
-                for p in (NEW_GATE,ROUTE):require(Path('/proc',newpid,'root',str(p).lstrip('/')).read_bytes()==p.read_bytes(),'Merchant native source namespace differs')
-                h=health();require(all(h.get(k)==v for k,v in before.items()) and h.get('nativeShopReady') is True and denied(),'Merchant HTTP readiness differs')
+                newpid,_=process(g);require(newpid!=pid,'Merchant PID unchanged')
+                require(Path('/proc',newpid,'root',str(ROUTE).lstrip('/')).read_bytes()==ROUTE.read_bytes(),'Native route namespace source differs')
+                h=health();require(all(h.get(k)==v for k,v in before.items()) and denied(),'Merchant HTTP readiness differs')
                 return True
-            m.wait_for(ready,'new merchant listener, original health and native denial')
+            m.wait_for(ready,'original location/card health and distinct native shop denial')
             print('NATIVE_SHOP_RUNTIME_READY; NO PRODUCT ORDER OR PAYMENT CHANGE')
         except Exception:
             if changed:
-                DROP.unlink(missing_ok=True);m.run(['systemctl','daemon-reload']);exec_exact(node,ENTRY);m.run(['systemctl','restart',SERVICE])
-                m.wait_for(lambda:bool(process(ENTRY,old)) and all(health().get(k)==v for k,v in before.items()),'original merchant service restored')
+                DROP.unlink(missing_ok=True);m.run(['systemctl','daemon-reload']);bindings(GATE_OVERLAY);m.run(['systemctl','restart',SERVICE])
+                m.wait_for(lambda:bool(process(old)) and all(health().get(k)==v for k,v in before.items()),'original merchant service restored')
             for p in reversed(created):p.unlink(missing_ok=True)
             for p in reversed(dirs):
                 try:p.rmdir()

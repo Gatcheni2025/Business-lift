@@ -28,10 +28,13 @@ async function main(){
    if(!response.ok)return false;
    const h=await response.json();
    if(h.ok!==true||h.nativeCommerceReady!==true||h.provider!=='paystack'||h.sellingMonthlyCents!==9900)return false;
-   const shop=await fetch('http://127.0.0.1:18791/api/commerce/v1/health',{redirect:'error',signal:AbortSignal.timeout(2000)});
-   if(!shop.ok)return false;
+   // The active approved-location/card wrapper retains its original health
+   // projection. A distinct native denial proves the actual merchant route
+   // is present without accessing any customer or creating an order.
+   const shop=await fetch('http://127.0.0.1:18791/api/commerce/v1',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer vps1.'+'0'.repeat(43)},body:JSON.stringify({action:'merchant_products',data:{}}),redirect:'error',signal:AbortSignal.timeout(2000)});
+   if(shop.status!==401)return false;
    const sh=await shop.json();
-   return sh.ok===true&&sh.merchantEnabled===true&&sh.nativeShopReady===true;
+   return sh.ok===false&&sh.schema===1&&sh.error==='Shop request unavailable.';
   }catch{return false;}
  };
  const g={handle:createOwnerReleaseGate({handle:r.handle,pilot:pilot.handle,releaseReady})};
