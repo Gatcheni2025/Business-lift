@@ -57,3 +57,7 @@ jobs:
         env:
           PGPASSWORD: fixture-only
         run: psql -h 127.0.0.1 -U postgres -d native_auth_fixture -X -v ON_ERROR_STOP=1 -f services/teyza-vps-registration/agent-assist/native-agent-mail-schema-test.sql
+      - name: Test native canonical account lifecycle and session revocation gate
+        env:
+          PGPASSWORD: fixture-only
+        run: psql -h 127.0.0.1 -U postgres -d native_auth_fixture -X -v ON_ERROR_STOP=1 -f services/teyza-vps-registration/agent-assist/native-owner-lifecycle-schema-test.sql
