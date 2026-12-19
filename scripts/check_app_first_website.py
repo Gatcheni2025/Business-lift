@@ -12,16 +12,26 @@ tracked_output=subprocess.check_output(
 )
 TRACKED_PUBLIC={ROOT/path for item in tracked_output.split(bytes([0])) if item
                 for path in [Path(item.decode('utf-8'))]}
+# Native agent sources are deployed by pinned VPS installers, not mirrored into
+# the public marketing root. Keep an exact allowlist; no prefix exemptions.
+NATIVE_PAGES=set(["agent-native-owner.html","agent-pilot-owner-evidence-v2.html","agent-pilot-owner-evidence-v3.html","agent-pilot-owner-evidence-v4.html","agent-pilot-owner.html","agent-pilot-registration-evidence-v2.html","agent-pilot-registration-whatsapp-v1.html","agent-pilot-registration.html","agent-registration.html","agent-setup.html"])
+NATIVE_ASSETS=set(["assets/agent-native-wordmark.svg","assets/agent-registration.css","js/agent-assist-admin-native.mjs","js/agent-native-api.mjs","js/agent-native-evidence-capture.mjs","js/agent-native-evidence-capture.test.mjs","js/agent-native-existing-account.test.mjs","js/agent-native-owner-welcome.test.mjs","js/agent-native-owner.mjs","js/agent-native-pilot-owner-evidence-v2.mjs","js/agent-native-pilot-owner-evidence-v3.mjs","js/agent-native-pilot-owner-evidence-v4.mjs","js/agent-native-pilot-owner.mjs","js/agent-native-pilot-registration-evidence-v2.mjs","js/agent-native-pilot-registration-evidence-v3.mjs","js/agent-native-pilot-registration-whatsapp-v1.mjs","js/agent-native-pilot-registration.mjs","js/agent-native-registration.mjs","js/agent-native-setup.mjs"])
+NATIVE_LOGOS={'/assets/agent-native-wordmark.svg','/assets/app/wordmark.svg'}
+def native_logo_dimensions(src):
+ if src not in NATIVE_LOGOS:return False
+ svg=ET.fromstring((PUBLIC/src.lstrip('/')).read_text(encoding='utf-8'))
+ return svg.tag=='{http://www.w3.org/2000/svg}svg' and svg.get('viewBox')=='0 0 1280 370' and 'header img{width:120px;height:40px}' in (PUBLIC/'assets/agent-registration.css').read_text(encoding='utf-8')
 class Page(HTMLParser):
- def __init__(self):super().__init__();self.links=[];self.meta={};self.headings=0;self.schemas=[];self.in_schema=False;self.buffer='';self.canonical=None
+ def __init__(self,native=False):super().__init__();self.native=native;self.links=[];self.meta={};self.headings=0;self.schemas=[];self.in_schema=False;self.buffer='';self.canonical=None
  def handle_starttag(self,tag,attrs):
   a=dict(attrs)
   if tag in ('a','link','img','script'):
    u=a.get('src',a.get('href',''));self.links.append(u)
+   if self.native and not u:assert tag=='a' and a.get('id')=='whatsapp' and a.get('target')=='_blank' and a.get('rel')=='noopener noreferrer','Unexpected empty native resource'
   if tag=='img':
    assert a.get('alt'),'Missing image accessibility'
    # Business growth uploads have a hidden, empty image until a user selects a file.
-   assert (a.get('width') and a.get('height')) or (a.get('id')=='previewImage' and 'hidden' in a and not a.get('src')),'Missing image dimensions'
+   assert (a.get('width') and a.get('height')) or (self.native and native_logo_dimensions(a.get('src'))) or (a.get('id')=='previewImage' and 'hidden' in a and not a.get('src')),'Missing image dimensions'
   if tag=='meta':self.meta[a.get('name',a.get('property'))]=a.get('content')
   if tag=='link' and a.get('rel')=='canonical':self.canonical=a.get('href')
   if tag=='h1':self.headings+=1
@@ -32,7 +42,17 @@ class Page(HTMLParser):
   if tag=='script' and self.in_schema:self.schemas.append(json.loads(self.buffer));self.in_schema=False
 for p in PUBLIC.glob('*.html'):
  if p not in TRACKED_PUBLIC:continue
- page=Page();text=p.read_text(encoding='utf-8');page.feed(text)
+ page=Page(p.name in NATIVE_PAGES);text=p.read_text(encoding='utf-8');page.feed(text)
+ if p.name in NATIVE_PAGES:
+  assert page.meta.get('robots')=='noindex,nofollow' and page.meta.get('referrer')=='no-referrer',p.name
+  assert page.headings==1 and '<form' in text and 'type="module"' in text,p.name
+  assert '/assets/agent-registration.css' in page.links,p.name
+  assert not any(x in text.lower() for x in ('checkout.paystack.com','<iframe','analytics')),p.name
+  for u in page.links:
+   if u in ('','/','mailto:support@teyza.co.za'):continue
+   assert u.startswith('/') and not u.startswith('//') and (PUBLIC/u.lstrip('/')).is_file(),(p.name,u)
+   assert u.lstrip('/') in NATIVE_PAGES|NATIVE_ASSETS or u in NATIVE_LOGOS,(p.name,u)
+  continue
  if p.name in ('a.html','i.html'):
   target={'a.html':'https://play.google.com/store/apps/details?id=com.asiyedriver.asiye','i.html':'https://apps.apple.com/za/app/teyza/id6827037733'}[p.name]
   assert page.meta.get('robots')=='noindex,nofollow' and page.meta.get('referrer')=='no-referrer' and target in page.links and page.headings==1 and '<script' not in text and ('0;url='+target) in text,p.name
@@ -146,6 +166,7 @@ assert 'Sitemap: https://teyza.co.za/sitemap.xml' in (PUBLIC/'robots.txt').read_
 for p in PUBLIC.rglob('*'):
  if p.is_file() and p in TRACKED_PUBLIC:
   relative=p.relative_to(PUBLIC)
+  if relative.as_posix() in NATIVE_PAGES|NATIVE_ASSETS:continue
   # Dedicated /pay is deployed from the scoped Hosting overlay only.
   # All existing root-mirrored marketing pages remain parity checked.
   if relative in [Path('pay.html'),Path('claim.html'),Path('business-listing.html'),Path('business-listing-pay.html'),Path('js/enhanced-listing-web.mjs'),Path('a.html'),Path('i.html'),Path('js/listing-claim.mjs'),Path('business-register.html'),Path('assets/business-account.css'),Path('js/business-account.mjs'),Path('js/business-account-core.mjs')] or relative.parts[0]=='pay':continue
