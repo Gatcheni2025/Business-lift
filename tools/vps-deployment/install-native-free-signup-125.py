@@ -31,16 +31,21 @@ def protected(p):
     s=p.lstat()
     need(stat.S_ISREG(s.st_mode) and s.st_uid==0 and s.st_nlink==1 and p.resolve()==p and not s.st_mode&0o022,'Unexpected file protection '+p.name)
     return s
-def curl(url,post=False):
+def curl(url,post=False,empty_body=False):
     a=['curl','--disable','--noproxy','*','--resolve','teyza.co.za:443:127.0.0.1','--proto','=https','-sS','--max-time','15']
-    if post:a+=['-o','/dev/null','-w','%{http_code}','-X','POST','-H','Origin: https://teyza.co.za','-H','Content-Type: application/json','--data','{}']
+    if post:
+        a+=['-o','/dev/null','-w','%{http_code}','-X','POST','-H','Origin: https://teyza.co.za']
+        if not empty_body:a+=['-H','Content-Type: application/json','--data','{}']
     else:a+=['-f']
     return run(a+[url])
 def readiness():
     need(prop('WorkingDirectory')==str(RUNTIME) and prop('User')=='teyza_agent_native' and prop('ActiveState')=='active','Unexpected native systemd binding')
     f=json.loads(curl(PREFIX+'readiness'))
     need(f.get('native') is True and f.get('agentLoginEnabled') is True and f.get('enabled') is False and f.get('ownerLoginEnabled') is False and f.get('pilotEnabled') is False,'Full release and pilot must remain closed for this patch')
-    need(curl(PREFIX+'agent_me',True)==b'401' and curl(PREFIX+'owner_evidence_status',True)==b'401' and curl(PREFIX+'owner_activate',True)==b'404','Existing authentication or payment gate differs')
+    # Evidence status requires a zero-length POST; a JSON object is rejected before authentication.
+    need(curl(PREFIX+'agent_me',True)==b'401','Existing agent authentication gate differs')
+    need(curl(PREFIX+'owner_evidence_status',True,empty_body=True)==b'401','Existing evidence authentication gate differs')
+    need(curl(PREFIX+'owner_activate',True)==b'404','Existing payment gate differs')
 def patch_backend(raw,field):
     old='    const parsed=draft('+field+',now());'
     new="""    // Legacy cached forms may still send a tier; never persist or activate it.
