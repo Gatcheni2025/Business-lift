@@ -1,6 +1,10 @@
 \set ON_ERROR_STOP on
 \ir native-case-session.sql
 \ir native-owner-proof-clock.sql
+DO $$ BEGIN
+ IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='teyza_agent_native') THEN CREATE ROLE teyza_agent_native NOLOGIN; END IF;
+END $$;
+\ir native-password-ticket.sql
 BEGIN;
 DO $$
 DECLARE ai uuid:=gen_random_uuid(); ci uuid:=gen_random_uuid(); ag text; own text; proof uuid; cl uuid; who uuid;
@@ -33,12 +37,22 @@ BEGIN
  IF NOT teyza_agent_assist.native_owner_session_issue(own,proof,NULL,repeat('1',64)) THEN RAISE EXCEPTION 'OTP session issuance failure'; END IF;
  IF teyza_agent_assist.native_owner_session_issue(own,proof,NULL,repeat('2',64)) THEN RAISE EXCEPTION 'OTP session replay or issuance failure'; END IF;
  IF teyza_agent_assist.native_owner_session_find(repeat('1',64))->>'uid' IS DISTINCT FROM own THEN RAISE EXCEPTION 'Owner session not found'; END IF;
- IF NOT teyza_agent_assist.native_owner_password_initial(own,proof,h,'scrypt-32768-8-3-v1',repeat('d',32),repeat('f',64)) THEN RAISE EXCEPTION 'Initial password failure'; END IF;
+ IF NOT teyza_agent_assist.native_password_ticket_issue(repeat('7',64),own,proof)
+ OR teyza_agent_assist.native_password_ticket_issue(repeat('8',64),own,proof)
+ OR NOT teyza_agent_assist.native_password_ticket_matches(repeat('7',64),h)
+ OR teyza_agent_assist.native_password_ticket_matches(repeat('7',64),repeat('a',64)) THEN RAISE EXCEPTION 'Ticket binding failure'; END IF;
+ UPDATE teyza_agent_assist.native_password_tickets SET expires_at=clock_timestamp()-interval '1 second' WHERE token_hash=repeat('7',64);
+ IF teyza_agent_assist.native_password_ticket_redeem(repeat('7',64),'scrypt-32768-8-3-v1',repeat('d',32),repeat('f',64)) THEN RAISE EXCEPTION 'Expired ticket redeemed'; END IF;
+ UPDATE teyza_agent_assist.native_password_tickets SET expires_at=clock_timestamp()+interval '1 minute' WHERE token_hash=repeat('7',64);
+ IF NOT teyza_agent_assist.native_password_ticket_reserve(repeat('7',64),source)
+ OR NOT teyza_agent_assist.native_password_ticket_redeem(repeat('7',64),'scrypt-32768-8-3-v1',repeat('d',32),repeat('f',64))
+ OR teyza_agent_assist.native_password_ticket_redeem(repeat('7',64),'scrypt-32768-8-3-v1',repeat('d',32),repeat('a',64)) THEN RAISE EXCEPTION 'Ticket initial password or replay failure'; END IF;
+ IF has_table_privilege('teyza_agent_native','teyza_agent_assist.native_password_tickets','SELECT') THEN RAISE EXCEPTION 'Private setup table exposed'; END IF;
  IF teyza_agent_assist.native_owner_password_initial(own,proof,h,'scrypt-32768-8-3-v1',repeat('d',32),repeat('a',64)) THEN RAISE EXCEPTION 'Initial password failure or overwrite'; END IF;
  IF teyza_agent_assist.native_owner_password_lookup(h)->>'uid' IS DISTINCT FROM own
  OR NOT teyza_agent_assist.native_owner_session_issue(own,NULL,1,repeat('3',64))
  OR teyza_agent_assist.native_owner_session_issue(own,NULL,2,repeat('4',64)) THEN RAISE EXCEPTION 'Credential version not enforced'; END IF;
- FOR i IN 1..5 LOOP
+ FOR i IN 1..4 LOOP
   IF NOT teyza_agent_assist.native_owner_login_attempt(h,source) THEN RAISE EXCEPTION 'Unexpected login attempt denial'; END IF;
  END LOOP;
  IF teyza_agent_assist.native_owner_login_attempt(h,source) THEN RAISE EXCEPTION 'Unbounded login attempts'; END IF;
