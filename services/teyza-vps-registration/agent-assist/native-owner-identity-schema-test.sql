@@ -11,6 +11,7 @@ ALTER TABLE teyza_registration.owner_intake
  ADD COLUMN provider_subject text NOT NULL DEFAULT 'fixture-social',
  ADD COLUMN declared_intent text NOT NULL DEFAULT 'new_business',
  ADD COLUMN state text NOT NULL DEFAULT 'pending_identity_review',
+ ADD COLUMN canonical_owner_id uuid,
  ADD COLUMN created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  ADD CONSTRAINT owner_intake_auth_project_check CHECK(auth_project='business-lift-3c19c'),
  ADD CONSTRAINT owner_intake_auth_project_auth_uid_key UNIQUE(auth_project,auth_uid),
