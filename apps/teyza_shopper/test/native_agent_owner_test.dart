@@ -79,4 +79,31 @@ void main(){
     await expectLater(client.password('0710000001','fixture-password'),throwsA(isA<NativeOwnerUnavailable>()));
     expect(store.value,isNull);client.dispose();
   });
+  test('native selling requires explicit recurring consent and uses only the native session',()async{
+    final store=TestStore()..value=token;
+    var calls=0;
+    final reference='TZG-${List.filled(32,'a').join()}';
+    final client=NativeOwnerClient(store:store,client:MockClient((r)async{
+      calls++;
+      expect(r.url.toString(),'https://teyza.co.za/api/commerce/v1/payment');
+      expect(r.headers['authorization'],'Bearer $token');
+      expect(r.followRedirects,false);
+      final input=jsonDecode(r.body);
+      if(input['action']=='native_business_status')return reply({'ok':true,'businessApproved':true,'freeListingActive':true,'sellingActive':false,'sellingAvailable':true,'billingEmailVerificationRequired':false,'sellingReference':null,'currency':'ZAR','listingMonthlyCents':0,'sellingMonthlyCents':9900,'termsVersion':nativeSellingTerms});
+      expect(input,{'action':'native_selling_start','data':{'confirm':true,'recurringConsent':true,'termsVersion':nativeSellingTerms}});
+      return reply({'ok':true,'reference':reference,'service':'sell','currency':'ZAR','amountCents':9900,'termsVersion':nativeSellingTerms,'state':'pending','renewalState':'awaiting_payment','authorizationUrl':'https://checkout.paystack.com/fixture','manageAvailable':false});
+    }));
+    await expectLater(client.startSelling(recurringConsent:false),throwsA(isA<NativeOwnerUnavailable>()));
+    expect(calls,0);
+    expect((await client.sellingStatus()).freeListing,true);
+    final p=await client.startSelling(recurringConsent:true);
+    expect(p.checkout?.host,'checkout.paystack.com');expect(p.reference,reference);
+    client.dispose();
+  });
+  test('reject payment amount substitution and external checkout addresses',(){
+    final fixture={'schema':1,'reference':'TZG-${List.filled(32,'a').join()}','service':'sell','currency':'ZAR','amountCents':9900,'termsVersion':nativeSellingTerms,'state':'pending','renewalState':'awaiting_payment','authorizationUrl':'https://checkout.paystack.com/fixture','manageAvailable':false};
+    expect(()=>NativeSellingPayment.parse({...fixture,'amountCents':5900}),throwsA(isA<NativeOwnerUnavailable>()));
+    expect(()=>NativeSellingPayment.parse({...fixture,'authorizationUrl':'https://checkout.paystack.com.evil.invalid/fixture'}),throwsA(isA<NativeOwnerUnavailable>()));
+  });
+
 }

@@ -10,6 +10,8 @@ const nativeOwnerBuildReady = bool.fromEnvironment('TEYZA_NATIVE_AGENT_OWNER_REA
 const _origin = 'https://teyza.co.za';
 const _endpoint = '$_origin/api/registration/v1/agent-native/';
 final _bearerShape = RegExp(r'^vps1\.[A-Za-z0-9_-]{43}$');
+const nativeSellingTerms='teyza-selling-r99-monthly-v1';
+final _sellingReference=RegExp(r'^TZG-[0-9a-f]{32}$');
 final _challengeShape = RegExp(r'^[A-Za-z0-9_-]{43}$');
 
 class NativeOwnerUnavailable implements Exception {
@@ -59,7 +61,11 @@ class NativeOwnerClient {
     if (!routes.contains(path) || (token!=null&&!_bearerShape.hasMatch(token))) {
       throw const NativeOwnerUnavailable(400);
     }
-    final request=http.Request(body==null?'GET':'POST',Uri.parse('$_endpoint$path'))
+    return _request(Uri.parse('$_endpoint$path'),body:body,token:token);
+  }
+
+  Future<Map<String,dynamic>> _request(Uri uri,{Map<String,dynamic>? body,String? token}) async {
+    final request=http.Request(body==null?'GET':'POST',uri)
       ..followRedirects=false
       ..headers['Accept']='application/json';
     if(body!=null){
@@ -84,6 +90,40 @@ class NativeOwnerClient {
       return decoded;
     } on NativeOwnerUnavailable {rethrow;} catch(_){throw const NativeOwnerUnavailable(503);}
   }
+  Future<Map<String,dynamic>> _commerce(String action,Map<String,dynamic> data) async {
+    const actions={'native_business_status','native_billing_begin','native_billing_confirm','native_selling_start','native_selling_status','native_selling_verify','native_selling_manage'};
+    final token=await _store.read();
+    if(token==null||!_bearerShape.hasMatch(token))throw const NativeOwnerUnavailable(401);
+    if(!actions.contains(action))throw const NativeOwnerUnavailable(400);
+    final result=await _request(Uri.parse('$_origin/api/commerce/v1/payment'),body:{'action':action,'data':data},token:token);
+    if(result['ok']!=true)throw const NativeOwnerUnavailable(503);
+    return result;
+  }
+  Future<NativeSellingStatus> sellingStatus() async=>NativeSellingStatus.parse(await _commerce('native_business_status',{}));
+  Future<void> beginBillingEmail(String email) async {
+    final address=email.trim();
+    if(address.length>254||!RegExp(r'^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$').hasMatch(address))throw const NativeOwnerUnavailable(400);
+    if((await _commerce('native_billing_begin',{'email':address}))['deliveryAccepted']!=true)throw const NativeOwnerUnavailable(503);
+  }
+  Future<void> confirmBillingEmail(String code) async {
+    if(!_challengeShape.hasMatch(code.trim()))throw const NativeOwnerUnavailable(400);
+    await _commerce('native_billing_confirm',{'token':code.trim()});
+  }
+  Future<NativeSellingPayment> startSelling({required bool recurringConsent}) async {
+    if(!recurringConsent)throw const NativeOwnerUnavailable(400);
+    return NativeSellingPayment.parse(await _commerce('native_selling_start',{'confirm':true,'recurringConsent':true,'termsVersion':nativeSellingTerms}));
+  }
+  Future<NativeSellingPayment> readSelling(String reference,{bool verify=false}) async {
+    if(!_sellingReference.hasMatch(reference))throw const NativeOwnerUnavailable(400);
+    final payment=NativeSellingPayment.parse(await _commerce(verify?'native_selling_verify':'native_selling_status',{'reference':reference}));
+    if(payment.reference!=reference)throw const NativeOwnerUnavailable(503);
+    return payment;
+  }
+  Future<Uri> manageSelling(String reference) async {
+    if(!_sellingReference.hasMatch(reference))throw const NativeOwnerUnavailable(400);
+    return _paymentUrl((await _commerce('native_selling_manage',{'reference':reference}))['manageUrl'],'paystack.com');
+  }
+
   Future<bool> ready() async {
     try{
       final r=await _call('readiness');
@@ -146,4 +186,38 @@ class NativeOwnerClient {
     }catch(_){return false;}
   }
   void dispose()=>_http.close();
+}
+
+
+Uri _paymentUrl(Object? value,String host){
+  final uri=value is String?Uri.tryParse(value):null;
+  if(uri==null||uri.scheme!='https'||uri.host!=host||uri.userInfo.isNotEmpty||uri.hasPort||uri.path.isEmpty)throw const NativeOwnerUnavailable(503);
+  return uri;
+}
+class NativeSellingStatus {
+  final bool approved,freeListing,sellingActive,available,billingRequired;
+  final String? reference;
+  const NativeSellingStatus._(this.approved,this.freeListing,this.sellingActive,this.available,this.billingRequired,this.reference);
+  static NativeSellingStatus parse(Map<String,dynamic> json){
+    final a=json['businessApproved'],l=json['freeListingActive'],s=json['sellingActive'],v=json['sellingAvailable'],b=json['billingEmailVerificationRequired'],r=json['sellingReference'];
+    if(json['schema']!=1||json['listingMonthlyCents']!=0||json['sellingMonthlyCents']!=9900||json['currency']!='ZAR'||json['termsVersion']!=nativeSellingTerms||
+       a is! bool||l is! bool||s is! bool||v is! bool||b is! bool||!json.containsKey('sellingReference')||(r!=null&&(r is! String||!_sellingReference.hasMatch(r)))||
+       (l&&!a)||(s&&!l)||(v&&(!l||s))||(r!=null&&!a))throw const NativeOwnerUnavailable(503);
+    return NativeSellingStatus._(a,l,s,v,b,r as String?);
+  }
+}
+class NativeSellingPayment{
+  final String reference,state,renewalState;
+  final Uri? checkout;
+  final bool manageAvailable;
+  const NativeSellingPayment._(this.reference,this.state,this.renewalState,this.checkout,this.manageAvailable);
+  static NativeSellingPayment parse(Map<String,dynamic> json){
+    final ref=json['reference'],state=json['state'],renewal=json['renewalState'],url=json['authorizationUrl'],manage=json['manageAvailable'];
+    if(json['schema']!=1||json['service']!='sell'||json['amountCents']!=9900||json['currency']!='ZAR'||json['termsVersion']!=nativeSellingTerms||
+       ref is! String||!_sellingReference.hasMatch(ref)||state is! String||!const ['initializing','pending','paid','test_paid','refund_review'].contains(state)||
+       renewal is! String||!const ['awaiting_payment','setup_required','creating','scheduled','action_required','non_renewing','cancelled','payment_failed','refund_review'].contains(renewal)||
+       manage is! bool||(state=='pending'?(url is! String):url!=null)||state=='test_paid')throw const NativeOwnerUnavailable(503);
+    final link=url==null?null:_paymentUrl(url,'checkout.paystack.com');
+    return NativeSellingPayment._(ref,state,renewal,link,manage);
+  }
 }
