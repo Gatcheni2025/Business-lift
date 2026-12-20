@@ -62,6 +62,24 @@ function createNativeRegistration({sessions,agentAuth,agentProfile,agentReposito
     if(useWhatsApp){try{invitationAccepted=await notifications.invite(parsed.ownerPhone,token)===true;}catch{/* Do not retry an ambiguous provider outcome. */}}
     return result(201,{id,state:'invited',ownerUrl:'https://teyza.co.za/agent-native-owner.html#'+token,...(useWhatsApp?{invitationAccepted,otpChannel:'whatsapp_with_sms_fallback'}:{})});
    }
+   if(action==='owner_otp'&&body.delivery==='sms'){
+    // The private invitation and re-entered phone must match the existing
+    // case. The DB consumes one resend reservation before any provider call.
+    if(bearer!=null||!exact(body,['token','mobile','consent','delivery'])||body.consent!==true)return bad();
+    const number=phone(body.mobile),hash=phoneDigest(secret,number);
+    const claim=await agentRepository.reserveSmsFallback({tokenHash:tokenDigest(body.token),phoneHash:hash});
+    if(!claim)return result(429,{message:'SMS request unavailable. Wait one minute after invitation, or use your existing code.'});
+    try{
+     const sent=await otp.start({caseId:claim.id,phoneNumber:number,channel:'sms'});
+     if(sent?.sent!==true||!/^VE[0-9a-fA-F]{32}$/.test(sent.challengeId??''))throw Error('SMS not confirmed');
+     await agentRepository.finishSmsFallback({id:claim.id,claimId:claim.claimId,challengeId:sent.challengeId});
+     return result(200,{state:'sms_requested'});
+    }catch{
+     // No automatic retry. Preserve the original challenge if provider
+     // outcome is uncertain. The single reservation stays consumed.
+     return result(503,{message:'SMS delivery could not be confirmed. Use the original code or contact Teyza.'});
+    }
+   }
    if(action==='owner_otp'){
     if(!exact(body,['token','code','consent'])||body.consent!==true||typeof body.code!=='string'||!/^\d{6}$/.test(body.code))return bad();
     const claim=await agentRepository.reserveOtpAttempt({tokenHash:tokenDigest(body.token)});
