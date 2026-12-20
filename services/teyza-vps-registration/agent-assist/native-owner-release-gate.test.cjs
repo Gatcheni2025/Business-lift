@@ -33,3 +33,13 @@ test('approved account read-only fallback never opens registration or commerce',
  for(const action of ['create','owner_otp','owner_password_ticket','owner_review_submit','owner_free_final_submit','owner_login_otp_start'])assert.equal((await gate({action})).status,503);
  assert.deepEqual(calls,['owner_password_login','owner_status']);
 });
+
+test('location followup is sent only to approved-account handler, not the registration pilot',async()=>{
+ const request={action:'owner_location',body:{}};
+ for(const released of [true,false]){
+  const gate=createOwnerReleaseGate({handle:async()=>{throw Error('registration dispatch called');},pilot:async()=>{throw Error('pilot dispatch called');},releaseReady:async()=>released,approvedHandle:async r=>{assert.equal(r,request);return reply(401,{});}});
+  assert.equal((await gate(request)).status,401);
+ }
+ const gate=createOwnerReleaseGate({handle:async()=>reply(200,{}),pilot:async()=>reply(200,{}),releaseReady:async()=>false});
+ assert.equal((await gate(request)).status,403);
+});

@@ -15,6 +15,24 @@ final token='vps1.${List.filled(43,'a').join()}';
 final challenge=List.filled(43,'b').join();
 const ready={'native':true,'enabled':true,'ownerLoginEnabled':true};
 void main(){
+  test('approved owner reads and submits location with native bearer only',()async{
+    final store=TestStore()..value=token;
+    final calls=<Map<String,dynamic>>[];
+    final client=NativeOwnerClient(store:store,client:MockClient((r)async{
+      expect(r.url.path.endsWith('/owner_location'),true);
+      expect(r.headers['Authorization'],'Bearer $token');
+      calls.add(jsonDecode(r.body) as Map<String,dynamic>);
+      return reply({'state':calls.length==1?'capture_required':'pending_review'});
+    }));
+    expect(await client.locationStatus(),'capture_required');
+    final address={'address':'Fixture street','area':'Fixture suburb','city':'Fixture city','province':'Eastern Cape'};
+    final capture={'latitude':-32.0,'longitude':27.0,'accuracyM':12,'capturedAt':123456789,'onSite':true,'publicationConsent':true};
+    expect(await client.locationStatus(address:address,capture:capture),'pending_review');
+    expect(calls,[{}, {'capture':capture,'address':address}]);
+    await expectLater(client.locationStatus(address:address),throwsA(isA<NativeOwnerUnavailable>()));
+    expect(calls.length,2);
+    client.dispose();
+  });
   test('pilot is not public readiness and does not submit credentials',()async{
     final paths=<String>[];
     final client=NativeOwnerClient(client:MockClient((r)async{

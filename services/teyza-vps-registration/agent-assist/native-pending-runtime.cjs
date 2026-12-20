@@ -1,4 +1,5 @@
 'use strict';
+const {createHash}=require('node:crypto');
 const {createNativeSessions}=require('./native-session.cjs');
 const {createNativeAgentAuth,createPgNativeAgentRepository}=require('./native-agent-auth.cjs');
 const {createNativeRegistration}=require('./native-registration.cjs');
@@ -52,6 +53,14 @@ async function createNativePendingRuntime({pool,secret,twilio,agentEnabled=()=>f
     if(!body||Object.keys(body).length!==2||!Object.hasOwn(body,'mobile')||!Object.hasOwn(body,'password'))return generic;
     if(ownerHashBusy>=3)return {status:429,result:{schema:1,message:'Please wait and try again.'}};
     ownerHashBusy++;try{return await ownerLogin.password({...body,requestKey,approvedOnly:true});}finally{ownerHashBusy--;}
+   }
+   if(action==='owner_location'){
+    const s=await sessions.verify(bearer,'owner');
+    if(!s.credentialVersion||s.proofId!=null||await query('SELECT teyza_agent_assist.native_approved_owner_127($1) AS response',[s.uid])!==true)return generic;
+    const keys=Object.keys(body);
+    if(keys.length!==0&&(keys.length!==2||!Object.hasOwn(body,'capture')||!Object.hasOwn(body,'address')||!body.capture||!body.address))return {status:400,result:{schema:1,message:'Invalid location capture.'}};
+    const r=await query('SELECT teyza_agent_assist.native_owner_location_128($1,$2::jsonb,$3::jsonb) AS response',[createHash('sha256').update(bearer).digest('hex'),keys.length?JSON.stringify(body.capture):null,keys.length?JSON.stringify(body.address):null]);
+    return r?.status===200?{status:200,result:{schema:1,...r.result}}:{status:[400,403,409].includes(r?.status)?r.status:503,result:{schema:1,message:'Location confirmation unavailable.'}};
    }
    if(action==='owner_status'&&Object.keys(body).length===0){
     const s=await sessions.verify(bearer,'owner');

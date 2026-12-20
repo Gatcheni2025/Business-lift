@@ -1,11 +1,5 @@
 name: Teyza owner onboarding build 127 validation
 on:
-  push:
-    branches: [feature/teyza-125-manual-sms-fallback]
-    paths:
-      - 'apps/teyza_shopper/**'
-      - 'web/app-first/public/**'
-      - '.github/workflows/teyza-owner-onboarding-127.yml'
   workflow_dispatch:
 permissions:
   contents: read

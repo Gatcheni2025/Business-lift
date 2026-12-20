@@ -7,7 +7,8 @@ String _stateLabel(String value)=>value.replaceAll('_',' ');
 
 class NativeAgentShopPage extends StatefulWidget {
   final NativeOwnerClient client;
-  const NativeAgentShopPage({super.key,required this.client});
+  final bool initialOrders;
+  const NativeAgentShopPage({super.key,required this.client,this.initialOrders=false});
   @override State<NativeAgentShopPage> createState()=>_NativeAgentShopPageState();
 }
 class _NativeAgentShopPageState extends State<NativeAgentShopPage>{
@@ -15,7 +16,7 @@ class _NativeAgentShopPageState extends State<NativeAgentShopPage>{
   List<NativeShopOrder> orders=[];
   bool busy=true,showOrders=false;
   String? message;
-  @override void initState(){super.initState();_refresh();}
+  @override void initState(){super.initState();showOrders=widget.initialOrders;_refresh();}
   Future<void> _load() async{
     final c=await widget.client.shopCatalogue();
     if(mounted)setState(()=>catalogue=c);

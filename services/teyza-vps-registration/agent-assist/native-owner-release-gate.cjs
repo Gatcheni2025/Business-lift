@@ -9,6 +9,7 @@ function createOwnerReleaseGate({handle,pilot,releaseReady,approvedHandle=null}=
  async function enabled(){try{return await releaseReady()===true;}catch{return false;}}
  return async request=>{
   const action=request?.action;
+  if(action==='owner_location')return typeof approvedHandle==='function'?approvedHandle(request):fail(403,'Location confirmation unavailable.');
   if(action==='owner_logout')return handle(request);
   if(action==='readiness'){
    if(!await enabled()){

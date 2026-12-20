@@ -71,7 +71,7 @@ class NativeOwnerClient {
     : _http=client??http.Client(),_store=store??const SecureNativeOwnerStore();
 
   Future<Map<String,dynamic>> _call(String path,{Map<String,dynamic>? body,String? token}) async {
-    const routes={'readiness','owner_password_login','owner_login_otp_start','owner_login_otp_confirm','owner_status','owner_logout','owner_otp','owner_password_setup','owner_password_ticket','owner_review_context','owner_review_submit','owner_free_final_submit'};
+    const routes={'readiness','owner_password_login','owner_login_otp_start','owner_login_otp_confirm','owner_status','owner_location','owner_logout','owner_otp','owner_password_setup','owner_password_ticket','owner_review_context','owner_review_submit','owner_free_final_submit'};
     if (!routes.contains(path) || (token!=null&&!_bearerShape.hasMatch(token))) {
       throw const NativeOwnerUnavailable(400);
     }
@@ -167,6 +167,15 @@ class NativeOwnerClient {
     if(r.id!=order.id||r.status!=next)throw const NativeOwnerUnavailable(503);
   }
 
+  Future<String> locationStatus({Map<String,dynamic>? capture,Map<String,dynamic>? address}) async {
+    final token=await _store.read();
+    if(token==null||!_bearerShape.hasMatch(token))throw const NativeOwnerUnavailable(401);
+    if((capture==null)!=(address==null))throw const NativeOwnerUnavailable(400);
+    final r=await _call('owner_location',token:token,body:capture==null?{}:{'capture':capture,'address':address});
+    final state=r['state'];
+    if(state is! String||!const ['capture_required','pending_review','needs_correction','approved','not_required'].contains(state))throw const NativeOwnerUnavailable(503);
+    return state;
+  }
   Future<bool> ready() async {
     try{
       final r=await _call('readiness');
