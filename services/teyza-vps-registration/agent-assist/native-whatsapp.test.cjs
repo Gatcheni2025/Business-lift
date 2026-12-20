@@ -102,3 +102,10 @@ test('v2 utility welcome sends only the scoped setup ticket and refuses altered 
   assert.ok(bad.requests.every(x=>x.method==='GET'));
  }
 });
+
+test('explicit manual policy accepts verified independent SMS only; never implies automatic fallback',()=>{
+ const opts={accountSid:AC,username:AC,password:'fixture-only'};
+ const manual={...config,verifySmsFallbackConfirmed:false,verifySmsDeliveryConfirmed:true,fallbackPolicy:'manual_available'};
+ assert.doesNotThrow(()=>createWhatsAppNotifications({...opts,config:manual}));
+ for(const broken of [{...manual,verifySmsDeliveryConfirmed:false},{...manual,verifyWhatsAppConfirmed:false},{...manual,fallbackPolicy:undefined}])assert.throws(()=>createWhatsAppNotifications({...opts,config:broken}));
+});
