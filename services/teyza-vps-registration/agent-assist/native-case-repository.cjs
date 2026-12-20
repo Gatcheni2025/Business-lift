@@ -58,7 +58,7 @@ function createPgPendingRegistration(pool,secret,{ready=()=>false}={}){
    const r=await call('native_owner_final_status',[uid]);
    const x=r?.result;
    if(r?.status!==200||x?.schema!==1||!['not_submitted','pending_review','needs_correction','rejected','withdrawn','approved','verification_expired'].includes(x.state)||x.businessApproved!==(x.state==='approved')||typeof x.membershipActive!=='boolean'||(x.membershipActive&&!x.businessApproved))throw fail(r?.status===403?403:503);
-   return {status:200,result:{schema:1,state:x.state,registrationStage:x.state==='not_submitted'?'phone_verified':x.state,businessApproved:x.businessApproved,membershipActive:x.membershipActive}};
+   return {status:200,result:{schema:1,state:x.state,registrationStage:x.state==='not_submitted'?'phone_verified':x.state,businessApproved:x.businessApproved,membershipActive:x.membershipActive,...(Number.isSafeInteger(x.revision)?{revision:x.revision}:{}),...(x.businessApproved&&x.profile&&typeof x.profile==='object'?{profile:x.profile,registrationId:x.registrationId}: {})}};
   }
  };
  const verifiedPhone=async uid=>{

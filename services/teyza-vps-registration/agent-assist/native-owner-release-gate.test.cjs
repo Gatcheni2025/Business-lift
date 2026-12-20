@@ -25,3 +25,11 @@ test('explicit readiness projects production flags and delegates real authentica
  released=false;assert.equal((await gate({action:'owner_review_submit'})).status,503);
  assert.equal((await gate({action:'owner_logout'})).status,401);
 });
+
+test('approved account read-only fallback never opens registration or commerce',async()=>{
+ const calls=[];const gate=createOwnerReleaseGate({handle:async()=>{throw Error('full gate must remain closed');},pilot:async r=>r.action==='readiness'?reply(200,{native:true,agentLoginEnabled:true,enabled:false,ownerLoginEnabled:false,pilotEnabled:false}):reply(503,{}),releaseReady:async()=>false,approvedHandle:async r=>{calls.push(r.action);return reply(401,{});}});
+ const ready=(await gate({action:'readiness'})).result;assert.equal(ready.approvedOwnerLoginEnabled,true);assert.equal(ready.enabled,false);assert.equal(ready.ownerLoginEnabled,false);
+ for(const action of ['owner_password_login','owner_status'])assert.equal((await gate({action})).status,401);
+ for(const action of ['create','owner_otp','owner_password_ticket','owner_review_submit','owner_free_final_submit','owner_login_otp_start'])assert.equal((await gate({action})).status,503);
+ assert.deepEqual(calls,['owner_password_login','owner_status']);
+});

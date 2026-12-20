@@ -40,7 +40,7 @@ async function main(){
    return sh.ok===false&&sh.schema===1&&sh.error==='Shop request unavailable.';
   }catch{return false;}
  };
- const g={handle:createOwnerReleaseGate({handle:r.handle,pilot:pilot.handle,releaseReady})};
+ const g={handle:createOwnerReleaseGate({handle:r.handle,pilot:pilot.handle,releaseReady,approvedHandle:r.approvedHandle})};
  // Never listen on the unwrapped runtime.server. Both listeners use the
  // same restricted gate and independently verified request-source binding.
  const local=createNativeHttp({handle:g.handle,requestSource:async req=>req.socket.remoteAddress==='127.0.0.1'?'private-loopback':null});

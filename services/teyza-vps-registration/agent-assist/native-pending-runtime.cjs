@@ -32,7 +32,7 @@ async function createNativePendingRuntime({pool,secret,twilio,agentEnabled=()=>f
  const p=createPgPendingRegistration(pool,secret,{ready});
  const sessions=createNativeSessions({store:p.store,ownerEligible:p.eligible,agentEligible:agents.eligible});
  const auth=await createNativeAgentAuth({repository:agents,sessions,secret,ready:agentEnabled});
- const ownerLogin=await createNativeOwnerLogin({sessions,repository:p.repository,otp,secret,ownerEligible:p.eligible,verifiedPhone:p.verifiedPhone,ready});
+ const ownerLogin=await createNativeOwnerLogin({sessions,repository:p.repository,otp,secret,ownerEligible:p.eligible,verifiedPhone:p.verifiedPhone,approvedOwnerEligible:uid=>query('SELECT teyza_agent_assist.native_approved_owner_127($1) AS response',[uid]),ready});
  const passwordTickets=notifications?.welcomeLink===true?createPasswordTickets({pool,secret}):null;
  const dispatch=createNativeRegistration({sessions,agentAuth:auth,agentProfile:uid=>query('SELECT teyza_agent_assist.native_agent_profile($1) AS response',[uid]),agentRepository:p.repository,ownerLogin,ownerAdmission:p.ownerAdmission,otp,notifications,passwordTickets,secret,agentReady:agentEnabled,registrationReady:ready});
  const review=createOwnerReviewRoute({pool,sessions,ready:()=>ready()&&ownerReviewReady()===true});
@@ -44,6 +44,23 @@ async function createNativePendingRuntime({pool,secret,twilio,agentEnabled=()=>f
   ownerHashBusy++;
   try{return await dispatch(request);}finally{ownerHashBusy--;}
  };
- return {handle,server:createNativeHttp({handle,requestSource}),deliveryReady:()=>otp.ready()===true&&notifications?.ready()===true&&notifications?.welcomeLink===true&&passwordTickets!==null};
+ const approvedHandle=async request=>{
+  const generic={status:401,result:{schema:1,message:'Sign-in could not be verified.'}};
+  try{
+   const {action,bearer,body={},requestKey}=request;
+   if(action==='owner_password_login'){
+    if(!body||Object.keys(body).length!==2||!Object.hasOwn(body,'mobile')||!Object.hasOwn(body,'password'))return generic;
+    if(ownerHashBusy>=3)return {status:429,result:{schema:1,message:'Please wait and try again.'}};
+    ownerHashBusy++;try{return await ownerLogin.password({...body,requestKey,approvedOnly:true});}finally{ownerHashBusy--;}
+   }
+   if(action==='owner_status'&&Object.keys(body).length===0){
+    const s=await sessions.verify(bearer,'owner');
+    if(!s.credentialVersion||s.proofId!=null||await query('SELECT teyza_agent_assist.native_approved_owner_127($1) AS response',[s.uid])!==true)return generic;
+    return await p.ownerAdmission.status(s.uid);
+   }
+   return generic;
+  }catch{return generic;}
+ };
+ return {handle,approvedHandle,server:createNativeHttp({handle,requestSource}),deliveryReady:()=>otp.ready()===true&&notifications?.ready()===true&&notifications?.welcomeLink===true&&passwordTickets!==null};
 }
 module.exports={createNativePendingRuntime};

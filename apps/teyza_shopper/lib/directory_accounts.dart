@@ -419,7 +419,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
   bool nativeAgentOwnerReady=false;
   Future<void> _checkNativeOwnerReady() async {
     final client=NativeOwnerClient(allowControlledPilot:true);
-    try { final ready=await client.onboardingReady(); if(mounted)setState(()=>nativeAgentOwnerReady=ready); }
+    try { final ready=await client.accountReady(); if(mounted)setState(()=>nativeAgentOwnerReady=ready); }
     finally { client.dispose(); }
   }
   late bool businessIntent = widget.provider != null || widget.seller;

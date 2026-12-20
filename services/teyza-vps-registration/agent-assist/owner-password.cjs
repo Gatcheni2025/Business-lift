@@ -34,7 +34,7 @@ function createOwnerPasswords({repository,verifyRecentOwnerOtp,issueSession,acco
     return {status:200,result:{schema:1,state:'password_created'}};
    }catch{return {status:503,result:{schema:1,message:'Password could not be created. Try again.'}};}
   },
-  async login({mobile,password,requestKey}){
+  async login({mobile,password,requestKey,approvedOnly=false}){
    try{
     const hash=phoneDigest(secret,phone(mobile));
     // requestKey comes from trusted server ingress, not a browser parameter.
@@ -43,10 +43,10 @@ function createOwnerPasswords({repository,verifyRecentOwnerOtp,issueSession,acco
     if(!await repository.reserveLoginAttempt({phoneHash:hash,requestKey}))return generic();
     const record=await repository.findByPhoneHash(hash);
     const ok=await matches(password,record?.stored??dummyHash);
-    if(!ok||!record||!await accountEnabled(record.uid))return generic();
+    if(!ok||!record||!await accountEnabled(record.uid,approvedOnly))return generic();
     // Re-check canonical account and credential version immediately before
     // minting the token, so deletion or credential rotation fails closed.
-    const token=await issueSession({uid:record.uid,credentialVersion:record.version});
+    const token=await issueSession({uid:record.uid,credentialVersion:record.version,...(approvedOnly?{approvedOnly:true}:{})});
     if(typeof token!=='string'||!token)return generic();
     return {status:200,result:{schema:1,customToken:token}};
    }catch{return generic();}

@@ -34,11 +34,24 @@ class SecureNativeOwnerStore implements NativeOwnerTokenStore {
   @override Future<void> clear() => storage.delete(key:_key);
 }
 
+class NativeBusinessProfile {
+  final String name,category,address,area,city,province;
+  final bool locationReady;
+  const NativeBusinessProfile._(this.name,this.category,this.address,this.area,this.city,this.province,this.locationReady);
+  static NativeBusinessProfile? parse(Object? value){
+    if(value is! Map<String,dynamic>)return null;
+    String field(String key){final v=value[key];return v is String&&v.length<=500?v.trim():'';}
+    final name=field('name');
+    if(name.isEmpty||value['locationReady'] is! bool)return null;
+    return NativeBusinessProfile._(name,field('category'),field('address'),field('area'),field('city'),field('province'),value['locationReady']==true);
+  }
+}
 class NativeOwnerStatus {
   final String state;
   final int? revision;
   final bool businessApproved, membershipActive;
-  const NativeOwnerStatus._(this.state,this.revision,this.businessApproved,this.membershipActive);
+  final NativeBusinessProfile? profile;
+  const NativeOwnerStatus._(this.state,this.revision,this.businessApproved,this.membershipActive,this.profile);
   static NativeOwnerStatus parse(Map<String,dynamic> json) {
     final state=json['state'],revision=json['revision'],approved=json['businessApproved'],active=json['membershipActive'];
     if (json['schema']!=1 || !const ['not_submitted','withdrawn','pending_review','approved','needs_correction','rejected','verification_expired'].contains(state) ||
@@ -46,7 +59,7 @@ class NativeOwnerStatus {
         approved is! bool || active is! bool || approved!=(state=='approved') || (active&&!approved)) {
       throw const NativeOwnerUnavailable(503);
     }
-    return NativeOwnerStatus._(state as String,revision as int?,approved,active);
+    return NativeOwnerStatus._(state as String,revision as int?,approved,active,approved?NativeBusinessProfile.parse(json['profile']):null);
   }
 }
 
@@ -167,6 +180,10 @@ class NativeOwnerClient {
         allowControlledPilot&&r['pilotEnabled']==true&&r['agentLoginEnabled']==true);
     }catch(_){return false;}
   }
+  Future<bool> accountReady() async {
+    try{final r=await _call('readiness');return r['native']==true&&(r['approvedOwnerLoginEnabled']==true||r['enabled']==true&&r['ownerLoginEnabled']==true&&r['pilotEnabled']!=true||allowControlledPilot&&r['pilotEnabled']==true&&r['agentLoginEnabled']==true);}catch(_){return false;}
+  }
+  Future<void> _requireAccountReady() async {if(!await accountReady())throw const NativeOwnerUnavailable(503);}
   Future<void> _requireReady() async {
     if (!await onboardingReady()) throw const NativeOwnerUnavailable(503);
   }
@@ -256,7 +273,7 @@ class NativeOwnerClient {
     await _store.write(token);
   }
   Future<void> password(String mobile,String password) async{
-    await _requireReady();
+    await _requireAccountReady();
     if(password.isEmpty||utf8.encode(password).length>512)throw const NativeOwnerUnavailable(400);
     await _save(await _call('owner_password_login',body:{'mobile':_mobile(mobile),'password':password}));
   }
@@ -277,7 +294,7 @@ class NativeOwnerClient {
     if(token==null)return null;
     if(!_bearerShape.hasMatch(token)){await _store.clear();return null;}
     // Do not claim account expiry if the entire service is unavailable.
-    await _requireReady();
+    await _requireAccountReady();
     try{
       return NativeOwnerStatus.parse(await _call('owner_status',token:token,body:{}));
     } on NativeOwnerUnavailable catch(e){

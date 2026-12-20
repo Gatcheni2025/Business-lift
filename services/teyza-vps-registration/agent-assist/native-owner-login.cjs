@@ -6,11 +6,11 @@ const {createOwnerOtpLogin}=require('./owner-otp-login.cjs');
 // Adapter for the existing tested OTP/password contracts. No custom-token
 // exchange or external identity provider. The native routes must expose
 // sessionToken only and must not share the old Firebase client endpoint.
-async function createNativeOwnerLogin({sessions,repository,otp,secret,ownerEligible,verifiedPhone,ready=()=>false,now=Date.now}={}){
+async function createNativeOwnerLogin({sessions,repository,otp,secret,ownerEligible,verifiedPhone,approvedOwnerEligible=async()=>false,ready=()=>false,now=Date.now}={}){
  if(!sessions||!repository||!otp||typeof ownerEligible!=='function'||typeof verifiedPhone!=='function'||
  typeof ready!=='function'||typeof secret!=='string'||!(/^[a-f0-9]{64}$/.test(secret)))throw Error('Native owner login dependencies required');
- const accountEnabled=async uid=>(await ownerEligible(uid))===true;
- const issueSession=({uid,otpProofId,credentialVersion})=>sessions.issue({kind:'owner',uid,proofId:otpProofId??null,credentialVersion:credentialVersion??null});
+ const accountEnabled=async (uid,approvedOnly=false)=>(await ownerEligible(uid))===true&&(!approvedOnly||(await approvedOwnerEligible(uid))===true);
+ const issueSession=async({uid,otpProofId,credentialVersion,approvedOnly=false})=>{if(approvedOnly&&!await accountEnabled(uid,true))return null;return sessions.issue({kind:'owner',uid,proofId:otpProofId??null,credentialVersion:credentialVersion??null});};
  const verifyRecentOwnerOtp=async token=>{
   const s=await sessions.verify(token,'owner');
   if(!s.proofId||!Number.isFinite(s.authTimeMs)||s.authTimeMs>now()+30000||s.authTimeMs<now()-300000||
