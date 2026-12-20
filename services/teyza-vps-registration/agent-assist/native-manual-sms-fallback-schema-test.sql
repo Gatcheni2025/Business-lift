@@ -1,5 +1,7 @@
 \set ON_ERROR_STOP on
 -- Run only after the disposable native session and agent fixtures.
+-- CI's synthetic role lacks schema USAGE, unlike the deployed service role.
+GRANT USAGE ON SCHEMA teyza_agent_assist TO teyza_agent_native;
 \ir native-manual-sms-fallback.sql
 BEGIN;
 DO $$
@@ -30,3 +32,5 @@ BEGIN
  IF has_function_privilege('teyza_staff_app','teyza_agent_assist.native_case_sms_reserve(text,text)','EXECUTE') THEN RAISE EXCEPTION 'Public resend grant'; END IF;
 END $$;
 ROLLBACK;
+
+REVOKE USAGE ON SCHEMA teyza_agent_assist FROM teyza_agent_native;
