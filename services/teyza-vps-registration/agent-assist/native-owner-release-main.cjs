@@ -6,8 +6,11 @@ const {createOwnerPilotGate}=require('./native-owner-pilot-gate.cjs');
 const {createOwnerReleaseGate}=require('./native-owner-release-gate.cjs');
 const {createOwnerPilotIngress}=require('./native-owner-pilot-ingress.cjs');
 const {createNativeHttp}=require('./native-http.cjs');
+function checkStage(env){
+ if(env.TEYZA_NATIVE_STAGE!=='loopback-only'||env.TEYZA_NATIVE_AGENT_INGRESS!=='agent-only'||env.TEYZA_NATIVE_PENDING_PILOT!=='restricted-owner-test')throw Error('Controlled pilot stage required');
+}
 async function main(){
- if(process.env.TEYZA_NATIVE_STAGE!=='loopback-only'||process.env.TEYZA_NATIVE_AGENT_INGRESS!=='agent-only'||process.env.TEYZA_NATIVE_PENDING_PILOT!=='controlled-production-gate')throw Error('Controlled pilot stage required');
+ checkStage(process.env);
  const root=process.env.TEYZA_PG_MODULE_ROOT;
  if(typeof root!=='string'||!path.isAbsolute(root)||!root.startsWith('/opt/teyza-staff-'))throw Error('Existing pg dependency required');
  const {Pool}=createRequire(path.join(root,'gateway.cjs'))('pg');
@@ -47,4 +50,5 @@ async function main(){
  const stop=()=>Promise.all([local,ingress].map(s=>new Promise(resolve=>s.close(resolve)))).then(()=>pool.end()).finally(()=>process.exit(0));
  process.on('SIGTERM',stop);process.on('SIGINT',stop);
 }
-main().catch(()=>{console.error('Native release startup failed.');process.exit(1);});
+if(require.main===module)main().catch(()=>{console.error('Native release startup failed.');process.exit(1);});
+module.exports={checkStage};
