@@ -13,7 +13,8 @@ function createWhatsAppNotifications({accountSid,username,password,config,fetchI
     typeof password!=='string'||!password||!SID('XE',config?.senderSid)||
     typeof config?.sender!=='string'||!/^whatsapp:\+[1-9][0-9]{7,14}$/.test(config.sender)||
     !SID('HX',config?.inviteContentSid)||!SID('HX',config?.welcomeContentSid)||
-    config.inviteContentSid===config.welcomeContentSid||config.verifyWhatsAppConfirmed!==true||config.verifySmsFallbackConfirmed!==true)throw Error('Private WhatsApp configuration incomplete.');
+    config.inviteContentSid===config.welcomeContentSid||config.verifyWhatsAppConfirmed!==true||
+    !(config.verifySmsFallbackConfirmed===true||(config.verifySmsFallbackConfirmed===false&&config.verifySmsDeliveryConfirmed===true&&config.fallbackPolicy==='manual_available')))throw Error('Private WhatsApp configuration incomplete.');
  let enabled=false;
  const auth='Basic '+Buffer.from(username+':'+password).toString('base64');
  async function json(url,params){
