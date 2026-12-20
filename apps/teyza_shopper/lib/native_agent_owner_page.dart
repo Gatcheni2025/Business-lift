@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'native_owner_registration_page.dart';
 import 'native_agent_owner.dart';
 import 'native_agent_selling_page.dart';
 import 'native_agent_shop_page.dart';
@@ -9,19 +9,20 @@ import 'native_agent_shop_page.dart';
 /// bearer and server-derived merchant registration.
 class NativeAgentOwnerPage extends StatefulWidget {
   final NativeOwnerClient? client;
-  const NativeAgentOwnerPage({super.key,this.client});
+  final String? invitation;
+  const NativeAgentOwnerPage({super.key,this.client,this.invitation});
   @override State<NativeAgentOwnerPage> createState()=>_NativeAgentOwnerPageState();
 }
 class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage>{
-  late final client=widget.client??NativeOwnerClient();
+  late final client=widget.client??NativeOwnerClient(allowControlledPilot:true);
   final mobile=TextEditingController(),secret=TextEditingController();
   NativeOwnerStatus? status;
-  bool busy=true,otp=false;
+  bool busy=true,otp=false,commerceReady=false;
   String? challenge,error;
-  @override void initState(){super.initState();_start();}
+  @override void initState(){super.initState();_start();if(widget.invitation!=null)WidgetsBinding.instance.addPostFrameCallback((_) {if(mounted)_registration(invitation:widget.invitation);});}
   @override void dispose(){mobile.dispose();secret.dispose();if(widget.client==null)client.dispose();super.dispose();}
   Future<void> _start() async{
-    try{final s=await client.status();if(mounted)setState(()=>status=s);}
+    try{final s=await client.status();final ready=s?.businessApproved==true&&await client.ready();if(mounted)setState((){status=s;commerceReady=ready;});}
     catch(_){if(mounted)setState(()=>error='Registration status is temporarily unavailable.');}
     finally{if(mounted)setState(()=>busy=false);}
   }
@@ -36,10 +37,15 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage>{
         final value=secret.text;secret.clear();
         if(otp){await client.confirmOtp(challenge!,value);}else{await client.password(mobile.text,value);}
         final next=await client.status();if(next==null)throw const NativeOwnerUnavailable(401);
-        if(mounted)setState((){status=next;challenge=null;mobile.clear();});
+        final ready=next.businessApproved&&await client.ready();
+        if(mounted)setState((){status=next;commerceReady=ready;challenge=null;mobile.clear();});
       }
     }catch(_){if(mounted)setState(()=>error='Could not verify this sign-in. Check your details or try again later.');}
     finally{if(mounted)setState(()=>busy=false);}
+  }
+  Future<void> _registration({String? invitation}) async{
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>NativeOwnerRegistrationPage(client:client,signedIn:status!=null&&invitation==null,invitation:invitation)));
+    if(mounted){setState(()=>busy=true);await _start();}
   }
   Future<void> _logout() async{
     if(busy)return;
@@ -66,9 +72,9 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage>{
         Text(status!.businessApproved?(status!.membershipActive?'Welcome to Teyza! Your business has been verified and your free listing is active.':'Your business has been approved. Refresh to check your listing.'):'Your account does not confer business approval.'),
         const SizedBox(height:16),
         OutlinedButton(onPressed:busy?null:()async{setState(()=>busy=true);await _start();},child:const Text('Refresh status')),
-        FilledButton(onPressed:busy?null:()=>launchUrl(Uri.parse('https://teyza.co.za/agent-native-owner.html'),mode:LaunchMode.externalApplication),child:const Text('Open business registration')),
-        if(status!.businessApproved)FilledButton.icon(onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>NativeAgentSellingPage(client:client))),icon:const Icon(Icons.storefront),label:const Text('Sell on Teyza — R99/month')),
-        if(status!.businessApproved&&status!.membershipActive)FilledButton.icon(onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>NativeAgentShopPage(client:client))),icon:const Icon(Icons.inventory_2_outlined),label:const Text('My shop — products and orders')),
+        if(!status!.businessApproved)FilledButton(onPressed:busy?null:()=>_registration(),child:const Text('Continue registration in the App')),
+        if(status!.businessApproved&&commerceReady)FilledButton.icon(onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>NativeAgentSellingPage(client:client))),icon:const Icon(Icons.storefront),label:const Text('Sell on Teyza — R99/month')),
+        if(status!.businessApproved&&status!.membershipActive&&commerceReady)FilledButton.icon(onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>NativeAgentShopPage(client:client))),icon:const Icon(Icons.inventory_2_outlined),label:const Text('My shop — products and orders')),
         OutlinedButton(onPressed:busy?null:_logout,child:const Text('Sign out')),
       ]else...[
         Text('Sign in with your mobile number',style:Theme.of(context).textTheme.headlineSmall),
@@ -82,7 +88,8 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage>{
           autofillHints:otp?const [AutofillHints.oneTimeCode]:const [AutofillHints.password],decoration:InputDecoration(labelText:otp?'Six-digit SMS code':'Password')),
         if(challenge!=null)TextButton(onPressed:busy?null:()=>setState((){challenge=null;secret.clear();}),child:const Text('Change mobile number')),
         const SizedBox(height:16),
-        FilledButton(onPressed:busy?null:_run,child:Text(otp&&challenge==null?'Send SMS code':'Sign in')),
+        FilledButton(onPressed:busy?null:_run,child:Text(otp&&challenge==null?'Send verification code':'Sign in')),
+        OutlinedButton.icon(onPressed:busy?null:()=>_registration(),icon:const Icon(Icons.person_add_alt_1),label:const Text('Register with an agent invitation')),
       ]
     ])),
   );

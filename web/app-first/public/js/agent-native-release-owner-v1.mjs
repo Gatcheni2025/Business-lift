@@ -18,6 +18,7 @@ for(const [category,types] of Object.entries(groups)){
  for(const type of types.split(' ')){const option=document.createElement('option');option.value=category+':'+type;option.textContent=type.replaceAll('_',' ');group.append(option);}
  select.append(group);
 }
+function setStep(n,label){const meter=$('ownerStepProgress'),title=$('ownerStepLabel');if(meter&&title){meter.value=n;title.textContent='Step '+n+' of 7 · '+label;}}
 function resetReview(){$('reviewPanel').hidden=true;$('reviewForm').hidden=true;$('freeFinalForm').hidden=true;$('reviewDetails').replaceChildren();reviewDraft=null;reviewRevision=null;}
 async function showReview(){
  resetReview();const current=token;
@@ -32,12 +33,13 @@ async function showReview(){
   }
   if(r.details.legalType!=='individual'){$('reviewMessage').textContent='Registered company verification requires additional documents. Contact Admin before submitting.';return 'draft';}
   $('reviewMessage').textContent=r.assets.length===3?'Review the saved details and confirm your declarations.':'Upload all three verification images before submitting.';
-  reviewDraft=r;$('reviewForm').hidden=r.assets.length!==3;return 'draft';
+  reviewDraft=r;$('reviewForm').hidden=r.assets.length!==3;setStep(r.assets.length===3?6:3+r.assets.length,r.assets.length===3?'Confirm business details':'Upload verification photos');return 'draft';
  }
  if(!['pending_review','evidence_accepted','needs_correction','rejected'].includes(r.state)||!Number.isInteger(r.revision))throw Error('Review status unavailable.');
  reviewRevision=r.revision;
  $('reviewMessage').textContent={pending_review:'Waiting for Admin to review your verification documents and address.',evidence_accepted:'Your evidence is accepted. Confirm the free listing to submit for final approval.',needs_correction:'Admin requires corrections. Contact support for assistance.',rejected:'Evidence review was not approved. Contact support.'}[r.state];
- $('freeFinalForm').hidden=r.state!=='evidence_accepted';
+ $('freeFinalForm').hidden=r.state!=='evidence_accepted';setStep(7,r.state==='evidence_accepted'?'Confirm free listing':'Admin review');
+ if(r.state==='evidence_accepted')notice('Evidence accepted — confirm your free listing below.');
  return r.state;
 }
 $('reviewForm').onsubmit=e=>{e.preventDefault();const f=e.currentTarget;run(async()=>{
@@ -62,10 +64,10 @@ async function evidence(action,{slot,kind,bytes,consent}={}){
  const x=await r.json();if(token!==current||!r.ok||x?.schema!==1||x.approvalEnabled!==false||x.paymentEnabled!==false||!Array.isArray(x.assets))throw Error('Private evidence service unavailable.');
  return x;
 }
-function evidenceProgress(x){$('evidenceProgress').textContent=x.complete===true?'All three images securely received. Confirm and submit the business details below.':x.assets.length+' of 3 images securely received.';if(x.complete===true)showReview().catch(()=>{});}
+function evidenceProgress(x){setStep(x.complete===true?6:3+x.assets.length,x.complete===true?'Confirm business details':'Upload verification photos');$('evidenceProgress').textContent=x.complete===true?'All three images securely received. Confirm and submit the business details below.':x.assets.length+' of 3 images securely received.';if(x.complete===true)showReview().catch(()=>notice('Images loaded, but business details could not be refreshed. Select Refresh status to try again.',true));}
 async function showEvidence(){
  closeCapture();$('evidencePanel').hidden=false;$('evidenceProgress').textContent='Checking private evidence availability…';
- try{const x=await evidence('owner_evidence_status');evidenceProgress(x);capture=mountEvidenceCapture({root:$('evidenceCapture'),existingAssets:x.assets,upload:input=>evidence('owner_evidence_upload',input),onSaved:evidenceProgress});}
+ try{const x=await evidence('owner_evidence_status');evidenceProgress(x);capture=mountEvidenceCapture({root:$('evidenceCapture'),existingAssets:x.assets,wizard:true,upload:input=>evidence('owner_evidence_upload',input),onSaved:evidenceProgress});}
  catch{$('evidenceProgress').textContent='Private evidence uploads are not available. Sign in again or contact Teyza Admin.';}
 }
 window.addEventListener('pagehide',closeCapture);
@@ -75,7 +77,7 @@ let setupTicket=null;
 if(invitation.startsWith('setup.')&&inviteToken(invitation.slice(6))){setupTicket=invitation.slice(6);invitation='';}
 history.replaceState(null,'',location.pathname);
 const notice=(text,error=false)=>{$('notice').textContent=text;$('notice').classList.toggle('error',error);};
-function section(id){if(id!=='status'){closeCapture();resetReview();}for(const name of ['verify','setup','login','confirm','status','existing'])if($(name))$(name).hidden=name!==id;$('signout').hidden=!nativeToken(token);}
+function section(id){if(id==='verify')setStep(1,'Verify mobile number');else if(id==='setup')setStep(2,'Create password');else if(id==='login'||id==='confirm')setStep(2,'Sign in');if(id!=='status'){closeCapture();resetReview();}for(const name of ['verify','setup','login','confirm','status','existing'])if($(name))$(name).hidden=name!==id;$('signout').hidden=!nativeToken(token);}
 const forms=['smsFallbackForm','verifyForm','setupForm','passwordForm','startForm','confirmForm'];
 function clear(){for(const id of forms)$(id).reset();}
 async function run(fn){
@@ -89,7 +91,7 @@ async function status(){
  const r=await action('owner_status',{},token);
  const labels={not_submitted:['Mobile number verified','Your phone and password are verified. Complete your private evidence and business declaration for Admin review.'],pending_review:['Waiting for Admin review','Your submitted registration is awaiting review.'],needs_correction:['Corrections required','Contact Teyza Admin for the requested corrections.'],rejected:['Registration not approved','Contact Teyza Admin for assistance.'],withdrawn:['Registration withdrawn','Contact Teyza Admin if you want to register again.'],verification_expired:['Verification expired','Contact Teyza Admin to renew verification.'],approved:['Business approved',r.membershipActive?'Your business listing is active and free. Selling is optional at R99 per month.':'Your business is approved, but listing status is not active. Contact support.']};
  if(!Object.hasOwn(labels,r.state)||r.businessApproved!==(r.state==='approved')||typeof r.membershipActive!=='boolean')throw Error('Registration status unavailable.');
- $('statusTitle').textContent=labels[r.state][0];$('statusBody').textContent=labels[r.state][1];section('status');notice('Your verified registration status is up to date.');if(['not_submitted','pending_review','needs_correction'].includes(r.state)){try{if(await showReview()==='draft')await showEvidence();else closeCapture();}catch{if(r.state==='not_submitted')await showEvidence();else{closeCapture();resetReview();}}}else{closeCapture();resetReview();}
+ $('statusTitle').textContent=labels[r.state][0];$('statusBody').textContent=labels[r.state][1];section('status');notice('Checking the next registration step…');if(['not_submitted','pending_review','needs_correction'].includes(r.state)){try{if(await showReview()==='draft'){notice('Continue your business verification below.');await showEvidence();}else{closeCapture();if($('freeFinalForm').hidden)notice('Your review status is shown below.');}}catch(e){closeCapture();resetReview();notice('The next verification step could not be loaded. Refresh status or sign in again. Your saved photos are protected.',true);}}else{closeCapture();resetReview();setStep(7,'Registration status');notice('Your registration status is up to date.');}
 }
 $('smsFallbackForm').onsubmit=e=>{e.preventDefault();const f=e.currentTarget;run(async()=>{
  if(!inviteToken(invitation))throw Error('Invitation expired. Request a new invitation.');

@@ -1,0 +1,171 @@
+import 'dart:typed_data';
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'native_agent_owner.dart';
+
+/// Owner-only, app-native onboarding. An invitation is not an authentication
+/// credential until the VPS verifies the OTP. Proof sessions remain in memory.
+class NativeOwnerRegistrationPage extends StatefulWidget {
+  final NativeOwnerClient client;
+  final bool signedIn;
+  final String? invitation;
+  const NativeOwnerRegistrationPage({super.key,required this.client,this.signedIn=false,this.invitation});
+  @override State<NativeOwnerRegistrationPage> createState()=>_NativeOwnerRegistrationPageState();
+}
+class _NativeOwnerRegistrationPageState extends State<NativeOwnerRegistrationPage>{
+  final link=TextEditingController(),code=TextEditingController(),mobile=TextEditingController();
+  final password=TextEditingController(),confirmation=TextEditingController();
+  final picker=ImagePicker();
+  String? invite,ticket,proof,error,success;
+  bool busy=false,consent=false,publication=false,authority=false,genuine=false,serviceConsent=false;
+  bool finalConsent=false;
+  String stage='invitation',legal='id',whatsapp='none';
+  String? type;
+  Map<String,dynamic>? review;
+  Set<String> saved={};
+  int selected=0;
+  Uint8List? photo;
+  static const slots=['legal','selfie','frontage'];
+  static const labels=['Identity document','Photo of the owner','Photo of the business'];
+  static const groups={
+    'spaza':'spaza_shop tuck_shop mini_market general_dealer small_grocery fruit_vegetables butchery bakery takeaway restaurant cafe clothing_shop hardware_store cellphone_shop furniture_store electronics_shop beauty_products_shop household_goods_shop sporting_goods_shop stationery_shop agricultural_products_shop automotive_parts_shop building_supplies_shop food_products_shop other_product_seller',
+    'retail':'manufacturing_food manufacturing_clothing manufacturing_furniture manufacturing_packaging manufacturing_metal manufacturing_other salon barber beauty_nails tailoring laundry upholstery car_wash mechanic tyre_repair phone_repair printing cleaning plumber electrician building photography catering professional_services financial_services tech_services logistics education_training health_wellness agriculture events accommodation other_services',
+    'wholesale':'wholesale_supplier',
+  };
+  @override void initState(){super.initState();if(widget.signedIn){stage='loading';_run(_load);}else if(widget.invitation!=null){_accept(widget.invitation!);}}
+  @override void dispose(){
+    _clearPhoto();for(final c in [link,code,mobile,password,confirmation]){c.clear();c.dispose();}
+    proof=null;invite=null;ticket=null;super.dispose();
+  }
+  void _clearPhoto(){photo?.fillRange(0,photo!.length,0);photo=null;}
+  void _accept(String value){
+    final parsed=NativeOwnerClient.invitationFromLink(value);
+    if(parsed==null){error='Use the private Teyza invitation received from your agent.';return;}
+    link.clear();
+    if(parsed.startsWith('setup.')){ticket=parsed.substring(6);stage='password';}else{invite=parsed;stage='otp';}
+    error=null;
+  }
+  Future<void> _run(Future<void> Function() job) async{
+    if(busy)return;setState((){busy=true;error=null;success=null;});
+    try{await job();}
+    on NativeOwnerUnavailable catch(e){if(mounted)setState(()=>error=switch(e.status){
+      400=>'Check the information and consent, then try again.',
+      401=>'Verification or sign-in could not be confirmed. Check your code or sign in again.',
+      403=>'This registration is not currently available for this account. Contact Teyza support.',
+      409=>'This step needs review. Your existing account or evidence has not been changed.',
+      429=>'Please wait a moment before trying again.',
+      _=>'Could not confirm this step. Your saved progress is retained. Try again.'});}
+    catch(_){if(mounted)setState(()=>error='Could not confirm this step. Please try again.');}
+    finally{if(mounted)setState(()=>busy=false);}
+  }
+  Future<void> _load() async{
+    final s=await widget.client.status();
+    if(s==null)throw const NativeOwnerUnavailable(401);
+    if(s.state!='not_submitted'){if(mounted)setState(()=>stage=s.state);return;}
+    final r=await widget.client.reviewContext();
+    final state=r['state'];
+    if(state=='draft'){
+      final d=r['details'];
+      if(d is! Map||d['legalType']!='individual'){if(mounted)setState(()=>stage='additional');return;}
+      final a=await widget.client.evidenceStatus();
+      final completed=(a['assets'] as List).map((v)=>v['slot'] as String).toSet();
+      if(mounted)setState((){review=r;saved=completed;selected=slots.indexWhere((x)=>!saved.contains(x));stage=selected<0?'declaration':'image';});
+    }else if(state=='evidence_accepted'&&r['revision'] is int){
+      if(mounted)setState((){review=r;stage='final';});
+    }else if(const ['pending_review','needs_correction','rejected'].contains(state)){
+      if(mounted)setState(()=>stage=state as String);
+    }else{throw const NativeOwnerUnavailable(503);}
+  }
+  Future<void> _pick(ImageSource source) async{
+    await _run(()async{
+      final image=await picker.pickImage(source:source,maxWidth:2100,maxHeight:2100,imageQuality:88,preferredCameraDevice:selected==1?CameraDevice.front:CameraDevice.rear);
+      if(image==null)return;
+      final length=await image.length();
+      if(length<1||length>10*1024*1024)throw const NativeOwnerUnavailable(400);
+      final bytes=await image.readAsBytes();
+      if(!mounted){bytes.fillRange(0,bytes.length,0);return;}
+      setState((){_clearPhoto();photo=bytes;consent=false;});
+    });
+  }
+  Future<void> _upload() async{
+    final bytes=photo;
+    if(bytes==null||!consent)return;
+    await _run(() async{
+      final slot=slots[selected],kind=selected==0?legal:selected==1?'selfie':'shop_front';
+      final r=await widget.client.uploadEvidence(slot,kind,bytes,consent:true);
+      if(!mounted)return;
+      setState((){saved=(r['assets'] as List).map((v)=>v['slot'] as String).toSet();success='Image loaded securely';_clearPhoto();});
+      await Future<void>.delayed(const Duration(milliseconds:850));
+      if(!mounted)return;
+      setState((){selected=slots.indexWhere((x)=>!saved.contains(x));consent=false;success=null;stage=selected<0?'declaration':'image';});
+      if(selected<0)await _load();
+    });
+  }
+  Future<void> _verify() async{
+    final v=await widget.client.verifyInvitation(invite!,code.text.trim(),consent:consent);
+    if(mounted)setState((){proof=v;invite=null;code.clear();consent=false;stage='password';});
+  }
+  Future<void> _create() async{
+    if(password.text!=confirmation.text){setState(()=>error='The passwords do not match.');return;}
+    await widget.client.createPassword(password.text,verificationSession:proof,ticket:ticket);
+    if(mounted)setState((){proof=null;ticket=null;password.clear();confirmation.clear();stage='created';});
+  }
+  Widget check(String label,bool value,ValueChanged<bool> change)=>CheckboxListTile(contentPadding:EdgeInsets.zero,value:value,onChanged:busy?null:(v)=>setState(()=>change(v==true)),title:Text(label),controlAffinity:ListTileControlAffinity.leading);
+  Widget action(String label,VoidCallback? cb)=>FilledButton(onPressed:busy?null:cb,child:Padding(padding:const EdgeInsets.symmetric(vertical:4),child:Text(label)));
+  Widget field(TextEditingController controller,String label,{bool secret=false,TextInputType? keyboard,Iterable<String>? autofill})=>TextField(controller:controller,enabled:!busy,obscureText:secret,keyboardType:keyboard,autofillHints:autofill,decoration:InputDecoration(labelText:label,border:const OutlineInputBorder()));
+  int get step=>switch(stage){'invitation'||'otp'=>1,'password'||'created'=>2,'image'=>3+selected,'declaration'=>6,_=>7};
+  String get heading=>switch(stage){'invitation'=>'Open your invitation','otp'=>'Verify your mobile number','password'=>'Create your private password','created'=>'You’re ready to sign in','image'=>labels[selected],'declaration'=>'Confirm your business details','final'=>'Your evidence is accepted','pending_review'=>'Awaiting Admin approval','approved'=>'Your business is approved','needs_correction'=>'Correction required','rejected'=>'Registration not approved','additional'=>'Additional documents required',_=>'Checking your registration'};
+  @override Widget build(BuildContext context){
+    final c=Theme.of(context).colorScheme;
+    final d=review?['details'];
+    return Scaffold(appBar:AppBar(title:const Text('Register your business')),
+      body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
+        Container(padding:const EdgeInsets.all(22),decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xff073f38),Color(0xff147963)]),borderRadius:BorderRadius.circular(24)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text('Step $step of 7',style:const TextStyle(color:Color(0xffbce9cf),fontWeight:FontWeight.w600)),
+          const SizedBox(height:10),Text(heading,style:const TextStyle(fontSize:26,fontWeight:FontWeight.bold,color:Colors.white)),
+          const SizedBox(height:16),ClipRRect(borderRadius:BorderRadius.circular(10),child:LinearProgressIndicator(value:step/7,minHeight:7,backgroundColor:Colors.white24,color:const Color(0xff8ee5b1)))
+        ])),
+        const SizedBox(height:18),
+        if(busy)...[const LinearProgressIndicator(),const SizedBox(height:8),Text(stage=='image'?'Processing securely…':'Please wait…')],
+        if(success!=null)Card(color:const Color(0xffdff5e8),child:ListTile(leading:const Icon(Icons.check_circle,color:Color(0xff13734d)),title:Text(success!))),
+        if(error!=null)Card(color:c.errorContainer,child:Padding(padding:const EdgeInsets.all(12),child:Text(error!,style:TextStyle(color:c.onErrorContainer)))),
+        if(stage=='invitation')...[
+          const Text('Paste the private invitation you received on WhatsApp or from your Teyza agent. You will finish all steps inside the App.'),
+          const SizedBox(height:12),field(link,'Private invitation link'),action('Continue',()=>setState(()=>_accept(link.text)))],
+        if(stage=='otp')...[
+          const Text('Enter the six-digit code sent to your own phone. Never share it with your agent.'),const SizedBox(height:12),field(code,'Verification code',keyboard:TextInputType.number,autofill:const [AutofillHints.oneTimeCode]),
+          check('I confirm this is my mobile number and consent to registration.',consent,(v)=>consent=v),
+          action('Verify number',consent?()=>_run(_verify):null),
+          ExpansionTile(title:const Text('Did not receive the code?'),children:[field(mobile,'Your mobile number',keyboard:TextInputType.phone),
+            OutlinedButton(onPressed:busy||!consent?null:()=>_run(()async{await widget.client.requestInvitationSms(invite!,mobile.text,consent:true);if(mounted)setState(()=>success='SMS requested. Check your phone.');}),child:const Text('Send via SMS'))])],
+        if(stage=='password')...[
+          const Text('Welcome to Teyza! Your mobile number is verified. Use at least 12 characters. No email or card is required to register.'),
+          const SizedBox(height:12),field(password,'New password',secret:true,autofill:const [AutofillHints.newPassword]),const SizedBox(height:12),field(confirmation,'Confirm password',secret:true),action('Create password',()=>_run(_create))],
+        if(stage=='created')...[
+          const Icon(Icons.check_circle_outline,size:68,color:Color(0xff13734d)),const Text('Password created. Sign in with your mobile number and password to complete your business verification.'),action('Go to sign in',()=>Navigator.pop(context))],
+        if(stage=='image')...[
+          Text('${saved.length} of 3 images securely loaded',style:Theme.of(context).textTheme.titleMedium),
+          const Text('Choose a clear photo. It will be used privately for business verification.'),
+          if(selected==0)DropdownButtonFormField<String>(initialValue:legal,items:const [DropdownMenuItem(value:'id',child:Text('South African ID')),DropdownMenuItem(value:'passport',child:Text('Passport'))],onChanged:busy?null:(v)=>setState(()=>legal=v!)),
+          const SizedBox(height:12),
+          Container(height:130,decoration:BoxDecoration(color:c.surfaceContainerHighest,borderRadius:BorderRadius.circular(20)),child:Center(child:Column(mainAxisSize:MainAxisSize.min,children:[Icon(photo==null?Icons.add_a_photo_outlined:Icons.image_outlined,size:42),Text(photo==null?'Capture or choose image':'Image selected')]))),
+          Row(children:[Expanded(child:OutlinedButton.icon(onPressed:busy?null:()=>_pick(ImageSource.camera),icon:const Icon(Icons.photo_camera_outlined),label:const Text('Camera'))),const SizedBox(width:8),Expanded(child:OutlinedButton.icon(onPressed:busy?null:()=>_pick(ImageSource.gallery),icon:const Icon(Icons.photo_library_outlined),label:const Text('Gallery')))]),
+          check('I consent to this photo being used for private verification.',consent,(v)=>consent=v),
+          action('Upload and continue',photo!=null&&consent?()=>_upload():null)],
+        if(stage=='declaration')...[
+          if(d is Map)for(final k in ['name','address','area','city','province'])if(d[k] is String)Padding(padding:const EdgeInsets.only(bottom:5),child:Text(d[k] as String)),
+          DropdownButtonFormField<String>(initialValue:type,isExpanded:true,decoration:const InputDecoration(labelText:'Business type'),items:[for(final e in groups.entries)for(final t in e.value.split(' '))DropdownMenuItem(value:'${e.key}:$t',child:Text(t.replaceAll('_',' ')))],onChanged:busy?null:(v)=>setState(()=>type=v)),
+          DropdownButtonFormField<String>(initialValue:whatsapp,decoration:const InputDecoration(labelText:'WhatsApp preference'),items:const [DropdownMenuItem(value:'same',child:Text('My verified number uses WhatsApp')),DropdownMenuItem(value:'none',child:Text('No WhatsApp contact'))],onChanged:busy?null:(v)=>setState((){whatsapp=v!;if(v=='none')serviceConsent=false;})),
+          if(whatsapp=='same')check('Teyza may contact me on WhatsApp about registration.',serviceConsent,(v)=>serviceConsent=v),
+          check('The business details and photos are genuine.',genuine,(v)=>genuine=v),check('I consent to publication of the business address after approval.',publication,(v)=>publication=v),check('I am authorised to register this business.',authority,(v)=>authority=v),
+          action('Submit for Admin review',type!=null&&genuine&&publication&&authority?()=>_run(()async{final t=type!.split(':');await widget.client.submitReview(contextHash:review!['contextHash'] as String,category:t.first,businessType:t.last,whatsapp:whatsapp,serviceConsent:serviceConsent,genuine:genuine,publicationConsent:publication,ownerAuthority:authority);if(mounted)setState(()=>stage='pending_review');}):null)],
+        if(stage=='final')...[
+          const Icon(Icons.verified_outlined,size:54,color:Color(0xff13734d)),const Text('Your business evidence is accepted. Confirm your free listing to send it for final approval.'),
+          check('I confirm my free listing. Selling is optional at R99/month.',finalConsent,(v)=>finalConsent=v),
+          action('Submit free listing for approval',finalConsent?()=>_run(()async{await widget.client.submitFreeListing(review!['revision'] as int,confirm:true);if(mounted)setState(()=>stage='pending_review');}):null)],
+        if(const ['loading','pending_review','needs_correction','rejected','approved','additional','withdrawn','verification_expired'].contains(stage))...[
+          Text(stage=='pending_review'?'Teyza Admin will review your submission. No payment is required.':stage=='additional'?'Contact Teyza support to complete the additional company documents.':'Check the current verification status.'),
+          action('Refresh status',()=>_run(_load)),TextButton(onPressed:busy?null:()=>Navigator.pop(context),child:const Text('Back to business account'))]
+      ])));
+  }
+}

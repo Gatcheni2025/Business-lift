@@ -1,0 +1,34 @@
+name: Teyza owner onboarding build 126 validation
+on:
+  push:
+    branches: [feature/teyza-125-manual-sms-fallback]
+    paths:
+      - 'apps/teyza_shopper/**'
+      - 'web/app-first/public/**'
+      - '.github/workflows/teyza-owner-onboarding-126.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  owner-onboarding:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test web/app-first/public/js/agent-native-evidence-capture.test.mjs web/app-first/public/js/agent-native-existing-account.test.mjs web/app-first/public/js/agent-native-owner-welcome.test.mjs
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+      - name: Verify app-native owner wizard and mobile account isolation
+        working-directory: apps/teyza_shopper
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-fatal-infos lib/native_agent_owner.dart lib/native_agent_owner_page.dart lib/native_owner_registration_page.dart lib/directory_accounts.dart
+          flutter test test/native_agent_owner_test.dart test/directory_accounts_test.dart test/business_registration_return_test.dart --dart-define=TEYZA_NATIVE_AGENT_OWNER_READY=true

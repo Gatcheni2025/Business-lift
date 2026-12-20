@@ -53,11 +53,12 @@ class NativeOwnerStatus {
 class NativeOwnerClient {
   final http.Client _http;
   final NativeOwnerTokenStore _store;
-  NativeOwnerClient({http.Client? client,NativeOwnerTokenStore? store})
+  final bool allowControlledPilot;
+  NativeOwnerClient({http.Client? client,NativeOwnerTokenStore? store,this.allowControlledPilot=false})
     : _http=client??http.Client(),_store=store??const SecureNativeOwnerStore();
 
   Future<Map<String,dynamic>> _call(String path,{Map<String,dynamic>? body,String? token}) async {
-    const routes={'readiness','owner_password_login','owner_login_otp_start','owner_login_otp_confirm','owner_status','owner_logout'};
+    const routes={'readiness','owner_password_login','owner_login_otp_start','owner_login_otp_confirm','owner_status','owner_logout','owner_otp','owner_password_setup','owner_password_ticket','owner_review_context','owner_review_submit','owner_free_final_submit'};
     if (!routes.contains(path) || (token!=null&&!_bearerShape.hasMatch(token))) {
       throw const NativeOwnerUnavailable(400);
     }
@@ -73,8 +74,11 @@ class NativeOwnerClient {
       request.body=jsonEncode(body);
     }
     if(token!=null)request.headers['Authorization']='Bearer $token';
+    return _send(request,maxBytes:maxBytes);
+  }
+  Future<Map<String,dynamic>> _send(http.Request request,{int maxBytes=65536}) async {
     try {
-      final result=await _http.send(request).timeout(const Duration(seconds:18));
+      final result=await _http.send(request).timeout(const Duration(seconds:45));
       if(result.statusCode!=200){
         await result.stream.take(1).drain<void>().timeout(const Duration(seconds:8));
         throw NativeOwnerUnavailable(result.statusCode);
@@ -156,8 +160,89 @@ class NativeOwnerClient {
       return r['native']==true&&r['enabled']==true&&r['ownerLoginEnabled']==true&&r['pilotEnabled']!=true;
     }catch(_){return false;}
   }
+  Future<bool> onboardingReady() async {
+    try{
+      final r=await _call('readiness');
+      return r['native']==true&&(r['enabled']==true&&r['ownerLoginEnabled']==true&&r['pilotEnabled']!=true||
+        allowControlledPilot&&r['pilotEnabled']==true&&r['agentLoginEnabled']==true);
+    }catch(_){return false;}
+  }
   Future<void> _requireReady() async {
-    if (!await ready()) throw const NativeOwnerUnavailable(503);
+    if (!await onboardingReady()) throw const NativeOwnerUnavailable(503);
+  }
+  static String? invitationFromLink(String value){
+    final u=Uri.tryParse(value.trim());
+    if(u==null||u.scheme!='https'||u.host!='teyza.co.za'||u.hasPort||u.userInfo.isNotEmpty||
+       u.path!='/agent-native-owner.html'||u.hasQuery)return null;
+    final f=u.fragment;
+    return _challengeShape.hasMatch(f)||(f.startsWith('setup.')&&_challengeShape.hasMatch(f.substring(6)))?f:null;
+  }
+  Future<String> verifyInvitation(String invitation,String code,{required bool consent}) async {
+    await _requireReady();
+    if(!_challengeShape.hasMatch(invitation)||!RegExp(r'^\d{6}$').hasMatch(code)||!consent)throw const NativeOwnerUnavailable(400);
+    final r=await _call('owner_otp',body:{'token':invitation,'code':code,'consent':true});
+    final token=r['sessionToken'];
+    if(r['state']!='draft'||r['passwordRequired']!=true||token is! String||!_bearerShape.hasMatch(token))throw const NativeOwnerUnavailable(503);
+    return token;
+  }
+  Future<void> requestInvitationSms(String invitation,String mobile,{required bool consent}) async {
+    await _requireReady();
+    if(!_challengeShape.hasMatch(invitation)||!consent)throw const NativeOwnerUnavailable(400);
+    final r=await _call('owner_otp',body:{'token':invitation,'mobile':_mobile(mobile),'consent':true,'delivery':'sms'});
+    if(r['state']!='sms_requested')throw const NativeOwnerUnavailable(503);
+  }
+  Future<void> createPassword(String password,{String? verificationSession,String? ticket}) async{
+    await _requireReady();
+    if(password.length<12||password.length>128||(verificationSession==null)==(ticket==null))throw const NativeOwnerUnavailable(400);
+    if(ticket!=null&&!_challengeShape.hasMatch(ticket))throw const NativeOwnerUnavailable(400);
+    final r=await (ticket!=null?_call('owner_password_ticket',body:{'ticket':ticket,'password':password}):
+       _call('owner_password_setup',body:{'password':password},token:verificationSession));
+    if(r['state']!='password_created')throw const NativeOwnerUnavailable(503);
+  }
+  Future<String> _ownerToken() async{
+    final token=await _store.read();
+    if(token==null||!_bearerShape.hasMatch(token))throw const NativeOwnerUnavailable(401);
+    return token;
+  }
+  Future<Map<String,dynamic>> reviewContext() async=>_call('owner_review_context',body:{},token:await _ownerToken());
+  Future<Map<String,dynamic>> evidenceStatus() async=>_evidence();
+  Future<Map<String,dynamic>> uploadEvidence(String slot,String kind,List<int> bytes,{required bool consent}) async{
+    const kinds={'legal':['id','passport'],'selfie':['selfie'],'frontage':['shop_front']};
+    if(!consent||!(kinds[slot]?.contains(kind)??false)||bytes.isEmpty||bytes.length>10*1024*1024)throw const NativeOwnerUnavailable(400);
+    final jpeg=bytes.length>=3&&bytes[0]==255&&bytes[1]==216&&bytes[2]==255;
+    final png=bytes.length>=8&&const [137,80,78,71,13,10,26,10].asMap().entries.every((e)=>bytes[e.key]==e.value);
+    if(!jpeg&&!png)throw const NativeOwnerUnavailable(400);
+    final r=await _evidence(slot:slot,kind:kind,bytes:bytes,mime:jpeg?'image/jpeg':'image/png');
+    if(r['saved']!=true||!(r['assets'] as List).any((x)=>x is Map&&x['slot']==slot&&x['kind']==kind))throw const NativeOwnerUnavailable(503);
+    return r;
+  }
+  Future<Map<String,dynamic>> _evidence({String? slot,String? kind,List<int>? bytes,String? mime}) async{
+    final token=await _ownerToken();
+    final endpoint=bytes==null?'owner_evidence_status':'owner_evidence_upload';
+    final req=http.Request('POST',Uri.parse('$_endpoint$endpoint'))..followRedirects=false;
+    req.headers.addAll({'Authorization':'Bearer $token','Origin':_origin,'Accept':'application/json'});
+    if(bytes!=null){
+      req.headers.addAll({'Content-Type':mime!,'X-Teyza-Evidence-Slot':slot!,'X-Teyza-Evidence-Kind':kind!,'X-Teyza-Evidence-Consent':'true'});
+      req.bodyBytes=bytes;
+    }
+    final r=await _send(req);
+    final assets=r['assets'];
+    const slots={'legal','selfie','frontage'};
+    if(assets is! List||assets.length>3||assets.any((a)=>a is! Map||!slots.contains(a['slot']))||
+      assets.map((a)=>a['slot']).toSet().length!=assets.length||r['complete']!=(assets.length==3)||
+      r['approvalEnabled']!=false||r['paymentEnabled']!=false)throw const NativeOwnerUnavailable(503);
+    return r;
+  }
+  Future<void> submitReview({required String contextHash,required String category,required String businessType,
+    required String whatsapp,required bool serviceConsent,required bool genuine,required bool publicationConsent,required bool ownerAuthority}) async{
+    if(!genuine||!publicationConsent||!ownerAuthority)throw const NativeOwnerUnavailable(400);
+    final r=await _call('owner_review_submit',token:await _ownerToken(),body:{'contextHash':contextHash,'category':category,'businessType':businessType,'whatsapp':whatsapp,'serviceConsent':serviceConsent,'termsVersion':'agent-free-owner-review-v1','genuine':genuine,'publicationConsent':publicationConsent,'ownerAuthority':ownerAuthority});
+    if(r['state']!='pending_review'||r['businessApproved']!=false)throw const NativeOwnerUnavailable(503);
+  }
+  Future<void> submitFreeListing(int revision,{required bool confirm}) async{
+    if(!confirm||revision<1)throw const NativeOwnerUnavailable(400);
+    final r=await _call('owner_free_final_submit',token:await _ownerToken(),body:{'revision':revision,'termsVersion':'agent-free-listing-v1','confirm':true});
+    if(r['state']!='pending_review'||r['businessApproved']!=false||r['listingMonthlyCents']!=0)throw const NativeOwnerUnavailable(503);
   }
   String _mobile(String value){
     var n=value.trim().replaceAll(RegExp(r'[ ()-]'),'');

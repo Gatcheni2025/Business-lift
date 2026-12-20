@@ -219,6 +219,9 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
       return MaterialPageRoute<void>(settings: settings, builder: (_) =>
         ReferralEntryPage(session: session, signIn: rewardLogin, tracker: invitations, code: invite));
     }
+    final ownerLink=settings.name??'';
+    final nativeInvite=NativeOwnerClient.invitationFromLink(ownerLink.startsWith('/agent-native-owner.html#')?'https://teyza.co.za$ownerLink':ownerLink);
+    if(nativeOwnerBuildReady&&nativeInvite!=null)return MaterialPageRoute<void>(settings:const RouteSettings(name:'/agent-owner-onboarding'),builder:(_)=>NativeAgentOwnerPage(invitation:'https://teyza.co.za/agent-native-owner.html#$nativeInvite'));
     final provider=registrationReturnProvider(settings.name??'');
     return provider==null?null:accountRoute(provider:provider,settings:settings);
   }
@@ -415,8 +418,8 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
   bool agentPhoneReady=false;
   bool nativeAgentOwnerReady=false;
   Future<void> _checkNativeOwnerReady() async {
-    final client=NativeOwnerClient();
-    try { final ready=await client.ready(); if(mounted)setState(()=>nativeAgentOwnerReady=ready); }
+    final client=NativeOwnerClient(allowControlledPilot:true);
+    try { final ready=await client.onboardingReady(); if(mounted)setState(()=>nativeAgentOwnerReady=ready); }
     finally { client.dispose(); }
   }
   late bool businessIntent = widget.provider != null || widget.seller;

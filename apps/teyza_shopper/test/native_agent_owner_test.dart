@@ -26,6 +26,41 @@ void main(){
     expect(paths.every((x)=>x.endsWith('/readiness')),true);
     client.dispose();
   });
+  test('private invitation setup and verified upload never submit email or payment',()async{
+    final store=TestStore();final paths=<String>[];
+    final client=NativeOwnerClient(store:store,allowControlledPilot:true,client:MockClient((r)async{
+      final path=r.url.path.split('/').last;paths.add(path);
+      switch(path){
+        case 'readiness':return reply({'native':true,'agentLoginEnabled':true,'enabled':false,'ownerLoginEnabled':false,'pilotEnabled':true});
+        case 'owner_otp':
+          expect(jsonDecode(r.body),{'token':challenge,'code':'123456','consent':true});
+          return reply({'state':'draft','passwordRequired':true,'sessionToken':token});
+        case 'owner_password_setup':
+          expect(r.headers['authorization'],'Bearer $token');
+          expect(jsonDecode(r.body),{'password':'fixture-password'});
+          return reply({'state':'password_created'});
+        case 'owner_password_login':return reply({'sessionToken':token});
+        case 'owner_evidence_upload':
+          expect(r.headers['origin'],'https://teyza.co.za');
+          expect(r.headers['authorization'],'Bearer $token');
+          expect(r.headers['x-teyza-evidence-consent'],'true');
+          expect(r.headers['x-teyza-evidence-slot'],'legal');
+          return reply({'saved':true,'assets':[{'slot':'legal','kind':'id'}],'complete':false,'approvalEnabled':false,'paymentEnabled':false});
+        default:throw StateError('Unexpected path');
+      }
+    }));
+    expect(NativeOwnerClient.invitationFromLink('https://teyza.co.za/agent-native-owner.html#$challenge'),challenge);
+    expect(NativeOwnerClient.invitationFromLink('https://teyza.co.za.evil.invalid/agent-native-owner.html#$challenge'),isNull);
+    final proof=await client.verifyInvitation(challenge,'123456',consent:true);
+    expect(store.value,isNull);
+    await client.createPassword('fixture-password',verificationSession:proof);
+    expect(store.value,isNull);
+    await client.password('0710000001','fixture-password');
+    await expectLater(client.uploadEvidence('legal','id',[255,216,255,1],consent:false),throwsA(isA<NativeOwnerUnavailable>()));
+    expect((await client.uploadEvidence('legal','id',[255,216,255,1],consent:true))['saved'],true);
+    expect(paths.where((x)=>x=='owner_evidence_upload').length,1);
+    client.dispose();
+  });
   test('mobile password, native status, expiry and logout never exchange Firebase tokens',()async{
     final store=TestStore();var statusCode=200;
     final client=NativeOwnerClient(store:store,client:MockClient((r)async{
