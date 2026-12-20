@@ -146,17 +146,38 @@ def admin_plan():
     p=active_asset();data=p.read_bytes();src=data.decode();crlf='\r\n' in src;src=src.replace('\r\n','\n')
     protected(BACKEND)
     require('native_free_admin_history' in BACKEND.read_text(),'Existing native Admin review backend not installed')
-    for old,new in ADMIN_PATCHES:
-        if src.count(new)==1:continue
-        require(src.count(old)==1,'Active Admin final-review anchor differs: '+old[:75])
-        src=src.replace(old,new,1)
-    require('const nativeFree=row.mode===' in src,'Native Free review panel absent')
-    result=(src.replace('\n','\r\n') if crlf else src).encode()
-    check_source(result)
-    # Historical readiness is an independent gate, never modified here.
     q=out(['runuser','-u','postgres','--','psql','-X','-qAt','-d','teyza_staff','-v','ON_ERROR_STOP=1','-c','BEGIN READ ONLY; SELECT teyza_registration.combined_history_ready(); COMMIT;'])
     print('Historical inventory ready:',q,flush=True)
     print('Active Admin review asset:',p.name,hashblob(data),flush=True)
+    # The deployed bundle has changed list-row cosmetics. Match only exact
+    # changed lines, keeping all security-critical review changes mandatory.
+    import difflib
+    misses=[]
+    for i,(old,new) in enumerate(ADMIN_PATCHES):
+        if src.count(new)==1:continue
+        if src.count(old)==1:
+            src=src.replace(old,new,1);continue
+        # List summary, service labels and membership copy are cosmetic only.
+        if i in (0,1,3):
+            a=old.splitlines(keepends=True);b=new.splitlines(keepends=True)
+            for tag,l,r,j,k in difflib.SequenceMatcher(None,a,b,autojunk=False).get_opcodes():
+                if tag!='replace':continue
+                before=''.join(a[l:r]);after=''.join(b[j:k])
+                if src.count(after)==1:continue
+                if src.count(before)==1:src=src.replace(before,after,1)
+                else:print('Optional display anchor differs:',i,flush=True)
+            continue
+        misses.append(i)
+    if misses:
+        print('Mandatory review anchors differing:',misses,flush=True)
+        markers=('const guide=wizard(card','const groups=[','const finalChecks=','const decision=guide.panels[6]','const history=row.historyReview','let confirmMigration','const payload={id:row.id','approve.disabled','approveButton.disabled','if(migration)payload','nativeFree')
+        for line in data.decode().splitlines():
+            if any(marker in line for marker in markers):
+                print(line[:450],flush=True)
+        raise RuntimeError('Mandatory review anchors differ; no Admin change')
+    require('const nativeFree=row.mode===' in src and "['freeListing','Free listing:" in src,'Native free review panel absent')
+    result=(src.replace('\n','\r\n') if crlf else src).encode()
+    check_source(result)
     print('Native free review UI already present:',data==result,flush=True)
     return p,data,result
 def admin_install():
