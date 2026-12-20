@@ -269,7 +269,7 @@ def android(signing):
         ET.SubElement(intent, 'category', {key + 'name': 'android.intent.category.BROWSABLE'})
         ET.SubElement(intent, 'data', {key + 'scheme': 'teyza', key + 'host': 'open'})
     # Narrow, verified HTTPS invitation links, not the whole website.
-    for path_key,invite_path in (("path","/referral.html"),("path","/referrals.html"),("pathPrefix","/i/")):
+    for path_key,invite_path in (("path","/referral.html"),("path","/referrals.html"),("pathPrefix","/i/"),("path","/agent-native-owner.html")):
         verified_invite = any(data.get(key+'scheme')=='https' and data.get(key+'host')=='teyza.co.za' and data.get(key+path_key)==invite_path and item.get(key+'autoVerify')=='true' for item in main.findall('intent-filter') for data in item.findall('data'))
         if not verified_invite:
             intent=ET.SubElement(main,'intent-filter',{key+'autoVerify':'true'})
