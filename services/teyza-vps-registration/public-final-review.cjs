@@ -4,10 +4,11 @@
 const crypto=require('node:crypto');
 const {searchDirectoryCandidates}=require('./directory-claim.cjs');
 const P=require('./registration-policy.cjs');
+const {reviewChecksForMode,assertNativeHistory}=require('./agent-assist/native-final-review-policy.cjs');
 const fail=status=>Object.assign(Error('Final registration review unavailable'),{status});
 const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(x);
 const exact=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
-function createFinalReview({db,checkHistoricalRegistration,fetchImpl=globalThis.fetch,enabled=false}={}){
+function createFinalReview({db,checkHistoricalRegistration,checkNativeHistory=null,fetchImpl=globalThis.fetch,enabled=false}={}){
  if(!db||typeof checkHistoricalRegistration!=='function')throw Error('Final review dependencies required');
  async function query(sql,args){
   const step=sql.includes('public_final_admin_context')?'context':(sql.includes('public_final_admin_review')||sql.includes('public_final_admin_migration_review'))?'decision':'queue';
@@ -35,13 +36,19 @@ function createFinalReview({db,checkHistoricalRegistration,fetchImpl=globalThis.
   const approve=input.decision==='approve';
   const migration=input.migrationConfirmed===true;
   if(Object.hasOwn(input,'migrationConfirmed')&&(!migration||!approve||input.reason.trim().length<12))throw fail(400);
-  if(approve&&(!exact(input.checks,P.REVIEW_CHECKS)||P.REVIEW_CHECKS.some(k=>input.checks[k]!==true)))throw fail(400);
+  if(approve&&!['card','agent_free'].some(mode=>{const keys=reviewChecksForMode(mode,P.REVIEW_CHECKS);return exact(input.checks,keys)&&keys.every(k=>input.checks[k]===true);}))throw fail(400);
   if(!approve&&!exact(input.checks,[]))throw fail(400);
   let snapshot=null,distance=null,history=false;
   if(approve){
    const ctx=await query('SELECT teyza_registration.public_final_admin_context($1,$2::uuid,$3) AS response',[digest,input.id,input.revision]);
    if(ctx?.id!==input.id||ctx.revision!==input.revision||ctx.evidenceReviewerMatches!==true||typeof ctx.snapshotHash!=='string'||!/^[a-f0-9]{64}$/.test(ctx.snapshotHash))throw fail(409);
-   const h=await checkHistoricalRegistration({firebaseUid:ctx.firebaseUid,providerId:ctx.provider,providerSubject:ctx.providerSubject,email:ctx.verifiedEmail,placeId:ctx.placeId});
+   const required=reviewChecksForMode(ctx.mode,P.REVIEW_CHECKS);
+   if(!exact(input.checks,required)||required.some(k=>input.checks[k]!==true))throw fail(400);
+   const native=ctx.mode==='agent_free';
+   if(native&&migration)throw fail(409);
+   const nativeHistory=checkNativeHistory??(x=>query('SELECT teyza_registration.native_free_admin_history($1,$2::uuid,$3,$4,$5,$6) AS response',[x.tokenHash,x.intakeId,x.revision,x.snapshotHash,x.note,x.confirm]));
+   const h=native?await assertNativeHistory({ctx,checkNativeHistory:nativeHistory,tokenHash:digest,note:input.reason}):
+    await checkHistoricalRegistration({firebaseUid:ctx.firebaseUid,providerId:ctx.provider,providerSubject:ctx.providerSubject,email:ctx.verifiedEmail,placeId:ctx.placeId});
    // The legacy record remains a historical match. Only the database can
    // classify a verified, unpaid pending seller as eligible to continue.
    let pendingContinuation=false;
@@ -55,7 +62,7 @@ function createFinalReview({db,checkHistoricalRegistration,fetchImpl=globalThis.
    }else if(h?.complete!==true||(h.hasRegistration!==false&&!pendingContinuation)||h.identityConflict!==false){console.error('TEYZA_FINAL_REVIEW_FAILED stage=historical_check reason='+(h?.complete!==true?'inventory_unavailable_or_stale':'existing_account_or_identity_conflict'));throw fail(409);}
    const addressOnly=ctx.location?.addressReviewAccepted===true&&ctx.location?.mapPublicationPending===true;
    if(addressOnly){
-    if(ctx.claimKind!=='new'||ctx.placeId!==null||!['card','voucher'].includes(ctx.mode))throw fail(409);
+    if(ctx.claimKind!=='new'||ctx.placeId!==null||!['card','voucher','agent_free'].includes(ctx.mode))throw fail(409);
    }else{
     const found=await searchDirectoryCandidates(ctx.name,ctx.location,{fetchImpl});
     if(ctx.claimKind==='existing'){
@@ -71,3 +78,4 @@ function createFinalReview({db,checkHistoricalRegistration,fetchImpl=globalThis.
  };
 }
 module.exports={createFinalReview};
+

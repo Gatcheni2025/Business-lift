@@ -40,3 +40,10 @@ test('agent setup and login do not import social SDKs or persist authentication 
  }
  assert.match(fs.readFileSync(path.join(root,'js/agent-native-setup.mjs'),'utf8'),/history\.replaceState\(null,'',location\.pathname\)/);
 });
+test('native registration forms contain no paid plan selector',()=>{
+ for(const file of ['agent-registration.html','agent-pilot-registration.html','agent-pilot-registration-evidence-v2.html','agent-pilot-registration-whatsapp-v1.html']){
+  const source=fs.readFileSync(path.join(root,file),'utf8');
+  assert.doesNotMatch(source,/name="tier"|Membership selection|R59|R99/);
+  assert.match(source,/no membership selection or payment during agent registration/);
+ }
+});

@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'native_agent_owner.dart';
+import 'native_agent_selling_page.dart';
+import 'native_agent_shop_page.dart';
 
 /// Isolated native registration status page, deliberately not a legacy
-/// ShopperSession or seller entitlement. Full seller tools need a separate
-/// native-authorised backend adapter before they can be enabled.
+/// ShopperSession or seller entitlement. Shop tools use the isolated native
+/// bearer and server-derived merchant registration.
 class NativeAgentOwnerPage extends StatefulWidget {
   final NativeOwnerClient? client;
   const NativeAgentOwnerPage({super.key,this.client});
@@ -61,10 +63,12 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage>{
       if(status!=null)...[
         Text(_heading(status!),style:Theme.of(context).textTheme.headlineSmall),
         const SizedBox(height:8),
-        Text(status!.businessApproved?(status!.membershipActive?'Membership active.':'Membership is not yet active.'):'Your account does not confer business approval.'),
+        Text(status!.businessApproved?(status!.membershipActive?'Welcome to Teyza! Your business has been verified and your free listing is active.':'Your business has been approved. Refresh to check your listing.'):'Your account does not confer business approval.'),
         const SizedBox(height:16),
         OutlinedButton(onPressed:busy?null:()async{setState(()=>busy=true);await _start();},child:const Text('Refresh status')),
         FilledButton(onPressed:busy?null:()=>launchUrl(Uri.parse('https://teyza.co.za/agent-native-owner.html'),mode:LaunchMode.externalApplication),child:const Text('Open business registration')),
+        if(status!.businessApproved)FilledButton.icon(onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>NativeAgentSellingPage(client:client))),icon:const Icon(Icons.storefront),label:const Text('Sell on Teyza — R99/month')),
+        if(status!.businessApproved&&status!.membershipActive)FilledButton.icon(onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>NativeAgentShopPage(client:client))),icon:const Icon(Icons.inventory_2_outlined),label:const Text('My shop — products and orders')),
         OutlinedButton(onPressed:busy?null:_logout,child:const Text('Sign out')),
       ]else...[
         Text('Sign in with your mobile number',style:Theme.of(context).textTheme.headlineSmall),

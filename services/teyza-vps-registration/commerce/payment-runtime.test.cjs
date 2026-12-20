@@ -45,3 +45,12 @@ test('payment role has function-only access, no merchant catalogue or direct led
  const db=r=>({query:async()=>({rows:[r]})});
  await checkRole(db(good));for(const patch of [{direct:true},{catalogue:true},{role:'postgres'},{selling:false}])await assert.rejects(checkRole(db({...good,...patch})));
 });
+
+
+test('native bearer dispatch is distinct; it never invokes legacy social authentication',async()=>{
+ const bearer='vps1.'+'a'.repeat(43),raw=Buffer.from(JSON.stringify({action:'native_business_status',data:{}})),seen=[];
+ const req={method:'POST',url:ROUTE,headers:{authorization:'Bearer '+bearer,'content-type':'application/json','content-length':String(raw.length)},readBytes:async()=>raw};
+ const {handle}=setup({verify:async()=>{throw Error('social verifier must not be used');},nativeCommerce:async x=>{seen.push(x);return {status:200,result:{schema:1,listingMonthlyCents:0,sellingMonthlyCents:9900}};}});
+ assert.equal((await handle(req)).body.sellingMonthlyCents,9900);assert.deepEqual(seen,[{action:'native_business_status',bearer,body:{}}]);
+ const closed=setup({verify:async()=>{throw Error('social verifier must not be used');}});assert.equal((await closed.handle(req)).status,503);
+});

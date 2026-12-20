@@ -79,4 +79,74 @@ void main(){
     await expectLater(client.password('0710000001','fixture-password'),throwsA(isA<NativeOwnerUnavailable>()));
     expect(store.value,isNull);client.dispose();
   });
+  test('native selling requires explicit recurring consent and uses only the native session',()async{
+    final store=TestStore()..value=token;
+    var calls=0;
+    final reference='TZG-${List.filled(32,'a').join()}';
+    final client=NativeOwnerClient(store:store,client:MockClient((r)async{
+      calls++;
+      expect(r.url.toString(),'https://teyza.co.za/api/commerce/v1/payment');
+      expect(r.headers['authorization'],'Bearer $token');
+      expect(r.followRedirects,false);
+      final input=jsonDecode(r.body);
+      if(input['action']=='native_business_status')return reply({'ok':true,'businessApproved':true,'freeListingActive':true,'sellingActive':false,'sellingAvailable':true,'billingEmailVerificationRequired':false,'sellingReference':null,'currency':'ZAR','listingMonthlyCents':0,'sellingMonthlyCents':9900,'termsVersion':nativeSellingTerms});
+      expect(input,{'action':'native_selling_start','data':{'confirm':true,'recurringConsent':true,'termsVersion':nativeSellingTerms}});
+      return reply({'ok':true,'reference':reference,'service':'sell','currency':'ZAR','amountCents':9900,'termsVersion':nativeSellingTerms,'state':'pending','renewalState':'awaiting_payment','authorizationUrl':'https://checkout.paystack.com/fixture','manageAvailable':false});
+    }));
+    await expectLater(client.startSelling(recurringConsent:false),throwsA(isA<NativeOwnerUnavailable>()));
+    expect(calls,0);
+    expect((await client.sellingStatus()).freeListing,true);
+    final p=await client.startSelling(recurringConsent:true);
+    expect(p.checkout?.host,'checkout.paystack.com');expect(p.reference,reference);
+    client.dispose();
+  });
+  test('reject payment amount substitution and external checkout addresses',(){
+    final fixture={'schema':1,'reference':'TZG-${List.filled(32,'a').join()}','service':'sell','currency':'ZAR','amountCents':9900,'termsVersion':nativeSellingTerms,'state':'pending','renewalState':'awaiting_payment','authorizationUrl':'https://checkout.paystack.com/fixture','manageAvailable':false};
+    expect(()=>NativeSellingPayment.parse({...fixture,'amountCents':5900}),throwsA(isA<NativeOwnerUnavailable>()));
+    expect(()=>NativeSellingPayment.parse({...fixture,'authorizationUrl':'https://checkout.paystack.com.evil.invalid/fixture'}),throwsA(isA<NativeOwnerUnavailable>()));
+  });
+
+  test('native shop uses separate merchant endpoint, native bearer and server-derived business',()async{
+    final store=TestStore()..value=token;
+    const id='00000000-0000-4000-8000-000000000001';
+    final product={'id':id,'name':'Bread','category':'Food','priceCents':1000,'stock':10,'revision':1,'published':true};
+    final order={'id':id,'status':'requested','mode':'collection','totalCents':1000};
+    final calls=<String>[];
+    final client=NativeOwnerClient(store:store,client:MockClient((r)async{
+      expect(r.url.toString(),'https://teyza.co.za/api/commerce/v1');
+      expect(r.headers['authorization'],'Bearer $token');
+      expect(r.followRedirects,false);
+      final input=jsonDecode(r.body);
+      final action=input['action'] as String;calls.add(action);
+      switch(action){
+        case 'merchant_products':
+          expect(input['data'],isEmpty);
+          return reply({'ok':true,'registrationId':id,'sellingActive':true,'products':[product]});
+        case 'merchant_product_save':
+          expect(input['data'],{'id':id,'revision':1,'product':{'name':'Bread','category':'Food','priceCents':1200,'stock':9,'published':true}});
+          return reply({'ok':true,'registrationId':id,'sellingActive':true,'products':[{...product,'priceCents':1200,'revision':2}]});
+        case 'order_list':
+          expect(input['data'],{'asOwner':true});
+          return reply({'ok':true,'orders':[order]});
+        case 'order_update':
+          expect(input['data'],{'orderId':id,'status':'confirmed'});
+          return reply({'ok':true,...order,'status':'confirmed'});
+        default:throw StateError('Unexpected endpoint');
+      }
+    }));
+    final catalogue=await client.shopCatalogue();
+    expect(catalogue.products.single.priceCents,1000);
+    expect((await client.saveShopProduct(existing:catalogue.products.single,name:'Bread',category:'Food',priceCents:1200,stock:9,published:true)).products.single.revision,2);
+    final o=(await client.shopOrders()).single;
+    await expectLater(client.updateShopOrder(o,'completed'),throwsA(isA<NativeOwnerUnavailable>()));
+    await client.updateShopOrder(o,'confirmed');
+    expect(calls,['merchant_products','merchant_product_save','order_list','order_update']);
+    client.dispose();
+  });
+  test('native catalogue rejects invalid product or substituted order identifier',(){
+    const id='00000000-0000-4000-8000-000000000001';
+    expect(()=>NativeShopCatalogue.parse({'registrationId':id,'sellingActive':true,'products':[{'id':id,'priceCents':-1}]}),throwsA(isA<NativeOwnerUnavailable>()));
+    expect(()=>NativeShopOrder.parse({'id':id,'orderId':'00000000-0000-4000-8000-000000000002','status':'requested','mode':'collection'}),throwsA(isA<NativeOwnerUnavailable>()));
+  });
+
 }

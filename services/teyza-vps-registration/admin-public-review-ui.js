@@ -211,7 +211,7 @@ async function loadRealReview(offset=0,pageHint=0,focusApplication=null){
     const matchingEvidence=valid(evidence)?evidence.value.items.find(x=>x.id===row.id):null;
     const ready=row.state==='pending_review'&&row.evidenceState==='evidence_accepted';
     const canStart=row.state==='pending_review'&&['pending_review','evidence_accepted'].includes(row.evidenceState);
-    const summary=[matchingEvidence?.details?.verifiedEmail,row.province,row.mode==='voucher'?'12 months free':row.mode,row.state==='pending_review'?(ready?'Ready for final verification and approval':'Verification required before approval'):row.state.replaceAll('_',' ')].filter(Boolean).join(' · ');
+    const summary=[matchingEvidence?.details?.verifiedEmail,row.province,row.mode==='agent_free'?'Free agent listing':row.mode==='voucher'?'12 months free':row.mode,row.state==='pending_review'?(ready?'Ready for final verification and approval':'Verification required before approval'):row.state.replaceAll('_',' ')].filter(Boolean).join(' · ');
     const received=typeof row.submittedAt==='string'&&!Number.isNaN(Date.parse(row.submittedAt))?new Intl.DateTimeFormat('en-ZA',{dateStyle:'medium',timeStyle:'short',timeZone:'Africa/Johannesburg'}).format(new Date(row.submittedAt)):'Not available';
     const card=reviewCard(lists[2],row.name||'Business application',summary+' · Received: '+received,row.state,row.id,'View');
     el('h4',row.name||'Business application',card);el('p',[row.province,row.mode,row.state].filter(Boolean).join(' · '),card);
@@ -220,7 +220,7 @@ async function loadRealReview(offset=0,pageHint=0,focusApplication=null){
      if(!requested)return;
      const names={'teyza:listing':'Shop listing','teyza:selling':'Sell on Teyza','teyza:advertising':'Advertise on Teyza'};
      el('h4','Requested Teyza services',parent);
-     for(const key of requested)if(Object.hasOwn(names,key))el('p',names[key]+(key==='teyza:listing'?' — '+(row.mode==='voucher'?'12 months free':'listing membership'):' — interest only; separate activation required'),parent);
+     for(const key of requested)if(Object.hasOwn(names,key))el('p',names[key]+(key==='teyza:listing'?' — '+(row.mode==='agent_free'?'Free listing — R0/month':row.mode==='voucher'?'12 months free':'listing membership'):' — interest only; separate activation required'),parent);
      el('p','No selling or advertising charges are authorised by this application.',parent);
     }
     // TEYZA-COMMERCIAL-REGISTRATION-HISTORY-V1: private Admin application record.
@@ -258,12 +258,13 @@ async function loadRealReview(offset=0,pageHint=0,focusApplication=null){
     }
     if(row.evidenceState!=='evidence_accepted'){el('p','Current verification is unavailable. Refresh or request assistance; approval is locked.',card);continue;}
     const guide=wizard(card,['Identity and contact','Owner selfie','Business premises','Legal document','Location and ownership','Membership','Final approval']);
-    const groups=[realFinalChecks.slice(0,2),realFinalChecks.slice(2,3),realFinalChecks.slice(3,4),realFinalChecks.slice(4,5),realFinalChecks.slice(5,8),realFinalChecks.slice(8)],c={},opened=new Set();
+    const finalChecks=row.mode==='agent_free'?realFinalChecks.map(([key,label])=>key==='billing'?['freeListing','Free listing: no card, membership fee or payment required']: [key,label]):realFinalChecks;
+    const groups=[finalChecks.slice(0,2),finalChecks.slice(2,3),finalChecks.slice(3,4),finalChecks.slice(4,5),finalChecks.slice(5,8),finalChecks.slice(8)],c={},opened=new Set();
     const prior=valid(evidence)?evidence.value.items.find(x=>x.id===row.id&&x.state==='evidence_accepted'):null,d=prior?.details;
     if(d){for(const [i,lines] of [[0,[['Email',d.verifiedEmail],['Mobile ending',d.primaryLast4]]],[3,[['Evidence status','Accepted'],['Legal type',d.legalType]]],[4,[['Province',d.province],['Address',d.location?.address],['Area',d.location?.area],['City',d.location?.city],['Directory claim',d.claimKind]]]])for(const [label,value] of lines)if(value)el('p',label+': '+value,guide.panels[i]);}
     else el('p','Earlier evidence summary is not in this loaded queue. Check the accepted review before confirming evidence.',guide.panels[1]);
     if(d?.location?.mapPublicationPending===true)el('p','Saved address verified by Admin. Map placement and paid listing charges remain pending until location and directory verification is completed.',guide.panels[4]);
-    el('p',row.mode==='voucher'?'12 months free listing — reserved welcome or NBC voucher.':row.mode==='card'?'Card membership: verify the required completed card verification and refund.':'Verify the recorded membership selection.',guide.panels[5]);
+    el('p',row.mode==='agent_free'?'Free listing: no payment or card required. Selling at R99/month is optional after approval.':row.mode==='voucher'?'12 months free listing — reserved welcome or NBC voucher.':row.mode==='card'?'Card membership: verify the required completed card verification and refund.':'Verify the recorded membership selection.',guide.panels[5]);
     showRequestedServices(guide.panels[5]);
     const kinds={1:['selfie'],2:['shop_front'],3:['id','passport','company_registration']};
     for(let i=0;i<groups.length;i++){
@@ -294,10 +295,17 @@ async function loadRealReview(offset=0,pageHint=0,focusApplication=null){
      guide.require(i,()=>[...missingChecks(c,groups[i]),...(isDocument&&(!asset||!opened.has(asset.assetId))?['View the required private document']:[])]);
     }
     const decision=guide.panels[6],feedback=localNotice(decision);
-    const history=row.historyReview,migration=history?.state==='migration_ready';
-    const normal=['new','pending_continuation'].includes(history?.state);
-    let confirmMigration=null,migrationNote=null;
-    if(!normal){
+    const history=row.historyReview,migration=row.mode!=='agent_free'&&history?.state==='migration_ready';
+    const nativeFree=row.mode==='agent_free';
+    const normal=nativeFree||['new','pending_continuation'].includes(history?.state);
+    let confirmMigration=null,migrationNote=null,nativeNote=null,nativeConfirm=null;
+    if(nativeFree){
+     el('p','Independently review the historical owner and business records before confirming a new free listing. If any prior account or billing match is found, stop and request assisted review. The server also checks the accepted historical inventory.',decision);
+     nativeConfirm=checks([['history','I independently checked the historical identity and business records and found no existing owner or business requiring reconciliation.']],decision).history;
+     const label=el('label','Private history review note (required, 20–500 characters)',decision);nativeNote=el('textarea',undefined,label);nativeNote.maxLength=500;nativeNote.rows=4;
+     guide.require(6,()=>[...(!nativeConfirm.checked?['Confirm independent historical review']:[]),...(nativeNote.value.trim().length<20?['Record the history review findings']:[])]);
+     nativeConfirm.addEventListener('change',guide.sync);nativeNote.addEventListener('input',guide.sync);
+    }else if(!normal){
      const panel=el('section',undefined,decision);panel.className='panel';
      el('h4','Historical registration / migration review',panel);
      el('p',migration?'A verified historical owner was found. Approve the separate new business only after independently confirming ownership and reviewing the previous listing and billing.':history?.state==='unavailable'?'Historical inventory unavailable or stale. Refresh before approval.':'Historical records need identity or finance reconciliation before approval can be enabled.',panel);
@@ -325,7 +333,7 @@ async function loadRealReview(offset=0,pageHint=0,focusApplication=null){
     const approveButton=button(migration?'Approve migrated business':'Approve',decision,async()=>{
      const missing=guide.missing();if(missing.length){feedback.textContent='Cannot approve: '+missing.join('; ');return;}
      if(!window.confirm('Approve this business application?'))return;
-     const payload={id:row.id,revision:row.revision,decision:'approve',checks:values(c),reason:migration?migrationNote.value.trim().replace(/\s+/g,' '):'All required business verification checks confirmed by Admin.'};
+     const payload={id:row.id,revision:row.revision,decision:'approve',checks:values(c),reason:nativeFree?nativeNote.value.trim().replace(/\s+/g,' '):migration?migrationNote.value.trim().replace(/\s+/g,' '):'All required business verification checks confirmed by Admin.'};
      if(migration)payload.migrationConfirmed=true;
      const r=await apiReview('final-decide',payload);
      if(r.businessApproved!==true)throw Error('Approval not confirmed.');
@@ -385,4 +393,5 @@ async function loadRealReview(offset=0,pageHint=0,focusApplication=null){
 }
 $('real-review-close').onclick=clearRealViewer;
 $('real-review-refresh').onclick=()=>loadRealReview(realFinalOffset);
+
 

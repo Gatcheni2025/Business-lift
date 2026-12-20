@@ -86,8 +86,43 @@ env:
   TEYZA_DIRECT_MANDATE_DEBUG_QA: ${{ github.event_name == 'workflow_dispatch' && inputs.direct_mandate_debug_qa && 'true' || 'false' }}
 
 jobs:
+  native125_private_dispatch_guard:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feature/teyza-125-password-link-candidate'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      SIGNED: ${{ inputs.signed_release }}
+      QA: ${{ inputs.qa_signing_only }}
+      PLATFORMS: ${{ inputs.platforms }}
+      EXPECTED: ${{ inputs.expected_source_sha }}
+      EXISTING: ${{ inputs.upload_existing_ios_run }}
+      DIRECT_QA: ${{ inputs.direct_mandate_qa }}
+      DIRECT_DEBUG: ${{ inputs.direct_mandate_debug_qa }}
+    steps:
+      - name: Require exact private Build 125 beta request
+        run: |
+          set -euo pipefail
+          test "$SIGNED" = true
+          test "$QA" = true
+          test "$PLATFORMS" = all
+          test "$EXPECTED" = "$GITHUB_SHA"
+          test -z "$EXISTING"
+          test "$DIRECT_QA" != true
+          test "$DIRECT_DEBUG" != true
+  native125_private_beta:
+    needs: native125_private_dispatch_guard
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/teyza-agent-signed-candidate-125.yml
+    with:
+      private_qa_only: true
+      live_acceptance: false
+      expected_source_sha: ${{ inputs.expected_source_sha }}
+      upload_to_testflight: ${{ inputs.upload_to_testflight }}
+    secrets: inherit
   upload_existing_ios:
-    if: github.event_name == 'workflow_dispatch' && inputs.upload_existing_ios_run != ''
+    if: ${{ !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feature/teyza-125-password-link-candidate') && (github.event_name == 'workflow_dispatch' && inputs.upload_existing_ios_run != '') }}
     runs-on: macos-latest
     timeout-minutes: 30
     permissions:
@@ -120,7 +155,7 @@ jobs:
         run: python3 apps/teyza_shopper/scripts/upload_testflight.py apple-upload
 
   checks:
-    if: inputs.upload_existing_ios_run == ''
+    if: ${{ !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feature/teyza-125-password-link-candidate') && (inputs.upload_existing_ios_run == '') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -384,7 +419,7 @@ jobs:
           if-no-files-found: warn
 
   android:
-    if: inputs.platforms != 'ios'
+    if: ${{ !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feature/teyza-125-password-link-candidate') && (inputs.platforms != 'ios') }}
     needs: checks
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -544,7 +579,7 @@ jobs:
         run: rm -f "$TEYZA_ANDROID_KEYSTORE_PATH"
 
   ios:
-    if: inputs.platforms != 'android'
+    if: ${{ !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feature/teyza-125-password-link-candidate') && (inputs.platforms != 'android') }}
     needs: checks
     runs-on: macos-latest
     timeout-minutes: 40
@@ -699,7 +734,7 @@ jobs:
 
 
   facebook_contract:
-    if: inputs.upload_existing_ios_run == ''
+    if: ${{ !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feature/teyza-125-password-link-candidate') && (inputs.upload_existing_ios_run == '') }}
     name: Check optional Meta SDK integration
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -737,7 +772,7 @@ jobs:
 
   qa_binary_defender_scan:
     name: Scan signed QA app binaries with Defender
-    if: github.event_name == 'workflow_dispatch' && inputs.qa_signing_only == true && inputs.signed_release == true && inputs.platforms == 'all'
+    if: ${{ !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feature/teyza-125-password-link-candidate') && (github.event_name == 'workflow_dispatch' && inputs.qa_signing_only == true && inputs.signed_release == true && inputs.platforms == 'all') }}
     needs: [android, ios]
     runs-on: windows-latest
     timeout-minutes: 30

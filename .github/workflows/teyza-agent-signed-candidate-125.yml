@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       live_acceptance:
-        description: 'Confirm live native owner admission, evidence, independent Admin approval, approval-first membership (no R0) and reconciliation and native seller access'
+        description: 'Confirm live native owner admission, evidence, independent Admin approval, free listing (no R0 or R59), separately consented optional R99 selling, reconciliation and native seller access'
         type: boolean
         required: true
         default: false
@@ -11,6 +11,20 @@ on:
         description: 'Upload verified IPA to TestFlight'
         type: boolean
         default: true
+  workflow_call:
+    inputs:
+      private_qa_only:
+        type: boolean
+        required: true
+      live_acceptance:
+        type: boolean
+        default: false
+      upload_to_testflight:
+        type: boolean
+        default: false
+      expected_source_sha:
+        type: string
+        required: true
 permissions:
   contents: read
   actions: read
@@ -42,25 +56,41 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - name: Require live operator acceptance and public readiness
+      - name: Distinguish private signed beta from live release acceptance
         env:
+          PRIVATE_QA: ${{ inputs.private_qa_only }}
+          EXPECTED_SOURCE: ${{ inputs.expected_source_sha }}
           ACCEPTED: ${{ inputs.live_acceptance }}
         run: |
           set -euo pipefail
-          test "$ACCEPTED" = true
+          if [ "$PRIVATE_QA" = true ]; then
+            test "$ACCEPTED" = false
+            test "$EXPECTED_SOURCE" = "$GITHUB_SHA"
+          else
+            test "$ACCEPTED" = true
+          fi
           python3 - <<'PYTHON'
-          import json, urllib.request
+          import json, os, urllib.request
           url='https://teyza.co.za/api/registration/v1/agent-native/readiness'
           with urllib.request.urlopen(url,timeout=15) as response:
               assert response.geturl()==url and response.status==200
               r=json.loads(response.read(4096))
-              assert r.get('schema')==1 and r.get('native') is True and r.get('enabled') is True and r.get('ownerLoginEnabled') is True
-              assert r.get('pilotEnabled') is not True
-              # These are explicit production integration gates, not pilot flags.
-              assert r.get('approvalEnabled') is True and r.get('ownerCommerceEnabled') is True
-              assert r.get('paymentMode')=='agent_approval_first'
-          print('Native registration, independent review, agent approval-first membership (no R0) and native commerce report ready; live acceptance must be independently verified.')
+              assert r.get('schema')==1 and r.get('native') is True and r.get('agentLoginEnabled') is True
+              if os.environ.get('PRIVATE_QA')=='true':
+                  assert r.get('enabled') is False and r.get('ownerLoginEnabled') is False
+              else:
+                  assert r.get('enabled') is True and r.get('ownerLoginEnabled') is True
+                  assert r.get('pilotEnabled') is not True
+                  assert r.get('approvalEnabled') is True and r.get('ownerCommerceEnabled') is True
+                  assert r.get('paymentMode')=='agent_free_listing_optional_selling'
+          if os.environ.get('PRIVATE_QA')=='true':
+              print('Private signed beta only: owner production registration remains closed; live OTP, approval and selling acceptance are NOT certified.')
+          else:
+              print('Native registration, independent review, free listing (no R0 or R59) and optional R99 native selling report ready; live acceptance must be independently verified.')
           PYTHON
+          if [ "$PRIVATE_QA" = true ]; then
+            echo '### PRIVATE SIGNED BETA ONLY — live registration and payment verification pending; do not submit to Play production.' >> "$GITHUB_STEP_SUMMARY"
+          fi
   local_health:
     runs-on: ubuntu-latest
     timeout-minutes: 3
@@ -78,7 +108,7 @@ jobs:
               print('Teyza Local v1 health OK')
           PY
   vps_contract:
-    if: github.repository == 'Gatcheni2025/Business-lift' && github.ref == 'refs/heads/feature/teyza-agent-registration-125'
+    if: github.repository == 'Gatcheni2025/Business-lift' && github.ref == 'refs/heads/feature/teyza-125-password-link-candidate'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -174,7 +204,7 @@ jobs:
           PY
 
   mapbox_contract:
-    if: github.repository == 'Gatcheni2025/Business-lift' && github.ref == 'refs/heads/feature/teyza-agent-registration-125'
+    if: github.repository == 'Gatcheni2025/Business-lift' && github.ref == 'refs/heads/feature/teyza-125-password-link-candidate'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -259,7 +289,7 @@ jobs:
       - name: Confirm original production gate and account discovery entrypoint
         run: |
           case "$GITHUB_REF" in
-            refs/heads/feature/teyza-agent-registration-125) ;;
+            refs/heads/feature/teyza-125-password-link-candidate) ;;
             *) echo "Unexpected validation branch"; exit 1 ;;
           esac
           grep -q 'Require current seller service before a signed store build' .github/workflows/teyza-mobile-release.yml
@@ -271,7 +301,9 @@ jobs:
           test -n "$TEYZA_GOOGLE_IOS_CLIENT_ID"
           test -n "$TEYZA_FACEBOOK_APP_ID"
           test -n "$TEYZA_FACEBOOK_CLIENT_TOKEN"
-          python3 services/teyza-vps-registration/probe-auth-config.py
+          if [ "${{ inputs.private_qa_only }}" != true ]; then
+            python3 services/teyza-vps-registration/probe-auth-config.py
+          fi
           python3 scripts/test_teyza_signed_qa.py
           python3 apps/teyza_shopper/scripts/test_play_version_code.py
           python3 apps/teyza_shopper/scripts/test_prepare_mobile_release.py
@@ -294,7 +326,7 @@ jobs:
 
   android:
     # Signed, private device-test artifacts only. No store or VPS publication.
-    if: github.repository == 'Gatcheni2025/Business-lift' && github.ref == 'refs/heads/feature/teyza-agent-registration-125'
+    if: github.repository == 'Gatcheni2025/Business-lift' && github.ref == 'refs/heads/feature/teyza-125-password-link-candidate'
     needs: checks
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -416,7 +448,7 @@ jobs:
         run: rm -f "$TEYZA_ANDROID_KEYSTORE_PATH"
 
   ios:
-    if: github.repository == 'Gatcheni2025/Business-lift' && github.ref == 'refs/heads/feature/teyza-agent-registration-125'
+    if: github.repository == 'Gatcheni2025/Business-lift' && github.ref == 'refs/heads/feature/teyza-125-password-link-candidate'
     needs: checks
     runs-on: macos-latest
     timeout-minutes: 80
