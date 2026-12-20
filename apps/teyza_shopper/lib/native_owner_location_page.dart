@@ -4,19 +4,21 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'native_agent_owner.dart';
+import 'shopper_design.dart';
 
 const _mapboxToken=String.fromEnvironment('TEYZA_MAPBOX_ACCESS_TOKEN');
 
 class NativeOwnerLocationPage extends StatefulWidget {
   final NativeOwnerClient client;
-  final NativeBusinessProfile profile;
+  final NativeBusinessProfile? profile;
   const NativeOwnerLocationPage({super.key,required this.client,required this.profile});
   @override State<NativeOwnerLocationPage> createState()=>_NativeOwnerLocationPageState();
 }
 class _NativeOwnerLocationPageState extends State<NativeOwnerLocationPage>{
-  late final address=TextEditingController(text:widget.profile.address);
-  late final area=TextEditingController(text:widget.profile.area);
-  late final city=TextEditingController(text:widget.profile.city);
+  late NativeBusinessProfile? profile=widget.profile;
+  late final address=TextEditingController(text:profile?.address??'');
+  late final area=TextEditingController(text:profile?.area??'');
+  late final city=TextEditingController(text:profile?.city??'');
   final search=TextEditingController();
   final form=GlobalKey<FormState>();
   Timer? debounce;
@@ -27,7 +29,19 @@ class _NativeOwnerLocationPageState extends State<NativeOwnerLocationPage>{
   @override void initState(){super.initState();_load();}
   @override void dispose(){debounce?.cancel();address.dispose();area.dispose();city.dispose();search.dispose();super.dispose();}
   Future<void> _load()async{
-    try{final s=await widget.client.locationStatus();if(mounted)setState(()=>state=s);}
+    try{
+      if(profile==null){
+        final next=await widget.client.status();
+        if(!mounted)return;
+        if(next?.businessApproved!=true||next?.profile==null){
+          setState(()=>message='Your approved business details could not be loaded. Refresh to try again.');return;
+        }
+        final p=next!.profile!;
+        setState((){profile=p;address.text=p.address;area.text=p.area;city.text=p.city;});
+      }
+      final s=await widget.client.locationStatus();
+      if(mounted)setState((){state=s;message=null;});
+    }
     catch(_){if(mounted)setState(()=>message='Location confirmation is temporarily unavailable.');}
     finally{if(mounted)setState(()=>busy=false);}
   }
@@ -66,15 +80,15 @@ class _NativeOwnerLocationPageState extends State<NativeOwnerLocationPage>{
         final local=part('neighborhood').isNotEmpty?part('neighborhood'):part('locality');
         if(local.isNotEmpty)area.text=local;
         if(part('place').isNotEmpty)city.text=part('place');
-        if(part('region').isNotEmpty&&part('region').toLowerCase()!=widget.profile.province.toLowerCase())message='Check the province: changes across provinces require Teyza review.';
+        if(part('region').isNotEmpty&&part('region').toLowerCase()!=profile!.province.toLowerCase())message='Check the province: changes across provinces require Teyza review.';
         search.clear();
       });
     }catch(_){if(mounted&&id==generation)setState(()=>message='Could not confirm this address. Enter it manually.');}
     finally{if(mounted&&id==generation)setState(()=>searching=false);}
   }
   Future<void> _save()async{
-    if(busy||!consent||!form.currentState!.validate())return;
-    final proposed={'address':address.text.trim(),'area':area.text.trim(),'city':city.text.trim(),'province':widget.profile.province};
+    if(busy||profile==null||!consent||!form.currentState!.validate())return;
+    final proposed={'address':address.text.trim(),'area':area.text.trim(),'city':city.text.trim(),'province':profile!.province};
     setState((){busy=true;message=null;});
     try{
       if(!await Geolocator.isLocationServiceEnabled())throw StateError('GPS disabled');
@@ -89,30 +103,80 @@ class _NativeOwnerLocationPageState extends State<NativeOwnerLocationPage>{
     catch(_){if(mounted)setState(()=>message='We could not capture an accurate location. Please enable location access and try again at your business premises.');}
     finally{if(mounted)setState(()=>busy=false);}
   }
-  Widget _field(TextEditingController c,String label)=>Padding(padding:const EdgeInsets.only(bottom:12),child:TextFormField(controller:c,enabled:!busy,maxLength:200,decoration:InputDecoration(labelText:label,border:const OutlineInputBorder()),validator:(v)=>v==null||v.trim().isEmpty?'Required':null));
+  Widget _field(TextEditingController c,String label,IconData icon)=>Padding(
+    padding:const EdgeInsets.only(bottom:14),
+    child:TextFormField(controller:c,enabled:!busy,maxLength:200,
+      decoration:InputDecoration(labelText:label,prefixIcon:Icon(icon),counterText:''),
+      validator:(v)=>v==null||v.trim().isEmpty?'Required':null),
+  );
+  Widget _panel(Widget child)=>Container(
+    width:double.infinity,padding:const EdgeInsets.all(18),
+    decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(20),border:Border.all(color:TeyzaDesign.border)),
+    child:child,
+  );
+  void _reload(){setState((){busy=true;message=null;});_load();}
   @override Widget build(BuildContext context){
-    final editable=state=='capture_required'||state=='needs_correction';
-    return Scaffold(appBar:AppBar(title:const Text('Confirm business address')),body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
-      if(busy)const LinearProgressIndicator(),
-      Text(widget.profile.name,style:Theme.of(context).textTheme.headlineSmall),
-      const SizedBox(height:12),
-      if(state=='pending_review')const Text('Address saved. Teyza will review your business location before publishing the map pin.'),
-      if(state=='approved'||state=='not_required')const Text('Your business location is confirmed.'),
-      if(editable)...[
-        const Text('Confirm the correct business address and capture your location while at the premises.'),
-        const SizedBox(height:16),
-        if(_mapboxToken.startsWith('pk.'))...[
-          TextField(controller:search,enabled:!busy,onChanged:_changed,decoration:const InputDecoration(prefixIcon:Icon(Icons.search),labelText:'Search business address',border:OutlineInputBorder())),
-          if(searching)const LinearProgressIndicator(),
-          for(final s in suggestions)ListTile(title:Text(s['full_address'] as String),onTap:busy?null:()=>_choose(s)),
+    final editable=profile!=null&&(state=='capture_required'||state=='needs_correction');
+    final pending=state=='pending_review';
+    final confirmed=state=='approved'||state=='not_required';
+    final completeAddress=[address.text,area.text,city.text,profile?.province??''].where((v)=>v.isNotEmpty).join(', ');
+    return Scaffold(
+      backgroundColor:TeyzaDesign.ivory,
+      appBar:AppBar(title:const Text('Business address'),actions:[IconButton(tooltip:'Refresh address status',onPressed:busy?null:_reload,icon:const Icon(Icons.refresh_rounded))]),
+      body:SafeArea(child:ListView(padding:const EdgeInsets.all(18),children:[
+        if(busy)const LinearProgressIndicator(),
+        if(busy)const SizedBox(height:12),
+        TeyzaBrandPanel(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          const Icon(Icons.location_on_outlined,color:Colors.white,size:28),
           const SizedBox(height:12),
+          Text(pending?'Location under review':confirmed?'Location confirmed':'Confirm your business address',style:const TextStyle(color:Colors.white,fontSize:25,fontWeight:FontWeight.w800,height:1.1)),
+          if(profile!=null)Padding(padding:const EdgeInsets.only(top:8),child:Text(profile!.name,style:const TextStyle(color:Colors.white70,fontSize:15))),
+        ])),
+        const SizedBox(height:16),
+        if(pending||confirmed)_panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Icon(pending?Icons.hourglass_top_rounded:Icons.check_circle_outline_rounded,color:TeyzaDesign.forest,size:30),
+          const SizedBox(height:10),
+          if(completeAddress.isNotEmpty)Text(completeAddress,style:Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height:8),
+          Text(pending?'Your location has been submitted. Teyza will review it before publishing the map pin.':'Your approved address is recorded. Public map visibility is checked separately.'),
+          if(confirmed)const Padding(padding:EdgeInsets.only(top:8),child:Text('Contact Teyza if you need to change an already confirmed location.')),
+        ])),
+        if(editable)...[
+          _panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text('Business location',style:Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height:6),
+            const Text('Search for your business address or enter it manually.'),
+            const SizedBox(height:16),
+            if(_mapboxToken.startsWith('pk.'))...[
+              TextField(controller:search,enabled:!busy,onChanged:_changed,decoration:const InputDecoration(prefixIcon:Icon(Icons.search),labelText:'Search business address')),
+              if(searching)const LinearProgressIndicator(),
+              for(final s in suggestions)ListTile(contentPadding:EdgeInsets.zero,title:Text(s['full_address'] as String),leading:const Icon(Icons.location_on_outlined),onTap:busy?null:()=>_choose(s)),
+              const SizedBox(height:16),
+            ],
+            Form(key:form,child:Column(children:[
+              _field(address,'Street address',Icons.home_work_outlined),
+              _field(area,'Suburb / area',Icons.map_outlined),
+              _field(city,'Town / city',Icons.location_city_outlined),
+              ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.public),title:Text(profile!.province),subtitle:const Text('Approved province')),
+            ])),
+          ])),
+          const SizedBox(height:14),
+          _panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text('Confirm your location',style:Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height:6),
+            const Text('Be at your business premises when saving so we can capture the correct map pin.'),
+            CheckboxListTile(contentPadding:EdgeInsets.zero,controlAffinity:ListTileControlAffinity.leading,value:consent,onChanged:busy?null:(v)=>setState(()=>consent=v==true),title:const Text('I am at the business and consent to publishing its address and pin.')),
+            SizedBox(width:double.infinity,child:FilledButton.icon(
+              onPressed:busy||searching||!consent?null:_save,
+              icon:busy?const SizedBox(width:18,height:18,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.location_on_outlined),
+              label:Text(busy?'Saving location…':'Save business address'),
+              style:FilledButton.styleFrom(backgroundColor:TeyzaDesign.forest,foregroundColor:Colors.white,padding:const EdgeInsets.symmetric(vertical:16),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14))),
+            )),
+          ])),
         ],
-        Form(key:form,child:Column(children:[_field(address,'Street address'),_field(area,'Suburb / area'),_field(city,'Town / city'),ListTile(title:Text(widget.profile.province),subtitle:const Text('Approved province'))])),
-        CheckboxListTile(value:consent,onChanged:busy?null:(v)=>setState(()=>consent=v==true),title:const Text('I am at the business premises and consent to publishing this business address and pin.')),
-        FilledButton.icon(onPressed:busy||searching||!consent?null:_save,icon:const Icon(Icons.location_on_outlined),label:const Text('Save business address')),
-      ],
-      if(message!=null)Padding(padding:const EdgeInsets.symmetric(vertical:12),child:Text(message!)),
-      if(!editable&&!busy)OutlinedButton(onPressed:(){setState(()=>busy=true);_load();},child:const Text('Refresh status')),
-    ])));
+        if(message!=null)Padding(padding:const EdgeInsets.only(top:14),child:_panel(Text(message!,style:const TextStyle(color:TeyzaDesign.ink)))),
+        if(!editable&&!busy)Padding(padding:const EdgeInsets.only(top:16),child:OutlinedButton(onPressed:_reload,child:const Text('Refresh status'))),
+      ])),
+    );
   }
 }

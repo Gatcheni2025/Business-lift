@@ -4,6 +4,7 @@ import 'native_agent_owner.dart';
 import 'native_agent_selling_page.dart';
 import 'native_agent_shop_page.dart';
 import 'native_owner_location_page.dart';
+import 'shopper_design.dart';
 
 /// Isolated native registration status page, deliberately not a legacy
 /// ShopperSession or seller entitlement. Shop tools use the isolated native
@@ -24,7 +25,7 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage>{
   @override void initState(){super.initState();_start();if(widget.invitation!=null)WidgetsBinding.instance.addPostFrameCallback((_) {if(mounted)_registration(invitation:widget.invitation);});}
   @override void dispose(){mobile.dispose();secret.dispose();if(widget.client==null)client.dispose();super.dispose();}
   Future<void> _start() async{
-    try{final onboarding=await client.onboardingReady();final s=await client.status();final commerce=await _commerce(s);if(mounted)setState((){status=s;commerceReady=commerce?.approved==true;selling=commerce;onboardingReady=onboarding;});}
+    try{if(mounted)setState(()=>error=null);final onboarding=await client.onboardingReady();final s=await client.status();final commerce=await _commerce(s);if(mounted)setState((){status=s;commerceReady=commerce?.approved==true;selling=commerce;onboardingReady=onboarding;});}
     catch(_){if(mounted)setState(()=>error='Registration status is temporarily unavailable.');}
     finally{if(mounted)setState(()=>busy=false);}
   }
@@ -71,57 +72,125 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage>{
     'needs_correction'=>'Correction required','rejected'=>'Application not approved',
     'verification_expired'=>'Verification needs review',_=>'Continue your registration'
   };
-  Widget _section(String title,List<Widget> children)=>Padding(padding:const EdgeInsets.only(top:20),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    Text(title,style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w700)),
-    const SizedBox(height:8),Card(clipBehavior:Clip.antiAlias,child:Column(children:children))
-  ]));
-  Widget _tile(IconData icon,String title,String subtitle,VoidCallback? onTap)=>ListTile(
-    leading:CircleAvatar(backgroundColor:const Color(0xffe6f2ec),foregroundColor:const Color(0xff09694f),child:Icon(icon)),
-    title:Text(title,style:const TextStyle(fontWeight:FontWeight.w600)),subtitle:Text(subtitle),trailing:onTap==null?null:const Icon(Icons.chevron_right),onTap:onTap,
+  String _address(NativeBusinessProfile? p)=>p==null?'':[p.address,p.area,p.city,p.province].where((v)=>v.isNotEmpty).join(', ');
+  Widget _surface(Widget child)=>Container(
+    decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(20),border:Border.all(color:TeyzaDesign.border)),
+    child:child,
   );
-  Widget _profile(NativeBusinessProfile p,NativeOwnerStatus s)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    Container(width:double.infinity,padding:const EdgeInsets.all(20),decoration:BoxDecoration(borderRadius:BorderRadius.circular(20),gradient:const LinearGradient(colors:[Color(0xff06483f),Color(0xff11795f)])),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Row(children:[const CircleAvatar(radius:27,backgroundColor:Colors.white,foregroundColor:Color(0xff09694f),child:Icon(Icons.storefront,size:28)),const SizedBox(width:14),Expanded(child:Text(p.name,style:const TextStyle(color:Colors.white,fontSize:24,fontWeight:FontWeight.w700)))]),
-      const SizedBox(height:12),
-      if(p.category.isNotEmpty)Text(p.category.replaceAll('_',' '),style:const TextStyle(color:Colors.white70)),
-      const SizedBox(height:8),
-      const Row(children:[Icon(Icons.verified,color:Colors.white,size:21),SizedBox(width:7),Text('Teyza Verified',style:TextStyle(color:Colors.white,fontWeight:FontWeight.w600))]),
-      const SizedBox(height:12),
-      Text(s.membershipActive?'Free business listing · R0/month':'Listing activation pending',style:const TextStyle(color:Colors.white)),
+  Widget _section(String title,List<Widget> children)=>Padding(
+    padding:const EdgeInsets.only(top:22),
+    child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text(title,style:Theme.of(context).textTheme.titleMedium?.copyWith(color:TeyzaDesign.ink,fontWeight:FontWeight.w700)),
+      const SizedBox(height:10),
+      _surface(Column(children:children)),
+    ]),
+  );
+  Widget _tile(IconData icon,String title,String subtitle,VoidCallback? onTap)=>ListTile(
+    contentPadding:const EdgeInsets.symmetric(horizontal:16,vertical:7),
+    leading:Container(width:44,height:44,decoration:BoxDecoration(color:TeyzaDesign.softMint,borderRadius:BorderRadius.circular(14)),
+      child:Icon(icon,color:TeyzaDesign.forest)),
+    title:Text(title,style:const TextStyle(color:TeyzaDesign.ink,fontWeight:FontWeight.w700)),
+    subtitle:Text(subtitle,style:const TextStyle(color:TeyzaDesign.muted)),
+    trailing:onTap==null?null:const Icon(Icons.chevron_right_rounded,color:TeyzaDesign.muted),onTap:onTap,
+  );
+  Widget _shortcut(IconData icon,String label,VoidCallback? onTap)=>Expanded(child:_surface(
+    InkWell(borderRadius:BorderRadius.circular(20),onTap:onTap,
+      child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Icon(icon,color:TeyzaDesign.forest,size:26),const SizedBox(height:12),
+        Text(label,style:const TextStyle(fontWeight:FontWeight.w700,color:TeyzaDesign.ink)),
+        const SizedBox(height:4),const Icon(Icons.arrow_forward_rounded,size:17,color:TeyzaDesign.muted),
+      ])),
+    ),
+  ));
+  void _location(NativeBusinessProfile? profile)=>_open(NativeOwnerLocationPage(client:client,profile:profile));
+  void _view(NativeBusinessProfile p)=>_open(Scaffold(
+    appBar:AppBar(title:const Text('Business profile')),
+    body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
+      TeyzaBrandPanel(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        const Icon(Icons.verified,color:TeyzaDesign.mint,size:26),
+        const SizedBox(height:12),
+        Text(p.name,style:const TextStyle(color:Colors.white,fontSize:27,fontWeight:FontWeight.w800)),
+        if(p.category.isNotEmpty)Text(p.category.replaceAll('_',' '),style:const TextStyle(color:Colors.white70)),
+      ])),
+      _section('Location',[_tile(Icons.location_on_outlined,_address(p).isEmpty?'No address recorded':_address(p),p.locationReady?'Location details recorded':'Confirmation required',()=>_location(p))]),
     ])),
-    const SizedBox(height:12),
-    if(!p.locationReady)Card(color:const Color(0xfffff4d8),child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      const Text('Make your business visible on the map',style:TextStyle(fontWeight:FontWeight.w700)),
-      const Text('Your listing is approved. Confirm the address and location so customers can find you.'),
-      const SizedBox(height:8),FilledButton.icon(onPressed:busy?null:()=>_open(NativeOwnerLocationPage(client:client,profile:p)),icon:const Icon(Icons.location_on_outlined),label:const Text('Confirm business address'))
-    ]))),
-    _section('Your business',[
-      _tile(Icons.storefront_outlined,'View business profile',p.locationReady?'Approved business details':'Map publication pending',busy?null:()=>_open(Scaffold(appBar:AppBar(title:const Text('Business profile')),body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[Text(p.name,style:Theme.of(context).textTheme.headlineMedium),const Text('Teyza Verified'),const SizedBox(height:12),Text([p.address,p.area,p.city,p.province].where((v)=>v.isNotEmpty).join(', ')),Text(p.category.replaceAll('_',' ')),const SizedBox(height:16),Text(p.locationReady?'Location confirmed; public discovery depends on directory publication.':'Location verification pending')]))))),
-      const Divider(height:1),
-      _tile(Icons.location_on_outlined,'Business address',[p.address,p.area,p.city,p.province].where((v)=>v.isNotEmpty).join(', '),busy||p.locationReady?null:()=>_open(NativeOwnerLocationPage(client:client,profile:p))),
-    ]),
-    _section('Manage business',[
-      _tile(Icons.inventory_2_outlined,'Products','Manage catalogue and stock',busy?null:()=>_open(NativeAgentShopPage(client:client))),
-      const Divider(height:1),
-      _tile(Icons.receipt_long_outlined,'Orders','View and manage customer orders',busy?null:()=>_open(NativeAgentShopPage(client:client,initialOrders:true))),
-    ]),
-    _section('Selling & payments',[
-      _tile(Icons.shopping_bag_outlined,selling?.sellingActive==true?'Selling subscription active':'Sell on Teyza',selling?.sellingActive==true?'Manage subscription':'Optional R99/month · listing stays free',busy?null:()=>_open(NativeAgentSellingPage(client:client))),
-      if(!commerceReady)_tile(Icons.info_outline,'Selling status unavailable','Refresh or open selling to check current availability.',null),
-    ]),
-  ]);
+  ));
+  Widget _dashboard(NativeOwnerStatus s){
+    final p=s.profile;
+    final name=p?.name??'Your business';
+    final address=_address(p);
+    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      TeyzaBrandPanel(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Container(width:50,height:50,decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(15)),
+            child:const Icon(Icons.storefront_rounded,color:TeyzaDesign.forest,size:30)),
+          const SizedBox(width:14),
+          Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text(name,style:const TextStyle(color:Colors.white,fontSize:25,fontWeight:FontWeight.w800,height:1.12)),
+            if(p!=null&&p.category.isNotEmpty)Padding(padding:const EdgeInsets.only(top:5),child:Text(p.category.replaceAll('_',' '),style:const TextStyle(color:Colors.white70))),
+          ])),
+        ]),
+        const SizedBox(height:15),
+        Wrap(spacing:8,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
+          Container(padding:const EdgeInsets.symmetric(horizontal:10,vertical:6),decoration:BoxDecoration(color:TeyzaDesign.softMint,borderRadius:BorderRadius.circular(30)),
+            child:const Row(mainAxisSize:MainAxisSize.min,children:[Icon(Icons.verified_rounded,size:17,color:TeyzaDesign.leaf),SizedBox(width:5),Text('Teyza Verified',style:TextStyle(color:TeyzaDesign.forest,fontWeight:FontWeight.w700))])),
+          Text(s.membershipActive?'Free listing · R0/month':'Listing activation pending',style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w600)),
+        ]),
+      ])),
+      const SizedBox(height:16),
+      _surface(Padding(padding:const EdgeInsets.all(17),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Container(width:42,height:42,decoration:BoxDecoration(color:p?.locationReady==true?TeyzaDesign.softMint:TeyzaDesign.softOrange,borderRadius:BorderRadius.circular(13)),child:const Icon(Icons.location_on_outlined,color:TeyzaDesign.forest)),
+          const SizedBox(width:12),
+          Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text(p?.locationReady==true?'Business location':'Confirm your location',style:const TextStyle(fontSize:17,fontWeight:FontWeight.w700,color:TeyzaDesign.ink)),
+            const SizedBox(height:3),
+            Text(address.isEmpty?'Review and confirm your business address.':address,style:const TextStyle(color:TeyzaDesign.muted)),
+          ])),
+        ]),
+        const SizedBox(height:13),
+        // Approval, payment and map readiness are independent. Never hide the
+        // address action merely because a cached profile is absent or ready.
+        SizedBox(width:double.infinity,child:FilledButton.icon(
+          key:const ValueKey('confirm-business-address'),
+          onPressed:busy?null:()=>_location(p),
+          icon:const Icon(Icons.location_on_outlined),
+          label:const Text('Confirm business address'),
+          style:FilledButton.styleFrom(backgroundColor:TeyzaDesign.forest,foregroundColor:Colors.white,padding:const EdgeInsets.symmetric(vertical:15,horizontal:12),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14))),
+        )),
+        if(p?.locationReady!=true)const Padding(padding:EdgeInsets.only(top:9),child:Text('Confirm your location so it can be reviewed for the shopper map.',style:TextStyle(color:TeyzaDesign.muted,fontSize:12))),
+      ]))),
+      const SizedBox(height:22),
+      Text('Manage business',style:Theme.of(context).textTheme.titleMedium?.copyWith(color:TeyzaDesign.ink,fontWeight:FontWeight.w700)),
+      const SizedBox(height:10),
+      Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        _shortcut(Icons.inventory_2_outlined,'Products',busy?null:()=>_open(NativeAgentShopPage(client:client))),
+        const SizedBox(width:10),
+        _shortcut(Icons.receipt_long_outlined,'Orders',busy?null:()=>_open(NativeAgentShopPage(client:client,initialOrders:true))),
+      ]),
+      _section('Your business',[
+        _tile(Icons.storefront_outlined,'View business profile',p==null?'Refresh to load business details':'Approved business details',busy?null:p==null?()=>_start():()=>_view(p)),
+      ]),
+      _section('Selling & payments',[
+        _tile(Icons.shopping_bag_outlined,selling?.sellingActive==true?'Manage selling subscription':'Sell on Teyza',selling?.sellingActive==true?'Selling subscription active':'Optional R99/month · listing stays free',busy?null:()=>_open(NativeAgentSellingPage(client:client))),
+        if(!commerceReady)_tile(Icons.info_outline,'Selling status unavailable','Open selling to check current availability.',null),
+      ]),
+      const SizedBox(height:22),
+    ]);
+  }
   @override Widget build(BuildContext context)=>Scaffold(
-    appBar:AppBar(title:Text(status?.businessApproved==true?'My business':'Business account')),
+    backgroundColor:TeyzaDesign.ivory,
+    appBar:AppBar(title:Text(status?.businessApproved==true?'My business':'Business account'),actions:[if(status?.businessApproved==true)IconButton(onPressed:busy?null:()async{setState(()=>busy=true);await _start();},tooltip:'Refresh business',icon:const Icon(Icons.refresh_rounded))]),
     body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
       if(busy)const LinearProgressIndicator(),
       if(error!=null)Padding(padding:const EdgeInsets.symmetric(vertical:12),child:Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error))),
       if(status!=null)...[
-        if(status!.profile!=null)_profile(status!.profile!,status!),
-        if(!status!.businessApproved||status!.profile==null)Text(_heading(status!),style:Theme.of(context).textTheme.headlineSmall),
+        if(status!.businessApproved)_dashboard(status!),
+        if(!status!.businessApproved)Text(_heading(status!),style:Theme.of(context).textTheme.headlineSmall),
         const SizedBox(height:8),
-        if(!status!.businessApproved||status!.profile==null)Text(status!.businessApproved?(status!.membershipActive?'Welcome to Teyza! Your business has been verified and your free listing is active.':'Your business has been approved. Refresh to check your listing.'):'Your account does not confer business approval.'),
+        if(!status!.businessApproved)const Text('Continue verification to activate your business listing.'),
         const SizedBox(height:16),
-        OutlinedButton(onPressed:busy?null:()async{setState(()=>busy=true);await _start();},child:const Text('Refresh status')),
+        if(!status!.businessApproved)OutlinedButton(onPressed:busy?null:()async{setState(()=>busy=true);await _start();},child:const Text('Refresh status')),
         if(!status!.businessApproved&&onboardingReady)FilledButton(onPressed:busy?null:()=>_registration(),child:const Text('Continue registration in the App')),
         OutlinedButton(onPressed:busy?null:_logout,child:const Text('Sign out')),
       ]else...[
