@@ -76,7 +76,7 @@ if(invitation.startsWith('setup.')&&inviteToken(invitation.slice(6))){setupTicke
 history.replaceState(null,'',location.pathname);
 const notice=(text,error=false)=>{$('notice').textContent=text;$('notice').classList.toggle('error',error);};
 function section(id){if(id!=='status'){closeCapture();resetReview();}for(const name of ['verify','setup','login','confirm','status','existing'])if($(name))$(name).hidden=name!==id;$('signout').hidden=!nativeToken(token);}
-const forms=['verifyForm','setupForm','passwordForm','startForm','confirmForm'];
+const forms=['smsFallbackForm','verifyForm','setupForm','passwordForm','startForm','confirmForm'];
 function clear(){for(const id of forms)$(id).reset();}
 async function run(fn){
  if(!enabled||busy)return;busy=true;
@@ -91,6 +91,13 @@ async function status(){
  if(!Object.hasOwn(labels,r.state)||r.businessApproved!==(r.state==='approved')||typeof r.membershipActive!=='boolean')throw Error('Registration status unavailable.');
  $('statusTitle').textContent=labels[r.state][0];$('statusBody').textContent=labels[r.state][1];section('status');notice('Your verified registration status is up to date.');if(['not_submitted','pending_review','needs_correction'].includes(r.state)){try{if(await showReview()==='draft')await showEvidence();else closeCapture();}catch{if(r.state==='not_submitted')await showEvidence();else{closeCapture();resetReview();}}}else{closeCapture();resetReview();}
 }
+$('smsFallbackForm').onsubmit=e=>{e.preventDefault();const f=e.currentTarget;run(async()=>{
+ if(!inviteToken(invitation))throw Error('Invitation expired. Request a new invitation.');
+ const d=new FormData(f),mobile=normalisePhone(String(d.get('mobile')));
+ const r=await action('owner_otp',{token:invitation,mobile,consent:d.get('consent')==='on',delivery:'sms'});
+ if(r.state!=='sms_requested')throw Error('SMS delivery could not be confirmed.');
+ f.reset();notice('SMS requested. Enter the verification code when it arrives.');
+});};
 $('verifyForm').onsubmit=e=>{e.preventDefault();const f=e.currentTarget;run(async()=>{
  if(!inviteToken(invitation))throw Error('Invitation expired. Request a new invitation.');
  const data=new FormData(f),code=String(data.get('code'));
