@@ -167,6 +167,14 @@ def admin_plan():
                 if src.count(before)==1:src=src.replace(before,after,1)
                 else:print('Optional display anchor differs:',i,flush=True)
             continue
+        if i==5:
+            # Live bundle has a different confirmation prompt. The approval
+            # payload and migration flag are identical; preserve its prompt.
+            before=''.join(old.splitlines(keepends=True)[1:])
+            after=''.join(new.splitlines(keepends=True)[1:])
+            if src.count(after)==1:continue
+            if src.count(before)==1:
+                src=src.replace(before,after,1);continue
         misses.append(i)
     if misses:
         print('Mandatory review anchors differing:',misses,flush=True)
