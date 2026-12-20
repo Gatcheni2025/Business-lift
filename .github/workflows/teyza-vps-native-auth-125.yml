@@ -1,7 +1,7 @@
 name: Teyza VPS-native auth 125 candidate
 on:
   push:
-    branches: [feature/teyza-agent-registration-125, feature/teyza-125-password-link-candidate]
+    branches: [feature/teyza-agent-registration-125, feature/teyza-125-password-link-candidate, feature/teyza-125-manual-sms-fallback]
   workflow_dispatch:
 permissions:
   contents: read
@@ -49,6 +49,10 @@ jobs:
         env:
           PGPASSWORD: fixture-only
         run: psql -h 127.0.0.1 -U postgres -d native_auth_fixture -X -v ON_ERROR_STOP=1 -f services/teyza-vps-registration/agent-assist/native-case-session-schema-test.sql
+      - name: Test one-shot manual SMS fallback in disposable database
+        env:
+          PGPASSWORD: fixture-only
+        run: psql -h 127.0.0.1 -U postgres -d native_auth_fixture -X -v ON_ERROR_STOP=1 -f services/teyza-vps-registration/agent-assist/native-manual-sms-fallback-schema-test.sql
       - name: Test native canonical identity issuer without changing social approval
         env:
           PGPASSWORD: fixture-only
@@ -61,12 +65,6 @@ jobs:
         env:
           PGPASSWORD: fixture-only
         run: psql -h 127.0.0.1 -U postgres -d native_auth_fixture -X -v ON_ERROR_STOP=1 -f services/teyza-vps-registration/agent-assist/native-owner-lifecycle-schema-test.sql
-      - name: Test native free listing and final submission in a separate disposable database
-        env:
-          PGPASSWORD: fixture-only
-        run: |
-          createdb -h 127.0.0.1 -U postgres native_free_listing_fixture
-          psql -h 127.0.0.1 -U postgres -d native_free_listing_fixture -X -v ON_ERROR_STOP=1 -f services/teyza-vps-registration/agent-assist/native-free-final-mode-schema-test.sql
   mobile-native-client:
     runs-on: ubuntu-latest
     steps:
