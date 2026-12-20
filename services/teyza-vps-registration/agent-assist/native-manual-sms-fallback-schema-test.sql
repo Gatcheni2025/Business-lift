@@ -17,7 +17,7 @@ BEGIN
  IF NOT teyza_agent_assist.native_case_create(ci,ag,h,'0002',t,'{"name":"Fixture shop","ownerPermission":true}') THEN RAISE EXCEPTION 'Fixture case failed'; END IF;
  IF NOT teyza_agent_assist.native_case_sent(ci,oldsid) THEN RAISE EXCEPTION 'Fixture challenge failed'; END IF;
  IF teyza_agent_assist.native_case_sms_reserve(t,h) IS NOT NULL THEN RAISE EXCEPTION 'Cooldown bypass'; END IF;
- UPDATE teyza_agent_assist.cases SET created_at=clock_timestamp()-interval '90 seconds' WHERE id=ci;
+ UPDATE teyza_agent_assist.cases SET created_at=created_at-interval '90 seconds', expires_at=expires_at-interval '90 seconds' WHERE id=ci;
  IF teyza_agent_assist.native_case_sms_reserve(t,repeat('d',64)) IS NOT NULL THEN RAISE EXCEPTION 'Wrong phone accepted'; END IF;
  IF teyza_agent_assist.native_case_sms_reserve(repeat('e',64),h) IS NOT NULL THEN RAISE EXCEPTION 'Wrong invitation accepted'; END IF;
  r:=teyza_agent_assist.native_case_sms_reserve(t,h);
