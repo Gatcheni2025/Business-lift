@@ -50,25 +50,35 @@ def templates(m,c):
         results.append(status=='approved' and category=='UTILITY')
     return all(results)
 def recent_delivery(v,c):
-    # Read only prior converted attempts on the dedicated service. Require
-    # delivered/read status, exact service/account and distinct verifications.
-    # Never expose phone numbers, attempt IDs, or provider credentials.
-    rows=v['request'](c,v['VERIFY']+'/Attempts?'+urlencode({'VerifyServiceSid':v['SERVICE'],'PageSize':50})).get('attempts',[])
+    # Reuse recent successful provider records from this rollout. A week
+    # covers deployments spanning several days without claiming automatic
+    # fallback. Keep exact account/service, verification, delivered status
+    # and South African destination checks; never print personal details.
     good={'whatsapp':set(),'sms':set()}
+    rejected={'identity':0,'delivery':0,'age':0,'format':0}
     now=datetime.datetime.now(datetime.timezone.utc)
-    for row in rows:
-        data=row.get('channel_data') or {}
-        ch=row.get('channel')
-        ve=row.get('verification_sid') or data.get('verification_sid')
-        if ch not in good or row.get('account_sid')!=c['accountSid'] or row.get('service_sid')!=v['SERVICE'] or not v['sid']('VE',ve):continue
-        if row.get('conversion_status')!='converted' or str(data.get('message_status')).lower() not in ('delivered','read'):continue
-        try:
-            age=(now-datetime.datetime.fromisoformat(row['date_created'].replace('Z','+00:00'))).total_seconds()
-            if not 0<=age<=86400:continue
-            v['normalize'](data.get('to',''))
-        except (ValueError,TypeError,KeyError,AttributeError,RuntimeError):continue
-        good[ch].add(ve)
-    need(any(w!=s for w in good['whatsapp'] for s in good['sms']),'Recent independently converted WhatsApp and SMS evidence not found; no message sent')
+    for ch in good:
+        query={'VerifyServiceSid':v['SERVICE'],'PageSize':100,'Channel':ch,'Status':'converted'}
+        rows=v['request'](c,v['VERIFY']+'/Attempts?'+urlencode(query)).get('attempts')
+        need(isinstance(rows,list),'Provider attempt list unavailable')
+        for row in rows:
+            data=row.get('channel_data') or {}
+            ve=row.get('verification_sid') or data.get('verification_sid')
+            if row.get('channel')!=ch or row.get('account_sid')!=c['accountSid'] or row.get('service_sid')!=v['SERVICE'] or not v['sid']('VE',ve):
+                rejected['identity']+=1;continue
+            if row.get('conversion_status')!='converted' or str(data.get('message_status')).lower() not in ('delivered','read'):
+                rejected['delivery']+=1;continue
+            try:
+                age=(now-datetime.datetime.fromisoformat(row['date_created'].replace('Z','+00:00'))).total_seconds()
+                v['normalize'](data.get('to',''))
+            except (ValueError,TypeError,KeyError,AttributeError,RuntimeError):
+                rejected['format']+=1;continue
+            if not 0<=age<=7*86400:
+                rejected['age']+=1;continue
+            good[ch].add(ve)
+    print('Converted delivered verifications within 7 days: WhatsApp',len(good['whatsapp']),'SMS',len(good['sms']),flush=True)
+    print('Excluded record counts:',json.dumps(rejected,sort_keys=True),flush=True)
+    need(any(w!=s for w in good['whatsapp'] for s in good['sms']),'Independent WhatsApp and SMS evidence not found within 7 days; no message sent')
     print('INDEPENDENT_PRIOR_WHATSAPP_AND_SMS_VERIFIED; AUTOMATIC_FALLBACK_NOT_PROVEN',flush=True)
 
 def main():
