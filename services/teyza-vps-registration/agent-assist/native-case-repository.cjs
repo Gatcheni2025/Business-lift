@@ -18,6 +18,8 @@ function createPgPendingRegistration(pool,secret,{ready=()=>false}={}){
   recordOtpSent:({id,challengeId})=>check('native_case_sent',[id,challengeId]),
   listAgent:async uid=>{const r=await call('native_case_list',[uid]);if(!Array.isArray(r))throw fail(403);return r;},
   reserveOtpAttempt:({tokenHash})=>call('native_case_claim',[tokenHash]),
+  reserveSmsFallback:({tokenHash,phoneHash})=>call('native_case_sms_reserve',[tokenHash,phoneHash]),
+  finishSmsFallback:({id,claimId,challengeId})=>check('native_case_sms_finish',[id,claimId,challengeId]),
   releaseOtpAttempt:({caseId,claimId})=>call('native_case_release',[caseId,claimId]),
   validSessionProof:(uid,proofId,purpose)=>call('native_owner_proof',[uid,proofId,purpose]),
   ownerSessionBinding:uid=>call('native_owner_binding',[uid]),
