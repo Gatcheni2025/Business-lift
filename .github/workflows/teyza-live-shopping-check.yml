@@ -19,6 +19,7 @@ jobs:
         with:
           flutter-version: '3.50.1'
           cache: true
+      - run: flutter pub get
       - run: flutter pub get --enforce-lockfile
       - run: flutter analyze --no-fatal-infos
       - run: flutter test test/live_shopping_test.dart test/premium_dense_storefront_test.dart test/nearby_marketplace_test.dart test/directory_preview_test.dart --reporter expanded
