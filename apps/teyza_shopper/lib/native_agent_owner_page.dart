@@ -27,8 +27,12 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage> with Widget
   late bool _pendingPaymentReturn=widget.paymentReturn;
   String? challenge,error;
   Timer? _approvalTimer;
-  @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);_approvalTimer=Timer.periodic(const Duration(seconds:30),(_)=>_checkApproval());_start();if(widget.invitation!=null)WidgetsBinding.instance.addPostFrameCallback((_) {if(mounted)_registration(invitation:widget.invitation);});}
+  @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);_start();if(widget.invitation!=null)WidgetsBinding.instance.addPostFrameCallback((_) {if(mounted)_registration(invitation:widget.invitation);});}
   @override void didChangeAppLifecycleState(AppLifecycleState state){if(state==AppLifecycleState.resumed)_checkApproval();}
+  void _scheduleApproval(){
+    if(status?.state=='pending_review'){_approvalTimer??=Timer.periodic(const Duration(seconds:30),(_)=>_checkApproval());}
+    else{_approvalTimer?.cancel();_approvalTimer=null;}
+  }
   void _checkApproval(){
     if(!mounted||busy||status==null||status!.businessApproved||status!.state!='pending_review'||ModalRoute.of(context)?.isCurrent!=true||WidgetsBinding.instance.lifecycleState==AppLifecycleState.paused||WidgetsBinding.instance.lifecycleState==AppLifecycleState.hidden||WidgetsBinding.instance.lifecycleState==AppLifecycleState.inactive)return;
     setState(()=>busy=true);_start();
@@ -37,7 +41,7 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage> with Widget
   Future<void> _start() async{
     try{if(mounted)setState(()=>error=null);final onboarding=await client.onboardingReady();final s=await client.status();final commerce=await _commerce(s);if(mounted)setState((){status=s;commerceReady=commerce?.approved==true;selling=commerce;onboardingReady=onboarding;});}
     catch(_){if(mounted)setState(()=>error='Registration status is temporarily unavailable.');}
-    finally{if(mounted){setState(()=>busy=false);_resumePaymentReturn();}}
+    finally{if(mounted){setState(()=>busy=false);_scheduleApproval();_resumePaymentReturn();}}
   }
   Future<void> _run() async{
     if(busy)return;
@@ -54,7 +58,7 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage> with Widget
         if(mounted)setState((){status=next;commerceReady=commerce?.approved==true;selling=commerce;challenge=null;mobile.clear();});
       }
     }catch(_){if(mounted)setState(()=>error='Could not verify this sign-in. Check your details or try again later.');}
-    finally{if(mounted){setState(()=>busy=false);_resumePaymentReturn();}}
+    finally{if(mounted){setState(()=>busy=false);_scheduleApproval();_resumePaymentReturn();}}
   }
   void _resumePaymentReturn(){
     if(!_pendingPaymentReturn||status?.businessApproved!=true)return;
@@ -81,7 +85,7 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage> with Widget
     setState(()=>busy=true);
     try{
       final confirmed=await client.logout();
-      if(mounted)setState((){status=null;selling=null;commerceReady=false;challenge=null;error=confirmed?null:'Signed out on this device. Server sign-out could not be confirmed.';});
+      if(mounted)setState((){status=null;_approvalTimer?.cancel();_approvalTimer=null;selling=null;commerceReady=false;challenge=null;error=confirmed?null:'Signed out on this device. Server sign-out could not be confirmed.';});
     }catch(_){if(mounted)setState(()=>error='Sign-out could not be completed. Try again.');}
     finally{if(mounted)setState(()=>busy=false);}
   }

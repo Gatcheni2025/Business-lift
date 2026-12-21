@@ -38,7 +38,6 @@ class _NativeOwnerRegistrationPageState extends State<NativeOwnerRegistrationPag
     super.initState();WidgetsBinding.instance.addObserver(this);
     if(widget.signedIn){
       stage='loading';_run(_load);
-      _approvalTimer=Timer.periodic(const Duration(seconds:30),(_)=>_checkApproval());
     }else if(widget.invitation!=null){_accept(widget.invitation!);}
   }
   @override void didChangeAppLifecycleState(AppLifecycleState state){
@@ -90,7 +89,7 @@ class _NativeOwnerRegistrationPageState extends State<NativeOwnerRegistrationPag
       429=>'Please wait a moment before trying again.',
       _=>'Could not confirm this step. Your saved progress is retained. Try again.'});}
     catch(_){if(mounted)setState(()=>error='Could not confirm this step. Please try again.');}
-    finally{if(mounted)setState(()=>busy=false);}
+    finally{if(mounted){setState(()=>busy=false);if(widget.signedIn&&stage=='pending_review'&&!_returning){_approvalTimer??=Timer.periodic(const Duration(seconds:30),(_)=>_checkApproval());}else{_approvalTimer?.cancel();_approvalTimer=null;}}}
   }
   Future<void> _load() async{
     final s=await widget.client.status();
