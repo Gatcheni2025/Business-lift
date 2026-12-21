@@ -6,19 +6,19 @@ import 'package:flutter_svg/flutter_svg.dart';
 abstract final class TeyzaDesign {
   // Logo-led marketplace palette. Dark teal and dark green provide readable
   // text/action contrast; lime and golden orange are brand accents, not statuses.
-  static const ivory = Color(0xFFF7F8F5);
-  static const forest = Color(0xFF00545B);
-  static const deepTeal = Color(0xFF003A46);
-  static const teal = Color(0xFF087780);
-  static const leaf = Color(0xFF18751E);
-  static const lime = Color(0xFF79D91B);
+  static const ivory = Color(0xFFF8F9FA);
+  static const forest = Color(0xFF0A4D3C);
+  static const deepTeal = Color(0xFF07382D);
+  static const teal = Color(0xFF0B5D4A);
+  static const leaf = Color(0xFF176B4D);
+  static const lime = Color(0xFFC6E49B);
   static const orange = Color(0xFFFF8C12);
-  static const gold = Color(0xFFFFC63A);
-  static const mint = Color(0xFFB6F0B6);
-  static const ink = Color(0xFF10333A);
-  static const muted = Color(0xFF536D70);
-  static const border = Color(0xFFDDE8E5);
-  static const softMint = Color(0xFFEAF7E8);
+  static const gold = Color(0xFFD9B65C);
+  static const mint = Color(0xFFD1EBDD);
+  static const ink = Color(0xFF142F29);
+  static const muted = Color(0xFF526760);
+  static const border = Color(0xFFE0E8E3);
+  static const softMint = Color(0xFFEAF4EE);
   static const softOrange = Color(0xFFFFF0DA);
 
   static const brandGradient = LinearGradient(
@@ -27,7 +27,7 @@ abstract final class TeyzaDesign {
   );
   static const shopsGradient = LinearGradient(
     begin: Alignment.topLeft, end: Alignment.bottomRight,
-    colors: [Color(0xFF218720), Color(0xFF0B6018)],
+    colors: [Color(0xFF176B4D), Color(0xFF0A4D3C)],
   );
   static const businessesGradient = LinearGradient(
     begin: Alignment.topLeft, end: Alignment.bottomRight,
@@ -95,7 +95,7 @@ abstract final class TeyzaDesign {
           checkmarkColor: leaf,
           side: const BorderSide(color: border),
           labelStyle: const TextStyle(color: ink, fontWeight: FontWeight.w700),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         ),
         progressIndicatorTheme: const ProgressIndicatorThemeData(color: leaf),
         dividerTheme:
@@ -205,8 +205,8 @@ class _TeyzaLeafPainter extends CustomPainter {
       ..quadraticBezierTo(w * .88, h * .42, w * .88, h * .82)
       ..quadraticBezierTo(w * .97, h * .72, w, h * .51)
       ..close();
-    canvas.drawPath(green, Paint()..color = const Color(0x3979D91B));
-    canvas.drawPath(orange, Paint()..color = const Color(0x39FFC63A));
+    canvas.drawPath(green, Paint()..color = const Color(0x19C6E49B));
+    canvas.drawPath(orange, Paint()..color = const Color(0x19D9B65C));
   }
   @override
   bool shouldRepaint(covariant _TeyzaLeafPainter oldDelegate) => false;
