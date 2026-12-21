@@ -54,9 +54,10 @@ class TeyzaAccountsApp extends StatefulWidget {
   final LocalRequest? localRequest;
   final LocalSponsoredLoader? sponsoredLoader;
   final Future<DirectoryOwnerSnapshot> Function(ShopperSession)? ownerLookup;
+  final Future<bool> Function()? nativeSessionLookup;
   const TeyzaAccountsApp({super.key,this.session,this.initialPoint,this.loader,
     this.nativeMap=true,this.showLaunchIntro=false,this.requestSpacing=const Duration(milliseconds:850),
-    this.openWebsite,this.initialRoute,this.verifiedSearch,this.localCatalogueLoader,this.localRequest,this.sponsoredLoader,this.ownerLookup});
+    this.openWebsite,this.initialRoute,this.verifiedSearch,this.localCatalogueLoader,this.localRequest,this.sponsoredLoader,this.ownerLookup,this.nativeSessionLookup});
   @override
   State<TeyzaAccountsApp> createState()=>_TeyzaAccountsAppState();
 }
@@ -121,9 +122,9 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
   }
   final navigator=GlobalKey<NavigatorState>();
   late final ShopperSession session=widget.session??ShopperSession();
-  late final LocalCommerceBasket basket=LocalCommerceBasket(session);
+  late final LocalCommerceBasket basket;
   Route<void>? _firstWelcome;
-  late final IncomingInvitation invitations = IncomingInvitation(session);
+  late final IncomingInvitation invitations;
   bool _explicitInvite = false;
   Future<String?> _readPlay() async {
     final code = await playInstallInvitation();
@@ -134,6 +135,8 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
   @override
   void initState(){
     super.initState();
+    basket=LocalCommerceBasket(session);
+    invitations=IncomingInvitation(session);
     unawaited(_refreshNativeSaved());
     final initial = widget.initialRoute ?? WidgetsBinding.instance.platformDispatcher.defaultRouteName;
     if (referralCodeFromRoute(initial) == null && widget.showLaunchIntro) {
@@ -180,7 +183,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
   @override
   void dispose(){
     WidgetsBinding.instance.removeObserver(this);
-    session.removeListener(sessionChanged);
+    if(widget.session==null)session.removeListener(sessionChanged);
     updates?.cancel();
     alerts?.dispose();
     invitations.dispose();
@@ -203,16 +206,23 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
   bool _nativeSaved=false,_accountOpening=false;
   Future<void> _refreshNativeSaved() async {
     if(!nativeOwnerBuildReady)return;
-    final client=NativeOwnerClient(allowControlledPilot:true);
-    try{final saved=await client.hasStoredSession();if(mounted&&saved!=_nativeSaved)setState(()=>_nativeSaved=saved);}
-    catch(_){/* Secure-storage failure must not be treated as logout. */}
-    finally{client.dispose();}
+    // An externally supplied social session owns its own storage boundary.
+    // Apps that inject one may explicitly inject their native session lookup.
+    if(widget.session!=null&&widget.nativeSessionLookup==null)return;
+    NativeOwnerClient? client;
+    try{
+      final lookup=widget.nativeSessionLookup;
+      final saved=await (lookup!=null?lookup():(client=NativeOwnerClient(allowControlledPilot:true)).hasStoredSession()).timeout(const Duration(seconds:3));
+      if(mounted&&saved!=_nativeSaved)setState(()=>_nativeSaved=saved);
+    }catch(_){/* Keep the last known session hint on storage failure. */}
+    finally{client?.dispose();}
   }
   Future<void> _openAccount({bool seller=false}) async {
     if(_accountOpening)return;
     _accountOpening=true;
     try{
-      await _refreshNativeSaved();
+      final socialReady=session.idToken!=null&&session.userId!=null&&!session.anonymousShopper;
+      if(seller||!socialReady)await _refreshNativeSaved();
       if(!mounted)return;
       final n=navigator.currentState;
       if(n==null)return;
