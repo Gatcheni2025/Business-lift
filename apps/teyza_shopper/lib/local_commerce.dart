@@ -368,7 +368,11 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
     Row(children:[Icon(services?Icons.home_repair_service_outlined:Icons.shopping_basket_outlined,size:32,color:const Color(0xFF0D5456)),const SizedBox(width:8),
       Expanded(child:Text(marketCategory!='All'?'Explore $marketCategory':services?'Discover more local services':'No products on sale near you',key:const ValueKey('local-products-empty'),style:const TextStyle(fontSize:16,fontWeight:FontWeight.w800)))]),
     Text(marketCategory=='All'?'No live ${services?'service offers':'products'} within $radiusKm km.':'No published ${services?'service offers':'products'} in $marketCategory within $radiusKm km.',style:const TextStyle(fontSize:12)),
-    if(widget.merchantId==null&&radiusKm<10)FilledButton(key:const ValueKey('local-expand-10km'),onPressed:expandSearch,child:const Text('Expand search to 10 km')),
+    if(!services&&widget.openServices!=null)
+    OutlinedButton.icon(icon:const Icon(Icons.travel_explore),
+      onPressed:()=>widget.openServices!('Businesses',radiusKm),
+      label:const Text('Search shops nationwide')),
+   if(widget.merchantId==null&&radiusKm<10)FilledButton(key:const ValueKey('local-expand-10km'),onPressed:expandSearch,child:const Text('Expand search to 10 km')),
    ]))),
   ]);
  }
@@ -457,8 +461,8 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
    if(!services&&available.isEmpty&&!loading&&error==null&&widget.merchantId==null&&query.trim().isEmpty&&active=='All')emptyNearby(),
    if(!services&&products.isEmpty&&!loading&&error==null&&widget.merchantId!=null)const Padding(padding:EdgeInsets.symmetric(vertical:25),
     child:Text('No products on sale at this business',key:ValueKey('local-products-empty'),textAlign:TextAlign.center)),
-   if(!services&&available.isEmpty&&products.isNotEmpty)const Text('No products match this category or search.'),
-   if(!services&&available.isEmpty&&products.isEmpty&&query.trim().isNotEmpty)const Text('No products match this category or search.'),
+   if(!services&&available.isEmpty&&products.isNotEmpty&&(query.trim().isNotEmpty||active!='All'))const Text('No products match this category or search.'),
+   if(!services&&!loading&&error==null&&available.isEmpty&&products.isEmpty&&query.trim().isNotEmpty)const Text('No products match this category or search.'),
    if(services&&offers.isNotEmpty)...[
     const Text('Published service offers',style:TextStyle(fontSize:19,fontWeight:FontWeight.w900)),
     for(final offer in offers)Card(key:ValueKey('local-service-'+offer.$1.id+'-'+offer.$2['name'].toString()),child:ListTile(title:Text(offer.$2['name'].toString()),
