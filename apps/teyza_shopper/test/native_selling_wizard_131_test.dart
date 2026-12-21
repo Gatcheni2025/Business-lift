@@ -72,6 +72,7 @@ void main(){
     final observer=tester.state(find.byType(NativeAgentSellingPage)) as WidgetsBindingObserver;
     observer.didChangeAppLifecycleState(AppLifecycleState.inactive);
     observer.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await tester.pump();
     await tester.pumpAndSettle();
     expect(client.verifies,1);expect(client.starts,0);
     expect(find.text('You’re ready to sell!'),findsOneWidget);
@@ -118,6 +119,7 @@ void main(){
     final observer=tester.state(find.byType(NativeAgentSellingPage)) as WidgetsBindingObserver;
     observer.didChangeAppLifecycleState(AppLifecycleState.inactive);
     observer.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await tester.pump();
     await tester.pumpAndSettle();
     expect(client.verifies,1);expect(client.starts,1);
     expect(find.text('You’re ready to sell!'),findsOneWidget);

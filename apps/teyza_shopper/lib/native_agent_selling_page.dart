@@ -29,7 +29,7 @@ class _NativeAgentSellingPageState extends State<NativeAgentSellingPage> with Wi
     final pending=(payment?.reference??status?.reference)!=null&&status?.sellingActive!=true;
     if(!checkOnReturn&&!pending)return;
     checkOnReturn=false;
-    if(busy){checkOnIdle=true;}else{unawaited(_refresh(verify:true));}
+    if(busy){checkOnIdle=true;}else{unawaited(_verifyExisting());}
   }
   bool get hasPayment=>payment!=null||status?.reference!=null||uncertain;
   int get step{
@@ -69,11 +69,21 @@ class _NativeAgentSellingPageState extends State<NativeAgentSellingPage> with Wi
     finally{
       if(mounted){
         setState(()=>busy=false);
-        if(checkOnIdle){checkOnIdle=false;unawaited(_refresh(verify:true));}
+        if(checkOnIdle){checkOnIdle=false;unawaited(_verifyExisting());}
       }
     }
   }
   Future<void> _refresh({bool verify=false})=>_run(()=>_load(verify:verify));
+  Future<void> _verifyExisting()=>_run(()async{
+    // The reference came from the authenticated owner endpoint, never the URL.
+    // Verify it before touching billing inputs or rebuilding the wizard.
+    final reference=payment?.reference??status?.reference;
+    if(reference==null){await _load(verify:true);return;}
+    if(status?.sellingActive==true)return;
+    final verified=await widget.client.readSelling(reference,verify:true);
+    final updated=await widget.client.sellingStatus();
+    if(mounted)setState((){payment=verified;status=updated;uncertain=false;consent=false;});
+  });
   Future<void> _open(Uri uri,{bool forPayment=false})async{
     if(forPayment)checkOnReturn=true;
     final opened=await (widget.openCheckout?.call(uri)??launchUrl(uri,mode:LaunchMode.externalApplication));
