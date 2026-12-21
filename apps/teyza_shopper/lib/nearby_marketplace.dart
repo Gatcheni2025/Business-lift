@@ -1,3 +1,4 @@
+import 'live_market_policy.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -106,7 +107,7 @@ List<NearbyMapBusiness> filterNearbyMapBusinesses(
       .where((word) => word.isNotEmpty);
   final unique = <String, NearbyMapBusiness>{};
   for (final item in items) {
-    if (item.id.isEmpty || item.name.trim().isEmpty ||
+    if (marketFixture(item.name,item.publicDetails.aboutBusiness) || item.id.isEmpty || item.name.trim().isEmpty ||
         !validNearbyPoint(item.point.latitude, item.point.longitude) ||
         nearbyDistanceKm(center, item.point) > radius ||
         (category != 'all' && item.category != category)) continue;
@@ -217,7 +218,8 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     final loader=widget.sponsoredLoader, generation=++_adGeneration;
     if(loader==null||!widget.locationConfirmed){if(mounted)setState(()=>_localAds=[]);return;}
     final origin=widget.origin;
-    try{final ads=await loader(origin);if(mounted&&generation==_adGeneration&&widget.origin==origin)setState(()=>_localAds=ads);}
+    try{final ads=await loader(origin);if(mounted&&generation==_adGeneration&&widget.origin==origin)setState(()=>_localAds=ads.where((ad)=>
+      !hiddenMarketRow(ad)&&!marketFixture(ad['businessName']??ad['shopName'],ad['message'])).toList());}
     catch(_){if(mounted&&generation==_adGeneration)setState(()=>_localAds=[]);}
   }
   static const _favoritesKey = 'teyza_nearby_favorites_v1';

@@ -165,7 +165,7 @@ extension _MapPanel on _TeyzaNearbyMarketplaceState {
         id: id,
         name: label,
         price: price,
-        category: 'spaza',
+        category: 'retail',
         description: label,
         point: point,
         verified: true,

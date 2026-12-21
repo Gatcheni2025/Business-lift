@@ -13,7 +13,7 @@ bool marketFixture(Object? name, [Object? description]) {
 bool hiddenMarketRow(Map row) =>
     const ['isDemo', 'isDemoShowcase', 'isTest', 'testMode', 'isSample', 'isDummy']
         .any((key) => row[key] == true) ||
-    marketFixture(row['name'], row['aboutBusiness'] ?? row['description']);
+    marketFixture(row['name'], row['aboutBusiness'] ?? row['description'] ?? row['about']);
 
 final _grocery = RegExp(
     r'\b(spaza|tuck ?shop|grocer(y|ies)|supermarket|convenience store|'
@@ -30,6 +30,7 @@ bool retailProduct(Object? category, Object? name) {
       RegExp(r'^(test|sample|demo|dummy) (item|product) ?\d*$').hasMatch(item)) {
     return false;
   }
+  if (const {'fresh','veg fruit','fruit vegetables','foodstuffs','confectionery','fruit','vegetables','butchery','soft drinks','bread','produce','frozen'}.contains(key)) return false;
   if (key != 'pet food' && grocerySource(key)) return false;
   return !RegExp(r'^(bread|white bread|brown bread|milk|eggs|rice|sugar|maize meal|cooking oil|flour|orange juice|bananas?)( \d.*)?$').hasMatch(item);
 }
@@ -57,9 +58,19 @@ Map<String, dynamic> shopperNearby(Map<String, dynamic> raw) {
         return !grocery.contains(row['shop']) &&
             retailProduct(row['category'],row['name']);
       }
-      if (key == 'feed' && grocery.contains(row['shop'])) return false;
+      if (key == 'feed' && (grocery.contains(row['shop']) ||
+          (row['price'] != null && !retailProduct(row['category'], row['title'])))) {
+        return false;
+      }
       return true;
     }).toList();
+  }
+  // Retain the real shop's contact details without a misleading purchase CTA.
+  if (grocery.isNotEmpty) {
+    result['shops'] = [
+      for (final shop in result['shops'] as List<Map<String, dynamic>>)
+        if (grocery.contains(shop['id'])) {...shop, 'selling': false} else shop,
+    ];
   }
   return result;
 }

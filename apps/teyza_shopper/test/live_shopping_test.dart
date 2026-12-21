@@ -41,6 +41,7 @@ void main() {
         {'shop':'c','name':'Cap'}, {'shop':'a','name':'Drier'},
         {'shop':'a','name':'Eggs','category':'Dairy & Eggs'}],
     });
+    expect(feed['shops'].last['selling'],isFalse);
     expect(feed['slots'].single['shop'],'a');
     expect(feed['products'].single['name'],'Drier');
     expect(hiddenMarketRow({'name':'Real name','isTest':true}),isTrue);
