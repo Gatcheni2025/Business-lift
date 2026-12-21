@@ -1,3 +1,5 @@
+import 'package:url_launcher/url_launcher.dart';
+import 'profile_pictures.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:teyza_work_documents/teyza_work_documents.dart';
@@ -23,7 +25,7 @@ WorkCall socialWork(ShopperSession session){
        ..headers.addAll({'Authorization':'Bearer $token','Content-Type':'application/json','Accept':'application/json','X-Teyza-Work':'1'})
        ..body=jsonEncode({'action':action,'data':data});
       final r=await c.send(req).timeout(const Duration(seconds:25));
-      if(r.statusCode!=200)throw StateError(r.statusCode==403?'Verified business access required.':'Teyza Work is temporarily unavailable.');
+      if(r.statusCode!=200)throw StateError(switch(r.statusCode){400=>'Check your profile details and rate.',401=>'Your account could not be verified. Check your sign-in.',403=>'Access denied for this account.',429=>'Please wait a minute and try again.',_=>'Teyza Work could not confirm the save. Please retry.'});
       final bytes=<int>[];
       await for(final b in r.stream.timeout(const Duration(seconds:12))){if(bytes.length+b.length>1000000)throw const FormatException();bytes.addAll(b);}
       final x=jsonDecode(utf8.decode(bytes));
@@ -35,9 +37,10 @@ WorkCall socialWork(ShopperSession session){
 
 class TeyzaWorkPage extends StatefulWidget{
   final WorkCall call;
+  final ShopperSession? shopper;
   final bool employer,openProfile;
   final String displayName;
-  const TeyzaWorkPage({super.key,required this.call,this.employer=false,this.openProfile=false,this.displayName=''});
+  const TeyzaWorkPage({super.key,required this.call,this.employer=false,this.shopper,this.openProfile=false,this.displayName=''});
   @override State<TeyzaWorkPage> createState()=>_WorkState();
 }
 class _WorkState extends State<TeyzaWorkPage>{
@@ -126,10 +129,11 @@ class _WorkState extends State<TeyzaWorkPage>{
     String kind=vacancy?'fulltime':(data['kind']??'any').toString();
     bool visible=profile?['visible']==true;
     final steps=vacancy?[['title','area'],['description','salary']]:[['name','headline','area'],['skills','experience'],['education']];
-    int step=0;
-    final result=await Navigator.of(context).push<Map<String,dynamic>>(MaterialPageRoute(builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>Scaffold(
+    int step=0;bool saving=false;String? problem;
+    final route=MaterialPageRoute<Map<String,dynamic>>(builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>PopScope(canPop:!saving,child:Scaffold(
       appBar:AppBar(title:Text(vacancy?'Post a vacancy':'Build my CV')),
-      body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
+      body:AbsorbPointer(absorbing:saving,child:SafeArea(child:ListView(key:ValueKey(step),padding:const EdgeInsets.all(20),children:[
+        if(!vacancy)Text(['Your details','Skills and experience','Education and rates'][step],style:Theme.of(ctx).textTheme.titleMedium),
         LinearProgressIndicator(value:(step+1)/steps.length),
         const SizedBox(height:16),
         Text('Step ${step+1} of ${steps.length}',style:Theme.of(ctx).textTheme.titleLarge),
@@ -141,11 +145,39 @@ class _WorkState extends State<TeyzaWorkPage>{
         const SizedBox(height:16),
         if(step==steps.length-1)Text(vacancy?'Vacancies are free and reviewed before publication. Do not request payment from applicants.':'Keep phone numbers, identity numbers, home addresses and third-party details out of your CV.'),
         const SizedBox(height:16),
-        FilledButton(onPressed:(){if(step<steps.length-1){update(()=>step++);return;}Navigator.pop(ctx,{for(final e in controllers.entries)e.key:e.value.text.trim(),'kind':kind,if(!vacancy)'visible':visible,if(!vacancy)'rate':int.tryParse(rate.text.trim())??-1,if(!vacancy)'rateUnit':rateUnit});},child:Text(step==steps.length-1?(vacancy?'Submit for review':'Save professional profile'):'Continue')),
-        if(step>0)TextButton(onPressed:()=>update(()=>step--),child:const Text('Previous')),
-      ])),
+        if(problem!=null)Text(problem!,style:TextStyle(color:Theme.of(ctx).colorScheme.error)),
+        if(saving)const LinearProgressIndicator(),
+        FilledButton(onPressed:saving?null:()async{
+          FocusScope.of(ctx).unfocus();
+          const minimum={'name':2,'headline':3,'area':2,'skills':2,'title':3,'description':20};
+          for(final k in steps[step]){
+            final min=minimum[k]??0;
+            if(controllers[k]!.text.trim().length<min){update(()=>problem='${fields[k]} needs at least $min characters.');return;}
+          }
+          if(step<steps.length-1){update((){step++;problem=null;});return;}
+          final amount=int.tryParse(rate.text.trim().replaceAll(RegExp(r'^[Rr] *'),'').replaceAll(' ',''));
+          if(!vacancy&&(amount==null||amount<0||amount>1000000)){update(()=>problem='Enter a whole rand amount from 0 to 1 000 000.');return;}
+          final payload=<String,dynamic>{for(final e in controllers.entries)e.key:e.value.text.trim(),'kind':kind,if(!vacancy)'visible':visible,if(!vacancy)'rate':amount,if(!vacancy)'rateUnit':rateUnit};
+          if(vacancy){Navigator.pop(ctx,payload);return;}
+          update((){saving=true;problem=null;});
+          try{
+            final reply=await widget.call('profile_save',payload);
+            if(reply['saved']!=true)throw const FormatException();
+            if(ctx.mounted)Navigator.pop(ctx,payload);
+          }catch(e){if(ctx.mounted)update((){saving=false;problem=e is StateError?e.message:'Save could not be confirmed. Your entries are still here. Please retry.';});}
+        },child:Text(step==steps.length-1?(vacancy?'Submit for review':'Save professional profile'):'Continue')),
+        if(step>0)TextButton(onPressed:saving?null:()=>update((){step--;problem=null;}),child:const Text('Previous')),
+      ]))),
     ))));
-    for(final c in controllers.values){c.dispose();}rate.dispose();
+    final result=await Navigator.of(context).push(route);
+    await route.completed;
+    for(final c in controllers.values){c.dispose();}
+    rate.dispose();
+    if(result!=null&&mounted&&!vacancy){
+      await _load('profile_get');
+      if(mounted&&message==null)setState(()=>message='Professional profile saved.');
+      return;
+    }
     if(result!=null&&mounted)await _change(vacancy?'vacancy_create':'profile_save',result,vacancy?'my_vacancies':'profile_get');
   }
   String _cv(Map d)=>"${d['name']??''}\n${d['headline']??''}\n${d['area']??''}\n\nSKILLS\n${d['skills']??''}\n\nEXPERIENCE\n${d['experience']??''}\n\nEDUCATION\n${d['education']??''}";
@@ -223,7 +255,14 @@ class _WorkState extends State<TeyzaWorkPage>{
       ],
       if(busy)LinearProgressIndicator(value:progress),
       if(message!=null)Padding(padding:const EdgeInsets.all(12),child:Text(message!)),
+      if(!widget.employer)FilledButton.icon(style:FilledButton.styleFrom(backgroundColor:const Color(0xff087753)),onPressed:()async{
+        final link=Uri.https('wa.me','/',{'text':'Looking for work in your area? Add your skills and CV on Teyza Work for free. https://teyza.co.za/referral.html?work=1'});
+        try{if(await launchUrl(link,mode:LaunchMode.externalApplication))return;}catch(_){}
+        if(mounted)setState(()=>message='Could not open WhatsApp. Please try again.');
+      },icon:const Icon(Icons.share),label:const Text('Invite others on WhatsApp')),
       if(view=='profile_get')...[
+        if(widget.shopper!=null)ListTile(leading:PersonalPicture(widget.shopper!,size:48),title:const Text('Edit profile picture'),subtitle:const Text('Uses your Teyza account photo'),onTap:()=>editProfilePicture(context,widget.shopper!)),
+        if(profile!=null)WorkSummary(profile!['details'] as Map),
         Card(child:ListTile(title:Text(profile==null?'Create professional profile':(profile?['details'] as Map)['headline'].toString()),subtitle:Text(profile?['visible']==true?'Searchable by verified businesses':'Private profile'),trailing:const Icon(Icons.edit_outlined),onTap:busy?null:()=>_edit())),
         if(profile!=null)...[
           OutlinedButton(onPressed:()=>_preview(profile?['details'] as Map),child:const Text('Preview / export CV')),
@@ -240,4 +279,34 @@ class _WorkState extends State<TeyzaWorkPage>{
       ],
       if(view.isEmpty&&!busy)OutlinedButton(onPressed:()=>_load(widget.employer?'my_vacancies':'jobs'),child:const Text('Retry')),
     ])));
+}
+
+class WorkSummary extends StatelessWidget{
+  final Map details;
+  const WorkSummary(this.details,{super.key});
+  @override Widget build(BuildContext context)=>Card(color:const Color(0xffe8f5ef),child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Text(details['headline']??'',style:Theme.of(context).textTheme.titleMedium),
+    Text(details['area']??''),
+    Wrap(spacing:6,children:[for(final skill in (details['skills']??'').toString().split(RegExp(r'[,;\n]')).map((v)=>v.trim()).where((v)=>v.isNotEmpty).take(6))Chip(label:Text(skill,maxLines:1,overflow:TextOverflow.ellipsis))]),
+    if((details['experience']??'').toString().isNotEmpty)...[const Text('Experience',style:TextStyle(fontWeight:FontWeight.bold)),Text(details['experience'],maxLines:4,overflow:TextOverflow.ellipsis)]
+  ])));
+}
+class ShopperWorkCard extends StatefulWidget{
+ final ShopperSession session;
+ const ShopperWorkCard(this.session,{super.key});
+ @override State<ShopperWorkCard> createState()=>_ShopperWorkCardState();
+}
+class _ShopperWorkCardState extends State<ShopperWorkCard>{
+ late Future<Map<String,dynamic>> data=socialWork(widget.session)('profile_get',{});
+ @override Widget build(BuildContext context)=>Column(children:[
+   Card(child:ListTile(key:const ValueKey('account-skills-centre'),leading:const Icon(Icons.work_outline),title:const Text('Teyza Work · Skills Centre'),subtitle:const Text('Add skills, build your CV and find work'),trailing:const Icon(Icons.chevron_right),onTap:()async{
+     final session=widget.session;
+     await Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>TeyzaWorkPage(call:socialWork(session),shopper:session,displayName:session.name??'',openProfile:true)));
+     if(mounted)setState(()=>data=socialWork(session)('profile_get',{}));
+   })),
+   FutureBuilder<Map<String,dynamic>>(future:data,builder:(_,snapshot){
+     final profile=snapshot.data?['profile'];
+     return profile is Map&&profile['details'] is Map?WorkSummary(profile['details'] as Map):const SizedBox.shrink();
+   })
+ ]);
 }

@@ -1,4 +1,4 @@
-name: Teyza owner onboarding build 137 validation
+name: Teyza owner onboarding build 138 validation
 on:
   push:
     branches: [deployment/teyza-agent-enrollment-132]
@@ -6,7 +6,7 @@ on:
       - 'apps/teyza_shopper/**'
       - 'web/app-first/public/**'
       - 'services/teyza-vps-registration/work/**'
-      - '.github/workflows/teyza-owner-onboarding-137.yml'
+      - '.github/workflows/teyza-owner-onboarding-138.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -46,12 +46,12 @@ jobs:
           flutter pub get
           flutter pub get --enforce-lockfile
           flutter analyze --no-fatal-infos lib/teyza_work_page.dart lib/shopper_account.dart lib/business_owner_workspace.dart lib/native_agent_owner.dart lib/native_agent_owner_page.dart lib/native_owner_storefront_page.dart lib/native_owner_location_page.dart lib/native_agent_shop_page.dart lib/native_agent_selling_page.dart lib/native_billing_identity.dart lib/verified_business_directory.dart lib/native_owner_registration_page.dart lib/directory_accounts.dart lib/directory_preview.dart lib/nearby_marketplace.dart lib/shopper_auth.dart
-          flutter test test/work_cv_pdf_test.dart test/native_owner_storefront_135_test.dart test/native_owner_approval_134_test.dart test/native_owner_dashboard_129_test.dart test/native_owner_profile_130_test.dart test/native_selling_wizard_131_test.dart test/native_agent_owner_test.dart test/directory_accounts_test.dart test/business_registration_return_test.dart --dart-define=TEYZA_NATIVE_AGENT_OWNER_READY=true
+          flutter test test/work_profile_138_test.dart test/work_cv_pdf_test.dart test/native_owner_storefront_135_test.dart test/native_owner_approval_134_test.dart test/native_owner_dashboard_129_test.dart test/native_owner_profile_130_test.dart test/native_selling_wizard_131_test.dart test/native_agent_owner_test.dart test/directory_accounts_test.dart test/business_registration_return_test.dart --dart-define=TEYZA_NATIVE_AGENT_OWNER_READY=true
 
   signed-private-beta:
     if: github.repository == 'Gatcheni2025/Business-lift' && github.ref == 'refs/heads/deployment/teyza-agent-enrollment-132'
     needs: owner-onboarding
-    uses: ./.github/workflows/teyza-agent-signed-candidate-137.yml
+    uses: ./.github/workflows/teyza-agent-signed-candidate-138.yml
     with:
       private_qa_only: true
       live_acceptance: false

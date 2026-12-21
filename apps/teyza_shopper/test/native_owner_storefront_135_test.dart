@@ -1,3 +1,4 @@
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import '../lib/native_agent_owner.dart';
@@ -15,6 +16,21 @@ class FixtureClient extends NativeOwnerClient{
   }
 }
 void main(){
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test('small, wide logos meet scanner dimensions without cropping',()async{
+    final r=ui.PictureRecorder();
+    ui.Canvas(r).drawColor(const Color(0xff117755),ui.BlendMode.src);
+    final picture=r.endRecording();
+    final image=await picture.toImage(120,40);
+    final raw=await image.toByteData(format:ui.ImageByteFormat.png);
+    image.dispose();picture.dispose();
+    final out=await prepareStorefrontImage(raw!.buffer.asUint8List());
+    expect(out.length,inInclusiveRange(128,524288));
+    final codec=await ui.instantiateImageCodec(out);
+    final result=(await codec.getNextFrame()).image;
+    expect(result.width,320);expect(result.height,320);
+    result.dispose();codec.dispose();
+  });
   testWidgets('approved owner profile editor exposes cover, logo and description', (tester)async{
     tester.view.physicalSize=const Size(900,1400);
     tester.view.devicePixelRatio=1;
@@ -23,7 +39,7 @@ void main(){
     final c=FixtureClient();addTearDown(c.dispose);
     await tester.pumpWidget(MaterialApp(home:NativeOwnerStorefrontPage(client:c,name:'Fixture shop')));
     await tester.pumpAndSettle();
-    expect(find.text('Add shop cover photo'),findsOneWidget);
+    expect(find.text('Add business or shop cover photo'),findsOneWidget);
     expect(find.text('Add logo or picture'),findsOneWidget);
     await tester.enterText(find.byType(TextField),'A new business description');
     final save=find.text('Save business description');
@@ -32,3 +48,4 @@ void main(){
     expect(find.text('Business description saved.'),findsOneWidget);
   });
 }
+

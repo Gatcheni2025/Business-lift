@@ -1,0 +1,42 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import '../lib/teyza_work_page.dart';
+
+void main(){
+  testWidgets('Work preserves a failed save and refreshes after confirmation',(t)async{
+    t.view.physicalSize=const Size(900,1600);
+    t.view.devicePixelRatio=1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    int attempts=0;
+    Map<String,dynamic>? profile;
+    await t.pumpWidget(MaterialApp(home:TeyzaWorkPage(openProfile:true,call:(action,data)async{
+      if(action=='profile_get')return {'profile':profile};
+      expect(action,'profile_save');
+      expect(data['skills'],'Painting');
+      expect(data['experience'],'Five years');
+      expect(data.length,10);
+      if(++attempts==1)throw StateError('Please retry');
+      profile={'details':data,'visible':false};
+      return {'saved':true};
+    })));
+    await t.pumpAndSettle();
+    Future<void> tap(String label)async{
+      await t.tap(find.text(label));
+      await t.pumpAndSettle();
+    }
+    await tap('Create professional profile');
+    await t.enterText(find.byType(TextField).at(0),'Test Owner');
+    await t.enterText(find.byType(TextField).at(1),'Painter');
+    await t.enterText(find.byType(TextField).at(2),'Durban');
+    await tap('Continue');
+    await t.enterText(find.byType(TextField).first,'Painting');
+    await t.enterText(find.byType(TextField).at(1),'Five years');
+    await tap('Continue');
+    await tap('Save professional profile');
+    expect(find.text('Please retry'),findsOneWidget);
+    await tap('Save professional profile');
+    expect(attempts,2);
+    expect(find.text('Five years'),findsOneWidget);
+  });
+}

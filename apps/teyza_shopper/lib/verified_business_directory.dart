@@ -15,14 +15,16 @@ class VerifiedBusinessListing {
   final String id,name,address,city,area,province,type,category;
   final PublicCardDetails details;
   final bool mapPending;
+  final double? latitude,longitude;
   const VerifiedBusinessListing({required this.name,required this.address,required this.city,
-    required this.area,required this.province,required this.type,required this.mapPending,this.id='',this.category='retail',this.details=const PublicCardDetails()});
+    required this.area,required this.province,required this.type,required this.mapPending,this.latitude,this.longitude,this.id='',this.category='retail',this.details=const PublicCardDetails()});
   static VerifiedBusinessListing? parse(Object? data){
     if(data is! Map || data['teyzaVerified']!=true || data['mapPublicationPending'] is! bool ||
       data['name'] is! String || (data['name'] as String).trim().isEmpty ||
       data['id'] is! String || !RegExp(r'^[a-f0-9-]{36}$').hasMatch(data['id'] as String)) return null;
     String field(String key)=>data[key] is String ? data[key] as String : '';
-    return VerifiedBusinessListing(id:field('id'),category:field('category'),details:PublicCardDetails.parse(data),name:field('name'),address:field('address'),city:field('city'),
+    double? coordinate(Object? x)=>x is num&&x.isFinite?x.toDouble():null;
+    return VerifiedBusinessListing(latitude:coordinate(data['latitude']??data['lat']),longitude:coordinate(data['longitude']??data['lng']),id:field('id'),category:field('category'),details:PublicCardDetails.parse(data),name:field('name'),address:field('address'),city:field('city'),
       area:field('area'),province:field('province'),type:field('businessType'),mapPending:data['mapPublicationPending'] as bool);
   }
 }
@@ -198,3 +200,4 @@ class _VerifiedBusinessResultsPanelState extends State<VerifiedBusinessResultsPa
       ]))));
   }
 }
+

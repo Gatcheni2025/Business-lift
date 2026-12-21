@@ -221,8 +221,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
     if(_accountOpening)return;
     _accountOpening=true;
     try{
-      final socialReady=session.idToken!=null&&session.userId!=null&&!session.anonymousShopper;
-      if(seller||!socialReady)await _refreshNativeSaved();
+      await _refreshNativeSaved();
       if(!mounted)return;
       final n=navigator.currentState;
       if(n==null)return;
@@ -239,12 +238,16 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
       final ok=await n.push<bool>(MaterialPageRoute(builder:(_)=>DirectoryAccountPage(session:session,onSignup:signup,checkoutIntent:true,workIntent:true)));
       if(ok!=true||!mounted||!n.mounted||session.idToken==null||session.userId==null||session.anonymousShopper)return;
     }
-    await n.push<void>(MaterialPageRoute(builder:(_)=>TeyzaWorkPage(call:socialWork(session),displayName:session.name??'',openProfile:true)));
+    await n.push<void>(MaterialPageRoute(builder:(_)=>TeyzaWorkPage(shopper:session,call:socialWork(session),displayName:session.name??'',openProfile:true)));
   }
   Route<void> accountRoute({String? provider,bool seller=false,RouteSettings? settings})=>MaterialPageRoute<void>(
     settings:settings,builder:(_)=>DirectoryAccountPage(session:session,provider:provider,seller:seller,
-      onSignup:signup,snapshotLookup:widget.ownerLookup));
+      onSignup:signup,nativeSessionSaved:_nativeSaved,snapshotLookup:widget.ownerLookup));
   Route<void>? returnRoute(RouteSettings settings){
+    final workUri=Uri.tryParse(settings.name??'');
+    if(workEnabled&&workUri!=null&&workUri.path=='/referral.html'&&workUri.queryParameters['work']=='1'&&(!workUri.hasAuthority||workUri.host=='teyza.co.za')){
+      return MaterialPageRoute<void>(settings:settings,builder:(_)=>_WorkInvitation(open:_openWork));
+    }
     final invite=referralCodeFromRoute(settings.name??'');
     if (invite != null) {
       _explicitInvite = true;
@@ -410,6 +413,23 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
 
 // Mount the directory only when it can actually show the location prompt.
 // Once mounted, keep its map and basket alive underneath subsequent routes.
+class _WorkInvitation extends StatefulWidget{
+  final Future<void> Function() open;
+  const _WorkInvitation({required this.open});
+  @override State<_WorkInvitation> createState()=>_WorkInvitationState();
+}
+class _WorkInvitationState extends State<_WorkInvitation>{
+  @override void initState(){
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_)async{
+      if(!mounted)return;
+      await widget.open();
+      if(mounted&&ModalRoute.of(context)?.isCurrent==true)Navigator.pop(context);
+    });
+  }
+  @override Widget build(BuildContext context)=>const Scaffold(body:Center(child:CircularProgressIndicator()));
+}
+
 class _DirectoryStart extends StatefulWidget {
   final Future<bool> Function()? start;
   final Widget Function(bool intro) directory;
@@ -455,8 +475,8 @@ class DirectoryAccountPage extends StatefulWidget{
   final Future<void> Function() onSignup;
   final DirectoryOwnerStatusLookup? statusLookup;
   final Future<DirectoryOwnerSnapshot> Function(ShopperSession)? snapshotLookup;
-  final bool autoOpenBusiness,checkoutIntent,chatIntent,rewardIntent,localIntent,workIntent;
-  const DirectoryAccountPage({super.key,required this.session,required this.onSignup,this.provider,this.seller=false,this.statusLookup,this.snapshotLookup,this.autoOpenBusiness=false,this.checkoutIntent=false,this.chatIntent=false,this.rewardIntent=false,this.localIntent=false,this.workIntent=false});
+  final bool autoOpenBusiness,checkoutIntent,chatIntent,rewardIntent,localIntent,workIntent,nativeSessionSaved;
+  const DirectoryAccountPage({super.key,required this.session,required this.onSignup,this.provider,this.seller=false,this.statusLookup,this.snapshotLookup,this.autoOpenBusiness=false,this.checkoutIntent=false,this.chatIntent=false,this.rewardIntent=false,this.localIntent=false,this.workIntent=false,this.nativeSessionSaved=false});
   @override
   State<DirectoryAccountPage> createState()=>_DirectoryAccountPageState();
 }
@@ -620,7 +640,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
     final cardRequired=ownerSnapshot?.membership?.state=='card_required';
     final title = checkingOwner ? 'Checking business registration…' : switch (status) {
       DirectoryOwnerStatus.notRegistered => 'Your business is not registered',
-      DirectoryOwnerStatus.draft => 'Complete your website registration',
+      DirectoryOwnerStatus.draft => 'Complete business registration',
       DirectoryOwnerStatus.pendingReview => cardRequired?'Complete R0 card verification':'Waiting for Approval',
       DirectoryOwnerStatus.approved => 'Business approved',
       DirectoryOwnerStatus.needsCorrection => 'Registration needs correction',
@@ -633,7 +653,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
       DirectoryOwnerStatus.notRegistered => 'Register your business to start using the seller workspace.',
       DirectoryOwnerStatus.pendingReview => cardRequired?'Finish secure card verification on the registration website. No membership fee is collected during registration.':'Teyza Admin is reviewing your application. We’ll notify you when a decision is made.',
       DirectoryOwnerStatus.approved => 'Your business is approved. Open your business workspace to view your profile, listing and optional growth services.',
-      DirectoryOwnerStatus.draft || DirectoryOwnerStatus.needsCorrection => 'Continue the secure website registration using the same sign-in account.',
+      DirectoryOwnerStatus.draft || DirectoryOwnerStatus.needsCorrection => 'Complete business registration using the same account.',
       DirectoryOwnerStatus.accountReview || DirectoryOwnerStatus.unavailable when needsOwnerHelp =>
         'We could not link this sign-in to a business. Use the original account or ask Teyza to check ownership. '
         'If you deleted an account, wait for closure confirmation. Please avoid registering or paying again.',
@@ -689,6 +709,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
     final label=registrationProviderLabel(provider);
     final allowed=widget.provider==null||widget.provider==provider;
     return SizedBox(width:double.infinity,child:OutlinedButton.icon(
+      style:OutlinedButton.styleFrom(foregroundColor:Colors.white,backgroundColor:provider=='google'?const Color(0xffaa4300):provider=='apple'?const Color(0xff00664b):const Color(0xff1857ae)),
       key:ValueKey('directory-login-'+provider),
       onPressed:running||session.isBusy||!session.isReady||!available||!allowed?null:()=>perform(action,provider:provider),
       icon:Icon(icon),label:Padding(padding:const EdgeInsets.symmetric(vertical:12),
@@ -785,7 +806,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
               OutlinedButton.icon(key:const ValueKey('directory-continue-shopper'),
                 onPressed:busy?null:()=>chooseRole(false),icon:const Icon(Icons.swap_horiz),label:const Text('Switch to shopper account')),
             ]else...[
-              if(workEnabled)Card(color:const Color(0xFFEAF4F2),child:ListTile(key:const ValueKey('account-skills-centre'),leading:const Icon(Icons.work_outline,color:Color(0xFF0D5456)),title:const Text('Teyza Work · Skills Centre'),subtitle:const Text('Find local work, add skills and build your CV'),trailing:const Icon(Icons.chevron_right),onTap:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>TeyzaWorkPage(call:socialWork(session),displayName:session.name??''))))),
+              if(workEnabled)ShopperWorkCard(session,key:ValueKey(session.userId)),
               Text('Shopper rewards',style:Theme.of(context).textTheme.titleLarge),
               Card(color:const Color(0xFFEAF4F2),child:ListTile(key:const ValueKey('account-share-earn'),leading:const Icon(Icons.card_giftcard,color:Color(0xFF0D5456)),title:const Text('Share & Earn'),subtitle:const Text('Your invitation link, verified sign-ins and rewards'),trailing:const Icon(Icons.chevron_right),onTap:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>ReferralChallengePage(session:session))))),
               Card(child:ListTile(key:const ValueKey('account-view-vouchers'),leading:const Icon(Icons.confirmation_number_outlined,color:Color(0xFF0D5456)),title:const Text('View vouchers'),subtitle:const Text('Earned rewards, claims and verification status'),trailing:const Icon(Icons.chevron_right),onTap:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>ReferralChallengePage(session:session,vouchersOnly:true))))),
@@ -793,7 +814,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
                 builder:(_)=>businessMessages(session))),icon:const Icon(Icons.chat_bubble_outline),label:const Text('My conversations')),
               FilledButton.icon(onPressed:busy?null:()=>Navigator.of(context).popUntil((r)=>r.isFirst),
                 icon:const Icon(Icons.shopping_bag_outlined),label:const Text('Continue shopping')),
-              TextButton.icon(key:const ValueKey('directory-switch-seller'),onPressed:busy?null:()=>chooseRole(true),
+              TextButton.icon(key:const ValueKey('directory-switch-seller'),onPressed:busy?null:()async{if(widget.nativeSessionSaved){await Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>const NativeAgentOwnerPage()));return;}if(mounted)chooseRole(true);},
                 icon:const Icon(Icons.swap_horiz),label:const Text('Switch to business account')),
             ],
           ],
@@ -815,7 +836,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
           ]),
           const SizedBox(height:8),
           Text(businessIntent
-            ? 'Use the same account you registered with. If you have not registered your business, sign in or use the registration website below. Business approval is checked separately.'
+            ? 'Use the same account you registered with. New to Teyza? Complete business registration below.'
             : 'Sign in with Google, Apple or Facebook to use Teyza as a shopper. No business registration is required.'),
           const SizedBox(height:16),
           if(businessIntent&&nativeAgentOwnerReady&&hint==null&&!widget.checkoutIntent)
@@ -836,16 +857,15 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
           const Text('Browse nearby businesses without signing in.'),
         ],
         const SizedBox(height:24),
-        if (!restoring&&!widget.checkoutIntent&&(!signedIn || (roleReady&&businessIntent&&!checkingOwner && const [DirectoryOwnerStatus.notRegistered,DirectoryOwnerStatus.draft,DirectoryOwnerStatus.needsCorrection].contains(ownerStatus)))) FilledButton.icon(key:const ValueKey('business-signup-website'),onPressed:()async{if(!signedIn)setState(()=>businessIntent=true);await widget.onSignup();},
+        if (!restoring&&!widget.checkoutIntent&&(!signedIn || (roleReady&&businessIntent&&!checkingOwner && const [DirectoryOwnerStatus.notRegistered,DirectoryOwnerStatus.draft,DirectoryOwnerStatus.needsCorrection].contains(ownerStatus)))) FilledButton.icon(style:FilledButton.styleFrom(backgroundColor:const Color(0xffa84300)),key:const ValueKey('business-signup-website'),onPressed:()async{if(!signedIn)setState(()=>businessIntent=true);await widget.onSignup();},
           icon:const Icon(Icons.storefront_outlined),label:Padding(
             padding:const EdgeInsets.symmetric(vertical:12),child:Text(ownerStatus == DirectoryOwnerStatus.draft || ownerStatus == DirectoryOwnerStatus.needsCorrection
-              ? 'Continue business registration' : 'Register your business'))),
+              ? 'Continue business registration' : 'Complete business registration'))),
         if (signedIn && roleReady&&businessIntent&&ownerStatus == DirectoryOwnerStatus.pendingReview) TextButton(onPressed: widget.onSignup,child: Text(ownerSnapshot?.membership?.state=='card_required'?'Complete R0 card verification':'View submitted application on website')),
         if (signedIn && roleReady&&businessIntent&&!checkingOwner && !needsOwnerHelp && const [DirectoryOwnerStatus.unavailable,DirectoryOwnerStatus.accountReview,DirectoryOwnerStatus.rejected].contains(ownerStatus))
           OutlinedButton.icon(key:const ValueKey('directory-check-registration-website'),onPressed:widget.onSignup,
             icon:const Icon(Icons.open_in_new),label:const Text('Check business registration on website')),
         const SizedBox(height:8),
-        if(!widget.checkoutIntent&&(!signedIn||roleReady&&businessIntent))const Text('Business signup and verification take place on the website. Sign-in alone never grants business approval.'),
         TextButton(onPressed:()=>widget.checkoutIntent?Navigator.of(context).pop(false):widget.seller?Navigator.of(context).pop():Navigator.of(context).popUntil((r)=>r.isFirst),child:Text(widget.localIntent||widget.seller?'Back to map':widget.chatIntent||widget.rewardIntent?'Back to businesses':widget.checkoutIntent?'Back to basket':'Back to businesses'))
       ]);
     })));

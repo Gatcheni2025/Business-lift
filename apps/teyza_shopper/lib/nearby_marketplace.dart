@@ -243,7 +243,16 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   bool get _tiles => nearbyTilesAllowed(_tileTemplate, _tileCredit);
   List<NearbyMapBusiness> get _results {
     if (!widget.locationConfirmed) return [];
-    final matches = filterNearbyMapBusinesses(widget.compose(_directory), _center, _radius,
+    final merged={for(final row in _directory)row.id:row};
+    if(_addressScope==_currentAddressScope){
+      for(final a in _addressRows){
+        final lat=a.latitude,lon=a.longitude;
+        if(a.mapPending||a.id.isEmpty||lat==null||lon==null||!validNearbyPoint(lat,lon))continue;
+        merged.putIfAbsent(a.id,()=>OnlineShop(a.id,a.name,a.area,a.address,'https://teyza.co.za','teyza_verified','',lat,lon,
+          shopCategory:a.category=='retail'?'variety':a.category,verifiedListing:true,categorizationVerified:true,businessType:a.type,publicDetails:a.details));
+      }
+    }
+    final matches = filterNearbyMapBusinesses(widget.compose(merged.values.toList()), _center, _radius,
       category: _category, query: _query);
     final result = matches.where((b) => !_favoritesOnly || _favorites.contains(b.id)).toList();
     if (_verifiedFirst) result.sort((a, b) {

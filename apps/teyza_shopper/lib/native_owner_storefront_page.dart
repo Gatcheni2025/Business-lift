@@ -30,7 +30,8 @@ class _NativeOwnerStorefrontPageState extends State<NativeOwnerStorefrontPage>{
       413=>'This image is too large. Choose a smaller photo.',
       403=>'Your approved listing or publication permission is not available.',
       409=>'The profile was changed elsewhere. Refresh before saving again.',
-      400=>'Use a clear image under 512 KB, or check your description.',
+      400=>'Check your description or try another clear photo.',
+      503=>'Image processing is unavailable. Please try again shortly.',
       _=>'Could not update your profile. Your existing public details remain unchanged.'
     });}
     catch(_){if(mounted)setState(()=>message='Could not complete this step. Try again.');}
@@ -58,7 +59,7 @@ class _NativeOwnerStorefrontPageState extends State<NativeOwnerStorefrontPage>{
       final bytes=await prepareStorefrontImage(await selection.readAsBytes());
       if(!mounted)return;
       final confirmed=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(
-        title:Text(kind=='logo'?'Publish business logo?':'Publish shop photo?'),
+        title:Text(kind=='logo'?'Publish business logo?':'Publish business or shop photo?'),
         content:Column(mainAxisSize:MainAxisSize.min,children:[
           ConstrainedBox(constraints:const BoxConstraints(maxHeight:220),child:Image.memory(bytes,fit:BoxFit.contain)),
           const SizedBox(height:12),const Text('This image will be public. Only use photos you have permission to share. Do not include identity documents.'),
@@ -93,7 +94,7 @@ class _NativeOwnerStorefrontPageState extends State<NativeOwnerStorefrontPage>{
         if(p==null&&!busy)OutlinedButton(onPressed:_load,child:const Text('Try again')),
         if(p!=null)...[
           _picture(p.coverUrl,Icons.storefront_outlined,cover:true),
-          TextButton.icon(onPressed:busy?null:()=>_choose('cover'),icon:const Icon(Icons.photo_camera_outlined),label:Text(p.coverUrl.isEmpty?'Add shop cover photo':'Change shop cover photo')),
+          TextButton.icon(onPressed:busy?null:()=>_choose('cover'),icon:const Icon(Icons.photo_camera_outlined),label:Text(p.coverUrl.isEmpty?'Add business or shop cover photo':'Change business or shop cover photo')),
           const Divider(),
           Row(children:[_picture(p.logoUrl,Icons.storefront_outlined,cover:false),const SizedBox(width:16),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             const Text('Business logo / profile picture',style:TextStyle(fontWeight:FontWeight.w700)),
@@ -111,24 +112,38 @@ class _NativeOwnerStorefrontPageState extends State<NativeOwnerStorefrontPage>{
 /// Normalize large or unsupported camera/gallery formats before the server's
 /// existing image scanner; never bypass publication consent or server limits.
 Future<Uint8List> prepareStorefrontImage(Uint8List source) async {
-  if(source.length>=128&&source.length<=524288&&source[0]==255&&source[1]==216&&source[2]==255)return source;
   final buffer=await ui.ImmutableBuffer.fromUint8List(source);
   try {
-  final descriptor=await ui.ImageDescriptor.encoded(buffer);
-  try{
-    for(final size in [800,640,480,360,240]){
-      final width=descriptor.width,height=descriptor.height;
-      final scale=(width>height?width:height)/size;
-      final codec=await descriptor.instantiateCodec(targetWidth:scale>1?(width/scale).round().clamp(1,size).toInt():width,targetHeight:scale>1?(height/scale).round().clamp(1,size).toInt():height);
-      try{
-        final frame=await codec.getNextFrame();
-        try{
-          final data=await frame.image.toByteData(format:ui.ImageByteFormat.png);
-          if(data!=null&&data.lengthInBytes>=128&&data.lengthInBytes<=524288)return data.buffer.asUint8List(data.offsetInBytes,data.lengthInBytes);
-        }finally{frame.image.dispose();}
+    final descriptor=await ui.ImageDescriptor.encoded(buffer);
+    try {
+      final w=descriptor.width,h=descriptor.height;
+      if(w>=320&&h>=320&&w<=800&&h<=800&&source.length>=128&&source.length<=524288&&source[0]==255&&source[1]==216&&source[2]==255)return source;
+      final long=w>h?w:h;
+      final codec=await descriptor.instantiateCodec(targetWidth:long>1100?(w*1100/long).round().clamp(1,1100).toInt():w);
+      try {
+        final image=(await codec.getNextFrame()).image;
+        try {
+          for(final edge in [800,640,480,400,352,320]){
+            final scale=(long<320?320:long.clamp(320,edge))/long;
+            final dw=w*scale,dh=h*scale;
+            final width=dw.ceil().clamp(320,edge).toInt(),height=dh.ceil().clamp(320,edge).toInt();
+            final recorder=ui.PictureRecorder();
+            ui.Canvas(recorder)
+              ..drawColor(const Color(0xffffffff),ui.BlendMode.src)
+              ..drawImageRect(image,ui.Rect.fromLTWH(0,0,image.width.toDouble(),image.height.toDouble()),
+                ui.Rect.fromLTWH((width-dw)/2,(height-dh)/2,dw,dh),ui.Paint()..filterQuality=ui.FilterQuality.medium);
+            final picture=recorder.endRecording();
+            try{
+              final output=await picture.toImage(width,height);
+              try{
+                final bytes=await output.toByteData(format:ui.ImageByteFormat.png);
+                if(bytes!=null&&bytes.lengthInBytes>=128&&bytes.lengthInBytes<=524288)return bytes.buffer.asUint8List(bytes.offsetInBytes,bytes.lengthInBytes);
+              }finally{output.dispose();}
+            }finally{picture.dispose();}
+          }
+        }finally{image.dispose();}
       }finally{codec.dispose();}
-    }
-  }finally{descriptor.dispose();}
+    }finally{descriptor.dispose();}
   }finally{buffer.dispose();}
   throw const NativeOwnerUnavailable(400);
 }

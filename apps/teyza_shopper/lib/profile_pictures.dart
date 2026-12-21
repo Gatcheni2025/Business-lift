@@ -247,7 +247,7 @@ class _PictureEditorState extends State<PictureEditor> {
           _shopperChanges.value++;
         }
         final msg = op=='remove'?'Picture removed.':op=='cancel'?'Previous upload discarded.':
-          cover?'Shop cover updated.':business?'Business picture updated.':'Profile picture saved.';
+          cover?'Business or shop cover updated.':business?'Business picture updated.':'Profile picture saved.';
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(msg)));
         Navigator.of(context).pop(true);
       }
@@ -258,7 +258,7 @@ class _PictureEditorState extends State<PictureEditor> {
   }
   Future<void> remove() async {
     final ok = await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
-      title:Text(cover?'Remove shop cover?':business?'Remove business picture?':'Remove profile picture?'),
+      title:Text(cover?'Remove business or shop cover?':business?'Remove business picture?':'Remove profile picture?'),
       content:Text(cover?'This removes only the public cover photo. Your logo stays unchanged.':business?'This removes the public image and cancels any pending replacement. Your shop will show its initials.':
         'Your personal photo will be removed from your Teyza account.'),
       actions:[
@@ -271,7 +271,7 @@ class _PictureEditorState extends State<PictureEditor> {
   Widget build(BuildContext context) {
     final data=saved, editing=selection!=null;
     return PopScope(canPop:!busy, child: Scaffold(
-      appBar:AppBar(title:Text(cover?'Shop cover photo':business?'Business picture':'Profile picture'),
+      appBar:AppBar(title:Text(cover?'Business or shop cover photo':business?'Business picture':'Profile picture'),
         actions:[if (!editing && valid) IconButton(tooltip:'Refresh picture',onPressed:busy?null:()=>send('read'),icon:const Icon(Icons.refresh))]),
       body:SafeArea(child:!valid ? const Center(child:Text('Account changed. Reopen your profile.')) :
         ListView(padding:const EdgeInsets.all(20),children:[
@@ -364,3 +364,4 @@ class _BusinessAboutEditorState extends State<BusinessAboutEditor>{
   ],
  ]))));
 }
+
