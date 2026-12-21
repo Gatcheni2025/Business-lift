@@ -341,7 +341,7 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
  Widget emptyNearby(){
   return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
    Card(color:const Color(0xFFEAF4F2),elevation:0,child:Padding(padding:const EdgeInsets.all(10),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    Row(children:[Icon(services?Icons.home_repair_service_outlined:Icons.shopping_basket_outlined,size:32,color:const Color(0xFF0D5456)),const SizedBox(width:8),
+    Row(children:[Icon(services?Icons.home_repair_service_outlined:Icons.shopping_basket_outlined,size:32,color:const Color(0xFF0A4D3C)),const SizedBox(width:8),
       Expanded(child:Text(marketCategory!='All'?'Explore $marketCategory':services?'Discover more local services':'No products on sale near you',key:const ValueKey('local-products-empty'),style:const TextStyle(fontSize:16,fontWeight:FontWeight.w800)))]),
     Text(marketCategory=='All'?'No live ${services?'service offers':'products'} within $radiusKm km.':'No published ${services?'service offers':'products'} in $marketCategory within $radiusKm km.',style:const TextStyle(fontSize:12)),
     if(!services&&widget.openServices!=null)
@@ -382,7 +382,7 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
  }
  Widget registrationPromotion()=>Card(color:const Color(0xFFEAF4F2),elevation:0,
   child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    const Row(children:[Icon(Icons.storefront,color:Color(0xFF0D5456)),SizedBox(width:7),Expanded(child:Text('Own a local business?',style:TextStyle(fontWeight:FontWeight.w800)))]),
+    const Row(children:[Icon(Icons.storefront,color:Color(0xFF0A4D3C)),SizedBox(width:7),Expanded(child:Text('Own a local business?',style:TextStyle(fontWeight:FontWeight.w800)))]),
     const Text('Register for R0. After approval, Listing costs R59 a month. Business Plus includes selling for R59 in month one, then R99 a month.'),
     OutlinedButton(key:const ValueKey('local-register-business'),onPressed:()=>unawaited(openLocalMerchantRegistration(context)),child:const Text('Register your business →')),
     const Text('Subject to eligibility, approval and voucher redemption.',style:TextStyle(fontSize:11)),
@@ -419,9 +419,9 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
    const SizedBox(height:8),
    if(widget.merchantId==null&&services&&widget.openServices!=null)
     Wrap(spacing:8,children:[
-     OutlinedButton.icon(icon:const Icon(Icons.forum_outlined),label:const Text('Request a quote'),
+     FilledButton.icon(icon:const Icon(Icons.forum_outlined),label:const Text('Request a quote'),
       onPressed:()=>widget.openServices!('Find it for me',radiusKm)),
-     FilledButton.icon(icon:const Icon(Icons.event_available),label:const Text('Bookings'),
+     OutlinedButton.icon(icon:const Icon(Icons.event_available),label:const Text('Bookings'),
       onPressed:()=>widget.openServices!('Bookings',radiusKm)),
     ]),
    if(widget.merchantId==null&&marketCategory=='All'&&query.trim().isEmpty)
@@ -511,8 +511,8 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
   TextButton(onPressed:working?null:(){if(widget.initialCart&&Navigator.of(context).canPop()){Navigator.of(context).pop();}else{setState(()=>cart=false);}},child:const Text('Continue shopping')),
  ]);
  @override Widget build(BuildContext context)=>Scaffold(
-  backgroundColor:const Color(0xFFFCFDFC),
-  appBar:AppBar(backgroundColor:const Color(0xFF0D5456),foregroundColor:Colors.white,title:Text(cart?'Your basket':widget.merchantName??(services?'Services near you':'Products near you')),actions:[
+  backgroundColor:const Color(0xFFF8F9FA),
+  appBar:AppBar(backgroundColor:const Color(0xFF0A4D3C),foregroundColor:Colors.white,title:Text(cart?'Your basket':widget.merchantName??(services?'Services near you':'Products near you')),actions:[
    IconButton(tooltip:'Refresh products',onPressed:loading||working?null:(){unawaited(load());unawaited(loadDirectory(reset:true));},icon:const Icon(Icons.refresh)),
   ]),
   floatingActionButton:!cart&&basket.count>0&&(widget.merchantId==null||basket.shop?.id==widget.merchantId)?FloatingActionButton.extended(
