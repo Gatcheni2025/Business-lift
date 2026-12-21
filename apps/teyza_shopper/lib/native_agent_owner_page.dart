@@ -5,6 +5,7 @@ import 'native_agent_selling_page.dart';
 import 'native_agent_shop_page.dart';
 import 'native_owner_location_page.dart';
 import 'shopper_design.dart';
+import 'verified_business_directory.dart';
 
 /// Isolated native registration status page, deliberately not a legacy
 /// ShopperSession or seller entitlement. Shop tools use the isolated native
@@ -105,18 +106,23 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage>{
     ),
   ));
   void _location(NativeBusinessProfile? profile)=>_open(NativeOwnerLocationPage(client:client,profile:profile));
-  void _view(NativeBusinessProfile p)=>_open(Scaffold(
-    appBar:AppBar(title:const Text('Business profile')),
-    body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
-      TeyzaBrandPanel(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        const Icon(Icons.verified,color:TeyzaDesign.mint,size:26),
-        const SizedBox(height:12),
-        Text(p.name,style:const TextStyle(color:Colors.white,fontSize:27,fontWeight:FontWeight.w800)),
-        if(p.category.isNotEmpty)Text(p.category.replaceAll('_',' '),style:const TextStyle(color:Colors.white70)),
-      ])),
-      _section('Location',[_tile(Icons.location_on_outlined,_address(p).isEmpty?'No address recorded':_address(p),p.locationReady?'Location details recorded':'Confirmation required',()=>_location(p))]),
-    ])),
-  ));
+  Future<void> _view(NativeOwnerStatus owner) async {
+    if(busy||owner.profile==null)return;
+    setState(()=>busy=true);
+    try{
+      final listing=await findOwnerPublicProfile(owner.registrationId,owner.profile!.name);
+      if(!mounted||status!=owner)return;
+      if(listing!=null){
+        openVerifiedBusinessProfile(context,listing);
+      }else{
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content:Text('Your business is approved, but its public profile is not available yet. Confirm your address or refresh and try again.')));
+      }
+    }catch(_){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content:Text('Could not load your public business profile. Please try again.')));
+    }finally{if(mounted)setState(()=>busy=false);}
+  }
   Widget _dashboard(NativeOwnerStatus s){
     final p=s.profile;
     final name=p?.name??'Your business';
@@ -171,7 +177,7 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage>{
         _shortcut(Icons.receipt_long_outlined,'Orders',busy?null:()=>_open(NativeAgentShopPage(client:client,initialOrders:true))),
       ]),
       _section('Your business',[
-        _tile(Icons.storefront_outlined,'View business profile',p==null?'Refresh to load business details':'Approved business details',busy?null:p==null?()=>_start():()=>_view(p)),
+        _tile(Icons.storefront_outlined,'View business profile',p==null?'Refresh to load business details':'See your Teyza profile as customers see it',busy?null:p==null?()=>_start():()=>_view(s)),
       ]),
       _section('Selling & payments',[
         _tile(Icons.shopping_bag_outlined,selling?.sellingActive==true?'Manage selling subscription':'Sell on Teyza',selling?.sellingActive==true?'Selling subscription active':'Optional R99/month · listing stays free',busy?null:()=>_open(NativeAgentSellingPage(client:client))),

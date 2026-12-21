@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'native_agent_owner.dart';
+import 'shopper_design.dart';
 
 class NativeAgentSellingPage extends StatefulWidget {
   final NativeOwnerClient client;
@@ -25,7 +26,7 @@ class _NativeAgentSellingPageState extends State<NativeAgentSellingPage>{
     if(!mounted)return;
     setState((){busy=true;message=null;});
     try{await action();}
-    on NativeOwnerUnavailable catch(e){if(mounted)setState(()=>message=e.status==401?'Please sign in again.':e.status==409?'Teyza needs to review your billing details or payment. No second payment should be attempted.':'Selling is temporarily unavailable. Your free listing is not affected.');}
+    on NativeOwnerUnavailable catch(e){if(mounted)setState(()=>message=e.status==401?'Please sign in again.':e.status==409?'Your billing details or payment need review. Your free listing remains active; do not start another payment.':'Selling is temporarily unavailable. Your free listing is not affected.');}
     catch(_){if(mounted)setState(()=>message='Selling is temporarily unavailable. Your free listing is not affected.');}
     finally{if(mounted)setState(()=>busy=false);}
   }
@@ -35,7 +36,7 @@ class _NativeAgentSellingPageState extends State<NativeAgentSellingPage>{
   }
   Future<void> _begin()=>_run(()async{
     await widget.client.beginBillingEmail(email.text);
-    if(mounted)setState((){requested=true;message='Check your email for the private billing verification code.';});
+    if(mounted)setState((){requested=true;message='Check your billing inbox and paste the private verification token below.';});
   });
   Future<void> _confirm()=>_run(()async{
     final proof=code.text;code.clear();
@@ -52,8 +53,17 @@ class _NativeAgentSellingPageState extends State<NativeAgentSellingPage>{
   @override Widget build(BuildContext context){
     final s=status,p=payment;
     return Scaffold(appBar:AppBar(title:const Text('Sell on Teyza')),body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
-      Text('R99 / month',style:Theme.of(context).textTheme.headlineMedium),
-      const Text('Optional selling subscription. Your approved business listing remains free whether or not you subscribe.'),
+      TeyzaBrandPanel(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        const Icon(Icons.shopping_bag_outlined,color:Colors.white,size:30),
+        const SizedBox(height:12),
+        Text('R99 / month',style:Theme.of(context).textTheme.headlineMedium?.copyWith(color:Colors.white,fontWeight:FontWeight.w800)),
+        const SizedBox(height:6),
+        const Text('Unlock selling on Teyza. Your approved listing stays free.',style:TextStyle(color:Colors.white)),
+      ])),
+      const SizedBox(height:16),
+      const ListTile(contentPadding:EdgeInsets.zero,leading:Icon(Icons.lock_outline),
+        title:Text('Signed in with your mobile account'),
+        subtitle:Text('Keep using your phone number and password for Teyza. Paystack requires an email for payment setup and receipts.')),
       const SizedBox(height:12),
       if(busy)const LinearProgressIndicator(),
       if(message!=null)Padding(padding:const EdgeInsets.symmetric(vertical:12),child:Text(message!)),
@@ -62,11 +72,14 @@ class _NativeAgentSellingPageState extends State<NativeAgentSellingPage>{
         if(s.sellingActive)const Text('Your selling subscription is active.'),
         if(s.freeListing&&s.billingRequired&&p==null)...[
           const SizedBox(height:16),
-          TextField(controller:email,enabled:!busy&&!requested,keyboardType:TextInputType.emailAddress,decoration:const InputDecoration(labelText:'Billing email')),
-          if(!requested)FilledButton(onPressed:busy?null:_begin,child:const Text('Verify billing email')),
+          Text('One-time payment setup',style:Theme.of(context).textTheme.titleMedium),
+          const Text('Use an email you can access for payment receipts. This does not change your Teyza login.'),
+          const SizedBox(height:12),
+          TextField(controller:email,enabled:!busy&&!requested,keyboardType:TextInputType.emailAddress,autofillHints:const [AutofillHints.email],decoration:const InputDecoration(labelText:'Payment receipt email')),
+          if(!requested)FilledButton(onPressed:busy?null:_begin,child:const Text('Send verification')),
           if(requested)...[
-            TextField(controller:code,enabled:!busy,obscureText:true,autocorrect:false,enableSuggestions:false,decoration:const InputDecoration(labelText:'Private email verification code')),
-            FilledButton(onPressed:busy?null:_confirm,child:const Text('Confirm billing email')),
+            TextField(controller:code,enabled:!busy,obscureText:true,autocorrect:false,enableSuggestions:false,decoration:const InputDecoration(labelText:'Private billing verification token')),
+            FilledButton(onPressed:busy?null:_confirm,child:const Text('Verify and continue')),
             TextButton(onPressed:busy?null:()=>setState((){requested=false;code.clear();}),child:const Text('Change email')),
           ]
         ],
@@ -74,7 +87,7 @@ class _NativeAgentSellingPageState extends State<NativeAgentSellingPage>{
           if(s.available)...[
             CheckboxListTile(value:consent,onChanged:busy?null:(v)=>setState(()=>consent=v==true),title:const Text('I agree to R99 now and R99 monthly until cancelled.')),
             FilledButton(onPressed:busy||!consent?null:_checkout,child:const Text('Continue to secure Paystack checkout')),
-          ]else const Text('Billing history is awaiting review. Refresh after Teyza clears your account.'),
+          ]else const Text('Payment setup is awaiting review. Your free listing is unaffected. Refresh after Teyza clears your account.'),
         ],
         if(p!=null)...[
           const SizedBox(height:12),
