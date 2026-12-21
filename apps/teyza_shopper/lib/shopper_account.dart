@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'shopper_auth.dart';
+import 'teyza_work_page.dart';
 import 'profile_pictures.dart';
 import 'shopper_design.dart';
 import 'registration_options.dart';
@@ -591,6 +592,10 @@ class ShopperAccountPanelState extends State<ShopperAccountPanel> {
                 child: _shortcut('Messages', 'Talk to your sellers',
                     Icons.chat_bubble_outline_rounded, widget.onMessages)),
           ]),
+        if(workEnabled && !widget.session.anonymousShopper && widget.session.userId!=null)...[
+          _heading('Teyza Work'),
+          _accountGroup([ListTile(key:const ValueKey('teyza-work-personal'),leading:const Icon(Icons.work_outline),title:const Text('Find work & build my CV'),subtitle:const Text('Jobs, freelancers and professional opportunities'),trailing:const Icon(Icons.chevron_right),onTap:working?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>TeyzaWorkPage(call:socialWork(widget.session),displayName:displayName))))]),
+        ],
         _heading('Shopping essentials'),
         _accountGroup([
           ListTile(

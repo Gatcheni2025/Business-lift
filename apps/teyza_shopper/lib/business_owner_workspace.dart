@@ -1,3 +1,4 @@
+import 'teyza_work_page.dart';
 import 'seller_notifications.dart';
 import 'seller_push.dart';
 import 'teyza_mobile_api.dart';
@@ -534,6 +535,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
         if(mapReviewMessage!=null)Padding(padding:const EdgeInsets.all(12),child:Text(mapReviewMessage!)),
       ],
     ])),
+    if(approved&&workEnabled)Card(child:ListTile(key:const ValueKey('teyza-work-employer'),leading:const Icon(Icons.work_outline,color:TeyzaDesign.forest),title:const Text('Staffing & recruitment'),subtitle:const Text('Free vacancies and local talent'),trailing:const Icon(Icons.chevron_right),onTap:checking?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>TeyzaWorkPage(call:socialWork(widget.session),employer:true))))),
     const SizedBox(height:22),Text('Manage business',style:Theme.of(context).textTheme.titleLarge),
     const SizedBox(height:10),
     dashboardRow(dashboardAction(Icons.shopping_bag_outlined,'Orders','Manage customer orders',()=>select(5)),dashboardAction(Icons.chat_bubble_outline,'Messages','Customer enquiries',()=>select(6))),

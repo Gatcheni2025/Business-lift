@@ -1,0 +1,31 @@
+BEGIN;
+CREATE FUNCTION pg_temp.call_work(u text,a text,d jsonb DEFAULT '{}') RETURNS jsonb LANGUAGE sql AS $$ SELECT teyza_registration.work_136('social',u,'google.com',u,u||'@example.invalid',NULL,a,d) $$;
+DO $$ DECLARE j jsonb; v uuid; ap uuid; BEGIN
+ j:=pg_temp.call_work('candidate','profile_save','{"name":"Private Person","headline":"Retail assistant","area":"Durban","skills":"Sales","experience":"Two years","education":"","kind":"any","visible":true,"rate":250,"rateUnit":"day"}');
+ IF j->>'status' IS DISTINCT FROM '200' THEN RAISE EXCEPTION 'profile save'; END IF;
+ IF pg_temp.call_work('candidate','talent','{"query":""}')->>'status' IS DISTINCT FROM '403' THEN RAISE EXCEPTION 'candidate talent denial'; END IF;
+ j:=pg_temp.call_work('employer','talent','{"query":"Sales"}');
+ IF jsonb_array_length(j#>'{result,items}')<>1 OR j::text LIKE '%Private Person%' THEN RAISE EXCEPTION 'private talent'; END IF;
+ IF jsonb_array_length(pg_temp.call_work('employer','match','{"query":"Sales","kind":"fulltime","budget":300,"rateUnit":"day"}')#>'{result,items}')<>1 THEN RAISE EXCEPTION 'match'; END IF;
+ j:=pg_temp.call_work('employer','vacancy_create','{"title":"Sales assistant","kind":"fulltime","area":"Durban","description":"Assist customers and maintain stock.","salary":"Negotiable"}');
+ IF j->>'status' IS DISTINCT FROM '200' THEN RAISE EXCEPTION 'create'; END IF;
+ SELECT id INTO v FROM teyza_work.vacancies;
+ IF jsonb_array_length(pg_temp.call_work('candidate','jobs','{"query":""}')#>'{result,items}')<>0 THEN RAISE EXCEPTION 'pending exposed'; END IF;
+ j:=teyza_registration.work_admin_136(decode(repeat('11',32),'hex'),'decide',jsonb_build_object('id',v,'decision','published','note','Fixture vacancy reviewed'));
+ IF j->>'status' IS DISTINCT FROM '200' THEN RAISE EXCEPTION 'publish'; END IF;
+ IF jsonb_array_length(pg_temp.call_work('candidate','jobs','{"query":""}')#>'{result,items}')<>1 THEN RAISE EXCEPTION 'published jobs'; END IF;
+ IF pg_temp.call_work('candidate','apply',jsonb_build_object('id',v,'consent',false))->>'status' IS DISTINCT FROM '400' THEN RAISE EXCEPTION 'consent'; END IF;
+ j:=pg_temp.call_work('candidate','apply',jsonb_build_object('id',v,'consent',true));
+ IF j->>'status' IS DISTINCT FROM '200' THEN RAISE EXCEPTION 'apply'; END IF;
+ SELECT id INTO ap FROM teyza_work.applications;
+ IF pg_temp.call_work('employer','applicants',jsonb_build_object('id',v))::text NOT LIKE '%Private Person%' THEN RAISE EXCEPTION 'shared CV absent'; END IF;
+ IF pg_temp.call_work('other','applicants',jsonb_build_object('id',v))::text LIKE '%Private Person%' THEN RAISE EXCEPTION 'other employer leak'; END IF;
+ j:=pg_temp.call_work('candidate','withdraw',jsonb_build_object('id',ap));
+ IF j->>'status' IS DISTINCT FROM '200' OR pg_temp.call_work('employer','applicants',jsonb_build_object('id',v))::text LIKE '%Private Person%' THEN RAISE EXCEPTION 'withdrawal'; END IF;
+ IF teyza_registration.work_136('native',NULL,NULL,NULL,NULL,repeat('1',64),'my_vacancies','{}')->>'status' IS DISTINCT FROM '200' THEN RAISE EXCEPTION 'native employer'; END IF;
+END $$;
+SET LOCAL ROLE teyza_commerce_api;
+DO $$ BEGIN
+ IF has_schema_privilege(current_user,'teyza_work','USAGE') OR has_function_privilege(current_user,'teyza_registration.work_admin_136(bytea,text,jsonb)','EXECUTE') THEN RAISE EXCEPTION 'role overgrant'; END IF;
+END $$;
+ROLLBACK;

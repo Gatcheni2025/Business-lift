@@ -1,3 +1,4 @@
+import 'teyza_work_page.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'native_owner_registration_page.dart';
@@ -5,7 +6,6 @@ import 'native_agent_owner.dart';
 import 'native_agent_selling_page.dart';
 import 'native_agent_shop_page.dart';
 import 'native_owner_location_page.dart';
-import 'native_owner_storefront_page.dart';
 import 'shopper_design.dart';
 import 'verified_business_directory.dart';
 
@@ -138,7 +138,7 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage> with Widget
         openVerifiedBusinessProfile(context,listing);
       }else{
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content:Text('Your business is approved, but its public profile is not available yet. Refresh the profile or contact Teyza support if it remains unavailable.')));
+          content:Text('Your business is approved, but its public profile is not available yet. Confirm your address or refresh and try again.')));
       }
     }catch(_){
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -178,9 +178,9 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage> with Widget
             Text(address.isEmpty?'Review and confirm your business address.':address,style:const TextStyle(color:TeyzaDesign.muted)),
           ])),
         ]),
-        if(p?.locationReady==true)const Padding(padding:EdgeInsets.only(top:10),child:Text('Business address confirmed',style:TextStyle(color:TeyzaDesign.forest,fontWeight:FontWeight.w600))),
-        if(p?.locationReady!=true)...[
         const SizedBox(height:13),
+        // Approval, payment and map readiness are independent. Never hide the
+        // address action merely because a cached profile is absent or ready.
         SizedBox(width:double.infinity,child:FilledButton.icon(
           key:const ValueKey('confirm-business-address'),
           onPressed:busy?null:()=>_location(p),
@@ -188,7 +188,7 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage> with Widget
           label:const Text('Confirm business address'),
           style:FilledButton.styleFrom(backgroundColor:TeyzaDesign.forest,foregroundColor:Colors.white,padding:const EdgeInsets.symmetric(vertical:15,horizontal:12),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14))),
         )),
-        const Padding(padding:EdgeInsets.only(top:9),child:Text('Confirm your location so it can be reviewed for the shopper map.',style:TextStyle(color:TeyzaDesign.muted,fontSize:12))),],
+        if(p?.locationReady!=true)const Padding(padding:EdgeInsets.only(top:9),child:Text('Confirm your location so it can be reviewed for the shopper map.',style:TextStyle(color:TeyzaDesign.muted,fontSize:12))),
       ]))),
       const SizedBox(height:22),
       Text('Manage business',style:Theme.of(context).textTheme.titleMedium?.copyWith(color:TeyzaDesign.ink,fontWeight:FontWeight.w700)),
@@ -198,8 +198,10 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage> with Widget
         const SizedBox(width:10),
         _shortcut(Icons.receipt_long_outlined,'Orders',busy?null:()=>_open(NativeAgentShopPage(client:client,initialOrders:true))),
       ]),
+      if(workEnabled)_section('Teyza Work',[
+        _tile(Icons.work_outline,'Staffing & recruitment','Free vacancies and local talent',busy?null:()=>_open(TeyzaWorkPage(call:client.workCall,employer:true))),
+      ]),
       _section('Your business',[
-        _tile(Icons.edit_outlined,'Edit business profile','Add a business description, logo and shop photos',busy||!s.membershipActive?null:()=>_open(NativeOwnerStorefrontPage(client:client,name:name))),
         _tile(Icons.storefront_outlined,'View business profile',p==null?'Refresh to load business details':'See your Teyza profile as customers see it',busy?null:p==null?()=>_start():()=>_view(s)),
       ]),
       _section('Selling & payments',[
@@ -242,4 +244,3 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage> with Widget
     ])),
   );
 }
-

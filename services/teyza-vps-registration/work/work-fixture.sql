@@ -1,0 +1,11 @@
+CREATE ROLE teyza_commerce_api;
+CREATE ROLE teyza_staff_app;
+CREATE SCHEMA teyza_registration;
+CREATE SCHEMA teyza_agent_assist;
+CREATE TABLE teyza_registration.applications(registration_id text PRIMARY KEY,status text NOT NULL,record jsonb);
+INSERT INTO teyza_registration.applications VALUES('r1','approved','{"business":{"name":"Fixture shop"}}'),('r2','approved','{"business":{"name":"Other shop"}}');
+CREATE FUNCTION teyza_agent_assist.native_commerce_owner(text) RETURNS text LANGUAGE sql AS $$ SELECT CASE WHEN $1=repeat('1',64) THEN 'native1' END $$;
+CREATE FUNCTION teyza_agent_assist.native_commerce_registration(text) RETURNS text LANGUAGE sql AS $$ SELECT CASE WHEN $1='native1' THEN 'r1' END $$;
+CREATE FUNCTION teyza_registration.commerce_owner_registration(text,text,text,text) RETURNS text LANGUAGE sql AS $$ SELECT CASE WHEN $1='employer' THEN 'r1' WHEN $1='other' THEN 'r2' END $$;
+CREATE FUNCTION teyza_registration.active_admin(bytea) RETURNS uuid LANGUAGE sql AS $$ SELECT CASE WHEN $1=decode(repeat('11',32),'hex') THEN '00000000-0000-0000-0000-000000000001'::uuid END $$;
+GRANT USAGE ON SCHEMA teyza_registration TO teyza_commerce_api,teyza_staff_app;

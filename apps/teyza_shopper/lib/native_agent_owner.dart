@@ -165,6 +165,16 @@ class NativeOwnerClient {
     if(r['ok']!=true)throw const NativeOwnerUnavailable(503);
     return r;
   }
+  Future<Map<String,dynamic>> workCall(String action,Map<String,dynamic> data) async {
+    final token=await _ownerToken();
+    final request=http.Request('POST',Uri.parse('$_origin/api/commerce/v1'))
+      ..followRedirects=false
+      ..headers.addAll({'Accept':'application/json','Content-Type':'application/json','Authorization':'Bearer $token','X-Teyza-Work':'1'})
+      ..body=jsonEncode({'action':action,'data':data});
+    final result=await _send(request,maxBytes:1000000);
+    if(result['ok']!=true||await _store.read()!=token)throw const NativeOwnerUnavailable(401);
+    return result;
+  }
   Future<NativeStorefrontProfile> _storefront(Map<String,dynamic> data) async {
     final token=await _ownerToken();
     final request=http.Request('POST',Uri.parse('$_origin/api/commerce/v1'))
@@ -469,4 +479,3 @@ class NativeShopOrder {
     _=>const [],
   };
 }
-
