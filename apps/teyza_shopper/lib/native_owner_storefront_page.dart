@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'native_agent_owner.dart';
@@ -7,7 +9,8 @@ import 'profile_pictures.dart' show businessPictureChanges;
 class NativeOwnerStorefrontPage extends StatefulWidget {
   final NativeOwnerClient client;
   final String name;
-  const NativeOwnerStorefrontPage({super.key,required this.client,required this.name});
+  final NativeBusinessProfile? ownerPreview;
+  const NativeOwnerStorefrontPage({super.key,required this.client,required this.name,this.ownerPreview});
   @override State<NativeOwnerStorefrontPage> createState()=>_NativeOwnerStorefrontPageState();
 }
 class _NativeOwnerStorefrontPageState extends State<NativeOwnerStorefrontPage>{
@@ -22,6 +25,9 @@ class _NativeOwnerStorefrontPageState extends State<NativeOwnerStorefrontPage>{
     setState((){busy=true;message=null;});
     try{await operation();}
     on NativeOwnerUnavailable catch(e){if(mounted)setState(()=>message=switch(e.status){
+      401=>'Your session could not be verified. Return to your account and refresh.',
+      429=>'Please wait a moment before trying again.',
+      413=>'This image is too large. Choose a smaller photo.',
       403=>'Your approved listing or publication permission is not available.',
       409=>'The profile was changed elsewhere. Refresh before saving again.',
       400=>'Use a clear image under 512 KB, or check your description.',
@@ -48,8 +54,8 @@ class _NativeOwnerStorefrontPageState extends State<NativeOwnerStorefrontPage>{
     await _run(()async{
       final selection=await picker.pickImage(source:source,maxWidth:1100,maxHeight:1100,imageQuality:76);
       if(selection==null||!mounted)return;
-      if(await selection.length()>524288)throw const NativeOwnerUnavailable(400);
-      final bytes=await selection.readAsBytes();
+      if(await selection.length()>12000000)throw const NativeOwnerUnavailable(400);
+      final bytes=await prepareStorefrontImage(await selection.readAsBytes());
       if(!mounted)return;
       final confirmed=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(
         title:Text(kind=='logo'?'Publish business logo?':'Publish shop photo?'),
@@ -73,9 +79,13 @@ class _NativeOwnerStorefrontPageState extends State<NativeOwnerStorefrontPage>{
   }
   @override Widget build(BuildContext context){
     final p=profile;
-    return Scaffold(appBar:AppBar(title:const Text('Edit business profile'),actions:[IconButton(onPressed:busy?null:_load,icon:const Icon(Icons.refresh),tooltip:'Refresh')]),
+    return Scaffold(appBar:AppBar(title:Text(widget.ownerPreview==null?'Edit business profile':'Business profile'),actions:[IconButton(onPressed:busy?null:_load,icon:const Icon(Icons.refresh),tooltip:'Refresh')]),
       body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
         Text(widget.name,style:Theme.of(context).textTheme.headlineSmall),
+        if(widget.ownerPreview!=null)...[
+          const SizedBox(height:8),const Text('Owner preview · Public listing could not be loaded. This does not confirm publication.'),
+          Text(widget.ownerPreview!.category),Text([widget.ownerPreview!.address,widget.ownerPreview!.area,widget.ownerPreview!.city].where((v)=>v.isNotEmpty).join(', ')),
+        ],
         const SizedBox(height:6),const Text('Make your business stand out on Teyza. Your public profile is separate from your verification records.'),
         const SizedBox(height:16),
         if(busy)const LinearProgressIndicator(),
@@ -95,4 +105,30 @@ class _NativeOwnerStorefrontPageState extends State<NativeOwnerStorefrontPage>{
         ],
       ])));
   }
+}
+
+
+/// Normalize large or unsupported camera/gallery formats before the server's
+/// existing image scanner; never bypass publication consent or server limits.
+Future<Uint8List> prepareStorefrontImage(Uint8List source) async {
+  if(source.length>=128&&source.length<=524288&&source[0]==255&&source[1]==216&&source[2]==255)return source;
+  final buffer=await ui.ImmutableBuffer.fromUint8List(source);
+  try {
+  final descriptor=await ui.ImageDescriptor.encoded(buffer);
+  try{
+    for(final size in [800,640,480,360,240]){
+      final width=descriptor.width,height=descriptor.height;
+      final scale=(width>height?width:height)/size;
+      final codec=await descriptor.instantiateCodec(targetWidth:scale>1?(width/scale).round().clamp(1,size).toInt():width,targetHeight:scale>1?(height/scale).round().clamp(1,size).toInt():height);
+      try{
+        final frame=await codec.getNextFrame();
+        try{
+          final data=await frame.image.toByteData(format:ui.ImageByteFormat.png);
+          if(data!=null&&data.lengthInBytes>=128&&data.lengthInBytes<=524288)return data.buffer.asUint8List(data.offsetInBytes,data.lengthInBytes);
+        }finally{frame.image.dispose();}
+      }finally{codec.dispose();}
+    }
+  }finally{descriptor.dispose();}
+  }finally{buffer.dispose();}
+  throw const NativeOwnerUnavailable(400);
 }

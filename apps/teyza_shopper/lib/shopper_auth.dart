@@ -99,6 +99,7 @@ class ShopperSession extends ChangeNotifier {
   final bool _ownsClient;
   final SessionStore _store;
   bool isReady = false, isBusy = false, emailVerified = false;
+  bool restorePending=false;
   String? email, name, idToken, userId, phoneNumber;
   bool phoneVerified=false;
   bool appleProviderLinked=false;
@@ -199,6 +200,7 @@ class ShopperSession extends ChangeNotifier {
     await operation;
   }
   Future<void> _clear() async {
+    restorePending=false;
     _sellerWorkspaceUid=null;_workspaceChoiceUid=null;requestedSellerCategory=null;requestedBusinessType=null;requestedRegistrationRole=null;
     idToken=null;userId=null;email=null;name=null;_refreshToken=null;emailVerified=false;phoneVerified=false;phoneNumber=null;appleProviderLinked=false;googleProviderLinked=false;anonymousShopper=false;
     final operation=_storageQueue.catchError((Object _){}).then((_) async {
@@ -215,7 +217,7 @@ class ShopperSession extends ChangeNotifier {
 
   Future<void> restore() async {
     final version=++_version;
-    isReady=false;isBusy=true;_changed();
+    isReady=false;isBusy=true;restorePending=true;_changed();
     try {
       final refresh=await _store.read('teyza_refresh');
       if(refresh!=null&&refresh.isNotEmpty){
@@ -238,6 +240,7 @@ class ShopperSession extends ChangeNotifier {
         if(version!=_version||_disposed)return;
         await refreshEmailStatus();
       }
+      if(version==_version)restorePending=false;
     } catch(error) {
       if(version==_version){
         idToken=null;userId=null;emailVerified=false;phoneVerified=false;phoneNumber=null;anonymousShopper=false;
@@ -649,3 +652,4 @@ class ShopperSession extends ChangeNotifier {
     }
   }
 }
+

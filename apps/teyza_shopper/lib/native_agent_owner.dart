@@ -181,7 +181,9 @@ class NativeOwnerClient {
       ..followRedirects=false
       ..headers.addAll({'Accept':'application/json','Content-Type':'application/json','Authorization':'Bearer $token','X-Teyza-Native-Profile':'1'})
       ..body=jsonEncode(data);
-    return NativeStorefrontProfile.parse(await _send(request));
+    final result=await _send(request);
+    if(await _store.read()!=token)throw const NativeOwnerUnavailable(401);
+    return NativeStorefrontProfile.parse(result);
   }
   Future<NativeStorefrontProfile> storefrontProfile()=>_storefront({'op':'read'});
   Future<NativeStorefrontProfile> saveStorefrontAbout(String revision,String about) async {
@@ -360,6 +362,10 @@ class NativeOwnerClient {
     if(!_challengeShape.hasMatch(challenge)||!RegExp(r'^\d{6}$').hasMatch(code))throw const NativeOwnerUnavailable(400);
     await _save(await _call('owner_login_otp_confirm',body:{'challenge':challenge,'code':code}));
   }
+  Future<bool> hasStoredSession() async{
+    final token=await _store.read();
+    return token!=null&&_bearerShape.hasMatch(token);
+  }
   Future<NativeOwnerStatus?> status() async{
     final token=await _store.read();
     if(token==null)return null;
@@ -367,9 +373,11 @@ class NativeOwnerClient {
     // Do not claim account expiry if the entire service is unavailable.
     await _requireAccountReady();
     try{
-      return NativeOwnerStatus.parse(await _call('owner_status',token:token,body:{}));
+      final result=await _call('owner_status',token:token,body:{});
+      if(await _store.read()!=token)throw const NativeOwnerUnavailable(409);
+      return NativeOwnerStatus.parse(result);
     } on NativeOwnerUnavailable catch(e){
-      if(e.status==401||e.status==403){await _store.clear();return null;}
+      if(e.status==401&&await _store.read()==token){await _store.clear();return null;}
       rethrow;
     }
   }

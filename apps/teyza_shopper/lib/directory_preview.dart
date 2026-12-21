@@ -92,7 +92,7 @@ class TeyzaDirectoryScreen extends StatefulWidget {
   final bool nativeMap;
   final Duration requestSpacing;
   final Widget? accountHeader, accountAction;
-  final VoidCallback? onAccount,onGrow,onUpdateBusiness;
+  final VoidCallback? onAccount,onGrow,onUpdateBusiness,onWork;
   final Future<bool> Function()? onRewardSignIn;
   final VoidCallback? onOpenReferrals;
   final ValueChanged<String>? onClaimBusiness;
@@ -109,7 +109,7 @@ class TeyzaDirectoryScreen extends StatefulWidget {
   final Future<DirectoryLocation> Function()? locationCapture,refreshLocation;
   final bool showPreviewBanner,showLaunchIntro;
   const TeyzaDirectoryScreen({super.key, this.initialPoint, this.loader, required this.nativeMap,
-    required this.requestSpacing, this.accountHeader, this.accountAction, this.onAccount, this.onGrow, this.onUpdateBusiness,this.onClaimBusiness,this.onRewardSignIn,this.onOpenReferrals, this.onLocalProducts,this.onLocalCart,this.shopping,this.onLocalOrders,this.sponsoredLoader,this.onVerifiedListings,
+    required this.requestSpacing, this.accountHeader, this.accountAction, this.onAccount, this.onWork, this.onGrow, this.onUpdateBusiness,this.onClaimBusiness,this.onRewardSignIn,this.onOpenReferrals, this.onLocalProducts,this.onLocalCart,this.shopping,this.onLocalOrders,this.sponsoredLoader,this.onVerifiedListings,
     this.locationCapture,this.refreshLocation,this.verifiedSearch,this.showPreviewBanner=true,this.showLaunchIntro=false,this.basketCount=0,this.basketLabel='',this.merchantLookup,this.onShopProducts});
   @override
   State<TeyzaDirectoryScreen> createState() => _DirectoryScreenState();
@@ -458,7 +458,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
         locationLabel: _label, locationConfirmed: _point != null,
         originIsGps: _gps, nativeMap: widget.nativeMap,
         browsingArea:_exploring,requestedRadius:_browseKm,onRadiusChanged:(km)=>_browseKm=km,premiumDiscovery: _premium, shopping:_premium?widget.shopping:null,headerBuilder:_premium?_premiumHeader:null,
-        onAccount:widget.onAccount,onGrow:widget.onGrow,onRegister:widget.showPreviewBanner?null:widget.onUpdateBusiness,onLocalProducts:widget.onLocalProducts,onLocalCart:widget.onLocalCart,onLocalOrders:widget.onLocalOrders,sponsoredLoader:widget.sponsoredLoader,onSponsoredBusiness:_openAdBusiness,onVerifiedListings:widget.onVerifiedListings,
+        onAccount:widget.onAccount,onWork:widget.onWork,onGrow:widget.onGrow,onRegister:widget.showPreviewBanner?null:widget.onUpdateBusiness,onLocalProducts:widget.onLocalProducts,onLocalCart:widget.onLocalCart,onLocalOrders:widget.onLocalOrders,sponsoredLoader:widget.sponsoredLoader,onSponsoredBusiness:_openAdBusiness,onVerifiedListings:widget.onVerifiedListings,
         verifiedAreas:_verifiedAreas,verifiedSearch:widget.verifiedSearch,basketCount:widget.basketCount,basketLabel:widget.basketLabel,
         requestSpacing: widget.requestSpacing,
         onChooseLocation: () => unawaited(_choose()),
@@ -470,3 +470,4 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
           directions: (item, point) => unawaited(_directions(item, point))))),
     ])));
 }
+

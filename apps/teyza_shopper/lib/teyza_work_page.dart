@@ -35,9 +35,9 @@ WorkCall socialWork(ShopperSession session){
 
 class TeyzaWorkPage extends StatefulWidget{
   final WorkCall call;
-  final bool employer;
+  final bool employer,openProfile;
   final String displayName;
-  const TeyzaWorkPage({super.key,required this.call,this.employer=false,this.displayName=''});
+  const TeyzaWorkPage({super.key,required this.call,this.employer=false,this.openProfile=false,this.displayName=''});
   @override State<TeyzaWorkPage> createState()=>_WorkState();
 }
 class _WorkState extends State<TeyzaWorkPage>{
@@ -53,7 +53,7 @@ class _WorkState extends State<TeyzaWorkPage>{
   int matchBudget=0;
   static const categories=['Sales','Marketing','Painting','Construction','Cleaning','Plumbing','Electrical','Administration','Retail','Delivery','IT','Design','Accounting','Hospitality','Other'];
   final names={'fulltime':'Full-time','parttime':'Part-time','freelance':'Freelance','temporary':'Temporary / contract','internship':'Internship / learnership','any':'Open to opportunities'};
-  @override void initState(){super.initState();_load(widget.employer?'my_vacancies':'jobs');}
+  @override void initState(){super.initState();_load(widget.employer?'my_vacancies':widget.openProfile?'profile_get':'jobs');}
   @override void dispose(){search.dispose();projectArea.dispose();projectBrief.dispose();super.dispose();}
   Future<void> _run(Future<void> Function() fn)async{
     if(busy||!mounted)return;

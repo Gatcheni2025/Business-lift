@@ -103,6 +103,10 @@ void main(){
     statusCode=503;
     await expectLater(client.status(),throwsA(isA<NativeOwnerUnavailable>()));
     expect(store.value,token);
+    statusCode=403;
+    await expectLater(client.status(),throwsA(isA<NativeOwnerUnavailable>()));
+    expect(await client.hasStoredSession(),true);
+    expect(store.value,token);
     statusCode=401;
     expect(await client.status(),isNull);expect(store.value,isNull);
     await client.password('0710000001','fixture-password');
@@ -203,3 +207,4 @@ void main(){
   });
 
 }
+

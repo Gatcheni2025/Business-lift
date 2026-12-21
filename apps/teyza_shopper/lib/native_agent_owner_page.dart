@@ -25,6 +25,7 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage> with Widget
   final mobile=TextEditingController(),secret=TextEditingController();
   NativeOwnerStatus? status;
   bool busy=true,otp=false,commerceReady=false,onboardingReady=false;
+  bool sessionChecked=false,sessionCheckFailed=false;
   NativeSellingStatus? selling;
   late bool _pendingPaymentReturn=widget.paymentReturn;
   String? challenge,error;
@@ -41,8 +42,8 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage> with Widget
   }
   @override void dispose(){_approvalTimer?.cancel();WidgetsBinding.instance.removeObserver(this);mobile.dispose();secret.dispose();if(widget.client==null)client.dispose();super.dispose();}
   Future<void> _start() async{
-    try{if(mounted)setState(()=>error=null);final onboarding=await client.onboardingReady();final s=await client.status();final commerce=await _commerce(s);if(mounted)setState((){status=s;commerceReady=commerce?.approved==true;selling=commerce;onboardingReady=onboarding;});}
-    catch(_){if(mounted)setState(()=>error='Registration status is temporarily unavailable.');}
+    try{if(mounted)setState(()=>error=null);final onboarding=await client.onboardingReady();final s=await client.status();final commerce=await _commerce(s);if(mounted)setState((){status=s;sessionChecked=true;sessionCheckFailed=false;commerceReady=commerce?.approved==true;selling=commerce;onboardingReady=onboarding;});}
+    catch(_){if(mounted)setState((){sessionCheckFailed=true;error='Your account could not be restored. Try again; your sign-in has not been cleared.';});}
     finally{if(mounted){setState(()=>busy=false);_scheduleApproval();_resumePaymentReturn();}}
   }
   Future<void> _run() async{
@@ -57,13 +58,13 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage> with Widget
         if(otp){await client.confirmOtp(challenge!,value);}else{await client.password(mobile.text,value);}
         final next=await client.status();if(next==null)throw const NativeOwnerUnavailable(401);
         final commerce=await _commerce(next);
-        if(mounted)setState((){status=next;commerceReady=commerce?.approved==true;selling=commerce;challenge=null;mobile.clear();});
+        if(mounted)setState((){status=next;sessionChecked=true;sessionCheckFailed=false;commerceReady=commerce?.approved==true;selling=commerce;challenge=null;mobile.clear();});
       }
     }catch(_){if(mounted)setState(()=>error='Could not verify this sign-in. Check your details or try again later.');}
     finally{if(mounted){setState(()=>busy=false);_scheduleApproval();_resumePaymentReturn();}}
   }
   void _resumePaymentReturn(){
-    if(!_pendingPaymentReturn||status?.businessApproved!=true)return;
+    if(sessionCheckFailed||!_pendingPaymentReturn||status?.businessApproved!=true)return;
     WidgetsBinding.instance.addPostFrameCallback((_){
       if(!mounted||!_pendingPaymentReturn||ModalRoute.of(context)?.isCurrent!=true)return;
       _pendingPaymentReturn=false;
@@ -87,7 +88,7 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage> with Widget
     setState(()=>busy=true);
     try{
       final confirmed=await client.logout();
-      if(mounted)setState((){status=null;_approvalTimer?.cancel();_approvalTimer=null;selling=null;commerceReady=false;challenge=null;error=confirmed?null:'Signed out on this device. Server sign-out could not be confirmed.';});
+      if(mounted)setState((){status=null;sessionChecked=true;sessionCheckFailed=false;_approvalTimer?.cancel();_approvalTimer=null;selling=null;commerceReady=false;challenge=null;error=confirmed?null:'Signed out on this device. Server sign-out could not be confirmed.';});
     }catch(_){if(mounted)setState(()=>error='Sign-out could not be completed. Try again.');}
     finally{if(mounted)setState(()=>busy=false);}
   }
@@ -138,12 +139,10 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage> with Widget
       if(listing!=null){
         openVerifiedBusinessProfile(context,listing);
       }else{
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content:Text('Your business is approved, but its public profile is not available yet. Refresh the profile or contact Teyza support if it remains unavailable.')));
+        await _open(NativeOwnerStorefrontPage(client:client,name:owner.profile!.name,ownerPreview:owner.profile));
       }
     }catch(_){
-      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content:Text('Could not load your public business profile. Please try again.')));
+      if(mounted&&status==owner)await _open(NativeOwnerStorefrontPage(client:client,name:owner.profile!.name,ownerPreview:owner.profile));
     }finally{if(mounted)setState(()=>busy=false);}
   }
   Widget _dashboard(NativeOwnerStatus s){
@@ -200,7 +199,7 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage> with Widget
         _shortcut(Icons.receipt_long_outlined,'Orders',busy?null:()=>_open(NativeAgentShopPage(client:client,initialOrders:true))),
       ]),
       _section('Your business',[
-        _tile(Icons.edit_outlined,'Edit business profile','Add a business description, logo and shop photos',busy||!s.membershipActive?null:()=>_open(NativeOwnerStorefrontPage(client:client,name:name))),
+        _tile(Icons.edit_outlined,'Edit business profile','Add a business description, logo and shop photos',busy?null:()=>_open(NativeOwnerStorefrontPage(client:client,name:name))),
         _tile(Icons.storefront_outlined,'View business profile',p==null?'Refresh to load business details':'See your Teyza profile as customers see it',busy?null:p==null?()=>_start():()=>_view(s)),
       ]),
       if(workEnabled)_section('Teyza Work',[
@@ -219,7 +218,11 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage> with Widget
     body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
       if(busy)const LinearProgressIndicator(),
       if(error!=null)Padding(padding:const EdgeInsets.symmetric(vertical:12),child:Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error))),
-      if(status!=null)...[
+      if(!sessionChecked||sessionCheckFailed)...[
+        const Text('Opening your business account…'),
+        if(!busy)FilledButton.icon(onPressed:(){setState(()=>busy=true);unawaited(_start());},icon:const Icon(Icons.refresh),label:const Text('Try again')),
+        if(!busy&&sessionCheckFailed)TextButton(onPressed:_logout,child:const Text('Sign out')),
+      ]else if(status!=null)...[
         if(status!.businessApproved)_dashboard(status!),
         if(!status!.businessApproved)Text(_heading(status!),style:Theme.of(context).textTheme.headlineSmall),
         const SizedBox(height:8),

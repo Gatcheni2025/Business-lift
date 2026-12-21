@@ -138,7 +138,7 @@ class TeyzaNearbyMarketplace extends StatefulWidget {
   final Widget? premiumHeader;
   final MapShopping? shopping;
   final Widget Function(VoidCallback,bool)? headerBuilder;
-  final VoidCallback? onNotifications,onAccount,onGrow,onRegister;
+  final VoidCallback? onNotifications,onAccount,onGrow,onRegister,onWork;
   final int? requestedRadius;
   final LocalCommerceAction? onLocalProducts,onLocalCart;
   final VoidCallback? onLocalOrders;
@@ -160,7 +160,7 @@ class TeyzaNearbyMarketplace extends StatefulWidget {
     required this.compose, required this.onChooseLocation,
     this.externalLauncher, this.onRefreshMerchants,
     this.locationConfirmed = true, this.originIsGps = false,this.browsingArea=false,this.onRadiusChanged, this.nativeMap = false,
-    this.onNotifications, this.onAccount, this.onGrow,this.onRegister,this.requestedRadius, this.onLocalProducts,this.onLocalCart,this.onLocalOrders,this.sponsoredLoader,this.onSponsoredBusiness,this.onVerifiedListings,this.verifiedAreas=const [],this.verifiedSearch, this.premiumDiscovery = false, this.premiumHeader,this.shopping,this.headerBuilder,
+    this.onNotifications, this.onAccount, this.onWork, this.onGrow,this.onRegister,this.requestedRadius, this.onLocalProducts,this.onLocalCart,this.onLocalOrders,this.sponsoredLoader,this.onSponsoredBusiness,this.onVerifiedListings,this.verifiedAreas=const [],this.verifiedSearch, this.premiumDiscovery = false, this.premiumHeader,this.shopping,this.headerBuilder,
     this.basketCount=0,this.basketLabel='',this.requestSpacing = const Duration(milliseconds: 850)});
   @override
   State<TeyzaNearbyMarketplace> createState() => _TeyzaNearbyMarketplaceState();
@@ -1053,10 +1053,12 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
       if((i+1)%3==0&&nextAd<ads.length)ordered.add(_DiscoveryCarouselEntry(ad:ads[nextAd++]));
     }
     while(nextAd<ads.length)ordered.add(_DiscoveryCarouselEntry(ad:ads[nextAd++]));
+    if(homeBrowse&&_category=='all'&&widget.onWork!=null)ordered.insert(ordered.isEmpty?0:1,const _DiscoveryCarouselEntry(work:true));
     return ordered;
   }
 
   Widget _discoveryRow(_DiscoveryCarouselEntry row) {
+    if(row.work)return _workCard();
     if(row.showcase!=null)return SampleBusinessCard(
       key:ValueKey(row.showcase!.services?'illustrative-storefront-laundry':'illustrative-storefront-grocery'),
       store:row.showcase!,onRegister:widget.onRegister!,businessCard:true);
@@ -1065,6 +1067,19 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     return _unifiedCard(row.business!,compact:true);
   }
 
+  Widget _workCard()=>Padding(padding:const EdgeInsets.symmetric(horizontal:10,vertical:3),
+    child:Material(color:const Color(0xFF073F3D),borderRadius:BorderRadius.circular(20),clipBehavior:Clip.antiAlias,
+      child:InkWell(key:const ValueKey('home-teyza-work'),onTap:widget.onWork,child:Stack(fit:StackFit.expand,children:[
+        Image.asset('assets/images/teyza_work_banner.jpg',fit:BoxFit.cover,errorBuilder:(_,__,___)=>const SizedBox.shrink()),
+        const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(colors:[Color(0xF2073F3D),Color(0xB0073F3D),Color(0x16073F3D)],stops:[0,.55,1]))),
+        Padding(padding:const EdgeInsets.all(13),child:Align(alignment:Alignment.centerLeft,child:FractionallySizedBox(widthFactor:.77,child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+          const Text('Looking for a job?',maxLines:2,overflow:TextOverflow.ellipsis,style:TextStyle(color:Colors.white,fontSize:18,fontWeight:FontWeight.w900)),
+          const SizedBox(height:3),
+          const Flexible(child:Text('Businesses in your area are looking for skills like yours.',maxLines:3,overflow:TextOverflow.ellipsis,style:TextStyle(color:Colors.white,fontSize:12,fontWeight:FontWeight.w500))),
+          const SizedBox(height:6),
+          DecoratedBox(decoration:BoxDecoration(color:const Color(0xFFCFEF9D),borderRadius:BorderRadius.circular(10)),child:const Padding(padding:EdgeInsets.symmetric(horizontal:12,vertical:5),child:Text('Add your profile',style:TextStyle(color:Color(0xFF073F3D),fontWeight:FontWeight.w800,fontSize:12)))),
+        ])))),
+      ]))));
   Widget _carousel(List<_DiscoveryCarouselEntry> ordered){
     if(ordered.isEmpty)return const SizedBox.shrink();
     return LayoutBuilder(builder:(context,size){
@@ -1293,5 +1308,7 @@ class _DiscoveryCarouselEntry {
  final Object? business;
  final Map<String,dynamic>? ad;
  final SampleStorefront? showcase;
- const _DiscoveryCarouselEntry({this.business,this.ad,this.showcase});
+ final bool work;
+ const _DiscoveryCarouselEntry({this.business,this.ad,this.showcase,this.work=false});
 }
+

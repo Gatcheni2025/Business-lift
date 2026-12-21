@@ -17,6 +17,7 @@ import 'shopper_auth.dart';
 import 'agent_owner_login.dart';
 import 'native_agent_owner.dart';
 import 'native_agent_owner_page.dart';
+import 'teyza_work_page.dart';
 import 'profile_pictures.dart';
 import 'shopper_chat.dart' show ShopperConversation;
 import 'shopper_design.dart';
@@ -133,6 +134,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
   @override
   void initState(){
     super.initState();
+    unawaited(_refreshNativeSaved());
     final initial = widget.initialRoute ?? WidgetsBinding.instance.platformDispatcher.defaultRouteName;
     if (referralCodeFromRoute(initial) == null && widget.showLaunchIntro) {
       unawaited(invitations.restore());
@@ -197,6 +199,37 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
       if(context!=null)ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         const SnackBar(content:Text('Could not open the business registration website. Please try again.')));
     }
+  }
+  bool _nativeSaved=false,_accountOpening=false;
+  Future<void> _refreshNativeSaved() async {
+    if(!nativeOwnerBuildReady)return;
+    final client=NativeOwnerClient(allowControlledPilot:true);
+    try{final saved=await client.hasStoredSession();if(mounted&&saved!=_nativeSaved)setState(()=>_nativeSaved=saved);}
+    catch(_){/* Secure-storage failure must not be treated as logout. */}
+    finally{client.dispose();}
+  }
+  Future<void> _openAccount({bool seller=false}) async {
+    if(_accountOpening)return;
+    _accountOpening=true;
+    try{
+      await _refreshNativeSaved();
+      if(!mounted)return;
+      final n=navigator.currentState;
+      if(n==null)return;
+      if(_nativeSaved&&(seller||session.idToken==null||session.anonymousShopper)){
+        await n.push<void>(MaterialPageRoute(builder:(_)=>const NativeAgentOwnerPage()));
+      }else{await n.push(accountRoute(seller:seller));}
+      await _refreshNativeSaved();
+    }finally{_accountOpening=false;}
+  }
+  Future<void> _openWork() async {
+    final n=navigator.currentState;
+    if(n==null)return;
+    if(session.idToken==null||session.userId==null||session.anonymousShopper){
+      final ok=await n.push<bool>(MaterialPageRoute(builder:(_)=>DirectoryAccountPage(session:session,onSignup:signup,checkoutIntent:true,workIntent:true)));
+      if(ok!=true||!mounted||!n.mounted||session.idToken==null||session.userId==null||session.anonymousShopper)return;
+    }
+    await n.push<void>(MaterialPageRoute(builder:(_)=>TeyzaWorkPage(call:socialWork(session),displayName:session.name??'',openProfile:true)));
   }
   Route<void> accountRoute({String? provider,bool seller=false,RouteSettings? settings})=>MaterialPageRoute<void>(
     settings:settings,builder:(_)=>DirectoryAccountPage(session:session,provider:provider,seller:seller,
@@ -325,13 +358,14 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
     initialPoint:widget.initialPoint,loader:widget.loader,
     nativeMap:widget.nativeMap&&teyzaMapboxEnabled,
     requestSpacing:widget.requestSpacing,showPreviewBanner:false,showLaunchIntro:intro,
-    onAccount:()=>navigator.currentState?.push(accountRoute()),
+    onAccount:()=>unawaited(_openAccount()),
+    onWork:workEnabled?()=>unawaited(_openWork()):null,
     onUpdateBusiness:()=>unawaited(signup()),
     shopping:MapShopping(session:session,catalogue:catalogueAt,buy:buyFromMap,signIn:shoppingLogin,
       chat:openBusinessChat,request:widget.localRequest,
       openShop:(id,name,point)=>openLocalCommerce(point,1,name,merchantId:id,merchantName:name),
       share:()=>navigator.currentState?.push(accountRoute()),
-      seller:()=>navigator.currentState?.push(accountRoute(seller:true))),
+      seller:()=>unawaited(_openAccount(seller:true))),
     onLocalProducts:(point,radius,area)=>openLocalCommerce(point,radius,area),
     onLocalCart:(point,radius,area)=>openLocalCommerce(point,radius,area,cart:true),
     onLocalOrders:openLocalOrders,
@@ -344,9 +378,9 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
     accountAction:ListenableBuilder(listenable:session,builder:(context,_){
       final signedIn=session.idToken!=null&&session.userId!=null&&!session.anonymousShopper;
       return TextButton.icon(key:const ValueKey('directory-header-login'),
-        onPressed:()=>navigator.currentState?.push(accountRoute()),
+        onPressed:()=>unawaited(_openAccount()),
         style:TextButton.styleFrom(foregroundColor:Colors.white,padding:const EdgeInsets.symmetric(horizontal:6)),icon:signedIn?PersonalPicture(session,size:24):const Icon(Icons.person_outline_rounded,size:19),
-        label:Text(signedIn?'Account':'Sign in'));
+        label:Text(signedIn||_nativeSaved||session.restorePending?'Account':'Sign in'));
     })));
   @override
   Widget build(BuildContext context)=>MaterialApp(
@@ -411,8 +445,8 @@ class DirectoryAccountPage extends StatefulWidget{
   final Future<void> Function() onSignup;
   final DirectoryOwnerStatusLookup? statusLookup;
   final Future<DirectoryOwnerSnapshot> Function(ShopperSession)? snapshotLookup;
-  final bool autoOpenBusiness,checkoutIntent,chatIntent,rewardIntent,localIntent;
-  const DirectoryAccountPage({super.key,required this.session,required this.onSignup,this.provider,this.seller=false,this.statusLookup,this.snapshotLookup,this.autoOpenBusiness=false,this.checkoutIntent=false,this.chatIntent=false,this.rewardIntent=false,this.localIntent=false});
+  final bool autoOpenBusiness,checkoutIntent,chatIntent,rewardIntent,localIntent,workIntent;
+  const DirectoryAccountPage({super.key,required this.session,required this.onSignup,this.provider,this.seller=false,this.statusLookup,this.snapshotLookup,this.autoOpenBusiness=false,this.checkoutIntent=false,this.chatIntent=false,this.rewardIntent=false,this.localIntent=false,this.workIntent=false});
   @override
   State<DirectoryAccountPage> createState()=>_DirectoryAccountPageState();
 }
@@ -635,7 +669,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
       if(mounted&&provider!=null&&signedIn){
         setState(()=>selectedProvider=provider);
         if(widget.checkoutIntent&&!session.hasWorkspaceChoice)session.useShopperWorkspace();
-        if(widget.checkoutIntent&&(widget.rewardIntent||widget.localIntent)&&ModalRoute.of(context)?.isCurrent==true)Navigator.of(context).pop(true);
+        if(widget.checkoutIntent&&(widget.rewardIntent||widget.localIntent||widget.workIntent)&&ModalRoute.of(context)?.isCurrent==true)Navigator.of(context).pop(true);
       }
     }catch(e){
       if(mounted)setState(()=>error=directorySignInMessage(e,provider));
@@ -702,12 +736,13 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
       ]));
   }
   @override
-  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(widget.localIntent?'Sign in to continue':widget.chatIntent?'Sign in to chat':widget.rewardIntent?'Sign in to Share & Earn':widget.checkoutIntent?'Sign in to checkout':'My Teyza account')),
+  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(widget.workIntent?'Teyza Work':widget.localIntent?'Sign in to continue':widget.chatIntent?'Sign in to chat':widget.rewardIntent?'Sign in to Share & Earn':widget.checkoutIntent?'Sign in to checkout':'My Teyza account')),
     body:SafeArea(child:ListenableBuilder(listenable:session,builder:(context,_){
       final busy=running||session.isBusy;
       final hint=widget.provider;
+      final restoring=!signedIn&&session.restorePending;
       return ListView(padding:const EdgeInsets.all(20),children:[
-        if(!signedIn)...[
+        if(!signedIn&&!restoring)...[
           const Center(child:TeyzaWordmark(width:158)),
           const SizedBox(height:24),
           Text(businessIntent?'Business owner sign-in':'Shopper sign-in',style:Theme.of(context).textTheme.headlineSmall),
@@ -721,7 +756,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
           if(widget.checkoutIntent)...[
             ListTile(contentPadding:EdgeInsets.zero,leading:PersonalPicture(session,size:50),
               title:Text(session.name?.trim().isNotEmpty==true?session.name!:'Teyza account'),subtitle:Text(session.email??'Signed in')),
-            FilledButton(onPressed:busy?null:()=>Navigator.of(context).pop(true),child:Text(widget.localIntent?'Continue shopping':widget.chatIntent?'Continue to chat':widget.rewardIntent?'Continue to Share & Earn':'Continue to checkout')),
+            FilledButton(onPressed:busy?null:()=>Navigator.of(context).pop(true),child:Text(widget.workIntent?'Continue to Skills Centre':widget.localIntent?'Continue shopping':widget.chatIntent?'Continue to chat':widget.rewardIntent?'Continue to Share & Earn':'Continue to checkout')),
           ]else if(!roleReady||roleUid!=session.userId)...[
             const LinearProgressIndicator(),
             const Padding(padding:EdgeInsets.all(12),child:Text('Opening your account…')),
@@ -740,6 +775,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
               OutlinedButton.icon(key:const ValueKey('directory-continue-shopper'),
                 onPressed:busy?null:()=>chooseRole(false),icon:const Icon(Icons.swap_horiz),label:const Text('Switch to shopper account')),
             ]else...[
+              if(workEnabled)Card(color:const Color(0xFFEAF4F2),child:ListTile(key:const ValueKey('account-skills-centre'),leading:const Icon(Icons.work_outline,color:Color(0xFF0D5456)),title:const Text('Teyza Work · Skills Centre'),subtitle:const Text('Find local work, add skills and build your CV'),trailing:const Icon(Icons.chevron_right),onTap:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>TeyzaWorkPage(call:socialWork(session),displayName:session.name??''))))),
               Text('Shopper rewards',style:Theme.of(context).textTheme.titleLarge),
               Card(color:const Color(0xFFEAF4F2),child:ListTile(key:const ValueKey('account-share-earn'),leading:const Icon(Icons.card_giftcard,color:Color(0xFF0D5456)),title:const Text('Share & Earn'),subtitle:const Text('Your invitation link, verified sign-ins and rewards'),trailing:const Icon(Icons.chevron_right),onTap:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>ReferralChallengePage(session:session))))),
               Card(child:ListTile(key:const ValueKey('account-view-vouchers'),leading:const Icon(Icons.confirmation_number_outlined,color:Color(0xFF0D5456)),title:const Text('View vouchers'),subtitle:const Text('Earned rewards, claims and verification status'),trailing:const Icon(Icons.chevron_right),onTap:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>ReferralChallengePage(session:session,vouchersOnly:true))))),
@@ -753,6 +789,13 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
           ],
           const Divider(height:32),
           OutlinedButton(onPressed:busy?null:()=>perform(session.signOut),child:const Text('Sign out')),
+        ]else if(restoring)...[
+          const Text('Restoring your Teyza account…'),
+          if(!busy&&restoring)...[
+            const Text('Your sign-in is saved. Check your connection and try again.'),
+            FilledButton.icon(onPressed:session.restore,icon:const Icon(Icons.refresh),label:const Text('Retry')),
+            TextButton(onPressed:session.signOut,child:const Text('Sign out')),
+          ]
         ]else...[
           if (hint == null&&!widget.checkoutIntent) Wrap(spacing: 8, runSpacing: 6, children: [
             ChoiceChip(key: const ValueKey('directory-shopper-intent'), label: const Text('Shopper'),
@@ -783,7 +826,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
           const Text('Browse nearby businesses without signing in.'),
         ],
         const SizedBox(height:24),
-        if (!widget.checkoutIntent&&(!signedIn || (roleReady&&businessIntent&&!checkingOwner && const [DirectoryOwnerStatus.notRegistered,DirectoryOwnerStatus.draft,DirectoryOwnerStatus.needsCorrection].contains(ownerStatus)))) FilledButton.icon(key:const ValueKey('business-signup-website'),onPressed:()async{if(!signedIn)setState(()=>businessIntent=true);await widget.onSignup();},
+        if (!restoring&&!widget.checkoutIntent&&(!signedIn || (roleReady&&businessIntent&&!checkingOwner && const [DirectoryOwnerStatus.notRegistered,DirectoryOwnerStatus.draft,DirectoryOwnerStatus.needsCorrection].contains(ownerStatus)))) FilledButton.icon(key:const ValueKey('business-signup-website'),onPressed:()async{if(!signedIn)setState(()=>businessIntent=true);await widget.onSignup();},
           icon:const Icon(Icons.storefront_outlined),label:Padding(
             padding:const EdgeInsets.symmetric(vertical:12),child:Text(ownerStatus == DirectoryOwnerStatus.draft || ownerStatus == DirectoryOwnerStatus.needsCorrection
               ? 'Continue business registration' : 'Register your business'))),
@@ -797,5 +840,6 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
       ]);
     })));
 }
+
 
 
