@@ -14,6 +14,7 @@ void main(){
     }))));
     expect(find.text('Local business agent'),findsOneWidget);
     expect(find.text('Basic salary: Just over R5,000 per month'),findsOneWidget);
+    expect(find.text('Plus commission for every business you sign up.'),findsOneWidget);
     expect(find.textContaining('Help owners sign up'),findsOneWidget);
     expect(find.text('Start as soon as possible. Training provided.'),findsOneWidget);
     await t.tap(find.text('Apply'));await t.pumpAndSettle();

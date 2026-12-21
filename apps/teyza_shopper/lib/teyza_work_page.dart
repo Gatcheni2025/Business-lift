@@ -371,6 +371,8 @@ class _QuickJobsState extends State<QuickJobs> {
     const SizedBox(height:6),
     const Text('Basic salary: Just over R5,000 per month',style:TextStyle(fontSize:16,fontWeight:FontWeight.w700,color:Color(0xff00664b))),
     const SizedBox(height:10),
+    const Text('Plus commission for every business you sign up.',style:TextStyle(fontWeight:FontWeight.w700,color:Color(0xff00664b))),
+    const SizedBox(height:10),
     const Text('Invite businesses in your area to join Teyza. Help owners sign up, list their products and start selling on the app.',style:TextStyle(height:1.4,color:Color(0xff372a1d))),
     const SizedBox(height:10),
     const Text('Start as soon as possible. Training provided.',style:TextStyle(fontWeight:FontWeight.w600,color:Color(0xff753500))),

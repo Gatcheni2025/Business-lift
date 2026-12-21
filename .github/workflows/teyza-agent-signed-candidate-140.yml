@@ -30,7 +30,7 @@ permissions:
   actions: read
 concurrency:
   group: teyza-commerce-signed-candidate-140
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 env:
   TEYZA_FLUTTER_VERSION: '3.50.1'
