@@ -9,9 +9,32 @@ export function devicePlatform(nav){
  if(/iPhone|iPad|iPod/i.test(nav.userAgent)||(nav.platform==='MacIntel'&&nav.maxTouchPoints>1))return 'ios';
  return 'desktop';
 }
+// Ignore Paystack's appended references. The return carries no identity,
+ // session, payment proof or instruction to create another charge.
+export function sellingReturn(search,hash=''){
+ if(hash)return null;
+ const v=new URLSearchParams(search).getAll('selling');
+ return v.length===1&&['return','cancel'].includes(v[0])?v[0]:null;
+}
+export function sellingAppLink(result){
+ return ['return','cancel'].includes(result)?'teyza://open/agent-native-owner.html?selling='+result:null;
+}
 if(typeof document!=='undefined'){
- const dest=ownerDestination(location.hash,devicePlatform(navigator));
- if(dest){
+ const result=sellingReturn(location.search,location.hash);
+ const platform=devicePlatform(navigator);
+ const dest=ownerDestination(location.hash,platform);
+ if(result){
+  const main=document.querySelector('main');
+  main.replaceChildren();
+  const section=document.createElement('section');section.className='panel';
+  const h=document.createElement('h1');h.textContent=result==='cancel'?'Payment checkout closed':'Return to Teyza';
+  const p=document.createElement('p');p.textContent='Open Teyza to check your payment status and continue with your business account. You do not need to make another payment.';
+  const a=document.createElement('a');a.className='button';a.href=sellingAppLink(result);a.textContent='Open Teyza App';
+  section.append(h,p,a);main.append(section);
+  // A browser may suppress an automatic custom-scheme handoff. The explicit
+  // button always remains available. Never carry any checkout reference.
+  if(platform!=='desktop')location.replace(a.href);
+ }else if(dest){
   // Verified OS links open the installed app before this page is reached.
   // No invitation, password ticket or OTP is sent to either store.
   const main=document.querySelector('main');

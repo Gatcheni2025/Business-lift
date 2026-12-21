@@ -13,7 +13,8 @@ import 'verified_business_directory.dart';
 class NativeAgentOwnerPage extends StatefulWidget {
   final NativeOwnerClient? client;
   final String? invitation;
-  const NativeAgentOwnerPage({super.key,this.client,this.invitation});
+  final bool paymentReturn;
+  const NativeAgentOwnerPage({super.key,this.client,this.invitation,this.paymentReturn=false});
   @override State<NativeAgentOwnerPage> createState()=>_NativeAgentOwnerPageState();
 }
 class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage>{
@@ -22,13 +23,14 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage>{
   NativeOwnerStatus? status;
   bool busy=true,otp=false,commerceReady=false,onboardingReady=false;
   NativeSellingStatus? selling;
+  late bool _pendingPaymentReturn=widget.paymentReturn;
   String? challenge,error;
   @override void initState(){super.initState();_start();if(widget.invitation!=null)WidgetsBinding.instance.addPostFrameCallback((_) {if(mounted)_registration(invitation:widget.invitation);});}
   @override void dispose(){mobile.dispose();secret.dispose();if(widget.client==null)client.dispose();super.dispose();}
   Future<void> _start() async{
     try{if(mounted)setState(()=>error=null);final onboarding=await client.onboardingReady();final s=await client.status();final commerce=await _commerce(s);if(mounted)setState((){status=s;commerceReady=commerce?.approved==true;selling=commerce;onboardingReady=onboarding;});}
     catch(_){if(mounted)setState(()=>error='Registration status is temporarily unavailable.');}
-    finally{if(mounted)setState(()=>busy=false);}
+    finally{if(mounted){setState(()=>busy=false);_resumePaymentReturn();}}
   }
   Future<void> _run() async{
     if(busy)return;
@@ -45,7 +47,15 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage>{
         if(mounted)setState((){status=next;commerceReady=commerce?.approved==true;selling=commerce;challenge=null;mobile.clear();});
       }
     }catch(_){if(mounted)setState(()=>error='Could not verify this sign-in. Check your details or try again later.');}
-    finally{if(mounted)setState(()=>busy=false);}
+    finally{if(mounted){setState(()=>busy=false);_resumePaymentReturn();}}
+  }
+  void _resumePaymentReturn(){
+    if(!_pendingPaymentReturn||status?.businessApproved!=true)return;
+    WidgetsBinding.instance.addPostFrameCallback((_){
+      if(!mounted||!_pendingPaymentReturn||ModalRoute.of(context)?.isCurrent!=true)return;
+      _pendingPaymentReturn=false;
+      _open(NativeAgentSellingPage(client:client,verifyOnOpen:true));
+    });
   }
   Future<NativeSellingStatus?> _commerce(NativeOwnerStatus? s) async {
     if(s?.businessApproved!=true)return null;
@@ -219,3 +229,4 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage>{
     ])),
   );
 }
+

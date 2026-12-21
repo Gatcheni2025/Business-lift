@@ -96,7 +96,9 @@ test('native R99 reservation uses password session digest and server consent, th
  const hash='a'.repeat(64),nativeConsent={confirm:true,recurringConsent:true,termsVersion:TERMS},f=setup({nativeEnabled:true});
  const p=await f.svc.startNative(hash,nativeConsent);
  assert.equal(p.amountCents,9900);assert.equal(p.state,'pending');assert.equal(p.automaticRenewal,false);
- assert.equal(f.calls.find(x=>x.url.endsWith('/transaction/initialize')).body.callback_url,'https://teyza.co.za/agent-native-owner.html?selling=return');
+ const init=f.calls.find(x=>x.url.endsWith('/transaction/initialize')).body;
+ assert.equal(init.callback_url,'https://teyza.co.za/agent-native-owner.html?selling=return');
+ assert.equal(JSON.parse(init.metadata).cancel_action,'https://teyza.co.za/agent-native-owner.html?selling=cancel');
  assert.equal((await f.svc.startNative(hash,nativeConsent)).reference,p.reference);assert.equal(f.initializing(),1);
  assert.equal((await f.svc.verifyNative(hash,p.reference)).renewalState,'scheduled');assert.equal(f.creating(),1);
  assert.equal((await f.svc.statusNative(hash,p.reference)).amountCents,9900);

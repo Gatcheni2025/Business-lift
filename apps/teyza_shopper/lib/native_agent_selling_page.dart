@@ -7,9 +7,10 @@ import 'shopper_design.dart';
 
 class NativeAgentSellingPage extends StatefulWidget {
   final NativeOwnerClient client;
+  final bool verifyOnOpen;
   final Future<bool> Function(Uri)? openCheckout;
   final Future<String?> Function(String provider,String nonce)? billingIdentity;
-  const NativeAgentSellingPage({super.key,required this.client,this.openCheckout,this.billingIdentity});
+  const NativeAgentSellingPage({super.key,required this.client,this.openCheckout,this.billingIdentity,this.verifyOnOpen=false});
   @override State<NativeAgentSellingPage> createState()=>_NativeAgentSellingPageState();
 }
 class _NativeAgentSellingPageState extends State<NativeAgentSellingPage> with WidgetsBindingObserver {
@@ -18,12 +19,10 @@ class _NativeAgentSellingPageState extends State<NativeAgentSellingPage> with Wi
   NativeSellingPayment? payment;
   bool busy=false,requested=false,manual=false,consent=false,uncertain=false,checkOnReturn=false,checkOnIdle=false;
   String? message;
-  @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);unawaited(_refresh());}
+  @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);unawaited(_refresh(verify:widget.verifyOnOpen));}
   @override void dispose(){WidgetsBinding.instance.removeObserver(this);email.dispose();code.dispose();super.dispose();}
   @override void didChangeAppLifecycleState(AppLifecycleState state){
-    if(state!=AppLifecycleState.resumed||!mounted)return;
-    final pending=payment?.state=='pending'||(status?.reference!=null&&status?.sellingActive!=true);
-    if(!checkOnReturn&&!pending)return;
+    if(state!=AppLifecycleState.resumed||!checkOnReturn||!mounted)return;
     checkOnReturn=false;
     if(busy){checkOnIdle=true;}else{unawaited(_refresh(verify:true));}
   }
@@ -35,14 +34,6 @@ class _NativeAgentSellingPageState extends State<NativeAgentSellingPage> with Wi
     return 1;
   }
   Future<void> _load({bool verify=false}) async {
-    // On return, reconcile a known checkout before doing the normal status read.
-    // The server still decides whether the subscription is active.
-    final known=payment?.reference??status?.reference;
-    if(verify&&known!=null&&status?.sellingActive!=true){
-      final checked=await widget.client.readSelling(known,verify:true);
-      if(!mounted)return;
-      setState(()=>payment=checked);
-    }
     final s=await widget.client.sellingStatus();
     if(!mounted)return;
     final ref=s.reference??payment?.reference;
@@ -54,7 +45,7 @@ class _NativeAgentSellingPageState extends State<NativeAgentSellingPage> with Wi
       consent=false;
     });
     if(ref!=null){
-      final p=await widget.client.readSelling(ref,verify:verify&&known==null&&!s.sellingActive);
+      final p=await widget.client.readSelling(ref,verify:verify&&!s.sellingActive);
       final updated=verify?await widget.client.sellingStatus():s;
       if(mounted)setState((){status=updated;payment=p;});
     }
@@ -88,7 +79,7 @@ class _NativeAgentSellingPageState extends State<NativeAgentSellingPage> with Wi
   Future<void> _connect(String provider)=>_run(()async{
     final nonce=await widget.client.beginBillingSocial(provider);
     final token=await (widget.billingIdentity??requestNativeBillingIdentity)(provider,nonce);
-    if(token==null){if(mounted)setState(()=>message='No verified billing account was returned. You can try again or use a different email.');return;}
+    if(token==null)return;
     try{await widget.client.confirmBillingSocial(provider,nonce,token);}
     on NativeOwnerUnavailable catch(e){
       if(e.status==403){if(mounted)setState(()=>message='This account could not supply a supported verified billing email. Try another account or verify an email manually.');return;}
@@ -154,7 +145,6 @@ class _NativeAgentSellingPageState extends State<NativeAgentSellingPage> with Wi
         if(!manual&&!requested&&(google||apple))return _panel(Icons.shield_outlined,'Connect a billing account','Use Google or Apple to provide a verified receipt email. Your Teyza phone-number login stays unchanged.',[
           if(google)OutlinedButton.icon(key:const ValueKey('billing-google'),onPressed:busy?null:()=>_connect('google'),icon:const Icon(Icons.account_circle_outlined),label:const Text('Continue with Google')),
           if(apple)OutlinedButton.icon(key:const ValueKey('billing-apple'),onPressed:busy?null:()=>_connect('apple'),icon:const Icon(Icons.apple),label:const Text('Continue with Apple')),
-          if(apple)const Padding(padding:EdgeInsets.only(top:8),child:Text('For Apple, choose Share My Email so you can receive payment receipts.')),
           const SizedBox(height:8),
           TextButton(onPressed:busy?null:()=>setState(()=>manual=true),child:const Text('Use a different email instead')),
         ]);
@@ -212,3 +202,4 @@ class _NativeAgentSellingPageState extends State<NativeAgentSellingPage> with Wi
       ])));
   }
 }
+

@@ -211,6 +211,17 @@ class NativeOwnerClient {
   Future<void> _requireReady() async {
     if (!await onboardingReady()) throw const NativeOwnerUnavailable(503);
   }
+  // A payment redirect is only a navigation hint. No URL data is evidence
+  // of payment and no reference, owner identity or credential is accepted.
+  static String? sellingReturnFromLink(String value){
+    final u=Uri.tryParse(value.trim());
+    if(u==null||u.path!='/agent-native-owner.html'||u.hasFragment||u.hasPort||u.userInfo.isNotEmpty||
+       !(u.scheme=='https'&&u.host=='teyza.co.za'||u.scheme=='teyza'&&u.host=='open'||!u.hasScheme&&!u.hasAuthority))return null;
+    final result=u.queryParametersAll['selling'];
+    if(result==null||result.length!=1||!const ['return','cancel'].contains(result.single))return null;
+    if(u.queryParametersAll.keys.any((k)=>!const ['selling','reference','trxref'].contains(k)))return null;
+    return result.single;
+  }
   static String? invitationFromLink(String value){
     final u=Uri.tryParse(value.trim());
     if(u==null||u.scheme!='https'||u.host!='teyza.co.za'||u.hasPort||u.userInfo.isNotEmpty||
@@ -421,3 +432,4 @@ class NativeShopOrder {
     _=>const [],
   };
 }
+

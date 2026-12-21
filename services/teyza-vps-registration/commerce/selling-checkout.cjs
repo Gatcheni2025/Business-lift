@@ -66,13 +66,13 @@ function createSellingCheckout({db,secret,planCode,listingPlanCode,environment='
   if(p.email.toLowerCase()!==identity.email.toLowerCase()||p.draftRevision!==revision)throw fail(409);
   return initialize(p,'https://teyza.co.za/business-growth.html?business='+p.registrationId+'&service=sell');
  }
- async function initialize(p,callbackUrl){
+ async function initialize(p,callbackUrl,cancelUrl=null){
   if(!p.created)return publicPayment(p);
   if(p.state!=='initializing'||p.renewalState!=='awaiting_payment')throw fail(503);
   // No plan field here: the first checkout charges only once. Recurring setup
   // is separately reserved after verifying the first card authorization.
   const result=(await provider('/transaction/initialize','POST',{email:p.email,amount:String(AMOUNT),currency:'ZAR',channels:['card'],reference:p.reference,
-   callback_url:callbackUrl,metadata:JSON.stringify(metadata(p))})).data;
+   callback_url:callbackUrl,metadata:JSON.stringify({...metadata(p),...(cancelUrl?{cancel_action:cancelUrl}:{})})})).data;
   if(result?.reference!==p.reference||!checkout(result.authorization_url))throw fail(503);
   if(await query('SELECT teyza_registration.commerce_growth_save_checkout($1,$2,$3) AS response',[p.reference,environment,result.authorization_url])!==true)throw fail(409);
   return publicPayment({...p,state:'pending',authorizationUrl:result.authorization_url});
@@ -86,7 +86,7 @@ function createSellingCheckout({db,secret,planCode,listingPlanCode,environment='
   if(!input||Object.keys(input).length!==3||input.confirm!==true||input.recurringConsent!==true||input.termsVersion!==TERMS)throw fail(400);
   await plan();
   const p=checked(await query('SELECT teyza_registration.native_selling_claim($1,$2::uuid,$3,$4,$5,$6,$7) AS response',[hash,randomUUID(),environment,planCode,TERMS,true,true]));
-  return initialize(p,'https://teyza.co.za/agent-native-owner.html?selling=return');
+  return initialize(p,'https://teyza.co.za/agent-native-owner.html?selling=return','https://teyza.co.za/agent-native-owner.html?selling=cancel');
  }
  async function readNative(hash,reference){
   nativeGate(hash);if(!ref(reference))throw fail(400);

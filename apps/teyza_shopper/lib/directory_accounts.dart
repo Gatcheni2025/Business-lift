@@ -220,6 +220,10 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
         ReferralEntryPage(session: session, signIn: rewardLogin, tracker: invitations, code: invite));
     }
     final ownerLink=settings.name??'';
+    final paymentReturn=NativeOwnerClient.sellingReturnFromLink(ownerLink);
+    if(nativeOwnerBuildReady&&paymentReturn!=null)return MaterialPageRoute<void>(
+      settings:const RouteSettings(name:'/agent-owner-payment-return'),
+      builder:(_)=>const NativeAgentOwnerPage(paymentReturn:true));
     final nativeInvite=NativeOwnerClient.invitationFromLink(ownerLink.startsWith('/agent-native-owner.html#')?'https://teyza.co.za$ownerLink':ownerLink);
     if(nativeOwnerBuildReady&&nativeInvite!=null)return MaterialPageRoute<void>(settings:const RouteSettings(name:'/agent-owner-onboarding'),builder:(_)=>NativeAgentOwnerPage(invitation:'https://teyza.co.za/agent-native-owner.html#$nativeInvite'));
     final provider=registrationReturnProvider(settings.name??'');
@@ -792,4 +796,5 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
       ]);
     })));
 }
+
 

@@ -8,7 +8,7 @@ const ref='TZG-11111111111111111111111111111111';
 class SellingFixture extends NativeOwnerClient{
   bool billing=true,active=false,hasPayment=false,failStart=false;
   int starts=0,verifies=0,emails=0;
-  bool social=false;
+  bool social=false,completeOnVerify=true;
   final providers=<String>[];
   @override Future<NativeSellingStatus> sellingStatus()async=>NativeSellingStatus.parse({
     'schema':1,'businessApproved':true,'freeListingActive':true,'sellingActive':active,
@@ -34,11 +34,33 @@ class SellingFixture extends NativeOwnerClient{
   }
   @override Future<NativeSellingPayment> readSelling(String reference,{bool verify=false})async{
     expect(reference,ref);
-    if(verify){verifies++;active=true;}
+    if(verify){verifies++;if(completeOnVerify)active=true;}
     return record();
   }
 }
 void main(){
+  test('payment return URL is scoped, navigation only and strips checkout references',(){
+    for(final link in ['https://teyza.co.za/agent-native-owner.html?selling=return&reference=ignored','teyza://open/agent-native-owner.html?selling=cancel','/agent-native-owner.html?selling=return']){
+      expect(NativeOwnerClient.sellingReturnFromLink(link),isNotNull);
+    }
+    for(final link in ['https://evil.invalid/agent-native-owner.html?selling=return','teyza://evil/agent-native-owner.html?selling=return','/agent-native-owner.html?selling=return&selling=cancel','/agent-native-owner.html?selling=return#token','/agent-native-owner.html?selling=return&token=secret']){
+      expect(NativeOwnerClient.sellingReturnFromLink(link),isNull);
+    }
+  });
+  for(final complete in [false,true]){
+    testWidgets('return verifies saved checkout without new charge (completed: $complete)',(tester)async{
+      tester.view.physicalSize=const Size(430,1000);tester.view.devicePixelRatio=1;
+      addTearDown(tester.view.resetPhysicalSize);addTearDown(tester.view.resetDevicePixelRatio);
+      final client=SellingFixture()..billing=false..hasPayment=true..completeOnVerify=complete;
+      addTearDown(client.dispose);
+      await tester.pumpWidget(MaterialApp(theme:TeyzaDesign.theme(),home:NativeAgentSellingPage(client:client,verifyOnOpen:true)));
+      await tester.pumpAndSettle();
+      expect(client.verifies,1);expect(client.starts,0);
+      expect(find.text('You’re ready to sell!'),complete?findsOneWidget:findsNothing);
+      expect(find.byKey(const ValueKey('selling-resume-checkout')),complete?findsNothing:findsOneWidget);
+    });
+  }
+
   for(final provider in ['google','apple']){
     testWidgets('$provider billing skips manual verification without starting payment',(tester)async{
       tester.view.physicalSize=const Size(430,1000);tester.view.devicePixelRatio=1;
@@ -101,3 +123,4 @@ void main(){
     expect(client.starts,1);expect(find.byKey(const ValueKey('selling-start-checkout')),findsNothing);
   });
 }
+
