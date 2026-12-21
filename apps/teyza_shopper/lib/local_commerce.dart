@@ -14,6 +14,7 @@ import 'shopper_chat.dart';
 import 'shopper_design.dart';
 import 'business_registration_link.dart';
 import 'premium_product_tile.dart';
+import 'premium_market_widgets.dart';
 import 'business_services_page.dart' show businessOfferTerms;
 import 'local_market_categories.dart';
 import 'shopper_discovery.dart' show OnlineShop;
@@ -169,6 +170,7 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
  late int radiusKm=widget.radiusKm;
  bool loading=true,working=false,services=false;
  String category='All',marketCategory='All',query='',notice='';
+ final searchController=TextEditingController();
  final directory=<String,OnlineShop>{};
  final loadedDirectoryQueries=<String>{};
  bool directoryLoading=false,directoryIncomplete=false;
@@ -180,7 +182,7 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
  LocalCommerceBasket get basket=>widget.basket;
  bool get signedIn=>widget.session.idToken!=null&&widget.session.userId!=null&&!widget.session.anonymousShopper;
  @override void initState(){super.initState();basket.addListener(changed);unawaited(load());unawaited(loadDirectory(reset:true));}
- @override void dispose(){generation++;directoryGeneration++;basket.removeListener(changed);super.dispose();}
+ @override void dispose(){generation++;directoryGeneration++;searchController.dispose();basket.removeListener(changed);super.dispose();}
  void changed(){if(mounted)setState((){});}
  Future<bool> load()async{
   final seq=++generation;setState((){loading=true;error=null;});
@@ -332,26 +334,124 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
  }
  bool matches(String value)=>value.toLowerCase().contains(query.trim().toLowerCase());
  Widget productImage(Product p)=>PremiumPublishedProductImage(p.picture);
- Widget productRow(ShopProduct e){
+ String fulfilmentLabel(Shop shop)=>shop.pickup&&shop.delivery?'Nearby · Collect or deliver':
+  shop.delivery?'Nearby · Delivery':'Nearby · Collection';
+ Widget productRow(ShopProduct e,{bool featured=false}){
   final p=e.product;
-  return PremiumProductTile(key:ValueKey('local-product-'+e.shop.id+'-'+p.id),
+  final prefix=featured?'local-featured':'local';
+  return PremiumProductTile(key:ValueKey('$prefix-product-'+e.shop.id+'-'+p.id),
    name:p.name,subtitle:e.shop.name,price:rand(p.priceCents),image:productImage(p),
-   buyKey:ValueKey('local-buy-'+e.shop.id+'-'+p.id),onBuy:working?null:()=>buy(e));
+   fulfilmentLabel:fulfilmentLabel(e.shop),
+   buyKey:ValueKey('$prefix-buy-'+e.shop.id+'-'+p.id),onBuy:working?null:()=>buy(e));
  }
- Widget emptyNearby(){
+ Widget availableNearby(List<ShopProduct> items){
+  final scale=MediaQuery.textScalerOf(context).scale(14)/14;
   return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-   Card(color:const Color(0xFFEAF4F2),elevation:0,child:Padding(padding:const EdgeInsets.all(10),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    Row(children:[Icon(services?Icons.home_repair_service_outlined:Icons.shopping_basket_outlined,size:32,color:const Color(0xFF0A4D3C)),const SizedBox(width:8),
-      Expanded(child:Text(marketCategory!='All'?'Explore $marketCategory':services?'Discover more local services':'No products on sale near you',key:const ValueKey('local-products-empty'),style:const TextStyle(fontSize:16,fontWeight:FontWeight.w800)))]),
-    Text(marketCategory=='All'?'No live ${services?'service offers':'products'} within $radiusKm km.':'No published ${services?'service offers':'products'} in $marketCategory within $radiusKm km.',style:const TextStyle(fontSize:12)),
-    if(!services&&widget.openServices!=null)
-    OutlinedButton.icon(icon:const Icon(Icons.travel_explore),
-      onPressed:()=>widget.openServices!('Businesses',radiusKm),
-      label:const Text('Search shops nationwide')),
-   if(widget.merchantId==null&&radiusKm<10)FilledButton(key:const ValueKey('local-expand-10km'),onPressed:expandSearch,child:const Text('Expand search to 10 km')),
-   ]))),
+   const Text('Available near you',key:ValueKey('local-available-nearby'),
+    style:TextStyle(fontSize:21,fontWeight:FontWeight.w700,color:TeyzaDesign.ink)),
+   const SizedBox(height:4),
+   Text('Published products within $radiusKm km',style:const TextStyle(fontSize:12,color:TeyzaDesign.muted)),
+   const SizedBox(height:12),
+   SizedBox(height:266+(scale>1?(scale-1)*150:0),child:ListView.separated(
+    key:const ValueKey('local-available-row'),scrollDirection:Axis.horizontal,
+    padding:const EdgeInsets.only(bottom:8),itemCount:items.take(6).length,
+    separatorBuilder:(_,__)=>const SizedBox(width:12),
+    itemBuilder:(_,i)=>SizedBox(width:scale>1.6?224:176,
+     child:productRow(items[i],featured:true)))),
+   const SizedBox(height:20),
   ]);
  }
+ Widget nationwideAction()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+  DecoratedBox(decoration:BoxDecoration(borderRadius:BorderRadius.circular(18),
+   boxShadow:const [BoxShadow(color:Color(0x180A4D3C),blurRadius:14,offset:Offset(0,5))]),
+   child:FilledButton.icon(key:const ValueKey('local-shop-nationwide'),
+    icon:const Icon(Icons.travel_explore_rounded),
+    onPressed:()=>widget.openServices?.call('Businesses',radiusKm),
+    label:const Text('Shop nationwide'))),
+  const SizedBox(height:8),
+  const Text('Find shops across South Africa. Confirm availability and delivery with the business.',
+   textAlign:TextAlign.center,style:TextStyle(fontSize:12,color:TeyzaDesign.muted,height:1.4)),
+ ]);
+ void clearFilters(){
+  searchController.clear();
+  setState((){query='';marketCategory='All';category='All';});
+  unawaited(loadDirectory());
+ }
+ Widget emptyNearby(){
+  return Padding(padding:const EdgeInsets.symmetric(vertical:8),child:Column(
+   crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+   Container(decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(20),
+    border:Border.all(color:TeyzaDesign.border),boxShadow:const [
+     BoxShadow(color:Color(0x080A4D3C),blurRadius:16,offset:Offset(0,5))]),
+    padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+     const Center(child:PremiumEmptyIllustration(size:82)),
+     const SizedBox(height:12),
+     Text(query.trim().isNotEmpty?'No matching ${services?'services':'products'}':marketCategory!='All'?'Explore $marketCategory':services?'Discover more local services':'No products on sale near you',
+      key:const ValueKey('local-products-empty'),textAlign:TextAlign.center,
+      style:const TextStyle(fontSize:20,fontWeight:FontWeight.w700,color:TeyzaDesign.ink,height:1.2)),
+     const SizedBox(height:8),
+     Text(query.trim().isNotEmpty?'Try another search or browse a different category.':marketCategory=='All'?'No live ${services?'service offers':'products'} within $radiusKm km.':
+      'No published ${services?'service offers':'products'} in $marketCategory within $radiusKm km.',
+      textAlign:TextAlign.center,style:const TextStyle(fontSize:14,color:TeyzaDesign.muted,height:1.4)),
+     const SizedBox(height:16),
+     if(widget.merchantId==null&&radiusKm<10)FilledButton(
+      key:const ValueKey('local-expand-10km'),onPressed:expandSearch,
+      child:const Text('Expand search to 10 km')),
+     if(marketCategory!='All'||query.trim().isNotEmpty)TextButton(
+      onPressed:clearFilters,
+      child:const Text('Browse all categories')),
+     if(services&&radiusKm>=10&&marketCategory=='All'&&query.trim().isEmpty)
+      TextButton(onPressed:chooseCategory,child:const Text('Explore service categories')),
+    ])),
+   if(!services&&widget.openServices!=null)...[
+    const SizedBox(height:20),nationwideAction(),
+   ],
+  ]));
+ }
+ Widget serviceActions()=>Container(
+  margin:const EdgeInsets.only(bottom:20),padding:const EdgeInsets.all(18),
+  decoration:BoxDecoration(color:TeyzaDesign.softMint,borderRadius:BorderRadius.circular(20),
+   border:Border.all(color:TeyzaDesign.border)),
+  child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+   const Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Icon(Icons.assignment_outlined,color:TeyzaDesign.forest,size:28),SizedBox(width:10),
+    Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+     Text('Need a specific service?',style:TextStyle(fontSize:19,fontWeight:FontWeight.w700,color:TeyzaDesign.ink)),
+     SizedBox(height:4),Text('Tell local providers what you need and compare their replies.',
+      style:TextStyle(fontSize:13,color:TeyzaDesign.muted,height:1.4)),
+    ])),
+   ]),
+   const SizedBox(height:16),
+   FilledButton.icon(key:const ValueKey('local-request-quote'),icon:const Icon(Icons.arrow_forward_rounded),
+    label:const Text('Request a quote'),onPressed:()=>widget.openServices!('Find it for me',radiusKm)),
+   const SizedBox(height:4),
+   TextButton.icon(icon:const Icon(Icons.event_available_outlined),label:const Text('Bookings'),
+    onPressed:()=>widget.openServices!('Bookings',radiusKm)),
+  ]));
+ Widget serviceOffer(Shop shop,Map<String,dynamic> offer)=>Container(
+  key:ValueKey('local-service-'+shop.id+'-'+offer['name'].toString()),
+  margin:const EdgeInsets.only(top:12),padding:const EdgeInsets.all(18),
+  decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(18),
+   border:Border.all(color:TeyzaDesign.border),boxShadow:const [
+    BoxShadow(color:Color(0x090A4D3C),blurRadius:14,offset:Offset(0,5))]),
+  child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+   Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Container(width:44,height:44,decoration:BoxDecoration(color:TeyzaDesign.softMint,borderRadius:BorderRadius.circular(14)),
+     child:categoryIcon(localServiceGroup((offer['type']??'').toString(),name:offer['name'].toString()))),
+    const SizedBox(width:12),
+    Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+     Text(offer['name'].toString(),style:const TextStyle(fontSize:17,fontWeight:FontWeight.w700,color:TeyzaDesign.ink)),
+     const SizedBox(height:3),Text(shop.name,style:const TextStyle(fontSize:13,color:TeyzaDesign.muted)),
+    ])),
+   ]),
+   const SizedBox(height:12),
+   if(shop.identityVerified)const Align(alignment:Alignment.centerLeft,child:PremiumVerifiedBadge()),
+   const SizedBox(height:10),
+   Text(businessOfferTerms(offer),style:const TextStyle(fontSize:14,color:TeyzaDesign.muted)),
+   const SizedBox(height:14),
+   FilledButton.icon(onPressed:working?null:()=>enquire(shop,offer),
+    icon:const Icon(Icons.forum_outlined),label:const Text('Request a quote')),
+  ]));
  Widget directoryCard(OnlineShop item){
   final verified=item.origin=='teyza_verified'&&item.verifiedListing;
   final label=businessGroup(item)??'Local business';
@@ -380,9 +480,9 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
    Padding(padding:const EdgeInsets.fromLTRB(12,0,12,12),child:Text(verified?'Request a quote · Price not published':'Price not published',style:const TextStyle(fontSize:12,fontWeight:FontWeight.w700,color:TeyzaDesign.muted))),
   ]);
  }
- Widget registrationPromotion()=>Card(color:const Color(0xFFEAF4F2),elevation:0,
+ Widget registrationPromotion()=>Card(color:TeyzaDesign.softMint,elevation:0,
   child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    const Row(children:[Icon(Icons.storefront,color:Color(0xFF0A4D3C)),SizedBox(width:7),Expanded(child:Text('Own a local business?',style:TextStyle(fontWeight:FontWeight.w800)))]),
+    const Row(children:[Icon(Icons.storefront,color:TeyzaDesign.forest),SizedBox(width:7),Expanded(child:Text('Own a local business?',style:TextStyle(fontWeight:FontWeight.w800)))]),
     const Text('Register for R0. After approval, Listing costs R59 a month. Business Plus includes selling for R59 in month one, then R99 a month.'),
     OutlinedButton(key:const ValueKey('local-register-business'),onPressed:()=>unawaited(openLocalMerchantRegistration(context)),child:const Text('Register your business →')),
     const Text('Subject to eligibility, approval and voucher redemption.',style:TextStyle(fontSize:11)),
@@ -403,33 +503,41 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
    return null;
   }
   return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-   Text(widget.merchantName==null?'Discover '+(services?'services':'products')+' within '+radiusKm.toString()+' km':widget.merchantName!,
-    style:Theme.of(context).textTheme.titleMedium),
-   const SizedBox(height:8),
-   TextField(key:ValueKey(services),onChanged:(v)=>setState(()=>query=v),decoration:InputDecoration(
-    prefixIcon:const Icon(Icons.search),hintText:services?'Search local services':'Search products')),
-   const SizedBox(height:12),
-   SegmentedButton<bool>(segments:const [ButtonSegment(value:false,label:Text('Products'),icon:Icon(Icons.shopping_bag_outlined)),
-    ButtonSegment(value:true,label:Text('Services'),icon:Icon(Icons.home_repair_service_outlined))],selected:{services},onSelectionChanged:(v){setState((){services=v.first;query='';marketCategory='All';category='All';visibleBusinessLimit=6;});unawaited(loadDirectory());}),
-   const SizedBox(height:12),
-   if(!services&&widget.merchantId==null&&marketCategory=='All'&&query.trim().isEmpty&&available.isNotEmpty)...[
-    const Text('Available near you',style:TextStyle(fontSize:19,fontWeight:FontWeight.w800)),
-    const SizedBox(height:8),
-    SizedBox(height:224,child:ListView.separated(scrollDirection:Axis.horizontal,itemCount:available.take(8).length,separatorBuilder:(_,__)=>const SizedBox(width:10),itemBuilder:(_,i){final e=available[i];return SizedBox(width:164,child:PremiumProductTile(key:ValueKey('showcase-'+e.shop.id+'-'+e.product.id),name:e.product.name,subtitle:'Nearby · '+e.shop.name,price:rand(e.product.priceCents),image:productImage(e.product),onBuy:working?null:()=>buy(e)));})),
-    const SizedBox(height:16),
-   ],
+   Text(widget.merchantName==null?(services?'Find local services':'Discover great products nearby'):widget.merchantName!,
+    style:const TextStyle(fontSize:22,fontWeight:FontWeight.w700,color:TeyzaDesign.ink,height:1.2)),
+   const SizedBox(height:5),
+   Text('${widget.area.isEmpty?'Near you':widget.area} · Within $radiusKm km',
+    style:const TextStyle(fontSize:13,color:TeyzaDesign.muted)),
+   const SizedBox(height:18),
+   TextField(key:ValueKey(services),controller:searchController,
+    onChanged:(v)=>setState(()=>query=v),decoration:InputDecoration(
+    prefixIcon:const Icon(Icons.search_rounded),hintText:services?'Search local services':'Search products')),
+   const SizedBox(height:16),
+   DecoratedBox(decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(28),
+    border:Border.all(color:TeyzaDesign.border),boxShadow:const [
+     BoxShadow(color:Color(0x090A4D3C),blurRadius:8,offset:Offset(0,3))]),
+    child:Padding(padding:const EdgeInsets.all(3),child:SegmentedButton<bool>(
+     showSelectedIcon:false,expandedInsets:EdgeInsets.zero,
+     direction:MediaQuery.textScalerOf(context).scale(15)>23?Axis.vertical:Axis.horizontal,
+     style:ButtonStyle(
+      backgroundColor:WidgetStateProperty.resolveWith((s)=>s.contains(WidgetState.selected)?TeyzaDesign.forest:Colors.transparent),
+      foregroundColor:WidgetStateProperty.resolveWith((s)=>s.contains(WidgetState.selected)?Colors.white:TeyzaDesign.ink),
+      side:const WidgetStatePropertyAll(BorderSide.none),
+      shape:WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius:BorderRadius.circular(24))),
+      padding:const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal:14,vertical:14)),
+      textStyle:const WidgetStatePropertyAll(TextStyle(fontSize:15,fontWeight:FontWeight.w700))),
+     segments:const [ButtonSegment(value:false,label:Text('Products'),icon:Icon(Icons.shopping_bag_outlined)),
+      ButtonSegment(value:true,label:Text('Services'),icon:Icon(Icons.home_repair_service_outlined))],
+     selected:{services},onSelectionChanged:(v){searchController.clear();setState((){services=v.first;query='';marketCategory='All';category='All';visibleBusinessLimit=6;});unawaited(loadDirectory());}))),
+   const SizedBox(height:24),
+   if(!services&&widget.merchantId==null&&marketCategory=='All'&&active=='All'&&query.trim().isEmpty&&available.isNotEmpty)
+    availableNearby(available),
+   if(widget.merchantId==null&&services&&widget.openServices!=null)serviceActions(),
    Row(children:[
-    Expanded(child:Text(services?'Browse services':'Shop by category',style:const TextStyle(fontSize:18,fontWeight:FontWeight.w800))),
+    Expanded(child:Text(services?'Browse services':'Shop by category',style:const TextStyle(fontSize:21,fontWeight:FontWeight.w700,color:TeyzaDesign.ink))),
     if(widget.merchantId==null)TextButton(key:const ValueKey('market-all-categories'),onPressed:chooseCategory,child:const Text('See all')),
    ]),
    const SizedBox(height:8),
-   if(widget.merchantId==null&&services&&widget.openServices!=null)
-    Wrap(spacing:8,children:[
-     FilledButton.icon(icon:const Icon(Icons.forum_outlined),label:const Text('Request a quote'),
-      onPressed:()=>widget.openServices!('Find it for me',radiusKm)),
-     OutlinedButton.icon(icon:const Icon(Icons.event_available),label:const Text('Bookings'),
-      onPressed:()=>widget.openServices!('Bookings',radiusKm)),
-    ]),
    if(widget.merchantId==null&&marketCategory=='All'&&query.trim().isEmpty)
     MarketTiles(services:services,onSelect:selectMarket)
    else if(widget.merchantId==null)PremiumProductCategories(
@@ -440,16 +548,16 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
     PremiumProductCategories(categories:groups,selected:active,onSelect:(g)=>setState(()=>category=g),artwork:categoryArtwork),
    ],
    const SizedBox(height:14),
-   if(!services&&available.isEmpty&&!loading&&error==null&&widget.merchantId==null&&query.trim().isEmpty&&active=='All')emptyNearby(),
+   if(!services&&available.isEmpty&&!loading&&error==null&&widget.merchantId==null)emptyNearby(),
    if(!services&&products.isEmpty&&!loading&&error==null&&widget.merchantId!=null)const Padding(padding:EdgeInsets.symmetric(vertical:25),
     child:Text('No products on sale at this business',key:ValueKey('local-products-empty'),textAlign:TextAlign.center)),
-   if(!services&&available.isEmpty&&products.isNotEmpty&&(query.trim().isNotEmpty||active!='All'))const Text('No products match this category or search.'),
-   if(!services&&!loading&&error==null&&available.isEmpty&&products.isEmpty&&query.trim().isNotEmpty)const Text('No products match this category or search.'),
+   if(!services&&!loading&&error==null&&available.isEmpty&&products.isNotEmpty&&widget.merchantId!=null)...[
+    const Text('No products match this category or search.'),
+    TextButton(onPressed:clearFilters,child:const Text('Clear filters')),
+   ],
    if(services&&offers.isNotEmpty)...[
     const Text('Published service offers',style:TextStyle(fontSize:19,fontWeight:FontWeight.w900)),
-    for(final offer in offers)Card(key:ValueKey('local-service-'+offer.$1.id+'-'+offer.$2['name'].toString()),child:ListTile(title:Text(offer.$2['name'].toString()),
-      subtitle:Text(offer.$1.name+'\n'+businessOfferTerms(offer.$2)),
-      trailing:OutlinedButton(onPressed:working?null:()=>enquire(offer.$1,offer.$2),child:const Text('Enquire')))),
+    for(final offer in offers)serviceOffer(offer.$1,offer.$2),
    ],
    if(!services)for(final g in groups.where((g)=>g!='All'&&(active=='All'||active==g)))...[
     if(available.any((e)=>localCatalogueCategory(e.product.category)==g))...[
@@ -472,6 +580,7 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
     if(!directoryLoading&&businesses.isEmpty&&(services?offers.isEmpty:available.isEmpty)&&marketCategory!='All')Text('No matching businesses found within $radiusKm km.'),
    ],
    if(services&&offers.isEmpty&&!loading&&error==null)(widget.merchantId==null?emptyNearby():const Text('No published services match this area and category.')),
+   if(!services&&available.isNotEmpty&&widget.merchantId==null&&widget.openServices!=null)Padding(padding:const EdgeInsets.symmetric(vertical:20),child:nationwideAction()),
    if(widget.merchantId==null&&!loading&&error==null&&(services?offers.isEmpty:available.isEmpty))registrationPromotion(),
   ]);
  }
@@ -517,17 +626,21 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
   TextButton(onPressed:working?null:(){if(widget.initialCart&&Navigator.of(context).canPop()){Navigator.of(context).pop();}else{setState(()=>cart=false);}},child:const Text('Continue shopping')),
  ]);
  @override Widget build(BuildContext context)=>Scaffold(
-  backgroundColor:const Color(0xFFF8F9FA),
-  appBar:AppBar(backgroundColor:const Color(0xFF0A4D3C),foregroundColor:Colors.white,title:Text(cart?'Your basket':widget.merchantName??(services?'Services near you':'Products near you')),actions:[
+  backgroundColor:TeyzaDesign.ivory,
+  appBar:AppBar(backgroundColor:TeyzaDesign.forest,foregroundColor:Colors.white,toolbarHeight:68,
+   flexibleSpace:const DecoratedBox(decoration:BoxDecoration(gradient:TeyzaDesign.brandGradient)),
+   title:Text(cart?'Your basket':widget.merchantName??(services?'Services near you':'Products near you'),
+    style:const TextStyle(fontSize:22,fontWeight:FontWeight.w700),maxLines:1,overflow:TextOverflow.ellipsis),actions:[
    IconButton(tooltip:'Refresh products',onPressed:loading||working?null:(){unawaited(load());unawaited(loadDirectory(reset:true));},icon:const Icon(Icons.refresh)),
   ]),
   floatingActionButton:!cart&&basket.count>0&&(widget.merchantId==null||basket.shop?.id==widget.merchantId)?FloatingActionButton.extended(
    key:const ValueKey('local-cart-open'),onPressed:working?null:()=>setState(()=>cart=true),
    icon:const Icon(Icons.shopping_cart_outlined),label:Text('View basket · '+basket.count.toString()+' · '+rand(basket.total))):null,
-  body:SafeArea(child:ListView(padding:EdgeInsets.fromLTRB(12,8,12,!cart&&basket.count>0?100:12),children:[
+  body:SafeArea(child:ListView(padding:EdgeInsets.fromLTRB(18,22,18,!cart&&basket.count>0?112:24),children:[
    if(loading||working)const LinearProgressIndicator(),
    if(error!=null)Card(child:ListTile(title:Text(error!),trailing:TextButton(onPressed:working?null:()=>unawaited(load()),child:const Text('Retry')))),
    if(notice.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(vertical:8),child:Text(notice)),
    if(cart)cartPage()else catalogue(),
   ])));
 }
+

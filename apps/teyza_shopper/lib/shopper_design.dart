@@ -4,8 +4,8 @@ import 'package:flutter_svg/flutter_svg.dart';
 /// Shared, accessible surfaces for Teyza's shopper and business workspaces.
 /// Keep the actual brand artwork and merchant photography as the visual focus.
 abstract final class TeyzaDesign {
-  // Logo-led marketplace palette. Dark teal and dark green provide readable
-  // text/action contrast; lime and golden orange are brand accents, not statuses.
+  // Emerald surfaces provide readable action contrast. Gold and soft lime
+  // are restrained accents and never indicate a status on their own.
   static const ivory = Color(0xFFF8F9FA);
   static const forest = Color(0xFF0A4D3C);
   static const deepTeal = Color(0xFF07382D);
@@ -20,6 +20,15 @@ abstract final class TeyzaDesign {
   static const border = Color(0xFFE0E8E3);
   static const softMint = Color(0xFFEAF4EE);
   static const softOrange = Color(0xFFFFF0DA);
+
+  static const cardShadows = [
+    BoxShadow(color: Color(0x080A4D3C), blurRadius: 3, offset: Offset(0, 1)),
+    BoxShadow(color: Color(0x0C0A4D3C), blurRadius: 14, offset: Offset(0, 6)),
+  ];
+  static const floatingShadows = [
+    BoxShadow(color: Color(0x0A07382D), blurRadius: 4, offset: Offset(0, 2)),
+    BoxShadow(color: Color(0x1807382D), blurRadius: 22, offset: Offset(0, 8)),
+  ];
 
   static const brandGradient = LinearGradient(
     begin: Alignment.topLeft, end: Alignment.bottomRight,
@@ -54,7 +63,7 @@ abstract final class TeyzaDesign {
           onPrimary: Colors.white,
           secondary: leaf,
           onSecondary: Colors.white,
-          tertiary: orange,
+          tertiary: gold,
           onTertiary: ink,
           surface: Colors.white,
           onSurface: ink,
@@ -211,3 +220,4 @@ class _TeyzaLeafPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _TeyzaLeafPainter oldDelegate) => false;
 }
+

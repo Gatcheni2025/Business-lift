@@ -69,6 +69,7 @@ extension _MapPanel on _TeyzaNearbyMarketplaceState {
       if (!await api.signIn() || !mounted || !api.signedIn) return;
     }
     _edit(() {
+      _resetPremiumSheet();
       _tab = 0;
       _shop.reset();
       _shop.mode = action;
@@ -97,6 +98,7 @@ extension _MapPanel on _TeyzaNearbyMarketplaceState {
   void _closeShopping() {
     _shop.focus.unfocus();
     _edit(() {
+      _resetPremiumSheet();
       _shop.reset();
       _selected = null;
       _nativeFocus = null;
@@ -315,7 +317,7 @@ extension _MapPanel on _TeyzaNearbyMarketplaceState {
           selected: item.$1 == _shop.mode,
           backgroundColor: Colors.white,
           selectedColor: TeyzaDesign.forest,
-          side: BorderSide.none,
+          side: BorderSide(color: item.$1 == _shop.mode ? TeyzaDesign.forest : TeyzaDesign.border),
           showCheckmark: false,
           shape: const StadiumBorder(),
           avatar: Icon(
@@ -348,7 +350,7 @@ extension _MapPanel on _TeyzaNearbyMarketplaceState {
       _fitRadius();
     },
     decoration: InputDecoration(
-      hintText: 'Product, e.g. milk 2 L',
+      hintText: 'Product, e.g. headphones',
       prefixIcon: const Icon(Icons.search, color: TeyzaDesign.forest),
       isDense: true,
       filled: false,
@@ -406,12 +408,14 @@ extension _MapPanel on _TeyzaNearbyMarketplaceState {
     final api = widget.shopping!, epoch = _shop.version;
     return Material(
       key: const ValueKey('map-shopping-panel'),
-      color: Colors.white,
+      color: TeyzaDesign.ivory,
       elevation: 4,
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+      shadowColor: TeyzaDesign.forest.withValues(alpha: .12),
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
+          _premiumHandle(),
           SizedBox(
             height: 48,
             child: Row(
@@ -699,7 +703,7 @@ extension _MapPanel on _TeyzaNearbyMarketplaceState {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
-        color: selected ? const Color(0xffedf9f2) : Colors.white,
+        color: selected ? TeyzaDesign.softMint : Colors.white,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
           side: BorderSide(
@@ -825,3 +829,4 @@ extension _MapPanel on _TeyzaNearbyMarketplaceState {
     );
   }
 }
+

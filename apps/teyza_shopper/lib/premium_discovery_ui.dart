@@ -109,28 +109,40 @@ class TeyzaExploreNavigation extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
             Container(padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 4),
-              decoration: BoxDecoration(color: selected ? const Color(0xFFE0F3E9) : Colors.transparent,
+              decoration: BoxDecoration(color: selected ? TeyzaDesign.softMint : Colors.transparent,
                 borderRadius: BorderRadius.circular(14)),
               child: Icon(selected ? active : idle, size: 22,
-                color: selected ? const Color(0xFF00664F) : TeyzaDesign.muted)),
+                color: selected ? TeyzaDesign.forest : TeyzaDesign.muted)),
             const SizedBox(height: 2),
             Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(label,
-              style: TextStyle(fontSize: 11, fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
-                color: selected ? const Color(0xFF00664F) : TeyzaDesign.muted)))),
+              style: TextStyle(fontSize: 11, fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: selected ? TeyzaDesign.forest : TeyzaDesign.muted)))),
           ])))));
   }
   @override
-  Widget build(BuildContext context) => Material(color: Colors.white.withValues(alpha: .98),
-    elevation: 3, shadowColor: const Color(0x10000000), borderRadius: const BorderRadius.vertical(top:Radius.circular(24)),
-    clipBehavior: Clip.antiAlias, child: SizedBox(height: 64, child: Row(children: [
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: const BoxDecoration(color: Colors.white,
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      boxShadow: [BoxShadow(color: Color(0x0D07382D), blurRadius: 18, offset: Offset(0, -3))]),
+    child: Material(color: Colors.white,
+      borderRadius: const BorderRadius.vertical(top:Radius.circular(24)),
+      clipBehavior: Clip.antiAlias, child: SizedBox(height: 64, child: Row(children: [
       _destination(0, 'Home', Icons.home_rounded, Icons.home_outlined),
       _destination(5, 'Explore', Icons.explore_rounded, Icons.explore_outlined),
-      if(onProducts!=null||onGrow!=null) Expanded(child: Center(child: IconButton.filled(
-        key:const ValueKey('nav-grow'),tooltip:onProducts!=null?'Products near you':'Advertise or sell on Teyza',onPressed:onProducts??onGrow,
-        icon:const Icon(Icons.add_rounded,size:27)))),
+      if(onProducts!=null||onGrow!=null) Expanded(child: Center(child: Container(
+        decoration: BoxDecoration(shape: BoxShape.circle,
+          gradient: TeyzaDesign.brandGradient, boxShadow: TeyzaDesign.cardShadows,
+          border: Border.all(color: TeyzaDesign.gold.withValues(alpha: .45))),
+        child: IconButton(
+          key:const ValueKey('nav-grow'),
+          tooltip:onProducts!=null?'Products near you':'Advertise or sell on Teyza',
+          onPressed:onProducts??onGrow,
+          style:IconButton.styleFrom(foregroundColor:Colors.white,
+            minimumSize:const Size(48,48),shape:const CircleBorder()),
+          icon:const Icon(Icons.add_rounded,size:28))))),
       _destination(3, 'Orders', Icons.receipt_long_rounded, Icons.receipt_long_outlined),
       _destination(4, 'Account', Icons.person_rounded, Icons.person_outline_rounded),
-    ])));
+    ]))));
 }
 
 class ExploreCommerceEmpty extends StatelessWidget {
@@ -143,7 +155,7 @@ class ExploreCommerceEmpty extends StatelessWidget {
       Text(orders ? 'My orders' : 'My cart', style: Theme.of(context).textTheme.headlineLarge),
       const SizedBox(height: 28),
       Center(child: Container(width: 104, height: 104, decoration: BoxDecoration(
-        color: const Color(0xFFE0F3E9), borderRadius: BorderRadius.circular(34)),
+        color: TeyzaDesign.softMint, borderRadius: BorderRadius.circular(34)),
         child: Icon(orders ? Icons.receipt_long_outlined : Icons.shopping_cart_outlined,
           size: 46, color: TeyzaDesign.forest))),
       const SizedBox(height: 22),
@@ -157,3 +169,4 @@ class ExploreCommerceEmpty extends StatelessWidget {
         label: const Text('Explore businesses')),
     ]));
 }
+

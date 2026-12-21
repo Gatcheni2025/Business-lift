@@ -1,0 +1,61 @@
+name: Teyza premium build 143 signed Android
+on:
+  push:
+    branches: [feature/teyza-premium-143]
+    paths:
+      - 'apps/teyza_shopper/**'
+      - '.github/workflows/teyza-agent-signed-candidate-143.yml'
+      - '.github/workflows/teyza-premium-143-release.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  owner-onboarding:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test web/app-first/public/js/agent-native-evidence-capture.test.mjs web/app-first/public/js/agent-native-existing-account.test.mjs web/app-first/public/js/agent-native-owner-welcome.test.mjs web/app-first/public/js/agent-owner-entry-127.test.mjs
+      - run: node --test services/teyza-vps-registration/agent-assist/native-storefront-ingress.test.cjs
+      - run: node --test services/teyza-vps-registration/agent-assist/native-owner-release-gate.test.cjs services/teyza-vps-registration/agent-assist/native-owner-login.test.cjs
+      - run: node --test services/teyza-vps-registration/agent-assist/native-billing-social.test.cjs services/teyza-vps-registration/agent-assist/native-commerce-route.test.cjs services/teyza-vps-registration/commerce/selling-checkout.test.cjs
+      - name: Work route and database isolation tests
+        run: |
+          node --test services/teyza-vps-registration/work/work-ingress.test.cjs
+          node --check services/teyza-vps-registration/work/work-admin-ui.js
+          sudo systemctl start postgresql
+          sudo -u postgres createdb teyza_work_fixture
+          for file in work-fixture.sql work-136.sql work-fixture-test.sql agent-139.sql agent-139-test.sql; do
+            sudo -u postgres psql -X -v ON_ERROR_STOP=1 -d teyza_work_fixture < "services/teyza-vps-registration/work/$file"
+          done
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+      - name: Verify app-native owner wizard and mobile account isolation
+        working-directory: apps/teyza_shopper
+        run: |
+          flutter pub get
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-fatal-infos lib/selling_benefits.dart lib/teyza_work_page.dart lib/shopper_account.dart lib/business_owner_workspace.dart lib/native_agent_owner.dart lib/native_agent_owner_page.dart lib/native_owner_storefront_page.dart lib/native_owner_location_page.dart lib/native_agent_shop_page.dart lib/native_agent_selling_page.dart lib/native_billing_identity.dart lib/verified_business_directory.dart lib/native_owner_registration_page.dart lib/directory_accounts.dart lib/directory_preview.dart lib/nearby_marketplace.dart lib/shopper_auth.dart
+          flutter test test/work_profile_138_test.dart test/work_cv_pdf_test.dart test/native_owner_storefront_135_test.dart test/native_owner_approval_134_test.dart test/native_owner_dashboard_129_test.dart test/native_owner_profile_130_test.dart test/native_selling_wizard_131_test.dart test/native_agent_owner_test.dart test/directory_accounts_test.dart test/business_registration_return_test.dart --dart-define=TEYZA_NATIVE_AGENT_OWNER_READY=true
+
+  signed-private-beta:
+    if: github.repository == 'Gatcheni2025/Business-lift' && github.ref == 'refs/heads/feature/teyza-premium-143'
+    needs: owner-onboarding
+    uses: ./.github/workflows/teyza-agent-signed-candidate-143.yml
+    with:
+      private_qa_only: true
+      live_acceptance: false
+      build_ios: false
+      upload_to_testflight: false
+      expected_source_sha: ${{ github.sha }}
+    secrets: inherit
+
+

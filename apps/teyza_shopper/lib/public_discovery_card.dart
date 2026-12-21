@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'shopper_design.dart';
+import 'premium_market_widgets.dart';
 
 /// The saved public street address takes precedence over area-only labels.
 String verifiedPublicAddress(String address, Iterable<String> locality) {
@@ -101,8 +102,8 @@ class PublicDiscoveryCard extends StatelessWidget{
      style:const TextStyle(color:TeyzaDesign.forest,fontSize:26,fontWeight:FontWeight.bold))));
   final image=PublicBusinessArtwork(details:details,verified:verified,fallback:fallback);
   // Public discovery never offers ownership claims; business signup handles claims.
-  const accent=Color(0xFF0D5456);
-  final actionStyle=IconButton.styleFrom(backgroundColor:const Color(0xFFEAF4F2),foregroundColor:accent,disabledForegroundColor:const Color(0xFF8B9691),disabledBackgroundColor:const Color(0xFFF0F2F1),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(13)));
+  const accent=TeyzaDesign.forest;
+  final actionStyle=IconButton.styleFrom(backgroundColor:TeyzaDesign.softMint,foregroundColor:accent,disabledForegroundColor:const Color(0xFF8B9691),disabledBackgroundColor:const Color(0xFFF0F2F1),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(13)));
   Widget primaryAction()=>FilledButton(
    onPressed:onOpen,
    style:FilledButton.styleFrom(backgroundColor:accent,
@@ -112,8 +113,8 @@ class PublicDiscoveryCard extends StatelessWidget{
   if(businessCard){
    final growth=math.max(0.0,MediaQuery.textScalerOf(context).scale(14)/14-1);
    final status=verified?'Teyza Verified':isDemoShowcase?'Example · View only':'Not verified';
-   final brand=verified?const Color(0xFF075C49):const Color(0xFF284761);
-   final statusColor=verified?const Color(0xFF075C49):const Color(0xFF435A6B);
+   final brand=verified?TeyzaDesign.forest:const Color(0xFF354F49);
+   final statusColor=verified?TeyzaDesign.forest:TeyzaDesign.muted;
    final initials=Container(key:const ValueKey('business-card-initials'),width:60,height:60,
     alignment:Alignment.center,decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(15)),
     child:Text(businessInitials(name),style:TextStyle(color:brand,fontSize:24,fontWeight:FontWeight.w900,letterSpacing:.3)));
@@ -125,39 +126,42 @@ class PublicDiscoveryCard extends StatelessWidget{
    ];
    Widget action(String text,IconData icon,VoidCallback? callback,String key,{bool primary=false})=>Expanded(child:Tooltip(message:text,
     child:FilledButton(key:ValueKey(key),onPressed:callback,
-     style:FilledButton.styleFrom(backgroundColor:primary?brand:const Color(0xFFE9F0F2),
+     style:FilledButton.styleFrom(backgroundColor:primary?brand:TeyzaDesign.softMint,
       disabledBackgroundColor:const Color(0xFFE6E8E8),disabledForegroundColor:const Color(0xFF737C80),
       foregroundColor:primary?Colors.white:brand,
       minimumSize:const Size(0,44),padding:const EdgeInsets.symmetric(horizontal:6,vertical:6),
-      shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(12))),
+      shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14))),
      child:FittedBox(fit:BoxFit.scaleDown,child:Row(mainAxisSize:MainAxisSize.min,children:[
       Icon(icon,size:19),const SizedBox(width:6),Text(text,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:14)),
      ])))));
    return SizedBox(height:illustratedBusinessCardHeight(context),child:Card(
-    key:const ValueKey('illustrated-business-card-surface'),margin:const EdgeInsets.fromLTRB(9,0,9,7),elevation:4,
-    shadowColor:const Color(0x440D5456),color:Colors.white,clipBehavior:Clip.antiAlias,
-    shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(20),side:BorderSide(color:selected?brand:const Color(0xFFD9E5E2),width:selected?2:1)),
+    key:const ValueKey('illustrated-business-card-surface'),margin:const EdgeInsets.fromLTRB(9,0,9,7),elevation:2,
+    surfaceTintColor:Colors.transparent,shadowColor:const Color(0x2207382D),color:Colors.white,clipBehavior:Clip.antiAlias,
+    shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(20),side:BorderSide(color:selected?brand:TeyzaDesign.border,width:selected?1.5:1)),
     child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
      InkWell(onTap:onOpen,child:SizedBox(height:100+growth*92,child:Stack(fit:StackFit.expand,children:[
       DecoratedBox(key:const ValueKey('business-card-bold-header'),decoration:BoxDecoration(gradient:LinearGradient(
-       begin:Alignment.topLeft,end:Alignment.bottomRight,colors:verified?const [Color(0xFF063B3C),Color(0xFF087A56)]:const [Color(0xFF193B55),Color(0xFF376A83)]))),
+       begin:Alignment.topLeft,end:Alignment.bottomRight,colors:verified?const [TeyzaDesign.deepTeal,TeyzaDesign.teal]:const [Color(0xFF304E46),Color(0xFF53746A)]))),
       if(artwork!=null)Positioned.fill(left:142,child:Opacity(opacity:.12,child:artwork!)),
       Padding(padding:const EdgeInsets.fromLTRB(11,9,8,9),child:Row(children:[
        Container(width:60,height:60,padding:const EdgeInsets.all(3),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(15)),
         child:ClipRRect(borderRadius:BorderRadius.circular(12),child:logo)),
        const SizedBox(width:10),
        Expanded(child:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Text(name,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white,fontSize:20,fontWeight:FontWeight.w900,height:1.1)),
+        Text(name,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white,fontSize:20,fontWeight:FontWeight.w800,height:1.1)),
         const SizedBox(height:3),
         Text(description,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Color(0xFFE3F5F2),fontSize:12,fontWeight:FontWeight.w500,height:1.15)),
         const SizedBox(height:5),
-        Container(padding:const EdgeInsets.symmetric(horizontal:7,vertical:3),decoration:BoxDecoration(
-         color:verified?const Color(0xFFCEF7DD):const Color(0xFFFFE7B4),borderRadius:BorderRadius.circular(16)),
-         child:Row(mainAxisSize:MainAxisSize.min,children:[
-          Icon(verified?Icons.verified:Icons.shield_outlined,size:13,color:verified?const Color(0xFF075C49):const Color(0xFF694400)),
-          const SizedBox(width:4),Flexible(child:Text(status,maxLines:1,overflow:TextOverflow.ellipsis,
-           style:TextStyle(fontSize:10,fontWeight:FontWeight.w900,color:verified?const Color(0xFF075C49):const Color(0xFF694400)))),
-         ])),
+        if(verified) const PremiumVerifiedBadge() else
+          Container(padding:const EdgeInsets.symmetric(horizontal:7,vertical:3),
+            decoration:BoxDecoration(color:Colors.white.withValues(alpha:.13),
+              borderRadius:BorderRadius.circular(16)),
+            child:Row(mainAxisSize:MainAxisSize.min,children:[
+              const Icon(Icons.shield_outlined,size:13,color:Colors.white),
+              const SizedBox(width:4),Flexible(child:Text(status,maxLines:1,
+                overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:10,
+                  fontWeight:FontWeight.w700,color:Colors.white))),
+            ])),
        ])),
        if(!isDemoShowcase&&onFavorite!=null)SizedBox(width:36,child:IconButton(
         padding:EdgeInsets.zero,tooltip:favorite?'Remove favourite':'Save favourite',
@@ -195,7 +199,7 @@ class PublicDiscoveryCard extends StatelessWidget{
   if(compact){
    final growth=math.max(0.0,MediaQuery.textScalerOf(context).scale(14)/14-1);
    final status=verified?'Teyza Verified':'Unverified';
-   final statusColor=verified?const Color(0xFF08754D):TeyzaDesign.muted;
+   final statusColor=verified?TeyzaDesign.forest:TeyzaDesign.muted;
    final meta=<String>[
     if(goodRating)rating!.toStringAsFixed(1)+' ('+ratingCount.toString()+')',
     if(verified&&(details.cashAccepted||details.onlinePaymentsAccepted))details.paymentLabel,
@@ -213,7 +217,7 @@ class PublicDiscoveryCard extends StatelessWidget{
        const SizedBox(width:9),
        Expanded(child:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.start,children:[
         Row(children:[Expanded(child:Text(name,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w900,fontSize:15))),
-         if(verified)const Tooltip(message:'Teyza Verified',child:Icon(Icons.verified,color:Color(0xFFBC8400),size:17))]),
+         if(verified)const Tooltip(message:'Teyza Verified',child:PremiumVerifiedBadge(compact:true))]),
         Text(status,maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:11,fontWeight:FontWeight.w800,color:statusColor)),
         Text(description,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12,color:TeyzaDesign.forest)),
         Text(location,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11)),
@@ -244,8 +248,8 @@ class PublicDiscoveryCard extends StatelessWidget{
      ClipRRect(borderRadius:BorderRadius.circular(10),child:SizedBox(width:76,height:76,child:image)),const SizedBox(width:9),
      Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Row(children:[Expanded(child:Text(name,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:15))),
-       if(verified)const Tooltip(message:'Teyza Verified',child:Icon(Icons.verified,color:Color(0xFFBC8400),size:18))]),
-      if(verified)const Text('Teyza Verified',maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:11,fontWeight:FontWeight.w800,color:Color(0xFF08754D))),
+       if(verified)const Tooltip(message:'Teyza Verified',child:PremiumVerifiedBadge(compact:true))]),
+      if(verified)const Text('Teyza Verified',maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:11,fontWeight:FontWeight.w800,color:TeyzaDesign.forest)),
       Text(description,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12,color:TeyzaDesign.forest)),
       Text(location,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11)),
       if(hours.isNotEmpty)Text(hours,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11,fontWeight:FontWeight.w700,color:accent)),
@@ -269,3 +273,4 @@ class PublicDiscoveryCard extends StatelessWidget{
    ])));
  }
 }
+

@@ -399,10 +399,14 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
     onVerifiedListings:(q)=>navigator.currentState?.push(MaterialPageRoute<void>(builder:(_)=>VerifiedBusinessDirectoryPage(initialQuery:q,search:widget.verifiedSearch))),
     accountAction:ListenableBuilder(listenable:session,builder:(context,_){
       final signedIn=session.idToken!=null&&session.userId!=null&&!session.anonymousShopper;
-      return TextButton.icon(key:const ValueKey('directory-header-login'),
+      return IconButton.outlined(key:const ValueKey('directory-header-login'),
+        tooltip:signedIn||_nativeSaved||session.restorePending?'Account':'Sign in',
         onPressed:()=>unawaited(_openAccount()),
-        style:TextButton.styleFrom(foregroundColor:Colors.white,padding:const EdgeInsets.symmetric(horizontal:6)),icon:signedIn?PersonalPicture(session,size:24):const Icon(Icons.person_outline_rounded,size:19),
-        label:Text(signedIn||_nativeSaved||session.restorePending?'Account':'Sign in'));
+        style:IconButton.styleFrom(foregroundColor:Colors.white,
+          backgroundColor:Colors.white.withValues(alpha:.06),
+          side:BorderSide(color:Colors.white.withValues(alpha:.35)),
+          minimumSize:const Size(48,48)),
+        icon:signedIn?PersonalPicture(session,size:24):const Icon(Icons.person_outline_rounded,size:23));
     })));
   @override
   Widget build(BuildContext context)=>MaterialApp(
@@ -879,6 +883,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
       ]);
     })));
 }
+
 
 
 

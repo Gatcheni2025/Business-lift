@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'premium_market_widgets.dart';
+import 'shopper_design.dart';
 
 /// Editorial category artwork only. No price, seller or stock data.
 class MarketTiles extends StatelessWidget {
@@ -23,16 +25,26 @@ class MarketTiles extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
-    final width = (box.maxWidth - 12) / 2;
+    final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+    final columns = box.maxWidth >= 620 && scale <= 1.3 ? 3 :
+      box.maxWidth >= 280 && scale <= 1.6 ? 2 : 1;
+    final width = (box.maxWidth - 12 * (columns - 1)) / columns;
     return Wrap(spacing: 12, runSpacing: 12, children: [
       for (int i = services ? 6 : 0; i < (services ? 12 : 6); i++)
-        SizedBox(width: width, child: Card(margin: EdgeInsets.zero, elevation: 2, shadowColor: const Color(0x180A4D3C), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: const BorderSide(color: Color(0xFFE0E8E3))), clipBehavior: Clip.antiAlias, child: Semantics(button: true, child: InkWell(
+        SizedBox(width: width, child: PremiumPressable(
           key: ValueKey('market-tile-'+groups[i].$2),
-          borderRadius: BorderRadius.circular(16),
           onTap: () => onSelect(groups[i].$2),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            ClipRRect(borderRadius: BorderRadius.circular(16), child: SizedBox(
-              width: width, height: width * .54,
+          child: Container(
+            decoration: BoxDecoration(color: Colors.white,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: TeyzaDesign.border),
+              boxShadow: const [
+                BoxShadow(color: Color(0x070A4D3C), blurRadius: 3, offset: Offset(0, 1)),
+                BoxShadow(color: Color(0x0A0A4D3C), blurRadius: 14, offset: Offset(0, 6)),
+              ]),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            ClipRRect(borderRadius: const BorderRadius.vertical(top: Radius.circular(17)), child: SizedBox(
+              width: width, height: width * .56,
               child: FittedBox(fit: BoxFit.cover, child: SizedBox(
                 width: 502, height: 246,
                 child: Stack(clipBehavior: Clip.hardEdge, children: [
@@ -42,11 +54,16 @@ class MarketTiles extends StatelessWidget {
                 ]),
               )),
             )),
-            Padding(padding: const EdgeInsets.only(top: 8, left: 10, bottom: 10),
-              child: Text(groups[i].$1, style: const TextStyle(
-                color: Color(0xff142F29), fontSize: 16, fontWeight: FontWeight.w800))),
+            Padding(padding: const EdgeInsets.fromLTRB(12, 11, 12, 12),
+              child: Row(children: [
+                Expanded(child: Text(groups[i].$1, style: const TextStyle(
+                  color: TeyzaDesign.ink, fontSize: 15, fontWeight: FontWeight.w600))),
+                const SizedBox(width: 6),
+                const Icon(Icons.arrow_forward_rounded, size: 16, color: TeyzaDesign.forest),
+              ])),
           ]),
-        )))),
+        ))),
     ]);
   });
 }
+

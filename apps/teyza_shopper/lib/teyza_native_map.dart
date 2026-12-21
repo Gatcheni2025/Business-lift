@@ -226,11 +226,11 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
           maxzoom: entry.key == _businesses ? 20.0 : null));
       }
       await _layer(map, 'teyza-radius-fill', 'fill', _radius,
-        {'fill-color': '#00876b', 'fill-opacity': widget.namedPins ? .035 : .13});
+        {'fill-color': '#0b5d4a', 'fill-opacity': widget.namedPins ? .035 : .13});
       await _layer(map, 'teyza-radius-edge', 'line', _radius,
-        {'line-color': '#00876b', 'line-opacity': widget.namedPins ? .45 : 1.0, 'line-width': 2, 'line-dasharray': [2, 2]});
+        {'line-color': '#0b5d4a', 'line-opacity': widget.namedPins ? .45 : 1.0, 'line-width': 2, 'line-dasharray': [2, 2]});
       if (!widget.namedPins) await _layer(map, _clusters, 'circle', _businesses, {
-        'circle-color': '#00654e',
+        'circle-color': '#0a4d3c',
         'circle-radius': ['step', ['get', 'point_count'], 17, 15, 21, 50, 25],
         'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2.5,
       }, filter: ['has', 'point_count']);
@@ -238,7 +238,7 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
         {'text-color': '#ffffff'}, filter: ['has', 'point_count'],
         layout: {'text-field': ['to-string', ['get', 'point_count_abbreviated']],
           'text-size': 13, 'text-allow-overlap': true, 'text-ignore-placement': true});
-      final colors = <Object>['case',['get','verified'],'#178348',teyzaMapColorExpression()];
+      final colors = <Object>['case',['get','verified'],'#0a4d3c',teyzaMapColorExpression()];
       const muted = ['has', 'muted'];
       const compact = ['has', 'compact'];
       const small = ['any', muted, compact];
@@ -254,18 +254,32 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
       await _layer(map, 'teyza-pin-labels', 'symbol', _businesses, {'text-color': '#ffffff'},
         filter: ['all', showLabel, ['!', ['has', 'point_count']]], layout: {
           'icon-image': ['image',_categorySprites], 'icon-size':1.05,'icon-allow-overlap':true,'icon-ignore-placement':true,
-          'text-field': ['case',['get','verified'],'✓',''],
+          'text-field': '',
           'text-size': widget.namedPins ? 16 : 10, 'text-allow-overlap': true, 'text-ignore-placement': true,
         });
+      // Verification is a small gold seal. Category pictograms remain legible
+      // inside the emerald pin, and no extra status is inferred from a price.
+      await _layer(map, 'teyza-verified-seals', 'circle', _businesses, {
+        'circle-color': '#d9b65c', 'circle-radius': widget.namedPins ? 6 : 5,
+        'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.5,
+        'circle-translate': widget.namedPins ? [12, -12] : [9, -9],
+        'circle-translate-anchor': 'viewport',
+      }, filter: ['all', showLabel, ['==', ['get', 'verified'], true], ['!', ['has', 'point_count']]]);
+      await _layer(map, 'teyza-verified-seal-checks', 'symbol', _businesses,
+        {'text-color': '#0a4d3c'},
+        filter: ['all', showLabel, ['==', ['get', 'verified'], true], ['!', ['has', 'point_count']]],
+        layout: {'text-field': '✓', 'text-size': widget.namedPins ? 10 : 9,
+          'text-offset': widget.namedPins ? [1.2, -1.2] : [1, -1],
+          'text-allow-overlap': true, 'text-ignore-placement': true});
       if (widget.namedPins) await _layer(map, 'teyza-business-names', 'symbol', _businesses, {
-        'text-color': '#173A3A', 'text-halo-color': '#ffffff', 'text-halo-width': 2.5,
+        'text-color': '#142f29', 'text-halo-color': '#ffffff', 'text-halo-width': 2.5,
       }, filter: showLabel, layout: {'text-field': ['case',['get','verified'],'',['get','name']], 'text-size': 11,
         'symbol-sort-key':['case',['get','verified'],0,1],
         'text-offset': [0, 1.65], 'text-anchor': 'top', 'text-max-width': 12,
         'text-allow-overlap': false, 'text-ignore-placement': false});
-      if(widget.namedPins) await _layer(map,'teyza-verified-labels','symbol',_businesses,{'text-color':'#08653f','text-halo-color':'#ffffff','text-halo-width':2.5},filter:['all',showLabel,['==',['get','verified'],true]],layout:{
-        'text-field':['case',['has','price'],['get','price'],['concat','Teyza Verified · ',['get','name']]],
-        'text-size':13, 'text-variable-anchor':['top','bottom','left','right'],
+      if(widget.namedPins) await _layer(map,'teyza-verified-labels','symbol',_businesses,{'text-color':'#0a4d3c','text-halo-color':'#ffffff','text-halo-width':2.5},filter:['all',showLabel,['==',['get','verified'],true]],layout:{
+        'text-field':['case',['has','price'],['get','price'],['get','name']],
+        'text-size':12, 'text-variable-anchor':['top','bottom','left','right'],
         'text-radial-offset':1.65, 'text-max-width':16,'text-allow-overlap':false});
       await _layer(map, 'teyza-location-halo', 'circle', _origin,
         {'circle-color': '#2887ef', 'circle-radius': 18, 'circle-opacity': .20});
@@ -280,16 +294,25 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
         'text-anchor': 'bottom', 'text-allow-overlap': false, 'text-ignore-placement': true,
       });
       await _layer(map, 'teyza-selection-halo', 'circle', _selected,
-        {'circle-color': '#00876b', 'circle-radius': widget.namedPins ? 31 : 26, 'circle-opacity': .20});
+        {'circle-color': '#0b5d4a', 'circle-radius': widget.namedPins ? 31 : 26, 'circle-opacity': .20});
       await _layer(map, _active, 'circle', _selected,
         {'circle-color': colors, 'circle-radius': widget.namedPins ? 20 : 17, 'circle-stroke-color': '#ffffff',
           'circle-stroke-width': 3});
       await _layer(map, 'teyza-active-label', 'symbol', _selected, {'text-color': '#ffffff'},
-        layout: {'icon-image':['image',_categorySprites],'icon-size':1.25,'icon-allow-overlap':true,'icon-ignore-placement':true,'text-field': ['case',['get','verified'],'✓',''], 'text-size': 15, 'text-allow-overlap': true,
+        layout: {'icon-image':['image',_categorySprites],'icon-size':1.25,'icon-allow-overlap':true,'icon-ignore-placement':true,'text-field': '', 'text-size': 15, 'text-allow-overlap': true,
           'text-ignore-placement': true});
+      await _layer(map, 'teyza-active-verified-seal', 'circle', _selected, {
+        'circle-color': '#d9b65c', 'circle-radius': 7,
+        'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.5,
+        'circle-translate': [15, -15], 'circle-translate-anchor': 'viewport',
+      }, filter: ['==', ['get', 'verified'], true]);
+      await _layer(map, 'teyza-active-verified-check', 'symbol', _selected,
+        {'text-color': '#0a4d3c'}, filter: ['==', ['get', 'verified'], true],
+        layout: {'text-field': '✓', 'text-size': 11, 'text-offset': [1.36, -1.36],
+          'text-allow-overlap': true, 'text-ignore-placement': true});
       if (widget.namedPins) await _layer(map, 'teyza-active-name', 'symbol', _selected, {
         'text-color': colors, 'text-halo-color': '#ffffff', 'text-halo-width': 2,
-      }, layout: {'text-field': ['case',['has','price'],['get','name'],['get','verified'],['concat','Teyza Verified · ',['get','name']],['get','name']], 'text-size': 14, 'text-offset': [0, 1.95],
+      }, layout: {'text-field': ['get','name'], 'text-size': 14, 'text-offset': [0, 1.95],
         'text-anchor': 'top', 'text-max-width': 16, 'text-allow-overlap': true});
       if (!mounted || gen != _generation) return;
       _lastData.addAll(data);
@@ -354,8 +377,10 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
     } catch (_) { /* Use the Mercator fit rather than losing the camera action. */ }
     if(!mounted||!identical(_map,map)||revision!=widget.cameraRevision||
        center!=widget.center||radius!=widget.radius||widget.focus!=null)return;
-    await map.flyTo(mb.CameraOptions(center:_mbPoint(center),zoom:zoom,
-      padding:padding,pitch:0,bearing:0),mb.MapAnimationOptions(duration:450));
+    final camera = mb.CameraOptions(center:_mbPoint(center),zoom:zoom,
+      padding:padding,pitch:0,bearing:0);
+    if (MediaQuery.disableAnimationsOf(context)) await map.setCamera(camera);
+    else await map.flyTo(camera,mb.MapAnimationOptions(duration:450));
   }
 
   void _schedule() {
@@ -398,7 +423,7 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
       final pixel = await map.pixelForCoordinate(point);
       final features = await map.queryRenderedFeatures(
         mb.RenderedQueryGeometry.fromScreenCoordinate(pixel),
-        mb.RenderedQueryOptions(layerIds: [_active, _pins,
+        mb.RenderedQueryOptions(layerIds: [_active, _pins, 'teyza-active-verified-seal', 'teyza-verified-seals',
           if (widget.namedPins) ...['teyza-active-name','teyza-verified-labels','teyza-business-names'] else _clusters]));
       if (!mounted) return;
       // A dot underneath the highlighted shop must never steal its tap.
@@ -433,11 +458,13 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
             widget.onPan();
             return;
           }
-          await map.flyTo(mb.CameraOptions(center: _mbPoint(target),
+          final camera = mb.CameraOptions(center: _mbPoint(target),
             zoom: math.min(18.0, state.zoom + 2.5),
             padding: mb.MbxEdgeInsets(top: widget.topInset + 18, left: 22,
-              bottom: widget.bottomInset + 16, right: 22)),
-            mb.MapAnimationOptions(duration: 400));
+              bottom: widget.bottomInset + 16, right: 22));
+          if (!mounted) return;
+          if (MediaQuery.disableAnimationsOf(context)) await map.setCamera(camera);
+          else await map.flyTo(camera, mb.MapAnimationOptions(duration: 400));
           return;
         }
       }
@@ -516,3 +543,4 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
         ])))),
   ]);
 }
+

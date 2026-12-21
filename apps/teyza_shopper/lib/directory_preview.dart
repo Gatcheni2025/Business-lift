@@ -414,33 +414,48 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
   }
 
   String get _areaTitle=>_exploring?_label:_verifiedAreas.isNotEmpty?_verifiedAreas.toSet().join(', '):_label;
-  Widget _premiumHeader(VoidCallback onPrices,bool comparing)=>Material(color:TeyzaDesign.forest,elevation:4,shadowColor:const Color(0x260A4D3C),
-    borderRadius:BorderRadius.circular(20),child:Padding(padding:const EdgeInsets.fromLTRB(12,7,12,10),child:Column(mainAxisSize:MainAxisSize.min,children:[
-      Row(children:[
-        const Expanded(flex:4,child:Align(alignment:Alignment.centerLeft,child:FittedBox(fit:BoxFit.scaleDown,child:TeyzaWordmark(width:102,darkSurface:true)))),
-        const SizedBox(width:6),
-        if(widget.shopping!=null)Expanded(flex:5,child:FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerRight,child:TextButton.icon(
-          key:const ValueKey('price-check'),onPressed:onPrices,
-          style:TextButton.styleFrom(foregroundColor:TeyzaDesign.deepTeal,backgroundColor:const Color(0xffE3EAC2),
-            minimumSize:const Size(44,36),padding:const EdgeInsets.symmetric(horizontal:12)),
-          icon:Icon(comparing?Icons.storefront_outlined:Icons.sell_outlined,size:18),label:Text(comparing?'Shops':'Price check',style:const TextStyle(fontWeight:FontWeight.bold,fontSize:15))))),
-        if(widget.accountAction!=null)...[
-          const SizedBox(width:6),
-          ConstrainedBox(constraints:const BoxConstraints(maxWidth:102),child:FittedBox(fit:BoxFit.scaleDown,child:Theme(
-            data:Theme.of(context).copyWith(textButtonTheme:TextButtonThemeData(style:TextButton.styleFrom(foregroundColor:Colors.white))),child:widget.accountAction!))),
-        ],
-      ]),
-      Material(color:Colors.white,borderRadius:BorderRadius.circular(12),child:
-       InkWell(key:const ValueKey('directory-header-location'),onTap:()=>unawaited(_browse()),borderRadius:BorderRadius.circular(12),
-        child:Padding(padding:const EdgeInsets.symmetric(horizontal:10,vertical:12),child:Row(children:[
-          const Icon(Icons.place_outlined,color:TeyzaDesign.forest,size:20),const SizedBox(width:5),
-          Expanded(flex:5,child:Text(_point==null?'Choose location':_areaTitle,
-            maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:15,fontWeight:FontWeight.w700,color:TeyzaDesign.ink))),
-          const SizedBox(width:6),
-          const Expanded(flex:6,child:Text('Search another area',textAlign:TextAlign.right,style:TextStyle(color:TeyzaDesign.teal,fontWeight:FontWeight.bold,fontSize:14))),
-          const Icon(Icons.chevron_right,color:TeyzaDesign.teal,size:19),
-        ])))),
-    ])));
+  Widget _premiumHeader(VoidCallback onPrices,bool comparing) => Container(
+    decoration: BoxDecoration(borderRadius: BorderRadius.circular(20),
+      gradient: TeyzaDesign.brandGradient, boxShadow: TeyzaDesign.floatingShadows),
+    child: Material(color: Colors.transparent, borderRadius: BorderRadius.circular(20),
+      child: Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Row(children: [
+            const Expanded(child: Align(alignment: Alignment.centerLeft,
+              child: FittedBox(fit: BoxFit.scaleDown,
+                child: TeyzaWordmark(width: 112, darkSurface: true)))),
+            const SizedBox(width: 10),
+            if(widget.shopping != null) Flexible(flex: 2, child: FittedBox(fit: BoxFit.scaleDown, child: TextButton.icon(
+              key: const ValueKey('price-check'), onPressed: onPrices,
+              style: TextButton.styleFrom(foregroundColor: TeyzaDesign.gold,
+                minimumSize: const Size(48, 48),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                side: const BorderSide(color: TeyzaDesign.gold, width: 1.2),
+                shape: const StadiumBorder()),
+              icon: Icon(comparing ? Icons.storefront_outlined : Icons.sell_outlined, size: 18),
+              label: Text(comparing ? 'Shops' : 'Price check',
+                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14))))),
+            if(widget.accountAction != null) ...[
+              const SizedBox(width: 8), ConstrainedBox(constraints: const BoxConstraints(maxWidth: 92), child: FittedBox(fit: BoxFit.scaleDown, child: widget.accountAction!)),
+            ],
+          ]),
+          const SizedBox(height: 8),
+          Material(color: Colors.white, borderRadius: BorderRadius.circular(16),
+            child: InkWell(key: const ValueKey('directory-header-location'),
+              onTap: () => unawaited(_browse()), borderRadius: BorderRadius.circular(16),
+              child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                child: Row(children: [
+                  const Icon(Icons.place_outlined, color: TeyzaDesign.forest, size: 21),
+                  const SizedBox(width: 7),
+                  Expanded(child: Text(_point == null ? 'Choose location' : _areaTitle,
+                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700,
+                      color: TeyzaDesign.ink))),
+                  const SizedBox(width: 8),
+                  const Flexible(child: Text('Search another area', textAlign: TextAlign.right, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: TeyzaDesign.forest, fontSize: 12, fontWeight: FontWeight.w700))),
+                  const Icon(Icons.expand_more_rounded, color: TeyzaDesign.forest, size: 23),
+                ])))),
+        ]))));
 
   @override
   Widget build(BuildContext context) => _launching?const ShopperLaunchScreen(showBenefits:true,message:'Finding your neighbourhood…'):Scaffold(
@@ -470,4 +485,5 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
           directions: (item, point) => unawaited(_directions(item, point))))),
     ])));
 }
+
 
