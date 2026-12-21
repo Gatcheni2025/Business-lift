@@ -50,15 +50,25 @@ def main():
         req(b'work_admin_136' in gateway,'Work Admin gateway missing')
         for f in ('agent-admin-139.js','agent-ingress-139.cjs'):run([node,'--check',str(Path(tmp)/f)])
         sql=source['agent-139.sql']
+        before=origins[route]
+        print('Live Work route:',h(before),flush=True)
+        req(live(pid(),route)==before,'Running merchant and host Work routes differ')
+        anchor=b'const valid=(a,d)=>{'
+        rule=b"if(a==='agent_apply')return exact(d,['message'])&&str(d.message,1,1000);"
+        req(rule in source['agent-ingress-139.cjs'],'Unexpected rule')
+        req(all(k in before for k in (anchor,b'!valid(b.action,b.data)',b'teyza_registration.work_136(',b'profile_save',b'const exact=',b'const str=')),'Unrecognised Work validator or dispatch; no patch')
+        req(b'agent_apply' not in before or before.count(rule)==1,'Different application rule present')
+        expected=before if rule in before else replace(before,anchor,anchor+b'\n '+rule)
+        run([node,'--check','-'],expected)
         def verify():
             health();anon()
-            req(live(pid(),route)==source['agent-ingress-139.cjs'],'Ingress differs')
+            req(rule in expected and live(pid(),route)==expected,'Ingress differs')
             req(source['agent-admin-139.js'] in live(prop(STAFF_SVC,'MainPID'),ui),'Admin UI differs')
             req(psql(b"SELECT to_regclass('teyza_work.agent_applications') IS NOT NULL;").strip()==b't','Inbox table missing')
             print('AGENT_APPLICATIONS_READY; NO PAYMENT OR AGENT APPROVAL CHANGE')
         if a.mode=='verify':verify();return
-        req(h(origins[route])=='ff217ee6d40d7c9c93a5a19436fc291cfe06b65a','Work route differs')
-        changed={route:source['agent-ingress-139.cjs'],ui:replace(origins[ui],source['work-admin-ui.js'],source['agent-admin-139.js'])}
+        req(before!=expected,'Application rule already installed; use verify')
+        changed={route:expected,ui:replace(origins[ui],source['work-admin-ui.js'],source['agent-admin-139.js'])}
         run([node,'--check','-'],changed[ui])
         health();anon()
         psql(sql.replace(b'COMMIT;',b'ROLLBACK;'))

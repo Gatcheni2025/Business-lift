@@ -857,7 +857,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
           const Text('Browse nearby businesses without signing in.'),
         ],
         const SizedBox(height:24),
-        if (!restoring&&!widget.checkoutIntent&&(!signedIn || (roleReady&&businessIntent&&!checkingOwner && const [DirectoryOwnerStatus.notRegistered,DirectoryOwnerStatus.draft,DirectoryOwnerStatus.needsCorrection].contains(ownerStatus)))) FilledButton.icon(style:FilledButton.styleFrom(backgroundColor:const Color(0xffa84300)),key:const ValueKey('business-signup-website'),onPressed:()async{if(!signedIn)setState(()=>businessIntent=true);await widget.onSignup();},
+        if (!restoring&&!widget.checkoutIntent&&businessIntent&&(!signedIn || (roleReady&&!checkingOwner && const [DirectoryOwnerStatus.notRegistered,DirectoryOwnerStatus.draft,DirectoryOwnerStatus.needsCorrection].contains(ownerStatus)))) FilledButton.icon(style:FilledButton.styleFrom(backgroundColor:Colors.black,foregroundColor:Colors.white),key:const ValueKey('business-signup-website'),onPressed:()async{if(!signedIn)setState(()=>businessIntent=true);await widget.onSignup();},
           icon:const Icon(Icons.storefront_outlined),label:Padding(
             padding:const EdgeInsets.symmetric(vertical:12),child:Text(ownerStatus == DirectoryOwnerStatus.draft || ownerStatus == DirectoryOwnerStatus.needsCorrection
               ? 'Continue business registration' : 'Complete business registration'))),

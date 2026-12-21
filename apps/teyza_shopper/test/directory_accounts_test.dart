@@ -243,7 +243,14 @@ void main(){
    final b=t.widget<OutlinedButton>(find.byKey(ValueKey('directory-login-'+provider)));
    expect(b.onPressed,isNotNull);
   }
-  await t.ensureVisible(find.byKey(const ValueKey('business-signup-website')));
+  final signup=find.byKey(const ValueKey('business-signup-website'));
+  expect(signup,findsNothing);
+  final owner=find.byKey(const ValueKey('directory-business-intent'));
+  await t.ensureVisible(owner);await t.tap(owner);await t.pumpAndSettle();
+  final style=t.widget<FilledButton>(signup).style!;
+  expect(style.backgroundColor?.resolve({}),Colors.black);
+  expect(style.foregroundColor?.resolve({}),Colors.white);
+  await t.ensureVisible(signup);
   await t.tap(find.byKey(const ValueKey('business-signup-website')));await t.pumpAndSettle();
   expect(opened.single.toString(),'https://teyza.co.za/business-registration-public.html');
   expect(find.text('Waiting for Approval'),findsNothing);
@@ -808,3 +815,4 @@ test('Approved business profile is parsed only for confirmed approval',()async{
     await t.pumpWidget(const SizedBox.shrink());
   });
 }
+

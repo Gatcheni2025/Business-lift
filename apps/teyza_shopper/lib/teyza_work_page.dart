@@ -358,7 +358,7 @@ class _QuickJobsState extends State<QuickJobs> {
             }catch(_){if(ctx.mounted)update((){sending=false;error='Could not confirm receipt. Your message is still here. Please retry.';});}
           },child:Text(sending?'Sending…':'Send to Admin'))
         ],
-      )))));
+      ))));
       if(mounted&&ok==true)setState((){sent=true;draft='';});
     }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not check your CV. Please try again.')));}
     finally{if(mounted)setState(()=>checking=false);}
