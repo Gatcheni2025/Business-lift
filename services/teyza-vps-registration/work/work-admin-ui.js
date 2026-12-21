@@ -11,7 +11,7 @@ async function teyzaLoadWork136(){
  const reload=el('button','Refresh');reload.type='button';reload.onclick=()=>void teyzaLoadWork136();
  try{
   const r=await api('crm/list',{workAdmin:true,action:'list',data:{}});if(!live())return;
-  status.textContent='Professional profiles: '+Number(r.profiles||0)+' · Vacancies: '+Number(r.vacancies||0)+' · Applications: '+Number(r.applications||0);
+  status.textContent='Professional profiles: '+Number(r.profiles||0)+ ' · Projects: '+Number(r.projects||0)+' · Private PDF CVs: '+Number(r.pdfs||0)+' · Vacancies: '+Number(r.vacancies||0)+' · Applications: '+Number(r.applications||0);
   el('h3','Vacancies awaiting review or reports');
   if(!Array.isArray(r.items)||!r.items.length)el('p','No vacancies awaiting review.');
   for(const item of r.items||[]){

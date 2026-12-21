@@ -6,7 +6,7 @@ from html.parser import HTMLParser
 PRIOR=Path('/root/teyza-storefront-135.py')
 STAFF=Path('/opt/teyza-staff-v72-email-411566186bb8da63')
 STAFF_SVC='teyza-staff.service'
-FILES={'work-136.sql':'a1e56501c9737665e13f538b7b144800c36db2b2','work-ingress.cjs':'786688d14c6681aeceab228ac968d5854f306779','work-ingress.test.cjs':'be816ae4f5a67ffcf7723dc039ee686067345717','work-admin-ui.js':'a0286a6710ed0e7fb3edb3fd029b06e07f779aed'}
+FILES={'work-136.sql': 'a9d28aa4bc28df6d57a1c3cbbf8120d96af7eb8a', 'work-ingress.cjs': 'ff217ee6d40d7c9c93a5a19436fc291cfe06b65a', 'work-ingress.test.cjs': '5cd57578d90f7a750939f1ccd8c87760dd543ba2', 'work-admin-ui.js': 'c0778e3dca0bdbbe1a25f1f97676d216f7148686', 'work-pdf-scan.cjs': 'bcc5662decd693888a838380ab65976445e1b96b'}
 def main():
     ap=argparse.ArgumentParser();ap.add_argument('mode',choices=['preflight','install','verify']);ap.add_argument('--ref',required=True);a=ap.parse_args()
     assert os.geteuid()==0 and re.fullmatch('[0-9a-f]{40}',a.ref),'Root and immutable ref required'
@@ -42,6 +42,11 @@ def main():
             b=run(['curl','--disable','-fsSL','--max-time','60',m['BASE']+a.ref+'/services/teyza-vps-registration/work/'+name])
             req(h(b)==expected,'Pinned source differs: '+name);source[name]=b;(Path(tmp)/name).write_bytes(b)
         node=os.readlink('/proc/'+pid()+'/exe')
+        def scanner_probe():
+            # No scanner credentials, group memberships or existing image processor changed.
+            code="const net=require('node:net');const c=net.createConnection('/run/clamav/clamd.ctl');c.setTimeout(5000);c.on('connect',()=>c.write('zPING\\0'));c.on('data',b=>{if(b.toString()==='PONG\\0'){c.destroy();process.exit(0);}process.exit(2);});c.on('error',()=>process.exit(2));c.on('timeout',()=>process.exit(2));"
+            run(['nsenter','-t',pid(),'-m','--','runuser','-u','teyza_commerce_api','--',node,'-e',code])
+
         run([node,'--test',str(Path(tmp)/'work-ingress.test.cjs')])
         anchor=b"const merchant=createNativeStorefrontIngress({db,scan:profileProcessor('/run/teyza-real-evidence/image.sock',{timeout:30000}),other:nativeMerchant});"
         newentry=b"const storefront=createNativeStorefrontIngress({db,scan:profileProcessor('/run/teyza-real-evidence/image.sock',{timeout:30000}),other:nativeMerchant});\n  const {createWorkIngress}=require("+json.dumps(str(route)).encode()+b");\n  const merchant=createWorkIngress({db,verify,other:storefront});"
@@ -51,8 +56,8 @@ def main():
             body,code=raw.rsplit(b'\n',1)
             req(code==b'401' and b'Teyza Work request unavailable.' in body,'Work anonymous denial differs')
         def verify():
-            health();anon()
-            req(live(pid(),active)==safe(entry) and b'createWorkIngress' in safe(entry) and safe(route)==source[route.name] and live(pid(),route)==source[route.name],'Work merchant bind differs')
+            health();anon();scanner_probe()
+            req(live(pid(),active)==safe(entry) and b'createWorkIngress' in safe(entry) and safe(route)==source[route.name] and live(pid(),route)==source[route.name] and safe(route.parent/'work-pdf-scan.cjs')==source['work-pdf-scan.cjs'] and live(pid(),route.parent/'work-pdf-scan.cjs')==source['work-pdf-scan.cjs'],'Work merchant bind differs')
             staffpid=prop(STAFF_SVC,'MainPID');req(int(staffpid)>1,'Admin service inactive')
             for f in [gw,ui]:req(live(staffpid,f)==safe(f),'Admin live source differs')
             req(branch in safe(gw) and source['work-admin-ui.js'] in safe(ui),'Admin Work source missing')
@@ -60,6 +65,8 @@ def main():
             print('TEYZA_WORK_RUNTIME_READY; AUTHENTICATED_RECRUITMENT_TEST_PENDING; NO_PAYMENT_CHANGE')
         if a.mode=='verify':verify();return
         run(['python3','-I',str(PRIOR),'verify','--ref','10e97f744399ddc3ab18528fe398fab6fa4b4f5b'])
+        scanner_probe()
+        req(not (route.parent/'work-pdf-scan.cjs').exists(),'PDF scanner source already exists')
         req(not route.exists(),'Work route already exists; inspect or verify')
         req(b'workAdmin' not in gateway and b'teyzaLoadWork136' not in origins[ui],'Work Admin already patched')
         req(b'const id=await auth.session(token);' in gateway and b'requireAdmin(id)' in gateway,'Existing Admin session anchor differs')
@@ -81,6 +88,7 @@ def main():
         req(all(safe(f)==b for f,b in origins.items()),'Concurrent source change')
         psql(sql)
         try:
+            write(route.parent/'work-pdf-scan.cjs',source['work-pdf-scan.cjs'])
             write(route,source[route.name])
             for f,b in changed.items():write(f,b,*modes[f])
             for s in [svc,STAFF_SVC]:run(['systemctl','restart',s])
@@ -92,6 +100,7 @@ def main():
         except BaseException:
             for f,b in origins.items():write(f,b,*modes[f])
             route.unlink(missing_ok=True)
+            (route.parent/'work-pdf-scan.cjs').unlink(missing_ok=True)
             for s in [svc,STAFF_SVC]:run(['systemctl','restart',s])
             print('PREVIOUS_RUNTIME_RESTORED; WORK_DATABASE_RETAINED',flush=True);raise
 if __name__=='__main__':

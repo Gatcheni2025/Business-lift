@@ -1,13 +1,19 @@
 'use strict';
 const {createHash}=require('node:crypto');
+const {scanPdf}=require('./work-pdf-scan.cjs');
 const exact=(v,k)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>Object.hasOwn(v,x));
 const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(x);
 const str=(s,min,max)=>typeof s==='string'&&s.trim()===s&&s.length>=min&&s.length<=max&&!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(s);
 const deny=status=>({status,body:{ok:false,schema:1,error:'Teyza Work request unavailable.'}});
 const valid=(a,d)=>{
- if(['profile_get','profile_delete','my_applications','invitations','my_vacancies','my_invitations'].includes(a))return exact(d,[]);
+ if(['profile_get','profile_delete','my_applications','invitations','my_vacancies','my_invitations','pdf_begin','pdf_delete','projects'].includes(a))return exact(d,[]);
  if(['jobs','talent'].includes(a))return exact(d,['query'])&&str(d.query,0,100);
- if(a==='match')return exact(d,['query','kind','budget','rateUnit'])&&str(d.query,2,100)&&['fulltime','parttime','freelance','temporary','any'].includes(d.kind)&&Number.isSafeInteger(d.budget)&&d.budget>=0&&d.budget<=1000000&&['hour','day','month','project'].includes(d.rateUnit);
+ if(a==='pdf_chunk')return exact(d,['ticket','offset','base64'])&&uuid(d.ticket)&&Number.isSafeInteger(d.offset)&&d.offset>=0&&d.offset<=524288&&typeof d.base64==='string'&&d.base64.length>=4&&d.base64.length<=12000&&/^[A-Za-z0-9+/]+={0,2}$/.test(d.base64)&&d.base64.length%4===0;
+ if(a==='pdf_finish')return exact(d,['ticket'])&&uuid(d.ticket);
+ if(a==='pdf_read')return exact(d,['source','id','offset','sha'])&&['own','application','invitation'].includes(d.source)&&(d.source==='own'?d.id==='':uuid(d.id))&&Number.isSafeInteger(d.offset)&&d.offset>=0&&d.offset<=524288&&(d.offset===0?d.sha==='':typeof d.sha==='string'&&/^[0-9a-f]{64}$/.test(d.sha));
+ if(a==='project_save')return exact(d,['query','kind','budget','rateUnit','brief','area'])&&str(d.query,2,100)&&str(d.brief,10,1000)&&str(d.area,2,100)&&['fulltime','parttime','freelance','temporary','any'].includes(d.kind)&&Number.isSafeInteger(d.budget)&&d.budget>=0&&d.budget<=1000000&&['hour','day','month','project'].includes(d.rateUnit);
+ if(a==='project_close')return exact(d,['id'])&&uuid(d.id);
+ if(a==='match')return (exact(d,['query','kind','budget','rateUnit'])||exact(d,['query','kind','budget','rateUnit','area'])&&str(d.area,0,100))&&str(d.query,2,100)&&['fulltime','parttime','freelance','temporary','any'].includes(d.kind)&&Number.isSafeInteger(d.budget)&&d.budget>=0&&d.budget<=1000000&&['hour','day','month','project'].includes(d.rateUnit);
  if(a==='profile_save')return exact(d,['name','headline','area','skills','experience','education','kind','visible','rate','rateUnit'])&&Number.isSafeInteger(d.rate)&&d.rate>=0&&d.rate<=1000000&&['hour','day','month','project'].includes(d.rateUnit)&&str(d.name,2,80)&&str(d.headline,3,100)&&str(d.area,2,100)&&str(d.skills,2,500)&&str(d.experience,0,2000)&&str(d.education,0,1000)&&['fulltime','parttime','freelance','temporary','any'].includes(d.kind)&&typeof d.visible==='boolean';
  if(a==='vacancy_create')return exact(d,['title','kind','area','description','salary'])&&str(d.title,3,100)&&['fulltime','parttime','freelance','temporary','internship'].includes(d.kind)&&str(d.area,2,100)&&str(d.description,20,2000)&&str(d.salary,0,100);
  if(a==='apply')return exact(d,['id','consent'])&&uuid(d.id)&&d.consent===true;
@@ -18,7 +24,7 @@ const valid=(a,d)=>{
  if(a==='application_update')return exact(d,['id','state'])&&uuid(d.id)&&['shortlisted','interview','hired','declined'].includes(d.state);
  return false;
 };
-function createWorkIngress({db,verify,other,clock=Date.now}){
+function createWorkIngress({db,verify,other,clock=Date.now,pdfScanner=scanPdf}){
  let window=-Infinity,total=0,inflight=0;
  return async req=>{
   const h=req?.headers||{};
@@ -44,7 +50,15 @@ function createWorkIngress({db,verify,other,clock=Date.now}){
    if(!Buffer.isBuffer(raw)||raw.length!==len)return deny(400);
    let b;try{b=JSON.parse(raw.toString('utf8'));}catch{return deny(400);}
    if(!exact(b,['action','data'])||!valid(b.action,b.data))return deny(400);
-   const x=(await db.query('SELECT teyza_registration.work_136($1,$2,$3,$4,$5,$6,$7,$8::jsonb) AS response',[mode,...ids,b.action,JSON.stringify(b.data)])).rows[0]?.response;
+   const call=async(action,data)=>(await db.query('SELECT teyza_registration.work_136($1,$2,$3,$4,$5,$6,$7,$8::jsonb) AS response',[mode,...ids,action,JSON.stringify(data)])).rows[0]?.response;
+   let x;
+   if(b.action==='pdf_finish'){
+    const draft=await call('pdf_scan_internal',b.data);
+    if(draft?.status!==200)return deny(404);
+    const bytes=Buffer.from(draft.result.base64,'base64');
+    if(!await pdfScanner(bytes))return deny(400);
+    x=await call('pdf_publish_internal',{ticket:b.data.ticket,sha:createHash('sha256').update(bytes).digest('hex')});
+   }else x=await call(b.action,b.data);
    if(x?.status!==200||!x.result)return deny([400,401,403,404,409,429].includes(x?.status)?x.status:503);
    return {status:200,body:{...x.result,ok:true,schema:1}};
   }catch{return deny(503);}finally{inflight--;}

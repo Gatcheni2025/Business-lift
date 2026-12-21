@@ -1,6 +1,6 @@
 BEGIN;
 CREATE FUNCTION pg_temp.call_work(u text,a text,d jsonb DEFAULT '{}') RETURNS jsonb LANGUAGE sql AS $$ SELECT teyza_registration.work_136('social',u,'google.com',u,u||'@example.invalid',NULL,a,d) $$;
-DO $$ DECLARE j jsonb; v uuid; ap uuid; BEGIN
+DO $$ DECLARE j jsonb; v uuid; ap uuid; t uuid; f bytea:=convert_to('%PDF-1.4 fixture %%EOF','UTF8'); BEGIN
  j:=pg_temp.call_work('candidate','profile_save','{"name":"Private Person","headline":"Retail assistant","area":"Durban","skills":"Sales","experience":"Two years","education":"","kind":"any","visible":true,"rate":250,"rateUnit":"day"}');
  IF j->>'status' IS DISTINCT FROM '200' THEN RAISE EXCEPTION 'profile save'; END IF;
  IF pg_temp.call_work('candidate','talent','{"query":""}')->>'status' IS DISTINCT FROM '403' THEN RAISE EXCEPTION 'candidate talent denial'; END IF;
@@ -15,13 +15,24 @@ DO $$ DECLARE j jsonb; v uuid; ap uuid; BEGIN
  IF j->>'status' IS DISTINCT FROM '200' THEN RAISE EXCEPTION 'publish'; END IF;
  IF jsonb_array_length(pg_temp.call_work('candidate','jobs','{"query":""}')#>'{result,items}')<>1 THEN RAISE EXCEPTION 'published jobs'; END IF;
  IF pg_temp.call_work('candidate','apply',jsonb_build_object('id',v,'consent',false))->>'status' IS DISTINCT FROM '400' THEN RAISE EXCEPTION 'consent'; END IF;
+ j:=pg_temp.call_work('candidate','pdf_begin');t:=(j#>>'{result,ticket}')::uuid;
+ j:=pg_temp.call_work('candidate','pdf_chunk',jsonb_build_object('ticket',t,'offset',0,'base64',encode(f,'base64')));
+ IF j->>'status' IS DISTINCT FROM '200' THEN RAISE EXCEPTION 'PDF chunk'; END IF;
+ IF pg_temp.call_work('candidate','pdf_publish_internal',jsonb_build_object('ticket',t,'sha',repeat('0',64)))->>'status' IS DISTINCT FROM '409' THEN RAISE EXCEPTION 'unmatched PDF digest accepted'; END IF;
+ j:=pg_temp.call_work('candidate','pdf_publish_internal',jsonb_build_object('ticket',t,'sha',encode(sha256(f),'hex')));
+ IF j->>'status' IS DISTINCT FROM '200' THEN RAISE EXCEPTION 'PDF publish'; END IF;
  j:=pg_temp.call_work('candidate','apply',jsonb_build_object('id',v,'consent',true));
  IF j->>'status' IS DISTINCT FROM '200' THEN RAISE EXCEPTION 'apply'; END IF;
  SELECT id INTO ap FROM teyza_work.applications;
+ IF pg_temp.call_work('employer','pdf_read',jsonb_build_object('source','application','id',ap,'offset',0,'sha',''))->>'status' IS DISTINCT FROM '200' THEN RAISE EXCEPTION 'consented PDF access'; END IF;
+ IF pg_temp.call_work('other','pdf_read',jsonb_build_object('source','application','id',ap,'offset',0,'sha',''))->>'status' IS DISTINCT FROM '404' THEN RAISE EXCEPTION 'PDF leaked'; END IF;
+ j:=pg_temp.call_work('employer','project_save','{"query":"Sales","kind":"fulltime","budget":300,"rateUnit":"day","brief":"Help customers in shop","area":"Durban"}');
+ IF j->>'status' IS DISTINCT FROM '200' OR jsonb_array_length(pg_temp.call_work('employer','projects')#>'{result,items}')<>1 OR jsonb_array_length(pg_temp.call_work('other','projects')#>'{result,items}')<>0 THEN RAISE EXCEPTION 'project isolation'; END IF;
  IF pg_temp.call_work('employer','applicants',jsonb_build_object('id',v))::text NOT LIKE '%Private Person%' THEN RAISE EXCEPTION 'shared CV absent'; END IF;
  IF pg_temp.call_work('other','applicants',jsonb_build_object('id',v))::text LIKE '%Private Person%' THEN RAISE EXCEPTION 'other employer leak'; END IF;
  j:=pg_temp.call_work('candidate','withdraw',jsonb_build_object('id',ap));
  IF j->>'status' IS DISTINCT FROM '200' OR pg_temp.call_work('employer','applicants',jsonb_build_object('id',v))::text LIKE '%Private Person%' THEN RAISE EXCEPTION 'withdrawal'; END IF;
+ IF pg_temp.call_work('employer','pdf_read',jsonb_build_object('source','application','id',ap,'offset',0,'sha',''))->>'status' IS DISTINCT FROM '404' THEN RAISE EXCEPTION 'withdrawn PDF leaked'; END IF;
  IF teyza_registration.work_136('native',NULL,NULL,NULL,NULL,repeat('1',64),'my_vacancies','{}')->>'status' IS DISTINCT FROM '200' THEN RAISE EXCEPTION 'native employer'; END IF;
 END $$;
 SET LOCAL ROLE teyza_commerce_api;

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'shopper_auth.dart';
+import 'teyza_work_page.dart';
 import 'shopper_delivery_profile.dart';
 import 'teyza_mobile_api.dart';
 
@@ -16,7 +17,7 @@ class TeyzaDeleteAccountPage extends StatefulWidget {
 
 class _DeleteAccountState extends State<TeyzaDeleteAccountPage> {
   final confirmation=TextEditingController();
-  bool acknowledged=false,busy=false,loading=true,appleRevocationPending=false;
+  bool acknowledged=false,busy=false,loading=true,appleRevocationPending=false,workErasurePending=false;
   Map<String,dynamic>? receipt;
   String? error;
   TeyzaMobileApi get api=>widget.api??TeyzaMobileApi(widget.session);
@@ -60,6 +61,7 @@ class _DeleteAccountState extends State<TeyzaDeleteAccountPage> {
           await api.call('account_apple_revoke',{'authorizationCode':code});
         }catch(_){appleRevocationPending=true;}
       }
+      if(workEnabled){try{await socialWork(widget.session)('profile_delete',{});}catch(_){workErasurePending=true;}}
       final response=await api.call('account_deletion_request',{'confirmation':'DELETE'});
       if(response['signInBlocked']!=true)throw StateError(
         'Your deletion request was saved, but sign-in closure was not confirmed. Contact Teyza support and do not assume the account has been closed.');
@@ -91,6 +93,7 @@ class _DeleteAccountState extends State<TeyzaDeleteAccountPage> {
             ?'Your previous Teyza account identity is closed and cannot be signed into again. You may register a NEW account with a new user ID, including the same email once the old sign-in identity is removed. The old shop, profile and orders will not be restored. Personal-data erasure and lawful retention review continue separately.'
             :'Your deletion request is recorded, but account sign-in closure is not confirmed. Contact Teyza support with your reference.',
             textAlign:TextAlign.center),
+          if(workErasurePending)const Padding(padding:EdgeInsets.only(top:12),child:Text('Work profile erasure could not be confirmed. Teyza support must include your CV and recruitment records in the deletion review.')),
           if(appleRevocationPending)...[
             const SizedBox(height:12),
             const Text('Apple token revocation could not be confirmed. Your Teyza '
@@ -160,3 +163,4 @@ class _DeleteAccountState extends State<TeyzaDeleteAccountPage> {
     );
   }
 }
+

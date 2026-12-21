@@ -1,0 +1,13 @@
+group 'za.co.teyza.workdocuments'
+version '1.0.0'
+buildscript {
+    repositories { google(); mavenCentral() }
+    dependencies { classpath 'com.android.tools.build:gradle:8.7.3' }
+}
+apply plugin: 'com.android.library'
+android {
+    namespace 'za.co.teyza.workdocuments'
+    compileSdk 36
+    defaultConfig { minSdk 23 }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
