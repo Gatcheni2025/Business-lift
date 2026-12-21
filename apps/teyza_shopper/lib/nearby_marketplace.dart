@@ -31,8 +31,8 @@ int? nextNearbyRadius(int radius) {
   }
   return null;
 }
-const _forest = Color(0xFF005D4C);
-const _gold = Color(0xFFE7CE83);
+const _forest = Color(0xFF0A4D3C);
+const _gold = Color(0xFFD9B65C);
 
 // Only an approved, first-party tile endpoint is accepted. Never fall back to
 // Google Places or an unrestricted community tile service. No URL or secret
@@ -617,7 +617,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
         child: Stack(alignment: Alignment.center, children: [
           if (selected) IgnorePointer(child: Container(width: 62, height: 62,
             decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0x3300876B)))),
-          Container(width:selected?42:34,height:selected?42:34,decoration:BoxDecoration(shape:BoxShape.circle,color:_categoryColor(item.category),border:Border.all(color:Colors.white,width:selected?3:2),boxShadow:const [BoxShadow(color:Color(0x22000000),blurRadius:7)]),child:Icon(item.verified?Icons.verified:teyzaDiscoveryIcon(item.category),color:Colors.white,size:selected?24:19)),
+          Container(width:selected?42:34,height:selected?42:34,decoration:BoxDecoration(shape:BoxShape.circle,color:_categoryColor(item.category),border:Border.all(color:Colors.white,width:selected?3:2),boxShadow:const [BoxShadow(color:Color(0x22000000),blurRadius:7)]),child:Icon(item.verified?Icons.verified:teyzaDiscoveryIcon(item.category),color:item.verified?_gold:Colors.white,size:selected?24:19)),
           Positioned(left: 0, right: 0, top: selected ? 96 : null, bottom: selected ? null : 0, child: Material(color: Colors.white,
             borderRadius: BorderRadius.circular(6), elevation: 1,
             child: Padding(padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2), child:
@@ -968,6 +968,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     final hasFilters = _category != 'all' || _query.isNotEmpty || _favoritesOnly;
     return Padding(padding: const EdgeInsets.fromLTRB(14, 2, 14, 14),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const Icon(Icons.location_searching_rounded,color:_forest,size:28),
         Text(_failed.isNotEmpty ? 'Search incomplete. Some businesses may not be displayed.'
           : _favoritesOnly ? 'No saved businesses within this radius.'
           : 'No matching businesses within this radius.',
@@ -1134,7 +1135,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
       // viewports (keyboard/landscape), scale the whole dock rather than clip.
       return FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.bottomCenter,child:SizedBox(
        width:limits.maxWidth,height:_premiumPanelHeight,child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        const SizedBox(height:5),
+        Center(child:Container(width:36,height:4,margin:const EdgeInsets.symmetric(vertical:5),decoration:BoxDecoration(color:const Color(0xFFB6C4BD),borderRadius:BorderRadius.circular(8)))),
         if(!widget.locationConfirmed)Expanded(child:Padding(padding:const EdgeInsets.all(16),child:Column(
          mainAxisAlignment:MainAxisAlignment.center,children:[
           const Text('Discover your neighbourhood',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900,color:_forest)),
@@ -1207,6 +1208,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
         _mapHeight = constraints.maxHeight; _mapWidth=constraints.maxWidth;
         return Stack(children: [
           Positioned.fill(child: _mapView(items, selected)),
+          Positioned(left:0,right:0,bottom:_navInset,height:100,child:const IgnorePointer(child:DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Colors.transparent,Color(0x66F8F9FA)]))))),
           Positioned(top: 0, left: 0, right: 0, child: _floatingControls()),
           if(widget.premiumDiscovery)...[
             if(widget.verifiedSearch!=null&&widget.onVerifiedListings!=null)
