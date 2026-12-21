@@ -1,3 +1,4 @@
+import 'selling_benefits.dart';
 import 'teyza_work_page.dart';
 import 'seller_notifications.dart';
 import 'seller_push.dart';
@@ -191,7 +192,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     if(!approved||checking)return;
     final choice=await showModalBottomSheet<int>(context:context,showDragHandle:true,
       backgroundColor:Colors.white,shape:const RoundedRectangleBorder(borderRadius:BorderRadius.vertical(top:Radius.circular(28))),
-      builder:(ctx)=>SafeArea(child:Padding(padding:const EdgeInsets.fromLTRB(20,4,20,22),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      builder:(ctx)=>SafeArea(child:SingleChildScrollView(padding:const EdgeInsets.fromLTRB(20,4,20,22),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Text('Grow your business',style:Theme.of(ctx).textTheme.headlineSmall),
         const SizedBox(height:6),const Text('Choose what you want to do on Teyza.'),
         const SizedBox(height:16),
@@ -199,6 +200,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
           leading:const CircleAvatar(backgroundColor:TeyzaDesign.forest,foregroundColor:Colors.white,child:Icon(Icons.storefront_outlined)),
           title:const Text('Sell on Teyza',style:TextStyle(fontWeight:FontWeight.w800)),subtitle:const Text('Add products and sell · R99/month'),
           trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.pop(ctx,1))),
+        const SellingBenefits(),
         Card(color:const Color(0xFFF8F3E8),child:ListTile(key:const ValueKey('growth-advertise-option'),contentPadding:const EdgeInsets.all(14),
           leading:const CircleAvatar(backgroundColor:Color(0xFF866727),foregroundColor:Colors.white,child:Icon(Icons.campaign_outlined)),
           title:const Text('Advertise your business',style:TextStyle(fontWeight:FontWeight.w800)),subtitle:const Text('Reach more customers · R29/7 days'),
@@ -555,6 +557,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     if(snapshot.verifiedMembershipActive)FilledButton.icon(onPressed:checking?null:openSourcing,icon:const Icon(Icons.price_check),label:const Text('Product costs & suppliers')),
     if(teyzaVpsCommerceEnabled) FilledButton.icon(onPressed:checking||snapshot.registrationId==null?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>VpsMerchantProductsPage(session:widget.session,registrationId:snapshot.registrationId!))),icon:const Icon(Icons.inventory_2_outlined),label:const Text('Manage products and stock'))
     else const ListTile(leading:Icon(Icons.inventory_2_outlined),title:Text('Add products'),subtitle:Text('Catalogue, pricing and stock require the verified selling entitlement and connected merchant service.')),
+    const SellingBenefits(),
     if(snapshot.membership==null)FilledButton.icon(key:const ValueKey('sell-now'),onPressed:checking?null:()=>openGrowthWebsite(false),icon:const Icon(Icons.open_in_new),label:const Text('Sell now')),
     if(snapshot.membership==null)const Text('Continue on the secure Teyza website using your original business account. Selling is R99 per month, separate from listing. Eligible businesses can review recurring consent, pay with Paystack and manage their subscription on the website.'),
   ]);

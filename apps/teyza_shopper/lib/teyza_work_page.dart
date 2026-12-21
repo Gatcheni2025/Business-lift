@@ -255,11 +255,6 @@ class _WorkState extends State<TeyzaWorkPage>{
       ],
       if(busy)LinearProgressIndicator(value:progress),
       if(message!=null)Padding(padding:const EdgeInsets.all(12),child:Text(message!)),
-      if(!widget.employer)FilledButton.icon(style:FilledButton.styleFrom(backgroundColor:const Color(0xff087753)),onPressed:()async{
-        final link=Uri.https('wa.me','/',{'text':'Looking for work in your area? Add your skills and CV on Teyza Work for free. https://teyza.co.za/referral.html?work=1'});
-        try{if(await launchUrl(link,mode:LaunchMode.externalApplication))return;}catch(_){}
-        if(mounted)setState(()=>message='Could not open WhatsApp. Please try again.');
-      },icon:const Icon(Icons.share),label:const Text('Invite others on WhatsApp')),
       if(view=='profile_get')...[
         if(widget.shopper!=null)ListTile(leading:PersonalPicture(widget.shopper!,size:48),title:const Text('Edit profile picture'),subtitle:const Text('Uses your Teyza account photo'),onTap:()=>editProfilePicture(context,widget.shopper!)),
         if(profile!=null)WorkSummary(profile!['details'] as Map),
@@ -273,6 +268,14 @@ class _WorkState extends State<TeyzaWorkPage>{
           ],
           TextButton(onPressed:busy?null:()async{if(await _confirm('Delete your Work profile?','Your CV, applications and invitations will be deleted. Your Teyza account remains unchanged.'))await _change('profile_delete',{},'profile_get');},child:const Text('Delete Work profile')),
         ],
+        const Divider(height:32),
+        const Text('Invite someone who is looking for a job',style:TextStyle(fontWeight:FontWeight.w700)),
+        const Text('Share a link to Teyza Work. Your CV stays private.'),
+      FilledButton.icon(style:FilledButton.styleFrom(backgroundColor:const Color(0xff087753)),onPressed:()async{
+        final link=Uri.https('wa.me','/',{'text':'Looking for work in your area? Add your skills and CV on Teyza Work for free. https://teyza.co.za/referral.html?work=1'});
+        try{if(await launchUrl(link,mode:LaunchMode.externalApplication))return;}catch(_){}
+        if(mounted)setState(()=>message='Could not open WhatsApp. Please try again.');
+      },icon:const Icon(Icons.share),label:const Text('Invite someone on WhatsApp')),
       ]else ...[
         if(items.isEmpty&&!busy&&view.isNotEmpty)const Padding(padding:EdgeInsets.all(20),child:Text('No opportunities or records here yet.')),
         for(final row in items)_card(row),
@@ -309,4 +312,64 @@ class _ShopperWorkCardState extends State<ShopperWorkCard>{
      return profile is Map&&profile['details'] is Map?WorkSummary(profile['details'] as Map):const SizedBox.shrink();
    })
  ]);
+}
+
+class QuickJobs extends StatefulWidget {
+  final WorkCall call;
+  final VoidCallback openCV;
+  const QuickJobs({super.key,required this.call,required this.openCV});
+  @override State<QuickJobs> createState()=>_QuickJobsState();
+}
+class _QuickJobsState extends State<QuickJobs> {
+  bool sent=false,checking=false;
+  String draft='';
+  Future<void> apply()async{
+    if(checking||sent)return;
+    setState(()=>checking=true);
+    try{
+      final p=(await widget.call('profile_get',{}))['profile'];
+      if(!mounted)return;
+      if(p is Map&&p['agentApplied']==true){setState(()=>sent=true);return;}
+      if(p is! Map||p['pdfReady']!=true){
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Add a PDF in My CV before applying.')));
+        widget.openCV();return;
+      }
+      bool sending=false;
+      String? error;
+      final ok=await showDialog<bool>(context:context,barrierDismissible:false,builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>PopScope(canPop:!sending,child:AlertDialog(
+        title:const Text('Apply for Quick jobs'),
+        scrollable:true,
+        content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+          const Text('How would you invite businesses in your area to join Teyza?'),
+          const SizedBox(height:12),
+          TextFormField(initialValue:draft,onChanged:(v)=>draft=v,enabled:!sending,minLines:3,maxLines:6,maxLength:1000,decoration:const InputDecoration(labelText:'Your message',border:OutlineInputBorder())),
+          const Text('Teyza Admin will receive your message, name, area and access to your current PDF CV.'),
+          if(error!=null)Text(error!,style:TextStyle(color:Theme.of(ctx).colorScheme.error)),
+        ]),
+        actions:[
+          TextButton(onPressed:sending?null:()=>Navigator.pop(ctx),child:const Text('Cancel')),
+          FilledButton(onPressed:sending?null:()async{
+            if(draft.trim().isEmpty){update(()=>error='Write a message first.');return;}
+            update((){sending=true;error=null;});
+            try{
+              final r=await widget.call('agent_apply',{'message':draft.trim()});
+              if(r['submitted']!=true)throw const FormatException();
+              if(ctx.mounted)Navigator.pop(ctx,true);
+            }catch(_){if(ctx.mounted)update((){sending=false;error='Could not confirm receipt. Your message is still here. Please retry.';});}
+          },child:Text(sending?'Sending…':'Send to Admin'))
+        ],
+      )))));
+      if(mounted&&ok==true)setState((){sent=true;draft='';});
+    }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not check your CV. Please try again.')));}
+    finally{if(mounted)setState(()=>checking=false);}
+  }
+
+  @override Widget build(BuildContext context)=>Card(color:const Color(0xfffff1df),child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    const Text('Quick jobs',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold,color:Color(0xff753500))),
+    const SizedBox(height:6),
+    const Text('Get paid for each business you add to Teyza as an approved agent.',style:TextStyle(color:Color(0xff372a1d))),
+    const SizedBox(height:10),
+    if(sent)const Text('Application sent to Admin',style:TextStyle(color:Color(0xff00664b),fontWeight:FontWeight.bold))
+    else FilledButton(onPressed:checking?null:apply,child:Text(checking?'Checking CV…':'Apply')),
+  ])));
 }

@@ -3,6 +3,22 @@ import 'package:flutter_test/flutter_test.dart';
 import '../lib/teyza_work_page.dart';
 
 void main(){
+  testWidgets('Quick jobs sends a message only, with an existing CV',(t)async{
+    int sends=0;
+    await t.pumpWidget(MaterialApp(home:Scaffold(body:QuickJobs(openCV:()=>fail('Unexpected upload'),call:(action,data)async{
+      if(action=='profile_get')return {'profile':{'pdfReady':true}};
+      expect(action,'agent_apply');
+      expect(data,{'message':'Visit stores'});
+      sends++;
+      return {'submitted':true};
+    }))));
+    await t.tap(find.text('Apply'));await t.pumpAndSettle();
+    await t.enterText(find.byType(TextFormField),'Visit stores');
+    await t.tap(find.text('Send to Admin'));await t.pumpAndSettle();
+    expect(sends,1);
+    expect(find.text('Application sent to Admin'),findsOneWidget);
+  });
+
   testWidgets('Work preserves a failed save and refreshes after confirmation',(t)async{
     t.view.physicalSize=const Size(900,1600);
     t.view.devicePixelRatio=1;

@@ -807,8 +807,8 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
                 onPressed:busy?null:()=>chooseRole(false),icon:const Icon(Icons.swap_horiz),label:const Text('Switch to shopper account')),
             ]else...[
               if(workEnabled)ShopperWorkCard(session,key:ValueKey(session.userId)),
-              Text('Shopper rewards',style:Theme.of(context).textTheme.titleLarge),
-              Card(color:const Color(0xFFEAF4F2),child:ListTile(key:const ValueKey('account-share-earn'),leading:const Icon(Icons.card_giftcard,color:Color(0xFF0D5456)),title:const Text('Share & Earn'),subtitle:const Text('Your invitation link, verified sign-ins and rewards'),trailing:const Icon(Icons.chevron_right),onTap:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>ReferralChallengePage(session:session))))),
+              Text('Earn while you wait',style:Theme.of(context).textTheme.titleLarge),
+              if(workEnabled)QuickJobs(key:ValueKey('quick-jobs-'+(session.userId??'')),call:socialWork(session),openCV:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>TeyzaWorkPage(shopper:session,call:socialWork(session),displayName:session.name??'',openProfile:true)))),
               Card(child:ListTile(key:const ValueKey('account-view-vouchers'),leading:const Icon(Icons.confirmation_number_outlined,color:Color(0xFF0D5456)),title:const Text('View vouchers'),subtitle:const Text('Earned rewards, claims and verification status'),trailing:const Icon(Icons.chevron_right),onTap:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>ReferralChallengePage(session:session,vouchersOnly:true))))),
               OutlinedButton.icon(onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(
                 builder:(_)=>businessMessages(session))),icon:const Icon(Icons.chat_bubble_outline),label:const Text('My conversations')),

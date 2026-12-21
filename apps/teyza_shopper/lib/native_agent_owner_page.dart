@@ -1,3 +1,4 @@
+import 'selling_benefits.dart';
 import 'teyza_work_page.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -207,6 +208,7 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage> with Widget
       ]),
       _section('Selling & payments',[
         _tile(Icons.shopping_bag_outlined,selling?.sellingActive==true?'Manage selling subscription':'Sell on Teyza',selling?.sellingActive==true?'Selling subscription active':'Optional R99/month · listing stays free',busy?null:()=>_open(NativeAgentSellingPage(client:client))),
+        const SellingBenefits(),
         if(!commerceReady)_tile(Icons.info_outline,'Selling status unavailable','Open selling to check current availability.',null),
       ]),
       const SizedBox(height:22),
