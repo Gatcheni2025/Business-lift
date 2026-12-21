@@ -73,8 +73,10 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage>{
     'verification_expired'=>'Verification needs review',_=>'Continue your registration'
   };
   String _address(NativeBusinessProfile? p)=>p==null?'':[p.address,p.area,p.city,p.province].where((v)=>v.isNotEmpty).join(', ');
-  Widget _surface(Widget child)=>Container(
-    decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(20),border:Border.all(color:TeyzaDesign.border)),
+  Widget _surface(Widget child)=>Material(
+    color:Colors.white,
+    shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(20),side:const BorderSide(color:TeyzaDesign.border)),
+    clipBehavior:Clip.antiAlias,
     child:child,
   );
   Widget _section(String title,List<Widget> children)=>Padding(

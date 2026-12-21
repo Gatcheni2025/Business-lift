@@ -109,10 +109,11 @@ class _NativeOwnerLocationPageState extends State<NativeOwnerLocationPage>{
       decoration:InputDecoration(labelText:label,prefixIcon:Icon(icon),counterText:''),
       validator:(v)=>v==null||v.trim().isEmpty?'Required':null),
   );
-  Widget _panel(Widget child)=>Container(
-    width:double.infinity,padding:const EdgeInsets.all(18),
-    decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(20),border:Border.all(color:TeyzaDesign.border)),
-    child:child,
+  Widget _panel(Widget child)=>Material(
+    color:Colors.white,
+    shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(20),side:const BorderSide(color:TeyzaDesign.border)),
+    clipBehavior:Clip.antiAlias,
+    child:SizedBox(width:double.infinity,child:Padding(padding:const EdgeInsets.all(18),child:child)),
   );
   void _reload(){setState((){busy=true;message=null;});_load();}
   @override Widget build(BuildContext context){
