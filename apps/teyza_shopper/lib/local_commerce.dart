@@ -516,7 +516,9 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
    DecoratedBox(decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(28),
     border:Border.all(color:TeyzaDesign.border),boxShadow:const [
      BoxShadow(color:Color(0x090A4D3C),blurRadius:8,offset:Offset(0,3))]),
-    child:Padding(padding:const EdgeInsets.all(3),child:SegmentedButton<bool>(
+    child:Padding(padding:const EdgeInsets.all(3),child:SizedBox(
+     height:MediaQuery.textScalerOf(context).scale(15)>23?2*(MediaQuery.textScalerOf(context).scale(15)*1.5+36):null,
+     child:SegmentedButton<bool>(
      showSelectedIcon:false,expandedInsets:EdgeInsets.zero,
      direction:MediaQuery.textScalerOf(context).scale(15)>23?Axis.vertical:Axis.horizontal,
      style:ButtonStyle(
@@ -528,7 +530,7 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
       textStyle:const WidgetStatePropertyAll(TextStyle(fontSize:15,fontWeight:FontWeight.w700))),
      segments:const [ButtonSegment(value:false,label:Text('Products'),icon:Icon(Icons.shopping_bag_outlined)),
       ButtonSegment(value:true,label:Text('Services'),icon:Icon(Icons.home_repair_service_outlined))],
-     selected:{services},onSelectionChanged:(v){searchController.clear();setState((){services=v.first;query='';marketCategory='All';category='All';visibleBusinessLimit=6;});unawaited(loadDirectory());}))),
+     selected:{services},onSelectionChanged:(v){searchController.clear();setState((){services=v.first;query='';marketCategory='All';category='All';visibleBusinessLimit=6;});unawaited(loadDirectory());})))),
    const SizedBox(height:24),
    if(!services&&widget.merchantId==null&&marketCategory=='All'&&active=='All'&&query.trim().isEmpty&&available.isNotEmpty)
     availableNearby(available),

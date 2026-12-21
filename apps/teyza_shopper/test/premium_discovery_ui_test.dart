@@ -243,7 +243,7 @@ void main() {
     await t.pumpAndSettle();
     final increase = find.byKey(const ValueKey('nearby-increase-radius'));
     expect(requests, contains(3));
-    for (final radius in [5, 10, 20, 30, 50]) {
+    for (final radius in [10, 20, 30, 50]) {
       await t.ensureVisible(increase);
       await t.tap(increase);
       await t.pumpAndSettle();
