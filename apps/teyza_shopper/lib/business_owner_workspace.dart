@@ -200,7 +200,6 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
           leading:const CircleAvatar(backgroundColor:TeyzaDesign.forest,foregroundColor:Colors.white,child:Icon(Icons.storefront_outlined)),
           title:const Text('Sell on Teyza',style:TextStyle(fontWeight:FontWeight.w800)),subtitle:const Text('Add products and sell · R99/month'),
           trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.pop(ctx,1))),
-        const SellingBenefits(),
         Card(color:const Color(0xFFF8F3E8),child:ListTile(key:const ValueKey('growth-advertise-option'),contentPadding:const EdgeInsets.all(14),
           leading:const CircleAvatar(backgroundColor:Color(0xFF866727),foregroundColor:Colors.white,child:Icon(Icons.campaign_outlined)),
           title:const Text('Advertise your business',style:TextStyle(fontWeight:FontWeight.w800)),subtitle:const Text('Reach more customers · R29/7 days'),
