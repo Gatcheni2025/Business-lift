@@ -414,14 +414,14 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
   }
 
   String get _areaTitle=>_exploring?_label:_verifiedAreas.isNotEmpty?_verifiedAreas.toSet().join(', '):_label;
-  Widget _premiumHeader(VoidCallback onPrices,bool comparing)=>Material(color:TeyzaDesign.forest,elevation:2,shadowColor:const Color(0x10000000),
-    borderRadius:BorderRadius.circular(18),child:Padding(padding:const EdgeInsets.fromLTRB(10,3,10,10),child:Column(mainAxisSize:MainAxisSize.min,children:[
+  Widget _premiumHeader(VoidCallback onPrices,bool comparing)=>Material(color:TeyzaDesign.forest,elevation:4,shadowColor:const Color(0x260A4D3C),
+    borderRadius:BorderRadius.circular(20),child:Padding(padding:const EdgeInsets.fromLTRB(12,7,12,10),child:Column(mainAxisSize:MainAxisSize.min,children:[
       Row(children:[
-        const Expanded(flex:4,child:Align(alignment:Alignment.centerLeft,child:FittedBox(fit:BoxFit.scaleDown,child:TeyzaWordmark(width:94,darkSurface:true)))),
+        const Expanded(flex:4,child:Align(alignment:Alignment.centerLeft,child:FittedBox(fit:BoxFit.scaleDown,child:TeyzaWordmark(width:102,darkSurface:true)))),
         const SizedBox(width:6),
         if(widget.shopping!=null)Expanded(flex:5,child:FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerRight,child:TextButton.icon(
           key:const ValueKey('price-check'),onPressed:onPrices,
-          style:TextButton.styleFrom(foregroundColor:TeyzaDesign.deepTeal,backgroundColor:const Color(0xffd8f796),
+          style:TextButton.styleFrom(foregroundColor:TeyzaDesign.deepTeal,backgroundColor:const Color(0xffE3EAC2),
             minimumSize:const Size(44,36),padding:const EdgeInsets.symmetric(horizontal:12)),
           icon:Icon(comparing?Icons.storefront_outlined:Icons.sell_outlined,size:18),label:Text(comparing?'Shops':'Price check',style:const TextStyle(fontWeight:FontWeight.bold,fontSize:15))))),
         if(widget.accountAction!=null)...[
