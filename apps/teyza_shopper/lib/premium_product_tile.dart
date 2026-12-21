@@ -23,11 +23,11 @@ class PremiumPublishedProductImage extends StatelessWidget{
 class PremiumProductTile extends StatelessWidget{
  final String name,subtitle,price,fulfilmentLabel;
  final Widget image;
- final bool example;
+ final bool example,verifiedSeller;
  final Key? priceKey,buyKey;
  final VoidCallback? onBuy,onView;
  const PremiumProductTile({super.key,required this.name,required this.subtitle,
-  required this.price,required this.image,this.fulfilmentLabel='',this.example=false,
+  required this.price,required this.image,this.fulfilmentLabel='',this.example=false,this.verifiedSeller=false,
   this.priceKey,this.buyKey,this.onBuy,this.onView});
  @override Widget build(BuildContext context){
   return PremiumPressable(onTap:example?onView:null,
@@ -41,6 +41,8 @@ class PremiumProductTile extends StatelessWidget{
       Expanded(child:Stack(fit:StackFit.expand,children:[
        ClipRRect(borderRadius:BorderRadius.circular(12),child:ColoredBox(
         color:TeyzaDesign.ivory,child:Center(child:image))),
+       if(verifiedSeller&&!example)const Positioned(top:6,left:6,child:Tooltip(
+        message:'Teyza Verified seller',child:PremiumVerifiedBadge(compact:true,label:'Teyza Verified seller'))),
        Positioned(top:4,right:4,child:Material(color:Colors.white,shape:const CircleBorder(),
         elevation:1,child:IconButton(key:buyKey,tooltip:example?'Example only — purchase unavailable':'Add '+name+' to basket',
          onPressed:example?null:onBuy,icon:const Icon(Icons.add_shopping_cart_outlined,size:20),

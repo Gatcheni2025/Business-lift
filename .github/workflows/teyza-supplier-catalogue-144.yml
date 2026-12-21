@@ -1,0 +1,45 @@
+name: Teyza supplier catalogue 144 validation
+on:
+  push:
+    branches: [feature/teyza-supplier-catalogue-144]
+permissions:
+  contents: read
+jobs:
+  supplier-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test services/teyza-supplier-catalogue/catalogue.test.cjs
+      - run: node --check services/teyza-supplier-catalogue/sync.cjs
+      - name: Read-only public feed observation (no supplier credentials)
+        run: node services/teyza-supplier-catalogue/check-live.cjs | tee public-feed-summary.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: teyza144-public-feed-summary
+          path: public-feed-summary.json
+          if-no-files-found: error
+  shopper-validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    defaults:
+      run:
+        working-directory: apps/teyza_shopper
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          cache: true
+      - run: flutter pub get
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test test/premium_catalogue_test.dart test/live_shopping_test.dart test/directory_accounts_test.dart test/premium_discovery_ui_test.dart --reporter expanded
+      - run: flutter test --dart-define=TEYZA_AGENT_PHONE_READY=true --dart-define=TEYZA_NATIVE_AGENT_OWNER_READY=true --reporter expanded

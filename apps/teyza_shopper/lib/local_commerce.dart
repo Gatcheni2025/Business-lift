@@ -254,6 +254,9 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
  List<OnlineShop> get nearbyBusinesses{
   final rows=directory.values.where(businessMatches).toList();
   rows.sort((a,b){
+   final av=a.origin=='teyza_verified'&&a.verifiedListing;
+   final bv=b.origin=='teyza_verified'&&b.verifiedListing;
+   if(av!=bv)return av?-1:1;
    final d=nearbyDistanceKm(widget.point,LatLng(a.lat!,a.lng!)).compareTo(nearbyDistanceKm(widget.point,LatLng(b.lat!,b.lng!)));
    return d==0?a.name.compareTo(b.name):d;
   });
@@ -341,7 +344,7 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
   final prefix=featured?'local-featured':'local';
   return PremiumProductTile(key:ValueKey('$prefix-product-'+e.shop.id+'-'+p.id),
    name:p.name,subtitle:e.shop.name,price:rand(p.priceCents),image:productImage(p),
-   fulfilmentLabel:fulfilmentLabel(e.shop),
+   fulfilmentLabel:fulfilmentLabel(e.shop),verifiedSeller:e.shop.identityVerified,
    buyKey:ValueKey('$prefix-buy-'+e.shop.id+'-'+p.id),onBuy:working?null:()=>buy(e));
  }
  Widget availableNearby(List<ShopProduct> items){
@@ -350,7 +353,7 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
    const Text('Available near you',key:ValueKey('local-available-nearby'),
     style:TextStyle(fontSize:21,fontWeight:FontWeight.w700,color:TeyzaDesign.ink)),
    const SizedBox(height:4),
-   Text('Published products within $radiusKm km',style:const TextStyle(fontSize:12,color:TeyzaDesign.muted)),
+   Text('Teyza-verified sellers · Within $radiusKm km',style:const TextStyle(fontSize:12,color:TeyzaDesign.muted)),
    const SizedBox(height:12),
    SizedBox(height:266+(scale>1?(scale-1)*150:0),child:ListView.separated(
     key:const ValueKey('local-available-row'),scrollDirection:Axis.horizontal,
@@ -581,7 +584,7 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
     ],
     if(!directoryLoading&&businesses.isEmpty&&(services?offers.isEmpty:available.isEmpty)&&marketCategory!='All')Text('No matching businesses found within $radiusKm km.'),
    ],
-   if(services&&offers.isEmpty&&!loading&&error==null)(widget.merchantId==null?emptyNearby():const Text('No published services match this area and category.')),
+   if(services&&offers.isEmpty&&!loading&&error==null&&!directoryLoading&&businesses.isEmpty)(widget.merchantId==null?emptyNearby():const Text('No published services match this area and category.')),
    if(!services&&available.isNotEmpty&&widget.merchantId==null&&widget.openServices!=null)Padding(padding:const EdgeInsets.symmetric(vertical:20),child:nationwideAction()),
    if(widget.merchantId==null&&!loading&&error==null&&(services?offers.isEmpty:available.isEmpty))registrationPromotion(),
   ]);

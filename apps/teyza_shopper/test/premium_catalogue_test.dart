@@ -4,6 +4,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:teyza_shopper/local_commerce.dart';
 import 'package:teyza_shopper/premium_product_tile.dart';
 import 'package:teyza_shopper/shopper_auth.dart';
+import 'package:teyza_shopper/shopper_discovery.dart' show OnlineShop;
 import 'package:teyza_shopper/shopper_design.dart';
 import 'package:teyza_shopper/shopper_home.dart' show Shop, Product;
 
@@ -46,6 +47,8 @@ void main() {
     final tile = find.descendant(of: row, matching: find.byType(PremiumProductTile));
     expect(tile, findsOneWidget);
     expect(t.widget<PremiumProductTile>(tile).fulfilmentLabel, 'Nearby · Delivery');
+    expect(t.widget<PremiumProductTile>(tile).verifiedSeller, isTrue);
+    expect(find.descendant(of: tile, matching: find.byTooltip('Teyza Verified seller')), findsOneWidget);
     expect(find.text('Trending near you'), findsNothing);
     expect(find.textContaining('Ships in'), findsNothing);
     expect(find.text('Bread'), findsNothing);
@@ -109,6 +112,34 @@ void main() {
     expect(opened, ['Businesses 10', 'Find it for me 10', 'Bookings 10']);
     expect(find.byKey(const ValueKey('local-shop-nationwide')), findsNothing);
     expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('Verified service providers come before independent listings without invented prices', (t) async {
+    phone(t, width: 440, height: 1400);
+    final session = ShopperSession();
+    final basket = LocalCommerceBasket(session);
+    addTearDown(session.dispose);
+    addTearDown(basket.dispose);
+    const ordinary = OnlineShop('ordinary','Independent plumber','Durban','Local street','','overture_maps','',-29.85,31.02,
+      shopCategory:'variety',types:['plumber']);
+    const verified = OnlineShop('verified','Approved plumbing company','Durban','Other street','','teyza_verified','',-29.851,31.02,
+      shopCategory:'variety',verifiedListing:true,businessType:'plumber');
+    await t.pumpWidget(MaterialApp(theme:TeyzaDesign.theme(),home:LocalCommercePage(
+      point:point,radiusKm:3,area:'Durban',session:session,basket:basket,loader:() async=>[],
+      onSignIn:() async=>false,directoryLoader:(_,kind,__,___) async=>kind=='variety'?[ordinary,verified]:[],
+    )));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Services'));
+    await t.pumpAndSettle();
+    final approved=find.byKey(const ValueKey('local-directory-verified'));
+    final independent=find.byKey(const ValueKey('local-directory-ordinary'));
+    expect(approved,findsOneWidget);
+    expect(independent,findsOneWidget);
+    expect(t.getTopLeft(approved).dy,lessThan(t.getTopLeft(independent).dy));
+    expect(find.descendant(of:approved,matching:find.textContaining('Price not published')),findsOneWidget);
+    expect(find.descendant(of:independent,matching:find.text('Price not published')),findsOneWidget);
+    expect(t.takeException(),isNull);
     await t.pumpWidget(const SizedBox.shrink());
   });
 

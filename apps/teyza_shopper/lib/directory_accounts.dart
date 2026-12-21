@@ -322,7 +322,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
       },
       loader:widget.localCatalogueLoader??(widget.loader!=null?()async=>[]:null),
       directoryLoader:(center,kind,km,query)=>widget.loader?.call(center,kind,km)??findOnlineShops(
-       area:area,latitude:center.latitude,longitude:center.longitude,category:kind,radiusKm:km,query:query))));
+       area:area,latitude:center.latitude,longitude:center.longitude,category:kind,radiusKm:km,query:query,includeApproved:true))));
   }
   Future<bool> shoppingLogin()async{
     final n=navigator.currentState;
