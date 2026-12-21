@@ -1,4 +1,4 @@
-name: Teyza agent registration 1.0.128 build 140 signed QA and TestFlight
+name: Teyza agent registration 1.0.129 build 141 signed QA and TestFlight
 on:
   workflow_dispatch:
     inputs:
@@ -29,7 +29,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: teyza-commerce-signed-candidate-140
+  group: teyza-commerce-signed-candidate-141
   cancel-in-progress: true
 
 env:
@@ -47,8 +47,8 @@ env:
   SIGNING_MODE: signed
   QA_SIGNING_ONLY: 'true'
   SOURCE_SHA: ${{ github.sha }}
-  APP_VERSION: '1.0.128'
-  BUILD_NUMBER: '140'
+  APP_VERSION: '1.0.129'
+  BUILD_NUMBER: '141'
   APPLE_APP_ID: '6827037733'
 
 jobs:
