@@ -40,7 +40,11 @@ async function main(){
    return sh.ok===false&&sh.schema===1&&sh.error==='Shop request unavailable.';
   }catch{return false;}
  };
- const g={handle:createOwnerReleaseGate({handle:r.handle,pilot:pilot.handle,releaseReady,approvedHandle:r.approvedHandle})};
+ const enrollmentReady=async()=>{
+  if(r.deliveryReady()!==true)return false;
+  return (await pool.query('SELECT teyza_agent_assist.native_agent_enrollment_ready() AS ready')).rows[0]?.ready===true;
+ };
+ const g={handle:createOwnerReleaseGate({handle:r.handle,pilot:pilot.handle,releaseReady,enrollmentReady,approvedHandle:r.approvedHandle})};
  // Never listen on the unwrapped runtime.server. Both listeners use the
  // same restricted gate and independently verified request-source binding.
  const local=createNativeHttp({handle:g.handle,requestSource:async req=>req.socket.remoteAddress==='127.0.0.1'?'private-loopback':null});

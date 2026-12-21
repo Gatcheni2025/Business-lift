@@ -4,9 +4,11 @@
 const base=new Set(['agent_setup','agent_login','agent_me','agent_logout']);
 const owner=new Set(['agent_list','create','owner_otp','owner_password_setup','owner_password_ticket','owner_password_login','owner_login_otp_start','owner_login_otp_confirm','owner_status','owner_review_context','owner_review_submit','owner_free_final_submit']);
 const fail=(status,message)=>({status,result:{schema:1,message}});
-function createOwnerReleaseGate({handle,pilot,releaseReady,approvedHandle=null}={}){
- if(typeof handle!=='function'||typeof pilot!=='function'||typeof releaseReady!=='function')throw Error('Explicit native release dependencies required');
- async function enabled(){try{return await releaseReady()===true;}catch{return false;}}
+function createOwnerReleaseGate({handle,pilot,releaseReady,enrollmentReady=async()=>false,approvedHandle=null}={}){
+ if(typeof handle!=='function'||typeof pilot!=='function'||typeof releaseReady!=='function'||typeof enrollmentReady!=='function')throw Error('Explicit native release dependencies required');
+ async function full(){try{return await releaseReady()===true;}catch{return false;}}
+ async function enrollment(){try{return await enrollmentReady()===true;}catch{return false;}}
+ async function enabled(){return await enrollment()||await full();}
  return async request=>{
   const action=request?.action;
   if(action==='owner_location')return typeof approvedHandle==='function'?approvedHandle(request):fail(403,'Location confirmation unavailable.');
@@ -19,7 +21,7 @@ function createOwnerReleaseGate({handle,pilot,releaseReady,approvedHandle=null}=
    const r=await handle(request);
    const ready=r?.status===200&&r.result?.agentLoginEnabled===true&&r.result?.enabled===true&&r.result?.ownerLoginEnabled===true;
    if(!ready)return pilot(request);
-   return {status:200,result:{schema:1,native:true,agentLoginEnabled:true,enabled:true,ownerLoginEnabled:true,pilotEnabled:false,approvalEnabled:true,ownerCommerceEnabled:true,paymentMode:'agent_free_listing_optional_selling'}};
+   return {status:200,result:{schema:1,native:true,agentLoginEnabled:true,enabled:true,ownerLoginEnabled:true,pilotEnabled:false,approvalEnabled:true,ownerCommerceEnabled:await full(),paymentMode:'agent_free_listing_optional_selling'}};
   }
   if(!base.has(action)&&!owner.has(action))return fail(404,'Route unavailable.');
   if(!await enabled()){

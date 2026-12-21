@@ -43,3 +43,18 @@ test('location followup is sent only to approved-account handler, not the regist
  const gate=createOwnerReleaseGate({handle:async()=>reply(200,{}),pilot:async()=>reply(200,{}),releaseReady:async()=>false});
  assert.equal((await gate(request)).status,403);
 });
+
+test('independent enrollment opens free registration without asserting commerce readiness',async()=>{
+ let open=true;
+ const gate=createOwnerReleaseGate({enrollmentReady:async()=>open,releaseReady:async()=>false,pilot:async()=>reply(503,{}),handle:async r=>{
+  if(r.action==='readiness')return reply(200,{agentLoginEnabled:true,enabled:true,ownerLoginEnabled:true});
+  if(r.action==='agent_me')return reply(200,{state:'approved'});
+  return reply(401,{});
+ }});
+ const flags=(await gate({action:'readiness'})).result;
+ assert.equal(flags.enabled,true);assert.equal(flags.ownerCommerceEnabled,false);
+ assert.equal((await gate({action:'agent_me'})).result.registrationAllowed,true);
+ assert.equal((await gate({action:'create',body:{legalType:'individual'}})).status,401);
+ assert.equal((await gate({action:'owner_activate'})).status,404);
+ open=false;assert.equal((await gate({action:'create'})).status,503);
+});
