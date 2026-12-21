@@ -12,6 +12,10 @@ void main(){
       sends++;
       return {'submitted':true};
     }))));
+    expect(find.text('Local business agent'),findsOneWidget);
+    expect(find.text('Basic salary: Just over R5,000 per month'),findsOneWidget);
+    expect(find.textContaining('Help owners sign up'),findsOneWidget);
+    expect(find.text('Start as soon as possible. Training provided.'),findsOneWidget);
     await t.tap(find.text('Apply'));await t.pumpAndSettle();
     await t.enterText(find.byType(TextFormField),'Visit stores');
     await t.tap(find.text('Send to Admin'));await t.pumpAndSettle();

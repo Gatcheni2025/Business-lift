@@ -1,4 +1,4 @@
-name: Teyza owner onboarding build 139 validation
+name: Teyza owner onboarding build 140 validation
 on:
   push:
     branches: [deployment/teyza-agent-enrollment-132]
@@ -6,7 +6,7 @@ on:
       - 'apps/teyza_shopper/**'
       - 'web/app-first/public/**'
       - 'services/teyza-vps-registration/work/**'
-      - '.github/workflows/teyza-owner-onboarding-139.yml'
+      - '.github/workflows/teyza-owner-onboarding-140.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -51,7 +51,7 @@ jobs:
   signed-private-beta:
     if: github.repository == 'Gatcheni2025/Business-lift' && github.ref == 'refs/heads/deployment/teyza-agent-enrollment-132'
     needs: owner-onboarding
-    uses: ./.github/workflows/teyza-agent-signed-candidate-139.yml
+    uses: ./.github/workflows/teyza-agent-signed-candidate-140.yml
     with:
       private_qa_only: true
       live_acceptance: false
