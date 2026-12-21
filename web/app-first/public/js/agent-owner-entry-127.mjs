@@ -49,6 +49,6 @@ if(typeof document!=='undefined'){
   main.append(section);
   if(dest!=='desktop')location.replace(dest);
  }else{
-  import('./agent-native-pilot-owner-evidence-v2.mjs?wizard=126').catch(()=>{const notice=document.getElementById('notice');if(notice)notice.textContent='Registration is unavailable. Please try again later.';});
+  import('./agent-native-pilot-owner-evidence-v2.mjs?wizard=134').catch(()=>{const notice=document.getElementById('notice');if(notice)notice.textContent='Registration is unavailable. Please try again later.';});
  }
 }

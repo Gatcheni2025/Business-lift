@@ -224,6 +224,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
     if(nativeOwnerBuildReady&&paymentReturn!=null)return MaterialPageRoute<void>(
       settings:const RouteSettings(name:'/agent-owner-payment-return'),
       builder:(_)=>const NativeAgentOwnerPage(paymentReturn:true));
+    if(nativeOwnerBuildReady&&NativeOwnerClient.dashboardFromLink(ownerLink))return MaterialPageRoute<void>(settings:const RouteSettings(name:'/agent-owner-dashboard'),builder:(_)=>const NativeAgentOwnerPage());
     final nativeInvite=NativeOwnerClient.invitationFromLink(ownerLink.startsWith('/agent-native-owner.html#')?'https://teyza.co.za$ownerLink':ownerLink);
     if(nativeOwnerBuildReady&&nativeInvite!=null)return MaterialPageRoute<void>(settings:const RouteSettings(name:'/agent-owner-onboarding'),builder:(_)=>NativeAgentOwnerPage(invitation:'https://teyza.co.za/agent-native-owner.html#$nativeInvite'));
     final provider=registrationReturnProvider(settings.name??'');

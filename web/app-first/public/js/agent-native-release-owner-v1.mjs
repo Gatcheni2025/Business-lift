@@ -37,9 +37,9 @@ async function showReview(){
  }
  if(!['pending_review','evidence_accepted','needs_correction','rejected'].includes(r.state)||!Number.isInteger(r.revision))throw Error('Review status unavailable.');
  reviewRevision=r.revision;
- $('reviewMessage').textContent={pending_review:'Waiting for Admin to review your verification documents and address.',evidence_accepted:'Your evidence is accepted. Confirm the free listing to submit for final approval.',needs_correction:'Admin requires corrections. Contact support for assistance.',rejected:'Evidence review was not approved. Contact support.'}[r.state];
- $('freeFinalForm').hidden=r.state!=='evidence_accepted';setStep(7,r.state==='evidence_accepted'?'Confirm free listing':'Admin review');
- if(r.state==='evidence_accepted')notice('Evidence accepted — confirm your free listing below.');
+ $('reviewMessage').textContent={pending_review:'Waiting for Admin to review your verification documents and address.',evidence_accepted:'Your business is accepted. Submit for final Admin approval. Your listing is free.',needs_correction:'Admin requires corrections. Contact support for assistance.',rejected:'Evidence review was not approved. Contact support.'}[r.state];
+ $('freeFinalForm').hidden=r.state!=='evidence_accepted';setStep(7,r.state==='evidence_accepted'?'Submit for final approval':'Admin review');
+ if(r.state==='evidence_accepted')notice('Your business is accepted. Submit for final approval below.');
  return r.state;
 }
 $('reviewForm').onsubmit=e=>{e.preventDefault();const f=e.currentTarget;run(async()=>{
@@ -51,9 +51,9 @@ $('reviewForm').onsubmit=e=>{e.preventDefault();const f=e.currentTarget;run(asyn
 });};
 $('freeFinalForm').onsubmit=e=>{e.preventDefault();const f=e.currentTarget;run(async()=>{
  if(!Number.isInteger(reviewRevision))throw Error('Refresh the registration.');
- const r=await action('owner_free_final_submit',{revision:reviewRevision,termsVersion:'agent-free-listing-v1',confirm:new FormData(f).get('confirm')==='on'},token);
+ const r=await action('owner_free_final_submit',{revision:reviewRevision,termsVersion:'agent-free-listing-v1',confirm:true},token);
  if(r.state!=='pending_review'||r.businessApproved!==false||r.listingMonthlyCents!==0)throw Error('Final submission could not be confirmed.');
- f.reset();await status();
+ finalSubmitted=true;f.reset();await status();
 });};
 function closeCapture(){capture?.close();capture=null;$('evidencePanel').hidden=true;}
 async function evidence(action,{slot,kind,bytes,consent}={}){
@@ -73,11 +73,11 @@ async function showEvidence(){
 window.addEventListener('pagehide',closeCapture);
 
 let invitation=location.hash.slice(1),challenge=null,token=null,enabled=false,busy=false;
-let setupTicket=null;
+let setupTicket=null,watchApproval=false,handedOff=false,finalSubmitted=false;
 if(invitation.startsWith('setup.')&&inviteToken(invitation.slice(6))){setupTicket=invitation.slice(6);invitation='';}
 history.replaceState(null,'',location.pathname);
 const notice=(text,error=false)=>{$('notice').textContent=text;$('notice').classList.toggle('error',error);};
-function section(id){if(id==='verify')setStep(1,'Verify mobile number');else if(id==='setup')setStep(2,'Create password');else if(id==='login'||id==='confirm')setStep(2,'Sign in');if(id!=='status'){closeCapture();resetReview();}for(const name of ['verify','setup','login','confirm','status','existing'])if($(name))$(name).hidden=name!==id;$('signout').hidden=!nativeToken(token);}
+function section(id){if(id!=='status'){watchApproval=false;handedOff=false;finalSubmitted=false;$('openBusinessDashboard')?.remove();}if(id==='verify')setStep(1,'Verify mobile number');else if(id==='setup')setStep(2,'Create password');else if(id==='login'||id==='confirm')setStep(2,'Sign in');if(id!=='status'){closeCapture();resetReview();}for(const name of ['verify','setup','login','confirm','status','existing'])if($(name))$(name).hidden=name!==id;$('signout').hidden=!nativeToken(token);}
 const forms=['smsFallbackForm','verifyForm','setupForm','passwordForm','startForm','confirmForm'];
 function clear(){for(const id of forms)$(id).reset();}
 async function run(fn){
@@ -88,10 +88,16 @@ async function run(fn){
 }
 async function status(){
  if(!nativeToken(token))throw Error('Sign in again.');
- const r=await action('owner_status',{},token);
+ const current=token;const r=await action('owner_status',{},current);
+ if(current!==token)throw Error('Sign in again.');
  const labels={not_submitted:['Mobile number verified','Your phone and password are verified. Complete your private evidence and business declaration for Admin review.'],pending_review:['Waiting for Admin review','Your submitted registration is awaiting review.'],needs_correction:['Corrections required','Contact Teyza Admin for the requested corrections.'],rejected:['Registration not approved','Contact Teyza Admin for assistance.'],withdrawn:['Registration withdrawn','Contact Teyza Admin if you want to register again.'],verification_expired:['Verification expired','Contact Teyza Admin to renew verification.'],approved:['Business approved',r.membershipActive?'Your business listing is active and free. Selling is optional at R99 per month.':'Your business is approved, but listing status is not active. Contact support.']};
  if(!Object.hasOwn(labels,r.state)||r.businessApproved!==(r.state==='approved')||typeof r.membershipActive!=='boolean')throw Error('Registration status unavailable.');
- $('statusTitle').textContent=labels[r.state][0];$('statusBody').textContent=labels[r.state][1];section('status');notice('Checking the next registration step…');if(['not_submitted','pending_review','needs_correction'].includes(r.state)){try{if(await showReview()==='draft'){notice('Continue your business verification below.');await showEvidence();}else{closeCapture();if($('freeFinalForm').hidden)notice('Your review status is shown below.');}}catch(e){closeCapture();resetReview();notice('The next verification step could not be loaded. Refresh status or sign in again. Your saved photos are protected.',true);}}else{closeCapture();resetReview();setStep(7,'Registration status');notice('Your registration status is up to date.');}
+ watchApproval=r.state==='pending_review';
+ $('statusTitle').textContent=labels[r.state][0];$('statusBody').textContent=labels[r.state][1];section('status');notice('Checking the next registration step…');if(['not_submitted','pending_review','needs_correction'].includes(r.state)){try{const reviewState=await showReview();watchApproval=reviewState==='pending_review'||(r.state==='pending_review'&&reviewState==='evidence_accepted');if(reviewState==='draft'){notice('Continue your business verification below.');await showEvidence();}else{closeCapture();if(finalSubmitted)$('freeFinalForm').hidden=true;if($('freeFinalForm').hidden)notice('Your review status is shown below.');}}catch(e){closeCapture();resetReview();notice('The next verification step could not be loaded. Refresh status or sign in again. Your saved photos are protected.',true);}}else{closeCapture();resetReview();setStep(7,'Registration status');notice('Your registration status is up to date.');if(r.state==='approved'&&r.businessApproved===true){
+ const link='teyza://open/agent-native-owner.html?business=dashboard';
+ if(!$('openBusinessDashboard')){const a=document.createElement('a');a.id='openBusinessDashboard';a.className='button';a.href=link;a.textContent='Open business dashboard';$('statusBody').after(a);}
+ if(!handedOff&&/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)){handedOff=true;location.replace(link);}
+ }}
 }
 $('smsFallbackForm').onsubmit=e=>{e.preventDefault();const f=e.currentTarget;run(async()=>{
  if(!inviteToken(invitation))throw Error('Invitation expired. Request a new invitation.');
@@ -140,6 +146,10 @@ $('confirmForm').onsubmit=e=>{e.preventDefault();const f=e.currentTarget;run(asy
  challenge=null;token=r.sessionToken;await status();
 });};
 $('refresh').onclick=()=>run(status);
+function checkApproval(){if(watchApproval&&!document.hidden&&nativeToken(token)&&!busy)run(status);}
+const approvalTimer=setInterval(checkApproval,30000);
+document.addEventListener('visibilitychange',checkApproval);
+window.addEventListener('pagehide',()=>clearInterval(approvalTimer),{once:true});
 $('signout').onclick=()=>run(async()=>{const t=token;token=null;challenge=null;invitation='';clear();section('login');try{if(nativeToken(t))await action('owner_logout',{},t);}catch{}notice('Signed out.');});
 try{
  const r=await readiness();enabled=r.pilotEnabled===true||(r.enabled===true&&r.ownerLoginEnabled===true&&r.approvalEnabled===true&&r.paymentMode==='agent_free_listing_optional_selling');

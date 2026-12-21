@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'native_owner_registration_page.dart';
 import 'native_agent_owner.dart';
@@ -17,7 +18,7 @@ class NativeAgentOwnerPage extends StatefulWidget {
   const NativeAgentOwnerPage({super.key,this.client,this.invitation,this.paymentReturn=false});
   @override State<NativeAgentOwnerPage> createState()=>_NativeAgentOwnerPageState();
 }
-class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage>{
+class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage> with WidgetsBindingObserver{
   late final client=widget.client??NativeOwnerClient(allowControlledPilot:true);
   final mobile=TextEditingController(),secret=TextEditingController();
   NativeOwnerStatus? status;
@@ -25,8 +26,14 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage>{
   NativeSellingStatus? selling;
   late bool _pendingPaymentReturn=widget.paymentReturn;
   String? challenge,error;
-  @override void initState(){super.initState();_start();if(widget.invitation!=null)WidgetsBinding.instance.addPostFrameCallback((_) {if(mounted)_registration(invitation:widget.invitation);});}
-  @override void dispose(){mobile.dispose();secret.dispose();if(widget.client==null)client.dispose();super.dispose();}
+  Timer? _approvalTimer;
+  @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);_approvalTimer=Timer.periodic(const Duration(seconds:30),(_)=>_checkApproval());_start();if(widget.invitation!=null)WidgetsBinding.instance.addPostFrameCallback((_) {if(mounted)_registration(invitation:widget.invitation);});}
+  @override void didChangeAppLifecycleState(AppLifecycleState state){if(state==AppLifecycleState.resumed)_checkApproval();}
+  void _checkApproval(){
+    if(!mounted||busy||status==null||status!.businessApproved||status!.state!='pending_review'||ModalRoute.of(context)?.isCurrent!=true||WidgetsBinding.instance.lifecycleState==AppLifecycleState.paused||WidgetsBinding.instance.lifecycleState==AppLifecycleState.hidden||WidgetsBinding.instance.lifecycleState==AppLifecycleState.inactive)return;
+    setState(()=>busy=true);_start();
+  }
+  @override void dispose(){_approvalTimer?.cancel();WidgetsBinding.instance.removeObserver(this);mobile.dispose();secret.dispose();if(widget.client==null)client.dispose();super.dispose();}
   Future<void> _start() async{
     try{if(mounted)setState(()=>error=null);final onboarding=await client.onboardingReady();final s=await client.status();final commerce=await _commerce(s);if(mounted)setState((){status=s;commerceReady=commerce?.approved==true;selling=commerce;onboardingReady=onboarding;});}
     catch(_){if(mounted)setState(()=>error='Registration status is temporarily unavailable.');}

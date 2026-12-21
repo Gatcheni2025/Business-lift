@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -12,13 +13,14 @@ class NativeOwnerRegistrationPage extends StatefulWidget {
   const NativeOwnerRegistrationPage({super.key,required this.client,this.signedIn=false,this.invitation});
   @override State<NativeOwnerRegistrationPage> createState()=>_NativeOwnerRegistrationPageState();
 }
-class _NativeOwnerRegistrationPageState extends State<NativeOwnerRegistrationPage>{
+class _NativeOwnerRegistrationPageState extends State<NativeOwnerRegistrationPage> with WidgetsBindingObserver{
   final link=TextEditingController(),code=TextEditingController(),mobile=TextEditingController();
   final password=TextEditingController(),confirmation=TextEditingController();
   final picker=ImagePicker();
   String? invite,ticket,proof,error,success;
   bool busy=false,consent=false,publication=false,authority=false,genuine=false,serviceConsent=false;
-  bool finalConsent=false;
+  Timer? _approvalTimer;
+  bool _returning=false, _finalSubmitted=false;
   String stage='invitation',legal='id',whatsapp='none';
   String? type;
   Map<String,dynamic>? review;
@@ -32,8 +34,40 @@ class _NativeOwnerRegistrationPageState extends State<NativeOwnerRegistrationPag
     'retail':'manufacturing_food manufacturing_clothing manufacturing_furniture manufacturing_packaging manufacturing_metal manufacturing_other salon barber beauty_nails tailoring laundry upholstery car_wash mechanic tyre_repair phone_repair printing cleaning plumber electrician building photography catering professional_services financial_services tech_services logistics education_training health_wellness agriculture events accommodation other_services',
     'wholesale':'wholesale_supplier',
   };
-  @override void initState(){super.initState();if(widget.signedIn){stage='loading';_run(_load);}else if(widget.invitation!=null){_accept(widget.invitation!);}}
+  @override void initState(){
+    super.initState();WidgetsBinding.instance.addObserver(this);
+    if(widget.signedIn){
+      stage='loading';_run(_load);
+      _approvalTimer=Timer.periodic(const Duration(seconds:30),(_)=>_checkApproval());
+    }else if(widget.invitation!=null){_accept(widget.invitation!);}
+  }
+  @override void didChangeAppLifecycleState(AppLifecycleState state){
+    if(state==AppLifecycleState.resumed)_checkApproval();
+  }
+  void _checkApproval(){
+    if(!mounted||busy||_returning||!widget.signedIn||stage!='pending_review'||
+       ModalRoute.of(context)?.isCurrent!=true||
+       WidgetsBinding.instance.lifecycleState==AppLifecycleState.paused||
+       WidgetsBinding.instance.lifecycleState==AppLifecycleState.hidden||
+       WidgetsBinding.instance.lifecycleState==AppLifecycleState.inactive)return;
+    _run(_load);
+  }
+  void _approved(){
+    if(!mounted||_returning)return;
+    setState(()=>stage='approved');
+    _approvalTimer?.cancel();
+    _returning=true;
+    WidgetsBinding.instance.addPostFrameCallback((_){
+      if(!mounted)return;
+      if(ModalRoute.of(context)?.isCurrent==true&&Navigator.of(context).canPop()){
+        Navigator.of(context).pop();
+      }else{
+        _returning=false;
+      }
+    });
+  }
   @override void dispose(){
+    _approvalTimer?.cancel();WidgetsBinding.instance.removeObserver(this);
     _clearPhoto();for(final c in [link,code,mobile,password,confirmation]){c.clear();c.dispose();}
     proof=null;invite=null;ticket=null;super.dispose();
   }
@@ -61,6 +95,7 @@ class _NativeOwnerRegistrationPageState extends State<NativeOwnerRegistrationPag
   Future<void> _load() async{
     final s=await widget.client.status();
     if(s==null)throw const NativeOwnerUnavailable(401);
+    if(s.businessApproved){_approved();return;}
     if(s.state!='not_submitted'){if(mounted)setState(()=>stage=s.state);return;}
     final r=await widget.client.reviewContext();
     final state=r['state'];
@@ -71,7 +106,7 @@ class _NativeOwnerRegistrationPageState extends State<NativeOwnerRegistrationPag
       final completed=(a['assets'] as List).map((v)=>v['slot'] as String).toSet();
       if(mounted)setState((){review=r;saved=completed;selected=slots.indexWhere((x)=>!saved.contains(x));stage=selected<0?'declaration':'image';});
     }else if(state=='evidence_accepted'&&r['revision'] is int){
-      if(mounted)setState((){review=r;stage='final';});
+      if(mounted)setState((){review=r;stage=_finalSubmitted?'pending_review':'final';});
     }else if(const ['pending_review','needs_correction','rejected'].contains(state)){
       if(mounted)setState(()=>stage=state as String);
     }else{throw const NativeOwnerUnavailable(503);}
@@ -114,7 +149,7 @@ class _NativeOwnerRegistrationPageState extends State<NativeOwnerRegistrationPag
   Widget action(String label,VoidCallback? cb)=>FilledButton(onPressed:busy?null:cb,child:Padding(padding:const EdgeInsets.symmetric(vertical:4),child:Text(label)));
   Widget field(TextEditingController controller,String label,{bool secret=false,TextInputType? keyboard,Iterable<String>? autofill})=>TextField(controller:controller,enabled:!busy,obscureText:secret,keyboardType:keyboard,autofillHints:autofill,decoration:InputDecoration(labelText:label,border:const OutlineInputBorder()));
   int get step=>switch(stage){'invitation'||'otp'=>1,'password'||'created'=>2,'image'=>3+selected,'declaration'=>6,_=>7};
-  String get heading=>switch(stage){'invitation'=>'Open your invitation','otp'=>'Verify your mobile number','password'=>'Create your private password','created'=>'You’re ready to sign in','image'=>labels[selected],'declaration'=>'Confirm your business details','final'=>'Your evidence is accepted','pending_review'=>'Awaiting Admin approval','approved'=>'Your business is approved','needs_correction'=>'Correction required','rejected'=>'Registration not approved','additional'=>'Additional documents required',_=>'Checking your registration'};
+  String get heading=>switch(stage){'invitation'=>'Open your invitation','otp'=>'Verify your mobile number','password'=>'Create your private password','created'=>'You’re ready to sign in','image'=>labels[selected],'declaration'=>'Confirm your business details','final'=>'Your business is accepted','pending_review'=>'Awaiting Admin approval','approved'=>'Your business is approved','needs_correction'=>'Correction required','rejected'=>'Registration not approved','additional'=>'Additional documents required',_=>'Checking your registration'};
   @override Widget build(BuildContext context){
     final c=Theme.of(context).colorScheme;
     final d=review?['details'];
@@ -160,11 +195,10 @@ class _NativeOwnerRegistrationPageState extends State<NativeOwnerRegistrationPag
           check('The business details and photos are genuine.',genuine,(v)=>genuine=v),check('I consent to publication of the business address after approval.',publication,(v)=>publication=v),check('I am authorised to register this business.',authority,(v)=>authority=v),
           action('Submit for Admin review',type!=null&&genuine&&publication&&authority?()=>_run(()async{final t=type!.split(':');await widget.client.submitReview(contextHash:review!['contextHash'] as String,category:t.first,businessType:t.last,whatsapp:whatsapp,serviceConsent:serviceConsent,genuine:genuine,publicationConsent:publication,ownerAuthority:authority);if(mounted)setState(()=>stage='pending_review');}):null)],
         if(stage=='final')...[
-          const Icon(Icons.verified_outlined,size:54,color:Color(0xff13734d)),const Text('Your business evidence is accepted. Confirm your free listing to send it for final approval.'),
-          check('I confirm my free listing. Selling is optional at R99/month.',finalConsent,(v)=>finalConsent=v),
-          action('Submit free listing for approval',finalConsent?()=>_run(()async{await widget.client.submitFreeListing(review!['revision'] as int,confirm:true);if(mounted)setState(()=>stage='pending_review');}):null)],
+          const Icon(Icons.verified_outlined,size:54,color:Color(0xff13734d)),const Text('Your verification has been accepted. Submit your business for final Admin approval. Your listing is free.'),
+          action('Submit for final approval',()=>_run(()async{await widget.client.submitFreeListing(review!['revision'] as int,confirm:true);if(mounted)setState((){_finalSubmitted=true;stage='pending_review';});}))],
         if(const ['loading','pending_review','needs_correction','rejected','approved','additional','withdrawn','verification_expired'].contains(stage))...[
-          Text(stage=='pending_review'?'Teyza Admin will review your submission. No payment is required.':stage=='additional'?'Contact Teyza support to complete the additional company documents.':'Check the current verification status.'),
+          Text(stage=='pending_review'?'Your business is awaiting Admin approval. We will open your dashboard automatically once approved.':stage=='additional'?'Contact Teyza support to complete the additional company documents.':'Check the current verification status.'),
           action('Refresh status',()=>_run(_load)),TextButton(onPressed:busy?null:()=>Navigator.pop(context),child:const Text('Back to business account'))]
       ])));
   }

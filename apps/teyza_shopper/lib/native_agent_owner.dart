@@ -222,6 +222,14 @@ class NativeOwnerClient {
     if(u.queryParametersAll.keys.any((k)=>!const ['selling','reference','trxref'].contains(k)))return null;
     return result.single;
   }
+  // An app handoff does not grant access; the dashboard independently checks
+  // the signed-in owner's server status.
+  static bool dashboardFromLink(String value){
+    final u=Uri.tryParse(value.trim());
+    return u!=null&&u.path=='/agent-native-owner.html'&&!u.hasFragment&&!u.hasPort&&u.userInfo.isEmpty&&
+      (u.scheme=='https'&&u.host=='teyza.co.za'||u.scheme=='teyza'&&u.host=='open'||!u.hasScheme&&!u.hasAuthority)&&
+      u.queryParametersAll.length==1&&u.queryParametersAll['business']?.length==1&&u.queryParametersAll['business']?.single=='dashboard';
+  }
   static String? invitationFromLink(String value){
     final u=Uri.tryParse(value.trim());
     if(u==null||u.scheme!='https'||u.host!='teyza.co.za'||u.hasPort||u.userInfo.isNotEmpty||
