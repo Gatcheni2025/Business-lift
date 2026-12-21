@@ -37,13 +37,16 @@ void main(){
  });
  test('approved VPS retail merchants can sell verified stock, never fake products',()async{
   final row={'id':id,'name':'Local store','source':'vps_commerce_v1','identityVerified':true,'shopCategory':'variety','latitude':-29.74,'longitude':30.99,'deliveryFeeCents':3700,'pickupEnabled':true,
-   'commerce':{'onlineOrdersEnabled':true,'onlineOrdersReady':true,'onlinePaymentsReady':false},'products':[{'id':pid,'name':'Bread','priceCents':2000,'stock':3,'inStock':true}]};
+   'commerce':{'onlineOrdersEnabled':true,'onlineOrdersReady':true,'onlinePaymentsReady':false},'products':[{'id':pid,'name':'USB cable','category':'Electronics','priceCents':2000,'stock':3,'inStock':true}]};
   final client=MockClient((r)async{
    expect(r.url.host,'teyza.co.za');expect(r.url.path,'/api/commerce/v1/catalogue');expect(r.url.queryParameters['radius'],'3000');expect(r.url.queryParameters['version'],'2');
    return http.Response(jsonEncode({'ok':true,'schema':2,'entries':[row]}),200);
   });addTearDown(client.close);
   final rows=await fetchVpsCommerceFeed('catalogue',const LatLng(-29.74,30.99),3,client:client);
   expect(parseVpsCatalogue(rows).single.canShop,isTrue);
+  expect(parseVpsCatalogue([{...row,'shopCategory':'spaza'}]),isEmpty);
+  expect(parseVpsCatalogue([{...row,'isTest':true}]),isEmpty);
+  expect(parseVpsCatalogue([{...row,'products':[{'id':pid,'name':'Bread','category':'Bakery','priceCents':2000,'stock':3,'inStock':true}]}]),isEmpty);
   expect(parseVpsCatalogue([{...row,'identityVerified':false}]),isEmpty);
   expect(parseVpsCatalogue([{...row,'products':[]}]),isEmpty);
   expect(parseVpsCatalogue([{...row,'deliveryFeeCents':1500}]),isEmpty);

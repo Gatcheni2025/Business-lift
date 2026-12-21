@@ -26,7 +26,7 @@ class LocalSession extends ShopperSession {
 const point = LatLng(-29.85, 31.02);
 const store = {
   'id': 's',
-  'name': 'Neighbourhood grocer',
+  'name': 'Neighbourhood tools',
   'lat': -29.85,
   'lon': 31.02,
   'km': 3,
@@ -192,11 +192,11 @@ void main() {
                   'products': [
                     {
                       'id': 'p',
-                      'name': 'Rice 2kg',
+                      'name': 'Hammer 2kg',
                       'price': 1499,
                       'shop': 's',
                       'available': true,
-                      'category': 'Rice',
+                      'category': 'Hardware',
                     },
                   ],
                 };
@@ -263,7 +263,7 @@ void main() {
         await t.tap(chip);
         await t.pumpAndSettle();
         expect(t.takeException(), isNull, reason: name);
-        if (name == 'Prices') expect(find.text('Rice 2kg'), findsOneWidget);
+        if (name == 'Prices') expect(find.text('Hammer 2kg'), findsOneWidget);
       }
       if (!owner) expect(find.text('Order private-id'), findsOneWidget);
       session.swap();

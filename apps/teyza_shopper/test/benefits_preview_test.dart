@@ -83,46 +83,48 @@ const merchants = [
     true,
     true,
     [
-      Product('milk-a', 'Full cream milk 2 L', 'Dairy', '', 3299, 3),
-      Product('milk-c', 'Full cream milk 1 L', 'Dairy', '', 1750, 1),
-      Product('out', 'Full cream milk 2 L', 'Dairy', '', 100, 0),
+      Product('paint-a', 'Interior paint 2 L', 'Hardware', '', 3299, 3),
+      Product('paint-c', 'Interior paint 1 L', 'Hardware', '', 1750, 1),
+      Product('out', 'Interior paint 2 L', 'Hardware', '', 100, 0),
     ],
     latitude: -29.8586,
     longitude: 31.0120,
+    shopCategory: 'variety',
     vpsCommerce: true,
     identityVerified: true,
     deliveryFeeCents: 3700,
   ),
   Shop(
     'east',
-    'Garden Grocer',
+    'Garden Tools',
     'Durban',
     '',
     '',
     true,
     false,
-    [Product('milk-b', 'Full cream milk 2 L', 'Dairy', '', 3699, 2)],
+    [Product('paint-b', 'Interior paint 2 L', 'Hardware', '', 3699, 2)],
     latitude: -29.8589,
     longitude: 31.0273,
+    shopCategory: 'variety',
     vpsCommerce: true,
     identityVerified: true,
   ),
 ];
 void main() {
   test('Size matching distinguishes 2 L from 12 L and decimal sizes', () {
-    MapOffer milk(String size) => MapOffer(
+    MapOffer paint(String size) => MapOffer(
       shopId: 'shop',
       shopName: 'Corner',
       productId: size,
-      productName: 'Milk ' + size,
-      category: 'Dairy',
+      productName: 'Paint ' + size,
+      category: 'Hardware',
       point: centre,
       cents: 500,
     );
     final results = findMapOffers(
-      ['1 L', '12 L', '0.2 L', '2 L', '2.5L'].map(milk),
+      ['1 L', '12 L', '0.2 L', '2 L', '2.5L'].map(paint),
       centre,
-      'milk 2L',
+      'paint 2L',
     );
     expect(results.single.productId, '2 L');
   });
@@ -159,7 +161,7 @@ void main() {
               for (final id in ['west', 'far', 'unknown', 'sold'])
                 {
                   'id': id,
-                  'name': 'Honey',
+                  'name': 'Hammer',
                   'shop': id == 'sold' ? 'west' : id,
                   'available': id != 'sold',
                   'price': 1499,
@@ -198,10 +200,10 @@ void main() {
     );
     await t.tap(key('price-check'));
     await t.pumpAndSettle();
-    await t.enterText(key('price-product-search'), 'milk 2L');
+    await t.enterText(key('price-product-search'), 'paint 2L');
     await t.testTextInput.receiveAction(TextInputAction.search);
     await t.pumpAndSettle();
-    await t.tap(key('map-buy-west/milk-a'));
+    await t.tap(key('map-buy-west/paint-a'));
     await t.pumpAndSettle();
     expect(find.textContaining('no longer available to order'), findsOneWidget);
     expect(key('local-basket-checkout'), findsNothing);
@@ -237,35 +239,35 @@ void main() {
       );
       await t.tap(key('price-check'));
       await t.pumpAndSettle();
-      await t.enterText(key('price-product-search'), 'milk 2L');
+      await t.enterText(key('price-product-search'), 'paint 2L');
       await t.testTextInput.receiveAction(TextInputAction.search);
       await t.pumpAndSettle();
       await capture(t, 'Price-check');
-      expect(key('map-offer-west/milk-a'), findsOneWidget);
-      expect(key('map-offer-east/milk-b'), findsOneWidget);
-      expect(key('map-offer-west/milk-c'), findsNothing);
+      expect(key('map-offer-west/paint-a'), findsOneWidget);
+      expect(key('map-offer-east/paint-b'), findsOneWidget);
+      expect(key('map-offer-west/paint-c'), findsNothing);
       expect(key('map-offer-west/out'), findsNothing);
       expect(find.text('Best price'), findsOneWidget);
       await t.tap(key('nearby-marker-east'));
       await t.pumpAndSettle();
       expect(
         find.descendant(
-          of: key('map-offer-east/milk-b'),
+          of: key('map-offer-east/paint-b'),
           matching: find.text('On map'),
         ),
         findsOneWidget,
       );
-      await t.ensureVisible(key('map-locate-west/milk-a'));
-      await t.tap(key('map-locate-west/milk-a'));
+      await t.ensureVisible(key('map-locate-west/paint-a'));
+      await t.tap(key('map-locate-west/paint-a'));
       await t.pumpAndSettle();
       expect(find.text('On map'), findsOneWidget);
       await capture(t, 'Shop-on-map');
       await t.tap(key('price-filter-Delivery'));
       await t.pumpAndSettle();
-      expect(key('map-offer-east/milk-b'), findsNothing);
-      await t.tap(key('map-buy-west/milk-a'));
+      expect(key('map-offer-east/paint-b'), findsNothing);
+      await t.tap(key('map-buy-west/paint-a'));
       await t.pumpAndSettle();
-      expect(find.text('Full cream milk 2 L'), findsOneWidget);
+      expect(find.text('Interior paint 2 L'), findsOneWidget);
       expect(find.text('Estimated total R69.99'), findsOneWidget);
       await t.tap(key('basket-collection'));
       await t.pumpAndSettle();
@@ -280,7 +282,7 @@ void main() {
         find.byType(ShopperCheckoutPage),
       );
       expect(page.shopId, 'west');
-      expect(page.items.single['id'], 'milk-a');
+      expect(page.items.single['id'], 'paint-a');
       expect(page.preferDelivery, isTrue);
       expect(page.deliveryFeeCents, 3700);
       await capture(t, 'Delivery');

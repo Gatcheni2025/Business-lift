@@ -16,9 +16,7 @@ import 'package:teyza_shopper/nearby_offer_sheet.dart';
 import 'package:teyza_shopper/local_commerce.dart';
 import 'package:teyza_shopper/local_market_categories.dart';
 import 'package:teyza_shopper/shopper_discovery.dart' show OnlineShop;
-import 'package:teyza_shopper/sample_storefront.dart';
 import 'package:teyza_shopper/premium_product_tile.dart';
-import 'package:teyza_shopper/shopper_home.dart' show ShopProduct;
 import 'package:teyza_shopper/local_sponsored_discovery.dart';
 import 'package:teyza_shopper/nearby_marketplace.dart';
 import 'package:teyza_shopper/shopper_home.dart' show Shop,Product;
@@ -508,14 +506,14 @@ test('Approved business profile is parsed only for confirmed approval',()async{
  });
  test('Local catalogue includes only nearby orderable, priced and available stock',(){
   const point=LatLng(-29.74,30.99);
-  const stock=Product('milk','Milk','Dairy','',1500,4);
-  const unavailable=Product('empty','No stock','Dairy','',1500,0,inStock:false);
-  const shop=Shop('merchant','Verified shop','Durban','','',true,false,[stock,unavailable],latitude:-29.74,longitude:30.99,identityVerified:true);
-  const distant=Shop('far','Far shop','Durban','','',true,false,[stock],latitude:-29.90,longitude:30.99,identityVerified:true);
-  const unverified=Shop('ordinary','Unverified','Durban','','',true,false,[stock],latitude:-29.74,longitude:30.99);
-  const noOrders=Shop('paused','Paused','Durban','','',true,false,[stock],latitude:-29.74,longitude:30.99,identityVerified:true,onlineOrdersReady:false);
+  const stock=Product('headphones','Headphones','Electronics','',1500,4);
+  const unavailable=Product('empty','No stock','Electronics','',1500,0,inStock:false);
+  const shop=Shop('merchant','Verified shop','Durban','','',true,false,[stock,unavailable],latitude:-29.74,longitude:30.99,shopCategory:'variety',vpsCommerce:true,identityVerified:true);
+  const distant=Shop('far','Far shop','Durban','','',true,false,[stock],latitude:-29.90,longitude:30.99,shopCategory:'variety',vpsCommerce:true,identityVerified:true);
+  const unverified=Shop('ordinary','Unverified','Durban','','',true,false,[stock],latitude:-29.74,longitude:30.99,shopCategory:'variety',vpsCommerce:true);
+  const noOrders=Shop('paused','Paused','Durban','','',true,false,[stock],latitude:-29.74,longitude:30.99,shopCategory:'variety',vpsCommerce:true,identityVerified:true,onlineOrdersReady:false);
   final entries=localSaleableProducts([shop,distant,unverified,noOrders],point,3);
-  expect(entries.map((x)=>x.product.id),['milk']);
+  expect(entries.map((x)=>x.product.id),['headphones']);
  });
  testWidgets('Shopper plus opens local products and shows exact empty message',(t)async{
   t.view.physicalSize=const Size(440,1050);t.view.devicePixelRatio=1;
@@ -532,43 +530,36 @@ test('Approved business profile is parsed only for confirmed approval',()async{
   expect(find.text('Grow on Teyza'),findsNothing);
   await t.pumpWidget(const SizedBox.shrink());
  });
- test('Real products replace only the matching category examples, preferring equivalent names',(){
-  const milk=Product('milk','Milk','Dairy','',1500,4);
-  const eggs=Product('eggs','Eggs','Dairy & Eggs','',2400,3);
-  const shop=Shop('merchant','Verified shop','Durban','','',true,false,[milk,eggs],
-    latitude:-29.74,longitude:30.99,identityVerified:true);
-  final all=sampleMarketCatalogue.products;
-  final first=remainingLocalExamples([ShopProduct(shop,milk)],all);
-  expect(first.where((x)=>x.category=='Dairy & Eggs').map((x)=>x.name),['Free-range eggs']);
-  expect(first.length,all.length-1);
-  final second=remainingLocalExamples([ShopProduct(shop,milk),ShopProduct(shop,eggs)],all);
-  expect(second.where((x)=>x.category=='Dairy & Eggs'),isEmpty);
-  expect(second.where((x)=>x.category=='Pantry').length,all.where((x)=>x.category=='Pantry').length);
+ test('Non-grocery stock from a spaza stays out of shopping',(){
+  const shop=Shop('merchant','Corner store','Durban','','',true,false,[
+   Product('lamp','Lamp','Homeware','',1500,4)],
+   latitude:-29.74,longitude:30.99,identityVerified:true,shopCategory:'spaza');
+  expect(localSaleableProducts([shop],const LatLng(-29.74,30.99),3),isEmpty);
  });
- testWidgets('Premium local catalogue replaces examples on refresh and keeps them out of the basket',(t)async{
+ testWidgets('Premium local catalogue never inserts examples on refresh and keeps them out of the basket',(t)async{
   t.view.physicalSize=const Size(440,1050);t.view.devicePixelRatio=1;
   addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
   final session=PublicStatusSession();addTearDown(session.dispose);
   final basket=LocalCommerceBasket(session);addTearDown(basket.dispose);
-  const milk=Product('milk','Milk','Dairy','',1500,4);
-  const eggs=Product('eggs','Eggs','Dairy & Eggs','',2400,3);
-  var stock=<Product>[milk];
+  const headphones=Product('headphones','Headphones','Electronics','',1500,4);
+  const cable=Product('cable','Cable','Electronics','',2400,3);
+  var stock=<Product>[headphones];
   Shop merchant()=>Shop('merchant','Verified shop','Durban','','',true,false,stock,
-    latitude:-29.74,longitude:30.99,identityVerified:true);
+    latitude:-29.74,longitude:30.99,shopCategory:'variety',vpsCommerce:true,identityVerified:true);
   Widget page({String? merchantId})=>MaterialApp(home:LocalCommercePage(
     point:const LatLng(-29.74,30.99),radiusKm:3,area:'Durban',session:session,basket:basket,
     onSignIn:()async=>false,loader:()async=>[merchant()],merchantId:merchantId));
   await t.pumpWidget(page());await t.pumpAndSettle();
-  await t.tap(find.byKey(const ValueKey('catalogue-category-Dairy & Eggs')));await t.pumpAndSettle();
-  final grid=find.byKey(const ValueKey('local-grid-Dairy & Eggs'));
+  await t.tap(find.byKey(const ValueKey('market-tile-Electronics & appliances')));await t.pumpAndSettle();
+  final grid=find.byKey(const ValueKey('local-grid-Electronics'));
   expect(t.widget<PremiumProductGrid>(grid).children.map((w)=>w.key),[
-   const ValueKey('local-product-merchant-milk'),const ValueKey('local-example-Free-range eggs')]);
-  expect(t.widget<IconButton>(find.byKey(const ValueKey('local-example-buy-Free-range eggs'))).onPressed,isNull);
+   const ValueKey('local-product-merchant-headphones')]);
+  expect(find.byKey(const ValueKey('local-example-buy-Free-range eggs')),findsNothing);
   expect(basket.count,0);
-  stock=[milk,eggs];
+  stock=[headphones,cable];
   await t.tap(find.byTooltip('Refresh products'));await t.pumpAndSettle();
   expect(t.widget<PremiumProductGrid>(grid).children.map((w)=>w.key),[
-   const ValueKey('local-product-merchant-eggs'),const ValueKey('local-product-merchant-milk')]);
+   const ValueKey('local-product-merchant-cable'),const ValueKey('local-product-merchant-headphones')]);
   expect(find.byKey(const ValueKey('local-example-buy-Free-range eggs')),findsNothing);
   expect(basket.count,0);
   await t.pumpWidget(const SizedBox.shrink());
@@ -583,15 +574,15 @@ test('Approved business profile is parsed only for confirmed approval',()async{
   addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
   final session=PublicStatusSession();addTearDown(session.dispose);
   final basket=LocalCommerceBasket(session);addTearDown(basket.dispose);
-  const stock=Product('milk','Milk','Dairy','',1500,4);
-  const shop=Shop('merchant','Verified shop','Durban','','',true,false,[stock],latitude:-29.74,longitude:30.99,identityVerified:true);
+  const stock=Product('headphones','Headphones','Electronics','',1500,4);
+  const shop=Shop('merchant','Verified shop','Durban','','',true,false,[stock],latitude:-29.74,longitude:30.99,shopCategory:'variety',vpsCommerce:true,identityVerified:true);
   var count=0;
   await t.pumpWidget(MaterialApp(home:LocalCommercePage(point:const LatLng(-29.74,30.99),radiusKm:3,area:'Durban',session:session,basket:basket,
     onSignIn:()async=>false,loader:()async=>[shop],checkoutOpener:(_,merchant,items)async{
       count++;expect(merchant.id,'merchant');expect(items.single['quantity'],1);expect(items.single['priceCents'],1500);return false;
     })));
   await t.pumpAndSettle();
-  final buy=find.byKey(const ValueKey('local-buy-merchant-milk'));
+  final buy=find.byKey(const ValueKey('local-buy-merchant-headphones'));
   await t.scrollUntilVisible(buy,160,scrollable:find.byType(Scrollable).first);await t.pumpAndSettle();
   await Scrollable.ensureVisible(t.element(buy),alignment:.5);await t.pumpAndSettle();
   expect(buy.hitTestable(),findsOneWidget);
@@ -626,7 +617,8 @@ test('Approved business profile is parsed only for confirmed approval',()async{
   await t.pumpWidget(const SizedBox.shrink());
  });
  test('Market categories remain stable and legacy types map to the correct destinations',(){
-  expect(shoppingMarketCategories.length,16);
+  expect(shoppingMarketCategories.length,14);
+  expect(shoppingMarketCategories.map((g)=>g.label),isNot(contains('Groceries')));
   expect(serviceMarketCategories.length,31);
   expect(localShoppingGroup('Dairy & Eggs'),'Groceries');
   expect(localShoppingGroup('Clothes'),'Clothing & fashion');
@@ -666,7 +658,7 @@ test('Approved business profile is parsed only for confirmed approval',()async{
     directoryLoader:(_,kind,__,query)async{queries.add(query);return kind=='variety'?[plumber,electrician,distant]:[];})));
   await t.pumpAndSettle();
   await t.tap(find.text('Services'));await t.pumpAndSettle();
-  final plumbing=find.byKey(const ValueKey('market-category-Plumbing'));
+  final plumbing=find.byKey(const ValueKey('market-tile-Plumbing'));
   await t.ensureVisible(plumbing);await t.tap(plumbing);await t.pumpAndSettle();
   expect(queries,contains('plumb'));
   expect(find.text('Repair leaking tap'),findsOneWidget);
@@ -693,7 +685,7 @@ test('Approved business profile is parsed only for confirmed approval',()async{
   final basket=LocalCommerceBasket(session);addTearDown(basket.dispose);
   const shirt=Product('shirt','Cotton shirt','Clothing','',12500,4);
   const milk=Product('milk','Milk','Dairy','',1500,4);
-  const shop=Shop('merchant','Local retailer','Durban','','',true,false,[shirt,milk],
+  const shop=Shop('merchant','Local retailer','Durban','','',true,false,[shirt,milk],shopCategory:'variety',vpsCommerce:true,
    latitude:-29.74,longitude:30.99,identityVerified:true);
   await t.pumpWidget(MaterialApp(home:LocalCommercePage(point:const LatLng(-29.74,30.99),radiusKm:3,area:'Durban',
    session:session,basket:basket,onSignIn:()async=>false,loader:()async=>[shop])));

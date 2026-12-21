@@ -13,7 +13,6 @@ import 'vps_commerce_api.dart';
 import 'shopper_chat.dart';
 import 'shopper_design.dart';
 import 'business_registration_link.dart';
-import 'sample_storefront.dart';
 import 'premium_product_tile.dart';
 import 'business_services_page.dart' show businessOfferTerms;
 import 'local_market_categories.dart';
@@ -79,7 +78,7 @@ List<ShopProduct> localSaleableProducts(Iterable<Shop> shops,LatLng point,int ra
  });
  return result;
 }
-/// Use existing catalogue category names for matching examples to live stock.
+/// Normalize legacy category names for live stock.
 String localCatalogueCategory(String value){
  final normalized=teyzaProductCategory(value).trim();
  final key=normalized.toLowerCase();
@@ -90,29 +89,6 @@ String localCatalogueCategory(String value){
   'Personal Care','Household','Baby Care','General Goods','Stationery','Pet Care'];
  for(final category in known){if(category.toLowerCase()==key)return category;}
  return normalized.isEmpty||key=='all'?'Other':normalized;
-}
-
-/// The example catalogue is deliberately never converted into ShopProduct.
-/// Every live item consumes one example slot in its own category; no search
-/// query or selected tab can make displaced examples reappear.
-List<SampleProduct> remainingLocalExamples(Iterable<ShopProduct> live,Iterable<SampleProduct> examples){
- final remaining=examples.toList();
- final counts=<String,int>{};
- String clean(String s)=>s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'),' ').trim();
- bool similar(String a,String b){
-  final x=clean(a),y=clean(b);
-  return x.length>=3&&y.length>=3&&(' '+x+' ').contains(' '+y+' ')||
-   x.length>=3&&y.length>=3&&(' '+y+' ').contains(' '+x+' ');
- }
- for(final item in live){
-  final group=localCatalogueCategory(item.product.category);
-  final match=remaining.indexWhere((p)=>p.category==group&&similar(p.name,item.product.name));
-  if(match>=0)remaining.removeAt(match);
-  else counts[group]=(counts[group]??0)+1;
- }
- final skipped=<String,int>{};
- return [for(final example in remaining)
-  if((skipped.update(example.category,(n)=>n+1,ifAbsent:()=>1))>(counts[example.category]??0))example];
 }
 
 class LocalCommerceBasket extends ChangeNotifier {
