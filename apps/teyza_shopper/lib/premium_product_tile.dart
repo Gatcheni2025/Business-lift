@@ -29,9 +29,9 @@ class PremiumProductTile extends StatelessWidget{
   required this.price,required this.image,this.example=false,this.priceKey,this.buyKey,
   this.onBuy,this.onView});
  @override Widget build(BuildContext context){
-  const accent=Color(0xFF0D5456);
-  return Card(margin:EdgeInsets.zero,elevation:0,color:Colors.white,
-   shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(16),
+  const accent=Color(0xFF0A4D3C);
+  return Card(margin:EdgeInsets.zero,elevation:2,shadowColor:const Color(0x180A4D3C),color:Colors.white,
+   shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(20),
     side:const BorderSide(color:Color(0xFFE1EAE5))),
    clipBehavior:Clip.antiAlias,child:InkWell(onTap:example?onView:onBuy,
     child:Padding(padding:const EdgeInsets.all(7),child:Column(
@@ -51,9 +51,9 @@ class PremiumProductTile extends StatelessWidget{
        style:const TextStyle(fontSize:11,color:TeyzaDesign.muted)),
       const SizedBox(height:5),
       Wrap(spacing:5,runSpacing:3,crossAxisAlignment:WrapCrossAlignment.center,children:[
-       DecoratedBox(decoration:BoxDecoration(color:accent,borderRadius:BorderRadius.circular(14)),
+       DecoratedBox(decoration:BoxDecoration(color:const Color(0xFFEAF4EE),borderRadius:BorderRadius.circular(14)),
         child:Padding(padding:const EdgeInsets.symmetric(horizontal:8,vertical:4),
-         child:Text(price,key:priceKey,style:const TextStyle(color:Colors.white,fontSize:12,fontWeight:FontWeight.w800)))),
+         child:Text(price,key:priceKey,style:const TextStyle(color:accent,fontSize:15,fontWeight:FontWeight.w800)))),
        if(example)const Text('Example · View only',maxLines:1,overflow:TextOverflow.ellipsis,
         style:TextStyle(fontSize:10,color:TeyzaDesign.muted,fontWeight:FontWeight.w700)),
       ]),
