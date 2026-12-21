@@ -21,7 +21,9 @@ class _NativeAgentSellingPageState extends State<NativeAgentSellingPage> with Wi
   @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);unawaited(_refresh());}
   @override void dispose(){WidgetsBinding.instance.removeObserver(this);email.dispose();code.dispose();super.dispose();}
   @override void didChangeAppLifecycleState(AppLifecycleState state){
-    if(state!=AppLifecycleState.resumed||!checkOnReturn||!mounted)return;
+    if(state!=AppLifecycleState.resumed||!mounted)return;
+    final pending=payment?.state=='pending'||(status?.reference!=null&&status?.sellingActive!=true);
+    if(!checkOnReturn&&!pending)return;
     checkOnReturn=false;
     if(busy){checkOnIdle=true;}else{unawaited(_refresh(verify:true));}
   }
@@ -33,6 +35,14 @@ class _NativeAgentSellingPageState extends State<NativeAgentSellingPage> with Wi
     return 1;
   }
   Future<void> _load({bool verify=false}) async {
+    // On return, reconcile a known checkout before doing the normal status read.
+    // The server still decides whether the subscription is active.
+    final known=payment?.reference??status?.reference;
+    if(verify&&known!=null&&status?.sellingActive!=true){
+      final checked=await widget.client.readSelling(known,verify:true);
+      if(!mounted)return;
+      setState(()=>payment=checked);
+    }
     final s=await widget.client.sellingStatus();
     if(!mounted)return;
     final ref=s.reference??payment?.reference;
@@ -44,7 +54,7 @@ class _NativeAgentSellingPageState extends State<NativeAgentSellingPage> with Wi
       consent=false;
     });
     if(ref!=null){
-      final p=await widget.client.readSelling(ref,verify:verify&&!s.sellingActive);
+      final p=await widget.client.readSelling(ref,verify:verify&&known==null&&!s.sellingActive);
       final updated=verify?await widget.client.sellingStatus():s;
       if(mounted)setState((){status=updated;payment=p;});
     }
