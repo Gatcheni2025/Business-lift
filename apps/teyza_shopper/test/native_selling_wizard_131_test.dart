@@ -61,6 +61,22 @@ void main(){
     });
   }
 
+  testWidgets('foreground checks an existing pending checkout even without a launch hint',(tester)async{
+    tester.view.physicalSize=const Size(430,1000);tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);addTearDown(tester.view.resetDevicePixelRatio);
+    final client=SellingFixture()..billing=false..hasPayment=true;
+    addTearDown(client.dispose);
+    await tester.pumpWidget(MaterialApp(theme:TeyzaDesign.theme(),home:NativeAgentSellingPage(client:client)));
+    await tester.pumpAndSettle();
+    expect(client.verifies,0);
+    final observer=tester.state(find.byType(NativeAgentSellingPage)) as WidgetsBindingObserver;
+    observer.didChangeAppLifecycleState(AppLifecycleState.inactive);
+    observer.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(client.verifies,1);expect(client.starts,0);
+    expect(find.text('You’re ready to sell!'),findsOneWidget);
+  });
+
   for(final provider in ['google','apple']){
     testWidgets('$provider billing skips manual verification without starting payment',(tester)async{
       tester.view.physicalSize=const Size(430,1000);tester.view.devicePixelRatio=1;

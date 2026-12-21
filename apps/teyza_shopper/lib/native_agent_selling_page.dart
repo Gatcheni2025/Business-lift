@@ -22,7 +22,12 @@ class _NativeAgentSellingPageState extends State<NativeAgentSellingPage> with Wi
   @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);unawaited(_refresh(verify:widget.verifyOnOpen));}
   @override void dispose(){WidgetsBinding.instance.removeObserver(this);email.dispose();code.dispose();super.dispose();}
   @override void didChangeAppLifecycleState(AppLifecycleState state){
-    if(state!=AppLifecycleState.resumed||!checkOnReturn||!mounted)return;
+    if(state!=AppLifecycleState.resumed||!mounted)return;
+    // A pending server-issued reference survives a consumed lifecycle hint,
+    // including external-browser cancellation and a previously interrupted refresh.
+    // A foreground check only verifies the existing payment; it never starts one.
+    final pending=(payment?.reference??status?.reference)!=null&&status?.sellingActive!=true;
+    if(!checkOnReturn&&!pending)return;
     checkOnReturn=false;
     if(busy){checkOnIdle=true;}else{unawaited(_refresh(verify:true));}
   }
