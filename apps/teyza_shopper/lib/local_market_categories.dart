@@ -10,7 +10,7 @@ class LocalMarketCategory {
  const LocalMarketCategory(this.label,this.icon,this.terms);
 }
 
-const shoppingMarketCategories=<LocalMarketCategory>[
+const _allShoppingGroups=<LocalMarketCategory>[
  LocalMarketCategory('Groceries',Icons.shopping_basket_outlined,['grocery','supermarket','spaza','pantry','food']),
  LocalMarketCategory('Clothing & fashion',Icons.checkroom,['clothing','fashion','clothes','shoes','apparel','boutique']),
  LocalMarketCategory('Homeware & furniture',Icons.chair_outlined,['furniture','homeware','household','decor','bedding']),
@@ -28,6 +28,9 @@ const shoppingMarketCategories=<LocalMarketCategory>[
  LocalMarketCategory('Health & pharmacy',Icons.local_pharmacy_outlined,['pharmacy','chemist','health products']),
  LocalMarketCategory('Other products',Icons.storefront_outlined,[]),
 ];
+
+final shoppingMarketCategories = _allShoppingGroups.where(
+ (g)=>g.label!='Groceries'&&g.label!='Food & takeaways').toList(growable:false);
 
 const serviceMarketCategories=<LocalMarketCategory>[
  LocalMarketCategory('Plumbing',Icons.plumbing,['plumb','drain','leak detection']),
@@ -93,7 +96,7 @@ String localShoppingGroup(String category){
   'auto goods':'Automotive','baby care':'Baby & kids','pet care':'Pet supplies',
   'food':'Food & takeaways','speciality food beverages':'Groceries',
  };
- return aliases[key]??_firstCategory(category,shoppingMarketCategories)??'Other products';
+ return aliases[key]??_firstCategory(category,_allShoppingGroups)??'Other products';
 }
 
 String localServiceGroup(String type,{String name=''}){
@@ -114,7 +117,7 @@ String? localDirectoryMarketGroup({required bool services,required String shopCa
  final classification=teyzaDiscoveryClassification(shopCategory:shopCategory,businessType:businessType,placeTypes:types,name:name);
  final group=classification.$1,sub=classification.$2;
  final evidence=[businessType,...types,name].join(' ');
- final typedRetail=_firstCategory(types.join(' '),shoppingMarketCategories);
+ final typedRetail=_firstCategory(types.join(' '),_allShoppingGroups);
  final specialtyRetail=typedRetail!=null&&['Baby & kids','Pet supplies','Health & pharmacy','Garden & agriculture'].contains(typedRetail)&&types.any((t)=>marketWords(t).contains('store')||marketWords(t).contains('shop')||marketWords(t)=='pharmacy'||marketWords(t)=='nursery');
  if(services){
   if(specialtyRetail)return null;
@@ -137,7 +140,7 @@ String? localDirectoryMarketGroup({required bool services,required String shopCa
  if(group=='spaza')return 'Groceries';
  if(group=='wholesale')return 'Wholesale';
  if(group=='food')return sub=='catering'?null:sub=='bakery_butchery'?'Groceries':'Food & takeaways';
- if(group=='retail')return sub=='other_goods'?(_firstCategory(evidence,shoppingMarketCategories)??'Other products'):localShoppingGroup(sub);
+ if(group=='retail')return sub=='other_goods'?(_firstCategory(evidence,_allShoppingGroups)??'Other products'):localShoppingGroup(sub);
  if(group=='manufacturing')return switch(sub){
   'manufacturing_food'=>'Groceries','manufacturing_clothing'=>'Clothing & fashion',
   'manufacturing_furniture'=>'Homeware & furniture','manufacturing_building_materials'=>'Hardware & building',

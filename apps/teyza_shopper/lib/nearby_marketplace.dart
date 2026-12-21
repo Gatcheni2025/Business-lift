@@ -15,7 +15,6 @@ import 'premium_discovery_ui.dart';
 import 'verified_business_directory.dart';
 import 'public_discovery_card.dart';
 import 'local_sponsored_discovery.dart';
-import 'sample_storefront.dart';
 import 'map_shopping.dart';
 import 'local_benefits.dart';
 import 'local_benefits_api.dart';
@@ -1043,22 +1042,11 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
 
   List<_DiscoveryCarouselEntry> _discoveryRows(List<Object> items) {
     final ordered=<_DiscoveryCarouselEntry>[];
-    // Illustrative records never enter the directory, radius filter, map, real
-    // business counts or favourites. Preserve the actual business sort order.
     final homeBrowse=widget.locationConfirmed&&_center==widget.origin&&!_favoritesOnly&&_query.trim().isEmpty;
-    final previews=<SampleStorefront>[
-      if(homeBrowse&&widget.onRegister!=null&&['all','spaza','retail'].contains(_category))sampleMarketCatalogue,
-      if(homeBrowse&&widget.onRegister!=null&&['all','services'].contains(_category))sampleLaundry,
-    ];
     final ads=homeBrowse&&_category=='all'?eligibleDiscoveryAds(_localAds,DateTime.now()):<Map<String,dynamic>>[];
-    // At most one example per real row, preserving real merchant ordering.
-    // With no real rows, show one example rather than a run of fictitious shops.
-    var nextAd=0,nextPreview=0;
-    if(items.isEmpty&&previews.isNotEmpty)ordered.add(_DiscoveryCarouselEntry(showcase:previews[nextPreview++]));
+    var nextAd=0;
     for(var i=0;i<items.length;i++){
       ordered.add(_DiscoveryCarouselEntry(business:items[i]));
-      if(nextPreview<previews.length&&(i==nextPreview*3||i==items.length-1))
-        ordered.add(_DiscoveryCarouselEntry(showcase:previews[nextPreview++]));
       if((i+1)%3==0&&nextAd<ads.length)ordered.add(_DiscoveryCarouselEntry(ad:ads[nextAd++]));
     }
     while(nextAd<ads.length)ordered.add(_DiscoveryCarouselEntry(ad:ads[nextAd++]));
@@ -1068,9 +1056,6 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
 
   Widget _discoveryRow(_DiscoveryCarouselEntry row) {
     if(row.work)return _workCard();
-    if(row.showcase!=null)return SampleBusinessCard(
-      key:ValueKey(row.showcase!.services?'illustrative-storefront-laundry':'illustrative-storefront-grocery'),
-      store:row.showcase!,onRegister:widget.onRegister!,businessCard:true);
     if(row.ad!=null)return Padding(padding:const EdgeInsets.symmetric(horizontal:10,vertical:3),
       child:LocalSponsoredCard(ad:row.ad!,onOpenBusiness:validVpsAd(row.ad!,DateTime.now())&&row.ad!['destinationType']!='advertisement'?()=>unawaited(_openSponsoredBusiness(row.ad!)):null));
     return _unifiedCard(row.business!,compact:true);
@@ -1316,8 +1301,7 @@ List<Object> verifiedBusinessPriority(Iterable<Object> rows){
 class _DiscoveryCarouselEntry {
  final Object? business;
  final Map<String,dynamic>? ad;
- final SampleStorefront? showcase;
  final bool work;
- const _DiscoveryCarouselEntry({this.business,this.ad,this.showcase,this.work=false});
+ const _DiscoveryCarouselEntry({this.business,this.ad,this.work=false});
 }
 

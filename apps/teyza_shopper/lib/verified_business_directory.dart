@@ -1,3 +1,4 @@
+import 'live_market_policy.dart';
 import 'dart:convert';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -19,7 +20,7 @@ class VerifiedBusinessListing {
   const VerifiedBusinessListing({required this.name,required this.address,required this.city,
     required this.area,required this.province,required this.type,required this.mapPending,this.latitude,this.longitude,this.id='',this.category='retail',this.details=const PublicCardDetails()});
   static VerifiedBusinessListing? parse(Object? data){
-    if(data is! Map || data['teyzaVerified']!=true || data['mapPublicationPending'] is! bool ||
+    if(data is! Map || hiddenMarketRow(data) || data['teyzaVerified']!=true || data['mapPublicationPending'] is! bool ||
       data['name'] is! String || (data['name'] as String).trim().isEmpty ||
       data['id'] is! String || !RegExp(r'^[a-f0-9-]{36}$').hasMatch(data['id'] as String)) return null;
     String field(String key)=>data[key] is String ? data[key] as String : '';

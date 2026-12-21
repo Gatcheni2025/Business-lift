@@ -1,3 +1,4 @@
+import 'live_market_policy.dart';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:http/http.dart' as http;
@@ -133,7 +134,7 @@ Future<List<OnlineShop>> fetchApprovedListings(http.Client client,double lat,dou
   if(data is! Map||data['schema']!=1||data['provider']!='teyza_verified'||data['entries'] is! List||(data['entries'] as List).length>100)throw const FormatException('Invalid verified listing feed');
   final rows=<OnlineShop>[];
   for(final x in data['entries'] as List){
-    if(x is! Map||x['teyzaVerified']!=true||x['sellingEnabled']!=false||x['shopCategory']!=kind||
+    if(x is! Map||hiddenMarketRow(x)||x['teyzaVerified']!=true||x['sellingEnabled']!=false||x['shopCategory']!=kind||
        x['id'] is! String||!RegExp(r'^[a-f0-9-]{36}$').hasMatch(x['id'] as String)||
        x['name'] is! String||(x['name'] as String).trim().isEmpty||x['latitude'] is! num||x['longitude'] is! num)continue;
     final a=(x['latitude'] as num).toDouble(),b=(x['longitude'] as num).toDouble();
@@ -175,7 +176,7 @@ Future<List<OnlineShop>> findOnlineShops({String area='',double? latitude,
       final data=jsonDecode(utf8.decode(response.bodyBytes));
       if(data is! Map||data['ok']!=true||data['provider']!='overture_maps'||data['entries'] is! List)throw const FormatException('Unexpected online directory response.');
       for(final row in data['entries'] as List){
-        if(row is! Map||row['origin']!='overture_maps')continue;
+        if(row is! Map||hiddenMarketRow(row)||row['origin']!='overture_maps')continue;
         final s=OnlineShop.fromJson({...Map<String,dynamic>.from(row),'phone':''});
         if(s.name.trim().isEmpty||s.id.trim().isEmpty||!teyzaMatchesShopCategory(s,kind))continue;
         final previous=unique[s.id];

@@ -1,3 +1,4 @@
+import 'live_market_policy.dart';
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 import 'shopper_auth.dart';
@@ -120,12 +121,12 @@ class MapShopping {
     // guarantee fulfilment. Only the commerce service can confirm delivery.
     final uid = session.userId;
     if (!signedIn) throw StateError('Sign in for a wider search.');
-    final result = await (request ?? LocalApi(session).call)('near', {
+    final result = shopperNearby(await (request ?? LocalApi(session).call)('near', {
       'lat': point.latitude,
       'lon': point.longitude,
       'km': km,
       'search': '',
-    });
+    }));
     if (!signedIn || uid != session.userId) throw StateError('Account changed');
     final shops = <String, LocalRow>{};
     for (final s in (result['shops'] as List).whereType<LocalRow>()) {

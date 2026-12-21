@@ -1,0 +1,25 @@
+name: Teyza live shopping checks
+on:
+  push:
+    branches: [feature/teyza-live-shopping-142]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    defaults:
+      run:
+        working-directory: apps/teyza_shopper
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test test/live_shopping_test.dart test/premium_dense_storefront_test.dart test/nearby_marketplace_test.dart test/directory_preview_test.dart --reporter expanded
+      - run: flutter test --dart-define=TEYZA_AGENT_PHONE_READY=true --dart-define=TEYZA_NATIVE_AGENT_OWNER_READY=true --reporter expanded

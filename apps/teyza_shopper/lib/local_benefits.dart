@@ -1,3 +1,4 @@
+import 'live_market_policy.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -394,7 +395,7 @@ class _LocalState extends State<LocalBenefits> with WidgetsBindingObserver {
       if (mounted && valid)
         setState(() {
           data = result.first;
-          near = result.length > 1 ? result.last : {};
+          near = result.length > 1 ? shopperNearby(result.last) : {};
           loaded = true;
         });
       if (owner && tab == 'Wholesale' && !supplying) unawaited(loadSupply());

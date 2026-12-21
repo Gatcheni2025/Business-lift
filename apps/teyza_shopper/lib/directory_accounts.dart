@@ -1,3 +1,4 @@
+import 'local_benefits.dart' show LocalBenefits;
 import 'seller_push.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 // Account-enabled public discovery experience, independent of the legacy
@@ -311,6 +312,14 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
     final n=navigator.currentState;if(n==null)return;
     n.push(MaterialPageRoute<void>(builder:(_)=>LocalCommercePage(point:point,radiusKm:radius,area:area,
       session:session,basket:basket,initialCart:cart,preferDelivery:preferDelivery,onSignIn:checkoutLogin,merchantId:merchantId,merchantName:merchantName,
+      openServices:(tab,km)async{
+        if(!referralSignedIn(session)&&!await shoppingLogin())return;
+        if(!mounted||!n.mounted||!referralSignedIn(session))return;
+        await n.push(MaterialPageRoute<void>(builder:(_)=>LocalBenefits(
+          session:session,centre:point,km:km,area:area,initialTab:tab,
+          request:widget.localRequest,chat:openBusinessChat,
+          buy:(id,name,location)=>openLocalCommerce(location,1,name,merchantId:id,merchantName:name))));
+      },
       loader:widget.localCatalogueLoader??(widget.loader!=null?()async=>[]:null),
       directoryLoader:(center,kind,km,query)=>widget.loader?.call(center,kind,km)??findOnlineShops(
        area:area,latitude:center.latitude,longitude:center.longitude,category:kind,radiusKm:km,query:query))));

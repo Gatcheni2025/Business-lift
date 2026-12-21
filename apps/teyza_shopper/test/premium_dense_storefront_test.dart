@@ -57,7 +57,7 @@ void main(){
   }
   expect(claimed,0);expect(opened,2);
  });
- testWidgets('Home scrolls horizontally; illustrative cards and promotions do not change real counts or maps',(t)async{
+ testWidgets('Home scrolls horizontally; only real businesses appear in the discovery carousel',(t)async{
   SharedPreferences.setMockInitialValues({});
   t.view.physicalSize=const Size(390,844);t.view.devicePixelRatio=1;
   addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
@@ -79,38 +79,21 @@ void main(){
   final carousel=find.byKey(const ValueKey('explore-business-carousel'));
   expect(t.widget<ListView>(carousel).scrollDirection,Axis.horizontal);
   expect(t.getSize(carousel).height,244);
-  final scroll=find.descendant(of:carousel,matching:find.byType(Scrollable)).first;
-  Future<void> reveal(Finder card,Finder action)async{
-   await t.scrollUntilVisible(card,250,scrollable:scroll);await t.pumpAndSettle();
-   await t.ensureVisible(action);await t.pumpAndSettle();
-   expect(action.hitTestable(),findsOneWidget);
-  }
   expect(find.byKey(const ValueKey('teyza-reward-airtime')),findsNothing);
   final closeOffer=find.byKey(const ValueKey('close-teyza-reward-offer'));
-  final demo=find.byKey(const ValueKey('illustrative-storefront-grocery'));
-  // The next real business separates the two sample storefronts.
   final list=t.widget<ListView>(carousel);
   final delegate=list.childrenDelegate as SliverChildBuilderDelegate;
   final builder=delegate.builder;
   final ctx=t.element(carousel);
   Key? itemKey(int i){final item=builder(ctx,i) as SizedBox;return ((item.child as Align).child as SizedBox).child?.key;}
-  expect(itemKey(1),const ValueKey('illustrative-storefront-grocery'));
-  expect(itemKey(2),const ValueKey('explore-carousel-two'));
-  expect(itemKey(3),const ValueKey('illustrative-storefront-laundry'));
+  expect(itemKey(0),const ValueKey('explore-carousel-one'));
+  expect(itemKey(1),const ValueKey('explore-carousel-two'));
+  expect(delegate.childCount,2);
+  expect(find.byType(SampleBusinessCard),findsNothing);
   expect(find.byKey(const ValueKey('teyza-reward-referral')),findsNothing);
-  expect(delegate.childCount,4);
-  final demoAction=find.descendant(of:demo,matching:find.text('View business'));
-  await reveal(demo,demoAction);
   expect(find.byKey(const ValueKey('nearby-marker-one')),findsOneWidget);
   expect(find.byKey(const ValueKey('nearby-marker-two')),findsOneWidget);
   expect(find.byKey(const ValueKey('nearby-marker-illustrative-storefront-grocery')),findsNothing);
-  await t.tap(demoAction.hitTestable());
-  await t.pumpAndSettle();expect(find.byType(SampleStorefrontPage),findsOneWidget);
-  expect(find.text('Unverified'),findsOneWidget);
-  expect(find.byKey(const ValueKey('demo-read-only-notice')),findsOneWidget);
-  expect(t.takeException(),isNull);
-  await t.pageBack();await t.pumpAndSettle();
-  t.state<ScrollableState>(scroll).position.jumpTo(0);await t.pumpAndSettle();
   TeyzaRewardCard(offer:TeyzaRewardOffer.referral,onSignIn:()async{signedIn++;return true;},
    onOpenReferrals:(){}).showDetails(t.element(carousel));
   await t.pumpAndSettle();
