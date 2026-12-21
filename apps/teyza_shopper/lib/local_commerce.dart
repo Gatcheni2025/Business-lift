@@ -412,6 +412,12 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
    SegmentedButton<bool>(segments:const [ButtonSegment(value:false,label:Text('Products'),icon:Icon(Icons.shopping_bag_outlined)),
     ButtonSegment(value:true,label:Text('Services'),icon:Icon(Icons.home_repair_service_outlined))],selected:{services},onSelectionChanged:(v){setState((){services=v.first;query='';marketCategory='All';category='All';visibleBusinessLimit=6;});unawaited(loadDirectory());}),
    const SizedBox(height:12),
+   if(!services&&widget.merchantId==null&&marketCategory=='All'&&query.trim().isEmpty&&available.isNotEmpty)...[
+    const Text('Available near you',style:TextStyle(fontSize:19,fontWeight:FontWeight.w800)),
+    const SizedBox(height:8),
+    SizedBox(height:224,child:ListView.separated(scrollDirection:Axis.horizontal,itemCount:available.take(8).length,separatorBuilder:(_,__)=>const SizedBox(width:10),itemBuilder:(_,i){final e=available[i];return SizedBox(width:164,child:PremiumProductTile(key:ValueKey('showcase-'+e.shop.id+'-'+e.product.id),name:e.product.name,subtitle:'Nearby · '+e.shop.name,price:rand(e.product.priceCents),image:productImage(e.product),onBuy:working?null:()=>buy(e)));})),
+    const SizedBox(height:16),
+   ],
    Row(children:[
     Expanded(child:Text(services?'Browse services':'Shop by category',style:const TextStyle(fontSize:18,fontWeight:FontWeight.w800))),
     if(widget.merchantId==null)TextButton(key:const ValueKey('market-all-categories'),onPressed:chooseCategory,child:const Text('See all')),
