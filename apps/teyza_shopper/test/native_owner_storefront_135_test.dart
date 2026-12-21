@@ -16,6 +16,10 @@ class FixtureClient extends NativeOwnerClient{
 }
 void main(){
   testWidgets('approved owner profile editor exposes cover, logo and description', (tester)async{
+    tester.view.physicalSize=const Size(900,1400);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final c=FixtureClient();addTearDown(c.dispose);
     await tester.pumpWidget(MaterialApp(home:NativeOwnerStorefrontPage(client:c,name:'Fixture shop')));
     await tester.pumpAndSettle();
@@ -23,7 +27,7 @@ void main(){
     expect(find.text('Add logo or picture'),findsOneWidget);
     await tester.enterText(find.byType(TextField),'A new business description');
     final save=find.text('Save business description');
-    await tester.ensureVisible(save);await tester.tap(save);await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(save,150,scrollable:find.byType(Scrollable).first);await tester.tap(save);await tester.pumpAndSettle();
     expect(c.saves,1);
     expect(find.text('Business description saved.'),findsOneWidget);
   });
