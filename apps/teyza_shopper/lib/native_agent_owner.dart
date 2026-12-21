@@ -111,7 +111,7 @@ class NativeOwnerClient {
     } on NativeOwnerUnavailable {rethrow;} catch(_){throw const NativeOwnerUnavailable(503);}
   }
   Future<Map<String,dynamic>> _commerce(String action,Map<String,dynamic> data) async {
-    const actions={'native_business_status','native_billing_begin','native_billing_confirm','native_selling_start','native_selling_status','native_selling_verify','native_selling_manage'};
+    const actions={'native_business_status','native_billing_begin','native_billing_confirm','native_billing_social_begin','native_billing_social_finish','native_selling_start','native_selling_status','native_selling_verify','native_selling_manage'};
     final token=await _store.read();
     if(token==null||!_bearerShape.hasMatch(token))throw const NativeOwnerUnavailable(401);
     if(!actions.contains(action))throw const NativeOwnerUnavailable(400);
@@ -128,6 +128,18 @@ class NativeOwnerClient {
   Future<void> confirmBillingEmail(String code) async {
     if(!_challengeShape.hasMatch(code.trim()))throw const NativeOwnerUnavailable(400);
     await _commerce('native_billing_confirm',{'token':code.trim()});
+  }
+  Future<String> beginBillingSocial(String provider) async {
+    if(!const ['google','apple'].contains(provider))throw const NativeOwnerUnavailable(400);
+    final nonce=(await _commerce('native_billing_social_begin',{'provider':provider}))['nonce'];
+    if(nonce is! String||!_challengeShape.hasMatch(nonce))throw const NativeOwnerUnavailable(503);
+    return nonce;
+  }
+  Future<void> confirmBillingSocial(String provider,String nonce,String idToken) async {
+    if(!const ['google','apple'].contains(provider)||!_challengeShape.hasMatch(nonce)||
+       idToken.isEmpty||idToken.length>12000)throw const NativeOwnerUnavailable(400);
+    final r=await _commerce('native_billing_social_finish',{'provider':provider,'nonce':nonce,'idToken':idToken});
+    if(r['billingEmailVerified']!=true)throw const NativeOwnerUnavailable(503);
   }
   Future<NativeSellingPayment> startSelling({required bool recurringConsent}) async {
     if(!recurringConsent)throw const NativeOwnerUnavailable(400);
@@ -337,13 +349,16 @@ Uri _paymentUrl(Object? value,String host){
 class NativeSellingStatus {
   final bool approved,freeListing,sellingActive,available,billingRequired;
   final String? reference;
-  const NativeSellingStatus._(this.approved,this.freeListing,this.sellingActive,this.available,this.billingRequired,this.reference);
+  final Set<String> billingSocialProviders;
+  const NativeSellingStatus._(this.approved,this.freeListing,this.sellingActive,this.available,this.billingRequired,this.reference,this.billingSocialProviders);
   static NativeSellingStatus parse(Map<String,dynamic> json){
     final a=json['businessApproved'],l=json['freeListingActive'],s=json['sellingActive'],v=json['sellingAvailable'],b=json['billingEmailVerificationRequired'],r=json['sellingReference'];
     if(json['schema']!=1||json['listingMonthlyCents']!=0||json['sellingMonthlyCents']!=9900||json['currency']!='ZAR'||json['termsVersion']!=nativeSellingTerms||
        a is! bool||l is! bool||s is! bool||v is! bool||b is! bool||!json.containsKey('sellingReference')||(r!=null&&(r is! String||!_sellingReference.hasMatch(r)))||
        (l&&!a)||(s&&!l)||(v&&(!l||s))||(r!=null&&!a))throw const NativeOwnerUnavailable(503);
-    return NativeSellingStatus._(a,l,s,v,b,r as String?);
+    final social=json['billingSocialProviders'];
+    final supported=social is List?social.whereType<String>().where((p)=>const ['google','apple'].contains(p)).toSet():<String>{};
+    return NativeSellingStatus._(a,l,s,v,b,r as String?,Set.unmodifiable(supported));
   }
 }
 class NativeSellingPayment{

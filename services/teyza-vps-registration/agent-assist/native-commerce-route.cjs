@@ -1,16 +1,17 @@
 'use strict';
 const {createHash,randomBytes}=require('node:crypto');
+const {createSocialBillingVerifier}=require('./native-billing-social.cjs');
 const shape=/^vps1\.[A-Za-z0-9_-]{43}$/;
 const proofShape=/^[A-Za-z0-9_-]{43}$/;
 const referenceShape=/^TZG-[a-f0-9]{32}$/;
 const email=/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 const TERMS='teyza-selling-r99-monthly-v1';
-const actions=new Set(['native_business_status','native_billing_begin','native_billing_confirm','native_selling_start','native_selling_status','native_selling_verify','native_selling_manage']);
+const actions=new Set(['native_business_status','native_billing_begin','native_billing_confirm','native_billing_social_begin','native_billing_social_finish','native_selling_start','native_selling_status','native_selling_verify','native_selling_manage']);
 const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 const digest=v=>createHash('sha256').update(v).digest('hex');
 const fail=status=>({status,result:{schema:1,message:status===409?'Complete billing verification or contact Teyza for review.':'Business selling unavailable.'}});
 const ok=r=>({status:200,result:{schema:1,...r}});
-function createNativeCommerceRoute({db,selling,sendBillingProof,ready=()=>false}={}){
+function createNativeCommerceRoute({db,selling,sendBillingProof,verifySocial=createSocialBillingVerifier(),ready=()=>false}={}){
  if(typeof db?.query!=='function'||!['startNative','statusNative','verifyNative','manageNative'].every(k=>typeof selling?.[k]==='function')||
  typeof sendBillingProof!=='function'||typeof ready!=='function')throw Error('Private native commerce dependencies required');
  const query=async(sql,args)=>(await db.query(sql,args)).rows[0]?.response;
@@ -25,7 +26,7 @@ function createNativeCommerceRoute({db,selling,sendBillingProof,ready=()=>false}
     if(!exact(body,[]))return fail(400);
     const r=get(await query('SELECT teyza_registration.native_billing_status_route($1) AS response',[hash]));
     if(r.listingMonthlyCents!==0||r.sellingMonthlyCents!==9900||r.currency!=='ZAR'||r.termsVersion!==TERMS)return fail(503);
-    return ok(r);
+    return ok({...r,billingSocialProviders:['google','apple']});
    }
    if(action==='native_billing_begin'){
     if(!exact(body,['email'])||typeof body.email!=='string'||body.email.length>254||!email.test(body.email.trim()))return fail(400);
@@ -39,6 +40,19 @@ function createNativeCommerceRoute({db,selling,sendBillingProof,ready=()=>false}
    if(action==='native_billing_confirm'){
     if(!exact(body,['token'])||typeof body.token!=='string'||!proofShape.test(body.token))return fail(400);
     return ok(get(await query('SELECT teyza_registration.native_billing_confirm_route($1,$2) AS response',[hash,digest(body.token)])));
+   }
+   if(action==='native_billing_social_begin'){
+    if(!exact(body,['provider'])||!['google','apple'].includes(body.provider))return fail(400);
+    const nonce=randomBytes(32).toString('base64url');
+    get(await query('SELECT teyza_registration.native_billing_social_begin_route($1,$2,$3) AS response',[hash,body.provider,digest(nonce)]));
+    return ok({nonce});
+   }
+   if(action==='native_billing_social_finish'){
+    if(!exact(body,['provider','nonce','idToken'])||!['google','apple'].includes(body.provider)||
+       typeof body.nonce!=='string'||!proofShape.test(body.nonce)||typeof body.idToken!=='string'||body.idToken.length>12000)return fail(400);
+    const context=get(await query('SELECT teyza_registration.native_billing_social_context_route($1,$2,$3) AS response',[hash,body.provider,digest(body.nonce)]));
+    const proof=await verifySocial({provider:body.provider,nonce:body.nonce,idToken:body.idToken,issuedAt:context.issuedAt});
+    return ok(get(await query('SELECT teyza_registration.native_billing_social_finish_route($1,$2,$3,$4,$5) AS response',[hash,body.provider,digest(body.nonce),proof.email,proof.proofHash])));
    }
    if(action==='native_selling_start'){
     if(!exact(body,['confirm','recurringConsent','termsVersion'])||body.confirm!==true||body.recurringConsent!==true||body.termsVersion!==TERMS)return fail(400);

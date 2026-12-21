@@ -1,0 +1,49 @@
+name: Teyza owner onboarding build 132 validation
+on:
+  push:
+    branches: [feature/teyza-125-manual-sms-fallback]
+    paths:
+      - 'apps/teyza_shopper/**'
+      - 'web/app-first/public/**'
+      - '.github/workflows/teyza-owner-onboarding-132.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  owner-onboarding:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test web/app-first/public/js/agent-native-evidence-capture.test.mjs web/app-first/public/js/agent-native-existing-account.test.mjs web/app-first/public/js/agent-native-owner-welcome.test.mjs web/app-first/public/js/agent-owner-entry-127.test.mjs
+      - run: node --test services/teyza-vps-registration/agent-assist/native-owner-release-gate.test.cjs services/teyza-vps-registration/agent-assist/native-owner-login.test.cjs
+      - run: node --test services/teyza-vps-registration/agent-assist/native-billing-social.test.cjs services/teyza-vps-registration/agent-assist/native-commerce-route.test.cjs
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+      - name: Verify app-native owner wizard and mobile account isolation
+        working-directory: apps/teyza_shopper
+        run: |
+          flutter pub get
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-fatal-infos lib/native_agent_owner.dart lib/native_agent_owner_page.dart lib/native_owner_location_page.dart lib/native_agent_shop_page.dart lib/native_agent_selling_page.dart lib/native_billing_identity.dart lib/verified_business_directory.dart lib/native_owner_registration_page.dart lib/directory_accounts.dart
+          flutter test test/native_owner_dashboard_129_test.dart test/native_owner_profile_130_test.dart test/native_selling_wizard_131_test.dart test/native_agent_owner_test.dart test/directory_accounts_test.dart test/business_registration_return_test.dart --dart-define=TEYZA_NATIVE_AGENT_OWNER_READY=true
+
+  signed-private-beta:
+    if: github.repository == 'Gatcheni2025/Business-lift' && github.ref == 'refs/heads/feature/teyza-125-manual-sms-fallback'
+    needs: owner-onboarding
+    uses: ./.github/workflows/teyza-agent-signed-candidate-132.yml
+    with:
+      private_qa_only: true
+      live_acceptance: false
+      upload_to_testflight: true
+      expected_source_sha: ${{ github.sha }}
+    secrets: inherit

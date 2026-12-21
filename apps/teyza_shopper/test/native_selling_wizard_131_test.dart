@@ -8,14 +8,20 @@ const ref='TZG-11111111111111111111111111111111';
 class SellingFixture extends NativeOwnerClient{
   bool billing=true,active=false,hasPayment=false,failStart=false;
   int starts=0,verifies=0,emails=0;
+  bool social=false;
+  final providers=<String>[];
   @override Future<NativeSellingStatus> sellingStatus()async=>NativeSellingStatus.parse({
     'schema':1,'businessApproved':true,'freeListingActive':true,'sellingActive':active,
     'sellingAvailable':!billing&&!active&&!hasPayment,'billingEmailVerificationRequired':billing,
-    'sellingReference':hasPayment?ref:null,'listingMonthlyCents':0,'sellingMonthlyCents':9900,
+    'sellingReference':hasPayment?ref:null,'billingSocialProviders':social?['google','apple']:[],'listingMonthlyCents':0,'sellingMonthlyCents':9900,
     'currency':'ZAR','termsVersion':nativeSellingTerms,
   });
   @override Future<void> beginBillingEmail(String email)async{expect(email,'fixture@example.com');emails++;}
   @override Future<void> confirmBillingEmail(String token)async{expect(token,'fixture-token');billing=false;}
+  @override Future<String> beginBillingSocial(String provider)async{providers.add(provider);return 'fixture-nonce';}
+  @override Future<void> confirmBillingSocial(String provider,String nonce,String idToken)async{
+    expect(nonce,'fixture-nonce');expect(idToken,'fixture-id-token');expect(providers.last,provider);billing=false;
+  }
   NativeSellingPayment record()=>NativeSellingPayment.parse({
     'schema':1,'service':'sell','reference':ref,'state':active?'paid':'pending','renewalState':active?'scheduled':'awaiting_payment',
     'amountCents':9900,'currency':'ZAR','termsVersion':nativeSellingTerms,
@@ -33,6 +39,20 @@ class SellingFixture extends NativeOwnerClient{
   }
 }
 void main(){
+  for(final provider in ['google','apple']){
+    testWidgets('$provider billing skips manual verification without starting payment',(tester)async{
+      tester.view.physicalSize=const Size(430,1000);tester.view.devicePixelRatio=1;
+      addTearDown(tester.view.resetPhysicalSize);addTearDown(tester.view.resetDevicePixelRatio);
+      final client=SellingFixture()..social=true;addTearDown(client.dispose);
+      await tester.pumpWidget(MaterialApp(theme:TeyzaDesign.theme(),home:NativeAgentSellingPage(client:client,
+        billingIdentity:(selected,nonce)async{expect(selected,provider);expect(nonce,'fixture-nonce');return 'fixture-id-token';})));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey('billing-$provider')));await tester.pumpAndSettle();
+      expect(find.text('Step 2 of 4 · Review plan'),findsOneWidget);
+      expect(client.emails,0);expect(client.starts,0);
+      expect(tester.takeException(),isNull);
+    });
+  }
   testWidgets('wizard unlocks each step, requires consent and verifies on return',(tester)async{
     tester.view.physicalSize=const Size(430,1000);tester.view.devicePixelRatio=1;
     addTearDown(tester.view.resetPhysicalSize);addTearDown(tester.view.resetDevicePixelRatio);
@@ -40,25 +60,26 @@ void main(){
     var opens=0;
     await tester.pumpWidget(MaterialApp(theme:TeyzaDesign.theme(),home:NativeAgentSellingPage(client:client,openCheckout:(_)async{opens++;return true;})));
     await tester.pumpAndSettle();
-    expect(find.text('Step 1 of 5 · Billing email'),findsOneWidget);
+    expect(find.text('Step 1 of 4 · Billing email'),findsOneWidget);
     expect(find.byKey(const ValueKey('selling-start-checkout')),findsNothing);
     await tester.enterText(find.byType(TextField),'fixture@example.com');
     await tester.tap(find.byKey(const ValueKey('send-billing-verification')));await tester.pumpAndSettle();
-    expect(find.text('Step 2 of 5 · Verify email'),findsOneWidget);
+    expect(find.text('Verify your email'),findsOneWidget);
     await tester.enterText(find.byType(TextField),'fixture-token');
     await tester.tap(find.byKey(const ValueKey('confirm-billing-verification')));await tester.pumpAndSettle();
-    expect(find.text('Step 3 of 5 · Review plan'),findsOneWidget);
+    expect(find.text('Step 2 of 4 · Review plan'),findsOneWidget);
     final checkout=find.byKey(const ValueKey('selling-start-checkout'));
     expect(tester.widget<FilledButton>(checkout).onPressed,isNull);
     await tester.ensureVisible(find.byKey(const ValueKey('selling-recurring-consent')));
     await tester.tap(find.byKey(const ValueKey('selling-recurring-consent')));await tester.pumpAndSettle();
     await tester.ensureVisible(checkout);await tester.tap(checkout);await tester.pumpAndSettle();
     expect(client.starts,1);expect(opens,1);
-    expect(find.text('Step 4 of 5 · Payment'),findsOneWidget);
+    expect(find.text('Step 3 of 4 · Payment'),findsOneWidget);
     expect(find.text('You’re ready to sell!'),findsNothing);
     expect(find.byKey(const ValueKey('selling-start-checkout')),findsNothing);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final observer=tester.state(find.byType(NativeAgentSellingPage)) as WidgetsBindingObserver;
+    observer.didChangeAppLifecycleState(AppLifecycleState.inactive);
+    observer.didChangeAppLifecycleState(AppLifecycleState.resumed);
     await tester.pumpAndSettle();
     expect(client.verifies,1);expect(client.starts,1);
     expect(find.text('You’re ready to sell!'),findsOneWidget);

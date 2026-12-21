@@ -2,19 +2,21 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'native_agent_owner.dart';
+import 'native_billing_identity.dart';
 import 'shopper_design.dart';
 
 class NativeAgentSellingPage extends StatefulWidget {
   final NativeOwnerClient client;
   final Future<bool> Function(Uri)? openCheckout;
-  const NativeAgentSellingPage({super.key,required this.client,this.openCheckout});
+  final Future<String?> Function(String provider,String nonce)? billingIdentity;
+  const NativeAgentSellingPage({super.key,required this.client,this.openCheckout,this.billingIdentity});
   @override State<NativeAgentSellingPage> createState()=>_NativeAgentSellingPageState();
 }
 class _NativeAgentSellingPageState extends State<NativeAgentSellingPage> with WidgetsBindingObserver {
   final email=TextEditingController(),code=TextEditingController();
   NativeSellingStatus? status;
   NativeSellingPayment? payment;
-  bool busy=false,requested=false,consent=false,uncertain=false,checkOnReturn=false,checkOnIdle=false;
+  bool busy=false,requested=false,manual=false,consent=false,uncertain=false,checkOnReturn=false,checkOnIdle=false;
   String? message;
   @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);unawaited(_refresh());}
   @override void dispose(){WidgetsBinding.instance.removeObserver(this);email.dispose();code.dispose();super.dispose();}
@@ -25,10 +27,10 @@ class _NativeAgentSellingPageState extends State<NativeAgentSellingPage> with Wi
   }
   bool get hasPayment=>payment!=null||status?.reference!=null||uncertain;
   int get step{
-    if(status?.sellingActive==true)return 4;
-    if(hasPayment)return 3;
-    if(status?.billingRequired==true)return requested?1:0;
-    return 2;
+    if(status?.sellingActive==true)return 3;
+    if(hasPayment)return 2;
+    if(status?.billingRequired==true)return 0;
+    return 1;
   }
   Future<void> _load({bool verify=false}) async {
     final s=await widget.client.sellingStatus();
@@ -71,6 +73,20 @@ class _NativeAgentSellingPageState extends State<NativeAgentSellingPage> with Wi
     final opened=await (widget.openCheckout?.call(uri)??launchUrl(uri,mode:LaunchMode.externalApplication));
     if(!opened){if(forPayment)checkOnReturn=false;throw const NativeOwnerUnavailable(503);}
   }
+  bool _socialAvailable(String provider)=>status?.billingSocialProviders.contains(provider)==true&&
+    (widget.billingIdentity!=null||nativeBillingProviderAvailable(provider));
+  Future<void> _connect(String provider)=>_run(()async{
+    final nonce=await widget.client.beginBillingSocial(provider);
+    final token=await (widget.billingIdentity??requestNativeBillingIdentity)(provider,nonce);
+    if(token==null){if(mounted)setState(()=>message='No verified billing account was returned. You can try again or use a different email.');return;}
+    try{await widget.client.confirmBillingSocial(provider,nonce,token);}
+    on NativeOwnerUnavailable catch(e){
+      if(e.status==403){if(mounted)setState(()=>message='This account could not supply a supported verified billing email. Try another account or verify an email manually.');return;}
+      rethrow;
+    }
+    await _load();
+    if(mounted&&status?.billingRequired==true)setState(()=>message='Billing verification is still pending. Refresh to confirm.');
+  });
   Future<void> _begin()=>_run(()async{
     FocusManager.instance.primaryFocus?.unfocus();
     await widget.client.beginBillingEmail(email.text);
@@ -94,11 +110,11 @@ class _NativeAgentSellingPageState extends State<NativeAgentSellingPage> with Wi
       if(p.checkout!=null){await _open(p.checkout!,forPayment:true);}else{await _load();}
     });
   }
-  static const labels=['Billing email','Verify email','Review plan','Payment','Ready to sell'];
+  static const labels=['Billing email','Review plan','Payment','Ready to sell'];
   Widget _progress(int current)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    Text('Step ${current+1} of 5 · ${labels[current]}',style:const TextStyle(fontWeight:FontWeight.w700,color:TeyzaDesign.forest)),
+    Text('Step ${current+1} of 4 · ${labels[current]}',style:const TextStyle(fontWeight:FontWeight.w700,color:TeyzaDesign.forest)),
     const SizedBox(height:10),
-    ClipRRect(borderRadius:BorderRadius.circular(8),child:LinearProgressIndicator(value:(current+1)/5,minHeight:7,backgroundColor:TeyzaDesign.border)),
+    ClipRRect(borderRadius:BorderRadius.circular(8),child:LinearProgressIndicator(value:(current+1)/4,minHeight:7,backgroundColor:TeyzaDesign.border)),
     const SizedBox(height:14),
     Row(children:[for(var i=0;i<labels.length;i++)Expanded(child:Semantics(
       label:'${labels[i]}: ${i<current?'completed':i==current?'current':'upcoming'}',
@@ -111,28 +127,38 @@ class _NativeAgentSellingPageState extends State<NativeAgentSellingPage> with Wi
     ))]),
   ]);
   Widget _panel(IconData icon,String title,String subtitle,List<Widget> children)=>Container(
-    key:ValueKey('selling-step-$step'),padding:const EdgeInsets.all(20),
-    decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(24),border:Border.all(color:TeyzaDesign.border)),
-    child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    key:ValueKey('selling-step-$step-$requested-$manual'),
+    child:Material(color:Colors.white,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(24),side:const BorderSide(color:TeyzaDesign.border)),
+    child:Padding(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Align(alignment:Alignment.centerLeft,child:Container(width:50,height:50,decoration:BoxDecoration(color:TeyzaDesign.softMint,borderRadius:BorderRadius.circular(15)),child:Icon(icon,color:TeyzaDesign.forest,size:27))),
       const SizedBox(height:14),Text(title,style:Theme.of(context).textTheme.headlineSmall),
       const SizedBox(height:8),Text(subtitle,style:const TextStyle(color:TeyzaDesign.muted)),
       if(children.isNotEmpty)const SizedBox(height:20),...children,
-    ]),
+    ]))),
   );
   Widget _content(NativeSellingStatus s){
     if(!s.freeListing)return _panel(Icons.info_outline,'Business approval required','Your selling subscription can only be activated once the free listing is approved.',[]);
     switch(step){
-      case 0:return _panel(Icons.mail_outline,'Add your billing email','Paystack requires an email for receipts. Your Teyza phone-number login stays unchanged.',[
-        TextField(controller:email,enabled:!busy,keyboardType:TextInputType.emailAddress,autofillHints:const [AutofillHints.email],decoration:const InputDecoration(labelText:'Payment receipt email')),
-        const SizedBox(height:14),FilledButton(key:const ValueKey('send-billing-verification'),onPressed:busy?null:_begin,child:const Text('Send verification')),
-      ]);
-      case 1:return _panel(Icons.mark_email_read_outlined,'Verify your email','Open your billing email and paste the private verification token sent to you.',[
-        TextField(controller:code,enabled:!busy,obscureText:true,autocorrect:false,enableSuggestions:false,decoration:const InputDecoration(labelText:'Private billing verification token')),
-        const SizedBox(height:14),FilledButton(key:const ValueKey('confirm-billing-verification'),onPressed:busy?null:_confirm,child:const Text('Verify and continue')),
-        TextButton(onPressed:busy?null:()=>setState((){requested=false;code.clear();}),child:const Text('Change email')),
-      ]);
-      case 2:return _panel(Icons.shopping_bag_outlined,'Review your selling plan','Your business listing costs R0. Activate selling if you want to publish products and receive orders.',[
+      case 0:
+        final google=_socialAvailable('google'),apple=_socialAvailable('apple');
+        if(!manual&&!requested&&(google||apple))return _panel(Icons.shield_outlined,'Connect a billing account','Use Google or Apple to provide a verified receipt email. Your Teyza phone-number login stays unchanged.',[
+          if(google)OutlinedButton.icon(key:const ValueKey('billing-google'),onPressed:busy?null:()=>_connect('google'),icon:const Icon(Icons.account_circle_outlined),label:const Text('Continue with Google')),
+          if(apple)OutlinedButton.icon(key:const ValueKey('billing-apple'),onPressed:busy?null:()=>_connect('apple'),icon:const Icon(Icons.apple),label:const Text('Continue with Apple')),
+          if(apple)const Padding(padding:EdgeInsets.only(top:8),child:Text('For Apple, choose Share My Email so you can receive payment receipts.')),
+          const SizedBox(height:8),
+          TextButton(onPressed:busy?null:()=>setState(()=>manual=true),child:const Text('Use a different email instead')),
+        ]);
+        if(requested)return _panel(Icons.mark_email_read_outlined,'Verify your email','Open your billing email and paste the private verification token sent to you.',[
+          TextField(controller:code,enabled:!busy,obscureText:true,autocorrect:false,enableSuggestions:false,decoration:const InputDecoration(labelText:'Private billing verification token')),
+          const SizedBox(height:14),FilledButton(key:const ValueKey('confirm-billing-verification'),onPressed:busy?null:_confirm,child:const Text('Verify and continue')),
+          TextButton(onPressed:busy?null:()=>setState((){requested=false;code.clear();}),child:const Text('Change email')),
+        ]);
+        return _panel(Icons.mail_outline,'Add your billing email','Paystack requires an email for receipts. Your Teyza phone-number login stays unchanged.',[
+          TextField(controller:email,enabled:!busy,keyboardType:TextInputType.emailAddress,autofillHints:const [AutofillHints.email],decoration:const InputDecoration(labelText:'Payment receipt email')),
+          const SizedBox(height:14),FilledButton(key:const ValueKey('send-billing-verification'),onPressed:busy?null:_begin,child:const Text('Send verification')),
+          if(google||apple)TextButton(onPressed:busy?null:()=>setState(()=>manual=false),child:const Text('Connect Google or Apple instead')),
+        ]);
+      case 1:return _panel(Icons.shopping_bag_outlined,'Review your selling plan','Your business listing costs R0. Activate selling if you want to publish products and receive orders.',[
         const ListTile(contentPadding:EdgeInsets.zero,leading:Icon(Icons.check_circle_outline),title:Text('Business listing'),trailing:Text('Free')),
         const Divider(),
         const ListTile(contentPadding:EdgeInsets.zero,leading:Icon(Icons.shopping_bag_outlined),title:Text('Selling subscription'),subtitle:Text('Recurring monthly'),trailing:Text('R99')),
@@ -141,7 +167,7 @@ class _NativeAgentSellingPageState extends State<NativeAgentSellingPage> with Wi
           FilledButton(key:const ValueKey('selling-start-checkout'),onPressed:busy||!consent?null:_checkout,child:const Text('Continue to secure payment')),
         ]else const Text('Payment setup is awaiting review. Refresh after Teyza clears your account.'),
       ]);
-      case 3:
+      case 2:
         final p=payment;
         return _panel(Icons.lock_outline,'Complete secure payment',
           p?.state=='paid'?'Payment verified. Waiting for selling access to be activated.':
@@ -172,7 +198,7 @@ class _NativeAgentSellingPageState extends State<NativeAgentSellingPage> with Wi
         if(message!=null)Padding(padding:const EdgeInsets.only(bottom:12),child:Text(message!,style:const TextStyle(color:TeyzaDesign.ink))),
         if(s!=null)AnimatedSwitcher(duration:const Duration(milliseconds:220),child:_content(s)),
         const SizedBox(height:12),
-        if(step!=3||s==null)TextButton(onPressed:busy?null:()=>_refresh(),child:const Text('Refresh status')),
+        if(step!=2||s==null)TextButton(onPressed:busy?null:()=>_refresh(),child:const Text('Refresh status')),
       ])));
   }
 }
