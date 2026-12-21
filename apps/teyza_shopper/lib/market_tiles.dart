@@ -26,7 +26,7 @@ class MarketTiles extends StatelessWidget {
     final width = (box.maxWidth - 12) / 2;
     return Wrap(spacing: 12, runSpacing: 12, children: [
       for (int i = services ? 6 : 0; i < (services ? 12 : 6); i++)
-        SizedBox(width: width, child: Semantics(button: true, child: InkWell(
+        SizedBox(width: width, child: Card(margin: EdgeInsets.zero, elevation: 2, shadowColor: const Color(0x180A4D3C), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: const BorderSide(color: Color(0xFFE0E8E3))), clipBehavior: Clip.antiAlias, child: Semantics(button: true, child: InkWell(
           key: ValueKey('market-tile-'+groups[i].$2),
           borderRadius: BorderRadius.circular(16),
           onTap: () => onSelect(groups[i].$2),
@@ -42,11 +42,11 @@ class MarketTiles extends StatelessWidget {
                 ]),
               )),
             )),
-            Padding(padding: const EdgeInsets.only(top: 5, left: 2),
+            Padding(padding: const EdgeInsets.only(top: 8, left: 10, bottom: 10),
               child: Text(groups[i].$1, style: const TextStyle(
-                color: Color(0xff103939), fontSize: 16, fontWeight: FontWeight.w800))),
+                color: Color(0xff142F29), fontSize: 16, fontWeight: FontWeight.w800))),
           ]),
-        ))),
+        )))),
     ]);
   });
 }
