@@ -34,13 +34,13 @@ class PremiumShopperNavigation extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 15, vertical: 5),
                       decoration: BoxDecoration(
-                          color: selected
+                          color: index == 1 ? TeyzaDesign.forest : selected
                               ? TeyzaDesign.softMint
                               : Colors.transparent,
                           borderRadius: BorderRadius.circular(13)),
                       child: Icon(selected ? active : idle,
                           size: 23,
-                          color: selected
+                          color: index == 1 ? Colors.white : selected
                               ? TeyzaDesign.leaf
                               : TeyzaDesign.muted)),
                   const SizedBox(height: 3),
@@ -74,8 +74,8 @@ class PremiumShopperNavigation extends StatelessWidget {
                     Icons.home_outlined),
                 destination(context, 5, 'Discover', Icons.explore_rounded,
                     Icons.explore_outlined),
-                destination(context, 1, 'Shop', Icons.shopping_bag_rounded,
-                    Icons.shopping_bag_outlined),
+                destination(context, 1, 'Shop', Icons.add_rounded,
+                    Icons.add_rounded),
                 destination(context, 3, 'Orders', Icons.receipt_long_rounded,
                     Icons.receipt_long_outlined),
                 destination(context, 4, 'Account', Icons.person_rounded,
