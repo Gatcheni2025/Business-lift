@@ -29,7 +29,7 @@ class DashboardClient extends NativeOwnerClient {
 
 void main(){
   for(final ready in [false,true,null]){
-    testWidgets('approved dashboard keeps address action visible for locationReady=$ready',(tester)async{
+    testWidgets('address confirmation is hidden only after verified location: $ready',(tester)async{
       tester.view.physicalSize=const Size(360,640);
       tester.view.devicePixelRatio=1;
       addTearDown(tester.view.resetPhysicalSize);
@@ -39,6 +39,8 @@ void main(){
       await tester.pumpWidget(MaterialApp(theme:TeyzaDesign.theme(),home:NativeAgentOwnerPage(client:client)));
       await tester.pumpAndSettle();
       final button=find.byKey(const ValueKey('confirm-business-address'));
+      expect(find.text('Edit business profile'),findsOneWidget);
+      if(ready==true){expect(button,findsNothing);expect(find.text('Business address confirmed'),findsOneWidget);expect(client.locationReads,0);return;}
       expect(button,findsOneWidget);
       expect(tester.widget<FilledButton>(button).onPressed,isNotNull);
       expect(button.hitTestable(),findsOneWidget);

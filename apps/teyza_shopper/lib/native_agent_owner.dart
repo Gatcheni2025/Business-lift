@@ -165,6 +165,24 @@ class NativeOwnerClient {
     if(r['ok']!=true)throw const NativeOwnerUnavailable(503);
     return r;
   }
+  Future<NativeStorefrontProfile> _storefront(Map<String,dynamic> data) async {
+    final token=await _ownerToken();
+    final request=http.Request('POST',Uri.parse('$_origin/api/commerce/v1'))
+      ..followRedirects=false
+      ..headers.addAll({'Accept':'application/json','Content-Type':'application/json','Authorization':'Bearer $token','X-Teyza-Native-Profile':'1'})
+      ..body=jsonEncode(data);
+    return NativeStorefrontProfile.parse(await _send(request));
+  }
+  Future<NativeStorefrontProfile> storefrontProfile()=>_storefront({'op':'read'});
+  Future<NativeStorefrontProfile> saveStorefrontAbout(String revision,String about) async {
+    final value=about.trim().replaceAll(RegExp(r'\s+'),' ');
+    if(value.length<10||value.length>1000)throw const NativeOwnerUnavailable(400);
+    return _storefront({'op':'about','revision':revision,'aboutBusiness':value});
+  }
+  Future<NativeStorefrontProfile> saveStorefrontImage(String kind,String revision,List<int> bytes) async {
+    if(!const ['logo','cover'].contains(kind)||bytes.length<128||bytes.length>524288)throw const NativeOwnerUnavailable(400);
+    return _storefront({'op':kind,'revision':revision,'imageBase64':base64Encode(bytes),'consent':true});
+  }
   Future<NativeShopCatalogue> shopCatalogue() async=>NativeShopCatalogue.parse(await _shop('merchant_products',{}));
   Future<NativeShopCatalogue> saveShopProduct({NativeShopProduct? existing,required String name,required String category,required int priceCents,required int stock,required bool published}) async {
     final n=name.trim(),c=category.trim();
@@ -365,6 +383,17 @@ Uri _paymentUrl(Object? value,String host){
   if(uri==null||uri.scheme!='https'||uri.host!=host||uri.userInfo.isNotEmpty||uri.hasPort||uri.path.isEmpty)throw const NativeOwnerUnavailable(503);
   return uri;
 }
+class NativeStorefrontProfile {
+  final String about,aboutRevision,logoRevision,coverRevision,logoUrl,coverUrl;
+  const NativeStorefrontProfile._(this.about,this.aboutRevision,this.logoRevision,this.coverRevision,this.logoUrl,this.coverUrl);
+  static NativeStorefrontProfile parse(Map<String,dynamic> value){
+    String field(String k,int max){final v=value[k];if(v is! String||v.length>max)throw const NativeOwnerUnavailable(503);return v;}
+    String url(String k){final v=field(k,250);if(v.isNotEmpty&&!RegExp(r'^https://teyza\.co\.za/public-business-logos/[0-9a-f-]{36}-[0-9a-f]{64}\.jpg$').hasMatch(v))throw const NativeOwnerUnavailable(503);return v;}
+    if(value['ok']!=true||value['schema']!=1||value['editable']!=true)throw const NativeOwnerUnavailable(403);
+    return NativeStorefrontProfile._(field('aboutBusiness',1000),field('aboutRevision',80),field('logoRevision',110),field('coverRevision',80),url('logoUrl'),url('coverUrl'));
+  }
+}
+
 class NativeSellingStatus {
   final bool approved,freeListing,sellingActive,available,billingRequired;
   final String? reference;
