@@ -86,6 +86,25 @@ void main(){
   await t.pumpWidget(const SizedBox.shrink());
   store.dispose();
  });
+ testWidgets('Approved live offers display on the mobile Shop grid and do not become local orders',(t)async{
+  t.view.physicalSize=const Size(390,820);
+  t.view.devicePixelRatio=1;
+  addTearDown(t.view.resetPhysicalSize);
+  addTearDown(t.view.resetDevicePixelRatio);
+  final offer=parseSupplierFeed(envelope(DateTime.now().toUtc())).single;
+  final store=SupplierStore(loader:()async=>[offer]);
+  await t.pumpWidget(MaterialApp(home:Scaffold(body:SupplierShopPage(store:store,location:'Durban',onLocation:(){},onBag:(){},onNearby:(){}))));
+  await t.pumpAndSettle();
+  expect(find.byKey(ValueKey('supplier-product-$id')),findsOneWidget);
+  expect(find.text('Est. R129.00'),findsOneWidget);
+  await t.tap(find.byKey(const ValueKey('supplier-category-Home')));
+  await t.pumpAndSettle();
+  expect(find.byKey(ValueKey('supplier-product-$id')),findsNothing);
+  expect(find.text('No matching products.'),findsOneWidget);
+  expect(t.takeException(),isNull);
+  await t.pumpWidget(const SizedBox.shrink());
+  store.dispose();
+ });
  testWidgets('Order review item plus delivery exactly equals estimate, payment disabled',(t)async{
   final offer=parseSupplierFeed(envelope(DateTime.now().toUtc())).single;
   await t.pumpWidget(MaterialApp(home:SupplierQuotePage(offer:offer)));

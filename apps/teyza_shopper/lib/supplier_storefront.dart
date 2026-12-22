@@ -89,12 +89,17 @@ class SupplierStore extends ChangeNotifier{
  int _serial=0;
  DateTime? _loadedAt;
  Timer? _expiry;
+ Future<void>? _refreshing;
  List<SupplierOffer> get items=>_loadedAt==null||DateTime.now().difference(_loadedAt!)>const Duration(minutes:15)
   ?const []:_items.where((p)=>p.fresh).toList(growable:false);
  bool saved(String id)=>_saved.contains(id);
  void toggle(String id){if(!_saved.remove(id))_saved.add(id);notifyListeners();}
  void clearSaved(){_saved.clear();notifyListeners();}
- Future<void> refresh()async{
+ Future<void> refresh(){
+  if(_disposed)return Future<void>.value();
+  return _refreshing??=_runRefresh().whenComplete((){_refreshing=null;});
+ }
+ Future<void> _runRefresh()async{
   if(loading||_disposed)return;
   final request=++_serial;loading=true;failed=false;notifyListeners();
   try{
@@ -223,15 +228,15 @@ class _SupplierShopPageState extends State<SupplierShopPage>{
        Expanded(child:hero==null?const Center(child:Icon(Icons.shopping_bag_outlined,color:TeyzaDesign.forest,size:52)):SupplierPhoto(hero)),
       ])))),
      const SizedBox(height:10),
-     SizedBox(height:82,child:ListView(scrollDirection:Axis.horizontal,children:[
+     SizedBox(height:94,child:ListView(scrollDirection:Axis.horizontal,children:[
       for(final group in ['All','Tech','Fashion','Home','Beauty','More'])
        Padding(padding:const EdgeInsets.only(right:8),child:InkWell(key:ValueKey('supplier-category-$group'),onTap:()=>setState(()=>category=group),
-        child:SizedBox(width:60,child:Column(children:[
+        child:SizedBox(width:72,child:Column(children:[
          Container(width:54,height:54,decoration:BoxDecoration(shape:BoxShape.circle,color:const Color(0xFFF2E9DA),
           border:Border.all(color:group==category?TeyzaDesign.forest:Colors.transparent,width:2)),clipBehavior:Clip.antiAlias,
           child:all.any((p)=>group=='All'||shopGroup(p)==group)
            ? SupplierPhoto(all.firstWhere((p)=>group=='All'||shopGroup(p)==group)) : Icon(switch(group){'Tech'=>Icons.headphones,'Fashion'=>Icons.checkroom,'Home'=>Icons.chair_outlined,'Beauty'=>Icons.face_retouching_natural,'More'=>Icons.widgets_outlined,_=>Icons.apps},color:TeyzaDesign.forest)),
-         const SizedBox(height:3),Text(group,style:TextStyle(fontSize:12,fontWeight:group==category?FontWeight.w800:FontWeight.w500))
+         const SizedBox(height:3),Flexible(child:FittedBox(fit:BoxFit.scaleDown,child:Text(group,maxLines:1,style:TextStyle(fontSize:12,fontWeight:group==category?FontWeight.w800:FontWeight.w500))))
         ])))),
      ])),
      Row(children:[Expanded(child:Text(onlySaved?'Saved products':'Explore products',style:const TextStyle(fontSize:20,fontWeight:FontWeight.w800,color:TeyzaDesign.forest))),
@@ -287,6 +292,7 @@ class _SupplierDetailPageState extends State<SupplierDetailPage>{
   setState((){checking=true;checked=false;quote=null;});
   await widget.store.refresh();
   if(!mounted)return;
+  if(postcode.text.trim()!=code){setState(()=>checking=false);return;}
   final current=widget.store.items.where((x)=>x.id==widget.item.id&&x.quoteFor(code)).firstOrNull;
   setState((){checking=false;checked=true;quote=current;});
  }
