@@ -1,0 +1,36 @@
+name: Teyza build 151 premium marketplace signed QA
+on:
+  push:
+    branches: [feature/teyza-marketplace-151]
+    paths:
+      - 'services/teyza-supplier-catalogue/**'
+      - 'apps/teyza_shopper/**'
+      - '.github/workflows/teyza-marketplace-151-release.yml'
+      - '.github/workflows/teyza-agent-signed-candidate-151.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  marketplace-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test services/teyza-supplier-catalogue/*.test.cjs
+      - run: python3 -m py_compile services/teyza-supplier-catalogue/install-public-catalogue-151.py
+      - run: node --test services/teyza-vps-registration/commerce/selling-checkout.test.cjs services/teyza-vps-registration/commerce/shopper-card-provider.test.cjs services/teyza-vps-registration/commerce/shopper-commerce-release.test.cjs
+  signed-private-beta:
+    if: github.repository == 'Gatcheni2025/Business-lift' && github.ref == 'refs/heads/feature/teyza-marketplace-151'
+    needs: marketplace-validation
+    uses: ./.github/workflows/teyza-agent-signed-candidate-151.yml
+    with:
+      private_qa_only: true
+      live_acceptance: false
+      build_ios: false
+      upload_to_testflight: false
+      expected_source_sha: ${{ github.sha }}
+    secrets: inherit

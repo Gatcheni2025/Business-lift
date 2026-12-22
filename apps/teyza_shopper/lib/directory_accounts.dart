@@ -35,6 +35,7 @@ import 'shop_orders.dart';
 import 'vps_commerce_api.dart';
 import 'teyza_referrals.dart';
 import 'shopper_discovery.dart' show findOnlineShops;
+import 'supplier_storefront.dart';
 
 void main(){
   WidgetsFlutterBinding.ensureInitialized();
@@ -47,6 +48,8 @@ class TeyzaAccountsApp extends StatefulWidget {
   final LatLng? initialPoint;
   final NearbyDirectoryLoader? loader;
   final bool nativeMap,showLaunchIntro;
+  final bool premiumShop;
+  final SupplierFeedLoader? supplierLoader;
   final Duration requestSpacing;
   final Future<bool> Function(Uri)? openWebsite;
   final String? initialRoute;
@@ -57,7 +60,7 @@ class TeyzaAccountsApp extends StatefulWidget {
   final Future<DirectoryOwnerSnapshot> Function(ShopperSession)? ownerLookup;
   final Future<bool> Function()? nativeSessionLookup;
   const TeyzaAccountsApp({super.key,this.session,this.initialPoint,this.loader,
-    this.nativeMap=true,this.showLaunchIntro=false,this.requestSpacing=const Duration(milliseconds:850),
+    this.nativeMap=true,this.showLaunchIntro=false,this.premiumShop=const bool.fromEnvironment('TEYZA_PREMIUM_SHOP_151'),this.supplierLoader,this.requestSpacing=const Duration(milliseconds:850),
     this.openWebsite,this.initialRoute,this.verifiedSearch,this.localCatalogueLoader,this.localRequest,this.sponsoredLoader,this.ownerLookup,this.nativeSessionLookup});
   @override
   State<TeyzaAccountsApp> createState()=>_TeyzaAccountsAppState();
@@ -69,11 +72,12 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
   String? lastUid;
   void sessionChanged(){
     if(lastUid==session.userId)return;
+    if(lastUid!=null)supplierStore?.clearSaved();
     lastUid=session.userId;
     if(lastUid!=null)unawaited(checkMembership());
   }
   @override void didChangeAppLifecycleState(AppLifecycleState state){
-    if(state==AppLifecycleState.resumed&&widget.session==null)unawaited(checkMembership());
+    if(state==AppLifecycleState.resumed&&widget.session==null){unawaited(checkMembership());final store=supplierStore;if(store!=null)unawaited(store.refresh());}
   }
   Future<void> checkMembership()async{
     if(checkingMembership||!mounted||session.userId==null||session.anonymousShopper||session.idToken==null)return;
@@ -124,6 +128,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
   final navigator=GlobalKey<NavigatorState>();
   late final ShopperSession session=widget.session??ShopperSession();
   late final LocalCommerceBasket basket;
+  SupplierStore? supplierStore;
   Route<void>? _firstWelcome;
   late final IncomingInvitation invitations;
   bool _explicitInvite = false;
@@ -137,6 +142,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
   void initState(){
     super.initState();
     basket=LocalCommerceBasket(session);
+    if(widget.premiumShop){supplierStore=SupplierStore(loader:widget.supplierLoader??fetchSupplierFeed);unawaited(supplierStore!.refresh());}
     invitations=IncomingInvitation(session);
     unawaited(_refreshNativeSaved());
     final initial = widget.initialRoute ?? WidgetsBinding.instance.platformDispatcher.defaultRouteName;
@@ -189,6 +195,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
     alerts?.dispose();
     invitations.dispose();
     basket.dispose();
+    supplierStore?.dispose();
     if(widget.session==null)session.dispose();
     super.dispose();
   }
@@ -379,7 +386,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
   Widget directory({bool intro=false})=>ListenableBuilder(listenable:basket,builder:(context,_)=>TeyzaDirectoryScreen(
     initialPoint:widget.initialPoint,loader:widget.loader,
     nativeMap:widget.nativeMap&&teyzaMapboxEnabled,
-    requestSpacing:widget.requestSpacing,showPreviewBanner:false,showLaunchIntro:intro,
+    requestSpacing:widget.requestSpacing,showPreviewBanner:false,showLaunchIntro:intro,supplierStore:supplierStore,
     onAccount:()=>unawaited(_openAccount()),
     onWork:workEnabled?()=>unawaited(_openWork()):null,
     onUpdateBusiness:()=>unawaited(signup()),

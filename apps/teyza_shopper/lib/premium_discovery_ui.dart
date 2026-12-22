@@ -100,7 +100,8 @@ class TeyzaExploreNavigation extends StatelessWidget {
   final int selectedIndex;
   final ValueChanged<int> onSelect;
   final VoidCallback? onGrow,onProducts;
-  const TeyzaExploreNavigation({super.key, required this.selectedIndex, required this.onSelect,this.onGrow,this.onProducts});
+  final bool marketplace;
+  const TeyzaExploreNavigation({super.key, required this.selectedIndex, required this.onSelect,this.onGrow,this.onProducts,this.marketplace=false});
   Widget _destination(int index, String label, IconData active, IconData idle) {
     final selected = index == selectedIndex;
     return Expanded(child: Semantics(button: true, selected: selected, label: label,
@@ -128,8 +129,9 @@ class TeyzaExploreNavigation extends StatelessWidget {
       borderRadius: const BorderRadius.vertical(top:Radius.circular(24)),
       clipBehavior: Clip.antiAlias, child: SizedBox(height: 64, child: Row(children: [
       _destination(0, 'Home', Icons.home_rounded, Icons.home_outlined),
-      _destination(5, 'Explore', Icons.explore_rounded, Icons.explore_outlined),
-      if(onProducts!=null||onGrow!=null) Expanded(child: Center(child: Container(
+      _destination(5, marketplace?'Discover':'Explore', Icons.explore_rounded, marketplace?Icons.search_rounded:Icons.explore_outlined),
+      if(marketplace) _destination(1,'Shop',Icons.shopping_bag_rounded,Icons.shopping_bag_outlined)
+      else if(onProducts!=null||onGrow!=null) Expanded(child: Center(child: Container(
         decoration: BoxDecoration(shape: BoxShape.circle,
           gradient: TeyzaDesign.brandGradient, boxShadow: TeyzaDesign.cardShadows,
           border: Border.all(color: TeyzaDesign.gold.withValues(alpha: .45))),

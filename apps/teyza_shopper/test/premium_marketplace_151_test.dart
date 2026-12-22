@@ -1,0 +1,99 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:teyza_shopper/nearby_marketplace.dart';
+import 'package:teyza_shopper/supplier_storefront.dart';
+import 'package:teyza_shopper/premium_discovery_ui.dart';
+
+final id=List.filled(64,'a').join();
+Map<String,dynamic> envelope(DateTime now,{Map<String,dynamic> overrides=const {}})=> {
+ 'schema':1,'scope':'public_supplier_catalogue','generatedAt':now.toIso8601String(),
+ 'publicationAllowed':true,'orderable':false,'entries':[
+  {'id':id,'title':'Phone stand','category':'Phone accessories','source':'approved_supplier',
+   'imageUrl':'https://teyza.co.za/supplier-catalogue-images/$id.jpg',
+   'currency':'ZAR','priceCents':12900,'deliveryCents':5900,'totalCents':18800,
+   'postalCode':'4001','estimatedDays':'7-13','quantity':1,'published':true,'orderable':false,
+   'validUntil':now.add(const Duration(minutes:10)).toIso8601String(),...overrides}
+ ]
+};
+void main(){
+ test('Only approved current scoped offers may appear with no hidden fees',(){
+  final now=DateTime.now().toUtc(),feed=envelope(DateTime.now().toUtc());
+  final item=parseSupplierFeed(feed,now:now).single;
+  expect(item.totalCents,18800);
+  expect(item.quoteFor('4001'),true);
+  expect(item.quoteFor('3201'),false);
+  for(final change in <Map<String,dynamic>>[
+   {'published':false},{'orderable':true},{'source':'sandbox'},{'category':'Groceries'},
+   {'totalCents':12900},{'postalCode':'US'},{'estimatedDays':'50-12'},
+   {'imageUrl':'https://example.invalid/product.jpg'},
+   {'validUntil':now.subtract(const Duration(minutes:1)).toIso8601String()},
+  ]){
+   expect(()=>parseSupplierFeed(envelope(now,overrides:change),now:now),throwsFormatException);
+  }
+  expect(()=>parseSupplierFeed({...feed,'orderable':true},now:now),throwsFormatException);
+  expect(()=>parseSupplierFeed({...feed,'publicationAllowed':false},now:now),throwsFormatException);
+  expect(()=>parseSupplierFeed(envelope(now.subtract(const Duration(hours:1))),now:now),throwsFormatException);
+ });
+ testWidgets('Approved shop navigation replaces plus; existing destinations remain', (t)async{
+  var selected=-1;
+  await t.pumpWidget(MaterialApp(home:Scaffold(body:TeyzaExploreNavigation(selectedIndex:0,marketplace:true,onSelect:(i)=>selected=i))));
+  expect(find.text('Home'),findsOneWidget);
+  expect(find.text('Discover'),findsOneWidget);
+  expect(find.text('Shop'),findsOneWidget);
+  expect(find.text('Orders'),findsOneWidget);
+  expect(find.text('Account'),findsOneWidget);
+  await t.tap(find.byKey(const ValueKey('nav-shop')));
+  expect(selected,1);
+ });
+ testWidgets('Compact map exposes radius, shelf, shop and existing orders', (t)async{
+  t.view.physicalSize=const Size(390,820);
+  t.view.devicePixelRatio=1;
+  addTearDown(t.view.resetPhysicalSize);
+  addTearDown(t.view.resetDevicePixelRatio);
+  SharedPreferences.setMockInitialValues({});
+  final store=SupplierStore(loader:()async=>[]);
+  var orders=0;
+  await t.pumpWidget(MaterialApp(home:Scaffold(body:TeyzaNearbyMarketplace(
+   origin:const LatLng(-29.85,31.02),locationLabel:'Durban',
+   loadDirectory:(_,__,___)async=>[],compose:(_)=>[],
+   onChooseLocation:(){},requestSpacing:Duration.zero,premiumDiscovery:true,
+   supplierStore:store,shopBuilder:()=>const Center(child:Text('Supplier shop screen')),
+   onLocalOrders:()=>orders++,
+  ))));
+  await t.pumpAndSettle();
+  expect(find.byKey(const ValueKey('nearby-radius-3')),findsOneWidget);
+  expect(find.byKey(const ValueKey('home-shop-nationwide')),findsOneWidget);
+  await t.tap(find.byKey(const ValueKey('nav-shop')));
+  await t.pumpAndSettle();
+  expect(find.text('Supplier shop screen'),findsOneWidget);
+  await t.tap(find.byKey(const ValueKey('nav-orders')));
+  expect(orders,1);
+  expect(t.takeException(),isNull);
+  await t.pumpWidget(const SizedBox.shrink());
+  store.dispose();
+ });
+ testWidgets('Empty supplier shop remains useful and never invents products',(t)async{
+  final store=SupplierStore(loader:() async=>[]);
+  var near=false;
+  await t.pumpWidget(MaterialApp(home:Scaffold(body:SupplierShopPage(store:store,location:'Durban',onLocation:(){},onBag:(){},onNearby:()=>near=true))));
+  await t.pumpAndSettle();
+  expect(find.text('Products are being verified for sale. Check back soon.'),findsOneWidget);
+  await t.tap(find.byKey(const ValueKey('shop-nearby')));
+  expect(near,true);
+  expect(t.takeException(),isNull);
+  await t.pumpWidget(const SizedBox.shrink());
+  store.dispose();
+ });
+ testWidgets('Order review item plus delivery exactly equals estimate, payment disabled',(t)async{
+  final offer=parseSupplierFeed(envelope(DateTime.now().toUtc())).single;
+  await t.pumpWidget(MaterialApp(home:SupplierQuotePage(offer:offer)));
+  await t.pumpAndSettle();
+  expect(find.text('R188.00'),findsOneWidget);
+  await t.scrollUntilVisible(find.text('Continue to payment'),100);
+  final button=t.widget<FilledButton>(find.widgetWithText(FilledButton,'Continue to payment'));
+  expect(button.onPressed,isNull);
+  expect(t.takeException(),isNull);
+ });
+}

@@ -24,6 +24,7 @@ import 'public_discovery_card.dart';
 import 'premium_product_tile.dart';
 import 'local_sponsored_discovery.dart';
 import 'shopper_home.dart' show Shop,rand;
+import 'supplier_storefront.dart';
 
 typedef DirectoryMerchantLookup=Future<Shop?> Function(String id,LatLng point);
 typedef DirectoryShopProducts=void Function(String id,String name,LatLng point);
@@ -98,6 +99,7 @@ class TeyzaDirectoryScreen extends StatefulWidget {
   final ValueChanged<String>? onClaimBusiness;
   final LocalCommerceAction? onLocalProducts,onLocalCart;
   final MapShopping? shopping;
+  final SupplierStore? supplierStore;
   final VoidCallback? onLocalOrders;
   final int basketCount;
   final String basketLabel;
@@ -109,7 +111,7 @@ class TeyzaDirectoryScreen extends StatefulWidget {
   final Future<DirectoryLocation> Function()? locationCapture,refreshLocation;
   final bool showPreviewBanner,showLaunchIntro;
   const TeyzaDirectoryScreen({super.key, this.initialPoint, this.loader, required this.nativeMap,
-    required this.requestSpacing, this.accountHeader, this.accountAction, this.onAccount, this.onWork, this.onGrow, this.onUpdateBusiness,this.onClaimBusiness,this.onRewardSignIn,this.onOpenReferrals, this.onLocalProducts,this.onLocalCart,this.shopping,this.onLocalOrders,this.sponsoredLoader,this.onVerifiedListings,
+    required this.requestSpacing, this.accountHeader, this.accountAction, this.onAccount, this.onWork, this.onGrow, this.onUpdateBusiness,this.onClaimBusiness,this.onRewardSignIn,this.onOpenReferrals, this.onLocalProducts,this.onLocalCart,this.shopping,this.supplierStore,this.onLocalOrders,this.sponsoredLoader,this.onVerifiedListings,
     this.locationCapture,this.refreshLocation,this.verifiedSearch,this.showPreviewBanner=true,this.showLaunchIntro=false,this.basketCount=0,this.basketLabel='',this.merchantLookup,this.onShopProducts});
   @override
   State<TeyzaDirectoryScreen> createState() => _DirectoryScreenState();
@@ -414,7 +416,23 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
   }
 
   String get _areaTitle=>_exploring?_label:_verifiedAreas.isNotEmpty?_verifiedAreas.toSet().join(', '):_label;
-  Widget _premiumHeader(VoidCallback onPrices,bool comparing) => Container(
+  void _openBag151(){
+    final action=widget.onLocalCart;
+    if(action==null)return;
+    // A saved local basket can open regardless of the current map radius.
+    if(widget.basketCount>0){action(_point??const LatLng(-28.5,25),_browseKm,_label);return;}
+    if(_point==null){unawaited(_choose());return;}
+    action(_point!,_browseKm,_label);
+  }
+  Widget _shop151()=>SupplierShopPage(store:widget.supplierStore!,location:_point==null?'Choose location':_areaTitle,
+    onLocation:()=>unawaited(_browse()),onBag:_openBag151,basketCount:widget.basketCount,
+    onNearby:(){
+      if(_point==null){unawaited(_choose());return;}
+      widget.onLocalProducts?.call(_point!,_browseKm,_label);
+    });
+  Widget _premiumHeader(VoidCallback onPrices,bool comparing) => widget.supplierStore!=null?
+    MarketplaceHeader(location:_point==null?'Choose location':_areaTitle,onLocation:()=>unawaited(_browse()),
+      onBag:_openBag151,basketCount:widget.basketCount):Container(
     decoration: BoxDecoration(borderRadius: BorderRadius.circular(20),
       gradient: TeyzaDesign.brandGradient, boxShadow: TeyzaDesign.floatingShadows),
     child: Material(color: Colors.transparent, borderRadius: BorderRadius.circular(20),
@@ -473,6 +491,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
         locationLabel: _label, locationConfirmed: _point != null,
         originIsGps: _gps, nativeMap: widget.nativeMap,
         browsingArea:_exploring,requestedRadius:_browseKm,onRadiusChanged:(km)=>_browseKm=km,premiumDiscovery: _premium, shopping:_premium?widget.shopping:null,headerBuilder:_premium?_premiumHeader:null,
+        supplierStore:widget.supplierStore,shopBuilder:widget.supplierStore==null?null:_shop151,
         onAccount:widget.onAccount,onWork:widget.onWork,onGrow:widget.onGrow,onRegister:widget.showPreviewBanner?null:widget.onUpdateBusiness,onLocalProducts:widget.onLocalProducts,onLocalCart:widget.onLocalCart,onLocalOrders:widget.onLocalOrders,sponsoredLoader:widget.sponsoredLoader,onSponsoredBusiness:_openAdBusiness,onVerifiedListings:widget.onVerifiedListings,
         verifiedAreas:_verifiedAreas,verifiedSearch:widget.verifiedSearch,basketCount:widget.basketCount,basketLabel:widget.basketLabel,
         requestSpacing: widget.requestSpacing,
