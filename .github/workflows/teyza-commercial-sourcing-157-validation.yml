@@ -1,0 +1,23 @@
+name: Teyza 157 private sourcing and checkout ledger validation
+on:
+  push:
+    branches: [feature/teyza-commercial-sourcing-157]
+    paths:
+      - 'services/teyza-supplier-catalogue/**'
+      - '.github/workflows/teyza-commercial-sourcing-157-validation.yml'
+permissions:
+  contents: read
+jobs:
+  private-validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test services/teyza-supplier-catalogue/sourcing-157.test.cjs services/teyza-supplier-catalogue/checkout-ledger-157.test.cjs
+      - run: bash -n services/teyza-supplier-catalogue/run-sourcing-157.sh
+      - run: echo "Private code validation only; no supplier orders, Paystack payments, publication, or signing."
