@@ -15,12 +15,30 @@ class SupplierOffer {
  final String id,title,category,imageUrl,postalCode,estimatedDays;
  final int priceCents,deliveryCents;
  final DateTime validUntil;
+ final bool preview;
  const SupplierOffer({required this.id,required this.title,required this.category,
   required this.imageUrl,required this.postalCode,required this.estimatedDays,
-  required this.priceCents,required this.deliveryCents,required this.validUntil});
+  required this.priceCents,required this.deliveryCents,required this.validUntil,this.preview=false});
  int get totalCents=>priceCents+deliveryCents;
  bool get fresh=>validUntil.isAfter(DateTime.now().toUtc());
- bool quoteFor(String postcode)=>fresh&&postcode.trim()==postalCode;
+ bool quoteFor(String postcode)=>!preview&&fresh&&postcode.trim()==postalCode;
+ String get priceLabel=>preview?'Coming soon':'Est. ${marketRand(priceCents)}';
+ static SupplierOffer? parsePreview(Object? raw,DateTime now){
+  const fields={'id','title','category','imageUrl','source','published','orderable','validUntil'};
+  if(raw is! Map||raw.length!=fields.length||!fields.every(raw.containsKey)||
+     raw['source']!='approved_supplier_preview'||raw['published']!=true||raw['orderable']!=false||
+     hiddenMarketRow(raw)||!retailProduct(raw['category'],raw['title']))return null;
+  final id=raw['id'],title=raw['title'],category=raw['category'],image=raw['imageUrl'],until=raw['validUntil'];
+  if(id is! String||!RegExp(r'^[a-f0-9]{64}$').hasMatch(id)||
+     title is! String||title.trim().isEmpty||title.length>300||RegExp(r'\b(dummy|test product|example listing|mockup)\b',caseSensitive:false).hasMatch(title)||
+     category is! String||category.trim().isEmpty||category.length>500||image is! String||until is! String)return null;
+  final uri=Uri.tryParse(image),expires=DateTime.tryParse(until);
+  if(uri==null||uri.scheme!='https'||uri.host!='teyza.co.za'||uri.port!=443||uri.userInfo.isNotEmpty||
+     uri.hasQuery||uri.hasFragment||!RegExp(r'^/supplier-catalogue-images/[a-f0-9]{64}\.(jpg|jpeg|png|webp)$').hasMatch(uri.path)||
+     expires==null||!expires.isAfter(now)||expires.difference(now)>const Duration(hours:24))return null;
+  return SupplierOffer(id:id,title:title,category:category,imageUrl:image,postalCode:'',estimatedDays:'',
+    priceCents:0,deliveryCents:0,validUntil:expires,preview:true);
+ }
  static SupplierOffer? parse(Object? raw,DateTime now){
   if(raw is! Map||raw['published']!=true||raw['orderable']!=false||
      raw['currency']!='ZAR'||raw['source']!='approved_supplier'||
@@ -62,6 +80,15 @@ List<SupplierOffer> parseSupplierFeed(Object? raw,{DateTime? now}){
   result.add(item);
  }
  if(raw['publicationAllowed']!=true&&result.isNotEmpty)throw const FormatException('Catalogue not published');
+ if(raw.containsKey('previews')){
+  final previews=raw['previews'];
+  if(raw['previewPublicationAllowed']!=true||previews is! List||previews.length>100)throw const FormatException('Invalid preview catalogue');
+  for(final row in previews){
+   final item=SupplierOffer.parsePreview(row,clock);
+   if(item==null||!ids.add(item.id))throw const FormatException('Invalid public preview');
+   result.add(item);
+  }
+ }
  return List.unmodifiable(result);
 }
 Future<List<SupplierOffer>> fetchSupplierFeed()async{
@@ -180,7 +207,7 @@ class SupplierShelf extends StatelessWidget{
       child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
        Expanded(child:ClipRRect(borderRadius:BorderRadius.circular(10),child:SupplierPhoto(item))),
        Text(item.title,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11,fontWeight:FontWeight.w700)),
-       Text('Est. ${marketRand(item.priceCents)}',maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:13,fontWeight:FontWeight.w800,color:TeyzaDesign.forest))
+       Text(item.priceLabel,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:13,fontWeight:FontWeight.w800,color:TeyzaDesign.forest))
       ])));}))),
    ])));
  });
@@ -216,7 +243,7 @@ class _SupplierShopPageState extends State<SupplierShopPage>{
       FilledButton(style:FilledButton.styleFrom(visualDensity:VisualDensity.compact),onPressed:()=>setState((){category='All';onlySaved=false;}),
        child:const Text('Nationwide')),
       TextButton(key:const ValueKey('shop-nearby'),onPressed:widget.onNearby,child:const Text('Near you'))]),
-     const Text('Delivery cost and arrival estimate checked by postcode',style:TextStyle(fontSize:12,color:TeyzaDesign.muted)),
+     Text(all.any((p)=>p.preview)?'Browse products · supplier checkout is not yet available':'Delivery cost and arrival estimate checked by postcode',style:const TextStyle(fontSize:12,color:TeyzaDesign.muted)),
      const SizedBox(height:10),
      Material(color:const Color(0xFFEEDDB6),borderRadius:BorderRadius.circular(16),clipBehavior:Clip.antiAlias,child:InkWell(
       onTap:hero==null?()=>unawaited(store.refresh()):()=>openSupplierOffer(context,store,hero),
@@ -271,9 +298,9 @@ class _SupplierTile extends StatelessWidget{
    ])),
    Padding(padding:const EdgeInsets.all(8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     Text(item.title,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w700,fontSize:14)),
-    Row(children:[Expanded(child:Text('Est. ${marketRand(item.priceCents)}',maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:18,fontWeight:FontWeight.w800,color:TeyzaDesign.forest))),
+    Row(children:[Expanded(child:Text(item.priceLabel,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:18,fontWeight:FontWeight.w800,color:TeyzaDesign.forest))),
       IconButton(tooltip:'View product',onPressed:()=>openSupplierOffer(context,store,item),icon:const Icon(Icons.arrow_circle_right,color:TeyzaDesign.forest))]),
-    const Text('Check delivery',maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:12,color:TeyzaDesign.muted)),
+    Text(item.preview?'Checkout unavailable':'Check delivery',maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12,color:TeyzaDesign.muted)),
    ])),
   ])));
 }
@@ -304,9 +331,9 @@ class _SupplierDetailPageState extends State<SupplierDetailPage>{
    body:ListView(padding:const EdgeInsets.all(16),children:[
     AspectRatio(aspectRatio:1.25,child:ClipRRect(borderRadius:BorderRadius.circular(17),child:SupplierPhoto(p))),
     const SizedBox(height:16),Text(p.title,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:25,color:TeyzaDesign.forest)),
-    Text('Est. ${marketRand(p.priceCents)}',style:const TextStyle(fontWeight:FontWeight.w800,fontSize:28,color:TeyzaDesign.forest)),
+    Text(p.priceLabel,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:28,color:TeyzaDesign.forest)),
     const SizedBox(height:12),
-    Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    if(p.preview)const Card(child:Padding(padding:EdgeInsets.all(14),child:Text('Coming soon. Pricing and delivery are being confirmed. This product is not yet available to order.')))else Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
      const Row(children:[Icon(Icons.local_shipping_outlined,color:TeyzaDesign.forest),SizedBox(width:8),Text('Delivery',style:TextStyle(fontSize:18,fontWeight:FontWeight.w800))]),
      const SizedBox(height:8),const Text('Enter your South African postcode to check the supplier delivery estimate.'),
      const SizedBox(height:10),
@@ -329,7 +356,7 @@ class _SupplierDetailPageState extends State<SupplierDetailPage>{
 class SupplierQuotePage extends StatelessWidget{
  final SupplierOffer offer;
  const SupplierQuotePage({super.key,required this.offer});
- @override Widget build(BuildContext context)=>Scaffold(backgroundColor:marketplaceIvory,
+ @override Widget build(BuildContext context)=>offer.preview?Scaffold(appBar:AppBar(title:const Text('Product preview')),body:const Center(child:Text('Checkout unavailable'))):Scaffold(backgroundColor:marketplaceIvory,
   appBar:AppBar(title:const Text('Delivery & checkout'),backgroundColor:TeyzaDesign.forest,foregroundColor:Colors.white),
   body:ListView(padding:const EdgeInsets.all(18),children:[
    ListTile(leading:SizedBox(width:66,height:66,child:ClipRRect(borderRadius:BorderRadius.circular(10),child:SupplierPhoto(offer))),title:Text(offer.title),subtitle:Text(marketRand(offer.priceCents))),
