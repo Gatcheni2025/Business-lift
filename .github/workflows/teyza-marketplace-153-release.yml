@@ -1,0 +1,51 @@
+name: Teyza build 153 approved shops premium marketplace signed QA
+on:
+  push:
+    branches: [feature/teyza-marketplace-153]
+    paths:
+      - 'services/teyza-supplier-catalogue/**'
+      - 'apps/teyza_shopper/**'
+      - '.github/workflows/teyza-marketplace-153-release.yml'
+      - '.github/workflows/teyza-agent-signed-candidate-153.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  marketplace-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read-only live approved-shop feed diagnostic
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request, urllib.parse
+          base='https://teyza.co.za/api/registration/v1/approved-listings'
+          for label,params in [('Durban public address search',{'q':'Durban'}), *[(f'Durban 50km {c}',{'lat':'-29.8587','lon':'31.0218','radius':'50000','category':c}) for c in ['spaza','variety','wholesale']]]:
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(base+'?'+urllib.parse.urlencode(params),headers={'Accept':'application/json'}),timeout=15) as r:
+                      j=json.loads(r.read(1000001)); entries=j.get('entries',[])
+                      assert isinstance(entries,list)
+                      print(json.dumps({'check':label,'http':r.status,'provider':j.get('provider'),'rows':len(entries),'verified':sum(isinstance(x,dict) and x.get('teyzaVerified') is True for x in entries),'mapped':sum(isinstance(x,dict) and x.get('mapPublicationPending') is not True and isinstance(x.get('latitude'),(int,float)) and isinstance(x.get('longitude'),(int,float)) for x in entries),'sellingEnabledTrue':sum(isinstance(x,dict) and x.get('sellingEnabled') is True for x in entries)}))
+              except Exception as e:
+                  print(json.dumps({'check':label,'error':type(e).__name__,'http':getattr(e,'code',None)}))
+          PY
+      - run: node --test services/teyza-supplier-catalogue/*.test.cjs
+      - run: python3 services/teyza-supplier-catalogue/test-public-catalogue-recovery-152.py
+      - run: python3 -m py_compile services/teyza-supplier-catalogue/install-public-catalogue-151.py
+      - run: node --test services/teyza-vps-registration/commerce/selling-checkout.test.cjs services/teyza-vps-registration/commerce/shopper-card-provider.test.cjs services/teyza-vps-registration/commerce/shopper-commerce-release.test.cjs
+  signed-private-beta:
+    if: github.repository == 'Gatcheni2025/Business-lift' && github.ref == 'refs/heads/feature/teyza-marketplace-153'
+    needs: marketplace-validation
+    uses: ./.github/workflows/teyza-agent-signed-candidate-153.yml
+    with:
+      private_qa_only: true
+      live_acceptance: false
+      build_ios: false
+      upload_to_testflight: false
+      expected_source_sha: ${{ github.sha }}
+    secrets: inherit

@@ -496,9 +496,11 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
         verifiedAreas:_verifiedAreas,verifiedSearch:widget.verifiedSearch,basketCount:widget.basketCount,basketLabel:widget.basketLabel,
         requestSpacing: widget.requestSpacing,
         onChooseLocation: () => unawaited(_choose()),
+        loadApprovedDirectory:!widget.showPreviewBanner&&widget.supplierStore!=null&&widget.loader==null?
+          (point,kind,radius)=>findApprovedNearbyShops(point.latitude,point.longitude,radius,kind):null,
         loadDirectory: widget.loader ?? (point, kind, radius) => findOnlineShops(
           latitude: point.latitude, longitude: point.longitude,
-          category: kind, radiusKm: radius,includeApproved: !widget.showPreviewBanner||approvedListingsReady),
+          category: kind, radiusKm: radius,includeApproved: widget.showPreviewBanner?approvedListingsReady:widget.supplierStore==null),
         compose: (rows) => composeDirectoryPreview(rows,
           show: (item, group, label, point) => unawaited(_show(item, group, label, point)),
           directions: (item, point) => unawaited(_directions(item, point))))),

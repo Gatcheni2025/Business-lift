@@ -154,6 +154,7 @@ class TeyzaNearbyMarketplace extends StatefulWidget {
   final List<String> verifiedAreas;
   final VerifiedBusinessSearch? verifiedSearch;
   final NearbyDirectoryLoader loadDirectory;
+  final NearbyDirectoryLoader? loadApprovedDirectory;
   final NearbyBusinessComposer compose;
   final VoidCallback onChooseLocation;
   final Future<bool> Function(Uri)? externalLauncher;
@@ -162,7 +163,7 @@ class TeyzaNearbyMarketplace extends StatefulWidget {
   const TeyzaNearbyMarketplace({super.key, required this.origin,
     required this.locationLabel, required this.loadDirectory,
     required this.compose, required this.onChooseLocation,
-    this.externalLauncher, this.onRefreshMerchants,
+    this.externalLauncher, this.onRefreshMerchants,this.loadApprovedDirectory,
     this.locationConfirmed = true, this.originIsGps = false,this.browsingArea=false,this.onRadiusChanged, this.nativeMap = false,
     this.onNotifications, this.onAccount, this.onWork, this.onGrow,this.onRegister,this.requestedRadius, this.onLocalProducts,this.onLocalCart,this.onLocalOrders,this.sponsoredLoader,this.onSponsoredBusiness,this.onVerifiedListings,this.verifiedAreas=const [],this.verifiedSearch, this.premiumDiscovery = false, this.premiumHeader,this.shopping,this.headerBuilder,this.supplierStore,this.shopBuilder,
     this.basketCount=0,this.basketLabel='',this.requestSpacing = const Duration(milliseconds: 850)});
@@ -277,7 +278,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   double get _navInset => widget.premiumDiscovery ? (_hasFloatingBasket?132.0:64.0)+(_shelfVisible?_shelfHeight:0) : 0.0;
   // Start at the shopper's street, not the entire discovery radius.
   // Explicit radius selection still fits the full geographic search area.
-  late bool _closeUserView = _radius==nearbyDefaultRadius && !widget.browsingArea;
+  late bool _closeUserView = !_market151 && _radius==nearbyDefaultRadius && !widget.browsingArea;
   final _searchController = TextEditingController();
   int _tab = 0;
   int _cameraRevision = 0;
@@ -300,7 +301,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   final _cache = <String, (DateTime, List<OnlineShop>)>{};
   late LatLng _center;
   bool _mapReady = false, _busy = false, _mapMoved = false, _directoryReady=false;
-  bool get _waitingForFirstRows=>widget.locationConfirmed&&(!_directoryReady||
+  bool get _waitingForFirstRows=>widget.locationConfirmed&&(!_directoryReady||_approvedPending||
     (widget.verifiedSearch!=null&&widget.onVerifiedListings!=null&&_currentAddressScope.isNotEmpty&&_addressScope!=_currentAddressScope));
   late int _radius = nearbyMapRadii.contains(widget.requestedRadius)
       ? widget.requestedRadius! : nearbyDefaultRadius;
@@ -309,6 +310,8 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   String _category = 'all', _query = '';
   String? _selected;
   List<OnlineShop> _directory = [];
+  List<OnlineShop> _approvedDirectory = [];
+  bool _approvedPending=false, _approvedFailed=false;
   List<VerifiedBusinessListing> _addressRows=[];
   String _addressScope='';
   int _addressRefresh=0;
@@ -318,7 +321,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   bool get _tiles => nearbyTilesAllowed(_tileTemplate, _tileCredit);
   List<NearbyMapBusiness> get _results {
     if (!widget.locationConfirmed) return [];
-    final merged={for(final row in _directory)row.id:row};
+    final merged={for(final row in _directory)row.id:row,for(final row in _approvedDirectory)row.id:row};
     if(_addressScope==_currentAddressScope){
       for(final a in _addressRows){
         final lat=a.latitude,lon=a.longitude;
@@ -411,13 +414,13 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
       _shop.invalidate();
       _adGeneration++;_localAds=[];
       if(widget.sponsoredLoader!=null)WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)unawaited(_loadLocalAds());});
-      _directory = [];_directoryReady=false;_addressRows=[];_addressScope='';_addressRefresh++;
+      _directory = [];_approvedDirectory=[];_approvedPending=false;_approvedFailed=false;_directoryReady=false;_addressRows=[];_addressScope='';_addressRefresh++;
       _selected = null;
       ++_request;
       _cancelDirectoryWait?.call();
       _busy = false;
       _mapMoved = false;
-      _closeUserView = !widget.browsingArea && _radius==nearbyDefaultRadius;
+      _closeUserView = !_market151 && !widget.browsingArea && _radius==nearbyDefaultRadius;
       _resetCarousel();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -483,10 +486,33 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     });
   }
 
+  Future<void> _refreshApproved(int serial,LatLng point,int radius) async {
+    final loader=widget.loadApprovedDirectory;
+    if(loader==null)return;
+    final rows=<String,OnlineShop>{};
+    bool failed=false;
+    await Future.wait(['spaza','variety','wholesale'].map((kind)async{
+      try{
+        final incoming=await loader(point,kind,radius).timeout(const Duration(seconds:12));
+        if(!mounted||serial!=_request)return;
+        for(final p in incoming){
+          if(p.origin=='teyza_verified'&&p.verifiedListing&&p.id.isNotEmpty&&
+              validNearbyPoint(p.lat,p.lng)&&teyzaMatchesShopCategory(p,kind))rows[p.id]=p;
+        }
+        setState(()=>_approvedDirectory=rows.values.toList());
+      }catch(_){failed=true;}
+    }));
+    if(mounted&&serial==_request)setState((){_approvedPending=false;_approvedFailed=failed;});
+  }
+
   Future<void> _refresh({bool force = false}) async {
     if (!mounted || !widget.locationConfirmed) return;
     final serial = ++_request, point = _center, radius = _radius;
     _cancelDirectoryWait?.call();
+    if(widget.loadApprovedDirectory!=null){
+      setState((){_approvedDirectory=[];_approvedPending=true;_approvedFailed=false;});
+      unawaited(_refreshApproved(serial,point,radius));
+    }
     final key = _cacheKey(point, radius);
     final cached = _cache[key];
     if (!force && cached != null && DateTime.now().difference(cached.$1) < const Duration(minutes: 5)) {
@@ -516,6 +542,10 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
       } catch (_) { failed.add(type); }
       if (!mounted || serial != _request) return;
       // Premium home publishes one complete snapshot, not three moving partial lists.
+      if(_market151&&widget.loadApprovedDirectory==null){
+        final approved=<String,OnlineShop>{for(final p in results)if(p.origin=='teyza_verified'&&p.verifiedListing)p.id:p};
+        setState(()=>_directory=approved.values.toList());
+      }
       if(!widget.premiumDiscovery){
         final partial = <String, OnlineShop>{for (final p in results) p.id: p};
         setState(() { _directory = partial.values.toList(); _failed = [...failed]; });
@@ -581,7 +611,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     if (!widget.locationConfirmed) { widget.onChooseLocation(); return; }
     if (!validNearbyPoint(center.latitude, center.longitude)) return;
     setState(() { _resetPremiumSheet(); _center = center; _selected = null; _mapMoved = false;
-      _closeUserView = closeUser; _directory = []; _failed = [];_directoryReady=false;_addressRows=[];_addressScope='';_addressRefresh++; });
+      _closeUserView = closeUser&&!_market151; _directory = []; _approvedDirectory=[];_approvedPending=false;_approvedFailed=false;_failed = [];_directoryReady=false;_addressRows=[];_addressScope='';_addressRefresh++; });
     if (_sheet.isAttached) _sheet.jumpTo(_initialSheet);
     if(_shopping)_reloadShopping();
     _scrollTop(); _resetCarousel(); _fitRadius(); unawaited(_refresh());
@@ -592,7 +622,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     final changed = _radius != value;
     setState(() { _resetPremiumSheet(); _radius = value; _selected = null; _mapMoved = false;
       _closeUserView = false;
-      if (changed) { _directory = []; _failed = [];_directoryReady=false; }
+      if (changed) { _directory = []; _approvedDirectory=[];_approvedPending=false;_approvedFailed=false;_failed = [];_directoryReady=false; }
     });
     if (_sheet.isAttached) _sheet.jumpTo(_initialSheet);
     _scrollTop(); _resetCarousel(); _fitRadius();
@@ -635,7 +665,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   }
 
   Future<void> _refreshAll() async {
-    if(mounted)setState((){_addressRefresh++;if(!widget.premiumDiscovery){_addressRows=[];_addressScope='';}});
+    if(mounted)setState((){_addressRefresh++;if(!widget.premiumDiscovery||_market151){_addressRows=[];_addressScope='';}});
     await Future.wait<void>([
       _refresh(force: true),
       if (widget.onRefreshMerchants != null) widget.onRefreshMerchants!(),
@@ -1059,10 +1089,10 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
       Expanded(child:rows.isNotEmpty&&widget.locationConfirmed
         ? FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.topCenter,child:SizedBox(width:limits.maxWidth,height:_carouselHeight,child:_carousel(rows)))
         : Align(alignment:Alignment.bottomCenter,child:Card(color:Colors.white,margin:const EdgeInsets.symmetric(horizontal:12,vertical:3),child:ListTile(
-           title:Text(!widget.locationConfirmed?'Choose your location':_waitingForFirstRows?'Finding nearby businesses…':'No matches within $_radius km',maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w700)),
+           title:Text(!widget.locationConfirmed?'Choose your location':_waitingForFirstRows?'Finding nearby businesses…':_approvedFailed?'Verified shops could not refresh':'No matches within $_radius km',maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w700)),
            leading:const Icon(Icons.location_on_outlined,color:_forest),
            trailing:!widget.locationConfirmed?TextButton(onPressed:widget.onChooseLocation,child:const Text('Choose')):
-            _waitingForFirstRows?null:nextNearbyRadius(_radius)!=null?TextButton(onPressed:()=>_changeRadius(_emptyExpansionRadius),child:const Text('Expand')):
+            _waitingForFirstRows?null:_approvedFailed?TextButton(onPressed:()=>unawaited(_refreshAll()),child:const Text('Retry')):nextNearbyRadius(_radius)!=null?TextButton(onPressed:()=>_changeRadius(_emptyExpansionRadius),child:const Text('Expand')):
              TextButton(onPressed:()=>_navigate(1),child:const Text('Shop')),
         )))),
      ]));
@@ -1445,7 +1475,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   }
   @override
   Widget build(BuildContext context) {
-    final items = _shopping?_shoppingPins():widget.premiumDiscovery&&_waitingForFirstRows?<NearbyMapBusiness>[]:_results;
+    final items = _shopping?_shoppingPins():widget.premiumDiscovery&&!_market151&&_waitingForFirstRows?<NearbyMapBusiness>[]:_results;
     final matching = items.where((b) => b.id == _selected);
     final selected = matching.isEmpty ? null : matching.first;
     final other = selected == null ? items : items.where((b) => b.id != selected.id).toList();
@@ -1460,7 +1490,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     final mixed=<Object>[...items,...addressRows];
     final combined=_verifiedFirst?verifiedBusinessPriority(mixed):mixed;
     final listEntries=widget.premiumDiscovery?combined:<Object>[...other,...addressRows];
-    final discoveryRows=!_shopping&&widget.premiumDiscovery&&!_waitingForFirstRows?_discoveryRows(combined):const <_DiscoveryCarouselEntry>[];
+    final discoveryRows=!_shopping&&widget.premiumDiscovery&&(!_waitingForFirstRows||_market151&&combined.isNotEmpty)?_discoveryRows(combined):const <_DiscoveryCarouselEntry>[];
     final content = ColoredBox(key: const ValueKey('teyza-nearby-marketplace'),
       color: const Color(0xFFF6F9F6), child: LayoutBuilder(builder: (context, constraints) {
         _mapHeight = constraints.maxHeight; _mapWidth=constraints.maxWidth;

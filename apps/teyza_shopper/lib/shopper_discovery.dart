@@ -132,9 +132,10 @@ Future<List<OnlineShop>> fetchApprovedListings(http.Client client,double lat,dou
   if(response.statusCode!=200||response.bodyBytes.length>1000000)throw StateError('Verified listing feed unavailable');
   final data=jsonDecode(utf8.decode(response.bodyBytes));
   if(data is! Map||data['schema']!=1||data['provider']!='teyza_verified'||data['entries'] is! List||(data['entries'] as List).length>100)throw const FormatException('Invalid verified listing feed');
+  // Discovery grants no selling entitlement: verified merchants remain visible whether or not they sell online.
   final rows=<OnlineShop>[];
   for(final x in data['entries'] as List){
-    if(x is! Map||hiddenMarketRow(x)||x['teyzaVerified']!=true||x['sellingEnabled']!=false||x['shopCategory']!=kind||
+    if(x is! Map||hiddenMarketRow(x)||x['teyzaVerified']!=true||x['mapPublicationPending']==true||x['shopCategory']!=kind||
        x['id'] is! String||!RegExp(r'^[a-f0-9-]{36}$').hasMatch(x['id'] as String)||
        x['name'] is! String||(x['name'] as String).trim().isEmpty||x['latitude'] is! num||x['longitude'] is! num)continue;
     final a=(x['latitude'] as num).toDouble(),b=(x['longitude'] as num).toDouble();
@@ -146,6 +147,12 @@ Future<List<OnlineShop>> fetchApprovedListings(http.Client client,double lat,dou
       shopCategory:kind,verifiedListing:true,categorizationVerified:true,publicDetails:PublicCardDetails.parse(x),businessType:(x['businessType']??'').toString()));
   }
   return rows;
+}
+
+Future<List<OnlineShop>> findApprovedNearbyShops(double lat,double lon,int radiusKm,String kind) async {
+  final client=http.Client();
+  try{return await fetchApprovedListings(client,lat,lon,radiusKm,kind);}
+  finally{client.close();}
 }
 
 Future<List<OnlineShop>> findOnlineShops({String area='',double? latitude,
