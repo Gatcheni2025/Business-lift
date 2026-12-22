@@ -3,6 +3,7 @@
 // and the Unix socket's OS permissions. No public routes or orders.
 const M=require('./manager.cjs');
 const Q=require('./qualification.cjs');
+const S=require('./service-providers.cjs');
 const policyFile=()=>process.env.TEYZA_QUALIFICATION_POLICY||(process.env.TEYZA_MANAGER_DATA?require('node:path').join(__dirname,'qualification-policy.json'):undefined);
 const hex=v=>typeof v==='string'&&/^[0-9a-f]{64}$/.test(v);
 const text=(v,n)=>typeof v==='string'&&v.trim().length>0&&v.length<=n;
@@ -11,6 +12,7 @@ const fail=()=>{throw Error('Invalid request or changed record');};
 function init(db){
  db.exec(`CREATE TABLE IF NOT EXISTS service_candidates (id TEXT PRIMARY KEY, business_id TEXT NOT NULL, name TEXT NOT NULL, category TEXT NOT NULL, area TEXT NOT NULL, evidence_ref TEXT NOT NULL, state TEXT NOT NULL, updated_at TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS service_audit(id INTEGER PRIMARY KEY, candidate_id TEXT NOT NULL, actor TEXT NOT NULL, at TEXT NOT NULL, decision TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS service_offer_drafts(id TEXT PRIMARY KEY, business_id TEXT NOT NULL, data TEXT NOT NULL, updated_at TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS admin_review_audit(id INTEGER PRIMARY KEY, product_key TEXT NOT NULL, actor TEXT NOT NULL, at TEXT NOT NULL, decision TEXT NOT NULL)`);
 }
 function tx(db,fn){db.exec('BEGIN IMMEDIATE');try{const v=fn();db.exec('COMMIT');return v;}catch(e){db.exec('ROLLBACK');throw e;}}
@@ -43,7 +45,24 @@ function operations(db,actor,action,input){
    return {schema:1,updated:input.items.length,publicationAllowed:false,orderable:false};
   });
  }
- if(action==='services')return {schema:1,entries:db.prepare('SELECT * FROM service_candidates ORDER BY updated_at DESC LIMIT 100').all(),publicationAllowed:false};
+ if(action==='services'){
+  const snap=S.read(),offset=Number.isSafeInteger(input.offset)&&input.offset>=0&&input.offset<10000?input.offset:0;
+  const q=typeof input.q==='string'?input.q.trim().toLowerCase().slice(0,100):'';
+  const matches=(snap?.entries??[]).filter(p=>!q||[p.name,p.businessType,p.area,p.province].some(v=>v.toLowerCase().includes(q)));
+  const entries=db.prepare('SELECT * FROM service_candidates ORDER BY updated_at DESC LIMIT 100').all().map(p=>({...p,listingEligible:!!snap?.entries.find(x=>x.businessId===p.business_id&&x.businessType===p.category),draft:db.prepare('SELECT data FROM service_offer_drafts WHERE id=?').get(p.id)?.data??null}));
+  return {schema:1,entries,canonical:{state:snap?'available':'unavailable',observedAt:snap?.observedAt??null,total:snap?.entries.length??0,matching:matches.length,offset,entries:matches.slice(offset,offset+50)},publicationAllowed:false,bookable:false};
+ }
+ if(action==='service-add'&&input.source==='canonical'){
+  const p=S.link(S.read(),input.businessId),draft=S.offer(input.offer),id=S.candidateId(p);
+  return tx(db,()=>{
+   const at=new Date().toISOString(),previous=db.prepare('SELECT state FROM service_candidates WHERE id=?').get(id);
+   if(previous?.state==='rejected'||previous?.state==='hold')fail();
+   db.prepare('INSERT INTO service_candidates VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,area=excluded.area,evidence_ref=excluded.evidence_ref,updated_at=excluded.updated_at').run(id,p.businessId,p.name,p.businessType,p.area,draft.evidenceRef,'pending',at);
+   db.prepare('INSERT INTO service_offer_drafts VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated_at=excluded.updated_at').run(id,p.businessId,JSON.stringify(draft),at);
+   db.prepare('INSERT INTO service_audit(candidate_id,actor,at,decision) VALUES(?,?,?,?)').run(id,actor,at,'canonical_listing_private_draft');
+   return {schema:1,id,publicationAllowed:false,bookable:false};
+  });
+ }
  if(action==='service-add'){
   // Existing business and evidence references are claims for review, NOT proof of verification.
   for(const [k,n] of [['businessId',100],['name',160],['category',100],['area',160],['evidenceRef',160]])if(!text(input[k],n))fail();

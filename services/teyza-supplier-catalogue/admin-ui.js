@@ -1,4 +1,4 @@
-// TEYZA_SUPPLIER_ADMIN_UI_146
+// TEYZA_SUPPLIER_ADMIN_UI_147
 var supplier145Cleanup;
 function supplier145Close(){if(supplier145Cleanup){supplier145Cleanup();supplier145Cleanup=null;}}
 function supplier145Ensure(){let root=$('supplier-catalogue-145');if(!root){root=document.createElement('section');root.id='supplier-catalogue-145';root.hidden=true;$('overview').parentElement.append(root);}return root;}
@@ -47,13 +47,32 @@ function supplier145Open(){
   if(offset+30<r.total)button('Next page',()=>work(async()=>{offset+=30;await products();}),content);
  }
  button('Search / refresh',()=>work(async()=>{q=search.value;state=filter.value;provider=providers.value;offset=0;await summary();await products();}));
- button('Services review',()=>work(async()=>{
-  const r=await request('services');content.replaceChildren();el('h3','Service provider candidates',content);el('p','Business and evidence references are reviewed privately. No provider is verified or bookable by this action.',content);
-  const form=el('form',null,content);const fields={};for(const [name,label] of [['businessId','Existing business ID'],['name','Business name'],['category','Service category'],['area','Service area'],['evidenceRef','Evidence reference']]){fields[name]=input(label,form,name);fields[name].required=true;}
-  const b=el('button','Submit candidate',form);b.type='submit';
-  form.onsubmit=e=>{e.preventDefault();void work(async()=>{await request('service-add',Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.value])));form.reset();status.textContent='Candidate recorded; reopen Services review.';});};
-  for(const x of r.entries){const c=el('section',null,content);c.className='card';el('strong',x.name,c);el('p',x.category+' · '+x.area+' · '+x.state,c);for(const decision of ['hold','rejected'])button(decision,()=>work(async()=>{await request('service-review',{id:x.id,decision});el('p','Decision recorded. Reopen Services review to refresh.',c);}),c);}
- }));
+ let providerOffset=0,providerQuery='';
+ async function services(){
+  const r=await request('services',{offset:providerOffset,q:providerQuery});content.replaceChildren();el('h3','Service provider candidates',content);
+  el('p','Canonical listing eligibility is not service licensing, owner consent, availability or booking approval.',content);
+  const source=r.canonical;el('p',source?.state==='available'?source.total+' currently eligible approved service businesses · '+source.observedAt:'Approved-business source unavailable or expired.',content);
+  const search=input('Search approved services or area',content,'providerQuery');search.value=providerQuery;
+  button('Search approved providers',()=>work(async()=>{providerQuery=search.value;providerOffset=0;await services();}),content);
+  if(source?.state==='available'){
+   const form=el('form',null,content);const select=el('select',null,form);select.required=true;
+   const empty=el('option','Choose approved business',select);empty.value='';
+   for(const x of source.entries){const o=el('option',x.name+' · '+x.businessType+' · '+x.area+' · '+x.province,select);o.value=x.businessId;}
+   const title=input('Service title',form,'title'),coverage=input('Service area / coverage',form,'coverage'),evidence=input('Review evidence reference',form,'evidence');
+   for(const x of [title,coverage,evidence])x.required=true;
+   const pricing=el('select',null,form);for(const [v,l] of [['quote','Request quotation'],['fixed','Fixed price draft']]){const o=el('option',l,pricing);o.value=v;}
+   const price=input('Fixed price in ZAR cents (only for fixed)',form,'price','number');const mode=el('select',null,form);
+   for(const [v,l] of [['request_only','Enquiry request'],['appointment_request','Appointment request draft']]){const o=el('option',l,mode);o.value=v;}
+   const save=el('button','Save private service draft',form);save.type='submit';
+   form.onsubmit=e=>{e.preventDefault();void work(async()=>{await request('service-add',{source:'canonical',businessId:select.value,offer:{title:title.value,coverage:coverage.value,evidenceRef:evidence.value,pricingMode:pricing.value,priceCents:pricing.value==='quote'?null:/^\d+$/.test(price.value)?Number(price.value):null,requestMode:mode.value}});await services();});};
+   if(providerOffset>0)button('Previous providers',()=>work(async()=>{providerOffset-=50;await services();}),content);
+   if(providerOffset+50<source.matching)button('Next providers',()=>work(async()=>{providerOffset+=50;await services();}),content);
+  }
+  for(const x of r.entries){const c=el('section',null,content);c.className='card';el('strong',x.name,c);el('p',x.category+' · '+x.area+' · '+x.state+' · '+(x.listingEligible?'Canonical listing currently eligible':'No current canonical match'),c);
+   if(x.draft){const d=JSON.parse(x.draft);el('p',d.title+' · '+d.pricingMode+' · '+d.requestMode+' · Private, not bookable',c);}
+   for(const decision of ['hold','rejected'])button(decision,()=>work(async()=>{await request('service-review',{id:x.id,decision});await services();}),c);}
+ }
+ button('Services review',()=>work(services));
  button('Catalogue preview',()=>work(async()=>{const r=await request('preview');content.replaceChildren();el('h3','Prepared catalogue preview (private)',content);for(const x of r.entries)el('p',x.title+' · R'+(x.priceCents/100).toFixed(2)+' · '+x.deliveryEstimate+' days to '+x.quotePostalCode,content);if(!r.entries.length)el('p','No fresh prepared products.',content);}));
  supplier145Cleanup=()=>{panel.replaceChildren();panel.remove();};
  void work(async()=>{await summary();await products();});

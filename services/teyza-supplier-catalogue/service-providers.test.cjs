@@ -1,0 +1,8 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict'),S=require('./service-providers.cjs');
+const now=Date.now(),id='aaaaaaaa-1111-2222-3333-444444444444';
+const provider={businessId:id,name:'Approved Laundry',businessType:'laundry',area:'Durban',province:'KwaZulu-Natal',listingEligible:true};
+const snapshot=(entries=[provider],at=now)=>({schema:1,source:'canonical_approved_listing_snapshot',observedAt:new Date(at).toISOString(),publicationAllowed:false,bookable:false,entries});
+test('Only fresh canonical eligible provider snapshot accepted',()=>{assert.equal(S.link(S.validate(snapshot(),now),id).name,provider.name);assert.throws(()=>S.validate(snapshot([provider],now-21*60000),now));assert.throws(()=>S.validate(snapshot([{...provider,listingEligible:false}]),now));assert.throws(()=>S.link(S.validate(snapshot([]),now),id));});
+test('Test listings, grocery and unknown categories rejected, duplicates rejected',()=>{for(const x of [{...provider,name:'Test business'},{...provider,businessType:'spaza_shop'},{...provider,businessType:'other_services'}])assert.throws(()=>S.validate(snapshot([x]),now));assert.throws(()=>S.validate(snapshot([provider,provider]),now));});
+test('Quote and fixed drafts remain unbookable; no consent invented',()=>{const d={title:'Laundry',coverage:'Durban',evidenceRef:'ref',pricingMode:'quote',priceCents:null,requestMode:'appointment_request'};assert.equal(S.offer(d).bookable,false);assert.equal(S.offer(d).ownerConsentVerified,false);assert.throws(()=>S.offer({...d,priceCents:500}));assert.equal(S.offer({...d,pricingMode:'fixed',priceCents:500}).priceCents,500);assert.throws(()=>S.offer({...d,pricingMode:'fixed',priceCents:0}));});
