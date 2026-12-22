@@ -145,6 +145,8 @@ BEGIN
   SELECT * INTO q FROM bs_quotes WHERE id=(d->>'quoteId')::uuid AND request_id=rid;
   IF NOT FOUND OR req.state<>'open' OR q.revision<>(d->>'revision')::integer OR q.expires_at<=clock_timestamp() OR q.starts_at<=clock_timestamp() OR NOT EXISTS(SELECT 1 FROM bs_eligible() e JOIN bs_matches m ON m.registration_id=e.reg AND m.owner_id=e.owner_id JOIN bs_offers o ON o.id=m.offer_id AND o.owner_id=e.owner_id WHERE m.request_id=rid AND e.reg=q.registration_id AND e.owner_id=q.owner_id AND o.active AND o.category=req.category) THEN RETURN jsonb_build_object('status',409); END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('bs-provider:'||q.registration_id,0));
+  -- Recheck after serializing against provider edits and bookings.
+  IF NOT EXISTS(SELECT 1 FROM bs_eligible() e JOIN bs_matches m ON m.registration_id=e.reg AND m.owner_id=e.owner_id JOIN bs_offers o ON o.id=m.offer_id AND o.owner_id=e.owner_id WHERE m.request_id=rid AND e.reg=q.registration_id AND e.owner_id=q.owner_id AND o.active AND o.category=req.category) OR q.expires_at<=clock_timestamp() OR q.starts_at<=clock_timestamp() THEN RETURN jsonb_build_object('status',409); END IF;
   IF EXISTS(SELECT 1 FROM bs_bookings WHERE registration_id=q.registration_id AND state='confirmed' AND starts_at<q.ends_at AND ends_at>q.starts_at) THEN RETURN jsonb_build_object('status',409); END IF;
   INSERT INTO bs_bookings(request_id,quote_id,registration_id,owner_id,shopper_uid,quote_revision,agreed_cents,terms,starts_at,ends_at) VALUES(rid,q.id,q.registration_id,q.owner_id,p_uid,q.revision,q.amount_cents,q.terms,q.starts_at,q.ends_at) RETURNING * INTO b;
   UPDATE bs_requests SET state='booked' WHERE id=rid;
