@@ -1,0 +1,30 @@
+name: Teyza Build 157 browse-only signed QA and TestFlight
+on:
+  push:
+    branches: [feature/teyza-commercial-sourcing-157]
+    paths:
+      - '.github/workflows/teyza-marketplace-157-release.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  preview-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test services/teyza-supplier-catalogue/*.test.cjs
+  signed-private-beta:
+    needs: preview-validation
+    uses: ./.github/workflows/teyza-agent-signed-candidate-157.yml
+    with:
+      private_qa_only: true
+      live_acceptance: false
+      build_ios: true
+      upload_to_testflight: true
+      expected_source_sha: ${{ github.sha }}
+    secrets: inherit
