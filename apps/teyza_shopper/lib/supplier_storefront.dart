@@ -244,6 +244,7 @@ class _SupplierShopPageState extends State<SupplierShopPage>{
        child:const Text('Nationwide')),
       TextButton(key:const ValueKey('shop-nearby'),onPressed:widget.onNearby,child:const Text('Near you'))]),
      Text(all.any((p)=>p.preview)?'Browse products · supplier checkout is not yet available':'Delivery cost and arrival estimate checked by postcode',style:const TextStyle(fontSize:12,color:TeyzaDesign.muted)),
+     if(widget.onServices!=null)OutlinedButton.icon(key:const ValueKey('shop-business-services-158'),onPressed:widget.onServices,icon:const Icon(Icons.home_repair_service_outlined),label:const Text('Services near you')),
      const SizedBox(height:10),
      Material(color:const Color(0xFFEEDDB6),borderRadius:BorderRadius.circular(16),clipBehavior:Clip.antiAlias,child:InkWell(
       onTap:hero==null?()=>unawaited(store.refresh()):()=>openSupplierOffer(context,store,hero),
@@ -275,7 +276,7 @@ class _SupplierShopPageState extends State<SupplierShopPage>{
       Text(store.failed?'The supplier catalogue is temporarily unavailable.':all.isEmpty?'Products are being verified for sale. Check back soon.':'No matching products.',textAlign:TextAlign.center),
       TextButton(onPressed:()=>unawaited(store.refresh()),child:const Text('Refresh products')),
       OutlinedButton.icon(onPressed:widget.onNearby,icon:const Icon(Icons.location_on_outlined),label:const Text('Shop near you')),
-      if(widget.onServices!=null)TextButton(onPressed:widget.onServices,child:const Text('Explore local services'))
+      // Business services has its own consistent entry above the product list.
      ])),
     ]))),
     SliverPadding(padding:const EdgeInsets.fromLTRB(14,4,14,20),sliver:SliverLayoutBuilder(builder:(context,box){
