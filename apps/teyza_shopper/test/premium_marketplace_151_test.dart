@@ -19,6 +19,10 @@ Map<String,dynamic> envelope(DateTime now,{Map<String,dynamic> overrides=const {
 };
 void main(){
  testWidgets('Coming soon preview has no price, delivery quote or payment action',(t)async{
+  t.view.physicalSize=const Size(390,820);
+  t.view.devicePixelRatio=1;
+  addTearDown(t.view.resetPhysicalSize);
+  addTearDown(t.view.resetDevicePixelRatio);
   final now=DateTime.now().toUtc();
   final preview={'id':id,'title':'Phone stand','category':'Phone accessories','source':'approved_supplier_preview',
    'imageUrl':'https://teyza.co.za/supplier-catalogue-images/$id.jpg','published':true,'orderable':false,
@@ -33,7 +37,9 @@ void main(){
   final store=SupplierStore(loader:()async=>[offer]);
   await t.pumpWidget(MaterialApp(home:SupplierDetailPage(store:store,item:offer)));
   await t.pumpAndSettle();
+  await t.scrollUntilVisible(find.text('Coming soon'),100);
   expect(find.text('Coming soon'),findsOneWidget);
+  await t.scrollUntilVisible(find.textContaining('Pricing and delivery are being confirmed'),100);
   expect(find.byKey(const ValueKey('supplier-check-delivery')),findsNothing);
   expect(find.text('Continue to payment'),findsNothing);
   await t.pumpWidget(const SizedBox.shrink());
