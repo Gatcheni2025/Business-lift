@@ -1,79 +1,101 @@
-// TEYZA_SUPPLIER_ADMIN_UI_147
+// TEYZA_SUPPLIER_ADMIN_UI_148
 var supplier145Cleanup;
 function supplier145Close(){if(supplier145Cleanup){supplier145Cleanup();supplier145Cleanup=null;}}
 function supplier145Ensure(){let root=$('supplier-catalogue-145');if(!root){root=document.createElement('section');root.id='supplier-catalogue-145';root.hidden=true;$('overview').parentElement.append(root);}return root;}
+// Decimal currency/percentage entry -> existing integer cents/basis-points API. Blank is never zero.
+function supplier148Hundredths(v){if(!/^\d+(?:\.\d{1,2})?$/.test(v))return null;const [w,f='']=v.split('.');const n=Number(w)*100+Number(f.padEnd(2,'0'));return Number.isSafeInteger(n)?n:null;}
 function supplier145Open(){
  const root=supplier145Ensure(),g=generation,t=token;
- const live=()=>!!t&&token===t&&generation===g&&identity?.role==='admin'&&identity.scope==='full'&&!root.hidden&&!$('workspace').hidden&&panel.isConnected;
  if(!t||identity?.role!=='admin'||identity.scope!=='full')return;
- const panel=document.createElement('section');panel.className='card';root.append(panel);
- const el=(tag,txt,p=panel)=>{const n=document.createElement(tag);if(txt!=null)n.textContent=txt;p.append(n);return n;};
+ const panel=document.createElement('section');panel.className='tp';root.append(panel);
+ const live=()=>!!t&&token===t&&generation===g&&identity?.role==='admin'&&identity.scope==='full'&&!root.hidden&&!$('workspace').hidden&&panel.isConnected;
+ const el=(tag,txt,p=panel,cls)=>{const n=document.createElement(tag);if(txt!=null)n.textContent=txt;if(cls)n.className=cls;p.append(n);return n;};
  const request=async(action,data={})=>{if(!live())throw Error();const r=await api('supplier-catalogue/'+action,data,t);if(!live())throw Error();return r;};
- el('h2','Supplier catalogue');el('p','Private review · advisory qualification only · no customer publication or checkout');
- const status=el('p','Loading supplier records…');status.setAttribute('role','status');
- const info=el('div',null),nav=el('div',null),content=el('div',null);
- let busy=false,offset=0,q='',state='',provider='';
- const button=(text,fn,p=nav)=>{const b=el('button',text,p);b.type='button';b.onclick=()=>{if(live()&&!busy)void fn();};return b;};
- const input=(label,p,name,type='text')=>{const l=el('label',label,p),n=el('input',null,l);n.name=name;n.type=type;return n;};
- async function work(fn){if(busy||!live())return;busy=true;status.textContent='Working…';try{await fn();if(live())status.textContent='Private records loaded.';}catch{if(live())status.textContent='Request unavailable or product changed. Refresh and try again.';}finally{busy=false;}}
- async function summary(){const s=await request('summary');info.replaceChildren();const total=s.counts.reduce((n,r)=>n+r.count,0);el('h3',total+' candidates · '+s.stale+' stale',info);for(const [name,id,description] of s.suppliers){const n=s.counts.filter(r=>r.provider===id&&r.mode!=='sandbox').reduce((a,b)=>a+b.count,0);el('p',name+' · '+n+' real candidates · '+description,info);} }
- const search=input('Search products',nav,'q');const filter=el('select',null,nav);for(const v of ['','pending','prepared','hold','rejected']){const o=el('option',v||'All decisions',filter);o.value=v;}
- const providers=el('select',null,nav);for(const v of ['','cj','cobra','gadgetgyz']){const o=el('option',v||'All suppliers',providers);o.value=v;}
+ const human=s=>String(s??'').replaceAll('_',' ').replace(/^./,c=>c.toUpperCase());
+ const money=(c,currency='ZAR')=>Number.isFinite(c)?(currency==='ZAR'?'R':currency+' ')+(c/100).toFixed(2):'—';
+ const pill=(txt,p,tone)=>{const n=el('span',txt,p,'tp-pill');if(tone)n.dataset.tone=tone;return n;};
+ const hero=el('div',null,panel,'tp-hero'),ht=el('div',null,hero);el('h2','Marketplace catalogue',ht);el('p','Manage supplier products, prices and local service providers.',ht);pill('Private · not on sale',hero);
+ const status=el('p','Loading catalogue…',panel,'tp-status');status.setAttribute('role','status');
+ const info=el('div',null,panel,'tp-kpis');
+ const supply=el('details',null,panel,'tp-box');const supplyTitle=el('summary','Supplier connections',supply);const suppliersGrid=el('div',null,supply,'tp-suppliers');
+ const nav=el('div',null,panel,'tp-tabs');nav.setAttribute('aria-label','Catalogue sections');
+ const content=el('div',null,panel,'tp-box');
+ let busy=false,offset=0,q='',state='',provider='',mode='products',providersData=[];
+ const button=(text,fn,p=nav,cls)=>{const b=el('button',text,p,cls);b.type='button';b.onclick=()=>{if(live()&&!busy)void fn();};return b;};
+ const input=(label,p,name,type='text')=>{const l=el('label',label,p,type==='checkbox'?'tp-check':undefined),n=el('input',null,l);n.name=name;n.type=type;if(type==='number'){n.min='0';n.step='0.01';n.inputMode='decimal';}return n;};
+ const select=(label,p,options)=>{const l=el('label',label,p),n=el('select',null,l);for(const [v,txt] of options){const o=el('option',txt,n);o.value=v;}return n;};
+ const metric=(p,label,value)=>{const m=el('div',null,p,'tp-metric');el('span',label,m,'tp-label');el('strong',value,m);};
+ const kpi=(label,value)=>{const c=el('div',null,info,'tp-kpi');el('span',label,c,'tp-muted');el('strong',String(value),c);};
+ async function work(fn){if(busy||!live())return;busy=true;panel.setAttribute('aria-busy','true');status.textContent='Loading…';try{await fn();if(live())status.textContent='Catalogue up to date.';}catch(e){if(live())status.textContent=e?.message==='Check pricing inputs'?'Complete all pricing fields and confirm costs for each selected product.':'Could not complete the request. Refresh and try again.';}finally{busy=false;panel.setAttribute('aria-busy','false');}}
+ async function summary(){const s=await request('summary');info.replaceChildren();suppliersGrid.replaceChildren();const real=s.counts.filter(r=>r.mode!=='sandbox'),count=a=>a.reduce((n,r)=>n+r.count,0);kpi('Real product candidates',count(real));kpi('Awaiting review',count(real.filter(r=>r.review==='pending')));kpi('Prepared for review',count(real.filter(r=>r.review==='prepared')));kpi('Stale (all records)',s.stale);providersData=s.suppliers;supplyTitle.textContent='Supplier connections · '+s.suppliers.length;for(const [name,id,description] of s.suppliers){const n=count(real.filter(r=>r.provider===id));const c=el('div',null,suppliersGrid,'tp-supplier');el('strong',name,c);pill(n+' real products',c,n?'':'warn');el('span',description,c,'tp-muted');}}
+ const tabs={};function tab(label,key,fn){tabs[key]=button(label,()=>work(async()=>{mode=key;for(const [k,b] of Object.entries(tabs))b.setAttribute('aria-pressed',String(k===mode));await fn();}));tabs[key].setAttribute('aria-pressed',String(key===mode));}
  async function products(){
-  const r=await request('list',{q,state,provider,offset});content.replaceChildren();el('h3',r.total+' matching products',content);
-  const selected=new Map();
+  const r=await request('list',{q,state,provider,offset});content.replaceChildren();
+  el('h3','Product review',content);
+  const controls=el('div',null,content,'tp-controls');const search=input('Search products',controls,'q');search.value=q;search.placeholder='Product name or category';
+  const filter=select('Review status',controls,[['','All decisions'],['pending','Awaiting review'],['prepared','Prepared'],['hold','On hold'],['rejected','Rejected']]);filter.value=state;
+  const listSupplier=select('Supplier',controls,[['','All suppliers'],...providersData.map(([n,id])=>[id,n])]);listSupplier.value=provider;
+  const refresh=()=>work(async()=>{q=search.value;state=filter.value;provider=listSupplier.value;offset=0;await summary();await products();});
+  button('Search / refresh',refresh,controls,'tp-primary');search.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();void refresh();}};
+  el('p',r.total+' matching products · Select individual products to record a review decision.',content,'tp-muted');
+  const list=el('div',null,content,'tp-list'),selected=new Map();
+  const actions=el('div',null,content,'tp-actions'),chosen=el('strong','0 selected',actions),buttons=[];
+  const update=()=>{chosen.textContent=selected.size+' selected';for(const b of buttons)b.disabled=!selected.size;};
   for(const x of r.entries){
-   const card=el('section',null,content);card.className='card';
-   const check=input('Select',card,'select','checkbox');el('strong',x.title,card);el('p',x.provider+' · '+x.mode+' · '+x.review+' · stock '+x.stockQuantity,card);
-   el('p',x.currency+' '+(x.unitCostCents/100).toFixed(2)+' · '+(x.shipping?x.shipping.estimatedDays+' days to '+x.shipping.postalCode+' · shipping '+(x.shipping.costCents/100).toFixed(2):'Shipping unconfirmed'),card);
-   if(x.price)el('p','Proposed price R'+(x.price.retailCents/100).toFixed(2),card);
-   if(x.qualification){const a=x.qualification;el('strong','Qualification: '+a.state.replaceAll('_',' '),card);el('p', [...a.blockers,...a.warnings].map(v=>v.replaceAll('_',' ')).join(' · ')||'All advisory checks passed',card);if(a.shippingShareBps!==null)el('p','Shipping is '+(a.shippingShareBps/100).toFixed(1)+'% of supplier plus shipping cost',card);if(a.contributionCents!==null)el('p','Estimated contribution R'+(a.contributionCents/100).toFixed(2),card);}
-   const detail=el('details',null,card);el('summary','Pricing assumptions',detail);const fields={};
-   for(const [k,label] of [['fxCents','ZAR cents per source currency (100 for ZAR)'],['extraCents','Additional landed costs (cents)'],['markupBps','Markup basis points'],['paymentFeeBps','Payment fee basis points'],['fixedFeeCents','Fixed fee cents']])fields[k]=input(label,detail,k,'number');
-   if(x.qualification)fields.markupBps.value=String(x.qualification.suggestedMarkupBps);
-   const benchmarkPrice=input('Comparable delivered price in ZAR cents (optional)',detail,'benchmarkPrice','number');
-   const benchmarkRef=input('Comparable product evidence reference',detail,'benchmarkRef');
-   const benchmarkDate=input('Comparable quote observation date and time (ISO UTC)',detail,'benchmarkDate');
-   const benchmarkMatch=input('Same variant and delivery postcode, delivered price confirmed',detail,'benchmarkMatch','checkbox');
-   const confirmed=input('Confirmed actual costs and quote',detail,'confirmed','checkbox');
-   check.onchange=()=>{if(check.checked)selected.set(x.key,{x,fields,confirmed,benchmarkPrice,benchmarkRef,benchmarkDate,benchmarkMatch});else selected.delete(x.key);};
+   const card=el('article',null,list,'tp-product'),head=el('div',null,card,'tp-product-top');
+   const check=input('Select',head,'select','checkbox');check.setAttribute('aria-label','Select '+x.title);
+   el('strong',x.title,head,'tp-product-title');pill(human(x.review),head,x.review==='pending'?'warn':x.review==='rejected'?'bad':undefined);
+   el('p',(providersData.find(z=>z[1]===x.provider)?.[0]||x.provider)+' · '+human(x.mode)+(x.category?' · '+x.category:''),card,'tp-muted');
+   const metrics=el('div',null,card,'tp-metrics');metric(metrics,'Supplier cost',money(x.unitCostCents,x.currency));metric(metrics,'Shipping cost',x.shipping?money(x.shipping.costCents,x.currency):'Not confirmed');metric(metrics,'Available stock',String(x.stockQuantity));metric(metrics,'Delivery estimate',x.shipping?x.shipping.estimatedDays+' days':'Not confirmed');
+   if(x.shipping)el('p','Shipping quote to postcode '+x.shipping.postalCode,card,'tp-muted');
+   if(x.price)metric(card,'Proposed selling price',money(x.price.retailCents));
+   if(x.qualification){const a=x.qualification;const qual=el('div',null,card,'tp-note');pill('Qualification: '+human(a.state),qual,a.state==='not_suitable'?'bad':a.state==='needs_review'?'warn':undefined);const reasons=[...a.blockers,...a.warnings].map(human);el('p',reasons.join(' · ')||'All advisory checks passed',qual);if(a.shippingShareBps!==null)el('p','Shipping share: '+(a.shippingShareBps/100).toFixed(1)+'%',qual);if(a.contributionCents!==null)el('p','Estimated contribution: '+money(a.contributionCents),qual);}
+   const detail=el('details',null,card,'tp-detail');el('summary','Review pricing and landed costs',detail);const grid=el('div',null,detail,'tp-fields'),fields={};
+   for(const [k,label] of [['fxCents','Exchange rate (rand per '+x.currency+')'],['extraCents','Additional landed costs (R)'],['markupBps','Markup (%)'],['paymentFeeBps','Payment fee (%)'],['fixedFeeCents','Fixed fee (R)']])fields[k]=input(label,grid,k,'number');
+   if(x.currency==='ZAR')fields.fxCents.value='1.00';if(x.qualification)fields.markupBps.value=(x.qualification.suggestedMarkupBps/100).toFixed(2);
+   const benchmarkPrice=input('Comparable delivered price (R, optional)',grid,'benchmarkPrice','number');
+   const benchmarkRef=input('Comparable product evidence reference',grid,'benchmarkRef');
+   const benchmarkDate=input('Comparable quote date and time (ISO UTC)',grid,'benchmarkDate');benchmarkDate.placeholder='YYYY-MM-DDTHH:mm:ssZ';
+   const benchmarkMatch=input('Same variant and delivery postcode; delivered price confirmed',detail,'benchmarkMatch','checkbox');
+   const confirmed=input('I confirmed the actual costs and shipping quote',detail,'confirmed','checkbox');
+   check.onchange=()=>{if(check.checked)selected.set(x.key,{x,fields,confirmed,benchmarkPrice,benchmarkRef,benchmarkDate,benchmarkMatch});else selected.delete(x.key);update();};
   }
-  for(const decision of ['hold','rejected','prepared'])button(decision==='prepared'?'Prepare selected':decision==='hold'?'Hold selected':'Reject selected',()=>work(async()=>{
-   if(!selected.size||!window.confirm('Record '+decision+' for '+selected.size+' selected candidates? This does not publish products.'))return;
-   const items=[...selected.values()].map(({x,fields,confirmed,benchmarkPrice,benchmarkRef,benchmarkDate,benchmarkMatch})=>({key:x.key,fingerprint:x.fingerprint,pricing:{...Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,/^\d+$/.test(v.value)?Number(v.value):null])),confirmed:confirmed.checked,...(benchmarkPrice.value||benchmarkRef.value||benchmarkDate.value||benchmarkMatch.checked?{benchmark:{priceCents:/^\d+$/.test(benchmarkPrice.value)?Number(benchmarkPrice.value):null,reference:benchmarkRef.value,observedAt:benchmarkDate.value,postalCode:x.shipping?.postalCode,sameVariantAndDelivered:benchmarkMatch.checked}}:{})}}));
+  if(!r.entries.length)el('p','No products match your filters.',list,'tp-empty');
+  for(const decision of ['hold','rejected','prepared'])buttons.push(button(decision==='prepared'?'Prepare selected':decision==='hold'?'Hold selected':'Reject selected',()=>work(async()=>{
+   if(!selected.size||!window.confirm('Record '+decision+' for '+selected.size+' products? This does not publish products.'))return;
+   const items=[...selected.values()].map(({x,fields,confirmed,benchmarkPrice,benchmarkRef,benchmarkDate,benchmarkMatch})=>({key:x.key,fingerprint:x.fingerprint,pricing:{...Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,supplier148Hundredths(v.value)])),confirmed:confirmed.checked,...(benchmarkPrice.value||benchmarkRef.value||benchmarkDate.value||benchmarkMatch.checked?{benchmark:{priceCents:supplier148Hundredths(benchmarkPrice.value),reference:benchmarkRef.value,observedAt:benchmarkDate.value,postalCode:x.shipping?.postalCode,sameVariantAndDelivered:benchmarkMatch.checked}}:{})}}));
+   if(decision==='prepared'&&items.some(i=>!i.pricing.confirmed||['fxCents','extraCents','markupBps','paymentFeeBps','fixedFeeCents'].some(k=>i.pricing[k]===null)))throw Error('Check pricing inputs');
    await request('bulk-review',{decision,items});await summary();await products();
-  }),content);
-  if(offset>0)button('Previous page',()=>work(async()=>{offset-=30;await products();}),content);
-  if(offset+30<r.total)button('Next page',()=>work(async()=>{offset+=30;await products();}),content);
+  }),actions,decision==='prepared'?'tp-primary':decision==='rejected'?'tp-danger':undefined));
+  update();const pages=el('div',null,content,'tp-controls');if(offset>0)button('Previous page',()=>work(async()=>{offset-=30;await products();}),pages);if(offset+30<r.total)button('Next page',()=>work(async()=>{offset+=30;await products();}),pages);
  }
- button('Search / refresh',()=>work(async()=>{q=search.value;state=filter.value;provider=providers.value;offset=0;await summary();await products();}));
  let providerOffset=0,providerQuery='';
  async function services(){
-  const r=await request('services',{offset:providerOffset,q:providerQuery});content.replaceChildren();el('h3','Service provider candidates',content);
-  el('p','Canonical listing eligibility is not service licensing, owner consent, availability or booking approval.',content);
-  const source=r.canonical;el('p',source?.state==='available'?source.total+' currently eligible approved service businesses · '+source.observedAt:'Approved-business source unavailable or expired.',content);
-  const search=input('Search approved services or area',content,'providerQuery');search.value=providerQuery;
-  button('Search approved providers',()=>work(async()=>{providerQuery=search.value;providerOffset=0;await services();}),content);
+  const r=await request('services',{offset:providerOffset,q:providerQuery});content.replaceChildren();el('h3','Service providers',content);
+  el('p','Listing eligibility is not service licensing, owner consent, availability or booking approval.',content,'tp-note');
+  const source=r.canonical;el('p',source?.state==='available'?source.total+' eligible approved businesses · '+source.observedAt:'Approved-business source unavailable or expired.',content,'tp-muted');
+  const controls=el('div',null,content,'tp-controls'),search=input('Search services or area',controls,'providerQuery');search.value=providerQuery;
+  button('Search providers',()=>work(async()=>{providerQuery=search.value;providerOffset=0;await services();}),controls,'tp-primary');
   if(source?.state==='available'){
-   const form=el('form',null,content);const select=el('select',null,form);select.required=true;
-   const empty=el('option','Choose approved business',select);empty.value='';
-   for(const x of source.entries){const o=el('option',x.name+' · '+x.businessType+' · '+x.area+' · '+x.province,select);o.value=x.businessId;}
-   const title=input('Service title',form,'title'),coverage=input('Service area / coverage',form,'coverage'),evidence=input('Review evidence reference',form,'evidence');
-   for(const x of [title,coverage,evidence])x.required=true;
-   const pricing=el('select',null,form);for(const [v,l] of [['quote','Request quotation'],['fixed','Fixed price draft']]){const o=el('option',l,pricing);o.value=v;}
-   const price=input('Fixed price in ZAR cents (only for fixed)',form,'price','number');const mode=el('select',null,form);
-   for(const [v,l] of [['request_only','Enquiry request'],['appointment_request','Appointment request draft']]){const o=el('option',l,mode);o.value=v;}
-   const save=el('button','Save private service draft',form);save.type='submit';
-   form.onsubmit=e=>{e.preventDefault();void work(async()=>{await request('service-add',{source:'canonical',businessId:select.value,offer:{title:title.value,coverage:coverage.value,evidenceRef:evidence.value,pricingMode:pricing.value,priceCents:pricing.value==='quote'?null:/^\d+$/.test(price.value)?Number(price.value):null,requestMode:mode.value}});await services();});};
+   const list=el('div',null,content,'tp-list');
+   for(const x of source.entries){const c=el('div',null,list,'tp-product');el('strong',x.name,c,'tp-product-title');el('p',human(x.businessType)+' · '+x.area+' · '+x.province,c,'tp-muted');pill('Eligible for private review',c);}
+   if(!source.entries.length)el('p','No eligible providers match this search.',list,'tp-empty');
+   const form=el('form',null,content,'tp-box');el('h3','Prepare a service offering',form);
+   const business=select('Approved business',form,[['','Choose approved business'],...source.entries.map(x=>[x.businessId,x.name+' · '+human(x.businessType)+' · '+x.area])]);business.required=true;
+   const grid=el('div',null,form,'tp-fields'),title=input('Service title',grid,'title'),coverage=input('Service area / coverage',grid,'coverage'),evidence=input('Review evidence reference',grid,'evidence');for(const x of [title,coverage,evidence])x.required=true;
+   const pricing=select('Pricing method',grid,[['quote','Request a quotation'],['fixed','Fixed price draft']]);const price=input('Fixed price (R, only when fixed)',grid,'price','number');price.disabled=true;pricing.onchange=()=>{price.disabled=pricing.value==='quote';price.required=pricing.value==='fixed';};
+   const requestMode=select('Request type',grid,[['request_only','Enquiry request'],['appointment_request','Appointment request draft']]);
+   const save=el('button','Save private service draft',form,'tp-primary');save.type='submit';
+   form.onsubmit=e=>{e.preventDefault();void work(async()=>{await request('service-add',{source:'canonical',businessId:business.value,offer:{title:title.value,coverage:coverage.value,evidenceRef:evidence.value,pricingMode:pricing.value,priceCents:pricing.value==='quote'?null:supplier148Hundredths(price.value),requestMode:requestMode.value}});await services();});};
    if(providerOffset>0)button('Previous providers',()=>work(async()=>{providerOffset-=50;await services();}),content);
    if(providerOffset+50<source.matching)button('Next providers',()=>work(async()=>{providerOffset+=50;await services();}),content);
   }
-  for(const x of r.entries){const c=el('section',null,content);c.className='card';el('strong',x.name,c);el('p',x.category+' · '+x.area+' · '+x.state+' · '+(x.listingEligible?'Canonical listing currently eligible':'No current canonical match'),c);
-   if(x.draft){const d=JSON.parse(x.draft);el('p',d.title+' · '+d.pricingMode+' · '+d.requestMode+' · Private, not bookable',c);}
-   for(const decision of ['hold','rejected'])button(decision,()=>work(async()=>{await request('service-review',{id:x.id,decision});await services();}),c);}
+  el('h3','Private service drafts',content);
+  for(const x of r.entries){const c=el('div',null,content,'tp-product');el('strong',x.name,c);el('p',human(x.category)+' · '+x.area+' · '+human(x.state),c,'tp-muted');pill(x.listingEligible?'Listing eligible':'No current canonical match',c,x.listingEligible?'':'warn');if(x.draft){const d=JSON.parse(x.draft);el('p',d.title+' · '+human(d.pricingMode)+' · '+human(d.requestMode)+' · Private, not bookable',c);}const a=el('div',null,c,'tp-controls');for(const decision of ['hold','rejected'])button(human(decision),()=>work(async()=>{if(window.confirm('Record '+decision+' for this private service draft?')){await request('service-review',{id:x.id,decision});await services();}}),a);}
+  if(!r.entries.length)el('p','No private service drafts yet.',content,'tp-empty');
  }
- button('Services review',()=>work(services));
- button('Catalogue preview',()=>work(async()=>{const r=await request('preview');content.replaceChildren();el('h3','Prepared catalogue preview (private)',content);for(const x of r.entries)el('p',x.title+' · R'+(x.priceCents/100).toFixed(2)+' · '+x.deliveryEstimate+' days to '+x.quotePostalCode,content);if(!r.entries.length)el('p','No fresh prepared products.',content);}));
+ async function preview(){const r=await request('preview');content.replaceChildren();el('h3','Prepared catalogue preview',content);el('p','Private preview only. Products are not published or orderable.',content,'tp-note');for(const x of r.entries){const c=el('div',null,content,'tp-product');el('strong',x.title,c);el('p',money(x.priceCents)+' · '+x.deliveryEstimate+' days to '+x.quotePostalCode,c);}if(!r.entries.length)el('p','No fresh prepared products. Review products and confirm their costs first.',content,'tp-empty');}
+ tab('Products','products',async()=>{await summary();await products();});tab('Services','services',services);tab('Prepared preview','preview',preview);
  supplier145Cleanup=()=>{panel.replaceChildren();panel.remove();};
  void work(async()=>{await summary();await products();});
 }

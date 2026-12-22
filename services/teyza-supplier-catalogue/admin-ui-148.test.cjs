@@ -1,0 +1,4 @@
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const source=fs.readFileSync(__dirname+'/admin-ui.js','utf8'),ctx=vm.createContext({});vm.runInContext(source,ctx);
+test('Rand and percentage inputs preserve exact integer API units',()=>{for(const [s,v] of [['0',0],['1.00',100],['18.73',1873],['2.9',290],['35',3500],['0.01',1],['',null],['-1',null],['1.001',null],['1e2',null],['Infinity',null],['99999999999999999',null]])assert.equal(ctx.supplier148Hundredths(s),v);});
+test('Panel retains existing role gate and action boundaries',()=>{for(const a of ['summary','list','services','service-add','service-review','bulk-review','preview'])assert.ok(source.includes("request('"+a+"'"));assert.ok(source.includes("identity?.role!=='admin'"));assert.ok(source.includes("identity.scope!=='full'"));assert.ok(source.includes('This does not publish products'));assert.ok(!source.includes('innerHTML'));});
