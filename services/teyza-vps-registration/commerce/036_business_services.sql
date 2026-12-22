@@ -53,12 +53,12 @@ LANGUAGE sql IMMUTABLE STRICT SET search_path=pg_catalog,pg_temp AS $$ SELECT 63
 REVOKE ALL ON FUNCTION teyza_registration.bs_distance(double precision,double precision,double precision,double precision) FROM PUBLIC;
 CREATE FUNCTION teyza_registration.bs_api(p_uid text,p_provider text,p_subject text,p_email text,act text,d jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,teyza_registration,pg_temp AS $$
-DECLARE reg text; own uuid; eligible boolean; req bs_requests%ROWTYPE; q bs_quotes%ROWTYPE; b bs_bookings%ROWTYPE; offer bs_offers%ROWTYPE;
+DECLARE v_registration text; own uuid; eligible boolean; req bs_requests%ROWTYPE; q bs_quotes%ROWTYPE; b bs_bookings%ROWTYPE; offer bs_offers%ROWTYPE;
  result jsonb; rid uuid; oid uuid; n integer; la numeric; lo numeric; radius integer; cat text; start_at timestamptz; end_at timestamptz; expiry timestamptz; desired timestamptz; rev integer;
 BEGIN
  IF p_uid IS NULL OR length(p_uid) NOT BETWEEN 1 AND 128 OR jsonb_typeof(d) IS DISTINCT FROM 'object' THEN RETURN jsonb_build_object('status',400); END IF;
- reg:=commerce_owner_registration(p_uid,p_provider,p_subject,p_email);
- SELECT e.owner_id INTO own FROM bs_eligible() e WHERE e.reg=reg AND e.lat BETWEEN -35 AND -22 AND e.lon BETWEEN 16 AND 34;
+ v_registration:=commerce_owner_registration(p_uid,p_provider,p_subject,p_email);
+ SELECT e.owner_id INTO own FROM bs_eligible() e WHERE e.reg=v_registration AND e.lat BETWEEN -35 AND -22 AND e.lon BETWEEN 16 AND 34;
  eligible:=own IS NOT NULL;
  IF act IN ('service_discover','service_request') THEN
   cat:=d->>'category'; la:=round((d->>'latitude')::numeric,2); lo:=round((d->>'longitude')::numeric,2); radius:=(d->>'radiusKm')::integer;
@@ -83,7 +83,7 @@ BEGIN
   INSERT INTO bs_matches(request_id,registration_id,owner_id,offer_id,distance_km)
    SELECT rid,s.registration_id,s.owner_id,s.id,round(s.distance::numeric,1) FROM (
     SELECT DISTINCT ON (o.registration_id) o.registration_id,o.owner_id,o.id,bs_distance(la::double precision,lo::double precision,e.lat,e.lon) distance FROM bs_offers o JOIN bs_eligible() e ON e.reg=o.registration_id AND e.owner_id=o.owner_id
-    WHERE o.active AND o.category=cat AND o.registration_id IS DISTINCT FROM reg AND e.lat BETWEEN -35 AND -22 AND e.lon BETWEEN 16 AND 34
+    WHERE o.active AND o.category=cat AND o.registration_id IS DISTINCT FROM v_registration AND e.lat BETWEEN -35 AND -22 AND e.lon BETWEEN 16 AND 34
     AND bs_distance(la::double precision,lo::double precision,e.lat,e.lon)<=least(radius,o.radius_km) ORDER BY o.registration_id,distance,o.id) s ORDER BY s.distance,s.registration_id LIMIT 5;
   GET DIAGNOSTICS n=ROW_COUNT;
   INSERT INTO bs_events(request_id,action) VALUES(rid,'request_created');
@@ -91,48 +91,48 @@ BEGIN
  END IF;
  IF act IN ('service_offer_save','service_offers','service_owner_inbox') AND NOT eligible THEN RETURN jsonb_build_object('status',403); END IF;
  IF act='service_offer_save' THEN
-  PERFORM pg_advisory_xact_lock(hashtextextended('bs-provider:'||reg,0));
+  PERFORM pg_advisory_xact_lock(hashtextextended('bs-provider:'||v_registration,0));
   oid:=(d->>'id')::uuid; rev:=(d->>'revision')::integer;
   IF oid IS NOT NULL AND rev=0 THEN
-   IF (SELECT count(*) FROM bs_offers WHERE registration_id=reg)>=100 THEN RETURN jsonb_build_object('status',409); END IF;
-   INSERT INTO bs_offers(id,registration_id,owner_id,category,title,description,pricing_mode,price_cents,radius_km,active) VALUES(oid,reg,own,d->>'category',btrim(d->>'title'),btrim(d->>'description'),d->>'pricingMode',(d->>'priceCents')::integer,(d->>'radiusKm')::integer,(d->>'active')::boolean) ON CONFLICT(id) DO NOTHING RETURNING * INTO offer;
+   IF (SELECT count(*) FROM bs_offers WHERE registration_id=v_registration)>=100 THEN RETURN jsonb_build_object('status',409); END IF;
+   INSERT INTO bs_offers(id,registration_id,owner_id,category,title,description,pricing_mode,price_cents,radius_km,active) VALUES(oid,v_registration,own,d->>'category',btrim(d->>'title'),btrim(d->>'description'),d->>'pricingMode',(d->>'priceCents')::integer,(d->>'radiusKm')::integer,(d->>'active')::boolean) ON CONFLICT(id) DO NOTHING RETURNING * INTO offer;
    IF NOT FOUND THEN RETURN jsonb_build_object('status',409); END IF;
   ELSE
-   UPDATE bs_offers SET category=d->>'category',title=btrim(d->>'title'),description=btrim(d->>'description'),pricing_mode=d->>'pricingMode',price_cents=(d->>'priceCents')::integer,radius_km=(d->>'radiusKm')::integer,active=(d->>'active')::boolean,revision=revision+1,updated_at=clock_timestamp() WHERE id=oid AND registration_id=reg AND owner_id=own AND revision=rev RETURNING * INTO offer;
+   UPDATE bs_offers SET category=d->>'category',title=btrim(d->>'title'),description=btrim(d->>'description'),pricing_mode=d->>'pricingMode',price_cents=(d->>'priceCents')::integer,radius_km=(d->>'radiusKm')::integer,active=(d->>'active')::boolean,revision=revision+1,updated_at=clock_timestamp() WHERE id=oid AND registration_id=v_registration AND owner_id=own AND revision=rev RETURNING * INTO offer;
    IF NOT FOUND THEN RETURN jsonb_build_object('status',409); END IF;
   END IF;
   RETURN jsonb_build_object('status',200,'result',jsonb_build_object('id',offer.id,'revision',offer.revision,'checkoutEnabled',false));
  END IF;
  IF act='service_offers' THEN
-  SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'title',title,'category',category,'description',description,'pricingMode',pricing_mode,'priceCents',price_cents,'radiusKm',radius_km,'active',active,'revision',revision) ORDER BY updated_at DESC),'[]') INTO result FROM bs_offers WHERE registration_id=reg AND owner_id=own;
+  SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'title',title,'category',category,'description',description,'pricingMode',pricing_mode,'priceCents',price_cents,'radiusKm',radius_km,'active',active,'revision',revision) ORDER BY updated_at DESC),'[]') INTO result FROM bs_offers WHERE registration_id=v_registration AND owner_id=own;
   RETURN jsonb_build_object('status',200,'result',jsonb_build_object('offers',result,'checkoutEnabled',false));
  END IF;
  IF act='service_owner_inbox' THEN
-  SELECT coalesce(jsonb_agg(item),'[]') INTO result FROM (SELECT jsonb_build_object('id',r.id,'category',r.category,'description',r.description,'area',r.area,'preferredAt',r.preferred_at,'state',r.state,'distanceKm',m.distance_km,'quote',CASE WHEN q.id IS NULL THEN NULL ELSE jsonb_build_object('id',q.id,'revision',q.revision,'amountCents',q.amount_cents,'terms',q.terms,'startsAt',q.starts_at,'endsAt',q.ends_at,'expiresAt',q.expires_at) END,'booking',CASE WHEN b.id IS NULL THEN NULL ELSE jsonb_build_object('id',b.id,'state',b.state,'startsAt',b.starts_at,'endsAt',b.ends_at,'agreedCents',b.agreed_cents) END) item FROM bs_matches m JOIN bs_requests r ON r.id=m.request_id LEFT JOIN bs_quotes q ON q.request_id=r.id AND q.registration_id=m.registration_id LEFT JOIN bs_bookings b ON b.request_id=r.id AND b.registration_id=m.registration_id WHERE m.registration_id=reg AND m.owner_id=own ORDER BY r.created_at DESC LIMIT 100) x;
+  SELECT coalesce(jsonb_agg(item),'[]') INTO result FROM (SELECT jsonb_build_object('id',r.id,'category',r.category,'description',r.description,'area',r.area,'preferredAt',r.preferred_at,'state',r.state,'distanceKm',m.distance_km,'quote',CASE WHEN quoted.id IS NULL THEN NULL ELSE jsonb_build_object('id',quoted.id,'revision',quoted.revision,'amountCents',quoted.amount_cents,'terms',quoted.terms,'startsAt',quoted.starts_at,'endsAt',quoted.ends_at,'expiresAt',quoted.expires_at) END,'booking',CASE WHEN booked.id IS NULL THEN NULL ELSE jsonb_build_object('id',booked.id,'state',booked.state,'startsAt',booked.starts_at,'endsAt',booked.ends_at,'agreedCents',booked.agreed_cents) END) item FROM bs_matches m JOIN bs_requests r ON r.id=m.request_id LEFT JOIN bs_quotes quoted ON quoted.request_id=r.id AND quoted.registration_id=m.registration_id LEFT JOIN bs_bookings booked ON booked.request_id=r.id AND booked.registration_id=m.registration_id WHERE m.registration_id=v_registration AND m.owner_id=own ORDER BY r.created_at DESC LIMIT 100) x;
   RETURN jsonb_build_object('status',200,'result',jsonb_build_object('requests',result,'checkoutEnabled',false));
  END IF;
  IF act='service_my_requests' THEN
-  SELECT coalesce(jsonb_agg(item),'[]') INTO result FROM (SELECT jsonb_build_object('id',r.id,'category',r.category,'description',r.description,'area',r.area,'state',r.state,'matched',(SELECT count(*) FROM bs_matches m WHERE m.request_id=r.id),'quotes',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',q.id,'revision',q.revision,'name',e.name,'amountCents',q.amount_cents,'terms',q.terms,'startsAt',q.starts_at,'endsAt',q.ends_at,'expiresAt',q.expires_at)),'[]') FROM bs_quotes q JOIN bs_eligible() e ON e.reg=q.registration_id AND e.owner_id=q.owner_id WHERE q.request_id=r.id AND q.expires_at>clock_timestamp()),'booking',(SELECT jsonb_build_object('id',b.id,'state',b.state,'startsAt',b.starts_at,'endsAt',b.ends_at,'agreedCents',b.agreed_cents,'terms',b.terms) FROM bs_bookings b WHERE b.request_id=r.id)) item FROM bs_requests r WHERE shopper_uid=p_uid ORDER BY r.created_at DESC LIMIT 100) x;
+  SELECT coalesce(jsonb_agg(item),'[]') INTO result FROM (SELECT jsonb_build_object('id',r.id,'category',r.category,'description',r.description,'area',r.area,'state',r.state,'matched',(SELECT count(*) FROM bs_matches m WHERE m.request_id=r.id),'quotes',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',quoted.id,'revision',quoted.revision,'name',e.name,'amountCents',quoted.amount_cents,'terms',quoted.terms,'startsAt',quoted.starts_at,'endsAt',quoted.ends_at,'expiresAt',quoted.expires_at)),'[]') FROM bs_quotes quoted JOIN bs_eligible() e ON e.reg=quoted.registration_id AND e.owner_id=quoted.owner_id WHERE quoted.request_id=r.id AND quoted.expires_at>clock_timestamp()),'booking',(SELECT jsonb_build_object('id',booked.id,'state',booked.state,'startsAt',booked.starts_at,'endsAt',booked.ends_at,'agreedCents',booked.agreed_cents,'terms',booked.terms) FROM bs_bookings booked WHERE booked.request_id=r.id)) item FROM bs_requests r WHERE shopper_uid=p_uid ORDER BY r.created_at DESC LIMIT 100) x;
   RETURN jsonb_build_object('status',200,'result',jsonb_build_object('requests',result,'checkoutEnabled',false));
  END IF;
  rid:=(d->>'requestId')::uuid;
  SELECT * INTO req FROM bs_requests WHERE id=rid FOR UPDATE;
  IF NOT FOUND THEN RETURN jsonb_build_object('status',403); END IF;
  IF act='service_quote' THEN
-  IF NOT eligible OR req.state<>'open' OR NOT EXISTS(SELECT 1 FROM bs_matches m JOIN bs_offers o ON o.id=m.offer_id AND o.owner_id=m.owner_id WHERE m.request_id=rid AND m.registration_id=reg AND m.owner_id=own AND o.active AND o.category=req.category) THEN RETURN jsonb_build_object('status',403); END IF;
+  IF NOT eligible OR req.state<>'open' OR NOT EXISTS(SELECT 1 FROM bs_matches m JOIN bs_offers o ON o.id=m.offer_id AND o.owner_id=m.owner_id WHERE m.request_id=rid AND m.registration_id=v_registration AND m.owner_id=own AND o.active AND o.category=req.category) THEN RETURN jsonb_build_object('status',403); END IF;
   start_at:=(d->>'startsAt')::timestamptz; end_at:=(d->>'endsAt')::timestamptz; expiry:=(d->>'expiresAt')::timestamptz; rev:=(d->>'revision')::integer;
   IF start_at<=clock_timestamp() OR start_at>clock_timestamp()+interval '90 days' OR expiry<=clock_timestamp() OR expiry>start_at OR end_at<=start_at OR end_at>start_at+interval '24 hours' THEN RETURN jsonb_build_object('status',400); END IF;
-  PERFORM pg_advisory_xact_lock(hashtextextended('bs-provider:'||reg,0));
-  IF EXISTS(SELECT 1 FROM bs_bookings WHERE registration_id=reg AND state='confirmed' AND starts_at<end_at AND ends_at>start_at) THEN RETURN jsonb_build_object('status',409); END IF;
-  SELECT * INTO q FROM bs_quotes WHERE request_id=rid AND registration_id=reg;
+  PERFORM pg_advisory_xact_lock(hashtextextended('bs-provider:'||v_registration,0));
+  IF EXISTS(SELECT 1 FROM bs_bookings WHERE registration_id=v_registration AND state='confirmed' AND starts_at<end_at AND ends_at>start_at) THEN RETURN jsonb_build_object('status',409); END IF;
+  SELECT * INTO q FROM bs_quotes WHERE request_id=rid AND registration_id=v_registration;
   IF FOUND THEN
    IF rev<>q.revision OR q.owner_id<>own THEN RETURN jsonb_build_object('status',409); END IF;
    UPDATE bs_quotes SET amount_cents=(d->>'amountCents')::integer,terms=btrim(d->>'terms'),starts_at=start_at,ends_at=end_at,expires_at=expiry,revision=revision+1 WHERE id=q.id RETURNING * INTO q;
   ELSE
    IF rev<>0 THEN RETURN jsonb_build_object('status',409); END IF;
-   INSERT INTO bs_quotes(request_id,registration_id,owner_id,amount_cents,terms,starts_at,ends_at,expires_at) VALUES(rid,reg,own,(d->>'amountCents')::integer,btrim(d->>'terms'),start_at,end_at,expiry) RETURNING * INTO q;
+   INSERT INTO bs_quotes(request_id,registration_id,owner_id,amount_cents,terms,starts_at,ends_at,expires_at) VALUES(rid,v_registration,own,(d->>'amountCents')::integer,btrim(d->>'terms'),start_at,end_at,expiry) RETURNING * INTO q;
   END IF;
-  INSERT INTO bs_events(request_id,registration_id,action) VALUES(rid,reg,'quote_submitted');
+  INSERT INTO bs_events(request_id,registration_id,action) VALUES(rid,v_registration,'quote_submitted');
   RETURN jsonb_build_object('status',200,'result',jsonb_build_object('quoteId',q.id,'revision',q.revision,'checkoutEnabled',false));
  END IF;
  IF act='service_accept_quote' THEN
@@ -154,12 +154,12 @@ BEGIN
  IF act IN ('service_cancel','service_complete') THEN
   SELECT * INTO b FROM bs_bookings WHERE request_id=rid;
   IF act='service_cancel' AND req.shopper_uid=p_uid AND req.state='open' THEN UPDATE bs_requests SET state='cancelled' WHERE id=rid;
-  ELSIF b.id IS NOT NULL AND (req.shopper_uid=p_uid OR (b.registration_id=reg AND b.owner_id=own)) AND b.state='confirmed' THEN
-   IF act='service_complete' AND (b.registration_id IS DISTINCT FROM reg OR b.owner_id IS DISTINCT FROM own OR b.ends_at>clock_timestamp()) THEN RETURN jsonb_build_object('status',403); END IF;
+  ELSIF b.id IS NOT NULL AND (req.shopper_uid=p_uid OR (b.registration_id=v_registration AND b.owner_id=own)) AND b.state='confirmed' THEN
+   IF act='service_complete' AND (b.registration_id IS DISTINCT FROM v_registration OR b.owner_id IS DISTINCT FROM own OR b.ends_at>clock_timestamp()) THEN RETURN jsonb_build_object('status',403); END IF;
    UPDATE bs_bookings SET state=CASE WHEN act='service_complete' THEN 'completed' ELSE 'cancelled' END WHERE id=b.id;
    UPDATE bs_requests SET state=CASE WHEN act='service_complete' THEN 'completed' ELSE 'cancelled' END WHERE id=rid;
   ELSE RETURN jsonb_build_object('status',403); END IF;
-  INSERT INTO bs_events(request_id,registration_id,action) VALUES(rid,reg,act);
+  INSERT INTO bs_events(request_id,registration_id,action) VALUES(rid,v_registration,act);
   RETURN jsonb_build_object('status',200,'result',jsonb_build_object('checkoutEnabled',false));
  END IF;
  RETURN jsonb_build_object('status',400);
