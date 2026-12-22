@@ -89,3 +89,30 @@ test('CJ reports a missing category explicitly and stops before variant queries'
  assert.equal(counts.checkedVariants,0);
  assert.equal(counts.accepted,0);
 });
+
+test('CJ selects cheapest quote inside 21-day target and retains all valid options',async()=>{
+ const shipping=[
+  {logisticName:'slow',logisticAging:'12-50',totalPostageFee:2.50},
+  {logisticName:'fastest',logisticAging:'3-7',totalPostageFee:21.75},
+  {logisticName:'reasonable',logisticAging:'9-20',totalPostageFee:8.25},
+  {logisticName:'unknown',logisticAging:'ask',totalPostageFee:1}
+ ];
+ let counts;
+ const [row]=await syncCJ({...cjOpts,fetcher:cjFetch({shipping,warehouse:{...stock,cjInventoryNum:20}}),onProgress:c=>counts=c});
+ assert.equal(row.shipping.carrier,'reasonable');
+ assert.equal(row.shipping.maximumDays,20);
+ assert.equal(row.shippingOptions.length,4);
+ assert.equal(row.reviewPriority,'higher_priority');
+ assert.equal(row.shippingSelection,'lowest_cost_within_target');
+ assert.equal(row.supplierPlusShippingCents,1637);
+ assert.equal(counts.targetDeliveryMet,1);
+ assert.equal(counts.higherPriority,1);
+ assert.equal(row.orderable,false);
+ assert.equal(row.publicationAllowed,false);
+});
+test('CJ marks slow or unparseable delivery and low stock standard review',async()=>{
+ for(const shipping of [[{logisticName:'slow',logisticAging:'12-50',totalPostageFee:2.50}],[{logisticName:'unknown',logisticAging:'ask',totalPostageFee:1}],[{logisticName:'fast',logisticAging:'2-5',totalPostageFee:10}]]){
+  const [row]=await syncCJ({...cjOpts,fetcher:cjFetch({shipping})});assert.equal(row.reviewPriority,'standard_review');assert.equal(row.publicationAllowed,false);
+ }
+ await assert.rejects(syncCJ({...cjOpts,targetDeliveryDays:0,fetcher:cjFetch()}),/thresholds/);
+});
