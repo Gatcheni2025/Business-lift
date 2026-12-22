@@ -1,0 +1,26 @@
+name: Build 158 business service mobile validation
+on:
+  push:
+    branches: [feature/teyza-business-services-158]
+    paths:
+      - 'apps/teyza_shopper/**'
+      - '.github/workflows/teyza-business-services-mobile-158.yml'
+permissions:
+  contents: read
+jobs:
+  mobile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          cache: true
+      - working-directory: apps/teyza_shopper
+        run: flutter pub get
+      - working-directory: apps/teyza_shopper
+        run: flutter analyze --no-fatal-infos
+      - working-directory: apps/teyza_shopper
+        run: flutter test test/business_services_158_test.dart test/premium_marketplace_151_test.dart test/directory_accounts_test.dart
