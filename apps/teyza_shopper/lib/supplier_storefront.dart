@@ -221,10 +221,12 @@ class _SupplierShopPageState extends State<SupplierShopPage>{
      Material(color:const Color(0xFFEEDDB6),borderRadius:BorderRadius.circular(16),clipBehavior:Clip.antiAlias,child:InkWell(
       onTap:hero==null?()=>unawaited(store.refresh()):()=>openSupplierOffer(context,store,hero),
       child:SizedBox(height:104,child:Row(children:[
-       const Expanded(child:Padding(padding:EdgeInsets.all(12),child:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Text('Everyday finds',style:TextStyle(fontSize:23,fontWeight:FontWeight.w800,color:TeyzaDesign.forest)),
-        Text('Explore the collection ›',style:TextStyle(color:TeyzaDesign.forest,fontSize:13)),
-       ]))),
+       const Expanded(child:Padding(padding:EdgeInsets.all(12),child:Align(alignment:Alignment.centerLeft,
+        child:FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,
+         child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text('Everyday\nfinds',style:TextStyle(fontSize:23,fontWeight:FontWeight.w800,color:TeyzaDesign.forest)),
+          Text('Explore ›',style:TextStyle(color:TeyzaDesign.forest,fontSize:13)),
+         ]))))),
        Expanded(child:hero==null?const Center(child:Icon(Icons.shopping_bag_outlined,color:TeyzaDesign.forest,size:52)):SupplierPhoto(hero)),
       ])))),
      const SizedBox(height:10),
