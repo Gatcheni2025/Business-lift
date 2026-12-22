@@ -6,6 +6,7 @@ const Q=require('./qualification.cjs');
 const S=require('./service-providers.cjs');
 const Commercial=require('./commercial.cjs');
 const Launch=require('./launch-readiness.cjs');
+const Corrections=require('./business-corrections.cjs');
 const policyFile=()=>process.env.TEYZA_QUALIFICATION_POLICY||(process.env.TEYZA_MANAGER_DATA?require('node:path').join(__dirname,'qualification-policy.json'):undefined);
 const hex=v=>typeof v==='string'&&/^[0-9a-f]{64}$/.test(v);
 const text=(v,n)=>typeof v==='string'&&v.trim().length>0&&v.length<=n;
@@ -13,6 +14,7 @@ const obj=v=>v&&typeof v==='object'&&!Array.isArray(v);
 const fail=()=>{throw Error('Invalid request or changed record');};
 function init(db){
  Commercial.init(db);
+ Corrections.init(db);
  db.exec(`CREATE TABLE IF NOT EXISTS service_candidates (id TEXT PRIMARY KEY, business_id TEXT NOT NULL, name TEXT NOT NULL, category TEXT NOT NULL, area TEXT NOT NULL, evidence_ref TEXT NOT NULL, state TEXT NOT NULL, updated_at TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS service_audit(id INTEGER PRIMARY KEY, candidate_id TEXT NOT NULL, actor TEXT NOT NULL, at TEXT NOT NULL, decision TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS service_offer_drafts(id TEXT PRIMARY KEY, business_id TEXT NOT NULL, data TEXT NOT NULL, updated_at TEXT NOT NULL);
@@ -21,6 +23,7 @@ function init(db){
 function tx(db,fn){db.exec('BEGIN IMMEDIATE');try{const v=fn();db.exec('COMMIT');return v;}catch(e){db.exec('ROLLBACK');throw e;}}
 function operations(db,actor,action,input){
  if(!hex(actor)||!obj(input))fail();
+ if(['correction-list','correction-add','correction-review'].includes(action))return Corrections.operate(db,actor,action,input);
  if(action==='launch-readiness')return Launch.report(db,Q.load(policyFile()));
  if(action==='commercial-policy')return {...Commercial.current(db,Q.load(policyFile())),history:Commercial.history(db),publicationAllowed:false,orderable:false};
  if(action==='commercial-save')return {...Commercial.save(db,actor,input,Q.load(policyFile())),publicationAllowed:false,orderable:false};

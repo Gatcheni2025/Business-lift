@@ -28,6 +28,7 @@ function supplier145Open(){
  const kpi=(label,value)=>{const c=el('div',null,info,'tp-kpi');el('span',label,c,'tp-muted');el('strong',String(value),c);};
  async function work(fn){if(busy||!live())return;busy=true;panel.setAttribute('aria-busy','true');status.textContent='Loading…';try{await fn();if(live())status.textContent='Catalogue up to date.';}catch(e){if(live())status.textContent=e?.message==='Check pricing inputs'?'Complete all pricing fields and confirm costs for each selected product.':'Could not complete the request. Refresh and try again.';}finally{busy=false;panel.setAttribute('aria-busy','false');}}
  async function summary(){const s=await request('summary');info.replaceChildren();suppliersGrid.replaceChildren();const real=s.counts.filter(r=>r.mode!=='sandbox'),count=a=>a.reduce((n,r)=>n+r.count,0);kpi('Real product candidates',count(real));kpi('Awaiting review',count(real.filter(r=>r.review==='pending')));kpi('Prepared for review',count(real.filter(r=>r.review==='prepared')));kpi('Stale (all records)',s.stale);providersData=s.suppliers;supplyTitle.textContent='Supplier connections · '+s.suppliers.length;for(const [name,id,description] of s.suppliers){const n=count(real.filter(r=>r.provider===id));const c=el('div',null,suppliersGrid,'tp-supplier');el('strong',name,c);pill(n+' real products',c,n?'':'warn');el('span',description,c,'tp-muted');}}
+ let correctionQuery='',correctionOffset=0;
  const tabs={};function tab(label,key,fn){tabs[key]=button(label,()=>work(async()=>{mode=key;for(const [k,b] of Object.entries(tabs))b.setAttribute('aria-pressed',String(k===mode));await fn();}));tabs[key].setAttribute('aria-pressed',String(key===mode));}
  async function products(){
   const r=await request('list',{q,state,provider,offset});content.replaceChildren();
@@ -115,6 +116,28 @@ function supplier145Open(){
   calc.onsubmit=e=>{e.preventDefault();void work(async()=>{const data=await request('commercial-estimate',{kind:kind.value,amountCents:supplier148Hundredths(amount.value),deliveryCents:supplier148Hundredths(delivery.value),refundedCents:supplier148Hundredths(refund.value),deliveryRefundedCents:supplier148Hundredths(deliveryRefund.value),supplier:supplier.value,category:category.value,productKey:product.value});result.replaceChildren();for(const [k,l] of [['customerCents','Customer total'],['landedCents','Landed cost'],['markupCents','Markup'],['commissionCents','Commission'],['commissionReversalCents','Commission reversal'],['sellerSettlementEstimateCents','Estimated seller settlement'],['paymentFeeEstimateCents','Estimated payment fee'],['contributionEstimateCents','Estimated contribution']])if(Number.isFinite(data[k]))metric(result,l,money(data[k]));});};
   const history=el('details',null,content,'tp-box');el('summary','Rate revision history',history);for(const h of r.history)el('p','Revision '+h.revision+' · '+h.savedAt+' · '+h.reason,history,'tp-muted');if(!r.history.length)el('p','No revisions saved.',history,'tp-muted');
  }
+ async function corrections(){
+ const r=await request('correction-list',{q:correctionQuery,offset:correctionOffset});content.replaceChildren();
+ el('h3','Business corrections',content);el('p','Private correction requests. Ready for review means handoff to the existing verification process, not an applied change. Original evidence and owner confirmation are required; no map pins, memberships or payments are changed here.',content,'tp-note');
+ const search=input('Find business by name or area',content,'correction-search');search.value=correctionQuery;
+ button('Search',()=>work(async()=>{correctionQuery=search.value;correctionOffset=0;await corrections();}),content,'tp-primary');
+ if(!r.available){el('p','Canonical snapshot unavailable or stale. Correction actions are locked.',content,'tp-note');return;}
+ el('p',r.total+' approved real businesses · Refreshed '+r.observedAt,content,'tp-muted');
+ for(const b of r.entries){
+ const box=el('article',null,content,'tp-product');el('h3',b.name,box);el('p',[b.businessType,b.category,b.area,b.province].filter(Boolean).join(' · '),box);
+ el('p','Listing '+(b.listingActive?'active':'not active')+' · Evidence '+(b.evidenceCurrent?'current':'needs review')+' · Final approval '+(b.finalApproved?'present':'missing')+' · Publication consent '+(b.publicationConsent?'recorded':'missing'),box,'tp-muted');
+ for(const c of b.corrections){const row=el('div',null,box,'tp-box');el('strong',human(c.kind)+' · '+human(c.state)+(c.stale?' · Source changed':''),row);el('p',c.proposal,row);el('p','Evidence reference: '+c.evidence_ref+' · '+c.reason,row,'tp-muted');
+ if(['pending','hold','ready_for_existing_review'].includes(c.state)){
+ const reason=input('Review reason',row,'review-reason');const verified=input('Original evidence checked and ready for existing verification review',row,'evidence-confirm','checkbox');
+ for(const [decision,label] of [['ready_for_existing_review','Ready for verification review'],['hold','Hold'],['rejected','Close / reject']]){if(decision===c.state)continue;const btn=button(label,()=>work(async()=>{await request('correction-review',{businessId:b.businessId,fingerprint:b.fingerprint,id:c.id,expectedRevision:c.revision,decision,reason:reason.value,confirm:verified.checked});await corrections();}),row);if(decision==='ready_for_existing_review'&&(c.stale||!b.evidenceCurrent||!b.finalApproved||!b.publicationConsent))btn.disabled=true;}
+ }}
+ const form=el('form',null,box,'tp-controls');const kind=select('Correction type',form,[['classification','Business classification'],['map_location','Map / address verification'],['listing_entitlement','Listing entitlement review'],['business_identity','Business identity / duplicate review']]);const proposal=input('Proposed correction (no private documents or coordinates)',form,'proposal');const evidence=input('Existing evidence reference (not a document or secret)',form,'evidence');const reason=input('Reason for correction',form,'reason');
+ for(const f of [proposal,evidence,reason])f.required=true;
+ const save=el('button','Create private correction request',form,'tp-primary');save.type='submit';form.onsubmit=e=>{e.preventDefault();void work(async()=>{await request('correction-add',{businessId:b.businessId,fingerprint:b.fingerprint,kind:kind.value,proposal:proposal.value,evidenceRef:evidence.value,reason:reason.value});await corrections();});};
+ }
+ if(correctionOffset>0)button('Previous',()=>work(async()=>{correctionOffset=Math.max(0,correctionOffset-30);await corrections();}),content);
+ if(correctionOffset+30<r.total)button('Next',()=>work(async()=>{correctionOffset+=30;await corrections();}),content);
+ }
  async function launch(){
  const r=await request('launch-readiness');content.replaceChildren();el('h3','Marketplace launch & financial reconciliation',content);
  el('p','Existing live card order ledger only. No new provider call, payout, publication, or seller term change. Figures are recorded ledger amounts, not net profit.',content,'tp-note');
@@ -131,7 +154,7 @@ function supplier145Open(){
  el('h3','Outstanding publication & transaction gates',content);for(const b of r.blockers)el('p',human(b),content,'tp-note');
  button('Refresh launch readiness',()=>work(launch),content,'tp-primary');
  }
- tab('Products','products',async()=>{await summary();await products();});tab('Services','services',services);tab('Prepared preview','preview',preview);tab('Pricing & commissions','commercial',commercial);tab('Launch & reconciliation','launch',launch);
+ tab('Products','products',async()=>{await summary();await products();});tab('Services','services',services);tab('Prepared preview','preview',preview);tab('Pricing & commissions','commercial',commercial);tab('Launch & reconciliation','launch',launch);tab('Business corrections','corrections',corrections);
  supplier145Cleanup=()=>{panel.replaceChildren();panel.remove();};
  void work(async()=>{await summary();await products();});
 }
