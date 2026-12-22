@@ -36,6 +36,7 @@ import 'vps_commerce_api.dart';
 import 'teyza_referrals.dart';
 import 'shopper_discovery.dart' show findOnlineShops;
 import 'supplier_storefront.dart';
+import 'vps_business_services.dart';
 
 void main(){
   WidgetsFlutterBinding.ensureInitialized();
@@ -398,6 +399,12 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
     onLocalProducts:(point,radius,area)=>openLocalCommerce(point,radius,area),
     onLocalCart:(point,radius,area)=>openLocalCommerce(point,radius,area,cart:true),
     onLocalOrders:openLocalOrders,
+    onBusinessServices:businessServices158Enabled?(point,radius,area)async{
+      final n=navigator.currentState;if(n==null)return;
+      if(!referralSignedIn(session)&&!await shoppingLogin())return;
+      if(!mounted||!n.mounted||!referralSignedIn(session))return;
+      await n.push<void>(MaterialPageRoute(builder:(_)=>BusinessServiceMarketplacePage(session:session,latitude:point.latitude,longitude:point.longitude,area:area,radiusKm:radius)));
+    }:null,
     basketCount:basket.count,basketLabel:rand(basket.total),
     merchantLookup:lookupBusiness,
     onShopProducts:(id,name,point)=>openLocalCommerce(point,1,name,merchantId:id,merchantName:name),
