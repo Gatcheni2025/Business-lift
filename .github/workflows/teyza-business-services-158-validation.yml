@@ -1,0 +1,33 @@
+name: Teyza Business Services 158 VPS validation
+on:
+  push:
+    branches: [feature/teyza-business-services-158]
+permissions:
+  contents: read
+jobs:
+  service-contract:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: services_test
+        options: >-
+          --health-cmd "pg_isready -U postgres -d services_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test services/teyza-vps-registration/commerce/business-services-158.test.cjs
+      - name: Execute migration and private service lifecycle fixtures
+        run: |
+          docker cp services/teyza-vps-registration/commerce/036_business_services.sql ${{ job.services.postgres.id }}:/tmp/036_business_services.sql
+          docker cp services/teyza-vps-registration/commerce/test-business-services-158.sql ${{ job.services.postgres.id }}:/tmp/test-business-services-158.sql
+          docker exec ${{ job.services.postgres.id }} psql -U postgres -d services_test -v ON_ERROR_STOP=1 -f /tmp/test-business-services-158.sql
