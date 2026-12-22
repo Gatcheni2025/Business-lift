@@ -5,6 +5,7 @@ const M=require('./manager.cjs');
 const Q=require('./qualification.cjs');
 const S=require('./service-providers.cjs');
 const Commercial=require('./commercial.cjs');
+const Launch=require('./launch-readiness.cjs');
 const policyFile=()=>process.env.TEYZA_QUALIFICATION_POLICY||(process.env.TEYZA_MANAGER_DATA?require('node:path').join(__dirname,'qualification-policy.json'):undefined);
 const hex=v=>typeof v==='string'&&/^[0-9a-f]{64}$/.test(v);
 const text=(v,n)=>typeof v==='string'&&v.trim().length>0&&v.length<=n;
@@ -20,6 +21,7 @@ function init(db){
 function tx(db,fn){db.exec('BEGIN IMMEDIATE');try{const v=fn();db.exec('COMMIT');return v;}catch(e){db.exec('ROLLBACK');throw e;}}
 function operations(db,actor,action,input){
  if(!hex(actor)||!obj(input))fail();
+ if(action==='launch-readiness')return Launch.report(db,Q.load(policyFile()));
  if(action==='commercial-policy')return {...Commercial.current(db,Q.load(policyFile())),history:Commercial.history(db),publicationAllowed:false,orderable:false};
  if(action==='commercial-save')return {...Commercial.save(db,actor,input,Q.load(policyFile())),publicationAllowed:false,orderable:false};
  if(action==='commercial-estimate')return {...Commercial.estimate(Commercial.current(db,Q.load(policyFile())),input),publicationAllowed:false,orderable:false};

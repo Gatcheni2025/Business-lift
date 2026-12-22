@@ -1,7 +1,7 @@
 'use strict';
 const http=require('node:http');
 const {createHash}=require('node:crypto');
-const actions=new Set(['summary','list','bulk-review','services','service-add','service-review','preview','commercial-policy','commercial-save','commercial-estimate']);
+const actions=new Set(['summary','list','bulk-review','services','service-add','service-review','preview','commercial-policy','commercial-save','commercial-estimate','launch-readiness']);
 const error=status=>Object.assign(Error('Supplier catalogue unavailable or request rejected.'),{status});
 function call(id,token,action,input,{socketPath='/run/teyza-supplier-admin.sock',request=http.request}={}){
  if(id?.role!=='admin'||id.scope!=='full'||typeof token!=='string'||!/^[a-f0-9]{64}$/.test(token))throw error(403);

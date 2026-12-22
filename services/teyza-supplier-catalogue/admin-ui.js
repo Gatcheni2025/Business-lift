@@ -1,4 +1,4 @@
-// TEYZA_SUPPLIER_ADMIN_UI_149
+// TEYZA_SUPPLIER_ADMIN_UI_150
 var supplier145Cleanup;
 function supplier145Close(){if(supplier145Cleanup){supplier145Cleanup();supplier145Cleanup=null;}}
 function supplier145Ensure(){let root=$('supplier-catalogue-145');if(!root){root=document.createElement('section');root.id='supplier-catalogue-145';root.hidden=true;$('overview').parentElement.append(root);}return root;}
@@ -115,7 +115,23 @@ function supplier145Open(){
   calc.onsubmit=e=>{e.preventDefault();void work(async()=>{const data=await request('commercial-estimate',{kind:kind.value,amountCents:supplier148Hundredths(amount.value),deliveryCents:supplier148Hundredths(delivery.value),refundedCents:supplier148Hundredths(refund.value),deliveryRefundedCents:supplier148Hundredths(deliveryRefund.value),supplier:supplier.value,category:category.value,productKey:product.value});result.replaceChildren();for(const [k,l] of [['customerCents','Customer total'],['landedCents','Landed cost'],['markupCents','Markup'],['commissionCents','Commission'],['commissionReversalCents','Commission reversal'],['sellerSettlementEstimateCents','Estimated seller settlement'],['paymentFeeEstimateCents','Estimated payment fee'],['contributionEstimateCents','Estimated contribution']])if(Number.isFinite(data[k]))metric(result,l,money(data[k]));});};
   const history=el('details',null,content,'tp-box');el('summary','Rate revision history',history);for(const h of r.history)el('p','Revision '+h.revision+' · '+h.savedAt+' · '+h.reason,history,'tp-muted');if(!r.history.length)el('p','No revisions saved.',history,'tp-muted');
  }
- tab('Products','products',async()=>{await summary();await products();});tab('Services','services',services);tab('Prepared preview','preview',preview);tab('Pricing & commissions','commercial',commercial);
+ async function launch(){
+ const r=await request('launch-readiness');content.replaceChildren();el('h3','Marketplace launch & financial reconciliation',content);
+ el('p','Existing live card order ledger only. No new provider call, payout, publication, or seller term change. Figures are recorded ledger amounts, not net profit.',content,'tp-note');
+ const grid=el('div',null,content,'tp-metrics');metric(grid,'Real product candidates',String(r.products.total));metric(grid,'Prepared candidates',String(r.products.prepared));metric(grid,'Commercially recommended',String(r.products.qualified));metric(grid,'Stale candidates',String(r.products.stale));metric(grid,'Eligible service businesses',r.services.eligible===null?'Unavailable':String(r.services.eligible));metric(grid,'Private service drafts',String(r.services.privateDrafts));
+ el('h3','Existing live seller terms',content);const f=r.finance;el('p','Proposed seller commission '+(r.proposal.sellerCommissionBps/100).toFixed(2)+'% · proposed service commission '+(r.proposal.serviceCommissionBps/100).toFixed(2)+'%',content,'tp-muted');
+ if(f.state==='available'){
+ el('p','Ledger snapshot '+f.observedAt,content,'tp-muted');for(const p of f.policy)el('p','Current new-seller policy: '+(p.commissionBps/100).toFixed(2)+'% · fee bearer '+human(p.feeBearer),content);
+ if(!f.policy.length)el('p','No active seller policy recorded.',content,'tp-note');pill(r.proposal.matchingActiveSellerPolicy?'Proposed seller rate matches active policy and platform fee bearer':'Proposed rate or fee bearer differs from active seller policy; do not change existing agreements',content,r.proposal.matchingActiveSellerPolicy?'':'warn');
+ for(const x of f.sellerRates)el('p',(x.commissionBps/100).toFixed(2)+'% · '+human(x.feeBearer)+' · '+x.consented+' consented terms · '+x.ready+' currently eligible for card checkout',content);
+ el('h3','Recorded live transactions (all time)',content);const g=el('div',null,content,'tp-metrics'),o=f.orders;
+ for(const [k,l] of [['verified_orders','Verified payment records'],['verified_gross_cents','Original gross payment total'],['merchandise_cents','Merchandise / service subtotal'],['delivery_cents','Delivery recorded'],['locked_platform_cents','Original platform allocation (not realised revenue)'],['recorded_refunded_cents','Refund amounts recorded'],['settlement_verified_orders','Provider settlement recorded'],['unchecked_orders','Without reconciliation record'],['stale_reconciliations','Reconciliation over 24h old'],['refund_related_orders','Refund-related orders']])metric(g,l,k.endsWith('_cents')?money(o[k]):String(o[k]));
+ el('p','Original allocations are not adjusted net earnings. Actual processing costs and refund allocation must be reconciled independently.',content,'tp-muted');
+ }else el('p','Financial snapshot unavailable or stale. No amount is assumed to be zero.',content,'tp-note');
+ el('h3','Outstanding publication & transaction gates',content);for(const b of r.blockers)el('p',human(b),content,'tp-note');
+ button('Refresh launch readiness',()=>work(launch),content,'tp-primary');
+ }
+ tab('Products','products',async()=>{await summary();await products();});tab('Services','services',services);tab('Prepared preview','preview',preview);tab('Pricing & commissions','commercial',commercial);tab('Launch & reconciliation','launch',launch);
  supplier145Cleanup=()=>{panel.replaceChildren();panel.remove();};
  void work(async()=>{await summary();await products();});
 }
