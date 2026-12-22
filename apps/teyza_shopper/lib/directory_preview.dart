@@ -97,7 +97,7 @@ class TeyzaDirectoryScreen extends StatefulWidget {
   final Future<bool> Function()? onRewardSignIn;
   final VoidCallback? onOpenReferrals;
   final ValueChanged<String>? onClaimBusiness;
-  final LocalCommerceAction? onLocalProducts,onLocalCart;
+  final LocalCommerceAction? onLocalProducts,onLocalCart,onBusinessServices;
   final MapShopping? shopping;
   final SupplierStore? supplierStore;
   final VoidCallback? onLocalOrders;
@@ -111,7 +111,7 @@ class TeyzaDirectoryScreen extends StatefulWidget {
   final Future<DirectoryLocation> Function()? locationCapture,refreshLocation;
   final bool showPreviewBanner,showLaunchIntro;
   const TeyzaDirectoryScreen({super.key, this.initialPoint, this.loader, required this.nativeMap,
-    required this.requestSpacing, this.accountHeader, this.accountAction, this.onAccount, this.onWork, this.onGrow, this.onUpdateBusiness,this.onClaimBusiness,this.onRewardSignIn,this.onOpenReferrals, this.onLocalProducts,this.onLocalCart,this.shopping,this.supplierStore,this.onLocalOrders,this.sponsoredLoader,this.onVerifiedListings,
+    required this.requestSpacing, this.accountHeader, this.accountAction, this.onAccount, this.onWork, this.onGrow, this.onUpdateBusiness,this.onClaimBusiness,this.onRewardSignIn,this.onOpenReferrals, this.onLocalProducts,this.onLocalCart,this.onBusinessServices,this.shopping,this.supplierStore,this.onLocalOrders,this.sponsoredLoader,this.onVerifiedListings,
     this.locationCapture,this.refreshLocation,this.verifiedSearch,this.showPreviewBanner=true,this.showLaunchIntro=false,this.basketCount=0,this.basketLabel='',this.merchantLookup,this.onShopProducts});
   @override
   State<TeyzaDirectoryScreen> createState() => _DirectoryScreenState();
@@ -424,8 +424,10 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
     if(_point==null){unawaited(_choose());return;}
     action(_point!,_browseKm,_label);
   }
+  void _openServices158(){if(_point==null){unawaited(_choose());return;}widget.onBusinessServices?.call(_point!,_browseKm,_label);}
   Widget _shop151()=>SupplierShopPage(store:widget.supplierStore!,location:_point==null?'Choose location':_areaTitle,
     onLocation:()=>unawaited(_browse()),onBag:_openBag151,basketCount:widget.basketCount,
+    onServices:widget.onBusinessServices==null?null:_openServices158,
     onNearby:(){
       if(_point==null){unawaited(_choose());return;}
       widget.onLocalProducts?.call(_point!,_browseKm,_label);
@@ -486,6 +488,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
           textAlign: TextAlign.center, style: TextStyle(fontSize: 12,
             fontWeight: FontWeight.w700, color: Color(0xFF603B00)))),
       if (_locating) const LinearProgressIndicator(),
+      if(widget.onBusinessServices!=null)TextButton.icon(key:const ValueKey('home-business-services-158'),onPressed:_openServices158,icon:const Icon(Icons.home_repair_service_outlined),label:const Text('Services near you · Request a quote')),
       Expanded(child: TeyzaNearbyMarketplace(
         origin: _point ?? const LatLng(-28.5, 25),
         locationLabel: _label, locationConfirmed: _point != null,
