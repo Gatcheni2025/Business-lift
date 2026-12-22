@@ -1,0 +1,11 @@
+{
+  "minStock": 10,
+  "localMaxDays": 5,
+  "internationalMaxDays": 21,
+  "maxShippingShareBps": 7000,
+  "minContributionCents": 1000,
+  "defaultMarkupBps": 2500,
+  "supplierMarkup": {},
+  "categoryMarkup": {},
+  "productMarkup": {}
+}

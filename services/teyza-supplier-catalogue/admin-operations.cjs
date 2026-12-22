@@ -2,6 +2,8 @@
 // Private admin operations; authorization is enforced by the existing staff gateway
 // and the Unix socket's OS permissions. No public routes or orders.
 const M=require('./manager.cjs');
+const Q=require('./qualification.cjs');
+const policyFile=()=>process.env.TEYZA_QUALIFICATION_POLICY||(process.env.TEYZA_MANAGER_DATA?require('node:path').join(__dirname,'qualification-policy.json'):undefined);
 const hex=v=>typeof v==='string'&&/^[0-9a-f]{64}$/.test(v);
 const text=(v,n)=>typeof v==='string'&&v.trim().length>0&&v.length<=n;
 const obj=v=>v&&typeof v==='object'&&!Array.isArray(v);
@@ -14,13 +16,14 @@ function init(db){
 function tx(db,fn){db.exec('BEGIN IMMEDIATE');try{const v=fn();db.exec('COMMIT');return v;}catch(e){db.exec('ROLLBACK');throw e;}}
 function operations(db,actor,action,input){
  if(!hex(actor)||!obj(input))fail();
- if(action==='summary')return {...M.summary(db),suppliers:M.suppliers};
+ if(action==='summary')return {...M.summary(db),suppliers:M.suppliers,qualificationPolicy:Q.load(policyFile())};
  if(action==='list'){
   const filter=typeof input.q==='string'?input.q.slice(0,100):'',provider=typeof input.provider==='string'?input.provider.slice(0,30):'',state=typeof input.state==='string'?input.state.slice(0,30):'';
   const offset=Number.isSafeInteger(input.offset)&&input.offset>=0&&input.offset<=1000000?input.offset:0;
   const where="WHERE (?='' OR provider=?) AND (?='' OR review=?) AND (?='' OR instr(lower(data),lower(?))>0)";
   const args=[provider,provider,state,state,filter,filter];
-  return {schema:1,total:db.prepare('SELECT count(*) n FROM products '+where).get(...args).n,entries:db.prepare('SELECT * FROM products '+where+' ORDER BY observed DESC,key LIMIT 30 OFFSET ?').all(...args,offset).map(r=>({...JSON.parse(r.data),fingerprint:r.fingerprint,review:r.review,price:r.price?JSON.parse(r.price):null,reviewedAt:r.reviewed_at})),publicationAllowed:false,orderable:false};
+  const policy=Q.load(policyFile());
+  return {schema:1,total:db.prepare('SELECT count(*) n FROM products '+where).get(...args).n,entries:db.prepare('SELECT * FROM products '+where+' ORDER BY observed DESC,key LIMIT 30 OFFSET ?').all(...args,offset).map(r=>{const p=JSON.parse(r.data),price=r.price?JSON.parse(r.price):null;return {...p,fingerprint:r.fingerprint,review:r.review,price,reviewedAt:r.reviewed_at,qualification:Q.evaluate(p,price,policy)};}),publicationAllowed:false,orderable:false};
  }
  if(action==='bulk-review'){
   if(!['hold','rejected','prepared'].includes(input.decision)||!Array.isArray(input.items)||!input.items.length||input.items.length>30||new Set(input.items.map(x=>x?.key)).size!==input.items.length)fail();
@@ -30,7 +33,9 @@ function operations(db,actor,action,input){
     if(!obj(i)||!hex(i.key)||!hex(i.fingerprint))fail();
     const r=db.prepare('SELECT * FROM products WHERE key=?').get(i.key);
     if(!r||r.fingerprint!==i.fingerprint)fail();
-    const price=input.decision==='prepared'?M.calculate(JSON.parse(r.data),i.pricing??{}):null;
+    const p=JSON.parse(r.data);
+    const price=input.decision==='prepared'?M.calculate(p,i.pricing??{}):null;
+    if(price&&i.pricing?.benchmark!=null)price.benchmark=Q.benchmark(p,i.pricing.benchmark);
     db.prepare('UPDATE products SET review=?,price=?,reviewed_at=? WHERE key=?').run(input.decision,price?JSON.stringify(price):null,at,i.key);
     db.prepare('INSERT INTO audit(product_key,at,action,details) VALUES(?,?,?,?)').run(i.key,at,input.decision,JSON.stringify({fingerprint:i.fingerprint,price}));
     db.prepare('INSERT INTO admin_review_audit(product_key,actor,at,decision) VALUES(?,?,?,?)').run(i.key,actor,at,input.decision);

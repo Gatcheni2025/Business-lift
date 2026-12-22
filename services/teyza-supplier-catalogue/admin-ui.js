@@ -1,4 +1,4 @@
-// TEYZA_SUPPLIER_ADMIN_UI_145
+// TEYZA_SUPPLIER_ADMIN_UI_146
 var supplier145Cleanup;
 function supplier145Close(){if(supplier145Cleanup){supplier145Cleanup();supplier145Cleanup=null;}}
 function supplier145Ensure(){let root=$('supplier-catalogue-145');if(!root){root=document.createElement('section');root.id='supplier-catalogue-145';root.hidden=true;$('overview').parentElement.append(root);}return root;}
@@ -9,7 +9,7 @@ function supplier145Open(){
  const panel=document.createElement('section');panel.className='card';root.append(panel);
  const el=(tag,txt,p=panel)=>{const n=document.createElement(tag);if(txt!=null)n.textContent=txt;p.append(n);return n;};
  const request=async(action,data={})=>{if(!live())throw Error();const r=await api('supplier-catalogue/'+action,data,t);if(!live())throw Error();return r;};
- el('h2','Supplier catalogue');el('p','Private review · no customer publication or checkout');
+ el('h2','Supplier catalogue');el('p','Private review · advisory qualification only · no customer publication or checkout');
  const status=el('p','Loading supplier records…');status.setAttribute('role','status');
  const info=el('div',null),nav=el('div',null),content=el('div',null);
  let busy=false,offset=0,q='',state='',provider='';
@@ -27,14 +27,20 @@ function supplier145Open(){
    const check=input('Select',card,'select','checkbox');el('strong',x.title,card);el('p',x.provider+' · '+x.mode+' · '+x.review+' · stock '+x.stockQuantity,card);
    el('p',x.currency+' '+(x.unitCostCents/100).toFixed(2)+' · '+(x.shipping?x.shipping.estimatedDays+' days to '+x.shipping.postalCode+' · shipping '+(x.shipping.costCents/100).toFixed(2):'Shipping unconfirmed'),card);
    if(x.price)el('p','Proposed price R'+(x.price.retailCents/100).toFixed(2),card);
+   if(x.qualification){const a=x.qualification;el('strong','Qualification: '+a.state.replaceAll('_',' '),card);el('p', [...a.blockers,...a.warnings].map(v=>v.replaceAll('_',' ')).join(' · ')||'All advisory checks passed',card);if(a.shippingShareBps!==null)el('p','Shipping is '+(a.shippingShareBps/100).toFixed(1)+'% of supplier plus shipping cost',card);if(a.contributionCents!==null)el('p','Estimated contribution R'+(a.contributionCents/100).toFixed(2),card);}
    const detail=el('details',null,card);el('summary','Pricing assumptions',detail);const fields={};
    for(const [k,label] of [['fxCents','ZAR cents per source currency (100 for ZAR)'],['extraCents','Additional landed costs (cents)'],['markupBps','Markup basis points'],['paymentFeeBps','Payment fee basis points'],['fixedFeeCents','Fixed fee cents']])fields[k]=input(label,detail,k,'number');
+   if(x.qualification)fields.markupBps.value=String(x.qualification.suggestedMarkupBps);
+   const benchmarkPrice=input('Comparable delivered price in ZAR cents (optional)',detail,'benchmarkPrice','number');
+   const benchmarkRef=input('Comparable product evidence reference',detail,'benchmarkRef');
+   const benchmarkDate=input('Comparable quote observation date and time (ISO UTC)',detail,'benchmarkDate');
+   const benchmarkMatch=input('Same variant and delivery postcode, delivered price confirmed',detail,'benchmarkMatch','checkbox');
    const confirmed=input('Confirmed actual costs and quote',detail,'confirmed','checkbox');
-   check.onchange=()=>{if(check.checked)selected.set(x.key,{x,fields,confirmed});else selected.delete(x.key);};
+   check.onchange=()=>{if(check.checked)selected.set(x.key,{x,fields,confirmed,benchmarkPrice,benchmarkRef,benchmarkDate,benchmarkMatch});else selected.delete(x.key);};
   }
   for(const decision of ['hold','rejected','prepared'])button(decision==='prepared'?'Prepare selected':decision==='hold'?'Hold selected':'Reject selected',()=>work(async()=>{
    if(!selected.size||!window.confirm('Record '+decision+' for '+selected.size+' selected candidates? This does not publish products.'))return;
-   const items=[...selected.values()].map(({x,fields,confirmed})=>({key:x.key,fingerprint:x.fingerprint,pricing:{...Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,/^\d+$/.test(v.value)?Number(v.value):null])),confirmed:confirmed.checked}}));
+   const items=[...selected.values()].map(({x,fields,confirmed,benchmarkPrice,benchmarkRef,benchmarkDate,benchmarkMatch})=>({key:x.key,fingerprint:x.fingerprint,pricing:{...Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,/^\d+$/.test(v.value)?Number(v.value):null])),confirmed:confirmed.checked,...(benchmarkPrice.value||benchmarkRef.value||benchmarkDate.value||benchmarkMatch.checked?{benchmark:{priceCents:/^\d+$/.test(benchmarkPrice.value)?Number(benchmarkPrice.value):null,reference:benchmarkRef.value,observedAt:benchmarkDate.value,postalCode:x.shipping?.postalCode,sameVariantAndDelivered:benchmarkMatch.checked}}:{})}}));
    await request('bulk-review',{decision,items});await summary();await products();
   }),content);
   if(offset>0)button('Previous page',()=>work(async()=>{offset-=30;await products();}),content);
