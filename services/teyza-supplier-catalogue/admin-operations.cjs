@@ -4,12 +4,14 @@
 const M=require('./manager.cjs');
 const Q=require('./qualification.cjs');
 const S=require('./service-providers.cjs');
+const Commercial=require('./commercial.cjs');
 const policyFile=()=>process.env.TEYZA_QUALIFICATION_POLICY||(process.env.TEYZA_MANAGER_DATA?require('node:path').join(__dirname,'qualification-policy.json'):undefined);
 const hex=v=>typeof v==='string'&&/^[0-9a-f]{64}$/.test(v);
 const text=(v,n)=>typeof v==='string'&&v.trim().length>0&&v.length<=n;
 const obj=v=>v&&typeof v==='object'&&!Array.isArray(v);
 const fail=()=>{throw Error('Invalid request or changed record');};
 function init(db){
+ Commercial.init(db);
  db.exec(`CREATE TABLE IF NOT EXISTS service_candidates (id TEXT PRIMARY KEY, business_id TEXT NOT NULL, name TEXT NOT NULL, category TEXT NOT NULL, area TEXT NOT NULL, evidence_ref TEXT NOT NULL, state TEXT NOT NULL, updated_at TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS service_audit(id INTEGER PRIMARY KEY, candidate_id TEXT NOT NULL, actor TEXT NOT NULL, at TEXT NOT NULL, decision TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS service_offer_drafts(id TEXT PRIMARY KEY, business_id TEXT NOT NULL, data TEXT NOT NULL, updated_at TEXT NOT NULL);
@@ -18,13 +20,16 @@ function init(db){
 function tx(db,fn){db.exec('BEGIN IMMEDIATE');try{const v=fn();db.exec('COMMIT');return v;}catch(e){db.exec('ROLLBACK');throw e;}}
 function operations(db,actor,action,input){
  if(!hex(actor)||!obj(input))fail();
- if(action==='summary')return {...M.summary(db),suppliers:M.suppliers,qualificationPolicy:Q.load(policyFile())};
+ if(action==='commercial-policy')return {...Commercial.current(db,Q.load(policyFile())),history:Commercial.history(db),publicationAllowed:false,orderable:false};
+ if(action==='commercial-save')return {...Commercial.save(db,actor,input,Q.load(policyFile())),publicationAllowed:false,orderable:false};
+ if(action==='commercial-estimate')return {...Commercial.estimate(Commercial.current(db,Q.load(policyFile())),input),publicationAllowed:false,orderable:false};
+ if(action==='summary')return {...M.summary(db),suppliers:M.suppliers,qualificationPolicy:Commercial.qualification(db,Q.load(policyFile()))};
  if(action==='list'){
   const filter=typeof input.q==='string'?input.q.slice(0,100):'',provider=typeof input.provider==='string'?input.provider.slice(0,30):'',state=typeof input.state==='string'?input.state.slice(0,30):'';
   const offset=Number.isSafeInteger(input.offset)&&input.offset>=0&&input.offset<=1000000?input.offset:0;
   const where="WHERE (?='' OR provider=?) AND (?='' OR review=?) AND (?='' OR instr(lower(data),lower(?))>0)";
   const args=[provider,provider,state,state,filter,filter];
-  const policy=Q.load(policyFile());
+  const policy=Commercial.qualification(db,Q.load(policyFile()));
   return {schema:1,total:db.prepare('SELECT count(*) n FROM products '+where).get(...args).n,entries:db.prepare('SELECT * FROM products '+where+' ORDER BY observed DESC,key LIMIT 30 OFFSET ?').all(...args,offset).map(r=>{const p=JSON.parse(r.data),price=r.price?JSON.parse(r.price):null;return {...p,fingerprint:r.fingerprint,review:r.review,price,reviewedAt:r.reviewed_at,qualification:Q.evaluate(p,price,policy)};}),publicationAllowed:false,orderable:false};
  }
  if(action==='bulk-review'){

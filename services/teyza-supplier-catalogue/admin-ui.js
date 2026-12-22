@@ -1,4 +1,4 @@
-// TEYZA_SUPPLIER_ADMIN_UI_148
+// TEYZA_SUPPLIER_ADMIN_UI_149
 var supplier145Cleanup;
 function supplier145Close(){if(supplier145Cleanup){supplier145Cleanup();supplier145Cleanup=null;}}
 function supplier145Ensure(){let root=$('supplier-catalogue-145');if(!root){root=document.createElement('section');root.id='supplier-catalogue-145';root.hidden=true;$('overview').parentElement.append(root);}return root;}
@@ -50,7 +50,7 @@ function supplier145Open(){
    if(x.shipping)el('p','Shipping quote to postcode '+x.shipping.postalCode,card,'tp-muted');
    if(x.price)metric(card,'Proposed selling price',money(x.price.retailCents));
    if(x.qualification){const a=x.qualification;const qual=el('div',null,card,'tp-note');pill('Qualification: '+human(a.state),qual,a.state==='not_suitable'?'bad':a.state==='needs_review'?'warn':undefined);const reasons=[...a.blockers,...a.warnings].map(human);el('p',reasons.join(' · ')||'All advisory checks passed',qual);if(a.shippingShareBps!==null)el('p','Shipping share: '+(a.shippingShareBps/100).toFixed(1)+'%',qual);if(a.contributionCents!==null)el('p','Estimated contribution: '+money(a.contributionCents),qual);}
-   const detail=el('details',null,card,'tp-detail');el('summary','Review pricing and landed costs',detail);const grid=el('div',null,detail,'tp-fields'),fields={};
+   const detail=el('details',null,card,'tp-detail');el('summary','Review pricing and landed costs',detail);el('p','Product key: '+x.key,detail,'tp-muted');const grid=el('div',null,detail,'tp-fields'),fields={};
    for(const [k,label] of [['fxCents','Exchange rate (rand per '+x.currency+')'],['extraCents','Additional landed costs (R)'],['markupBps','Markup (%)'],['paymentFeeBps','Payment fee (%)'],['fixedFeeCents','Fixed fee (R)']])fields[k]=input(label,grid,k,'number');
    if(x.currency==='ZAR')fields.fxCents.value='1.00';if(x.qualification)fields.markupBps.value=(x.qualification.suggestedMarkupBps/100).toFixed(2);
    const benchmarkPrice=input('Comparable delivered price (R, optional)',grid,'benchmarkPrice','number');
@@ -95,7 +95,27 @@ function supplier145Open(){
   if(!r.entries.length)el('p','No private service drafts yet.',content,'tp-empty');
  }
  async function preview(){const r=await request('preview');content.replaceChildren();el('h3','Prepared catalogue preview',content);el('p','Private preview only. Products are not published or orderable.',content,'tp-note');for(const x of r.entries){const c=el('div',null,content,'tp-product');el('strong',x.title,c);el('p',money(x.priceCents)+' · '+x.deliveryEstimate+' days to '+x.quotePostalCode,c);}if(!r.entries.length)el('p','No fresh prepared products. Review products and confirm their costs first.',content,'tp-empty');}
- tab('Products','products',async()=>{await summary();await products();});tab('Services','services',services);tab('Prepared preview','preview',preview);
+ async function commercial(){
+  const r=await request('commercial-policy');content.replaceChildren();el('h3','Pricing & commissions',content);el('p','Private proposed rates. Supplier suggestions apply to future reviews. Seller and service commissions do not change existing agreements or collect money.',content,'tp-note');
+  const form=el('form',null,content,'tp-box'),grid=el('div',null,form,'tp-fields'),fields={};const policy=JSON.parse(JSON.stringify(r.policy));
+  for(const [k,label] of [['defaultMarkupBps','Default supplier markup (%)'],['sellerCommissionBps','Independent seller commission (%)'],['serviceCommissionBps','Service commission (%)'],['paymentFeeBps','Estimated payment fee (%)'],['fixedFeeCents','Estimated fixed payment fee (R)']]){fields[k]=input(label,grid,k,'number');fields[k].value=(policy[k]/100).toFixed(2);fields[k].required=true;}
+  el('h3','Supplier markup overrides',form);el('p','Product key takes precedence over category, then supplier, then default. Match the exact supplier ID, category or product key.',form,'tp-muted');
+  const overrides=el('div',null,form,'tp-list');
+  function renderOverrides(){overrides.replaceChildren();for(const k of ['supplierMarkup','categoryMarkup','productMarkup'])for(const [key,value] of Object.entries(policy[k])){const line=el('div',null,overrides,'tp-controls');el('strong',human(k)+' · '+key+' · '+(value/100).toFixed(2)+'%',line);button('Remove',()=>{delete policy[k][key];renderOverrides();},line,'tp-danger');}}
+  renderOverrides();const row=el('div',null,form,'tp-controls'),scope=select('Override scope',row,[['supplierMarkup','Supplier ID'],['categoryMarkup','Exact category'],['productMarkup','Exact product key']]),key=input('Exact identifier',row,'overrideKey'),rate=input('Markup (%)',row,'overrideRate','number');
+  button('Add / replace',()=>{const n=supplier148Hundredths(rate.value),id=key.value.trim();if(n===null||n>10000||!id||id.length>200||['__proto__','constructor','prototype'].includes(id)){status.textContent='Enter a valid exact identifier and markup.';return;}policy[scope.value][id]=n;key.value='';rate.value='';renderOverrides();},row);
+  const reason=input('Reason for change',form,'reason');reason.required=true;const confirm=input('I understand these are private proposed rates, not payout instructions',form,'confirm','checkbox');confirm.required=true;
+  const save=el('button','Save proposed rates',form,'tp-primary');save.type='submit';form.onsubmit=e=>{e.preventDefault();void work(async()=>{if(!window.confirm('Save a new policy revision? Existing agreements and transactions will not change.'))return;for(const [k,v] of Object.entries(fields))policy[k]=supplier148Hundredths(v.value);await request('commercial-save',{expectedRevision:r.revision,reason:reason.value,confirm:confirm.checked,policy});await commercial();});};
+  el('p','Policy revision '+r.revision+(r.savedAt?' · '+r.savedAt:' · default suggestions'),content,'tp-muted');
+  const calc=el('form',null,content,'tp-box');el('h3','Settlement & selling price estimate',calc);el('p','Not a payment or settlement instruction. No transaction is created.',calc,'tp-muted');
+  const cg=el('div',null,calc,'tp-fields'),kind=select('Transaction type',cg,[['seller','Independent product seller'],['service','Service provider'],['direct','Teyza supplier product']]),amount=input('Merchandise / service value, or direct supplier cost (R)',cg,'amount','number'),delivery=input('Separately itemised delivery (R)',cg,'delivery','number'),refund=input('Merchandise refund (R)',cg,'refund','number'),deliveryRefund=input('Delivery refund (R)',cg,'deliveryRefund','number');
+  for(const f of [amount,delivery,refund,deliveryRefund])f.required=true;for(const f of [delivery,refund,deliveryRefund])f.value='0';
+  const supplier=input('Supplier ID (optional for direct costing)',cg,'source'),category=input('Category (optional for direct costing)',cg,'category'),product=input('Product key (optional for direct costing)',cg,'product');
+  const submit=el('button','Calculate estimate',calc,'tp-primary');submit.type='submit';const result=el('div',null,calc,'tp-metrics');
+  calc.onsubmit=e=>{e.preventDefault();void work(async()=>{const data=await request('commercial-estimate',{kind:kind.value,amountCents:supplier148Hundredths(amount.value),deliveryCents:supplier148Hundredths(delivery.value),refundedCents:supplier148Hundredths(refund.value),deliveryRefundedCents:supplier148Hundredths(deliveryRefund.value),supplier:supplier.value,category:category.value,productKey:product.value});result.replaceChildren();for(const [k,l] of [['customerCents','Customer total'],['landedCents','Landed cost'],['markupCents','Markup'],['commissionCents','Commission'],['commissionReversalCents','Commission reversal'],['sellerSettlementEstimateCents','Estimated seller settlement'],['paymentFeeEstimateCents','Estimated payment fee'],['contributionEstimateCents','Estimated contribution']])if(Number.isFinite(data[k]))metric(result,l,money(data[k]));});};
+  const history=el('details',null,content,'tp-box');el('summary','Rate revision history',history);for(const h of r.history)el('p','Revision '+h.revision+' · '+h.savedAt+' · '+h.reason,history,'tp-muted');if(!r.history.length)el('p','No revisions saved.',history,'tp-muted');
+ }
+ tab('Products','products',async()=>{await summary();await products();});tab('Services','services',services);tab('Prepared preview','preview',preview);tab('Pricing & commissions','commercial',commercial);
  supplier145Cleanup=()=>{panel.replaceChildren();panel.remove();};
  void work(async()=>{await summary();await products();});
 }
