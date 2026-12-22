@@ -4,6 +4,7 @@ on:
     branches: [feature/teyza-commercial-sourcing-157]
     paths:
       - '.github/workflows/teyza-marketplace-157-release.yml'
+      - 'apps/teyza_shopper/test/premium_marketplace_151_test.dart'
 permissions:
   contents: read
   actions: read
