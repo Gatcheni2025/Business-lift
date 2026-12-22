@@ -18,6 +18,27 @@ Map<String,dynamic> envelope(DateTime now,{Map<String,dynamic> overrides=const {
  ]
 };
 void main(){
+ testWidgets('Coming soon preview has no price, delivery quote or payment action',(t)async{
+  final now=DateTime.now().toUtc();
+  final preview={'id':id,'title':'Phone stand','category':'Phone accessories','source':'approved_supplier_preview',
+   'imageUrl':'https://teyza.co.za/supplier-catalogue-images/$id.jpg','published':true,'orderable':false,
+   'validUntil':now.add(const Duration(minutes:10)).toIso8601String()};
+  final feed={...envelope(now),'publicationAllowed':false,'entries':[],'previewPublicationAllowed':true,'previews':[preview]};
+  final offer=parseSupplierFeed(feed,now:now).single;
+  expect(offer.preview,true);
+  expect(offer.priceLabel,'Coming soon');
+  expect(offer.quoteFor('4001'),false);
+  expect(()=>parseSupplierFeed({...feed,'previews':[{...preview,'priceCents':100}]},now:now),throwsFormatException);
+  expect(()=>parseSupplierFeed({...feed,'previews':[{...preview,'orderable':true}]},now:now),throwsFormatException);
+  final store=SupplierStore(loader:()async=>[offer]);
+  await t.pumpWidget(MaterialApp(home:SupplierDetailPage(store:store,item:offer)));
+  await t.pumpAndSettle();
+  expect(find.text('Coming soon'),findsOneWidget);
+  expect(find.byKey(const ValueKey('supplier-check-delivery')),findsNothing);
+  expect(find.text('Continue to payment'),findsNothing);
+  await t.pumpWidget(const SizedBox.shrink());
+  store.dispose();
+ });
  test('Only approved current scoped offers may appear with no hidden fees',(){
   final now=DateTime.now().toUtc(),feed=envelope(DateTime.now().toUtc());
   final item=parseSupplierFeed(feed,now:now).single;
