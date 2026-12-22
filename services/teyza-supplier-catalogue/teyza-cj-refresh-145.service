@@ -1,0 +1,17 @@
+[Unit]
+Description=Teyza bounded CJ catalogue refresh (private snapshots only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=teyza-cj-pilot
+Group=teyza-cj-pilot
+UMask=0077
+ExecStart=/bin/bash /opt/teyza-supplier-refresh-145/cj-refresh-145.sh
+TimeoutStartSec=180
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/teyza-cj-pilot-144/staging

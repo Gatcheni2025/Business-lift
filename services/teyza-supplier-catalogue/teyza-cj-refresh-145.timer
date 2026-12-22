@@ -1,0 +1,11 @@
+[Unit]
+Description=Teyza once-daily bounded CJ refresh
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=30m
+Persistent=false
+Unit=teyza-cj-refresh-145.service
+
+[Install]
+WantedBy=timers.target
