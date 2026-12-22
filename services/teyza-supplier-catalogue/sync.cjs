@@ -49,7 +49,7 @@ async function main(){
           token=issued.accessToken;
         }
       }
-      rows=await syncCJ({...opts,accessToken:token,warehouseCountry:env.TEYZA_CJ_WAREHOUSE_COUNTRY??'CN'});mode='live';
+      rows=await syncCJ({...opts,accessToken:token,warehouseCountry:env.TEYZA_CJ_WAREHOUSE_COUNTRY??'CN',onProgress:counts=>console.log(JSON.stringify({provider:'cj',diagnostic:counts}))});mode='live';
     }else if(provider==='cobra'){
       rows=await syncCobra({...opts,apiKey:env.TEYZA_COBRA_API_KEY});
       mode=env.TEYZA_COBRA_API_KEY.startsWith('cc_live_')?'live':'sandbox';

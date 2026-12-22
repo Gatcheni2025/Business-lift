@@ -85,7 +85,7 @@ async function cjToken(apiKey,{fetcher=fetch}={}) {
   if(r?.code!==200||r.result!==true||!text(r.data?.accessToken,4096))throw Error('CJ authentication not approved');
   return {accessToken:r.data.accessToken,expiry:r.data.accessTokenExpiryDate};
 }
-async function syncCJ({accessToken,keyword,postalCode,warehouseCountry='CN',fetcher=fetch,delayMs=1100,...opts}) {
+async function syncCJ({accessToken,keyword,postalCode,warehouseCountry='CN',fetcher=fetch,delayMs=1100,onProgress=()=>{},...opts}) {
   if(!text(accessToken,4096)||!text(keyword,80)||!/^\d{4}$/.test(postalCode)||!/^([A-Z]{2})$/.test(warehouseCountry))throw Error('CJ token, keyword, SA postcode and warehouse required');
   const {maxPages,maxProducts,maxVariants}=limits(opts);
   const request=transport({base:CJ,fetcher,delayMs,maxRequests:maxPages+maxProducts*(1+2*maxVariants)});
@@ -96,36 +96,44 @@ async function syncCJ({accessToken,keyword,postalCode,warehouseCountry='CN',fetc
   };
   const observedAt=new Date().toISOString(),rows=[],seenProducts=new Set();
   let scanned=0;
+  const counts={pages:0,returnedProducts:0,scannedProducts:0,missingIdentity:0,duplicates:0,notPublicOrOnSale:0,missingCategory:0,excludedCategory:0,noVariants:0,checkedVariants:0,invalidVariantOrPrice:0,noUnambiguousDirectStock:0,noUsableShippingQuote:0,invalidCandidate:0,accepted:0};
   for(let page=1;page<=maxPages&&scanned<maxProducts;page++){
-    const data=await call('/product/listV2',{query:{page,size:Math.min(maxProducts,100),keyWord:keyword}});
+    const data=await call('/product/listV2',{query:{page,size:Math.min(maxProducts,100),keyWord:keyword,features:'enable_category',countryCode:warehouseCountry,verifiedWarehouse:1,startWarehouseInventory:1}});
     const products=list(data.content).flatMap(x=>list(x.productList));
+    counts.pages++;counts.returnedProducts+=products.length;
     if(products.length===0)break;
     for(const p of products) {
       if(scanned>=maxProducts)break;
       const pid=text(p?.id,200);
-      if(!pid||seenProducts.has(pid))continue;
-      seenProducts.add(pid);scanned++;
+      if(!pid){counts.missingIdentity++;continue;}
+      if(seenProducts.has(pid)){counts.duplicates++;continue;}
+      seenProducts.add(pid);scanned++;counts.scannedProducts++;
       const category=[p.oneCategoryName,p.twoCategoryName,p.threeCategoryName].filter(x=>typeof x==='string').join(' / ');
-      if(String(p.saleStatus)!=='3'||String(p.authorityStatus)!=='1'||!retailCategory(category+' '+p.nameEn))continue;
+      if(String(p.saleStatus)!=='3'||String(p.authorityStatus)!=='1'){counts.notPublicOrOnSale++;continue;}
+      if(!category){counts.missingCategory++;continue;}
+      if(!retailCategory(category+' '+p.nameEn)){counts.excludedCategory++;continue;}
       const variants=list(await call('/product/variant/query',{query:{pid}}));
+      if(!variants.length)counts.noVariants++;
       for(const v of variants.slice(0,maxVariants)){
+        counts.checkedVariants++;
         const vid=text(v?.vid,200);
-        if(!vid||v.pid!==pid||!cents(v.variantSellPrice))continue;
+        if(!vid||v.pid!==pid||!cents(v.variantSellPrice)){counts.invalidVariantOrPrice++;continue;}
         const stock=list(await call('/product/stock/queryByVid',{query:{vid}}));
         const matching=stock.filter(s=>s.vid===vid&&s.countryCode===warehouseCountry&&qty(s.cjInventoryNum));
         // Do not add warehouse rows together if identity is ambiguous.
-        if(matching.length!==1)continue;
+        if(matching.length!==1){counts.noUnambiguousDirectStock++;continue;}
         const quotes=list(await call('/logistic/freightCalculate',{body:{startCountryCode:warehouseCountry,endCountryCode:'ZA',zip:postalCode,products:[{quantity:1,vid}]}}));
         const usable=quotes.map(q=>({carrier:text(q.logisticName,100),estimatedDays:text(q.logisticAging,60),costCents:cents(q.totalPostageFee,true)}))
           .filter(q=>q.carrier&&q.estimatedDays&&q.costCents!==null).sort((a,b)=>a.costCents-b.costCents);
-        if(!usable.length)continue;
-        rows.push(candidate('cj',{vendorId:vid,sku:v.variantSku,title:v.variantNameEn||p.nameEn,category,imageUrl:v.variantImage||p.bigImage,
+        if(!usable.length){counts.noUsableShippingQuote++;continue;}
+        const row=candidate('cj',{vendorId:vid,sku:v.variantSku,title:v.variantNameEn||p.nameEn,category,imageUrl:v.variantImage||p.bigImage,
           unitCostCents:cents(v.variantSellPrice),currency:'USD',stockQuantity:matching[0].cjInventoryNum,
-          shipping:{...usable[0],currency:'USD',country:'ZA',postalCode,originCountry:warehouseCountry,quotedAt:observedAt,quantity:1}},observedAt,'live'));
+          shipping:{...usable[0],currency:'USD',country:'ZA',postalCode,originCountry:warehouseCountry,quotedAt:observedAt,quantity:1}},observedAt,'live');
+        if(row){rows.push(row);counts.accepted++;}else counts.invalidCandidate++;
       }
     }
   }
-  return unique(rows);
+  const result=unique(rows);onProgress({...counts});return result;
 }
 async function syncCobra({apiKey,postalCode,province,keyword,fetcher=fetch,...opts}) {
   const key=text(apiKey,100);

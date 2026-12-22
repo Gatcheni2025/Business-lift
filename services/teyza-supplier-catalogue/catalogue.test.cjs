@@ -12,7 +12,7 @@ const quote={logisticName:'Carrier',logisticAging:'8-12',totalPostageFee:3.21};
 function cjFetch({product=p,variant=v,warehouse=stock,shipping=[quote]}={}){
  return async(url,req)=>{
   assert.equal(req.headers['CJ-Access-Token'],'token');
-  if(url.pathname.endsWith('/listV2')){assert.equal(url.searchParams.get('keyWord'),'headphones');return ok({content:[{productList:[product]}]});}
+  if(url.pathname.endsWith('/listV2')){assert.equal(url.searchParams.get('keyWord'),'headphones');assert.equal(url.searchParams.get('features'),'enable_category');assert.equal(url.searchParams.get('countryCode'),'CN');assert.equal(url.searchParams.get('verifiedWarehouse'),'1');return ok({content:[{productList:[product]}]});}
   if(url.pathname.endsWith('/variant/query'))return ok([variant]);
   if(url.pathname.endsWith('/stock/queryByVid'))return ok([warehouse]);
   if(url.pathname.endsWith('/freightCalculate')){assert.deepEqual(JSON.parse(req.body),{startCountryCode:'CN',endCountryCode:'ZA',zip:'4001',products:[{quantity:1,vid:'vid'}]});return ok(shipping);}
@@ -78,4 +78,14 @@ test('Price proposal adds fees using integer cents; invalid/range prices rejecte
  assert.equal(retail,12372);
  assert.throws(()=>proposedRetailCents({landedCents:undefined,markupBps:2000,paymentFeeBps:300,fixedFeeCents:0}));
  assert.equal(cents('10.5'),1050);assert.equal(cents('2-3'),null);assert.equal(cents('0'),null);
+});
+
+test('CJ reports a missing category explicitly and stops before variant queries',async()=>{
+ let counts;
+ const rows=await syncCJ({...cjOpts,fetcher:cjFetch({product:{...p,oneCategoryName:undefined}}),onProgress:x=>counts=x});
+ assert.deepEqual(rows,[]);
+ assert.equal(counts.returnedProducts,1);
+ assert.equal(counts.missingCategory,1);
+ assert.equal(counts.checkedVariants,0);
+ assert.equal(counts.accepted,0);
 });
