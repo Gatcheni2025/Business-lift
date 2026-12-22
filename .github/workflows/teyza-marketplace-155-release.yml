@@ -1,4 +1,5 @@
 name: Teyza build 155 premium marketplace signed Android and TestFlight QA
+# Private QA: no automatic supplier order, commission, or publication changes.
 on:
   push:
     branches: [feature/teyza-marketplace-155]
