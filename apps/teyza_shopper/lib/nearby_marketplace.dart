@@ -276,8 +276,8 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   double get _topInset => _market151 ? (_shopping?196.0:152.0)+_textGrowth*22 : widget.premiumDiscovery ? (widget.premiumHeader == null && widget.headerBuilder==null ? 112.0 : 242.0 + _textGrowth * 24) : 194.0;
   bool get _hasFloatingBasket=>!_market151&&widget.premiumDiscovery&&widget.basketCount>0&&widget.onLocalCart!=null;
   double get _navInset => widget.premiumDiscovery ? (_hasFloatingBasket?132.0:64.0)+(_shelfVisible?_shelfHeight:0) : 0.0;
-  // Start at the shopper's street, not the entire discovery radius.
-  // Explicit radius selection still fits the full geographic search area.
+  // The compact marketplace starts at its advertised radius so verified
+  // businesses are visible. Legacy discovery retains the street-first view.
   late bool _closeUserView = !_market151 && _radius==nearbyDefaultRadius && !widget.browsingArea;
   final _searchController = TextEditingController();
   int _tab = 0;
@@ -491,7 +491,10 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     if(loader==null)return;
     final rows=<String,OnlineShop>{};
     bool failed=false;
-    await Future.wait(['spaza','variety','wholesale'].map((kind)async{
+    // Keep the approved feed independent of the slow Overture lookup, but
+    // respect the approved-listings service's small concurrent request budget.
+    for(final kind in ['variety','spaza','wholesale']){
+      if(!mounted||serial!=_request)return;
       try{
         final incoming=await loader(point,kind,radius).timeout(const Duration(seconds:12));
         if(!mounted||serial!=_request)return;
@@ -501,7 +504,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
         }
         setState(()=>_approvedDirectory=rows.values.toList());
       }catch(_){failed=true;}
-    }));
+    }
     if(mounted&&serial==_request)setState((){_approvedPending=false;_approvedFailed=failed;});
   }
 
