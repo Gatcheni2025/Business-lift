@@ -1,3 +1,4 @@
+import 'vps_business_services.dart';
 import 'selling_benefits.dart';
 import 'teyza_work_page.dart';
 import 'seller_notifications.dart';
@@ -542,6 +543,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     dashboardRow(dashboardAction(Icons.shopping_bag_outlined,'Orders','Manage customer orders',()=>select(5)),dashboardAction(Icons.chat_bubble_outline,'Messages','Customer enquiries',()=>select(6))),
     dashboardRow(dashboardAction(Icons.inventory_2_outlined,'Products','Catalogue & stock',()=>select(1)),dashboardAction(Icons.account_balance_wallet_outlined,'Get paid','Cash & card payments',()=>settings(BusinessOperationsSection.payments))),
     dashboardRow(dashboardAction(Icons.local_shipping_outlined,'Delivery','Collection & delivery',()=>settings(BusinessOperationsSection.delivery)),dashboardAction(Icons.contact_phone_outlined,'Contacts','Find & add business contacts',openContacts)),
+    if(approved&&businessServices158Enabled)Card(child:ListTile(key:const ValueKey('business-services-158'),leading:const Icon(Icons.home_repair_service_outlined,color:TeyzaDesign.forest),title:const Text('Business Services'),subtitle:const Text('Service listings, quotations & bookings'),trailing:const Icon(Icons.chevron_right),onTap:checking||!sameOwner?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>BusinessServiceOwnerPage(session:widget.session))))),
     const SizedBox(height:6),
     Card(margin:EdgeInsets.zero,child:Column(children:[
       ListTile(leading:const Icon(Icons.notifications_outlined),title:const Text('Notifications'),trailing:const Icon(Icons.chevron_right),onTap:()=>settings(BusinessOperationsSection.notifications)),
