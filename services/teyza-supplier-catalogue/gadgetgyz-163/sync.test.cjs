@@ -43,3 +43,17 @@ test('fetch is limited to authorised HTTPS exact CSV, safe same path canonical r
  await assert.rejects(download(url,async()=>new Response('short',{headers:{'content-type':'text/csv','content-length':'40'}})),/Incomplete/);
  await assert.rejects(download('https://other.test/token.csv'),/approved private/);
 });
+
+test('systemd credential copy accepts 0400 and ACL-masked 0440 only inside its protected directory',()=>{
+ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{readServiceCredential}=require('./sync.cjs');
+ const d=fs.mkdtempSync(path.join(os.tmpdir(),'gg-credential-')),file=path.join(d,'feed-url'),o={directory:d,expectedDir:d,uid:process.getuid()};
+ try{
+  fs.chmodSync(d,0o550);fs.chmodSync(d,0o750);fs.writeFileSync(file,'fixture-only',{mode:0o400});fs.chmodSync(d,0o550);
+  assert.equal(readServiceCredential(file,o),'fixture-only');
+  fs.chmodSync(file,0o440);assert.equal(readServiceCredential(file,o),'fixture-only');
+  for(const m of [0o444,0o640,0o600,0o660]){fs.chmodSync(file,m);assert.throws(()=>readServiceCredential(file,o),/Unsafe private credential/);}
+  fs.chmodSync(file,0o440);assert.throws(()=>readServiceCredential(file,{...o,directory:'/wrong'}),/Unsafe private credential/);
+  fs.chmodSync(d,0o770);assert.throws(()=>readServiceCredential(file,o),/Unsafe private credential/);
+  fs.chmodSync(d,0o750);fs.unlinkSync(file);fs.symlinkSync('/etc/passwd',file);assert.throws(()=>readServiceCredential(file,o),/Unsafe private credential/);
+ }finally{fs.chmodSync(d,0o700);fs.rmSync(d,{recursive:true,force:true});}
+});

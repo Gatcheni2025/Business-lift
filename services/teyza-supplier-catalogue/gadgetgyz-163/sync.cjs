@@ -119,12 +119,31 @@ async function download(url,fetcher=fetch){
  const length=res.headers.get('content-length');if(length&&/^\d+$/.test(length)&&!res.headers.get('content-encoding')&&Number(length)!==data.length)throw Error('Incomplete feed');
  return data;
 }
+const SERVICE_CREDENTIAL_DIR='/run/credentials/teyza-gadgetgyz-163.service';
+// systemd can grant the service UID access using a named ACL; its group mode
+// bits then represent the ACL mask. Accept only the isolated read-only copy.
+function readServiceCredential(file,{directory=process.env.CREDENTIALS_DIRECTORY,expectedDir=SERVICE_CREDENTIAL_DIR,uid=process.getuid()}={}){
+ const bad=()=>Error('Unsafe private credential');
+ try{
+  if(directory!==expectedDir||file!==path.join(expectedDir,'feed-url')||fs.realpathSync(directory)!==directory)throw bad();
+  const dir=fs.lstatSync(directory);
+  if(!dir.isDirectory()||![0,uid].includes(dir.uid)||(dir.mode&0o027)!==0)throw bad();
+  const fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);
+  try{
+   const st=fs.fstatSync(fd);
+   if(!st.isFile()||st.nlink!==1||![0,uid].includes(st.uid)||![0o400,0o440].includes(st.mode&0o777)||st.size<1||st.size>1024)throw bad();
+   const raw=Buffer.alloc(1025);let n=0;
+   while(n<raw.length){const k=fs.readSync(fd,raw,n,raw.length-n,null);if(!k)break;n+=k;}
+   if(n<1||n>1024)throw bad();
+   return raw.subarray(0,n).toString('utf8').trim();
+  }finally{fs.closeSync(fd);}
+ }catch{throw bad();}
+}
 async function main(){
  const [mode,file,privateDir,publicFile,dbFile]=process.argv.slice(2);
  if(mode==='inspect'&&file){const b=preprocess(fs.readFileSync(file,'utf8'));console.log(JSON.stringify(b.counts));return;}
  if(mode!=='sync'||![file,privateDir,publicFile,dbFile].every(x=>path.isAbsolute(x||'')))throw Error('Configure private full catalogue sync');
- const st=fs.statSync(file);if(!st.isFile()||(st.mode&0o077)!==0||st.size>1024)throw Error('Unsafe private credential');
- const raw=await download(fs.readFileSync(file,'utf8').trim());
+ const raw=await download(readServiceCredential(file));
  const meta=path.join(privateDir,'last-success.json');
  const b=preprocess(raw.toString('utf8'),{previousCount:lastCount(meta)});
  const db=M.open(dbFile);
@@ -137,4 +156,4 @@ async function main(){
  console.log(JSON.stringify({...b.counts,...changes,checkoutEnabled:false}));
 }
 if(require.main===module)main().catch(e=>{console.error('GADGETGYZ SYNC STOPPED: '+(e.message?.includes('http')?'Supplier request failed':e.message||'Unknown'));process.exitCode=1;});
-module.exports={preprocess,ingestComplete,download,group,urlOk};
+module.exports={preprocess,ingestComplete,download,group,urlOk,readServiceCredential};

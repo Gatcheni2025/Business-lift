@@ -31,7 +31,8 @@ diagnose(){
  echo 'No files or services changed by diagnosis.'
 }
 if [ "${2:-}" = diagnose ]; then diagnose; exit 0; fi
-if [ "${2:-}" != "" ]; then echo 'Unexpected argument'; exit 1; fi
+if [ "${2:-}" != "" ] && [ "${2:-}" != resume ]; then echo 'Unexpected argument'; exit 1; fi
+RESUME=${2:-}
 if [ ! -t 0 ]; then
  echo 'Run the installer in an interactive VPS SSH terminal without a heredoc. No files changed.'
  exit 1
@@ -40,13 +41,36 @@ test "$(systemctl show teyza-supplier-manager.service -p User --value)" = "$USER
 test -f "$DB" && test ! -L "$DB"
 test -f "$SITE" && [[ "$SITE" == /etc/nginx/* ]]
 test "$(stat -c %u "$SITE")" = 0
-for f in "$CODE" "$DATA" "$CONFIG" "/etc/systemd/system/$SERVICE" "/etc/systemd/system/$TIMER"; do
- if [ -e "$f" ] || [ -L "$f" ]; then
-  echo 'Existing or partial GadgetGyz installation detected; preserving all evidence. Do not retry by deleting directories.'
-  diagnose
-  exit 1
- fi
+for f in "/etc/systemd/system/$SERVICE" "/etc/systemd/system/$TIMER"; do
+ if [ -e "$f" ] || [ -L "$f" ]; then echo 'Unit remnant detected; stop and inspect'; diagnose; exit 1; fi
 done
+if [ "$RESUME" = resume ]; then
+ # Exact remnants from a rollback before successful import only. Unknown
+ # data/config/service remnants are never deleted, moved or overwritten.
+ checkdir(){ test -d "$1" && test ! -L "$1" && test "$(stat -c '%U:%G:%a' "$1")" = "$2"; }
+ only(){ test "$(find "$1" -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort)" = "$2"; }
+ checkfile(){ test -f "$1" && test ! -L "$1" && test "$(stat -c '%U:%G:%a:%h' "$1")" = root:root:644:1 && test "$(git hash-object "$1")" = "$2"; }
+ checkdir "$CODE" root:root:755
+ checkdir "$CODE/gadgetgyz-163" root:root:755
+ checkdir "$DATA" root:root:755
+ checkdir "$DATA/private" "$USER_NAME:$USER_NAME:700"
+ checkdir "$DATA/public" "$USER_NAME:$USER_NAME:755"
+ checkdir "$CONFIG" root:root:700
+ only "$CODE" "$(printf '%s\n' catalogue.cjs gadgetgyz-163 manager.cjs)"
+ only "$CODE/gadgetgyz-163" sync.cjs
+ only "$DATA" "$(printf '%s\n' private public)"
+ only "$DATA/private" ''
+ only "$DATA/public" ''
+ only "$CONFIG" ''
+ checkfile "$CODE/catalogue.cjs" 0bf83bb90b9949b8b5add23fb0703d9467cda6c5
+ checkfile "$CODE/manager.cjs" 9e974b792db68779955d9dd11b9b4a56f187070a
+ if ! checkfile "$CODE/gadgetgyz-163/sync.cjs" 615158239cbb2471d0ff0e24db73d525fb02d55d && ! checkfile "$CODE/gadgetgyz-163/sync.cjs" 2e73d9c3f528bbab0112966f38667298d0d9e12f; then echo 'Unknown prior code; stop'; exit 1; fi
+ echo 'Verified only exact empty rollback directories and known code; preserving prior backup.'
+else
+ for f in "$CODE" "$DATA" "$CONFIG"; do
+  if [ -e "$f" ] || [ -L "$f" ]; then echo 'Existing installation detected; use explicitly verified resume only.'; diagnose; exit 1; fi
+ done
+fi
 nginx -t
 nginx -T 2>/dev/null | grep -F 'location = /api/supplier-catalogue-v1.json' >/dev/null
 if nginx -T 2>/dev/null | grep -F 'location = /api/gadgetgyz-catalogue-v1.json' >/dev/null; then echo 'Existing GadgetGyz route; stop and inspect'; exit 1; fi
@@ -82,8 +106,8 @@ fetch(){
 }
 fetch catalogue.cjs 0bf83bb90b9949b8b5add23fb0703d9467cda6c5
 fetch manager.cjs 9e974b792db68779955d9dd11b9b4a56f187070a
-fetch gadgetgyz-163/sync.cjs 615158239cbb2471d0ff0e24db73d525fb02d55d
-fetch gadgetgyz-163/sync.test.cjs 5c3843666ed37159e46ca326f42b9cc534cf4ed8
+fetch gadgetgyz-163/sync.cjs 2e73d9c3f528bbab0112966f38667298d0d9e12f
+fetch gadgetgyz-163/sync.test.cjs ab25a5d647556ef976a7048b8cc5a944a9c5f374
 node --test "$W/gadgetgyz-163/sync.test.cjs"
 printf '\nPaste the private GadgetGyz CSV feed URL from My Account and press Enter (hidden; 120-second timeout): ' >/dev/tty
 if ! IFS= read -r -s -t 120 URL </dev/tty; then
@@ -95,6 +119,8 @@ printf '\n' >/dev/tty
 [[ "$URL" =~ ^https://gadgetgyz\.com/dropshipper-feed/[A-Za-z0-9_-]{32}\.csv$ ]] || { unset URL; echo 'Not the private GadgetGyz CSV URL'; exit 1; }
 echo 'CSV link format accepted. Installing isolated catalogue service.'
 cp -p "$SITE" "$P/nginx.conf"
+if [ "$RESUME" = resume ]; then cp -a "$CODE" "$P/previous-code"; fi
+INSTALLED=1
 install -d -o root -g root -m 0755 "$CODE" "$CODE/gadgetgyz-163" "$DATA"
 install -d -o "$USER_NAME" -g "$USER_NAME" -m 0700 "$DATA/private"
 install -d -o "$USER_NAME" -g "$USER_NAME" -m 0755 "$DATA/public"
@@ -105,7 +131,6 @@ unset URL
 for src in catalogue.cjs manager.cjs gadgetgyz-163/sync.cjs; do
  install -o root -g root -m 0644 "$W/$src" "$CODE/$src"
 done
-INSTALLED=1
 cat > "/etc/systemd/system/$SERVICE" <<'UNIT'
 [Unit]
 Description=Teyza GadgetGyz authorised domestic catalogue and browse projection
