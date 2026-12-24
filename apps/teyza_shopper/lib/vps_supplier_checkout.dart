@@ -160,8 +160,9 @@ class _SupplierCheckoutPageState extends State<SupplierCheckoutPage>{
    const SizedBox(height:12),Text('Estimated delivery: ${quote!.from} to ${quote!.to}'),
    ListTile(title:const Text('Products'),trailing:Text(_money(quote!.subtotal))),
    ListTile(title:const Text('Shipping'),trailing:Text(_money(quote!.shipping))),
-   ListTile(title:const Text('Import costs'),trailing:Text(_money(quote!.imports))),
+   ListTile(title:const Text('Import costs (included)'),trailing:Text(_money(quote!.imports))),
    ListTile(title:const Text('Total (ZAR)'),trailing:Text(_money(quote!.total),style:const TextStyle(fontWeight:FontWeight.bold))),
+   const Text('Teyza covers additional import duty, VAT and clearance fees. Contact Teyza if a carrier requests payment.'),
    if(reference==null)FilledButton(onPressed:busy||!quote!.current?null:_pay,child:Text('Pay ${_money(quote!.total)} securely with Paystack')),
   ],
   if(reference!=null)...[

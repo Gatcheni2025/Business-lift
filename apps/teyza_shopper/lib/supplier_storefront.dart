@@ -17,15 +17,15 @@ class SupplierOffer {
  final int priceCents,deliveryCents;
  final DateTime validUntil;
  final DateTime? estimatedArrivalFrom,estimatedArrivalTo;
- final bool preview,indicative;
+ final bool preview,indicative,merchandiseOnly;
  final String? parentGroup;
  const SupplierOffer({required this.id,required this.title,required this.category,
   required this.imageUrl,required this.postalCode,required this.estimatedDays,
-  required this.priceCents,required this.deliveryCents,required this.validUntil,this.estimatedArrivalFrom,this.estimatedArrivalTo,this.preview=false,this.indicative=false,this.parentGroup});
+  required this.priceCents,required this.deliveryCents,required this.validUntil,this.estimatedArrivalFrom,this.estimatedArrivalTo,this.preview=false,this.indicative=false,this.merchandiseOnly=false,this.parentGroup});
  int get totalCents=>priceCents+deliveryCents;
  bool get fresh=>validUntil.isAfter(DateTime.now().toUtc());
- bool quoteFor(String postcode)=>!preview&&!indicative&&fresh&&postcode.trim()==postalCode;
- String get priceLabel=>preview?'Coming soon':indicative?'Est. ${marketRand(totalCents)}':'Est. ${marketRand(priceCents)}';
+ bool quoteFor(String postcode)=>!preview&&!indicative&&!merchandiseOnly&&fresh&&postcode.trim()==postalCode;
+ String get priceLabel=>preview?'Coming soon':merchandiseOnly?'From ${marketRand(priceCents)}':indicative?'Est. ${marketRand(totalCents)}':'Est. ${marketRand(priceCents)}';
  static DateTime? _strictDay(Object? raw){
   if(raw is! String||!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(raw))return null;
   final day=DateTime.tryParse('${raw}T00:00:00Z');
@@ -36,12 +36,28 @@ class SupplierOffer {
   return '${date.day} ${months[date.month-1]}';
  }
  String get arrivalLabel{
+  if(merchandiseOnly)return 'Calculated live';
   final from=estimatedArrivalFrom,to=estimatedArrivalTo;
   if(from==null||to==null)return '$estimatedDays days';
   return from==to?_dayLabel(from):'${_dayLabel(from)}–${_dayLabel(to)}';
  }
  // Until the customer's actual postcode is checked, clearly indicate the quoted scope.
- String get deliveryLabel=>preview?'Checkout unavailable':indicative?'Before import costs':'Est. $arrivalLabel · $postalCode';
+ String get deliveryLabel=>preview?'Checkout unavailable':merchandiseOnly?'Delivery calculated live':indicative?'Before import costs':'Est. $arrivalLabel · $postalCode';
+ static SupplierOffer? parseMerchandise(Object? raw,DateTime now){
+  const fields={'id','parentGroup','title','category','imageUrl','source','published','orderable','checkoutCandidate','currency','priceCents','quantity','priceScope','validUntil'};
+  if(raw is! Map||raw.length!=fields.length||!fields.every(raw.containsKey)||raw['source']!='supplier_merchandise_preview'||
+     raw['priceScope']!='item_only_delivery_live'||raw['published']!=true||raw['orderable']!=false||raw['checkoutCandidate'] is! bool||raw['currency']!='ZAR'||raw['quantity']!=1||
+     hiddenMarketRow(raw)||!retailProduct(raw['category'],raw['title']))return null;
+  final id=raw['id'],parent=raw['parentGroup'],title=raw['title'],category=raw['category'],image=raw['imageUrl'],price=raw['priceCents'],until=raw['validUntil'];
+  bool hash(dynamic x)=>x is String&&RegExp(r'^[a-f0-9]{64}$').hasMatch(x);
+  if(!hash(id)||!hash(parent)||title is! String||title.trim().isEmpty||title.length>300||category is! String||category.trim().isEmpty||category.length>500||
+     image is! String||price is! int||price<=0||price>10000000||until is! String)return null;
+  final uri=Uri.tryParse(image),expiry=DateTime.tryParse(until);
+  if(uri==null||uri.scheme!='https'||uri.host!='teyza.co.za'||uri.port!=443||uri.userInfo.isNotEmpty||uri.hasQuery||uri.hasFragment||
+    !RegExp(r'^/supplier-catalogue-images/[a-f0-9]{64}\.(jpg|jpeg|png|webp)$').hasMatch(uri.path)||expiry==null||!expiry.isAfter(now)||expiry.difference(now)>const Duration(hours:24))return null;
+  return SupplierOffer(id:id as String,title:title,category:category,imageUrl:image,postalCode:'',estimatedDays:'',
+    priceCents:price,deliveryCents:0,validUntil:expiry,merchandiseOnly:true,indicative:raw['checkoutCandidate']!=true,parentGroup:parent as String);
+ }
  static SupplierOffer? parseIndicative(Object? raw,DateTime now){
   const fields={'id','parentGroup','title','category','imageUrl','source','published','orderable','currency','priceCents','freightCents','totalBeforeImportCents','quantity','postalCode','transitDays','importPending','priceScope','validUntil'};
   if(raw is! Map||raw.length!=fields.length||!fields.every(raw.containsKey)||raw['source']!='indicative_supplier'||raw['importPending']!=true||
@@ -133,6 +149,19 @@ List<SupplierOffer> parseSupplierFeed(Object? raw,{DateTime? now}){
    result.add(item);
   }
  }
+ if(raw.containsKey('merchandiseOffers')&&raw.containsKey('indicativeOffers'))throw const FormatException('Conflicting supplier price formats');
+ if(raw.containsKey('merchandiseOffers')){
+  final merchandise=raw['merchandiseOffers'];
+  if(raw['merchandisePublicationAllowed']!=true||merchandise is! List||merchandise.length>100)throw const FormatException('Invalid merchandise catalogue');
+  final seen=<String>{};
+  for(final e in merchandise){
+   final item=SupplierOffer.parseMerchandise(e,clock);
+   if(item==null||!seen.add(item.id))throw const FormatException('Invalid merchandise price');
+   final index=result.indexWhere((p)=>p.id==item.id);
+   if(index<0||!result[index].preview||result[index].title!=item.title||result[index].imageUrl!=item.imageUrl)throw const FormatException('Merchandise lacks approved preview');
+   result[index]=item;
+  }
+ }
  if(raw.containsKey('indicativeOffers')){
   final estimates=raw['indicativeOffers'];
   if(raw['indicativePublicationAllowed']!=true||estimates is! List||estimates.length>100)throw const FormatException('Invalid indicative supplier catalogue');
@@ -152,7 +181,7 @@ List<SupplierOffer> supplierProductCards(Iterable<SupplierOffer> offers){
  final products=<String,SupplierOffer>{};
  for(final p in offers){
   final group=p.parentGroup??p.id,old=products[group];
-  if(old==null||p.indicative&&p.totalCents<old.totalCents)products[group]=p;
+  if(old==null||(!p.indicative&&old.indicative)||p.indicative==old.indicative&&p.totalCents<old.totalCents)products[group]=p;
  }
  return List.unmodifiable(products.values);
 }
@@ -337,7 +366,7 @@ class _SupplierShopPageState extends State<SupplierShopPage>{
       FilledButton(style:FilledButton.styleFrom(visualDensity:VisualDensity.compact),onPressed:()=>setState((){category='All';onlySaved=false;}),
        child:const Text('Nationwide')),
       TextButton(key:const ValueKey('shop-nearby'),onPressed:widget.onNearby,child:const Text('Near you'))]),
-     Text(store.checkoutAvailable?'Supplier checkout available for eligible priced products':all.any((p)=>p.indicative)?'Estimated prices include quoted freight, not import charges. No payment yet.':all.any((p)=>p.preview)?'Browse products · supplier checkout is not yet available':'Delivery cost and arrival estimate checked by postcode',style:const TextStyle(fontSize:12,color:TeyzaDesign.muted)),
+     Text(store.checkoutAvailable?'Supplier checkout available for eligible priced products':all.any((p)=>p.merchandiseOnly)?'Product prices shown; delivery and final total calculated live.':all.any((p)=>p.indicative)?'Estimated prices include quoted freight, not import charges. No payment yet.':all.any((p)=>p.preview)?'Browse products · supplier checkout is not yet available':'Delivery cost and arrival estimate checked by postcode',style:const TextStyle(fontSize:12,color:TeyzaDesign.muted)),
      if(store.checkoutAvailable&&store.supplierCart!=null)ListenableBuilder(listenable:store.supplierCart!,builder:(_,__)=>OutlinedButton.icon(key:const ValueKey('supplier-bag-160'),onPressed:()=>store.openSupplierCart(context),icon:const Icon(Icons.shopping_bag_outlined),label:Text('Supplier basket (${store.supplierCart!.count})'))),
      if(widget.onServices!=null)OutlinedButton.icon(key:const ValueKey('shop-business-services-158'),onPressed:widget.onServices,icon:const Icon(Icons.home_repair_service_outlined),label:const Text('Services near you')),
      const SizedBox(height:10),
@@ -431,7 +460,12 @@ class _SupplierDetailPageState extends State<SupplierDetailPage>{
     Text(p.priceLabel,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:28,color:TeyzaDesign.forest)),
     if(variants.length>1&&variants.any((v)=>v.id==p.id))DropdownButton<String>(isExpanded:true,value:p.id,items:variants.map((v)=>DropdownMenuItem(value:v.id,child:Text(v.title,maxLines:1,overflow:TextOverflow.ellipsis))).toList(),onChanged:(id){if(id!=null)setState((){selected=variants.firstWhere((v)=>v.id==id);checked=false;quote=null;});}),
     const SizedBox(height:12),
-    if(p.indicative)Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    if(p.merchandiseOnly)Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+     const Text('Product price',style:TextStyle(fontWeight:FontWeight.bold)),
+     Text('From ${marketRand(p.priceCents)}'),
+     const Text('Delivery is calculated live using your address. You will see the final delivered price and estimated arrival before payment.'),
+     if(p.indicative)const Text('This product is not yet available to order.'),
+    ])))else if(p.indicative)Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
      const Text('Indicative price only',style:TextStyle(fontWeight:FontWeight.bold)),
      Text('Product estimate: ${marketRand(p.priceCents)}'),
      Text('Freight estimate to ${p.postalCode}: ${marketRand(p.deliveryCents)}'),
@@ -463,7 +497,7 @@ class _SupplierDetailPageState extends State<SupplierDetailPage>{
 class SupplierQuotePage extends StatelessWidget{
  final SupplierOffer offer;
  const SupplierQuotePage({super.key,required this.offer});
- @override Widget build(BuildContext context)=>(offer.preview||offer.indicative)?Scaffold(appBar:AppBar(title:const Text('Product preview')),body:const Center(child:Text('Checkout unavailable'))):Scaffold(backgroundColor:marketplaceIvory,
+ @override Widget build(BuildContext context)=>(offer.preview||offer.indicative||offer.merchandiseOnly)?Scaffold(appBar:AppBar(title:const Text('Product preview')),body:const Center(child:Text('Checkout unavailable'))):Scaffold(backgroundColor:marketplaceIvory,
   appBar:AppBar(title:const Text('Delivery & checkout'),backgroundColor:TeyzaDesign.forest,foregroundColor:Colors.white),
   body:ListView(padding:const EdgeInsets.all(18),children:[
    ListTile(leading:SizedBox(width:66,height:66,child:ClipRRect(borderRadius:BorderRadius.circular(10),child:SupplierPhoto(offer))),title:Text(offer.title),subtitle:Text(marketRand(offer.priceCents))),
