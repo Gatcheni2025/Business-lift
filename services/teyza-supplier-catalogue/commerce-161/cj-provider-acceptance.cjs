@@ -48,18 +48,20 @@ function prepare(report){
 }
 async function runSandbox(input,{accessToken,fetchImpl,log=()=>{},pause=sleep,resumeExisting=false}){
  let last=0,n=0;
+ let confirmedId=null,confirmedCode=null,confirmedStatus=null,confirmedParent=null,singleSandboxParent=null;
  const bounded=async(url,opts)=>{
   const u=new URL(url),route=u.pathname.replace('/api2.0/v1','');
-  if(u.origin!==new URL(ORIGIN).origin||++n>18)throw Error('Sandbox request scope exceeded');
+  if(u.origin!==new URL(ORIGIN).origin||++n>24)throw Error('Sandbox request scope exceeded');
   const body=opts.body?JSON.parse(opts.body):null;
   const allowed=(!resumeExisting&&opts.method==='POST'&&route==='/shopping/order/createOrderV3'&&body?.isSandbox===1)
    ||(opts.method==='GET'&&route==='/shopping/order/getOrderDetail'&&u.searchParams.has('orderId'))
-   ||(opts.method==='POST'&&['/shopping/sandbox/simulatePay','/shopping/sandbox/updateStatus','/shopping/sandbox/updateTrackNumber'].includes(route)&&body?.orderId&&body.orderId===confirmedId);
+   ||(opts.method==='GET'&&route==='/shopping/order/list'&&confirmedParent&&u.searchParams.get('shipmentOrderId')===confirmedParent&&u.searchParams.get('pageSize')==='2'&&u.searchParams.get('pageNum')==='1')
+   ||(opts.method==='POST'&&['/shopping/order/addCart','/shopping/order/addCartConfirm'].includes(route)&&confirmedId&&Array.isArray(body?.cjOrderIdList)&&body.cjOrderIdList.length===1&&body.cjOrderIdList[0]===confirmedId&&confirmedStatus===(route.endsWith('addCart')?'CREATED':'IN_CART'))
+   ||(opts.method==='POST'&&['/shopping/sandbox/simulatePay','/shopping/sandbox/updateStatus','/shopping/sandbox/updateTrackNumber'].includes(route)&&confirmedId&&((body?.orderId&&(body.orderId===confirmedId||body.orderId===confirmedCode)&&!body.shipmentOrderId)||(route==='/shopping/sandbox/simulatePay'&&singleSandboxParent&&body?.shipmentOrderId===singleSandboxParent&&!body.orderId)));
   if(!allowed)throw Error('Non-sandbox route refused');
   const wait=last+1800-Date.now();if(wait>0)await pause(wait);last=Date.now();
   return fetchImpl(url,opts);
  };
- let confirmedId=null;
  const adapter=createCjSandboxFulfilment({accessToken,fetchImpl:bounded,timeoutMs:20000});
  let providerOrderId=null;
  if(!resumeExisting){
@@ -71,21 +73,68 @@ async function runSandbox(input,{accessToken,fetchImpl,log=()=>{},pause=sleep,re
   let detail;
   try{detail=await adapter.reconcile(input,providerOrderId);}
   catch(e){if(e.diagnostics)log({sandboxReconciliationDiagnostic:e.diagnostics});throw e;}
-  log({sandboxConfirmed:detail.sandboxConfirmed,stage:detail.stage,providerStatus:detail.providerStatus,needsReview:detail.needsReview,existingOrder:resumeExisting,providerOrderId:detail.providerOrderId});
+  log({sandboxConfirmed:detail.sandboxConfirmed,stage:detail.stage,providerStatus:detail.providerStatus,needsReview:detail.needsReview,existingOrder:resumeExisting,providerOrderId:detail.providerOrderId,providerOrderCode:detail.providerOrderCode,parentOrderId:detail.parentOrderId});
   if(!detail.sandboxConfirmed||detail.needsReview||detail.stage!==stage||detail.actualSupplierPaid!==false||detail.actualFulfilled!==false||(expectedTrack&&detail.trackingNumber!==expectedTrack))throw Error('Sandbox state rejected: '+detail.providerStatus);
-  providerOrderId=detail.providerOrderId;confirmedId=detail.providerOrderId;
+  providerOrderId=detail.providerOrderId;confirmedId=detail.providerOrderId;confirmedCode=detail.providerOrderCode;confirmedStatus=detail.providerStatus;confirmedParent=detail.parentOrderId;singleSandboxParent=null;
   return detail;
  }
- async function mutation(route,extra){
+ async function mutation(route,extra,byParent=false){
   if(!confirmedId)throw Error('Sandbox identity not confirmed');
-  const resp=await bounded(ORIGIN+'/shopping/sandbox/'+route,{method:'POST',redirect:'error',signal:AbortSignal.timeout(20000),headers:{'CJ-Access-Token':accessToken,Accept:'application/json','Content-Type':'application/json'},body:JSON.stringify({orderId:confirmedId,...extra})});
+  const resp=await bounded(ORIGIN+'/shopping/sandbox/'+route,{method:'POST',redirect:'error',signal:AbortSignal.timeout(20000),headers:{'CJ-Access-Token':accessToken,Accept:'application/json','Content-Type':'application/json'},body:JSON.stringify({...byParent?{shipmentOrderId:singleSandboxParent}:{orderId:confirmedCode??confirmedId},...extra})});
   if(!resp.ok)throw Error('Sandbox simulation HTTP failure');
   let total=0;const chunks=[];for await(const c of resp.body){total+=c.length;if(total>131072)throw Error('Sandbox response too large');chunks.push(Buffer.from(c));}
-  const j=JSON.parse(Buffer.concat(chunks).toString('utf8'));if(j.code!==200||j.result!==true||j.data!==true)throw Error('Sandbox simulation rejected: '+(Number.isSafeInteger(j.code)?j.code:'unknown'));
-  confirmedId=null; // every mutation needs a new provider reconciliation
+  const j=JSON.parse(Buffer.concat(chunks).toString('utf8'));if(j.code!==200||j.result!==true||j.data!==true){const e=Error('Sandbox simulation rejected: '+(Number.isSafeInteger(j.code)?j.code:'unknown'));e.providerCode=j.code;throw e;}
+  confirmedId=null;confirmedCode=null;confirmedStatus=null;confirmedParent=null;singleSandboxParent=null; // each mutation needs a new provider reconciliation
  }
- await reconcile('sandbox_unpaid');
- await mutation('simulatePay',{});
+ // A V3 create is only CREATED. CJ's documented addCart and
+ // addCartConfirm transition the exact sandbox item to UNPAID and give it a
+ // sub-order code. Neither endpoint transfers money; do not call balance/pay.
+ async function cartMutation(route){
+  const id=confirmedId,resp=await bounded(ORIGIN+'/shopping/order/'+route,{method:'POST',redirect:'error',signal:AbortSignal.timeout(65000),headers:{'CJ-Access-Token':accessToken,Accept:'application/json','Content-Type':'application/json'},body:JSON.stringify({cjOrderIdList:[id]})});
+  confirmedId=null;confirmedCode=null;confirmedStatus=null;confirmedParent=null;singleSandboxParent=null;
+  if(!resp.ok)throw Error('Sandbox cart HTTP failure');
+  let total=0;const chunks=[];for await(const c of resp.body){total+=c.length;if(total>131072)throw Error('Sandbox cart response too large');chunks.push(Buffer.from(c));}
+  const j=JSON.parse(Buffer.concat(chunks).toString('utf8')),d=j.data;
+  const empty=x=>x==null||Array.isArray(x)&&x.length===0;
+  const safe=j.success===true&&j.code===200&&d&&typeof d==='object';
+  const ids=Array.isArray(d?.addSuccessOrders)?d.addSuccessOrders:[];
+  const intercept=Array.isArray(d?.interceptOrders)?d.interceptOrders:[];
+  log({sandboxCartOperation:route,success:safe,providerCode:Number.isSafeInteger(j.code)?j.code:null,result:Number.isSafeInteger(d?.result)?d.result:null,matchedSingleOrder:ids.length===1&&ids[0]===id,interceptCount:intercept.length});
+  if(!safe)throw Error('Sandbox cart rejected: '+(Number.isSafeInteger(j.code)?j.code:'unknown'));
+  if(route==='addCart'){
+   if(ids.length!==1||ids[0]!==id||!empty(d.interceptOrders))throw Error('Sandbox cart requires review');
+   return null;
+  }
+  if(d.result!==0||typeof d.shipmentsId!=='string'||!/^[-A-Za-z0-9_]{1,100}$/.test(d.shipmentsId)||!empty(d.interceptOrders)||!empty(d.unMatchOrderCodes)||!empty(d.unMatchProductCodes))throw Error('Sandbox cart confirmation requires review');
+  return d.shipmentsId;
+ }
+ let current=await reconcile('sandbox_unpaid');
+ if(current.providerStatus==='CREATED'){
+  await cartMutation('addCart');current=await reconcile('sandbox_unpaid');
+  if(current.providerStatus!=='IN_CART')throw Error('Sandbox cart not confirmed');
+ }
+ if(current.providerStatus==='IN_CART'){
+  const parent=await cartMutation('addCartConfirm');current=await reconcile('sandbox_unpaid');
+  if(current.providerStatus!=='UNPAID'||current.parentOrderId!==parent)throw Error('Sandbox confirmation identity mismatch');
+ }
+ if(current.providerStatus!=='UNPAID'||!current.parentOrderId)throw Error('Sandbox order not in payable test state');
+ // The Sandbox API accepts a parent ID too. Use it only if the
+ // child route explicitly returned 803 and a fresh query still shows
+ // UNPAID, plus a parent list proves our exact sandbox child is its only member.
+ try{await mutation('simulatePay',{});}catch(e){
+  if(e.providerCode!==803)throw e;
+  current=await reconcile('sandbox_unpaid');
+  if(current.providerStatus!=='UNPAID'||!confirmedParent)throw Error('Sandbox parent fallback refused');
+  const query=new URLSearchParams({pageNum:'1',pageSize:'2',shipmentOrderId:confirmedParent});
+  const r=await bounded(ORIGIN+'/shopping/order/list?'+query,{method:'GET',redirect:'error',signal:AbortSignal.timeout(20000),headers:{'CJ-Access-Token':accessToken,Accept:'application/json'}});
+  if(!r.ok)throw Error('Sandbox parent verification HTTP failure');
+  let n=0;const parts=[];for await(const x of r.body){n+=x.length;if(n>1024*1024)throw Error('Sandbox parent response too large');parts.push(Buffer.from(x));}
+  const j=JSON.parse(Buffer.concat(parts).toString('utf8')),l=j.data?.list;
+  if(j.code!==200||j.result!==true||j.data.total!==1||!Array.isArray(l)||l.length!==1||l[0].isSandbox!==1||l[0].orderId!==confirmedId||l[0].orderNum!==current.orderNumber||l[0].cjOrderId!==confirmedParent||l[0].orderStatus!=='UNPAID')throw Error('Single sandbox parent membership not confirmed');
+  singleSandboxParent=confirmedParent;
+  log({sandboxParentSingleVerified:true});
+  await mutation('simulatePay',{},true);
+ }
  await reconcile('sandbox_simulated_paid');
  await mutation('updateStatus',{targetStatus:400});
  await reconcile('sandbox_simulated_paid');

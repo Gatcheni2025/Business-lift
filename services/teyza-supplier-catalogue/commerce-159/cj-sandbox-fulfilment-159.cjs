@@ -145,7 +145,7 @@ function createCjSandboxFulfilment({accessToken,fetchImpl,timeoutMs=15000}={}){
   const trackingNumber=ship&&opaqueId(d.trackNumber,64)?d.trackNumber:null;
   const trackingProvider=trackingNumber&&text(d.trackingProvider,100)?d.trackingProvider:null;
   return {kind:'sandbox_order_reconciled',mode:'test',orderId:o.orderId,orderNumber:o.orderNumber,providerOrderId:d.orderId,
-   sandboxConfirmed:true,providerStatus,stage,trackingNumber,trackingProvider,
+   sandboxConfirmed:true,providerStatus,stage,trackingNumber,trackingProvider,providerOrderCode:opaqueId(d.cjOrderCode,100)?d.cjOrderCode:null,parentOrderId:opaqueId(d.cjOrderId,100)?d.cjOrderId:null,
    needsReview:stage==='sandbox_review'||d.isComplete!==1||ship&&!trackingNumber,
    postcodeEchoMatched:d.shippingZip===o.address.postalCode,actualSupplierPaid:false,actualFulfilled:false};
  }
