@@ -15,6 +15,7 @@ const object=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
 const positive=x=>Number.isSafeInteger(x)&&x>0&&x<=MAX;
 const text=(v,max,min=1)=>typeof v==='string'&&v.length>=min&&v.length<=max&&v===v.trim()&&!/[\x00-\x1f\x7f]/.test(v);
 const opaque=(v,max=200)=>text(v,max)&&/^[A-Za-z0-9_-]+$/.test(v);
+const warehouseKey=v=>!opaque(v)?null:/^(?:[a-fA-F0-9]{32}|[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12})$/.test(v)?v.toLowerCase().replace(/-/g,''):v;
 const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const intTime=x=>Number.isSafeInteger(x)&&x>0;
 class CjLiveFulfilmentError extends Error{constructor(code,{providerCode=null}={}){super(code);this.name='CjLiveFulfilmentError';this.code=code;this.providerCode=providerCode;}}
@@ -66,7 +67,7 @@ function timeUtc(s){if(typeof s!=='string'||!/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d
 // conservatively as UTC+14, i.e. the earliest plausible expiry. Fresh quote also caps it.
 function providerExpiry(s){const x=timeUtc(s);if(!intTime(x))fail('invalid_provider_payment_expiry');return s.endsWith('Z')?x:x-14*3600000;}
 function queryMatches(d,o,providerId,{requireComplete=false}={}){
- if(!object(d)||d.isSandbox!==0||d.orderNum!==o.orderNumber||!opaque(d.orderId)||providerId!=null&&d.orderId!==providerId||!exactOrderLines(d.productList,o,'query')||d.fromCountryCode!==o.fromCountryCode||d.storageId!==o.warehouseStorageId||d.shippingCountryCode!=='ZA'||d.logisticName!==o.logisticName||d.shippingProvince!==o.address.province||d.shippingCity!==o.address.city||d.shippingCustomerName!==o.address.recipientName||d.currency!=='USD'||requireComplete&&d.isComplete!==1)fail('cj_order_detail_mismatch');
+ if(!object(d)||d.isSandbox!==0||d.orderNum!==o.orderNumber||!opaque(d.orderId)||providerId!=null&&d.orderId!==providerId||!exactOrderLines(d.productList,o,'query')||d.fromCountryCode!==o.fromCountryCode||!warehouseKey(d.storageId)||warehouseKey(d.storageId)!==warehouseKey(o.warehouseStorageId)||d.shippingCountryCode!=='ZA'||d.logisticName!==o.logisticName||d.shippingProvince!==o.address.province||d.shippingCity!==o.address.city||d.shippingCustomerName!==o.address.recipientName||d.currency!=='USD'||requireComplete&&d.isComplete!==1)fail('cj_order_detail_mismatch');
  const a=o.address;if(d.shippingAddress!==a.line1&&d.shippingAddress!==[a.line1,a.line2].filter(Boolean).join(' ')||a.line2&&d.shippingAddress===a.line1&&d.shippingAddress2!==a.line2||d.shippingAddress2!=null&&d.shippingAddress2!==a.line2||d.shippingZip!=null&&d.shippingZip!==a.postalCode||d.shippingPhone!=null&&normalizePhone(d.shippingPhone)!==a.phone)fail('cj_order_address_mismatch');
  const amount=cap(o,usdCents(d.orderAmount));return {providerOrderId:d.orderId,providerOrderCode:opaque(d.cjOrderCode)?d.cjOrderCode:null,parentId:d.cjOrderId??null,status:d.orderStatus,amount,paidAt:timeUtc(d.paymentDate),trackNumber:opaque(d.trackNumber,64)?d.trackNumber:null,trackingProvider:text(d.trackingProvider,100)?d.trackingProvider:null,postcodeEchoMatched:d.shippingZip===o.address.postalCode,phoneEchoMatched:d.shippingPhone!=null&&normalizePhone(d.shippingPhone)===o.address.phone};
 }
@@ -135,7 +136,7 @@ function createCjLiveFulfilment({runtimeMode='disabled',allowLiveCreate=false,al
      requireCurrentQuote(o,f);s=await set(s,'creating',{approvedSupplierUsdCents:f.usd});requireCurrentQuote(o,f);
      const a=await req('create',body(o));
      if(a.orderNumber!==o.orderNumber||!opaque(a.orderId)||a.isSandbox!==undefined&&a.isSandbox!==0||a.cjPayUrl||a.payId||a.shipmentOrderId)fail('cj_create_ambiguous');
-     if(a.logisticsMiss!==false||!emptyIfPresent(a.interceptOrderReasons)||!exactOrderLines(a.productInfoList,o,'create')){s=await set(s,'manual_review',{providerOrderId:a.orderId});return pending(s,'cj_create_manual_review_required');}
+     if(a.logisticsMiss===true||!emptyIfPresent(a.interceptOrderReasons)||(a.productInfoList!=null&&!exactOrderLines(a.productInfoList,o,'create'))){s=await set(s,'manual_review',{providerOrderId:a.orderId});return pending(s,'cj_create_manual_review_required');}
      s=await set(s,'create_ack',{providerOrderId:a.orderId});return progress(s);
     }
     if(st==='creating'||st==='create_ack'){
