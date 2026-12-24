@@ -3,7 +3,7 @@
 // fulfilment and all deployment prerequisites are independently verified.
 const http=require('node:http'),{address,addressHash}=require('./cart-quote.cjs');
 const {supplierReference}=require('../commerce-159/paystack-supplier-159.cjs');
-const ROUTE='/api/commerce/v1/supplier-checkout',WEBHOOK='/api/commerce/v1/supplier-webhook';
+const ROUTE='/api/commerce/v1/supplier-checkout',WEBHOOK='/api/commerce/v1/supplier-webhook',RETURN='/api/commerce/v1/supplier-return';
 const exact=(x,k)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===k.length&&k.every(a=>Object.hasOwn(x,a));
 const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(x);
 const fail=status=>Object.assign(Error('Supplier checkout unavailable'),{status});
@@ -111,6 +111,13 @@ function makeHandler({verifyIdentity,cartQuote,ledger,provider,mode='test',enabl
 }
 function createServer(handle){
  const server=http.createServer({maxHeaderSize:16384,requestTimeout:30000,headersTimeout:10000},async(req,res)=>{
+  // Provider browser redirect is only a navigation affordance. Never reflect
+  // reference/query data into HTML or treat the redirect as payment evidence.
+  if(req.method==='GET'&&typeof req.url==='string'&&req.url.split('?')[0]===RETURN){
+   res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'"}); 
+   res.end('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Teyza checkout return</title><body style="background:#fcf8f0;color:#174b3c;font:16px system-ui;padding:2rem"><h1>Return to Teyza</h1><p>Open Teyza and check your supplier payment status. A return from Paystack does not confirm payment or supplier fulfilment.</p><p><a href="https://teyza.co.za/">Back to Teyza</a></p></body></html>');
+   return;
+  }
   let out;try{out=await handle({url:req.url,method:req.method,headers:req.headers,readBytes:async len=>{
    let n=0;const chunks=[];for await(const c of req){n+=c.length;if(n>len||n>1024*1024)throw fail(400);chunks.push(c);}
    if(n!==len)throw fail(400);return Buffer.concat(chunks,n);
@@ -119,4 +126,4 @@ function createServer(handle){
   res.end(JSON.stringify(out.body));
  });server.maxConnections=16;return server;
 }
-module.exports={makeHandler,createServer,ROUTE,WEBHOOK};
+module.exports={makeHandler,createServer,ROUTE,WEBHOOK,RETURN};

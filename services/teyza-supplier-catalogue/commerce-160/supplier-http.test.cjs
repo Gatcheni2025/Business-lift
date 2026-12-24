@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),http=require('node:http'),{randomUUID}=require('node:crypto');
-const {makeHandler,createServer,ROUTE,WEBHOOK}=require('./supplier-http.cjs');
+const {makeHandler,createServer,ROUTE,WEBHOOK,RETURN}=require('./supplier-http.cjs');
 const addr={recipient:'Fixture User',phone:'+27820000000',line1:'1 Test Street',line2:'',city:'Durban',province:'KwaZulu-Natal',postalCode:'4001',country:'ZA'};
 const auth='Bearer '+'a'.repeat(30),other='Bearer '+'b'.repeat(30),req={quoteId:randomUUID(),requestId:randomUUID(),address:addr};
 function fixture(overrides={}){
@@ -49,4 +49,13 @@ test('webhook requires signature, persists dedupe then verifies and rejects dupl
 test('wrong provider amount or event transaction never becomes paid',async()=>{
  const f=fixture(),handler=makeHandler({...f.base,provider:{...f.provider,verify:async()=>({reference:f.row.reference,status:'success',amount:1,currency:'ZAR',domain:'test',id:'999'})}});
  const r=await runRequest(handler,WEBHOOK,{},'',{'x-fixture-signature':'verified'});assert.equal(r.status,409);assert.equal(f.counters().committed,0);
+});
+
+test('hosted return page is not payment confirmation and never reflects reference data',async()=>{
+ const f=fixture(),server=createServer(f.handler);await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ try{
+  const response=await fetch('http://127.0.0.1:'+server.address().port+RETURN+'?reference=UNTRUSTED-REFERENCE');
+  assert.equal(response.status,200);const body=await response.text();assert.match(body,/does not confirm payment/);assert.doesNotMatch(body,/UNTRUSTED-REFERENCE/);
+  assert.equal(f.counters().committed,0);
+ }finally{await new Promise(r=>server.close(r));}
 });

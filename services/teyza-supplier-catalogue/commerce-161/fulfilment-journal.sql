@@ -41,7 +41,7 @@ BEGIN
  IF NOT FOUND THEN
   IF p_expected IS NOT NULL OR v<>0 OR s<>'new' OR o.status<>'paid' OR q.expires_at<=clock_timestamp() OR flags.id IS DISTINCT FROM 1 OR flags.checkout_enabled IS DISTINCT FROM true OR flags.live_payments_enabled IS DISTINCT FROM true OR flags.fulfilment_enabled IS DISTINCT FROM true THEN RETURN false; END IF;
   INSERT INTO teyza_supplier_commerce.fulfilment_jobs(job_id,order_id,supplier,idempotency_key,state,journal_version,journal_record)
-  VALUES(gen_random_uuid(),p_id,'cj','teyza-'+p_id::text,s,v,p_next);
+  VALUES(gen_random_uuid(),p_id,'cj','teyza-'||p_id::text,s,v,p_next);
   RETURN true;
  END IF;
  IF p_expected IS NULL OR j.journal_version IS DISTINCT FROM p_expected OR v<>p_expected+1 OR p_next->>'descriptorHash' IS DISTINCT FROM j.journal_record->>'descriptorHash' THEN RETURN false; END IF;
