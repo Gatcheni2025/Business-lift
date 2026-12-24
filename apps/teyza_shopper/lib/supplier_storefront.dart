@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'live_market_policy.dart';
 import 'shopper_design.dart';
+import 'product_image_viewer.dart';
 import 'vps_supplier_checkout.dart';
 
 const supplierFeedUri = 'https://teyza.co.za/api/supplier-catalogue-v1.json';
@@ -383,9 +384,8 @@ String shopGroup(SupplierOffer p){
 class SupplierPhoto extends StatelessWidget{
  final SupplierOffer item;
  const SupplierPhoto(this.item,{super.key});
- @override Widget build(BuildContext context)=>ColoredBox(color:const Color(0xFFF0EAE0),child:Image.network(
-  item.imageUrl,fit:BoxFit.cover,width:double.infinity,height:double.infinity,
-  errorBuilder:(_,__,___)=>const Center(child:Icon(Icons.shopping_bag_outlined,color:TeyzaDesign.forest))));
+ @override Widget build(BuildContext context)=>ProductImageFrame(
+  image:NetworkImage(item.imageUrl),label:item.title,padding:const EdgeInsets.all(4),background:const Color(0xFFF0EAE0));
 }
 class MarketplaceHeader extends StatelessWidget{
  final String location;
@@ -652,7 +652,7 @@ class _SupplierDetailPageState extends State<SupplierDetailPage>{
   final variants=p.parentGroup==null?<SupplierOffer>[]:widget.store.items.where((x)=>x.parentGroup==p.parentGroup).toList();
   return Scaffold(backgroundColor:marketplaceIvory,appBar:AppBar(backgroundColor:TeyzaDesign.forest,foregroundColor:Colors.white,title:const TeyzaWordmark(width:108,darkSurface:true)),
    body:ListView(padding:const EdgeInsets.all(16),children:[
-    AspectRatio(aspectRatio:1.25,child:ClipRRect(borderRadius:BorderRadius.circular(17),child:SupplierPhoto(p))),
+    AspectRatio(aspectRatio:1.25,child:ClipRRect(borderRadius:BorderRadius.circular(17),child:ZoomableProductImage(image:NetworkImage(p.imageUrl),label:p.title,background:const Color(0xFFF0EAE0)))),
     const SizedBox(height:16),Text(p.title,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:25,color:TeyzaDesign.forest)),
     Text(p.priceLabel,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:28,color:TeyzaDesign.forest)),
     if(variants.length>1&&variants.any((v)=>v.id==p.id))DropdownButton<String>(isExpanded:true,value:p.id,items:variants.map((v)=>DropdownMenuItem(value:v.id,child:Text(v.title,maxLines:1,overflow:TextOverflow.ellipsis))).toList(),onChanged:(id){if(id!=null)setState((){selected=variants.firstWhere((v)=>v.id==id);checked=false;quote=null;});}),

@@ -1,0 +1,31 @@
+name: Product image containment and zoom fixture review
+on:
+  push:
+    branches: [fix/teyza-product-image-zoom-163]
+permissions:
+  contents: read
+jobs:
+  image-fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+      - name: Resolve locked application dependencies
+        working-directory: apps/teyza_shopper
+        run: flutter pub get --enforce-lockfile
+      - name: Test whole product illustrations, detail gestures and existing domestic catalogue
+        working-directory: apps/teyza_shopper
+        run: flutter test test/product_image_viewer_test.dart test/gadgetgyz_163_test.dart
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: product-image-review
+          path: apps/teyza_shopper/build/product-image-evidence/
+          if-no-files-found: ignore

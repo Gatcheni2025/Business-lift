@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'shopper_design.dart';
+import 'product_image_viewer.dart';
 import 'premium_market_widgets.dart';
 import 'product_catalogue.dart' show CataloguePhoto,cataloguePhotoKey;
 
@@ -15,7 +16,7 @@ class PremiumPublishedProductImage extends StatelessWidget{
   final uri=Uri.tryParse(picture);
   const fallback=Icon(Icons.shopping_bag_outlined,color:TeyzaDesign.forest,size:38);
   if(uri==null||uri.scheme!='https'||uri.host!='teyza.co.za'||uri.userInfo.isNotEmpty||uri.port!=443)return fallback;
-  return Image.network(picture,fit:BoxFit.cover,width:double.infinity,height:double.infinity,errorBuilder:(_,__,___)=>fallback);
+  return ProductImageFrame(image:NetworkImage(picture),padding:const EdgeInsets.all(4));
  }
 }
 
