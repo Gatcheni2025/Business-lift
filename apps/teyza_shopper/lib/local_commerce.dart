@@ -406,7 +406,7 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
      if(services&&radiusKm>=10&&marketCategory=='All'&&query.trim().isEmpty)
       TextButton(onPressed:chooseCategory,child:const Text('Explore service categories')),
     ])),
-   if(!services&&widget.openServices!=null)...[
+   if(!widget.embedded&&!services&&widget.openServices!=null)...[
     const SizedBox(height:20),nationwideAction(),
    ],
   ]));
@@ -532,7 +532,7 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
       side:const WidgetStatePropertyAll(BorderSide.none),
       shape:WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius:BorderRadius.circular(24))),
       padding:const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal:14,vertical:14)),
-      textStyle:const WidgetStatePropertyAll(TextStyle(fontSize:15,fontWeight:FontWeight.w700))),
+      textStyle:const WidgetStatePropertyAll(TextStyle(fontFamily:'PT Sans',fontSize:15,fontWeight:FontWeight.w700))),
      segments:const [ButtonSegment(value:false,label:Text('Products'),icon:Icon(Icons.shopping_bag_outlined)),
       ButtonSegment(value:true,label:Text('Services'),icon:Icon(Icons.home_repair_service_outlined))],
      selected:{services},onSelectionChanged:(v){searchController.clear();setState((){services=v.first;query='';marketCategory='All';category='All';visibleBusinessLimit=6;});unawaited(loadDirectory());})))),
@@ -550,7 +550,7 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
     ])),
     const SizedBox(height:12),
    ],
-   if(!services&&widget.merchantId==null&&marketCategory=='All'&&active=='All'&&query.trim().isEmpty&&available.isNotEmpty)
+   if(!widget.embedded&&!services&&widget.merchantId==null&&marketCategory=='All'&&active=='All'&&query.trim().isEmpty&&available.isNotEmpty)
     availableNearby(available),
    if(widget.merchantId==null&&services&&widget.openServices!=null)serviceActions(),
    Row(children:[
@@ -568,6 +568,8 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
     PremiumProductCategories(categories:groups,selected:active,onSelect:(g)=>setState(()=>category=g),artwork:categoryArtwork),
    ],
    const SizedBox(height:14),
+   if(widget.embedded&&!services&&widget.merchantId==null&&marketCategory=='All'&&active=='All'&&query.trim().isEmpty&&available.isNotEmpty)
+    availableNearby(available),
    if(!services&&available.isEmpty&&!loading&&error==null&&widget.merchantId==null)emptyNearby(),
    if(!services&&products.isEmpty&&!loading&&error==null&&widget.merchantId!=null)const Padding(padding:EdgeInsets.symmetric(vertical:25),
     child:Text('No products on sale at this business',key:ValueKey('local-products-empty'),textAlign:TextAlign.center)),
@@ -600,7 +602,7 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
     if(!directoryLoading&&businesses.isEmpty&&(services?offers.isEmpty:available.isEmpty)&&marketCategory!='All')Text('No matching businesses found within $radiusKm km.'),
    ],
    if(services&&offers.isEmpty&&!loading&&error==null&&!directoryLoading&&businesses.isEmpty)(widget.merchantId==null?emptyNearby():const Text('No published services match this area and category.')),
-   if(!services&&available.isNotEmpty&&widget.merchantId==null&&widget.openServices!=null)Padding(padding:const EdgeInsets.symmetric(vertical:20),child:nationwideAction()),
+   if(!widget.embedded&&!services&&available.isNotEmpty&&widget.merchantId==null&&widget.openServices!=null)Padding(padding:const EdgeInsets.symmetric(vertical:20),child:nationwideAction()),
    if(widget.merchantId==null&&!loading&&error==null&&(services?offers.isEmpty:available.isEmpty))registrationPromotion(),
   ]);
  }

@@ -433,7 +433,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
       const Icon(Icons.location_on_outlined,size:46,color:TeyzaDesign.marketplaceBlue),
       const SizedBox(height:10),const Text('Choose your location to discover shops near you.',textAlign:TextAlign.center),
       const SizedBox(height:12),FilledButton.icon(onPressed:()=>unawaited(_choose()),icon:const Icon(Icons.my_location),label:const Text('Choose location')),
-    ]))):widget.nearbyShopBuilder!(_point!,_browseKm,_areaTitle),
+    ]))):widget.nearbyShopBuilder!(_point!,_browseKm.clamp(1,20).toInt(),_areaTitle),
     onServices:widget.onBusinessServices==null?null:_openServices158,
     onNearby:(){
       if(_point==null){unawaited(_choose());return;}

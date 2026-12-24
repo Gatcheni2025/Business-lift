@@ -436,6 +436,7 @@ class _SupplierShopPageState extends State<SupplierShopPage>{
  Widget quickAction(String label,IconData icon,VoidCallback tap,{Key? key,bool selected=false})=>Padding(
   padding:const EdgeInsets.only(right:7),child:ActionChip(key:key,label:Text(label,maxLines:1),
    avatar:Icon(icon,color:TeyzaDesign.forest,size:17),onPressed:tap,
+   labelStyle:const TextStyle(fontFamily:'PT Sans',fontSize:13,fontWeight:FontWeight.w700,color:TeyzaDesign.ink),
    backgroundColor:selected?TeyzaDesign.softMint:Colors.white,
    side:BorderSide(color:selected?TeyzaDesign.forest:TeyzaDesign.border),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(11))));
  Widget locationRow()=>Material(color:Colors.white,child:InkWell(key:const ValueKey('directory-header-location'),onTap:widget.onLocation,

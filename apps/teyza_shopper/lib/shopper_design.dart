@@ -9,7 +9,6 @@ abstract final class TeyzaDesign {
   static const ivory = Color(0xFFF8F9FA);
   // The blue-teal tones come from the approved Teyza wordmark.
   static const marketplaceBlue = Color(0xFF003A46);
-  static const marketplaceBlueMid = Color(0xFF07586B);
   static const forest = Color(0xFF0A4D3C);
   static const deepTeal = Color(0xFF07382D);
   static const teal = Color(0xFF0B5D4A);

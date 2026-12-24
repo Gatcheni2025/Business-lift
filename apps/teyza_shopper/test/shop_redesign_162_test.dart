@@ -54,7 +54,11 @@ void main() {
     expect(find.text('Shop closer to home'),findsOneWidget);
     expect(find.byKey(ValueKey('supplier-product-$id')),findsNothing);
     expect(find.byKey(const ValueKey('market-category-Electronics & appliances')),findsOneWidget);
-    await t.tap(find.byKey(const ValueKey('market-category-Electronics & appliances')));
+    final electronics=find.byKey(const ValueKey('market-category-Electronics & appliances'));
+    await t.ensureVisible(electronics);
+    await t.pumpAndSettle();
+    expect(electronics.hitTestable(),findsOneWidget);
+    await t.tap(electronics.hitTestable());
     await t.pumpAndSettle();
     expect(find.text('Products near you'),findsNothing);
     expect(find.byKey(const ValueKey('local-product-merchant-headphones')),findsOneWidget);
