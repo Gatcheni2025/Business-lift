@@ -268,12 +268,65 @@ class SupplierStore extends ChangeNotifier{
  }
  @override void dispose(){_disposed=true;_serial++;_expiry?.cancel();checkoutApi?.session.removeListener(_checkoutSessionChanged);supplierCart?.dispose();super.dispose();}
 }
+// Explicit supplier taxonomy comes first so, for example, a pet sleeping bag
+// cannot accidentally become a fashion accessory. Labels do not grant checkout.
+class ShopAisle {
+ final String id,label;
+ final IconData icon;
+ const ShopAisle(this.id,this.label,this.icon);
+}
+const shopAisles=<ShopAisle>[
+ ShopAisle('All','All products',Icons.grid_view_rounded),
+ ShopAisle('Tech','Tech & electronics',Icons.devices_other_rounded),
+ ShopAisle('Fashion','Fashion',Icons.checkroom_rounded),
+ ShopAisle('Home','Home & living',Icons.chair_outlined),
+ ShopAisle('Bags','Bags & travel',Icons.work_outline_rounded),
+ ShopAisle('Beauty','Beauty & hair',Icons.face_retouching_natural),
+ ShopAisle('Hardware','Tools & hardware',Icons.handyman_outlined),
+ ShopAisle('Pets','Pet supplies',Icons.pets_rounded),
+ ShopAisle('Sports','Sports & outdoor',Icons.sports_soccer_rounded),
+ ShopAisle('Kids','Kids & toys',Icons.toys_outlined),
+ ShopAisle('Jewellery','Jewellery & watches',Icons.diamond_outlined),
+ ShopAisle('Auto','Auto accessories',Icons.directions_car_outlined),
+ ShopAisle('Stationery','Books & stationery',Icons.menu_book_outlined),
+ ShopAisle('Crafts','Arts & crafts',Icons.brush_outlined),
+ ShopAisle('Garden','Garden & outdoors',Icons.yard_outlined),
+ ShopAisle('More','Other products',Icons.widgets_outlined),
+];
 String shopGroup(SupplierOffer p){
- final key='${p.category} ${p.title}'.toLowerCase();
- if(RegExp(r'phone|computer|electron|audio|headphone|charger|tech').hasMatch(key))return 'Tech';
- if(RegExp(r'fashion|cloth|apparel|footwear|shoe|bag|watch|jewel').hasMatch(key))return 'Fashion';
- if(RegExp(r'beauty|hair|cosmetic|makeup').hasMatch(key))return 'Beauty';
- if(RegExp(r'home|furniture|decor|lighting|kitchen|storage|garden|appliance').hasMatch(key))return 'Home';
+ final category=p.category.toLowerCase().trim(),root=category.split('/').first.trim();
+ bool has(String pattern,String value)=>RegExp(pattern).hasMatch(value);
+ if(has(r'pet supplies|pet care|pet accessories',root))return 'Pets';
+ if(has(r'auto(motive)?|motorcycle|car accessories|vehicle',root))return 'Auto';
+ if(has(r'toys|kids|babies|baby',root))return 'Kids';
+ if(has(r'jewelry|jewellery|watches',root))return 'Jewellery';
+ if(has(r'bags|luggage',root))return 'Bags';
+ if(has(r'sports|outdoor|fitness',root))return 'Sports';
+ if(has(r'home improvement|hardware|tools',root))return 'Hardware';
+ if(has(r'health|beauty|hair|cosmetic',root))return 'Beauty';
+ if(has(r'clothing|fashion|apparel|footwear|shoe',root))return 'Fashion';
+ if(has(r'arts, crafts|cross-stitch|sewing|craft supplies',category))return 'Crafts';
+ if(has(r'computer|phone|electron|audio|tech|appliance',root))return 'Tech';
+ if(has(r'books|stationery|office supplies',root))return 'Stationery';
+ if(has(r'garden|agriculture',root)&&!root.contains('home'))return 'Garden';
+ if(has(r'home|furniture|decor|lighting|kitchen|storage',root)){
+  if(has(r'/ garden|gardening',category))return 'Garden';
+  return 'Home';
+ }
+ final key='$category ${p.title.toLowerCase()}';
+ if(has(r'pet |cat |dog |pet$',key))return 'Pets';
+ if(has(r'car accessories|motorcycle|vehicle|automotive',key))return 'Auto';
+ if(has(r'phone|computer|electron|audio|headphone|charger',key))return 'Tech';
+ if(has(r'jewel|watch',key))return 'Jewellery';
+ if(has(r'bag|luggage|backpack',key))return 'Bags';
+ if(has(r'fashion|cloth|apparel|footwear|shoe|blouse|dress',key))return 'Fashion';
+ if(has(r'beauty|hair|cosmetic|makeup',key))return 'Beauty';
+ if(has(r'toolkit|hardware|screwdriver|wrench',key))return 'Hardware';
+ if(has(r'toy|baby|children|kids',key))return 'Kids';
+ if(has(r'sport|fishing|camping|fitness',key))return 'Sports';
+ if(has(r'stationery|notebook|pen set',key))return 'Stationery';
+ if(has(r'garden|planter',key))return 'Garden';
+ if(has(r'home|furniture|decor|lighting|kitchen|storage|appliance',key))return 'Home';
  return 'More';
 }
 class SupplierPhoto extends StatelessWidget{
@@ -287,9 +340,9 @@ class MarketplaceHeader extends StatelessWidget{
  final String location;
  final VoidCallback onLocation,onBag;
  final int basketCount;
- final Widget? search;
- const MarketplaceHeader({super.key,required this.location,required this.onLocation,required this.onBag,this.basketCount=0,this.search});
- @override Widget build(BuildContext context)=>ColoredBox(color:TeyzaDesign.forest,child:Padding(
+ final Widget? search,footer;
+ const MarketplaceHeader({super.key,required this.location,required this.onLocation,required this.onBag,this.basketCount=0,this.search,this.footer});
+ @override Widget build(BuildContext context)=>ColoredBox(color:TeyzaDesign.marketplaceBlue,child:Padding(
   padding:const EdgeInsets.fromLTRB(12,4,8,8),child:Column(mainAxisSize:MainAxisSize.min,children:[
    Row(children:[
     const TeyzaWordmark(width:104,darkSurface:true),
@@ -303,6 +356,7 @@ class MarketplaceHeader extends StatelessWidget{
      icon:Badge(isLabelVisible:basketCount>0,label:Text('$basketCount'),child:const Icon(Icons.shopping_bag_outlined,color:Colors.white)))
    ]),
    if(search!=null)search!,
+   if(footer!=null)footer!,
   ])));
 }
 void openSupplierOffer(BuildContext context,SupplierStore store,SupplierOffer item){
@@ -335,82 +389,173 @@ class SupplierShelf extends StatelessWidget{
    ])));
  });
 }
+/// Shared shop header: selectable shopping modes, real delivery location, and
+/// the local basket remain distinct from the authenticated supplier basket.
+class ShopModeHeader extends StatelessWidget {
+ final bool nearby;
+ final VoidCallback onNationwide,onNearby;
+ const ShopModeHeader({super.key,required this.nearby,required this.onNationwide,required this.onNearby});
+ Widget tab(String label,IconData icon,bool selected,VoidCallback tap,String key)=>Expanded(
+  child:Semantics(button:true,selected:selected,child:InkWell(key:ValueKey(key),onTap:tap,
+   child:Container(padding:const EdgeInsets.symmetric(horizontal:7,vertical:12),
+    decoration:BoxDecoration(border:Border(bottom:BorderSide(color:selected?TeyzaDesign.gold:const Color(0x33FFFFFF),width:3))),
+    child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+     Icon(icon,color:selected?TeyzaDesign.gold:Colors.white70,size:21),const SizedBox(width:7),
+     Flexible(child:Text(label,maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(color:Colors.white,fontSize:17,fontWeight:selected?FontWeight.w800:FontWeight.w500))),
+    ])))));
+ @override Widget build(BuildContext context)=>Material(color:TeyzaDesign.marketplaceBlue,child:Row(children:[
+  tab('Nationwide',Icons.local_shipping_outlined,!nearby,onNationwide,'shop-nationwide'),
+  tab('Near You',Icons.location_on_outlined,nearby,onNearby,'shop-nearby'),
+ ]));
+}
 class SupplierShopPage extends StatefulWidget{
  final SupplierStore store;
  final String location;
  final VoidCallback onLocation,onBag,onNearby;
  final int basketCount;
  final VoidCallback? onServices;
- const SupplierShopPage({super.key,required this.store,required this.location,required this.onLocation,required this.onBag,required this.onNearby,this.basketCount=0,this.onServices});
+ final Widget Function()? nearbyBuilder;
+ const SupplierShopPage({super.key,required this.store,required this.location,required this.onLocation,required this.onBag,required this.onNearby,this.basketCount=0,this.onServices,this.nearbyBuilder});
  @override State<SupplierShopPage> createState()=>_SupplierShopPageState();
 }
 class _SupplierShopPageState extends State<SupplierShopPage>{
  String query='',category='All';
- bool onlySaved=false;
+ bool onlySaved=false,nearby=false;
  final controller=TextEditingController();
  @override void initState(){super.initState();WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)unawaited(widget.store.refresh());});}
  @override void dispose(){controller.dispose();super.dispose();}
+ void selectNearby(){
+  FocusScope.of(context).unfocus();
+  if(widget.nearbyBuilder==null){widget.onNearby();return;}
+  setState(()=>nearby=true);
+ }
+ void selectNationwide(){
+  FocusScope.of(context).unfocus();
+  if(nearby){setState(()=>nearby=false);unawaited(widget.store.refresh());}
+ }
+ Widget quickAction(String label,IconData icon,VoidCallback tap,{Key? key,bool selected=false})=>Padding(
+  padding:const EdgeInsets.only(right:7),child:ActionChip(key:key,label:Text(label,maxLines:1),
+   avatar:Icon(icon,color:TeyzaDesign.forest,size:17),onPressed:tap,
+   backgroundColor:selected?TeyzaDesign.softMint:Colors.white,
+   side:BorderSide(color:selected?TeyzaDesign.forest:TeyzaDesign.border),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(11))));
+ Widget locationRow()=>Material(color:Colors.white,child:InkWell(key:const ValueKey('directory-header-location'),onTap:widget.onLocation,
+  child:Padding(padding:const EdgeInsets.fromLTRB(15,9,15,9),child:Row(children:[
+   Container(width:38,height:38,decoration:const BoxDecoration(color:TeyzaDesign.marketplaceBlue,shape:BoxShape.circle),child:const Icon(Icons.place_outlined,color:TeyzaDesign.gold,size:22)),
+   const SizedBox(width:10),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Text(nearby?'Shopping near':'Delivery location',style:const TextStyle(fontSize:12,color:TeyzaDesign.muted)),
+    Text(widget.location,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:TeyzaDesign.ink,fontSize:16,fontWeight:FontWeight.w800)),
+   ])),const Icon(Icons.expand_more_rounded,color:TeyzaDesign.marketplaceBlue),
+  ]))));
+ Widget aisle(ShopAisle group,List<SupplierOffer> all){
+  final selected=group.id==category;
+  final example=group.id=='All'?null:all.where((p)=>shopGroup(p)==group.id).firstOrNull;
+  return Padding(padding:const EdgeInsets.only(right:9),child:Semantics(button:true,selected:selected,child:InkWell(
+   key:ValueKey('supplier-category-${group.id}'),onTap:()=>setState(()=>category=group.id),borderRadius:BorderRadius.circular(18),
+   child:SizedBox(width:82,child:Column(children:[
+    Container(width:72,height:62,decoration:BoxDecoration(color:selected?TeyzaDesign.softMint:Colors.white,borderRadius:BorderRadius.circular(18),border:Border.all(color:selected?TeyzaDesign.gold:TeyzaDesign.border,width:selected?2:1)),clipBehavior:Clip.antiAlias,
+     child:example!=null?SupplierPhoto(example):Icon(group.icon,color:TeyzaDesign.forest,size:32)),
+    const SizedBox(height:4),
+    Expanded(child:Text(group.label,textAlign:TextAlign.center,maxLines:2,overflow:TextOverflow.ellipsis,
+     style:TextStyle(fontSize:11.5,height:1.15,color:TeyzaDesign.ink,fontWeight:selected?FontWeight.w800:FontWeight.w500))),
+   ])))));
+ }
  @override Widget build(BuildContext context)=>ListenableBuilder(listenable:widget.store,builder:(_,__){
   final store=widget.store,all=store.items;
   final results=supplierProductCards(all.where((p)=>(category=='All'||shopGroup(p)==category)&&
    (!onlySaved||store.saved(p.id))&&'${p.title} ${p.category}'.toLowerCase().contains(query.trim().toLowerCase())));
-  final hero=all.firstOrNull;
+  final categoryCards=<ShopAisle>[shopAisles.first,...shopAisles.skip(1).where((g)=>all.any((p)=>shopGroup(p)==g.id)||g.id=='Tech'||g.id=='Fashion'||g.id=='Home'),...shopAisles.skip(1).where((g)=>!all.any((p)=>shopGroup(p)==g.id)&&!['Tech','Fashion','Home'].contains(g.id))];
+  final hero=supplierProductCards(all).take(3).toList();
   return ColoredBox(color:marketplaceIvory,child:Column(children:[
-   MarketplaceHeader(location:widget.location,onLocation:widget.onLocation,onBag:widget.onBag,basketCount:widget.basketCount,
-    search:TextField(key:const ValueKey('supplier-search'),controller:controller,onChanged:(v)=>setState(()=>query=v),
-     decoration:InputDecoration(hintText:'Search products',prefixIcon:const Icon(Icons.search),filled:true,fillColor:marketplaceIvory,isDense:true,
-      contentPadding:const EdgeInsets.symmetric(vertical:10),border:OutlineInputBorder(borderRadius:BorderRadius.circular(12),borderSide:BorderSide.none)))),
-   Expanded(child:RefreshIndicator(onRefresh:store.refresh,child:CustomScrollView(physics:const AlwaysScrollableScrollPhysics(),slivers:[
-    SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.fromLTRB(14,12,14,4),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-     Row(children:[const Expanded(child:Text('Shop',style:TextStyle(fontSize:30,fontWeight:FontWeight.w800,color:TeyzaDesign.forest))),
-      FilledButton(style:FilledButton.styleFrom(visualDensity:VisualDensity.compact),onPressed:()=>setState((){category='All';onlySaved=false;}),
-       child:const Text('Nationwide')),
-      TextButton(key:const ValueKey('shop-nearby'),onPressed:widget.onNearby,child:const Text('Near you'))]),
-     Text(store.checkoutAvailable?'Supplier checkout available for eligible priced products':all.any((p)=>p.merchandiseOnly)?'Product prices shown; delivery and final total calculated live.':all.any((p)=>p.indicative)?'Estimated prices include quoted freight, not import charges. No payment yet.':all.any((p)=>p.preview)?'Browse products · supplier checkout is not yet available':'Delivery cost and arrival estimate checked by postcode',style:const TextStyle(fontSize:12,color:TeyzaDesign.muted)),
-     if(store.checkoutAvailable&&store.supplierCart!=null)ListenableBuilder(listenable:store.supplierCart!,builder:(_,__)=>OutlinedButton.icon(key:const ValueKey('supplier-bag-160'),onPressed:()=>store.openSupplierCart(context),icon:const Icon(Icons.shopping_bag_outlined),label:Text('Supplier basket (${store.supplierCart!.count})'))),
-     if(widget.onServices!=null)OutlinedButton.icon(key:const ValueKey('shop-business-services-158'),onPressed:widget.onServices,icon:const Icon(Icons.home_repair_service_outlined),label:const Text('Services near you')),
-     const SizedBox(height:10),
-     Material(color:const Color(0xFFEEDDB6),borderRadius:BorderRadius.circular(16),clipBehavior:Clip.antiAlias,child:InkWell(
-      onTap:hero==null?()=>unawaited(store.refresh()):()=>openSupplierOffer(context,store,hero),
-      child:SizedBox(height:104,child:Row(children:[
-       const Expanded(child:Padding(padding:EdgeInsets.all(12),child:Align(alignment:Alignment.centerLeft,
-        child:FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,
-         child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Text('Everyday\nfinds',style:TextStyle(fontSize:23,fontWeight:FontWeight.w800,color:TeyzaDesign.forest)),
-          Text('Explore ›',style:TextStyle(color:TeyzaDesign.forest,fontSize:13)),
-         ]))))),
-       Expanded(child:hero==null?const Center(child:Icon(Icons.shopping_bag_outlined,color:TeyzaDesign.forest,size:52)):SupplierPhoto(hero)),
-      ])))),
-     const SizedBox(height:10),
-     SizedBox(height:94,child:ListView(scrollDirection:Axis.horizontal,children:[
-      for(final group in ['All','Tech','Fashion','Home','Beauty','More'])
-       Padding(padding:const EdgeInsets.only(right:8),child:InkWell(key:ValueKey('supplier-category-$group'),onTap:()=>setState(()=>category=group),
-        child:SizedBox(width:72,child:Column(children:[
-         Container(width:54,height:54,decoration:BoxDecoration(shape:BoxShape.circle,color:const Color(0xFFF2E9DA),
-          border:Border.all(color:group==category?TeyzaDesign.forest:Colors.transparent,width:2)),clipBehavior:Clip.antiAlias,
-          child:all.any((p)=>group=='All'||shopGroup(p)==group)
-           ? SupplierPhoto(all.firstWhere((p)=>group=='All'||shopGroup(p)==group)) : Icon(switch(group){'Tech'=>Icons.headphones,'Fashion'=>Icons.checkroom,'Home'=>Icons.chair_outlined,'Beauty'=>Icons.face_retouching_natural,'More'=>Icons.widgets_outlined,_=>Icons.apps},color:TeyzaDesign.forest)),
-         const SizedBox(height:3),Flexible(child:FittedBox(fit:BoxFit.scaleDown,child:Text(group,maxLines:1,style:TextStyle(fontSize:12,fontWeight:group==category?FontWeight.w800:FontWeight.w500))))
-        ])))),
+   Material(color:TeyzaDesign.marketplaceBlue,child:Padding(padding:const EdgeInsets.fromLTRB(15,3,9,0),child:Row(children:[
+    const TeyzaWordmark(width:112,darkSurface:true),
+    const Spacer(),
+    if(nearby)IconButton(key:const ValueKey('marketplace-bag'),tooltip:'Local shopping bag',onPressed:widget.onBag,
+     icon:Badge(isLabelVisible:widget.basketCount>0,label:Text('${widget.basketCount}'),child:const Icon(Icons.shopping_bag_outlined,color:Colors.white)))
+    else if(store.checkoutAvailable&&store.supplierCart!=null)ListenableBuilder(listenable:store.supplierCart!,builder:(_,__)=>IconButton(
+     key:const ValueKey('supplier-bag-160'),tooltip:'Nationwide shopping bag',onPressed:()=>store.openSupplierCart(context),
+     icon:Badge(isLabelVisible:store.supplierCart!.count>0,label:Text('${store.supplierCart!.count}'),child:const Icon(Icons.shopping_bag_outlined,color:Colors.white))))
+    else const Padding(padding:EdgeInsets.symmetric(vertical:12,horizontal:10),child:Icon(Icons.shopping_bag_outlined,color:Colors.white54)),
+   ]))),
+   ShopModeHeader(nearby:nearby,onNationwide:selectNationwide,onNearby:selectNearby),
+   if(nearby)...[
+    locationRow(),
+    Expanded(child:widget.nearbyBuilder?.call()??const SizedBox.shrink()),
+   ]else Expanded(child:Stack(children:[Positioned.fill(child:RefreshIndicator(onRefresh:store.refresh,child:CustomScrollView(physics:const AlwaysScrollableScrollPhysics(),slivers:[
+    SliverToBoxAdapter(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+     locationRow(),
+     Padding(padding:const EdgeInsets.fromLTRB(14,7,14,0),child:TextField(key:const ValueKey('supplier-search'),controller:controller,onChanged:(v)=>setState(()=>query=v),
+      decoration:InputDecoration(hintText:'Search products or brands',prefixIcon:const Icon(Icons.search_rounded,color:TeyzaDesign.marketplaceBlue),filled:true,fillColor:Colors.white,isDense:true,
+       contentPadding:const EdgeInsets.symmetric(vertical:12),border:OutlineInputBorder(borderRadius:BorderRadius.circular(13),borderSide:const BorderSide(color:TeyzaDesign.border))))),
+     Padding(padding:const EdgeInsets.fromLTRB(14,3,0,4),child:SizedBox(height:44,child:ListView(scrollDirection:Axis.horizontal,children:[
+      quickAction('All products',Icons.grid_view_rounded,(){controller.clear();setState((){query='';category='All';onlySaved=false;});}),
+      quickAction('Saved',onlySaved?Icons.favorite:Icons.favorite_border,()=>setState(()=>onlySaved=!onlySaved),selected:onlySaved),
+      if(widget.onServices!=null)quickAction('Services near you',Icons.home_repair_service_outlined,widget.onServices!,key:const ValueKey('shop-business-services-158')),
+      if(store.checkoutAvailable&&store.supplierCart!=null)quickAction('My basket',Icons.shopping_bag_outlined,()=>store.openSupplierCart(context)),
+     ]))),
+     Padding(padding:const EdgeInsets.symmetric(horizontal:14),child:_ShopHero(store:store,items:hero)),
+     Padding(padding:const EdgeInsets.fromLTRB(14,5,14,0),child:Text(store.checkoutAvailable?'Final total and delivery confirmed at checkout':all.any((p)=>p.merchandiseOnly)?'Product prices shown; delivery and final total calculated live.':all.any((p)=>p.indicative)?'Estimates exclude import charges. Checkout not yet available.':all.any((p)=>p.preview)?'Browse products · supplier checkout is not yet available':'Delivery cost and arrival estimate checked by postcode',style:const TextStyle(fontSize:11,color:TeyzaDesign.muted))),
+     Padding(padding:const EdgeInsets.fromLTRB(14,11,14,6),child:Row(children:[
+      const Expanded(child:Text('Shop your favourite aisles',style:TextStyle(fontSize:19,fontWeight:FontWeight.w800,color:TeyzaDesign.ink))),
+      TextButton(onPressed:()=>showModalBottomSheet<void>(context:context,useSafeArea:true,showDragHandle:true,builder:(ctx)=>ListView(children:[
+       const Padding(padding:EdgeInsets.all(14),child:Text('All shopping categories',style:TextStyle(fontSize:21,fontWeight:FontWeight.w800))),
+       for(final g in shopAisles)ListTile(leading:Icon(g.icon,color:TeyzaDesign.forest),title:Text(g.label),selected:category==g.id,onTap:(){Navigator.pop(ctx);setState(()=>category=g.id);}),
+      ])),child:const Text('See all')),
      ])),
-     Row(children:[Expanded(child:Text(onlySaved?'Saved products':'Explore products',style:const TextStyle(fontSize:20,fontWeight:FontWeight.w800,color:TeyzaDesign.forest))),
-      IconButton(tooltip:onlySaved?'Show all products':'Show saved products',onPressed:()=>setState(()=>onlySaved=!onlySaved),icon:Icon(onlySaved?Icons.favorite:Icons.favorite_border,color:TeyzaDesign.forest))]),
+     Padding(padding:const EdgeInsets.only(left:14),child:SizedBox(height:108,child:ListView(scrollDirection:Axis.horizontal,children:[for(final group in categoryCards)aisle(group,all)]))),
+     Padding(padding:const EdgeInsets.fromLTRB(14,2,14,5),child:Row(children:[Expanded(child:Text(onlySaved?'Saved products':category=='All'?'Explore products':shopAisles.firstWhere((g)=>g.id==category).label,style:const TextStyle(fontSize:20,fontWeight:FontWeight.w800,color:TeyzaDesign.forest))),
+      Text('${results.length} products',style:const TextStyle(fontSize:12,color:TeyzaDesign.muted))])),
      if(store.loading)const LinearProgressIndicator(),
-     if(results.isEmpty&&!store.loading)Padding(padding:const EdgeInsets.symmetric(vertical:12),child:Column(children:[
+     if(results.isEmpty&&!store.loading)Padding(padding:const EdgeInsets.symmetric(horizontal:14,vertical:12),child:Column(children:[
       Text(store.failed?'The supplier catalogue is temporarily unavailable.':all.isEmpty?'Products are being verified for sale. Check back soon.':'No matching products.',textAlign:TextAlign.center),
       TextButton(onPressed:()=>unawaited(store.refresh()),child:const Text('Refresh products')),
-      OutlinedButton.icon(onPressed:widget.onNearby,icon:const Icon(Icons.location_on_outlined),label:const Text('Shop near you')),
-      // Business services has its own consistent entry above the product list.
+      OutlinedButton.icon(onPressed:selectNearby,icon:const Icon(Icons.location_on_outlined),label:const Text('Shop near you')),
      ])),
-    ]))),
-    SliverPadding(padding:const EdgeInsets.fromLTRB(14,4,14,20),sliver:SliverLayoutBuilder(builder:(context,box){
+    ])),
+    SliverPadding(padding:EdgeInsets.fromLTRB(14,4,14,store.checkoutAvailable?84:20),sliver:SliverLayoutBuilder(builder:(context,box){
      final columns=box.crossAxisExtent>650?3:box.crossAxisExtent<280||MediaQuery.textScalerOf(context).scale(14)>20?1:2;
      return SliverGrid(delegate:SliverChildBuilderDelegate((_,i)=>_SupplierTile(store:store,item:results[i]),childCount:results.length),
       gridDelegate:SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:columns,crossAxisSpacing:10,mainAxisSpacing:12,mainAxisExtent:236.0+(MediaQuery.textScalerOf(context).scale(14)-14).clamp(0.0,30.0).toDouble()*4));
     })),
-   ])))
+   ]))),
+   if(store.checkoutAvailable&&store.supplierCart!=null)Positioned(left:0,right:0,bottom:12,child:ListenableBuilder(listenable:store.supplierCart!,builder:(_,__){
+    final count=store.supplierCart!.count;
+    return count==0?const SizedBox.shrink():Center(child:FloatingActionButton.extended(
+     heroTag:'nationwide-basket',key:const ValueKey('supplier-floating-basket'),backgroundColor:TeyzaDesign.marketplaceBlue,foregroundColor:Colors.white,
+     onPressed:()=>store.openSupplierCart(context),icon:const Icon(Icons.shopping_cart_outlined),label:Text('View basket · $count items')));
+   })),
+   ])),
   ]));
  });
+}
+class _ShopHero extends StatefulWidget {
+ final SupplierStore store; final List<SupplierOffer> items;
+ const _ShopHero({required this.store,required this.items});
+ @override State<_ShopHero> createState()=>_ShopHeroState();
+}
+class _ShopHeroState extends State<_ShopHero>{
+ int active=0;
+ @override Widget build(BuildContext context){
+  final count=widget.items.isEmpty?1:widget.items.length;
+  return Column(children:[
+   SizedBox(height:126,child:PageView.builder(key:const ValueKey('shop-featured-banner'),itemCount:count,onPageChanged:(i)=>setState(()=>active=i),itemBuilder:(_,index){
+    final item=widget.items.isEmpty?null:widget.items[index];
+    return Material(color:TeyzaDesign.forest,borderRadius:BorderRadius.circular(18),clipBehavior:Clip.antiAlias,child:InkWell(
+     onTap:item==null?()=>unawaited(widget.store.refresh()):()=>openSupplierOffer(context,widget.store,item),
+     child:Row(children:[
+      Expanded(flex:5,child:Padding(padding:const EdgeInsets.fromLTRB(15,10,8,10),child:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.start,children:[
+       const Text('TEYZA  •  NATIONWIDE',maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(color:TeyzaDesign.gold,fontSize:10,fontWeight:FontWeight.w800,letterSpacing:.7)),
+       const SizedBox(height:5),
+       Flexible(child:Text(index==0?'Find something\nyou’ll love':shopAisles.firstWhere((g)=>g.id==shopGroup(item!)).label,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white,fontSize:22,height:1.03,fontWeight:FontWeight.w800))),
+       const SizedBox(height:7),
+       Text(item==null?'Refresh catalogue  ›':'Explore collection  ›',maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:TeyzaDesign.gold,fontWeight:FontWeight.w700,fontSize:12)),
+      ]))),
+      Expanded(flex:4,child:item==null?const ColoredBox(color:Color(0xFF135E4D),child:Center(child:Icon(Icons.shopping_bag_outlined,size:48,color:TeyzaDesign.gold))):SupplierPhoto(item)),
+     ])));
+   })),
+   const SizedBox(height:7),
+   Row(mainAxisAlignment:MainAxisAlignment.center,children:[for(var i=0;i<count;i++)Container(width:i==active%count?18:6,height:4,margin:const EdgeInsets.symmetric(horizontal:2),decoration:BoxDecoration(color:i==active%count?TeyzaDesign.forest:TeyzaDesign.border,borderRadius:BorderRadius.circular(4)))]),
+  ]);
+ }
 }
 class _SupplierTile extends StatelessWidget{
  final SupplierStore store;final SupplierOffer item;

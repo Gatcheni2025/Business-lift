@@ -2,6 +2,7 @@
 // and all seller/account/payment authorization remain unchanged.
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'listing_chat.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
@@ -98,6 +99,7 @@ class TeyzaDirectoryScreen extends StatefulWidget {
   final VoidCallback? onOpenReferrals;
   final ValueChanged<String>? onClaimBusiness;
   final LocalCommerceAction? onLocalProducts,onLocalCart,onBusinessServices;
+  final Widget Function(LatLng,int,String)? nearbyShopBuilder;
   final MapShopping? shopping;
   final SupplierStore? supplierStore;
   final VoidCallback? onLocalOrders;
@@ -111,7 +113,7 @@ class TeyzaDirectoryScreen extends StatefulWidget {
   final Future<DirectoryLocation> Function()? locationCapture,refreshLocation;
   final bool showPreviewBanner,showLaunchIntro;
   const TeyzaDirectoryScreen({super.key, this.initialPoint, this.loader, required this.nativeMap,
-    required this.requestSpacing, this.accountHeader, this.accountAction, this.onAccount, this.onWork, this.onGrow, this.onUpdateBusiness,this.onClaimBusiness,this.onRewardSignIn,this.onOpenReferrals, this.onLocalProducts,this.onLocalCart,this.onBusinessServices,this.shopping,this.supplierStore,this.onLocalOrders,this.sponsoredLoader,this.onVerifiedListings,
+    required this.requestSpacing, this.accountHeader, this.accountAction, this.onAccount, this.onWork, this.onGrow, this.onUpdateBusiness,this.onClaimBusiness,this.onRewardSignIn,this.onOpenReferrals, this.onLocalProducts,this.onLocalCart,this.onBusinessServices,this.nearbyShopBuilder,this.shopping,this.supplierStore,this.onLocalOrders,this.sponsoredLoader,this.onVerifiedListings,
     this.locationCapture,this.refreshLocation,this.verifiedSearch,this.showPreviewBanner=true,this.showLaunchIntro=false,this.basketCount=0,this.basketLabel='',this.merchantLookup,this.onShopProducts});
   @override
   State<TeyzaDirectoryScreen> createState() => _DirectoryScreenState();
@@ -427,6 +429,11 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
   void _openServices158(){if(_point==null){unawaited(_choose());return;}widget.onBusinessServices?.call(_point!,_browseKm,_label);}
   Widget _shop151()=>SupplierShopPage(store:widget.supplierStore!,location:_point==null?'Choose location':_areaTitle,
     onLocation:()=>unawaited(_browse()),onBag:_openBag151,basketCount:widget.basketCount,
+    nearbyBuilder:widget.nearbyShopBuilder==null?null:()=>_point==null?Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[
+      const Icon(Icons.location_on_outlined,size:46,color:TeyzaDesign.marketplaceBlue),
+      const SizedBox(height:10),const Text('Choose your location to discover shops near you.',textAlign:TextAlign.center),
+      const SizedBox(height:12),FilledButton.icon(onPressed:()=>unawaited(_choose()),icon:const Icon(Icons.my_location),label:const Text('Choose location')),
+    ]))):widget.nearbyShopBuilder!(_point!,_browseKm,_areaTitle),
     onServices:widget.onBusinessServices==null?null:_openServices158,
     onNearby:(){
       if(_point==null){unawaited(_choose());return;}
@@ -434,7 +441,8 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
     });
   Widget _premiumHeader(VoidCallback onPrices,bool comparing) => widget.supplierStore!=null?
     MarketplaceHeader(location:_point==null?'Choose location':_areaTitle,onLocation:()=>unawaited(_browse()),
-      onBag:_openBag151,basketCount:widget.basketCount):Container(
+      onBag:_openBag151,basketCount:widget.basketCount,
+      footer:widget.onBusinessServices==null?null:TextButton.icon(key:const ValueKey('home-business-services-158'),style:TextButton.styleFrom(foregroundColor:Colors.white,visualDensity:VisualDensity.compact),onPressed:_openServices158,icon:const Icon(Icons.home_repair_service_outlined),label:const Text('Services near you · Request a quote'))):Container(
     decoration: BoxDecoration(borderRadius: BorderRadius.circular(20),
       gradient: TeyzaDesign.brandGradient, boxShadow: TeyzaDesign.floatingShadows),
     child: Material(color: Colors.transparent, borderRadius: BorderRadius.circular(20),
@@ -478,8 +486,10 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
         ]))));
 
   @override
-  Widget build(BuildContext context) => _launching?const ShopperLaunchScreen(showBenefits:true,message:'Finding your neighbourhood…'):Scaffold(
-    body: SafeArea(child: Column(children: [
+  Widget build(BuildContext context) => _launching?const ShopperLaunchScreen(showBenefits:true,message:'Finding your neighbourhood…'):AnnotatedRegion<SystemUiOverlayStyle>(
+    value:widget.supplierStore!=null?SystemUiOverlayStyle.light.copyWith(statusBarColor:TeyzaDesign.marketplaceBlue,systemNavigationBarColor:Colors.white,systemNavigationBarIconBrightness:Brightness.dark):SystemUiOverlayStyle.dark,
+    child:Scaffold(backgroundColor:TeyzaDesign.ivory,
+    body: DecoratedBox(decoration:BoxDecoration(gradient:widget.supplierStore==null?null:const LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[TeyzaDesign.marketplaceBlue,Colors.white],stops:[0.0,0.12])),child:SafeArea(child:ColoredBox(color:TeyzaDesign.ivory,child:Column(children: [
       if (!_premium && widget.accountHeader!=null) widget.accountHeader!,
       if(widget.showPreviewBanner) Container(key: const ValueKey('internal-preview-banner'),
         width: double.infinity, color: const Color(0xFFFFE9BC),
@@ -488,7 +498,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
           textAlign: TextAlign.center, style: TextStyle(fontSize: 12,
             fontWeight: FontWeight.w700, color: Color(0xFF603B00)))),
       if (_locating) const LinearProgressIndicator(),
-      if(widget.onBusinessServices!=null)TextButton.icon(key:const ValueKey('home-business-services-158'),onPressed:_openServices158,icon:const Icon(Icons.home_repair_service_outlined),label:const Text('Services near you · Request a quote')),
+      if(widget.onBusinessServices!=null&&widget.supplierStore==null)TextButton.icon(key:const ValueKey('home-business-services-158'),onPressed:_openServices158,icon:const Icon(Icons.home_repair_service_outlined),label:const Text('Services near you · Request a quote')),
       Expanded(child: TeyzaNearbyMarketplace(
         origin: _point ?? const LatLng(-28.5, 25),
         locationLabel: _label, locationConfirmed: _point != null,
@@ -507,7 +517,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
         compose: (rows) => composeDirectoryPreview(rows,
           show: (item, group, label, point) => unawaited(_show(item, group, label, point)),
           directions: (item, point) => unawaited(_directions(item, point))))),
-    ])));
+    ]))))));
 }
 
 

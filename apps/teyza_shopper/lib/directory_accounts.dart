@@ -324,9 +324,12 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
       merchantId=basket.shop!.id;merchantName=basket.shop!.name;
     }
     final n=navigator.currentState;if(n==null)return;
-    n.push(MaterialPageRoute<void>(builder:(_)=>LocalCommercePage(point:point,radiusKm:radius,area:area,
+    n.push(MaterialPageRoute<void>(builder:(_)=>localCommercePage(point,radius,area,cart:cart,preferDelivery:preferDelivery,merchantId:merchantId,merchantName:merchantName)));
+  }
+  Widget localCommercePage(LatLng point,int radius,String area,{bool cart=false,bool preferDelivery=false,bool embedded=false,String? merchantId,String? merchantName})=>LocalCommercePage(key:embedded?ValueKey("nearby-${point.latitude}-${point.longitude}-$radius-$area"):null,embedded:embedded,point:point,radiusKm:radius,area:area,
       session:session,basket:basket,initialCart:cart,preferDelivery:preferDelivery,onSignIn:checkoutLogin,merchantId:merchantId,merchantName:merchantName,
       openServices:(tab,km)async{
+        final n=navigator.currentState;if(n==null)return;
         if(!referralSignedIn(session)&&!await shoppingLogin())return;
         if(!mounted||!n.mounted||!referralSignedIn(session))return;
         await n.push(MaterialPageRoute<void>(builder:(_)=>LocalBenefits(
@@ -336,8 +339,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
       },
       loader:widget.localCatalogueLoader??(widget.loader!=null?()async=>[]:null),
       directoryLoader:(center,kind,km,query)=>widget.loader?.call(center,kind,km)??findOnlineShops(
-       area:area,latitude:center.latitude,longitude:center.longitude,category:kind,radiusKm:km,query:query,includeApproved:true))));
-  }
+       area:area,latitude:center.latitude,longitude:center.longitude,category:kind,radiusKm:km,query:query,includeApproved:true));
   Future<bool> shoppingLogin()async{
     final n=navigator.currentState;
     if(n==null)return false;
@@ -403,6 +405,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
       share:()=>navigator.currentState?.push(accountRoute()),
       seller:()=>unawaited(_openAccount(seller:true))),
     onLocalProducts:(point,radius,area)=>openLocalCommerce(point,radius,area),
+    nearbyShopBuilder:(point,radius,area)=>localCommercePage(point,radius,area,embedded:true),
     onLocalCart:(point,radius,area)=>openLocalCommerce(point,radius,area,cart:true),
     onLocalOrders:openLocalOrders,
     onBusinessServices:businessServices158Enabled?(point,radius,area)async{
