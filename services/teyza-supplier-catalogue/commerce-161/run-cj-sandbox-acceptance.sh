@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-[[ "$EUID" = 0 && "$#" = 2 && "$1" =~ ^[a-f0-9]{40}$ ]] || exit 1
+[[ "$EUID" = 0 && "$#" = 3 && "$1" =~ ^[a-f0-9]{40}$ ]] || exit 1
 REF="$1"
 REPORT="$2"
+TEST_REFERENCE="$3"
 BASE="https://raw.githubusercontent.com/Gatcheni2025/Business-lift/$REF/services/teyza-supplier-catalogue"
 W=$(mktemp -d /tmp/teyza-cj-sandbox-XXXXXX)
 P=$(mktemp -d /root/teyza-cj-sandbox-evidence-XXXXXX)
@@ -17,9 +18,12 @@ fetch(){
  chmod 0644 "$W/$1"
 }
 fetch commerce-159/cj-sandbox-fulfilment-159.cjs 1c6d3210bc649681b8f40235223bcc46fef20ce8
-fetch commerce-161/cj-provider-acceptance.cjs 33666971b0fbbdd9f51b309845db69adf43ac229
-fetch commerce-161/cj-provider-acceptance.test.cjs 170374877ee5cc778c79188730a934c5322cc01b
+fetch commerce-161/cj-provider-acceptance.cjs ed0a211f2ef342697bbe3d8e5f884e03980a7c7d
+fetch commerce-161/cj-provider-acceptance.test.cjs 7d243ed89c5e4e3268a3a5767abf455901474361
+fetch commerce-159/paystack-supplier-159.cjs dcaac609f0a5990b920469a7dbb7759d1a7293cd
+fetch commerce-161/verify-prior-paystack-test.cjs e0a842f70230c1d0b25633e20ff7ca2db3585cf1
 node --test "$W/commerce-161/cj-provider-acceptance.test.cjs"
+if node "$W/commerce-161/verify-prior-paystack-test.cjs" "$TEST_REFERENCE" | tee "$P/paystack-prior.jsonl"; then :; else echo "Prior test not yet verified; continuing separate no-charge CJ sandbox." ; fi
 node "$W/commerce-161/cj-provider-acceptance.cjs" prepare "$REPORT" > "$P/input.json"
 echo 'CJ SANDBOX ONLY: simulated payment and tracking; no real supplier charge or shipment.'
 runuser -u teyza-cj-pilot -- env -i PATH=/usr/bin:/bin /usr/bin/node "$W/commerce-161/cj-provider-acceptance.cjs" execute < "$P/input.json" | tee "$P/result.jsonl"

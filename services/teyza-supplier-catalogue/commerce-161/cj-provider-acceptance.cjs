@@ -13,16 +13,24 @@ function readPrivate(file,max,owner){
  const fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);
  try{const s=fs.fstatSync(fd);if(!s.isFile()||(s.mode&0o077)||s.size>max||(owner!==undefined&&s.uid!==owner))throw Error('Unsafe private input');return fs.readFileSync(fd,'utf8');}finally{fs.closeSync(fd);}
 }
+function parseLogisticsEvidence(raw){
+ const records=raw.split('\n').filter(Boolean).map(JSON.parse);
+ // Earlier operator report prefixed the logistics JSONL with two credential
+ // presence booleans, never the credentials. Recognize exactly that header.
+ const h=records[0];
+ if(h&&Object.keys(h).length===2&&typeof h.protectedPaystackLiveKeyPresent==='boolean'&&typeof h.protectedTestKeyPresent==='boolean')records.shift();
+ if(records[0]?.returned!==records.length-1||records.length<2||records.length>51||records[0].stopped!==false||records[0].liveCheckoutEnabled!==false)throw Error('Invalid logistics evidence');
+ return records.slice(1);
+}
 function prepare(report){
  if(process.getuid()!==0)throw Error('Operator privileges required');
- const records=readPrivate(report,1024*1024).split('\n').filter(Boolean).map(JSON.parse);
- if(records[0]?.returned!==records.length-1||records.length<2||records.length>51)throw Error('Invalid logistics evidence');
+ const records=parseLogisticsEvidence(readPrivate(report,1024*1024));
  const grant=JSON.parse(readPrivate(GRANT,128000,0)),now=Date.now();
  if(grant.schema!==1||grant.enabled!==true||!Array.isArray(grant.entries))throw Error('Estimate permission missing');
  const db=new DatabaseSync(DB,{readOnly:true});
  try{
   db.exec('PRAGMA query_only=ON; PRAGMA busy_timeout=5000; BEGIN');
-  const row=records.slice(1).find(r=>{
+  const rows=records.filter(r=>{
    const e=grant.entries.find(x=>x.key===r.key&&x.fingerprint===r.fingerprint&&Date.parse(x.expiresAt)>now);
    const ship=r.shipping;
    if(!e||!r.currentVerifiedStock?.some(x=>x.directStock>=10)||Math.round(r.currentUsdPrice*100)!==r.unitUSDc||r.currentUsdPrice<=0||!ship||ship.country!=='ZA'||ship.postalCode!=='4001'||ship.quantity!==1||ship.maximumDays>21||typeof ship.carrier!=='string'||![r.observedAtNew,r.observedAt,ship.quotedAt].every(x=>Number.isFinite(Date.parse(x))&&Date.parse(x)<=now&&now-Date.parse(x)<86400000))return false;
@@ -31,8 +39,11 @@ function prepare(report){
    const p=JSON.parse(current.data);
    return p.provider==='cj'&&p.mode==='live'&&p.vendorId===r.vendorId&&p.sku===r.sku;
   });
+  const row=rows.sort((a,b)=>Number(b.parentPackingWeightGrams>0)-Number(a.parentPackingWeightGrams>0)||a.shipping.costCents/a.unitUSDc-b.shipping.costCents/b.unitUSDc)[0];
   if(!row)throw Error('No current eligible sandbox variant');
-  console.log(JSON.stringify({mode:'test',orderId:randomUUID(),items:[{approved:true,vid:row.vendorId,quantity:1}],address:{countryCode:'ZA',recipientName:'TEYZA Sandbox Test',phone:'+27110000000',postalCode:'4001',province:'KwaZulu-Natal',city:'Durban',line1:'SANDBOX ONLY DO NOT SHIP'},fromCountryCode:'CN',logisticName:row.shipping.carrier}));
+  const warehouse=row.currentVerifiedStock.find(x=>x.directStock>=10&&typeof x.storageId==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(x.storageId));
+  if(!warehouse)throw Error('No verified warehouse for freight probe');
+  console.log(JSON.stringify({probe:{sku:row.sku,storageId:warehouse.storageId,storedShippingUsdCents:row.shipping.costCents,packingWeightGrams:row.parentPackingWeightGrams},mode:'test',orderId:randomUUID(),items:[{approved:true,vid:row.vendorId,quantity:1}],address:{countryCode:'ZA',recipientName:'TEYZA Sandbox Test',phone:'+27110000000',postalCode:'4001',province:'KwaZulu-Natal',city:'Durban',line1:'SANDBOX ONLY DO NOT SHIP'},fromCountryCode:'CN',logisticName:row.shipping.carrier}));
  }finally{db.close();}
 }
 async function runSandbox(input,{accessToken,fetchImpl,log=()=>{},pause=sleep}){
@@ -82,6 +93,22 @@ async function runSandbox(input,{accessToken,fetchImpl,log=()=>{},pause=sleep}){
  const result=await reconcile('sandbox_simulated_delivered',track);
  return {cjSandboxAccepted:true,sandboxConfirmed:true,mode:'test',createOrder:true,simulatedPayment:true,simulatedTracking:true,simulatedDelivery:true,actualSupplierPaid:false,actualFulfilled:false,providerOrderId:result.providerOrderId,orderNumber:result.orderNumber};
 }
+
+async function freightProbe(input,{accessToken,fetchImpl}){
+ const p=input.probe,vid=input.items?.[0]?.vid;
+ if(!p||input.mode!=='test'||input.items?.length!==1||input.items[0].quantity!==1||input.address?.postalCode!=='4001'||typeof vid!=='string'||!/^[-A-Za-z0-9_]{1,50}$/.test(vid)||typeof p.storageId!=='string'||!/^[-A-Za-z0-9_]{1,100}$/.test(p.storageId))throw Error('Freight probe scope invalid');
+ const body={startCountryCode:'CN',endCountryCode:'ZA',zip:'4001',storageIdList:[p.storageId],shippingMode:2,products:[{vid,quantity:1}]};
+ const r=await fetchImpl(ORIGIN+'/logistic/freightCalculate',{method:'POST',redirect:'error',signal:AbortSignal.timeout(20000),headers:{'CJ-Access-Token':accessToken,Accept:'application/json','Content-Type':'application/json'},body:JSON.stringify(body)});
+ if(!r.ok)throw Error('Freight probe HTTP failure');
+ let n=0;const parts=[];for await(const c of r.body){n+=c.length;if(n>1024*1024)throw Error('Freight probe response too large');parts.push(Buffer.from(c));}
+ const j=JSON.parse(Buffer.concat(parts).toString('utf8'));
+ if(j.code!==200||j.result!==true||!Array.isArray(j.data))throw Error('Freight probe rejected');
+ const rows=j.data.filter(x=>x.logisticName===input.logisticName);
+ const fields=['logisticName','logisticAging','logisticPrice','taxesFee','clearanceOperationFee','tariff','totalPostageFee'];
+ const quotes=rows.slice(0,10).map(x=>Object.fromEntries(fields.map(k=>[k,Object.hasOwn(x,k)?x[k]:null])));
+ return {freightProbeOnly:true,sku:p.sku,storageId:p.storageId,postalCode:'4001',quantity:1,currency:'USD',requestId:j.requestId??null,storedShippingUsdCents:p.storedShippingUsdCents,packingWeightGrams:p.packingWeightGrams,carrierMatches:rows.length,quotes,saImportCoverageConfirmed:false};
+}
+
 async function execute(){
  if(process.getuid()===0)throw Error('Use existing CJ service account');
  const st=await fsp.lstat(STAGE);if(!st.isDirectory()||st.uid!==process.getuid()||(st.mode&0o077)||await fsp.realpath(STAGE)!==STAGE)throw Error('Unsafe staging');
@@ -90,6 +117,8 @@ async function execute(){
  try{
   const token=JSON.parse(readPrivate(path.join(STAGE,'.cj-token.json'),16384,process.getuid()));
   if(token.fingerprint!==hash(readPrivate(KEY,4096,process.getuid()).trim())||Date.parse(token.expiry)<Date.now()+600000)throw Error('Cached CJ token invalid or stale');
+  try{console.log(JSON.stringify(await freightProbe(input,{accessToken:token.accessToken,fetchImpl:fetch})));}catch{console.log(JSON.stringify({freightProbeOnly:true,available:false,saImportCoverageConfirmed:false}));}
+  await sleep(1800);
   const r=await runSandbox(input,{accessToken:token.accessToken,fetchImpl:fetch,log:x=>console.log(JSON.stringify(x))});
   console.log(JSON.stringify(r));console.log('CJ SANDBOX ACCEPTANCE PASSED – NO REAL PAYMENT OR SHIPMENT');
  }finally{await fd.close();await fsp.rm(path.join(STAGE,'.cj.lock'),{force:true});}
@@ -97,4 +126,4 @@ async function execute(){
 if(require.main===module)(async()=>{
  if(process.argv[2]==='prepare'&&process.argv.length===4)prepare(process.argv[3]);else if(process.argv[2]==='execute'&&process.argv.length===3)await execute();else throw Error('Invalid invocation');
 })().catch(e=>{console.error('SANDBOX ACCEPTANCE STOPPED: '+(e.code||e.message));process.exitCode=1;});
-module.exports={runSandbox};
+module.exports={runSandbox,parseLogisticsEvidence,freightProbe};

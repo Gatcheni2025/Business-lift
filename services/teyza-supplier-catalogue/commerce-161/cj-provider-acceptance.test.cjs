@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {runSandbox}=require('./cj-provider-acceptance.cjs');
+const {runSandbox,parseLogisticsEvidence,freightProbe}=require('./cj-provider-acceptance.cjs');
 const orderId='12345678-1234-4123-8123-aabbccddeeff',orderNumber='teyza-sb-'+orderId,provider='SD-SANDBOX-FIXTURE';
 const input={mode:'test',orderId,items:[{approved:true,vid:'fixture-variant',quantity:1}],address:{countryCode:'ZA',recipientName:'TEYZA Sandbox Test',phone:'+27110000000',postalCode:'4001',province:'KwaZulu-Natal',city:'Durban',line1:'SANDBOX ONLY DO NOT SHIP'},fromCountryCode:'CN',logisticName:'CJPacket Ordinary'};
 function fixture({sandbox=1,rejectPay=false}={}){
@@ -31,4 +31,22 @@ test('actual provider acceptance route sequence simulated without real orders or
 test('never mutate when provider has not confirmed sandbox, and no repeat on failed simulate pay',async()=>{
  const f=fixture({sandbox:0});await assert.rejects(runSandbox(input,f.config),/reconciliation_mismatch/);assert.equal(f.calls.length,2);
  const g=fixture({rejectPay:true});await assert.rejects(runSandbox(input,g.config),/simulation rejected/);assert.equal(g.calls.length,3);
+});
+
+test('recognizes the exact preamble from the VPS report and still rejects count mismatch or halted scan',()=>{
+ const preamble={protectedPaystackLiveKeyPresent:true,protectedTestKeyPresent:false},summary={targetVariants:1,returned:1,exactWarehouseAndStock:1,parents:1,stopped:false,unavailable:[],liveCheckoutEnabled:false},row={vendorId:'fixture-variant'};
+ const encode=xs=>xs.map(JSON.stringify).join('\n')+'\n';
+ assert.deepEqual(parseLogisticsEvidence(encode([preamble,summary,row])),[row]);
+ assert.deepEqual(parseLogisticsEvidence(encode([summary,row])),[row]);
+ for(const header of [{...summary,returned:2},{...summary,stopped:true},{...summary,liveCheckoutEnabled:true}])assert.throws(()=>parseLogisticsEvidence(encode([preamble,header,row])),/Invalid logistics evidence/);
+ assert.throws(()=>parseLogisticsEvidence(encode([{...preamble,extra:true},summary,row])),/Invalid logistics evidence/);
+});
+
+test('read-only simple carrier quote uses retained warehouse, SKU, postcode and never claims tax coverage',async()=>{
+ const candidate={...input,probe:{sku:'fixture-sku',storageId:'fixture-warehouse',storedShippingUsdCents:700,packingWeightGrams:100}};
+ const output=await freightProbe(candidate,{accessToken:'fixture-token',fetchImpl:async(url,options)=>{
+  assert.ok(url.endsWith('/logistic/freightCalculate'));assert.deepEqual(JSON.parse(options.body),{startCountryCode:'CN',endCountryCode:'ZA',zip:'4001',storageIdList:['fixture-warehouse'],shippingMode:2,products:[{vid:'fixture-variant',quantity:1}]});
+  return new Response(JSON.stringify({code:200,result:true,requestId:'fixture-id',data:[{logisticName:'CJPacket Ordinary',logisticPrice:6,taxesFee:null,clearanceOperationFee:1,totalPostageFee:7}]}));
+ }});
+ assert.equal(output.saImportCoverageConfirmed,false);assert.equal(output.quotes[0].clearanceOperationFee,1);assert.equal(output.quotes[0].taxesFee,null);
 });
