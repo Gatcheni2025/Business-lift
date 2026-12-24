@@ -1,0 +1,40 @@
+name: Build 159 supplier commerce offline validation (not signed release)
+on:
+  push:
+    branches: [feature/teyza-supplier-commerce-159]
+    paths:
+      - 'services/teyza-supplier-catalogue/commerce-159/**'
+      - '.github/workflows/teyza-supplier-commerce-159-validation.yml'
+permissions:
+  contents: read
+jobs:
+  fixture-validation:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: supplier_fixture
+        options: >-
+          --health-cmd "pg_isready -U postgres -d supplier_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Quote calculation and authenticated service fixture tests
+        run: node --test services/teyza-supplier-catalogue/commerce-159/*.test.cjs services/teyza-supplier-catalogue/checkout-ledger-157.test.cjs
+      - name: Disposable PostgreSQL protection and rollback tests (no VPS)
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          for fixture in schema.sql role.sql save-quote.sql db-fixture-test.sql; do
+            docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d supplier_fixture -v ON_ERROR_STOP=1 < "services/teyza-supplier-catalogue/commerce-159/$fixture"
+          done
