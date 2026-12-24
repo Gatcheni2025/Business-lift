@@ -15,14 +15,31 @@ class SupplierOffer {
  final String id,title,category,imageUrl,postalCode,estimatedDays;
  final int priceCents,deliveryCents;
  final DateTime validUntil;
+ final DateTime? estimatedArrivalFrom,estimatedArrivalTo;
  final bool preview;
  const SupplierOffer({required this.id,required this.title,required this.category,
   required this.imageUrl,required this.postalCode,required this.estimatedDays,
-  required this.priceCents,required this.deliveryCents,required this.validUntil,this.preview=false});
+  required this.priceCents,required this.deliveryCents,required this.validUntil,this.estimatedArrivalFrom,this.estimatedArrivalTo,this.preview=false});
  int get totalCents=>priceCents+deliveryCents;
  bool get fresh=>validUntil.isAfter(DateTime.now().toUtc());
  bool quoteFor(String postcode)=>!preview&&fresh&&postcode.trim()==postalCode;
  String get priceLabel=>preview?'Coming soon':'Est. ${marketRand(priceCents)}';
+ static DateTime? _strictDay(Object? raw){
+  if(raw is! String||!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(raw))return null;
+  final day=DateTime.tryParse('${raw}T00:00:00Z');
+  return day!=null&&day.toIso8601String().substring(0,10)==raw?day:null;
+ }
+ static String _dayLabel(DateTime date){
+  const months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  return '${date.day} ${months[date.month-1]}';
+ }
+ String get arrivalLabel{
+  final from=estimatedArrivalFrom,to=estimatedArrivalTo;
+  if(from==null||to==null)return '$estimatedDays days';
+  return from==to?_dayLabel(from):'${_dayLabel(from)}–${_dayLabel(to)}';
+ }
+ // Until the customer's actual postcode is checked, clearly indicate the quoted scope.
+ String get deliveryLabel=>preview?'Checkout unavailable':'Est. $arrivalLabel · $postalCode';
  static SupplierOffer? parsePreview(Object? raw,DateTime now){
   const fields={'id','title','category','imageUrl','source','published','orderable','validUntil'};
   if(raw is! Map||raw.length!=fields.length||!fields.every(raw.containsKey)||
@@ -60,8 +77,16 @@ class SupplierOffer {
      expires==null||!expires.isAfter(now)||expires.difference(now)>const Duration(hours:24))return null;
   final duration=days.split('-').map(int.parse).toList();
   if(duration.first<1||duration.last<duration.first||duration.last>365)return null;
+  DateTime? from,to;
+  if(raw.containsKey('estimatedArrivalFrom')||raw.containsKey('estimatedArrivalTo')){
+   from=_strictDay(raw['estimatedArrivalFrom']);to=_strictDay(raw['estimatedArrivalTo']);
+   final today=DateTime.utc(now.toUtc().year,now.toUtc().month,now.toUtc().day);
+   if(from==null||to==null||from.isBefore(today)||to.isBefore(from)||
+      to.isAfter(today.add(const Duration(days:21))))return null;
+  }
   return SupplierOffer(id:id,title:title,category:category,imageUrl:image,postalCode:postal,
-    estimatedDays:days,priceCents:price,deliveryCents:delivery,validUntil:expires);
+    estimatedDays:days,priceCents:price,deliveryCents:delivery,validUntil:expires,
+    estimatedArrivalFrom:from,estimatedArrivalTo:to);
  }
 }
 List<SupplierOffer> parseSupplierFeed(Object? raw,{DateTime? now}){
@@ -207,7 +232,8 @@ class SupplierShelf extends StatelessWidget{
       child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
        Expanded(child:ClipRRect(borderRadius:BorderRadius.circular(10),child:SupplierPhoto(item))),
        Text(item.title,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11,fontWeight:FontWeight.w700)),
-       Text(item.priceLabel,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:13,fontWeight:FontWeight.w800,color:TeyzaDesign.forest))
+       Text(item.priceLabel,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:13,fontWeight:FontWeight.w800,color:TeyzaDesign.forest)),
+       if(!item.preview)Text(item.deliveryLabel,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:10,color:TeyzaDesign.muted))
       ])));}))),
    ])));
  });
@@ -301,7 +327,7 @@ class _SupplierTile extends StatelessWidget{
     Text(item.title,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w700,fontSize:14)),
     Row(children:[Expanded(child:Text(item.priceLabel,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:18,fontWeight:FontWeight.w800,color:TeyzaDesign.forest))),
       IconButton(tooltip:'View product',onPressed:()=>openSupplierOffer(context,store,item),icon:const Icon(Icons.arrow_circle_right,color:TeyzaDesign.forest))]),
-    Text(item.preview?'Checkout unavailable':'Check delivery',maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12,color:TeyzaDesign.muted)),
+    Text(item.deliveryLabel,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12,color:TeyzaDesign.muted)),
    ])),
   ])));
 }
@@ -343,7 +369,7 @@ class _SupplierDetailPageState extends State<SupplierDetailPage>{
      FilledButton(key:const ValueKey('supplier-check-delivery'),onPressed:checking?null:()=>unawaited(check()),child:Text(checking?'Checking…':'Check delivery')),
      if(checked&&q==null)const Text('No current delivery estimate for this postcode. Please try again later.',style:TextStyle(color:TeyzaDesign.muted)),
      if(q!=null&&q.fresh)...[
-      Text('Standard delivery · Estimated ${q.estimatedDays} days',style:const TextStyle(fontWeight:FontWeight.bold)),
+      Text('Standard delivery · Estimated ${q.arrivalLabel}',style:const TextStyle(fontWeight:FontWeight.bold)),
       Text('Delivery & import charges: ${marketRand(q.deliveryCents)}'),
       FilledButton.tonal(onPressed:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>SupplierQuotePage(offer:q))),child:const Text('Review order total'))
      ],
@@ -362,7 +388,7 @@ class SupplierQuotePage extends StatelessWidget{
   body:ListView(padding:const EdgeInsets.all(18),children:[
    ListTile(leading:SizedBox(width:66,height:66,child:ClipRRect(borderRadius:BorderRadius.circular(10),child:SupplierPhoto(offer))),title:Text(offer.title),subtitle:Text(marketRand(offer.priceCents))),
    const SizedBox(height:14),Card(child:ListTile(leading:const Icon(Icons.location_on_outlined),title:const Text('Deliver to postcode'),subtitle:Text(offer.postalCode))),
-   Card(color:const Color(0xFFE8EFE0),child:ListTile(leading:const Icon(Icons.local_shipping_outlined),title:const Text('Standard delivery'),subtitle:Text('Estimated ${offer.estimatedDays} days'),trailing:Text(marketRand(offer.deliveryCents)))),
+   Card(color:const Color(0xFFE8EFE0),child:ListTile(leading:const Icon(Icons.local_shipping_outlined),title:const Text('Standard delivery'),subtitle:Text('Estimated ${offer.arrivalLabel}'),trailing:Text(marketRand(offer.deliveryCents)))),
    const SizedBox(height:16),const Text('Order summary',style:TextStyle(fontSize:23,fontWeight:FontWeight.w800,color:TeyzaDesign.forest)),
    ListTile(contentPadding:EdgeInsets.zero,title:const Text('Product'),trailing:Text(marketRand(offer.priceCents))),
    ListTile(contentPadding:EdgeInsets.zero,title:const Text('Delivery & import charges'),trailing:Text(marketRand(offer.deliveryCents))),
