@@ -1,0 +1,100 @@
+'use strict';
+// Operator-only actual CJ sandbox acceptance. No production cart, balance,
+// payment, fulfilment or shipping endpoints; all simulated mutations require
+// a fresh verified sandbox identity. https://developers.cjdropshipping.com/en/api/start/sandbox.html
+const fs=require('node:fs'),fsp=require('node:fs/promises'),path=require('node:path');
+const {randomUUID,createHash}=require('node:crypto'),{setTimeout:sleep}=require('node:timers/promises');
+const {DatabaseSync}=require('node:sqlite');
+const {createCjSandboxFulfilment}=require('../commerce-159/cj-sandbox-fulfilment-159.cjs');
+const STAGE='/var/lib/teyza-cj-pilot-144/staging',KEY='/var/lib/teyza-cj-pilot-144/cj-api.key',DB='/var/lib/teyza-supplier-manager/catalogue.sqlite',GRANT='/etc/teyza-public-estimates-160.json';
+const ORIGIN='https://developers.cjdropshipping.com/api2.0/v1';
+const hash=x=>createHash('sha256').update(x).digest('hex');
+function readPrivate(file,max,owner){
+ const fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);
+ try{const s=fs.fstatSync(fd);if(!s.isFile()||(s.mode&0o077)||s.size>max||(owner!==undefined&&s.uid!==owner))throw Error('Unsafe private input');return fs.readFileSync(fd,'utf8');}finally{fs.closeSync(fd);}
+}
+function prepare(report){
+ if(process.getuid()!==0)throw Error('Operator privileges required');
+ const records=readPrivate(report,1024*1024).split('\n').filter(Boolean).map(JSON.parse);
+ if(records[0]?.returned!==records.length-1||records.length<2||records.length>51)throw Error('Invalid logistics evidence');
+ const grant=JSON.parse(readPrivate(GRANT,128000,0)),now=Date.now();
+ if(grant.schema!==1||grant.enabled!==true||!Array.isArray(grant.entries))throw Error('Estimate permission missing');
+ const db=new DatabaseSync(DB,{readOnly:true});
+ try{
+  db.exec('PRAGMA query_only=ON; PRAGMA busy_timeout=5000; BEGIN');
+  const row=records.slice(1).find(r=>{
+   const e=grant.entries.find(x=>x.key===r.key&&x.fingerprint===r.fingerprint&&Date.parse(x.expiresAt)>now);
+   const ship=r.shipping;
+   if(!e||!r.currentVerifiedStock?.some(x=>x.directStock>=10)||Math.round(r.currentUsdPrice*100)!==r.unitUSDc||r.currentUsdPrice<=0||!ship||ship.country!=='ZA'||ship.postalCode!=='4001'||ship.quantity!==1||ship.maximumDays>21||typeof ship.carrier!=='string'||![r.observedAtNew,r.observedAt,ship.quotedAt].every(x=>Number.isFinite(Date.parse(x))&&Date.parse(x)<=now&&now-Date.parse(x)<86400000))return false;
+   const current=db.prepare('SELECT fingerprint,review,data FROM products WHERE key=?').get(r.key);
+   if(!current||current.fingerprint!==r.fingerprint||['hold','rejected'].includes(current.review))return false;
+   const p=JSON.parse(current.data);
+   return p.provider==='cj'&&p.mode==='live'&&p.vendorId===r.vendorId&&p.sku===r.sku;
+  });
+  if(!row)throw Error('No current eligible sandbox variant');
+  console.log(JSON.stringify({mode:'test',orderId:randomUUID(),items:[{approved:true,vid:row.vendorId,quantity:1}],address:{countryCode:'ZA',recipientName:'TEYZA Sandbox Test',phone:'+27110000000',postalCode:'4001',province:'KwaZulu-Natal',city:'Durban',line1:'SANDBOX ONLY DO NOT SHIP'},fromCountryCode:'CN',logisticName:row.shipping.carrier}));
+ }finally{db.close();}
+}
+async function runSandbox(input,{accessToken,fetchImpl,log=()=>{},pause=sleep}){
+ let last=0,n=0;
+ const bounded=async(url,opts)=>{
+  const u=new URL(url),route=u.pathname.replace('/api2.0/v1','');
+  if(u.origin!==new URL(ORIGIN).origin||++n>18)throw Error('Sandbox request scope exceeded');
+  const body=opts.body?JSON.parse(opts.body):null;
+  const allowed=(opts.method==='POST'&&route==='/shopping/order/createOrderV3'&&body?.isSandbox===1)
+   ||(opts.method==='GET'&&route==='/shopping/order/getOrderDetail'&&u.searchParams.has('orderId'))
+   ||(opts.method==='POST'&&['/shopping/sandbox/simulatePay','/shopping/sandbox/updateStatus','/shopping/sandbox/updateTrackNumber'].includes(route)&&body?.orderId&&body.orderId===confirmedId);
+  if(!allowed)throw Error('Non-sandbox route refused');
+  const wait=last+1800-Date.now();if(wait>0)await pause(wait);last=Date.now();
+  return fetchImpl(url,opts);
+ };
+ let confirmedId=null;
+ const adapter=createCjSandboxFulfilment({accessToken,fetchImpl:bounded,timeoutMs:20000});
+ const created=await adapter.create(input);
+ log({sandboxCreateAcknowledged:true,orderNumber:created.orderNumber,needsReview:created.needsReview});
+ if(created.needsReview)throw Error('Sandbox create requires review');
+ async function reconcile(stage,expectedTrack){
+  const detail=await adapter.reconcile(input,created.providerOrderId);
+  if(!detail.sandboxConfirmed||detail.needsReview||detail.stage!==stage||detail.actualSupplierPaid!==false||detail.actualFulfilled!==false||(expectedTrack&&detail.trackingNumber!==expectedTrack))throw Error('Sandbox state rejected: '+detail.providerStatus);
+  confirmedId=detail.providerOrderId;
+  log({sandboxConfirmed:true,stage:detail.stage,providerStatus:detail.providerStatus});
+  return detail;
+ }
+ async function mutation(route,extra){
+  if(!confirmedId)throw Error('Sandbox identity not confirmed');
+  const resp=await bounded(ORIGIN+'/shopping/sandbox/'+route,{method:'POST',redirect:'error',signal:AbortSignal.timeout(20000),headers:{'CJ-Access-Token':accessToken,Accept:'application/json','Content-Type':'application/json'},body:JSON.stringify({orderId:confirmedId,...extra})});
+  if(!resp.ok)throw Error('Sandbox simulation HTTP failure');
+  let total=0;const chunks=[];for await(const c of resp.body){total+=c.length;if(total>131072)throw Error('Sandbox response too large');chunks.push(Buffer.from(c));}
+  const j=JSON.parse(Buffer.concat(chunks).toString('utf8'));if(j.code!==200||j.result!==true||j.data!==true)throw Error('Sandbox simulation rejected: '+(Number.isSafeInteger(j.code)?j.code:'unknown'));
+  confirmedId=null; // every mutation needs a new provider reconciliation
+ }
+ await reconcile('sandbox_unpaid');
+ await mutation('simulatePay',{});
+ await reconcile('sandbox_simulated_paid');
+ await mutation('updateStatus',{targetStatus:400});
+ await reconcile('sandbox_simulated_paid');
+ const track='TEYZA-SBX-'+input.orderId.replace(/-/g,'');
+ await mutation('updateTrackNumber',{trackNumber:track});
+ await reconcile('sandbox_simulated_paid');
+ await mutation('updateStatus',{targetStatus:500});
+ await reconcile('sandbox_simulated_shipped',track);
+ await mutation('updateStatus',{targetStatus:600});
+ const result=await reconcile('sandbox_simulated_delivered',track);
+ return {cjSandboxAccepted:true,sandboxConfirmed:true,mode:'test',createOrder:true,simulatedPayment:true,simulatedTracking:true,simulatedDelivery:true,actualSupplierPaid:false,actualFulfilled:false,providerOrderId:result.providerOrderId,orderNumber:result.orderNumber};
+}
+async function execute(){
+ if(process.getuid()===0)throw Error('Use existing CJ service account');
+ const st=await fsp.lstat(STAGE);if(!st.isDirectory()||st.uid!==process.getuid()||(st.mode&0o077)||await fsp.realpath(STAGE)!==STAGE)throw Error('Unsafe staging');
+ let bytes=0;const chunks=[];for await(const c of process.stdin){bytes+=c.length;if(bytes>8192)throw Error('Input too large');chunks.push(c);}
+ const input=JSON.parse(Buffer.concat(chunks).toString('utf8')),fd=await fsp.open(path.join(STAGE,'.cj.lock'),'wx',0o600);
+ try{
+  const token=JSON.parse(readPrivate(path.join(STAGE,'.cj-token.json'),16384,process.getuid()));
+  if(token.fingerprint!==hash(readPrivate(KEY,4096,process.getuid()).trim())||Date.parse(token.expiry)<Date.now()+600000)throw Error('Cached CJ token invalid or stale');
+  const r=await runSandbox(input,{accessToken:token.accessToken,fetchImpl:fetch,log:x=>console.log(JSON.stringify(x))});
+  console.log(JSON.stringify(r));console.log('CJ SANDBOX ACCEPTANCE PASSED – NO REAL PAYMENT OR SHIPMENT');
+ }finally{await fd.close();await fsp.rm(path.join(STAGE,'.cj.lock'),{force:true});}
+}
+if(require.main===module)(async()=>{
+ if(process.argv[2]==='prepare'&&process.argv.length===4)prepare(process.argv[3]);else if(process.argv[2]==='execute'&&process.argv.length===3)await execute();else throw Error('Invalid invocation');
+})().catch(e=>{console.error('SANDBOX ACCEPTANCE STOPPED: '+(e.code||e.message));process.exitCode=1;});
+module.exports={runSandbox};
