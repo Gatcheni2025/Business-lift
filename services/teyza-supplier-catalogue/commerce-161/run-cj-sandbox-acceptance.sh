@@ -17,8 +17,8 @@ fetch(){
  test "$(git hash-object "$W/$1")" = "$2"
  chmod 0644 "$W/$1"
 }
-fetch commerce-159/cj-sandbox-fulfilment-159.cjs 1c6d3210bc649681b8f40235223bcc46fef20ce8
-fetch commerce-161/cj-provider-acceptance.cjs ed0a211f2ef342697bbe3d8e5f884e03980a7c7d
+fetch commerce-159/cj-sandbox-fulfilment-159.cjs f17e7c56f2e68e617edc8ee381a71452202834b5
+fetch commerce-161/cj-provider-acceptance.cjs 20b0b57e439265193676046c8eb22facca005400
 fetch commerce-161/cj-provider-acceptance.test.cjs 7d243ed89c5e4e3268a3a5767abf455901474361
 fetch commerce-159/paystack-supplier-159.cjs dcaac609f0a5990b920469a7dbb7759d1a7293cd
 fetch commerce-161/verify-prior-paystack-test.cjs e0a842f70230c1d0b25633e20ff7ca2db3585cf1

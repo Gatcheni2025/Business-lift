@@ -115,15 +115,20 @@ async function execute(){
  let bytes=0;const chunks=[];for await(const c of process.stdin){bytes+=c.length;if(bytes>8192)throw Error('Input too large');chunks.push(c);}
  const input=JSON.parse(Buffer.concat(chunks).toString('utf8')),fd=await fsp.open(path.join(STAGE,'.cj.lock'),'wx',0o600);
  try{
-  const token=JSON.parse(readPrivate(path.join(STAGE,'.cj-token.json'),16384,process.getuid()));
-  if(token.fingerprint!==hash(readPrivate(KEY,4096,process.getuid()).trim())||Date.parse(token.expiry)<Date.now()+600000)throw Error('Cached CJ token invalid or stale');
-  try{console.log(JSON.stringify(await freightProbe(input,{accessToken:token.accessToken,fetchImpl:fetch})));}catch{console.log(JSON.stringify({freightProbeOnly:true,available:false,saImportCoverageConfirmed:false}));}
-  await sleep(1800);
-  const r=await runSandbox(input,{accessToken:token.accessToken,fetchImpl:fetch,log:x=>console.log(JSON.stringify(x))});
+  const token=JSON.parse(readPrivate(path.join(STAGE,'.cj-token.json'),16384,process.getuid())),expiry=Date.parse(token.expiry);
+  if(token.fingerprint!==hash(readPrivate(KEY,4096,process.getuid()).trim())||!Number.isFinite(expiry)||expiry<Date.now()+600000||typeof token.accessToken!=='string')throw Error('Cached CJ token invalid or stale');
+  const accessToken=token.accessToken.trim();
+  // Never disclose tokens; normalization mirrors how HTTP header values are sent.
+  if(accessToken.length<8||accessToken.length>4096||!/^[\x21-\x7e]+$/.test(accessToken))throw Error('Cached CJ access token has unsupported header format');
+  if(process.argv[3]!=='skip-freight'){
+   try{console.log(JSON.stringify(await freightProbe(input,{accessToken,fetchImpl:fetch})));}catch{console.log(JSON.stringify({freightProbeOnly:true,available:false,saImportCoverageConfirmed:false}));}
+   await sleep(1800);
+  }
+  const r=await runSandbox(input,{accessToken,fetchImpl:fetch,log:x=>console.log(JSON.stringify(x))});
   console.log(JSON.stringify(r));console.log('CJ SANDBOX ACCEPTANCE PASSED – NO REAL PAYMENT OR SHIPMENT');
  }finally{await fd.close();await fsp.rm(path.join(STAGE,'.cj.lock'),{force:true});}
 }
 if(require.main===module)(async()=>{
- if(process.argv[2]==='prepare'&&process.argv.length===4)prepare(process.argv[3]);else if(process.argv[2]==='execute'&&process.argv.length===3)await execute();else throw Error('Invalid invocation');
-})().catch(e=>{console.error('SANDBOX ACCEPTANCE STOPPED: '+(e.code||e.message));process.exitCode=1;});
+ if(process.argv[2]==='prepare'&&process.argv.length===4)prepare(process.argv[3]);else if(process.argv[2]==='execute'&&(process.argv.length===3||(process.argv.length===4&&process.argv[3]==='skip-freight')))await execute();else throw Error('Invalid invocation');
+})().catch(e=>{console.error('SANDBOX ACCEPTANCE STOPPED: '+(e.code||e.message)+(Number.isSafeInteger(e.providerCode)?'; provider code='+e.providerCode:''));process.exitCode=1;});
 module.exports={runSandbox,parseLogisticsEvidence,freightProbe};

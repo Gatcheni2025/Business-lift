@@ -80,3 +80,12 @@ test('read-only simulated tracking can never claim paid fulfillment, never retur
 test('CJ non-success, invalid JSON, huge payload fail closed and do not print provider PII',async()=>{
  for(const [response,code] of [[new Response('secret provider error',{status:503}),'cj_http_error'],[new Response('not-json'),'invalid_cj_json'],[new Response(JSON.stringify({code:1600200,result:false,message:TOKEN,data:null})),'cj_provider_rejected'],[new Response('x'.repeat(1048577)),'cj_response_too_large']])await assert.rejects(()=>adapter(async()=>response).reconcile(O,PROVIDER),e=>e.code===code&&!e.message.includes(TOKEN));
 });
+
+test('CJ accepts opaque header-safe credentials beyond the JWT alphabet; no credentials in errors',async()=>{
+ const token='opaque!~%'+ 'x'.repeat(3000);
+ const a=createCjSandboxFulfilment({accessToken:token,fetchImpl:async(url,opts)=>{
+  assert.equal(opts.headers['CJ-Access-Token'],token);return ok(detail());
+ }});
+ assert.equal((await a.reconcile(O,PROVIDER)).sandboxConfirmed,true);
+ for(const bad of ['opaque bad token','opaque\r\nsecret','x'.repeat(4097)])assert.throws(()=>createCjSandboxFulfilment({accessToken:bad,fetchImpl:noCall}),/invalid_cj_sandbox_configuration/);
+});

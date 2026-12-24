@@ -104,7 +104,7 @@ function sandboxStage(providerStatus){
 function createCjSandboxFulfilment({accessToken,fetchImpl,timeoutMs=15000}={}){
  // Inject fetch explicitly. This module will never auto-connect from environment
  // credentials, read token files, or submit any request just by being imported.
- if(typeof fetchImpl!=='function'||!text(accessToken,2048,8)||!/^[A-Za-z0-9_.+\/=:-]+$/.test(accessToken)||!Number.isSafeInteger(timeoutMs)||timeoutMs<100||timeoutMs>60000)fail('invalid_cj_sandbox_configuration');
+ if(typeof fetchImpl!=='function'||!text(accessToken,4096,8)||!/^[\x21-\x7e]+$/.test(accessToken)||!Number.isSafeInteger(timeoutMs)||timeoutMs<100||timeoutMs>60000)fail('invalid_cj_sandbox_configuration');
  async function request(path,method,body){
   if(!((path===CREATE&&method==='POST'&&body?.isSandbox===1)||(path.startsWith(DETAIL+'?orderId=')&&method==='GET'&&!body)))fail('cj_route_not_allowed');
   let r;try{r=await fetchImpl(ORIGIN+path,{method,redirect:'error',signal:AbortSignal.timeout(timeoutMs),headers:{'CJ-Access-Token':accessToken,Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});}catch{fail('cj_transport_error');}
