@@ -35,7 +35,7 @@ cleanup(){
    rm -rf -- "$CODE"
    systemctl daemon-reload
   fi
-  if [[ $CREATED_ROLE = 1 ]]; then runuser -u postgres -- psql -Xq -d teyza_staff -v ON_ERROR_STOP=1 -c 'DROP ROLE IF EXISTS teyza_supplier_http' || true; fi
+  if [[ $CREATED_ROLE = 1 ]]; then runuser -u postgres -- psql -Xq -d teyza_staff -v ON_ERROR_STOP=1 -c 'REVOKE CONNECT ON DATABASE teyza_staff FROM teyza_supplier_http; DROP ROLE IF EXISTS teyza_supplier_http' || true; fi
   if [[ $CREATED_USER = 1 ]]; then userdel "$OSUSER" || true; fi
   if [[ $CREATED_GROUP = 1 ]]; then groupdel "$QUOTE_GROUP" || true; fi
   echo 'Supplier staging stopped; live flags unchanged. Existing commerce retained. Additive supplier-only schema retained if applied.'
@@ -54,10 +54,10 @@ test -f /opt/teyza-registration-payment/private/paystack-test-secret
 test ! -L /opt/teyza-registration-payment/private/paystack-test-secret
 test "$(stat -c '%u:%a' /opt/teyza-registration-payment/private/paystack-test-secret)" = 0:600
 for p in "$CODE" "$ENVFILE" "/etc/systemd/system/$HTTP" "/etc/systemd/system/$BROKER" /run/teyza-cj-quote; do test ! -e "$p"; test ! -L "$p"; done
-! getent passwd "$OSUSER" >/dev/null
-! getent group "$QUOTE_GROUP" >/dev/null
+if getent passwd "$OSUSER" >/dev/null; then echo "Supplier HTTP user already exists"; exit 1; fi
+if getent group "$QUOTE_GROUP" >/dev/null; then echo "Supplier quote group already exists"; exit 1; fi
 getent passwd teyza-cj-pilot >/dev/null
-! ss -ltnH 'sport = :18799' | grep -q .
+if ss -ltnH 'sport = :18799' | grep -q .; then echo 'Port 18799 already occupied'; exit 1; fi
 curl --disable -fsS --max-time 10 http://127.0.0.1:18791/api/commerce/v1/health -o /dev/null
 nginx -t
 pg(){ runuser -u postgres -- psql -XqAt -d teyza_staff -v ON_ERROR_STOP=1 "$@"; }
@@ -155,6 +155,7 @@ pg <<'SQL'
 BEGIN;
 CREATE ROLE teyza_supplier_http LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
 GRANT teyza_supplier_checkout_api TO teyza_supplier_http;
+GRANT CONNECT ON DATABASE teyza_staff TO teyza_supplier_http;
 COMMIT;
 SQL
 CREATED_ROLE=1
@@ -248,7 +249,7 @@ JS
  test "$(curl --disable -sS --max-time 15 -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data '{}' "$base/api/commerce/v1/supplier-webhook")" = 401
  curl --disable -fsS --max-time 15 "$base/api/commerce/v1/supplier-return?reference=fixture-not-payment" -o "$WORK/return.html"
  grep -q 'does not confirm payment' "$WORK/return.html"
- ! grep -q 'fixture-not-payment' "$WORK/return.html"
+ if grep -q 'fixture-not-payment' "$WORK/return.html"; then echo 'Unexpected return reflection'; exit 1; fi
 }
 for i in $(seq 1 15); do
  if curl --disable -fsS --max-time 3 http://127.0.0.1:18799/api/commerce/v1/supplier-checkout -o /dev/null 2>/dev/null; then break; fi
