@@ -18,8 +18,8 @@ fetch(){
  chmod 0644 "$W/$1"
 }
 fetch commerce-159/cj-sandbox-fulfilment-159.cjs 5874d06be725ae64c8b0356008082e0f80d06495
-fetch commerce-161/cj-provider-acceptance.cjs 606c031eab8540aef52817156258969c793f2621
-fetch commerce-161/cj-provider-acceptance.test.cjs 5ebdedde87312facd10ec959baed42cbd3c432d9
+fetch commerce-161/cj-provider-acceptance.cjs f64e2680f415312c2f6831a2b75c5426561bda28
+fetch commerce-161/cj-provider-acceptance.test.cjs 9b81e788ffa36b385d7d00bdf04660354f1a9178
 fetch commerce-159/paystack-supplier-159.cjs dcaac609f0a5990b920469a7dbb7759d1a7293cd
 fetch commerce-161/verify-prior-paystack-test.cjs e0a842f70230c1d0b25633e20ff7ca2db3585cf1
 node --test "$W/commerce-161/cj-provider-acceptance.test.cjs"

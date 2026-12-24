@@ -4,7 +4,7 @@ const {runSandbox,parseLogisticsEvidence,freightProbe}=require('./cj-provider-ac
 const orderId='12345678-1234-4123-8123-aabbccddeeff',orderNumber='teyza-sb-'+orderId,provider='SD-SANDBOX-FIXTURE';
 const input={mode:'test',orderId,items:[{approved:true,vid:'fixture-variant',quantity:1}],address:{countryCode:'ZA',recipientName:'TEYZA Sandbox Test',phone:'+27110000000',postalCode:'4001',province:'KwaZulu-Natal',city:'Durban',line1:'SANDBOX ONLY DO NOT SHIP'},fromCountryCode:'CN',logisticName:'CJPacket Ordinary'};
 function fixture({sandbox=1,rejectPay=false,child803=false,mixedParent=false}={}){
- let status='CREATED',track=null,confirmed=false,parent=null,code=null;
+ let status='CREATED',track=null,confirmed=false,parent=null,code='SD-FIXTURE-CODE';
  const calls=[],ok=data=>new Response(JSON.stringify({code:200,result:true,data}));
  const fetchImpl=async(url,opts)=>{
   const route=new URL(url).pathname.split('/v1')[1],body=opts.body?JSON.parse(opts.body):null;calls.push(route);
@@ -20,8 +20,8 @@ function fixture({sandbox=1,rejectPay=false,child803=false,mixedParent=false}={}
    return ok({total:mixedParent?2:1,list:[{isSandbox:1,orderId:provider,orderNum:orderNumber,cjOrderId:parent,orderStatus:'UNPAID'}]});
   }
   assert.ok(confirmed);confirmed=false;
-  if(route==='/shopping/order/addCart'){assert.equal(status,'CREATED');assert.deepEqual(body,{cjOrderIdList:[provider]});status='IN_CART';return new Response(JSON.stringify({code:200,success:true,data:{addSuccessOrders:[provider],interceptOrders:[]}}));}
-  if(route==='/shopping/order/addCartConfirm'){assert.equal(status,'IN_CART');assert.deepEqual(body,{cjOrderIdList:[provider]});status='UNPAID';parent='CJ-FIXTURE-PARENT';code='SD-FIXTURE-CODE';return new Response(JSON.stringify({code:200,success:true,data:{result:0,shipmentsId:parent,interceptOrders:[],unMatchOrderCodes:[],unMatchProductCodes:[]}}));}
+  if(route==='/shopping/order/addCart'){assert.equal(status,'CREATED');assert.deepEqual(body,{cjOrderIdList:[code]});status='IN_CART';return new Response(JSON.stringify({code:200,success:true,data:{addSuccessOrders:[code],interceptOrders:[]}}));}
+  if(route==='/shopping/order/addCartConfirm'){assert.equal(status,'IN_CART');assert.deepEqual(body,{cjOrderIdList:[code]});status='UNPAID';parent='CJ-FIXTURE-PARENT';code='SD-FIXTURE-CODE';return new Response(JSON.stringify({code:200,success:true,data:{result:0,shipmentsId:parent,interceptOrders:[],unMatchOrderCodes:[],unMatchProductCodes:[]}}));}
   if(route==='/shopping/sandbox/simulatePay'&&child803&&body.orderId===code)return new Response(JSON.stringify({code:803,result:false,data:null}));
   if(body.shipmentOrderId){assert.equal(route,'/shopping/sandbox/simulatePay');assert.equal(body.shipmentOrderId,parent);}
   else assert.equal(body.orderId,code);

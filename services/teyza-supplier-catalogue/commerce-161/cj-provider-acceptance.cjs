@@ -56,7 +56,7 @@ async function runSandbox(input,{accessToken,fetchImpl,log=()=>{},pause=sleep,re
   const allowed=(!resumeExisting&&opts.method==='POST'&&route==='/shopping/order/createOrderV3'&&body?.isSandbox===1)
    ||(opts.method==='GET'&&route==='/shopping/order/getOrderDetail'&&u.searchParams.has('orderId'))
    ||(opts.method==='GET'&&route==='/shopping/order/list'&&confirmedParent&&u.searchParams.get('shipmentOrderId')===confirmedParent&&u.searchParams.get('pageSize')==='2'&&u.searchParams.get('pageNum')==='1')
-   ||(opts.method==='POST'&&['/shopping/order/addCart','/shopping/order/addCartConfirm'].includes(route)&&confirmedId&&Array.isArray(body?.cjOrderIdList)&&body.cjOrderIdList.length===1&&body.cjOrderIdList[0]===confirmedId&&confirmedStatus===(route.endsWith('addCart')?'CREATED':'IN_CART'))
+   ||(opts.method==='POST'&&['/shopping/order/addCart','/shopping/order/addCartConfirm'].includes(route)&&confirmedId&&Array.isArray(body?.cjOrderIdList)&&body.cjOrderIdList.length===1&&body.cjOrderIdList[0]===(confirmedCode??confirmedId)&&confirmedStatus===(route.endsWith('addCart')?'CREATED':'IN_CART'))
    ||(opts.method==='POST'&&['/shopping/sandbox/simulatePay','/shopping/sandbox/updateStatus','/shopping/sandbox/updateTrackNumber'].includes(route)&&confirmedId&&((body?.orderId&&(body.orderId===confirmedId||body.orderId===confirmedCode)&&!body.shipmentOrderId)||(route==='/shopping/sandbox/simulatePay'&&singleSandboxParent&&body?.shipmentOrderId===singleSandboxParent&&!body.orderId)));
   if(!allowed)throw Error('Non-sandbox route refused');
   const wait=last+1800-Date.now();if(wait>0)await pause(wait);last=Date.now();
@@ -90,7 +90,7 @@ async function runSandbox(input,{accessToken,fetchImpl,log=()=>{},pause=sleep,re
  // addCartConfirm transition the exact sandbox item to UNPAID and give it a
  // sub-order code. Neither endpoint transfers money; do not call balance/pay.
  async function cartMutation(route){
-  const id=confirmedId,resp=await bounded(ORIGIN+'/shopping/order/'+route,{method:'POST',redirect:'error',signal:AbortSignal.timeout(65000),headers:{'CJ-Access-Token':accessToken,Accept:'application/json','Content-Type':'application/json'},body:JSON.stringify({cjOrderIdList:[id]})});
+  const id=confirmedCode??confirmedId,verifiedInternalId=confirmedId,resp=await bounded(ORIGIN+'/shopping/order/'+route,{method:'POST',redirect:'error',signal:AbortSignal.timeout(65000),headers:{'CJ-Access-Token':accessToken,Accept:'application/json','Content-Type':'application/json'},body:JSON.stringify({cjOrderIdList:[id]})});
   confirmedId=null;confirmedCode=null;confirmedStatus=null;confirmedParent=null;singleSandboxParent=null;
   if(!resp.ok)throw Error('Sandbox cart HTTP failure');
   let total=0;const chunks=[];for await(const c of resp.body){total+=c.length;if(total>131072)throw Error('Sandbox cart response too large');chunks.push(Buffer.from(c));}
@@ -99,10 +99,11 @@ async function runSandbox(input,{accessToken,fetchImpl,log=()=>{},pause=sleep,re
   const safe=j.success===true&&j.code===200&&d&&typeof d==='object';
   const ids=Array.isArray(d?.addSuccessOrders)?d.addSuccessOrders:[];
   const intercept=Array.isArray(d?.interceptOrders)?d.interceptOrders:[];
-  log({sandboxCartOperation:route,success:safe,providerCode:Number.isSafeInteger(j.code)?j.code:null,result:Number.isSafeInteger(d?.result)?d.result:null,matchedSingleOrder:ids.length===1&&ids[0]===id,interceptCount:intercept.length});
+  const exact=ids.length===1&&(ids[0]===id||ids[0]===verifiedInternalId);
+  log({sandboxCartOperation:route,success:safe,providerCode:Number.isSafeInteger(j.code)?j.code:null,result:Number.isSafeInteger(d?.result)?d.result:null,matchedSingleOrder:exact,returnedCount:ids.length,interceptCount:intercept.length});
   if(!safe)throw Error('Sandbox cart rejected: '+(Number.isSafeInteger(j.code)?j.code:'unknown'));
   if(route==='addCart'){
-   if(ids.length!==1||ids[0]!==id||!empty(d.interceptOrders))throw Error('Sandbox cart requires review');
+   if((ids.length!==0&&!exact)||!empty(d.interceptOrders))throw Error('Sandbox cart requires review'); // empty result may be skipped; detail must confirm IN_CART
    return null;
   }
   if(d.result!==0||typeof d.shipmentsId!=='string'||!/^[-A-Za-z0-9_]{1,100}$/.test(d.shipmentsId)||!empty(d.interceptOrders)||!empty(d.unMatchOrderCodes)||!empty(d.unMatchProductCodes))throw Error('Sandbox cart confirmation requires review');
