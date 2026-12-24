@@ -30,7 +30,11 @@ BEGIN
   PERFORM teyza_supplier_commerce.record_verified_payment(ref,'test',1,'ZAR','12345');
   RAISE EXCEPTION 'TEST FAILED wrong payment amount';
  EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'Verified payment mismatch' THEN RAISE; END IF; END;
+ IF teyza_supplier_commerce.queue_payment_event('paystack:test:charge.success:12345',ref,'test','12345')<>'queued'
+ OR teyza_supplier_commerce.complete_payment_event('paystack:test:charge.success:12345',ref,'test','12345') THEN RAISE EXCEPTION 'Webhook accepted as paid without provider verification'; END IF;
  r:=teyza_supplier_commerce.record_verified_payment(ref,'test',2000,'ZAR','12345');
+ IF NOT teyza_supplier_commerce.complete_payment_event('paystack:test:charge.success:12345',ref,'test','12345')
+ OR teyza_supplier_commerce.queue_payment_event('paystack:test:charge.success:12345',ref,'test','12345')<>'verified' THEN RAISE EXCEPTION 'Webhook deduplication failed'; END IF;
  IF r->>'state'<>'test_paid' OR r->>'orderStatus'<>'test_paid' THEN RAISE EXCEPTION 'Verified test payment failed'; END IF;
  r:=teyza_supplier_commerce.record_verified_payment(ref,'test',2000,'ZAR','12345');
  IF r->>'state'<>'test_paid' THEN RAISE EXCEPTION 'Duplicate verification was not idempotent'; END IF;

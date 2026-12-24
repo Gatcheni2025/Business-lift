@@ -153,24 +153,24 @@ CREATE TABLE IF NOT EXISTS teyza_supplier_commerce.provider_events(
 );
 REVOKE ALL ON teyza_supplier_commerce.provider_events FROM PUBLIC;
 CREATE OR REPLACE FUNCTION teyza_supplier_commerce.queue_payment_event(p_key text,p_ref text,p_env text,p_tx text)
-RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $
+RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE e teyza_supplier_commerce.provider_events%ROWTYPE;
 BEGIN
- IF p_key IS DISTINCT FROM 'paystack:'||p_env||':charge.success:'||p_tx OR p_env IS NULL OR p_env NOT IN ('test','live') OR p_tx IS NULL OR p_tx !~ '^[1-9][0-9]{0,29} THEN RAISE EXCEPTION 'Invalid provider event'; END IF;
+ IF p_key IS DISTINCT FROM 'paystack:'||p_env||':charge.success:'||p_tx OR p_env IS NULL OR p_env NOT IN ('test','live') OR p_tx IS NULL OR p_tx !~ '^[1-9][0-9]{0,29}$' THEN RAISE EXCEPTION 'Invalid provider event'; END IF;
  IF NOT EXISTS(SELECT 1 FROM teyza_supplier_commerce.payments WHERE reference=p_ref AND environment=p_env) THEN RETURN 'unknown'; END IF;
  INSERT INTO teyza_supplier_commerce.provider_events(dedupe_key,reference,environment,transaction_id) VALUES(p_key,p_ref,p_env,p_tx)
  ON CONFLICT(dedupe_key) DO NOTHING;
  SELECT * INTO e FROM teyza_supplier_commerce.provider_events WHERE dedupe_key=p_key;
  IF e.reference<>p_ref OR e.environment<>p_env OR e.transaction_id<>p_tx THEN RAISE EXCEPTION 'Provider event conflict'; END IF;
  RETURN e.state;
-END; $;
+END; $$;
 CREATE OR REPLACE FUNCTION teyza_supplier_commerce.complete_payment_event(p_key text,p_ref text,p_env text,p_tx text)
-RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 BEGIN
  IF NOT EXISTS(SELECT 1 FROM teyza_supplier_commerce.payments WHERE reference=p_ref AND environment=p_env AND provider_transaction_id=p_tx AND verified_at IS NOT NULL) THEN RETURN false; END IF;
  UPDATE teyza_supplier_commerce.provider_events SET state='verified' WHERE dedupe_key=p_key AND reference=p_ref AND environment=p_env AND transaction_id=p_tx;
  RETURN FOUND;
-END; $;
+END; $$;
 REVOKE ALL ON FUNCTION teyza_supplier_commerce.queue_payment_event(text,text,text,text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION teyza_supplier_commerce.complete_payment_event(text,text,text,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION teyza_supplier_commerce.queue_payment_event(text,text,text,text) TO teyza_supplier_checkout_api;
