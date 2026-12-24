@@ -50,3 +50,9 @@ test('read-only simple carrier quote uses retained warehouse, SKU, postcode and 
  }});
  assert.equal(output.saImportCoverageConfirmed,false);assert.equal(output.quotes[0].clearanceOperationFee,1);assert.equal(output.quotes[0].taxesFee,null);
 });
+
+test('resume existing sandbox order never calls create, confirms identity before simulation',async()=>{
+ const f=fixture();const r=await runSandbox(input,{...f.config,resumeExisting:true});
+ assert.equal(r.reconciledExisting,true);assert.equal(f.calls.includes('/shopping/order/createOrderV3'),false);assert.equal(f.calls[0],'/shopping/order/getOrderDetail');
+ const g=fixture({sandbox:0});await assert.rejects(runSandbox(input,{...g.config,resumeExisting:true}),/reconciliation_mismatch/);assert.equal(g.calls.length,1);
+});

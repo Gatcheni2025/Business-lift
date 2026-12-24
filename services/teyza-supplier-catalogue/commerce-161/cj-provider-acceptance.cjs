@@ -46,13 +46,13 @@ function prepare(report){
   console.log(JSON.stringify({probe:{sku:row.sku,storageId:warehouse.storageId,storedShippingUsdCents:row.shipping.costCents,packingWeightGrams:row.parentPackingWeightGrams},mode:'test',orderId:randomUUID(),items:[{approved:true,vid:row.vendorId,quantity:1}],address:{countryCode:'ZA',recipientName:'TEYZA Sandbox Test',phone:'+27110000000',postalCode:'4001',province:'KwaZulu-Natal',city:'Durban',line1:'SANDBOX ONLY DO NOT SHIP'},fromCountryCode:'CN',logisticName:row.shipping.carrier}));
  }finally{db.close();}
 }
-async function runSandbox(input,{accessToken,fetchImpl,log=()=>{},pause=sleep}){
+async function runSandbox(input,{accessToken,fetchImpl,log=()=>{},pause=sleep,resumeExisting=false}){
  let last=0,n=0;
  const bounded=async(url,opts)=>{
   const u=new URL(url),route=u.pathname.replace('/api2.0/v1','');
   if(u.origin!==new URL(ORIGIN).origin||++n>18)throw Error('Sandbox request scope exceeded');
   const body=opts.body?JSON.parse(opts.body):null;
-  const allowed=(opts.method==='POST'&&route==='/shopping/order/createOrderV3'&&body?.isSandbox===1)
+  const allowed=(!resumeExisting&&opts.method==='POST'&&route==='/shopping/order/createOrderV3'&&body?.isSandbox===1)
    ||(opts.method==='GET'&&route==='/shopping/order/getOrderDetail'&&u.searchParams.has('orderId'))
    ||(opts.method==='POST'&&['/shopping/sandbox/simulatePay','/shopping/sandbox/updateStatus','/shopping/sandbox/updateTrackNumber'].includes(route)&&body?.orderId&&body.orderId===confirmedId);
   if(!allowed)throw Error('Non-sandbox route refused');
@@ -61,14 +61,19 @@ async function runSandbox(input,{accessToken,fetchImpl,log=()=>{},pause=sleep}){
  };
  let confirmedId=null;
  const adapter=createCjSandboxFulfilment({accessToken,fetchImpl:bounded,timeoutMs:20000});
- const created=await adapter.create(input);
- log({sandboxCreateAcknowledged:true,orderNumber:created.orderNumber,needsReview:created.needsReview});
- if(created.needsReview)throw Error('Sandbox create requires review');
+ let providerOrderId=null;
+ if(!resumeExisting){
+  const created=await adapter.create(input);providerOrderId=created.providerOrderId;
+  log({sandboxCreateAcknowledged:true,orderNumber:created.orderNumber,needsReview:created.needsReview});
+  if(created.needsReview)throw Error('Sandbox create requires review; reconcile saved input, do not create again');
+ }
  async function reconcile(stage,expectedTrack){
-  const detail=await adapter.reconcile(input,created.providerOrderId);
+  let detail;
+  try{detail=await adapter.reconcile(input,providerOrderId);}
+  catch(e){if(e.diagnostics)log({sandboxReconciliationDiagnostic:e.diagnostics});throw e;}
+  log({sandboxConfirmed:detail.sandboxConfirmed,stage:detail.stage,providerStatus:detail.providerStatus,needsReview:detail.needsReview,existingOrder:resumeExisting,providerOrderId:detail.providerOrderId});
   if(!detail.sandboxConfirmed||detail.needsReview||detail.stage!==stage||detail.actualSupplierPaid!==false||detail.actualFulfilled!==false||(expectedTrack&&detail.trackingNumber!==expectedTrack))throw Error('Sandbox state rejected: '+detail.providerStatus);
-  confirmedId=detail.providerOrderId;
-  log({sandboxConfirmed:true,stage:detail.stage,providerStatus:detail.providerStatus});
+  providerOrderId=detail.providerOrderId;confirmedId=detail.providerOrderId;
   return detail;
  }
  async function mutation(route,extra){
@@ -91,7 +96,7 @@ async function runSandbox(input,{accessToken,fetchImpl,log=()=>{},pause=sleep}){
  await reconcile('sandbox_simulated_shipped',track);
  await mutation('updateStatus',{targetStatus:600});
  const result=await reconcile('sandbox_simulated_delivered',track);
- return {cjSandboxAccepted:true,sandboxConfirmed:true,mode:'test',createOrder:true,simulatedPayment:true,simulatedTracking:true,simulatedDelivery:true,actualSupplierPaid:false,actualFulfilled:false,providerOrderId:result.providerOrderId,orderNumber:result.orderNumber};
+ return {cjSandboxAccepted:true,sandboxConfirmed:true,mode:'test',createOrder:true,reconciledExisting:resumeExisting,simulatedPayment:true,simulatedTracking:true,simulatedDelivery:true,actualSupplierPaid:false,actualFulfilled:false,providerOrderId:result.providerOrderId,orderNumber:result.orderNumber};
 }
 
 async function freightProbe(input,{accessToken,fetchImpl}){
@@ -120,15 +125,15 @@ async function execute(){
   const accessToken=token.accessToken.trim();
   // Never disclose tokens; normalization mirrors how HTTP header values are sent.
   if(accessToken.length<8||accessToken.length>4096||!/^[\x21-\x7e]+$/.test(accessToken))throw Error('Cached CJ access token has unsupported header format');
-  if(process.argv[3]!=='skip-freight'){
+  if(!['skip-freight','resume-existing'].includes(process.argv[3])){
    try{console.log(JSON.stringify(await freightProbe(input,{accessToken,fetchImpl:fetch})));}catch{console.log(JSON.stringify({freightProbeOnly:true,available:false,saImportCoverageConfirmed:false}));}
    await sleep(1800);
   }
-  const r=await runSandbox(input,{accessToken,fetchImpl:fetch,log:x=>console.log(JSON.stringify(x))});
+  const r=await runSandbox(input,{accessToken,fetchImpl:fetch,log:x=>console.log(JSON.stringify(x)),resumeExisting:process.argv[3]==='resume-existing'});
   console.log(JSON.stringify(r));console.log('CJ SANDBOX ACCEPTANCE PASSED – NO REAL PAYMENT OR SHIPMENT');
  }finally{await fd.close();await fsp.rm(path.join(STAGE,'.cj.lock'),{force:true});}
 }
 if(require.main===module)(async()=>{
- if(process.argv[2]==='prepare'&&process.argv.length===4)prepare(process.argv[3]);else if(process.argv[2]==='execute'&&(process.argv.length===3||(process.argv.length===4&&process.argv[3]==='skip-freight')))await execute();else throw Error('Invalid invocation');
+ if(process.argv[2]==='prepare'&&process.argv.length===4)prepare(process.argv[3]);else if(process.argv[2]==='execute'&&(process.argv.length===3||(process.argv.length===4&&['skip-freight','resume-existing'].includes(process.argv[3]))))await execute();else throw Error('Invalid invocation');
 })().catch(e=>{console.error('SANDBOX ACCEPTANCE STOPPED: '+(e.code||e.message)+(Number.isSafeInteger(e.providerCode)?'; provider code='+e.providerCode:''));process.exitCode=1;});
 module.exports={runSandbox,parseLogisticsEvidence,freightProbe};

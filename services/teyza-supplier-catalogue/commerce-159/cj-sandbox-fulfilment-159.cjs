@@ -14,7 +14,7 @@ const PROVINCES=['Eastern Cape','Free State','Gauteng','KwaZulu-Natal','Limpopo'
 const STATUSES=new Set(['CREATED','IN_CART','UNPAID','PENDING','PROCESSING','UNSHIPPED','SHIPPED','DELIVERED','CANCELLED','CLOSED','TRASH','OTHER']);
 const object=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
 class CjSandboxError extends Error {
- constructor(code,{ambiguous=false,providerCode=null}={}){super(code);this.name='CjSandboxError';this.code=code;this.ambiguous=ambiguous;this.providerCode=providerCode;}
+ constructor(code,{ambiguous=false,providerCode=null,diagnostics=null}={}){super(code);this.name='CjSandboxError';this.code=code;this.ambiguous=ambiguous;this.providerCode=providerCode;this.diagnostics=diagnostics;}
 }
 const fail=(code,opts)=>{throw new CjSandboxError(code,opts);};
 function text(x,max,min=1){return typeof x==='string'&&x.length>=min&&x.length<=max&&x===x.trim()&&!/[\x00-\x1f\x7f]/.test(x);}
@@ -125,7 +125,19 @@ function createCjSandboxFulfilment({accessToken,fetchImpl,timeoutMs=15000}={}){
  async function reconcile(input,providerOrderId){
   const o=normalizeSandboxOrder(input),lookup=providerOrderId==null?o.orderNumber:requireProviderOrderId(providerOrderId);
   const d=await request(DETAIL+'?'+new URLSearchParams({orderId:lookup}).toString(),'GET');
-  if(d.isSandbox!==1||d.orderNum!==o.orderNumber||!opaqueId(d.orderId,200)||(providerOrderId!=null&&d.orderId!==providerOrderId)||!checkedExactLines(d.productList,o,'query')||!verifyAddressEcho(d,o))fail('cj_sandbox_reconciliation_mismatch');
+  const identity=opaqueId(d.orderId,200)&&(providerOrderId==null||d.orderId===providerOrderId),numberMatch=d.orderNum===o.orderNumber,linesMatch=checkedExactLines(d.productList,o,'query'),addressMatch=verifyAddressEcho(d,o);
+  if(d.isSandbox!==1||!numberMatch||!identity||!linesMatch||!addressMatch){
+   const a=o.address;let phoneMatch=null;try{if(d.shippingPhone!=null)phoneMatch=phoneNumber(d.shippingPhone)===a.phone;}catch{phoneMatch=false;}
+   fail('cj_sandbox_reconciliation_mismatch',{diagnostics:{
+    sandboxFlag:d.isSandbox===0||d.isSandbox===1?d.isSandbox:null,sandboxFlagType:typeof d.isSandbox,numberMatch,identity,linesMatch,addressMatch,
+    productCount:Array.isArray(d.productList)?d.productList.length:null,
+    countryMatch:d.shippingCountryCode==='ZA',originMatch:d.fromCountryCode===o.fromCountryCode,carrierMatch:d.logisticName===o.logisticName,
+    provinceMatch:d.shippingProvince===a.province,cityMatch:d.shippingCity===a.city,nameMatch:d.shippingCustomerName===a.recipientName,
+    line1Match:d.shippingAddress===a.line1||d.shippingAddress===[a.line1,a.line2].filter(Boolean).join(' '),
+    line2Match:d.shippingAddress2==null||d.shippingAddress2===a.line2,postcodeMatch:d.shippingZip==null||d.shippingZip===a.postalCode,phoneMatch,
+    complete:d.isComplete===1,providerStatus:STATUSES.has(d.orderStatus)?d.orderStatus:'UNKNOWN'
+   }});
+  }
   const providerStatus=STATUSES.has(d.orderStatus)?d.orderStatus:'UNKNOWN',stage=sandboxStage(providerStatus);
   // Do not trust or expose tracking URLs from provider; sandbox strings can be
   // arbitrary and do not prove a shipment. Read-only status is deliberately tagged.

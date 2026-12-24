@@ -16,10 +16,10 @@ fetch(){
  test "$(git hash-object "$W/$1")" = "$2"
  chmod 0644 "$W/$1"
 }
-fetch commerce-159/cj-sandbox-fulfilment-159.cjs f17e7c56f2e68e617edc8ee381a71452202834b5
+fetch commerce-159/cj-sandbox-fulfilment-159.cjs 2ba2d9c27373948904dee7165fee3dd01b175ad9
 fetch commerce-159/cj-sandbox-fulfilment-159.test.cjs 6b4aa8cd9a5a219fbf738ec76c9b64366f716fda
-fetch commerce-161/cj-provider-acceptance.cjs 20b0b57e439265193676046c8eb22facca005400
-fetch commerce-161/cj-provider-acceptance.test.cjs 7d243ed89c5e4e3268a3a5767abf455901474361
+fetch commerce-161/cj-provider-acceptance.cjs 83a1cda8f66550cd3c82d6f28ac070d6d313834f
+fetch commerce-161/cj-provider-acceptance.test.cjs b18a25cd9be4ae3e9dd1368545cfe356aca497d8
 node --test "$W/commerce-159/cj-sandbox-fulfilment-159.test.cjs" "$W/commerce-161/cj-provider-acceptance.test.cjs"
 node "$W/commerce-161/cj-provider-acceptance.cjs" prepare "$REPORT" > "$P/input.json"
 echo 'CJ SANDBOX ONLY. No repeat Paystack payment or freight check.'
