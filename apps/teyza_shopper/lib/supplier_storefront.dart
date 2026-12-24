@@ -7,6 +7,7 @@ import 'shopper_design.dart';
 import 'vps_supplier_checkout.dart';
 
 const supplierFeedUri = 'https://teyza.co.za/api/supplier-catalogue-v1.json';
+const gadgetGyzFeedUri = 'https://teyza.co.za/api/gadgetgyz-catalogue-v1.json';
 const marketplaceIvory = Color(0xFFFCF8F0);
 const marketplaceGold = Color(0xFFD6B36A);
 String marketRand(int cents) => 'R${(cents / 100).toStringAsFixed(2)}';
@@ -17,15 +18,15 @@ class SupplierOffer {
  final int priceCents,deliveryCents;
  final DateTime validUntil;
  final DateTime? estimatedArrivalFrom,estimatedArrivalTo;
- final bool preview,indicative,merchandiseOnly;
+ final bool preview,indicative,merchandiseOnly,domestic;
  final String? parentGroup;
  const SupplierOffer({required this.id,required this.title,required this.category,
   required this.imageUrl,required this.postalCode,required this.estimatedDays,
-  required this.priceCents,required this.deliveryCents,required this.validUntil,this.estimatedArrivalFrom,this.estimatedArrivalTo,this.preview=false,this.indicative=false,this.merchandiseOnly=false,this.parentGroup});
+  required this.priceCents,required this.deliveryCents,required this.validUntil,this.estimatedArrivalFrom,this.estimatedArrivalTo,this.preview=false,this.indicative=false,this.merchandiseOnly=false,this.domestic=false,this.parentGroup});
  int get totalCents=>priceCents+deliveryCents;
  bool get fresh=>validUntil.isAfter(DateTime.now().toUtc());
  bool quoteFor(String postcode)=>!preview&&!indicative&&!merchandiseOnly&&fresh&&postcode.trim()==postalCode;
- String get priceLabel=>preview?'Coming soon':merchandiseOnly?'From ${marketRand(priceCents)}':indicative?'Est. ${marketRand(totalCents)}':'Est. ${marketRand(priceCents)}';
+ String get priceLabel=>domestic?marketRand(priceCents):preview?'Coming soon':merchandiseOnly?'From ${marketRand(priceCents)}':indicative?'Est. ${marketRand(totalCents)}':'Est. ${marketRand(priceCents)}';
  static DateTime? _strictDay(Object? raw){
   if(raw is! String||!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(raw))return null;
   final day=DateTime.tryParse('${raw}T00:00:00Z');
@@ -42,7 +43,7 @@ class SupplierOffer {
   return from==to?_dayLabel(from):'${_dayLabel(from)}–${_dayLabel(to)}';
  }
  // Until the customer's actual postcode is checked, clearly indicate the quoted scope.
- String get deliveryLabel=>preview?'Checkout unavailable':merchandiseOnly?'Delivery calculated live':indicative?'Before import costs':'Est. $arrivalLabel · $postalCode';
+ String get deliveryLabel=>domestic?'South African stock · Delivery quote pending':preview?'Checkout unavailable':merchandiseOnly?'Delivery calculated live':indicative?'Before import costs':'Est. $arrivalLabel · $postalCode';
  static SupplierOffer? parseMerchandise(Object? raw,DateTime now){
   const fields={'id','parentGroup','title','category','imageUrl','source','published','orderable','checkoutCandidate','currency','priceCents','quantity','priceScope','validUntil'};
   if(raw is! Map||raw.length!=fields.length||!fields.every(raw.containsKey)||raw['source']!='supplier_merchandise_preview'||
@@ -185,21 +186,71 @@ List<SupplierOffer> supplierProductCards(Iterable<SupplierOffer> offers){
  }
  return List.unmodifiable(products.values);
 }
-Future<List<SupplierOffer>> fetchSupplierFeed()async{
+/// GadgetGyz is a separate domestic browse projection; do not let failure disable CJ.
+List<SupplierOffer> parseGadgetGyzFeed(Object? raw,{DateTime? now}){
+ final clock=now??DateTime.now().toUtc();
+ if(raw is! Map||raw['schema']!=1||raw['scope']!='gadgetgyz_domestic_browse'||raw['checkoutEnabled']!=false||
+    raw['orderable']!=false||raw['currency']!='ZAR'||raw['entries'] is! List||(raw['entries'] as List).length>18000)throw const FormatException('Invalid domestic catalogue');
+ final generated=DateTime.tryParse(raw['generatedAt']?.toString()??''),expires=DateTime.tryParse(raw['validUntil']?.toString()??'');
+ if(generated==null||expires==null||generated.isAfter(clock.add(const Duration(minutes:2)))||
+    clock.difference(generated)>const Duration(minutes:30)||!expires.isAfter(clock)||
+    expires.difference(generated)>const Duration(minutes:30)||expires.isBefore(generated))throw const FormatException('Domestic catalogue expired');
+ final result=<SupplierOffer>[],ids=<String>{};
+ const fields={'id','title','category','imageUrl','priceCents','currency','published','orderable','source','priceScope','validUntil'};
+ for(final row in raw['entries'] as List){
+  if(row is! Map||row.length!=fields.length||!fields.every(row.containsKey)||row['published']!=true||row['orderable']!=false||
+     row['source']!='gadgetgyz_domestic_browse'||row['priceScope']!='item_only_delivery_unconfirmed'||row['currency']!='ZAR'||
+     row['validUntil']!=raw['validUntil'])throw const FormatException('Invalid domestic offer');
+  final id=row['id'],title=row['title'],category=row['category'],price=row['priceCents'],img=row['imageUrl'];
+  if(id is! String||!RegExp(r'^[a-f0-9]{64}$').hasMatch(id)||!ids.add(id)||title is! String||title.trim().isEmpty||title.length>300||
+    category is! String||category.trim().isEmpty||category.length>500||price is! int||price<1||price>10000000||img is! String||img.length>1800)throw const FormatException('Invalid domestic offer fields');
+  final u=Uri.tryParse(img);
+  if(u==null||u.scheme!='https'||u.host!='gadgetgyz.com'||u.port!=443||u.userInfo.isNotEmpty||u.hasQuery||u.hasFragment||
+     !u.path.startsWith('/wp-content/uploads/')||!RegExp(r'\.(jpe?g|png|webp)$',caseSensitive:false).hasMatch(u.path))throw const FormatException('Invalid domestic image');
+  // Existing market policy is an additional client-side exclusion, not an offer to order.
+  if(hiddenMarketRow(row)||!retailProduct(category,title))continue;
+  result.add(SupplierOffer(id:id,title:title,category:category,imageUrl:img,postalCode:'',estimatedDays:'',
+    priceCents:price,deliveryCents:0,validUntil:expires,merchandiseOnly:true,indicative:true,domestic:true));
+ }
+ return List.unmodifiable(result);
+}
+Future<Object?> _fetchCatalogue(String uri,int limit)async{
  final client=http.Client();
  try{
-  final request=http.Request('GET',Uri.parse(supplierFeedUri))
-   ..followRedirects=false..headers['Accept']='application/json';
+  final request=http.Request('GET',Uri.parse(uri))..followRedirects=false..headers['Accept']='application/json';
   final response=await client.send(request).timeout(const Duration(seconds:12));
   if(response.statusCode!=200)throw StateError('Catalogue unavailable');
   final data=<int>[];
   await for(final part in response.stream.timeout(const Duration(seconds:12))){
-   if(data.length+part.length>1024*1024)throw const FormatException('Catalogue too large');
+   if(data.length+part.length>limit)throw const FormatException('Catalogue too large');
    data.addAll(part);
   }
-  return parseSupplierFeed(jsonDecode(utf8.decode(data)));
+  return jsonDecode(utf8.decode(data));
  }finally{client.close();}
 }
+/// Separate failure boundaries and lazy SliverGrid rendering support thousands of domestic rows.
+Future<List<SupplierOffer>> combineSupplierFeeds(
+ Future<List<SupplierOffer>> Function() cj, Future<List<SupplierOffer>> Function() domestic)async{
+ Future<List<SupplierOffer>?> attempt(Future<List<SupplierOffer>> Function() fetch)async{
+  try{return await fetch();}catch(_){return null;}
+ }
+ final values=await Future.wait([attempt(cj),attempt(domestic)]);
+ final a=values[0],b=values[1];
+ if(a==null&&b==null)throw StateError('Supplier catalogues unavailable');
+ final result=<SupplierOffer>[],ids=<String>{};
+ // Interleave the first six actual entries to represent both sources on Home.
+ for(var i=0;i<3;i++){
+  if(a!=null&&i<a.length&&ids.add(a[i].id))result.add(a[i]);
+  if(b!=null&&i<b.length&&ids.add(b[i].id))result.add(b[i]);
+ }
+ for(final p in [...?a?.skip(3),...?b?.skip(3)]){
+  if(ids.add(p.id))result.add(p);
+ }
+ return List.unmodifiable(result);
+}
+Future<List<SupplierOffer>> fetchSupplierFeed()=>combineSupplierFeeds(
+ ()async=>parseSupplierFeed(await _fetchCatalogue(supplierFeedUri,1024*1024)),
+ ()async=>parseGadgetGyzFeed(await _fetchCatalogue(gadgetGyzFeedUri,8*1024*1024)));
 typedef SupplierFeedLoader=Future<List<SupplierOffer>> Function();
 class SupplierStore extends ChangeNotifier{
  final SupplierFeedLoader loader;
@@ -229,7 +280,7 @@ class SupplierStore extends ChangeNotifier{
   Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>SupplierCheckoutPage(cart:cart,api:api)));
  }
  void addSupplierCart(BuildContext context,SupplierOffer item){
-  if(item.preview||item.indicative||!item.fresh||!checkoutAvailable||supplierCart?.add(item.id,item.title)!=true)return;
+  if(item.domestic||item.preview||item.indicative||!item.fresh||!checkoutAvailable||supplierCart?.add(item.id,item.title)!=true)return;
   openSupplierCart(context);
  }
  List<SupplierOffer> _items=[];
@@ -260,7 +311,7 @@ class SupplierStore extends ChangeNotifier{
     final until=_items.map((p)=>p.validUntil).reduce((a,b)=>a.isBefore(b)?a:b);
     final delay=until.difference(now);
     _expiry=Timer(delay< const Duration(minutes:15)?(delay.isNegative?Duration.zero:delay):const Duration(minutes:15),(){
-     if(!_disposed){_items=[];notifyListeners();}
+     if(!_disposed){_items=_items.where((p)=>p.fresh).toList();notifyListeners();}
     });
    }
   }catch(_){if(!_disposed&&request==_serial){_items=[];failed=true;_loadedAt=null;}}
@@ -305,7 +356,7 @@ String shopGroup(SupplierOffer p){
  if(has(r'home improvement|hardware|tools',root))return 'Hardware';
  if(has(r'health|beauty|hair|cosmetic',root))return 'Beauty';
  if(has(r'clothing|fashion|apparel|footwear|shoe',root))return 'Fashion';
- if(has(r'arts, crafts|cross-stitch|sewing|craft supplies',category))return 'Crafts';
+ if(has(r'arts, crafts|arts & crafts|cross-stitch|sewing|craft supplies',category))return 'Crafts';
  if(has(r'computer|phone|electron|audio|tech|appliance',root))return 'Tech';
  if(has(r'books|stationery|office supplies',root))return 'Stationery';
  if(has(r'garden|agriculture',root)&&!root.contains('home'))return 'Garden';
@@ -494,7 +545,7 @@ class _SupplierShopPageState extends State<SupplierShopPage>{
       if(store.checkoutAvailable&&store.supplierCart!=null)quickAction('My basket',Icons.shopping_bag_outlined,()=>store.openSupplierCart(context)),
      ]))),
      Padding(padding:const EdgeInsets.symmetric(horizontal:14),child:_ShopHero(store:store,items:hero)),
-     Padding(padding:const EdgeInsets.fromLTRB(14,5,14,0),child:Text(store.checkoutAvailable?'Final total and delivery confirmed at checkout':all.any((p)=>p.merchandiseOnly)?'Product prices shown; delivery and final total calculated live.':all.any((p)=>p.indicative)?'Estimates exclude import charges. Checkout not yet available.':all.any((p)=>p.preview)?'Browse products · supplier checkout is not yet available':'Delivery cost and arrival estimate checked by postcode',style:const TextStyle(fontSize:11,color:TeyzaDesign.muted))),
+     Padding(padding:const EdgeInsets.fromLTRB(14,5,14,0),child:Text(all.any((p)=>p.domestic)?'Nationwide products · local stock and international selection. Delivery prices vary; some products are browse-only.':store.checkoutAvailable?'Final total and delivery confirmed at checkout':all.any((p)=>p.merchandiseOnly)?'Product prices shown; delivery and final total calculated live.':all.any((p)=>p.indicative)?'Estimates exclude import charges. Checkout not yet available.':all.any((p)=>p.preview)?'Browse products · supplier checkout is not yet available':'Delivery cost and arrival estimate checked by postcode',style:const TextStyle(fontSize:11,color:TeyzaDesign.muted))),
      Padding(padding:const EdgeInsets.fromLTRB(14,11,14,6),child:Row(children:[
       const Expanded(child:Text('Shop your favourite aisles',style:TextStyle(fontSize:19,fontWeight:FontWeight.w800,color:TeyzaDesign.ink))),
       TextButton(onPressed:()=>showModalBottomSheet<void>(context:context,useSafeArea:true,showDragHandle:true,builder:(ctx)=>ListView(children:[
@@ -606,7 +657,12 @@ class _SupplierDetailPageState extends State<SupplierDetailPage>{
     Text(p.priceLabel,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:28,color:TeyzaDesign.forest)),
     if(variants.length>1&&variants.any((v)=>v.id==p.id))DropdownButton<String>(isExpanded:true,value:p.id,items:variants.map((v)=>DropdownMenuItem(value:v.id,child:Text(v.title,maxLines:1,overflow:TextOverflow.ellipsis))).toList(),onChanged:(id){if(id!=null)setState((){selected=variants.firstWhere((v)=>v.id==id);checked=false;quote=null;});}),
     const SizedBox(height:12),
-    if(p.merchandiseOnly)Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    if(p.domestic)Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+     const Text('South African stock',style:TextStyle(fontWeight:FontWeight.bold)),
+     Text('Product price: ${marketRand(p.priceCents)}'),
+     const Text('Typical dispatch is 1–3 working days, then usually 2–5 working days to major centres. External supplier warehouses and outlying areas may take longer.'),
+     const Text('Delivery price depends on your address. Checkout is not yet available for this product.'),
+    ])))else if(p.merchandiseOnly)Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
      const Text('Product price',style:TextStyle(fontWeight:FontWeight.bold)),
      Text('From ${marketRand(p.priceCents)}'),
      const Text('Delivery is calculated live using your address. You will see the final delivered price and estimated arrival before payment.'),
@@ -633,7 +689,7 @@ class _SupplierDetailPageState extends State<SupplierDetailPage>{
      ],
     ]))),
     ExpansionTile(title:const Text('Product details'),children:[ListTile(title:Text(p.category))]),
-    ListenableBuilder(listenable:widget.store,builder:(_,__)=>!p.preview&&!p.indicative&&p.fresh&&widget.store.checkoutAvailable
+    ListenableBuilder(listenable:widget.store,builder:(_,__)=>!p.domestic&&!p.preview&&!p.indicative&&p.fresh&&widget.store.checkoutAvailable
       ?FilledButton.icon(key:const ValueKey('supplier-buy-160'),onPressed:()=>widget.store.addSupplierCart(context,p),icon:const Icon(Icons.shopping_bag_outlined),label:const Text('Add to supplier basket'))
       :const Padding(padding:EdgeInsets.all(8),child:Text('Supplier orders will open once address-specific fulfilment, returns and payment are confirmed. No payment is taken here.'))),
     ListenableBuilder(listenable:widget.store,builder:(_,__)=>OutlinedButton.icon(onPressed:()=>widget.store.toggle(p.id),icon:Icon(widget.store.saved(p.id)?Icons.favorite:Icons.favorite_border),label:Text(widget.store.saved(p.id)?'Saved':'Save item'))),
