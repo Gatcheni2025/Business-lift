@@ -17,14 +17,15 @@ class SupplierOffer {
  final int priceCents,deliveryCents;
  final DateTime validUntil;
  final DateTime? estimatedArrivalFrom,estimatedArrivalTo;
- final bool preview;
+ final bool preview,indicative;
+ final String? parentGroup;
  const SupplierOffer({required this.id,required this.title,required this.category,
   required this.imageUrl,required this.postalCode,required this.estimatedDays,
-  required this.priceCents,required this.deliveryCents,required this.validUntil,this.estimatedArrivalFrom,this.estimatedArrivalTo,this.preview=false});
+  required this.priceCents,required this.deliveryCents,required this.validUntil,this.estimatedArrivalFrom,this.estimatedArrivalTo,this.preview=false,this.indicative=false,this.parentGroup});
  int get totalCents=>priceCents+deliveryCents;
  bool get fresh=>validUntil.isAfter(DateTime.now().toUtc());
- bool quoteFor(String postcode)=>!preview&&fresh&&postcode.trim()==postalCode;
- String get priceLabel=>preview?'Coming soon':'Est. ${marketRand(priceCents)}';
+ bool quoteFor(String postcode)=>!preview&&!indicative&&fresh&&postcode.trim()==postalCode;
+ String get priceLabel=>preview?'Coming soon':indicative?'Est. ${marketRand(totalCents)}':'Est. ${marketRand(priceCents)}';
  static DateTime? _strictDay(Object? raw){
   if(raw is! String||!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(raw))return null;
   final day=DateTime.tryParse('${raw}T00:00:00Z');
@@ -40,7 +41,24 @@ class SupplierOffer {
   return from==to?_dayLabel(from):'${_dayLabel(from)}–${_dayLabel(to)}';
  }
  // Until the customer's actual postcode is checked, clearly indicate the quoted scope.
- String get deliveryLabel=>preview?'Checkout unavailable':'Est. $arrivalLabel · $postalCode';
+ String get deliveryLabel=>preview?'Checkout unavailable':indicative?'Before import costs':'Est. $arrivalLabel · $postalCode';
+ static SupplierOffer? parseIndicative(Object? raw,DateTime now){
+  const fields={'id','parentGroup','title','category','imageUrl','source','published','orderable','currency','priceCents','freightCents','totalBeforeImportCents','quantity','postalCode','transitDays','importPending','priceScope','validUntil'};
+  if(raw is! Map||raw.length!=fields.length||!fields.every(raw.containsKey)||raw['source']!='indicative_supplier'||raw['importPending']!=true||
+     raw['priceScope']!='excludes_import_costs'||raw['published']!=true||raw['orderable']!=false||raw['currency']!='ZAR'||raw['quantity']!=1||
+     hiddenMarketRow(raw)||!retailProduct(raw['category'],raw['title']))return null;
+  final id=raw['id'],parent=raw['parentGroup'],title=raw['title'],category=raw['category'],image=raw['imageUrl'],postal=raw['postalCode'],transit=raw['transitDays'],price=raw['priceCents'],shipping=raw['freightCents'],until=raw['validUntil'];
+  bool hash(dynamic x)=>x is String&&RegExp(r'^[a-f0-9]{64}$').hasMatch(x);
+  if(!hash(id)||!hash(parent)||title is! String||title.trim().isEmpty||title.length>300||category is! String||category.trim().isEmpty||category.length>500||
+     image is! String||postal is! String||!RegExp(r'^\d{4}$').hasMatch(postal)||transit is! String||!RegExp(r'^\d{1,3}(?:-\d{1,3})?$').hasMatch(transit)||
+     price is! int||price<=0||shipping is! int||shipping<0||price+shipping>10000000||raw['totalBeforeImportCents']!=price+shipping||until is! String)return null;
+  final uri=Uri.tryParse(image),expiry=DateTime.tryParse(until),duration=transit.split('-').map(int.parse).toList();
+  if(uri==null||uri.scheme!='https'||uri.host!='teyza.co.za'||uri.port!=443||uri.userInfo.isNotEmpty||uri.hasQuery||uri.hasFragment||
+    !RegExp(r'^/supplier-catalogue-images/[a-f0-9]{64}\.(jpg|jpeg|png|webp)$').hasMatch(uri.path)||expiry==null||!expiry.isAfter(now)||expiry.difference(now)>const Duration(hours:24)||
+    duration.first<1||duration.last<duration.first||duration.last>21)return null;
+  return SupplierOffer(id:id as String,title:title,category:category,imageUrl:image,postalCode:postal,estimatedDays:transit,
+   priceCents:price,deliveryCents:shipping,validUntil:expiry,indicative:true,parentGroup:parent as String);
+ }
  static SupplierOffer? parsePreview(Object? raw,DateTime now){
   const fields={'id','title','category','imageUrl','source','published','orderable','validUntil'};
   if(raw is! Map||raw.length!=fields.length||!fields.every(raw.containsKey)||
@@ -115,7 +133,28 @@ List<SupplierOffer> parseSupplierFeed(Object? raw,{DateTime? now}){
    result.add(item);
   }
  }
+ if(raw.containsKey('indicativeOffers')){
+  final estimates=raw['indicativeOffers'];
+  if(raw['indicativePublicationAllowed']!=true||estimates is! List||estimates.length>100)throw const FormatException('Invalid indicative supplier catalogue');
+  final seen=<String>{};
+  for(final e in estimates){
+   final item=SupplierOffer.parseIndicative(e,clock);
+   if(item==null||!seen.add(item.id))throw const FormatException('Invalid estimate');
+   final index=result.indexWhere((p)=>p.id==item.id);
+   if(index<0||!result[index].preview||result[index].title!=item.title||result[index].imageUrl!=item.imageUrl)throw const FormatException('Estimate lacks approved preview');
+   result[index]=item;
+  }
+ }
  return List.unmodifiable(result);
+}
+// Group confirmed colour/size variants by the surrogate parent ID, not by title.
+List<SupplierOffer> supplierProductCards(Iterable<SupplierOffer> offers){
+ final products=<String,SupplierOffer>{};
+ for(final p in offers){
+  final group=p.parentGroup??p.id,old=products[group];
+  if(old==null||p.indicative&&p.totalCents<old.totalCents)products[group]=p;
+ }
+ return List.unmodifiable(products.values);
 }
 Future<List<SupplierOffer>> fetchSupplierFeed()async{
  final client=http.Client();
@@ -161,7 +200,7 @@ class SupplierStore extends ChangeNotifier{
   Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>SupplierCheckoutPage(cart:cart,api:api)));
  }
  void addSupplierCart(BuildContext context,SupplierOffer item){
-  if(item.preview||!item.fresh||!checkoutAvailable||supplierCart?.add(item.id,item.title)!=true)return;
+  if(item.preview||item.indicative||!item.fresh||!checkoutAvailable||supplierCart?.add(item.id,item.title)!=true)return;
   openSupplierCart(context);
  }
  List<SupplierOffer> _items=[];
@@ -245,7 +284,7 @@ class SupplierShelf extends StatelessWidget{
  final VoidCallback onShop;
  const SupplierShelf({super.key,required this.store,required this.onShop});
  @override Widget build(BuildContext context)=>ListenableBuilder(listenable:store,builder:(_,__) {
-  final products=store.items.take(6).toList();
+  final products=supplierProductCards(store.items).take(6).toList();
   return ColoredBox(color:marketplaceIvory,child:Padding(padding:const EdgeInsets.fromLTRB(12,2,12,5),child:Column(
    crossAxisAlignment:CrossAxisAlignment.start,children:[
     Row(children:[const Expanded(child:Text('Shop nationwide',style:TextStyle(fontSize:18,fontWeight:FontWeight.w800,color:TeyzaDesign.forest),maxLines:1,overflow:TextOverflow.ellipsis)),
@@ -284,8 +323,8 @@ class _SupplierShopPageState extends State<SupplierShopPage>{
  @override void dispose(){controller.dispose();super.dispose();}
  @override Widget build(BuildContext context)=>ListenableBuilder(listenable:widget.store,builder:(_,__){
   final store=widget.store,all=store.items;
-  final results=all.where((p)=>(category=='All'||shopGroup(p)==category)&&
-   (!onlySaved||store.saved(p.id))&&'${p.title} ${p.category}'.toLowerCase().contains(query.trim().toLowerCase())).toList();
+  final results=supplierProductCards(all.where((p)=>(category=='All'||shopGroup(p)==category)&&
+   (!onlySaved||store.saved(p.id))&&'${p.title} ${p.category}'.toLowerCase().contains(query.trim().toLowerCase())));
   final hero=all.firstOrNull;
   return ColoredBox(color:marketplaceIvory,child:Column(children:[
    MarketplaceHeader(location:widget.location,onLocation:widget.onLocation,onBag:widget.onBag,basketCount:widget.basketCount,
@@ -298,7 +337,7 @@ class _SupplierShopPageState extends State<SupplierShopPage>{
       FilledButton(style:FilledButton.styleFrom(visualDensity:VisualDensity.compact),onPressed:()=>setState((){category='All';onlySaved=false;}),
        child:const Text('Nationwide')),
       TextButton(key:const ValueKey('shop-nearby'),onPressed:widget.onNearby,child:const Text('Near you'))]),
-     Text(store.checkoutAvailable?'Supplier checkout available for eligible priced products':all.any((p)=>p.preview)?'Browse products · supplier checkout is not yet available':'Delivery cost and arrival estimate checked by postcode',style:const TextStyle(fontSize:12,color:TeyzaDesign.muted)),
+     Text(store.checkoutAvailable?'Supplier checkout available for eligible priced products':all.any((p)=>p.indicative)?'Estimated prices include quoted freight, not import charges. No payment yet.':all.any((p)=>p.preview)?'Browse products · supplier checkout is not yet available':'Delivery cost and arrival estimate checked by postcode',style:const TextStyle(fontSize:12,color:TeyzaDesign.muted)),
      if(store.checkoutAvailable&&store.supplierCart!=null)ListenableBuilder(listenable:store.supplierCart!,builder:(_,__)=>OutlinedButton.icon(key:const ValueKey('supplier-bag-160'),onPressed:()=>store.openSupplierCart(context),icon:const Icon(Icons.shopping_bag_outlined),label:Text('Supplier basket (${store.supplierCart!.count})'))),
      if(widget.onServices!=null)OutlinedButton.icon(key:const ValueKey('shop-business-services-158'),onPressed:widget.onServices,icon:const Icon(Icons.home_repair_service_outlined),label:const Text('Services near you')),
      const SizedBox(height:10),
@@ -369,7 +408,7 @@ class SupplierDetailPage extends StatefulWidget{
 class _SupplierDetailPageState extends State<SupplierDetailPage>{
  final postcode=TextEditingController();
  bool checking=false,checked=false;
- SupplierOffer? quote;
+ SupplierOffer? quote,selected;
  @override void dispose(){postcode.dispose();super.dispose();}
  Future<void> check()async{
   FocusScope.of(context).unfocus();
@@ -379,18 +418,27 @@ class _SupplierDetailPageState extends State<SupplierDetailPage>{
   await widget.store.refresh();
   if(!mounted)return;
   if(postcode.text.trim()!=code){setState(()=>checking=false);return;}
-  final current=widget.store.items.where((x)=>x.id==widget.item.id&&x.quoteFor(code)).firstOrNull;
+  final current=widget.store.items.where((x)=>x.id==(selected??widget.item).id&&x.quoteFor(code)).firstOrNull;
   setState((){checking=false;checked=true;quote=current;});
  }
  @override Widget build(BuildContext context){
-  final p=widget.item,q=quote;
+  final p=selected??widget.item,q=quote;
+  final variants=p.parentGroup==null?<SupplierOffer>[]:widget.store.items.where((x)=>x.parentGroup==p.parentGroup).toList();
   return Scaffold(backgroundColor:marketplaceIvory,appBar:AppBar(backgroundColor:TeyzaDesign.forest,foregroundColor:Colors.white,title:const TeyzaWordmark(width:108,darkSurface:true)),
    body:ListView(padding:const EdgeInsets.all(16),children:[
     AspectRatio(aspectRatio:1.25,child:ClipRRect(borderRadius:BorderRadius.circular(17),child:SupplierPhoto(p))),
     const SizedBox(height:16),Text(p.title,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:25,color:TeyzaDesign.forest)),
     Text(p.priceLabel,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:28,color:TeyzaDesign.forest)),
+    if(variants.length>1&&variants.any((v)=>v.id==p.id))DropdownButton<String>(isExpanded:true,value:p.id,items:variants.map((v)=>DropdownMenuItem(value:v.id,child:Text(v.title,maxLines:1,overflow:TextOverflow.ellipsis))).toList(),onChanged:(id){if(id!=null)setState((){selected=variants.firstWhere((v)=>v.id==id);checked=false;quote=null;});}),
     const SizedBox(height:12),
-    if(p.preview)const Card(child:Padding(padding:EdgeInsets.all(14),child:Text('Coming soon. Pricing and delivery are being confirmed. This product is not yet available to order.')))else Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    if(p.indicative)Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+     const Text('Indicative price only',style:TextStyle(fontWeight:FontWeight.bold)),
+     Text('Product estimate: ${marketRand(p.priceCents)}'),
+     Text('Freight estimate to ${p.postalCode}: ${marketRand(p.deliveryCents)}'),
+     Text('Estimated total before import costs: ${marketRand(p.totalCents)}'),
+     Text('Quoted transit: ${p.estimatedDays} days. Processing, duties, VAT and clearance costs are not yet confirmed.'),
+     const Text('Not a final checkout quote. No payment is available for this estimate.'),
+    ])))else if(p.preview)const Card(child:Padding(padding:EdgeInsets.all(14),child:Text('Coming soon. Pricing and delivery are being confirmed. This product is not yet available to order.')))else Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
      const Row(children:[Icon(Icons.local_shipping_outlined,color:TeyzaDesign.forest),SizedBox(width:8),Text('Delivery',style:TextStyle(fontSize:18,fontWeight:FontWeight.w800))]),
      const SizedBox(height:8),const Text('Enter your South African postcode to check the supplier delivery estimate.'),
      const SizedBox(height:10),
@@ -405,7 +453,7 @@ class _SupplierDetailPageState extends State<SupplierDetailPage>{
      ],
     ]))),
     ExpansionTile(title:const Text('Product details'),children:[ListTile(title:Text(p.category))]),
-    ListenableBuilder(listenable:widget.store,builder:(_,__)=>!p.preview&&p.fresh&&widget.store.checkoutAvailable
+    ListenableBuilder(listenable:widget.store,builder:(_,__)=>!p.preview&&!p.indicative&&p.fresh&&widget.store.checkoutAvailable
       ?FilledButton.icon(key:const ValueKey('supplier-buy-160'),onPressed:()=>widget.store.addSupplierCart(context,p),icon:const Icon(Icons.shopping_bag_outlined),label:const Text('Add to supplier basket'))
       :const Padding(padding:EdgeInsets.all(8),child:Text('Supplier orders will open once address-specific fulfilment, returns and payment are confirmed. No payment is taken here.'))),
     ListenableBuilder(listenable:widget.store,builder:(_,__)=>OutlinedButton.icon(onPressed:()=>widget.store.toggle(p.id),icon:Icon(widget.store.saved(p.id)?Icons.favorite:Icons.favorite_border),label:Text(widget.store.saved(p.id)?'Saved':'Save item'))),
@@ -415,7 +463,7 @@ class _SupplierDetailPageState extends State<SupplierDetailPage>{
 class SupplierQuotePage extends StatelessWidget{
  final SupplierOffer offer;
  const SupplierQuotePage({super.key,required this.offer});
- @override Widget build(BuildContext context)=>offer.preview?Scaffold(appBar:AppBar(title:const Text('Product preview')),body:const Center(child:Text('Checkout unavailable'))):Scaffold(backgroundColor:marketplaceIvory,
+ @override Widget build(BuildContext context)=>(offer.preview||offer.indicative)?Scaffold(appBar:AppBar(title:const Text('Product preview')),body:const Center(child:Text('Checkout unavailable'))):Scaffold(backgroundColor:marketplaceIvory,
   appBar:AppBar(title:const Text('Delivery & checkout'),backgroundColor:TeyzaDesign.forest,foregroundColor:Colors.white),
   body:ListView(padding:const EdgeInsets.all(18),children:[
    ListTile(leading:SizedBox(width:66,height:66,child:ClipRRect(borderRadius:BorderRadius.circular(10),child:SupplierPhoto(offer))),title:Text(offer.title),subtitle:Text(marketRand(offer.priceCents))),

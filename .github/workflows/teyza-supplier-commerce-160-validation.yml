@@ -54,6 +54,6 @@ jobs:
       - working-directory: apps/teyza_shopper
         run: flutter analyze --no-fatal-infos
       - working-directory: apps/teyza_shopper
-        run: flutter test test/supplier_checkout_160_test.dart test/supplier_commerce_159_test.dart test/premium_marketplace_151_test.dart test/business_services_158_test.dart
+        run: flutter test test/supplier_indicative_160_test.dart test/supplier_checkout_160_test.dart test/supplier_commerce_159_test.dart test/premium_marketplace_151_test.dart test/business_services_158_test.dart
       - working-directory: apps/teyza_shopper
         run: flutter test --dart-define=TEYZA_SUPPLIER_CHECKOUT_160=true test/supplier_checkout_160_test.dart
