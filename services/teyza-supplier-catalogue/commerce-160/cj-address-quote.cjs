@@ -63,7 +63,8 @@ function makeCjAddressQuote({lookup,clock=Date.now}){
   return {addressHash:addressHash(a),vendorId:product.vendorId,quantity,currency:'USD',
    stockQuantity:qty(matches[0].inventory),shippingCents:selected.total,unitCostCents:unit,
    arrivalFrom:isoDay(start,selected.transit.min+policy.processingMinDays),
-   arrivalTo:isoDay(start,selected.transit.max+policy.processingMaxDays),validUntil:start+900000};
+   arrivalTo:isoDay(start,selected.transit.max+policy.processingMaxDays),validUntil:start+900000,
+   logisticName:selected.name,warehouseStorageId:l.warehouseId,supplierPayableUsdCents:unit*quantity+selected.total};
  };
 }
 module.exports={makeCjAddressQuote};

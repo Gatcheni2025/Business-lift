@@ -59,7 +59,8 @@ function makeOfferResolver({readProducts,readEvidence,imageExists,clock=Date.now
    fingerprint:p.fingerprint,validUntil:Date.parse(published.validUntil),competitiveTotalCeilingCents:e.benchmark.priceCents,
    policy:{confirmed:e.policyConfirmed,fxCents:e.fxCents,importCents:e.importCents,paymentFeeBps:e.paymentFeeBps,fixedFeeCents:e.fixedFeeCents,
      processingMinDays:e.processingMinDays,processingMaxDays:e.processingMaxDays,logistics:e.logistics,importCostTreatmentConfirmed:e.importCostTreatmentConfirmed,
-     cjIncludedTaxUsdCents:e.cjIncludedTaxUsdCents,cjIncludedClearanceUsdCents:e.cjIncludedClearanceUsdCents,cjIncludedTariffUsdCents:e.cjIncludedTariffUsdCents}};
+     cjIncludedTaxUsdCents:e.cjIncludedTaxUsdCents,cjIncludedClearanceUsdCents:e.cjIncludedClearanceUsdCents,cjIncludedTariffUsdCents:e.cjIncludedTariffUsdCents,
+     paidResaleConfirmed:e.paidResaleConfirmed===true,importAndReturnsConfirmed:e.importAndReturnsConfirmed===true,supplierBalanceApproved:e.supplierBalanceApproved===true,maxSupplierCnyCents:e.maxSupplierCnyCents,usdToCnyMicros:e.usdToCnyMicros}};
  };
 }
 module.exports={project,makeOfferResolver};

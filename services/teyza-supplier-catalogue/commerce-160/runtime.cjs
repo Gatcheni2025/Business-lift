@@ -2,7 +2,7 @@
 // Dependency composition for an isolated VPS supplier checkout listener.
 // Not auto-started; provisioning must bind only the verified supplier role,
 // existing trusted identity verifier, provider mode and controlled secrets.
-// Live activation stays false pending real payment-to-fulfilment validation.
+// Live activation requires a separately reviewed deployment admission; fail closed when it expires.
 const fs=require('node:fs'),{createHash}=require('node:crypto'),{DatabaseSync}=require('node:sqlite');
 const {createPgLedger}=require('./pg-ledger.cjs'),{makeCartQuote}=require('./cart-quote.cjs'),
  {makeCjAddressQuote}=require('./cj-address-quote.cjs'),{makeOfferResolver,project}=require('./commercial-projection.cjs'),
@@ -37,14 +37,12 @@ function dryRunPriceProjection(){
  const evidence=readEvidence(),products=readProducts(),r=project({products,evidence:evidence.offers,enabled:evidence.enabled,imageExists});
  return {pricedOffers:r.entries.length,publicationAllowed:r.publicationAllowed,orderable:false};
 }
-function makeRuntime({db,verifyIdentity,paystack,cjLookup,readReviewedProducts,readReviewedEvidence,reviewedImageExists,mode='test',enabled=false}){
- // A live payment provider is deliberately rejected in this source revision:
- // no production CJ payment-to-fulfilled-order implementation is yet accepted.
- if(mode!=='test'||paystack?.mode!=='test')throw Error('Live supplier runtime not accepted');
+function makeRuntime({db,verifyIdentity,paystack,cjLookup,readReviewedProducts,readReviewedEvidence,reviewedImageExists,liveAcceptance,mode='test',enabled=false}){
+ if(!['test','live'].includes(mode)||paystack?.mode!==mode||(mode==='live'&&typeof liveAcceptance!=='function'))throw Error('Live supplier runtime not accepted');
  // The unprivileged HTTP service receives read-only reviewed evidence snapshots;
  // it must not be given the private supplier manager database or API key files.
  const ledger=createPgLedger(db),resolveOffer=makeOfferResolver({readProducts:readReviewedProducts,readEvidence:readReviewedEvidence,imageExists:reviewedImageExists});
- const quoteAddress=makeCjAddressQuote({lookup:cjLookup}),cartQuote=makeCartQuote({resolveOffer,quoteAddress,readSettings:ledger.readSettings,save:ledger.save});
- return createServer(makeHandler({verifyIdentity,cartQuote,ledger,provider:paystack,mode,enabled,liveRuntimeReady:false}));
+ const quoteAddress=makeCjAddressQuote({lookup:cjLookup}),cartQuote=makeCartQuote({resolveOffer,quoteAddress,readSettings:ledger.readSettings,save:ledger.save,mode});
+ return createServer(makeHandler({verifyIdentity,cartQuote,ledger,provider:paystack,mode,enabled,liveRuntimeReady:mode==='live'?liveAcceptance:false}));
 }
 module.exports={makeRuntime,dryRunPriceProjection,readProducts,readEvidence,imageExists};

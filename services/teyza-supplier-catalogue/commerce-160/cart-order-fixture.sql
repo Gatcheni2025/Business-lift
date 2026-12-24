@@ -6,7 +6,7 @@ SET LOCAL ROLE teyza_supplier_checkout_api;
 DO $$
 DECLARE
  q uuid:=gen_random_uuid(); req uuid:=gen_random_uuid(); h text:=repeat('a',64);
- items jsonb:=jsonb_build_array(jsonb_build_object('productId',repeat('b',64),'fingerprint',repeat('c',64),'variantId','fixture-vid','quantity',1,'maxSupplierLandedCents',1000));
+ items jsonb:=jsonb_build_array(jsonb_build_object('productId',repeat('b',64),'fingerprint',repeat('c',64),'variantId','fixture-vid','quantity',1,'maxSupplierLandedCents',1000,'supplierBalanceApproved',true,'warehouseStorageId','fixture-warehouse','logisticName','fixture carrier','supplierUnitUsdCents',100,'supplierPayableUsdCents',500));
  addr jsonb:='{"country":"ZA","postalCode":"4001","line1":"Fixture road"}'; r jsonb; ref text;
 BEGIN
  IF teyza_supplier_commerce.save_cart_quote(q,'fixture-shopper','4001',h,items,1500,200,300,2000,CURRENT_DATE+2,CURRENT_DATE+4,clock_timestamp()+interval '10 minutes')<>q THEN RAISE EXCEPTION 'Cart quote not persisted'; END IF;

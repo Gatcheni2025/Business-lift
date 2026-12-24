@@ -25,6 +25,7 @@ function publicPayment(p,clock){
 function makeHandler({verifyIdentity,cartQuote,ledger,provider,mode='test',enabled=false,liveRuntimeReady=false,clock=Date.now}){
  if(typeof verifyIdentity!=='function'||typeof cartQuote!=='function'||!ledger||!provider||provider.mode!==mode||!['test','live'].includes(mode))throw Error('Supplier dependencies required');
  let minute=-1,total=0,inflight=0;const users=new Map();
+ const liveReady=async()=>typeof liveRuntimeReady==='function'?await liveRuntimeReady()===true:liveRuntimeReady===true;
  function throttle(){
   const m=Math.floor(clock()/60000);if(m!==minute){minute=m;total=0;users.clear();}
   if(++total>120||inflight>=6)throw fail(429);
@@ -44,7 +45,7 @@ function makeHandler({verifyIdentity,cartQuote,ledger,provider,mode='test',enabl
   try{
    if(req.url===ROUTE&&req.method==='GET'){
     const s=await ledger.readSettings();
-    return success({schema:1,checkoutEnabled:mode==='live'&&liveRuntimeReady&&s.checkoutEnabled===true&&s.livePaymentsEnabled===true&&s.fulfilmentEnabled===true});
+    return success({schema:1,checkoutEnabled:mode==='live'&&await liveReady()&&s.checkoutEnabled===true&&s.livePaymentsEnabled===true&&s.fulfilmentEnabled===true});
    }
    const h=req.headers||{},len=Number(h['content-length']);
    if(req.method!=='POST')return deny(405);
@@ -72,12 +73,12 @@ function makeHandler({verifyIdentity,cartQuote,ledger,provider,mode='test',enabl
    let body;try{body=JSON.parse(raw.toString('utf8'));}catch{return deny(400);}
    if(!exact(body,['action','data']))return deny(400);
    if(body.action==='quote'){
-    if(mode==='live'&&!liveRuntimeReady)return deny(503);
+    if(mode==='live'&&!await liveReady())return deny(503);
     return success({quote:await cartQuote(shopper,body.data)});
    }
    if(body.action==='checkout'){
     if(!exact(body.data,['quoteId','requestId','address'])||!uuid(body.data.quoteId)||!uuid(body.data.requestId))return deny(400);
-    if(mode==='live'&&!liveRuntimeReady)return deny(503);
+    if(mode==='live'&&!await liveReady())return deny(503);
     let a;try{a=address(body.data.address);}catch{return deny(400);}
     const p=await ledger.claim({uid:shopper.uid,email:shopper.email,quoteId:body.data.quoteId,requestId:body.data.requestId,address:a,addressHash:addressHash(a),mode});
     if(!p||p.mode!==mode||p.email?.toLowerCase()!==shopper.email.toLowerCase())return deny(409);

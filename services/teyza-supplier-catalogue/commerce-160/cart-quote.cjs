@@ -31,14 +31,16 @@ function cart(raw){
 }
 const current=(e,now)=>int(e?.validUntil,now+1,now+86400000);
 const byDay=(now,offset)=>new Date(Date.UTC(new Date(now).getUTCFullYear(),new Date(now).getUTCMonth(),new Date(now).getUTCDate()+offset)).toISOString().slice(0,10);
-function makeCartQuote({resolveOffer,quoteAddress,readSettings,save,clock=Date.now}){
+function makeCartQuote({resolveOffer,quoteAddress,readSettings,save,clock=Date.now,mode='test'}){
  for(const fn of [resolveOffer,quoteAddress,readSettings,save,clock])if(typeof fn!=='function')throw Error('Trusted cart dependencies required');
  return async function quote(shopper,request){
   if(!text(shopper?.uid,1,128)||!text(shopper?.email,3,254)||shopper.shopper!==true)throw Object.assign(Error('Verified account required'),{status:401});
   if(!exact(request,['items','address','supplierDataConsent'])||request.supplierDataConsent!==true)throw Object.assign(Error('Invalid cart request'),{status:400});
   let items,delivery;try{items=cart(request.items);delivery=address(request.address);}catch(e){throw Object.assign(e,{status:400});}
+  if(mode==='live'&&items.length!==1)throw fail('Initial live supplier checkout supports one product per order.');
+  if(!['test','live'].includes(mode))throw fail('Invalid checkout mode');
   const settings=await readSettings();
-  if(settings?.checkoutEnabled!==true)throw fail('Supplier checkout disabled');
+  if(settings?.checkoutEnabled!==true||(mode==='live'&&(settings.livePaymentsEnabled!==true||settings.fulfilmentEnabled!==true)))throw fail('Supplier checkout disabled');
   const start=clock(),lines=[];
   let unitSum=0,shippingSum=0,importSum=0,feeBps=null,fixed=null,validUntil=start+900000,competitive=0,from='',to='';
   for(const item of items){
@@ -59,6 +61,7 @@ function makeCartQuote({resolveOffer,quoteAddress,readSettings,save,clock=Date.n
       !int(freight.shippingCents,0,100000000)||freight.unitCostCents!==e.product.unitCostCents||
       !int(freight.validUntil,clock()+1,start+900000)||!date(freight.arrivalFrom)||!date(freight.arrivalTo)||
       freight.arrivalFrom<byDay(start,0)||freight.arrivalTo<freight.arrivalFrom||freight.arrivalTo>byDay(start,21))throw fail('Live stock or delivery unconfirmed');
+   if(mode==='live'&&(e.policy.paidResaleConfirmed!==true||e.policy.importAndReturnsConfirmed!==true||e.policy.supplierBalanceApproved!==true||!text(freight.logisticName,1,100)||!text(freight.warehouseStorageId,1,200)||!int(freight.supplierPayableUsdCents,1,100000000)))throw fail('Live fulfilment evidence required');
    const unit=convertUSD(freight.unitCostCents,e.policy.fxCents),shipping=convertUSD(freight.shippingCents,e.policy.fxCents),extras=e.policy.importCents;
    const lineEstimate=quotePrice({unitCostCents:unit,quantity:item.quantity,shippingCents:shipping,importCents:extras,marginBps:2500,paymentFeeBps:feeBps,fixedFeeCents:fixed});
    if(lineEstimate.totalCents>e.competitiveTotalCeilingCents||lineEstimate.marginBps<2500)throw fail('Product is no longer competitive');
@@ -68,7 +71,8 @@ function makeCartQuote({resolveOffer,quoteAddress,readSettings,save,clock=Date.n
    // falsely claiming consolidated shipping or multiple parcels arriving together.
    from=from>freight.arrivalFrom?from:freight.arrivalFrom;to=to>freight.arrivalTo?to:freight.arrivalTo;
    lines.push({productId:item.productId,variantId:e.product.vendorId,fingerprint:e.fingerprint,title:e.product.title,quantity:item.quantity,
-      maxSupplierLandedCents:lineEstimate.landedCents,arrivalFrom:freight.arrivalFrom,arrivalTo:freight.arrivalTo});
+      maxSupplierLandedCents:lineEstimate.landedCents,arrivalFrom:freight.arrivalFrom,arrivalTo:freight.arrivalTo,
+      ...(mode==='live'?{parentId:e.product.parentId,sku:e.product.sku,supplierUnitUsdCents:freight.unitCostCents,supplierPayableUsdCents:freight.supplierPayableUsdCents,logisticName:freight.logisticName,warehouseStorageId:freight.warehouseStorageId,supplierBalanceApproved:true,maxSupplierCnyCents:e.policy.maxSupplierCnyCents??null,usdToCnyMicros:e.policy.usdToCnyMicros??null}:{} )});
   }
   let totals;try{totals=quotePrice({unitCostCents:unitSum,quantity:1,shippingCents:shippingSum,importCents:importSum,marginBps:2500,paymentFeeBps:feeBps,fixedFeeCents:fixed});}catch{throw fail('Cart total exceeds permitted scope');}
   if(totals.totalCents>competitive||totals.totalCents>10000000||totals.marginBps<2500||validUntil<=clock())throw fail('Cart quote expired or uncompetitive');

@@ -63,6 +63,14 @@ BEGIN
  IF NOT FOUND OR q.supplier_data_consent IS NOT TRUE OR q.address_hash IS NULL OR q.address_hash<>p_hash OR q.postal_code<>p_address->>'postalCode' THEN
   RAISE EXCEPTION 'Supplier quote unavailable';
  END IF;
+ -- Live pilot is an explicitly approved single-item supplier shipment.
+ IF p_env='live' AND (jsonb_array_length(q.items)<>1 OR q.items->0->>'supplierBalanceApproved' IS DISTINCT FROM 'true'
+   OR length(coalesce(q.items->0->>'warehouseStorageId','')) NOT BETWEEN 1 AND 200
+   OR length(coalesce(q.items->0->>'logisticName','')) NOT BETWEEN 2 AND 100
+   OR coalesce(q.items->0->>'supplierUnitUsdCents','') !~ '^[1-9][0-9]{0,8}$'
+   OR coalesce(q.items->0->>'supplierPayableUsdCents','') !~ '^[1-9][0-9]{0,8}$'
+   OR (q.items->0->>'supplierPayableUsdCents')::bigint<(q.items->0->>'supplierUnitUsdCents')::bigint*(q.items->0->>'quantity')::bigint
+  ) THEN RAISE EXCEPTION 'Live supplier quote evidence missing'; END IF;
  SELECT * INTO o FROM teyza_supplier_commerce.orders WHERE shopper_uid=p_uid AND request_id=p_request::text;
  IF FOUND THEN
   IF o.quote_id<>p_quote OR o.delivery_address<>p_address THEN RAISE EXCEPTION 'Supplier request conflict'; END IF;
