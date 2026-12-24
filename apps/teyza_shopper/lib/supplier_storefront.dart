@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'live_market_policy.dart';
 import 'shopper_design.dart';
+import 'vps_supplier_checkout.dart';
 
 const supplierFeedUri = 'https://teyza.co.za/api/supplier-catalogue-v1.json';
 const marketplaceIvory = Color(0xFFFCF8F0);
@@ -134,7 +135,35 @@ Future<List<SupplierOffer>> fetchSupplierFeed()async{
 typedef SupplierFeedLoader=Future<List<SupplierOffer>> Function();
 class SupplierStore extends ChangeNotifier{
  final SupplierFeedLoader loader;
- SupplierStore({this.loader=fetchSupplierFeed});
+ final VpsSupplierCheckout? checkoutApi;
+ final SupplierCart? supplierCart;
+ bool checkoutAvailable=false;
+ String? _checkoutUid;
+ SupplierStore({this.loader=fetchSupplierFeed,this.checkoutApi,this.supplierCart}){
+  _checkoutUid=checkoutApi?.session.userId;
+  checkoutApi?.session.addListener(_checkoutSessionChanged);
+ }
+ void _checkoutSessionChanged(){
+  final uid=checkoutApi?.session.userId;
+  if(uid!=_checkoutUid||checkoutApi?.session.anonymousShopper==true){
+   _checkoutUid=uid;checkoutAvailable=false;
+   if(!_disposed){notifyListeners();unawaited(_checkCheckout());}
+  }
+ }
+ Future<void> _checkCheckout()async{
+  final api=checkoutApi;if(api==null||_disposed)return;
+  final uid=api.session.userId,result=await api.available();
+  if(!_disposed&&api.session.userId==uid&&checkoutAvailable!=result){checkoutAvailable=result;notifyListeners();}
+ }
+ void openSupplierCart(BuildContext context){
+  final api=checkoutApi,cart=supplierCart;
+  if(api==null||cart==null||!checkoutAvailable)return;
+  Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>SupplierCheckoutPage(cart:cart,api:api)));
+ }
+ void addSupplierCart(BuildContext context,SupplierOffer item){
+  if(item.preview||!item.fresh||!checkoutAvailable||supplierCart?.add(item.id,item.title)!=true)return;
+  openSupplierCart(context);
+ }
  List<SupplierOffer> _items=[];
  final _saved=<String>{};
  bool loading=false,failed=false,_disposed=false;
@@ -153,7 +182,7 @@ class SupplierStore extends ChangeNotifier{
  }
  Future<void> _runRefresh()async{
   if(loading||_disposed)return;
-  final request=++_serial;loading=true;failed=false;notifyListeners();
+  final request=++_serial;loading=true;failed=false;notifyListeners();unawaited(_checkCheckout());
   try{
    final result=await loader().timeout(const Duration(seconds:18));
    if(_disposed||request!=_serial)return;
@@ -169,7 +198,7 @@ class SupplierStore extends ChangeNotifier{
   }catch(_){if(!_disposed&&request==_serial){_items=[];failed=true;_loadedAt=null;}}
   finally{if(!_disposed&&request==_serial){loading=false;notifyListeners();}}
  }
- @override void dispose(){_disposed=true;_serial++;_expiry?.cancel();super.dispose();}
+ @override void dispose(){_disposed=true;_serial++;_expiry?.cancel();checkoutApi?.session.removeListener(_checkoutSessionChanged);supplierCart?.dispose();super.dispose();}
 }
 String shopGroup(SupplierOffer p){
  final key='${p.category} ${p.title}'.toLowerCase();
@@ -269,7 +298,8 @@ class _SupplierShopPageState extends State<SupplierShopPage>{
       FilledButton(style:FilledButton.styleFrom(visualDensity:VisualDensity.compact),onPressed:()=>setState((){category='All';onlySaved=false;}),
        child:const Text('Nationwide')),
       TextButton(key:const ValueKey('shop-nearby'),onPressed:widget.onNearby,child:const Text('Near you'))]),
-     Text(all.any((p)=>p.preview)?'Browse products · supplier checkout is not yet available':'Delivery cost and arrival estimate checked by postcode',style:const TextStyle(fontSize:12,color:TeyzaDesign.muted)),
+     Text(store.checkoutAvailable?'Supplier checkout available for eligible priced products':all.any((p)=>p.preview)?'Browse products · supplier checkout is not yet available':'Delivery cost and arrival estimate checked by postcode',style:const TextStyle(fontSize:12,color:TeyzaDesign.muted)),
+     if(store.checkoutAvailable&&store.supplierCart!=null)ListenableBuilder(listenable:store.supplierCart!,builder:(_,__)=>OutlinedButton.icon(key:const ValueKey('supplier-bag-160'),onPressed:()=>store.openSupplierCart(context),icon:const Icon(Icons.shopping_bag_outlined),label:Text('Supplier basket (${store.supplierCart!.count})'))),
      if(widget.onServices!=null)OutlinedButton.icon(key:const ValueKey('shop-business-services-158'),onPressed:widget.onServices,icon:const Icon(Icons.home_repair_service_outlined),label:const Text('Services near you')),
      const SizedBox(height:10),
      Material(color:const Color(0xFFEEDDB6),borderRadius:BorderRadius.circular(16),clipBehavior:Clip.antiAlias,child:InkWell(
@@ -375,7 +405,9 @@ class _SupplierDetailPageState extends State<SupplierDetailPage>{
      ],
     ]))),
     ExpansionTile(title:const Text('Product details'),children:[ListTile(title:Text(p.category))]),
-    const Padding(padding:EdgeInsets.all(8),child:Text('Supplier orders will open once address-specific fulfilment, returns and payment are confirmed. No payment is taken here.')),
+    ListenableBuilder(listenable:widget.store,builder:(_,__)=>!p.preview&&p.fresh&&widget.store.checkoutAvailable
+      ?FilledButton.icon(key:const ValueKey('supplier-buy-160'),onPressed:()=>widget.store.addSupplierCart(context,p),icon:const Icon(Icons.shopping_bag_outlined),label:const Text('Add to supplier basket'))
+      :const Padding(padding:EdgeInsets.all(8),child:Text('Supplier orders will open once address-specific fulfilment, returns and payment are confirmed. No payment is taken here.'))),
     ListenableBuilder(listenable:widget.store,builder:(_,__)=>OutlinedButton.icon(onPressed:()=>widget.store.toggle(p.id),icon:Icon(widget.store.saved(p.id)?Icons.favorite:Icons.favorite_border),label:Text(widget.store.saved(p.id)?'Saved':'Save item'))),
    ]));
  }

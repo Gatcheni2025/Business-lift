@@ -1,0 +1,59 @@
+name: Supplier commerce 160 integration validation (no live activation)
+on:
+  push:
+    branches: [feature/teyza-supplier-commerce-160]
+    paths:
+      - 'services/teyza-supplier-catalogue/commerce-159/**'
+      - 'services/teyza-supplier-catalogue/commerce-160/**'
+      - 'apps/teyza_shopper/**'
+      - '.github/workflows/teyza-supplier-commerce-160-validation.yml'
+permissions:
+  contents: read
+jobs:
+  supplier-fixtures:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: supplier_fixture
+        options: >-
+          --health-cmd "pg_isready -U postgres -d supplier_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test services/teyza-supplier-catalogue/commerce-159/*.test.cjs services/teyza-supplier-catalogue/commerce-160/*.test.cjs services/teyza-supplier-catalogue/checkout-ledger-157.test.cjs
+      - name: Isolated PostgreSQL permissions, payment state and rollback tests
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          for fixture in commerce-159/schema.sql commerce-159/role.sql commerce-159/save-quote.sql commerce-159/db-fixture-test.sql commerce-160/cart-order.sql commerce-160/cart-order-fixture.sql; do
+            docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d supplier_fixture -v ON_ERROR_STOP=1 < "services/teyza-supplier-catalogue/$fixture"
+          done
+  mobile-fixtures:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          cache: true
+      - working-directory: apps/teyza_shopper
+        run: flutter pub get
+      - working-directory: apps/teyza_shopper
+        run: flutter analyze --no-fatal-infos
+      - working-directory: apps/teyza_shopper
+        run: flutter test test/supplier_checkout_160_test.dart test/supplier_commerce_159_test.dart test/premium_marketplace_151_test.dart test/business_services_158_test.dart
+      - working-directory: apps/teyza_shopper
+        run: flutter test --dart-define=TEYZA_SUPPLIER_CHECKOUT_160=true test/supplier_checkout_160_test.dart

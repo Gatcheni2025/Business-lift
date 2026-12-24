@@ -1,0 +1,174 @@
+import 'dart:convert';
+import 'dart:math';
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher.dart';
+import 'shopper_auth.dart';
+
+const supplierCheckout160Enabled=bool.fromEnvironment('TEYZA_SUPPLIER_CHECKOUT_160',defaultValue:false);
+const supplierCheckoutEndpoint='https://teyza.co.za/api/commerce/v1/supplier-checkout';
+String _money(int cents)=>'R${(cents/100).toStringAsFixed(2)}';
+String _uuid(){
+ final r=Random.secure(), a=List<int>.generate(16,(_)=>r.nextInt(256));
+ a[6]=(a[6]&15)|64;a[8]=(a[8]&63)|128;
+ final s=a.map((v)=>v.toRadixString(16).padLeft(2,'0')).join();
+ return '${s.substring(0,8)}-${s.substring(8,12)}-${s.substring(12,16)}-${s.substring(16,20)}-${s.substring(20)}';
+}
+bool _hex(dynamic x)=>x is String&&RegExp(r'^[a-f0-9]{64}$').hasMatch(x);
+bool _id(dynamic x)=>x is String&&RegExp(r'^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$').hasMatch(x);
+Uri? supplierHostedCheckout(dynamic value){
+ if(value is! String)return null;
+ final u=Uri.tryParse(value);
+ if(u==null||u.scheme!='https'||u.host!='checkout.paystack.com'||u.port!=443||u.userInfo.isNotEmpty||u.hasQuery||u.hasFragment||
+   !RegExp(r'^/[A-Za-z0-9_-]+$').hasMatch(u.path))return null;
+ return u;
+}
+class SupplierCartLine{
+ final String productId,title;
+ final int quantity;
+ const SupplierCartLine(this.productId,this.title,this.quantity);
+ Map<String,dynamic> get request=>{'productId':productId,'quantity':quantity};
+}
+class SupplierCart extends ChangeNotifier{
+ final ShopperSession session;
+ final Map<String,SupplierCartLine> _rows={};
+ String? _uid;
+ SupplierCart(this.session){_uid=session.userId;session.addListener(_sessionChanged);}
+ void _sessionChanged(){if(_uid!=session.userId||session.anonymousShopper){_uid=session.userId;_rows.clear();notifyListeners();}}
+ List<SupplierCartLine> get items=>List.unmodifiable(_rows.values);
+ int get count=>_rows.values.fold(0,(sum,row)=>sum+row.quantity);
+ bool add(String id,String title){
+  if(!supplierCheckout160Enabled||!_hex(id)||title.trim().isEmpty||session.userId==null||session.anonymousShopper||(_rows.length>=10&&!_rows.containsKey(id))||count>=100)return false;
+  // Initial verified catalogue has one-unit commercial evidence per product.
+  if(_rows.containsKey(id))return true;
+  _rows[id]=SupplierCartLine(id,title,1);notifyListeners();return true;
+ }
+ void remove(String id){_rows.remove(id);notifyListeners();}
+ void clear(){_rows.clear();notifyListeners();}
+ @override void dispose(){session.removeListener(_sessionChanged);super.dispose();}
+}
+class SupplierCartQuote{
+ final String id,postalCode,from,to;
+ final int subtotal,shipping,imports,total;
+ final DateTime expiresAt;
+ const SupplierCartQuote({required this.id,required this.postalCode,required this.from,required this.to,required this.subtotal,required this.shipping,required this.imports,required this.total,required this.expiresAt});
+ static SupplierCartQuote parse(dynamic v){
+  if(v is! Map||!_id(v['quoteId'])||v['currency']!='ZAR'||v['postalCode'] is! String||!RegExp(r'^\d{4}$').hasMatch(v['postalCode'])||
+   v['estimatedArrivalFrom'] is! String||v['estimatedArrivalTo'] is! String||v['expiresAt'] is! String)throw const FormatException('Invalid quote');
+  final subtotal=v['subtotalCents'],shipping=v['shippingCents'],imports=v['importCents'],total=v['totalCents'];
+  final expiry=DateTime.tryParse(v['expiresAt']),from=DateTime.tryParse(v['estimatedArrivalFrom']),to=DateTime.tryParse(v['estimatedArrivalTo']);
+  if(subtotal is! int||shipping is! int||imports is! int||total is! int||subtotal<=0||shipping<0||imports<0||total!=subtotal+shipping+imports||total>10000000||
+   expiry==null||!expiry.isAfter(DateTime.now().toUtc())||expiry.difference(DateTime.now().toUtc())>const Duration(minutes:15)||from==null||to==null||to.isBefore(from))throw const FormatException('Invalid quote');
+  return SupplierCartQuote(id:v['quoteId'],postalCode:v['postalCode'],from:v['estimatedArrivalFrom'],to:v['estimatedArrivalTo'],subtotal:subtotal,shipping:shipping,imports:imports,total:total,expiresAt:expiry);
+ }
+ bool get current=>expiresAt.isAfter(DateTime.now().toUtc());
+}
+class VpsSupplierCheckout {
+ final ShopperSession session;
+ final http.Client? client;
+ const VpsSupplierCheckout(this.session,{this.client});
+ Future<Map<String,dynamic>> _request(String method,{String? token,Map<String,dynamic>? data})async{
+  final remote=client??http.Client();
+  try{
+   final request=http.Request(method,Uri.parse(supplierCheckoutEndpoint))..followRedirects=false..headers['Accept']='application/json';
+   if(token!=null)request.headers['Authorization']='Bearer $token';
+   if(data!=null){request.headers['Content-Type']='application/json';request.body=jsonEncode(data);}
+   final response=await remote.send(request).timeout(const Duration(seconds:35));
+   if(response.statusCode!=200){await response.stream.drain<void>().timeout(const Duration(seconds:20));throw StateError(switch(response.statusCode){401=>'Sign in again.',409=>'The product price, stock or delivery has changed. Check the quote again.',429=>'Please wait before trying again.',_=>'Supplier checkout is temporarily unavailable.'});}
+   final bytes=<int>[];await for(final part in response.stream.timeout(const Duration(seconds:35))){if(bytes.length+part.length>1024*1024)throw const FormatException('Response too large');bytes.addAll(part);}
+   final value=jsonDecode(utf8.decode(bytes));if(value is! Map<String,dynamic>||value['ok']!=true)throw const FormatException('Invalid checkout response');return value;
+  }finally{if(client==null)remote.close();}
+ }
+ Future<bool> available()async{
+  if(!supplierCheckout160Enabled||session.userId==null||session.anonymousShopper)return false;
+  try{final r=await _request('GET');return r['schema']==1&&r['checkoutEnabled']==true;}catch(_){return false;}
+ }
+ Future<Map<String,dynamic>> call(String action,Map<String,dynamic> data)async{
+  if(!supplierCheckout160Enabled)throw StateError('Supplier checkout is not available.');
+  final uid=session.userId;
+  if(uid==null||session.idToken==null||session.anonymousShopper)throw StateError('Sign in to continue.');
+  final token=await session.freshIdToken();if(uid!=session.userId)throw StateError('Account changed.');
+  final r=await _request('POST',token:token,data:{'action':action,'data':data});
+  if(uid!=session.userId||session.idToken==null)throw StateError('Account changed.');
+  return r;
+ }
+}
+const supplierProvinces=['Eastern Cape','Free State','Gauteng','KwaZulu-Natal','Limpopo','Mpumalanga','Northern Cape','North West','Western Cape'];
+class SupplierCheckoutPage extends StatefulWidget{
+ final SupplierCart cart;
+ final VpsSupplierCheckout api;
+ const SupplierCheckoutPage({super.key,required this.cart,required this.api});
+ @override State<SupplierCheckoutPage> createState()=>_SupplierCheckoutPageState();
+}
+class _SupplierCheckoutPageState extends State<SupplierCheckoutPage>{
+ final controllers={for(final k in ['recipient','phone','line1','line2','city','postalCode'])k:TextEditingController()};
+ String province='KwaZulu-Natal',_requestId=_uuid(),state='',error='';
+ SupplierCartQuote? quote;
+ Map<String,dynamic>? quotedAddress;
+ String? reference;
+ late final String? uid=widget.api.session.userId;
+ bool busy=false,dataConsent=false;
+ bool get current=>mounted&&uid!=null&&widget.api.session.userId==uid&&!widget.api.session.anonymousShopper;
+ @override void initState(){super.initState();for(final c in controllers.values)c.addListener(_addressChanged);widget.cart.addListener(_addressChanged);}
+ @override void dispose(){widget.cart.removeListener(_addressChanged);for(final c in controllers.values)c.dispose();super.dispose();}
+ void _addressChanged(){if(mounted&&reference==null)setState((){quote=null;quotedAddress=null;});}
+ Map<String,dynamic> _address()=>{for(final e in controllers.entries)e.key:e.value.text.trim(),'province':province,'country':'ZA'};
+ Future<void> _run(Future<void> Function() fn)async{
+  if(!current||busy)return;
+  setState((){busy=true;error='';});
+  try{await fn();}catch(e){if(current)setState(()=>error=e is StateError?e.message.toString():'Could not complete supplier checkout.');}
+  finally{if(current)setState(()=>busy=false);}
+ }
+ Future<void> _quote()async=>_run(()async{
+  if(!dataConsent)throw StateError('Confirm delivery data sharing before checking the quote.');
+  if(!await widget.api.available())throw StateError('Supplier checkout is not available yet.');
+  final a=_address(),items=widget.cart.items.map((i)=>i.request).toList();
+  final r=await widget.api.call('quote',{'items':items,'address':a,'supplierDataConsent':true});
+  if(!current||jsonEncode(a)!=jsonEncode(_address())||jsonEncode(items)!=jsonEncode(widget.cart.items.map((i)=>i.request).toList()))return;
+  final q=SupplierCartQuote.parse(r['quote']);
+  if(q.postalCode!=a['postalCode'])throw StateError('Delivery quote does not match your address.');
+  setState((){quote=q;quotedAddress=a;_requestId=_uuid();});
+ });
+ Future<void> _pay()async=>_run(()async{
+  final q=quote,a=quotedAddress;if(q==null||a==null||!q.current||jsonEncode(a)!=jsonEncode(_address()))throw StateError('Request a fresh delivery quote.');
+  final r=await widget.api.call('checkout',{'quoteId':q.id,'requestId':_requestId,'address':a});
+  if(!current)return;
+  final p=r['payment'];if(p is! Map||p['amountCents']!=q.total||p['currency']!='ZAR'||p['reference'] is! String)throw const FormatException('Invalid payment');
+  final u=supplierHostedCheckout(p['checkoutUrl']);
+  setState((){reference=p['reference'];state=p['state']?.toString()??'';});
+  if(u!=null&&!await launchUrl(u,mode:LaunchMode.externalApplication))throw StateError('Unable to open secure Paystack checkout.');
+ });
+ Future<void> _verify()async=>_run(()async{
+  if(reference==null)return;
+  final r=await widget.api.call('verify',{'reference':reference});
+  if(!current)return;
+  final p=r['payment'];if(p is! Map||p['reference']!=reference||p['currency']!='ZAR'||p['amountCents']!=quote?.total)throw const FormatException('Invalid payment state');
+  setState(()=>state=p['state']?.toString()??'');
+  if(state=='paid'||state=='paid_review')widget.cart.clear();
+ });
+ @override Widget build(BuildContext context)=>ListenableBuilder(listenable:widget.api.session,builder:(_,__)=>Scaffold(appBar:AppBar(title:const Text('Supplier checkout')),body:!current?const Center(child:Text('Sign in again to continue.')):ListView(padding:const EdgeInsets.all(16),children:[
+  const Text('Your supplier basket',style:TextStyle(fontSize:22,fontWeight:FontWeight.bold)),
+  for(final item in widget.cart.items)ListTile(title:Text(item.title),subtitle:Text('Quantity: ${item.quantity}'),trailing:reference==null&&!busy?IconButton(onPressed:()=>widget.cart.remove(item.productId),icon:const Icon(Icons.delete_outline)):null),
+  if(reference==null)...[
+   const Text('South African delivery address',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),
+   for(final e in controllers.entries)TextField(controller:e.value,enabled:!busy,decoration:InputDecoration(labelText:switch(e.key){'line1'=>'Street address','line2'=>'Apartment / unit (optional)','postalCode'=>'Postcode','phone'=>'Phone (+27...)',_=>e.key[0].toUpperCase()+e.key.substring(1)})),
+   DropdownButtonFormField<String>(initialValue:province,items:supplierProvinces.map((p)=>DropdownMenuItem(value:p,child:Text(p))).toList(),onChanged:busy?null:(p){if(p!=null)setState((){province=p;quote=null;quotedAddress=null;});}),
+   CheckboxListTile(value:dataConsent,onChanged:busy?null:(v)=>setState((){dataConsent=v??false;quote=null;quotedAddress=null;}),title:const Text('I agree Teyza may share the necessary delivery address with the supplier for this quote and order.'),subtitle:const Text('Supplier fulfilment may involve sending delivery details outside South Africa.')),
+   const SizedBox(height:16),FilledButton(onPressed:busy||!dataConsent||widget.cart.items.isEmpty?null:_quote,child:const Text('Check live price and delivery')),
+  ],
+  if(quote!=null)...[
+   const SizedBox(height:12),Text('Estimated delivery: ${quote!.from} to ${quote!.to}'),
+   ListTile(title:const Text('Products'),trailing:Text(_money(quote!.subtotal))),
+   ListTile(title:const Text('Shipping'),trailing:Text(_money(quote!.shipping))),
+   ListTile(title:const Text('Import costs'),trailing:Text(_money(quote!.imports))),
+   ListTile(title:const Text('Total (ZAR)'),trailing:Text(_money(quote!.total),style:const TextStyle(fontWeight:FontWeight.bold))),
+   if(reference==null)FilledButton(onPressed:busy||!quote!.current?null:_pay,child:Text('Pay ${_money(quote!.total)} securely with Paystack')),
+  ],
+  if(reference!=null)...[
+   Text(switch(state){'paid'=>'Payment verified. Supplier fulfilment will be updated separately.','paid_review'=>'Payment received; order requires review.','test_paid'=>'Test payment only; no real order.','payment_unknown'=>'Payment state uncertain. Check status before retrying.',_=>'Payment not yet verified.'}),
+   OutlinedButton(onPressed:busy?null:_verify,child:const Text('Check payment status')),
+  ],
+  if(busy)const LinearProgressIndicator(),
+  if(error.isNotEmpty)Text(error,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+ ])));
+}

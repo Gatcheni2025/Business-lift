@@ -36,6 +36,7 @@ import 'vps_commerce_api.dart';
 import 'teyza_referrals.dart';
 import 'shopper_discovery.dart' show findOnlineShops;
 import 'supplier_storefront.dart';
+import 'vps_supplier_checkout.dart';
 import 'vps_business_services.dart';
 
 void main(){
@@ -143,7 +144,12 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
   void initState(){
     super.initState();
     basket=LocalCommerceBasket(session);
-    if(widget.premiumShop){supplierStore=SupplierStore(loader:widget.supplierLoader??fetchSupplierFeed);unawaited(supplierStore!.refresh());}
+    if(widget.premiumShop){
+      supplierStore=SupplierStore(loader:widget.supplierLoader??fetchSupplierFeed,
+       checkoutApi:supplierCheckout160Enabled?VpsSupplierCheckout(session):null,
+       supplierCart:supplierCheckout160Enabled?SupplierCart(session):null);
+      unawaited(supplierStore!.refresh());
+    }
     invitations=IncomingInvitation(session);
     unawaited(_refreshNativeSaved());
     final initial = widget.initialRoute ?? WidgetsBinding.instance.platformDispatcher.defaultRouteName;
