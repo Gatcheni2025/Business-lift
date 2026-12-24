@@ -189,3 +189,17 @@ test('HTTP handler validates canonical JSON, rejects duplicate keys and unsuppor
  for(const [raw,change] of bad){const r=await send(raw,change);assert.equal(r.status,409);assert.deepEqual(r.payload,{schema:1,error:'CJ quotation unavailable'});}
  assert.equal(f.seen.length,2);
 });
+test('manual fulfilment simple freight route consumes fresh verified stock observation once',async()=>{
+ let now=Date.parse('2026-12-24T09:00:00Z'),calls=[];
+ const simple='/logistic/freightCalculate',body={startCountryCode:'CN',endCountryCode:'ZA',zip:'4025',storageIdList:['a1b2c3d4'],shippingMode:2,products:[{vid:'v1',quantity:1}]};
+ const lookup=makeCjQuoteBroker({readToken:()=>TOKEN,withLock:async f=>f(),clock:()=>now,sleeper:async ms=>{now+=ms;},fetcher:async(url,opt)=>{
+  calls.push(url.pathname);
+  if(url.pathname.endsWith(GET))return envelope(variant);
+  assert.equal(url.pathname,'/api2.0/v1'+simple);assert.deepEqual(JSON.parse(opt.body),body);
+  return envelope([{logisticName:'Fixture tracked',logisticAging:'7-13',totalPostageFee:7.89,taxesFee:0,secret:'do not return'}]);
+ }});
+ await assert.rejects(lookup(simple,{body}),/unavailable/);await lookup(GET,get());
+ const q=await lookup(simple,{body});assert.deepEqual(q,[{logisticName:'Fixture tracked',logisticAging:'7-13',totalPostageFee:7.89}]);
+ await assert.rejects(lookup(simple,{body}),/unavailable/);
+ await lookup(GET,get());await assert.rejects(lookup(simple,{body:{...body,products:[{vid:'v1',quantity:2}]}}),/unavailable/);
+});

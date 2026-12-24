@@ -39,9 +39,9 @@ fetch(){
  curl --disable --proto '=https' -fsS --max-time 35 "$BASE/$1" -o "$W/$1"
  test "$(git hash-object "$W/$1")" = "$2"
 }
-fetch commerce-161/merchandise-preview.cjs 1733992ba11b70c857b81fd3ab1090ea4d5a56ba
-fetch commerce-161/merchandise-preview.test.cjs f4a19c7c433197bb65648174411a2d73af734f6c
-fetch commerce-161/merchandise-projector-161.cjs 714133bf4528026fd910fa212cf0f1f24f6d95fd
+fetch commerce-161/merchandise-preview.cjs 10260a2d00fb73161c8993d48d8318ead4f91162
+fetch commerce-161/merchandise-preview.test.cjs b47d709f7cc0eba7f695934294ec79f79ab5b080
+fetch commerce-161/merchandise-projector-161.cjs 8b38eb790874ea08f556114b8749c4ecf4e4a98e
 node --test "$W/commerce-161/merchandise-preview.test.cjs"
 node --check "$W/commerce-161/merchandise-projector-161.cjs"
 node - "$W" <<'JS'
@@ -76,7 +76,9 @@ systemctl start "$SERVICE"
 curl --disable --proto '=https' -fsS --max-time 20 https://teyza.co.za/api/supplier-catalogue-v1.json -o "$W/live.json"
 node - "$W/live.json" "$W" <<'JS'
 const fs=require('fs'),j=JSON.parse(fs.readFileSync(process.argv[2])),w=process.argv[3],{needsBrandReview}=require(w+'/commerce-161/merchandise-preview.cjs');
-if(j.orderable!==false||'indicativeOffers' in j||j.entries.some(x=>x.orderable!==false)||(j.merchandiseOffers??[]).some(x=>x.checkoutCandidate!==false||x.priceScope!=='item_only_delivery_live'||x.orderable!==false||'freightCents' in x||needsBrandReview(x.title))||(j.previews??[]).some(x=>needsBrandReview(x.title)))throw Error('Public catalogue failed compliance checks');
-console.log(JSON.stringify({productPrices:j.merchandiseOffers?.length??0,distinctParents:new Set(j.merchandiseOffers?.map(x=>x.parentGroup)??[]).size,markedProductsVisible:0,cachedFreightPublished:false,checkoutEnabled:false}));
+const policyPath='/etc/teyza-supplier-manual-policy-161.json',policy=fs.existsSync(policyPath)?JSON.parse(fs.readFileSync(policyPath,'utf8')):null;
+const allowed=new Set(policy?.offers?.filter(x=>x.approved===true&&Date.parse(x.expiresAt)>Date.now()).map(x=>x.id)??[]);
+if(j.orderable!==false||'indicativeOffers' in j||j.entries.some(x=>x.orderable!==false)||(j.merchandiseOffers??[]).some(x=>(typeof x.checkoutCandidate!=='boolean'||x.checkoutCandidate===true&&!allowed.has(x.id))||x.priceScope!=='item_only_delivery_live'||x.orderable!==false||'freightCents' in x||needsBrandReview(x.title))||(j.previews??[]).some(x=>needsBrandReview(x.title)))throw Error('Public catalogue failed compliance checks');
+console.log(JSON.stringify({productPrices:j.merchandiseOffers?.length??0,distinctParents:new Set(j.merchandiseOffers?.map(x=>x.parentGroup)??[]).size,markedProductsVisible:0,cachedFreightPublished:false,manualCandidates:j.merchandiseOffers?.filter(x=>x.checkoutCandidate).length??0}));
 JS
 echo 'PRODUCT-ONLY PRICES PUBLISHED; FREIGHT QUOTED LIVE AT FUTURE CHECKOUT; NO REAL PAYMENT'

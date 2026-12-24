@@ -10,9 +10,13 @@ const int=(x,min,max)=>Number.isSafeInteger(x)&&x>=min&&x<=max;
 function needsBrandReview(title){
  return typeof title==='string'&&(/\bphofay\b/i.test(title)||/^Women's Bag, Backpack, Computer Bag For Business Trip Black$/i.test(title)||/^Pet Sleeping Bag Winter Warm Soft Plush Semi Enclosed Cat Nest Sleeping Bag Home Cat And Dog Comfortable Bed Accessories Brown L$/i.test(title)||/^Dental-Implant Stapler Creative Prank Gag Stationery Denture Stapler$/i.test(title));
 }
-function projectMerchandise(baseline,g,rows,now=Date.now()){
+function projectMerchandise(baseline,g,rows,now=Date.now(),manualPolicy=null){
  const grants=validateGrant(g);
  if(!baseline||baseline.schema!==1||baseline.scope!=='public_supplier_catalogue'||baseline.orderable!==false||!Array.isArray(baseline.entries)||!Array.isArray(rows))throw Error('Invalid catalogue baseline');
+ const candidates=new Map();
+ if(manualPolicy?.schema===1&&manualPolicy.enabled===true&&manualPolicy.mode==='manual_live'&&manualPolicy.resaleAndImageRights===true&&manualPolicy.teyzaCoversImportOverageAndReturns===true&&manualPolicy.automaticSupplierDebits===false&&Date.parse(manualPolicy.expiresAt)>now&&Array.isArray(manualPolicy.offers)){
+  for(const m of manualPolicy.offers)if(m.approved===true&&Date.parse(m.expiresAt)>now)candidates.set(m.id,m);
+ }
  const previews=(baseline.previewPublicationAllowed===true&&Array.isArray(baseline.previews)?baseline.previews:[]).filter(p=>!needsBrandReview(p.title));
  const byId=new Map(previews.map(p=>[p.id,p])),priced=new Set(baseline.entries.map(p=>p.id)),out=[];
  if(g.enabled)for(const r of rows){
@@ -25,7 +29,7 @@ function projectMerchandise(baseline,g,rows,now=Date.now()){
   let q;try{q=quotePrice({unitCostCents:convertUSD(p.unitCostCents,g.fxCents),quantity:1,shippingCents:0,importCents:0,marginBps:g.marginBps,paymentFeeBps:g.paymentFeeBps,fixedFeeCents:g.fixedFeeCents});}catch{continue;}
   if(q.totalCents>10000000)continue;
   out.push({id:r.key,parentGroup:e.parentGroup,title:prev.title,category:prev.category,imageUrl:prev.imageUrl,source:'supplier_merchandise_preview',
-   published:true,orderable:false,checkoutCandidate:false,currency:'ZAR',priceCents:q.totalCents,quantity:1,
+   published:true,orderable:false,checkoutCandidate:candidates.get(r.key)?.fingerprint===r.fingerprint,currency:'ZAR',priceCents:q.totalCents,quantity:1,
    priceScope:'item_only_delivery_live',validUntil:new Date(valid).toISOString()});
  }
  // Old clients fall back to unpriced approved previews; no stale freight

@@ -37,7 +37,7 @@ jobs:
           FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           set -euo pipefail
-          for fixture in commerce-159/schema.sql commerce-159/role.sql commerce-159/save-quote.sql commerce-159/db-fixture-test.sql commerce-160/cart-order.sql commerce-160/cart-order-fixture.sql commerce-161/fulfilment-journal.sql commerce-161/fulfilment-journal-fixture.sql; do
+          for fixture in commerce-159/schema.sql commerce-159/role.sql commerce-159/save-quote.sql commerce-159/db-fixture-test.sql commerce-160/cart-order.sql commerce-160/cart-order-fixture.sql commerce-161/fulfilment-journal.sql commerce-161/fulfilment-journal-fixture.sql commerce-161/manual-fulfilment.sql commerce-161/manual-fulfilment-fixture.sql; do
             docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d supplier_fixture -v ON_ERROR_STOP=1 < "services/teyza-supplier-catalogue/$fixture"
           done
       - name: Verify operator test acceptance syntax, no provider calls

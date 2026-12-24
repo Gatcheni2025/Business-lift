@@ -6,7 +6,7 @@ const http=require('node:http'),{createHash}=require('node:crypto');
 const {setTimeout:sleep}=require('node:timers/promises');
 const STAGE='/var/lib/teyza-cj-pilot-144/staging',KEY='/var/lib/teyza-cj-pilot-144/cj-api.key';
 const DEFAULT_SOCKET='/run/teyza-cj-quote/quote.sock',BASE='https://developers.cjdropshipping.com/api2.0/v1';
-const GET='/product/variant/queryByVid',POST='/logistic/freightCalculateTip';
+const GET='/product/variant/queryByVid',POST='/logistic/freightCalculateTip',SIMPLE='/logistic/freightCalculate';
 const BROKER_PATH='/quote-lookup',MAX_IN=32768,MAX_OUT=2*1024*1024,CONFIRM_TTL=120000;
 const MIN_DELAY=1600,MAX_PER_60S=30,MAX_PER_10MIN=110;
 const exact=(o,k)=>o!==null&&typeof o==='object'&&!Array.isArray(o)&&
@@ -33,6 +33,11 @@ function validateLookup(route,params){
   if(!exact(params,['query'])||!exact(params.query,['vid','features'])||
    !id(params.query.vid)||params.query.features!=='enable_inventory')throw fail();
   return {method:'GET',query:{vid:params.query.vid,features:'enable_inventory'}};
+ }
+ if(route===SIMPLE){
+  if(!exact(params,['body'])||!exact(params.body,['startCountryCode','endCountryCode','zip','storageIdList','shippingMode','products']))throw fail();
+  const d=params.body;if(d.startCountryCode!=='CN'||d.endCountryCode!=='ZA'||typeof d.zip!=='string'||!/^\d{4}$/.test(d.zip)||d.zip==='0000'||!list(d.storageIdList,1,1,id)||d.shippingMode!==2||!Array.isArray(d.products)||d.products.length!==1||!exact(d.products[0],['vid','quantity'])||!id(d.products[0].vid)||d.products[0].quantity!==1)throw fail();
+  return {method:'POST',body:JSON.parse(JSON.stringify(d)),simple:true};
  }
  if(route!==POST||!exact(params,['body'])||!exact(params.body,['reqDTOS'])||
   !Array.isArray(params.body.reqDTOS)||params.body.reqDTOS.length!==1)throw fail();
@@ -101,6 +106,16 @@ function freightProjection(data){
  if(out.length===0)throw fail();
  return out;
 }
+function simpleProjection(rows){
+ if(!Array.isArray(rows)||rows.length>100)throw fail();
+ const out=[];
+ for(const v of rows){
+  if(!v||!str(v.logisticName,1,100)||typeof v.logisticAging!=='string'||!/^\d{1,3}(?:\s*-\s*\d{1,3})?$/.test(v.logisticAging)||cents(v.totalPostageFee)==null)continue;
+  // No cached tariff estimate and no claim that destination duties are covered.
+  out.push({logisticName:v.logisticName,logisticAging:v.logisticAging.replace(/\s+/g,''),totalPostageFee:cents(v.totalPostageFee)/100});
+ }
+ if(!out.length)throw fail();return out;
+}
 async function bodyJson(stream,max){
  const parts=[];let n=0;
  if(!stream)throw fail();
@@ -123,14 +138,18 @@ function makeCjQuoteBroker({fetcher=fetch,readToken,withLock,clock=Date.now,slee
  for(const fn of [fetcher,readToken,withLock,clock,sleeper])if(typeof fn!=='function')throw fail();
  let busy=false,last=0;const requested=[],confirmed=new Map();
  return async function lookup(route,params){
-  const req=validateLookup(route,params),vid=req.method==='GET'?req.query.vid:req.body.reqDTOS[0].freightTrialSkuList[0].vid;
+  const req=validateLookup(route,params),vid=req.method==='GET'?req.query.vid:req.simple?req.body.products[0].vid:req.body.reqDTOS[0].freightTrialSkuList[0].vid;
   const start=clock();if(!int(start,1,Number.MAX_SAFE_INTEGER)||busy)throw fail();
   let proofExpiry=Infinity;
   for(const [k,v] of confirmed)if(v.expiry<=start)confirmed.delete(k);
   if(req.method==='GET')confirmed.delete(vid); // never use pre-existing evidence after failed recheck
   else{
    const evidence=confirmed.get(vid);if(!evidence||evidence.expiry<=start)throw fail();
-   confirmFreight(req.body,evidence.variant);proofExpiry=evidence.expiry;
+   if(req.simple){
+    const d=req.body,matching=evidence.variant.inventories.flatMap(i=>i.stock).filter(i=>code(i.stockId)===code(d.storageIdList[0]));
+    if(matching.length!==1||matching[0].inventory<10)throw fail();
+   }else confirmFreight(req.body,evidence.variant);
+   proofExpiry=evidence.expiry;
    confirmed.delete(vid); // one freight quote per exact observed variant
   }
   busy=true;
@@ -152,7 +171,7 @@ function makeCjQuoteBroker({fetcher=fetch,readToken,withLock,clock=Date.now,slee
       ...(req.method==='POST'?{body:JSON.stringify(req.body)}:{})});
     if(!r?.ok||r.status!==200||r.redirected===true||(r.url&&r.url!==url.href))throw fail();
     const j=await bodyJson(r.body,MAX_OUT);if(j?.code!==200||j.result!==true||j.data==null)throw fail();
-    const projected=req.method==='GET'?variantProjection(j.data,vid):freightProjection(j.data);
+    const projected=req.method==='GET'?variantProjection(j.data,vid):req.simple?simpleProjection(j.data):freightProjection(j.data);
     const encoded=JSON.stringify(projected);if(Buffer.byteLength(encoded)>MAX_OUT||encoded.includes(token))throw fail();
     if(req.method==='GET'){
      if(confirmed.size>=128)confirmed.delete(confirmed.keys().next().value);

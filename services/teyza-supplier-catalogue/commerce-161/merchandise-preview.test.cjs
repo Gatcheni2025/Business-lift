@@ -18,3 +18,9 @@ test('no stale stock or unapproved fingerprint, and branded previews are withhel
  const r=projectMerchandise({...baseline,previews:[{...preview,title:'PHOFAY Eyebrow Pencil 1PCS 01'}]},grant,[row],now);
  assert.equal(r.previewPublicationAllowed,false);assert.equal(r.merchandiseOffers,undefined);
 });
+
+test('only explicitly approved manual policy candidates become checkout candidates, never publicly orderable',()=>{
+ const manual={schema:1,enabled:true,mode:'manual_live',resaleAndImageRights:true,teyzaCoversImportOverageAndReturns:true,automaticSupplierDebits:false,expiresAt,offers:[{id:key,fingerprint,approved:true,expiresAt}]};
+ const j=projectMerchandise(baseline,grant,[row],now,manual);assert.equal(j.merchandiseOffers[0].checkoutCandidate,true);assert.equal(j.merchandiseOffers[0].orderable,false);
+ assert.equal(projectMerchandise(baseline,grant,[row],now,{...manual,automaticSupplierDebits:true}).merchandiseOffers[0].checkoutCandidate,false);
+});

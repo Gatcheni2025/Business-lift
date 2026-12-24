@@ -22,7 +22,7 @@ function publicPayment(p,clock){
  if(p.state==='checkout_open'&&Date.parse(p.expiresAt)>clock()&&typeof p.authorization_url==='string'&&/^https:\/\/checkout\.paystack\.com\/[A-Za-z0-9_-]+$/.test(p.authorization_url))result.checkoutUrl=p.authorization_url;
  return result;
 }
-function makeHandler({verifyIdentity,cartQuote,ledger,provider,mode='test',enabled=false,liveRuntimeReady=false,clock=Date.now}){
+function makeHandler({verifyIdentity,cartQuote,ledger,provider,mode='test',enabled=false,liveRuntimeReady=false,manualLive=false,clock=Date.now}){
  if(typeof verifyIdentity!=='function'||typeof cartQuote!=='function'||!ledger||!provider||provider.mode!==mode||!['test','live'].includes(mode))throw Error('Supplier dependencies required');
  let minute=-1,total=0,inflight=0;const users=new Map();
  const liveReady=async()=>typeof liveRuntimeReady==='function'?await liveRuntimeReady()===true:liveRuntimeReady===true;
@@ -45,7 +45,8 @@ function makeHandler({verifyIdentity,cartQuote,ledger,provider,mode='test',enabl
   try{
    if(req.url===ROUTE&&req.method==='GET'){
     const s=await ledger.readSettings();
-    return success({schema:1,checkoutEnabled:mode==='live'&&await liveReady()&&s.checkoutEnabled===true&&s.livePaymentsEnabled===true&&s.fulfilmentEnabled===true});
+    const ready=mode==='live'&&await liveReady()&&s.checkoutEnabled===true&&s.livePaymentsEnabled===true&&(manualLive?s.manualFulfilmentEnabled===true&&s.fulfilmentEnabled===false:s.fulfilmentEnabled===true&&s.manualFulfilmentEnabled!==true);
+    return success({schema:1,checkoutEnabled:ready,...(manualLive?{fulfilmentMode:'manual',automaticSupplierDebits:false}:{} )});
    }
    const h=req.headers||{},len=Number(h['content-length']);
    if(req.method!=='POST')return deny(405);
