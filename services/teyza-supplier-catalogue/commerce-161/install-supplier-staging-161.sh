@@ -30,6 +30,7 @@ cleanup(){
    nginx -t && systemctl reload nginx || true
   fi
   if [[ $STAGED = 1 ]]; then
+   journalctl -u "$HTTP" -u "$BROKER" --since "5 minutes ago" --no-pager -n 18 || true
    systemctl disable --now "$HTTP" "$BROKER" >/dev/null 2>&1 || true
    rm -f "/etc/systemd/system/$HTTP" "/etc/systemd/system/$BROKER" "$ENVFILE"
    rm -rf -- "$CODE"
@@ -109,8 +110,8 @@ fetch commerce-160/supplier-http.cjs 7f3f67c67e774822058999ee4ba78e37b3c09429
 fetch commerce-160/supplier-http.test.cjs 45808baabf517cd05eac628d20652f5633519538
 fetch commerce-161/fulfilment-journal.sql 600953637d843e7cf5fe0986e9e0b5132ba33ea6
 fetch commerce-161/cj-quote-broker.cjs 940cf4b5bd637d5cecd6ad00bf519abdd71b2a08
-fetch commerce-161/supplier-sidecar-161.cjs 8e27978c24eefe0077d199f1c8497ddce392ffb6
-fetch commerce-161/supplier-sidecar-161.test.cjs c15c696c432f6e87768b2a81f0b07c0e8192ea1a
+fetch commerce-161/supplier-sidecar-161.cjs 9efba981587861f9a342299f6c8183d64bf256e4
+fetch commerce-161/supplier-sidecar-161.test.cjs 5f5a6ec3cd8e81c7e7acc8311e33ea178144e222
 "$NODE" --test "$WORK/commerce-160/cart-quote.test.cjs" "$WORK/commerce-160/supplier-http.test.cjs" "$WORK/commerce-161/supplier-sidecar-161.test.cjs"
 cp --preserve=all "$SITE" "$WORK/site.original"
 python3 - "$WORK" <<'PY'
@@ -220,7 +221,7 @@ User=teyza_supplier_http
 Group=teyza-supplier-quote
 WorkingDirectory=/opt/teyza-supplier-checkout-161
 EnvironmentFile=/etc/teyza-supplier-http-161.env
-LoadCredential=paystack-test-secret:/opt/teyza-registration-payment/private/paystack-test-secret
+ExecStartPre=/opt/teyza/runtime/node-v22.23.5-linux-x64/bin/node /opt/teyza-supplier-checkout-161/commerce-161/supplier-sidecar-161.cjs check-role
 ExecStart=/opt/teyza/runtime/node-v22.23.5-linux-x64/bin/node /opt/teyza-supplier-checkout-161/commerce-161/supplier-sidecar-161.cjs
 Restart=on-failure
 RestartSec=3
@@ -235,6 +236,8 @@ WantedBy=multi-user.target
 UNIT
 chmod 0644 "/etc/systemd/system/$HTTP" "/etc/systemd/system/$BROKER"
 systemctl daemon-reload
+systemctl reset-failed "$HTTP" "$BROKER" || true
+echo "Starting read-only broker and credential-free staging sidecar."
 systemctl start "$BROKER"
 systemctl start "$HTTP"
 check_health(){
