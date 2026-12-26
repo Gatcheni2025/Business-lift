@@ -1,3 +1,4 @@
+import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/material.dart';
@@ -64,19 +65,22 @@ class SupplierCartQuote{
  }
  bool get current=>expiresAt.isAfter(DateTime.now().toUtc());
 }
-/// Build 167 device QA only. Prices come from the selected public catalogue rows.
-/// No supplier order, payment URL, live carrier or payment API is available here.
 class VpsSupplierCheckout {
  final ShopperSession session;
  final http.Client? client;
  VpsSupplierCheckout(this.session,{this.client});
- String _key='';
- bool get configured=>_key.isNotEmpty;
+ String code='';
+ bool get configured=>code.isNotEmpty;
+ Future<void> prepare()async{
+  final prefs=await SharedPreferences.getInstance();
+  const field='ratePreview167';
+  final value=prefs.getString(field)??_uuid().replaceAll('-','').substring(0,24).toUpperCase();
+  if(await prefs.setString(field,value))code=value;
+ }
  final offers=<String,({int price,String title,DateTime expiry})>{};
  void register(String id,int cents,String title,DateTime expiry){
    offers[id]=(price:cents,title:title,expiry:expiry);
  }
- void setKey(String value){_key=value.trim();last=null;}
  Map<String,dynamic>? last,paid,delivery;
  Future<bool> available()async=>true;
  Future<Map<String,dynamic>> call(String action,Map<String,dynamic> data)async{
@@ -88,7 +92,7 @@ class VpsSupplierCheckout {
    return {'payment':paid};
   }
   if(action!='quote'||data['supplierDataConsent']!=true)throw StateError('Test quote only.');
-  if(!configured)throw StateError('Connect a Bob Go sandbox key first.');
+  if(!configured)throw StateError('Pair this device first.');
   last=null;paid=null;
   final dest=data['address'] as Map<String,dynamic>;
   final items=<Map<String,dynamic>>[];
@@ -98,34 +102,23 @@ class VpsSupplierCheckout {
     final p=offers[id];
     if(p==null||p.price<=0||n<=0||!p.expiry.isAfter(DateTime.now()))throw StateError('Product price expired. Remove this item and add it again.');
     subtotal+=p.price*n;
-    items.add({'sku':id,'description':p.title,'price':p.price/100,'quantity':n,
-      'length_cm':25,'width_cm':18,'height_cm':8,'weight_kg':1});
+    items.add({'productId':id,'quantity':n});
   }
   if(items.isEmpty)throw StateError('Add a product first.');
-  final request=http.Request('POST',Uri.https('api.sandbox.bobgo.co.za','/v2/rates-at-checkout'))
+  final request=http.Request('POST',Uri.https('teyza.co.za','/api/teyza-rate-preview-167'))
     ..followRedirects=false
-    ..headers['Authorization']='Bearer '+_key
+    ..headers['X-Teyza-Preview']=code
     ..headers['Content-Type']='application/json'
-    ..body=jsonEncode({'collection_address':{'street_address':'1 Palm Boulevard','local_area':'Umhlanga Ridge','city':'Durban','zone':'KwaZulu-Natal','country':'ZA','code':'4319','type':'business'},
-      'delivery_address':{'street_address':dest['line1'],'local_area':dest['suburb'],'city':dest['city'],'zone':dest['province'],'code':dest['postalCode'],'country':'ZA','type':dest['addressType']},
-      'items':items,'order_total_price':subtotal/100,'delivery_type':['door']});
+    ..body=jsonEncode({'address':{for(final k in ['line1','suburb','city','province','postalCode','addressType'])k:dest[k]},'items':items});
   final remote=client??http.Client();
   try{
     final res=await remote.send(request).timeout(const Duration(seconds:28));
-    if(res.statusCode==401||res.statusCode==403)throw StateError('Bob Go rejected the test key. Check your sandbox account.');
-    if(res.statusCode!=200)throw StateError('Sandbox rate unavailable. Check the address or try again.');
+    if(res.statusCode==403)throw StateError('Pair this phone on the VPS and retry.');
+    if(res.statusCode==409)throw StateError('Stock changed. Refresh your basket.');
+    if(res.statusCode!=200)throw StateError('Rate unavailable. Check your address or retry.');
     final response=jsonDecode(await res.stream.bytesToString().timeout(const Duration(seconds:10)));
-    final fees=<int>[];
-    for(final row in response['rates']??[]){
-      final price=row['total_price'];
-      if(row['type']=='door'&&row['currency']=='ZAR'&&row['id'] is int&&row['id']>0&&
-        row['service_code'].toString().startsWith('bobgo_')&&price is num&&price.isFinite&&price>0){
-        final cents=(price*100).round();
-        if(cents>0&&(price*100-cents).abs()<0.000001)fees.add(cents);
-      }
-    }
-    if(fees.isEmpty)throw StateError('No sandbox door rate for this address. Check your suburb and postcode.');
-    final fee=fees.reduce(min);
+    final fee=response['shippingCents'];
+    if(response['mode']!='rates_only'||response['subtotalCents']!=subtotal||fee is! int||fee<=0)throw StateError('Refresh products and retry.');
     final now=DateTime.now().toUtc();
     delivery=dest;
     last={'quoteId':_uuid(),'currency':'ZAR','subtotalCents':subtotal,'totalCents':subtotal+fee,'shippingCents':fee,
@@ -164,10 +157,11 @@ class _SupplierCheckoutPageState extends State<SupplierCheckoutPage>{
  bool busy=false,dataConsent=false;
  bool get current=>mounted&&widget.api.session.userId==uid;
  @override void initState(){super.initState();
+  widget.api.prepare().then((_){if(mounted)setState((){});});
   controllers['recipient']!.text=widget.api.session.name?.trim()??'Test Shopper';
   controllers['phone']!.text=widget.api.session.phoneNumber?.trim()??'0821234567';
   widget.cart.addListener(_addressChanged);}
- @override void dispose(){_testKey.dispose();widget.cart.removeListener(_addressChanged);for(final c in controllers.values)c.dispose();super.dispose();}
+ @override void dispose(){widget.cart.removeListener(_addressChanged);for(final c in controllers.values)c.dispose();super.dispose();}
  void _addressChanged(){if(mounted&&reference==null)setState((){pendingDelivery=false;quote=null;quotedAddress=null;error='';});}
  Map<String,dynamic> _address()=>{for(final e in controllers.entries)e.key:e.key=='phone'?_phone(e.value.text):e.value.text.trim(),'addressType':addressType,'province':province,'country':'ZA'};
  void _select(ZaAddress a){
@@ -203,7 +197,7 @@ class _SupplierCheckoutPageState extends State<SupplierCheckoutPage>{
       ['recipient','suburb','city'].any((k)=>fields[k].length<2)||fields['line1'].length<3){
    throw StateError('Enter your name, phone, street, suburb, city, province and four-digit postcode.');
   }
-  if(!await widget.api.available())throw StateError('Sandbox is unavailable.');
+  if(!await widget.api.available())throw StateError('Preview unavailable.');
   if(!current)return;
   setState((){quote=null;quotedAddress=null;});
   final a=_address(),items=widget.cart.items.map((i)=>i.request).toList();
@@ -227,21 +221,15 @@ class _SupplierCheckoutPageState extends State<SupplierCheckoutPage>{
   setState((){reference=p['reference'];state='test_paid';});
   widget.cart.clear();
  });
- final _testKey=TextEditingController();
  @override Widget build(BuildContext context)=>ListenableBuilder(listenable:widget.api.session,builder:(_,__)=>Scaffold(backgroundColor:Colors.white,appBar:AppBar(backgroundColor:TeyzaDesign.marketplaceBlue,foregroundColor:Colors.white,title:const Text('Test checkout')),body:!current?const Center(child:Text('Sign in again to continue.')):ListView(padding:const EdgeInsets.all(16),children:[
   if(reference==null)...[
-   const Text('Bob Go sandbox',style:TextStyle(fontSize:21,fontWeight:FontWeight.w700,color:TeyzaDesign.forest)),
+   const Text('Bob Go • live rate test',style:TextStyle(fontSize:21,fontWeight:FontWeight.w700,color:TeyzaDesign.forest)),
    const Text('No card or real order. Test rates use an Umhlanga origin and a sample parcel of 1 kg (25 × 18 × 8 cm) per unit.'),
    const SizedBox(height:12),
-   if(!widget.api.configured)...[
-     TextField(key:const ValueKey('test-key'),controller:_testKey,obscureText:true,enableSuggestions:false,autocorrect:false,enableIMEPersonalizedLearning:false,
-      decoration:deliveryInput('Bob Go sandbox key',Icons.lock_outline)),
-     const Text('Use a sandbox key only. Kept in memory until you disconnect or close the app.'),
-     OutlinedButton(onPressed:(){
-       if(_testKey.text.trim().isEmpty){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Paste your sandbox key.')));return;}
-       widget.api.setKey(_testKey.text);_testKey.clear();FocusScope.of(context).unfocus();_addressChanged();
-     },child:const Text('Use sandbox key')),
-   ]else TextButton(onPressed:busy?null:(){widget.api.setKey('');dataConsent=false;_addressChanged();},child:const Text('Disconnect sandbox key')),
+   if(widget.api.configured)ExpansionTile(title:const Text('Pair phone with VPS'),children:[
+     const Text('Enter this private code once in your VPS terminal.'),
+     SelectableText(widget.api.code,style:const TextStyle(fontWeight:FontWeight.bold)),
+   ]),
    const Divider(),
    const Text('Your basket',style:TextStyle(fontSize:22,fontWeight:FontWeight.bold)),
   for(final item in widget.cart.items)ListTile(title:Text('${item.title} · ${_money(widget.api.offers[item.productId]?.price??0)}'),
@@ -292,7 +280,7 @@ class _SupplierCheckoutPageState extends State<SupplierCheckoutPage>{
    CheckboxListTile(value:dataConsent,onChanged:busy||!widget.api.configured?null:(v){
      setState((){dataConsent=v??false;pendingDelivery=false;quote=null;quotedAddress=null;error='';});
      if(dataConsent&&widget.cart.items.isNotEmpty)_quote();
-   },title:const Text('Send my street address and basket to the Bob Go sandbox for a test delivery price.'),subtitle:const Text('Name, phone and unit stay on this phone. No supplier order will be placed.')),
+   },title:const Text('Send my street address and basket to Teyza and Bob Go for a test delivery price.'),subtitle:const Text('Name, phone and unit stay on this phone. No supplier order will be placed.')),
    const SizedBox(height:16),
    if(busy&&quote==null)const LinearProgressIndicator(),
    if(dataConsent&&!busy&&(quote==null||!quote!.current))FilledButton(onPressed:busy||!dataConsent||widget.cart.items.isEmpty?null:_quote,style:FilledButton.styleFrom(backgroundColor:TeyzaDesign.forest,foregroundColor:Colors.white,minimumSize:const Size(0,50)),child:Text(pendingDelivery?'Refresh delivery':'Calculate total')),

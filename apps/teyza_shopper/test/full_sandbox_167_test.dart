@@ -1,3 +1,4 @@
+import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,21 +13,21 @@ void main(){
   expect(const TeyzaAccountsApp(),isA<Widget>());
   t.view.physicalSize=const Size(390,3000);t.view.devicePixelRatio=1;
   addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
+  SharedPreferences.setMockInitialValues({'ratePreview167':'fixture'});
   int calls=0;
   final client=MockClient((r)async{
     calls++;
-    expect(r.url.toString(),'https://api.sandbox.bobgo.co.za/v2/rates-at-checkout');
-    expect(r.headers['Authorization'],'Bearer fixture');
+    expect(r.url.toString(),'https://teyza.co.za/api/teyza-rate-preview-167');
+    expect(r.headers['X-Teyza-Preview'],'fixture');
+    expect(r.headers['Authorization'],isNull);
     final data=jsonDecode(r.body);
-    expect(data['order_total_price'],1247);
-    expect(data['delivery_address']['street_address'],'15 Test Street');
-    expect(data['delivery_address']['code'],'4001');
+    expect(data['address']['line1'],'15 Test Street');
+    expect(data['address']['postalCode'],'4001');
+    expect(data['items'][0].keys.toSet(),{'productId','quantity'});
     expect(data['items'].length,2);
     expect(r.body, isNot(contains('0821234567')));
     expect(r.body, isNot(contains('Test Shopper')));
-    return http.Response(jsonEncode({'rates':[
-     {'id':1,'service_code':'bobgo_1','currency':'ZAR','total_price':92.12,'type':'door'},
-     {'id':2,'service_code':'bobgo_2','currency':'ZAR','total_price':68,'type':'pickup-point'}]}),200);
+    return http.Response(jsonEncode({'mode':'rates_only','subtotalCents':124700,'shippingCents':9212}),200);
   });
   final session=ShopperSession();
   final api=VpsSupplierCheckout(session,client:client);
@@ -39,8 +40,8 @@ void main(){
   }
   const match=ZaAddress(street:'15 Test Street',suburb:'Berea',city:'Durban',province:'KwaZulu-Natal',postcode:'4001');
   await t.pumpWidget(MaterialApp(home:SupplierCheckoutPage(cart:cart,api:api,lookup:(q)async=>[match])));
-  await t.enterText(find.byKey(const ValueKey('test-key')),'fixture');
-  await t.tap(find.text('Use sandbox key'));await t.pumpAndSettle();
+  await t.pumpAndSettle();
+  expect(find.text('Pair phone with VPS'),findsOneWidget);
   await t.enterText(find.byKey(const ValueKey('delivery-street')),'15 Test');
   await t.pump(const Duration(milliseconds:600));await t.pumpAndSettle();
   await t.tap(find.text(match.area));await t.pumpAndSettle();

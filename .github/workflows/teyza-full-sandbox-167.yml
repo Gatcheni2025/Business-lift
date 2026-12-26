@@ -1,7 +1,7 @@
 name: Teyza 167 full shopper • Sandbox-only APK
 on:
   push:
-    branches: [qa/teyza-full-sandbox-167]
+    branches: [qa/teyza-vps-rates-167]
     paths: ['apps/teyza_shopper/**', '.github/workflows/teyza-full-sandbox-167.yml']
 permissions:
   contents: read
@@ -102,14 +102,14 @@ jobs:
           E.register_namespace('tools','http://schemas.android.com/tools')
           t=E.parse(fn)
           app=t.find('application')
-          app.set(k+'label','Teyza Full Sandbox')
+          app.set(k+'label','Teyza VPS Test')
           for activity in app.findall('activity'):
               for filt in activity.findall('intent-filter'):
                   if any(d.get(k+'scheme') in ['https','http','teyza'] for d in filt.findall('data')):
                       activity.remove(filt)
           t.write(fn,encoding='utf-8',xml_declaration=True)
           PY
-      - name: Verify full shopper basket, sandbox delivery and simulated payment
+      - name: Verify full shopper basket, VPS delivery and simulated payment
         working-directory: apps/teyza_shopper
         run: |
           flutter pub get
@@ -122,19 +122,19 @@ jobs:
         working-directory: apps/teyza_shopper
         run: |
           set -euo pipefail
-          apk=Teyza-Full-Sandbox-1.0.147-167-signed.apk
+          apk=Teyza-VPS-Test-1.0.147-167-signed.apk
           cp build/app/outputs/flutter-apk/app-release.apk "$apk"
           tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1 | xargs dirname)
           "$tools/apksigner" verify --verbose --print-certs "$apk" | tee verify.txt
           grep -iq 'certificate SHA-256 digest: e7aa9602193078e8279614f0bdb361830696a0ac1821e22077ecf8e692c199b7' verify.txt
           "$tools/aapt" dump badging "$apk" > info.txt
           grep -F "name='za.co.teyza.fullsandbox167' versionCode='167' versionName='1.0.147'" info.txt
-          grep -F "application-label:'Teyza Full Sandbox'" info.txt
+          grep -F "application-label:'Teyza VPS Test'" info.txt
           sha256sum "$apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: Teyza-Full-Sandbox-Build-167-signed-APK
-          path: apps/teyza_shopper/Teyza-Full-Sandbox-1.0.147-167-signed.apk
+          name: Teyza-VPS-Test-Build-167-signed-APK
+          path: apps/teyza_shopper/Teyza-VPS-Test-1.0.147-167-signed.apk
           if-no-files-found: error
           retention-days: 14
       - if: always()
