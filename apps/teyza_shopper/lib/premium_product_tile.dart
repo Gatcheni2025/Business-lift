@@ -16,7 +16,7 @@ class PremiumPublishedProductImage extends StatelessWidget{
   final uri=Uri.tryParse(picture);
   const fallback=Icon(Icons.shopping_bag_outlined,color:TeyzaDesign.forest,size:38);
   if(uri==null||uri.scheme!='https'||uri.host!='teyza.co.za'||uri.userInfo.isNotEmpty||uri.port!=443)return fallback;
-  return ProductImageFrame(image:NetworkImage(picture),padding:const EdgeInsets.all(4));
+  return ProductImageFrame(image:NetworkImage(picture),padding:const EdgeInsets.all(3),fitProduct:true);
  }
 }
 
@@ -41,7 +41,7 @@ class PremiumProductTile extends StatelessWidget{
      crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Expanded(child:Stack(fit:StackFit.expand,children:[
        ClipRRect(borderRadius:BorderRadius.circular(12),child:ColoredBox(
-        color:TeyzaDesign.ivory,child:Center(child:image))),
+        color:Colors.white,child:Center(child:AspectRatio(aspectRatio:1,child:image)))),
        if(verifiedSeller&&!example)const Positioned(top:6,left:6,child:Tooltip(
         message:'Teyza Verified seller',child:PremiumVerifiedBadge(compact:true,label:'Teyza Verified seller'))),
        Positioned(top:4,right:4,child:Material(color:Colors.white,shape:const CircleBorder(),

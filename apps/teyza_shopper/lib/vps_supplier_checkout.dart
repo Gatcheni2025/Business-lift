@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 import 'shopper_auth.dart';
+import 'za_delivery_address.dart';
+import 'shopper_design.dart';
 
 const supplierCheckout160Enabled=bool.fromEnvironment('TEYZA_SUPPLIER_CHECKOUT_160',defaultValue:false);
 const supplierCheckoutEndpoint='https://teyza.co.za/api/commerce/v1/supplier-checkout';
@@ -100,28 +102,59 @@ class VpsSupplierCheckout {
   return r;
  }
 }
-const supplierProvinces=['Eastern Cape','Free State','Gauteng','KwaZulu-Natal','Limpopo','Mpumalanga','Northern Cape','North West','Western Cape'];
+const supplierProvinces=zaProvinces;
+
+String _phone(String input){
+ final digits=input.replaceAll(RegExp(r'[\s()-]'),'');
+ if(RegExp(r'^0[1-9]\d{8}$').hasMatch(digits))return '+27${digits.substring(1)}';
+ if(RegExp(r'^27[1-9]\d{8}$').hasMatch(digits))return '+$digits';
+ return digits;
+}
 class SupplierCheckoutPage extends StatefulWidget{
  final SupplierCart cart;
  final VpsSupplierCheckout api;
- const SupplierCheckoutPage({super.key,required this.cart,required this.api});
+ final ZaAddressSearch lookup;
+ const SupplierCheckoutPage({super.key,required this.cart,required this.api,this.lookup=searchZaAddresses});
  @override State<SupplierCheckoutPage> createState()=>_SupplierCheckoutPageState();
 }
 class _SupplierCheckoutPageState extends State<SupplierCheckoutPage>{
  final controllers={for(final k in ['recipient','phone','line1','line2','suburb','city','postalCode'])k:TextEditingController()};
  String addressType='residential';
  bool pendingDelivery=false;
- String province='KwaZulu-Natal',_requestId=_uuid(),state='',error='';
+ String? province;
+ String _requestId=_uuid(),state='',error='';
  SupplierCartQuote? quote;
  Map<String,dynamic>? quotedAddress;
  String? reference;
  late final String? uid=widget.api.session.userId;
  bool busy=false,dataConsent=false;
  bool get current=>mounted&&uid!=null&&widget.api.session.userId==uid&&!widget.api.session.anonymousShopper;
- @override void initState(){super.initState();for(final c in controllers.values)c.addListener(_addressChanged);widget.cart.addListener(_addressChanged);}
+ @override void initState(){super.initState();
+  controllers['recipient']!.text=widget.api.session.name?.trim()??'';
+  controllers['phone']!.text=widget.api.session.phoneNumber?.trim()??'';
+  widget.cart.addListener(_addressChanged);}
  @override void dispose(){widget.cart.removeListener(_addressChanged);for(final c in controllers.values)c.dispose();super.dispose();}
- void _addressChanged(){if(mounted&&reference==null)setState((){pendingDelivery=false;quote=null;quotedAddress=null;});}
- Map<String,dynamic> _address()=>{for(final e in controllers.entries)e.key:e.value.text.trim(),'addressType':addressType,'province':province,'country':'ZA'};
+ void _addressChanged(){if(mounted&&reference==null)setState((){pendingDelivery=false;quote=null;quotedAddress=null;error='';});}
+ Map<String,dynamic> _address()=>{for(final e in controllers.entries)e.key:e.key=='phone'?_phone(e.value.text):e.value.text.trim(),'addressType':addressType,'province':province,'country':'ZA'};
+ void _select(ZaAddress a){
+  if(!current||busy||reference!=null)return;
+  controllers['line1']!.text=a.street;
+  controllers['suburb']!.text=a.suburb;
+  controllers['city']!.text=a.city;
+  controllers['postalCode']!.text=a.postcode;
+  province=a.province;
+  _addressChanged();
+ }
+ Widget _field(String id,String label,IconData icon,{TextInputType? type,String? hint,String? autofill})=>
+  TextField(key:ValueKey('delivery-$id'),controller:controllers[id],enabled:!busy,
+   onChanged:(_)=>_addressChanged(),textInputAction:TextInputAction.next,
+   keyboardType:type,textCapitalization:TextCapitalization.words,
+   autofillHints:autofill==null?null:[autofill],
+   decoration:deliveryInput(label,icon,hint:hint));
+ String get _fullAddress=>[
+  for(final id in ['line2','line1','suburb','city'])controllers[id]!.text.trim(),
+  province??'',controllers['postalCode']!.text.trim(),'South Africa'
+ ].where((s)=>s.isNotEmpty).join(', ');
  Future<void> _run(Future<void> Function() fn)async{
   if(!current||busy)return;
   setState((){busy=true;error='';});
@@ -131,10 +164,10 @@ class _SupplierCheckoutPageState extends State<SupplierCheckoutPage>{
  Future<void> _quote()async=>_run(()async{
   if(!dataConsent)throw StateError('Confirm delivery data sharing before checking the quote.');
   final fields=_address();
-  if(!RegExp(r'^\+27\d{9}$').hasMatch(fields['phone'])||
+  if(province==null||fields['postalCode']=='0000'||!RegExp(r'^\+27[1-9]\d{8}$').hasMatch(fields['phone'])||
       !RegExp(r'^\d{4}$').hasMatch(fields['postalCode'])||
       ['recipient','suburb','city'].any((k)=>fields[k].length<2)||fields['line1'].length<3){
-   throw StateError('Enter your full address, suburb, four-digit postcode and phone in +27 format.');
+   throw StateError('Enter your name, phone, street, suburb, city, province and four-digit postcode.');
   }
   if(!await widget.api.available())throw StateError('Supplier checkout is not available yet.');
   if(!current)return;
@@ -168,8 +201,8 @@ class _SupplierCheckoutPageState extends State<SupplierCheckoutPage>{
   setState(()=>state=p['state']?.toString()??'');
   if(state=='paid'||state=='paid_review')widget.cart.clear();
  });
- @override Widget build(BuildContext context)=>ListenableBuilder(listenable:widget.api.session,builder:(_,__)=>Scaffold(appBar:AppBar(title:const Text('Supplier checkout')),body:!current?const Center(child:Text('Sign in again to continue.')):ListView(padding:const EdgeInsets.all(16),children:[
-  const Text('Your supplier basket',style:TextStyle(fontSize:22,fontWeight:FontWeight.bold)),
+ @override Widget build(BuildContext context)=>ListenableBuilder(listenable:widget.api.session,builder:(_,__)=>Scaffold(backgroundColor:Colors.white,appBar:AppBar(backgroundColor:TeyzaDesign.marketplaceBlue,foregroundColor:Colors.white,title:const Text('Checkout')),body:!current?const Center(child:Text('Sign in again to continue.')):ListView(padding:const EdgeInsets.all(16),children:[
+  const Text('Your basket',style:TextStyle(fontSize:22,fontWeight:FontWeight.bold)),
   for(final item in widget.cart.items)ListTile(title:Text(item.title),
    subtitle:Wrap(crossAxisAlignment:WrapCrossAlignment.center,children:[
     if(reference==null&&!busy)IconButton(tooltip:'Decrease quantity',onPressed:item.quantity>1?()=>widget.cart.setQuantity(item.productId,item.quantity-1):null,icon:const Icon(Icons.remove_circle_outline)),
@@ -179,14 +212,43 @@ class _SupplierCheckoutPageState extends State<SupplierCheckoutPage>{
    ])),
   if(reference==null)...[
    const Text('South African delivery address',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),
-   for(final e in controllers.entries)TextField(controller:e.value,enabled:!busy,decoration:InputDecoration(labelText:switch(e.key){'line1'=>'Street address','line2'=>'Apartment / unit (optional)','postalCode'=>'Postcode','phone'=>'Phone (+27...)',_=>e.key[0].toUpperCase()+e.key.substring(1)})),
-   DropdownButtonFormField<String>(initialValue:addressType,
-    decoration:const InputDecoration(labelText:'Delivery address type'),
+   const SizedBox(height:6),
+   const Text('Start typing your street and suburb, then select a match or enter the details yourself.',
+     style:TextStyle(color:TeyzaDesign.muted)),
+   const SizedBox(height:16),
+   _field('recipient','Full name',Icons.person_outline,autofill:AutofillHints.name),
+   const SizedBox(height:12),
+   _field('phone','Phone number',Icons.phone_outlined,type:TextInputType.phone,hint:'082 123 4567',autofill:AutofillHints.telephoneNumber),
+   const SizedBox(height:12),
+   DeliveryStreetField(controller:controllers['line1']!,enabled:!busy,lookup:widget.lookup,
+    onEdited:_addressChanged,onSelected:_select),
+   const SizedBox(height:12),
+   _field('line2','Apartment, unit or complex (optional)',Icons.apartment_outlined,autofill:AutofillHints.streetAddressLine2),
+   const SizedBox(height:12),
+   _field('suburb','Suburb',Icons.location_on_outlined),
+   const SizedBox(height:12),
+   _field('city','City or town',Icons.location_city_outlined,autofill:AutofillHints.addressCity),
+   const SizedBox(height:12),
+   _field('postalCode','Postcode',Icons.markunread_mailbox_outlined,type:TextInputType.number,autofill:AutofillHints.postalCode),
+   const SizedBox(height:12),
+   DropdownButtonFormField<String>(key:ValueKey('delivery-province-$province'),
+    initialValue:province,isExpanded:true,decoration:deliveryInput('Province',Icons.map_outlined),
+    items:supplierProvinces.map((p)=>DropdownMenuItem(value:p,child:Text(p))).toList(),
+    onChanged:busy?null:(p){if(p!=null){province=p;_addressChanged();}}),
+   const SizedBox(height:12),
+   DropdownButtonFormField<String>(initialValue:addressType,isExpanded:true,
+    decoration:deliveryInput('Address type',Icons.home_work_outlined),
     items:const [DropdownMenuItem(value:'residential',child:Text('Residential')),DropdownMenuItem(value:'business',child:Text('Business'))],
-    onChanged:busy?null:(v){if(v!=null)setState((){addressType=v;pendingDelivery=false;quote=null;quotedAddress=null;});}),
-   DropdownButtonFormField<String>(initialValue:province,items:supplierProvinces.map((p)=>DropdownMenuItem(value:p,child:Text(p))).toList(),onChanged:busy?null:(p){if(p!=null)setState((){province=p;pendingDelivery=false;quote=null;quotedAddress=null;});}),
-   CheckboxListTile(value:dataConsent,onChanged:busy?null:(v)=>setState((){dataConsent=v??false;pendingDelivery=false;quote=null;quotedAddress=null;}),title:const Text('I agree that Teyza may share my delivery details with GadgetGyz and the courier to obtain a quote and fulfil my order.'),subtitle:const Text('Delivery is calculated separately for your basket and address. You can review the total before paying.')),
-   const SizedBox(height:16),FilledButton(onPressed:busy||!dataConsent||widget.cart.items.isEmpty?null:_quote,child:Text(pendingDelivery?'Check delivery quote status':'Check live price and delivery')),
+    onChanged:busy?null:(v){if(v!=null){addressType=v;_addressChanged();}}),
+   if(controllers['line1']!.text.trim().isNotEmpty) Padding(
+     padding:const EdgeInsets.only(top:16),child:Container(
+      decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(14),
+       border:Border.all(color:TeyzaDesign.border)),padding:const EdgeInsets.all(14),
+      child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+       const Text('Deliver to',style:TextStyle(color:TeyzaDesign.forest,fontWeight:FontWeight.bold)),
+       const SizedBox(height:4),Text(_fullAddress,key:const ValueKey('delivery-summary'))]))),
+   CheckboxListTile(value:dataConsent,onChanged:busy?null:(v)=>setState((){dataConsent=v??false;pendingDelivery=false;quote=null;quotedAddress=null;error='';}),title:const Text('I agree that Teyza may share my delivery details with GadgetGyz and the courier to obtain a quote and fulfil my order.'),subtitle:const Text('Delivery is calculated separately for your basket and address. You can review the total before paying.')),
+   const SizedBox(height:16),FilledButton(onPressed:busy||!dataConsent||widget.cart.items.isEmpty?null:_quote,style:FilledButton.styleFrom(backgroundColor:TeyzaDesign.forest,foregroundColor:Colors.white,minimumSize:const Size(0,50)),child:Text(pendingDelivery?'Check delivery quote status':'Check live price and delivery')),
   ],
   if(pendingDelivery)const Padding(padding:EdgeInsets.symmetric(vertical:12),child:Text(
    'Delivery quote requested. Teyza will confirm the courier cost for these items. Check again here with the same basket and address. No payment has been taken.')),
