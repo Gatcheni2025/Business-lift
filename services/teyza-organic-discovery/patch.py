@@ -4,11 +4,11 @@ import pathlib,re,sys,glob,subprocess,os
 ANCHOR='location = /api/gadgetgyz-catalogue-v1.json {'
 HDR=re.compile(r'(?im)^([ \t]*)add_header[ \t]+X-Robots-Tag[ \t]+(["\'])(noindex,\s*nofollow)\2[ \t]+always[ \t]*;[ \t]*$')
 MAP='''# Teyza organic discovery: default remains private.
-map "$status:$request_uri" $teyza_organic_robots {
+map $request_uri $teyza_organic_robots {
     default "noindex, nofollow";
-    "200:/" "index, follow";
-    "200:/download.html" "index, follow";
-    ~^200:/products/ "";
+    "/" "index, follow";
+    "/download.html" "index, follow";
+    ~^/products/ "";
 }
 '''
 def structure(s):
@@ -94,9 +94,19 @@ def include_paths(s,config_root=pathlib.Path("/etc/nginx")):
         pattern=raw if raw.startswith('/') else str(config_root / raw)
         result.extend(pathlib.Path(x).resolve() for x in glob.glob(pattern))
     return result
+def verify_home_layout(body):
+    # Confirm we're patching the same serving block as the VPS home diagnostic,
+    # not another HTTPS/redirect server with the same name.
+    wrapped='server {'+body+'}'
+    for name,expected in [('location = /','limit_except GET { deny all; } try_files /index.html =404;'),('location /','limit_except GET { deny all; } try_files $uri $uri.html =404;')]:
+        routes=[x for x in structure(wrapped) if clean_header(x[4])==name]
+        if len(routes)!=1:raise ValueError('Observed static home route not in catalogue server: '+name)
+        x=routes[0]; got=' '.join(clean_header(wrapped[x[1]+1:x[2]-1]).split())
+        if got!=expected:raise ValueError('Observed static home handler changed: '+name)
 def plan(main,config_dump,config_root=pathlib.Path("/etc/nginx"),expected_uid=0):
     s=main.read_text()
     a,b,z,d,h=target(s); body=s[b+1:z-1]
+    verify_home_layout(body)
     explicit=[x for x in structure('server {'+body+'}') if clean_header(x[4])=='location = /agent-registration.html']
     if explicit:
         return patch(s),None,None
@@ -129,6 +139,7 @@ if __name__=='__main__':
     if sys.argv[1]=='inspect':
         print('Exact catalogue HTTPS server, explicit private default and public route transform validated. No files changed.')
         print('Agent noindex source:',agent or p)
+        print('Verified exact root and default static routes in same catalogue server; mapped noindex directives:',len(HDR.findall(s[target(s)[1]+1:target(s)[2]-1])))
     elif sys.argv[1]=='write':
         pathlib.Path(sys.argv[3]).write_text(out);pathlib.Path(sys.argv[4]).write_text(MAP)
         if agent:

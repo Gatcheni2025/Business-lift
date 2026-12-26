@@ -52,16 +52,22 @@ class Tests(unittest.TestCase):
             root=pathlib.Path(d).resolve()
             main=root/'site.conf'; agent=root/'teyza-agent-native-125-location.conf'; other=root/'other.conf'
             agent.write_text('location = /agent-registration.html { add_header X-Frame-Options DENY; try_files $uri =404; }')
-            main.write_text('server {\n server_name teyza.co.za;\n add_header X-Robots-Tag "noindex, nofollow" always;\n location = /api/gadgetgyz-catalogue-v1.json { alias /somewhere; }\n include teyza-agent-native-125-location.conf;\n}\n')
+            main.write_text('server {\n server_name teyza.co.za;\n add_header X-Robots-Tag "noindex, nofollow" always;\n location = /api/gadgetgyz-catalogue-v1.json { alias /somewhere; }\n include teyza-agent-native-125-location.conf;\n location = / { limit_except GET { deny all; } try_files /index.html =404; }\n location / { limit_except GET { deny all; } try_files $uri $uri.html =404; }\n}\n')
             other.write_text('server { server_name admin.teyza.co.za; }')
             dump='\n'.join('# configuration file '+str(p)+':' for p in (main,agent,other))
             out,q,new=patch.plan(main,dump,root,os.getuid())
             self.assertEqual(q,agent); self.assertIn('add_header X-Robots-Tag "noindex, nofollow" always;',new); self.assertNotIn('location = /agent-registration.html',out)
             other.write_text('server { include teyza-agent-native-125-location.conf; }')
             with self.assertRaises(ValueError):patch.plan(main,dump,root,os.getuid())
+    def test_local_header_diagnostics_and_retry(self):
+        code,tag=verify.parse_curl_headers('HTTP/2 200\r\nSet-Cookie: private\r\nX-Robots-Tag: index, follow\r\nX-Robots-Tag: noindex, nofollow\r\n\r\n')
+        self.assertEqual(code,200);self.assertEqual(verify.classify(tag),'noindex');self.assertNotIn('private',tag)
+        attempts=iter([(200,'noindex, nofollow'),(200,'index, follow')])
+        verify.await_indexable('/',lambda _:next(attempts),attempts=2,wait=lambda:None)
+        with self.assertRaisesRegex(ValueError,'robots=noindex'):verify.await_indexable('/',lambda _:(200,'noindex, nofollow'),attempts=1)
     def test_patch(self):
         s='server {\n server_name teyza.co.za;\n add_header X-Robots-Tag "noindex, nofollow" always;\n location = /api/gadgetgyz-catalogue-v1.json { alias /somewhere; }\n location = /robots.txt {\n default_type text/plain;\n return 200 "User-agent: *\\nDisallow: /\\n";\n }\n location = /agent-registration.html { try_files $uri =404; }\n location / { try_files $uri =404; }\n}\nserver {\n server_name admin.teyza.co.za;\n add_header X-Robots-Tag "noindex, nofollow" always;\n}\n'
-        p=patch.patch(s);self.assertEqual(p.count('location = /robots.txt'),1);self.assertIn('$teyza_organic_robots always',p);self.assertIn('server_name admin.teyza.co.za;\n add_header X-Robots-Tag "noindex, nofollow" always;',p);self.assertIn('default "noindex, nofollow"',patch.MAP)
+        p=patch.patch(s);self.assertEqual(p.count('location = /robots.txt'),1);self.assertIn('$teyza_organic_robots always',p);self.assertIn('server_name admin.teyza.co.za;\n add_header X-Robots-Tag "noindex, nofollow" always;',p);self.assertIn('default "noindex, nofollow"',patch.MAP);self.assertIn('map $request_uri',patch.MAP);self.assertNotIn('$status',patch.MAP)
         with self.assertRaises(ValueError):patch.patch(s.replace('default_type text/plain;','auth_basic restricted;'))
         with self.assertRaises(ValueError):patch.patch(s.replace('location / {','location /products/ {'))
 if __name__=='__main__': unittest.main()

@@ -36,9 +36,9 @@ fetch(){
 }
 fetch catalogue.py 09cd7d82698e6594ad84908a5279b0852a39d966
 fetch allowlist.json 4a9ac75ea9c54f3f055db01948462565883bd03b
-fetch patch.py 5f2e806469300603e1573175d264b30ad13db504
-fetch verify.py e7baa4d6f3841ee4ce2ab056cb08f021659da914
-fetch test.py 0632f756b1b9762b24bb6a613f4acd95b8218523
+fetch patch.py e0549dd09a1d06264432f50fd1b5767d606105ae
+fetch verify.py 8332150fe5d77e407a1d357c7cf63451cf2c221a
+fetch test.py fcff1d46c1e527fd9a161e0a00629283cdc02f87
 (cd "$W" && python3 -E -s test.py)
 nginx -t
 for path in "$MAP" "$DEST" "$UNIT"; do test ! -e "$path" && test ! -L "$path"; done
@@ -119,8 +119,12 @@ def req(path):
         return r.headers,r.read(2_000_000).decode()
 def index(path):
     h,b=req(path);t=','.join(h.get_all('X-Robots-Tag') or []).lower()
-    if 'noindex' in t or 'index' not in t:raise ValueError('public indexing header mismatch: '+path)
+    if 'noindex' in t or 'index' not in t:raise ValueError('External public indexing header mismatch: '+path+' (robots='+verify.classify(t)+')')
     return b
+for p in c.INFO: verify.await_indexable(p)
+print('Local HTTPS public headers verified after reload.')
+for p in c.INFO: verify.await_indexable(p, verify.probe, label="External")
+print('External public headers verified after reload.')
 for p in c.INFO: index(p)
 h,b=req('/robots.txt')
 robots=b

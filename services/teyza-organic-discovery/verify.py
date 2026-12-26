@@ -1,5 +1,5 @@
 """Check the indexing safety boundary without reading private response bodies."""
-import json,re,urllib.error,urllib.request,urllib.parse
+import json,re,urllib.error,urllib.request,urllib.parse,subprocess,time
 BASE='https://teyza.co.za'
 API=('/api/gadgetgyz-catalogue-v1.json','/api/supplier-catalogue-v1.json')
 PRIVATE=('/admin/','/agent-registration.html','/business-registration-public.html','/api/commerce/v1/supplier-checkout')
@@ -17,6 +17,30 @@ def classify(header):
     if 'noindex' in tokens:return 'noindex'
     if 'index' in tokens:return 'index'
     return 'unspecified'
+def parse_curl_headers(raw):
+    # Only status and robots headers are retained; no cookies or other values.
+    blocks=re.split(r'\r?\n\r?\n',raw.strip())
+    for block in reversed(blocks):
+        lines=block.splitlines()
+        if not lines or not lines[0].startswith('HTTP/'):continue
+        status=int(lines[0].split()[1])
+        headers=[x.split(':',1)[1].strip() for x in lines[1:] if x.lower().startswith('x-robots-tag:')]
+        return status,','.join(headers)
+    raise ValueError('No HTTP response from HTTPS listener')
+def local_probe(path):
+    r=subprocess.run(['curl','--disable','--noproxy','*','--resolve','teyza.co.za:443:127.0.0.1','--silent','--show-error','--max-time','5','--dump-header','-','--output','/dev/null',BASE+path],capture_output=True,text=True)
+    if r.returncode:raise ValueError('Local HTTPS listener did not answer')
+    return parse_curl_headers(r.stdout)
+def await_indexable(path,prober=local_probe,attempts=8,wait=lambda:time.sleep(2),label="Local"):
+    last='unreachable'
+    for n in range(attempts):
+        try:
+            status,header=prober(path);kind=classify(header)
+            last=f'HTTP {status}, robots={kind}'
+            if status==200 and kind=='index':return
+        except (ValueError,OSError):last='unreachable'
+        if n+1<attempts:wait()
+    raise ValueError(label+' public header mismatch: '+path+' ('+last+')')
 def private_safe(status,header):
     return status in (401,403,404,410) or classify(header)=='noindex'
 def baseline(prober=probe):
