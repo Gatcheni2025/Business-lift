@@ -157,7 +157,7 @@ CREATE OR REPLACE FUNCTION teyza_supplier_commerce.manual_pending_payments() RET
   ORDER BY x.created_at DESC) p;
 $$;
 CREATE OR REPLACE FUNCTION teyza_supplier_commerce.manual_queue() RETURNS jsonb LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
- SELECT coalesce(jsonb_agg(jsonb_build_object('orderId',o.order_id,'state',m.state,'paymentState',p.state,'amountCents',p.amount_cents,'reference',p.reference,
+ SELECT coalesce(jsonb_agg(jsonb_build_object('orderId',o.order_id,'state',m.state,'paymentState',p.state,'amountCents',p.amount_cents,'shippingCents',q.shipping_cents,'reference',p.reference,
   'payerEmail',p.payer_email,'deliveryAddress',o.delivery_address,'items',q.items,'estimatedArrivalFrom',q.estimated_arrival_from,'estimatedArrivalTo',q.estimated_arrival_to,
   'supplierOrderId',m.supplier_order_id,'trackingNumber',m.tracking_number,'refundReference',m.refund_reference,'createdAt',m.created_at,'updatedAt',m.updated_at) ORDER BY m.created_at DESC),'[]'::jsonb)
  FROM (SELECT * FROM teyza_supplier_commerce.manual_fulfilment ORDER BY (state IN ('awaiting_supplier','supplier_ordered','shipped','review_required','refund_review')) DESC,created_at DESC) m JOIN teyza_supplier_commerce.orders o ON o.order_id=m.order_id JOIN teyza_supplier_commerce.payments p ON p.order_id=o.order_id
@@ -187,4 +187,51 @@ REVOKE ALL ON FUNCTION teyza_supplier_commerce.manual_update(uuid,text,text) FRO
 GRANT EXECUTE ON FUNCTION teyza_supplier_commerce.manual_pending_payments() TO teyza_supplier_checkout_api;
 GRANT EXECUTE ON FUNCTION teyza_supplier_commerce.manual_queue() TO teyza_supplier_manual_admin;
 GRANT EXECUTE ON FUNCTION teyza_supplier_commerce.manual_update(uuid,text,text) TO teyza_supplier_manual_admin;
+-- The private rate desk sees only the basket and delivery location. Prices
+-- expire independently of the shorter payment quote, and cannot move between
+-- addresses, accounts, basket quantities or retail prices.
+CREATE TABLE IF NOT EXISTS teyza_supplier_commerce.delivery_requests(
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(), uid text NOT NULL, binding text NOT NULL UNIQUE,
+ delivery jsonb NOT NULL, basket jsonb NOT NULL, fee bigint CHECK(fee>=0),
+ expires timestamptz NOT NULL DEFAULT clock_timestamp()+interval '24 hours'
+);
+REVOKE ALL ON TABLE teyza_supplier_commerce.delivery_requests FROM PUBLIC;
+CREATE OR REPLACE FUNCTION teyza_supplier_commerce.delivery_request(
+ owner_uid text, k text, dest jsonb, lines jsonb) RETURNS jsonb
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE r teyza_supplier_commerce.delivery_requests%ROWTYPE;
+BEGIN
+ IF NOT EXISTS (SELECT 1 FROM teyza_supplier_commerce.settings WHERE id=1 AND checkout_enabled
+   AND live_payments_enabled AND manual_fulfilment_enabled AND NOT fulfilment_enabled) OR
+   k !~ '^[0-9a-f]{64}$' OR length(owner_uid) NOT BETWEEN 1 AND 128 OR
+   dest->>'country' IS DISTINCT FROM 'ZA' OR dest ? 'phone' OR dest ? 'recipient' OR
+   jsonb_typeof(lines) IS DISTINCT FROM 'array' OR jsonb_array_length(lines)=0
+   THEN RAISE EXCEPTION 'Invalid delivery request'; END IF;
+ PERFORM pg_advisory_xact_lock(hashtextextended('delivery:'||k,0));
+ DELETE FROM teyza_supplier_commerce.delivery_requests WHERE expires<=clock_timestamp();
+ INSERT INTO teyza_supplier_commerce.delivery_requests(uid,binding,delivery,basket) VALUES(owner_uid,k,dest,lines)
+   ON CONFLICT(binding) DO NOTHING;
+ SELECT * INTO STRICT r FROM teyza_supplier_commerce.delivery_requests
+  WHERE uid=owner_uid AND binding=k AND delivery=dest AND basket=lines;
+ RETURN jsonb_build_object('pending',r.fee IS NULL,'cents',r.fee,'until',r.expires);
+END;$$;
+CREATE OR REPLACE FUNCTION teyza_supplier_commerce.delivery_desk() RETURNS jsonb
+ LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
+ SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'delivery',delivery,'items',basket) ORDER BY expires),'[]'::jsonb)
+ FROM teyza_supplier_commerce.delivery_requests WHERE expires>clock_timestamp() AND fee IS NULL;
+$$;
+CREATE OR REPLACE FUNCTION teyza_supplier_commerce.delivery_price(target uuid, cents bigint) RETURNS boolean
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+BEGIN
+ IF cents IS NULL OR cents<0 OR cents>9007199254740991 THEN RETURN false; END IF;
+ UPDATE teyza_supplier_commerce.delivery_requests SET fee=cents,expires=clock_timestamp()+interval '30 minutes'
+ WHERE id=target AND fee IS NULL AND expires>clock_timestamp();
+ RETURN FOUND;
+END;$$;
+REVOKE ALL ON FUNCTION teyza_supplier_commerce.delivery_request(text,text,jsonb,jsonb) FROM PUBLIC;
+REVOKE ALL ON FUNCTION teyza_supplier_commerce.delivery_desk() FROM PUBLIC;
+REVOKE ALL ON FUNCTION teyza_supplier_commerce.delivery_price(uuid,bigint) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION teyza_supplier_commerce.delivery_request(text,text,jsonb,jsonb) TO teyza_supplier_checkout_api;
+GRANT EXECUTE ON FUNCTION teyza_supplier_commerce.delivery_desk() TO teyza_supplier_manual_admin;
+GRANT EXECUTE ON FUNCTION teyza_supplier_commerce.delivery_price(uuid,bigint) TO teyza_supplier_manual_admin;
 COMMIT;

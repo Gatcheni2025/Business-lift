@@ -5,6 +5,7 @@
 const fs=require('node:fs'),path=require('node:path'),{createRequire}=require('node:module'),{setTimeout:sleep}=require('node:timers/promises');
 const {createPgLedger}=require('../commerce-160/pg-ledger.cjs'),{makeHandler,createServer}=require('../commerce-160/supplier-http.cjs');
 const {createPaystackSupplier}=require('../commerce-159/paystack-supplier-159.cjs');
+const {configuredRates}=require('./rates.cjs');
 const {makeQuote,inventory,revalidate}=require('./domestic.cjs');
 const verifiedRoleQuery=`SELECT current_user=$1 AS login,
  pg_has_role(current_user,'teyza_supplier_checkout_api','USAGE') AS supplier_role,
@@ -61,18 +62,18 @@ function makeReconciler({ledger,provider}){
   }catch{console.error('Manual supplier payment reconciliation temporarily unavailable.');}finally{running=false;}
  };
 }
-async function makeManualServer({db,verifyIdentity,provider,read=inventory,shippingCents,queueReady}){
+async function makeManualServer({db,verifyIdentity,provider,read=inventory,rate,queueReady}){
  if(provider?.mode!=='live'||typeof queueReady!=='function')throw Error('Manual-live prerequisites missing');
  const r=(await db.query(verifiedRoleQuery,[ROLE])).rows?.[0];if(!r||!['login','supplier_role','safe_role','isolated','flags_read_only','allowed'].every(k=>r[k]===true))throw Error('Supplier role isolation failed');
  const ledger=makeManualLedger(db,read),flags=await ledger.readSettings();if(flags.fulfilmentEnabled)throw Error('Automatic fulfilment cannot be enabled in manual mode');
  const readiness=async()=>{try{return read().products.size>0&&await queueReady()===true;}catch{return false;}};
- const cartQuote=makeQuote({read,shippingCents,save:ledger.save});
+ const cartQuote=makeQuote({read,rate,save:ledger.save});
  const handle=makeHandler({verifyIdentity,cartQuote,ledger,provider,mode:'live',enabled:true,liveRuntimeReady:readiness,manualLive:true});
  const server=createServer(async req=>{
   const out=await handle(req);
   if(req.method==='GET'&&out.status===200&&out.body.fulfilmentMode==='manual'){
    out.body.supplier='gadgetgyz';
-   out.body.deliveryCents=shippingCents;
+   out.body.deliveryMode='address_and_basket';
    try{out.body.eligibleItems=read().products.size;}catch{out.body.eligibleItems=0;out.body.checkoutEnabled=false;}
   }
   return out;
@@ -91,7 +92,7 @@ async function main(){
   phase='identity_and_role';
   const verifyIdentity=createVerifier({apiKey:process.env.TEYZA_FIREBASE_WEB_API_KEY});
   const queueReady=async()=>{try{const r=await fetch('http://127.0.0.1:18800/health',{redirect:'error',signal:AbortSignal.timeout(1500)});return r.ok&&(await r.json()).manualQueueReady===true;}catch{return false;}};
-  const {server,reconcile}=await makeManualServer({db,verifyIdentity,provider,shippingCents:Number(process.env.TEYZA_DOMESTIC_DELIVERY_CENTS),queueReady});
+  const {server,reconcile}=await makeManualServer({db,verifyIdentity,provider,rate:configuredRates(db),queueReady});
   server.on('error',()=>{clearInterval(timer);db.end().finally(()=>process.exit(1));});
   server.listen(18799,'127.0.0.1',()=>console.log('Manual supplier checkout listener ready; actual admission governed by database flags and protected queue.'));
   timer=setInterval(()=>void reconcile(),45000);

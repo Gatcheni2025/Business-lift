@@ -32,7 +32,7 @@ function parseJSON(bytes){
  });}catch{fail('invalid_provider_json');}
 }
 function validateExpectation(p,mode){
- if(!object(p)||p.mode!==mode||p.currency!=='ZAR'||!Number.isSafeInteger(p.amount)||p.amount<=0||p.amount>100000000)fail('invalid_payment_expectation');
+ if(!object(p)||p.mode!==mode||p.currency!=='ZAR'||!Number.isSafeInteger(p.amount)||p.amount<=0)fail('invalid_payment_expectation');
  supplierReference(p.reference);return {reference:p.reference,amount:p.amount,currency:'ZAR',mode};
 }
 function validateEmail(email){
@@ -126,7 +126,7 @@ function supplierWebhookTrigger(data,mode){
  // Preserve other local checkout/membership namespaces; hand them to existing routes.
  if(!reference.startsWith('teyza-supplier-'))return {kind:'ignored'};
  const orderId=supplierReference(reference);
- if(d.domain!==mode||d.status!=='success'||d.currency!=='ZAR'||!Number.isSafeInteger(d.amount)||d.amount<=0||d.amount>100000000)fail('invalid_webhook_event');
+ if(d.domain!==mode||d.status!=='success'||d.currency!=='ZAR'||!Number.isSafeInteger(d.amount)||d.amount<=0)fail('invalid_webhook_event');
  const id=transactionId(d.id);
  return {kind:'supplier_charge_success',mode,orderId,reference,transactionId:id,dedupeKey:'paystack:'+mode+':charge.success:'+id};
 }

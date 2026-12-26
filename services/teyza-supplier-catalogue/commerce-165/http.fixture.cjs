@@ -1,6 +1,7 @@
 'use strict';
 // Disposable local database only. Auth and Paystack are injected fakes.
 const {test}=require('node:test'), assert=require('node:assert/strict'), {randomUUID}=require('node:crypto');
+const {rateForBasket}=require('./rates.cjs');
 const {fixture}=require('./domestic.test.cjs');
 const {makeManualServer}=require('./server.cjs');
 test('HTTP to restricted PostgreSQL, paid order desk, replay, stock reservation and manual-only health',async t=>{
@@ -17,7 +18,7 @@ test('HTTP to restricted PostgreSQL, paid order desk, replay, stock reservation 
  const provider={mode:'live',initialize:async p=>{initialized++;payment=p;return {reference:p.reference,authorization_url:'https://checkout.paystack.com/fixture'};},
   verify:async p=>({status:'success',id:'691000001',reference:p.reference,amount:payment.amount,currency:'ZAR',domain:'live'})};
  const {read,request}=fixture();
- const {server}=await makeManualServer({db,provider,shippingCents:11200,read,queueReady:async()=>queue,verifyIdentity:async()=>({
+ const {server}=await makeManualServer({db,provider,rate:rateForBasket({db}),read,queueReady:async()=>queue,verifyIdentity:async()=>({
   emailVerified:true,email:'buyer@example.invalid',firebaseUid:'fixture',providerSubject:'abc',providerId:'google.com'})});
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  t.after(()=>server.close());
@@ -33,7 +34,18 @@ test('HTTP to restricted PostgreSQL, paid order desk, replay, stock reservation 
  assert.equal((await get()).checkoutEnabled,true);assert.equal((await get()).supplier,'gadgetgyz');
  queue=false;assert.equal((await get()).checkoutEnabled,false);queue=true;
  await send('quote',request,401,false);
- const {quote}=await send('quote',request);
+ async function price(basket){
+  const first=await send('quote',basket);
+  assert.equal(first.quote.pendingDelivery,true);
+  await sql('RESET ROLE; SET LOCAL ROLE teyza_supplier_manual_admin');
+  const pending=(await sql('SELECT teyza_supplier_commerce.delivery_desk() AS items')).rows[0].items;
+  assert.equal(pending.length,1);
+  assert.equal(pending[0].delivery.phone,undefined);
+  await sql("SELECT teyza_supplier_commerce.delivery_price($1,11200::bigint)",[pending[0].id]);
+  await sql('RESET ROLE; SET LOCAL ROLE teyza_supplier_http');
+  return send('quote',basket);
+ }
+ const {quote}=await price(request);
  const data={quoteId:quote.quoteId,requestId:randomUUID(),address:request.address};
  const result=await send('checkout',data);
  assert.equal(result.payment.amountCents,491200);
@@ -41,7 +53,7 @@ test('HTTP to restricted PostgreSQL, paid order desk, replay, stock reservation 
  assert.equal(initialized,1);
  const v=await send('verify',{reference:payment.reference});
  assert.equal(v.payment.orderStatus,'manual_fulfilment_pending');
- const next=await send('quote',{...request,items:[{...request.items[0],quantity:24}]});
+ const next=await price({...request,items:[{...request.items[0],quantity:24}]});
  await send('checkout',{...data,requestId:randomUUID(),quoteId:next.quote.quoteId},409);
  assert.equal(initialized,1);
  await sql('ROLLBACK');

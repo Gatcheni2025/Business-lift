@@ -32,7 +32,7 @@ jobs:
           node-version: '22'
       - name: Check domestic pricing and protected desk
         run: |
-          node --test commerce-165/*.test.cjs
+          node --test commerce-165/*.test.cjs commerce-159/paystack-supplier-159.test.cjs commerce-160/cart-quote.test.cjs
           if test -f commerce-165/install.sh; then bash -n commerce-165/install.sh; fi
       - name: Install isolated fixture and check multi-product payment
         env:

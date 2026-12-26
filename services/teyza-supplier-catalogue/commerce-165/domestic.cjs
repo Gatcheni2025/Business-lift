@@ -75,14 +75,14 @@ function day(now,workdays){
  }
  return d.toISOString().slice(0,10);
 }
-function makeQuote({read=inventory,save,shippingCents,clock=Date.now}){
- if(!Number.isSafeInteger(shippingCents)||shippingCents<0)throw failure(503);
+function makeQuote({read=inventory,save,rate,clock=Date.now}){
+ if(typeof rate!=='function')throw failure(503);
  return async (buyer,request)=>{
   if(buyer?.shopper!==true||!buyer.uid)throw failure(401);
   if(!request||Object.keys(request).length!==3||request.supplierDataConsent!==true||
      !Array.isArray(request.items)||!request.items.length)throw failure(400);
   let dest;
-  try{dest=address(request.address);if(dest.postalCode==='0000')throw failure(400);}catch{throw failure(400);}
+  try{dest=address(request.address);if(!dest.suburb||dest.postalCode==='0000')throw failure(400);}catch{throw failure(400);}
   const now=clock(),state=read(),seen=new Set(),items=[];
   let subtotal=0;
   for(const line of request.items){
@@ -94,8 +94,13 @@ function makeQuote({read=inventory,save,shippingCents,clock=Date.now}){
    items.push({productId:p.id,provider:'gadgetgyz',sku:p.sku,title:p.title,quantity:line.quantity,
     unitCents:p.price,stock:p.stock,fingerprint:p.fingerprint,manualFulfilmentApproved:true,supplierBalanceApproved:false});
   }
-  const total=subtotal+shippingCents,expires=Math.min(now+600000,state.end);
-  if(!validAmount(total)||!(expires>now+15000))throw failure();
+  const delivery=await rate({uid:buyer.uid,dest,items});
+  if(!delivery)return {pendingDelivery:true};
+  const shippingCents=delivery.cents;
+  if(!Number.isSafeInteger(shippingCents)||shippingCents<0||!Number.isFinite(delivery.until))throw failure();
+  const total=subtotal+shippingCents,expires=Math.min(now+600000,state.end,delivery.until);
+  for(const item of items)item.deliverySource=delivery.source;
+  if(!validAmount(total)||!(expires>clock()+15000))throw failure();
   const result={quoteId:randomUUID(),currency:'ZAR',postalCode:dest.postalCode,
    subtotalCents:subtotal,shippingCents,importCents:0,totalCents:total,
    estimatedArrivalFrom:day(now,3),estimatedArrivalTo:day(now,8),expiresAt:new Date(expires).toISOString()};

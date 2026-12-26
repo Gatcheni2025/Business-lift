@@ -3,7 +3,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict');
 const {idFor,project,makeQuote,revalidate}=require('./domestic.cjs');
 const {createPaystackSupplier}=require('../commerce-159/paystack-supplier-159.cjs');
 const {randomUUID}=require('node:crypto');
-const address={recipient:'Demo buyer',line1:'Unit 12',line2:'',city:'Durban',postalCode:'4001',province:'KwaZulu-Natal',country:'ZA',phone:'+27110000000'};
+const address={recipient:'Demo buyer',line1:'Unit 12',line2:'',city:'Durban',suburb:'Berea',addressType:'residential',postalCode:'4001',province:'KwaZulu-Natal',country:'ZA',phone:'+27110000000'};
 const buyer={shopper:true,uid:'fixture'};
 function fixture(now=Date.now()){
  const rows=Array.from({length:12},(_,n)=>({sku:'G'+n,title:'Key '+n,category:'Electronics',unitCostCents:17000,quantity:25,referenceRetailCents:20000,reason:'browse_eligible'}));
@@ -23,7 +23,7 @@ test('Fresh reviewed domestic SKUs only, stale or mismatched feed fails closed',
 });
 test('Multi-product server quote includes one basket fee, no import charge and no client prices',async()=>{
  const {read,request}=fixture();let saved;
- const quote=makeQuote({read,shippingCents:11200,save:async q=>{saved=q;return q.quoteId;}});
+ const quote=makeQuote({read,rate:async()=>({cents:11200,until:Date.now()+300000,source:"fixture"}),save:async q=>{saved=q;return q.quoteId;}});
  const q=await quote(buyer,request);
  assert.equal(q.totalCents,491200);assert.equal(q.importCents,0);assert.equal(q.shippingCents,11200);
  assert.ok(saved.items.every(i=>i.provider==='gadgetgyz'&&i.supplierBalanceApproved===false));
@@ -48,3 +48,26 @@ test('Only the approved live adapter can initialise a hosted payment (stubbed re
  assert.equal((await createPaystackSupplier({...options,allowLiveInitialize:true}).initialize(p,'fixture@example.invalid')).reference,reference);
 });
 module.exports={fixture};
+test('Courier Guy rates use the exact dispatch and destination and fall back to staff without invented weights or a flat fee',async()=>{
+ const {rateForBasket}=require('./rates.cjs');
+ const {createCourierGuyQuoteService}=require('../../teyza-vps-registration/commerce/courier-guy-quote-service.cjs');
+ const db={query:async()=>({rows:[{result:{pending:true}}]})};
+ let calls=0;
+ const courier=createCourierGuyQuoteService({db,secret:'fixture-key',fetchImpl:async(url,opt)=>{
+  calls++;
+  assert.equal(url,'https://api.portal.thecourierguy.co.za/rates');
+  const body=JSON.parse(opt.body);
+  assert.equal(body.delivery_address.local_area,'Berea');
+  assert.equal(body.parcels.length,2);
+  assert.equal(body.delivery_address.phone,undefined);
+  return new Response(JSON.stringify({rates:[{service_level:{code:'ECO',name:'Economy'},rate:141.13}]}));
+ }});
+ const profiles={G0:{confirmed:true,individuallyPacked:true,
+  collection_address:{street_address:'Example road',local_area:'Example',city:'Sandton',zone:'Gauteng',code:'2196',country:'ZA',type:'business'},
+  parcel:{submitted_length_cm:30,submitted_width_cm:20,submitted_height_cm:15,submitted_weight_kg:2}}};
+ const rate=rateForBasket({db,courier,profiles});
+ const req={uid:'fixture',dest:address,items:[{sku:'G0',productId:'a',quantity:2}]};
+ assert.equal((await rate(req)).cents,14113);
+ delete profiles.G0;
+ assert.equal(await rate(req),null);assert.equal(calls,1);
+});

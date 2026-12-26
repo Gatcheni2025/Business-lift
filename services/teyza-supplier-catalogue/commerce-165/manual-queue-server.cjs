@@ -10,14 +10,26 @@ const money=n=>Number.isSafeInteger(n)?'R'+(n/100).toFixed(2):'Unavailable';
 function makeQueueHandler({db,secret,clock=Date.now}){
  if(!db||typeof db.query!=='function'||typeof secret!=='string'||!/^[a-f0-9]{64}$/.test(secret))throw Error('Queue dependencies invalid');
  const csrf=(u,id,e)=>createHmac('sha256',secret).update(u+'\0'+id+'\0'+e).digest('hex');
- const html=(rows,operator)=>{
+ const html=(rows,operator,requests)=>{
+  const pending=requests.map(r=>{
+   const a=r.delivery, expires=clock()+900000;
+   const basket=r.items.map(i=>escape(i.title)+' · '+escape(i.sku)+' × '+escape(i.quantity)).join('<br>');
+   return '<article><h2>Delivery quote needed</h2><p>'+basket+'</p><p>'+
+    [a.line1,a.line2,a.suburb,a.city,a.province,a.postalCode,a.addressType].filter(Boolean).map(escape).join(', ')+
+    '</p><form method="post" action="'+ROUTE+'"><input type="hidden" name="action" value="delivery">'+
+    '<input type="hidden" name="id" value="'+escape(r.id)+'"><input type="hidden" name="expires" value="'+expires+'">'+
+    '<input type="hidden" name="csrf" value="'+csrf(operator,r.id,expires)+'">'+
+    '<label>Actual delivery total in rand, including VAT <input name="value" inputmode="decimal" required></label>'+
+    '<button type="submit">Confirm delivery price</button></form></article>';
+  }).join('');
+
   const cards=rows.map(r=>{
    const a=r.deliveryAddress??{},lines=r.items??[],expires=clock()+900000;
    const actions=r.state==='awaiting_supplier'?[['supplier_ordered','Record GadgetGyz order ID'],['refund_review','Flag refund review']]:r.state==='supplier_ordered'?[['shipped','Record shipment tracking'],['refund_review','Flag refund review']]:r.state==='shipped'?[['delivered','Confirm delivery'],['refund_review','Flag refund review']]:['review_required','delivered'].includes(r.state)?[['refund_review','Flag refund review']]:[];
-   return '<article><h2>'+'GadgetGyz order'+'</h2><p><strong>'+escape(r.state)+'</strong> · '+money(Number(r.amountCents))+' · payment '+escape(r.paymentState)+'</p><p>Order: '+escape(r.orderId)+'<br>Paystack: '+escape(r.reference)+'<br>'+lines.map(i=>escape(i.title)+' · SKU '+escape(i.sku)+' × '+escape(i.quantity)+' · '+money(i.unitCents)+' each').join('<br>')+'<br>Estimated arrival: '+escape(r.estimatedArrivalFrom)+' to '+escape(r.estimatedArrivalTo)+'</p><p><strong>Delivery</strong><br>'+escape(a.recipient)+'<br>'+escape(a.line1)+' '+escape(a.line2)+'<br>'+escape(a.city)+', '+escape(a.province)+' '+escape(a.postalCode)+'<br>'+escape(a.phone)+'<br>'+escape(r.payerEmail)+'</p><p>GadgetGyz order: '+escape(r.supplierOrderId||'Not placed')+' · Tracking: '+escape(r.trackingNumber||'Not shipped')+'</p>'+
+   return '<article><h2>'+'GadgetGyz order'+'</h2><p><strong>'+escape(r.state)+'</strong> · '+money(Number(r.amountCents))+' · payment '+escape(r.paymentState)+'</p><p>Order: '+escape(r.orderId)+'<br>Paystack: '+escape(r.reference)+'<br>'+lines.map(i=>escape(i.title)+' · SKU '+escape(i.sku)+' × '+escape(i.quantity)+' · '+money(i.unitCents)+' each').join('<br>')+'<br>Delivery: '+money(r.shippingCents)+' · '+escape(lines[0]?.deliverySource)+'<br>Estimated arrival: '+escape(r.estimatedArrivalFrom)+' to '+escape(r.estimatedArrivalTo)+'</p><p><strong>Delivery</strong><br>'+escape(a.recipient)+'<br>'+escape(a.line1)+' '+escape(a.line2)+'<br>'+escape(a.suburb)+' · '+escape(a.addressType)+'<br>'+escape(a.city)+', '+escape(a.province)+' '+escape(a.postalCode)+'<br>'+escape(a.phone)+'<br>'+escape(r.payerEmail)+'</p><p>GadgetGyz order: '+escape(r.supplierOrderId||'Not placed')+' · Tracking: '+escape(r.trackingNumber||'Not shipped')+'</p>'+
    (actions.length?'<form method="post" action="'+ROUTE+'"><input type="hidden" name="id" value="'+escape(r.orderId)+'"><input type="hidden" name="expires" value="'+expires+'"><input type="hidden" name="csrf" value="'+csrf(operator,r.orderId,expires)+'"><label>Update <select name="action">'+actions.map(([v,t])=>'<option value="'+v+'">'+t+'</option>').join('')+'</select></label> <label>Reference / tracking <input name="value" maxlength="100" autocomplete="off"></label> <button type="submit">Save update</button></form>':'')+'</article>';
   }).join('');
-  return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Teyza supplier orders</title><style>body{font:15px system-ui;background:#f8f5ed;color:#113d30;max-width:1020px;margin:2rem auto;padding:0 1rem}article{background:white;padding:1rem 1.5rem;border:1px solid #e4decf;border-radius:14px;margin:1rem 0;overflow-wrap:anywhere}button{background:#0b5d4a;color:white;border:0;padding:.65rem;border-radius:8px}input,select{padding:.4rem;border:1px solid #bbb;margin:.25rem}h1{font-size:2rem}</style><body><h1>Supplier order desk</h1><p><strong>Manual fulfilment.</strong> Paid orders only. Recheck actual stock, freight and full address in GadgetGyz, place the exact order manually, and update tracking here. Teyza handles returns and refunds. No automatic supplier debit occurs.</p><p><a href="https://gadgetgyz.com/my-account/" rel="noreferrer">Open GadgetGyz orders</a> · <a href="https://dashboard.paystack.com/" rel="noreferrer">Open Paystack for refund review</a> · <a href="'+ROUTE+'">Refresh queue</a></p><p>Refund review does not issue a refund; complete and reconcile it in Paystack before informing the customer. Send order and tracking updates to the customer directly until in-app order history is released.</p><p>'+rows.length+' orders</p>'+(cards||'<article>No verified paid supplier orders.</article>')+'</body></html>';
+  return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Teyza supplier orders</title><style>body{font:15px system-ui;background:#f8f5ed;color:#113d30;max-width:1020px;margin:2rem auto;padding:0 1rem}article{background:white;padding:1rem 1.5rem;border:1px solid #e4decf;border-radius:14px;margin:1rem 0;overflow-wrap:anywhere}button{background:#0b5d4a;color:white;border:0;padding:.65rem;border-radius:8px}input,select{padding:.4rem;border:1px solid #bbb;margin:.25rem}h1{font-size:2rem}</style><body><h1>Supplier order desk</h1><p><strong>Manual fulfilment.</strong> Only fulfil verified paid orders. Recheck actual stock, freight and full address in GadgetGyz, place the exact order manually, and update tracking here. Teyza handles returns and refunds. No automatic supplier debit occurs.</p><p><a href="https://gadgetgyz.com/my-account/" rel="noreferrer">Open GadgetGyz orders</a> · <a href="https://dashboard.paystack.com/" rel="noreferrer">Open Paystack for refund review</a> · <a href="'+ROUTE+'">Refresh queue</a></p><p>Refund review does not issue a refund; complete and reconcile it in Paystack before informing the customer. Send order and tracking updates to the customer directly until in-app order history is released.</p><h2>Delivery requests</h2><p>Get the exact GadgetGyz basket rate for the displayed address without placing an order. A delivery quote is valid for 30 minutes. Payment is still required.</p>'+pending+'<h2>Verified payments</h2><p>'+rows.length+' orders</p>'+(cards||'<article>No verified paid supplier orders.</article>')+'</body></html>';
  };
  const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"};
  const send=(res,status,data,extra={})=>{res.writeHead(status,{...headers,'Content-Type':'text/plain; charset=utf-8',...extra});res.end(data);};
@@ -29,14 +41,23 @@ function makeQueueHandler({db,secret,clock=Date.now}){
    if(req.method==='GET'){
     const rows=(await db.query('SELECT teyza_supplier_commerce.manual_queue() AS rows')).rows[0]?.rows;
     if(!Array.isArray(rows))throw Error('Invalid queue');
-    return send(res,200,html(rows,operator),{'Content-Type':'text/html; charset=utf-8'});
+    const requests=(await db.query('SELECT teyza_supplier_commerce.delivery_desk() AS requests')).rows[0]?.requests;
+    if(!Array.isArray(requests))throw Error('Invalid delivery desk');
+    return send(res,200,html(rows,operator,requests),{'Content-Type':'text/html; charset=utf-8'});
    }
    if(req.method!=='POST'||req.headers.origin!==ORIGIN||!/^application\/x-www-form-urlencoded(?:;.*)?$/i.test(req.headers['content-type']??''))return send(res,403,'Supplier order update refused.');
    let n=0;const b=[];for await(const c of req){n+=c.length;if(n>8192)return send(res,400,'Invalid update.');b.push(Buffer.from(c));}
    const p=new URLSearchParams(Buffer.concat(b).toString('utf8')),keys=['id','action','value','expires','csrf'];
    if([...p.keys()].length!==5||!keys.every(k=>p.getAll(k).length===1))return send(res,400,'Invalid update.');
    const id=p.get('id'),action=p.get('action'),value=p.get('value'),expires=Number(p.get('expires'));
-   if(!uuid(id)||!['supplier_ordered','shipped','delivered','refund_review'].includes(action)||value.length>100||!Number.isSafeInteger(expires)||expires<clock()||expires>clock()+900000||!safe(p.get('csrf'),csrf(operator,id,expires)))return send(res,403,'Update expired or invalid. Refresh first.');
+   if(!uuid(id)||!['delivery','supplier_ordered','shipped','delivered','refund_review'].includes(action)||value.length>100||!Number.isSafeInteger(expires)||expires<clock()||expires>clock()+900000||!safe(p.get('csrf'),csrf(operator,id,expires)))return send(res,403,'Update expired or invalid. Refresh first.');
+   if(action==='delivery'){
+    if(!/^[0-9]+(?:\.[0-9]{1,2})?$/.test(value))return send(res,400,'Enter an exact rand amount.');
+    const [whole,frac='']=value.split('.'), cents=Number(whole)*100+Number(frac.padEnd(2,'0'));
+    if(!Number.isSafeInteger(cents))return send(res,400,'Invalid price.');
+    const ok=(await db.query('SELECT teyza_supplier_commerce.delivery_price($1,$2) AS ok',[id,cents])).rows[0]?.ok;
+    return ok===true?send(res,303,'',{'Location':ROUTE}):send(res,409,'Quote expired or already entered.');
+   }
    const result=(await db.query('SELECT teyza_supplier_commerce.manual_update($1,$2,$3) AS ok',[id,action,value])).rows[0]?.ok;
    if(result!==true)return send(res,409,'Update was not accepted. Refresh the order queue.');
    return send(res,303,'',{'Location':ROUTE});
