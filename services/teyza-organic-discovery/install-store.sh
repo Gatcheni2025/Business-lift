@@ -30,7 +30,18 @@ cat > "$W/return" <<EOF
 [Service]
 BindReadOnlyPaths=$A/web.cjs:$OLD
 EOF
+MAP=/etc/nginx/conf.d/teyza-organic-image-csp.conf
+swap_map(){
+ local tmp
+ tmp=$(mktemp /etc/nginx/conf.d/.teyza-web-XXXXXX)
+ install -o root -g root -m644 "$1" "$tmp"
+ mv -Tf "$tmp" "$MAP"
+}
 undo(){
+ if [[ -f "$A/next.conf" ]] && cmp -s "$MAP" "$A/next.conf";then
+  swap_map "$A/previous.conf"
+  nginx -t && systemctl reload nginx
+ fi
  if [[ -e $HD ]];then cmp "$W/return" "$HD" || return 1;rm "$HD";fi
  if [[ -e $SD ]];then cmp "$W/web" "$SD" || return 1;rm "$SD";fi
  systemctl daemon-reload
@@ -47,16 +58,17 @@ systemctl is-active --quiet "$S"
 systemctl is-active --quiet teyza-organic-project.timer
 for n in project.py expand.py catalogue.py allowlist.json;do cp "$D/$n" "$W/$n";done
 cp "$OLD" "$W/original.cjs"
-for n in storefront.py checkout.js checkout.html configure.py verify_store.py;do fetch "$BASE/$n" "$n";done
+for n in storefront.py checkout.js checkout.html configure.py verify_store.py checkout_policy.py;do fetch "$BASE/$n" "$n";done
 fetch https://raw.githubusercontent.com/Gatcheni2025/Business-lift/937d7695b917479bb54b757804c772de68542f2c/web/app-first/public/js/seller-web-billing.mjs billing.mjs
 test "$(git hash-object "$W/billing.mjs")" = e89f4d2372215da6b9a10dd53b64241bd0f971b5
 sed 's/^EXACT_SHOP_ROUTE=False/EXACT_SHOP_ROUTE=True/' "$W/catalogue.py" > "$W/check.py"
 (cd "$W";sha256sum -c - <<'HASH'
-57019f31a24c627ae8530738c572898303a6a592c83397ce2c5dae8fbbd21ae8  storefront.py
+5850c80a68c19749f3084511afd9657cc3daa7d58c4c16ecfbd1f93bfbc6aa97  checkout_policy.py
+5a01bbd13e041690ea6e134272e901cecbb2af43d159345d58fcdf28aa1ead86  storefront.py
 e898e67c4364e475d91a8c298f972aaa8ba24ed68a2d9a666432d8fc7e2a9e69  checkout.js
-dbc4d32d74f698fbe6d7c2f07184bb64bdc110691544f2fc803110918d58c170  checkout.html
+f738df9f5853e09d5bb9273a934ee56966554a40343850248dfc0dd52a34ddae  checkout.html
 4102904a8a6a5a4513339b283046bc190930ffcf9f2f87196b91735f183c6c4e  configure.py
-7428ee7c0ab44e79b0351ff86c4ef0a0eea71558beac70ec411968bf82681b27  verify_store.py
+08eca6d9fb93a41c0bcad6e56bc2b6d84ad0c832020b28c83224ec44c44630a1  verify_store.py
 2bdfb7651170d4e2f21245481e6d66c47e68284e24ba87e706af48804c777d17  project.py
 3efd4cbbc1b799618a69e15ac3937c7c94ffe3fe02457cc881d97b7d2c1a8ae0  expand.py
 027d5dde4d3389baa26242d2b4d3a31b2b9446e676f2ee20d1fc4e66e2e9c9a0  original.cjs
@@ -65,6 +77,11 @@ dbc4d32d74f698fbe6d7c2f07184bb64bdc110691544f2fc803110918d58c170  checkout.html
 HASH
 )
 python3 -I "$W/configure.py" "$W"
+[[ -f $MAP && ! -L $MAP && $(stat -c %u "$MAP") == 0 ]]
+nginx -t
+cp "$MAP" "$W/previous.conf"
+python3 -I "$W/checkout_policy.py" "$W"
+echo 'Checkout-only policy staged. Other pages keep their original policies.' 
 /opt/teyza/runtime/node-v22.23.5-linux-x64/bin/node --check "$W/web.cjs"
 python3 -I - "$W" <<'PY'
 import sys
@@ -78,7 +95,11 @@ print('Checked every active product and Buy online link:',len(rows))
 PY
 trap 'rc=$?;trap - EXIT;set +e;undo;exit "$rc"' EXIT
 install -d -m755 "$A"
-for f in project.py expand.py catalogue.py allowlist.json checkout.html storefront.py verify_store.py web.cjs;do install -m644 "$W/$f" "$A/";done
+for f in project.py expand.py catalogue.py allowlist.json checkout.html storefront.py verify_store.py web.cjs previous.conf next.conf;do install -m644 "$W/$f" "$A/";done
+cmp "$W/previous.conf" "$MAP"
+swap_map "$A/next.conf"
+nginx -t
+systemctl reload nginx
 install -m644 "$W/web" "$SD"
 install -m644 "$W/return" "$HD"
 systemctl daemon-reload

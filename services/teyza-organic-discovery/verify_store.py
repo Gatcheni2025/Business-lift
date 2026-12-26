@@ -28,10 +28,15 @@ def check():
         assert data['offers']['price']+' ZAR'==value(item,'price') and data['offers']['url']==url
         doc,h=get('/products/order/'+i+'/')
         assert 'noindex' in h.get('X-Robots-Tag','') and 'Pay with Paystack' in doc and '@@SCRIPT@@' not in doc and 'firebase-auth.js' in doc
-        for csp in h.get_all('Content-Security-Policy',[]):
-            if 'script-src' in csp:
-                scripts=csp.split('script-src',1)[1].split(';',1)[0]
-                if "'unsafe-inline'" not in scripts or not any(x in scripts for x in ['https://www.gstatic.com','https: ',' *']):raise ValueError('Checkout scripts blocked by site policy: '+scripts)
-            if 'connect-src' in csp:print('Confirm sign-in connections:',csp.split('connect-src',1)[1].split(';',1)[0])
+        import base64,hashlib
+        module,=re.findall('<script type="module">(.*?)</script>',doc,re.S)
+        token="'sha256-"+base64.b64encode(hashlib.sha256(module.encode()).digest()).decode()+"'"
+        policies=h.get_all('Content-Security-Policy',[])
+        assert policies,'Missing checkout CSP'
+        for csp in policies:
+            assert token in csp and "'unsafe-inline'" not in csp.split('script-src ',1)[1].split(';')[0] and "https://www.gstatic.com/firebasejs/12.17.1/" in csp
+            assert "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com" in csp
+            assert "frame-src https://business-lift-3c19c.firebaseapp.com" in csp
+        assert 'identitytoolkit.googleapis.com' not in str(get(url[len(base):])[1])
     print('PASS website checkout, Paystack returns and free feed. Product count:',len(products))
 if __name__=='__main__':check()

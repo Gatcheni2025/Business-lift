@@ -1,6 +1,7 @@
 from playwright.sync_api import sync_playwright
 import json,datetime as dt,pathlib,re
 import storefront as w
+from test_policy import checkout_csp
 e=w.e
 i='a'*64
 r=dict(title='Headset <red>',category='Audio',priceCents=97900,slug='headset',imageUrl='https://gadgetgyz.com/wp-content/uploads/test.jpg')
@@ -27,7 +28,9 @@ def mock(route):
   if x['action']=='checkout173':assert set(d)=={'requestId','quoteId','address'}
   return route.fulfill(json={'ok':True,'payment':dict(reference=ref,orderId='O1',amountCents=109100,currency='ZAR',state='checkout_open' if x['action']=='checkout173' else mode,checkoutUrl='https://checkout.paystack.com/test')})
  status,typ,_,body=w.render(u[len(base):])
- return route.fulfill(status=status,content_type=typ,body=body.replace('@@SCRIPT@@',pathlib.Path('checkout.js').read_text()))
+ html=body.replace('@@SCRIPT@@',pathlib.Path('checkout.js').read_text())
+ headers={'Content-Security-Policy':checkout_csp(html)} if '@@SCRIPT@@' in body else {}
+ return route.fulfill(status=status,content_type=typ,body=html,headers=headers)
 with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path='/tmp/chromium',args=['--no-sandbox'])
  t=b.new_page(viewport=dict(width=375,height=820));t.set_default_timeout(3500);t.route('**/*',mock);t.on('pageerror',lambda e:print(e))

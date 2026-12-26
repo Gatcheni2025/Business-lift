@@ -53,7 +53,7 @@ def render(path,*args):
         except (ValueError,KeyError,OSError):return 503,'text/plain',private,'Refresh product'
     return status,typ,robots,html
 c.buy_button=link
-c.app_notice=lambda:'Order on this website. Delivery costs and estimated dates appear before payment. <a href="/terms.html">Terms and returns</a> · <a href="/privacy.html">Privacy</a> · <a href="mailto:support@teyza.co.za">Contact us</a>'
+c.app_notice=lambda:'Order on this website. Delivery varies by basket and address. Standard estimate 3–5 business days. Check your actual fee and dates before payment. <a href="/terms.html">Terms and returns</a> · <a href="/privacy.html">Privacy</a> · <a href="mailto:support@teyza.co.za">Contact us</a>'
 if __name__=='__main__':
     c.render=render
     c.serve()
