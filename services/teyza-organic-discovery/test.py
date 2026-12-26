@@ -1,4 +1,4 @@
-import copy, datetime as dt, json, pathlib, unittest
+import copy, datetime as dt, json, pathlib, unittest, tempfile, os
 import catalogue as c, patch, verify
 class Tests(unittest.TestCase):
     def setUp(self):
@@ -33,8 +33,34 @@ class Tests(unittest.TestCase):
         verify.verify_sitemap_robots(rules,[c.BASE+'/',c.BASE+self.path])
         with self.assertRaises(ValueError):verify.verify_sitemap_robots(rules,[c.BASE+'/admin/'])
         with self.assertRaises(ValueError):verify.verify_sitemap_robots(rules.replace('Allow: /products/','Allow: /'),[c.BASE+self.path])
+    def test_private_baseline_gap_fixed_only_after_install(self):
+        def before(path):
+            return (200,'') if path=='/agent-registration.html' else (200,'noindex, nofollow')
+        b=verify.baseline(before)
+        with self.assertRaises(ValueError):verify.regression(b,before)
+        verify.regression(b,lambda path:(200,'noindex, nofollow'))
+    def test_header_inheritance_override(self):
+        s='server {\n server_name teyza.co.za;\n add_header X-Robots-Tag "noindex, nofollow" always;\n location = /api/gadgetgyz-catalogue-v1.json { add_header Cache-Control no-store; alias /somewhere; }\n location = /api/supplier-catalogue-v1.json { add_header Cache-Control no-store; alias /supplier; }\n location = /agent-registration.html { add_header X-Frame-Options DENY always; try_files $uri =404; }\n location / {\n add_header Cache-Control no-cache;\n if ($request_method = GET) { add_header X-Content-Type-Options nosniff; }\n try_files $uri =404;\n }\n}\n'
+        p=patch.patch(s)
+        self.assertIn('location = /api/gadgetgyz-catalogue-v1.json { add_header Cache-Control no-store;',p)
+        self.assertIn('location = /api/supplier-catalogue-v1.json { add_header Cache-Control no-store;',p)
+        self.assertIn('location = /agent-registration.html {\n        add_header X-Robots-Tag "noindex, nofollow" always;',p)
+        self.assertIn('if ($request_method = GET) { add_header X-Content-Type-Options nosniff;',p)
+        self.assertIn('location / {\n add_header Cache-Control no-cache;',p)
+    def test_exact_active_include_and_shared_ref_rejection(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=pathlib.Path(d).resolve()
+            main=root/'site.conf'; agent=root/'teyza-agent-native-125-location.conf'; other=root/'other.conf'
+            agent.write_text('location = /agent-registration.html { add_header X-Frame-Options DENY; try_files $uri =404; }')
+            main.write_text('server {\n server_name teyza.co.za;\n add_header X-Robots-Tag "noindex, nofollow" always;\n location = /api/gadgetgyz-catalogue-v1.json { alias /somewhere; }\n include teyza-agent-native-125-location.conf;\n}\n')
+            other.write_text('server { server_name admin.teyza.co.za; }')
+            dump='\n'.join('# configuration file '+str(p)+':' for p in (main,agent,other))
+            out,q,new=patch.plan(main,dump,root,os.getuid())
+            self.assertEqual(q,agent); self.assertIn('add_header X-Robots-Tag "noindex, nofollow" always;',new); self.assertNotIn('location = /agent-registration.html',out)
+            other.write_text('server { include teyza-agent-native-125-location.conf; }')
+            with self.assertRaises(ValueError):patch.plan(main,dump,root,os.getuid())
     def test_patch(self):
-        s='server {\n server_name teyza.co.za;\n add_header X-Robots-Tag "noindex, nofollow" always;\n location = /api/gadgetgyz-catalogue-v1.json { alias /somewhere; }\n location = /robots.txt {\n default_type text/plain;\n return 200 "User-agent: *\\nDisallow: /\\n";\n }\n location / { try_files $uri =404; }\n}\nserver {\n server_name admin.teyza.co.za;\n add_header X-Robots-Tag "noindex, nofollow" always;\n}\n'
+        s='server {\n server_name teyza.co.za;\n add_header X-Robots-Tag "noindex, nofollow" always;\n location = /api/gadgetgyz-catalogue-v1.json { alias /somewhere; }\n location = /robots.txt {\n default_type text/plain;\n return 200 "User-agent: *\\nDisallow: /\\n";\n }\n location = /agent-registration.html { try_files $uri =404; }\n location / { try_files $uri =404; }\n}\nserver {\n server_name admin.teyza.co.za;\n add_header X-Robots-Tag "noindex, nofollow" always;\n}\n'
         p=patch.patch(s);self.assertEqual(p.count('location = /robots.txt'),1);self.assertIn('$teyza_organic_robots always',p);self.assertIn('server_name admin.teyza.co.za;\n add_header X-Robots-Tag "noindex, nofollow" always;',p);self.assertIn('default "noindex, nofollow"',patch.MAP)
         with self.assertRaises(ValueError):patch.patch(s.replace('default_type text/plain;','auth_basic restricted;'))
         with self.assertRaises(ValueError):patch.patch(s.replace('location / {','location /products/ {'))

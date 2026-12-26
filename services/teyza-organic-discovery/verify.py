@@ -28,11 +28,17 @@ def baseline(prober=probe):
         result[path]=kind
     for path in PRIVATE:
         status,header=prober(path)
+        # Known pre-existing public signup-page header gap: the global deny
+        # robots policy still excludes it. Require explicit noindex afterward.
+        if path=='/agent-registration.html' and status==200 and classify(header)=='unspecified':continue
         if not private_safe(status,header):raise ValueError('Private path baseline not confirmed restrictive: '+path)
     return result
 def regression(before,prober=probe):
     after=baseline(prober)
     if before!=after:raise ValueError('API indexing classification changed')
+    for path in PRIVATE:
+        status,header=prober(path)
+        if not private_safe(status,header):raise ValueError('Private path remains indexable: '+path)
 def robot_rules(body):
     allow=[];deny=[]
     for line in body.splitlines():

@@ -13,12 +13,14 @@ UNIT=/etc/systemd/system/teyza-organic-discovery.service
 BASE="https://raw.githubusercontent.com/Gatcheni2025/Business-lift/$REF/services/teyza-organic-discovery"
 W=$(mktemp -d /tmp/teyza-organic-XXXXXX)
 B=''
+AGENT=''
 CHANGED=0
 cleanup(){
  rc=$?
  if [ "$rc" -ne 0 ] && [ "$CHANGED" -eq 1 ]; then
     systemctl disable --now teyza-organic-discovery.service >/dev/null 2>&1 || true
     cp -a "$B/site.conf" "$SITE"
+    if [ -n "$AGENT" ]; then cp -a "$B/agent.conf" "$AGENT"; fi
     rm -f "$MAP" "$UNIT"
     rm -rf "$DEST"
     systemctl daemon-reload
@@ -34,15 +36,16 @@ fetch(){
 }
 fetch catalogue.py 09cd7d82698e6594ad84908a5279b0852a39d966
 fetch allowlist.json 4a9ac75ea9c54f3f055db01948462565883bd03b
-fetch patch.py c05e56626c09304625f07ea27045265d7228df5f
-fetch verify.py c9c3897f385402b8a05c9b7b5a96fee5c70e3d5e
-fetch test.py 90156a0ff2e09f8a7daf81aa45a17e47d800cbf9
+fetch patch.py 5f2e806469300603e1573175d264b30ad13db504
+fetch verify.py e7baa4d6f3841ee4ce2ab056cb08f021659da914
+fetch test.py 0632f756b1b9762b24bb6a613f4acd95b8218523
 (cd "$W" && python3 -E -s test.py)
 nginx -t
 for path in "$MAP" "$DEST" "$UNIT"; do test ! -e "$path" && test ! -L "$path"; done
 [[ -z "$(ss -H -ltn 'sport = :18650')" ]]
 python3 -I "$W/patch.py" inspect "$SITE"
-python3 -I "$W/patch.py" write "$SITE" "$W/site.new" "$W/map.new"
+python3 -I "$W/patch.py" write "$SITE" "$W/site.new" "$W/map.new" "$W/agent.path" "$W/agent.new"
+if [ -f "$W/agent.path" ]; then AGENT=$(cat "$W/agent.path"); fi
 python3 -I - "$W" <<'PY'
 import sys,pathlib,json,datetime as dt
 sys.path.insert(0,sys.argv[1]); import catalogue as c
@@ -62,6 +65,7 @@ if [ "$MODE" = inspect ]; then echo 'READ-ONLY PREFLIGHT PASSED; no files/servic
 grep -Eq '^[[:space:]]*root /var/www/teyza-launch-82f91ae4871a4ae38c119ae42f5e0dfa;' "$SITE"
 B=$(mktemp -d /root/teyza-organic-backup-XXXXXX)
 cp -a "$SITE" "$B/site.conf"
+if [ -n "$AGENT" ]; then cp -a "$AGENT" "$B/agent.conf"; printf '%s\n' "$AGENT" > "$B/agent.path"; fi
 CHANGED=1
 install -d -o root -g root -m 0755 "$DEST"
 install -o root -g root -m 0644 "$W/catalogue.py" "$W/allowlist.json" "$DEST/"
@@ -97,6 +101,11 @@ install -o root -g root -m 0644 "$W/map.new" "$MAP"
 cp -a "$SITE" "$SITE.organic-new"
 cat "$W/site.new" > "$SITE.organic-new"
 mv -f "$SITE.organic-new" "$SITE"
+if [ -n "$AGENT" ]; then
+    cp -a "$AGENT" "$AGENT.organic-new"
+    cat "$W/agent.new" > "$AGENT.organic-new"
+    mv -f "$AGENT.organic-new" "$AGENT"
+fi
 nginx -t
 systemctl reload nginx
 # Verify the actual public routes, every pinned canonical page, and preserved restricted API.
