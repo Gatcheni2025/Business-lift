@@ -65,23 +65,54 @@ class Tests(unittest.TestCase):
         attempts=iter([(200,'noindex, nofollow'),(200,'index, follow')])
         verify.await_indexable('/',lambda _:next(attempts),attempts=2,wait=lambda:None)
         with self.assertRaisesRegex(ValueError,'robots=noindex'):verify.await_indexable('/',lambda _:(200,'noindex, nofollow'),attempts=1)
-    def test_app_ctas_for_exact_directory_and_every_detail(self):
+    def test_both_app_cta_modes_directory_and_every_detail(self):
+        from unittest.mock import patch
         self.f['entries']=[dict(self.row,id=i) for i in self.p]
-        fallbacks=['href="https://play.google.com/store/apps/details?id=com.asiyedriver.asiye">Get it on Google Play','href="https://apps.apple.com/za/app/id6827037733">Download on App Store','href="/download.html">Other download options']
-        for product,path in [(None,'/products/'),*((i,c.path_for(i,self.p)) for i in self.p)]:
-            status,_,robots,body=self.render(path)
-            self.assertEqual((status,robots),(200,'index, follow'))
-            href='teyza://open/shop'+('?product='+product if product else '')
-            self.assertIn('href="'+href+'">Buy</a>',body)
-            for link in fallbacks:self.assertIn(link,body)
-            self.assertIn('Buy opens the Teyza app.',body)
-            self.assertIn('This website does not accept orders or payment.',body)
-            self.assertNotIn('window.location',body)
-            self.assertNotIn('http-equiv="refresh"',body)
-            self.assertEqual(body.count('href="teyza://'),1)
-        self.row['validUntil']='2026-12-26T10:34:00Z'
-        self.f['entries']=[self.row]
-        self.assertNotIn('teyza://open/shop',self.render()[3])
+        fallbacks=['href="https://play.google.com/store/apps/details?id=com.asiyedriver.asiye">Google Play','href="https://apps.apple.com/za/app/id6827037733">App Store','href="/download.html">Other download options']
+        for exact in (False,True):
+            with patch.object(c,'EXACT_SHOP_ROUTE',exact):
+                status,_,robots,body=self.render('/products/')
+                self.assertEqual((status,robots),(200,'index, follow'))
+                self.assertEqual(body.count('class="product-card"'),50)
+                self.assertEqual(body.count('href="teyza://'),51)
+                self.assertIn('href="'+('teyza://open/shop' if exact else 'teyza://open')+'">Buy</a>',body)
+                for i in self.p:
+                    self.assertIn(c.path_for(i,self.p),body)
+                    if exact:self.assertIn('href="teyza://open/shop?product='+i+'">Buy</a>',body)
+                for link in fallbacks:self.assertIn(link,body)
+                for i in self.p:
+                    status,_,robots,detail=self.render(c.path_for(i,self.p))
+                    self.assertEqual((status,robots),(200,'index, follow'))
+                    href='teyza://open/shop?product='+i if exact else 'teyza://open'
+                    self.assertIn('href="'+href+'">Buy</a>',detail)
+                    self.assertEqual(detail.count('href="teyza://'),1)
+                    for link in fallbacks:self.assertIn(link,detail)
+                    self.assertIn('Buy opens the Teyza app.',detail)
+                    self.assertIn('This website does not accept orders or payment.',detail)
+                    self.assertNotIn('window.location',detail)
+                    self.assertNotIn('http-equiv="refresh"',detail)
+                self.assertIn('id="product-search"',body)
+                self.assertIn('id="product-sort"',body)
+                self.assertNotIn('window.location',body)
+        self.row['validUntil']='2026-12-26T10:34:00Z';self.f['entries']=[self.row]
+        self.assertNotIn('teyza://open',self.render()[3])
+    def test_premium_public_verifier_and_sitemap_invariants(self):
+        import verify_premium_update as v
+        from unittest.mock import patch
+        self.f['entries']=[dict(self.row,id=i) for i in self.p]
+        paths={c.path_for(i,self.p):i for i in self.p}
+        before=(self.render('/robots.txt')[3],self.render('/sitemap.xml')[3])
+        for exact in (False,True):
+            with patch.object(c,'EXACT_SHOP_ROUTE',exact):
+                mode='exact' if exact else 'design'
+                b=self.render('/products/')[3]
+                _,current=v.inspect_html(b,'/products/',mode,paths)
+                self.assertEqual(current,set(paths))
+                self.assertEqual((self.render('/robots.txt')[3],self.render('/sitemap.xml')[3]),before)
+                i=next(iter(self.p));path=c.path_for(i,self.p)
+                self.assertEqual(v.inspect_html(self.render(path)[3],path,mode,paths)[1],{path})
+                bad=b.replace('href="'+c.shop_href(i)+'">Buy</a>','href="teyza://wrong">Buy</a>',1)
+                with self.assertRaises(ValueError):v.inspect_html(bad,'/products/',mode,paths)
     def test_patch(self):
         s='server {\n server_name teyza.co.za;\n add_header X-Robots-Tag "noindex, nofollow" always;\n location = /api/gadgetgyz-catalogue-v1.json { alias /somewhere; }\n location = /robots.txt {\n default_type text/plain;\n return 200 "User-agent: *\\nDisallow: /\\n";\n }\n location = /agent-registration.html { try_files $uri =404; }\n location / { try_files $uri =404; }\n}\nserver {\n server_name admin.teyza.co.za;\n add_header X-Robots-Tag "noindex, nofollow" always;\n}\n'
         p=patch.patch(s);self.assertEqual(p.count('location = /robots.txt'),1);self.assertIn('$teyza_organic_robots always',p);self.assertIn('server_name admin.teyza.co.za;\n add_header X-Robots-Tag "noindex, nofollow" always;',p);self.assertIn('default "noindex, nofollow"',patch.MAP);self.assertIn('map $request_uri',patch.MAP);self.assertNotIn('$status',patch.MAP)
