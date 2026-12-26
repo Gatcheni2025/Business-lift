@@ -108,7 +108,9 @@ class SupplierCheckoutPage extends StatefulWidget{
  @override State<SupplierCheckoutPage> createState()=>_SupplierCheckoutPageState();
 }
 class _SupplierCheckoutPageState extends State<SupplierCheckoutPage>{
- final controllers={for(final k in ['recipient','phone','line1','line2','city','postalCode'])k:TextEditingController()};
+ final controllers={for(final k in ['recipient','phone','line1','line2','suburb','city','postalCode'])k:TextEditingController()};
+ String addressType='residential';
+ bool pendingDelivery=false;
  String province='KwaZulu-Natal',_requestId=_uuid(),state='',error='';
  SupplierCartQuote? quote;
  Map<String,dynamic>? quotedAddress;
@@ -118,8 +120,8 @@ class _SupplierCheckoutPageState extends State<SupplierCheckoutPage>{
  bool get current=>mounted&&uid!=null&&widget.api.session.userId==uid&&!widget.api.session.anonymousShopper;
  @override void initState(){super.initState();for(final c in controllers.values)c.addListener(_addressChanged);widget.cart.addListener(_addressChanged);}
  @override void dispose(){widget.cart.removeListener(_addressChanged);for(final c in controllers.values)c.dispose();super.dispose();}
- void _addressChanged(){if(mounted&&reference==null)setState((){quote=null;quotedAddress=null;});}
- Map<String,dynamic> _address()=>{for(final e in controllers.entries)e.key:e.value.text.trim(),'province':province,'country':'ZA'};
+ void _addressChanged(){if(mounted&&reference==null)setState((){pendingDelivery=false;quote=null;quotedAddress=null;});}
+ Map<String,dynamic> _address()=>{for(final e in controllers.entries)e.key:e.value.text.trim(),'addressType':addressType,'province':province,'country':'ZA'};
  Future<void> _run(Future<void> Function() fn)async{
   if(!current||busy)return;
   setState((){busy=true;error='';});
@@ -128,14 +130,25 @@ class _SupplierCheckoutPageState extends State<SupplierCheckoutPage>{
  }
  Future<void> _quote()async=>_run(()async{
   if(!dataConsent)throw StateError('Confirm delivery data sharing before checking the quote.');
+  final fields=_address();
+  if(!RegExp(r'^\+27\d{9}$').hasMatch(fields['phone'])||
+      !RegExp(r'^\d{4}$').hasMatch(fields['postalCode'])||
+      ['recipient','suburb','city'].any((k)=>fields[k].length<2)||fields['line1'].length<3){
+   throw StateError('Enter your full address, suburb, four-digit postcode and phone in +27 format.');
+  }
   if(!await widget.api.available())throw StateError('Supplier checkout is not available yet.');
   if(!current)return;
+  setState((){quote=null;quotedAddress=null;});
   final a=_address(),items=widget.cart.items.map((i)=>i.request).toList();
   final r=await widget.api.call('quote',{'items':items,'address':a,'supplierDataConsent':true});
   if(!current||jsonEncode(a)!=jsonEncode(_address())||jsonEncode(items)!=jsonEncode(widget.cart.items.map((i)=>i.request).toList()))return;
+  if(r['quote'] is Map && r['quote']['pendingDelivery']==true){
+   setState((){pendingDelivery=true;quote=null;quotedAddress=null;});
+   return;
+  }
   final q=SupplierCartQuote.parse(r['quote']);
   if(q.imports!=0||q.postalCode!=a['postalCode'])throw StateError('Delivery quote does not match your address.');
-  setState((){quote=q;quotedAddress=a;_requestId=_uuid();});
+  setState((){pendingDelivery=false;quote=q;quotedAddress=a;_requestId=_uuid();});
  });
  Future<void> _pay()async=>_run(()async{
   final q=quote,a=quotedAddress;if(q==null||a==null||!q.current||jsonEncode(a)!=jsonEncode(_address()))throw StateError('Request a fresh delivery quote.');
@@ -167,14 +180,20 @@ class _SupplierCheckoutPageState extends State<SupplierCheckoutPage>{
   if(reference==null)...[
    const Text('South African delivery address',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),
    for(final e in controllers.entries)TextField(controller:e.value,enabled:!busy,decoration:InputDecoration(labelText:switch(e.key){'line1'=>'Street address','line2'=>'Apartment / unit (optional)','postalCode'=>'Postcode','phone'=>'Phone (+27...)',_=>e.key[0].toUpperCase()+e.key.substring(1)})),
-   DropdownButtonFormField<String>(initialValue:province,items:supplierProvinces.map((p)=>DropdownMenuItem(value:p,child:Text(p))).toList(),onChanged:busy?null:(p){if(p!=null)setState((){province=p;quote=null;quotedAddress=null;});}),
-   CheckboxListTile(value:dataConsent,onChanged:busy?null:(v)=>setState((){dataConsent=v??false;quote=null;quotedAddress=null;}),title:const Text('I agree Teyza may share the necessary delivery address with the supplier for this quote and order.'),subtitle:const Text('Teyza arranges delivery with its South African supplier and courier.')),
-   const SizedBox(height:16),FilledButton(onPressed:busy||!dataConsent||widget.cart.items.isEmpty?null:_quote,child:const Text('Check live price and delivery')),
+   DropdownButtonFormField<String>(initialValue:addressType,
+    decoration:const InputDecoration(labelText:'Delivery address type'),
+    items:const [DropdownMenuItem(value:'residential',child:Text('Residential')),DropdownMenuItem(value:'business',child:Text('Business'))],
+    onChanged:busy?null:(v){if(v!=null)setState((){addressType=v;pendingDelivery=false;quote=null;quotedAddress=null;});}),
+   DropdownButtonFormField<String>(initialValue:province,items:supplierProvinces.map((p)=>DropdownMenuItem(value:p,child:Text(p))).toList(),onChanged:busy?null:(p){if(p!=null)setState((){province=p;pendingDelivery=false;quote=null;quotedAddress=null;});}),
+   CheckboxListTile(value:dataConsent,onChanged:busy?null:(v)=>setState((){dataConsent=v??false;pendingDelivery=false;quote=null;quotedAddress=null;}),title:const Text('I agree that Teyza may share my delivery details with GadgetGyz and the courier to obtain a quote and fulfil my order.'),subtitle:const Text('Delivery is calculated separately for your basket and address. You can review the total before paying.')),
+   const SizedBox(height:16),FilledButton(onPressed:busy||!dataConsent||widget.cart.items.isEmpty?null:_quote,child:Text(pendingDelivery?'Check delivery quote status':'Check live price and delivery')),
   ],
+  if(pendingDelivery)const Padding(padding:EdgeInsets.symmetric(vertical:12),child:Text(
+   'Delivery quote requested. Teyza will confirm the courier cost for these items. Check again here with the same basket and address. No payment has been taken.')),
   if(quote!=null)...[
    const SizedBox(height:12),Text('Estimated delivery: ${quote!.from} to ${quote!.to}'),
    ListTile(title:const Text('Products'),trailing:Text(_money(quote!.subtotal))),
-   ListTile(title:const Text('Shipping'),trailing:Text(_money(quote!.shipping))),
+   ListTile(title:const Text('Delivery'),trailing:Text(_money(quote!.shipping))),
    ListTile(title:const Text('Total (ZAR)'),trailing:Text(_money(quote!.total),style:const TextStyle(fontWeight:FontWeight.bold))),
    const Text('Teyza will arrange fulfilment after payment is verified.'),
    if(reference==null)FilledButton(onPressed:busy||!quote!.current?null:_pay,child:Text('Pay ${_money(quote!.total)} securely with Paystack')),

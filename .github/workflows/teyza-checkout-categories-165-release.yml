@@ -1,4 +1,4 @@
-name: Build 165 GadgetGyz manual checkout and categories signed private QA and TestFlight
+name: Build 165 GadgetGyz checkout with separate delivery quotes signed private QA and TestFlight
 on:
   push:
     branches: [feature/teyza-checkout-categories-165]

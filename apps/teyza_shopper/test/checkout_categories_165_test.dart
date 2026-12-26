@@ -25,6 +25,22 @@ SupplierOffer offer(String key, String path, String title) => SupplierOffer(
   domestic:true,indicative:true,merchandiseOnly:true,validUntil:DateTime.now().toUtc().add(const Duration(minutes:10)),
 );
 
+class _Delivery extends _Checkout {
+  _Delivery(super.session);
+  int attempts=0;
+  @override
+  Future<Map<String,dynamic>> call(String action,Map<String,dynamic> data)async{
+    expect(action,'quote');
+    expect(data['address']['suburb'],'Umhlanga');
+    expect(data['address']['addressType'],'residential');
+    if(attempts++==0)return {'quote':{'pendingDelivery':true}};
+    return {'quote':{'quoteId':'abcabcab-abca-4abc-8abc-abcabcabcabc','currency':'ZAR',
+      'postalCode':'4001','subtotalCents':20000,'shippingCents':12345,'importCents':0,
+      'totalCents':32345,'estimatedArrivalFrom':'2027-01-01','estimatedArrivalTo':'2027-01-09',
+      'expiresAt':DateTime.now().toUtc().add(const Duration(minutes:5)).toIso8601String()}};
+  }
+}
+
 void main() {
   test('Paths outrank incidental words, promotional tags and broad roots', () {
     const tech='Electronics and computers / ';
@@ -78,6 +94,36 @@ void main() {
   });
 
   if(supplierCheckout160Enabled){
+    testWidgets('Delivery must be priced separately before any payment action',(t)async{
+      t.view.physicalSize=const Size(480,1900);
+      t.view.devicePixelRatio=1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final session=ShopperSession()..userId='shopper'..idToken='fixture';
+      final cart=SupplierCart(session)..add(hash('a'),'Keyboard');
+      final api=_Delivery(session);
+      await t.pumpWidget(MaterialApp(home:SupplierCheckoutPage(cart:cart,api:api)));
+      final fields=['Example Buyer','+27110000000','Example Road','','Umhlanga','Durban','4001'];
+      for(int i=0;i<fields.length;i++){
+        await t.enterText(find.byType(TextField).at(i),fields[i]);
+      }
+      await t.tap(find.byType(Checkbox));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Check live price and delivery'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Delivery quote requested'),findsOneWidget);
+      expect(find.textContaining('Paystack'),findsNothing);
+      await t.tap(find.text('Check delivery quote status'));
+      await t.pumpAndSettle();
+      expect(find.text('R123.45'),findsOneWidget);
+      expect(find.text('Pay R323.45 securely with Paystack'),findsOneWidget);
+      await t.enterText(find.byType(TextField).at(4),'Another suburb');
+      await t.pumpAndSettle();
+      expect(find.textContaining('Paystack'),findsNothing);
+      await t.pumpWidget(const SizedBox.shrink());
+      cart.dispose();
+      session.dispose();
+    });
     test('Only GadgetGyz manual checkout can be admitted, never automatic debits',()async{
       final session=ShopperSession()..userId='buyer'..idToken='fixture';
       final health=<String,dynamic>{'ok':true,'schema':1,'supplier':'gadgetgyz',
