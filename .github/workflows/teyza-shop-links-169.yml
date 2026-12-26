@@ -85,6 +85,9 @@ jobs:
       - name: Configure identity, permissions and explicit release signing
         working-directory: apps/teyza_shopper
         run: |
+          # flutter create resolves the existing Android dependencies first.
+          # Preserve that lock before the signed-release generator injects Facebook.
+          cp pubspec.lock "$RUNNER_TEMP/teyza-qa169-pre-facebook.lock"
           python3 scripts/prepare_mobile_release.py android --signing "$SIGNING_MODE"
           python3 -m pip install --quiet pillow cairosvg
           python3 scripts/make_launcher_icon.py
@@ -125,6 +128,31 @@ jobs:
       - name: Verify full shopper basket, GadgetGyz delivery and simulated payment
         working-directory: apps/teyza_shopper
         run: |
+          # Exact expected release-only additions; verify no existing package changes.
+          flutter pub get
+          python3 - <<'PY'
+          import os,re
+          from pathlib import Path
+          def packages(path):
+              raw=Path(path).read_text()
+              result={}
+              for name,body in re.findall(r'^  (\w+):\n(.*?)(?=^  \w+:|^sdks:|\Z)',raw,re.M|re.S):
+                  version=re.search(r'^    version: "?([^"\n]+)"?$',body,re.M)
+                  source=re.search(r'^    source: (\w+)$',body,re.M)
+                  digest=re.search(r'^      sha256: "?([a-f0-9]{64})"?$',body,re.M)
+                  assert version and source,name
+                  result[name]=(version[1],source[1],digest[1] if digest else None)
+              assert len(result)>100,'Invalid dependency lock'
+              return result
+          before=packages(Path(os.environ['RUNNER_TEMP'])/'teyza-qa169-pre-facebook.lock')
+          after=packages('pubspec.lock')
+          expected={'facebook_auth_desktop':'2.1.1','flutter_facebook_auth':'7.1.5',
+                    'flutter_facebook_auth_platform_interface':'6.1.3','flutter_facebook_auth_web':'6.1.2'}
+          assert all(after.get(name)==value for name,value in before.items()),'An existing generated Android dependency changed'
+          assert set(after)-set(before)==set(expected),'Unexpected release dependency additions'
+          assert all(after[name][0]==version and after[name][1]=='hosted' and after[name][2] for name,version in expected.items()),'Unexpected Facebook release version or digest'
+          print('Locked Android packages unchanged; exact four release-only Facebook dependencies verified.')
+          PY
           flutter pub get --enforce-lockfile
           flutter test --no-pub --reporter expanded --dart-define=TEYZA_FULL_SANDBOX=true --dart-define=TEYZA_SUPPLIER_CHECKOUT_160=true test/full_sandbox_168_test.dart test/shop_deep_link_test.dart
       - name: Build full app from directory_accounts
