@@ -9,7 +9,7 @@ REF=56dbb16cc42a5b7585530c68a45049daf4424963
 cd /
 unset NODE_OPTIONS NODE_PATH
 exec 9>/run/teyza-domestic-install.lock
-flock -n 9
+flock -n 9 || { echo "A Teyza installer is already running. Finish that terminal first."; exit 1; }
 BASE="https://raw.githubusercontent.com/Gatcheni2025/Business-lift/$REF/services/teyza-supplier-catalogue"
 CODE=/opt/teyza-supplier-checkout-161
 NODE=/opt/teyza/runtime/node-v22.23.5-linux-x64/bin/node
@@ -76,6 +76,20 @@ test ! -L /var/lib/teyza-gadgetgyz-163
 PID=$(systemctl show "$COMMERCE" -p MainPID --value);test "$PID" -gt 1
 test "$(systemctl show "$HTTP" -p User --value)" = teyza_supplier_http
 test "$(pg -c 'SELECT NOT checkout_enabled AND NOT live_payments_enabled AND NOT fulfilment_enabled FROM teyza_supplier_commerce.settings WHERE id=1')" = t
+# Same validated module search path as the working staging HTTP service.
+# Never import identity configuration or payment credentials into the desk.
+DESK_MODULES=$(python3 -I - <<'PYTHON'
+from pathlib import Path
+import re
+p=Path('/etc/teyza-supplier-http-161.env')
+assert p.is_file() and not p.is_symlink() and p.stat().st_uid==0
+lines=[s.split('=',1)[1] for s in p.read_text().splitlines() if s.startswith('NODE_PATH=')]
+assert len(lines)<=1
+if lines:
+ assert all(re.fullmatch(r'/(?:opt|usr|var)/[A-Za-z0-9_./-]+',part) and '..' not in part.split('/') for part in lines[0].split(':')),'Unexpected module path'
+ print(lines[0])
+PYTHON
+)
 test -x "$NODE"; test -f "$CODE/commerce-161/supplier-sidecar-161.cjs"
 test "$(git hash-object "$CODE/commerce-161/supplier-sidecar-161.cjs")" = 9efba981587861f9a342299f6c8183d64bf256e4
 test "$(git hash-object "$CODE/commerce-160/supplier-http.cjs")" = 7f3f67c67e774822058999ee4ba78e37b3c09429
@@ -214,6 +228,11 @@ MIGRATED=1
 test "$(pg -c 'SELECT NOT checkout_enabled AND NOT live_payments_enabled AND NOT fulfilment_enabled AND NOT manual_fulfilment_enabled FROM teyza_supplier_commerce.settings WHERE id=1')" = t
 useradd --system --user-group --no-create-home --shell /usr/sbin/nologin "$QUSER"
 QOS=1
+runuser -u "$QUSER" -- env NODE_PATH="$DESK_MODULES" "$NODE" -e '
+ const load=require("node:module").createRequire("/opt/teyza-approved-location/approved-location-entry.cjs");
+ if(typeof load("pg").Pool!=="function")process.exit(1);
+ console.log("Order desk PostgreSQL driver verified.");
+'
 pg <<'SQL'
 BEGIN;
 CREATE ROLE teyza_supplier_queue_http LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
@@ -251,6 +270,9 @@ UMask=0077
 [Install]
 WantedBy=multi-user.target
 UNIT
+if [[ -n "$DESK_MODULES" ]]; then
+ printf '\n[Service]\nEnvironment="NODE_PATH=%s"\n' "$DESK_MODULES" >> "/etc/systemd/system/$QUEUE"
+fi
 cat > "/etc/systemd/system/$HTTP" <<'UNIT'
 [Unit]
 Description=Teyza supplier checkout 165 GADGETGYZ MANUAL FULFILMENT ONLY
@@ -285,13 +307,22 @@ else
 fi
 chmod 0644 "/etc/systemd/system/$QUEUE" "/etc/systemd/system/$HTTP"
 systemctl daemon-reload
+systemctl reset-failed "$QUEUE" "$HTTP" 2>/dev/null || true
 systemctl start "$QUEUE"
 systemctl restart "$HTTP"
 for i in $(seq 1 15); do
  if curl --disable -fsS --max-time 3 http://127.0.0.1:18800/health -o /dev/null 2>/dev/null && curl --disable -fsS --max-time 3 http://127.0.0.1:18799/api/commerce/v1/supplier-checkout -o /dev/null 2>/dev/null; then break; fi
  sleep 1
 done
-systemctl is-active --quiet "$QUEUE";systemctl is-active --quiet "$HTTP"
+for service in "$QUEUE" "$HTTP"; do
+ if ! systemctl is-active --quiet "$service"; then
+  echo "$service did not start"
+  journalctl -u "$service" --since '1 minute ago' -o cat --no-pager | grep -E 'startup rejected|manualCheckoutStartupStopped|Failed at step' | tail -3 || true
+  exit 1
+ fi
+done
+curl --disable -fsS --max-time 5 http://127.0.0.1:18800/health -o /dev/null
+curl --disable -fsS --max-time 5 http://127.0.0.1:18799/api/commerce/v1/supplier-checkout -o /dev/null
 check_health(){
  local enabled="$1"
  curl --disable -fsS --max-time 20 https://teyza.co.za/api/commerce/v1/supplier-checkout -o "$W/health.json"

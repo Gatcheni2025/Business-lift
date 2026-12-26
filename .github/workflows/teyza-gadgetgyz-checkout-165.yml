@@ -50,6 +50,8 @@ jobs:
           TEYZA_GG_FIXTURE: isolated
         run: |
           npm install --prefix "$RUNNER_TEMP/gg" --ignore-scripts --no-audit --no-fund --no-package-lock pg@8.16.3
+          grep -F 'Environment="NODE_PATH=%s"' commerce-165/install.sh
+          NODE_PATH="$RUNNER_TEMP/gg/node_modules" node -e 'const load=require("node:module").createRequire("/opt/teyza-approved-location/approved-location-entry.cjs"); if(typeof load("pg").Pool!=="function")process.exit(1); console.log("Order desk PostgreSQL driver verified.")'
           NODE_PATH="$RUNNER_TEMP/gg/node_modules" node --test commerce-165/http.fixture.cjs
       - name: Read public supplier checkout status
         continue-on-error: true
