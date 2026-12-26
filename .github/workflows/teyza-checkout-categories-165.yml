@@ -1,0 +1,28 @@
+name: Teyza 165 checkout and product categories
+on:
+  push:
+    branches: [feature/teyza-checkout-categories-165]
+permissions:
+  contents: read
+jobs:
+  public-catalogue:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Summarise public supplier categories and checkout readiness (GET only)
+        run: |
+          python3 - <<'PY'
+          import json, collections, urllib.request
+          def get(path):
+              with urllib.request.urlopen('https://teyza.co.za/api/'+path, timeout=30) as r:
+                  return json.load(r)
+          status=get('commerce/v1/supplier-checkout')
+          print('Checkout:',{k:status.get(k) for k in ('checkoutEnabled','fulfilmentMode','automaticSupplierDebits')})
+          for path in ['supplier-catalogue-v1.json','gadgetgyz-catalogue-v1.json']:
+              data=get(path)
+              offers=data.get('merchandiseOffers',[])
+              print(path,'entries',len(data['entries']),'estimates',len(data.get('indicativeOffers',[])),'merchandise',len(offers),'candidates',sum(p.get('checkoutCandidate') is True for p in offers))
+              rows=data['entries']+data.get('previews',[])
+              print('Roots:',collections.Counter(p['category'].split('/')[0].strip() for p in rows).most_common(60))
+              print('Paths:',collections.Counter(p['category'] for p in rows).most_common(80))
+          PY
