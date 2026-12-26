@@ -247,8 +247,13 @@ class _SupplierCheckoutPageState extends State<SupplierCheckoutPage>{
       child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
        const Text('Deliver to',style:TextStyle(color:TeyzaDesign.forest,fontWeight:FontWeight.bold)),
        const SizedBox(height:4),Text(_fullAddress,key:const ValueKey('delivery-summary'))]))),
-   CheckboxListTile(value:dataConsent,onChanged:busy?null:(v)=>setState((){dataConsent=v??false;pendingDelivery=false;quote=null;quotedAddress=null;error='';}),title:const Text('I agree that Teyza may share my delivery details with GadgetGyz and the courier to obtain a quote and fulfil my order.'),subtitle:const Text('Delivery is calculated separately for your basket and address. You can review the total before paying.')),
-   const SizedBox(height:16),FilledButton(onPressed:busy||!dataConsent||widget.cart.items.isEmpty?null:_quote,style:FilledButton.styleFrom(backgroundColor:TeyzaDesign.forest,foregroundColor:Colors.white,minimumSize:const Size(0,50)),child:Text(pendingDelivery?'Check delivery quote status':'Check live price and delivery')),
+   CheckboxListTile(value:dataConsent,onChanged:busy?null:(v){
+     setState((){dataConsent=v??false;pendingDelivery=false;quote=null;quotedAddress=null;error='';});
+     if(dataConsent&&widget.cart.items.isNotEmpty)_quote();
+   },title:const Text('I agree that Teyza may share my delivery details with GadgetGyz, Bob Go and the courier to calculate delivery and fulfil my order.'),subtitle:const Text('Delivery is calculated separately for your basket and address. You can review the total before paying.')),
+   const SizedBox(height:16),
+   if(busy&&quote==null)const LinearProgressIndicator(),
+   if(dataConsent&&!busy&&(quote==null||!quote!.current))FilledButton(onPressed:busy||!dataConsent||widget.cart.items.isEmpty?null:_quote,style:FilledButton.styleFrom(backgroundColor:TeyzaDesign.forest,foregroundColor:Colors.white,minimumSize:const Size(0,50)),child:Text(pendingDelivery?'Refresh delivery':'Calculate total')),
   ],
   if(pendingDelivery)const Padding(padding:EdgeInsets.symmetric(vertical:12),child:Text(
    'Delivery quote requested. Teyza will confirm the courier cost for these items. Check again here with the same basket and address. No payment has been taken.')),

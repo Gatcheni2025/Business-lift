@@ -113,11 +113,10 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.byType(Checkbox));
       await t.pumpAndSettle();
-      await t.tap(find.text('Check live price and delivery'));
-      await t.pumpAndSettle();
+      expect(find.text('Check live price and delivery'),findsNothing);
       expect(find.textContaining('Delivery quote requested'),findsOneWidget);
       expect(find.textContaining('Paystack'),findsNothing);
-      await t.tap(find.text('Check delivery quote status'));
+      await t.tap(find.text('Refresh delivery'));
       await t.pumpAndSettle();
       expect(find.text('R123.45'),findsOneWidget);
       expect(find.text('Pay R323.45 securely with Paystack'),findsOneWidget);

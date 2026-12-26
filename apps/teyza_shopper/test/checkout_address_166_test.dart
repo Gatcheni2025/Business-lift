@@ -75,8 +75,7 @@ void main(){
       expect(api.sent,isNull);
       await t.tap(find.byType(Checkbox));
       await t.pumpAndSettle();
-      await t.tap(find.text('Check live price and delivery'));
-      await t.pumpAndSettle();
+      expect(find.text('Check live price and delivery'),findsNothing);
       expect(api.sent?['address'],{'recipient':'Test Shopper','phone':'+27821234567','line1':match.street,
         'line2':'Unit 3','suburb':match.suburb,'city':match.city,'province':match.province,
         'postalCode':match.postcode,'country':'ZA','addressType':'residential'});
