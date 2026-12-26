@@ -1,3 +1,4 @@
+import 'approved_promotions.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -17,14 +18,21 @@ String marketRand(int cents) => 'R${(cents / 100).toStringAsFixed(2)}';
 /// Only the explicitly published, fresh public projection is accepted.
 class SupplierOffer {
  final String id,title,category,imageUrl,postalCode,estimatedDays;
- final int priceCents,deliveryCents;
+ final int _base,deliveryCents;
+ final ApprovedPromotion? promotion;
+ int get regular=>_base;
+ bool get onSale=>promotion?.applies(_base,DateTime.now())==true;
+ int get priceCents=>onSale?promotion!.sale:_base;
+ SupplierOffer applyPromotion(ApprovedPromotion? promo)=>promo==null||!domestic?this:SupplierOffer(
+  id:id,title:title,category:category,imageUrl:imageUrl,postalCode:postalCode,estimatedDays:estimatedDays,
+  priceCents:_base,deliveryCents:deliveryCents,validUntil:validUntil,merchandiseOnly:true,indicative:true,domestic:true,promotion:promo);
  final DateTime validUntil;
  final DateTime? estimatedArrivalFrom,estimatedArrivalTo;
  final bool preview,indicative,merchandiseOnly,domestic;
  final String? parentGroup;
  const SupplierOffer({required this.id,required this.title,required this.category,
   required this.imageUrl,required this.postalCode,required this.estimatedDays,
-  required this.priceCents,required this.deliveryCents,required this.validUntil,this.estimatedArrivalFrom,this.estimatedArrivalTo,this.preview=false,this.indicative=false,this.merchandiseOnly=false,this.domestic=false,this.parentGroup});
+  required int priceCents,this.promotion,required this.deliveryCents,required this.validUntil,this.estimatedArrivalFrom,this.estimatedArrivalTo,this.preview=false,this.indicative=false,this.merchandiseOnly=false,this.domestic=false,this.parentGroup}):_base=priceCents;
  int get totalCents=>priceCents+deliveryCents;
  bool get checkoutCandidate=>domestic&&!preview&&priceCents>0;
  bool get fresh=>validUntil.isAfter(DateTime.now().toUtc());
@@ -253,8 +261,12 @@ Future<List<SupplierOffer>> combineSupplierFeeds(
 }
 // Build 165 sells only the South African catalogue. A listing never grants
 // authority to take payment. The dedicated service must admit the exact basket.
-Future<List<SupplierOffer>> fetchSupplierFeed() async =>
- parseGadgetGyzFeed(await _fetchCatalogue(gadgetGyzFeedUri,8*1024*1024));
+Future<List<SupplierOffer>> fetchSupplierFeed() async {
+ final discounts=fetchPromotions();
+ final rows=parseGadgetGyzFeed(await _fetchCatalogue(gadgetGyzFeedUri,8*1024*1024));
+ final promos=await discounts;
+ return [for(final row in rows)row.applyPromotion(promos[row.id])];
+}
 typedef SupplierFeedLoader=Future<List<SupplierOffer>> Function();
 class SupplierStore extends ChangeNotifier{
  final SupplierFeedLoader loader;
@@ -322,7 +334,7 @@ class SupplierStore extends ChangeNotifier{
     explain('This offer has changed. Refresh the shop and select the product again.');
     return;
    }
-   checkoutApi!.register(current.id,current.priceCents,current.title,current.validUntil);
+   checkoutApi!.register(current.id,current.priceCents,current.title,current.validUntil,regular:current.regular);
    if(!supplierCart!.add(current.id,current.title)){
     explain('Could not add this item. Check your basket and try again.');
     return;
@@ -358,10 +370,11 @@ class SupplierStore extends ChangeNotifier{
    _items=result;_loadedAt=DateTime.now();_expiry?.cancel();
    if(_items.isNotEmpty){
     final now=DateTime.now();
-    final until=_items.map((p)=>p.validUntil).reduce((a,b)=>a.isBefore(b)?a:b);
+    final until=[now.add(const Duration(minutes:5)),for(final p in _items)p.validUntil,
+      for(final p in _items)if(p.onSale)p.promotion!.until].reduce((a,b)=>a.isBefore(b)?a:b);
     final delay=until.difference(now);
     _expiry=Timer(delay< const Duration(minutes:15)?(delay.isNegative?Duration.zero:delay):const Duration(minutes:15),(){
-     if(!_disposed){_items=_items.where((p)=>p.fresh).toList();notifyListeners();}
+     if(!_disposed){_items=_items.where((p)=>p.fresh).toList();notifyListeners();unawaited(refresh());}
     });
    }
   }catch(_){if(!_disposed&&request==_serial){_items=[];failed=true;_loadedAt=null;}}
@@ -458,7 +471,7 @@ class SupplierShelf extends StatelessWidget{
      itemBuilder:(_,i){final item=products[i];return SizedBox(width:(limits.maxWidth-16)/3,child:InkWell(
       key:ValueKey('home-supplier-${item.id}'),onTap:()=>openSupplierOffer(context,store,item),
       child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-       Expanded(child:ClipRRect(borderRadius:BorderRadius.circular(10),child:SupplierPhoto(item))),
+       Expanded(child:ClipRRect(borderRadius:BorderRadius.circular(10),child:_DealPhoto(item))),
        Text(item.title,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11,fontWeight:FontWeight.w700)),
        Text(item.priceLabel,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:13,fontWeight:FontWeight.w800,color:TeyzaDesign.forest)),
        if(!item.preview)Text(item.deliveryLabel,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:10,color:TeyzaDesign.muted))
@@ -683,17 +696,29 @@ class _ShopHeroState extends State<_ShopHero>{
   ]);
  }
 }
+class _DealPhoto extends StatelessWidget{
+ final SupplierOffer item;
+ const _DealPhoto(this.item);
+ @override Widget build(BuildContext context)=>Stack(fit:StackFit.expand,children:[
+   SupplierPhoto(item),
+   if(item.onSale)Positioned(left:5,top:5,child:DecoratedBox(
+    decoration:BoxDecoration(color:TeyzaDesign.forest,borderRadius:BorderRadius.circular(8)),
+    child:Padding(padding:const EdgeInsets.symmetric(horizontal:6,vertical:3),
+     child:Text('${item.promotion!.percent}% OFF',style:const TextStyle(fontWeight:FontWeight.bold,fontSize:11,color:Colors.white))))),
+ ]);
+}
 class _SupplierTile extends StatelessWidget{
  final SupplierStore store;final SupplierOffer item;
  const _SupplierTile({required this.store,required this.item});
  @override Widget build(BuildContext context)=>Material(color:Colors.white,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(16),side:const BorderSide(color:Color(0xFFE6ECEA))),clipBehavior:Clip.antiAlias,
   child:InkWell(key:ValueKey('supplier-product-${item.id}'),onTap:()=>openSupplierOffer(context,store,item),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-   AspectRatio(aspectRatio:1,child:SupplierPhoto(item)),
+   AspectRatio(aspectRatio:1,child:_DealPhoto(item)),
    Expanded(child:Padding(padding:const EdgeInsets.all(8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     SizedBox(height:MediaQuery.textScalerOf(context).scale(14)*2.6,child:Text(item.title,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(height:1.25,fontWeight:FontWeight.w700,fontSize:14))),
     Row(children:[Expanded(child:FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,child:Text(item.priceLabel,maxLines:1,style:const TextStyle(fontSize:18,fontWeight:FontWeight.w800,color:TeyzaDesign.forest)))),
       IconButton(constraints:const BoxConstraints.tightFor(width:40,height:42),padding:EdgeInsets.zero,tooltip:store.saved(item.id)?'Remove saved item':'Save item',onPressed:()=>store.toggle(item.id),icon:Icon(store.saved(item.id)?Icons.favorite:Icons.favorite_border,color:TeyzaDesign.forest))]),
-    Text(item.deliveryLabel,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(height:1.25,fontSize:12,color:TeyzaDesign.muted)),
+    if(item.onSale)Text('Was ${marketRand(item.regular)}',maxLines:1,style:const TextStyle(fontSize:12,decoration:TextDecoration.lineThrough,color:TeyzaDesign.muted))
+    else Text(item.deliveryLabel,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(height:1.25,fontSize:12,color:TeyzaDesign.muted)),
     const Spacer(),
     if(item.checkoutCandidate)SizedBox(width:double.infinity,child:_CheckoutButton(store:store,item:item,compact:true))
     else Padding(padding:const EdgeInsets.symmetric(vertical:7),child:Text(
@@ -783,6 +808,9 @@ class _SupplierDetailPageState extends State<SupplierDetailPage>{
     AspectRatio(aspectRatio:1,child:ClipRRect(borderRadius:BorderRadius.circular(17),child:ZoomableProductImage(image:NetworkImage(p.imageUrl),label:p.title,fitProduct:true))),
     const SizedBox(height:16),Text(p.title,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:25,color:TeyzaDesign.forest)),
     Text(p.priceLabel,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:28,color:TeyzaDesign.forest)),
+    if(p.onSale)Wrap(spacing:12,children:[
+      Text(marketRand(p.regular),style:const TextStyle(decoration:TextDecoration.lineThrough,color:TeyzaDesign.muted)),
+      Text('Save ${marketRand(p.regular-p.priceCents)} • ${p.promotion!.percent}% off',style:const TextStyle(color:TeyzaDesign.forest,fontWeight:FontWeight.bold))]),
     if(variants.length>1&&variants.any((v)=>v.id==p.id))DropdownButton<String>(isExpanded:true,value:p.id,items:variants.map((v)=>DropdownMenuItem(value:v.id,child:Text(v.title,maxLines:1,overflow:TextOverflow.ellipsis))).toList(),onChanged:(id){if(id!=null)setState((){selected=variants.firstWhere((v)=>v.id==id);checked=false;quote=null;});}),
     const SizedBox(height:12),
     if(p.domestic)Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[

@@ -1,3 +1,4 @@
+import 'approved_promotions.dart';
 import 'package:crypto/crypto.dart';
 import 'dart:convert';
 import 'dart:math';
@@ -75,7 +76,9 @@ class VpsSupplierCheckout {
  final http.Client? client;
  VpsSupplierCheckout(this.session,{this.client});
  final offers=<String,({int price,String title,DateTime expiry})>{};
- void register(String id,int cents,String title,DateTime expiry){
+ final regularPrices=<String,int>{};
+ void register(String id,int cents,String title,DateTime expiry,{int? regular}){
+   regularPrices[id]=regular??cents;
    offers[id]=(price:cents,title:title,expiry:expiry);
  }
  Map<String,dynamic>? last,paid,delivery;
@@ -160,7 +163,9 @@ class VpsSupplierCheckout {
     }
     final totals=cart['totals'];
     zar(totals);
-    var subtotal=0;
+    final approved=await fetchPromotions(remote);
+    var guestSubtotal=0,subtotal=0,saved=0;
+    var deadline=DateTime.now().toUtc().add(const Duration(minutes:5));
     final updates=<String,int>{};
     for(final row in cart['items']){
       final expected=basket.remove(row['id']);
@@ -169,12 +174,19 @@ class VpsSupplierCheckout {
       zar(t);
       final line=cents(t['line_total'])+cents(t['line_total_tax']);
       if(line<=0||line%expected.qty!=0)throw StateError('Check the supplier unit price.');
-      updates[expected.id]=line~/expected.qty;
-      subtotal+=line;
+      final base=regularPrices[expected.id]!,promo=approved[expected.id];
+      final price=verifiedUnitPrice(base,line~/expected.qty,promo,DateTime.now());
+      updates[expected.id]=price;
+      if(price<base&&promo!=null&&promo.until.isBefore(deadline))deadline=promo.until;
+      final expiry=offers[expected.id]!.expiry;
+      if(expiry.isBefore(deadline))deadline=expiry;
+      saved+=(base-price)*expected.qty;
+      guestSubtotal+=line;
+      subtotal+=price*expected.qty;
     }
     if(basket.isNotEmpty)throw StateError('A product is no longer available.');
     final fee=cents(totals['total_shipping'])+cents(totals['total_shipping_tax']);
-    if(subtotal+fee!=cents(totals['total_price']))throw StateError('The supplier total changed. Please refresh.');
+    if(guestSubtotal+fee!=cents(totals['total_price']))throw StateError('The supplier total changed. Please refresh.');
     final services=<String>[],windows=<String>[];
     var amount=0;
     for(final group in cart['shipping_rates']){
@@ -206,8 +218,8 @@ class VpsSupplierCheckout {
     final now=DateTime.now().toUtc();
     delivery=dest;
     last={'quoteId':_uuid(),'currency':'ZAR','subtotalCents':subtotal,'totalCents':subtotal+fee,'shippingCents':fee,
-      'service':services.join(' • '),'priceChanged':changed,
-      'importCents':0,'postalCode':dest['postalCode'],'expiresAt':now.add(const Duration(minutes:5)).toIso8601String(),
+      'savings':saved,'service':services.join(' • '),'priceChanged':changed,
+      'importCents':0,'postalCode':dest['postalCode'],'expiresAt':deadline.toIso8601String(),
       'estimatedArrivalFrom':windows.first,'estimatedArrivalTo':windows.last};
     return {'quote':last};
   }on TimeoutException{throw StateError('GadgetGyz took too long. Retry delivery.');}
@@ -372,7 +384,8 @@ class _SupplierCheckoutPageState extends State<SupplierCheckoutPage>{
   ],
   if(quote!=null)...[
    ListTile(title:const Text('Products'),trailing:Text(_money(quote!.subtotal))),
-   if(widget.api.last?['priceChanged']==true)const Text('Prices updated from GadgetGyz. Review the new total.',style:TextStyle(fontWeight:FontWeight.bold)),
+   if((widget.api.last?['savings']??0)>0)Text('You save '+_money(widget.api.last!['savings']),style:const TextStyle(fontWeight:FontWeight.bold,color:TeyzaDesign.forest)),
+   if(widget.api.last?['priceChanged']==true)const Text('Prices changed. Review your updated Teyza total.',style:TextStyle(fontWeight:FontWeight.bold)),
    Container(margin:const EdgeInsets.symmetric(vertical:8),padding:const EdgeInsets.all(14),
     decoration:BoxDecoration(color:const Color(0xffeff8f4),borderRadius:BorderRadius.circular(16)),
     child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
