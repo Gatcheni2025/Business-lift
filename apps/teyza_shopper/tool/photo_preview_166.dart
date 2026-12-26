@@ -10,6 +10,7 @@ import 'package:teyza_shopper/supplier_storefront.dart';
 
 import 'package:teyza_shopper/shopper_auth.dart';
 import 'package:teyza_shopper/vps_supplier_checkout.dart';
+import 'package:teyza_shopper/za_delivery_address.dart';
 
 class _GuestPreview extends VpsSupplierCheckout {
   _GuestPreview(super.session);
@@ -73,5 +74,26 @@ void main() {
     await t.pumpWidget(const SizedBox.shrink());
     store.dispose();
     guest.dispose();
+
+    final demo=ShopperSession()..userId='example'..idToken='fixture';
+    final basket=SupplierCart(demo)..add(first.id,first.title);
+    const sample=ZaAddress(street:'1 Palm Boulevard',suburb:'Umhlanga Ridge',
+      city:'Umhlanga',province:'KwaZulu-Natal',postcode:'4319');
+    await t.pumpWidget(RepaintBoundary(key:capture,child:MaterialApp(
+      debugShowCheckedModeBanner:false,theme:ThemeData(fontFamily:'PT Sans',
+        colorScheme:ColorScheme.fromSeed(seedColor:const Color(0xFF0A4D3C))),
+      home:SupplierCheckoutPage(cart:basket,api:_GuestPreview(demo),lookup:(q)async=>[sample]))));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('delivery-street')),'1 Palm Bou');
+    await t.pump(const Duration(milliseconds:600));
+    await t.pumpAndSettle();
+    await captureScreen('Teyza-Shop-Address-166');
+    await t.tap(find.text(sample.area));
+    await t.pumpAndSettle();
+    await Scrollable.ensureVisible(t.element(find.byKey(const ValueKey('delivery-street'))),alignment:0.015);
+    await captureScreen('Teyza-Shop-Delivery-166');
+    await t.pumpWidget(const SizedBox.shrink());
+    basket.dispose();
+    demo.dispose();
   });
 }
