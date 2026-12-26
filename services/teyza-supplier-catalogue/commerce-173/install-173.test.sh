@@ -63,4 +63,47 @@ DROP_OK=true; STOP_OK=false; : > "$SQL_LOG"; : > "$MOCK_LOG"
 if (restore_paused_legacy); then echo 'Expected service stop failure' >&2; exit 1; fi
 grep -Fq 'UPDATE teyza_supplier_commerce.settings SET checkout_enabled=false,live_payments_enabled=false' "$SQL_LOG"
 if grep -q 'systemctl start' "$MOCK_LOG"; then echo 'Unsafe stop failure restart' >&2; exit 1; fi
-printf '%s\n' 'All offline installer pause/rollback fixtures passed; no VPS or external requests.'
+# ACL fixtures use test-local paths and simulated getfacl/setfacl state. A
+# directory ACL persists when only the price inode is replaced atomically.
+W="$T/acl-record"; mkdir "$W"; MARGIN_DIR="$T/margin"; mkdir "$MARGIN_DIR"
+PRICES="$MARGIN_DIR/prices.json"; DASHBOARD="$MARGIN_DIR/dashboard.html"
+ACL_STATE="$T/acl-state"; acl_base > "$ACL_STATE"
+MOCK_ACCESS_LOG="$T/access"; : > "$MOCK_ACCESS_LOG"
+HTTP_USER=$(id -un); HTTP_GROUP=$(id -gn)
+acl_get(){ cat "$ACL_STATE"; }
+margin_meta(){ [[ $(acl_get) == "$(acl_base)" || $(acl_get) == "$(acl_grant_expected)" ]] || fail 'ACL drift'; }
+margin_service_access(){ [[ $(acl_get) == "$(acl_grant_expected)" ]]; }
+projection_check(){ printf '%s\n' "$*" >> "$MOCK_ACCESS_LOG"; }
+# Isolate permission model from cloud platform; test exact requested ACL command.
+setfacl(){
+  case "$1" in
+    -n) [[ "$*" == "-n -m u:$(id -u "$HTTP_USER"):--x,m::r-x -- $MARGIN_DIR" ]] || return 1; acl_grant_expected > "$ACL_STATE";;
+    -b) [[ "$*" == "-b -- $MARGIN_DIR" ]] || return 1; acl_base > "$ACL_STATE";;
+    *) return 1;;
+  esac
+}
+runuser(){ [[ "$*" == *"test -r $STOCK" ]]; }
+margin_preflight
+[[ $(acl_get) == "$(acl_base)" && $(cat "$MOCK_ACCESS_LOG") == root ]]
+margin_acl_install
+[[ $ACL_CHANGED == 1 && $(acl_get) == "$(acl_grant_expected)" ]]
+printf 'old' > "$PRICES"; printf 'new' > "$PRICES.tmp"; mv -T "$PRICES.tmp" "$PRICES"
+margin_service_access
+[[ $(acl_get) == "$(acl_grant_expected)" && $(cat "$PRICES") == new ]]
+# Exact identity validation in rollback is exercised with fixture stat, with
+# independent ACL drift rejected instead of broad ACL removal.
+stat(){ if [[ "$*" == "-c %u:%a $MARGIN_DIR" ]]; then printf '%s:2750\n' "$(id -u "$HTTP_USER")"; else command stat "$@"; fi; }
+id(){ if [[ "$*" == '-u teyza-cj-pilot' ]]; then command id -u "$HTTP_USER"; else command id "$@"; fi; }
+printf 'unexpected named entry\n' > "$ACL_STATE"
+if margin_acl_restore "$W"; then echo 'Removed unrelated ACL' >&2; exit 1; fi
+[[ $(cat "$ACL_STATE") == 'unexpected named entry' ]]
+acl_grant_expected > "$ACL_STATE"
+margin_acl_restore "$W"
+[[ $(acl_get) == "$(acl_base)" ]]
+# Existing, already-correct grants are not ours and must be retained on rollback.
+ACL_CHANGED=0; acl_grant_expected > "$ACL_STATE"
+margin_acl_install
+[[ $ACL_CHANGED == 0 ]]
+margin_acl_restore "$W"
+[[ $(acl_get) == "$(acl_grant_expected)" ]]
+printf '%s\n' 'All offline installer pause/rollback and margin ACL fixtures passed; no VPS or external requests.' 

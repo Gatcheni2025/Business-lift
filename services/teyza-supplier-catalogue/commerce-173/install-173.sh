@@ -25,7 +25,9 @@ RECORD="$POLICY_DIR/install-record"
 DROP_DIR="/etc/systemd/system/$HTTP.d"
 DROP="$DROP_DIR/zzzz-teyza-173-quote-only.conf"
 STOCK=/var/lib/teyza-gadgetgyz-163/checkout/stock.json
-PRICES=/var/lib/teyza-margin170/prices.json
+MARGIN_DIR=/var/lib/teyza-margin170
+PRICES=$MARGIN_DIR/prices.json
+DASHBOARD=$MARGIN_DIR/dashboard.html
 ROUTE=/api/commerce/v1/supplier-checkout
 API="https://teyza.co.za$ROUTE"
 LOCAL_API="http://127.0.0.1:18799$ROUTE"
@@ -38,6 +40,7 @@ INSTALL_DONE=0
 STAGE=''
 LOCAL_PID=''
 QUEUE_PID=''
+ACL_CHANGED=0
 
 fail(){ printf '%s\n' "STOPPED: $*" >&2; exit 1; }
 require_root(){ [[ $EUID == 0 ]] || fail 'Run via sudo on the Teyza VPS.'; }
@@ -147,11 +150,89 @@ wait_health(){
   echo 'Supplier endpoint did not reach the expected readiness.' >&2
   return 1
 }
+# Only the public retail-price file is required by supplier HTTP. 170 publishes
+# it atomically as 0644 inside a teyza-cj-pilot-owned 2750 directory. A directory-only
+# named traverse ACL survives replacements without exposing the 0640 dashboard.
+acl_get(){ getfacl --omit-header --absolute-names --numeric -- "$MARGIN_DIR" | sed '/^$/d'; }
+acl_base(){ printf 'user::rwx\ngroup::r-x\nother::---\n'; }
+acl_grant_expected(){ printf 'user::rwx\nuser:%s:--x\ngroup::r-x\nmask::r-x\nother::---\n' "$(id -u "$HTTP_USER")"; }
+margin_meta(){
+  command -v getfacl >/dev/null && command -v setfacl >/dev/null || fail 'ACL utilities absent: install reviewed Ubuntu acl package separately; no changes made.'
+  [[ -d "$MARGIN_DIR" && ! -L "$MARGIN_DIR" && $(stat -c '%u:%a' "$MARGIN_DIR") == "$(id -u teyza-cj-pilot):2750" ]] || fail 'Unexpected margin directory ownership/mode'
+  [[ $(realpath -- "$MARGIN_DIR") == "$MARGIN_DIR" ]] || fail 'Noncanonical margin directory'
+  local g f ng
+  g=$(stat -c '%g' "$MARGIN_DIR")
+  ng=$(ps -C nginx -o egid=,args= | awk '$2=="nginx:" && $3=="worker" && $4=="process" {print $1}' | sort -u)
+  [[ "$ng" =~ ^[0-9]+$ && "$g" == "$ng" ]] || fail 'Margin group does not match actual nginx workers'
+  [[ "$g" != "$(id -g "$HTTP_USER")" ]] || fail 'Unexpected private margin dashboard group'
+  for f in "$PRICES" "$DASHBOARD"; do
+    [[ -f "$f" && ! -L "$f" && $(stat -c '%u:%g' "$f") == "$(id -u teyza-cj-pilot):$g" ]] || fail 'Unexpected margin projection ownership'
+  done
+  [[ $(stat -c '%a' "$PRICES") == 644 && $(stat -c '%a' "$DASHBOARD") == 640 ]] || fail 'Unexpected margin projection mode'
+  # Reject any extra ACL rather than altering its mask or broadening access.
+  [[ $(getfacl --omit-header --absolute-names --numeric -- "$PRICES" | sed '/^$/d') == $'user::rw-\ngroup::r--\nother::r--' ]] || fail 'Unexpected public pricing ACL'
+  [[ $(getfacl --omit-header --absolute-names --numeric -- "$DASHBOARD" | sed '/^$/d') == $'user::rw-\ngroup::r--\nother::---' ]] || fail 'Unexpected private dashboard ACL'
+  [[ $(acl_get) == "$(acl_base)" || $(acl_get) == "$(acl_grant_expected)" ]] || fail 'Conflicting margin directory ACL; no permissions changed'
+}
+margin_service_access(){
+  runuser -u "$HTTP_USER" -g "$HTTP_GROUP" -- test -r "$PRICES" || return 1
+  ! runuser -u "$HTTP_USER" -g "$HTTP_GROUP" -- test -r "$DASHBOARD" || return 1
+  ! runuser -u "$HTTP_USER" -g "$HTTP_GROUP" -- test -r "$MARGIN_DIR" || return 1
+  ! runuser -u "$HTTP_USER" -g "$HTTP_GROUP" -- test -w "$MARGIN_DIR" || return 1
+  ! runuser -u "$HTTP_USER" -g "$HTTP_GROUP" -- test -w "$PRICES" || return 1
+}
+margin_preflight(){
+  margin_meta
+  # If the narrowly scoped permission is not installed yet, validate the
+  # producer-owned projection as root without changing permissions. Stock still validates
+  # under the actual service user separately.
+  if [[ $(acl_get) == "$(acl_grant_expected)" ]]; then
+    margin_service_access || fail 'Existing margin traverse ACL does not isolate dashboard and permit price reads'
+    projection_check service
+  else
+    ! runuser -u "$HTTP_USER" -g "$HTTP_GROUP" -- test -r "$MARGIN_DIR" || fail 'Unexpected existing margin directory read access'
+    ! runuser -u "$HTTP_USER" -g "$HTTP_GROUP" -- test -r "$DASHBOARD" || fail 'Unexpected private dashboard access'
+    runuser -u "$HTTP_USER" -g "$HTTP_GROUP" -- test -r "$STOCK" || fail 'Stock projection unreadable by service'
+    projection_check root
+    echo 'Margin projection verified as root; install requires one traverse-only supplier ACL (no dashboard access).'
+  fi
+}
+margin_acl_install(){
+  margin_meta
+  acl_get > "$W/margin-acl.before"
+  if [[ $(acl_get) == "$(acl_base)" ]]; then
+    acl_grant_expected > "$W/margin-acl.installed"
+    ACL_CHANGED=1
+    setfacl -n -m "u:$(id -u "$HTTP_USER"):--x,m::r-x" -- "$MARGIN_DIR"
+  else
+    # An identical pre-existing named ACL is retained and never undone by us.
+    cp "$W/margin-acl.before" "$W/margin-acl.installed"
+  fi
+  [[ $(acl_get) == "$(acl_grant_expected)" ]] || fail 'Unexpected applied margin ACL'
+  margin_service_access || fail 'Supplier service price isolation check failed'
+  projection_check service
+  echo 'MARGIN RETAIL PRICE ACCESS VERIFIED: traverse-only, private dashboard unreadable, writes denied.'
+}
+margin_acl_restore(){
+  local prior="$1"
+  [[ -f "$prior/margin-acl.before" && -f "$prior/margin-acl.installed" ]] || return 1
+  [[ $(cat "$prior/margin-acl.before") == "$(cat "$prior/margin-acl.installed")" ]] && return 0
+  [[ $(cat "$prior/margin-acl.before") == "$(acl_base)" && $(cat "$prior/margin-acl.installed") == "$(acl_grant_expected)" ]] || return 1
+  [[ -d "$MARGIN_DIR" && ! -L "$MARGIN_DIR" && $(realpath -- "$MARGIN_DIR") == "$MARGIN_DIR" && $(stat -c '%u:%a' "$MARGIN_DIR") == "$(id -u teyza-cj-pilot):2750" ]] || return 1
+  [[ $(acl_get) == "$(acl_base)" ]] && return 0
+  [[ $(acl_get) == "$(acl_grant_expected)" ]] || return 1
+  # Only the known installer-created entry and mask are removed. Use -b only
+  # after exact ACL equality; it cannot strip someone else's named entries.
+  setfacl -b -- "$MARGIN_DIR" || return 1
+  [[ $(acl_get) == "$(acl_base)" ]]
+}
 # The projected stock/pricing files contain no customer address or payment data.
 # Read exactly the approved projections under the real service identity, never
 # private supplier feed credentials. Report counts and expiry only.
 projection_check(){
-  runuser -u "$HTTP_USER" -g "$HTTP_GROUP" -- python3 -I - "$STOCK" "$PRICES" <<'PY'
+  local -a read_cmd=(python3 -I - "$STOCK" "$PRICES")
+  if [[ ${1:-service} == service ]]; then read_cmd=(runuser -u "$HTTP_USER" -g "$HTTP_GROUP" -- "${read_cmd[@]}"); fi
+  "${read_cmd[@]}" <<'PY' 
 import os,stat,sys,json,datetime
 def read(p,limit):
  fd=os.open(p,os.O_RDONLY|os.O_NOFOLLOW)
@@ -221,6 +302,7 @@ WorkingDirectory=$NEW
 ExecStart=
 ExecStart=$NODE $NEW/commerce-173/server.cjs
 LoadCredential=payment-policy:$POLICY
+ReadOnlyPaths=$MARGIN_DIR
 EOF
 }
 drop_is_ours(){
@@ -267,7 +349,7 @@ preflight(){
     health legacy
   fi
   verify_legacy
-  projection_check
+  margin_preflight
   nginx -t
   echo 'READ-ONLY PREFLIGHT PASSED: no payment, supplier call, flags, service or file changes.'
 }
@@ -324,6 +406,9 @@ cleanup(){
         echo 'URGENT: automatic fallback incomplete; check supplier service. Do not restore payment flags blindly.' >&2
       fi
     fi
+    if [[ $ACL_CHANGED == 1 && $INSTALL_DONE == 0 ]]; then
+      (margin_acl_restore "$W") || echo 'URGENT: margin ACL restoration blocked by drift; review private record, do not remove broad ACL.' >&2
+    fi
     [[ -z "$W" ]] || printf 'Private deployment record: %s\n' "$W"
   fi
   exit "$rc"
@@ -360,7 +445,7 @@ install_quote(){
   # Offline fixture tests only, as unprivileged user with no service credentials.
   # No live supplier or Paystack call is run by installer.
   runuser -u "$HTTP_USER" -g "$HTTP_GROUP" -- env -i PATH=/usr/bin:/bin "$NODE" --test "$STAGE/teyza-supplier-catalogue/commerce-173/server.test.cjs"
-  projection_check
+  margin_acl_install
   verify_legacy compare
   effective_runtime legacy
   assert_other_services
@@ -464,7 +549,10 @@ verify_installed(){
   effective_runtime new
   assert_paused
   assert_other_services
-  projection_check
+  margin_meta
+  [[ $(acl_get) == "$(acl_grant_expected)" ]] || fail 'Required traverse-only ACL missing'
+  margin_service_access || fail 'Supplier service price isolation check failed'
+  projection_check service
   health new
   echo 'Quote-only verification passed; payments remain OFF.'
 }
@@ -483,6 +571,7 @@ rollback(){
   verify_legacy
   assert_other_services
   restore_paused_legacy
+  margin_acl_restore "$prior" || fail 'Margin ACL changed independently; original service restored, review ACL manually'
   echo "Staged quote-only code, OFF policy and private evidence retained at $prior; nothing deleted except our drop-in."
   echo 'Do not restore the saved true flags. New payment activation requires separate reviewed release and operator approval.'
 }
