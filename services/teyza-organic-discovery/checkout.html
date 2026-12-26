@@ -1,0 +1,29 @@
+<style>
+.checkout{max-width:670px;padding:26px 0 50px}.checkout h1{letter-spacing:-.04em;font-size:34px;color:var(--deep);margin:8px 0 18px}.checkout section,.checkout fieldset{border:1px solid var(--line);padding:20px;background:white;border-radius:16px;margin:0 0 16px;min-width:0}.summary,.actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.summary img{width:74px;height:74px;object-fit:contain}.summary div{flex:1}.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.wide{grid-column:1/-1}.checkout label{font-size:14px;font-weight:600}.checkout input:not([type=checkbox]),.checkout select{display:block;width:100%;min-width:0;border:1px solid #9eb2ba;border-radius:9px;font-size:16px;padding:11px;background:white;margin-top:5px;color:var(--deep)}.checkout button:disabled{opacity:.6}.checkout .button:after{display:none}#status{color:var(--deep);font-weight:650;white-space:pre-line}#total{font-size:22px;font-weight:bold;color:var(--emerald)}@media(max-width:520px){.fields{grid-template-columns:1fr}.checkout .button{width:100%}.checkout section,.checkout fieldset{padding:14px}}
+</style>
+<main class="container checkout" data-product="@@ID@@" data-price="@@PRICE@@">
+<div class="eyebrow">Teyza · South Africa</div><h1>Secure checkout</h1>@@ITEM@@
+<section><strong id="identity">Sign in to confirm your order</strong>
+<div class="actions" id="login"><button class="button" disabled id="google">Continue with Google</button><button class="button ghost" disabled id="apple">Sign in with Apple</button></div>
+<button hidden id="logout" class="button ghost">Sign out</button></section>
+<form id="delivery" method="dialog" hidden><fieldset id="fields" class="fields">
+<label>Quantity<input type="number" name="quantity" min="1" max="100" value="1" required></label>
+<label>Address type<select name="addressType"><option value="residential">Residential</option><option value="business">Business</option></select></label>
+<label>Recipient<input required name="recipient" minlength="2" maxlength="100" autocomplete="shipping name"></label>
+<label>Mobile number<input name="phone" required type="tel" autocomplete="shipping tel" placeholder="082 123 4567" maxlength="20"></label>
+<label class="wide">Street and house number<input required minlength="3" maxlength="150" name="line1" autocomplete="shipping address-line1"></label>
+<label class="wide">Unit or complex (optional)<input name="line2" maxlength="150" autocomplete="shipping address-line2"></label>
+<label>Suburb<input required minlength="2" maxlength="100" name="suburb" autocomplete="shipping address-level3"></label>
+<label>City or town<input required minlength="2" maxlength="80" name="city" autocomplete="shipping address-level2"></label>
+<label>Province<select required name="province" autocomplete="shipping address-level1"><option value="">Select province</option><option>Eastern Cape</option><option>Free State</option><option>Gauteng</option><option>KwaZulu-Natal</option><option>Limpopo</option><option>Mpumalanga</option><option>Northern Cape</option><option>North West</option><option>Western Cape</option></select></label>
+<label>Postcode<input name="postalCode" required pattern="[0-9]{4}" inputmode="numeric" autocomplete="shipping postal-code"></label>
+<label class="wide"><input type="checkbox" required id="consent"> I agree that Teyza may share the necessary delivery details with GadgetGyz, Bob Go and the courier to calculate delivery and fulfil my order after payment.</label>
+<button class="button wide" type="submit">Calculate delivery</button>
+</fieldset></form>
+<section id="bill" hidden><strong>Review your order</strong><p id="ship"></p><p id="total"></p>
+<p>Stock is checked before payment but is not reserved. Teyza covers any shortfall and refunds unavailable items.</p>
+<label><input type="checkbox" id="agree"> I accept the <a target="_blank" rel="noopener" href="/terms.html">terms and returns policy</a>.</label><p><button class="button" id="pay" disabled>Pay with Paystack</button></p></section>
+<section><div id="status" role="status" aria-live="polite">Connecting to secure sign-in…</div>
+<button hidden id="verify" class="button">Check payment status</button> <button hidden id="retry" class="button">Retry checkout</button>
+<p class="notice">Need help? <a href="mailto:support@teyza.co.za">support@teyza.co.za</a> · <a href="/privacy.html">Privacy</a> · <a href="/terms.html">Terms and returns</a></p><a href="/products/">Return to shopping</a></section></main>
+<script type="module">@@SCRIPT@@</script>
