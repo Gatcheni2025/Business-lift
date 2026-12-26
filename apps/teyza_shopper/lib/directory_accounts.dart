@@ -36,6 +36,7 @@ import 'vps_commerce_api.dart';
 import 'teyza_referrals.dart';
 import 'shopper_discovery.dart' show findOnlineShops;
 import 'supplier_storefront.dart';
+import 'shop_deep_link.dart';
 import 'vps_supplier_checkout.dart';
 import 'vps_business_services.dart';
 
@@ -80,6 +81,18 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
   }
   @override void didChangeAppLifecycleState(AppLifecycleState state){
     if(state==AppLifecycleState.resumed&&widget.session==null){unawaited(checkMembership());final store=supplierStore;if(store!=null)unawaited(store.refresh());}
+  }
+  @override Future<bool> didPushRouteInformation(RouteInformation information) async {
+    // WidgetsApp converts incoming platform URIs into relative named routes;
+    // validate the original Shop URI before it can discard its authority.
+    // Other native links continue to the existing WidgetsApp route handler.
+    if(information.uri.path!='/shop')return false;
+    final link=ShopDeepLink.parse(information.uri.toString());
+    if(link==null||supplierStore==null)return true;
+    final nav=navigator.currentState;
+    if(nav==null||!mounted)return false;
+    unawaited(nav.push<void>(shopRoute(RouteSettings(name:information.uri.toString()),link)));
+    return true;
   }
   Future<void> checkMembership()async{
     if(checkingMembership||!mounted||session.userId==null||session.anonymousShopper||session.idToken==null)return;
@@ -143,6 +156,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
   @override
   void initState(){
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     basket=LocalCommerceBasket(session);
     if(widget.premiumShop){
       supplierStore=SupplierStore(loader:widget.supplierLoader??fetchSupplierFeed,
@@ -158,7 +172,6 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
       unawaited(invitations.restore());
     }
     if(widget.session==null){
-      WidgetsBinding.instance.addObserver(this);
       session.addListener(sessionChanged);
       unawaited(session.restore().whenComplete(sessionChanged));
     }
@@ -259,7 +272,15 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
   Route<void> accountRoute({String? provider,bool seller=false,RouteSettings? settings})=>MaterialPageRoute<void>(
     settings:settings,builder:(_)=>DirectoryAccountPage(session:session,provider:provider,seller:seller,
       onSignup:signup,nativeSessionSaved:_nativeSaved,snapshotLookup:widget.ownerLookup));
+  Route<void> shopRoute(RouteSettings settings,ShopDeepLink link)=>MaterialPageRoute<void>(
+    settings:settings,builder:(_)=>directory(shopLink:link));
   Route<void>? returnRoute(RouteSettings settings){
+    final shopLink=supplierStore==null?null:ShopDeepLink.parse(settings.name??'');
+    if(shopLink!=null){
+      // Push a normal, reversible Shop navigation over the existing route.
+      // A link arriving during an account or payment screen must not discard it.
+      return shopRoute(settings,shopLink);
+    }
     final workUri=Uri.tryParse(settings.name??'');
     if(workEnabled&&workUri!=null&&workUri.path=='/referral.html'&&workUri.queryParameters['work']=='1'&&(!workUri.hasAuthority||workUri.host=='teyza.co.za')){
       return MaterialPageRoute<void>(settings:settings,builder:(_)=>_WorkInvitation(open:_openWork));
@@ -393,10 +414,11 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
     navigator.currentState?.push(MaterialPageRoute<void>(builder:(_)=>Scaffold(appBar:AppBar(title:const Text('My orders')),
       body:ShopOrdersPanel(session:session,api:teyzaVpsCommerceEnabled?VpsCommerceApi(session):null,onLogin:()=>unawaited(checkoutLogin())))));
   }
-  Widget directory({bool intro=false})=>ListenableBuilder(listenable:basket,builder:(context,_)=>TeyzaDirectoryScreen(
+  Widget directory({bool intro=false,ShopDeepLink? shopLink})=>ListenableBuilder(listenable:basket,builder:(context,_)=>TeyzaDirectoryScreen(
     initialPoint:widget.initialPoint,loader:widget.loader,
     nativeMap:widget.nativeMap&&teyzaMapboxEnabled,
     requestSpacing:widget.requestSpacing,showPreviewBanner:false,showLaunchIntro:intro,supplierStore:supplierStore,
+    initiallyShop:shopLink!=null,initialSupplierProductId:shopLink?.productId,
     onAccount:()=>unawaited(_openAccount()),
     onWork:workEnabled?()=>unawaited(_openWork()):null,
     onUpdateBusiness:()=>unawaited(signup()),
@@ -435,10 +457,18 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
   @override
   Widget build(BuildContext context)=>MaterialApp(
     title:'Teyza',debugShowCheckedModeBanner:false,theme:TeyzaDesign.theme(),
-    builder:(context,child)=>ListingChat(start:openBusinessChat,child:Banner(message:'TEST 168',location:BannerLocation.topEnd,color:const Color(0xff955100),child:child!)),
+    builder:(context,child)=>ListingChat(start:openBusinessChat,child:Banner(message:'TEST 169',location:BannerLocation.topEnd,color:const Color(0xff955100),child:child!)),
     navigatorKey:navigator,initialRoute:widget.initialRoute,
     routes:{'/':(_)=>directory()},onGenerateRoute:returnRoute,
     onGenerateInitialRoutes:(name){
+      final shopLink=supplierStore==null?null:ShopDeepLink.parse(name);
+      if(shopLink!=null){
+        // The first route itself is the marketplace, with Shop selected.
+        // Nationwide browsing needs neither a location prompt nor onboarding.
+        return [MaterialPageRoute<void>(settings:const RouteSettings(name:'/'),
+          builder:(_)=>_DirectoryStart(start:null,
+            directory:(_)=>directory(shopLink:shopLink)))];
+      }
       final returned=returnRoute(RouteSettings(name:name));
       return [MaterialPageRoute<void>(settings:const RouteSettings(name:'/'),
         builder: (_) => _DirectoryStart(

@@ -492,7 +492,9 @@ class SupplierShopPage extends StatefulWidget{
  final int basketCount;
  final VoidCallback? onServices;
  final Widget Function()? nearbyBuilder;
- const SupplierShopPage({super.key,required this.store,required this.location,required this.onLocation,required this.onBag,required this.onNearby,this.basketCount=0,this.onServices,this.nearbyBuilder});
+ final String? linkedProductId;
+ final VoidCallback? onLinkedProductConsumed;
+ const SupplierShopPage({super.key,required this.store,required this.location,required this.onLocation,required this.onBag,required this.onNearby,this.basketCount=0,this.onServices,this.nearbyBuilder,this.linkedProductId,this.onLinkedProductConsumed});
  @override State<SupplierShopPage> createState()=>_SupplierShopPageState();
 }
 class _SupplierShopPageState extends State<SupplierShopPage>{
@@ -503,7 +505,28 @@ class _SupplierShopPageState extends State<SupplierShopPage>{
  }
  bool onlySaved=false,nearby=false;
  final controller=TextEditingController();
- @override void initState(){super.initState();WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)unawaited(widget.store.refresh());});}
+ @override void initState(){
+  super.initState();
+  WidgetsBinding.instance.addPostFrameCallback((_){
+   if(!mounted)return;
+   final id=widget.linkedProductId;
+   if(id==null){unawaited(widget.store.refresh());return;}
+   // Consume the request once even if the user navigates away during loading.
+   widget.onLinkedProductConsumed?.call();
+   unawaited(_openLinkedProduct(id));
+  });
+ }
+ Future<void> _openLinkedProduct(String id)async{
+  // The website sends only a public ID. Refresh/coalesce with the existing
+  // supplier loader, never accept a URL, price, title or checkout command.
+  await widget.store.refresh();
+  if(!mounted||nearby||ModalRoute.of(context)?.isCurrent!=true)return;
+  final item=widget.store.items.where((p)=>p.id==id&&p.domestic&&p.fresh).firstOrNull;
+  if(item!=null){openSupplierOffer(context,widget.store,item);return;}
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(
+    widget.store.failed?'Catalogue temporarily unavailable. Refresh Shop to try again.':
+      'This product is no longer available. Explore Nationwide Shop.')));
+ }
  @override void dispose(){controller.dispose();super.dispose();}
  void selectNearby(){
   FocusScope.of(context).unfocus();
