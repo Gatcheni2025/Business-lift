@@ -1,0 +1,28 @@
+import copy, datetime as dt, json, pathlib, unittest
+import catalogue as c, patch
+class Tests(unittest.TestCase):
+    def setUp(self):
+        self.p=c.load_allowlist()
+        self.i=next(iter(self.p));self.path=c.path_for(self.i,self.p)
+        self.now=dt.datetime(2026,12,26,10,35,tzinfo=dt.timezone.utc)
+        self.row=dict(id=self.i,source=c.SCOPE,title='Acrylic <script>& product',category='Tech',published=True,orderable=False,currency='ZAR',priceCents=16900,priceScope='item_only_delivery_unconfirmed',validUntil='2026-12-26T11:04:00Z',imageUrl='https://gadgetgyz.com/wp-content/uploads/2026/02/1.jpeg')
+        self.f=dict(scope=c.SCOPE,checkoutEnabled=False,orderable=False,generatedAt='2026-12-26T10:34:00Z',validUntil='2026-12-26T11:04:00Z',entries=[self.row])
+    def render(self,path=None):return c.render(path or self.path,self.p,lambda:self.f,self.now)
+    def test_detail(self):
+        s,_,r,b=self.render();self.assertEqual((s,r),(200,'index, follow'));self.assertIn('R169.00',b);self.assertIn('&lt;script&gt;&amp;',b);self.assertNotIn('<script>',b);self.assertNotIn('schema.org/Offer',b);self.assertIn('not accept orders or payment',b)
+    def test_stale_and_missing(self):
+        self.row['validUntil']='2026-12-26T10:34:00Z';self.assertEqual(self.render()[0],404);self.assertNotIn(self.path,self.render('/sitemap.xml')[3]);self.f['validUntil']='2026-12-26T10:34:00Z';self.assertEqual(self.render()[0],503)
+    def test_bad_images_and_flags(self):
+        for url in ['https://evil.example/a.jpg','https://gadgetgyz.com/wp-content/uploads/x.jpg?token=private','https://gadgetgyz.com/wp-content/uploads/../x.jpg']:
+            self.row['imageUrl']=url; self.assertEqual(self.render()[0],404)
+        self.f['checkoutEnabled']=True;self.assertEqual(self.render()[0],503)
+    def test_duplicate(self):
+        self.f['entries'].append(copy.copy(self.row));self.assertEqual(self.render()[0],503)
+    def test_robots(self):
+        b=self.render('/robots.txt')[3];self.assertIn('Disallow: /',b);self.assertIn('Allow: /products/',b);self.assertNotIn('Allow: /api',b);self.assertNotIn('Allow: /admin',b)
+    def test_patch(self):
+        s='server {\n server_name teyza.co.za;\n add_header X-Robots-Tag "noindex, nofollow" always;\n location = /api/gadgetgyz-catalogue-v1.json { alias /somewhere; }\n location = /robots.txt {\n default_type text/plain;\n return 200 "User-agent: *\\nDisallow: /\\n";\n }\n location / { try_files $uri =404; }\n}\nserver {\n server_name admin.teyza.co.za;\n add_header X-Robots-Tag "noindex, nofollow" always;\n}\n'
+        p=patch.patch(s);self.assertEqual(p.count('location = /robots.txt'),1);self.assertIn('$teyza_organic_robots always',p);self.assertIn('server_name admin.teyza.co.za;\n add_header X-Robots-Tag "noindex, nofollow" always;',p);self.assertIn('default "noindex, nofollow"',patch.MAP)
+        with self.assertRaises(ValueError):patch.patch(s.replace('default_type text/plain;','auth_basic restricted;'))
+        with self.assertRaises(ValueError):patch.patch(s.replace('location / {','location /products/ {'))
+if __name__=='__main__': unittest.main()

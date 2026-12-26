@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+REF="${1:?pinned commit required}"
+MODE="${2:-inspect}"
+[[ "$REF" =~ ^[0-9a-f]{40}$ && "$MODE" =~ ^(inspect|install)$ ]] || exit 2
+[[ $(id -u) == 0 ]] || { echo 'Run on existing VPS with sudo'; exit 2; }
+SITE=$(realpath /etc/nginx/sites-enabled/teyza-main-domain.conf)
+[[ "$SITE" == /etc/nginx/sites-available/teyza-main-domain.conf ]]
+MAP=/etc/nginx/conf.d/teyza-organic-discovery.conf
+DEST=/opt/teyza-organic-discovery
+UNIT=/etc/systemd/system/teyza-organic-discovery.service
+BASE="https://raw.githubusercontent.com/Gatcheni2025/Business-lift/$REF/services/teyza-organic-discovery"
+W=$(mktemp -d /tmp/teyza-organic-XXXXXX)
+B=''
+CHANGED=0
+cleanup(){
+ rc=$?
+ if [ "$rc" -ne 0 ] && [ "$CHANGED" -eq 1 ]; then
+    systemctl disable --now teyza-organic-discovery.service >/dev/null 2>&1 || true
+    cp -a "$B/site.conf" "$SITE"
+    rm -f "$MAP" "$UNIT"
+    rm -rf "$DEST"
+    systemctl daemon-reload
+    nginx -t && systemctl reload nginx || true
+    echo "ORGANIC DISCOVERY ROLLED BACK; prior site saved in $B"
+ fi
+ rm -rf "$W"
+}
+trap cleanup EXIT
+fetch(){
+ curl --disable --proto '=https' -fsS --max-time 40 "$BASE/$1" -o "$W/$1"
+ test "$(git hash-object "$W/$1")" = "$2"
+}
+fetch catalogue.py 09cd7d82698e6594ad84908a5279b0852a39d966
+fetch allowlist.json 4a9ac75ea9c54f3f055db01948462565883bd03b
+fetch patch.py c05e56626c09304625f07ea27045265d7228df5f
+fetch test.py c443655e31623fe45c881e169fea60c975e4f932
+(cd "$W" && python3 -E -s test.py)
+nginx -t
+for path in "$MAP" "$DEST" "$UNIT"; do test ! -e "$path" && test ! -L "$path"; done
+[[ -z "$(ss -H -ltn 'sport = :18650')" ]]
+python3 -I "$W/patch.py" inspect "$SITE"
+python3 -I "$W/patch.py" write "$SITE" "$W/site.new" "$W/map.new"
+python3 -I - "$W" <<'PY'
+import sys,pathlib,json,datetime as dt
+sys.path.insert(0,sys.argv[1]); import catalogue as c
+p=c.load_allowlist();r=c.available(json.loads(c.FEED.read_text()),p,dt.datetime.now(dt.timezone.utc))
+print('Currently eligible pinned products:',len(r),'of 50')
+if len(r)!=50:raise SystemExit('STOPPED: exact current 50 unavailable; no site changes')
+PY
+if [ "$MODE" = inspect ]; then echo 'READ-ONLY PREFLIGHT PASSED; no files/services changed'; exit 0; fi
+# Ensure the production root matches the existing deployment, not Firebase or another vhost.
+grep -Eq '^[[:space:]]*root /var/www/teyza-launch-82f91ae4871a4ae38c119ae42f5e0dfa;' "$SITE"
+B=$(mktemp -d /root/teyza-organic-backup-XXXXXX)
+cp -a "$SITE" "$B/site.conf"
+CHANGED=1
+install -d -o root -g root -m 0755 "$DEST"
+install -o root -g root -m 0644 "$W/catalogue.py" "$W/allowlist.json" "$DEST/"
+cat > "$UNIT" <<'UNIT'
+[Unit]
+Description=Teyza public organic product discovery (browse only)
+After=network.target
+[Service]
+Type=simple
+DynamicUser=yes
+ExecStart=/usr/bin/python3 -I /opt/teyza-organic-discovery/catalogue.py
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+CapabilityBoundingSet=
+[Install]
+WantedBy=multi-user.target
+UNIT
+chmod 0644 "$UNIT"
+systemctl daemon-reload
+systemctl start teyza-organic-discovery.service
+for i in {1..15}; do curl --disable -fsS --max-time 2 http://127.0.0.1:18650/products/ >/dev/null && break; sleep 1; done
+curl --disable -fsS --max-time 10 http://127.0.0.1:18650/products/ >/dev/null
+install -o root -g root -m 0644 "$W/map.new" "$MAP"
+# Atomic replacement retaining known file attributes.
+cp -a "$SITE" "$SITE.organic-new"
+cat "$W/site.new" > "$SITE.organic-new"
+mv -f "$SITE.organic-new" "$SITE"
+nginx -t
+systemctl reload nginx
+# Verify the actual public routes, every pinned canonical page, and preserved restricted API.
+python3 -I - "$W" <<'PY'
+import sys,urllib.request,xml.etree.ElementTree as ET
+sys.path.insert(0,sys.argv[1]);import catalogue as c
+def req(path):
+    q=urllib.request.Request(c.BASE+path,headers={'User-Agent':'TeyzaOrganicVerification/1.0'})
+    with urllib.request.urlopen(q,timeout=15) as r:
+        if r.status!=200 or r.geturl()!=c.BASE+path:raise ValueError('unexpected status/redirect: '+path)
+        return r.headers,r.read(2_000_000).decode()
+def index(path):
+    h,b=req(path);t=','.join(h.get_all('X-Robots-Tag') or []).lower()
+    if 'noindex' in t or 'index' not in t:raise ValueError('public indexing header mismatch: '+path)
+    return b
+for p in c.INFO: index(p)
+h,b=req('/robots.txt')
+if 'Disallow: /\n' not in b or 'Sitemap: '+c.BASE+'/sitemap.xml' not in b or 'Allow: /api' in b or 'Allow: /admin' in b:raise ValueError('robots')
+h,b=req('/sitemap.xml')
+loc={x.text for x in ET.fromstring(b).iter('{http://www.sitemaps.org/schemas/sitemap/0.9}loc')}
+pinned=c.load_allowlist()
+exp={c.BASE+p for p in [*c.INFO,'/products/',*(c.path_for(i,pinned) for i in pinned)]}
+if loc!=exp:raise ValueError('sitemap must contain exact 50 products and 3 public pages')
+index('/products/')
+for i in pinned:
+    path=c.path_for(i,pinned); b=index(path)
+    if 'Item-only listed price, excluding delivery.' not in b or 'not accept orders or payment' not in b:raise ValueError('browse-only product page missing notices')
+h,b=req('/api/gadgetgyz-catalogue-v1.json')
+if 'index, follow' in ','.join(h.get_all('X-Robots-Tag') or []).lower().replace('noindex, nofollow',''):raise ValueError('API unexpectedly indexable')
+print('VERIFIED: 50 current public browse-only products, directory, sitemap, public robots and restricted API.')
+PY
+systemctl enable teyza-organic-discovery.service
+echo "ORGANIC DISCOVERY LIVE; MERCHANT CENTER HELD; NO PAYMENT CHANGE. Rollback copy: $B/site.conf"
