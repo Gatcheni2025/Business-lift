@@ -3,6 +3,7 @@ on:
   push:
     branches: [qa/bobgo-sandbox-167]
     paths:
+      - 'apps/teyza_shopper/tool/sandbox_checkout_167_test.dart'
       - 'services/teyza-supplier-catalogue/commerce-165/**'
       - '.github/workflows/teyza-bobgo-sandbox-167.yml'
 permissions:
@@ -48,3 +49,14 @@ jobs:
           TEYZA_BOBGO_FIXTURE=yes node --test commerce-165/http.fixture.cjs
           node --test commerce-165/http.fixture.cjs
           TEYZA_BOBGO_SANDBOX_TEST=yes node --test commerce-165/http.fixture.cjs
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+      - working-directory: apps/teyza_shopper
+        env:
+          TEYZA_SCREEN_167: 'yes'
+        run: |
+          flutter pub get
+          flutter test --dart-define=TEYZA_SUPPLIER_CHECKOUT_160=true --reporter expanded tool/sandbox_checkout_167_test.dart test/checkout_address_166_test.dart test/checkout_categories_165_test.dart

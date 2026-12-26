@@ -96,6 +96,8 @@ test('HTTP to restricted PostgreSQL, paid order desk, replay, stock reservation 
    await sql('RESET ROLE');
    assert.equal((await sql('SELECT count(*)::int AS n FROM teyza_supplier_commerce.fulfilment_jobs')).rows[0].n,0);
    console.log('Sandbox rate accepted immediately. One simulated payment, one manual queue entry, zero automated jobs.');
+   require('node:fs').writeFileSync(require('node:path').join(process.env.RUNNER_TEMP,'qa167-screen.json'),
+     JSON.stringify({request,quote,payment:{...result.payment,checkoutUrl:null},verified:v.payment}),{mode:0o600});
    return sql('ROLLBACK');
  }
  const next=await price({...request,items:[{...request.items[0],quantity:24}]});
