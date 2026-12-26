@@ -363,5 +363,145 @@ void main() {
         client.close();
       },
     );
+    testWidgets(
+      'Abandoned payment rechecks before retry and never auto-charges',
+      (t) async {
+        testScreen(t);
+        final session = _Identity();
+        var checks = 0, quotes = 0, init = 0, verifies = 0;
+        String? requestId;
+        final client = MockClient((r) async {
+          if (r.method == 'GET') {
+            checks++;
+            return http.Response.bytes(
+              utf8.encode(jsonEncode(health173(payments: true))),
+              200,
+            );
+          }
+          expect(r.url.toString(), supplierCheckoutEndpoint);
+          expect(r.headers['Authorization'], 'Bearer fixture-only');
+          final body = jsonDecode(r.body), data = body['data'] as Map;
+          if (body['action'] == 'quote') {
+            quotes++;
+            return http.Response.bytes(
+              utf8.encode(
+                jsonEncode({
+                  'ok': true,
+                  'quote': quote173(
+                    data['items'],
+                    unit: 23516,
+                    shipping: 11200,
+                    payable: true,
+                  ),
+                }),
+              ),
+              200,
+            );
+          }
+          if (body['action'] == 'checkout173') {
+            init++;
+            expect(data['quoteId'], 'abcabcab-abca-4abc-8abc-abcabcabcabc');
+            expect(data['address']['postalCode'], '4001');
+            requestId ??= data['requestId'];
+            expect(data['requestId'], requestId);
+            // Deliberately no hosted URL: a real provider is never called here.
+            return http.Response.bytes(
+              utf8.encode(
+                jsonEncode({
+                  'ok': true,
+                  'payment': {
+                    'reference': 'fixture-payment',
+                    'amountCents': 34716,
+                    'currency': 'ZAR',
+                    'state': 'payment_unknown',
+                  },
+                }),
+              ),
+              200,
+            );
+          }
+          expect(body['action'], 'verify');
+          expect(data['reference'], 'fixture-payment');
+          verifies++;
+          return http.Response.bytes(
+            utf8.encode(
+              jsonEncode({
+                'ok': true,
+                'payment': {
+                  'reference': 'fixture-payment',
+                  'amountCents': 34716,
+                  'currency': 'ZAR',
+                  'state': 'abandoned',
+                },
+              }),
+            ),
+            200,
+          );
+        });
+        final api = VpsSupplierCheckout(session, client: client);
+        final cart = SupplierCart(session)
+          ..add(
+            product,
+            'Exact bag',
+            approvedUnitCents: 23516,
+            approvalUntil: DateTime.now().add(const Duration(minutes: 5)),
+          );
+        await t.pumpWidget(
+          MaterialApp(
+            home: SupplierCheckoutPage(
+              cart: cart,
+              api: api,
+              lookup: (q) async => [address],
+            ),
+          ),
+        );
+        await t.enterText(
+          find.byKey(const ValueKey('delivery-street')),
+          '15 Test',
+        );
+        await t.pump(const Duration(milliseconds: 650));
+        await t.pumpAndSettle();
+        await t.tap(find.text(address.area));
+        await t.pumpAndSettle();
+        expect(quotes, 0);
+        expect(init, 0);
+        FocusManager.instance.primaryFocus?.unfocus();
+        await t.pump();
+        await t.tap(find.byType(Checkbox));
+        final pay = find.text('Pay R347.16 securely with Paystack');
+        await flush(t, pay);
+        expect(
+          pay,
+          findsOneWidget,
+          reason: t
+              .widgetList<Text>(find.byType(Text))
+              .map((w) => w.data)
+              .whereType<String>()
+              .join(' | '),
+        );
+        expect(checks, 2);
+        expect(init, 0);
+        expect(quotes, 1);
+        await t.tap(pay);
+        final verify = find.text('Check payment status');
+        await flush(t, verify);
+        expect(init, 1);
+        expect(verify, findsOneWidget);
+        expect(pay, findsNothing);
+        await t.tap(verify);
+        await flush(t, find.text('Retry checkout'));
+        expect(verifies, 1);
+        await t.tap(find.text('Retry checkout'));
+        await flush(t, pay);
+        expect(verifies, 2);
+        expect(init, 1);
+        expect(quotes, 2);
+        expect(cart.count, greaterThan(0));
+        await t.pumpWidget(const SizedBox.shrink());
+        cart.dispose();
+        session.dispose();
+        client.close();
+      },
+    );
   }
 }

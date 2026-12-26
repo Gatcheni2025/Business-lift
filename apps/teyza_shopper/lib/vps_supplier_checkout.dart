@@ -141,7 +141,7 @@ class VpsSupplierCheckout {
    if(token!=null)request.headers['Authorization']='Bearer $token';
    if(data!=null){request.headers['Content-Type']='application/json';request.body=jsonEncode(data);}
    final response=await remote.send(request).timeout(const Duration(seconds:65));
-   if(response.statusCode!=200){await response.stream.drain<void>().timeout(const Duration(seconds:20));throw StateError(switch(response.statusCode){400=>'Check your delivery details, including your +27 phone number and four-digit postcode.',401=>'Sign in again.',409=>'The product price, stock or delivery has changed. Check the quote again.',429=>'Please wait before trying again.',_=>'Supplier checkout is temporarily unavailable.'});}
+   if(response.statusCode!=200){await response.stream.drain<void>().timeout(const Duration(seconds:20));throw StateError(switch(response.statusCode){400=>'Check your delivery details, including your +27 phone number and four-digit postcode.',401=>'Sign in again.',423=>'A previous checkout still needs confirmation. Check that payment before trying again.',409=>'The product price, stock or delivery has changed. Check the quote again.',429=>'Please wait before trying again.',_=>'Supplier checkout is temporarily unavailable.'});}
    final bytes=<int>[];await for(final part in response.stream.timeout(const Duration(seconds:35))){if(bytes.length+part.length>1024*1024)throw const FormatException('Response too large');bytes.addAll(part);}
    final value=jsonDecode(utf8.decode(bytes));if(value is! Map<String,dynamic>||value['ok']!=true)throw const FormatException('Invalid checkout response');return value;
   }finally{if(client==null)remote.close();}
@@ -181,7 +181,30 @@ class SupplierCheckoutPage extends StatefulWidget{
  const SupplierCheckoutPage({super.key,required this.cart,required this.api,this.lookup=searchZaAddresses});
  @override State<SupplierCheckoutPage> createState()=>_SupplierCheckoutPageState();
 }
-class _SupplierCheckoutPageState extends State<SupplierCheckoutPage>{
+class _SupplierCheckoutPageState extends State<SupplierCheckoutPage> with WidgetsBindingObserver{
+ Timer? _returnCheck;
+ bool get _unpaid=>state=='abandoned'||state=='failed'||state=='cancelled';
+ bool get _settled=>state=='paid'||state=='paid_review'||state=='refunded';
+ @override void didChangeAppLifecycleState(AppLifecycleState lifecycle){
+  _returnCheck?.cancel();
+  if(lifecycle!=AppLifecycleState.resumed||!current||reference==null||_settled)return;
+  void schedule(int attempt){
+   _returnCheck=Timer(Duration(milliseconds:attempt==0?350:3500),()async{
+    if(!current||reference==null||_settled||ModalRoute.isCurrentOf(context)!=true)return;
+    if(!busy)await _verify();
+    if(current&&reference!=null&&!_settled&&!_unpaid&&attempt<3&&WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed)schedule(attempt+1);
+   });
+  }
+  schedule(0);
+ }
+ Future<void> _retry()async{
+  if(!current||busy||!_unpaid||reference==null)return;
+  _returnCheck?.cancel();
+  await _verify();
+  if(!current||error.isNotEmpty||!_unpaid||busy)return;
+  setState((){reference=null;state='';paymentAttempted=false;paymentReady=false;quote=null;quotedAddress=null;});
+  await _quote();
+ }
  final controllers={for(final k in ['recipient','phone','line1','line2','suburb','city','postalCode'])k:TextEditingController()};
  String addressType='residential';
  bool pendingDelivery=false,paymentReady=false,paymentAttempted=false;
@@ -194,11 +217,11 @@ class _SupplierCheckoutPageState extends State<SupplierCheckoutPage>{
  late final String? uid=widget.api.session.userId;
  bool busy=false,dataConsent=false;
  bool get current=>mounted&&uid!=null&&widget.api.session.userId==uid&&!widget.api.session.anonymousShopper;
- @override void initState(){super.initState();
+ @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);
   controllers['recipient']!.text=widget.api.session.name?.trim()??'';
   controllers['phone']!.text=widget.api.session.phoneNumber?.trim()??'';
   widget.cart.addListener(_addressChanged);}
- @override void dispose(){_quoteDebounce?.cancel();_quoteExpiry?.cancel();widget.cart.removeListener(_addressChanged);for(final c in controllers.values)c.dispose();super.dispose();}
+ @override void dispose(){WidgetsBinding.instance.removeObserver(this);_returnCheck?.cancel();_quoteDebounce?.cancel();_quoteExpiry?.cancel();widget.cart.removeListener(_addressChanged);for(final c in controllers.values)c.dispose();super.dispose();}
  bool get _complete {
   final a=_address();
   return province!=null&&a['postalCode']!='0000'&&RegExp(r'^\+27[1-9]\d{8}$').hasMatch(a['phone'])&&
@@ -353,7 +376,7 @@ class _SupplierCheckoutPageState extends State<SupplierCheckoutPage>{
    const SizedBox(height:12),
    Text('Estimated delivery: ${quote!.from} to ${quote!.to}'),
    Text(quote!.deliveryService),
-   if(!quote!.current)const Text('Quote expired. Refresh pricing and delivery before paying.'),
+   if(reference==null&&!quote!.current)const Text('Quote expired. Refresh pricing and delivery before paying.'),
    if(quote!.pricingChanged(widget.cart.items))const Text('Product prices updated. Review each item and the current total.'),
    for(final line in quote!.items)ListTile(
     title:Text(line.title),
@@ -362,18 +385,19 @@ class _SupplierCheckoutPageState extends State<SupplierCheckoutPage>{
    ListTile(title:const Text('Products'),trailing:Text(_money(quote!.subtotal))),
    ListTile(title:const Text('Delivery'),trailing:Text(_money(quote!.shipping))),
    ListTile(title:const Text('Total (ZAR)'),trailing:Text(_money(quote!.total),style:const TextStyle(fontWeight:FontWeight.bold))),
-   if(!quote!.payable||!paymentReady)...[
+   if(reference==null&&(!quote!.payable||!paymentReady))...[
     const Text('Delivery and amount are for review. Payment is not currently available.'),
     if(quote!.rateBasis=='supplier_guest_cart')const Text('Supplier guest-cart delivery quote. Reseller account terms or stock reservation must be confirmed before payment.'),
-   ]else const Text('Teyza will arrange fulfilment after payment is verified.'),
+   ]else if(reference==null)const Text('Teyza will arrange fulfilment after payment is verified.'),
    if(reference==null&&quote!.payable&&paymentReady)FilledButton(
     onPressed:busy||!quote!.current?null:_pay,
     child:Text(paymentAttempted?'Resume same checkout':'Pay ${_money(quote!.total)} securely with Paystack')),
    if(paymentAttempted&&reference==null)const Text('Payment initialization may be pending. Do not open a new checkout; resume the same checkout or contact Teyza support.'),
   ],
   if(reference!=null)...[
-   Text(switch(state){'paid'=>'Payment verified. Supplier fulfilment will be updated separately.','paid_review'=>'Payment received; order requires review.','test_paid'=>'Test payment only; no real order.','payment_unknown'=>'Payment state uncertain. Check status before retrying.',_=>'Payment not yet verified.'}),
-   OutlinedButton(onPressed:busy?null:_verify,child:const Text('Check payment status')),
+   Text(switch(state){'abandoned'||'cancelled'=>'Checkout was not completed. Review your total before retrying.','failed'=>'Payment failed. Review your total before retrying.','refunded'=>'Payment refunded.','paid'=>'Payment verified. Supplier fulfilment will be updated separately.','paid_review'=>'Payment received; order requires review.','test_paid'=>'Test payment only; no real order.','payment_unknown'=>'Payment state uncertain. Check status before retrying.',_=>'Payment not yet verified.'}),
+   if(_unpaid)FilledButton(onPressed:busy?null:_retry,child:const Text('Retry checkout')),
+   if(!_settled)OutlinedButton(onPressed:busy?null:_verify,child:const Text('Check payment status')),
   ],
   if(busy)const LinearProgressIndicator(),
   if(error.isNotEmpty)Text(error,style:TextStyle(color:Theme.of(context).colorScheme.error)),
