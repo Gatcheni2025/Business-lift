@@ -195,8 +195,30 @@ import hashlib,getpass,json,pathlib,re,time,sys,os
 w=pathlib.Path(sys.argv[1])
 p=pathlib.Path('/etc/teyza-preview167/config')
 if p.is_symlink():sys.exit('Invalid file')
-code=re.sub(r'[ -]','',getpass.getpass('Private phone pairing code (24 characters, hidden): ').strip()).upper()
-if not re.fullmatch('[A-F0-9]{24}',code):sys.exit('Invalid phone code')
+import unicodedata
+def clean(value):
+ return ''.join(c for c in unicodedata.normalize('NFKC',value)
+  if not c.isspace() and unicodedata.category(c) not in ('Cf','Pd')).upper()
+print("On Teyza VPS Test open Checkout > Pair phone with VPS. Only digits and letters A-F.")
+print("Paste all 24 characters, or type 6 at a time and press Enter after each group.")
+print("Input is hidden. Enter R to start over. Do not enter the Bob Go key here.")
+code=''
+while len(code)<24:
+ part=clean(getpass.getpass('Phone code (%d of 24 accepted): '%len(code)))
+ if part=='R':
+  code=''
+  continue
+ if not re.fullmatch('[0-9A-F]+',part):
+  print('Nothing added. Use only 0-9 and A-F. Check for O instead of zero or I instead of one.')
+  continue
+ if len(part)+len(code)>24:
+  print('Too many characters. Nothing added. Enter R to reset.')
+  continue
+ code+=part
+ if (len(code)>12 and code[12]!='4') or (len(code)>16 and code[16] not in '89AB'):
+  print('Unexpected Build 167 code format. Check the phone and start again.')
+  code=''
+print('Phone code format accepted. Now use the LIVE Bob Go key.')
 key=getpass.getpass('Bob Go LIVE API key (hidden)'+(' or Enter to reuse saved key' if p.exists() else '')+': ').strip()
 if not key and p.exists():key=json.loads(p.read_text())['key']
 if not re.fullmatch('[!-~]{12,2048}',key):sys.exit('Invalid key format')
