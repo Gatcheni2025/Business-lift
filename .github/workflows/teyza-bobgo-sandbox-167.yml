@@ -1,0 +1,62 @@
+name: Teyza 167 • Bob Go sandbox API and manual checkout
+on:
+  push:
+    branches: [qa/bobgo-sandbox-167]
+    paths:
+      - 'apps/teyza_shopper/tool/sandbox_checkout_167_test.dart'
+      - 'services/teyza-supplier-catalogue/commerce-165/**'
+      - '.github/workflows/teyza-bobgo-sandbox-167.yml'
+permissions:
+  contents: read
+jobs:
+  checkout:
+    environment: teyza-bobgo-sandbox-167
+    timeout-minutes: 8
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture
+          POSTGRES_DB: domestic_fixture
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Request a test basket rate from Bob Go sandbox only
+        working-directory: services/teyza-supplier-catalogue/commerce-165
+        env:
+          BOBGO_SANDBOX_KEY: ${{ secrets.BOBGO_SANDBOX_KEY }}
+        run: node sandbox167.cjs
+      - working-directory: services/teyza-supplier-catalogue
+        env:
+          PGPASSWORD: fixture
+          TEYZA_GG_FIXTURE: isolated
+        run: |
+          set -euo pipefail
+          node --test commerce-165/*.test.cjs
+          npm install --ignore-scripts --prefix "$RUNNER_TEMP/pg" pg@8.16.3
+          export NODE_PATH="$RUNNER_TEMP/pg/node_modules"
+          for file in commerce-159/{schema,role,save-quote}.sql commerce-160/cart-order.sql commerce-161/fulfilment-journal.sql commerce-165/{manual,fixture}.sql; do
+            psql -X -h 127.0.0.1 -U postgres -d domestic_fixture -v ON_ERROR_STOP=1 -f "$file"
+          done
+          TEYZA_BOBGO_FIXTURE=yes node --test commerce-165/http.fixture.cjs
+          node --test commerce-165/http.fixture.cjs
+          TEYZA_BOBGO_SANDBOX_TEST=yes node --test commerce-165/http.fixture.cjs
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+      - working-directory: apps/teyza_shopper
+        env:
+          TEYZA_SCREEN_167: 'yes'
+        run: |
+          flutter pub get
+          flutter test --dart-define=TEYZA_SUPPLIER_CHECKOUT_160=true --reporter expanded tool/sandbox_checkout_167_test.dart test/checkout_address_166_test.dart test/checkout_categories_165_test.dart
