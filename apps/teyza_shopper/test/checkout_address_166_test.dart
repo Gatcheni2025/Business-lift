@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'supplier_quote_173_fixture.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geocoding/geocoding.dart';
@@ -16,10 +17,7 @@ class _Delivery extends VpsSupplierCheckout {
   @override Future<Map<String,dynamic>> call(String action,Map<String,dynamic> data)async{
     expect(action,'quote');
     sent=data;
-    return {'quote':{'quoteId':'abcabcab-abca-4abc-8abc-abcabcabcabc','currency':'ZAR',
-      'postalCode':'4319','subtotalCents':20000,'shippingCents':8000,'importCents':0,
-      'totalCents':28000,'estimatedArrivalFrom':'2027-01-01','estimatedArrivalTo':'2027-01-09',
-      'expiresAt':DateTime.now().toUtc().add(const Duration(minutes:7)).toIso8601String()}};
+    return {'quote':quote173(data['items'] as List,postalCode:'4319')};
   }
 }
 
@@ -56,7 +54,7 @@ void main(){
   });
   if(supplierCheckout160Enabled){
     testWidgets('Choose, edit, check full address and invalidate a priced quote',(t)async{
-      t.view.physicalSize=const Size(390,1850);
+      t.view.physicalSize=const Size(390,3000);
       t.view.devicePixelRatio=1;
       addTearDown(t.view.resetPhysicalSize);
       addTearDown(t.view.resetDevicePixelRatio);
@@ -80,7 +78,7 @@ void main(){
         'line2':'Unit 3','suburb':match.suburb,'city':match.city,'province':match.province,
         'postalCode':match.postcode,'country':'ZA','addressType':'residential'});
       expect(find.text('R280.00'),findsOneWidget);
-      expect(find.textContaining('Payment is unavailable'),findsOneWidget);
+      expect(find.textContaining('Payment is not currently available'),findsOneWidget);
       expect(find.textContaining('Paystack'),findsNothing);
       await t.enterText(find.byKey(const ValueKey('delivery-city')),'Durban');
       await t.pumpAndSettle();

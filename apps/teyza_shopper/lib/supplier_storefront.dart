@@ -325,7 +325,7 @@ class SupplierStore extends ChangeNotifier{
    final ready=await _checkCheckout();
    if(_disposed||!context.mounted||!signedIn||uid!=checkoutApi!.session.userId||ModalRoute.of(context)?.isCurrent==false)return;
    if(!ready||!checkoutAvailable){
-    explain('Checkout is temporarily unavailable. Please try again later.');
+    explain('Live delivery quotes are temporarily unavailable. Please try again later.');
     return;
    }
    // A refresh or a variant change may have invalidated the displayed offer.
@@ -686,7 +686,7 @@ class _SupplierShopPageState extends State<SupplierShopPage>{
     final count=store.supplierCart!.count;
     return count==0?const SizedBox.shrink():Center(child:FloatingActionButton.extended(
      heroTag:'nationwide-basket',key:const ValueKey('supplier-floating-basket'),backgroundColor:TeyzaDesign.marketplaceBlue,foregroundColor:Colors.white,
-     onPressed:()=>store.openSupplierCart(context),icon:const Icon(Icons.shopping_cart_outlined),label:Text('Buy · $count ${count==1?"item":"items"}')));
+     onPressed:()=>store.openSupplierCart(context),icon:const Icon(Icons.shopping_cart_outlined),label:Text('Basket · $count ${count==1?"item":"items"}')));
    })),
    ])),
   ]));
@@ -826,7 +826,7 @@ class _SupplierDetailPageState extends State<SupplierDetailPage>{
         onPressed:store.openingCheckout?null:()=>store.openSupplierCart(context),
         style:FilledButton.styleFrom(backgroundColor:TeyzaDesign.marketplaceBlue,foregroundColor:Colors.white),
         icon:const Icon(Icons.shopping_cart_outlined),
-        label:Text('Buy · ${store.supplierCart!.count} ${store.supplierCart!.count==1?"item":"items"}')),
+        label:Text('Basket · ${store.supplierCart!.count} ${store.supplierCart!.count==1?"item":"items"}')),
       ],
      ])));
    }),
@@ -844,7 +844,7 @@ class _SupplierDetailPageState extends State<SupplierDetailPage>{
      Text('Product price: ${marketRand(p.priceCents)}'),
      if(!p.verified)const Text('Price awaiting verification; unavailable for checkout.'),
      const Text('Typical dispatch is 1–3 working days, then usually 2–5 working days to major centres. External supplier warehouses and outlying areas may take longer.'),
-     const Text('Review your delivery quote and price. Payment is unavailable until price and delivery validation is complete.'),
+     const Text('Pricing and delivery are calculated for your exact basket and address. Payment is offered only when the server confirms your quote.'),
     ])))else if(p.merchandiseOnly)Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
      const Text('Product price',style:TextStyle(fontWeight:FontWeight.bold)),
      Text('From ${marketRand(p.priceCents)}'),

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'supplier_quote_173_fixture.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:flutter/material.dart';
@@ -35,11 +36,8 @@ class _Delivery extends _Checkout {
     expect(action,'quote');
     expect(data['address']['suburb'],'Umhlanga');
     expect(data['address']['addressType'],'residential');
-    if(attempts++==0)return {'quote':{'pendingDelivery':true}};
-    return {'quote':{'quoteId':'abcabcab-abca-4abc-8abc-abcabcabcabc','currency':'ZAR',
-      'postalCode':'4001','subtotalCents':20000,'shippingCents':12345,'importCents':0,
-      'totalCents':32345,'estimatedArrivalFrom':'2027-01-01','estimatedArrivalTo':'2027-01-09',
-      'expiresAt':DateTime.now().toUtc().add(const Duration(minutes:5)).toIso8601String()}};
+    if(attempts++==0)return {'quote':{'quoteSchema':173,'pendingDelivery':true}};
+    return {'quote':quote173(data['items'] as List,shipping:12345)};
   }
 }
 
@@ -97,7 +95,7 @@ void main() {
 
   if(supplierCheckout160Enabled){
     testWidgets('Delivery must be priced separately before any payment action',(t)async{
-      t.view.physicalSize=const Size(480,1900);
+      t.view.physicalSize=const Size(480,3000);
       t.view.devicePixelRatio=1;
       addTearDown(t.view.resetPhysicalSize);
       addTearDown(t.view.resetDevicePixelRatio);
@@ -122,7 +120,7 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('R123.45'),findsOneWidget);
       expect(find.text('R323.45'),findsOneWidget);
-      expect(find.textContaining('Payment is unavailable'),findsOneWidget);
+      expect(find.textContaining('Payment is not currently available'),findsOneWidget);
       expect(find.textContaining('Paystack'),findsNothing);
       await t.enterText(find.byType(TextField).at(4),'Another suburb');
       await t.pumpAndSettle();
@@ -133,8 +131,7 @@ void main() {
     });
     test('Only GadgetGyz manual checkout can be admitted, never automatic debits',()async{
       final session=ShopperSession()..userId='buyer'..idToken='fixture';
-      final health=<String,dynamic>{'ok':true,'schema':1,'supplier':'gadgetgyz',
-        'fulfilmentMode':'manual','automaticSupplierDebits':false,'checkoutEnabled':true};
+      final health=health173();
       final client=MockClient((request)async=>http.Response(jsonEncode(health),200));
       final api=VpsSupplierCheckout(session,client:client);
       expect(await api.available(),isTrue);
@@ -181,7 +178,7 @@ void main() {
         expect(find.byType(SupplierCheckoutPage),findsNothing);
         expect(cart.count,1);
         expect(find.descendant(of:add,matching:find.text('Added')),findsOneWidget);
-        expect(find.text('Buy · 1 item'),findsOneWidget);
+        expect(find.text('Basket · 1 item'),findsOneWidget);
       }
       final addOther=find.byKey(ValueKey('checkout-${other.id}'));
       await t.ensureVisible(addOther);
@@ -191,14 +188,14 @@ void main() {
       expect(cart.count,2);
       expect(find.byType(SupplierCheckoutPage),findsNothing);
       final buy=find.byKey(const ValueKey('supplier-floating-basket'));
-      expect(find.descendant(of:buy,matching:find.text('Buy · 2 items')),findsOneWidget);
+      expect(find.descendant(of:buy,matching:find.text('Basket · 2 items')),findsOneWidget);
       await t.tap(buy);
       await t.pumpAndSettle();
       expect(find.byType(SupplierCheckoutPage),findsOneWidget);
       expect(cart.items.map((row)=>row.productId),containsAll([item.id,other.id]));
       await t.pageBack();
       await t.pumpAndSettle();
-      expect(find.text('Buy · 2 items'),findsOneWidget);
+      expect(find.text('Basket · 2 items'),findsOneWidget);
       expect(t.takeException(),isNull);
       await t.pumpWidget(const SizedBox.shrink());
       store.dispose();
@@ -247,7 +244,7 @@ void main() {
       if(success){
         expect(cart.items.single.productId,item.id);
         final buy=find.byKey(const ValueKey('supplier-detail-buy'));
-        expect(find.descendant(of:buy,matching:find.text('Buy · 1 item')),findsOneWidget);
+        expect(find.descendant(of:buy,matching:find.text('Basket · 1 item')),findsOneWidget);
         await t.tap(buy);
         await t.pumpAndSettle();
         expect(find.byType(SupplierCheckoutPage),findsOneWidget);
