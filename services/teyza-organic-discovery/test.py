@@ -1,5 +1,5 @@
 import copy, datetime as dt, json, pathlib, unittest
-import catalogue as c, patch
+import catalogue as c, patch, verify
 class Tests(unittest.TestCase):
     def setUp(self):
         self.p=c.load_allowlist()
@@ -20,6 +20,19 @@ class Tests(unittest.TestCase):
         self.f['entries'].append(copy.copy(self.row));self.assertEqual(self.render()[0],503)
     def test_robots(self):
         b=self.render('/robots.txt')[3];self.assertIn('Disallow: /',b);self.assertIn('Allow: /products/',b);self.assertNotIn('Allow: /api',b);self.assertNotIn('Allow: /admin',b)
+    def test_private_regression_and_robots(self):
+        def probe(path):
+            return (200,'noindex, nofollow') if path in verify.API else (403,'')
+        before=verify.baseline(probe)
+        verify.regression(before,probe)
+        with self.assertRaises(ValueError):
+            verify.regression(before,lambda path:(200,'') if path in verify.API else (403,''))
+        with self.assertRaises(ValueError):
+            verify.baseline(lambda path:(200,'index, follow'))
+        rules=self.render('/robots.txt')[3]
+        verify.verify_sitemap_robots(rules,[c.BASE+'/',c.BASE+self.path])
+        with self.assertRaises(ValueError):verify.verify_sitemap_robots(rules,[c.BASE+'/admin/'])
+        with self.assertRaises(ValueError):verify.verify_sitemap_robots(rules.replace('Allow: /products/','Allow: /'),[c.BASE+self.path])
     def test_patch(self):
         s='server {\n server_name teyza.co.za;\n add_header X-Robots-Tag "noindex, nofollow" always;\n location = /api/gadgetgyz-catalogue-v1.json { alias /somewhere; }\n location = /robots.txt {\n default_type text/plain;\n return 200 "User-agent: *\\nDisallow: /\\n";\n }\n location / { try_files $uri =404; }\n}\nserver {\n server_name admin.teyza.co.za;\n add_header X-Robots-Tag "noindex, nofollow" always;\n}\n'
         p=patch.patch(s);self.assertEqual(p.count('location = /robots.txt'),1);self.assertIn('$teyza_organic_robots always',p);self.assertIn('server_name admin.teyza.co.za;\n add_header X-Robots-Tag "noindex, nofollow" always;',p);self.assertIn('default "noindex, nofollow"',patch.MAP)

@@ -35,7 +35,8 @@ fetch(){
 fetch catalogue.py 09cd7d82698e6594ad84908a5279b0852a39d966
 fetch allowlist.json 4a9ac75ea9c54f3f055db01948462565883bd03b
 fetch patch.py c05e56626c09304625f07ea27045265d7228df5f
-fetch test.py c443655e31623fe45c881e169fea60c975e4f932
+fetch verify.py c9c3897f385402b8a05c9b7b5a96fee5c70e3d5e
+fetch test.py 90156a0ff2e09f8a7daf81aa45a17e47d800cbf9
 (cd "$W" && python3 -E -s test.py)
 nginx -t
 for path in "$MAP" "$DEST" "$UNIT"; do test ! -e "$path" && test ! -L "$path"; done
@@ -49,6 +50,13 @@ p=c.load_allowlist();r=c.available(json.loads(c.FEED.read_text()),p,dt.datetime.
 print('Currently eligible pinned products:',len(r),'of 50')
 if len(r)!=50:raise SystemExit('STOPPED: exact current 50 unavailable; no site changes')
 PY
+python3 -I - "$W" <<'PYBASE'
+import sys,pathlib,json
+sys.path.insert(0,sys.argv[1]);import verify
+b=verify.baseline()
+pathlib.Path(sys.argv[1],'baseline.json').write_text(json.dumps(b))
+print('Protected API and representative private-route baseline:',json.dumps(b))
+PYBASE
 if [ "$MODE" = inspect ]; then echo 'READ-ONLY PREFLIGHT PASSED; no files/services changed'; exit 0; fi
 # Ensure the production root matches the existing deployment, not Firebase or another vhost.
 grep -Eq '^[[:space:]]*root /var/www/teyza-launch-82f91ae4871a4ae38c119ae42f5e0dfa;' "$SITE"
@@ -94,7 +102,7 @@ systemctl reload nginx
 # Verify the actual public routes, every pinned canonical page, and preserved restricted API.
 python3 -I - "$W" <<'PY'
 import sys,urllib.request,xml.etree.ElementTree as ET
-sys.path.insert(0,sys.argv[1]);import catalogue as c
+sys.path.insert(0,sys.argv[1]);import catalogue as c, verify, pathlib, json
 def req(path):
     q=urllib.request.Request(c.BASE+path,headers={'User-Agent':'TeyzaOrganicVerification/1.0'})
     with urllib.request.urlopen(q,timeout=15) as r:
@@ -106,18 +114,19 @@ def index(path):
     return b
 for p in c.INFO: index(p)
 h,b=req('/robots.txt')
+robots=b
 if 'Disallow: /\n' not in b or 'Sitemap: '+c.BASE+'/sitemap.xml' not in b or 'Allow: /api' in b or 'Allow: /admin' in b:raise ValueError('robots')
 h,b=req('/sitemap.xml')
 loc={x.text for x in ET.fromstring(b).iter('{http://www.sitemaps.org/schemas/sitemap/0.9}loc')}
 pinned=c.load_allowlist()
 exp={c.BASE+p for p in [*c.INFO,'/products/',*(c.path_for(i,pinned) for i in pinned)]}
 if loc!=exp:raise ValueError('sitemap must contain exact 50 products and 3 public pages')
+verify.verify_sitemap_robots(robots,loc)
 index('/products/')
 for i in pinned:
     path=c.path_for(i,pinned); b=index(path)
     if 'Item-only listed price, excluding delivery.' not in b or 'not accept orders or payment' not in b:raise ValueError('browse-only product page missing notices')
-h,b=req('/api/gadgetgyz-catalogue-v1.json')
-if 'index, follow' in ','.join(h.get_all('X-Robots-Tag') or []).lower().replace('noindex, nofollow',''):raise ValueError('API unexpectedly indexable')
+verify.regression(json.loads(pathlib.Path(sys.argv[1],'baseline.json').read_text()))
 print('VERIFIED: 50 current public browse-only products, directory, sitemap, public robots and restricted API.')
 PY
 systemctl enable teyza-organic-discovery.service
