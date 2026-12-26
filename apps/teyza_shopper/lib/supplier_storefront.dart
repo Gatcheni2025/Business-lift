@@ -559,6 +559,13 @@ class _SupplierShopPageState extends State<SupplierShopPage>{
     if(name.isNotEmpty)sections[name]=(sections[name]??0)+1;
    }
   }
+  final sectionNames=sections.keys.toList()..sort((a,b){
+   if(a==b)return 0;
+   if(a=='Other')return 1;
+   if(b=='Other')return -1;
+   final order=sections[b]!.compareTo(sections[a]!);
+   return order==0?a.compareTo(b):order;
+  });
   final selectedSection=sections.containsKey(section)?section:'';
   final results=selectedSection.isEmpty?matching:
     matching.where((p)=>_categoryOf(p).section==selectedSection).toList();
@@ -591,7 +598,9 @@ class _SupplierShopPageState extends State<SupplierShopPage>{
       if(store.checkoutAvailable&&store.supplierCart!=null)quickAction('My basket',Icons.shopping_bag_outlined,()=>store.openSupplierCart(context)),
      ]))),
      if(active=='All'&&term.isEmpty&&!onlySaved)Padding(padding:const EdgeInsets.symmetric(horizontal:14),child:_ShopHero(store:store,items:hero)),
-     Padding(padding:const EdgeInsets.fromLTRB(14,5,14,0),child:Text(all.any((p)=>p.domestic)?'Nationwide products · local stock and international selection. Delivery prices vary; some products are browse-only.':store.checkoutAvailable?'Final total and delivery confirmed at checkout':all.any((p)=>p.merchandiseOnly)?'Product prices shown; delivery and final total calculated live.':all.any((p)=>p.indicative)?'Estimates exclude import charges. Checkout not yet available.':all.any((p)=>p.preview)?'Browse products · supplier checkout is not yet available':'Delivery cost and arrival estimate checked by postcode',style:const TextStyle(fontSize:11,color:TeyzaDesign.muted))),
+     Padding(padding:const EdgeInsets.fromLTRB(14,5,14,0),child:Text(all.isNotEmpty&&!all.any((p)=>p.checkoutCandidate)?
+       'Browse only · No products are currently available for checkout.':
+       all.any((p)=>p.domestic)?'Delivery prices vary. Only products marked Checkout can be ordered.':store.checkoutAvailable?'Final total and delivery confirmed at checkout':all.any((p)=>p.merchandiseOnly)?'Product prices shown; delivery and final total calculated live.':all.any((p)=>p.indicative)?'Estimates exclude import charges. Checkout not yet available.':all.any((p)=>p.preview)?'Browse products · supplier checkout is not yet available':'Delivery cost and arrival estimate checked by postcode',style:const TextStyle(fontSize:11,color:TeyzaDesign.muted))),
      Padding(padding:const EdgeInsets.fromLTRB(14,11,14,6),child:Row(children:[
       const Expanded(child:Text('Shop your favourite aisles',style:TextStyle(fontSize:19,fontWeight:FontWeight.w800,color:TeyzaDesign.ink))),
       TextButton(onPressed:()=>showModalBottomSheet<void>(context:context,useSafeArea:true,showDragHandle:true,builder:(ctx)=>ListView(children:[
@@ -605,7 +614,7 @@ class _SupplierShopPageState extends State<SupplierShopPage>{
      if(sections.length>1)SingleChildScrollView(scrollDirection:Axis.horizontal,
       key:ValueKey('sections-$active'),padding:const EdgeInsets.symmetric(horizontal:14),
       child:Row(children:[
-       for(final name in ['',...sections.keys])Padding(padding:const EdgeInsets.only(right:8),
+       for(final name in ['',...sectionNames])Padding(padding:const EdgeInsets.only(right:8),
         child:ChoiceChip(key:ValueKey('section-$name'),selected:selectedSection==name,
          label:Text(name.isEmpty?'All (${matching.length})':'$name (${sections[name]})'),
          onSelected:(v)=>setState(()=>section=v?name:''))),

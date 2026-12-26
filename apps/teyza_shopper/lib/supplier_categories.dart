@@ -33,25 +33,30 @@ final _departments = _rules({
 
 final _sections = {
   'Tech': _rules({
-    'Networking & Wi-Fi': r'networking|network|wi fi|wifi|routers?|ethernet|mesh|range extenders?|access points?|rj45|poe|fibre|fiber|patch cords?|switches',
-    'Gaming': r'gaming|gamepads?|joysticks?|consoles?',
+    'Routers & Wi-Fi': r'wi fi|wifi|routers?|mesh|range extenders?|access points?',
+    'Network switches': r'network switches|ethernet switches|network switch',
+    'Networking': r'networking|network|ethernet|rj45|poe|fibre|fiber|patch cords?|switches',
+    'Smart home': r'smart home|smart sensors?|controllers sensors|robot vacuums?|smart appliances?|wireless doorbells?',
+    'Gaming': r'gaming|gamepads?|joysticks?|consoles?|game controllers?|playseats?',
     'Cables & adapters': r'cables?|adapt[eo]rs?|converters?|connectors?|hubs?|docking stations?|splitters?',
     'Power & charging': r'power banks?|chargers?|charging|batteries|battery|ups|inverters?|surge protectors?',
-    'Audio': r'audio|headsets?|speakers?|headphones?|earphones?|in ears?|earbuds?|microphones?|soundbars?',
+    'Audio': r'audio|headsets?|speakers?|headphones?|earphones?|in ears?|earbuds?|microphones?|soundbars?|megaphones?',
     'Storage': r'flash drives?|memory cards?|storage|hard drives?|ssd|ssds|hdd|enclosures?|solid state drives?',
     'Printing': r'printers?|printing|filaments?|inks?|toners?|cartridges?|scanners?',
-    'Computer accessories': r'keyboards?|mice|mouse|mousepads?|stands|webcams?|peripherals?',
+    'Computer accessories': r'keyboards?|mice|mouse|mousepads?|stands|webcams?|peripherals?|computer accessories',
     'Computer parts': r'memory|ram|chassis|coolers?|fans?|graphics cards?|motherboards?|processors?|cpu|power supplies|pcie',
-    'Screens & projection': r'monitors?|screens?|projectors?|projection|televisions?',
+    'Screens & projection': r'monitors?|screens?|projectors?|projection|televisions?|laser pointers?|display cases?',
     'Phones & tablets': r'phones?|smartphones?|mobile|tablets?|iphone|ipad',
     'Cameras & security': r'cameras?|cctv|surveillance|security',
-    'Computers': r'laptops?|notebooks?|desktops?|mini pcs?',
+    'Computers': r'laptops?|notebooks?|desktops?|mini pcs?|barebone systems?',
   }),
   'Stationery': _rules({
-    'Boards & displays': r'boards?|whiteboards?|chalkboards?|display cases?|flipcharts?|sheeting',
+    'Whiteboards': r'whiteboards?',
+    'Classroom supplies': r'educational boards?|chalkboards?|writing slates?|abacus',
+    'Boards & displays': r'boards?|display cases?|flipcharts?|sheeting|poster frames?',
     'Signs': r'signs?|signage',
-    'Office equipment': r'shredders?|laminators?|binders?|trimmers?|cutters?|staplers?',
-    'Pens & paper': r'pens?|pencils?|markers?|paper|notebooks?',
+    'Office equipment': r'shredders?|laminators?|laminating|binding machines?|binders?|trimmers?|cutters?|staplers?|label printers?|trolleys|lamps?',
+    'Pens & paper': r'pens?|pencils?|markers?|paper|notebooks?|planners?|erasers?|rulers?',
   }),
   'Home': _rules({
     'Kitchen': r'kitchen|cookware|utensils?|kettles?|toasters?',
@@ -98,5 +103,9 @@ ProductCategory productCategory(String path, String title) {
   if (rules == null) return (aisle: group, section: '');
   final section = _match(rules, leaves.join(' ')) ??
       _match(rules, words(title)) ?? 'Other';
+  if (section == 'Other' && group == 'Home' && parts.length > 1 &&
+      words(parts.last).startsWith('accessories')) {
+    return (aisle: group, section: 'Home accessories');
+  }
   return (aisle: group, section: section);
 }

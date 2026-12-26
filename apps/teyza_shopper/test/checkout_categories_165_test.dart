@@ -26,7 +26,10 @@ void main() {
   test('Paths outrank incidental words, promotional tags and broad roots', () {
     const tech='Electronics and computers / ';
     String section(String path) => productCategory(tech+path,'Wireless charger').section;
-    expect(section('Network cables'),'Networking & Wi-Fi');
+    expect(section('Network cables'),'Networking');
+    expect(section('Network switches'),'Network switches');
+    expect(section('Range extenders & access points'),'Routers & Wi-Fi');
+    expect(section('Smart Home, Robot vacuums, Smart Appliances'),'Smart home');
     expect(section('USB Cables'),'Cables & adapters');
     expect(section('Power banks, Unboxed'),'Power & charging');
     expect(section('Gaming, Gaming keyboards, Gaming Keyboards'),'Gaming');
@@ -55,7 +58,10 @@ void main() {
     expect(find.byKey(const ValueKey('supplier-category-Pets')),findsNothing);
     await t.tap(find.byKey(const ValueKey('supplier-category-Tech')));
     await t.pumpAndSettle();
-    await t.tap(find.byKey(const ValueKey('section-Networking & Wi-Fi')));
+    final wifi=find.byKey(const ValueKey('section-Routers & Wi-Fi'));
+    await t.ensureVisible(wifi);
+    await t.pumpAndSettle();
+    await t.tap(wifi);
     await t.pumpAndSettle();
     expect(find.byKey(ValueKey('supplier-product-${router.id}')),findsOneWidget);
     expect(find.byKey(ValueKey('supplier-product-${speaker.id}')),findsNothing);
@@ -67,6 +73,39 @@ void main() {
     await t.pumpWidget(const SizedBox.shrink());
     store.dispose();
   });
+
+  if(supplierCheckout160Enabled){
+    testWidgets('Checkout on a card uses the signed-in basket once, even on repeat taps',(t)async{
+      t.view.physicalSize=const Size(390,844);
+      t.view.devicePixelRatio=1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final session=ShopperSession()..userId='shopper'..idToken='fixture';
+      final api=_Checkout(session);
+      final cart=SupplierCart(session);
+      final item=offer('b','Electronics and computers / Speakers','Wireless speaker');
+      final store=SupplierStore(checkoutApi:api,supplierCart:cart,loader:()async=>[item]);
+      await t.pumpWidget(MaterialApp(home:Scaffold(body:SupplierShopPage(
+        store:store,location:'Durban',onLocation:(){},onBag:(){},onNearby:(){}))));
+      await t.pumpAndSettle();
+      final checkout=find.byKey(ValueKey('checkout-${item.id}'));
+      for (var tap=0;tap<2;tap++){
+        await t.ensureVisible(checkout);
+        await t.pumpAndSettle();
+        await t.tap(checkout);
+        await t.pumpAndSettle();
+        expect(find.byType(SupplierCheckoutPage),findsOneWidget);
+        expect(cart.count,1);
+        await t.pageBack();
+        await t.pumpAndSettle();
+        expect(find.text('Checkout · 1 item'),findsOneWidget);
+      }
+      expect(t.takeException(),isNull);
+      await t.pumpWidget(const SizedBox.shrink());
+      store.dispose();
+      session.dispose();
+    });
+  }
 
   for(final scenario in ['guest','disabled','estimate','changed','cancelled','expired']){
     testWidgets('Checkout availability for $scenario',(t)async{
