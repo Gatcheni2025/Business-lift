@@ -36,9 +36,9 @@ fetch allowlist.json 4a9ac75ea9c54f3f055db01948462565883bd03b
 fetch patch.py e0549dd09a1d06264432f50fd1b5767d606105ae
 fetch verify.py 8332150fe5d77e407a1d357c7cf63451cf2c221a
 fetch test.py 1beaeb6602547354d4b9564bd6bfc09cfb9d9e71
-fetch image_policy.py 35bfc13bcab24b52c2dad964d102db255843eebb
-fetch image_policy_test.py 85806a4a0b9ff2e3952ee3e6897336d6b0c93f6b
-fetch verify_image_update.py d2f8ca8db808db20a7448a28bc5c5722aa06573b
+fetch image_policy.py 53445427ed17d2a1c701c1dc6d4b7553420d809b
+fetch image_policy_test.py cee22bce4845dfad5f5a4b23146893dd54021ead
+fetch verify_image_update.py 6c5901ae3daf6dd83c818c5a165b0c00b54e4b5f
 (cd "$W" && python3 -E -s test.py && python3 -E -s image_policy_test.py)
 nginx -t
 test ! -e "$MAP" && test ! -L "$MAP"

@@ -21,16 +21,19 @@ def get(path,body=False):
         return meta,data
 def metadata(meta):
     return {'csp':meta['csp'],'robots':meta['robots']}
-def inspect_page(path,new):
+def inspect_page(path,new,expected=None):
     m,b=get(path,True)
-    if m['status']!=200 or m['csp']!=[policy.NEW if new else policy.OLD] or verify.classify(','.join(m['robots']))!='index':raise ValueError('Unexpected public product response: '+path)
+    if m['status']!=200 or not m['csp'] or verify.classify(','.join(m['robots']))!='index':raise ValueError('Unexpected public product response: '+path)
+    if expected is not None and m['csp']!=expected:raise ValueError('Unexpected product CSP: '+path)
+    if not new:
+        for value in m['csp']:policy.extend_policy(value)
     p=Page();p.feed(b)
     if not p.images or any(not c.safe_image(x) for x in p.images):raise ValueError('Unexpected product image URL')
     if new and not all(x in p.links for x in CTA):raise ValueError('Missing app/store CTA: '+path)
-    return p
+    return p,m['csp']
 def baseline():
-    p=inspect_page('/products/',False)
-    return {x:metadata(get(x)[0]) for x in BASELINE}
+    p,policies=inspect_page('/products/',False)
+    return {'products_csp':policies,'protected':{x:metadata(get(x)[0]) for x in BASELINE}}
 def local_meta(path):
     r=subprocess.run(['curl','--disable','--noproxy','*','--resolve','teyza.co.za:443:127.0.0.1','--silent','--show-error','--max-time','5','--dump-header','-','--output','/dev/null',BASE+path],capture_output=True,text=True)
     if r.returncode:raise ValueError('Local HTTPS listener unavailable')
@@ -38,25 +41,26 @@ def local_meta(path):
     lines=blocks[-1].splitlines()
     if not lines or not lines[0].startswith('HTTP/'):raise ValueError('Local HTTPS response unavailable')
     return {'status':int(lines[0].split()[1]),'csp':[x.split(':',1)[1].strip() for x in lines[1:] if x.lower().startswith('content-security-policy:')],'robots':[x.split(':',1)[1].strip() for x in lines[1:] if x.lower().startswith('x-robots-tag:')]}
-def wait_policy(probe,label):
+def wait_policy(probe,label,expected,distinct=False):
     for n in range(8):
         try:
             m=probe('/products/')
-            if m['status']==200 and m['csp']==[policy.NEW] and verify.classify(','.join(m['robots']))=='index':return
+            if m['status']==200 and (set(m['csp'])==set(expected) if distinct else m['csp']==expected) and verify.classify(','.join(m['robots']))=='index':return
         except (ValueError,OSError):pass
         if n<7:time.sleep(2)
     raise ValueError(label+' product CSP/robots verification failed')
 def verify_after(before):
-    wait_policy(local_meta,'Local HTTPS')
-    wait_policy(lambda path:get(path)[0],'External HTTPS')
-    p=inspect_page('/products/',True)
+    expected=[policy.extend_policy(x) for x in before['products_csp']]
+    wait_policy(local_meta,'Local HTTPS',expected,distinct=True)
+    wait_policy(lambda path:get(path)[0],'External HTTPS',expected)
+    p,_=inspect_page('/products/',True,expected)
     pinned=c.load_allowlist();allowed={c.path_for(i,pinned) for i in pinned}
     paths={x for x in p.links if x.startswith('/products/')}
     if not paths or not paths<=allowed:raise ValueError('Unexpected public detail links')
-    for path in sorted(paths):inspect_page(path,True)
+    for path in sorted(paths):inspect_page(path,True,expected)
     for path in BASELINE:
         m,_=get(path)
-        if metadata(m)!=before[path]:raise ValueError('Existing CSP/robots changed outside products: '+path)
+        if metadata(m)!=before['protected'][path]:raise ValueError('Existing CSP/robots changed outside products: '+path)
         if path in verify.PRIVATE and not verify.private_safe(m['status'],','.join(m['robots'])):raise ValueError('Private route not restrictive: '+path)
     # Confirm at least two actual permitted public image GETs remain available.
     for image in p.images[:2]:
