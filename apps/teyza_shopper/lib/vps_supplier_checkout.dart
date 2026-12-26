@@ -1,4 +1,4 @@
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:crypto/crypto.dart';
 import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/material.dart';
@@ -10,6 +10,11 @@ import 'shopper_design.dart';
 
 const supplierCheckout160Enabled=bool.fromEnvironment('TEYZA_SUPPLIER_CHECKOUT_160',defaultValue:false);
 
+String _dateLabel(String date){
+ final d=DateTime.parse(date);
+ const months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+ return '${d.day} ${months[d.month-1]} ${d.year}';
+}
 String _money(int cents)=>'R${(cents/100).toStringAsFixed(2)}';
 String _uuid(){
  final r=Random.secure(), a=List<int>.generate(16,(_)=>r.nextInt(256));
@@ -69,14 +74,6 @@ class VpsSupplierCheckout {
  final ShopperSession session;
  final http.Client? client;
  VpsSupplierCheckout(this.session,{this.client});
- String code='';
- bool get configured=>code.isNotEmpty;
- Future<void> prepare()async{
-  final prefs=await SharedPreferences.getInstance();
-  const field='ratePreview167';
-  final value=prefs.getString(field)??_uuid().replaceAll('-','').substring(0,24).toUpperCase();
-  if(await prefs.setString(field,value))code=value;
- }
  final offers=<String,({int price,String title,DateTime expiry})>{};
  void register(String id,int cents,String title,DateTime expiry){
    offers[id]=(price:cents,title:title,expiry:expiry);
@@ -92,40 +89,128 @@ class VpsSupplierCheckout {
    return {'payment':paid};
   }
   if(action!='quote'||data['supplierDataConsent']!=true)throw StateError('Test quote only.');
-  if(!configured)throw StateError('Pair this device first.');
   last=null;paid=null;
   final dest=data['address'] as Map<String,dynamic>;
-  final items=<Map<String,dynamic>>[];
-  var subtotal=0;
-  for(final line in data['items']){
-    final id=line['productId'] as String,n=line['quantity'] as int;
-    final p=offers[id];
-    if(p==null||p.price<=0||n<=0||!p.expiry.isAfter(DateTime.now()))throw StateError('Product price expired. Remove this item and add it again.');
-    subtotal+=p.price*n;
-    items.add({'productId':id,'quantity':n});
-  }
-  if(items.isEmpty)throw StateError('Add a product first.');
-  final request=http.Request('POST',Uri.https('teyza.co.za','/api/teyza-rate-preview-167'))
-    ..followRedirects=false
-    ..headers['X-Teyza-Preview']=code
-    ..headers['Content-Type']='application/json'
-    ..body=jsonEncode({'address':{for(final k in ['line1','suburb','city','province','postalCode','addressType'])k:dest[k]},'items':items});
+  const states={'Eastern Cape':'EC','Free State':'FS','Gauteng':'GP','KwaZulu-Natal':'KZN',
+    'Limpopo':'LP','Mpumalanga':'MP','Northern Cape':'NC','North West':'NW','Western Cape':'WC'};
+  final state=states[dest['province']];
+  if(state==null)throw StateError('Select a South African province.');
   final remote=client??http.Client();
+  String? token;
+  Future<dynamic> request(String path,{Map<String,String>? query,Map? body})async{
+    final req=http.Request(body==null?'GET':'POST',Uri.https('gadgetgyz.com','/wp-json/wc/store/v1/'+path,query))
+      ..followRedirects=false
+      ..headers['Accept']='application/json';
+    if(token!=null)req.headers['Cart-Token']=token!;
+    if(body!=null){
+      req.headers['Content-Type']='application/json';
+      req.body=jsonEncode(body);
+    }
+    final res=await http.Response.fromStream(await remote.send(req).timeout(const Duration(seconds:25))).timeout(const Duration(seconds:20));
+    if(res.statusCode==429)throw StateError('GadgetGyz is busy. Please retry in a minute.');
+    if(res.statusCode<200||res.statusCode>=300)throw StateError('GadgetGyz could not verify the basket (HTTP '+res.statusCode.toString()+'). Please retry.');
+    if(path.startsWith('cart'))token=res.headers['cart-token']??token;
+    return jsonDecode(utf8.decode(res.bodyBytes));
+  }
   try{
-    final res=await remote.send(request).timeout(const Duration(seconds:28));
-    if(res.statusCode==403)throw StateError('Pair this phone on the VPS and retry.');
-    if(res.statusCode==409)throw StateError('Stock changed. Refresh your basket.');
-    if(res.statusCode!=200)throw StateError('Rate unavailable. Check your address or retry.');
-    final response=jsonDecode(await res.stream.bytesToString().timeout(const Duration(seconds:10)));
-    final fee=response['shippingCents'];
-    if(response['mode']!='rates_only'||response['subtotalCents']!=subtotal||fee is! int||fee<=0)throw StateError('Refresh products and retry.');
+    final basket=<int,({String id,int qty})>{};
+    for(final line in data['items']){
+      final id=line['productId'] as String,n=line['quantity'] as int;
+      final p=offers[id];
+      if(p==null||n<1||!p.expiry.isAfter(DateTime.now()))throw StateError('Refresh your products and try again.');
+      final words=RegExp(r'[a-zA-Z0-9]+').allMatches(p.title).map((m)=>m[0]!).toList();
+      final queries=<String>{
+        ...words.where((w)=>w.length>=4&&RegExp('[a-zA-Z]').hasMatch(w)&&RegExp('[0-9]').hasMatch(w)).take(1),
+        words.take(4).join(' '),words.take(2).join(' ')
+      }..remove('');
+      int? product;
+      for(final q in queries){
+        final rows=await request('products',query:{'search':q,'per_page':'100'}) as List;
+        for(final row in rows){
+          final sku=row['sku'];
+          if(sku is! String||sku.isEmpty||sha256.convert(utf8.encode('gadgetgyz-public\u0000'+sku)).toString()!=id)continue;
+          if(row['is_in_stock']!=true||row['is_purchasable']==false||row['type']!='simple')throw StateError('This item is unavailable for guest checkout. '+p.title);
+          product=row['id'] as int;
+          break;
+        }
+        if(product!=null)break;
+      }
+      if(product==null||basket.containsKey(product))throw StateError('Could not verify the exact GadgetGyz item. '+p.title);
+      basket[product]=(id:id,qty:n);
+    }
+    if(basket.isEmpty)throw StateError('Add a product first.');
+    final empty=await request('cart');
+    if(token==null||token!.isEmpty||empty['items'].isNotEmpty)throw StateError('Could not open a fresh guest basket.');
+    for(final e in basket.entries){
+      await request('cart/add-item',body:{'id':e.key,'quantity':e.value.qty});
+    }
+    final cart=await request('cart/update-customer',body:{'shipping_address':{
+      'address_1':dest['line1'],'address_2':dest['suburb'],'city':dest['city'],
+      'state':state,'country':'ZA','postcode':dest['postalCode']}});
+    final address=cart['shipping_address'];
+    if(address['postcode']!=dest['postalCode']||address['country']!='ZA'||address['state']!=state||
+       address['address_1'].toString().trim().toLowerCase()!=dest['line1'].toString().trim().toLowerCase())throw StateError('Check your delivery address and try again.');
+    int cents(dynamic v){
+      final n=int.tryParse(v.toString());
+      if(n==null||n<0||n>9007199254740991)throw StateError('Supplier amount unavailable.');
+      return n;
+    }
+    void zar(dynamic row){
+      if(row['currency_code']!='ZAR'||row['currency_minor_unit']!=2)throw StateError('Expected prices in rand.');
+    }
+    final totals=cart['totals'];
+    zar(totals);
+    var subtotal=0;
+    final updates=<String,int>{};
+    for(final row in cart['items']){
+      final expected=basket.remove(row['id']);
+      if(expected==null||expected.qty!=row['quantity'])throw StateError('Stock or quantity changed. Please retry.');
+      final t=row['totals'];
+      zar(t);
+      final line=cents(t['line_total'])+cents(t['line_total_tax']);
+      if(line<=0||line%expected.qty!=0)throw StateError('Check the supplier unit price.');
+      updates[expected.id]=line~/expected.qty;
+      subtotal+=line;
+    }
+    if(basket.isNotEmpty)throw StateError('A product is no longer available.');
+    final fee=cents(totals['total_shipping'])+cents(totals['total_shipping_tax']);
+    if(subtotal+fee!=cents(totals['total_price']))throw StateError('The supplier total changed. Please refresh.');
+    final services=<String>[],windows=<String>[];
+    var amount=0;
+    for(final group in cart['shipping_rates']){
+      final selected=(group['shipping_rates'] as List).where((r)=>r['selected']==true).toList();
+      if(selected.length!=1)throw StateError('No delivery service selected for this address.');
+      final r=selected.single;
+      zar(r);
+      final name=r['name'].toString().replaceAll('&#8211;','–').replaceAll('&amp;','&').replaceAll('&ndash;','–');
+      if(r['method_id']!='bobgo_shipping'||!RegExp(r'door[\s-]+to[\s-]+door',caseSensitive:false).hasMatch(name))throw StateError('No confirmed door-to-door shipping option.');
+      amount+=cents(r['price'])+cents(r['taxes']);
+      final meta={for(final m in r['meta_data'])m['key']:m['value']};
+      String day(String key){
+        final s=meta[key].toString().split(RegExp('[ T]')).first;
+        final d=DateTime.tryParse(s);
+        if(d==null||d.toIso8601String().split('T').first!=s)throw StateError('GadgetGyz has not supplied delivery dates. Please retry.');
+        return s;
+      }
+      final start=day('min_delivery_date'),end=day('max_delivery_date');
+      if(end.compareTo(start)<0)throw StateError('Invalid delivery dates.');
+      services.add(name);windows.add(start);windows.add(end);
+    }
+    if(services.isEmpty||amount!=fee)throw StateError('Could not confirm the delivery charge.');
+    windows.sort();
+    final changed=updates.entries.any((e)=>offers[e.key]!.price!=e.value);
+    for(final e in updates.entries){
+      final p=offers[e.key]!;
+      offers[e.key]=(price:e.value,title:p.title,expiry:p.expiry);
+    }
     final now=DateTime.now().toUtc();
     delivery=dest;
     last={'quoteId':_uuid(),'currency':'ZAR','subtotalCents':subtotal,'totalCents':subtotal+fee,'shippingCents':fee,
+      'service':services.join(' • '),'priceChanged':changed,
       'importCents':0,'postalCode':dest['postalCode'],'expiresAt':now.add(const Duration(minutes:5)).toIso8601String(),
-      'estimatedArrivalFrom':now.toIso8601String(),'estimatedArrivalTo':now.toIso8601String()};
+      'estimatedArrivalFrom':windows.first,'estimatedArrivalTo':windows.last};
     return {'quote':last};
-  }on TimeoutException{throw StateError('Bob Go took too long. Retry delivery.');}
+  }on TimeoutException{throw StateError('GadgetGyz took too long. Retry delivery.');}
   finally{if(client==null)remote.close();}
  }
 }
@@ -157,7 +242,6 @@ class _SupplierCheckoutPageState extends State<SupplierCheckoutPage>{
  bool busy=false,dataConsent=false;
  bool get current=>mounted&&widget.api.session.userId==uid;
  @override void initState(){super.initState();
-  widget.api.prepare().then((_){if(mounted)setState((){});});
   controllers['recipient']!.text=widget.api.session.name?.trim()??'Test Shopper';
   controllers['phone']!.text=widget.api.session.phoneNumber?.trim()??'0821234567';
   widget.cart.addListener(_addressChanged);}
@@ -223,13 +307,8 @@ class _SupplierCheckoutPageState extends State<SupplierCheckoutPage>{
  });
  @override Widget build(BuildContext context)=>ListenableBuilder(listenable:widget.api.session,builder:(_,__)=>Scaffold(backgroundColor:Colors.white,appBar:AppBar(backgroundColor:TeyzaDesign.marketplaceBlue,foregroundColor:Colors.white,title:const Text('Test checkout')),body:!current?const Center(child:Text('Sign in again to continue.')):ListView(padding:const EdgeInsets.all(16),children:[
   if(reference==null)...[
-   const Text('Bob Go • live rate test',style:TextStyle(fontSize:21,fontWeight:FontWeight.w700,color:TeyzaDesign.forest)),
-   const Text('No card or real order. Test rates use an Umhlanga origin and a sample parcel of 1 kg (25 × 18 × 8 cm) per unit.'),
-   const SizedBox(height:12),
-   if(widget.api.configured)ExpansionTile(title:const Text('Pair phone with VPS'),children:[
-     const Text('Enter this private code once in your VPS terminal.'),
-     SelectableText(widget.api.code,style:const TextStyle(fontWeight:FontWeight.bold)),
-   ]),
+   const Text('GadgetGyz • Test checkout',style:TextStyle(fontSize:21,fontWeight:FontWeight.w700,color:TeyzaDesign.forest)),
+   const Text('Live prices and delivery estimates. Payment is simulated. No order will be placed.'),
    const Divider(),
    const Text('Your basket',style:TextStyle(fontSize:22,fontWeight:FontWeight.bold)),
   for(final item in widget.cart.items)ListTile(title:Text('${item.title} · ${_money(widget.api.offers[item.productId]?.price??0)}'),
@@ -277,12 +356,12 @@ class _SupplierCheckoutPageState extends State<SupplierCheckoutPage>{
       child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
        const Text('Deliver to',style:TextStyle(color:TeyzaDesign.forest,fontWeight:FontWeight.bold)),
        const SizedBox(height:4),Text(_fullAddress,key:const ValueKey('delivery-summary'))]))),
-   CheckboxListTile(value:dataConsent,onChanged:busy||!widget.api.configured?null:(v){
+   CheckboxListTile(value:dataConsent,onChanged:busy?null:(v){
      setState((){dataConsent=v??false;pendingDelivery=false;quote=null;quotedAddress=null;error='';});
      if(dataConsent&&widget.cart.items.isNotEmpty)_quote();
-   },title:const Text('Send my street address and basket to Teyza and Bob Go for a test delivery price.'),subtitle:const Text('Name, phone and unit stay on this phone. No supplier order will be placed.')),
+   },title:const Text('Share my delivery address and basket with GadgetGyz and its courier for a guest quote.'),subtitle:const Text('Name, phone and unit stay on this phone. No supplier order will be placed.')),
    const SizedBox(height:16),
-   if(busy&&quote==null)const LinearProgressIndicator(),
+   if(busy&&quote==null)...[const LinearProgressIndicator(),const Text('Checking prices and delivery with GadgetGyz…')],
    if(dataConsent&&!busy&&(quote==null||!quote!.current))FilledButton(onPressed:busy||!dataConsent||widget.cart.items.isEmpty?null:_quote,style:FilledButton.styleFrom(backgroundColor:TeyzaDesign.forest,foregroundColor:Colors.white,minimumSize:const Size(0,50)),child:Text(pendingDelivery?'Refresh delivery':'Calculate total')),
   ],
   if(reference!=null)...[
@@ -293,7 +372,16 @@ class _SupplierCheckoutPageState extends State<SupplierCheckoutPage>{
   ],
   if(quote!=null)...[
    ListTile(title:const Text('Products'),trailing:Text(_money(quote!.subtotal))),
-   ListTile(title:const Text('Delivery'),trailing:Text(_money(quote!.shipping))),
+   if(widget.api.last?['priceChanged']==true)const Text('Prices updated from GadgetGyz. Review the new total.',style:TextStyle(fontWeight:FontWeight.bold)),
+   Container(margin:const EdgeInsets.symmetric(vertical:8),padding:const EdgeInsets.all(14),
+    decoration:BoxDecoration(color:const Color(0xffeff8f4),borderRadius:BorderRadius.circular(16)),
+    child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Row(children:[const Icon(Icons.local_shipping_outlined,color:TeyzaDesign.forest),const SizedBox(width:10),
+       Expanded(child:Text(widget.api.last!['service'] as String,style:const TextStyle(fontWeight:FontWeight.bold))),
+       const SizedBox(width:6),Text(_money(quote!.shipping),style:const TextStyle(fontWeight:FontWeight.bold))]),
+      const SizedBox(height:8),
+      Text('Estimated delivery • '+_dateLabel(quote!.from)+(quote!.from==quote!.to?'':' – '+_dateLabel(quote!.to)),style:const TextStyle(color:TeyzaDesign.forest)),
+    ])),
    ListTile(title:const Text('Total (ZAR)'),trailing:Text(_money(quote!.total),style:const TextStyle(fontWeight:FontWeight.bold))),
    if(reference==null)FilledButton(onPressed:busy?null:()=>quote!.current?_pay():_quote(),child:Text('Simulate payment • ${_money(quote!.total)}')),
   ],
