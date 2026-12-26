@@ -203,7 +203,7 @@ class _SupplierCheckoutPageState extends State<SupplierCheckoutPage>{
       ['recipient','suburb','city'].any((k)=>fields[k].length<2)||fields['line1'].length<3){
    throw StateError('Enter your name, phone, street, suburb, city, province and four-digit postcode.');
   }
-  if(!await widget.api.available())throw StateError('Supplier checkout is not available yet.');
+  if(!await widget.api.available())throw StateError('Sandbox is unavailable.');
   if(!current)return;
   setState((){quote=null;quotedAddress=null;});
   final a=_address(),items=widget.cart.items.map((i)=>i.request).toList();

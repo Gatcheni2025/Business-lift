@@ -98,6 +98,8 @@ jobs:
           gradle.write_text(after)
           k='{http://schemas.android.com/apk/res/android}'
           fn='android/app/src/main/AndroidManifest.xml'
+          E.register_namespace('android',k[1:-1])
+          E.register_namespace('tools','http://schemas.android.com/tools')
           t=E.parse(fn)
           app=t.find('application')
           app.set(k+'label','Teyza Full Sandbox')
