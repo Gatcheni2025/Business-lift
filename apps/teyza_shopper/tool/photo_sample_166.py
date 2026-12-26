@@ -1,4 +1,4 @@
-"""Load six different public, current GadgetGyz items for a local UI render."""
+"""Load eight different public, current GadgetGyz items for a local UI render."""
 import json
 from pathlib import Path
 from urllib.request import urlopen, Request, HTTPRedirectHandler, build_opener
@@ -14,7 +14,11 @@ rows=[]
 categories=set()
 tries=0
 entries=feed['entries']
-for p in entries[::max(1,len(entries)//40)]:
+examples=[]
+for keyword in ['wireless headphones','backpack','bluetooth speaker','kettle','gaming mouse','power bank','earbuds','watch']:
+    selected=next((p for p in entries if keyword in p['title'].lower() and 'cable' not in p['title'].lower()),None)
+    if selected:examples.append(selected)
+for p in examples + entries[::max(1,len(entries)//40)]:
     if p['category'] in categories or not re.fullmatch('[a-f0-9]{64}',p['id']):continue
     u=urlsplit(p['imageUrl'])
     if u.scheme!='https' or u.netloc!='gadgetgyz.com' or not u.path.startswith('/wp-content/uploads/') or u.query:continue
