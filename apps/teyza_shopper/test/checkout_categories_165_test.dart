@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:teyza_shopper/shopper_auth.dart';
@@ -19,7 +22,7 @@ class _Checkout extends VpsSupplierCheckout {
 SupplierOffer offer(String key, String path, String title) => SupplierOffer(
   id:hash(key), title:title, category:path, imageUrl:'https://teyza.co.za/photo.jpg',
   postalCode:'',estimatedDays:'',priceCents:4500,deliveryCents:0,
-  merchandiseOnly:true,validUntil:DateTime.now().toUtc().add(const Duration(minutes:10)),
+  domestic:true,indicative:true,merchandiseOnly:true,validUntil:DateTime.now().toUtc().add(const Duration(minutes:10)),
 );
 
 void main() {
@@ -75,6 +78,32 @@ void main() {
   });
 
   if(supplierCheckout160Enabled){
+    test('Only GadgetGyz manual checkout can be admitted, never automatic debits',()async{
+      final session=ShopperSession()..userId='buyer'..idToken='fixture';
+      final health=<String,dynamic>{'ok':true,'schema':1,'supplier':'gadgetgyz',
+        'fulfilmentMode':'manual','automaticSupplierDebits':false,'checkoutEnabled':true};
+      final client=MockClient((request)async=>http.Response(jsonEncode(health),200));
+      final api=VpsSupplierCheckout(session,client:client);
+      expect(await api.available(),isTrue);
+      health['automaticSupplierDebits']=true;
+      expect(await api.available(),isFalse);
+      health['automaticSupplierDebits']=false;
+      health['supplier']='cj';
+      expect(await api.available(),isFalse);
+      health.remove('supplier');
+      expect(await api.available(),isFalse);
+      final cart=SupplierCart(session);
+      for(var i=1;i<=12;i++){
+        expect(cart.add(i.toRadixString(16).padLeft(64,'0'),'Accessory $i'),isTrue);
+      }
+      cart.setQuantity(cart.items.first.productId,3);
+      expect(cart.count,14);
+      expect(cart.items.first.request['quantity'],3);
+      client.close();
+      cart.dispose();
+      session.dispose();
+    });
+
     testWidgets('Checkout on a card uses the signed-in basket once, even on repeat taps',(t)async{
       t.view.physicalSize=const Size(390,844);
       t.view.devicePixelRatio=1;
@@ -107,18 +136,18 @@ void main() {
     });
   }
 
-  for(final scenario in ['guest','disabled','estimate','changed','cancelled','expired']){
+  for(final scenario in ['guest','disabled','estimate','changed','cancelled','expired','excluded CJ']){
     testWidgets('Checkout availability for $scenario',(t)async{
       final session=ShopperSession();
       final api=_Checkout(session)..enabled=scenario!='disabled';
       final cart=SupplierCart(session);
       final now=DateTime.now().toUtc();
-      final item=scenario=='expired'
-          ? offer('c','Tech','Expired')
-          : parseSupplierFeed(merchandise(now,candidate:scenario!='estimate'),now:now).single;
+      final item=scenario=='estimate'||scenario=='excluded CJ'
+          ? parseSupplierFeed(merchandise(now,candidate:scenario=='excluded CJ'),now:now).single
+          : offer('c','Tech','Keyboard');
       final shown=scenario=='expired'?SupplierOffer(id:item.id,title:item.title,
           category:item.category,imageUrl:item.imageUrl,postalCode:'',estimatedDays:'',
-          priceCents:item.priceCents,deliveryCents:0,validUntil:now.subtract(const Duration(minutes:1))):item;
+          priceCents:item.priceCents,deliveryCents:0,domestic:true,merchandiseOnly:true,validUntil:now.subtract(const Duration(minutes:1))):item;
       var logins=0;
       final store=SupplierStore(checkoutApi:api,supplierCart:cart,
         loader:()async=>scenario=='changed'?[]:[item],
@@ -134,7 +163,7 @@ void main() {
       await t.pumpAndSettle();
       final button=find.byType(FilledButton);
       expect(button.hitTestable(),findsOneWidget);
-      if(scenario=='estimate'||scenario=='expired'){
+      if(scenario=='estimate'||scenario=='expired'||scenario=='excluded CJ'){
         expect(t.widget<FilledButton>(button).onPressed,isNull);
         expect(logins,0);
       }else{

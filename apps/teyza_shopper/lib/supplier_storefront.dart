@@ -26,7 +26,7 @@ class SupplierOffer {
   required this.imageUrl,required this.postalCode,required this.estimatedDays,
   required this.priceCents,required this.deliveryCents,required this.validUntil,this.estimatedArrivalFrom,this.estimatedArrivalTo,this.preview=false,this.indicative=false,this.merchandiseOnly=false,this.domestic=false,this.parentGroup});
  int get totalCents=>priceCents+deliveryCents;
- bool get checkoutCandidate=>!domestic&&!preview&&!indicative;
+ bool get checkoutCandidate=>domestic&&!preview&&priceCents>0;
  bool get fresh=>validUntil.isAfter(DateTime.now().toUtc());
  bool quoteFor(String postcode)=>!preview&&!indicative&&!merchandiseOnly&&fresh&&postcode.trim()==postalCode;
  String get priceLabel=>domestic?marketRand(priceCents):preview?'Coming soon':merchandiseOnly?'From ${marketRand(priceCents)}':indicative?'Est. ${marketRand(totalCents)}':'Est. ${marketRand(priceCents)}';
@@ -46,7 +46,7 @@ class SupplierOffer {
   return from==to?_dayLabel(from):'${_dayLabel(from)}–${_dayLabel(to)}';
  }
  // Until the customer's actual postcode is checked, clearly indicate the quoted scope.
- String get deliveryLabel=>domestic?'South African stock · Delivery quote pending':preview?'Checkout unavailable':merchandiseOnly?'Delivery calculated live':indicative?'Before import costs':'Est. $arrivalLabel · $postalCode';
+ String get deliveryLabel=>domestic?'South African stock · Delivery at checkout':preview?'Checkout unavailable':merchandiseOnly?'Delivery calculated live':indicative?'Before import costs':'Est. $arrivalLabel · $postalCode';
  static SupplierOffer? parseMerchandise(Object? raw,DateTime now){
   const fields={'id','parentGroup','title','category','imageUrl','source','published','orderable','checkoutCandidate','currency','priceCents','quantity','priceScope','validUntil'};
   if(raw is! Map||raw.length!=fields.length||!fields.every(raw.containsKey)||raw['source']!='supplier_merchandise_preview'||
@@ -251,9 +251,10 @@ Future<List<SupplierOffer>> combineSupplierFeeds(
  }
  return List.unmodifiable(result);
 }
-Future<List<SupplierOffer>> fetchSupplierFeed()=>combineSupplierFeeds(
- ()async=>parseSupplierFeed(await _fetchCatalogue(supplierFeedUri,1024*1024)),
- ()async=>parseGadgetGyzFeed(await _fetchCatalogue(gadgetGyzFeedUri,8*1024*1024)));
+// Build 165 sells only the South African catalogue. A listing never grants
+// authority to take payment. The dedicated service must admit the exact basket.
+Future<List<SupplierOffer>> fetchSupplierFeed() async =>
+ parseGadgetGyzFeed(await _fetchCatalogue(gadgetGyzFeedUri,8*1024*1024));
 typedef SupplierFeedLoader=Future<List<SupplierOffer>> Function();
 class SupplierStore extends ChangeNotifier{
  final SupplierFeedLoader loader;
@@ -600,7 +601,7 @@ class _SupplierShopPageState extends State<SupplierShopPage>{
      if(active=='All'&&term.isEmpty&&!onlySaved)Padding(padding:const EdgeInsets.symmetric(horizontal:14),child:_ShopHero(store:store,items:hero)),
      Padding(padding:const EdgeInsets.fromLTRB(14,5,14,0),child:Text(all.isNotEmpty&&!all.any((p)=>p.checkoutCandidate)?
        'Browse only · No products are currently available for checkout.':
-       all.any((p)=>p.domestic)?'Delivery prices vary. Only products marked Checkout can be ordered.':store.checkoutAvailable?'Final total and delivery confirmed at checkout':all.any((p)=>p.merchandiseOnly)?'Product prices shown; delivery and final total calculated live.':all.any((p)=>p.indicative)?'Estimates exclude import charges. Checkout not yet available.':all.any((p)=>p.preview)?'Browse products · supplier checkout is not yet available':'Delivery cost and arrival estimate checked by postcode',style:const TextStyle(fontSize:11,color:TeyzaDesign.muted))),
+       all.any((p)=>p.domestic)?'South African stock · Review delivery and your total at checkout.':store.checkoutAvailable?'Final total and delivery confirmed at checkout':all.any((p)=>p.merchandiseOnly)?'Product prices shown; delivery and final total calculated live.':all.any((p)=>p.indicative)?'Estimates exclude import charges. Checkout not yet available.':all.any((p)=>p.preview)?'Browse products · supplier checkout is not yet available':'Delivery cost and arrival estimate checked by postcode',style:const TextStyle(fontSize:11,color:TeyzaDesign.muted))),
      Padding(padding:const EdgeInsets.fromLTRB(14,11,14,6),child:Row(children:[
       const Expanded(child:Text('Shop your favourite aisles',style:TextStyle(fontSize:19,fontWeight:FontWeight.w800,color:TeyzaDesign.ink))),
       TextButton(onPressed:()=>showModalBottomSheet<void>(context:context,useSafeArea:true,showDragHandle:true,builder:(ctx)=>ListView(children:[
@@ -744,9 +745,8 @@ class _SupplierDetailPageState extends State<SupplierDetailPage>{
    bottomNavigationBar:ListenableBuilder(listenable:widget.store,builder:(_,__){
     final store=widget.store;
     final reason=!p.fresh?'Offer expired. Refresh the shop.':
-      p.domestic?'Browse only · Delivery costs are unconfirmed.':
+      !p.domestic?'Browse only · Checkout unavailable for this supplier.':
       p.preview?'Coming soon · Price and delivery pending.':
-      p.indicative?'Estimate only · Final price unconfirmed.':
       store.checkoutApi==null||store.supplierCart==null?'Checkout unavailable in this version.':
       store.openingCheckout?'Checking availability…':
       store.signedIn&&!store.checkoutAvailable?'Tap Checkout to recheck availability.':
@@ -767,7 +767,7 @@ class _SupplierDetailPageState extends State<SupplierDetailPage>{
      const Text('South African stock',style:TextStyle(fontWeight:FontWeight.bold)),
      Text('Product price: ${marketRand(p.priceCents)}'),
      const Text('Typical dispatch is 1–3 working days, then usually 2–5 working days to major centres. External supplier warehouses and outlying areas may take longer.'),
-     const Text('Delivery price depends on your address. Checkout is not yet available for this product.'),
+     const Text('Review delivery and the final total before paying. Teyza arranges your order manually.'),
     ])))else if(p.merchandiseOnly)Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
      const Text('Product price',style:TextStyle(fontWeight:FontWeight.bold)),
      Text('From ${marketRand(p.priceCents)}'),
