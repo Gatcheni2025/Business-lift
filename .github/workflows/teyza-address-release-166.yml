@@ -1,4 +1,4 @@
-name: Build 166 • White product cards and South African delivery address search • Signed Android
+name: Build 166 • White product cards and South African delivery address search • iOS signing and TestFlight
 on:
   push:
     branches: [feature/teyza-square-products-166]
@@ -87,8 +87,8 @@ jobs:
     with:
       private_qa_only: true
       live_acceptance: false
-      build_android: true
-      build_ios: false
-      upload_to_testflight: false
+      build_android: false
+      build_ios: true
+      upload_to_testflight: true
       expected_source_sha: ${{ github.sha }}
     secrets: inherit
