@@ -648,7 +648,7 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
   TextButton(onPressed:working?null:(){if(widget.initialCart&&Navigator.of(context).canPop()){Navigator.of(context).pop();}else{setState(()=>cart=false);}},child:const Text('Continue shopping')),
  ]);
  @override Widget build(BuildContext context)=>Scaffold(
-  backgroundColor:TeyzaDesign.ivory,
+  backgroundColor:Colors.white,
   appBar:widget.embedded?null:AppBar(backgroundColor:TeyzaDesign.forest,foregroundColor:Colors.white,toolbarHeight:68,
    flexibleSpace:const DecoratedBox(decoration:BoxDecoration(gradient:TeyzaDesign.brandGradient)),
    title:Text(cart?'Your basket':widget.merchantName??(services?'Services near you':'Products near you'),
@@ -666,4 +666,3 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
    if(cart)cartPage()else catalogue(),
   ])));
 }
-

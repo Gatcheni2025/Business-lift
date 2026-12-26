@@ -10,6 +10,7 @@ import 'shopper_design.dart';
 import 'order_tracking.dart';
 import 'vps_commerce_api.dart';
 import 'directory_location.dart';
+import 'za_delivery_address.dart';
 
 const orderLabels = {
   'requested': 'Awaiting shop confirmation',
@@ -742,6 +743,15 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
   final requestId = 'r' + DateTime.now().microsecondsSinceEpoch.toString();
   DirectoryLocation? deliveryLocation;
   bool capturingDelivery=false;
+  bool manuallyEntered=false;
+  void _addressEdited(){
+    manuallyEntered=true;
+    if(usingVps && deliveryLocation!=null){
+      quoteRequest++;
+      setState((){quote=null;deliveryLocation=null;checking=false;
+        error='Confirm your delivery location again for this address.';});
+    }
+  }
   bool get usingVps=>api is VpsCommerceApi;
   Future<void> confirmDeliveryLocation() async {
     if(capturingDelivery||working||uid!=widget.session.userId)return;
@@ -749,7 +759,7 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
     try{
       final location=await captureDirectoryLocation();
       if(!mounted||uid!=widget.session.userId||mode!='delivery')return;
-      setState((){deliveryLocation=location;if(location.address.isNotEmpty)address.text=location.address;});
+      setState((){deliveryLocation=location;if((!manuallyEntered||address.text.trim().isEmpty)&&location.address.isNotEmpty)address.text=location.address;});
       await loadQuote();
     }catch(e){if(mounted&&uid==widget.session.userId)setState(()=>error=mobileError(e));}
     finally{if(mounted)setState(()=>capturingDelivery=false);}
@@ -1045,7 +1055,7 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
     final hasOptions = widget.collection || widget.delivery;
     final editable = !working && !capturingDelivery && uid != null && uid == widget.session.userId;
     return Scaffold(
-        backgroundColor: TeyzaDesign.ivory,
+        backgroundColor: Colors.white,
         appBar: AppBar(
             backgroundColor: TeyzaDesign.deepTeal,
             foregroundColor: Colors.white,
@@ -1238,13 +1248,10 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
                         const Text('Stand at the delivery address when confirming GPS. Local delivery costs R37.'),
                       ],
                       const SizedBox(height: 16),
-                      TextField(
-                          controller: address,
-                          enabled: editable,
-                          maxLines: 3,
-                          decoration: const InputDecoration(
-                              labelText: 'Full delivery address',
-                              prefixIcon: Icon(Icons.location_on_outlined))),
+                      DeliveryStreetField(
+                        controller:address,enabled:editable&&!capturingDelivery,
+                        singleField:true,onEdited:_addressEdited,
+                        onSelected:(a){address.text=a.full;_addressEdited();}),
                     ],
                   ]),
                   section('04', 'Review your basket', [

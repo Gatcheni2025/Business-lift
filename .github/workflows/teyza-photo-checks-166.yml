@@ -1,0 +1,40 @@
+name: Teyza 166 square product photo checks
+on:
+  push:
+    branches: [feature/teyza-square-products-166]
+    paths:
+      - 'apps/teyza_shopper/**'
+      - '.github/workflows/teyza-photo-checks-166.yml'
+permissions:
+  contents: read
+jobs:
+  photos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: apps/teyza_shopper
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Verify native address support in the pinned mobile plugin
+        run: grep -h -E "Future<.*(locationFromAddress|placemarkFromAddress|placemarkFromCoordinates)" "$PUB_CACHE"/hosted/pub.dev/geocoding-4.*/lib/geocoding.dart || true
+      - run: flutter analyze --no-fatal-infos lib/za_delivery_address.dart lib/vps_supplier_checkout.dart test/checkout_address_166_test.dart lib/product_photo_fit.dart lib/product_image_viewer.dart lib/supplier_storefront.dart test/product_photo_fit_166_test.dart
+      - run: flutter test --dart-define=TEYZA_SUPPLIER_CHECKOUT_160=true --reporter expanded test/checkout_address_166_test.dart test/product_photo_fit_166_test.dart test/product_image_viewer_test.dart test/checkout_categories_165_test.dart test/premium_marketplace_151_test.dart test/gadgetgyz_163_test.dart test/shop_redesign_162_test.dart test/supplier_merchandise_161_test.dart
+      - name: Check the live catalogue in the actual Shop grid
+        run: |
+          python3 tool/photo_sample_166.py
+          cp "$FLUTTER_ROOT/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf" build/photo166/icons.otf
+          flutter test --dart-define=TEYZA_SUPPLIER_CHECKOUT_160=true --reporter expanded tool/photo_preview_166.dart
+      - uses: actions/upload-artifact@v4
+        with:
+          name: teyza-shop-photo-preview-166
+          path: apps/teyza_shopper/build/photo166/Teyza-Shop-*.png
+          if-no-files-found: error

@@ -107,6 +107,10 @@ void main() {
       for(int i=0;i<fields.length;i++){
         await t.enterText(find.byType(TextField).at(i),fields[i]);
       }
+      await t.tap(find.byKey(const ValueKey('delivery-province-null')));
+      await t.pumpAndSettle();
+      await t.tap(find.text('KwaZulu-Natal').last);
+      await t.pumpAndSettle();
       await t.tap(find.byType(Checkbox));
       await t.pumpAndSettle();
       await t.tap(find.text('Check live price and delivery'));
