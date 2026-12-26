@@ -67,13 +67,21 @@ class Tests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'robots=noindex'):verify.await_indexable('/',lambda _:(200,'noindex, nofollow'),attempts=1)
     def test_app_ctas_for_exact_directory_and_every_detail(self):
         self.f['entries']=[dict(self.row,id=i) for i in self.p]
-        links=['href="teyza://open">Open Teyza App','href="https://play.google.com/store/apps/details?id=com.asiyedriver.asiye">Get it on Google Play','href="https://apps.apple.com/za/app/id6827037733">Download on App Store','href="/download.html">Other download options']
-        for path in ['/products/',*(c.path_for(i,self.p) for i in self.p)]:
+        fallbacks=['href="https://play.google.com/store/apps/details?id=com.asiyedriver.asiye">Get it on Google Play','href="https://apps.apple.com/za/app/id6827037733">Download on App Store','href="/download.html">Other download options']
+        for product,path in [(None,'/products/'),*((i,c.path_for(i,self.p)) for i in self.p)]:
             status,_,robots,body=self.render(path)
             self.assertEqual((status,robots),(200,'index, follow'))
-            for link in links:self.assertIn(link,body)
+            href='teyza://open/shop'+('?product='+product if product else '')
+            self.assertIn('href="'+href+'">Buy</a>',body)
+            for link in fallbacks:self.assertIn(link,body)
+            self.assertIn('Buy opens the Teyza app.',body)
+            self.assertIn('This website does not accept orders or payment.',body)
             self.assertNotIn('window.location',body)
-            self.assertNotIn('teyza://open?',body)
+            self.assertNotIn('http-equiv="refresh"',body)
+            self.assertEqual(body.count('href="teyza://'),1)
+        self.row['validUntil']='2026-12-26T10:34:00Z'
+        self.f['entries']=[self.row]
+        self.assertNotIn('teyza://open/shop',self.render()[3])
     def test_patch(self):
         s='server {\n server_name teyza.co.za;\n add_header X-Robots-Tag "noindex, nofollow" always;\n location = /api/gadgetgyz-catalogue-v1.json { alias /somewhere; }\n location = /robots.txt {\n default_type text/plain;\n return 200 "User-agent: *\\nDisallow: /\\n";\n }\n location = /agent-registration.html { try_files $uri =404; }\n location / { try_files $uri =404; }\n}\nserver {\n server_name admin.teyza.co.za;\n add_header X-Robots-Tag "noindex, nofollow" always;\n}\n'
         p=patch.patch(s);self.assertEqual(p.count('location = /robots.txt'),1);self.assertIn('$teyza_organic_robots always',p);self.assertIn('server_name admin.teyza.co.za;\n add_header X-Robots-Tag "noindex, nofollow" always;',p);self.assertIn('default "noindex, nofollow"',patch.MAP);self.assertIn('map $request_uri',patch.MAP);self.assertNotIn('$status',patch.MAP)

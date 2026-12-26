@@ -70,14 +70,18 @@ def render(path,pinned,feed_reader=lambda:json.loads(FEED.read_text()),now=None)
         for p in [*INFO,*(['/products/'] if rows else []),*(path_for(i,pinned) for i in pinned if i in rows)]:
             ET.SubElement(ET.SubElement(root,'url'),'loc').text=BASE+p
         return 200,'application/xml; charset=utf-8','noindex, nofollow',ET.tostring(root,encoding='unicode',xml_declaration=True)
-    note='<p>Prices exclude delivery. Browse these products and check current availability and delivery options in the Teyza app. This website does not accept orders or payment.</p><p><a class="button" href="teyza://open">Open Teyza App</a></p><p>Don’t have the app? <a href="https://play.google.com/store/apps/details?id=com.asiyedriver.asiye">Get it on Google Play</a> · <a href="https://apps.apple.com/za/app/id6827037733">Download on App Store</a> · <a href="/download.html">Other download options</a></p>'
+    def purchase_link(product=None):
+        # User-initiated launch only; directory opens Shop, detail opens exact
+        # public ID in Shop. No order, charge, basket mutation or auto redirect.
+        href='teyza://open/shop'+('?product='+product if product else '')
+        return '<p>Prices exclude delivery. Browse these products and check current availability and delivery options in the Teyza app. This website does not accept orders or payment.</p><p><a class="button" href="'+esc(href)+'">Buy</a></p><p>Buy opens the Teyza app. Don’t have the app? <a href="https://play.google.com/store/apps/details?id=com.asiyedriver.asiye">Get it on Google Play</a> · <a href="https://apps.apple.com/za/app/id6827037733">Download on App Store</a> · <a href="/download.html">Other download options</a></p>'
     if path=='/products/' and rows:
-        body='<h1>Discover products nationwide</h1>'+note+'<section class="grid">'+''.join(card(i,rows[i],pinned) for i in pinned if i in rows)+'</section>'
+        body='<h1>Discover products nationwide</h1>'+purchase_link()+'<section class="grid">'+''.join(card(i,rows[i],pinned) for i in pinned if i in rows)+'</section>'
         return 200,'text/html; charset=utf-8','index, follow',page('Nationwide product catalogue',body,path)
     for i in pinned:
         if path==path_for(i,pinned) and i in rows:
             r=rows[i]
-            body=f'<p><a href="/products/">← All products</a></p><article class="detail"><h1>{esc(r["title"])}</h1><img src="{esc(r["imageUrl"])}" alt="{esc(r["title"])}" referrerpolicy="no-referrer"><p>{esc(r["category"])}</p><h2>{price(r["priceCents"])}</h2><p>Item-only listed price, excluding delivery.</p>{note}<p>Open Shop → Nationwide in the app and search for this product by name.</p></article>'
+            body=f'<p><a href="/products/">← All products</a></p><article class="detail"><h1>{esc(r["title"])}</h1><img src="{esc(r["imageUrl"])}" alt="{esc(r["title"])}" referrerpolicy="no-referrer"><p>{esc(r["category"])}</p><h2>{price(r["priceCents"])}</h2><p>Item-only listed price, excluding delivery.</p>{purchase_link(i)}<p>Check this product in Shop → Nationwide in the app.</p></article>'
             return 200,'text/html; charset=utf-8','index, follow',page(r['title'],body,path)
     return 404,'text/html; charset=utf-8','noindex, nofollow',page('Product unavailable','<h1>Product not currently available</h1><a href="/products/">Browse current products</a>','/products/','noindex, nofollow')
 def serve():
