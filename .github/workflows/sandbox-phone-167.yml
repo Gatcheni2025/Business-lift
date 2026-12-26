@@ -1,0 +1,92 @@
+name: Teyza 167 • Signed sandbox phone installer
+on:
+  push:
+    branches: [qa/bobgo-sandbox-167]
+    paths: ['phone167/**', '.github/workflows/sandbox-phone-167.yml']
+permissions:
+  contents: read
+jobs:
+  phone:
+    environment: teyza-bobgo-sandbox-167
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: phone167
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Retrieve sandbox quotes only
+        env:
+          BOBGO_SANDBOX_KEY: ${{ secrets.BOBGO_SANDBOX_KEY }}
+        run: node rates.cjs
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Isolate package and test phone controls
+        run: |
+          set -eu
+          flutter create --platforms=android --org za.co.teyza --project-name teyza_sandbox device
+          cp lib/*.dart device/lib/
+          cp widget_test.dart device/test/
+          cd device
+          sed -i 's/^version: .*/version: 1.0.147+167/' pubspec.yaml
+          sed -i 's/android:label="teyza_sandbox"/android:label="Teyza Sandbox"/; /<application/i\    <uses-permission android:name="android.permission.INTERNET" />' android/app/src/main/AndroidManifest.xml
+          sed -i '/signingConfig = signingConfigs.getByName("debug")/d' android/app/build.gradle.kts
+          flutter test --reporter expanded test/widget_test.dart
+      - name: Prepare Teyza icon and Gradle
+        run: |
+          cd device
+          cp -r ../../apps/teyza_shopper/scripts .
+          mkdir -p assets/brand
+          cp ../../apps/teyza_shopper/assets/brand/teyza-sprout-icon.svg assets/brand/
+          python3 scripts/configure_gradle_download.py
+          python3 scripts/prepare_ci_gradle_plugin.py
+          mkdir -p "$HOME/.gradle/init.d"
+          cp scripts/ci-kotlin-mirror.init.gradle "$HOME/.gradle/init.d/teyza-kotlin-mirror.init.gradle"
+          python3 -m pip install --quiet pillow cairosvg
+          python3 scripts/make_launcher_icon.py
+      - name: Compile standalone APK
+        run: |
+          cd device
+          flutter build apk --release --build-name=1.0.147 --build-number=167
+      - name: Sign and verify separate sandbox installer
+        env:
+          STORE64: ${{ secrets.TEYZA_ANDROID_KEYSTORE_BASE64 }}
+          STOREPASS: ${{ secrets.TEYZA_ANDROID_STORE_PASSWORD }}
+          SIGN_ALIAS: ${{ secrets.TEYZA_ANDROID_KEY_ALIAS }}
+          KEYPASS: ${{ secrets.TEYZA_ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          file="$RUNNER_TEMP/phone-upload.jks"
+          trap 'rm -f "$file"' EXIT
+          printf '%s' "$STORE64" | base64 -d > "$file"
+          tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1 | xargs dirname)
+          apk=$(find device/build/app/outputs -name '*.apk' | head -1)
+          out=Teyza-Sandbox-1.0.147-167-signed.apk
+          "$tools/zipalign" -f -P 16 4 "$apk" aligned.apk
+          "$tools/apksigner" sign --ks "$file" --ks-key-alias "$SIGN_ALIAS" --ks-pass env:STOREPASS --key-pass env:KEYPASS --out "$out" aligned.apk
+          "$tools/apksigner" verify --verbose --print-certs "$out" | tee verify.txt
+          grep -iq 'certificate SHA-256 digest: e7aa9602193078e8279614f0bdb361830696a0ac1821e22077ecf8e692c199b7' verify.txt
+          "$tools/aapt" dump badging "$out" > info.txt
+          head -1 info.txt
+          grep -F "name='za.co.teyza.teyza_sandbox' versionCode='167' versionName='1.0.147'" info.txt
+          grep -F "application-label:'Teyza Sandbox'" info.txt
+          sha256sum "$out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Teyza-Sandbox-Build-167-signed-APK
+          path: phone167/Teyza-Sandbox-1.0.147-167-signed.apk
+          if-no-files-found: error
+          retention-days: 14
