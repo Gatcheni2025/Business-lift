@@ -65,7 +65,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify public pricing and manual-only health; run offline tests
+      - name: Verify pricing, delivery quote service and isolated Node installer tests
         run: |
           set -euo pipefail
           curl --disable --proto '=https' -fsS --max-time 20 https://teyza.co.za/api/supplier-catalogue-v1.json -o supplier-health.json
