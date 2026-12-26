@@ -72,7 +72,6 @@ void main() {
     await captureScreen('Teyza-Shop-166');
     await t.pumpWidget(const SizedBox.shrink());
     store.dispose();
-    cart.dispose();
     guest.dispose();
   });
 }
