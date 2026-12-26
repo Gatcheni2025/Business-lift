@@ -8,6 +8,10 @@ import 'za_delivery_address.dart';
 import 'shopper_design.dart';
 
 const supplierCheckout160Enabled=bool.fromEnvironment('TEYZA_SUPPLIER_CHECKOUT_160',defaultValue:false);
+// Build 172 is the official-identity PRIVATE delivery-price candidate.
+// The live manual ledger has not yet proven it consumes the 7% price
+// approvals, so never initialize supplier payments in this build.
+bool get supplierQuoteOnly=>true;
 const supplierCheckoutEndpoint='https://teyza.co.za/api/commerce/v1/supplier-checkout';
 String _money(int cents)=>'R${(cents/100).toStringAsFixed(2)}';
 String _uuid(){
@@ -28,7 +32,9 @@ Uri? supplierHostedCheckout(dynamic value){
 class SupplierCartLine{
  final String productId,title;
  final int quantity;
- const SupplierCartLine(this.productId,this.title,this.quantity);
+ final int? approvedUnitCents;
+ final DateTime? approvalUntil;
+ const SupplierCartLine(this.productId,this.title,this.quantity,{this.approvedUnitCents,this.approvalUntil});
  Map<String,dynamic> get request=>{'productId':productId,'quantity':quantity};
 }
 class SupplierCart extends ChangeNotifier{
@@ -39,16 +45,24 @@ class SupplierCart extends ChangeNotifier{
  void _sessionChanged(){if(_uid!=session.userId||session.anonymousShopper){_uid=session.userId;_rows.clear();notifyListeners();}}
  List<SupplierCartLine> get items=>List.unmodifiable(_rows.values);
  int get count=>_rows.values.fold(0,(sum,row)=>sum+row.quantity);
- bool add(String id,String title){
+ int? get approvedSubtotal {
+  if(_rows.isEmpty||_rows.values.any((row)=>row.approvedUnitCents==null||row.approvalUntil?.isAfter(DateTime.now())!=true))return null;
+  return _rows.values.fold<int>(0,(sum,row)=>sum+row.approvedUnitCents!*row.quantity);
+ }
+ bool add(String id,String title,{int? approvedUnitCents,DateTime? approvalUntil}){
   if(!supplierCheckout160Enabled||!_hex(id)||title.trim().isEmpty||session.userId==null||session.anonymousShopper)return false;
-  // Reopening checkout must not change the selected quantity.
-  if(_rows.containsKey(id))return true;
-  _rows[id]=SupplierCartLine(id,title,1);notifyListeners();return true;
+  if((approvedUnitCents==null)!=(approvalUntil==null)||approvedUnitCents!=null&&(approvedUnitCents<=0||!approvalUntil!.isAfter(DateTime.now())))return false;
+  // Reopening checkout must not change quantity, but a deliberate selection
+  // may refresh the item's approved price/expiry.
+  final old=_rows[id];
+  if(old!=null&&old.approvedUnitCents==approvedUnitCents&&old.approvalUntil==approvalUntil)return true;
+  _rows[id]=SupplierCartLine(id,title,old?.quantity??1,approvedUnitCents:approvedUnitCents,approvalUntil:approvalUntil);
+  notifyListeners();return true;
  }
  void setQuantity(String id,int quantity){
   final row=_rows[id];
   if(row==null||quantity<1||quantity==row.quantity)return;
-  _rows[id]=SupplierCartLine(id,row.title,quantity);
+  _rows[id]=SupplierCartLine(id,row.title,quantity,approvedUnitCents:row.approvedUnitCents,approvalUntil:row.approvalUntil);
   notifyListeners();
  }
  void remove(String id){_rows.remove(id);notifyListeners();}
@@ -93,6 +107,7 @@ class VpsSupplierCheckout {
     r['supplier']=='gadgetgyz'&&r['fulfilmentMode']=='manual'&&r['automaticSupplierDebits']==false;}catch(_){return false;}
  }
  Future<Map<String,dynamic>> call(String action,Map<String,dynamic> data)async{
+  if(supplierQuoteOnly&&action!='quote'&&action!='verify')throw StateError('Supplier payments are not available until price and delivery validation is complete.');
   if(!supplierCheckout160Enabled)throw StateError('Supplier checkout is not available.');
   final uid=session.userId;
   if(uid==null||session.idToken==null||session.anonymousShopper)throw StateError('Sign in to continue.');
@@ -163,6 +178,7 @@ class _SupplierCheckoutPageState extends State<SupplierCheckoutPage>{
  }
  Future<void> _quote()async=>_run(()async{
   if(!dataConsent)throw StateError('Confirm delivery data sharing before checking the quote.');
+  if(widget.cart.items.any((row)=>row.approvalUntil!=null&&!row.approvalUntil!.isAfter(DateTime.now())))throw StateError('Product approval expired. Return to Shop, refresh and select the item again.');
   final fields=_address();
   if(province==null||fields['postalCode']=='0000'||!RegExp(r'^\+27[1-9]\d{8}$').hasMatch(fields['phone'])||
       !RegExp(r'^\d{4}$').hasMatch(fields['postalCode'])||
@@ -184,6 +200,7 @@ class _SupplierCheckoutPageState extends State<SupplierCheckoutPage>{
   setState((){pendingDelivery=false;quote=q;quotedAddress=a;_requestId=_uuid();});
  });
  Future<void> _pay()async=>_run(()async{
+  if(supplierQuoteOnly)throw StateError('Payment is unavailable until price and delivery validation is complete.');
   final q=quote,a=quotedAddress;if(q==null||a==null||!q.current||jsonEncode(a)!=jsonEncode(_address()))throw StateError('Request a fresh delivery quote.');
   if(!dataConsent||!await widget.api.available()||!current||!q.current||quote!=q)throw StateError('Check your basket and request a fresh quote.');
   final r=await widget.api.call('checkout',{'quoteId':q.id,'requestId':_requestId,'address':a});
@@ -201,7 +218,7 @@ class _SupplierCheckoutPageState extends State<SupplierCheckoutPage>{
   setState(()=>state=p['state']?.toString()??'');
   if(state=='paid'||state=='paid_review')widget.cart.clear();
  });
- @override Widget build(BuildContext context)=>ListenableBuilder(listenable:widget.api.session,builder:(_,__)=>Scaffold(backgroundColor:Colors.white,appBar:AppBar(backgroundColor:TeyzaDesign.marketplaceBlue,foregroundColor:Colors.white,title:const Text('Checkout')),body:!current?const Center(child:Text('Sign in again to continue.')):ListView(padding:const EdgeInsets.all(16),children:[
+ @override Widget build(BuildContext context)=>ListenableBuilder(listenable:widget.api.session,builder:(_,__)=>Scaffold(backgroundColor:Colors.white,appBar:AppBar(backgroundColor:TeyzaDesign.marketplaceBlue,foregroundColor:Colors.white,title:Text(supplierQuoteOnly?'Delivery quote':'Checkout')),body:!current?const Center(child:Text('Sign in again to continue.')):ListView(padding:const EdgeInsets.all(16),children:[
   const Text('Your basket',style:TextStyle(fontSize:22,fontWeight:FontWeight.bold)),
   for(final item in widget.cart.items)ListTile(title:Text(item.title),
    subtitle:Wrap(crossAxisAlignment:WrapCrossAlignment.center,children:[
@@ -250,7 +267,7 @@ class _SupplierCheckoutPageState extends State<SupplierCheckoutPage>{
    CheckboxListTile(value:dataConsent,onChanged:busy?null:(v){
      setState((){dataConsent=v??false;pendingDelivery=false;quote=null;quotedAddress=null;error='';});
      if(dataConsent&&widget.cart.items.isNotEmpty)_quote();
-   },title:const Text('I agree that Teyza may share my delivery details with GadgetGyz, Bob Go and the courier to calculate delivery and fulfil my order.'),subtitle:const Text('Delivery is calculated separately for your basket and address. You can review the total before paying.')),
+   },title:Text(supplierQuoteOnly?'I agree that Teyza may share my delivery details with GadgetGyz, Bob Go and the courier to calculate this delivery quote.':'I agree that Teyza may share my delivery details with GadgetGyz, Bob Go and the courier to calculate delivery and fulfil my order.'),subtitle:Text(supplierQuoteOnly?'Delivery is calculated for your basket and address. No payment will be taken.':'Delivery is calculated separately for your basket and address. You can review the total before paying.')),
    const SizedBox(height:16),
    if(busy&&quote==null)const LinearProgressIndicator(),
    if(dataConsent&&!busy&&(quote==null||!quote!.current))FilledButton(onPressed:busy||!dataConsent||widget.cart.items.isEmpty?null:_quote,style:FilledButton.styleFrom(backgroundColor:TeyzaDesign.forest,foregroundColor:Colors.white,minimumSize:const Size(0,50)),child:Text(pendingDelivery?'Refresh delivery':'Calculate total')),
@@ -262,8 +279,13 @@ class _SupplierCheckoutPageState extends State<SupplierCheckoutPage>{
    ListTile(title:const Text('Products'),trailing:Text(_money(quote!.subtotal))),
    ListTile(title:const Text('Delivery'),trailing:Text(_money(quote!.shipping))),
    ListTile(title:const Text('Total (ZAR)'),trailing:Text(_money(quote!.total),style:const TextStyle(fontWeight:FontWeight.bold))),
-   const Text('Teyza will arrange fulfilment after payment is verified.'),
-   if(reference==null)FilledButton(onPressed:busy||!quote!.current?null:_pay,child:Text('Pay ${_money(quote!.total)} securely with Paystack')),
+   if(supplierQuoteOnly)...[
+    if(widget.cart.approvedSubtotal!=null)Text('Current approved Shop subtotal: ${_money(widget.cart.approvedSubtotal!)}'),
+    if(widget.cart.approvedSubtotal!=null&&widget.cart.approvedSubtotal!=quote!.subtotal)
+     const Text('The server quoted a different product price. Price confirmation is needed.'),
+    const Text('Delivery and amount are for review only. Payment is unavailable until the price and delivery validation is complete. No payment has been taken.'),
+   ]else const Text('Teyza will arrange fulfilment after payment is verified.'),
+   if(reference==null&&!supplierQuoteOnly)FilledButton(onPressed:busy||!quote!.current?null:_pay,child:Text('Pay ${_money(quote!.total)} securely with Paystack')),
   ],
   if(reference!=null)...[
    Text(switch(state){'paid'=>'Payment verified. Supplier fulfilment will be updated separately.','paid_review'=>'Payment received; order requires review.','test_paid'=>'Test payment only; no real order.','payment_unknown'=>'Payment state uncertain. Check status before retrying.',_=>'Payment not yet verified.'}),

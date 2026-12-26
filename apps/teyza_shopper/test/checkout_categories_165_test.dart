@@ -4,6 +4,7 @@ import 'package:http/testing.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:teyza_shopper/shopper_auth.dart';
+import 'package:teyza_shopper/approved_promotions.dart';
 import 'package:teyza_shopper/supplier_categories.dart';
 import 'package:teyza_shopper/supplier_storefront.dart';
 import 'package:teyza_shopper/vps_supplier_checkout.dart';
@@ -23,6 +24,7 @@ SupplierOffer offer(String key, String path, String title) => SupplierOffer(
   id:hash(key), title:title, category:path, imageUrl:'https://teyza.co.za/photo.jpg',
   postalCode:'',estimatedDays:'',priceCents:4500,deliveryCents:0,
   domestic:true,indicative:true,merchandiseOnly:true,validUntil:DateTime.now().toUtc().add(const Duration(minutes:10)),
+  promotion:ApprovedPromotion(4500,4500,DateTime.now().toUtc().add(const Duration(minutes:5)),4500),
 );
 
 class _Delivery extends _Checkout {
@@ -119,7 +121,9 @@ void main() {
       await t.tap(find.text('Refresh delivery'));
       await t.pumpAndSettle();
       expect(find.text('R123.45'),findsOneWidget);
-      expect(find.text('Pay R323.45 securely with Paystack'),findsOneWidget);
+      expect(find.text('R323.45'),findsOneWidget);
+      expect(find.textContaining('Payment is unavailable'),findsOneWidget);
+      expect(find.textContaining('Paystack'),findsNothing);
       await t.enterText(find.byType(TextField).at(4),'Another suburb');
       await t.pumpAndSettle();
       expect(find.textContaining('Paystack'),findsNothing);

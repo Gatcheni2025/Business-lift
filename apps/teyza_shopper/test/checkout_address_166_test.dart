@@ -79,7 +79,9 @@ void main(){
       expect(api.sent?['address'],{'recipient':'Test Shopper','phone':'+27821234567','line1':match.street,
         'line2':'Unit 3','suburb':match.suburb,'city':match.city,'province':match.province,
         'postalCode':match.postcode,'country':'ZA','addressType':'residential'});
-      expect(find.text('Pay R280.00 securely with Paystack'),findsOneWidget);
+      expect(find.text('R280.00'),findsOneWidget);
+      expect(find.textContaining('Payment is unavailable'),findsOneWidget);
+      expect(find.textContaining('Paystack'),findsNothing);
       await t.enterText(find.byKey(const ValueKey('delivery-city')),'Durban');
       await t.pumpAndSettle();
       expect(find.textContaining('Paystack'),findsNothing);
