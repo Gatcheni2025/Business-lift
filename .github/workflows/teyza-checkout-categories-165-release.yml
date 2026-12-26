@@ -1,0 +1,94 @@
+name: Build 165 GadgetGyz checkout • iOS signing and TestFlight retry
+on:
+  push:
+    branches: [feature/teyza-checkout-categories-165]
+    paths:
+      - '.github/workflows/teyza-checkout-categories-165-release.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  services-lifecycle:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: services_test
+        options: >-
+          --health-cmd "pg_isready -U postgres -d services_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify live endpoint health and disabled checkout without account or booking
+        run: |
+          set -euo pipefail
+          curl --disable --proto '=https' -fsS --max-time 20 https://teyza.co.za/api/commerce/v1/services -o services-health.json
+          node -e 'const j=require("./services-health.json"); if(j.ok!==true||j.schema!==1||j.serviceRequestsEnabled!==true||j.checkoutEnabled!==false)process.exit(1);console.log(JSON.stringify(j))'
+          test "$(curl --disable --proto '=https' -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data '{"action":"service_my_requests","data":{}}' https://teyza.co.za/api/commerce/v1/services)" = 401
+      - run: node --test services/teyza-vps-registration/commerce/business-services-158.test.cjs services/teyza-vps-registration/commerce/business-services-sidecar-158.test.cjs
+      - name: Install disposable database fixtures and exercise HTTP lifecycle
+        env:
+          TEYZA_SERVICES_FIXTURE_ONLY: 'yes'
+          TEYZA_SERVICES_FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker cp services/teyza-vps-registration/commerce/036_business_services.sql "$TEYZA_SERVICES_FIXTURE_CONTAINER":/tmp/036_business_services.sql
+          docker cp services/teyza-vps-registration/commerce/test-business-services-158.sql "$TEYZA_SERVICES_FIXTURE_CONTAINER":/tmp/test-business-services-158.sql
+          docker exec "$TEYZA_SERVICES_FIXTURE_CONTAINER" psql -U postgres -d services_test -v ON_ERROR_STOP=1 -f /tmp/test-business-services-158.sql
+          node --test services/teyza-vps-registration/commerce/business-services-http-e2e-158.test.cjs
+  supplier-validation:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: supplier_fixture
+        options: >-
+          --health-cmd "pg_isready -U postgres -d supplier_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify public pricing and manual-only health; run offline tests
+        run: |
+          set -euo pipefail
+          curl --disable --proto '=https' -fsS --max-time 20 https://teyza.co.za/api/supplier-catalogue-v1.json -o supplier-health.json
+          node -e 'const r=require("./supplier-health.json");const est=r.indicativeOffers??[],merch=r.merchandiseOffers??[];if(r.schema!==1||r.scope!=="public_supplier_catalogue"||r.orderable!==false||!Array.isArray(r.entries)||r.entries.some(x=>x.orderable!==false)||!Array.isArray(est)||!Array.isArray(merch)||est.some(x=>x.orderable!==false||x.importPending!==true)||merch.some(x=>x.orderable!==false||x.priceScope!=="item_only_delivery_live"||typeof x.checkoutCandidate!=="boolean"||"freightCents" in x))process.exit(1);console.log(JSON.stringify({merchandise:merch.length,legacyEstimates:est.length,publicOrderable:false}))'
+          curl --disable --proto '=https' -fsS --max-time 20 https://teyza.co.za/api/commerce/v1/supplier-checkout -o checkout-health.json
+          node -e 'const x=require("./checkout-health.json");if(x.ok!==true||x.schema!==1||typeof x.checkoutEnabled!=="boolean"||(x.checkoutEnabled&&(x.fulfilmentMode!=="manual"||x.automaticSupplierDebits!==false)))process.exit(1);console.log("Public supplier checkout health verified:",x.checkoutEnabled)'
+          node --test services/teyza-supplier-catalogue/gadgetgyz-163/sync.test.cjs services/teyza-supplier-catalogue/commerce-159/*.test.cjs services/teyza-supplier-catalogue/commerce-160/*.test.cjs services/teyza-supplier-catalogue/commerce-161/*.test.cjs services/teyza-supplier-catalogue/checkout-ledger-157.test.cjs
+      - name: Verify disposable supplier database permissions and rollback
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          for fixture in commerce-159/schema.sql commerce-159/role.sql commerce-159/save-quote.sql commerce-159/db-fixture-test.sql commerce-160/cart-order.sql commerce-160/cart-order-fixture.sql commerce-161/fulfilment-journal.sql commerce-161/fulfilment-journal-fixture.sql commerce-161/manual-fulfilment.sql commerce-161/manual-fulfilment-fixture.sql; do
+            docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d supplier_fixture -v ON_ERROR_STOP=1 < "services/teyza-supplier-catalogue/$fixture"
+          done
+  signed-private-beta:
+    needs: [services-lifecycle, supplier-validation]
+    uses: ./.github/workflows/teyza-agent-signed-candidate-165.yml
+    with:
+      private_qa_only: true
+      live_acceptance: false
+      build_android: false
+      build_ios: true
+      upload_to_testflight: true
+      expected_source_sha: ${{ github.sha }}
+    secrets: inherit

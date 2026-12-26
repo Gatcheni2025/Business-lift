@@ -38,10 +38,16 @@ class SupplierCart extends ChangeNotifier{
  List<SupplierCartLine> get items=>List.unmodifiable(_rows.values);
  int get count=>_rows.values.fold(0,(sum,row)=>sum+row.quantity);
  bool add(String id,String title){
-  if(!supplierCheckout160Enabled||!_hex(id)||title.trim().isEmpty||session.userId==null||session.anonymousShopper||(_rows.length>=10&&!_rows.containsKey(id))||count>=100)return false;
-  // Initial verified catalogue has one-unit commercial evidence per product.
+  if(!supplierCheckout160Enabled||!_hex(id)||title.trim().isEmpty||session.userId==null||session.anonymousShopper)return false;
+  // Reopening checkout must not change the selected quantity.
   if(_rows.containsKey(id))return true;
   _rows[id]=SupplierCartLine(id,title,1);notifyListeners();return true;
+ }
+ void setQuantity(String id,int quantity){
+  final row=_rows[id];
+  if(row==null||quantity<1||quantity==row.quantity)return;
+  _rows[id]=SupplierCartLine(id,row.title,quantity);
+  notifyListeners();
  }
  void remove(String id){_rows.remove(id);notifyListeners();}
  void clear(){_rows.clear();notifyListeners();}
@@ -57,7 +63,7 @@ class SupplierCartQuote{
    v['estimatedArrivalFrom'] is! String||v['estimatedArrivalTo'] is! String||v['expiresAt'] is! String)throw const FormatException('Invalid quote');
   final subtotal=v['subtotalCents'],shipping=v['shippingCents'],imports=v['importCents'],total=v['totalCents'];
   final expiry=DateTime.tryParse(v['expiresAt']),from=DateTime.tryParse(v['estimatedArrivalFrom']),to=DateTime.tryParse(v['estimatedArrivalTo']);
-  if(subtotal is! int||shipping is! int||imports is! int||total is! int||subtotal<=0||shipping<0||imports<0||total!=subtotal+shipping+imports||total>10000000||
+  if(subtotal is! int||shipping is! int||imports is! int||total is! int||subtotal<=0||shipping<0||imports<0||total!=subtotal+shipping+imports||total>9007199254740991||
    expiry==null||!expiry.isAfter(DateTime.now().toUtc())||expiry.difference(DateTime.now().toUtc())>const Duration(minutes:15)||from==null||to==null||to.isBefore(from))throw const FormatException('Invalid quote');
   return SupplierCartQuote(id:v['quoteId'],postalCode:v['postalCode'],from:v['estimatedArrivalFrom'],to:v['estimatedArrivalTo'],subtotal:subtotal,shipping:shipping,imports:imports,total:total,expiresAt:expiry);
  }
@@ -74,14 +80,15 @@ class VpsSupplierCheckout {
    if(token!=null)request.headers['Authorization']='Bearer $token';
    if(data!=null){request.headers['Content-Type']='application/json';request.body=jsonEncode(data);}
    final response=await remote.send(request).timeout(const Duration(seconds:35));
-   if(response.statusCode!=200){await response.stream.drain<void>().timeout(const Duration(seconds:20));throw StateError(switch(response.statusCode){401=>'Sign in again.',409=>'The product price, stock or delivery has changed. Check the quote again.',429=>'Please wait before trying again.',_=>'Supplier checkout is temporarily unavailable.'});}
+   if(response.statusCode!=200){await response.stream.drain<void>().timeout(const Duration(seconds:20));throw StateError(switch(response.statusCode){400=>'Check your delivery details, including your +27 phone number and four-digit postcode.',401=>'Sign in again.',409=>'The product price, stock or delivery has changed. Check the quote again.',429=>'Please wait before trying again.',_=>'Supplier checkout is temporarily unavailable.'});}
    final bytes=<int>[];await for(final part in response.stream.timeout(const Duration(seconds:35))){if(bytes.length+part.length>1024*1024)throw const FormatException('Response too large');bytes.addAll(part);}
    final value=jsonDecode(utf8.decode(bytes));if(value is! Map<String,dynamic>||value['ok']!=true)throw const FormatException('Invalid checkout response');return value;
   }finally{if(client==null)remote.close();}
  }
  Future<bool> available()async{
   if(!supplierCheckout160Enabled||session.userId==null||session.anonymousShopper)return false;
-  try{final r=await _request('GET');return r['schema']==1&&r['checkoutEnabled']==true;}catch(_){return false;}
+  try{final r=await _request('GET');return r['schema']==1&&r['checkoutEnabled']==true&&
+    r['supplier']=='gadgetgyz'&&r['fulfilmentMode']=='manual'&&r['automaticSupplierDebits']==false;}catch(_){return false;}
  }
  Future<Map<String,dynamic>> call(String action,Map<String,dynamic> data)async{
   if(!supplierCheckout160Enabled)throw StateError('Supplier checkout is not available.');
@@ -101,7 +108,9 @@ class SupplierCheckoutPage extends StatefulWidget{
  @override State<SupplierCheckoutPage> createState()=>_SupplierCheckoutPageState();
 }
 class _SupplierCheckoutPageState extends State<SupplierCheckoutPage>{
- final controllers={for(final k in ['recipient','phone','line1','line2','city','postalCode'])k:TextEditingController()};
+ final controllers={for(final k in ['recipient','phone','line1','line2','suburb','city','postalCode'])k:TextEditingController()};
+ String addressType='residential';
+ bool pendingDelivery=false;
  String province='KwaZulu-Natal',_requestId=_uuid(),state='',error='';
  SupplierCartQuote? quote;
  Map<String,dynamic>? quotedAddress;
@@ -111,8 +120,8 @@ class _SupplierCheckoutPageState extends State<SupplierCheckoutPage>{
  bool get current=>mounted&&uid!=null&&widget.api.session.userId==uid&&!widget.api.session.anonymousShopper;
  @override void initState(){super.initState();for(final c in controllers.values)c.addListener(_addressChanged);widget.cart.addListener(_addressChanged);}
  @override void dispose(){widget.cart.removeListener(_addressChanged);for(final c in controllers.values)c.dispose();super.dispose();}
- void _addressChanged(){if(mounted&&reference==null)setState((){quote=null;quotedAddress=null;});}
- Map<String,dynamic> _address()=>{for(final e in controllers.entries)e.key:e.value.text.trim(),'province':province,'country':'ZA'};
+ void _addressChanged(){if(mounted&&reference==null)setState((){pendingDelivery=false;quote=null;quotedAddress=null;});}
+ Map<String,dynamic> _address()=>{for(final e in controllers.entries)e.key:e.value.text.trim(),'addressType':addressType,'province':province,'country':'ZA'};
  Future<void> _run(Future<void> Function() fn)async{
   if(!current||busy)return;
   setState((){busy=true;error='';});
@@ -121,16 +130,29 @@ class _SupplierCheckoutPageState extends State<SupplierCheckoutPage>{
  }
  Future<void> _quote()async=>_run(()async{
   if(!dataConsent)throw StateError('Confirm delivery data sharing before checking the quote.');
+  final fields=_address();
+  if(!RegExp(r'^\+27\d{9}$').hasMatch(fields['phone'])||
+      !RegExp(r'^\d{4}$').hasMatch(fields['postalCode'])||
+      ['recipient','suburb','city'].any((k)=>fields[k].length<2)||fields['line1'].length<3){
+   throw StateError('Enter your full address, suburb, four-digit postcode and phone in +27 format.');
+  }
   if(!await widget.api.available())throw StateError('Supplier checkout is not available yet.');
+  if(!current)return;
+  setState((){quote=null;quotedAddress=null;});
   final a=_address(),items=widget.cart.items.map((i)=>i.request).toList();
   final r=await widget.api.call('quote',{'items':items,'address':a,'supplierDataConsent':true});
   if(!current||jsonEncode(a)!=jsonEncode(_address())||jsonEncode(items)!=jsonEncode(widget.cart.items.map((i)=>i.request).toList()))return;
+  if(r['quote'] is Map && r['quote']['pendingDelivery']==true){
+   setState((){pendingDelivery=true;quote=null;quotedAddress=null;});
+   return;
+  }
   final q=SupplierCartQuote.parse(r['quote']);
-  if(q.postalCode!=a['postalCode'])throw StateError('Delivery quote does not match your address.');
-  setState((){quote=q;quotedAddress=a;_requestId=_uuid();});
+  if(q.imports!=0||q.postalCode!=a['postalCode'])throw StateError('Delivery quote does not match your address.');
+  setState((){pendingDelivery=false;quote=q;quotedAddress=a;_requestId=_uuid();});
  });
  Future<void> _pay()async=>_run(()async{
   final q=quote,a=quotedAddress;if(q==null||a==null||!q.current||jsonEncode(a)!=jsonEncode(_address()))throw StateError('Request a fresh delivery quote.');
+  if(!dataConsent||!await widget.api.available()||!current||!q.current||quote!=q)throw StateError('Check your basket and request a fresh quote.');
   final r=await widget.api.call('checkout',{'quoteId':q.id,'requestId':_requestId,'address':a});
   if(!current)return;
   final p=r['payment'];if(p is! Map||p['amountCents']!=q.total||p['currency']!='ZAR'||p['reference'] is! String)throw const FormatException('Invalid payment');
@@ -148,21 +170,32 @@ class _SupplierCheckoutPageState extends State<SupplierCheckoutPage>{
  });
  @override Widget build(BuildContext context)=>ListenableBuilder(listenable:widget.api.session,builder:(_,__)=>Scaffold(appBar:AppBar(title:const Text('Supplier checkout')),body:!current?const Center(child:Text('Sign in again to continue.')):ListView(padding:const EdgeInsets.all(16),children:[
   const Text('Your supplier basket',style:TextStyle(fontSize:22,fontWeight:FontWeight.bold)),
-  for(final item in widget.cart.items)ListTile(title:Text(item.title),subtitle:Text('Quantity: ${item.quantity}'),trailing:reference==null&&!busy?IconButton(onPressed:()=>widget.cart.remove(item.productId),icon:const Icon(Icons.delete_outline)):null),
+  for(final item in widget.cart.items)ListTile(title:Text(item.title),
+   subtitle:Wrap(crossAxisAlignment:WrapCrossAlignment.center,children:[
+    if(reference==null&&!busy)IconButton(tooltip:'Decrease quantity',onPressed:item.quantity>1?()=>widget.cart.setQuantity(item.productId,item.quantity-1):null,icon:const Icon(Icons.remove_circle_outline)),
+    Text('Quantity: ${item.quantity}'),
+    if(reference==null&&!busy)IconButton(tooltip:'Increase quantity',onPressed:()=>widget.cart.setQuantity(item.productId,item.quantity+1),icon:const Icon(Icons.add_circle_outline)),
+    if(reference==null&&!busy)IconButton(tooltip:'Remove item',onPressed:()=>widget.cart.remove(item.productId),icon:const Icon(Icons.delete_outline)),
+   ])),
   if(reference==null)...[
    const Text('South African delivery address',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),
    for(final e in controllers.entries)TextField(controller:e.value,enabled:!busy,decoration:InputDecoration(labelText:switch(e.key){'line1'=>'Street address','line2'=>'Apartment / unit (optional)','postalCode'=>'Postcode','phone'=>'Phone (+27...)',_=>e.key[0].toUpperCase()+e.key.substring(1)})),
-   DropdownButtonFormField<String>(initialValue:province,items:supplierProvinces.map((p)=>DropdownMenuItem(value:p,child:Text(p))).toList(),onChanged:busy?null:(p){if(p!=null)setState((){province=p;quote=null;quotedAddress=null;});}),
-   CheckboxListTile(value:dataConsent,onChanged:busy?null:(v)=>setState((){dataConsent=v??false;quote=null;quotedAddress=null;}),title:const Text('I agree Teyza may share the necessary delivery address with the supplier for this quote and order.'),subtitle:const Text('Supplier fulfilment may involve sending delivery details outside South Africa.')),
-   const SizedBox(height:16),FilledButton(onPressed:busy||!dataConsent||widget.cart.items.isEmpty?null:_quote,child:const Text('Check live price and delivery')),
+   DropdownButtonFormField<String>(initialValue:addressType,
+    decoration:const InputDecoration(labelText:'Delivery address type'),
+    items:const [DropdownMenuItem(value:'residential',child:Text('Residential')),DropdownMenuItem(value:'business',child:Text('Business'))],
+    onChanged:busy?null:(v){if(v!=null)setState((){addressType=v;pendingDelivery=false;quote=null;quotedAddress=null;});}),
+   DropdownButtonFormField<String>(initialValue:province,items:supplierProvinces.map((p)=>DropdownMenuItem(value:p,child:Text(p))).toList(),onChanged:busy?null:(p){if(p!=null)setState((){province=p;pendingDelivery=false;quote=null;quotedAddress=null;});}),
+   CheckboxListTile(value:dataConsent,onChanged:busy?null:(v)=>setState((){dataConsent=v??false;pendingDelivery=false;quote=null;quotedAddress=null;}),title:const Text('I agree that Teyza may share my delivery details with GadgetGyz and the courier to obtain a quote and fulfil my order.'),subtitle:const Text('Delivery is calculated separately for your basket and address. You can review the total before paying.')),
+   const SizedBox(height:16),FilledButton(onPressed:busy||!dataConsent||widget.cart.items.isEmpty?null:_quote,child:Text(pendingDelivery?'Check delivery quote status':'Check live price and delivery')),
   ],
+  if(pendingDelivery)const Padding(padding:EdgeInsets.symmetric(vertical:12),child:Text(
+   'Delivery quote requested. Teyza will confirm the courier cost for these items. Check again here with the same basket and address. No payment has been taken.')),
   if(quote!=null)...[
    const SizedBox(height:12),Text('Estimated delivery: ${quote!.from} to ${quote!.to}'),
    ListTile(title:const Text('Products'),trailing:Text(_money(quote!.subtotal))),
-   ListTile(title:const Text('Shipping'),trailing:Text(_money(quote!.shipping))),
-   ListTile(title:const Text('Import costs (included)'),trailing:Text(_money(quote!.imports))),
+   ListTile(title:const Text('Delivery'),trailing:Text(_money(quote!.shipping))),
    ListTile(title:const Text('Total (ZAR)'),trailing:Text(_money(quote!.total),style:const TextStyle(fontWeight:FontWeight.bold))),
-   const Text('Teyza covers additional import duty, VAT and clearance fees. Contact Teyza if a carrier requests payment.'),
+   const Text('Teyza will arrange fulfilment after payment is verified.'),
    if(reference==null)FilledButton(onPressed:busy||!quote!.current?null:_pay,child:Text('Pay ${_money(quote!.total)} securely with Paystack')),
   ],
   if(reference!=null)...[

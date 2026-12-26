@@ -1,0 +1,59 @@
+name: GadgetGyz 165 manual payment and order desk validation
+on:
+  push:
+    branches: [feature/teyza-checkout-categories-165]
+    paths:
+      - 'services/teyza-supplier-catalogue/commerce-165/**'
+      - '.github/workflows/teyza-gadgetgyz-checkout-165.yml'
+permissions:
+  contents: read
+jobs:
+  domestic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture
+          POSTGRES_DB: domestic_fixture
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: services/teyza-supplier-catalogue
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check domestic pricing and protected desk
+        run: |
+          node --test commerce-165/*.test.cjs commerce-159/paystack-supplier-159.test.cjs commerce-160/cart-quote.test.cjs
+          bash -n commerce-165/install.sh
+          while read -r key file digest; do
+            test "$(git hash-object "../$file")" = "$digest"
+          done < <(grep '^fetch ' commerce-165/install.sh)
+          node -e "require('./commerce-165/server.cjs')"
+      - name: Install isolated fixture and check multi-product payment
+        env:
+          PGPASSWORD: fixture
+        run: |
+          for path in commerce-159/schema.sql commerce-159/role.sql commerce-159/save-quote.sql commerce-160/cart-order.sql commerce-161/fulfilment-journal.sql commerce-165/manual.sql commerce-165/fixture.sql; do
+            psql -X -h 127.0.0.1 -U postgres -d domestic_fixture -v ON_ERROR_STOP=1 -f "$path"
+          done
+      - name: Exercise HTTP with real PostgreSQL and simulated payment provider
+        env:
+          TEYZA_GG_FIXTURE: isolated
+        run: |
+          npm install --prefix "$RUNNER_TEMP/gg" --ignore-scripts --no-audit --no-fund --no-package-lock pg@8.16.3
+          grep -F 'Environment="NODE_PATH=%s"' commerce-165/install.sh
+          NODE_PATH="$RUNNER_TEMP/gg/node_modules" node -e 'const load=require("node:module").createRequire("/opt/teyza-approved-location/approved-location-entry.cjs"); if(typeof load("pg").Pool!=="function")process.exit(1); console.log("Order desk PostgreSQL driver verified.")'
+          NODE_PATH="$RUNNER_TEMP/gg/node_modules" node --test commerce-165/http.fixture.cjs
+      - name: Read public supplier checkout status
+        continue-on-error: true
+        run: |
+          curl -fsS --max-time 20 https://teyza.co.za/api/commerce/v1/supplier-checkout | jq -c '{checkoutEnabled,eligibleItems,supplier,deliveryMode,fulfilmentMode,automaticSupplierDebits}'

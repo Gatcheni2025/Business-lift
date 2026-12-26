@@ -124,7 +124,9 @@ void main(){
   await t.pumpAndSettle();
   expect(find.byKey(ValueKey('supplier-product-$id')),findsOneWidget);
   expect(find.text('Est. R129.00'),findsOneWidget);
-  await t.tap(find.byKey(const ValueKey('supplier-category-Home')));
+  expect(find.byKey(const ValueKey('supplier-category-Home')),findsNothing);
+  await t.tap(find.byKey(const ValueKey('supplier-category-Tech')));
+  await t.enterText(find.byKey(const ValueKey('supplier-search')), 'no matching model');
   await t.pumpAndSettle();
   expect(find.byKey(ValueKey('supplier-product-$id')),findsNothing);
   expect(find.text('No matching products.'),findsOneWidget);
