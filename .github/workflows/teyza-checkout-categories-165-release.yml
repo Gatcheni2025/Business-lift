@@ -1,4 +1,4 @@
-name: Build 165 GadgetGyz checkout with separate delivery quotes signed private QA and TestFlight
+name: Build 165 GadgetGyz checkout • iOS signing and TestFlight retry
 on:
   push:
     branches: [feature/teyza-checkout-categories-165]
@@ -87,6 +87,7 @@ jobs:
     with:
       private_qa_only: true
       live_acceptance: false
+      build_android: false
       build_ios: true
       upload_to_testflight: true
       expected_source_sha: ${{ github.sha }}
