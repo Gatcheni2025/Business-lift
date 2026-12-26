@@ -115,7 +115,11 @@ jobs:
               E.SubElement(filt,'category',{k+'name':'android.intent.category.'+category})
           E.SubElement(filt,'data',{k+'scheme':'teyza-test',k+'host':'open',k+'path':'/shop'})
           links=[d.attrib for activity in app.findall('activity') for filt in activity.findall('intent-filter') for d in filt.findall('data') if d.get(k+'scheme')]
-          assert links==[{k+'scheme':'teyza-test',k+'host':'open',k+'path':'/shop'}],links
+          shop={k+'scheme':'teyza-test',k+'host':'open',k+'path':'/shop'}
+          # The original auth callback is not a customer-website intent.
+          # Keep it; disallow all other schemes and extra Shop path filters.
+          auth={k+'scheme':'@string/fb_login_protocol_scheme'}
+          assert links.count(shop)==1 and all(link in (shop,auth) for link in links),links
           t.write(fn,encoding='utf-8',xml_declaration=True)
           PY
       - name: Verify full shopper basket, GadgetGyz delivery and simulated payment
