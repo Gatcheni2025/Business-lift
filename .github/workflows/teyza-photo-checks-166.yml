@@ -26,3 +26,12 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos lib/product_photo_fit.dart lib/product_image_viewer.dart lib/supplier_storefront.dart test/product_photo_fit_166_test.dart
       - run: flutter test --dart-define=TEYZA_SUPPLIER_CHECKOUT_160=true --reporter expanded test/product_photo_fit_166_test.dart test/product_image_viewer_test.dart test/checkout_categories_165_test.dart test/premium_marketplace_151_test.dart test/gadgetgyz_163_test.dart test/shop_redesign_162_test.dart test/supplier_merchandise_161_test.dart
+      - name: Check the live catalogue in the actual Shop grid
+        run: |
+          python3 tool/photo_sample_166.py
+          flutter test --dart-define=TEYZA_SUPPLIER_CHECKOUT_160=true --reporter expanded tool/photo_preview_166.dart
+      - uses: actions/upload-artifact@v4
+        with:
+          name: teyza-shop-photo-preview-166
+          path: apps/teyza_shopper/build/photo166/Teyza-Shop-166.png
+          if-no-files-found: error
