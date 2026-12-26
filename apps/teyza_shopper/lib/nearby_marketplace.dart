@@ -140,6 +140,7 @@ class TeyzaNearbyMarketplace extends StatefulWidget {
   final Widget? premiumHeader;
   final SupplierStore? supplierStore;
   final Widget Function()? shopBuilder;
+  final bool initiallyShop;
   final MapShopping? shopping;
   final Widget Function(VoidCallback,bool)? headerBuilder;
   final VoidCallback? onNotifications,onAccount,onGrow,onRegister,onWork;
@@ -166,7 +167,7 @@ class TeyzaNearbyMarketplace extends StatefulWidget {
     this.externalLauncher, this.onRefreshMerchants,this.loadApprovedDirectory,
     this.locationConfirmed = true, this.originIsGps = false,this.browsingArea=false,this.onRadiusChanged, this.nativeMap = false,
     this.onNotifications, this.onAccount, this.onWork, this.onGrow,this.onRegister,this.requestedRadius, this.onLocalProducts,this.onLocalCart,this.onLocalOrders,this.sponsoredLoader,this.onSponsoredBusiness,this.onVerifiedListings,this.verifiedAreas=const [],this.verifiedSearch, this.premiumDiscovery = false, this.premiumHeader,this.shopping,this.headerBuilder,this.supplierStore,this.shopBuilder,
-    this.basketCount=0,this.basketLabel='',this.requestSpacing = const Duration(milliseconds: 850)});
+    this.basketCount=0,this.basketLabel='',this.requestSpacing = const Duration(milliseconds: 850),this.initiallyShop=false});
   @override
   State<TeyzaNearbyMarketplace> createState() => _TeyzaNearbyMarketplaceState();
 }
@@ -373,6 +374,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   @override
   void initState() {
     super.initState();
+    if(widget.initiallyShop&&widget.premiumDiscovery&&_market151)_tab=1;
     businessPictureChanges.addListener(_pictureChanged);
     widget.shopping?.session.addListener(_accountUpdated);
     WidgetsBinding.instance.addObserver(this);

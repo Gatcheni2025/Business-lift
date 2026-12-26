@@ -112,15 +112,19 @@ class TeyzaDirectoryScreen extends StatefulWidget {
   final VerifiedBusinessSearch? verifiedSearch;
   final Future<DirectoryLocation> Function()? locationCapture,refreshLocation;
   final bool showPreviewBanner,showLaunchIntro;
+  final bool initiallyShop;
+  final String? initialSupplierProductId;
   const TeyzaDirectoryScreen({super.key, this.initialPoint, this.loader, required this.nativeMap,
     required this.requestSpacing, this.accountHeader, this.accountAction, this.onAccount, this.onWork, this.onGrow, this.onUpdateBusiness,this.onClaimBusiness,this.onRewardSignIn,this.onOpenReferrals, this.onLocalProducts,this.onLocalCart,this.onBusinessServices,this.nearbyShopBuilder,this.shopping,this.supplierStore,this.onLocalOrders,this.sponsoredLoader,this.onVerifiedListings,
-    this.locationCapture,this.refreshLocation,this.verifiedSearch,this.showPreviewBanner=true,this.showLaunchIntro=false,this.basketCount=0,this.basketLabel='',this.merchantLookup,this.onShopProducts});
+    this.locationCapture,this.refreshLocation,this.verifiedSearch,this.showPreviewBanner=true,this.showLaunchIntro=false,this.basketCount=0,this.basketLabel='',this.merchantLookup,this.onShopProducts,
+    this.initiallyShop=false,this.initialSupplierProductId});
   @override
   State<TeyzaDirectoryScreen> createState() => _DirectoryScreenState();
 }
 
 class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
   LatLng? _point;
+  String? _linkedProductId;
   int _locationGeneration = 0;
   bool _launching=false,_launchClockStarted=false,_minimumElapsed=false,_startupResolved=false,_promptAfterLaunch=false;
   Timer? _launchMinimum,_launchMaximum;
@@ -150,12 +154,13 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
   @override
   void initState() {
     super.initState();
+    _linkedProductId=widget.initialSupplierProductId;
     _launching=widget.showLaunchIntro&&_premium;
     _point = widget.initialPoint;
     if (_point != null) {
       _label = 'Selected area';_startupResolved=true;
     } else WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_premium ? _restoreLocation() : _choose());
+      if (mounted) unawaited(_premium ? _restoreLocation(confirmMissing:!widget.initiallyShop) : _choose());
     });
   }
 
@@ -203,12 +208,12 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
       _verifiedAreas=location.verifiedAreas; _gps = live; });
   }
 
-  Future<void> _restoreLocation() async {
+  Future<void> _restoreLocation({bool confirmMissing=true}) async {
     final generation = ++_locationGeneration;
     final saved = await restoreDirectoryLocation();
     bool current()=>mounted&&generation==_locationGeneration;
     if (!current()) return;
-    if (saved == null) { _markStartupReady(confirm:true); return; }
+    if (saved == null) { _markStartupReady(confirm:confirmMissing); return; }
     // A cached point is not a live GPS reading. Label it as the saved area.
     _applyLocation(saved,live:false);
     if (widget.locationCapture != null&&widget.refreshLocation==null) {
@@ -428,6 +433,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
   }
   void _openServices158(){if(_point==null){unawaited(_choose());return;}widget.onBusinessServices?.call(_point!,_browseKm,_label);}
   Widget _shop151()=>SupplierShopPage(store:widget.supplierStore!,location:_point==null?'Choose location':_areaTitle,
+    linkedProductId:_linkedProductId,onLinkedProductConsumed:()=>_linkedProductId=null,
     onLocation:()=>unawaited(_browse()),onBag:_openBag151,basketCount:widget.basketCount,
     nearbyBuilder:widget.nearbyShopBuilder==null?null:()=>_point==null?Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[
       const Icon(Icons.location_on_outlined,size:46,color:TeyzaDesign.marketplaceBlue),
@@ -504,7 +510,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
         locationLabel: _label, locationConfirmed: _point != null,
         originIsGps: _gps, nativeMap: widget.nativeMap,
         browsingArea:_exploring,requestedRadius:_browseKm,onRadiusChanged:(km)=>_browseKm=km,premiumDiscovery: _premium, shopping:_premium?widget.shopping:null,headerBuilder:_premium?_premiumHeader:null,
-        supplierStore:widget.supplierStore,shopBuilder:widget.supplierStore==null?null:_shop151,
+        supplierStore:widget.supplierStore,shopBuilder:widget.supplierStore==null?null:_shop151,initiallyShop:widget.initiallyShop,
         onAccount:widget.onAccount,onWork:widget.onWork,onGrow:widget.onGrow,onRegister:widget.showPreviewBanner?null:widget.onUpdateBusiness,onLocalProducts:widget.onLocalProducts,onLocalCart:widget.onLocalCart,onLocalOrders:widget.onLocalOrders,sponsoredLoader:widget.sponsoredLoader,onSponsoredBusiness:_openAdBusiness,onVerifiedListings:widget.onVerifiedListings,
         verifiedAreas:_verifiedAreas,verifiedSearch:widget.verifiedSearch,basketCount:widget.basketCount,basketLabel:widget.basketLabel,
         requestSpacing: widget.requestSpacing,
