@@ -70,7 +70,7 @@ def render(path,pinned,feed_reader=lambda:json.loads(FEED.read_text()),now=None)
         for p in [*INFO,*(['/products/'] if rows else []),*(path_for(i,pinned) for i in pinned if i in rows)]:
             ET.SubElement(ET.SubElement(root,'url'),'loc').text=BASE+p
         return 200,'application/xml; charset=utf-8','noindex, nofollow',ET.tostring(root,encoding='unicode',xml_declaration=True)
-    note='<p>Prices exclude delivery. Browse these products and check current availability and delivery options in the Teyza app. This website does not accept orders or payment.</p><p><a class="button" href="/download.html">Get the Teyza app</a></p>'
+    note='<p>Prices exclude delivery. Browse these products and check current availability and delivery options in the Teyza app. This website does not accept orders or payment.</p><p><a class="button" href="teyza://open">Open Teyza App</a></p><p>Don’t have the app? <a href="https://play.google.com/store/apps/details?id=com.asiyedriver.asiye">Get it on Google Play</a> · <a href="https://apps.apple.com/za/app/id6827037733">Download on App Store</a> · <a href="/download.html">Other download options</a></p>'
     if path=='/products/' and rows:
         body='<h1>Discover products nationwide</h1>'+note+'<section class="grid">'+''.join(card(i,rows[i],pinned) for i in pinned if i in rows)+'</section>'
         return 200,'text/html; charset=utf-8','index, follow',page('Nationwide product catalogue',body,path)
