@@ -90,12 +90,19 @@ void main(){
   await t.pump(const Duration(milliseconds:600));await t.pumpAndSettle();
   await t.tap(find.text(match.area));await t.pumpAndSettle();
   expect(calls,0);
-  await t.tap(find.byType(Checkbox));await t.pumpAndSettle();
+  FocusManager.instance.primaryFocus?.unfocus();
+  await t.pump();
+  await t.tap(find.byType(Checkbox));
+  for(var i=0;i<100 && find.text('R92.12').evaluate().isEmpty;i++){await t.pump(const Duration(milliseconds:100));}
+  expect(calls,7);
+  expect(api.last?['totalCents'],133914);
+  await t.pump(const Duration(milliseconds:500));
   expect(find.textContaining('28 Dec 2026 – 30 Dec 2026'),findsOneWidget);
   expect(find.textContaining('Economy'),findsOneWidget);
   expect(find.textContaining('Prices changed'),findsOneWidget);
   expect(find.text('R92.12'),findsOneWidget);
-  await t.tap(find.text('Simulate payment • R1339.14'));await t.pumpAndSettle();
+  await t.tap(find.text('Simulate payment • R1339.14'));
+  for(var i=0;i<100 && find.text('Test payment successful').evaluate().isEmpty;i++){await t.pump(const Duration(milliseconds:100));}
   expect(find.text('Test payment successful'),findsOneWidget);
   expect(calls,8);expect(cart.count,0);
   await t.pumpWidget(const SizedBox.shrink());cart.dispose();session.dispose();client.close();

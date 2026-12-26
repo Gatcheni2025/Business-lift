@@ -31,11 +31,10 @@ Future<Map<String,ApprovedPromotion>> fetchPromotions([http.Client? client])asyn
     ..followRedirects=false..headers['Cache-Control']='no-cache';
   final r=await c.send(req).timeout(const Duration(seconds:5));
   if(r.statusCode!=200)return {};
-  final bytes=<int>[];
-  await for(final chunk in r.stream.timeout(const Duration(seconds:4))){
-    if(bytes.length+chunk.length>3000000)return {};
-    bytes.addAll(chunk);
-  }
+  final bytes=await r.stream.fold<List<int>>(<int>[],(buffer,chunk){
+    if(buffer.length+chunk.length>3000000)throw const FormatException('Price list too large');
+    return buffer..addAll(chunk);
+  }).timeout(const Duration(seconds:6));
   return readPromotions(jsonDecode(utf8.decode(bytes)),DateTime.now().toUtc());
  }catch(_){return {};}
  finally{if(client==null)c.close();}
