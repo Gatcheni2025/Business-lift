@@ -93,7 +93,7 @@ void main() {
       await store.refresh();
       await t.pumpWidget(MaterialApp(home:SupplierDetailPage(store:store,item:shown)));
       await t.pumpAndSettle();
-      final button=find.byKey(const ValueKey('supplier-buy-160'));
+      final button=find.byType(FilledButton);
       expect(button.hitTestable(),findsOneWidget);
       if(scenario=='estimate'||scenario=='expired'){
         expect(t.widget<FilledButton>(button).onPressed,isNull);

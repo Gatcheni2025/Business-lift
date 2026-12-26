@@ -698,7 +698,7 @@ class _CheckoutButton extends StatelessWidget {
   final enabled=configured&&item.checkoutCandidate&&item.fresh&&!store.openingCheckout&&
     (!signIn||store.onSignIn!=null);
   return FilledButton(
-   key:ValueKey(compact?'checkout-${item.id}':'supplier-buy-160'),
+   key:ValueKey(compact?'checkout-${item.id}':item.checkoutCandidate&&item.fresh?'supplier-buy-160':'supplier-checkout-unavailable'),
    style:FilledButton.styleFrom(backgroundColor:TeyzaDesign.forest,
     foregroundColor:Colors.white,minimumSize:const Size(0,48),padding:const EdgeInsets.symmetric(horizontal:8)),
    onPressed:enabled?()=>store.startCheckout(context,item):null,
@@ -745,7 +745,7 @@ class _SupplierDetailPageState extends State<SupplierDetailPage>{
     return SafeArea(top:false,child:Padding(padding:const EdgeInsets.fromLTRB(16,8,16,10),
      child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Text(reason,textAlign:TextAlign.center,style:const TextStyle(fontSize:13,color:TeyzaDesign.muted)),
-      const SizedBox(height:6),_CheckoutButton(store:store,item:p),
+      const SizedBox(height:6),_CheckoutButton(key:ValueKey(p.id),store:store,item:p),
      ])));
    }),
    body:ListView(padding:const EdgeInsets.all(16),children:[

@@ -12,7 +12,7 @@ jobs:
       - name: Summarise public supplier categories and checkout readiness (GET only)
         run: |
           python3 - <<'PY'
-          import json, collections, urllib.request
+          import json, urllib.request
           def get(path):
               with urllib.request.urlopen('https://teyza.co.za/api/'+path, timeout=30) as r:
                   return json.load(r)
@@ -22,7 +22,6 @@ jobs:
               data=get(path)
               offers=data.get('merchandiseOffers',[])
               print(path,'entries',len(data['entries']),'estimates',len(data.get('indicativeOffers',[])),'merchandise',len(offers),'candidates',sum(p.get('checkoutCandidate') is True for p in offers))
-              rows=data['entries']+data.get('previews',[])
           PY
   shopper:
     timeout-minutes: 16
@@ -39,6 +38,12 @@ jobs:
           flutter-version: '3.50.1'
           cache: true
       - run: flutter pub get
+      - name: Measure categories across published supplier feeds
+        run: |
+          for feed in supplier gadgetgyz; do
+            curl --disable --proto '=https' -fsS --max-time 30 "https://teyza.co.za/api/$feed-catalogue-v1.json" -o "$RUNNER_TEMP/$feed.json"
+          done
+          dart tool/check_supplier_categories.dart "$RUNNER_TEMP/supplier.json" "$RUNNER_TEMP/gadgetgyz.json"
       - run: flutter analyze --no-fatal-infos
       - name: Verify Nationwide checkout and category selection
         run: flutter test --dart-define=TEYZA_SUPPLIER_CHECKOUT_160=true test/checkout_categories_165_test.dart test/supplier_checkout_160_test.dart --reporter expanded
