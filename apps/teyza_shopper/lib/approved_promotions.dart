@@ -2,24 +2,24 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 class ApprovedPromotion {
- final int regular,sale;
+ final int regular,sale,approvedRegular;
  final DateTime until;
- const ApprovedPromotion(this.regular,this.sale,this.until);
+ const ApprovedPromotion(this.regular,this.sale,this.until,this.approvedRegular);
  int get percent=>((regular-sale)*100)~/regular;
  bool applies(int price,DateTime now)=>regular==price&&sale>0&&sale<regular&&until.isAfter(now);
 }
 
 Map<String,ApprovedPromotion> readPromotions(dynamic data,DateTime now){
  final result=<String,ApprovedPromotion>{};
- if(data is! Map||data['schema']!=169||data['currency']!='ZAR'||data['entries'] is! List)return result;
+ if(data is! Map||data['schema']!=170||data['currency']!='ZAR'||data['entries'] is! List)return result;
  final start=DateTime.tryParse(data['generatedAt'].toString()),end=DateTime.tryParse(data['validUntil'].toString());
  if(start==null||end==null||start.isAfter(now)||!end.isAfter(now)||end.difference(start)>const Duration(minutes:10))return result;
  for(final row in data['entries']){
-  if(row is! Map||row['marginVerified']!=true)continue;
-  final id=row['id'],regular=row['regular'],sale=row['sale'];
-  if(id is! String||!RegExp(r'^[a-f0-9]{64}$').hasMatch(id)||regular is! int||sale is! int||sale<=0||regular<=sale||regular>10000000)continue;
+  if(row is! Map||row['marginVerified']!=true||row['minimumBps']!=700)continue;
+  final id=row['id'],regular=row['regular'],sale=row['sale'],floor=row['approvedRegular'];
+  if(id is! String||!RegExp(r'^[a-f0-9]{64}$').hasMatch(id)||regular is! int||sale is! int||floor is! int||regular<=0||floor<regular||floor>10000000||sale<=0||(sale!=floor&&sale>=regular))continue;
   if(result.containsKey(id))return {};
-  result[id]=ApprovedPromotion(regular,sale,end);
+  result[id]=ApprovedPromotion(regular,sale,end,floor);
  }
  return result;
 }
@@ -27,7 +27,7 @@ Map<String,ApprovedPromotion> readPromotions(dynamic data,DateTime now){
 Future<Map<String,ApprovedPromotion>> fetchPromotions([http.Client? client])async{
  final c=client??http.Client();
  try{
-  final req=http.Request('GET',Uri.https('teyza.co.za','/api/teyza-promotions-169.json'))
+  final req=http.Request('GET',Uri.https('teyza.co.za','/api/teyza-prices-170.json'))
     ..followRedirects=false..headers['Cache-Control']='no-cache';
   final r=await c.send(req).timeout(const Duration(seconds:5));
   if(r.statusCode!=200)return {};
@@ -43,6 +43,7 @@ Future<Map<String,ApprovedPromotion>> fetchPromotions([http.Client? client])asyn
 
 // A guest discount alone never reduces the Teyza price.
 int verifiedUnitPrice(int regular,int guest,ApprovedPromotion? promo,DateTime now){
- if(guest>regular)throw StateError('Supplier price increased. Refresh the shop before continuing.');
- return promo!=null&&promo.applies(regular,now)&&promo.sale==guest?guest:regular;
+ if(promo==null||promo.regular!=regular||!promo.until.isAfter(now))throw StateError('Price verification unavailable. Refresh the shop and retry.');
+ if(guest>promo.approvedRegular)throw StateError('Supplier price increased. Refresh the shop before continuing.');
+ return promo.applies(regular,now)&&promo.sale==guest?guest:promo.approvedRegular;
 }

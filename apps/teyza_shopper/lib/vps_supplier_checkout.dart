@@ -88,6 +88,14 @@ class VpsSupplierCheckout {
    final q=last;
    if(q==null||q['quoteId']!=data['quoteId']||!DateTime.parse(q['expiresAt']).isAfter(DateTime.now())||
       jsonEncode(delivery)!=jsonEncode(data['address']))throw StateError('Recalculate your test total.');
+   final fresh=await fetchPromotions(client);
+   final prices=q['prices'] as Map<String,int>;
+   for(final e in prices.entries){
+    final a=fresh[e.key];
+    if(a==null||a.regular!=regularPrices[e.key]||!a.until.isAfter(DateTime.now())||
+       (e.value!=a.approvedRegular&&e.value!=a.sale))throw StateError('Prices changed. Calculate your total again.');
+   }
+   if(q!=last||!DateTime.parse(q['expiresAt']).isAfter(DateTime.now()))throw StateError('Refresh this quote.');
    paid??={'amountCents':q['totalCents'],'currency':'ZAR','reference':'TEST-'+_uuid(),'state':'test_paid'};
    return {'payment':paid};
   }
@@ -177,10 +185,10 @@ class VpsSupplierCheckout {
       final base=regularPrices[expected.id]!,promo=approved[expected.id];
       final price=verifiedUnitPrice(base,line~/expected.qty,promo,DateTime.now());
       updates[expected.id]=price;
-      if(price<base&&promo!=null&&promo.until.isBefore(deadline))deadline=promo.until;
+      if(promo!=null&&promo.until.isBefore(deadline))deadline=promo.until;
       final expiry=offers[expected.id]!.expiry;
       if(expiry.isBefore(deadline))deadline=expiry;
-      saved+=(base-price)*expected.qty;
+      if(price<base)saved+=(base-price)*expected.qty;
       guestSubtotal+=line;
       subtotal+=price*expected.qty;
     }
@@ -218,7 +226,7 @@ class VpsSupplierCheckout {
     final now=DateTime.now().toUtc();
     delivery=dest;
     last={'quoteId':_uuid(),'currency':'ZAR','subtotalCents':subtotal,'totalCents':subtotal+fee,'shippingCents':fee,
-      'savings':saved,'service':services.join(' • '),'priceChanged':changed,
+      'prices':updates,'savings':saved,'service':services.join(' • '),'priceChanged':changed,
       'importCents':0,'postalCode':dest['postalCode'],'expiresAt':deadline.toIso8601String(),
       'estimatedArrivalFrom':windows.first,'estimatedArrivalTo':windows.last};
     return {'quote':last};

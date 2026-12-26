@@ -22,7 +22,8 @@ class SupplierOffer {
  final ApprovedPromotion? promotion;
  int get regular=>_base;
  bool get onSale=>promotion?.applies(_base,DateTime.now())==true;
- int get priceCents=>onSale?promotion!.sale:_base;
+ bool get verified=>promotion!=null&&promotion!.regular==_base&&promotion!.until.isAfter(DateTime.now());
+ int get priceCents=>onSale?promotion!.sale:verified?promotion!.approvedRegular:_base;
  SupplierOffer applyPromotion(ApprovedPromotion? promo)=>promo==null||!domestic?this:SupplierOffer(
   id:id,title:title,category:category,imageUrl:imageUrl,postalCode:postalCode,estimatedDays:estimatedDays,
   priceCents:_base,deliveryCents:deliveryCents,validUntil:validUntil,merchandiseOnly:true,indicative:true,domestic:true,promotion:promo);
@@ -34,7 +35,7 @@ class SupplierOffer {
   required this.imageUrl,required this.postalCode,required this.estimatedDays,
   required int priceCents,this.promotion,required this.deliveryCents,required this.validUntil,this.estimatedArrivalFrom,this.estimatedArrivalTo,this.preview=false,this.indicative=false,this.merchandiseOnly=false,this.domestic=false,this.parentGroup}):_base=priceCents;
  int get totalCents=>priceCents+deliveryCents;
- bool get checkoutCandidate=>domestic&&!preview&&priceCents>0;
+ bool get checkoutCandidate=>domestic&&verified&&!preview&&priceCents>0;
  bool get fresh=>validUntil.isAfter(DateTime.now().toUtc());
  bool quoteFor(String postcode)=>!preview&&!indicative&&!merchandiseOnly&&fresh&&postcode.trim()==postalCode;
  String get priceLabel=>domestic?marketRand(priceCents):preview?'Coming soon':merchandiseOnly?'From ${marketRand(priceCents)}':indicative?'Est. ${marketRand(totalCents)}':'Est. ${marketRand(priceCents)}';
@@ -371,7 +372,7 @@ class SupplierStore extends ChangeNotifier{
    if(_items.isNotEmpty){
     final now=DateTime.now();
     final until=[now.add(const Duration(minutes:5)),for(final p in _items)p.validUntil,
-      for(final p in _items)if(p.onSale)p.promotion!.until].reduce((a,b)=>a.isBefore(b)?a:b);
+      for(final p in _items)if(p.verified)p.promotion!.until].reduce((a,b)=>a.isBefore(b)?a:b);
     final delay=until.difference(now);
     _expiry=Timer(delay< const Duration(minutes:15)?(delay.isNegative?Duration.zero:delay):const Duration(minutes:15),(){
      if(!_disposed){_items=_items.where((p)=>p.fresh).toList();notifyListeners();unawaited(refresh());}
@@ -722,7 +723,7 @@ class _SupplierTile extends StatelessWidget{
     const Spacer(),
     if(item.checkoutCandidate)SizedBox(width:double.infinity,child:_CheckoutButton(store:store,item:item,compact:true))
     else Padding(padding:const EdgeInsets.symmetric(vertical:7),child:Text(
-      item.preview?'Coming soon':item.domestic?'Browse only':'Estimate only',
+      item.preview?'Coming soon':item.domestic?'Price check pending':'Estimate only',
       style:const TextStyle(fontSize:12,fontWeight:FontWeight.w700,color:TeyzaDesign.forest))),
 
    ]))),
@@ -784,6 +785,7 @@ class _SupplierDetailPageState extends State<SupplierDetailPage>{
    bottomNavigationBar:ListenableBuilder(listenable:Listenable.merge([widget.store,widget.store.supplierCart]),builder:(_,__){
     final store=widget.store;
     final reason=!p.fresh?'Offer expired. Refresh the shop.':
+      p.domestic&&!p.verified?'Price check pending. Refresh the shop before checkout.':
       !p.domestic?'Browse only · Checkout unavailable for this supplier.':
       p.preview?'Coming soon · Price and delivery pending.':
       store.checkoutApi==null||store.supplierCart==null?'Checkout unavailable in this version.':
