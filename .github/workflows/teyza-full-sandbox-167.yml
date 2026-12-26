@@ -1,0 +1,139 @@
+name: Teyza 167 full shopper • Sandbox-only APK
+on:
+  push:
+    branches: [qa/teyza-full-sandbox-167]
+    paths: ['apps/teyza_shopper/**', '.github/workflows/teyza-full-sandbox-167.yml']
+permissions:
+  contents: read
+
+env:
+  TEYZA_FLUTTER_VERSION: '3.50.1'
+  TEYZA_FACEBOOK_APP_ID: ${{ vars.TEYZA_FACEBOOK_APP_ID }}
+  TEYZA_FACEBOOK_CLIENT_TOKEN: ${{ secrets.TEYZA_FACEBOOK_CLIENT_TOKEN }}
+  APP: apps/teyza_shopper
+  TEYZA_FIREBASE_ANDROID_APP_ID: ${{ vars.TEYZA_FIREBASE_ANDROID_APP_ID }}
+  TEYZA_FIREBASE_IOS_APP_ID: ${{ vars.TEYZA_FIREBASE_IOS_APP_ID || '1:983479810697:ios:4aae4823892dd145db2458' }}
+  TEYZA_GOOGLE_WEB_CLIENT_ID: ${{ vars.TEYZA_GOOGLE_WEB_CLIENT_ID }}
+  TEYZA_GOOGLE_IOS_CLIENT_ID: ${{ vars.TEYZA_GOOGLE_IOS_CLIENT_ID }}
+  TEYZA_GOOGLE_MAPS_ANDROID_KEY: ''
+  TEYZA_GOOGLE_MAPS_IOS_KEY: ''
+  TEYZA_IOS_BUNDLE_ID: ${{ vars.TEYZA_IOS_BUNDLE_ID || 'za.co.teyza.shopper' }}
+  SIGNING_MODE: signed
+  QA_SIGNING_ONLY: 'true'
+  SOURCE_SHA: ${{ github.sha }}
+  APP_VERSION: '1.0.147'
+  BUILD_NUMBER: '167'
+  APPLE_APP_ID: '6827037733'
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      TEYZA_MAPBOX_ACCESS_TOKEN: ${{ secrets.TEYZA_MAPBOX_ACCESS_TOKEN }}
+      TEYZA_ANDROID_KEYSTORE_PATH: ${{ github.workspace }}/teyza-upload.jks
+      TEYZA_ANDROID_KEYSTORE_BASE64: ${{ secrets.TEYZA_ANDROID_KEYSTORE_BASE64 }}
+      TEYZA_ANDROID_STORE_PASSWORD: ${{ secrets.TEYZA_ANDROID_STORE_PASSWORD }}
+      TEYZA_ANDROID_KEY_ALIAS: ${{ secrets.TEYZA_ANDROID_KEY_ALIAS }}
+      TEYZA_ANDROID_KEY_PASSWORD: ${{ secrets.TEYZA_ANDROID_KEY_PASSWORD }}
+      TEYZA_ANDROID_GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.TEYZA_ANDROID_GOOGLE_SERVICES_JSON_BASE64 }}
+      TEYZA_PLAY_UPLOAD_CERT_SHA256: ${{ vars.TEYZA_PLAY_UPLOAD_CERT_SHA256 }}
+      TEYZA_PLAY_APP_SIGNING_CERT_SHA1: ${{ vars.TEYZA_PLAY_APP_SIGNING_CERT_SHA1 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.TEYZA_FLUTTER_VERSION }}
+          cache: true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Generate Android platform
+        working-directory: apps/teyza_shopper
+        run: flutter create --platforms=android --org za.co.teyza --project-name teyza_shopper .
+      - name: Use official Gradle distribution CDN with retries
+        working-directory: apps/teyza_shopper
+        run: |
+          python3 scripts/test_configure_gradle_download.py
+          python3 scripts/configure_gradle_download.py
+          python3 scripts/prepare_ci_gradle_plugin.py
+          # GitHub Releases currently returns 504 even when Maven Central
+          # redirects Kotlin's compiler JAR. Install CI-only, group-scoped
+          # mirror in the ephemeral runner; keep local developer builds intact.
+          mkdir -p "$HOME/.gradle/init.d"
+          cp scripts/ci-kotlin-mirror.init.gradle "$HOME/.gradle/init.d/teyza-kotlin-mirror.init.gradle"
+      - name: Load existing upload key for a requested signed release
+        if: env.SIGNING_MODE == 'signed'
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import base64, os
+          from pathlib import Path
+          required=['TEYZA_ANDROID_KEYSTORE_BASE64','TEYZA_ANDROID_STORE_PASSWORD',
+                    'TEYZA_ANDROID_KEY_ALIAS','TEYZA_ANDROID_KEY_PASSWORD']
+          missing=[key for key in required if not os.environ.get(key)]
+          if missing: raise SystemExit('Missing release secrets: '+', '.join(missing))
+          path=Path(os.environ['TEYZA_ANDROID_KEYSTORE_PATH'])
+          path.write_bytes(base64.b64decode(os.environ['TEYZA_ANDROID_KEYSTORE_BASE64'],validate=True))
+          path.chmod(0o600)
+          PY
+      - name: Configure identity, permissions and explicit release signing
+        working-directory: apps/teyza_shopper
+        run: |
+          python3 scripts/prepare_mobile_release.py android --signing "$SIGNING_MODE"
+          python3 -m pip install --quiet pillow cairosvg
+          python3 scripts/make_launcher_icon.py
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as E
+          gradle=Path('android/app/build.gradle.kts')
+          before=gradle.read_text()
+          after=before.replace('applicationId = "com.asiyedriver.asiye"','applicationId = "za.co.teyza.fullsandbox167"')
+          assert after!=before
+          gradle.write_text(after)
+          k='{http://schemas.android.com/apk/res/android}'
+          fn='android/app/src/main/AndroidManifest.xml'
+          t=E.parse(fn)
+          app=t.find('application')
+          app.set(k+'label','Teyza Full Sandbox')
+          for activity in app.findall('activity'):
+              for filt in activity.findall('intent-filter'):
+                  if any(d.get(k+'scheme') in ['https','http','teyza'] for d in filt.findall('data')):
+                      activity.remove(filt)
+          t.write(fn,encoding='utf-8',xml_declaration=True)
+          PY
+      - name: Verify full shopper basket, sandbox delivery and simulated payment
+        working-directory: apps/teyza_shopper
+        run: |
+          flutter pub get
+          flutter test --reporter expanded --dart-define=TEYZA_FULL_SANDBOX=true --dart-define=TEYZA_SUPPLIER_CHECKOUT_160=true test/full_sandbox_167_test.dart
+      - name: Build full app from directory_accounts
+        working-directory: apps/teyza_shopper
+        run: |
+          flutter build apk --release --dart-define=TEYZA_SUPPLIER_CHECKOUT_160=true --dart-define=TEYZA_BUSINESS_SERVICES_158=false --dart-define=TEYZA_PREMIUM_SHOP_151=true --target=lib/directory_accounts.dart --dart-define=TEYZA_NEARBY_MAP_ENABLED=true --dart-define=TEYZA_MAPBOX_ENABLED=true --dart-define=TEYZA_MAPBOX_ACCESS_TOKEN="$TEYZA_MAPBOX_ACCESS_TOKEN" --dart-define=TEYZA_DIRECTORY_BASE_URL=https://api.teyza.co.za/v1 --dart-define=TEYZA_GOOGLE_WEB_CLIENT_ID="$TEYZA_GOOGLE_WEB_CLIENT_ID" --dart-define=TEYZA_FIREBASE_ANDROID_APP_ID="$TEYZA_FIREBASE_ANDROID_APP_ID" --dart-define=TEYZA_FIREBASE_IOS_APP_ID="$TEYZA_FIREBASE_IOS_APP_ID" --dart-define=TEYZA_NATIVE_MAPS_READY="$(test -n "$TEYZA_GOOGLE_MAPS_ANDROID_KEY" && printf true || printf false)" --dart-define=TEYZA_PAYMENT_CHANNEL=test --dart-define=TEYZA_FULL_SANDBOX=true --dart-define=TEYZA_VPS_COMMERCE_ENABLED=true --dart-define=TEYZA_AGENT_PHONE_READY=false --dart-define=TEYZA_NATIVE_AGENT_OWNER_READY=false
+      - name: Verify QA identity and signing certificate
+        working-directory: apps/teyza_shopper
+        run: |
+          set -euo pipefail
+          apk=Teyza-Full-Sandbox-1.0.147-167-signed.apk
+          cp build/app/outputs/flutter-apk/app-release.apk "$apk"
+          tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1 | xargs dirname)
+          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee verify.txt
+          grep -iq 'certificate SHA-256 digest: e7aa9602193078e8279614f0bdb361830696a0ac1821e22077ecf8e692c199b7' verify.txt
+          "$tools/aapt" dump badging "$apk" > info.txt
+          grep -F "name='za.co.teyza.fullsandbox167' versionCode='167' versionName='1.0.147'" info.txt
+          grep -F "application-label:'Teyza Full Sandbox'" info.txt
+          sha256sum "$apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Teyza-Full-Sandbox-Build-167-signed-APK
+          path: apps/teyza_shopper/Teyza-Full-Sandbox-1.0.147-167-signed.apk
+          if-no-files-found: error
+          retention-days: 14
+      - if: always()
+        run: rm -f "$TEYZA_ANDROID_KEYSTORE_PATH"

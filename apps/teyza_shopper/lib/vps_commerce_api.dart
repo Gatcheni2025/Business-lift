@@ -29,6 +29,7 @@ Future<Map<String,dynamic>> _decode(http.Client remote,http.Request request)asyn
 class VpsCommerceApi extends TeyzaMobileApi{
  const VpsCommerceApi(super.session,{super.client});
  @override Future<Map<String,dynamic>> call(String action,[Map<String,dynamic> data=const {}])async{
+  if(action.startsWith('order_')&&action!='order_list')throw StateError('Real checkout is disabled in this sandbox.');
   if(!const ['chat_open','chat_list','chat_read','chat_send','chat_report','chat_block','merchant_products','merchant_product_save','order_quote','order_request','order_list','order_update','order_paystack_checkout','order_paystack_verify','seller_bank_status','seller_bank_submit','seller_bank_list','seller_bank_proof_begin','seller_bank_proof_chunk'].contains(action))throw StateError('This commerce service is not active yet.');
   final uid=session.userId;
   if(uid==null||session.idToken==null||session.anonymousShopper)throw StateError('Sign in to continue.');

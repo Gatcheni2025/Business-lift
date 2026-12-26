@@ -267,7 +267,7 @@ class SupplierStore extends ChangeNotifier{
  int _healthRequest=0;
  bool get signedIn {
   final session=checkoutApi?.session;
-  return session!=null&&session.userId!=null&&session.idToken!=null&&!session.anonymousShopper;
+  return session!=null; // Sandbox basket runs locally, including in guest mode.
  }
  SupplierStore({this.loader=fetchSupplierFeed,this.checkoutApi,this.supplierCart,this.onSignIn}){
   _checkoutUid=checkoutApi?.session.userId;
@@ -322,6 +322,7 @@ class SupplierStore extends ChangeNotifier{
     explain('This offer has changed. Refresh the shop and select the product again.');
     return;
    }
+   checkoutApi!.register(current.id,current.priceCents,current.title,current.validUntil);
    if(!supplierCart!.add(current.id,current.title)){
     explain('Could not add this item. Check your basket and try again.');
     return;
@@ -603,7 +604,7 @@ class _SupplierShopPageState extends State<SupplierShopPage>{
      if(active=='All'&&term.isEmpty&&!onlySaved)Padding(padding:const EdgeInsets.symmetric(horizontal:14),child:_ShopHero(store:store,items:hero)),
      Padding(padding:const EdgeInsets.fromLTRB(14,5,14,0),child:Text(all.isNotEmpty&&!all.any((p)=>p.checkoutCandidate)?
        'Browse only · No products are currently available for checkout.':
-       all.any((p)=>p.domestic)?'South African stock · Review delivery and your total at checkout.':store.checkoutAvailable?'Final total and delivery confirmed at checkout':all.any((p)=>p.merchandiseOnly)?'Product prices shown; delivery and final total calculated live.':all.any((p)=>p.indicative)?'Estimates exclude import charges. Checkout not yet available.':all.any((p)=>p.preview)?'Browse products · supplier checkout is not yet available':'Delivery cost and arrival estimate checked by postcode',style:const TextStyle(fontSize:11,color:TeyzaDesign.muted))),
+       all.any((p)=>p.domestic)?'Sandbox • Try delivery with your own address. No payment.':store.checkoutAvailable?'Final total and delivery confirmed at checkout':all.any((p)=>p.merchandiseOnly)?'Product prices shown; delivery and final total calculated live.':all.any((p)=>p.indicative)?'Estimates exclude import charges. Checkout not yet available.':all.any((p)=>p.preview)?'Browse products · supplier checkout is not yet available':'Delivery cost and arrival estimate checked by postcode',style:const TextStyle(fontSize:11,color:TeyzaDesign.muted))),
      Padding(padding:const EdgeInsets.fromLTRB(14,11,14,6),child:Row(children:[
       const Expanded(child:Text('Shop your favourite aisles',style:TextStyle(fontSize:19,fontWeight:FontWeight.w800,color:TeyzaDesign.ink))),
       TextButton(onPressed:()=>showModalBottomSheet<void>(context:context,useSafeArea:true,showDragHandle:true,builder:(ctx)=>ListView(children:[
@@ -762,7 +763,7 @@ class _SupplierDetailPageState extends State<SupplierDetailPage>{
       p.preview?'Coming soon · Price and delivery pending.':
       store.checkoutApi==null||store.supplierCart==null?'Checkout unavailable in this version.':
       store.openingCheckout?'Checking availability…':
-      store.signedIn&&!store.checkoutAvailable?'Tap Add to recheck availability.':
+      store.signedIn&&!store.checkoutAvailable?'Sandbox • No real orders.':
       'Review your basket and delivery before payment.';
     return SafeArea(top:false,child:Padding(padding:const EdgeInsets.fromLTRB(16,8,16,10),
      child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[

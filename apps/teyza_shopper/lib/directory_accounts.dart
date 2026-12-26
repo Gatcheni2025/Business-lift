@@ -435,7 +435,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
   @override
   Widget build(BuildContext context)=>MaterialApp(
     title:'Teyza',debugShowCheckedModeBanner:false,theme:TeyzaDesign.theme(),
-    builder:(context,child)=>ListingChat(start:openBusinessChat,child:child!),
+    builder:(context,child)=>ListingChat(start:openBusinessChat,child:Banner(message:'TEST 167',location:BannerLocation.topEnd,color:const Color(0xff955100),child:child!)),
     navigatorKey:navigator,initialRoute:widget.initialRoute,
     routes:{'/':(_)=>directory()},onGenerateRoute:returnRoute,
     onGenerateInitialRoutes:(name){

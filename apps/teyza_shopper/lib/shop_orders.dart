@@ -236,6 +236,10 @@ class _OrdersState extends State<ShopOrdersPanel> with WidgetsBindingObserver {
   }
 
   Future<void> payWithPaystack(Map<String, dynamic> order) async {
+    if(const bool.fromEnvironment('TEYZA_FULL_SANDBOX')){
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Real payment and order submission are disabled.')));
+      return;
+    }
     if (working || uid != widget.session.userId) return;
     final requestedUid = widget.session.userId;
     setState(() {
@@ -288,6 +292,10 @@ class _OrdersState extends State<ShopOrdersPanel> with WidgetsBindingObserver {
   }
 
   Future<void> verifyPaystack(Map<String, dynamic> order) async {
+    if(const bool.fromEnvironment('TEYZA_FULL_SANDBOX')){
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Real payment and order submission are disabled.')));
+      return;
+    }
     if (working || uid != widget.session.userId) return;
     final reference = order['paymentReference']?.toString() ?? '';
     if (reference.isEmpty) return;
@@ -963,6 +971,10 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
   }
 
   Future<void> submit() async {
+    if(const bool.fromEnvironment('TEYZA_FULL_SANDBOX')){
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Real payment and order submission are disabled.')));
+      return;
+    }
     if (working ||
         checking ||
         quote == null ||

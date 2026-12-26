@@ -276,6 +276,10 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
   setState((){notice='Added to your basket';});
  }
  Future<void> checkout()async{
+  if(const bool.fromEnvironment('TEYZA_FULL_SANDBOX')){
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Real orders are off. Use Nationwide for Bob Go test checkout.')));
+    return;
+  }
   if(working||loading||error!=null||basket.count==0||(widget.merchantId!=null&&basket.shop?.id!=widget.merchantId))return;
   setState(()=>working=true);
   try{
