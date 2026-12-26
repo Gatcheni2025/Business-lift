@@ -22,8 +22,14 @@ function packingFor(lines,dest,profiles){
   code:dest.postalCode,country:'ZA',type:dest.addressType}};
 }
 
-function rateForBasket({db,courier,profiles={}}){
+function rateForBasket({db,courier,profiles={},bob}){
  return async ({uid,dest,items})=>{
+  if(bob){
+    try {
+      const rate=await bob({items,dest});
+      if(rate)return rate;
+    } catch { /* Continue only to existing verified pricing paths. */ }
+  }
   const packing=packingFor(items,dest,profiles);
   if(courier&&packing){
    try{
@@ -51,6 +57,9 @@ function configuredRates(db){
  };
  const secret=optional('courier-key'), profiles=JSON.parse(optional('parcel-profiles')||'{}');
  const courier=secret?createCourierGuyQuoteService({db,secret}):null;
- return rateForBasket({db,courier,profiles});
+ const key=optional('bobgo-live-key');
+ const bob=key?require('./bobgo.cjs').bobGo({key,profiles,sandbox:false,
+   serviceIds:JSON.parse(optional('bobgo-door-ids')||'[]')}):null;
+ return rateForBasket({db,courier,profiles,bob});
 }
 module.exports={rateForBasket,packingFor,configuredRates};

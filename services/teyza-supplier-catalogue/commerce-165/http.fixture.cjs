@@ -18,7 +18,14 @@ test('HTTP to restricted PostgreSQL, paid order desk, replay, stock reservation 
  const provider={mode:'live',initialize:async p=>{initialized++;payment=p;return {reference:p.reference,authorization_url:'https://checkout.paystack.com/fixture'};},
   verify:async p=>({status:'success',id:'691000001',reference:p.reference,amount:payment.amount,currency:'ZAR',domain:'live'})};
  const {read,request}=fixture();
- const {server}=await makeManualServer({db,provider,rate:rateForBasket({db}),read,queueReady:async()=>queue,verifyIdentity:async()=>({
+ const auto=process.env.TEYZA_BOBGO_FIXTURE==='yes';
+ const profile={confirmed:true,bobGoApproved:true,
+  collection_address:{street_address:'Example Road',local_area:'Example',city:'Sandton',zone:'Gauteng',code:'2196',country:'ZA',type:'business'},
+  parcel:{submitted_length_cm:30,submitted_width_cm:20,submitted_height_cm:15,submitted_weight_kg:2}};
+ const bob=auto?require('./bobgo.cjs').bobGo({key:'fixture',serviceIds:[1731],
+  profiles:Object.fromEntries(Array.from(read().products.values(),p=>[p.sku,profile])),
+  send:async()=>Response.json({rates:[{type:'door',currency:'ZAR',total_price:112,id:1731,service_code:'bobgo_1731_0'}]})}):null;
+ const {server}=await makeManualServer({db,provider,rate:rateForBasket({db,bob}),read,queueReady:async()=>queue,verifyIdentity:async()=>({
   emailVerified:true,email:'buyer@example.invalid',firebaseUid:'fixture',providerSubject:'abc',providerId:'google.com'})});
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  t.after(()=>server.close());
@@ -36,6 +43,11 @@ test('HTTP to restricted PostgreSQL, paid order desk, replay, stock reservation 
  await send('quote',request,401,false);
  async function price(basket){
   const first=await send('quote',basket);
+  if(auto){
+   assert.equal(first.quote.shippingCents,11200);
+   assert.equal(first.quote.pendingDelivery,undefined);
+   return first;
+  }
   assert.equal(first.quote.pendingDelivery,true);
   await sql('RESET ROLE; SET LOCAL ROLE teyza_supplier_manual_admin');
   const pending=(await sql('SELECT teyza_supplier_commerce.delivery_desk() AS items')).rows[0].items;

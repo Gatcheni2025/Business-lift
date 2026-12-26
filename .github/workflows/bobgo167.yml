@@ -1,0 +1,42 @@
+name: Bob Go 167 rate and manual checkout integration
+on:
+  push:
+    branches: [feature/teyza-bob-go-167]
+    paths:
+      - 'services/teyza-supplier-catalogue/commerce-165/**'
+      - '.github/workflows/bobgo167.yml'
+permissions:
+  contents: read
+jobs:
+  checkout:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture
+          POSTGRES_DB: domestic_fixture
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - working-directory: services/teyza-supplier-catalogue
+        env:
+          PGPASSWORD: fixture
+          TEYZA_GG_FIXTURE: isolated
+        run: |
+          set -euo pipefail
+          node --test commerce-165/*.test.cjs
+          npm install --ignore-scripts --prefix "$RUNNER_TEMP/pg" pg@8.16.3
+          export NODE_PATH="$RUNNER_TEMP/pg/node_modules"
+          for file in commerce-159/{schema,role,save-quote}.sql commerce-160/cart-order.sql commerce-161/fulfilment-journal.sql commerce-165/{manual,fixture}.sql; do
+            psql -X -h 127.0.0.1 -U postgres -d domestic_fixture -v ON_ERROR_STOP=1 -f "$file"
+          done
+          TEYZA_BOBGO_FIXTURE=yes node --test commerce-165/http.fixture.cjs
+          node --test commerce-165/http.fixture.cjs
