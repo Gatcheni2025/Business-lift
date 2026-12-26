@@ -2,6 +2,9 @@ name: Teyza 165 checkout and product categories
 on:
   push:
     branches: [feature/teyza-checkout-categories-165]
+    paths:
+      - "apps/teyza_shopper/**"
+      - ".github/workflows/teyza-checkout-categories-165.yml"
 permissions:
   contents: read
 jobs:
