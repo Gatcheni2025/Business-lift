@@ -23,6 +23,24 @@ jobs:
               offers=data.get('merchandiseOffers',[])
               print(path,'entries',len(data['entries']),'estimates',len(data.get('indicativeOffers',[])),'merchandise',len(offers),'candidates',sum(p.get('checkoutCandidate') is True for p in offers))
               rows=data['entries']+data.get('previews',[])
-              print('Roots:',collections.Counter(p['category'].split('/')[0].strip() for p in rows).most_common(60))
-              print('Paths:',collections.Counter(p['category'] for p in rows).most_common(80))
           PY
+  shopper:
+    timeout-minutes: 16
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/teyza_shopper
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+      - name: Verify Nationwide checkout and category selection
+        run: flutter test --dart-define=TEYZA_SUPPLIER_CHECKOUT_160=true test/checkout_categories_165_test.dart test/supplier_checkout_160_test.dart --reporter expanded
+      - name: Verify browse mode and existing shop behaviour
+        run: flutter test test/checkout_categories_165_test.dart test/product_image_viewer_test.dart test/gadgetgyz_163_test.dart test/shop_redesign_162_test.dart test/supplier_merchandise_161_test.dart test/supplier_indicative_160_test.dart test/supplier_checkout_160_test.dart test/supplier_commerce_159_test.dart test/premium_marketplace_151_test.dart --reporter expanded

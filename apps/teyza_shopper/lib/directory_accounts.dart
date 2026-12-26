@@ -146,6 +146,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
     basket=LocalCommerceBasket(session);
     if(widget.premiumShop){
       supplierStore=SupplierStore(loader:widget.supplierLoader??fetchSupplierFeed,
+       onSignIn:checkoutLogin,
        checkoutApi:supplierCheckout160Enabled?VpsSupplierCheckout(session):null,
        supplierCart:supplierCheckout160Enabled?SupplierCart(session):null);
       unawaited(supplierStore!.refresh());
@@ -906,7 +907,3 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
       ]);
     })));
 }
-
-
-
-
