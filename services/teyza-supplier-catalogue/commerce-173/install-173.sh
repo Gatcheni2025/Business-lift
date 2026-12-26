@@ -61,6 +61,27 @@ root_dir(){
   m=$(stat -c '%a' "$d")
   (( (8#$m & 8#022) == 0 )) || fail "Unsafe directory permission: $d"
 }
+# runuser preserves the SSH caller's working directory. A service UID may
+# execute Node itself but fail to spawn the isolated test child (EACCES) if
+# that inherited home directory is not traversable. Choose an audited working
+# directory before dropping privilege, not a weaker Node test isolation mode.
+offline_node(){
+  local work="$1"; shift
+  root_dir "$work"
+  [[ $(realpath -- "$work") == "$work" ]] || fail 'Noncanonical offline working directory'
+  runuser -u "$HTTP_USER" -g "$HTTP_GROUP" -- test -x "$work" || fail 'Supplier service cannot traverse offline working directory'
+  (cd -- "$work" && runuser -u "$HTTP_USER" -g "$HTTP_GROUP" -- env -i PATH=/usr/bin:/bin "$NODE" "$@")
+}
+offline_spawn_probe(){
+  offline_node "$1" -e '
+const {spawnSync}=require("node:child_process");
+const result=spawnSync(process.execPath,["-e","process.stdout.write(\"supplier-offline-child-ok\")"],{encoding:"utf8",timeout:5000});
+if(result.error||result.status!==0||result.stdout!=="supplier-offline-child-ok"){
+ console.error("Offline node child spawn failed:",result.error?.code||result.status);
+ process.exitCode=1;
+}else console.log("OFFLINE SUPPLIER NODE CHILD SPAWN VERIFIED.");
+'
+}
 # Every executable dependency is copied, never symlinked, from known deployed
 # 165 code. Two reviewed rates.cjs variants exist (before and after Bob Go).
 # Any other change stops before payment flags or units are modified.
@@ -349,6 +370,7 @@ preflight(){
     health legacy
   fi
   verify_legacy
+  offline_spawn_probe "$OLD"
   margin_preflight
   nginx -t
   echo 'READ-ONLY PREFLIGHT PASSED: no payment, supplier call, flags, service or file changes.'
@@ -444,7 +466,11 @@ install_quote(){
   done <"$W/manifest.validated"
   # Offline fixture tests only, as unprivileged user with no service credentials.
   # No live supplier or Paystack call is run by installer.
-  runuser -u "$HTTP_USER" -g "$HTTP_GROUP" -- env -i PATH=/usr/bin:/bin "$NODE" --test "$STAGE/teyza-supplier-catalogue/commerce-173/server.test.cjs"
+  local test_file="$STAGE/teyza-supplier-catalogue/commerce-173/server.test.cjs"
+  root_file "$test_file"
+  runuser -u "$HTTP_USER" -g "$HTTP_GROUP" -- test -r "$test_file" || fail 'Supplier service cannot read staged fixtures'
+  offline_spawn_probe "$STAGE"
+  offline_node "$STAGE" --test "$test_file"
   margin_acl_install
   verify_legacy compare
   effective_runtime legacy

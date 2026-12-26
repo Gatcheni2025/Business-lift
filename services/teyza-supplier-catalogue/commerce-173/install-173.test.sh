@@ -63,6 +63,31 @@ DROP_OK=true; STOP_OK=false; : > "$SQL_LOG"; : > "$MOCK_LOG"
 if (restore_paused_legacy); then echo 'Expected service stop failure' >&2; exit 1; fi
 grep -Fq 'UPDATE teyza_supplier_commerce.settings SET checkout_enabled=false,live_payments_enabled=false' "$SQL_LOG"
 if grep -q 'systemctl start' "$MOCK_LOG"; then echo 'Unsafe stop failure restart' >&2; exit 1; fi
+# Reproduce the original unprivileged runner failure with an inherited
+# non-traversable cwd, then execute the actual helper and isolated Node test
+# from a controlled fixture directory. Only root ownership and runuser are
+# simulated locally: the Node parent/child and OS permission failure are real.
+(
+  NODE=$(command -v node)
+  HTTP_USER=$(id -un); HTTP_GROUP=$(id -gn)
+  mkdir "$T/locked-home" "$T/readable-stage"
+  chmod 0700 "$T/locked-home"; chmod 0755 "$T/readable-stage"
+  printf '%s\n' 'require("node:test").test("offline-child-fixture",()=>{});' > "$T/readable-stage/fixture.cjs"
+  chmod 0644 "$T/readable-stage/fixture.cjs"
+  root_dir(){ [[ -d "$1" && ! -L "$1" ]]; }
+  runuser(){ [[ "$1" == -u && "$2" == "$HTTP_USER" && "$3" == -g && "$4" == "$HTTP_GROUP" && "$5" == -- ]] || return 1; shift 5; "$@"; }
+  cd "$T/locked-home"
+  trap 'chmod 0700 "$T/locked-home"; cd "$T"' EXIT
+  chmod 0000 "$T/locked-home"
+  if [[ $(id -u) != 0 ]]; then
+    if "$NODE" --test "$T/readable-stage/fixture.cjs" > "$T/original-cwd.log" 2>&1; then
+      echo 'Expected original isolated child spawn to fail in locked cwd' >&2; exit 1
+    fi
+    grep -q 'EACCES' "$T/original-cwd.log"
+  fi
+  offline_spawn_probe "$T/readable-stage"
+  offline_node "$T/readable-stage" --test "$T/readable-stage/fixture.cjs"
+)
 # ACL fixtures use test-local paths and simulated getfacl/setfacl state. A
 # directory ACL persists when only the price inode is replaced atomically.
 W="$T/acl-record"; mkdir "$W"; MARGIN_DIR="$T/margin"; mkdir "$MARGIN_DIR"
