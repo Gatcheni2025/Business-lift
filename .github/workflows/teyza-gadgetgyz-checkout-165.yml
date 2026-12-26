@@ -33,7 +33,11 @@ jobs:
       - name: Check domestic pricing and protected desk
         run: |
           node --test commerce-165/*.test.cjs commerce-159/paystack-supplier-159.test.cjs commerce-160/cart-quote.test.cjs
-          if test -f commerce-165/install.sh; then bash -n commerce-165/install.sh; fi
+          bash -n commerce-165/install.sh
+          while read -r key file digest; do
+            test "$(git hash-object "../$file")" = "$digest"
+          done < <(grep '^fetch ' commerce-165/install.sh)
+          node -e "require('./commerce-165/server.cjs')"
       - name: Install isolated fixture and check multi-product payment
         env:
           PGPASSWORD: fixture
@@ -47,3 +51,7 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/gg" --ignore-scripts --no-audit --no-fund --no-package-lock pg@8.16.3
           NODE_PATH="$RUNNER_TEMP/gg/node_modules" node --test commerce-165/http.fixture.cjs
+      - name: Read public supplier checkout status
+        continue-on-error: true
+        run: |
+          curl -fsS --max-time 20 https://teyza.co.za/api/commerce/v1/supplier-checkout | jq -c '{checkoutEnabled,eligibleItems,supplier,deliveryMode,fulfilmentMode,automaticSupplierDebits}'
