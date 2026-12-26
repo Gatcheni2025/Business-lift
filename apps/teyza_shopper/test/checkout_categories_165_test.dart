@@ -153,7 +153,7 @@ void main() {
       session.dispose();
     });
 
-    testWidgets('Checkout on a card uses the signed-in basket once, even on repeat taps',(t)async{
+    testWidgets('Add stays in the shop; Buy opens the signed-in basket',(t)async{
       t.view.physicalSize=const Size(390,844);
       t.view.devicePixelRatio=1;
       addTearDown(t.view.resetPhysicalSize);
@@ -162,22 +162,39 @@ void main() {
       final api=_Checkout(session);
       final cart=SupplierCart(session);
       final item=offer('b','Electronics and computers / Speakers','Wireless speaker');
-      final store=SupplierStore(checkoutApi:api,supplierCart:cart,loader:()async=>[item]);
+      final other=offer('d','Electronics and computers / Speakers','Portable speaker');
+      final store=SupplierStore(checkoutApi:api,supplierCart:cart,loader:()async=>[item,other]);
       await t.pumpWidget(MaterialApp(home:Scaffold(body:SupplierShopPage(
         store:store,location:'Durban',onLocation:(){},onBag:(){},onNearby:(){}))));
       await t.pumpAndSettle();
-      final checkout=find.byKey(ValueKey('checkout-${item.id}'));
+      final add=find.byKey(ValueKey('checkout-${item.id}'));
+      expect(find.descendant(of:add,matching:find.text('Add')),findsOneWidget);
       for (var tap=0;tap<2;tap++){
-        await t.ensureVisible(checkout);
+        await t.ensureVisible(add);
         await t.pumpAndSettle();
-        await t.tap(checkout);
+        await t.tap(add);
         await t.pumpAndSettle();
-        expect(find.byType(SupplierCheckoutPage),findsOneWidget);
+        expect(find.byType(SupplierCheckoutPage),findsNothing);
         expect(cart.count,1);
-        await t.pageBack();
-        await t.pumpAndSettle();
-        expect(find.text('Checkout · 1 item'),findsOneWidget);
+        expect(find.descendant(of:add,matching:find.text('Added')),findsOneWidget);
+        expect(find.text('Buy · 1 item'),findsOneWidget);
       }
+      final addOther=find.byKey(ValueKey('checkout-${other.id}'));
+      await t.ensureVisible(addOther);
+      await t.pumpAndSettle();
+      await t.tap(addOther);
+      await t.pumpAndSettle();
+      expect(cart.count,2);
+      expect(find.byType(SupplierCheckoutPage),findsNothing);
+      final buy=find.byKey(const ValueKey('supplier-floating-basket'));
+      expect(find.descendant(of:buy,matching:find.text('Buy · 2 items')),findsOneWidget);
+      await t.tap(buy);
+      await t.pumpAndSettle();
+      expect(find.byType(SupplierCheckoutPage),findsOneWidget);
+      expect(cart.items.map((row)=>row.productId),containsAll([item.id,other.id]));
+      await t.pageBack();
+      await t.pumpAndSettle();
+      expect(find.text('Buy · 2 items'),findsOneWidget);
       expect(t.takeException(),isNull);
       await t.pumpWidget(const SizedBox.shrink());
       store.dispose();
@@ -222,9 +239,14 @@ void main() {
       }
       final success=scenario=='guest'&&supplierCheckout160Enabled;
       expect(cart.count,success?1:0);
-      expect(find.byType(SupplierCheckoutPage),success?findsOneWidget:findsNothing);
+      expect(find.byType(SupplierCheckoutPage),findsNothing);
       if(success){
         expect(cart.items.single.productId,item.id);
+        final buy=find.byKey(const ValueKey('supplier-detail-buy'));
+        expect(find.descendant(of:buy,matching:find.text('Buy · 1 item')),findsOneWidget);
+        await t.tap(buy);
+        await t.pumpAndSettle();
+        expect(find.byType(SupplierCheckoutPage),findsOneWidget);
         expect(find.text('South African delivery address'),findsOneWidget);
         expect(find.textContaining('Paystack'),findsNothing);
       }

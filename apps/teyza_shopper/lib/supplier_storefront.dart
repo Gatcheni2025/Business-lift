@@ -297,7 +297,7 @@ class SupplierStore extends ChangeNotifier{
   }
   Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>SupplierCheckoutPage(cart:cart,api:api)));
  }
- Future<void> startCheckout(BuildContext context,SupplierOffer item) async {
+ Future<void> addToBasket(BuildContext context,SupplierOffer item) async {
   if(openingCheckout||_disposed||!item.checkoutCandidate||!item.fresh||
      checkoutApi==null||supplierCart==null)return;
   void explain(String message){
@@ -326,7 +326,7 @@ class SupplierStore extends ChangeNotifier{
     explain('Could not add this item. Check your basket and try again.');
     return;
    }
-   openSupplierCart(context);
+   // Stay in the catalogue; Buy opens the basket for review.
   } finally {
    openingCheckout=false;
    if(!_disposed)notifyListeners();
@@ -646,7 +646,7 @@ class _SupplierShopPageState extends State<SupplierShopPage>{
     final count=store.supplierCart!.count;
     return count==0?const SizedBox.shrink():Center(child:FloatingActionButton.extended(
      heroTag:'nationwide-basket',key:const ValueKey('supplier-floating-basket'),backgroundColor:TeyzaDesign.marketplaceBlue,foregroundColor:Colors.white,
-     onPressed:()=>store.openSupplierCart(context),icon:const Icon(Icons.shopping_cart_outlined),label:Text('Checkout · $count ${count==1?"item":"items"}')));
+     onPressed:()=>store.openSupplierCart(context),icon:const Icon(Icons.shopping_cart_outlined),label:Text('Buy · $count ${count==1?"item":"items"}')));
    })),
    ])),
   ]));
@@ -707,19 +707,27 @@ class _CheckoutButton extends StatelessWidget {
  final SupplierOffer item;
  final bool compact;
  const _CheckoutButton({super.key,required this.store,required this.item,this.compact=false});
- @override Widget build(BuildContext context){
-  final configured=store.checkoutApi!=null&&store.supplierCart!=null;
-  final signIn=configured&&!store.signedIn;
-  final enabled=configured&&item.checkoutCandidate&&item.fresh&&!store.openingCheckout&&
-    (!signIn||store.onSignIn!=null);
-  return FilledButton(
-   key:ValueKey(compact?'checkout-${item.id}':item.checkoutCandidate&&item.fresh?'supplier-buy-160':'supplier-checkout-unavailable'),
-   style:FilledButton.styleFrom(backgroundColor:TeyzaDesign.forest,
-    foregroundColor:Colors.white,minimumSize:const Size(0,48),padding:const EdgeInsets.symmetric(horizontal:8)),
-   onPressed:enabled?()=>store.startCheckout(context,item):null,
-   child:Text(!compact&&enabled&&signIn?'Sign in to checkout':'Checkout'),
-  );
- }
+ @override Widget build(BuildContext context)=>ListenableBuilder(
+  listenable:Listenable.merge([store,store.supplierCart]),builder:(context,_){
+   final configured=store.checkoutApi!=null&&store.supplierCart!=null;
+   final signIn=configured&&!store.signedIn;
+   final enabled=configured&&item.checkoutCandidate&&item.fresh&&!store.openingCheckout&&
+     (!signIn||store.onSignIn!=null);
+   final added=store.supplierCart?.items.any((line)=>line.productId==item.id)??false;
+   return FilledButton(
+    key:ValueKey(compact?'checkout-${item.id}':item.checkoutCandidate&&item.fresh?'supplier-buy-160':'supplier-checkout-unavailable'),
+    style:FilledButton.styleFrom(backgroundColor:TeyzaDesign.forest,
+     foregroundColor:Colors.white,minimumSize:const Size(0,48),padding:const EdgeInsets.symmetric(horizontal:8)),
+    onPressed:enabled?()=>store.addToBasket(context,item):null,
+    child:Row(mainAxisSize:MainAxisSize.min,children:[
+     Icon(added?Icons.check:Icons.add,size:20),
+     const SizedBox(width:4),
+     Flexible(child:Text(added?(compact?'Added':'Added to basket'):
+       compact?'Add':enabled&&signIn?'Sign in to add':'Add to basket',
+       maxLines:1,overflow:TextOverflow.ellipsis)),
+    ]),
+   );
+  });
 }
 
 class SupplierDetailPage extends StatefulWidget{
@@ -747,19 +755,27 @@ class _SupplierDetailPageState extends State<SupplierDetailPage>{
   final p=selected??widget.item,q=quote;
   final variants=p.parentGroup==null?<SupplierOffer>[]:widget.store.items.where((x)=>x.parentGroup==p.parentGroup).toList();
   return Scaffold(backgroundColor:marketplaceIvory,appBar:AppBar(backgroundColor:TeyzaDesign.forest,foregroundColor:Colors.white,title:const TeyzaWordmark(width:108,darkSurface:true)),
-   bottomNavigationBar:ListenableBuilder(listenable:widget.store,builder:(_,__){
+   bottomNavigationBar:ListenableBuilder(listenable:Listenable.merge([widget.store,widget.store.supplierCart]),builder:(_,__){
     final store=widget.store;
     final reason=!p.fresh?'Offer expired. Refresh the shop.':
       !p.domestic?'Browse only · Checkout unavailable for this supplier.':
       p.preview?'Coming soon · Price and delivery pending.':
       store.checkoutApi==null||store.supplierCart==null?'Checkout unavailable in this version.':
       store.openingCheckout?'Checking availability…':
-      store.signedIn&&!store.checkoutAvailable?'Tap Checkout to recheck availability.':
+      store.signedIn&&!store.checkoutAvailable?'Tap Add to recheck availability.':
       'Review your basket and delivery before payment.';
     return SafeArea(top:false,child:Padding(padding:const EdgeInsets.fromLTRB(16,8,16,10),
      child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Text(reason,textAlign:TextAlign.center,style:const TextStyle(fontSize:13,color:TeyzaDesign.muted)),
       const SizedBox(height:6),_CheckoutButton(key:ValueKey(p.id),store:store,item:p),
+      if(store.checkoutAvailable&&(store.supplierCart?.count??0)>0)...[
+       const SizedBox(height:6),
+       FilledButton.icon(key:const ValueKey('supplier-detail-buy'),
+        onPressed:store.openingCheckout?null:()=>store.openSupplierCart(context),
+        style:FilledButton.styleFrom(backgroundColor:TeyzaDesign.marketplaceBlue,foregroundColor:Colors.white),
+        icon:const Icon(Icons.shopping_cart_outlined),
+        label:Text('Buy · ${store.supplierCart!.count} ${store.supplierCart!.count==1?"item":"items"}')),
+      ],
      ])));
    }),
    body:ListView(padding:const EdgeInsets.all(16),children:[
