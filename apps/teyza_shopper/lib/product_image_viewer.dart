@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'shopper_design.dart';
+import 'product_photo_fit.dart';
 
 /// Shows all of the original image without stretching, cropping or requesting
 /// a resized supplier URL. Presentation only; callers keep existing URL policy.
@@ -8,15 +9,16 @@ class ProductImageFrame extends StatelessWidget {
   final String? label;
   final EdgeInsets padding;
   final Color background;
+  final bool fitProduct;
   const ProductImageFrame({super.key, required this.image, this.label,
-    this.padding = const EdgeInsets.all(4), this.background = Colors.white});
+    this.padding = const EdgeInsets.all(4), this.background = Colors.white, this.fitProduct = false});
 
   @override
   Widget build(BuildContext context) => ColoredBox(
     color: background,
     child: Padding(
       padding: padding,
-      child: Image(
+      child: fitProduct ? FittedProductPhoto(image: image, label: label) : Image(
         image: image,
         semanticLabel: label,
         width: double.infinity,
@@ -47,8 +49,9 @@ class ZoomableProductImage extends StatelessWidget {
   final ImageProvider<Object> image;
   final String label;
   final Color background;
+  final bool fitProduct;
   const ZoomableProductImage({super.key, required this.image,
-    required this.label, this.background = Colors.white});
+    required this.label, this.background = Colors.white, this.fitProduct = false});
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -64,7 +67,7 @@ class ZoomableProductImage extends StatelessWidget {
         )),
         child: Stack(fit: StackFit.expand, children: [
           ProductImageFrame(image: image, label: label,
-            padding: const EdgeInsets.all(6), background: background),
+            padding: const EdgeInsets.all(6), background: background, fitProduct: fitProduct),
           const Positioned(top: 8, right: 8, child: IgnorePointer(
             child: DecoratedBox(
               decoration: BoxDecoration(color: Colors.white,

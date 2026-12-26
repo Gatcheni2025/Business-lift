@@ -10,7 +10,7 @@ import 'vps_supplier_checkout.dart';
 
 const supplierFeedUri = 'https://teyza.co.za/api/supplier-catalogue-v1.json';
 const gadgetGyzFeedUri = 'https://teyza.co.za/api/gadgetgyz-catalogue-v1.json';
-const marketplaceIvory = Color(0xFFFCF8F0);
+const marketplaceIvory = Colors.white;
 const marketplaceGold = Color(0xFFD6B36A);
 String marketRand(int cents) => 'R${(cents / 100).toStringAsFixed(2)}';
 
@@ -407,8 +407,10 @@ String _categoryLabel(SupplierOffer p){
 class SupplierPhoto extends StatelessWidget{
  final SupplierOffer item;
  const SupplierPhoto(this.item,{super.key});
- @override Widget build(BuildContext context)=>ProductImageFrame(
-  image:NetworkImage(item.imageUrl),label:item.title,padding:const EdgeInsets.all(4),background:const Color(0xFFF0EAE0));
+ @override Widget build(BuildContext context)=>ColoredBox(
+  color:Colors.white,child:Center(child:AspectRatio(aspectRatio:1,
+   child:ProductImageFrame(image:NetworkImage(item.imageUrl),label:item.title,
+    padding:const EdgeInsets.all(3),fitProduct:true))));
 }
 class MarketplaceHeader extends StatelessWidget{
  final String location;
@@ -530,7 +532,7 @@ class _SupplierShopPageState extends State<SupplierShopPage>{
   return Padding(padding:const EdgeInsets.only(right:9),child:Semantics(button:true,selected:selected,child:InkWell(
    key:ValueKey('supplier-category-${group.id}'),onTap:()=>chooseAisle(group.id),borderRadius:BorderRadius.circular(18),
    child:SizedBox(width:82,child:Column(children:[
-    Container(width:72,height:62,decoration:BoxDecoration(color:selected?TeyzaDesign.softMint:Colors.white,borderRadius:BorderRadius.circular(18),border:Border.all(color:selected?TeyzaDesign.gold:TeyzaDesign.border,width:selected?2:1)),clipBehavior:Clip.antiAlias,
+    Container(width:62,height:62,decoration:BoxDecoration(color:selected?TeyzaDesign.softMint:Colors.white,borderRadius:BorderRadius.circular(18),border:Border.all(color:selected?TeyzaDesign.gold:TeyzaDesign.border,width:selected?2:1)),clipBehavior:Clip.antiAlias,
      child:example!=null?SupplierPhoto(example):Icon(group.icon,color:TeyzaDesign.forest,size:32)),
     const SizedBox(height:4),
     Expanded(child:Text(group.label,textAlign:TextAlign.center,maxLines:2,overflow:TextOverflow.ellipsis,
@@ -631,8 +633,13 @@ class _SupplierShopPageState extends State<SupplierShopPage>{
     ])),
     SliverPadding(padding:EdgeInsets.fromLTRB(14,4,14,store.checkoutAvailable?84:20),sliver:SliverLayoutBuilder(builder:(context,box){
      final columns=box.crossAxisExtent>650?3:box.crossAxisExtent<280||MediaQuery.textScalerOf(context).scale(14)>20?1:2;
+     final edge=(box.crossAxisExtent-10*(columns-1))/columns;
+     final scaler=MediaQuery.textScalerOf(context);
+     final details=16+scaler.scale(14)*2.6+scaler.scale(12)*2.6+
+       (scaler.scale(18)*1.4).clamp(44.0,double.infinity)+
+       (scaler.scale(14)*1.6+10).clamp(48.0,double.infinity)+8;
      return SliverGrid(delegate:SliverChildBuilderDelegate((_,i)=>_SupplierTile(store:store,item:results[i]),childCount:results.length),
-      gridDelegate:SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:columns,crossAxisSpacing:10,mainAxisSpacing:12,mainAxisExtent:292.0+(MediaQuery.textScalerOf(context).scale(14)-14).clamp(0.0,30.0).toDouble()*4));
+      gridDelegate:SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:columns,crossAxisSpacing:10,mainAxisSpacing:12,mainAxisExtent:edge+details));
     })),
    ]))),
    if(store.checkoutAvailable&&store.supplierCart!=null)Positioned(left:0,right:0,bottom:12,child:ListenableBuilder(listenable:store.supplierCart!,builder:(_,__){
@@ -678,23 +685,21 @@ class _ShopHeroState extends State<_ShopHero>{
 class _SupplierTile extends StatelessWidget{
  final SupplierStore store;final SupplierOffer item;
  const _SupplierTile({required this.store,required this.item});
- @override Widget build(BuildContext context)=>Material(color:Colors.white,borderRadius:BorderRadius.circular(14),clipBehavior:Clip.antiAlias,
+ @override Widget build(BuildContext context)=>Material(color:Colors.white,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(16),side:const BorderSide(color:Color(0xFFE6ECEA))),clipBehavior:Clip.antiAlias,
   child:InkWell(key:ValueKey('supplier-product-${item.id}'),onTap:()=>openSupplierOffer(context,store,item),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-   Expanded(child:Stack(fit:StackFit.expand,children:[SupplierPhoto(item),
-    Positioned(top:2,right:2,child:IconButton(tooltip:store.saved(item.id)?'Remove saved item':'Save item',onPressed:()=>store.toggle(item.id),
-     icon:Icon(store.saved(item.id)?Icons.favorite:Icons.favorite_border,color:TeyzaDesign.forest),style:IconButton.styleFrom(backgroundColor:Colors.white))),
-   ])),
-   Padding(padding:const EdgeInsets.all(8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    Text(item.title,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w700,fontSize:14)),
-    Row(children:[Expanded(child:Text(item.priceLabel,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:18,fontWeight:FontWeight.w800,color:TeyzaDesign.forest))),
-      IconButton(tooltip:'View product',onPressed:()=>openSupplierOffer(context,store,item),icon:const Icon(Icons.arrow_circle_right,color:TeyzaDesign.forest))]),
-    Text(item.deliveryLabel,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12,color:TeyzaDesign.muted)),
+   AspectRatio(aspectRatio:1,child:SupplierPhoto(item)),
+   Expanded(child:Padding(padding:const EdgeInsets.all(8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    SizedBox(height:MediaQuery.textScalerOf(context).scale(14)*2.6,child:Text(item.title,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(height:1.25,fontWeight:FontWeight.w700,fontSize:14))),
+    Row(children:[Expanded(child:FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,child:Text(item.priceLabel,maxLines:1,style:const TextStyle(fontSize:18,fontWeight:FontWeight.w800,color:TeyzaDesign.forest)))),
+      IconButton(constraints:const BoxConstraints.tightFor(width:40,height:42),padding:EdgeInsets.zero,tooltip:store.saved(item.id)?'Remove saved item':'Save item',onPressed:()=>store.toggle(item.id),icon:Icon(store.saved(item.id)?Icons.favorite:Icons.favorite_border,color:TeyzaDesign.forest))]),
+    Text(item.deliveryLabel,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(height:1.25,fontSize:12,color:TeyzaDesign.muted)),
+    const Spacer(),
     if(item.checkoutCandidate)SizedBox(width:double.infinity,child:_CheckoutButton(store:store,item:item,compact:true))
     else Padding(padding:const EdgeInsets.symmetric(vertical:7),child:Text(
       item.preview?'Coming soon':item.domestic?'Browse only':'Estimate only',
       style:const TextStyle(fontSize:12,fontWeight:FontWeight.w700,color:TeyzaDesign.forest))),
 
-   ])),
+   ]))),
   ])));
 }
 class _CheckoutButton extends StatelessWidget {
@@ -758,7 +763,7 @@ class _SupplierDetailPageState extends State<SupplierDetailPage>{
      ])));
    }),
    body:ListView(padding:const EdgeInsets.all(16),children:[
-    AspectRatio(aspectRatio:1.25,child:ClipRRect(borderRadius:BorderRadius.circular(17),child:ZoomableProductImage(image:NetworkImage(p.imageUrl),label:p.title,background:const Color(0xFFF0EAE0)))),
+    AspectRatio(aspectRatio:1,child:ClipRRect(borderRadius:BorderRadius.circular(17),child:ZoomableProductImage(image:NetworkImage(p.imageUrl),label:p.title,fitProduct:true))),
     const SizedBox(height:16),Text(p.title,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:25,color:TeyzaDesign.forest)),
     Text(p.priceLabel,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:28,color:TeyzaDesign.forest)),
     if(variants.length>1&&variants.any((v)=>v.id==p.id))DropdownButton<String>(isExpanded:true,value:p.id,items:variants.map((v)=>DropdownMenuItem(value:v.id,child:Text(v.title,maxLines:1,overflow:TextOverflow.ellipsis))).toList(),onChanged:(id){if(id!=null)setState((){selected=variants.firstWhere((v)=>v.id==id);checked=false;quote=null;});}),

@@ -1,0 +1,28 @@
+name: Teyza 166 square product photo checks
+on:
+  push:
+    branches: [feature/teyza-square-products-166]
+    paths:
+      - 'apps/teyza_shopper/**'
+      - '.github/workflows/teyza-photo-checks-166.yml'
+permissions:
+  contents: read
+jobs:
+  photos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: apps/teyza_shopper
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos lib/product_photo_fit.dart lib/product_image_viewer.dart lib/supplier_storefront.dart test/product_photo_fit_166_test.dart
+      - run: flutter test --dart-define=TEYZA_SUPPLIER_CHECKOUT_160=true --reporter expanded test/product_photo_fit_166_test.dart test/product_image_viewer_test.dart test/checkout_categories_165_test.dart test/premium_marketplace_151_test.dart test/gadgetgyz_163_test.dart test/shop_redesign_162_test.dart test/supplier_merchandise_161_test.dart
