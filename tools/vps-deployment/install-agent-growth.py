@@ -39,18 +39,55 @@ def get(url,post=False,origin='https://teyza.co.za'):
  if post:a+=['-X','POST','-H','Origin: '+origin,'-H','Content-Type: application/json','--data','{"action":"list"}','-w','\n%{http_code}']
  else:a+=['-f']
  return run(a+['https://teyza.co.za'+url])
+def response_code(response):
+ status=response.rsplit(b'\n',1)[-1].decode('ascii','replace')
+ need(re.fullmatch('[0-9]{3}',status),'Unexpected HTTP status output')
+ return int(status)
+def require_status(label,response,expected):
+ status=response_code(response);print(f'{label}: HTTP {status} (expected {expected})',flush=True)
+ need(status==expected,label+' failed: HTTP '+str(status))
+def direct(origin):
+ return run(['curl','--disable','--noproxy','*','-sS','--max-time','10','-X','POST','-H','Origin: '+origin,'-H','Content-Type: application/json','--data','{"action":"list"}','-w','\n%{http_code}','http://127.0.0.1:18429/api/registration/v1/agent-growth'])
+def retained_schema(src):
+ # Only the exact, empty, closed migration from the interrupted installer is reusable.
+ q=b"""SELECT json_build_object(
+  'gate',(SELECT enabled FROM teyza_agent_assist.growth_release_control WHERE singleton),
+  'gate_rows',(SELECT count(*) FROM teyza_agent_assist.growth_release_control),
+  'pilots',(SELECT count(*) FROM teyza_agent_assist.growth_pilot_agents),
+  'records',(SELECT count(*) FROM teyza_agent_assist.growth_assessments),
+  'request_source',(SELECT prosrc FROM pg_proc WHERE oid='teyza_agent_assist.growth_request(text,text,jsonb)'::regprocedure),
+  'purge_source',(SELECT prosrc FROM pg_proc WHERE oid='teyza_agent_assist.growth_purge()'::regprocedure),
+  'auth_denial',teyza_agent_assist.growth_request(repeat('0',64),'list','{}')->>'status',
+  'direct_access',has_table_privilege('teyza_agent_native','teyza_agent_assist.growth_assessments','SELECT,INSERT,UPDATE,DELETE'),
+  'gate_access',has_table_privilege('teyza_agent_native','teyza_agent_assist.growth_release_control','INSERT,UPDATE,DELETE'),
+  'pilot_access',has_table_privilege('teyza_agent_native','teyza_agent_assist.growth_pilot_agents','INSERT,UPDATE,DELETE'),
+  'execute_access',has_function_privilege('teyza_agent_native','teyza_agent_assist.growth_request(text,text,jsonb)','EXECUTE')
+ );"""
+ state=json.loads(run(DB,q))
+ sql=src['growth.sql'].decode()
+ for fname,key in [('growth_request','request_source'),('growth_purge','purge_source')]:
+  m=re.search(r'CREATE FUNCTION teyza_agent_assist\.'+fname+r'\(.*?AS \$\$(.*?)\$\$;',sql,re.S)
+  need(m is not None and state.get(key)==m.group(1),'Retained database function differs: '+fname)
+ need(state['gate'] is False and state['gate_rows']==1 and state['pilots']==0 and state['records']==0,'Retained database is not empty and closed; review required')
+ need(state['auth_denial']=='401' and state['direct_access'] is False and state['gate_access'] is False and state['pilot_access'] is False and state['execute_access'] is True,'Retained database access checks failed')
+ print('PASS: retained migration verified; no records or pilots; release gate closed',flush=True)
 def blob(b):return hashlib.sha1(('blob '+str(len(b))+'\0').encode()+b).hexdigest()
 def verify(src):
  need(run(['systemctl','is-active',SERVICE]).strip()==b'active','Growth service not active')
- need(get('/api/registration/v1/agent-growth',True).endswith(b'\n401'),'Unauthenticated endpoint not denied')
- need(get('/api/registration/v1/agent-growth',True,'https://example.invalid').endswith(b'\n403'),'Cross-origin request not denied')
+ require_status('Direct loopback origin denial',direct('https://example.invalid'),403)
+ require_status('Direct loopback anonymous denial',direct('https://teyza.co.za'),401)
+ require_status('HTTPS cross-origin denial',get('/api/registration/v1/agent-growth',True,'https://example.invalid'),403)
+ time.sleep(2.2)
+ require_status('HTTPS anonymous denial',get('/api/registration/v1/agent-growth',True),401)
  for url,name in [('/js/agent-growth.mjs','agent-growth.mjs'),('/assets/agent-growth.css','agent-growth.css'),('/js/agent-native-pilot-registration-evidence-v3.mjs','registration.mjs')]:
   need(get(url)==src[name],'Published asset differs: '+url)
+ time.sleep(2.2)
  need(json.loads(get('/api/registration/v1/agent-native/readiness')).get('agentLoginEnabled') is True,'Existing registration readiness changed')
  print('GROWTH_SERVICE_VERIFIED; AUTH_DENIAL_AND_EXISTING_AGENT_READINESS_PASS; NO_REAL_RECORDS_OR_MESSAGES_CREATED',flush=True)
 def main():
  os.umask(0o077)
- p=argparse.ArgumentParser();p.add_argument('mode',choices=['preflight','install','verify']);p.add_argument('--ref',required=True);a=p.parse_args()
+ p=argparse.ArgumentParser();p.add_argument('mode',choices=['preflight','install','recover','verify']);p.add_argument('--ref',required=True);p.add_argument('--rollback-backup');a=p.parse_args()
+ recovery=a.mode=='recover'
  need(os.geteuid()==0 and re.fullmatch('[0-9a-f]{40}',a.ref),'Root and pinned commit required')
  src={}
  for name,(rel,sha) in PINS.items():
@@ -63,21 +100,39 @@ def main():
  old={LIVE:regular(LIVE),NG:regular(NG)}
  need(blob(old[LIVE][0])=='13c047da2fe0a16d6c3795fbbeb625c0770955e1','Live registration JS differs; stop for reconciliation')
  need(get('/js/agent-native-pilot-registration-evidence-v3.mjs')==old[LIVE][0],'Live registration alias differs')
- for x in (R,UNIT,SITE/'js/agent-growth.mjs',SITE/'assets/agent-growth.css'):need(not os.path.lexists(x),'Existing or partial growth installation: '+str(x))
+ for x in (UNIT,SITE/'js/agent-growth.mjs',SITE/'assets/agent-growth.css'):need(not os.path.lexists(x),'Existing or partial growth installation: '+str(x))
+ if recovery:
+  need(a.rollback_backup and re.fullmatch(r'/root/teyza-growth-[A-Za-z0-9_-]+',a.rollback_backup),'Exact prior rollback backup required')
+  previous=P(a.rollback_backup);st=previous.lstat()
+  need(stat.S_ISDIR(st.st_mode) and st.st_uid==0 and not st.st_mode&0o077 and previous.resolve()==previous,'Unsafe rollback backup')
+  manifest=json.loads(regular(previous/'manifest.json')[0])
+  need(len(manifest)==2 and {x['file'] for x in manifest}=={str(LIVE),str(NG)},'Rollback manifest differs')
+  for entry in manifest:
+   need(entry.get('backup') in ('0','1'),'Unsafe rollback entry')
+   original=old[P(entry['file'])]
+   need(regular(previous/entry['backup'])[0]==original[0] and entry['mode']==original[1] and entry['gid']==original[2],'Restored file differs from rollback backup: '+entry['file'])
+  need(R.is_dir() and R.resolve()==R and R.stat().st_uid==0 and not R.stat().st_mode&0o022,'Unexpected retained runtime directory')
+  need({x.name for x in R.iterdir()}=={'growth-server.mjs','growth-engine.mjs'},'Unexpected retained runtime files')
+  for k in ('growth-server.mjs','growth-engine.mjs'):need(regular(R/k)[0]==src[k],'Retained runtime file differs: '+k)
+  retained_schema(src)
+ else:
+  need(not os.path.lexists(R),'Existing or partial growth installation: '+str(R))
  pid=run(['systemctl','show',BASE,'-p','MainPID','--value']).decode().strip()
  need(re.fullmatch('[1-9][0-9]*',pid),'Active PID missing')
  root=next((v.split(b'=',1)[1].decode() for v in (P('/proc')/pid/'environ').read_bytes().split(b'\0') if v.startswith(b'TEYZA_PG_MODULE_ROOT=')),None)
  need(root and re.fullmatch('/opt/teyza-staff-[A-Za-z0-9._/-]+',root) and (P(root)/'gateway.cjs').is_file(),'Existing pg module root not confirmed')
- need(run(DB,b"SELECT to_regprocedure('teyza_agent_assist.growth_request(text,text,jsonb)') IS NULL AND to_regclass('teyza_agent_assist.growth_assessments') IS NULL;").strip()==b't','Growth migration already present; review before retry')
+ if not recovery:need(run(DB,b"SELECT to_regprocedure('teyza_agent_assist.growth_request(text,text,jsonb)') IS NULL AND to_regclass('teyza_agent_assist.growth_assessments') IS NULL;").strip()==b't','Growth migration already present; review before retry')
  conf=old[NG][0].decode()
  need('limit_req zone=teyza_agent_native_125' in conf and 'location = /agent-registration.html {' in conf and 'agent-growth' not in conf,'Existing ingress anchor differs')
  conf+='''
 # Teyza Business Growth — separate authenticated service
 location = /api/registration/v1/agent-growth {
  if ($host != teyza.co.za) { return 403; }
+ if ($http_origin != 'https://teyza.co.za') { return 403; }
  limit_except POST { deny all; }
  client_max_body_size 8k;
- limit_req zone=teyza_agent_native_125;
+ limit_req zone=teyza_agent_native_125 burst=12 nodelay;
+ limit_req_status 429;
  access_log off;
  proxy_pass http://127.0.0.1:18429;
  proxy_set_header Host $host;
@@ -128,19 +183,20 @@ WantedBy=multi-user.target
   for k in ('growth-server.mjs','growth-engine.mjs','agent-growth.mjs','registration.mjs'):run([NODE,'--check',stage/k])
   run([NODE,'--test',stage/'growth.test.mjs'])
  need(src['growth.sql'].count(b'\nCOMMIT;\n')==1,'Migration boundary differs')
- run(DB,src['growth.sql'].replace(b'\nCOMMIT;\n',b'\nROLLBACK;\n'))
- print('PASS: pinned source, existing registration, JS/rule/HTTP tests, rollback-only PostgreSQL schema and access checks',flush=True)
+ if not recovery:run(DB,src['growth.sql'].replace(b'\nCOMMIT;\n',b'\nROLLBACK;\n'))
+ print('PASS: pinned source, existing registration, JS/rule/HTTP tests, '+('retained PostgreSQL schema and access checks' if recovery else 'rollback-only PostgreSQL schema and access checks'),flush=True)
  if a.mode=='preflight':print('PREFLIGHT_ONLY_NO_PRODUCTION_CHANGE');return
  # Additive SQL retained if delivery fails, so an operator can review rather than automatically remove real data.
  backup=P(tempfile.mkdtemp(prefix='teyza-growth-',dir='/root'));print('Rollback backup:',backup,flush=True)
  for i,(file,(b,mode,gid)) in enumerate(old.items()):write(backup/str(i),b,0o600); 
  (backup/'manifest.json').write_text(json.dumps([{'file':str(k),'mode':v[1],'gid':v[2],'backup':str(i)} for i,(k,v) in enumerate(old.items())]))
  need(all(regular(k)==v for k,v in old.items()),'Live source changed during preflight')
- run(DB,src['growth.sql'])
+ if not recovery:run(DB,src['growth.sql'])
  created=[]
  try:
-  R.mkdir(mode=0o755);R.chmod(0o755)
-  for k in ('growth-server.mjs','growth-engine.mjs'):write(R/k,src[k],0o644)
+  if not recovery:
+   R.mkdir(mode=0o755);R.chmod(0o755)
+   for k in ('growth-server.mjs','growth-engine.mjs'):write(R/k,src[k],0o644)
   for dest,k in ((SITE/'js/agent-growth.mjs','agent-growth.mjs'),(SITE/'assets/agent-growth.css','agent-growth.css'),(UNIT,None)):
    write(dest,src[k] if k else unit);created.append(dest)
   run(['systemctl','daemon-reload']);run(['systemctl','start',SERVICE])
