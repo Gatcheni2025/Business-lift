@@ -16,6 +16,8 @@ The approved web agent dashboard at `https://teyza.co.za/agent-registration.html
 
 The pinned installer has preflight, install and verify modes. It requires the exact existing live native enrollment script (blob 13c047da2fe0a16d6c3795fbbeb625c0770955e1), site and nginx configuration; it stops if they differ. It verifies immutable source hashes, runs JS checks/Node tests, executes SQL in a rollback-only transaction before installation, backs up the native web script and nginx include, installs an additive sidecar, verifies anonymous and foreign-origin denial and existing registration readiness. It restores the original web/nginx files on failure and retains additive SQL for review; never drop real records automatically. If live script differs, reconcile production code using read-only checks before a new pinned installer.
 
+The SQL release gate defaults closed. After installation, PostgreSQL administrators may insert only chosen approved native agent UIDs into `teyza_agent_assist.growth_pilot_agents` (check `teyza_agent_assist.native_agent_eligible(uid)` before adding); all other approved agents cannot create or read growth records. After documented acceptance and privacy review, set the singleton `teyza_agent_assist.growth_release_control.enabled` to true. Return it to false and remove pilot entries to close the feature; existing registration is unaffected. No changes to the existing registration release control.
+
 Before any real records:
 
 1. Information Officer confirms notice, lawful purpose, 180-day retention and backup handling; staff access and owner rights process are operational. 
