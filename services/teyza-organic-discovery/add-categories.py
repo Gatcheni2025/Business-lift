@@ -1,0 +1,182 @@
+"""Teyza: expand only previously unclassified exact simple products. No direct ledger/database writes."""
+import collections,hashlib,html,json,os,re,shutil,stat,subprocess,sys,tempfile,time,unicodedata
+from pathlib import Path as P
+from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import urlsplit
+D=P('/opt/teyza-gadgetgyz-163')
+ROOT=P('/var/lib/teyza-gadgetgyz-163')
+SRC=P('gadgetgyz-163/sync.cjs')
+PUB=P('/var/lib/teyza-organic-public/items.json')
+CACHE=P('/var/lib/teyza-gg-listings/catalogue.json')
+GG='teyza-gadgetgyz-163.service'
+MARK='// Teyza exact category expansion v1'
+def require(v,msg):
+    if not v:raise RuntimeError(msg)
+def norm(s):
+    return ' '.join(unicodedata.normalize('NFKC',html.unescape(s)).casefold().split())
+def category(cat,title):
+    c,t=norm(cat),norm(title)
+    if re.search(r'chemicals?|cleaner fluid|acid cleaner|dispenser liquid|mop solution|fragrance|soap solution|flammable|aerosols?|lithium battery|hazmat|cleaning liquid|detergent|bleach|aerosol|saniti[sz]|disinfect|solvent|cleaning solution|refill|litres? |software|security|monitoring|surveillance|knife|knives|cutters?|razors?|blade|laser|unboxed|refurbished|pre.owned|open.box|second.hand|licen[cs]e|subscription|activation|voucher|digital download|pdf|credits|medical|safety|hazard|flammable|pesticide|alarm|spy|gift card|weapon|replica|first aid|prescription|poison|alcohol|food|gas cylinder|pepper spray',c+' '+t):return None
+    for cats,pattern,group in RULES:
+        if (not cats or c in cats.split('|')) and re.search(pattern,t):
+            return group
+    return None
+RULES=[
+ ('mops|brooms|trolleys|dispensers|accessory holders',r'\b(?:mops?|brooms?|trolleys?|dispensers?|accessory holders?)\b','Homeware and cleaning equipment'),
+ ('robot vacuums|cordless vacuums',r'\bvacuum','Home appliances'),
+ ('lamps',r'\blamps?\b','Lighting'),
+ ('50mm wall sign - flush|a frame poster stands|sign frame extrusions|easy rail system|wall maps|perspex pockets|adhesive pinning boards|acrylic menu holders|highlighters|writing slates and abacus|staples',r'\b(?:signs?|posters?|rails?|maps?|pockets?|boards?|menu|highlighters?|slates?|abacus|staples?)\b','Stationery and office supplies'),
+ ('barebone systems|complete systems, just arrived',r'\b(?:pc|barebones?|mini pc|intel|ryzen|desktop|nuc)\b','Electronics and computers'),
+ ('styluses',r'\bstylus','Tablet accessories'),
+ ('',r'\b(?:apple watch|smartwatch|smart watch|galaxy watch)\b.*\b(?:bands?|straps?|protectors?|bumper)\b|\b(?:straps?|bands?|protectors?|bumper)\b.*\b(?:apple watch|smartwatch|smart watch|galaxy watch)\b','Watch accessories'),
+ ('',r'\b(?:selfie ring light|tripod|selfie stick|phone gimbal)\b','Photography accessories'),
+ ('',r'\b(?:iphone|samsung galaxy|ipad)\b.*\b(?:case|screen protector|tempered glass)\b|\b(?:case|screen protector|tempered glass)\b.*\b(?:iphone|samsung galaxy|ipad)\b','Phone and tablet accessories')]
+def read(p):
+    with os.fdopen(os.open(p,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),'rb') as f:
+        s=os.fstat(f.fileno())
+        require(stat.S_ISREG(s.st_mode) and s.st_size<64000000 and not s.st_mode&0o022,'Unsafe input')
+        return f.read()
+def digest(b):return hashlib.sha256(b).hexdigest()
+def idx(s):return digest(('gadgetgyz-public\0'+s).encode())
+def image_ok(url):
+    if not re.fullmatch(r'https://gadgetgyz\.com/wp-content/uploads/[a-zA-Z0-9_./%-]+\.(?:jpg|png|jpeg|webp)',url,re.I) or '..' in url or re.search(r'%2e|%2f|%25|%5c',url,re.I):return False
+    try:
+        b=subprocess.check_output(['/usr/bin/curl','--disable','--proto','=https','-fs','--max-filesize','10000000','--max-time','15','-A','TeyzaCatalogue/1.0',url],timeout=18)
+        return len(b)>500 and (b.startswith((b'\xff\xd8\xff',b'\x89PNG\r\n\x1a\n')) or b[:4]==b'RIFF' and b[8:12]==b'WEBP')
+    except subprocess.SubprocessError:return False
+def select(rows,cache,check=image_ok):
+    issues=collections.Counter()
+    review=[]
+    for r in rows:
+        p=cache.get(r['id'])
+        if not p or p.get('status')!='simple' or not p.get('available') or p.get('conflict') or p.get('title')!=norm(r['title']):
+            issues['supplier match held']+=1;continue
+        c=category(r['cat'],r['title'])
+        if not c:issues['category held']+=1;continue
+        r['group']=c
+        review.append(r)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        good=[r for r,ok in zip(review,pool.map(check,[r['image'] for r in review])) if ok]
+    issues['unverified image']=len(review)-len(good)
+    print('Additional screening',dict(issues),flush=True)
+    return good
+ANCHOR="  const g=group(cat,title),category=g?g+' / '+cat:null;"
+def patched(original,approved):
+    require(original.count(ANCHOR)==1,'Unexpected importer')
+    return original.replace(ANCHOR,MARK+'''
+  let g=group(cat,title),category=g?g+' / '+cat:null;
+  if(!category||category.length>500||!retailCategory(category+' '+title)){
+    const signature=HASH(JSON.stringify([sku,title,cat,imageUrl,productUrl]));
+    const proposed=extraCategories[signature];
+    const base=safeCents(x.regular_price),wholesale=safeCents(x.price);
+    if(proposed && base>0 && wholesale>0 && base<=10000000 && Number(x.stock_quantity)>=10 &&
+       base-wholesale-Math.ceil(base*334/10000)-115>=500 && (base+1)*93>=wholesale*100){
+      g=proposed;category=g+' / '+cat;
+    }
+  }''').replace('function preprocess(', 'const extraCategories=Object.freeze('+json.dumps({x['signature']:x['group'] for x in approved})+');\nfunction preprocess(')
+# Run original and proposed importers with identical inputs and compare every existing entry.
+JS=r"""
+const fs=require('node:fs'),assert=require('node:assert/strict'),H=s=>require('node:crypto').createHash('sha256').update(s).digest('hex');
+const old=require('./gadgetgyz-163/sync.cjs'),{parseCSV,cents}=require('./catalogue.cjs');
+const csv=fs.readFileSync('input.csv','utf8'),opts={now:Date.now(),minRows:1};
+const a=old.preprocess(csv,opts),held=new Set(a.review.filter(r=>r.reason==='unclassified_category').map(r=>r.sku));
+const plan=[];
+for(const x of parseCSV(csv).rows){
+ if(!held.has(x.sku)||!x.name||!x.category)continue;
+ const {sku}=x,title=old.clean(x.name,300),cat=old.clean(x.category,360),image=old.urlOk(x.image,'image'),link=old.urlOk(x.permalink,'product');
+ const b=cents(x.regular_price),c=cents(x.price);
+ if(!image||!link||Number(x.stock_quantity)<10||b>10000000||b-c-Math.ceil(b*334/10000)-115<500||(b+1)*93<c*100)continue;
+ plan.push({title,cat,image,id:H('gadgetgyz-public\0'+sku),signature:H(JSON.stringify([sku,title,cat,image,link]))});
+}
+if(!fs.existsSync('allowed.json')){fs.writeFileSync('plan.json',JSON.stringify(plan));process.exit(0)}
+const allowed=new Set(JSON.parse(fs.readFileSync('allowed.json'))),after=require('./gadgetgyz-163/next.cjs').preprocess(csv,opts);
+const items=new Map(after.public.entries.map(p=>[p.id,p]));
+for(const x of a.public.entries){assert.deepEqual(x,items.get(x.id));items.delete(x.id)}
+assert.deepEqual(new Set(items.keys()),allowed);
+for(const p of items.values())assert.equal(p.orderable,false);
+console.log('Existing products unchanged',a.public.entries.length,'new candidates',items.size,'preview total',after.public.entries.length);
+"""
+def run(w,d,csv,cache,check=image_ok):
+    (w/SRC.parent).mkdir()
+    for name,h in [(SRC,'615158239cbb2471d0ff0e24db73d525fb02d55d'),('manager.cjs','9e974b792db68779955d9dd11b9b4a56f187070a'),('catalogue.cjs','0bf83bb90b9949b8b5add23fb0703d9467cda6c5')]:
+        b=read(d/name)
+        require(hashlib.sha1(b'blob '+str(len(b)).encode()+b'\0'+b).hexdigest()==h,'Unexpected version: '+str(name))
+        (w/name).write_bytes(b)
+    original=(w/SRC).read_text()
+    (w/'before').write_text(original)
+    (w/SRC).write_text(original+'\nmodule.exports.clean=clean;\n')
+    (w/'input.csv').write_bytes(csv)
+    (w/'check.cjs').write_text(JS)
+    def test():subprocess.run(['node','check.cjs'],cwd=w,check=True,env={'PATH':os.environ['PATH'],'NODE_NO_WARNINGS':'1'})
+    test()
+    rows=json.loads((w/'plan.json').read_text())
+    print('Original category holds passing preliminary stock and pricing checks',len(rows),flush=True)
+    good=select(rows,cache,check)
+    (w/'allowed.json').write_text(json.dumps([x['id'] for x in good]))
+    (w/SRC.parent/'next.cjs').write_text(patched(original,good))
+    test()
+    print('Category counts',dict(collections.Counter(x['group'] for x in good)))
+    for x in good:print(x['group'],'-',ascii(x['title']))
+    return good
+
+def swap(data):
+    with tempfile.NamedTemporaryFile(dir=(D/SRC).parent,delete=False) as f:
+        f.write(data)
+        os.fchmod(f.fileno(),0o644)
+    os.replace(f.name,D/SRC)
+def refresh():
+    for service in (GG,'teyza-margin170.service','teyza-organic-project.service'):
+        subprocess.run(['systemctl','start',service],check=True)
+def verify(good):
+    rows=json.loads(read(PUB))['items']
+    ids={x['id'] for x in good}
+    active=ids.intersection(rows)
+    require(active,'No new listings in live projection')
+    import xml.etree.ElementTree as ET
+    def get(path):
+        return subprocess.check_output(['/usr/bin/curl','--disable','--proto','=https','-fsS','--retry','2','--max-time','30','--max-filesize','20000000','https://teyza.co.za'+path])
+    products=ET.fromstring(get('/products/teyza-merchant.xml')).findall('channel/item')
+    links={p.findtext('{http://base.google.com/ns/1.0}link') for p in products}
+    urls={x.text for x in ET.fromstring(get('/sitemap.xml')).findall('{*}url/{*}loc')}
+    require(len(products)==len(rows)==len(links) and links<=urls,'Feed or sitemap not aligned')
+    for i in active:
+        path='/products/'+rows[i]['slug']+'-'+i+'/'
+        require('https://teyza.co.za'+path in links,'Missing product')
+    for i in sorted(active)[:3]:
+        page=get('/products/'+rows[i]['slug']+'-'+i+'/').decode()
+        require('/products/order/'+i+'/' in page and 'application/ld+json' in page,'Missing checkout link or markup')
+    print('HTTPS verified. Total listings',len(rows),'of which newly mapped',len(active),'not currently eligible',len(ids-active))
+
+def main():
+    import fcntl
+    os.umask(0o077)
+    lock=open('/run/teyza-organic-expand.lock','a')
+    fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    w=P(tempfile.mkdtemp(prefix='teyza-category-',dir='/root'))
+    print('Private record',w)
+    old=read(D/SRC)
+    if MARK.encode() in old:
+        print('Expansion already installed. No action.')
+        return
+    cache=json.loads(read(CACHE))
+    require(0<=time.time()-cache['updated']<86400,'Awaiting a fresh supplier scan')
+    csv=read(ROOT/'private/current.csv')
+    try:good=run(w,D,csv,cache['records'])
+    finally:(w/'input.csv').unlink(missing_ok=True)
+    if not good or sys.argv[1:]!=['install']:
+        print('No live changes.')
+        return
+    require(read(D/SRC)==old,'Source changed')
+    new=read(w/SRC.parent/'next.cjs')
+    try:
+        swap(new)
+        refresh()
+        verify(good)
+    except BaseException:
+        if read(D/SRC)==new:
+            print('Restoring original importer and refreshing from supplier')
+            swap(old)
+            refresh()
+        raise
+    print('PASS category expansion. No test charge or supplier order.')
+if __name__=='__main__':main()
