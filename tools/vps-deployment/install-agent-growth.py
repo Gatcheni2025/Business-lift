@@ -15,7 +15,7 @@ DB=['runuser','-u','postgres','--','psql','-X','-w','-qAt','-d','teyza_staff','-
 PINS={
  'growth-engine.mjs':('services/teyza-vps-registration/growth/growth-engine.mjs','ce8a74d10ec28b4a82406c0fc70583c439ac43729dd656142e963e2039bfea73'),
  'growth-server.mjs':('services/teyza-vps-registration/growth/growth-server.mjs','3108b61afbbdd76f3a26bc10a2cbf4406ec3034b1fc7f7d497d2b461ecf7e9e5'),
- 'growth.sql':('services/teyza-vps-registration/growth/growth.sql','31437619dc550ae098e0ac0c7f816bde78270717d714ca913cae80e2d7f6972e'),
+ 'growth.sql':('services/teyza-vps-registration/growth/growth.sql','5bb9b64a6b8f00503d3b81fc2b3e47743b92b5b5e464ba5d66a60f04a238b820'),
  'growth.test.mjs':('services/teyza-vps-registration/growth/growth.test.mjs','6ed7996dc08dc63da277b83f0259f053f3dd0dc42b255cd4d7cc24d8bb558485'),
  'agent-growth.css':(WEB+'assets/agent-growth.css','fddd3fdca010d195613d4e8960cc2838e2daf98a0e7fff8cefcb23f763d35c94'),
  'agent-growth.mjs':(WEB+'js/agent-growth.mjs','8dcf88d268e5ee7eddb0dd5b35390b6c75ab856911a0fee2698870b843d3bae7'),
@@ -151,7 +151,7 @@ WantedBy=multi-user.target
    except Exception:
     if i==14:raise
     time.sleep(2)
-  run(['systemctl','enable',SERVICE]);print('GROWTH_INSTALL_COMPLETE; TEST_APPROVED_AGENT_WITH_FICTIONAL_DATA_BEFORE_FIELD_USE')
+  run(['systemctl','enable',SERVICE]);print('GROWTH_INSTALL_COMPLETE; RELEASE_GATE_CLOSED; ADD_APPROVED_PILOT_AGENTS_BEFORE_FIELD_USE')
  except BaseException:
   subprocess.run(['systemctl','disable','--now',SERVICE],capture_output=True)
   for file,(b,mode,gid) in old.items():write(file,b,mode,gid)
