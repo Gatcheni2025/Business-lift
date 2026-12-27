@@ -1,0 +1,14 @@
+#growthPanel{border-top:4px solid #bc963b;scroll-margin-top:1rem}
+#growthPanel .growth-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#growthPanel .growth-fields label{min-width:0}
+#growthPanel .growth-fields fieldset{grid-column:1/-1;border:1px solid #d7e6df;border-radius:10px;padding:10px}
+#growthPanel .growth-card,#growthPanel .growth-note{margin:12px 0;padding:16px;border:1px solid #d6e7e0;border-radius:14px;background:#f6fbf8;overflow-wrap:anywhere}
+#growthPanel .growth-recommendation{background:#0b4d3a;color:white;padding:20px;border-radius:14px;border:2px solid #c7a451;margin:16px 0}
+#growthPanel .growth-recommendation h3{color:white}
+#growthPanel .growth-recommendation small{color:#f5ce76;font-weight:700}
+#growthPanel .growth-actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+#growthPanel button{margin-top:8px}
+#growthPanel label.check{display:flex;align-items:flex-start;gap:8px}
+#growthPanel label.check input{width:auto;flex:none}
+#growthPanel details{border:1px solid #d6e7e0;padding:12px;margin:12px 0;border-radius:10px}
+@media(max-width:650px){#growthPanel .growth-fields{grid-template-columns:1fr}#growthPanel .growth-actions>*{width:100%}}
