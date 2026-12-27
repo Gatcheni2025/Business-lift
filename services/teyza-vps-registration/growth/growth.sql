@@ -1,6 +1,10 @@
 BEGIN;
 SET LOCAL lock_timeout='5s';
 SET LOCAL statement_timeout='30s';
+CREATE TABLE teyza_agent_assist.growth_release_control (singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton), enabled boolean NOT NULL DEFAULT false);
+INSERT INTO teyza_agent_assist.growth_release_control(singleton) VALUES(true);
+CREATE TABLE teyza_agent_assist.growth_pilot_agents (agent_uid text PRIMARY KEY);
+REVOKE ALL ON teyza_agent_assist.growth_release_control,teyza_agent_assist.growth_pilot_agents FROM PUBLIC,teyza_agent_native;
 CREATE TABLE teyza_agent_assist.growth_assessments (
  id uuid PRIMARY KEY, agent_uid text NOT NULL, answers jsonb NOT NULL, recommendation jsonb NOT NULL,
  consent jsonb NOT NULL, contact jsonb NOT NULL DEFAULT '{}', created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -16,6 +20,7 @@ BEGIN
  IF p_hash IS NULL OR p_hash !~ '^[a-f0-9]{64}$' THEN RETURN jsonb_build_object('status',401); END IF;
  who:=teyza_agent_assist.native_agent_session_find(p_hash); uid:=who->>'uid';
  IF who->>'kind' IS DISTINCT FROM 'agent' OR uid IS NULL OR NOT coalesce(teyza_agent_assist.native_agent_eligible(uid),false) THEN RETURN jsonb_build_object('status',401); END IF;
+ IF NOT coalesce((SELECT enabled FROM teyza_agent_assist.growth_release_control WHERE singleton),false) AND NOT EXISTS(SELECT 1 FROM teyza_agent_assist.growth_pilot_agents WHERE agent_uid=uid) THEN RETURN jsonb_build_object('status',403); END IF;
  IF p_action='list' THEN
   RETURN jsonb_build_object('status',200,'rows',coalesce((SELECT jsonb_agg(x ORDER BY x->>'created_at' DESC) FROM
    (SELECT jsonb_build_object('id',id,'name',answers->>'name','title',recommendation->'solution'->>'title','due_date',due_date,'created_at',created_at,'case_id',case_id,'followup_allowed',consent->>'followup'='true') x
@@ -66,6 +71,6 @@ $$;
 REVOKE ALL ON FUNCTION teyza_agent_assist.growth_request(text,text,jsonb),teyza_agent_assist.growth_purge() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION teyza_agent_assist.growth_request(text,text,jsonb),teyza_agent_assist.growth_purge() TO teyza_agent_native;
 DO $$ BEGIN
- IF teyza_agent_assist.growth_request(repeat('0',64),'list','{}') ->> 'status' <> '401' OR has_table_privilege('teyza_agent_native','teyza_agent_assist.growth_assessments','SELECT,INSERT,UPDATE,DELETE') THEN RAISE EXCEPTION 'Growth access isolation failed'; END IF;
+ IF teyza_agent_assist.growth_request(repeat('0',64),'list','{}') ->> 'status' <> '401' OR (SELECT enabled FROM teyza_agent_assist.growth_release_control WHERE singleton) OR has_table_privilege('teyza_agent_native','teyza_agent_assist.growth_release_control','INSERT,UPDATE,DELETE') OR has_table_privilege('teyza_agent_native','teyza_agent_assist.growth_pilot_agents','INSERT,UPDATE,DELETE') OR has_table_privilege('teyza_agent_native','teyza_agent_assist.growth_assessments','SELECT,INSERT,UPDATE,DELETE') THEN RAISE EXCEPTION 'Growth access isolation failed'; END IF;
 END $$;
 COMMIT;
