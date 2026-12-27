@@ -396,6 +396,11 @@ class _AgentWorkspaceState extends State<AgentWorkspacePage>{
        onPressed:busy?null:()=>_startVisit(null),icon:const Icon(Icons.person_add_alt_1_outlined),
        label:const Text('Invite a business owner'),style:FilledButton.styleFrom(backgroundColor:TeyzaDesign.leaf,foregroundColor:Colors.white,minimumSize:const Size.fromHeight(54))),
      const SizedBox(height:8),
+     OutlinedButton.icon(key:const ValueKey('agent-business-growth'),onPressed:busy?null:()async{
+       final opened=await launchUrl(Uri.parse('https://teyza.co.za/agent-registration.html'),mode:LaunchMode.externalApplication);
+       if(!opened&&mounted)setState(()=>error='Open the official Teyza agent portal to continue.');
+     },icon:const Icon(Icons.trending_up),label:const Text('Business Growth Assessment')),
+     const SizedBox(height:8),
      OutlinedButton.icon(key:const ValueKey('agent-find-opportunities'),onPressed:busy?null:()async{
        setState(()=>page=0);await _operate(_search);},
        icon:const Icon(Icons.map_outlined),label:const Text('Find shops & businesses on the map')),
