@@ -3,6 +3,7 @@
 const Duration teyzaHomeAdRotationInterval=Duration(minutes:3);
 
 bool teyzaHomeAdEligible(Map<String,dynamic> ad,DateTime now){
+ if(const bool.fromEnvironment('TEYZA_VPS_COMMERCE_ENABLED'))return false;
  final id=ad['id'],shopId=ad['shopId'],endsAt=ad['endsAt'],imageUrl=ad['imageUrl'];
  if(ad['sponsored']!=true||
    id is! String||id.isEmpty||shopId is! String||shopId.isEmpty||

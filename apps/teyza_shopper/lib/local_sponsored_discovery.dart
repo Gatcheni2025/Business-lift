@@ -48,7 +48,7 @@ class LocalSponsoredCard extends StatelessWidget{
  final VoidCallback? onOpenBusiness;
  const LocalSponsoredCard({super.key,required this.ad,this.onOpenBusiness});
  @override Widget build(BuildContext context){
-  if(!(ad['source']=='vps_verified'?validVpsAd(ad,DateTime.now()):teyzaHomeAdEligible(ad,DateTime.now())))return const SizedBox.shrink();
+  if(!(ad['source']=='vps_verified'?validVpsAd(ad,DateTime.now()):!teyzaVpsCommerceEnabled&&teyzaHomeAdEligible(ad,DateTime.now())))return const SizedBox.shrink();
   final isAdminPromotion=ad['campaignType']=='admin_promotion';
   final (background,headline,accent,body,photoBackground,imageFirst)=teyzaAdTemplate(ad['templateKey']);
   final title=ad['title'] as String, shop=(ad['businessName']??ad['shopName']??'Local business').toString(),message=(ad['message']??'').toString();
