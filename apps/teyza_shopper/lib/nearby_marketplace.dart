@@ -995,7 +995,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
 
   Widget _header151()=>Column(mainAxisSize:MainAxisSize.min,children:[
     widget.headerBuilder?.call(()=>_startShopping(_pricing?'':'Prices'),_pricing)??widget.premiumHeader??const SizedBox.shrink(),
-    ColoredBox(color:TeyzaDesign.forest,child:Padding(padding:const EdgeInsets.fromLTRB(12,0,12,8),child:Material(
+    ColoredBox(color:TeyzaDesign.marketplaceBlue,child:Padding(padding:const EdgeInsets.fromLTRB(12,0,12,8),child:Material(
       color:marketplaceIvory,borderRadius:BorderRadius.circular(12),child:Row(children:[
         if(_pricing)Expanded(child:_priceSearch())else Expanded(child:TextField(
           key:const ValueKey('nearby-business-search'),controller:_searchController,
@@ -1040,11 +1040,11 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     ])));
   Widget _compactRow151(_DiscoveryCarouselEntry row){
     if(row.work)return Padding(padding:const EdgeInsets.symmetric(horizontal:7,vertical:3),child:Material(
-      color:_forest,borderRadius:BorderRadius.circular(15),child:InkWell(onTap:widget.onWork,key:const ValueKey('home-teyza-work'),
+      color:TeyzaDesign.shopLemon,borderRadius:BorderRadius.circular(20),child:InkWell(onTap:widget.onWork,key:const ValueKey('home-teyza-work'),
         child:const Padding(padding:EdgeInsets.all(10),child:Row(children:[
-          Icon(Icons.work_outline,color:marketplaceGold,size:32),SizedBox(width:9),
-          Expanded(child:Text('Looking for work?\nAdd your profile',maxLines:3,style:TextStyle(color:Colors.white,fontWeight:FontWeight.w700))),
-          Icon(Icons.chevron_right,color:Colors.white)
+          Icon(Icons.work_outline,color:TeyzaDesign.forest,size:32),SizedBox(width:9),
+          Expanded(child:Text('Looking for work?\nAdd your profile',maxLines:3,style:TextStyle(color:TeyzaDesign.ink,fontWeight:FontWeight.w700))),
+          Icon(Icons.chevron_right,color:TeyzaDesign.forest)
         ])))));
     if(row.ad!=null){
       final ad=row.ad!;
@@ -1093,7 +1093,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
       SizedBox(height:28,child:_premiumHandle()),
       Expanded(child:rows.isNotEmpty&&widget.locationConfirmed
         ? FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.topCenter,child:SizedBox(width:limits.maxWidth,height:_carouselHeight,child:_carousel(rows)))
-        : Align(alignment:Alignment.bottomCenter,child:Card(color:Colors.white,margin:const EdgeInsets.symmetric(horizontal:12,vertical:3),child:ListTile(
+        : Align(alignment:Alignment.bottomCenter,child:Card(color:TeyzaDesign.shopLemon,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(20)),margin:const EdgeInsets.symmetric(horizontal:12,vertical:3),child:ListTile(
            title:Text(!widget.locationConfirmed?'Choose your location':_waitingForFirstRows?'Finding nearby businesses…':_approvedFailed?'Verified shops could not refresh':'No matches within $_radius km',maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w700)),
            leading:const Icon(Icons.location_on_outlined,color:_forest),
            trailing:!widget.locationConfirmed?TextButton(onPressed:widget.onChooseLocation,child:const Text('Choose')):

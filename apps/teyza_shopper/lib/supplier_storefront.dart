@@ -771,6 +771,7 @@ class _ShopHeroState extends State<_ShopHero>{
  @override Widget build(BuildContext context){
   final count=widget.items.isEmpty?1:widget.items.length;
   const tones=[TeyzaDesign.shopMint,TeyzaDesign.shopPeach,TeyzaDesign.shopLilac];
+  const deeper=[Color(0xFF6DCDBB),Color(0xFFF7B274),Color(0xFFBDA0EB)];
   return Column(children:[
    SizedBox(height:126,child:PageView.builder(key:const ValueKey('shop-featured-banner'),itemCount:count,onPageChanged:(i)=>setState(()=>active=i),itemBuilder:(_,index){
     final item=widget.items.isEmpty?null:widget.items[index];
@@ -778,7 +779,7 @@ class _ShopHeroState extends State<_ShopHero>{
     return Material(color:Colors.transparent,borderRadius:BorderRadius.circular(23),clipBehavior:Clip.antiAlias,child:InkWell(
      onTap:item==null?()=>unawaited(widget.store.refresh()):()=>openSupplierOffer(context,widget.store,item),
      child:Ink(decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,
-       colors:[Colors.white,tint]),borderRadius:BorderRadius.circular(23)),
+       colors:[tint,deeper[index%deeper.length]]),borderRadius:BorderRadius.circular(23)),
       child:Row(children:[
       Expanded(flex:6,child:Padding(padding:const EdgeInsets.fromLTRB(15,10,5,10),child:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.start,children:[
        const Text('DISCOVER  •  NATIONWIDE',maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(color:TeyzaDesign.marketplaceBlue,fontSize:10,fontWeight:FontWeight.w800,letterSpacing:.6)),

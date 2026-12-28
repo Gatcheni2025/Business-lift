@@ -538,7 +538,7 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
      selected:{services},onSelectionChanged:(v){searchController.clear();setState((){services=v.first;query='';marketCategory='All';category='All';visibleBusinessLimit=6;});unawaited(loadDirectory());})))),
    const SizedBox(height:16),
    if(widget.embedded&&!services)...[
-    Container(padding:const EdgeInsets.all(15),decoration:BoxDecoration(gradient:const LinearGradient(colors:[Colors.white,TeyzaDesign.shopPeach]),borderRadius:BorderRadius.circular(23)),child:Row(children:[
+    Container(padding:const EdgeInsets.all(15),decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xFFFFE4BF),Color(0xFFF7B274)]),borderRadius:BorderRadius.circular(23)),child:Row(children:[
      Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       const Text('TEYZA  •  NEAR YOU',style:TextStyle(color:TeyzaDesign.marketplaceBlue,fontSize:11,fontWeight:FontWeight.w800,letterSpacing:.6)),
       const SizedBox(height:5),
