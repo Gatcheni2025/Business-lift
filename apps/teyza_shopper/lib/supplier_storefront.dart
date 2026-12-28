@@ -340,7 +340,7 @@ class SupplierStore extends ChangeNotifier{
     explain('This offer has changed. Refresh the shop and select the product again.');
     return;
    }
-   if(!supplierCart!.add(current.id,current.title,approvedUnitCents:current.priceCents,approvalUntil:current.promotion!.until)){
+   if(!supplierCart!.add(current.id,current.title,imageUrl:current.imageUrl,approvedUnitCents:current.priceCents,approvalUntil:current.promotion!.until)){
     explain('Could not add this item. Check your basket and try again.');
     return;
    }

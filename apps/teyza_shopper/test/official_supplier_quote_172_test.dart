@@ -345,6 +345,9 @@ void main() {
         expect(checks, 2);
         expect(init, 0);
         expect(quotes, 1);
+        expect(find.text('Review your order'), findsOneWidget);
+        expect(find.textContaining('GadgetGyz, Bob Go'), findsNothing);
+        await t.ensureVisible(pay);
         await t.tap(pay);
         final verify = find.text('Check payment status');
         await flush(t, verify);
@@ -482,6 +485,9 @@ void main() {
         expect(checks, 2);
         expect(init, 0);
         expect(quotes, 1);
+        expect(find.text('Review your order'), findsOneWidget);
+        expect(find.textContaining('GadgetGyz, Bob Go'), findsNothing);
+        await t.ensureVisible(pay);
         await t.tap(pay);
         final verify = find.text('Check payment status');
         await flush(t, verify);

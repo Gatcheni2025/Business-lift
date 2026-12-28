@@ -31,10 +31,11 @@ Uri? supplierHostedCheckout(dynamic value){
 }
 class SupplierCartLine{
  final String productId,title;
+ final String? imageUrl;
  final int quantity;
  final int? approvedUnitCents;
  final DateTime? approvalUntil;
- const SupplierCartLine(this.productId,this.title,this.quantity,{this.approvedUnitCents,this.approvalUntil});
+ const SupplierCartLine(this.productId,this.title,this.quantity,{this.imageUrl,this.approvedUnitCents,this.approvalUntil});
  Map<String,dynamic> get request=>{'productId':productId,'quantity':quantity};
 }
 class SupplierCart extends ChangeNotifier{
@@ -49,20 +50,20 @@ class SupplierCart extends ChangeNotifier{
   if(_rows.isEmpty||_rows.values.any((row)=>row.approvedUnitCents==null||row.approvalUntil?.isAfter(DateTime.now())!=true))return null;
   return _rows.values.fold<int>(0,(sum,row)=>sum+row.approvedUnitCents!*row.quantity);
  }
- bool add(String id,String title,{int? approvedUnitCents,DateTime? approvalUntil}){
+ bool add(String id,String title,{String? imageUrl,int? approvedUnitCents,DateTime? approvalUntil}){
   if(!supplierCheckout160Enabled||!_hex(id)||title.trim().isEmpty||session.userId==null||session.anonymousShopper)return false;
   if((approvedUnitCents==null)!=(approvalUntil==null)||approvedUnitCents!=null&&(approvedUnitCents<=0||!approvalUntil!.isAfter(DateTime.now())))return false;
   // Reopening checkout must not change quantity, but a deliberate selection
   // may refresh the item's approved price/expiry.
   final old=_rows[id];
   if(old!=null&&old.approvedUnitCents==approvedUnitCents&&old.approvalUntil==approvalUntil)return true;
-  _rows[id]=SupplierCartLine(id,title,old?.quantity??1,approvedUnitCents:approvedUnitCents,approvalUntil:approvalUntil);
+  _rows[id]=SupplierCartLine(id,title,old?.quantity??1,imageUrl:imageUrl,approvedUnitCents:approvedUnitCents,approvalUntil:approvalUntil);
   notifyListeners();return true;
  }
  void setQuantity(String id,int quantity){
   final row=_rows[id];
   if(row==null||quantity<1||quantity==row.quantity)return;
-  _rows[id]=SupplierCartLine(id,row.title,quantity,approvedUnitCents:row.approvedUnitCents,approvalUntil:row.approvalUntil);
+  _rows[id]=SupplierCartLine(id,row.title,quantity,imageUrl:row.imageUrl,approvedUnitCents:row.approvedUnitCents,approvalUntil:row.approvalUntil);
   notifyListeners();
  }
  void remove(String id){_rows.remove(id);notifyListeners();}
@@ -288,10 +289,53 @@ class _SupplierCheckoutPageState extends State<SupplierCheckoutPage> with Widget
   final canPay=q.payable&&await widget.api.paymentAvailable();
   if(!current||!dataConsent||!q.current||jsonEncode(a)!=jsonEncode(_address())||!q.matches(widget.cart.items))return;
   setState((){pendingDelivery=false;quote=q;quotedAddress=a;paymentReady=canPay;_requestId=_uuid();});
+  if(canPay)unawaited(_review(q));
   _quoteExpiry=Timer(q.expiresAt.difference(DateTime.now()),(){
    if(current&&quote==q)setState((){paymentReady=false;});
   });
  });
+ Future<void> _review(SupplierCartQuote q)async{
+  if(!current||ModalRoute.of(context)?.isCurrent!=true||quote!=q||!q.current)return;
+  FocusScope.of(context).unfocus();
+  final photos={for(final item in widget.cart.items)item.productId:item.imageUrl};
+  final accepted=await showDialog<bool>(
+   context:context,animationStyle:AnimationStyle.noAnimation,
+   builder:(dialog)=>Dialog(
+    backgroundColor:Colors.white,insetPadding:const EdgeInsets.all(16),
+    child:ListenableBuilder(listenable:Listenable.merge([widget.api.session,widget.cart]),builder:(_,child){
+     if(!current||!q.matches(widget.cart.items))return const Padding(padding:EdgeInsets.all(24),child:Text('Your basket changed. Return to checkout.'));
+     return SingleChildScrollView(padding:const EdgeInsets.all(20),child:Column(
+      mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+       Row(children:[const Expanded(child:Text('Review your order',style:TextStyle(fontSize:21,fontWeight:FontWeight.bold))),
+        IconButton(tooltip:'Edit order',onPressed:()=>Navigator.pop(dialog),icon:const Icon(Icons.close))]),
+       if(q.pricingChanged(widget.cart.items))const Text('Product prices updated. Check the new amounts.'),
+       for(final line in q.items)Padding(padding:const EdgeInsets.symmetric(vertical:10),child:Row(children:[
+        SizedBox.square(dimension:70,child:photos[line.productId]==null?const Icon(Icons.shopping_bag_outlined):
+         Image.network(photos[line.productId]!,fit:BoxFit.contain,semanticLabel:line.title,errorBuilder:(_,_,_)=>const Icon(Icons.shopping_bag_outlined))),
+        const SizedBox(width:12),
+        Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+         Text(line.title,style:const TextStyle(fontWeight:FontWeight.bold)),
+         Text('${line.quantity} × ${_money(line.approvedUnitCents)}'),
+         Text(_money(line.lineTotalCents),style:const TextStyle(color:TeyzaDesign.forest,fontWeight:FontWeight.bold)),
+        ])),
+       ])),
+       const Divider(),
+       Text(_fullAddress),
+       Text('${q.deliveryService} · ${q.from} to ${q.to}',style:const TextStyle(fontSize:13)),
+       const SizedBox(height:14),
+       for(final pair in [('Products',q.subtotal),('Delivery',q.shipping),('Total (ZAR)',q.total)])
+        Padding(padding:const EdgeInsets.symmetric(vertical:3),child:Row(children:[
+         Expanded(child:Text(pair.$1)),Text(_money(pair.$2),style:const TextStyle(fontWeight:FontWeight.bold))])),
+       const SizedBox(height:14),
+       StreamBuilder<int>(stream:Stream<int>.periodic(q.expiresAt.difference(DateTime.now()),(i)=>i).take(1),
+        builder:(_,snapshot)=>FilledButton(
+         style:FilledButton.styleFrom(backgroundColor:TeyzaDesign.forest,minimumSize:const Size(0,52)),
+         onPressed:()=>Navigator.pop(dialog,q.current&&snapshot.data==null),
+         child:Text(q.current&&snapshot.data==null?'Pay ${_money(q.total)} securely with Paystack':'Quote expired · Return to checkout'))),
+      ]));
+    })));
+  if(accepted==true&&current&&quote==q&&dataConsent&&q.current&&paymentReady)await _pay();
+ }
  Future<void> _pay()async=>_run(()async{
   final q=quote,a=quotedAddress;
   if(q==null||a==null||!q.current||!q.payable||!paymentReady||!q.matches(widget.cart.items)||jsonEncode(a)!=jsonEncode(_address()))throw StateError('Request a fresh, payable delivery quote.');
@@ -365,7 +409,9 @@ class _SupplierCheckoutPageState extends State<SupplierCheckoutPage> with Widget
      _quoteDebounce?.cancel();_quoteExpiry?.cancel();
      setState((){dataConsent=v??false;pendingDelivery=false;quote=null;quotedAddress=null;error='';paymentReady=false;});
      if(dataConsent&&_complete)unawaited(_quote());
-   }:null,title:const Text('I agree that Teyza may share the delivery details needed by GadgetGyz, Bob Go and the courier to calculate delivery, and fulfil my order only after I approve payment.'),subtitle:const Text('Pricing and delivery update automatically after your address and consent are complete. No payment is taken when calculating a quote.')),
+   }:null,contentPadding:EdgeInsets.zero,controlAffinity:ListTileControlAffinity.leading,
+   title:const Text('I agree that Teyza may share only the delivery details needed by the suppliers and delivery partners handling my order to calculate delivery and fulfil it after payment. Getting a quote is free.',
+     style:TextStyle(fontSize:12,height:1.4,color:TeyzaDesign.ink))),
    const SizedBox(height:16),
    if(busy&&quote==null)const LinearProgressIndicator(),
    if(dataConsent&&!busy&&(quote==null||!quote!.current))FilledButton(onPressed:!_complete||!_editable?null:_quote,style:FilledButton.styleFrom(backgroundColor:TeyzaDesign.forest,foregroundColor:Colors.white,minimumSize:const Size(0,50)),child:Text(pendingDelivery?'Refresh delivery':'Calculate total')),
@@ -390,8 +436,8 @@ class _SupplierCheckoutPageState extends State<SupplierCheckoutPage> with Widget
     if(quote!.rateBasis=='supplier_guest_cart')const Text('Supplier guest-cart delivery quote. Reseller account terms or stock reservation must be confirmed before payment.'),
    ]else if(reference==null)const Text('Teyza will arrange fulfilment after payment is verified.'),
    if(reference==null&&quote!.payable&&paymentReady)FilledButton(
-    onPressed:busy||!quote!.current?null:_pay,
-    child:Text(paymentAttempted?'Resume same checkout':'Pay ${_money(quote!.total)} securely with Paystack')),
+    onPressed:busy||!quote!.current?null:paymentAttempted?_pay:()=>_review(quote!),
+    child:Text(paymentAttempted?'Resume same checkout':'Review order')),
    if(paymentAttempted&&reference==null)const Text('Payment initialization may be pending. Do not open a new checkout; resume the same checkout or contact Teyza support.'),
   ],
   if(reference!=null)...[

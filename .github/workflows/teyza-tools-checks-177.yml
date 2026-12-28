@@ -1,0 +1,24 @@
+name: Checkout and owner tools QA
+on:
+  push:
+    branches: [qa/teyza-checkout-tools-177]
+permissions:
+  contents: read
+jobs:
+  flutter:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/teyza_shopper
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+      - if: always()
+        run: flutter test --dart-define=TEYZA_SUPPLIER_CHECKOUT_160=true test/checkout_categories_165_test.dart test/checkout_address_166_test.dart test/official_supplier_quote_172_test.dart test/supplier_checkout_160_test.dart --reporter expanded
