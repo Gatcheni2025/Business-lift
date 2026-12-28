@@ -1,4 +1,4 @@
-name: Teyza 179 VPS routing and market contracts
+name: Teyza 179 isolated VPS routing and market contracts
 on:
   push:
     branches: [qa/teyza-vps-179]

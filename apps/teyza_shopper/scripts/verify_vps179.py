@@ -3,9 +3,11 @@ from pathlib import Path
 from zipfile import ZipFile
 import sys, json
 if len(sys.argv)==1:
-    plugins=json.loads(Path('.flutter-plugins-dependencies').read_text())['plugins']
-    for platform in ('ios','android'):
-        assert not any(p['name']=='firebase_messaging' for p in plugins[platform])
+    packages=json.loads(Path('.dart_tool/package_config.json').read_text())['packages']
+    names={p['name'] for p in packages}
+    assert {'firebase_core','firebase_auth'} <= names
+    assert not any(n.startswith('firebase_messaging') for n in names)
+    print('Firebase Auth present and messaging absent in resolved dependencies.')
     sys.exit()
 for path in sys.argv[1:]:
     with ZipFile(path) as archive:
