@@ -16,6 +16,8 @@ void main(){
    await http.runWithClient(()async{
     await tester.pumpWidget(const MaterialApp(home:InternationalShop('BW')));
     await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds:200));
+    debugPrint("Calls $calls rendered "+tester.widgetList<Text>(find.byType(Text)).map((e)=>e.data).join(" "));
     expect(find.text('Botswana'),findsOneWidget);
     expect(find.text('Add to basket'),findsNothing);
     expect(find.text('Checkout'),findsNothing);
@@ -33,6 +35,7 @@ void main(){
     expect(calls.any((v)=>v.contains('checkout')),isFalse);
     expect(calls.where((v)=>v.endsWith('/join')).length,mode=='open'?1:0);
     await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds:20));
     selectedMarket.value='ZA';
    },()=>MockClient((req)async{
     final path=req.url.path;
