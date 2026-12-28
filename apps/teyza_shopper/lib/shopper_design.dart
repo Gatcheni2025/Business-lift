@@ -23,6 +23,35 @@ abstract final class TeyzaDesign {
   static const softMint = Color(0xFFEAF4EE);
   static const softOrange = Color(0xFFFFF0DA);
 
+  // Light editorial colours are decorative, never status indicators.
+  static const shopCanvas = Color(0xFFF1F8F6);
+  static const shopMint = Color(0xFFCEF1E4);
+  static const shopPeach = Color(0xFFFFDFBF);
+  static const shopLilac = Color(0xFFE9D8FC);
+  static const shopSky = Color(0xFFD8EEFF);
+  static const shopRose = Color(0xFFFFDCE5);
+  static const shopLemon = Color(0xFFFFEFC2);
+  static const shopBackdrop = LinearGradient(
+    begin: Alignment.topLeft, end: Alignment.bottomRight,
+    colors: [Color(0xFFE3F5F0), Color(0xFFF8FAF9), Color(0xFFF3EEF9)],
+  );
+  static const nearbyBackdrop = LinearGradient(
+    begin: Alignment.topLeft, end: Alignment.bottomRight,
+    colors: [Color(0xFFFFF5E7), Color(0xFFF5FAF6), Color(0xFFE4F4EB)],
+  );
+  static const shopHeader = LinearGradient(
+    begin: Alignment.topLeft, end: Alignment.bottomRight,
+    colors: [marketplaceBlue, Color(0xFF075A65)],
+  );
+  static Color shopAisleTint(String key) => switch (key) {
+    'Tech' || 'Auto' => shopSky,
+    'Fashion' || 'Jewellery' || 'Crafts' => shopLilac,
+    'Beauty' => shopRose,
+    'Home' || 'Kids' => shopPeach,
+    'Bags' || 'Hardware' || 'Stationery' => shopLemon,
+    _ => shopMint,
+  };
+
   static const cardShadows = [
     BoxShadow(color: Color(0x080A4D3C), blurRadius: 3, offset: Offset(0, 1)),
     BoxShadow(color: Color(0x0C0A4D3C), blurRadius: 14, offset: Offset(0, 6)),
