@@ -45,12 +45,12 @@ def maintain():
     while True:
         for fn in ([refresh_catalogue,refresh_rates] if i%24==0 else [refresh_catalogue]):
             try: fn()
-            except Exception: print('Refresh unavailable:',fn.__name__,flush=True)
+            except Exception as error: print('Refresh unavailable:',fn.__name__,type(error).__name__,getattr(error,'code',''),flush=True)
         with connect() as db:
             db.execute("DELETE FROM interest WHERE created<=date('now','-12 months')")
             db.execute("DELETE FROM demand WHERE day<date('now','-90 days')")
             i+=bool(db.execute('SELECT 1 FROM fx LIMIT 1').fetchone())
-        time.sleep(900)
+        time.sleep(900 if i else 12)
 def public(db,path,d):
     c=d.get('country')
     require(c in countries)
@@ -142,4 +142,4 @@ if __name__=='__main__':
     require(len(key)==64)
     init()
     threading.Thread(target=maintain,daemon=True).start()
-    ThreadingHTTPServer(('127.0.0.1',18798),Handler).serve_forever()
+    ThreadingHTTPServer(('127.0.0.1',int(os.environ['MARKET_PORT'])),Handler).serve_forever()

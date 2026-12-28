@@ -1,5 +1,5 @@
 """Install isolated market service and two narrowly scoped Admin hooks. Run with sudo."""
-import os,re,shutil,tempfile,json,subprocess as sp,secrets,time,sys,stat
+import socket,os,re,shutil,tempfile,json,subprocess as sp,secrets,time,sys,stat
 from pathlib import Path
 root=Path('/opt/teyza-markets178')
 here=Path(__file__).resolve().parent
@@ -53,6 +53,14 @@ def rollback(b):
  run('systemctl','daemon-reload')
  run('nginx','-t');run('systemctl','reload','nginx')
  run('systemctl','restart',review,staff)
+def free_port():
+ for port in range(19078,19178):
+  try:
+   with socket.socket() as sock:
+    sock.bind(('127.0.0.1',port))
+    return port
+  except OSError:continue
+ raise RuntimeError('No free loopback port in service range')
 def install():
  os.umask(0o077)
  check(os.geteuid()==0,'sudo required')
@@ -65,6 +73,9 @@ def install():
  site,s,index=nginx_site()
  for p in [site,ui,api]:safe(p)
  js,backend=integrate(ui.read_text(),api.read_text())
+ port=free_port()
+ print('Market service port',port,flush=True)
+ backend=backend.replace('http://127.0.0.1:18798/internal/markets','http://127.0.0.1:%d/internal/markets'%port)
  run('python3','-m','py_compile',here/'markets.py')
  with tempfile.TemporaryDirectory() as tmp:
   for name,src in [('ui.js',js),('review.cjs',backend)]:
@@ -82,6 +93,7 @@ def install():
         proxy_read_timeout 12s;
     }
 """
+ conf=conf.replace('127.0.0.1:18798','127.0.0.1:%d'%port)
  root.mkdir(exist_ok=True)
  check(root.resolve()==root and root.stat().st_uid==0 and not root.stat().st_mode&0o022,'Unsafe target')
  root.chmod(0o755)
@@ -102,6 +114,7 @@ Description=Teyza market demand
 After=network-online.target
 [Service]
 DynamicUser=true
+Environment=MARKET_PORT=18798
 StateDirectory=teyza-markets178
 StateDirectoryMode=0700
 LoadCredential=market.key:/etc/teyza-markets178.key
@@ -115,15 +128,24 @@ MemoryMax=256M
 TasksMax=56
 [Install]
 WantedBy=multi-user.target
-""")
+""".replace(b'MARKET_PORT=18798',b'MARKET_PORT=%d'%port))
   run('systemctl','daemon-reload');run('systemctl','enable','--now',service)
-  for i in range(35):
+  state={}
+  for i in range(60):
    time.sleep(1)
    try:
-    state=json.loads(run('curl','-fsS','--max-time','3','http://127.0.0.1:18798/api/markets178/health'))
-    if state['products']>0 and 'BWP' in state['currencies']:break
-   except Exception:pass
-  else:raise RuntimeError('Catalogue or rate source unavailable')
+    state=json.loads(run('curl','--disable','--noproxy','*','-fs','--max-time','3','http://127.0.0.1:%d/api/markets178/health'%port))
+   except Exception:
+    if i==6:
+     print(run('journalctl','-u',service,'-n','14','--no-pager','-o','cat'),flush=True)
+     raise RuntimeError('Market service did not answer on the selected port')
+    continue
+   check(state.get('schema')==178 and state.get('checkoutCountries')==['ZA'],'Unexpected health responder')
+   if state['products']>0 and 'BWP' in state['currencies']:break
+  else:
+   print('Service health:',state)
+   print(run('journalctl','-u',service,'-n','12','--no-pager','-o','cat'))
+   raise RuntimeError('No catalogue' if not state.get('products') else 'No Botswana currency rate')
   put(zone,b'limit_req_zone $binary_remote_addr zone=markets178:2m rate=5r/s;\n')
   for p,text in [(site,s[:index]+conf+s[index:]),(ui,js),(api,backend)]:
    put(p,text.encode(),stat.S_IMODE(p.stat().st_mode),p.stat().st_gid)
