@@ -1,3 +1,6 @@
+import 'dart:typed_data' show BytesBuilder;
+import 'package:flutter/foundation.dart' show compute;
+import 'package:xml/xml.dart' as xml;
 import 'approved_promotions.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -8,6 +11,7 @@ import 'supplier_categories.dart';
 import 'shopper_design.dart';
 import 'product_image_viewer.dart';
 import 'vps_supplier_checkout.dart';
+part 'shop_discovery.dart';
 
 const supplierFeedUri = 'https://teyza.co.za/api/supplier-catalogue-v1.json';
 const gadgetGyzFeedUri = 'https://teyza.co.za/api/gadgetgyz-catalogue-v1.json';
@@ -289,6 +293,7 @@ class SupplierStore extends ChangeNotifier{
  void _checkoutSessionChanged(){
   final uid=checkoutApi?.session.userId;
   if(uid!=_checkoutUid||checkoutApi?.session.anonymousShopper==true){
+   _recent.clear();remember=false;
    _checkoutUid=uid;checkoutAvailable=false;
    if(!_disposed){notifyListeners();unawaited(_checkCheckout());}
   }
@@ -347,6 +352,36 @@ class SupplierStore extends ChangeNotifier{
  }
  List<SupplierOffer> _items=[];
  final _saved=<String>{};
+ bool remember=false;
+ final _recent=<String>[];
+ Future<Map<String,String>>? _descriptions;
+ DateTime? _readAt;
+ Future<Map<String,String>> descriptions(){
+   if(loader!=fetchSupplierFeed)return Future.value(<String,String>{});
+   final now=DateTime.now();
+   if(_readAt==null||now.difference(_readAt!)>=const Duration(minutes:15)){
+     _readAt=now;
+     _descriptions=_readDescriptions();
+   }
+   return _descriptions!;
+ }
+ List<SupplierOffer> get recent{
+   if(!remember)return [];
+   final current={for(final p in items)if(p.domestic)p.id:p};
+   return [for(final id in _recent)if(current.containsKey(id))current[id]!];
+ }
+ void recordView(String? id){
+   if(_disposed)return;
+   remember=id!=null;
+   if(id==null){
+     _recent.clear();
+   }else{
+     _recent.remove(id);
+     _recent.insert(0,id);
+     if(_recent.length>6)_recent.removeLast();
+   }
+   notifyListeners();
+ }
  bool loading=false,failed=false,_disposed=false;
  int _serial=0;
  DateTime? _loadedAt;
@@ -370,7 +405,7 @@ class SupplierStore extends ChangeNotifier{
    // A feed can expire while its response is in flight. Drop stale rows
    // before scheduling the automatic price refresh; otherwise an expired
    // result can trigger a zero-delay refresh loop, even without a Buy link.
-   _items=result.where((p)=>p.fresh).toList(growable:false);_loadedAt=DateTime.now();_expiry?.cancel();
+   _items=discoveryOrder(result.where((p)=>p.fresh).toList(growable:false),_hour);_loadedAt=DateTime.now();_expiry?.cancel();
    if(_items.isNotEmpty){
     final now=DateTime.now();
     final until=[now.add(const Duration(minutes:5)),for(final p in _items)p.validUntil,
@@ -460,7 +495,7 @@ class SupplierShelf extends StatelessWidget{
  final VoidCallback onShop;
  const SupplierShelf({super.key,required this.store,required this.onShop});
  @override Widget build(BuildContext context)=>ListenableBuilder(listenable:store,builder:(_,__) {
-  final products=supplierProductCards(store.items).take(6).toList();
+  final products=supplierProductCards(store.items).where((p)=>!_imageHolds.contains(p.id)).take(6).toList();
   return ColoredBox(color:marketplaceIvory,child:Padding(padding:const EdgeInsets.fromLTRB(12,2,12,5),child:Column(
    crossAxisAlignment:CrossAxisAlignment.start,children:[
     Row(children:[const Expanded(child:Text('Shop nationwide',style:TextStyle(fontSize:18,fontWeight:FontWeight.w800,color:TeyzaDesign.forest),maxLines:1,overflow:TextOverflow.ellipsis)),
@@ -612,7 +647,8 @@ class _SupplierShopPageState extends State<SupplierShopPage>{
   final selectedSection=sections.containsKey(section)?section:'';
   final results=selectedSection.isEmpty?matching:
     matching.where((p)=>_categoryOf(p).section==selectedSection).toList();
-  final hero=results.take(3).toList();
+  final hero=results.where((p)=>!_imageHolds.contains(p.id)).take(3).toList();
+  final recent=store.recent;
   return ColoredBox(color:marketplaceIvory,child:Column(children:[
    Material(color:TeyzaDesign.marketplaceBlue,child:Padding(padding:const EdgeInsets.fromLTRB(15,3,9,0),child:Row(children:[
     const TeyzaWordmark(width:112,darkSurface:true),
@@ -640,6 +676,8 @@ class _SupplierShopPageState extends State<SupplierShopPage>{
       if(widget.onServices!=null)quickAction('Services near you',Icons.home_repair_service_outlined,widget.onServices!,key:const ValueKey('shop-business-services-158')),
       if(store.checkoutAvailable&&store.supplierCart!=null)quickAction('My basket',Icons.shopping_bag_outlined,()=>store.openSupplierCart(context)),
      ]))),
+     if(active=='All'&&term.isEmpty&&!onlySaved&&recent.isNotEmpty)
+       Padding(padding:const EdgeInsets.symmetric(horizontal:14),child:_DiscoveryStrip('Recently viewed',recent,store)),
      if(active=='All'&&term.isEmpty&&!onlySaved)Padding(padding:const EdgeInsets.symmetric(horizontal:14),child:_ShopHero(store:store,items:hero)),
      Padding(padding:const EdgeInsets.fromLTRB(14,5,14,0),child:Text(all.isNotEmpty&&!all.any((p)=>p.checkoutCandidate)?
        'Browse only · No products are currently available for checkout.':
@@ -843,7 +881,7 @@ class _SupplierDetailPageState extends State<SupplierDetailPage>{
      const Text('South African stock',style:TextStyle(fontWeight:FontWeight.bold)),
      Text('Product price: ${marketRand(p.priceCents)}'),
      if(!p.verified)const Text('Price awaiting verification; unavailable for checkout.'),
-     const Text('Typical dispatch is 1–3 working days, then usually 2–5 working days to major centres. External supplier warehouses and outlying areas may take longer.'),
+     const Text('See delivery cost and estimated dates for your address before paying.'),
      const Text('Pricing and delivery are calculated for your exact basket and address. Payment is offered only when the server confirms your quote.'),
     ])))else if(p.merchandiseOnly)Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
      const Text('Product price',style:TextStyle(fontWeight:FontWeight.bold)),
@@ -871,7 +909,7 @@ class _SupplierDetailPageState extends State<SupplierDetailPage>{
       FilledButton.tonal(onPressed:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>SupplierQuotePage(offer:q))),child:const Text('Review order total'))
      ],
     ]))),
-    ExpansionTile(title:const Text('Product details'),children:[ListTile(title:Text(_categoryLabel(p)),subtitle:Text(p.category))]),
+    if(p.domestic)_DiscoveryPanel(widget.store,p,key:ValueKey(p.id))else ExpansionTile(title:const Text('Product details'),children:[ListTile(title:Text(_categoryLabel(p)),subtitle:Text(p.category))]),
     ListenableBuilder(listenable:widget.store,builder:(_,__)=>OutlinedButton.icon(onPressed:()=>widget.store.toggle(p.id),icon:Icon(widget.store.saved(p.id)?Icons.favorite:Icons.favorite_border),label:Text(widget.store.saved(p.id)?'Saved':'Save item'))),
    ]));
  }
