@@ -1,0 +1,23 @@
+name: Inspect public staff script inclusion for market controls
+on:
+  push:
+    branches: [qa/teyza-vps-179]
+    paths: ['.github/workflows/teyza-admin-179.yml']
+permissions: {}
+jobs:
+  assets:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          python3 - <<'PY'
+          import urllib.request,re
+          base='https://admin.teyza.co.za/admin'
+          for path in ('','/staff-v72-real-review.js'):
+              with urllib.request.urlopen(base+path,timeout=15) as r:
+                  print(path,r.status,r.headers.get('Cache-Control'))
+                  src=r.read().decode()
+                  if not path:print(re.findall(r'<script [^>]*src="([^"]+)"',src)[:35])
+                  else:
+                      for line in src.splitlines():
+                          if re.search('mountMarkets178|organizeRealReviewWorkspace|resetRealReview|real/list|real-review-refresh|review-queues|registrations/real|^function loadReal|real-business-review.*replace',line): print(line[:170])
+          PY
