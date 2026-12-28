@@ -1,0 +1,33 @@
+name: Inspect native owner acceptance requirements
+on:
+  push:
+    branches: [qa/teyza-vps-179]
+    paths: ['.github/workflows/teyza-owner-contract-179.yml']
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          git grep -nE 'createOwnerReleaseGate|releaseReady:|releaseReady=|OWNER_RELEASE_READY|NATIVE_OWNER_RELEASE' -- tools/vps-deployment services/teyza-vps-registration | grep -v test | cut -c1-210 | head -30
+          git ls-files | grep -Ei 'native.*(release|acceptance|ready)|(release|acceptance).*native|live-acceptance' | head -44
+          cd apps/teyza_shopper/lib
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          seen=set()
+          def walk(f):
+              if f in seen or not f.is_file(): return
+              seen.add(f)
+              s=f.read_text()
+              for line in s.splitlines():
+                  if re.search('firebase_messaging|seller_push.dart|cloudfunctions.net|firestore.googleapis.com|.run.app/', line): print(f,line[:145])
+              for p in re.findall(r"""(?:import|export) ['"]([^'"]+)['"]""",s):
+                  walk(f.parent / p.removeprefix("package:teyza_shopper/"))
+          walk(Path("directory_accounts.dart"))
+          print(len(seen),'app files')
+          PY
