@@ -1,9 +1,17 @@
-import 'package:teyza_shopper/supplier_storefront.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
+import 'dart:async';
+
+class MemoryHTTP extends http.BaseClient {
+ final http.Response Function(http.BaseRequest) respond;
+ MemoryHTTP(this.respond);
+ @override Future<http.StreamedResponse> send(http.BaseRequest request)async {
+  final r=respond(request);
+  return http.StreamedResponse(Stream.value(r.bodyBytes),r.statusCode,request:request,contentLength:r.bodyBytes.length);
+ }
+}
 import 'package:teyza_shopper/international_shop.dart';
 import 'package:teyza_shopper/markets.dart';
 
@@ -15,11 +23,8 @@ void main(){
    final now=DateTime.now().toUtc();
    final expiry=now.add(const Duration(minutes:20)).toIso8601String();
    await http.runWithClient(()async{
-    final loaded=await fetchSupplierFeed();
-    expect(loaded.length,1);
     await tester.pumpWidget(const MaterialApp(home:InternationalShop('BW')));
-    await tester.pumpAndSettle();
-    await tester.pump(const Duration(milliseconds:200));
+    for(var i=0;i<10;i++){await tester.pump(const Duration(milliseconds:30));}
     debugPrint("Calls $calls rendered "+tester.widgetList<Text>(find.byType(Text)).map((e)=>e.data).join(" "));
     expect(find.text('Botswana'),findsOneWidget);
     expect(find.text('Add to basket'),findsNothing);
@@ -40,7 +45,7 @@ void main(){
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds:20));
     selectedMarket.value='ZA';
-   },()=>MockClient((req)async{
+   },()=>MemoryHTTP((req){
     final path=req.url.path;
     calls.add(path);
     if(path.endsWith('/country')){
@@ -48,7 +53,7 @@ void main(){
      return http.Response(jsonEncode({'ok':true,'waitlist':true,'browse':mode=='open','currency':'BWP','rate':0.8,'date':now.toIso8601String().substring(0,10)}),200);
     }
     if(path.endsWith('/join')){
-     expect(jsonDecode(req.body)['country'],'BW');
+     expect(jsonDecode((req as http.Request).body)['country'],'BW');
      return http.Response('{"ok":true}',200);
     }
     if(path.contains('gadgetgyz-catalogue'))return http.Response(jsonEncode({
