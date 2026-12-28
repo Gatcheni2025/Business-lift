@@ -1,3 +1,5 @@
+import 'markets.dart';
+import 'international_shop.dart';
 import 'local_benefits.dart' show LocalBenefits;
 import 'seller_push.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -40,10 +42,13 @@ import 'shop_deep_link.dart';
 import 'vps_supplier_checkout.dart';
 import 'vps_business_services.dart';
 
-void main(){
+Future<void> main()async{
   WidgetsFlutterBinding.ensureInitialized();
   configureTeyzaMapbox();
-  runApp(const TeyzaAccountsApp(showLaunchIntro:true));
+  await startMarkets();
+  runApp(ValueListenableBuilder<String>(valueListenable:selectedMarket,builder:(_,code,child)=>canShop(code)
+   ? const TeyzaAccountsApp(showLaunchIntro:true)
+   : MaterialApp(key:ValueKey(code),theme:TeyzaDesign.theme(),debugShowCheckedModeBanner:false,initialRoute:"/",home:InternationalShop(code))));
 }
 
 class TeyzaAccountsApp extends StatefulWidget {

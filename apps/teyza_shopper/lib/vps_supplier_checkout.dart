@@ -1,3 +1,4 @@
+import 'markets.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
@@ -148,6 +149,7 @@ class VpsSupplierCheckout {
   }finally{if(client==null)remote.close();}
  }
  Future<SupplierCapability> capabilities()async{
+  if(!canShop(selectedMarket.value))return SupplierCapability.unavailable;
   if(!supplierCheckout160Enabled||session.userId==null||session.idToken==null||session.anonymousShopper)return SupplierCapability.unavailable;
   try{return SupplierCapability.parse(await _request('GET'));}catch(_){return SupplierCapability.unavailable;}
  }
@@ -162,6 +164,7 @@ class VpsSupplierCheckout {
   final uid=session.userId;
   if(uid==null||session.idToken==null||session.anonymousShopper)throw StateError('Sign in to continue.');
   final token=await session.freshIdToken();if(uid!=session.userId)throw StateError('Account changed.');
+  if(action!="verify"&&!canShop(selectedMarket.value))throw StateError("Checkout is limited to South Africa.");
   final r=await _request('POST',token:token,data:{'action':action,'data':data});
   if(uid!=session.userId||session.idToken==null)throw StateError('Account changed.');
   return r;
@@ -449,3 +452,4 @@ class _SupplierCheckoutPageState extends State<SupplierCheckoutPage> with Widget
   if(error.isNotEmpty)Text(error,style:TextStyle(color:Theme.of(context).colorScheme.error)),
  ])));
 }
+

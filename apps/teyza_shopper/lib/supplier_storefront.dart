@@ -1,3 +1,4 @@
+import 'markets.dart';
 import 'dart:typed_data' show BytesBuilder;
 import 'package:flutter/foundation.dart' show compute;
 import 'package:xml/xml.dart' as xml;
@@ -344,6 +345,7 @@ class SupplierStore extends ChangeNotifier{
     explain('Could not add this item. Check your basket and try again.');
     return;
    }
+   unawaited(recordDemand("ZA",item.id,"basket"));
    // Stay in the catalogue; Buy opens the basket for review.
   } finally {
    openingCheckout=false;
@@ -488,6 +490,7 @@ class MarketplaceHeader extends StatelessWidget{
   ])));
 }
 void openSupplierOffer(BuildContext context,SupplierStore store,SupplierOffer item){
+ if(item.domestic)unawaited(recordDemand("ZA",item.id,"view"));
  Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>SupplierDetailPage(store:store,item:item)));
 }
 class SupplierShelf extends StatelessWidget{
@@ -682,6 +685,7 @@ class _SupplierShopPageState extends State<SupplierShopPage>{
   return DecoratedBox(decoration:BoxDecoration(gradient:nearby?TeyzaDesign.nearbyBackdrop:TeyzaDesign.shopBackdrop),child:Column(children:[
    Material(color:TeyzaDesign.marketplaceBlue,child:Padding(padding:const EdgeInsets.fromLTRB(15,3,9,0),child:Row(children:[
     const TeyzaWordmark(width:112,darkSurface:true),
+    if(marketRunning)const MarketButton(),
     const Spacer(),
     if(nearby)IconButton(key:const ValueKey('marketplace-bag'),tooltip:'Local shopping bag',onPressed:widget.onBag,
      icon:Badge(isLabelVisible:widget.basketCount>0,label:Text('${widget.basketCount}'),child:const Icon(Icons.shopping_bag_outlined,color:Colors.white)))
