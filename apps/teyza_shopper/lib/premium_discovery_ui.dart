@@ -110,8 +110,9 @@ class TeyzaExploreNavigation extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
             Container(padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 4),
-              decoration: BoxDecoration(color: selected ? TeyzaDesign.softMint : Colors.transparent,
-                borderRadius: BorderRadius.circular(14)),
+              decoration: BoxDecoration(color: selected ? TeyzaDesign.shopMint : Colors.transparent,
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color:selected ? const Color(0xFFA9DFCC) : Colors.transparent)),
               child: Icon(selected ? active : idle, size: 22,
                 color: selected ? TeyzaDesign.forest : TeyzaDesign.muted)),
             const SizedBox(height: 2),
@@ -121,13 +122,15 @@ class TeyzaExploreNavigation extends StatelessWidget {
           ])))));
   }
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: const BoxDecoration(color: Colors.white,
-      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      boxShadow: [BoxShadow(color: Color(0x0D07382D), blurRadius: 18, offset: Offset(0, -3))]),
+  Widget build(BuildContext context) => SizedBox(height:64,child:Padding(
+    padding:const EdgeInsets.fromLTRB(9,2,9,3),child:DecoratedBox(
+    decoration: BoxDecoration(color: Colors.white,
+      border:Border.all(color:const Color(0xFFC5E1D9)),
+      borderRadius:BorderRadius.circular(30),
+      boxShadow: TeyzaDesign.floatingShadows),
     child: Material(color: Colors.white,
-      borderRadius: const BorderRadius.vertical(top:Radius.circular(24)),
-      clipBehavior: Clip.antiAlias, child: SizedBox(height: 64, child: Row(children: [
+      borderRadius: BorderRadius.circular(30),
+      clipBehavior: Clip.antiAlias, child: Row(children: [
       _destination(0, 'Home', Icons.home_rounded, Icons.home_outlined),
       _destination(5, marketplace?'Discover':'Explore', Icons.explore_rounded, marketplace?Icons.search_rounded:Icons.explore_outlined),
       if(marketplace) _destination(1,'Shop',Icons.shopping_bag_rounded,Icons.shopping_bag_outlined)
@@ -144,7 +147,7 @@ class TeyzaExploreNavigation extends StatelessWidget {
           icon:const Icon(Icons.add_rounded,size:28))))),
       _destination(3, 'Orders', Icons.receipt_long_rounded, Icons.receipt_long_outlined),
       _destination(4, 'Account', Icons.person_rounded, Icons.person_outline_rounded),
-    ]))));
+    ])))));
 }
 
 class ExploreCommerceEmpty extends StatelessWidget {
