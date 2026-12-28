@@ -1,0 +1,19 @@
+// Compile-time adapter for the legacy storefront classes imported for their
+// shared catalogue models. No native messaging plugin or device registration.
+import 'dart:async';
+import 'shopper_auth.dart';
+
+class SellerPush {
+  static final _instances = Expando<SellerPush>();
+  factory SellerPush(ShopperSession session) =>
+      _instances[session] ??= SellerPush._();
+  SellerPush._();
+  final updates = StreamController<void>.broadcast();
+  void Function(String)? onOpen;
+  bool get isEnabled => false;
+  Future<void> restore() async {}
+  Future<void> disable() async {}
+  Future<void> enable({bool request = true}) async =>
+      throw UnsupportedError('Phone notifications are unavailable.');
+  void dispose() => updates.close();
+}

@@ -383,6 +383,7 @@ jobs:
         run: |
           sed '/^  firebase_messaging:/d' pubspec.yaml > pubspec.vps
           mv pubspec.vps pubspec.yaml
+          cp scripts/vps_push_disabled.dart.txt lib/seller_push.dart
           flutter pub get
           python3 scripts/verify_vps179.py
       - name: Generate Android platform
@@ -593,6 +594,7 @@ jobs:
         run: |
           sed '/^  firebase_messaging:/d' pubspec.yaml > pubspec.vps
           mv pubspec.vps pubspec.yaml
+          cp scripts/vps_push_disabled.dart.txt lib/seller_push.dart
           flutter pub get
           python3 scripts/verify_vps179.py
       - name: Generate iOS platform
