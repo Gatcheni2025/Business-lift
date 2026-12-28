@@ -1,0 +1,45 @@
+name: Read Teyza recent build declarations
+on:
+  push:
+    branches: [qa/teyza-apple-history-177]
+    paths: ['.github/workflows/teyza-apple-history-177.yml']
+permissions: {}
+jobs:
+  read:
+    if: github.repository == 'Gatcheni2025/Business-lift' && github.ref == 'refs/heads/qa/teyza-apple-history-177'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Read only Teyza 1.0.157 build 177
+        env:
+          ISSUER: ${{ secrets.TEYZA_ASC_ISSUER_ID }}
+          KID: ${{ secrets.TEYZA_ASC_KEY_ID }}
+          PEM: ${{ secrets.TEYZA_ASC_PRIVATE_KEY }}
+        run: |
+          /usr/bin/python3 -u - <<'PY'
+          import base64, json, os, time, urllib.request, urllib.parse
+          from cryptography.hazmat.primitives import hashes, serialization
+          from cryptography.hazmat.primitives.asymmetric import ec, utils
+          pem=os.environ['PEM'].strip().encode()
+          key=serialization.load_pem_private_key(pem if b'BEGIN PRIVATE KEY' in pem else base64.b64decode(pem),None)
+          def enc(data):
+              return base64.urlsafe_b64encode(data).rstrip(b'=')
+          def get(path):
+              now=int(time.time())
+              jwt=b'.'.join(enc(json.dumps(p).encode()) for p in [
+                  dict(alg='ES256',kid=os.environ['KID'].strip(),typ='JWT'),
+                  dict(iss=os.environ['ISSUER'].strip(),iat=now-10,exp=now+300,aud='appstoreconnect-v1')])
+              sig=utils.decode_dss_signature(key.sign(jwt,ec.ECDSA(hashes.SHA256())))
+              token=jwt+b'.'+enc(b''.join(i.to_bytes(32,'big') for i in sig))
+              req=urllib.request.Request('https://api.appstoreconnect.apple.com/v1/'+path,headers={'Authorization':'Bearer '+token.decode()})
+              return json.load(urllib.request.urlopen(req,timeout=25))
+          query=urllib.parse.urlencode({'filter[app]':'6827037733','limit':12,'sort':'-uploadedDate','include':'preReleaseVersion,buildBetaDetail'})
+          result=get('builds?'+query)
+          obj={(o['type'],o['id']):o['attributes'] for o in result.get('included',[])}
+          for b in result['data']:
+              def rel(k):
+                  item=b['relationships'][k]['data'] or {}
+                  return obj.get((item.get('type'),item.get('id')),{})
+              if rel('preReleaseVersion').get('platform')=='IOS':
+                  a=b['attributes']
+                  print('Teyza history',rel('preReleaseVersion')['version'],a['version'],a.get('usesNonExemptEncryption'),rel('buildBetaDetail').get('internalBuildState'))
