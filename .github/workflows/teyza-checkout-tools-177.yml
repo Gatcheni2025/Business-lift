@@ -1,4 +1,4 @@
-name: Build 177 • Teyza 1.0.157 • Checkout and Business Tools Android + TestFlight
+name: Build 177 • Teyza 1.0.157 • Approved owner tools and checkout Android + TestFlight
 on:
   push:
     branches: [qa/teyza-checkout-tools-177]
