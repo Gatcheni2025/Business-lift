@@ -1,3 +1,4 @@
+import 'package:teyza_shopper/supplier_storefront.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +15,8 @@ void main(){
    final now=DateTime.now().toUtc();
    final expiry=now.add(const Duration(minutes:20)).toIso8601String();
    await http.runWithClient(()async{
+    final loaded=await fetchSupplierFeed();
+    expect(loaded.length,1);
     await tester.pumpWidget(const MaterialApp(home:InternationalShop('BW')));
     await tester.pumpAndSettle();
     await tester.pump(const Duration(milliseconds:200));
@@ -57,7 +60,7 @@ void main(){
       'priceScope':'item_only_delivery_unconfirmed','validUntil':expiry
      }]
     }),200);
-    return http.Response('',404);
+    return http.Response('{}',200);
    }));
   });
  }
