@@ -1,3 +1,4 @@
+import 'business_hub.dart';
 import 'dart:math';
 import 'dart:async';
 import 'dart:convert';
@@ -1555,6 +1556,14 @@ class _SellerWorkspaceState extends State<SellerWorkspacePage>
                 commerce: shopCommerce,
                 onServices: () => openTool(SellerTool.services),
                 onMembership: () => openUpgrade(),
+                onBusinessTools: () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => BusinessHub(
+                    session: widget.session, name: shop!.name,
+                    orders: () => selectSellerTab(2),
+                    chat: () => selectSellerTab(3),
+                    suppliers: () => Navigator.push(context, MaterialPageRoute(
+                      builder: (_) => SupplyConnectPage(session: widget.session, api: widget.mobileApi))),
+                  ))),
                 onSupplyConnect: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SupplyConnectPage(session: widget.session, api: widget.mobileApi))),
                 onAdvertisingBenefits: shop?.category == 'wholesale' ? null : openAdvertisingBenefits,
                 shopPhoto: shopPhoto,

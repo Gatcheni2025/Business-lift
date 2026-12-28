@@ -21,4 +21,4 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
       - if: always()
-        run: flutter test --dart-define=TEYZA_SUPPLIER_CHECKOUT_160=true test/checkout_categories_165_test.dart test/checkout_address_166_test.dart test/official_supplier_quote_172_test.dart test/supplier_checkout_160_test.dart --reporter expanded
+        run: flutter test --dart-define=TEYZA_SUPPLIER_CHECKOUT_160=true test/business_hub_test.dart test/checkout_categories_165_test.dart test/checkout_address_166_test.dart test/official_supplier_quote_172_test.dart test/supplier_checkout_160_test.dart --reporter expanded

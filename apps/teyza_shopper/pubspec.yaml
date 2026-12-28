@@ -28,6 +28,7 @@ dependencies:
   latlong2: 0.9.1
   # Shared by the personal picture editor and seller logo submissions.
   image_picker: ^1.2.4
+  share_plus: ^12.0.1
   qr_flutter: ^4.1.0
   video_player: ^2.9.2
   camera: 0.12.1

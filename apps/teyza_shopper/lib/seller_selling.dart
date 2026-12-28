@@ -121,6 +121,7 @@ class SellerSellingDashboard extends StatelessWidget {
       onAdvertisingBenefits,
       onServices,
       onMembership,
+      onBusinessTools,
       onSupplyConnect;
   final int unread;
   final int? productCount, publicProductCount;
@@ -162,6 +163,7 @@ class SellerSellingDashboard extends StatelessWidget {
       this.onAdvertisingBenefits,
       this.onServices,
       this.onMembership,
+      this.onBusinessTools,
       this.onSupplyConnect,
       this.premiumAccount = false,
       this.hasProductAccess = false,
@@ -480,6 +482,14 @@ class SellerSellingDashboard extends StatelessWidget {
               tap: onBusiness,
               key: null
             ),
+            if (onBusinessTools != null)
+              (
+                title: 'Business tools',
+                detail: 'Growth, marketing & more',
+                icon: Icons.dashboard_customize_outlined,
+                tap: onBusinessTools!,
+                key: const ValueKey('seller-business-tools')
+              ),
             if (onSupplyConnect != null)
               (
                 title: 'Supply Connect',
