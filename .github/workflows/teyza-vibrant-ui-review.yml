@@ -1,0 +1,27 @@
+name: Teyza vibrant storefront - unsigned UI validation
+on:
+  push:
+    branches: [feature/teyza-vibrant-native]
+    paths: ['.github/workflows/teyza-vibrant-ui-review.yml','apps/teyza_shopper/lib/**','apps/teyza_shopper/test/**']
+permissions:
+  contents: read
+jobs:
+  flutter-ui-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+      - working-directory: apps/teyza_shopper
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-fatal-infos
+          flutter test test/vibrant_shop_test.dart test/shop_redesign_162_test.dart test/premium_marketplace_151_test.dart test/shop_discovery_test.dart test/shop_deep_link_test.dart
+      - working-directory: apps/teyza_shopper
+        run: flutter test
