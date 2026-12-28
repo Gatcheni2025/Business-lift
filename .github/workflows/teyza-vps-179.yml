@@ -1,4 +1,4 @@
-name: Build 179 • Teyza 1.0.158 • VPS identity isolation, international browse, ZA checkout Android + TestFlight
+name: Build 179 • Teyza 1.0.158 • VPS services, Firebase Auth only, international browse, ZA checkout Android + TestFlight
 on:
   push:
     branches: [qa/teyza-vps-179]
