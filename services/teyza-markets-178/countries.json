@@ -1,0 +1,86 @@
+{
+  "ZA": [
+    "South Africa",
+    "ZAR"
+  ],
+  "BW": [
+    "Botswana",
+    "BWP"
+  ],
+  "SZ": [
+    "Eswatini",
+    "SZL"
+  ],
+  "GH": [
+    "Ghana",
+    "GHS"
+  ],
+  "KE": [
+    "Kenya",
+    "KES"
+  ],
+  "LS": [
+    "Lesotho",
+    "LSL"
+  ],
+  "MZ": [
+    "Mozambique",
+    "MZN"
+  ],
+  "NA": [
+    "Namibia",
+    "NAD"
+  ],
+  "NG": [
+    "Nigeria",
+    "NGN"
+  ],
+  "ZM": [
+    "Zambia",
+    "ZMW"
+  ],
+  "ZW": [
+    "Zimbabwe",
+    "USD"
+  ],
+  "GB": [
+    "United Kingdom",
+    "GBP"
+  ],
+  "US": [
+    "United States",
+    "USD"
+  ],
+  "AU": [
+    "Australia",
+    "AUD"
+  ],
+  "CA": [
+    "Canada",
+    "CAD"
+  ],
+  "DE": [
+    "Germany",
+    "EUR"
+  ],
+  "FR": [
+    "France",
+    "EUR"
+  ],
+  "IN": [
+    "India",
+    "INR"
+  ],
+  "AE": [
+    "United Arab Emirates",
+    "AED"
+  ],
+  "UG": [
+    "Uganda",
+    "UGX"
+  ],
+  "TZ": [
+    "Tanzania",
+    "TZS"
+  ]
+}
