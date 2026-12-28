@@ -1,0 +1,67 @@
+name: 179 • VPS international service verification only
+on:
+  push:
+    branches: [qa/teyza-vps-179]
+    paths: ['.github/workflows/teyza-vps-audit-179.yml', 'services/teyza-markets-178/**']
+permissions:
+  contents: read
+jobs:
+  # This job is not store clearance. The established production release workflow remains unchanged.
+  inventory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - working-directory: apps/teyza_shopper
+        run: |
+          git grep -nE 'firebase_messaging|SellerPush|seller_push|notification_list|cloudfunctions.net|FirebaseMessaging' -- lib scripts test | cut -c1-155 | head -90
+          curl -fsS https://teyza.co.za/api/registration/v1/agent-native/readiness | python3 -c "import json,sys;r=json.load(sys.stdin);print({k:v for k,v in r.items() if type(v)==bool})"
+          git grep -nE 'notification_list|notification_read' -- ../../services/teyza-vps-registration | cut -c1-120 | head -20 || true
+  countries:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/teyza-markets-178
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Local controls and deployment hashes
+        run: |
+          set -eu
+          sed -n '/^cat > manifest/,/^HASHES$/p' deploy.sh | sed '1d;$d' | sha256sum -c -
+          python3 -m unittest -v
+          node test_bridge.cjs
+      - name: Check FX and product availability without sending customer details
+        run: |
+          python3 - <<'PY'
+          import markets as m
+          m.database='/tmp/market-ci.db'
+          m.init()
+          m.refresh_catalogue()
+          m.refresh_rates()
+          with m.connect() as db:
+              for code in m.countries:
+                  result=m.public(db,'country',{'country':code})
+                  print(code,result)
+                  if code!='ZA': assert result.get('rate',0)>0
+          PY
+      - name: Verify installed international service and South Africa restriction
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import markets as m
+          v=m.get('https://teyza.co.za/api/markets178/health')
+          assert v['schema']==178 and v['checkoutCountries']==['ZA'] and v['products']>0
+          print(v)
+          import json,time,urllib.request
+          for code in m.countries:
+              req=urllib.request.Request('https://teyza.co.za/api/markets178/country',data=json.dumps({'country':code}).encode(),headers={'Content-Type':'application/json'})
+              with urllib.request.urlopen(req,timeout=12) as response: result=json.load(response)
+              assert result.get('ok') and result.get('country')==code
+              assert result['checkout']==(code=='ZA') and result.get('currency')==m.countries[code][1]
+              assert code=='ZA' or result.get('rate',0)>0
+              print('Checked',code,'checkout',result['checkout'])
+              time.sleep(.3)
+          PY
