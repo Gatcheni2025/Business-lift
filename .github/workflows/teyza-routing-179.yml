@@ -1,0 +1,26 @@
+name: Teyza 179 VPS routing and market contracts
+on:
+  push:
+    branches: [qa/teyza-vps-179]
+    paths: ['apps/teyza_shopper/test/vps_routing_179_test.dart','.github/workflows/teyza-routing-179.yml']
+permissions:
+  contents: read
+jobs:
+  international:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+      - working-directory: apps/teyza_shopper
+        run: |
+          sed -i "/^  firebase_messaging:/d" pubspec.yaml
+          cp scripts/vps_push_disabled.dart.txt lib/seller_push.dart
+          flutter pub get
+          python3 scripts/verify_vps179.py
+          flutter test --dart-define=TEYZA_VPS_COMMERCE_ENABLED=true --dart-define=TEYZA_SUPPLIER_CHECKOUT_160=true test/vps_routing_179_test.dart test/markets_178_test.dart test/markets_178_ui_test.dart --reporter expanded
