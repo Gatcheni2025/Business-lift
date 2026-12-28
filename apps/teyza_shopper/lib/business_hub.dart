@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+import 'package:image_picker/image_picker.dart' show ImagePicker, ImageSource;
 import 'dart:convert';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -70,6 +72,7 @@ class _BusinessHubState extends State<BusinessHub>{
  int? page;
  String format='Poster';
  int? editing;
+ Uint8List? photo;
  bool get active=>mounted&&uid!=null&&widget.session.userId==uid;
  List get rows=>records['p$page'] as List? ?? [];
  String field(String name)=>fields[name]?.trim()??'';
@@ -93,7 +96,7 @@ class _BusinessHubState extends State<BusinessHub>{
  }
  int revision=0;
  void go(int? next)=>setState((){
-  page=next;editing=null;fields.clear();revision++;
+  page=next;photo=null;editing=null;fields.clear();revision++;
   format=next==3?'Quote':'Poster';
  });
  Widget input(String label,{bool number=false,int lines=1})=>Padding(
@@ -121,7 +124,7 @@ class _BusinessHubState extends State<BusinessHub>{
      crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Text(widget.name,style:const TextStyle(fontSize:22,fontWeight:FontWeight.bold,color:_green)),
       const SizedBox(height:8),
-      const Text('Saved records stay on this device. Share a copy before switching devices.'),
+      const Text('Saved records stay on this device. Drafts are cleared when you leave a tool.'),
       const SizedBox(height:16),
       if(page==null)for(final (i,tool) in _tools.indexed)
        Card(color:Colors.white,elevation:0,child:ListTile(contentPadding:const EdgeInsets.all(10),
@@ -214,6 +217,15 @@ class _BusinessHubState extends State<BusinessHub>{
     }))),
   ];
  }
+ Future<void> choosePhoto()async{
+  final before=revision;
+  try{
+   final file=await ImagePicker().pickImage(source:ImageSource.gallery,maxWidth:1200,maxHeight:1200,imageQuality:85);
+   if(file==null)return;
+   final bytes=await file.readAsBytes();
+   if(active&&revision==before)setState(()=>photo=bytes);
+  }catch(_){message('Unable to load this photo. Please try a different image.');}
+ }
  Future<void> share()async{
   try{
    await WidgetsBinding.instance.endOfFrame;
@@ -244,10 +256,13 @@ class _BusinessHubState extends State<BusinessHub>{
    const SizedBox(height:12),
    if(doc)...[input('Customer'),input('Reference'),input('Quantity',number:true),input('Unit price (R)',number:true)]
    else ...[input('Headline'),input('Website (https://)'),const Text('Add a website for a QR code. Enter products and prices on separate lines.')],
+   OutlinedButton.icon(onPressed:photo==null?choosePhoto:()=>setState(()=>photo=null),
+    icon:const Icon(Icons.image_outlined),label:Text(photo!=null?'Remove image':doc?'Add business logo':'Add product photo')),
    input('Details',lines:4),input('Contact'),
    RepaintBoundary(key:preview,child:Container(color:_green,padding:const EdgeInsets.all(22),child:DefaultTextStyle(
     style:const TextStyle(color:Colors.white,fontSize:16,height:1.4),
     child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+     if(photo!=null)Padding(padding:const EdgeInsets.only(bottom:12),child:Image.memory(photo!,height:doc?64:180,fit:BoxFit.contain)),
      Text(widget.name,style:const TextStyle(fontSize:18,fontWeight:FontWeight.bold,color:Color(0xffffd56b))),
      const SizedBox(height:18),
      Text(doc?'$format  $ref':title,style:const TextStyle(fontSize:24,fontWeight:FontWeight.bold)),
