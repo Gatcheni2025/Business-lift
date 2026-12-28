@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'dart:async';
+import 'package:teyza_shopper/international_shop.dart';
+import 'package:teyza_shopper/markets.dart';
 
 class MemoryHTTP extends http.BaseClient {
  final http.Response Function(http.BaseRequest) respond;
@@ -12,8 +14,6 @@ class MemoryHTTP extends http.BaseClient {
   return http.StreamedResponse(Stream.value(r.bodyBytes),r.statusCode,request:request,contentLength:r.bodyBytes.length);
  }
 }
-import 'package:teyza_shopper/international_shop.dart';
-import 'package:teyza_shopper/markets.dart';
 
 void main(){
  for(final mode in ['open','paused','offline']){
