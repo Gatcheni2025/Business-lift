@@ -1,0 +1,70 @@
+name: Verify Teyza TestFlight 179 processing
+on:
+  push:
+    branches: [qa/teyza-vps-179]
+    paths: ['.github/workflows/teyza-apple-status-179.yml']
+permissions: {}
+jobs:
+  read:
+    if: github.repository == 'Gatcheni2025/Business-lift' && github.ref == 'refs/heads/qa/teyza-vps-179'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Read only Teyza 1.0.158 build 179
+        env:
+          ISSUER: ${{ secrets.TEYZA_ASC_ISSUER_ID }}
+          KID: ${{ secrets.TEYZA_ASC_KEY_ID }}
+          PEM: ${{ secrets.TEYZA_ASC_PRIVATE_KEY }}
+        run: |
+          /usr/bin/python3 -u - <<'PY'
+          import base64, json, os, time, urllib.request, urllib.parse
+          from cryptography.hazmat.primitives import hashes, serialization
+          from cryptography.hazmat.primitives.asymmetric import ec, utils
+          pem=os.environ['PEM'].strip().encode()
+          key=serialization.load_pem_private_key(pem if b'BEGIN PRIVATE KEY' in pem else base64.b64decode(pem),None)
+          def enc(data):
+              return base64.urlsafe_b64encode(data).rstrip(b'=')
+          def get(path):
+              now=int(time.time())
+              jwt=b'.'.join(enc(json.dumps(p).encode()) for p in [
+                  dict(alg='ES256',kid=os.environ['KID'].strip(),typ='JWT'),
+                  dict(iss=os.environ['ISSUER'].strip(),iat=now-10,exp=now+300,aud='appstoreconnect-v1')])
+              sig=utils.decode_dss_signature(key.sign(jwt,ec.ECDSA(hashes.SHA256())))
+              token=jwt+b'.'+enc(b''.join(i.to_bytes(32,'big') for i in sig))
+              req=urllib.request.Request('https://api.appstoreconnect.apple.com/v1/'+path,headers={'Authorization':'Bearer '+token.decode()})
+              return json.load(urllib.request.urlopen(req,timeout=25))
+          try:
+              versions=get('apps/6827037733/appStoreVersions?limit=6')['data']
+              for v in versions:
+                  x=v['attributes']
+                  print('App Store',x.get('versionString'),x.get('appStoreState'),x.get('appVersionState'))
+              av=get('apps/6827037733/appAvailabilityV2')['data']['id']
+              loc=get('appAvailabilities/'+av+'/territoryAvailabilities?include=territory&limit=200')['data']
+              codes=[t['relationships']['territory']['data']['id'] for t in loc if t['attributes']['available']]
+              print('Available storefronts',len(codes),'pilot markets',sorted(set(codes)&set('ZAF BWA SWZ GHA KEN LSO MOZ NAM NGA ZMB ZWE GBR USA AUS CAN DEU FRA IND ARE UGA TZA'.split())))
+          except Exception as e:
+              print('Availability lookup not confirmed',type(e).__name__)
+          query=urllib.parse.urlencode({'filter[app]':'6827037733','filter[version]':'179','include':'preReleaseVersion,buildBetaDetail'})
+          for attempt in range(44):
+              result=get('builds?'+query)
+              included={(o['type'],o['id']):o['attributes'] for o in result.get('included',[])}
+              for build in result['data']:
+                  def related(rel):
+                      obj=build['relationships'][rel]['data'] or {}
+                      return included.get((obj.get('type'),obj.get('id')),{})
+                  version=related('preReleaseVersion')
+                  if version.get('version')!='1.0.158' or version.get('platform')!='IOS':continue
+                  a=build['attributes']
+                  detail=related('buildBetaDetail')
+                  state=a['processingState']
+                  print('Teyza 1.0.158 (179)',state,'expired',a['expired'],'internal',detail.get('internalBuildState'),'external',detail.get('externalBuildState'))
+                  if state in ['FAILED','INVALID'] or a['expired']:raise SystemExit(1)
+                  if state=='VALID':
+                      print('Export declaration present',a.get('usesNonExemptEncryption') is not None)
+                      groups=get('builds/'+build['id']+'/betaGroups')['data']
+                      print('Assigned beta groups',len(groups))
+                      raise SystemExit(0)
+              print('Waiting for Apple processing')
+              time.sleep(30)
+          raise SystemExit('Still awaiting Apple processing')
+          PY
