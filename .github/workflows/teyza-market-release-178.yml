@@ -1,0 +1,103 @@
+name: 178 • Store preflight and international service verification
+on:
+  push:
+    branches: [qa/teyza-markets-178]
+    paths: ['.github/workflows/teyza-market-release-178.yml', 'services/teyza-markets-178/**']
+permissions:
+  contents: read
+jobs:
+  store-backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run the signed mobile production backend check
+        env:
+          TEYZA_RELEASE_PLATFORMS: all
+          TEYZA_FIREBASE_IOS_APP_ID: ${{ vars.TEYZA_FIREBASE_IOS_APP_ID }}
+        run: |
+          python3 - <<'PY_GATE'
+          import os, urllib.request, json
+          from urllib.error import HTTPError, URLError
+          from scripts.teyza_release_proration_gate import validate_billing_health
+          from scripts.teyza_directory_gate import verify_directory
+          url='https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaMobile'
+          try:
+              with urllib.request.urlopen(url,timeout=30) as response:
+                  health=json.load(response)
+          except (HTTPError, URLError, TimeoutError, ValueError) as error:
+              raise SystemExit('Firebase mobile health request failed: '+str(error))
+          required_true=('verificationUploads','shopFrontPhotos','approvalRequired',
+                         'shopLocations','ownerGpsRegistration','shopServices',
+                         'orderQuotes','orderInboxAlways','accountDeletion','accountDeletionAuthLock',
+                         'deletedUserReregister','shopperSavedAddresses','approvedFreeDiscovery','freeSellerPlans',
+                         'paidAreaVisibility','wholesaleSourcing','protectedWholesalePrices','chatModeration',
+                         'shopperDeletionProfileClear','appleRevocationServer','onceOnlyShopperIdentity',
+                         'twoWayChatNotifications','wholesaleConnections','adminUsers','adminSellerDocuments',
+                         'automaticProductPublication','adminComplimentaryAccess',
+                         'paystackCheckoutAvailable','sellerApprovalBeforeCheckout','directoryClaims','whatsappApprovalOptIn',
+                         'physicalGoodsPaystack','sellerPaystackSubaccounts','sellerOnlineShoppingControls','onlineOrderPaymentReadiness')
+          required_false=('googlePlaceClaims','addressAutocomplete','legacyPlacesRefresh','sevenDayTrial','strictSevenDayMembership','adminProductReview','agentCommissionEnabled')
+          required_min={'catalogueRevision':2,'catalogueProducts':378,'cataloguePhotos':96}
+          required_exact={'version':'3.26.0','billingMode':'paystack_checkout',
+                          'subscriptionMonthlyCents':9900,'promotionSevenDaysCents':2900}
+          failures=[]
+          failures.extend(field+' (expected true)' for field in required_true if health.get(field) is not True)
+          failures.extend(field+' (expected false)' for field in required_false if health.get(field) is not False)
+          failures.extend(field+' (unexpected value '+repr(health.get(field))+')'
+                          for field,expected in required_exact.items() if health.get(field)!=expected)
+          # Exact terms and calendar amount must agree with the live, SA-date-based
+          # prorated R99 contract; never bypass the guard or switch billing off.
+          failures.extend(validate_billing_health(health))
+          verify_directory()
+          failures.extend(field+' (expected >='+str(minimum)+')' for field,minimum in required_min.items()
+                          if not isinstance(health.get(field),int) or isinstance(health.get(field),bool)
+                          or health[field]<minimum)
+          if os.environ.get('TEYZA_RELEASE_PLATFORMS','all')!='android' and not os.environ.get('TEYZA_FIREBASE_IOS_APP_ID'):
+              failures.append('GitHub Actions variable TEYZA_FIREBASE_IOS_APP_ID is empty')
+          if failures:
+              print('::error::Signed Teyza release prerequisites are not met:')
+              for failure in failures:
+                  print('::error::'+failure)
+              raise SystemExit('Deploy the latest scoped Teyza mobile service and configure missing Firebase native app variables. Do not bypass this release gate.')
+          print('Signed Teyza release preflight passed: expected Firebase service flags and native app variables verified.')
+          PY_GATE
+  countries:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/teyza-markets-178
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Local controls and deployment hashes
+        run: |
+          set -eu
+          sed -n '/^cat > manifest/,/^HASHES$/p' deploy.sh | sed '1d;$d' | sha256sum -c -
+          python3 -m unittest -v
+          node test_bridge.cjs
+      - name: Check FX and product availability without sending customer details
+        run: |
+          python3 - <<'PY'
+          import markets as m
+          m.database='/tmp/market-ci.db'
+          m.init()
+          m.refresh_catalogue()
+          m.refresh_rates()
+          with m.connect() as db:
+              for code in m.countries:
+                  result=m.public(db,'country',{'country':code})
+                  print(code,result)
+                  if code!='ZA': assert result.get('rate',0)>0
+          PY
+      - name: Verify installed international service and South Africa restriction
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import markets as m
+          v=m.get('https://teyza.co.za/api/markets178/health')
+          assert v['schema']==178 and v['checkoutCountries']==['ZA'] and v['products']>0
+          print(v)
+          PY
