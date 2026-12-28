@@ -538,15 +538,15 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
      selected:{services},onSelectionChanged:(v){searchController.clear();setState((){services=v.first;query='';marketCategory='All';category='All';visibleBusinessLimit=6;});unawaited(loadDirectory());})))),
    const SizedBox(height:16),
    if(widget.embedded&&!services)...[
-    TeyzaBrandPanel(padding:const EdgeInsets.all(15),radius:18,child:Row(children:[
+    Container(padding:const EdgeInsets.all(15),decoration:BoxDecoration(gradient:const LinearGradient(colors:[Colors.white,TeyzaDesign.shopPeach]),borderRadius:BorderRadius.circular(23)),child:Row(children:[
      Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      const Text('TEYZA  •  NEAR YOU',style:TextStyle(color:TeyzaDesign.gold,fontSize:11,fontWeight:FontWeight.w800,letterSpacing:.6)),
+      const Text('TEYZA  •  NEAR YOU',style:TextStyle(color:TeyzaDesign.marketplaceBlue,fontSize:11,fontWeight:FontWeight.w800,letterSpacing:.6)),
       const SizedBox(height:5),
-      const Text('Shop closer to home',style:TextStyle(color:Colors.white,fontSize:22,fontWeight:FontWeight.w800,height:1.12)),
+      const Text('Shop closer to home',style:TextStyle(color:TeyzaDesign.ink,fontSize:22,fontWeight:FontWeight.w800,height:1.12)),
       const SizedBox(height:5),
-      Text('Explore shops within $radiusKm km',style:const TextStyle(color:Colors.white70,fontSize:12)),
+      Text('Explore shops within $radiusKm km',style:const TextStyle(color:TeyzaDesign.muted,fontSize:12)),
      ])),
-     const SizedBox(width:8),const Icon(Icons.storefront_rounded,size:55,color:TeyzaDesign.gold),
+     const SizedBox(width:8),const Icon(Icons.storefront_rounded,size:55,color:TeyzaDesign.forest),
     ])),
     const SizedBox(height:12),
    ],
