@@ -1,0 +1,21 @@
+name: Teyza 178 market screen contracts
+on:
+  push:
+    branches: [qa/teyza-markets-178]
+    paths: ['apps/teyza_shopper/test/markets_178_ui_test.dart','.github/workflows/teyza-markets-ui-178.yml']
+permissions:
+  contents: read
+jobs:
+  international:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+      - working-directory: apps/teyza_shopper
+        run: flutter test --dart-define=TEYZA_SUPPLIER_CHECKOUT_160=true test/markets_178_test.dart test/markets_178_ui_test.dart --reporter expanded
