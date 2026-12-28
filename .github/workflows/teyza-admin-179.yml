@@ -27,7 +27,8 @@ jobs:
                   else:
                       for line in src.splitlines():
                           if re.search('staff-v72-real-review|staff-business-review|^function initGrowthAdmin|real-business-review.*remove|mountMarkets178|organizeRealReviewWorkspace|resetRealReview|real/list|real-review-refresh|review-queues|registrations/real|^function loadReal|real-business-review.*replace',line): print(line[:170])
-          PY      - name: Validate actual staff asset with the country panel before deployment
+          PY
+      - name: Validate actual staff asset with the country panel before deployment
         working-directory: services/teyza-markets-178
         run: |
           set -euo pipefail
