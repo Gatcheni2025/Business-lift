@@ -1,7 +1,6 @@
 import 'markets.dart';
 import 'international_shop.dart';
 import 'local_benefits.dart' show LocalBenefits;
-import 'seller_push.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 // Account-enabled public discovery experience, independent of the legacy
 // commerce backend. Do not enable seller, payment or approval actions here.
@@ -74,8 +73,6 @@ class TeyzaAccountsApp extends StatefulWidget {
   State<TeyzaAccountsApp> createState()=>_TeyzaAccountsAppState();
 }
 class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBindingObserver{
-  SellerPush? alerts;
-  StreamSubscription<void>? updates;
   bool checkingMembership=false;
   String? lastUid;
   void sessionChanged(){
@@ -106,18 +103,6 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
     try{
       final snapshot=await fetchDirectoryOwnerSnapshot(session);
       if(!mounted||session.userId!=uid)return;
-      if(snapshot.status==DirectoryOwnerStatus.pendingReview||snapshot.membership!=null){
-        if(alerts==null){
-          alerts=SellerPush(session);
-          updates=alerts!.updates.stream.listen((_)=>unawaited(checkMembership()));
-          alerts!.onOpen=(target){
-            if(mounted&&session.userId!=null&&target=='verification'){
-              navigator.currentState?.push(accountRoute(seller:true));
-            }
-          };
-        }
-        unawaited(alerts!.restore());
-      }
       final plan=snapshot.membership;
       if(plan==null||snapshot.registrationId==null)return;
       final prefs=await SharedPreferences.getInstance();
@@ -217,8 +202,6 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
   void dispose(){
     WidgetsBinding.instance.removeObserver(this);
     if(widget.session==null)session.removeListener(sessionChanged);
-    updates?.cancel();
-    alerts?.dispose();
     invitations.dispose();
     basket.dispose();
     supplierStore?.dispose();

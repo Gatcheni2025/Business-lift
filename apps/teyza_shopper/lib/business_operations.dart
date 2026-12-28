@@ -206,12 +206,11 @@ class _BusinessOperationsPageState extends State<BusinessOperationsPage>{
       const Text('Public phone and WhatsApp are optional. In-app chat is separate and cannot be switched off here.'),
     ],
     BusinessOperationsSection.notifications=>[
-      const Text('Your notification inbox will show verified order updates and customer messages when connected. No live events are available from this service yet.'),
+      const Text('Open Orders for order updates or Messages for new enquiries. Changes appear while you use the app.'),
       toggle('orderEmails','Email for each new order','Use your verified business registration email.'),
       toggle('orderAlerts','Order notifications','New orders and order status changes.'),
       toggle('chatAlerts','Customer message alerts','New enquiries and replies.'),
-      toggle('popupAlerts','Phone pop-up notifications','Requires a connected push service and device permission.'),
-      const Text('Preferences only. Order email and push delivery are not active yet.'),
+      const Text('Preferences are saved on Teyza. Email and phone alerts are unavailable.'),
     ],
   };
   String get title=>switch(widget.section){BusinessOperationsSection.payments=>'Get paid',BusinessOperationsSection.delivery=>'Delivery & collection',BusinessOperationsSection.notifications=>'Notifications',BusinessOperationsSection.contacts=>'Public contact details'};

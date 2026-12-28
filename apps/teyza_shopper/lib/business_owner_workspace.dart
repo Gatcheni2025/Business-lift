@@ -2,8 +2,6 @@ import 'business_hub.dart';
 import 'vps_business_services.dart';
 import 'selling_benefits.dart';
 import 'teyza_work_page.dart';
-import 'seller_notifications.dart';
-import 'seller_push.dart';
 import 'teyza_mobile_api.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -90,19 +88,6 @@ class BusinessOwnerWorkspace extends StatefulWidget {
 class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with WidgetsBindingObserver {
   late final String? uid=widget.session.userId;
   late DirectoryOwnerSnapshot snapshot=widget.initial;
-  int unread=0;
-  StreamSubscription<void>? notices;
-  Future<void> updateUnread()async{
-    if(!sameOwner||snapshot.membership==null)return;
-    try{
-      final data=await TeyzaMobileApi(widget.session).call('notification_list');
-      if(mounted&&sameOwner)setState(()=>unread=mobileRows(data['notifications']).where((row)=>row['read']!=true).length);
-    }catch(_){/* A lost connection must not clear the unread count. */}
-  }
-  Future<void> inbox()async{
-    await Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>SellerNotificationsPage(session:widget.session)));
-    if(mounted&&sameOwner){await updateUnread();if(mounted)await refresh();}
-  }
   int tab=0, blocks=1;
   bool checking=false,continuous=false,cap=true;
   bool get sameOwner=>!accountChanged&&uid!=null&&widget.session.userId==uid&&widget.session.idToken!=null&&!widget.session.anonymousShopper;
@@ -110,12 +95,6 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
   @override void initState(){
     super.initState();WidgetsBinding.instance.addObserver(this);
     widget.session.addListener(changed);
-    if(snapshot.membership!=null){
-      unawaited(updateUnread());
-      notices=SellerPush(widget.session).updates.stream.listen((_){
-        if(mounted&&sameOwner){unawaited(updateUnread());unawaited(refresh());}
-      });
-    }
     unawaited(loadStorefront());
   }
 
@@ -178,7 +157,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
   }
   bool accountChanged=false;
   void changed(){if(mounted&&!sameOwner)setState((){accountChanged=true;snapshot=const DirectoryOwnerSnapshot(DirectoryOwnerStatus.unavailable);});}
-  @override void dispose(){notices?.cancel();widget.session.removeListener(changed);WidgetsBinding.instance.removeObserver(this);super.dispose();}
+  @override void dispose(){widget.session.removeListener(changed);WidgetsBinding.instance.removeObserver(this);super.dispose();}
   @override void didChangeAppLifecycleState(AppLifecycleState state){if(state==AppLifecycleState.resumed&&sameOwner&&!editingPhoto&&ModalRoute.isCurrentOf(context)==true)unawaited(refresh());}
   Future<void> refresh()async{
     if(!sameOwner||checking)return;
@@ -650,8 +629,7 @@ class _BusinessOwnerWorkspaceState extends State<BusinessOwnerWorkspace> with Wi
     backgroundColor:const Color(0xFFF5F7F6),
     appBar:AppBar(title:Text(switch(tab){4=>'Business profile',1=>'Products',3=>'Advertising',5=>'Manage orders',6=>'Customer messages',7=>'Support',_=>'My business'}),
       actions:[
-        if(approved&&snapshot.membership!=null)IconButton(tooltip:'Membership and notifications',onPressed:checking?null:inbox,icon:Badge.count(count:unread,isLabelVisible:unread>0,child:const Icon(Icons.notifications_outlined)))
-        else if(approved)IconButton(key:const ValueKey('business-bell'),tooltip:'Notifications',onPressed:checking?null:()=>settings(BusinessOperationsSection.notifications),icon:const Icon(Icons.notifications_outlined)),
+        if(approved)IconButton(key:const ValueKey('business-bell'),tooltip:'Notifications',onPressed:checking?null:()=>settings(BusinessOperationsSection.notifications),icon:const Icon(Icons.notifications_outlined)),
         if(approved)IconButton(tooltip:'Teyza support',onPressed:checking?null:()=>select(7),icon:const Icon(Icons.support_agent)),
         IconButton(tooltip:'Refresh verified business',onPressed:checking?null:refresh,icon:const Icon(Icons.refresh)),
       ]),

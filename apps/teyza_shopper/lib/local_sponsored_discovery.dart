@@ -21,7 +21,7 @@ bool validVpsAd(Map<String,dynamic> ad,DateTime now){
  if(kind=='admin_promotion'&&(ad['publicationState']!='published'||ad['imageUrl']!='https://teyza.co.za/api/commerce/v1/ad-image?id='+ad['id'].toString()))return false;
  return true;
 }
-List<Map<String,dynamic>> eligibleDiscoveryAds(List<Map<String,dynamic>> rows,DateTime now)=>rows.where((ad)=>ad['source']=='vps_verified'?validVpsAd(ad,now):teyzaHomeAdEligible(ad,now)).take(8).toList();
+List<Map<String,dynamic>> eligibleDiscoveryAds(List<Map<String,dynamic>> rows,DateTime now)=>rows.where((ad)=>ad['source']=='vps_verified'?validVpsAd(ad,now):!teyzaVpsCommerceEnabled&&teyzaHomeAdEligible(ad,now)).take(8).toList();
 Future<List<Map<String,dynamic>>> fetchLocalSponsoredAds(LatLng point,{http.Client? client})async{
  if(teyzaVpsCommerceEnabled){final rows=await fetchVpsCommerceFeed('ads',point,20,client:client);final now=DateTime.now();return rows.where((ad)=>validVpsAd(ad,now)).take(8).toList();}
  final remote=client??http.Client();

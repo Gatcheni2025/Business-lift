@@ -1,10 +1,11 @@
+import 'vps_commerce_api.dart' show VpsCommerceApi, teyzaVpsCommerceEnabled;
 import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'shopper_auth.dart';
 import 'seller_firestore.dart';
 
-const teyzaMobileEndpoint = String.fromEnvironment('TEYZA_MOBILE_ENDPOINT',
+const teyzaMobileEndpoint = teyzaVpsCommerceEnabled ? '' : String.fromEnvironment('TEYZA_MOBILE_ENDPOINT',
     defaultValue:
         'https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaMobile');
 
@@ -21,6 +22,9 @@ class TeyzaMobileApi {
   const TeyzaMobileApi(this.session, {this.client});
   Future<Map<String, dynamic>> call(String action,
       [Map<String, dynamic> data = const {}]) async {
+    if (teyzaVpsCommerceEnabled) {
+      return VpsCommerceApi(session, client: client).call(action, data);
+    }
     final uid = session.userId;
     if (uid == null || session.idToken == null)
       throw StateError('Sign in to continue.');

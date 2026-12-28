@@ -5,11 +5,11 @@ import 'product_photo_bounds.dart';
 export 'product_photo_bounds.dart' show cataloguePhotoKeys;
 String? cataloguePhotoKey(String image){
   final uri=Uri.tryParse(image);
-  final key=uri?.host=='us-central1-business-lift-3c19c.cloudfunctions.net'&&uri?.path=='/teyzaMobile'?
+  final key=!(const bool.fromEnvironment('TEYZA_VPS_COMMERCE_ENABLED'))&&uri?.host=='us-central1-business-lift-3c19c.cloudfunctions.net'&&uri?.path=='/teyzaMobile'?
     uri?.queryParameters['cataloguePhoto']:image.startsWith('catalogue:')?image.substring(10):null;
   return cataloguePhotoKeys.contains(key)?key:null;
 }
-String catalogueImageUrl(String key)=>
+String catalogueImageUrl(String key)=>const bool.fromEnvironment('TEYZA_VPS_COMMERCE_ENABLED')?'':
   'https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaMobile?cataloguePhoto=$key&v=1';
 String? cataloguePhotoForDraft(String id){
   if(!id.startsWith('catalog_'))return null;

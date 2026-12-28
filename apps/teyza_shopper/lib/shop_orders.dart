@@ -5,7 +5,6 @@ import 'shopper_auth.dart';
 import 'shopper_chat.dart';
 import 'teyza_mobile_api.dart';
 import 'shopper_payment_preference.dart';
-import 'seller_push.dart';
 import 'shopper_design.dart';
 import 'order_tracking.dart';
 import 'vps_commerce_api.dart';
@@ -74,7 +73,6 @@ class _OrdersState extends State<ShopOrdersPanel> with WidgetsBindingObserver {
   Timer? poll;
   int loadVersion = 0;
   String? returningPayment;
-  StreamSubscription<void>? updates;
   @override
   void initState() {
     super.initState();
@@ -85,10 +83,6 @@ class _OrdersState extends State<ShopOrdersPanel> with WidgetsBindingObserver {
     poll = Timer.periodic(const Duration(seconds: 20), (_) {
       if (active && !working) load(quiet: true);
     });
-    if (widget.asOwner && api is! VpsCommerceApi)
-      updates = SellerPush(widget.session).updates.stream.listen((_) {
-        if (active && !working) load(quiet: true);
-      });
   }
 
   void accountChanged() {
@@ -110,7 +104,6 @@ class _OrdersState extends State<ShopOrdersPanel> with WidgetsBindingObserver {
   @override
   void dispose() {
     poll?.cancel();
-    updates?.cancel();
     widget.session.removeListener(accountChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
