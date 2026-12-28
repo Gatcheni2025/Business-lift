@@ -53,6 +53,27 @@ int? _cents(String value){
  return int.parse(parts.first)*100+(parts.length==1?0:int.parse(parts.last.padRight(2,'0')));
 }
 
+ const _journeys = {
+  'Start': [
+   ('Identify your biggest gap',0),
+   ('Price your first product or service',2),
+   ('Create a poster with a way to order',1),
+   ('Record your first enquiry',4),
+  ],
+  'Grow': [
+   ('Share a specific offer with a QR code',1),
+   ('Follow up on new enquiries',4),
+   ('Send your next quote',3),
+   ('Look for a supplier or tender',7),
+  ],
+  'Run': [
+   ('Review orders and follow-ups',4),
+   ('Check what needs replenishing',5),
+   ('Review costs and monthly targets',2),
+   ('Complete today’s lesson',6),
+  ],
+ };
+
 class BusinessHub extends StatefulWidget{
  const BusinessHub({super.key,required this.session,required this.name,required this.orders,required this.chat,required this.suppliers});
  final ShopperSession session;
@@ -126,6 +147,7 @@ class _BusinessHubState extends State<BusinessHub>{
       const SizedBox(height:8),
       const Text('Saved records stay on this device. Drafts are cleared when you leave a tool.'),
       const SizedBox(height:16),
+      if(page==null)...priorities(),
       if(page==null)for(final (i,tool) in _tools.indexed)
        Card(color:Colors.white,elevation:0,child:ListTile(contentPadding:const EdgeInsets.all(10),
         leading:CircleAvatar(backgroundColor:const Color(0xffffedb7),child:Icon(tool.$2,color:_green)),
@@ -133,6 +155,33 @@ class _BusinessHubState extends State<BusinessHub>{
         trailing:const Icon(Icons.chevron_right),onTap:()=>go(i)))
       else ...section(),
      ])))));
+ List<Widget> priorities(){
+  final today=DateTime.now().toIso8601String().split('T').first;
+  final due=(records['p4'] as List? ?? []).where((r)=>r[3].toString().compareTo(today)<=0).length;
+  final low=(records['p5'] as List? ?? []).where((r)=>int.parse(r[1])<=int.parse(r[2])).length;
+  final goal=records['goal'] as String? ?? 'Start';
+  final steps=_journeys[goal]!;
+  final index=steps.indexWhere((s)=>records['done-$goal-${s.$2}']!=true);
+  return [
+   if(due>0)action('Follow-ups due · $due',Icons.event,()=>go(4)),
+   if(low>0)action('Low stock · $low',Icons.inventory_2_outlined,()=>go(5)),
+   Card(color:_green,child:Padding(padding:const EdgeInsets.all(16),child:Column(
+    crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+     const Text('What do you want to do?',style:TextStyle(color:Colors.white,fontWeight:FontWeight.bold,fontSize:18)),
+     Wrap(spacing:8,children:[for(final name in _journeys.keys)
+      ChoiceChip(label:Text(name),selected:name==goal,onSelected:saving?null:(_)=>save('goal',name))]),
+     if(index>=0)...[
+      Text('Step ${index+1} of ${steps.length}',style:const TextStyle(color:Colors.white70)),
+      action(steps[index].$1,Icons.arrow_forward,()=>go(steps[index].$2)),
+      TextButton(onPressed:saving?null:()=>save('done-$goal-${steps[index].$2}',true),
+       child:const Text('Mark step complete',style:TextStyle(color:Colors.white))),
+     ]else const Text('Plan complete. Review your results and choose another goal.',style:TextStyle(color:Colors.white)),
+     if(index!=0)TextButton(onPressed:saving?null:()=>save('done-$goal-${steps[index<0?steps.length-1:index-1].$2}',false),
+      child:const Text('Undo last step',style:TextStyle(color:Colors.white))),
+    ]))),
+   const Padding(padding:EdgeInsets.symmetric(vertical:10),child:Text('All business tools',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold))),
+  ];
+ }
  List<Widget> section(){
   switch(page){
    case 0:

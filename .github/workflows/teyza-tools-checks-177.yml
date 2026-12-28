@@ -1,7 +1,7 @@
 name: Checkout and owner tools QA
 on:
   push:
-    branches: [qa/teyza-checkout-tools-177]
+    branches: [feature/teyza-owner-next-steps]
 permissions:
   contents: read
 jobs:

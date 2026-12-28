@@ -28,6 +28,13 @@ void main(){
    await t.tap(target);
    await t.pumpAndSettle();
   }
+  expect(find.text('Identify your biggest gap'),findsOneWidget);
+  await tap('Mark step complete');
+  expect(find.text('Price your first product or service'),findsOneWidget);
+  await tap('Grow');
+  expect(find.text('Share a specific offer with a QR code'),findsOneWidget);
+  await tap('Start');
+  expect(find.text('Price your first product or service'),findsOneWidget);
   for(final name in ['Business health assessment','Marketing studio','Business calculator','Quotes & invoices','Customer management','Stock management','Business Academy','Business opportunities']){
    await tap(name);
    expect(find.descendant(of:find.byType(AppBar),matching:find.text(name)),findsOneWidget);
@@ -41,7 +48,8 @@ void main(){
    await t.tap(find.byType(BackButton));
    await t.pumpAndSettle();
   }
-  await tap('Stock management');
+  expect(find.text('Low stock · 1'),findsOneWidget);
+  await tap('Low stock · 1');
   expect(find.text('Test stock'),findsOneWidget);
   await t.pumpWidget(const SizedBox.shrink());
   session.dispose();
