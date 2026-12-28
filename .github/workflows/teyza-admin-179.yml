@@ -3,12 +3,19 @@ on:
   push:
     branches: [qa/teyza-vps-179]
     paths: ['.github/workflows/teyza-admin-179.yml']
-permissions: {}
+permissions:
+  contents: read
 jobs:
   assets:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - run: |
+          git grep -nE "staff-business-review-110|app-business-review-110|app-real-review-110" -- tools services | cut -c1-190 | head -25 || true
+      - run: |
+          true
           python3 - <<'PY'
           import urllib.request,re
           base='https://admin.teyza.co.za/admin'
