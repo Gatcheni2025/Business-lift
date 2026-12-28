@@ -34,13 +34,13 @@ class PremiumShopperNavigation extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 15, vertical: 5),
                       decoration: BoxDecoration(
-                          color: index == 1 ? TeyzaDesign.forest : selected
-                              ? TeyzaDesign.softMint
+                          color: index == 1 && selected ? TeyzaDesign.forest : selected
+                              ? TeyzaDesign.shopMint
                               : Colors.transparent,
-                          borderRadius: BorderRadius.circular(13)),
+                          borderRadius: BorderRadius.circular(22)),
                       child: Icon(selected ? active : idle,
                           size: 23,
-                          color: index == 1 ? Colors.white : selected
+                          color: index == 1 && selected ? Colors.white : selected
                               ? TeyzaDesign.leaf
                               : TeyzaDesign.muted)),
                   const SizedBox(height: 3),
