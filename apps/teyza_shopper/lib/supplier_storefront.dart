@@ -673,7 +673,8 @@ class _SupplierShopPageState extends State<SupplierShopPage>{
    // Product prices are not delivered totals. Place unpriced previews last.
    displayed.sort((a,b){
     if(a.preview!=b.preview)return a.preview?1:-1;
-    final byPrice=a.priceCents.compareTo(b.priceCents);
+    int displayedPrice(SupplierOffer p)=>p.indicative&&!p.merchandiseOnly&&!p.domestic?p.totalCents:p.priceCents;
+    final byPrice=displayedPrice(a).compareTo(displayedPrice(b));
     return byPrice==0?a.id.compareTo(b.id):order=='Price: low to high'?byPrice:-byPrice;
    });
   }
@@ -701,8 +702,8 @@ class _SupplierShopPageState extends State<SupplierShopPage>{
        contentPadding:const EdgeInsets.symmetric(vertical:12),border:OutlineInputBorder(borderRadius:BorderRadius.circular(13),borderSide:const BorderSide(color:TeyzaDesign.border))))),
      Padding(padding:const EdgeInsets.fromLTRB(14,3,0,4),child:SizedBox(height:44,child:ListView(scrollDirection:Axis.horizontal,children:[
       quickAction('All products',Icons.grid_view_rounded,(){controller.clear();setState((){query='';category='All';section='';onlySaved=false;});}),
+      quickAction(switch(order){'Price: low to high'=>'Price ↑','Price: high to low'=>'Price ↓','Name: A to Z'=>'Name A–Z',_=>'Sort'},Icons.sort_rounded,chooseOrder,key:const ValueKey('supplier-sort'),selected:order!='Featured'),
       quickAction('Saved',onlySaved?Icons.favorite:Icons.favorite_border,()=>setState((){onlySaved=!onlySaved;section='';}),selected:onlySaved),
-      quickAction(order=='Featured'?'Sort':order,Icons.sort_rounded,chooseOrder,key:const ValueKey('supplier-sort'),selected:order!='Featured'),
       if(widget.onServices!=null)quickAction('Services near you',Icons.home_repair_service_outlined,widget.onServices!,key:const ValueKey('shop-business-services-158')),
       if(store.checkoutAvailable&&store.supplierCart!=null)quickAction('My basket',Icons.shopping_bag_outlined,()=>store.openSupplierCart(context)),
      ]))),
