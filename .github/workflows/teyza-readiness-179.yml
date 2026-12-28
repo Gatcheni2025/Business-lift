@@ -1,0 +1,40 @@
+name: Build 179 • VPS live release prerequisites
+on:
+  push:
+    branches: [qa/teyza-vps-179]
+    paths: ['.github/workflows/teyza-readiness-179.yml']
+permissions:
+  contents: read
+jobs:
+  release-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify native owner readiness contract against deployed services
+        run: |
+          git grep -n 'ownerCommerceEnabled' -- services tools | cut -c1-240 | head -24 || true
+          git grep -n 'ownerCommerceEnabled' -- .github/workflows | grep -vE 'candidate-|teyza-readiness' | cut -c1-160 | tail -10 || true
+          python3 - <<'PY'
+          import json,urllib.request
+          def get(p):
+              url='https://teyza.co.za/api/'+p
+              with urllib.request.urlopen(url,timeout=20) as r:
+                  assert r.status==200 and r.url==url
+                  obj=json.load(r)
+                  print(p,{k:v for k,v in obj.items() if type(v) in [int,bool]})
+                  return obj
+          agents=get('registration/v1/agent-native/readiness')
+          h=get('commerce/v1/health')
+          pay=get('commerce/v1/payment/health')
+          market=get('markets178/health')
+          supplier=get('commerce/v1/supplier-checkout')
+          services=get('commerce/v1/services')
+          assert market['products']>0 and market['checkoutCountries']==['ZA']
+          assert h['merchantEnabled'] and h['customerCardPaymentsEnabled']
+          assert pay['checkoutReady'] and pay['sellingMonthlyCents']==9900 and pay['testReady'] is False
+          assert supplier['fulfilmentMode']=='manual' and supplier['automaticSupplierDebits'] is False and supplier['checkoutEnabled'] and supplier['quoteEnabled']
+          assert services['serviceRequestsEnabled'] and services['checkoutEnabled'] is False
+          assert agents.get('ownerCommerceEnabled') is True, 'Native owner commerce is not certified for public release'
+          PY
