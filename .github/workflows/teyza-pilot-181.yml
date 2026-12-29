@@ -28,3 +28,7 @@ jobs:
           python3 -I -m py_compile tools/vps-deployment/install-181.template.py
           PGPASSWORD=fixture-only psql -h 127.0.0.1 -U postgres -d teyza_trial_181_test -v ON_ERROR_STOP=1 -f services/teyza-vps-registration/agent-assist/fixture-pilot-181.sql
           curl --disable --proto '=https' -fsS --max-time 15 https://teyza.co.za/agent-registration.html | python3 -c "import sys,re; h=sys.stdin.read();print('Active agent form:',re.findall(r'/js/agent-native-[a-z0-9-]+.mjs',h),'GPS input present:', 'id=\"gps\"' in h)"
+          cd services/teyza-vps-registration
+          PGPASSWORD=fixture-only psql -h 127.0.0.1 -U postgres -d teyza_trial_181_test -v ON_ERROR_STOP=1 -f subscription-181.sql
+          npm install --ignore-scripts --prefix "$RUNNER_TEMP/trial" pg@8.16.3
+          NODE_PATH="$RUNNER_TEMP/trial/node_modules" node subscription-fixture-181.cjs
