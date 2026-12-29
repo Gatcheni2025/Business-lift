@@ -37,4 +37,32 @@ jobs:
       - working-directory: apps/teyza_shopper
         run: |
           flutter pub get
-          flutter test --dart-define=TEYZA_AGENT_COMMERCE_HOLD=true --dart-define=TEYZA_NATIVE_AGENT_OWNER_READY=true test/registration_181_test.dart test/agent_hold_180_test.dart test/native_agent_owner_test.dart test/native_owner_dashboard_129_test.dart
+          flutter test --dart-define=TEYZA_AGENT_COMMERCE_HOLD=true --dart-define=TEYZA_NATIVE_AGENT_OWNER_READY=true test/registration_181_test.dart test/agent_hold_180_test.dart test/native_owner_dashboard_129_test.dart
+          # Existing MockClient selling tests simulate both access paths without any release build.
+          flutter test --dart-define=TEYZA_NATIVE_AGENT_OWNER_READY=true test/native_agent_owner_test.dart
+
+  browser-and-database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: teyza_trial_181_test
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 3s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/qa181" --ignore-scripts pg@8.16.3 playwright@1.56.1
+          export NODE_PATH="$RUNNER_TEMP/qa181/node_modules"
+          export CHROME_BIN="$(which google-chrome)"
+          PGPASSWORD=fixture-only psql -h 127.0.0.1 -U postgres -d teyza_trial_181_test -v ON_ERROR_STOP=1 -f services/teyza-vps-registration/agent-assist/trial-store-181.sql
+          node services/teyza-vps-registration/agent-assist/trial-postgres-181.cjs
+          node tools/vps-deployment/agent-form-181.cjs
