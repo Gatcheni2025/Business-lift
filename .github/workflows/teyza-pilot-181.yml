@@ -1,0 +1,30 @@
+name: Validate Build 181 PowerShell and PostgreSQL pilot
+on:
+  push:
+    branches: [release/teyza-shopper-181]
+    paths: ['tools/vps-deployment/*181.template.*','services/teyza-vps-registration/agent-assist/*pilot-181.sql','.github/workflows/teyza-pilot-181.yml']
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: teyza_trial_181_test
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 3s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - shell: pwsh
+        run: |
+          $null=[scriptblock]::Create((Get-Content tools/vps-deployment/teyza-181.template.ps1 -Raw))
+      - run: |
+          python3 -I -m py_compile tools/vps-deployment/install-181.template.py
+          PGPASSWORD=fixture-only psql -h 127.0.0.1 -U postgres -d teyza_trial_181_test -v ON_ERROR_STOP=1 -f services/teyza-vps-registration/agent-assist/fixture-pilot-181.sql
+          curl --disable --proto '=https' -fsS --max-time 15 https://teyza.co.za/agent-registration.html | python3 -c "import sys,re; h=sys.stdin.read();print('Active agent form:',re.findall(r'/js/agent-native-[a-z0-9-]+.mjs',h),'GPS input present:', 'id=\"gps\"' in h)"

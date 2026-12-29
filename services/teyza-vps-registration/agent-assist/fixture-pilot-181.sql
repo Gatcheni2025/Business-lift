@@ -1,0 +1,43 @@
+DO $$ BEGIN IF current_database()<>'teyza_trial_181_test' THEN RAISE EXCEPTION 'Test only'; END IF; END $$;
+CREATE ROLE teyza_agent_native;
+CREATE ROLE teyza_registration_payment;
+CREATE SCHEMA teyza_agent_assist;
+CREATE SCHEMA teyza_registration;
+CREATE TABLE teyza_registration.owner_intake(intake_id uuid primary key);
+CREATE TABLE teyza_agent_assist.owner_bindings(intake_id uuid,uid text,case_id uuid,phone_hash text);
+CREATE TABLE teyza_agent_assist.cases(id uuid,owner_uid text,agent_uid text,phone_hash text,details jsonb);
+CREATE TABLE teyza_agent_assist.owner_otp_proofs(uid text,purpose text,consumed_at timestamptz);
+CREATE TABLE teyza_registration.real_evidence_assets(intake_id uuid,slot text,asset_id uuid,context_hash text);
+CREATE TABLE teyza_registration.applications(registration_id text,record jsonb,status text);
+CREATE TABLE teyza_registration.public_final_submissions(intake_id uuid,registration_id text);
+CREATE TABLE teyza_registration.approved_claims(registration_id text,directory_place_id text);
+CREATE TABLE teyza_registration.pilot_phone_challenges(intake_id uuid,phone text,state text,verification_purpose text,verified_at timestamptz);
+CREATE FUNCTION teyza_agent_assist.native_public_release_ready() RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;
+CREATE FUNCTION teyza_agent_assist.native_bound_intake(uuid,text) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
+CREATE FUNCTION teyza_agent_assist.native_agent_eligible(text) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
+CREATE FUNCTION teyza_agent_assist.native_owner_session_find(text) RETURNS jsonb LANGUAGE sql AS $$ SELECT '{"uid":"fixture"}'::jsonb $$;
+CREATE FUNCTION teyza_agent_assist.native_free_owner_review_context(text) RETURNS jsonb LANGUAGE sql AS $$ SELECT jsonb_build_object('result',jsonb_build_object('contextHash',repeat('a',64),'state','draft','details','{"legalType":"individual","name":"Test shop"}'::jsonb,'assets','[{"slot":"legal","kind":"id"},{"slot":"selfie","kind":"selfie"},{"slot":"frontage","kind":"shop_front"}]'::jsonb)) $$;
+\ir pilot-181.sql
+DO $$
+DECLARE i uuid:=gen_random_uuid(); s uuid:=gen_random_uuid();c uuid:=gen_random_uuid(); h text:=repeat('b',64); pr text:=repeat('c',64);
+BEGIN
+ INSERT INTO teyza_registration.owner_intake VALUES(i);
+ INSERT INTO teyza_agent_assist.owner_bindings VALUES(i,'fixture',c,'fixture_hash');
+ INSERT INTO teyza_agent_assist.cases VALUES(c,'fixture','agent','fixture_hash','{}');
+ INSERT INTO teyza_agent_assist.owner_otp_proofs VALUES('fixture','initial_password',now());
+ INSERT INTO teyza_registration.real_evidence_assets VALUES(i,'legal',gen_random_uuid(),repeat('a',64));
+ INSERT INTO trial181.pilot VALUES(i,'fixture','owner@example.invalid',now(),now(),now()+interval '6 days',false);
+ ASSERT trial181.scoped('fixture');
+ ASSERT trial181.snapshot('fixture','digest')->>'id'=i::text;
+ ASSERT trial181.nearby(i,-29.85,31)='[]'::jsonb;
+ INSERT INTO trial181.ledger VALUES(i,jsonb_build_object('state','card_required','setup',s,'terms','za-agent-181-72h-99-v1'));
+ ASSERT trial181.issue(i,'fixture',s,h,(extract(epoch FROM now())*1000)::bigint);
+ ASSERT trial181.card_start(h)->>'email'='owner@example.invalid';
+ ASSERT trial181.card_start(h) IS NULL;
+ ASSERT trial181.card_access(s,pr);
+ ASSERT trial181.card_binding(pr)->>'setup'=s::text;
+ ASSERT trial181.card_finish(s,pr,clock_timestamp(),repeat('x',80));
+ ASSERT trial181.status(s)->>'uid'='fixture';
+ ASSERT trial181.cancel(s);
+ ASSERT trial181.status(s) IS NULL;
+END $$;
