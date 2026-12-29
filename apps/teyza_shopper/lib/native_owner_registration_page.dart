@@ -23,6 +23,7 @@ class _NativeOwnerRegistrationPageState extends State<NativeOwnerRegistrationPag
   Timer? _approvalTimer;
   bool _returning=false, _finalSubmitted=false;
   bool recurring=false;
+  bool get realSetup=>trial&&review?['cardMode']=='live_zero_only'&&review?['paymentEnabled']==false;
   bool get trial=>review?['termsVersion']==trialTerms181;
   String stage='invitation',legal='id',whatsapp='none';
   String? type;
@@ -104,7 +105,7 @@ class _NativeOwnerRegistrationPageState extends State<NativeOwnerRegistrationPag
     final r=await widget.client.reviewContext();
     if(!mounted)return;
     if(r.containsKey('trialState')){
-      if(r['termsVersion']!=trialTerms181)throw const NativeOwnerUnavailable(409);
+      if(r['termsVersion']!=trialTerms181||r['paymentEnabled']==true||r['ownerCommerceEnabled']==true)throw const NativeOwnerUnavailable(409);
       final current=r['trialState'];
       if(current!='documents'){
         if(!const ['card_required','review','trial','cancelled','processing','paid','payment_failed'].contains(current))throw const NativeOwnerUnavailable(503);
@@ -197,11 +198,11 @@ class _NativeOwnerRegistrationPageState extends State<NativeOwnerRegistrationPag
         if(stage=='created')...[
           const Icon(Icons.check_circle_outline,size:68,color:Color(0xff13734d)),const Text('Password created. Sign in with your mobile number and password to complete your business verification.'),action('Go to sign in',()=>Navigator.pop(context))],
         if(stage=='card_required')...[
-          const Text('Test registration • Use test details only. No real money will be taken.'),
+          Text(realSetup?'Pilot • Save your own card privately. R0 authorisation only. This pilot cannot collect subscription payments.':'Test registration • Use test details only. No real money will be taken.'),
           const SizedBox(height:12),
           const Text('R0 today. Your 72 hours start only after verification. After that, you pay R99 monthly. Cancel before the deadline to avoid the first payment.'),
           check('I agree to save my card and authorise these recurring payments after the trial.',recurring,(v)=>recurring=v),
-          action('Set up test card • R0',recurring?()=>_run(()async{
+          action(realSetup?'Save my card • R0':'Set up test card • R0',recurring?()=>_run(()async{
             final url=await widget.client.setupTrialCard(review!['contextHash'] as String);
             if(!await launchUrl(url,mode:LaunchMode.externalApplication))throw const NativeOwnerUnavailable(503);
           }):null),
@@ -210,7 +211,7 @@ class _NativeOwnerRegistrationPageState extends State<NativeOwnerRegistrationPag
           if(stage=='review')const Text('We have your application. Teyza will review any outstanding checks. Your trial has not started.'),
           if(stage=='trial'&&review?['trialEndsAt'] is int)
             Text('Test payment of R99 due at ${DateTime.fromMillisecondsSinceEpoch(review!['trialEndsAt'] as int,isUtc:true).add(const Duration(hours:2)).toString().substring(0,16)} SAST. Then R99 monthly.'),
-          const Text('Test mode • No live charges or shop activation.'),
+          Text(realSetup?'Pilot • No subscription charges or shop activation.':'Test mode • No live charges or shop activation.'),
           action('Refresh status',()=>_run(_load))],
         if(trial&&const ['documents','review','trial','card_required'].contains(review?['trialState']))
           TextButton(onPressed:busy?null:()async{
