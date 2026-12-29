@@ -292,7 +292,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
     }
     final ownerLink=settings.name??'';
     final paymentReturn=NativeOwnerClient.sellingReturnFromLink(ownerLink);
-    if(nativeOwnerBuildReady&&paymentReturn!=null)return MaterialPageRoute<void>(
+    if(!agentCommerceHeld&&nativeOwnerBuildReady&&paymentReturn!=null)return MaterialPageRoute<void>(
       settings:const RouteSettings(name:'/agent-owner-payment-return'),
       builder:(_)=>const NativeAgentOwnerPage(paymentReturn:true));
     if(nativeOwnerBuildReady&&NativeOwnerClient.dashboardFromLink(ownerLink))return MaterialPageRoute<void>(settings:const RouteSettings(name:'/agent-owner-dashboard'),builder:(_)=>const NativeAgentOwnerPage());

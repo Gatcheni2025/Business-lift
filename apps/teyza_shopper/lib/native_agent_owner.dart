@@ -6,6 +6,9 @@ import 'package:http/http.dart' as http;
 // A native account must never be passed to Firebase/custom-token exchange or
 // substituted for the legacy ShopperSession. Feature off until integration
 // and production acceptance; the server's full gate must also be true.
+// Store binaries fail closed even if a future workflow omits the flag.
+const agentCommerceHeld = bool.fromEnvironment('TEYZA_AGENT_COMMERCE_HOLD',
+    defaultValue: bool.fromEnvironment('dart.vm.product'));
 const nativeOwnerBuildReady = bool.fromEnvironment('TEYZA_NATIVE_AGENT_OWNER_READY');
 const _origin = 'https://teyza.co.za';
 const _endpoint = '$_origin/api/registration/v1/agent-native/';
@@ -111,6 +114,7 @@ class NativeOwnerClient {
     } on NativeOwnerUnavailable {rethrow;} catch(_){throw const NativeOwnerUnavailable(503);}
   }
   Future<Map<String,dynamic>> _commerce(String action,Map<String,dynamic> data) async {
+    if(agentCommerceHeld)throw const NativeOwnerUnavailable(403);
     const actions={'native_business_status','native_billing_begin','native_billing_confirm','native_billing_social_begin','native_billing_social_finish','native_selling_start','native_selling_status','native_selling_verify','native_selling_manage'};
     final token=await _store.read();
     if(token==null||!_bearerShape.hasMatch(token))throw const NativeOwnerUnavailable(401);
@@ -157,6 +161,7 @@ class NativeOwnerClient {
   }
 
   Future<Map<String,dynamic>> _shop(String action,Map<String,dynamic> data) async {
+    if(agentCommerceHeld)throw const NativeOwnerUnavailable(403);
     const actions={'merchant_products','merchant_product_save','order_list','order_update'};
     final token=await _store.read();
     if(token==null||!_bearerShape.hasMatch(token))throw const NativeOwnerUnavailable(401);

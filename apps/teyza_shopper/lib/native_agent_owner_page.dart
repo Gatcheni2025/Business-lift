@@ -65,6 +65,7 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage> with Widget
     finally{if(mounted){setState(()=>busy=false);_scheduleApproval();_resumePaymentReturn();}}
   }
   void _resumePaymentReturn(){
+    if(agentCommerceHeld)return;
     if(sessionCheckFailed||!_pendingPaymentReturn||status?.businessApproved!=true)return;
     WidgetsBinding.instance.addPostFrameCallback((_){
       if(!mounted||!_pendingPaymentReturn||ModalRoute.of(context)?.isCurrent!=true)return;
@@ -73,6 +74,7 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage> with Widget
     });
   }
   Future<NativeSellingStatus?> _commerce(NativeOwnerStatus? s) async {
+    if(agentCommerceHeld)return null;
     if(s?.businessApproved!=true)return null;
     try{return await client.sellingStatus();}catch(_){return null;}
   }
@@ -192,6 +194,7 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage> with Widget
         const Padding(padding:EdgeInsets.only(top:9),child:Text('Confirm your location so it can be reviewed for the shopper map.',style:TextStyle(color:TeyzaDesign.muted,fontSize:12))),],
       ]))),
       const SizedBox(height:22),
+      if(!agentCommerceHeld)...[
       Text('Manage business',style:Theme.of(context).textTheme.titleMedium?.copyWith(color:TeyzaDesign.ink,fontWeight:FontWeight.w700)),
       const SizedBox(height:10),
       Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -199,6 +202,7 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage> with Widget
         const SizedBox(width:10),
         _shortcut(Icons.receipt_long_outlined,'Orders',busy?null:()=>_open(NativeAgentShopPage(client:client,initialOrders:true))),
       ]),
+      ],
       _section('Your business',[
         _tile(Icons.edit_outlined,'Edit business profile','Add a business description, logo and shop photos',busy?null:()=>_open(NativeOwnerStorefrontPage(client:client,name:name))),
         _tile(Icons.storefront_outlined,'View business profile',p==null?'Refresh to load business details':'See your Teyza profile as customers see it',busy?null:p==null?()=>_start():()=>_view(s)),
@@ -206,7 +210,7 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage> with Widget
       if(workEnabled)_section('Teyza Work',[
         _tile(Icons.work_outline,'Staffing & recruitment','Free vacancies and local talent',busy?null:()=>_open(TeyzaWorkPage(call:client.workCall,employer:true))),
       ]),
-      _section('Selling & payments',[
+      if(!agentCommerceHeld)_section('Selling & payments',[
         _tile(Icons.shopping_bag_outlined,selling?.sellingActive==true?'Manage selling subscription':'Sell on Teyza',selling?.sellingActive==true?'Selling subscription active':'Optional R99/month · listing stays free',busy?null:()=>_open(NativeAgentSellingPage(client:client))),
         const SellingBenefits(),
         if(!commerceReady)_tile(Icons.info_outline,'Selling status unavailable','Open selling to check current availability.',null),
