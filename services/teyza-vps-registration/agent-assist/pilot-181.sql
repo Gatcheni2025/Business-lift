@@ -81,7 +81,7 @@ CREATE FUNCTION trial181.status(s uuid) RETURNS jsonb LANGUAGE sql STABLE SECURI
 $$;
 CREATE FUNCTION trial181.cancel(s uuid) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 BEGIN UPDATE trial181.cards SET revoked=true,box=NULL WHERE setup=s;RETURN FOUND;END $$;
-CREATE FUNCTION trial181.nearby(i uuid,lat float8,lon float8) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $
+CREATE FUNCTION trial181.nearby(i uuid,lat float8,lon float8) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE rows_found jsonb;
 BEGIN
  IF NOT EXISTS(SELECT FROM trial181.pilot WHERE intake=i AND NOT revoked AND expires_at>clock_timestamp()) THEN RETURN NULL; END IF;
@@ -108,7 +108,7 @@ BEGIN
  SELECT coalesce(jsonb_agg(jsonb_build_object('name',name,'placeId',place,'ownerMatch',same_owner,'pending',pending,'metres',metres)),'[]'::jsonb)
  INTO rows_found FROM ranked WHERE metres<=1000 OR metres=999999;
  RETURN rows_found;
-END $;
+END $$;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA trial181 FROM PUBLIC;
 GRANT USAGE ON SCHEMA trial181 TO teyza_agent_native,teyza_registration_payment;
 GRANT SELECT,INSERT,UPDATE ON trial181.ledger TO teyza_agent_native;
