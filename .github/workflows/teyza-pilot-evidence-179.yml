@@ -1,0 +1,26 @@
+name: Isolated pilot verification tests
+on:
+  push:
+    branches: [qa/teyza-vps-179]
+    paths: ['.github/workflows/teyza-pilot-evidence-179.yml','tools/vps-deployment/check-pilots-179.py','tools/vps-deployment/test-pilots-179.py']
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        ports: ['5432:5432']
+        env:
+          POSTGRES_DB: fixture179
+          POSTGRES_PASSWORD: fixture-only
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - working-directory: tools/vps-deployment
+        env:
+          PGPASSWORD: fixture-only
+        run: python3 -I test-pilots-179.py --fixture
