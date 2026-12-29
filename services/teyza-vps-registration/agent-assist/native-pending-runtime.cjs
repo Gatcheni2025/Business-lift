@@ -13,7 +13,7 @@ const {createOwnerReviewRoute,ownerReviewActions}=require('./native-owner-review
 // For a PRIVATE pending-owner pilot only. Do not expose this runtime publicly
 // or interpret its readiness as completed evidence, canonical owner or payment
 // integration. Default gate remains disabled.
-async function createNativePendingRuntime({pool,secret,twilio,agentEnabled=()=>false,pendingPilotReady=()=>false,ownerReviewReady=()=>false,requestSource}={}){
+async function createNativePendingRuntime({pool,secret,twilio,trial181=null,inviteSms=null,agentEnabled=()=>false,pendingPilotReady=()=>false,ownerReviewReady=()=>false,requestSource}={}){
  if(!pool||typeof pool.query!=='function'||typeof agentEnabled!=='function'||typeof pendingPilotReady!=='function'||
  typeof requestSource!=='function'||!(/^[a-f0-9]{64}$/.test(secret??'')))throw Error('Native runtime dependencies required');
  if(!/^AC[0-9a-fA-F]{32}$/.test(twilio?.accountSid??'')||!/^VA[0-9a-fA-F]{32}$/.test(twilio?.serviceSid??'')||
@@ -35,8 +35,8 @@ async function createNativePendingRuntime({pool,secret,twilio,agentEnabled=()=>f
  const auth=await createNativeAgentAuth({repository:agents,sessions,secret,ready:agentEnabled});
  const ownerLogin=await createNativeOwnerLogin({sessions,repository:p.repository,otp,secret,ownerEligible:p.eligible,verifiedPhone:p.verifiedPhone,approvedOwnerEligible:uid=>query('SELECT teyza_agent_assist.native_approved_owner_127($1) AS response',[uid]),ready});
  const passwordTickets=notifications?.welcomeLink===true?createPasswordTickets({pool,secret}):null;
- const dispatch=createNativeRegistration({sessions,agentAuth:auth,agentProfile:uid=>query('SELECT teyza_agent_assist.native_agent_profile($1) AS response',[uid]),agentRepository:p.repository,ownerLogin,ownerAdmission:p.ownerAdmission,otp,notifications,passwordTickets,secret,agentReady:agentEnabled,registrationReady:ready});
- const review=createOwnerReviewRoute({pool,sessions,ready:()=>ready()&&ownerReviewReady()===true});
+ const dispatch=createNativeRegistration({sessions,agentAuth:auth,agentProfile:uid=>query('SELECT teyza_agent_assist.native_agent_profile($1) AS response',[uid]),agentRepository:p.repository,ownerLogin,ownerAdmission:p.ownerAdmission,otp,notifications,passwordTickets,inviteSms,secret,agentReady:agentEnabled,registrationReady:ready});
+ const review=createOwnerReviewRoute({pool,sessions,trial181,ready:()=>ready()&&ownerReviewReady()===true});
  let ownerHashBusy=0;
  const handle=async request=>{
   if(ownerReviewActions.has(request?.action))return review(request);

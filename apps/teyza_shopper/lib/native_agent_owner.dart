@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 // substituted for the legacy ShopperSession. Feature off until integration
 // and production acceptance; the server's full gate must also be true.
 // Store binaries fail closed even if a future workflow omits the flag.
+const trialTerms181 = 'za-agent-181-72h-59-99-v1';
 const agentCommerceHeld = bool.fromEnvironment('TEYZA_AGENT_COMMERCE_HOLD',
     defaultValue: bool.fromEnvironment('dart.vm.product'));
 const nativeOwnerBuildReady = bool.fromEnvironment('TEYZA_NATIVE_AGENT_OWNER_READY');
@@ -77,7 +78,7 @@ class NativeOwnerClient {
     : _http=client??http.Client(),_store=store??const SecureNativeOwnerStore();
 
   Future<Map<String,dynamic>> _call(String path,{Map<String,dynamic>? body,String? token}) async {
-    const routes={'readiness','owner_password_login','owner_login_otp_start','owner_login_otp_confirm','owner_status','owner_location','owner_logout','owner_otp','owner_password_setup','owner_password_ticket','owner_review_context','owner_review_submit','owner_free_final_submit'};
+    const routes={'readiness','owner_password_login','owner_login_otp_start','owner_login_otp_confirm','owner_status','owner_location','owner_logout','owner_otp','owner_password_setup','owner_password_ticket','owner_trial_begin','owner_trial_submit','owner_trial_cancel','owner_review_context','owner_review_submit','owner_free_final_submit'};
     if (!routes.contains(path) || (token!=null&&!_bearerShape.hasMatch(token))) {
       throw const NativeOwnerUnavailable(400);
     }
@@ -328,7 +329,189 @@ class NativeOwnerClient {
       r['approvalEnabled']!=false||r['paymentEnabled']!=false)throw const NativeOwnerUnavailable(503);
     return r;
   }
-  Future<void> submitReview({required String contextHash,required String category,required String businessType,
+  Future<Uri> setupTrialCard(String contextHash) async {
+    final r=await _call('owner_trial_begin',token:await _ownerToken(),body:{
+      'termsVersion':trialTerms181,'contextHash':contextHash,'consent':true});
+    final url=r['url'];
+    if(r['termsVersion']!=trialTerms181||r['trialState']!='card_required'||
+      url is! String||!RegExp(r'^https://teyza\.co\.za/membership/trial-test#[0-9a-f]{64}{required String contextHash,required String category,required String businessType,
+    required String whatsapp,required bool serviceConsent,required bool genuine,required bool publicationConsent,required bool ownerAuthority}) async{
+    if(!genuine||!publicationConsent||!ownerAuthority)throw const NativeOwnerUnavailable(400);
+    final r=await _call(trial?'owner_trial_submit':'owner_review_submit',token:await _ownerToken(),body:{'contextHash':contextHash,'category':category,'businessType':businessType,'whatsapp':whatsapp,'serviceConsent':serviceConsent,'termsVersion':trial?trialTerms181:'agent-free-owner-review-v1','genuine':genuine,'publicationConsent':publicationConsent,'ownerAuthority':ownerAuthority});
+    if(trial){
+      if(r['termsVersion']!=trialTerms181||!const ['trial','review'].contains(r['trialState']))throw const NativeOwnerUnavailable(503);
+      return;
+    }
+    if(r['state']!='pending_review'||r['businessApproved']!=false)throw const NativeOwnerUnavailable(503);
+  }
+  Future<void> submitFreeListing(int revision,{required bool confirm}) async{
+    if(!confirm||revision<1)throw const NativeOwnerUnavailable(400);
+    final r=await _call('owner_free_final_submit',token:await _ownerToken(),body:{'revision':revision,'termsVersion':'agent-free-listing-v1','confirm':true});
+    if(r['state']!='pending_review'||r['businessApproved']!=false||r['listingMonthlyCents']!=0)throw const NativeOwnerUnavailable(503);
+  }
+  String _mobile(String value){
+    var n=value.trim().replaceAll(RegExp(r'[ ()-]'),'');
+    if(RegExp(r'^0[1-9][0-9]{8}$').hasMatch(n))n='+27${n.substring(1)}';
+    if(!RegExp(r'^\+27[1-9][0-9]{8}$').hasMatch(n))throw const NativeOwnerUnavailable(400);
+    return n;
+  }
+  Future<void> _save(Map<String,dynamic> r) async{
+    final token=r['sessionToken'];
+    if(token is! String||!_bearerShape.hasMatch(token)||r.containsKey('customToken'))throw const NativeOwnerUnavailable(503);
+    await _store.write(token);
+  }
+  Future<void> password(String mobile,String password) async{
+    await _requireAccountReady();
+    if(password.isEmpty||utf8.encode(password).length>512)throw const NativeOwnerUnavailable(400);
+    await _save(await _call('owner_password_login',body:{'mobile':_mobile(mobile),'password':password}));
+  }
+  Future<String> startOtp(String mobile) async{
+    await _requireReady();
+    final r=await _call('owner_login_otp_start',body:{'mobile':_mobile(mobile)});
+    final challenge=r['challenge'];
+    if(challenge is! String||!_challengeShape.hasMatch(challenge))throw const NativeOwnerUnavailable(503);
+    return challenge;
+  }
+  Future<void> confirmOtp(String challenge,String code) async{
+    await _requireReady();
+    if(!_challengeShape.hasMatch(challenge)||!RegExp(r'^\d{6}$').hasMatch(code))throw const NativeOwnerUnavailable(400);
+    await _save(await _call('owner_login_otp_confirm',body:{'challenge':challenge,'code':code}));
+  }
+  Future<bool> hasStoredSession() async{
+    final token=await _store.read();
+    return token!=null&&_bearerShape.hasMatch(token);
+  }
+  Future<NativeOwnerStatus?> status() async{
+    final token=await _store.read();
+    if(token==null)return null;
+    if(!_bearerShape.hasMatch(token)){await _store.clear();return null;}
+    // Do not claim account expiry if the entire service is unavailable.
+    await _requireAccountReady();
+    try{
+      final result=await _call('owner_status',token:token,body:{});
+      if(await _store.read()!=token)throw const NativeOwnerUnavailable(409);
+      return NativeOwnerStatus.parse(result);
+    } on NativeOwnerUnavailable catch(e){
+      if(e.status==401&&await _store.read()==token){await _store.clear();return null;}
+      rethrow;
+    }
+  }
+  // Always clear local token; return whether remote revocation was confirmed.
+  Future<bool> logout() async{
+    final token=await _store.read();
+    await _store.clear();
+    if(token==null)return true;
+    if(!_bearerShape.hasMatch(token))return false;
+    try{
+      final r=await _call('owner_logout',body:{},token:token);
+      return r['state']=='signed_out';
+    }catch(_){return false;}
+  }
+  void dispose()=>_http.close();
+}
+
+
+Uri _paymentUrl(Object? value,String host){
+  final uri=value is String?Uri.tryParse(value):null;
+  if(uri==null||uri.scheme!='https'||uri.host!=host||uri.userInfo.isNotEmpty||uri.hasPort||uri.path.isEmpty)throw const NativeOwnerUnavailable(503);
+  return uri;
+}
+class NativeStorefrontProfile {
+  final String about,aboutRevision,logoRevision,coverRevision,logoUrl,coverUrl;
+  const NativeStorefrontProfile._(this.about,this.aboutRevision,this.logoRevision,this.coverRevision,this.logoUrl,this.coverUrl);
+  static NativeStorefrontProfile parse(Map<String,dynamic> value){
+    String field(String k,int max){final v=value[k];if(v is! String||v.length>max)throw const NativeOwnerUnavailable(503);return v;}
+    String url(String k){final v=field(k,250);if(v.isNotEmpty&&!RegExp(r'^https://teyza\.co\.za/public-business-logos/[0-9a-f-]{36}-[0-9a-f]{64}\.jpg$').hasMatch(v))throw const NativeOwnerUnavailable(503);return v;}
+    if(value['ok']!=true||value['schema']!=1||value['editable']!=true)throw const NativeOwnerUnavailable(403);
+    return NativeStorefrontProfile._(field('aboutBusiness',1000),field('aboutRevision',80),field('logoRevision',110),field('coverRevision',80),url('logoUrl'),url('coverUrl'));
+  }
+}
+
+class NativeSellingStatus {
+  final bool approved,freeListing,sellingActive,available,billingRequired;
+  final String? reference;
+  final Set<String> billingSocialProviders;
+  const NativeSellingStatus._(this.approved,this.freeListing,this.sellingActive,this.available,this.billingRequired,this.reference,this.billingSocialProviders);
+  static NativeSellingStatus parse(Map<String,dynamic> json){
+    final a=json['businessApproved'],l=json['freeListingActive'],s=json['sellingActive'],v=json['sellingAvailable'],b=json['billingEmailVerificationRequired'],r=json['sellingReference'];
+    if(json['schema']!=1||json['listingMonthlyCents']!=0||json['sellingMonthlyCents']!=9900||json['currency']!='ZAR'||json['termsVersion']!=nativeSellingTerms||
+       a is! bool||l is! bool||s is! bool||v is! bool||b is! bool||!json.containsKey('sellingReference')||(r!=null&&(r is! String||!_sellingReference.hasMatch(r)))||
+       (l&&!a)||(s&&!l)||(v&&(!l||s))||(r!=null&&!a))throw const NativeOwnerUnavailable(503);
+    final social=json['billingSocialProviders'];
+    final supported=social is List?social.whereType<String>().where((p)=>const ['google','apple'].contains(p)).toSet():<String>{};
+    return NativeSellingStatus._(a,l,s,v,b,r as String?,Set.unmodifiable(supported));
+  }
+}
+class NativeSellingPayment{
+  final String reference,state,renewalState;
+  final Uri? checkout;
+  final bool manageAvailable;
+  const NativeSellingPayment._(this.reference,this.state,this.renewalState,this.checkout,this.manageAvailable);
+  static NativeSellingPayment parse(Map<String,dynamic> json){
+    final ref=json['reference'],state=json['state'],renewal=json['renewalState'],url=json['authorizationUrl'],manage=json['manageAvailable'];
+    if(json['schema']!=1||json['service']!='sell'||json['amountCents']!=9900||json['currency']!='ZAR'||json['termsVersion']!=nativeSellingTerms||
+       ref is! String||!_sellingReference.hasMatch(ref)||state is! String||!const ['initializing','pending','paid','test_paid','refund_review'].contains(state)||
+       renewal is! String||!const ['awaiting_payment','setup_required','creating','scheduled','action_required','non_renewing','cancelled','payment_failed','refund_review'].contains(renewal)||
+       manage is! bool||(state=='pending'?(url is! String):url!=null)||state=='test_paid')throw const NativeOwnerUnavailable(503);
+    final link=url==null?null:_paymentUrl(url,'checkout.paystack.com');
+    return NativeSellingPayment._(ref,state,renewal,link,manage);
+  }
+}
+
+
+final _shopUuid=RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
+class NativeShopProduct {
+  final String id,name,category;
+  final int priceCents,stock,revision;
+  final bool published;
+  const NativeShopProduct._(this.id,this.name,this.category,this.priceCents,this.stock,this.revision,this.published);
+  static NativeShopProduct parse(Object? value){
+    if(value is! Map<String,dynamic>)throw const NativeOwnerUnavailable(503);
+    final id=value['id'],name=value['name'],category=value['category'],price=value['priceCents'],stock=value['stock'],revision=value['revision'],published=value['published'];
+    if(id is! String||!_shopUuid.hasMatch(id)||name is! String||name.isEmpty||name.length>120||category is! String||category.isEmpty||category.length>80||price is! int||price<1||price>5000000||stock is! int||stock<0||stock>1000000||revision is! int||revision<1||revision>999999999||published is! bool)throw const NativeOwnerUnavailable(503);
+    return NativeShopProduct._(id,name,category,price,stock,revision,published);
+  }
+}
+class NativeShopCatalogue {
+  final String registrationId;
+  final bool sellingActive;
+  final List<NativeShopProduct> products;
+  const NativeShopCatalogue._(this.registrationId,this.sellingActive,this.products);
+  static NativeShopCatalogue parse(Map<String,dynamic> r){
+    final id=r['registrationId'],active=r['sellingActive'],products=r['products'];
+    if(id is! String||!_shopUuid.hasMatch(id)||active is! bool||products is! List||products.length>500)throw const NativeOwnerUnavailable(503);
+    return NativeShopCatalogue._(id,active,List.unmodifiable(products.map(NativeShopProduct.parse)));
+  }
+}
+class NativeShopOrder {
+  final String id,status,mode;
+  final int? totalCents;
+  const NativeShopOrder._(this.id,this.status,this.mode,this.totalCents);
+  static NativeShopOrder parse(Object? value){
+    if(value is! Map<String,dynamic>)throw const NativeOwnerUnavailable(503);
+    final id=value['id']??value['orderId'],status=value['status'],mode=value['mode'],total=value['totalCents'];
+    if(id is! String||!_shopUuid.hasMatch(id)||(value['id']!=null&&value['orderId']!=null&&value['id']!=value['orderId'])||status is! String||!const ['requested','confirmed','preparing','ready','out_for_delivery','completed','cancelled'].contains(status)||mode is! String||!const ['collection','delivery'].contains(mode)||(total!=null&&(total is! int||total<0)))throw const NativeOwnerUnavailable(503);
+    return NativeShopOrder._(id,status,mode,total as int?);
+  }
+  List<String> get nextStates=>switch(status){
+    'requested'=>const ['confirmed','cancelled'],
+    'confirmed'=>const ['preparing','cancelled'],
+    'preparing'=>mode=='delivery'?const ['out_for_delivery','cancelled']:const ['ready','cancelled'],
+    'ready'=>const ['completed','cancelled'],
+    'out_for_delivery'=>const ['completed'],
+    _=>const [],
+  };
+}
+).hasMatch(url)){
+      throw const NativeOwnerUnavailable(503);
+    }
+    return Uri.parse(url);
+  }
+  Future<void> cancelTrial() async {
+    final r=await _call('owner_trial_cancel',token:await _ownerToken(),body:{'confirm':true});
+    if(r['trialState']!='cancelled')throw const NativeOwnerUnavailable(409);
+  }
+  Future<void> submitReview({bool trial=false,required String contextHash,required String category,required String businessType,
     required String whatsapp,required bool serviceConsent,required bool genuine,required bool publicationConsent,required bool ownerAuthority}) async{
     if(!genuine||!publicationConsent||!ownerAuthority)throw const NativeOwnerUnavailable(400);
     final r=await _call('owner_review_submit',token:await _ownerToken(),body:{'contextHash':contextHash,'category':category,'businessType':businessType,'whatsapp':whatsapp,'serviceConsent':serviceConsent,'termsVersion':'agent-free-owner-review-v1','genuine':genuine,'publicationConsent':publicationConsent,'ownerAuthority':ownerAuthority});

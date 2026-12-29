@@ -2,7 +2,7 @@
 // Explicit release controls. Never infer production readiness from a pilot,
 // an approved agent, a provider sender being online, or an open socket.
 const base=new Set(['agent_setup','agent_login','agent_me','agent_logout']);
-const owner=new Set(['agent_list','create','owner_otp','owner_password_setup','owner_password_ticket','owner_password_login','owner_login_otp_start','owner_login_otp_confirm','owner_status','owner_review_context','owner_review_submit','owner_free_final_submit']);
+const owner=new Set(['agent_list','create','owner_otp','owner_password_setup','owner_password_ticket','owner_password_login','owner_login_otp_start','owner_login_otp_confirm','owner_status','owner_trial_begin','owner_trial_cancel','owner_trial_submit','owner_review_context','owner_review_submit','owner_free_final_submit']);
 const fail=(status,message)=>({status,result:{schema:1,message}});
 function createOwnerReleaseGate({handle,pilot,releaseReady,enrollmentReady=async()=>false,approvedHandle=null}={}){
  if(typeof handle!=='function'||typeof pilot!=='function'||typeof releaseReady!=='function'||typeof enrollmentReady!=='function')throw Error('Explicit native release dependencies required');

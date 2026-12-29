@@ -8,7 +8,7 @@ const unavailable=()=>result(503,{message:'Agent-assisted registration is not en
 const bad=()=>result(400,{message:'Check the submitted details.'});
 // Native-only route dispatcher: no Firebase verifier or custom tokens.
 // Existing payments, evidence, and social registration remain separate.
-function createNativeRegistration({sessions,agentAuth,agentProfile,agentRepository,ownerLogin,ownerAdmission,otp,notifications=null,passwordTickets=null,secret,agentReady=()=>false,registrationReady=()=>false,now=Date.now}={}){
+function createNativeRegistration({sessions,agentAuth,agentProfile,agentRepository,ownerLogin,ownerAdmission,otp,inviteSms=null,notifications=null,passwordTickets=null,secret,agentReady=()=>false,registrationReady=()=>false,now=Date.now}={}){
  if(!sessions||!agentAuth||!agentRepository||typeof agentProfile!=='function'||typeof agentReady!=='function'||
  typeof registrationReady!=='function'||!(/^[a-f0-9]{64}$/.test(secret??'')))throw Error('Native registration dependencies required');
  const agents=()=>agentReady()===true&&agentAuth.ready()===true;
@@ -46,7 +46,9 @@ function createNativeRegistration({sessions,agentAuth,agentProfile,agentReposito
     // Legacy cached forms may still send a tier; never persist or activate it.
     const {tier:legacyTier,...unpaidFields}=fields;
     if(legacyTier!==undefined&&!['listing','plus'].includes(legacyTier))return bad();
-    const parsed=draft({...unpaidFields,tier:'listing'},now());
+    const parsed=draft({...unpaidFields,tier:'listing'},now(),true);
+    if(parsed.details.name.length>120||parsed.details.address.length>240||
+       parsed.details.area.length>100||parsed.details.city.length>100)return bad();
     delete parsed.details.tier;
     const useWhatsApp=whatsappConsent&&notifications?.ready()===true;
     const hash=phoneDigest(secret,parsed.ownerPhone);
@@ -59,6 +61,12 @@ function createNativeRegistration({sessions,agentAuth,agentProfile,agentReposito
     if(sent?.sent!==true||typeof sent.challengeId!=='string')return result(503,{message:'OTP delivery could not be confirmed. Check before retrying.'});
     await agentRepository.recordOtpSent({id,challengeId:sent.challengeId});
     let invitationAccepted=false;
+    if(!useWhatsApp&&inviteSms){
+     try{
+      invitationAccepted=await inviteSms({to:parsed.ownerPhone,id,url:'https://teyza.co.za/agent-native-owner.html#'+token})===true;
+     }catch{/* Keep the manual handoff available without repeating the OTP. */}
+     if(invitationAccepted)return result(201,{id,state:'invited',otpChannel:'sms',invitationAccepted:true});
+    }
     if(useWhatsApp){try{invitationAccepted=await notifications.invite(parsed.ownerPhone,token)===true;}catch{/* Do not retry an ambiguous provider outcome. */}}
     return result(201,{id,state:'invited',ownerUrl:'https://teyza.co.za/agent-native-owner.html#'+token,...(useWhatsApp?{invitationAccepted,otpChannel:'whatsapp_with_sms_fallback'}:{})});
    }

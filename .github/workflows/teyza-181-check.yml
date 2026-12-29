@@ -1,0 +1,40 @@
+name: Build 181 • remote registration and trial checks only
+on:
+  push:
+    branches: [release/teyza-shopper-181]
+permissions:
+  contents: read
+concurrency:
+  group: teyza-181-check
+  cancel-in-progress: true
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: |
+          node --check web/app-first/public/js/agent-native-registration.mjs
+          node --check web/app-first/public/js/agent-native-release-registration-v1.mjs
+          cd services/teyza-vps-registration/agent-assist
+          node --test trial-181.test.cjs native-{launch-flow,owner-review-route,owner-release-gate,manual-sms-fallback,commerce-policy,final-review-policy}.test.cjs
+  flutter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+      - working-directory: apps/teyza_shopper
+        run: |
+          flutter pub get
+          flutter test --dart-define=TEYZA_AGENT_COMMERCE_HOLD=true --dart-define=TEYZA_NATIVE_AGENT_OWNER_READY=true test/agent_hold_180_test.dart test/native_agent_owner_test.dart test/native_owner_dashboard_129_test.dart

@@ -4,6 +4,19 @@ let token=null,enabled=false,registration=false,production=false,gps=null,invite
 const notice=(t,error=false)=>{$('notice').textContent=t;$('notice').classList.toggle('error',error);};
 const provinces=['Eastern Cape','Free State','Gauteng','KwaZulu-Natal','Limpopo','Mpumalanga','North West','Northern Cape','Western Cape'];
 for(const v of provinces){const o=document.createElement('option');o.value=v;o.textContent=v;$('province').append(o);}
+const remote=document.createElement('input');
+remote.type='checkbox';
+const mode=document.createElement('label');
+mode.className='check';
+mode.append(remote,' Register remotely by phone. The owner will confirm the address. No agent GPS is used.');
+$('gps').before(mode);
+function resetLocation(){
+ gps=null;
+ $('gps').hidden=remote.checked;
+ $('gpsStatus').textContent=remote.checked?'Remote · address requires verification':'Location not captured';
+}
+remote.onchange=resetLocation;
+$('registration').addEventListener('reset',()=>queueMicrotask(resetLocation));
 function reset(){gps=null;invite=null;$('registration').reset();$('gpsStatus').textContent='Location not captured';$('handOff').hidden=true;$('whatsapp').removeAttribute('href');$('caseRows').replaceChildren();$('workspace').hidden=true;$('cases').hidden=true;}
 function signedOut(){epoch++;token=null;reset();$('login').hidden=!enabled;$('signout').hidden=true;$('agentPassword').value='';}
 async function request(name,body={}){
@@ -30,20 +43,20 @@ $('agentLogin').onsubmit=e=>{e.preventDefault();run(async ticket=>{
   const flags=await readiness();production=flags.enabled===true&&flags.ownerLoginEnabled===true&&flags.approvalEnabled===true&&flags.paymentMode==='agent_free_listing_optional_selling';
   registration=(production&&me.registrationAllowed===true)||(!production&&flags.pilotEnabled===true&&me.pilotAllowed===true);
   $('login').hidden=true;$('signout').hidden=false;
-  if(registration){await list(ticket);$('workspace').hidden=false;$('cases').hidden=false;notice('Welcome, '+String(me.name||'agent')+'. '+(production?'Capture the business details and obtain the owner’s consent. Business registration is free.':'Your controlled test workspace is ready. The owner can upload verification images after OTP.'));}
+  if(registration){await list(ticket);$('workspace').hidden=false;$('cases').hidden=false;notice('Welcome, '+String(me.name||'agent')+'. '+(production?'Capture the business details and obtain the owner’s consent. The owner completes verification privately.':'Your controlled test workspace is ready. The owner can upload verification images after OTP.'));}
   else notice('Your agent is verified. Business registration is not open for this account yet.');
  }catch(e){try{await action('agent_logout',{},token);}catch{}signedOut();notice('Agent access could not be confirmed. Sign in again.',true);}
 });};
 $('signout').onclick=()=>run(async()=>{const t=token;signedOut();try{if(t)await action('agent_logout',{},t);}catch{}notice('Signed out.');});
 $('gps').onclick=()=>run(async ticket=>{
- if(!registration)return;gps=null;const status=$('gpsStatus');status.textContent='Finding your current location…';
+ if(!registration||remote.checked)return;gps=null;const status=$('gpsStatus');status.textContent='Finding your current location…';
  try{
   if(!navigator.geolocation)throw Error('Location services are not supported by this browser. Use a mobile phone at the business.');
   const p=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,maximumAge:0,timeout:25000}));
   if(ticket!==epoch)return;
   const v={latitude:p.coords.latitude,longitude:p.coords.longitude,accuracyM:p.coords.accuracy,capturedAt:p.timestamp};
   if(![v.latitude,v.longitude,v.accuracyM,v.capturedAt].every(Number.isFinite)||v.accuracyM<=0||v.accuracyM>100||v.latitude< -35||v.latitude> -22||v.longitude<16||v.longitude>34)throw Error('Location is outside the supported area or is not accurate enough. Move outside or use a mobile phone at the premises.');
-  gps=v;status.textContent='Captured · '+Math.round(gps.accuracyM)+' m accuracy';
+  if(remote.checked)return;gps=v;status.textContent='Captured · '+Math.round(gps.accuracyM)+' m accuracy';
  }catch(e){
   if(ticket!==epoch)return;
   const text=e?.code===1?'Location permission was denied. Allow Location in your browser site settings and try again.':e?.code===2?'Your device could not determine its location. Enable location services or use a mobile phone at the business.':e?.code===3?'Location capture timed out. Move outside at the business and try again.':e?.message||'Location capture failed.';
@@ -51,12 +64,17 @@ $('gps').onclick=()=>run(async ticket=>{
  }
 });
 $('registration').onsubmit=e=>{e.preventDefault();const f=e.currentTarget;run(async ticket=>{
- if(!registration||!f.reportValidity())return;if(!gps||Date.now()-gps.capturedAt>300000)throw Error('Capture your current location again.');
+ if(!registration||!f.reportValidity())return;if(!remote.checked&&(!gps||Date.now()-gps.capturedAt>300000))throw Error('Capture your current location again.');
  invite=null;$('handOff').hidden=true;$('whatsapp').removeAttribute('href');
  const d=Object.fromEntries(new FormData(f));const mobile=normalisePhone(d.ownerPhone);
  if(production&&d.legalType!=='individual')throw Error('Company registration requires additional documents. Use the existing company registration process.');
- const r=await request('create',{...d,ownerPhone:mobile,consent:d.consent==='on',whatsappConsent:d.whatsappConsent==='on',location:gps});
+ if(d.legalType==='company')throw Error('Company evidence requires the dedicated company registration process.');
+ const r=await request('create',{...d,ownerPhone:mobile,consent:d.consent==='on',whatsappConsent:d.whatsappConsent==='on',location:remote.checked?{source:"remote"}:gps});
  if(ticket!==epoch)return;
+ if(r.otpChannel==='sms'&&r.invitationAccepted===true){
+  notice('SMS invitation requested. Ask the owner to open the link and enter their own code. Never ask for the code.');
+  f.reset();await list(ticket);return;
+ }
  invite=ownerInvite(r.ownerUrl);const wa=new URL('https://wa.me/'+mobile.slice(1));
  wa.searchParams.set('text','Your private Teyza business registration invitation: '+invite+' . Enter the OTP sent to your phone yourself. Do not share it with anyone.');
  $('whatsapp').href=wa.href;$('handOff').hidden=false;

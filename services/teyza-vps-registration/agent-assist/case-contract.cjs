@@ -19,15 +19,16 @@ function str(value,min,max){
  return n;
 }
 function exact(v,keys){return v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));}
-function draft(input,now=Date.now()){
+function draft(input,now=Date.now(),allowRemote=false){
  if(!exact(input,['name','role','category','about','address','area','city','province','legalType','ownerPhone','location','consent','tier'])||input.consent!==true)throw fail(400,'Confirm the business owner’s permission.');
  const {location:l}=input;
- if(!exact(l,['latitude','longitude','accuracyM','capturedAt'])||
+ const remote=allowRemote===true&&exact(l,['source'])&&l.source==='remote';
+ if(!remote&&(!exact(l,['latitude','longitude','accuracyM','capturedAt'])||
  ![l.latitude,l.longitude,l.accuracyM,l.capturedAt].every(Number.isFinite)||
  l.latitude< -35||l.latitude> -22||l.longitude<16||l.longitude>34||
- l.accuracyM<=0||l.accuracyM>100||l.capturedAt<now-5*60*1000||l.capturedAt>now+30*1000)throw fail(400,'Capture a fresh, accurate location at the business.');
+ l.accuracyM<=0||l.accuracyM>100||l.capturedAt<now-5*60*1000||l.capturedAt>now+30*1000))throw fail(400,'Capture a fresh, accurate location at the business.');
  if(!provinces.includes(input.province)||!roles.includes(input.role)||!['individual','company'].includes(input.legalType)||!['listing','plus'].includes(input.tier))throw fail(400,'Choose a valid business type and province.');
- return {ownerPhone:phone(input.ownerPhone),details:{name:str(input.name,2,160),role:input.role,category:str(input.category,2,120),about:str(input.about,10,1000),address:str(input.address,5,350),area:str(input.area,2,120),city:str(input.city,2,120),province:input.province,legalType:input.legalType,tier:input.tier,location:{...l},ownerPermission:true}};
+ return {ownerPhone:phone(input.ownerPhone),details:{name:str(input.name,2,160),role:input.role,category:str(input.category,2,120),about:str(input.about,10,1000),address:str(input.address,5,350),area:str(input.area,2,120),city:str(input.city,2,120),province:input.province,legalType:input.legalType,tier:input.tier,location:remote?{source:'remote',locationReviewRequired:true,onSiteDeclared:false}:{...l},ownerPermission:true}};
 }
 function phoneDigest(secret,value){return crypto.createHmac('sha256',secret).update(phone(value)).digest('hex');}
 function tokenDigest(value){

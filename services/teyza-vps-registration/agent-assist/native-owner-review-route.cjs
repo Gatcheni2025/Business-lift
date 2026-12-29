@@ -1,11 +1,11 @@
 'use strict';
 const {createHash}=require('node:crypto');
-const actions=new Set(['owner_review_context','owner_review_submit','owner_free_final_submit']);
+const actions=new Set(['owner_trial_begin','owner_trial_cancel','owner_trial_submit','owner_review_context','owner_review_submit','owner_free_final_submit']);
 const shape=/^vps1\.[A-Za-z0-9_-]{43}$/;
 const exact=(o,k)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===k.length&&k.every(x=>Object.hasOwn(o,x));
 const fail=status=>({status,result:{schema:1,message:status===409?'Complete the current verification steps, then try again.':'Owner review unavailable.'}});
 const text=(s,n)=>typeof s==='string'&&s.length>0&&s.length<=n&&/^[a-z_]+$/.test(s);
-function createOwnerReviewRoute({pool,sessions,ready=()=>false}={}){
+function createOwnerReviewRoute({pool,sessions,trial181=null,ready=()=>false}={}){
  if(typeof pool?.query!=='function'||typeof sessions?.verify!=='function'||typeof ready!=='function')throw Error('Private owner review dependencies required');
  return async({action,bearer,body={}}={})=>{
   if(!actions.has(action))return fail(404);
@@ -15,6 +15,11 @@ function createOwnerReviewRoute({pool,sessions,ready=()=>false}={}){
    const s=await sessions.verify(bearer,'owner');
    if(s?.kind!=='owner'||!Number.isInteger(s.credentialVersion)||s.credentialVersion<1||s.proofId!==null)return fail(401);
    const digest=createHash('sha256').update(bearer).digest('hex');
+   if(trial181){
+    // Scoped, isolated pilot. Never fall back to free terms for an enrolled owner.
+    return await trial181.owner({uid:s.uid,digest,action,body});
+   }
+   if(action.startsWith('owner_trial_'))return fail(403);
    let query,args;
    if(action==='owner_review_context'){
     if(!exact(body,[]))return fail(400);

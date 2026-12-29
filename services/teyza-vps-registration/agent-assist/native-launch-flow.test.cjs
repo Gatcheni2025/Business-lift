@@ -14,12 +14,13 @@ const {sealNormalizedImage,openEvidence}=require('../real-evidence-crypto.cjs');
 const {phoneDigest}=require('./case-contract.cjs');
 
 const sha=v=>createHash('sha256').update(v).digest('hex');
-test('offline native launch: invitation, OTP, password, encrypted three-slot evidence, duplicate denial and revocation',async()=>{
+for(const remote of [false,true])test((remote?'remote':'on site')+' offline native launch: invitation, OTP, password, encrypted three-slot evidence, duplicate denial and revocation',async()=>{
  const secret='a'.repeat(64),mobile='+27710000001',agentMobile='+27710000002';
  const phoneHash=phoneDigest(secret,mobile),agentUid='teyza-native-agent-'+randomUUID(),intakeId=randomUUID(),proofId=randomUUID();
  const setupToken=randomBytes(32).toString('base64url'),address='agent@example.invalid',agentPassword='fixture-agent-password',ownerPassword='fixture-owner-password';
  const sessionRows=new Map(),evidence=new Map(),proofs=new Set();
  let agentRecord=null,ownerRecord=null,ownerUid=null,caseRow=null,ownerEnabled=true,proofConsumed=false;
+ let smsInvitation;
  let sms=0,checks=0,scan=0,admissions=0,duplicate=false;
  const sessions=createNativeSessions({
    ownerEligible:async uid=>ownerEnabled&&uid===ownerUid,
@@ -47,7 +48,7 @@ test('offline native launch: invitation, OTP, password, encrypted three-slot evi
      reserveLoginAttempt:async()=>true,findByPhoneHash:async h=>h===phoneHash?ownerRecord:null,
      reserveOwnerLoginOtp:async()=>null,recordOwnerLoginOtp:async()=>{},reserveOwnerLoginCheck:async()=>null,releaseOwnerLoginCheck:async()=>{},consumeOwnerLoginOtp:async()=>null
    }});
- const dispatch=createNativeRegistration({sessions,agentAuth,ownerLogin,otp,secret,agentReady:()=>true,registrationReady:()=>true,
+ const dispatch=createNativeRegistration({sessions,agentAuth,ownerLogin,otp,secret,inviteSms:remote?async({to,url})=>{assert.equal(to,mobile);smsInvitation=url;return true;}:null,agentReady:()=>true,registrationReady:()=>true,
    agentProfile:async uid=>uid===agentUid?{uid,state:'approved',name:'Offline agent',phoneHash:phoneDigest(secret,agentMobile)}:null,
    agentRepository:{
      async create(row){caseRow=row;},async recordOtpSent(row){caseRow.challengeId=row.challengeId;},
@@ -74,10 +75,11 @@ test('offline native launch: invitation, OTP, password, encrypted three-slot evi
  assert.equal((await call('agent_setup',{token:setupToken,email:address,password:agentPassword})).status,401);
  const agent=(await call('agent_login',{email:address,password:agentPassword})).result.sessionToken;
  assert.match(agent,/^vps1\./);assert.equal((await call('agent_me',{},agent)).result.pilotAllowed,true);
- const d={name:'Offline fixture only',role:'business',category:'Retail',about:'Offline business fixture for launch validation',address:'Fixture street',area:'Fixture area',city:'Durban',province:'KwaZulu-Natal',legalType:'individual',tier:'listing',ownerPhone:mobile,consent:true,location:{latitude:-29.85,longitude:31,accuracyM:20,capturedAt:Date.now()}};
+ const d={name:'Offline fixture only',role:'business',category:'Retail',about:'Offline business fixture for launch validation',address:'Fixture street',area:'Fixture area',city:'Durban',province:'KwaZulu-Natal',legalType:'individual',tier:'listing',ownerPhone:mobile,consent:true,location:remote?{source:'remote'}:{latitude:-29.85,longitude:31,accuracyM:20,capturedAt:Date.now()}};
  assert.equal((await call('create',{...d,ownerPhone:agentMobile},agent)).status,403);assert.equal(sms,0);
  const invite=await call('create',d,agent);assert.equal(invite.status,201);assert.equal(sms,1);
- const token=new URL(invite.result.ownerUrl).hash.slice(1);
+ if(remote){assert.equal(invite.result.ownerUrl,undefined);assert.equal(caseRow.details.location.locationReviewRequired,true);assert.equal(caseRow.details.location.latitude,undefined);}
+ const token=new URL(smsInvitation??invite.result.ownerUrl).hash.slice(1);
  assert.equal((await call('owner_otp',{token,code:'000000',consent:true})).status,401);
  const verified=await call('owner_otp',{token,code:'123456',consent:true});assert.equal(verified.status,200);assert.equal(admissions,1);
  const owner=verified.result.sessionToken;assert.match(owner,/^vps1\./);assert.notEqual(owner,agent);
@@ -114,7 +116,7 @@ test('offline native launch: invitation, OTP, password, encrypted three-slot evi
  // Simulated existing-number collision on a fresh invitation: no new UID
  // or credential is generated. The actual database separately enforces it.
  duplicate=true;
- const next=await call('create',d,agent);const nextToken=new URL(next.result.ownerUrl).hash.slice(1);
+ const next=await call('create',d,agent);const nextToken=new URL(smsInvitation??next.result.ownerUrl).hash.slice(1);
  const clash=await call('owner_otp',{token:nextToken,code:'123456',consent:true});
  assert.equal(clash.status,409);assert.equal(clash.result.state,'assisted_review');assert.equal(admissions,1);assert.equal(clash.result.sessionToken,undefined);assert.equal(checks,3);
  key.fill(0);
