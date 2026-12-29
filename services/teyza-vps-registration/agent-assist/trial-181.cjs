@@ -3,7 +3,7 @@
 // Store transactions must lock the intake and commit changes atomically. Provider
 // functions read trusted, server-side records, never owner or agent claims.
 const {createHash,randomUUID}=require('node:crypto');
-const terms='za-agent-181-72h-59-99-v1',duration=72*3600000;
+const terms='za-agent-181-72h-99-v1',duration=72*3600000;
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const exact=(v,keys)=>v&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 const fail=status=>({status,result:{schema:1,message:'Registration needs review. No payment was taken.'}});
@@ -92,7 +92,7 @@ function createTrial181({store,snapshot,cards,verify,now=Date.now}){
    if(!p||p.id!==id||p.uid!==s.uid||p.agentUid!==s.agentUid||p.contextHash!==s.contextHash||
       p.evidenceRevision!==s.evidenceRevision||!checked(p,await verify(p,s.declaration),t))return null;
    s.state='processing';s.reference=randomUUID();
-   return {reference:s.reference,amount:5900,currency:'ZAR',domain:'test'};
+   return {reference:s.reference,amount:9900,currency:'ZAR',domain:'test'};
   });
  }
  async function reconcile(id){
@@ -100,7 +100,7 @@ function createTrial181({store,snapshot,cards,verify,now=Date.now}){
    if(s.id!==id||s.state!=='processing')return false;
    const r=await cards.payment(s.reference);
    if(!r||r.domain!=='test'||r.verified!==true||r.reference!==s.reference||r.setup!==s.setup||
-      r.intake!==id||r.amount!==5900||r.currency!=='ZAR'||!Number.isSafeInteger(r.at)||r.at<s.endsAt||r.at>now())return false;
+      r.intake!==id||r.amount!==9900||r.currency!=='ZAR'||!Number.isSafeInteger(r.at)||r.at<s.endsAt||r.at>now())return false;
    if(r.status==='failed'){s.state='payment_failed';return false;}
    if(r.status!=='success')return false;
    s.state='paid';s.paidAt=r.at;s.renewalCents=9900;

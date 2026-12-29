@@ -7,7 +7,7 @@ import 'package:http/http.dart' as http;
 // substituted for the legacy ShopperSession. Feature off until integration
 // and production acceptance; the server's full gate must also be true.
 // Store binaries fail closed even if a future workflow omits the flag.
-const trialTerms181 = 'za-agent-181-72h-59-99-v1';
+const trialTerms181 = 'za-agent-181-72h-99-v1';
 const agentCommerceHeld = bool.fromEnvironment('TEYZA_AGENT_COMMERCE_HOLD',
     defaultValue: bool.fromEnvironment('dart.vm.product'));
 const nativeOwnerBuildReady = bool.fromEnvironment('TEYZA_NATIVE_AGENT_OWNER_READY');

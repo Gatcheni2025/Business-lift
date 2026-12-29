@@ -47,10 +47,10 @@ test('no fee before approval + 72 hours, one reservation, verified payment credi
  assert.equal(await f.status(),'trial');assert.equal(f.record.endsAt,end);
  f.advance(1);
  const [attempt,retry]=await Promise.all([f.trial.reserve('intake'),f.trial.reserve('intake')]);
- assert.equal(attempt.amount,5900);assert.equal(retry,null);
+ assert.equal(attempt.amount,9900);assert.equal(retry,null);
  Object.assign(f.payment,attempt,{verified:true,at:end,setup:f.proof.setup,intake:'intake',status:'success',amount:1});
  assert.equal(await f.trial.reconcile('intake'),false);assert.equal(f.record.sale,undefined);
- f.payment.amount=5900;assert.equal(await f.trial.reconcile('intake'),true);
+ f.payment.amount=9900;assert.equal(await f.trial.reconcile('intake'),true);
  assert.equal(await f.trial.reconcile('intake'),false);assert.equal(f.record.sale.agentUid,'agent');
  assert.equal(f.record.renewalCents,9900);
 });

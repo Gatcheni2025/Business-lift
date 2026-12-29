@@ -60,6 +60,9 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage> with Widget
         final next=await client.status();if(next==null)throw const NativeOwnerUnavailable(401);
         final commerce=await _commerce(next);
         if(mounted)setState((){status=next;sessionChecked=true;sessionCheckFailed=false;commerceReady=commerce?.approved==true;selling=commerce;challenge=null;mobile.clear();});
+        if(mounted&&!otp&&onboardingReady&&next.state=='not_submitted'&&ModalRoute.of(context)?.isCurrent==true){
+          await _registration();
+        }
       }
     }catch(_){if(mounted)setState(()=>error='Could not verify this sign-in. Check your details or try again later.');}
     finally{if(mounted){setState(()=>busy=false);_scheduleApproval();_resumePaymentReturn();}}
@@ -255,5 +258,3 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage> with Widget
     ])),
   );
 }
-
-

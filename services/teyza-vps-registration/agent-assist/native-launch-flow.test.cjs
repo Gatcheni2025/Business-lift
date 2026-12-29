@@ -58,7 +58,25 @@ for(const remote of [false,true])test((remote?'remote':'on site')+' offline nati
      async admit({claim,proof}){assert.equal(claim.phoneHash,phoneHash);assert.equal(proof.verified,true);caseRow.consumed=true;if(duplicate)return {state:'assisted_review'};admissions++;ownerUid='teyza-vps-phone-'+claim.id;proofs.add(proofId);return {state:'draft',uid:ownerUid,proofId};},
      status:async uid=>{assert.equal(uid,ownerUid);return {status:200,result:{schema:1,state:'draft'}};}
    }});
- const gate=createOwnerPilotGate({handle:dispatch,secret,config:{agentUid,phoneHash,expiresAt:Date.now()+3600000},pool:{
+ const {createTrial181,terms,duration}=require('./trial-181.cjs');
+ const {createOwnerReviewRoute,ownerReviewActions}=require('./native-owner-review-route.cjs');
+ const trialRow={},auth={},paid={};
+ let tick=Date.now();
+ const trial181=createTrial181({
+  now:()=>tick,store:{transaction:async(id,fn)=>{assert.equal(id,intakeId);return fn(trialRow);}},
+  snapshot:async({uid})=>uid===ownerUid?{uid,id:intakeId,contextHash,agentUid,details:caseRow.details,
+   evidenceRevision:sha([...evidence.values()].map(x=>x.context.assetId).join(',')),
+   assets:[...evidence].map(([slot,v])=>({slot,kind:v.context.kind}))}:null,
+  cards:{domain:'test',begin:async input=>{
+   Object.assign(auth,input,{domain:'test',at:tick,verifiedEmail:true,active:true,reusable:true,verified:true});
+   return 'https://teyza.co.za/membership/trial-test#'+'e'.repeat(64);
+  },read:async()=>auth,payment:async()=>paid},
+  verify:async p=>({contextHash,evidenceRevision:p.evidenceRevision,validUntil:tick+3600000,
+   phoneVerified:proofConsumed,identityVerified:true,ownerAuthority:true,businessVerified:true,
+   addressVerified:true,duplicateClear:!duplicate,riskClear:true})
+ });
+ const review=createOwnerReviewRoute({sessions,trial181,ready:()=>true,pool:{query:async()=>{throw Error('No legacy submission');}}});
+ const gate=createOwnerPilotGate({handle:req=>ownerReviewActions.has(req.action)?review(req):dispatch(req),secret,config:{agentUid,phoneHash,expiresAt:Date.now()+3600000},pool:{
    async query(sql,args){
      let response=null;
      if(sql.includes('native_agent_session_find(')||sql.includes('native_owner_session_find('))response=sessionRows.get(args[0])??null;
@@ -104,12 +122,26 @@ for(const remote of [false,true])test((remote?'remote':'on site')+' offline nati
  assert.notEqual(ownerRecord.stored.hash,ownerPassword);
  assert.equal((await call('owner_password_setup',{password:ownerPassword},owner)).status,503);
  assert.equal((await upload('legal','id',agent)).status,403);assert.equal((await upload('legal','id',owner,false)).status,400);assert.equal(scan,0);
- for(const [slot,kind] of [['legal','id'],['selfie','selfie'],['frontage','shop_front']])assert.equal((await upload(slot,kind)).status,200);
+ const login=await call('owner_password_login',{mobile,password:ownerPassword});assert.equal(login.status,200);
+ const ownerCall=(action,body={})=>call(action,body,login.result.sessionToken);
+ const consent={termsVersion:terms,contextHash,consent:true};
+ assert.notEqual((await call('owner_trial_begin',consent,agent)).status,200);
+ assert.notEqual((await call('owner_trial_begin',consent,owner)).status,200);
+ assert.equal((await ownerCall('owner_review_context')).result.trialState,'card_required');
+ assert.equal((await ownerCall('owner_trial_begin',consent)).status,200);
+ assert.equal(auth.amount,0);assert.equal((await ownerCall('owner_review_context')).result.trialState,'documents');
+ for(const [slot,kind] of [['legal','id'],['selfie','selfie'],['frontage','shop_front']])assert.equal((await upload(slot,kind,login.result.sessionToken)).status,200);
  const status=await evidenceHandler({action:'owner_evidence_status',bearer:owner});
  assert.equal(status.result.complete,true);assert.equal(status.result.approvalEnabled,false);assert.equal(status.result.paymentEnabled,false);
  assert.equal(scan,3);
  for(const {context,envelope} of evidence.values())assert.deepEqual(openEvidence(envelope,context,key),image);
- const login=await call('owner_password_login',{mobile,password:ownerPassword});assert.equal(login.status,200);
+ const sent=await ownerCall('owner_trial_submit',{termsVersion:terms,contextHash,category:'retail',businessType:'salon',whatsapp:'none',serviceConsent:false,genuine:true,publicationConsent:true,ownerAuthority:true});
+ assert.equal(sent.result.trialState,'trial');assert.equal(sent.result.ownerCommerceEnabled,false);
+ tick+=duration-1;assert.equal(await trial181.reserve(intakeId),null);
+ tick++;const attempt=await trial181.reserve(intakeId);assert.equal(attempt.amount,9900);
+ Object.assign(paid,attempt,{intake:intakeId,setup:auth.setup,verified:true,at:tick,status:'success'});
+ assert.equal(await trial181.reconcile(intakeId),true);assert.equal(trialRow.sale.agentUid,agentUid);
+ assert.equal(await trial181.reconcile(intakeId),false);
  assert.equal((await call('owner_logout',{},login.result.sessionToken)).status,200);
  assert.equal((await evidenceHandler({action:'owner_evidence_status',bearer:login.result.sessionToken})).status,403);
  ownerEnabled=false;assert.equal((await evidenceHandler({action:'owner_evidence_status',bearer:owner})).status,403);
