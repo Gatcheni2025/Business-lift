@@ -37,4 +37,4 @@ jobs:
       - working-directory: apps/teyza_shopper
         run: |
           flutter pub get
-          flutter test --dart-define=TEYZA_AGENT_COMMERCE_HOLD=true --dart-define=TEYZA_NATIVE_AGENT_OWNER_READY=true test/agent_hold_180_test.dart test/native_agent_owner_test.dart test/native_owner_dashboard_129_test.dart
+          flutter test --dart-define=TEYZA_AGENT_COMMERCE_HOLD=true --dart-define=TEYZA_NATIVE_AGENT_OWNER_READY=true test/registration_181_test.dart test/agent_hold_180_test.dart test/native_agent_owner_test.dart test/native_owner_dashboard_129_test.dart

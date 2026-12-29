@@ -76,3 +76,29 @@ test('invalid card, altered evidence, failed debit and revoked verification neve
  assert.equal(await f.trial.reconcile('intake'),false);assert.equal(f.record.sale,undefined);
  assert.equal(await f.status(),'payment_failed');
 });
+
+test('SMS invitation is destination-bound, never includes an OTP and rejects external URLs',async()=>{
+ const {createInvitationSender}=require('./invite-sms-181.cjs');
+ const accountSid='AC'+'a'.repeat(32),sid='MG'+'b'.repeat(32),to='+27710000001';
+ let requests=0;
+ const send=createInvitationSender({accountSid,username:accountSid,password:'fixture',invitationMessagingServiceSid:sid},async(url,{body})=>{
+  requests++;assert.ok(url.endsWith('/Messages.json'));assert.equal(body.get('To'),to);
+  assert.match(body.get('Body'),/agent-native-owner\.html#/);assert.doesNotMatch(body.get('Body'),/\d{6}/);
+  return {ok:true,json:async()=>({account_sid:accountSid,messaging_service_sid:sid,to,sid:'SM'+'c'.repeat(32),status:'accepted'})};
+ });
+ assert.equal(await send({to,url:'https://example.invalid'}),false);
+ assert.equal(await send({to,url:'https://teyza.co.za/agent-native-owner.html#'+'a'.repeat(43)}),true);
+ assert.equal(requests,1);
+});
+test('trial actions traverse private HTTP routing but remain denied without an injected test pilot',async t=>{
+ const {createNativeHttp}=require('./native-http.cjs');
+ const handle=createOwnerReviewRoute({ready:()=>true,pool:{query:async()=>assert.fail()},sessions:{verify:async()=>({kind:'owner',credentialVersion:1,proofId:null,uid:'fixture'})}});
+ const server=createNativeHttp({handle,requestSource:async()=> 'local'});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ t.after(()=>server.close());
+ for(const action of ['owner_trial_begin','owner_trial_submit','owner_trial_cancel']){
+  const r=await fetch('http://127.0.0.1:'+server.address().port+'/api/registration/v1/agent-native/'+action,{
+   method:'POST',headers:{Authorization:'Bearer vps1.'+'a'.repeat(43),'Content-Type':'application/json'},body:'{}'});
+  assert.equal(r.status,403);
+ }
+});

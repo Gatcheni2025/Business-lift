@@ -20,7 +20,9 @@ async function main(){
  const secret=read('phone-hmac').trim(),twilio=JSON.parse(read('twilio.json')),config=JSON.parse(read('owner-pilot.json'));
  const pool=new Pool({host:'/var/run/postgresql',database:'teyza_staff',user:'teyza_agent_native',max:4,connectionTimeoutMillis:5000,statement_timeout:5000,application_name:'teyza-agent-native-125'});
  if((await pool.query('SELECT current_user AS role')).rows[0]?.role!=='teyza_agent_native')throw Error('Unexpected database role');
- const r=await createNativePendingRuntime({pool,secret,twilio,agentEnabled:()=>true,pendingPilotReady:()=>true,ownerReviewReady:()=>true,requestSource:async()=>null});
+ const inviteSms=process.env.TEYZA_INVITE_SMS_181==='approved-sender'
+  ?require('./invite-sms-181.cjs').createInvitationSender(twilio):null;
+ const r=await createNativePendingRuntime({pool,secret,twilio,inviteSms,agentEnabled:()=>true,pendingPilotReady:()=>true,ownerReviewReady:()=>true,requestSource:async()=>null});
  const pilot=createOwnerPilotGate({handle:r.handle,pool,secret,config});
  const releaseReady=async()=>{
   if(r.deliveryReady()!==true)return false;
