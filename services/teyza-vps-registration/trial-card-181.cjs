@@ -1,7 +1,21 @@
 'use strict';
 // Loaded only by the existing restricted card processor. No transaction APIs.
 const crypto=require('node:crypto');
-const {seal,paystack}=require('./membership-worker.cjs');
+function seal(key,id,code){
+ const iv=crypto.randomBytes(12),cipher=crypto.createCipheriv('aes-256-gcm',key,iv);
+ cipher.setAAD(Buffer.from(id));
+ return Buffer.concat([iv,cipher.update(code),cipher.final(),cipher.getAuthTag()]).toString('base64');
+}
+function paystack(secret,fetcher=fetch){
+ return async(route,body)=>{
+  const r=await fetcher('https://api.paystack.co'+route,{method:body?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(12000),
+   headers:{Authorization:'Bearer '+secret,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+  const result=await r.json();
+  if(!r.ok||result.status!==true||!result.data)throw Error('Paystack did not confirm');
+  return result.data;
+ };
+}
+
 const site='https://teyza.co.za';
 const hash=x=>crypto.createHash('sha256').update(x).digest('hex');
 const access=/^ARC_[a-zA-Z0-9_-]{6,180}$/;
