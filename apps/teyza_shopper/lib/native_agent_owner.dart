@@ -343,10 +343,10 @@ class NativeOwnerClient {
     final r=await _call('owner_trial_cancel',token:await _ownerToken(),body:{'confirm':true});
     if(r['trialState']!='cancelled')throw const NativeOwnerUnavailable(409);
   }
-  Future<void> submitReview({bool trial=false,required String contextHash,required String category,required String businessType,
+  Future<void> submitReview({bool trial=false,Map<String,dynamic>? premises,required String contextHash,required String category,required String businessType,
     required String whatsapp,required bool serviceConsent,required bool genuine,required bool publicationConsent,required bool ownerAuthority}) async{
     if(!genuine||!publicationConsent||!ownerAuthority)throw const NativeOwnerUnavailable(400);
-    final r=await _call(trial?'owner_trial_submit':'owner_review_submit',token:await _ownerToken(),body:{'contextHash':contextHash,'category':category,'businessType':businessType,'whatsapp':whatsapp,'serviceConsent':serviceConsent,'termsVersion':trial?trialTerms181:'agent-free-owner-review-v1','genuine':genuine,'publicationConsent':publicationConsent,'ownerAuthority':ownerAuthority});
+    final r=await _call(trial?'owner_trial_submit':'owner_review_submit',token:await _ownerToken(),body:{if(trial)'premises':premises,'contextHash':contextHash,'category':category,'businessType':businessType,'whatsapp':whatsapp,'serviceConsent':serviceConsent,'termsVersion':trial?trialTerms181:'agent-free-owner-review-v1','genuine':genuine,'publicationConsent':publicationConsent,'ownerAuthority':ownerAuthority});
     if(trial){
       if(r['termsVersion']!=trialTerms181||!const ['trial','review'].contains(r['trialState']))throw const NativeOwnerUnavailable(503);
       return;

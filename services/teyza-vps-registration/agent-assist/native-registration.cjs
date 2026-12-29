@@ -63,7 +63,7 @@ function createNativeRegistration({sessions,agentAuth,agentProfile,agentReposito
     let invitationAccepted=false;
     if(!useWhatsApp&&inviteSms){
      try{
-      invitationAccepted=await inviteSms({to:parsed.ownerPhone,id,url:'https://teyza.co.za/agent-native-owner.html#'+token})===true;
+      invitationAccepted=await inviteSms({to:parsed.ownerPhone,id,agentUid:s.uid,url:'https://teyza.co.za/agent-native-owner.html#'+token})===true;
      }catch{/* Keep the manual handoff available without repeating the OTP. */}
      if(invitationAccepted)return result(201,{id,state:'invited',otpChannel:'sms',invitationAccepted:true});
     }

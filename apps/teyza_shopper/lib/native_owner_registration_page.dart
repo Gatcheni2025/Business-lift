@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:geolocator/geolocator.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -22,7 +23,23 @@ class _NativeOwnerRegistrationPageState extends State<NativeOwnerRegistrationPag
   bool busy=false,consent=false,publication=false,authority=false,genuine=false,serviceConsent=false;
   Timer? _approvalTimer;
   bool _returning=false, _finalSubmitted=false;
+  Map<String,dynamic>? premises;
+  Future<void> _confirmPremises() async {
+    if(!await Geolocator.isLocationServiceEnabled())throw const NativeOwnerUnavailable(400);
+    var permission=await Geolocator.checkPermission();
+    if(permission==LocationPermission.denied)permission=await Geolocator.requestPermission();
+    if(permission!=LocationPermission.whileInUse&&permission!=LocationPermission.always)throw const NativeOwnerUnavailable(400);
+    final p=await Geolocator.getCurrentPosition(locationSettings:const LocationSettings(accuracy:LocationAccuracy.high,timeLimit:Duration(seconds:25)));
+    if(p.isMocked||!p.accuracy.isFinite||p.accuracy<=0||p.accuracy>50||
+       DateTime.now().difference(p.timestamp).abs()>const Duration(minutes:2)){
+      if(mounted)setState(()=>error='Move outdoors at the business and try again. A current position within 50 metres is required.');
+      return;
+    }
+    if(mounted)setState(()=>premises={'latitude':p.latitude,'longitude':p.longitude,
+      'accuracyM':p.accuracy,'capturedAt':p.timestamp.millisecondsSinceEpoch,'onSite':true});
+  }
   bool recurring=false;
+  bool get standardPlan=>trial&&review?['cardMode']=='subscription_99'&&review?['paymentEnabled']==true;
   bool get realSetup=>trial&&review?['cardMode']=='live_zero_only'&&review?['paymentEnabled']==false;
   bool get trial=>review?['termsVersion']==trialTerms181;
   String stage='invitation',legal='id',whatsapp='none';
@@ -105,7 +122,7 @@ class _NativeOwnerRegistrationPageState extends State<NativeOwnerRegistrationPag
     final r=await widget.client.reviewContext();
     if(!mounted)return;
     if(r.containsKey('trialState')){
-      if(r['termsVersion']!=trialTerms181||r['paymentEnabled']==true||r['ownerCommerceEnabled']==true)throw const NativeOwnerUnavailable(409);
+      if(r['termsVersion']!=trialTerms181||(r['paymentEnabled']==true&&r['cardMode']!='subscription_99')||r['ownerCommerceEnabled']==true)throw const NativeOwnerUnavailable(409);
       final current=r['trialState'];
       if(current!='documents'){
         if(!const ['card_required','review','trial','cancelled','processing','paid','payment_failed'].contains(current))throw const NativeOwnerUnavailable(503);
@@ -198,20 +215,21 @@ class _NativeOwnerRegistrationPageState extends State<NativeOwnerRegistrationPag
         if(stage=='created')...[
           const Icon(Icons.check_circle_outline,size:68,color:Color(0xff13734d)),const Text('Password created. Sign in with your mobile number and password to complete your business verification.'),action('Go to sign in',()=>Navigator.pop(context))],
         if(stage=='card_required')...[
-          Text(realSetup?'Pilot • Save your own card privately. R0 authorisation only. This pilot cannot collect subscription payments.':'Test registration • Use test details only. No real money will be taken.'),
+          Text(standardPlan?'Set up your card privately with Paystack. Your agent cannot see your card details.':realSetup?'Pilot • Save your own card privately. R0 authorisation only. This pilot cannot collect subscription payments.':'Test registration • Use test details only. No real money will be taken.'),
           const SizedBox(height:12),
           const Text('R0 today. Your 72 hours start only after verification. After that, you pay R99 monthly. Cancel before the deadline to avoid the first payment.'),
-          check('I agree to save my card and authorise these recurring payments after the trial.',recurring,(v)=>recurring=v),
-          action(realSetup?'Save my card • R0':'Set up test card • R0',recurring?()=>_run(()async{
+          check(realSetup?'I agree to R0 card verification for this pilot. No subscription will be collected.':'I agree to save my card and authorise these recurring payments after the trial.',recurring,(v)=>recurring=v),
+          action(realSetup||standardPlan?'Save my card • R0':'Set up test card • R0',recurring?()=>_run(()async{
             final url=await widget.client.setupTrialCard(review!['contextHash'] as String);
             if(!await launchUrl(url,mode:LaunchMode.externalApplication))throw const NativeOwnerUnavailable(503);
           }):null),
           action('Check card status',()=>_run(_load))],
         if(trial&&const ['review','trial','processing','paid','payment_failed','cancelled'].contains(stage))...[
-          if(stage=='review')const Text('We have your application. Teyza will review any outstanding checks. Your trial has not started.'),
+          if(stage=='review')action('Check location again',()=>setState((){premises=null;stage='declaration';})),
+          if(stage=='review')const Text('We could not confirm a unique business at this location. If already listed, sign in with the number linked to that listing. Your trial has not started.'),
           if(stage=='trial'&&review?['trialEndsAt'] is int)
-            Text('Test payment of R99 due at ${DateTime.fromMillisecondsSinceEpoch(review!['trialEndsAt'] as int,isUtc:true).add(const Duration(hours:2)).toString().substring(0,16)} SAST. Then R99 monthly.'),
-          Text(realSetup?'Pilot • No subscription charges or shop activation.':'Test mode • No live charges or shop activation.'),
+            Text('Trial ends at ${DateTime.fromMillisecondsSinceEpoch(review!['trialEndsAt'] as int,isUtc:true).add(const Duration(hours:2)).toString().substring(0,16)} SAST. Standard price after the trial is R99 monthly.'),
+          Text(standardPlan?'Cancel before the trial ends to avoid your first payment.':realSetup?'Pilot • No subscription charges or shop activation.':'Test mode • No live charges or shop activation.'),
           action('Refresh status',()=>_run(_load))],
         if(trial&&const ['documents','review','trial','card_required'].contains(review?['trialState']))
           TextButton(onPressed:busy?null:()async{
@@ -236,7 +254,11 @@ class _NativeOwnerRegistrationPageState extends State<NativeOwnerRegistrationPag
           DropdownButtonFormField<String>(initialValue:whatsapp,decoration:const InputDecoration(labelText:'WhatsApp preference'),items:const [DropdownMenuItem(value:'same',child:Text('My verified number uses WhatsApp')),DropdownMenuItem(value:'none',child:Text('No WhatsApp contact'))],onChanged:busy?null:(v)=>setState((){whatsapp=v!;if(v=='none')serviceConsent=false;})),
           if(whatsapp=='same')check('Teyza may contact me on WhatsApp about registration.',serviceConsent,(v)=>serviceConsent=v),
           check('The business details and photos are genuine.',genuine,(v)=>genuine=v),check('I consent to publication of the business address after approval.',publication,(v)=>publication=v),check('I am authorised to register this business.',authority,(v)=>authority=v),
-          action(trial?'Confirm and submit':'Submit for Admin review',type!=null&&genuine&&publication&&authority?()=>_run(()async{final t=type!.split(':');await widget.client.submitReview(trial:trial,contextHash:review!['contextHash'] as String,category:t.first,businessType:t.last,whatsapp:whatsapp,serviceConsent:serviceConsent,genuine:genuine,publicationConsent:publication,ownerAuthority:authority);if(trial){await _load();return;}if(mounted)setState(()=>stage='pending_review');}):null)],
+          if(trial)...[
+            const Text('At the business, confirm your location to check for an existing Teyza listing. Only the owner should do this.'),
+            action(premises==null?'Confirm business location':'Refresh business location',publication&&authority?()=>_run(_confirmPremises):null),
+            if(premises!=null)const Text('Location captured. Submit now to verify the listing.')],
+          action(trial?'Confirm and submit':'Submit for Admin review',type!=null&&genuine&&publication&&authority&&(!trial||premises!=null)?()=>_run(()async{final t=type!.split(':');await widget.client.submitReview(trial:trial,premises:premises,contextHash:review!['contextHash'] as String,category:t.first,businessType:t.last,whatsapp:whatsapp,serviceConsent:serviceConsent,genuine:genuine,publicationConsent:publication,ownerAuthority:authority);if(trial){await _load();return;}if(mounted)setState(()=>stage='pending_review');}):null)],
         if(stage=='final')...[
           const Icon(Icons.verified_outlined,size:54,color:Color(0xff13734d)),const Text('Your verification has been accepted. Submit your business for final Admin approval. Your listing is free.'),
           action('Submit for final approval',()=>_run(()async{await widget.client.submitFreeListing(review!['revision'] as int,confirm:true);if(mounted)setState((){_finalSubmitted=true;stage='pending_review';});}))],

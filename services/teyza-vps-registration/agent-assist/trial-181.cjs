@@ -1,5 +1,5 @@
 'use strict';
-// Test-domain pilot only. No live API, publication, membership worker or payout access.
+// Isolated pilot. Live R0 only, simulated settlements require a separate test adapter.
 // Store transactions must lock the intake and commit changes atomically. Provider
 // functions read trusted, server-side records, never owner or agent claims.
 const {createHash,randomUUID}=require('node:crypto');
@@ -8,7 +8,7 @@ const hash=s=>createHash('sha256').update(s).digest('hex');
 const exact=(v,keys)=>v&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 const fail=status=>({status,result:{schema:1,message:'Registration needs review. No payment was taken.'}});
 const ok=(s,extra={})=>({status:200,result:{schema:1,termsVersion:terms,trialState:s.state,
- trialEndsAt:s.endsAt??null,ownerCommerceEnabled:false,paymentEnabled:false,...extra}});
+ cardMode:s.cardMode,trialEndsAt:s.endsAt??null,ownerCommerceEnabled:false,paymentEnabled:false,...extra}});
 function complete(assets){
  return Array.isArray(assets)&&assets.length===3&&
  [['legal','id','passport'],['selfie','selfie'],['frontage','shop_front']].every(([slot,...kinds])=>
@@ -23,23 +23,25 @@ function checked(snapshot,report,now){
   'duplicateClear','riskClear'].every(k=>report[k]===true);
 }
 function cardMatches(s,a){
- return !!s.setup&&a?.domain==='test'&&a.setup===s.setup&&a.intake===s.id&&a.uid===s.uid&&
+ return !!s.setup&&a?.domain===(s.cardMode==='live_zero_only'?'live':'test')&&a.setup===s.setup&&a.intake===s.id&&a.uid===s.uid&&
  a.verifiedEmail===true&&a.purpose==='ADD_CARD'&&a.currency==='ZAR'&&a.amount===0&&
  a.active===true&&a.reusable===true&&a.recurringConsent===true&&a.terms===terms&&
  a.verified===true&&Number.isSafeInteger(a.at)&&a.at>=s.consentedAt;
 }
 function createTrial181({store,snapshot,cards,verify,now=Date.now}){
- if(cards.domain!=='test')throw Error('Test cards only');
+ const live=cards.domain==='live_zero_only';
+ if(!live&&cards.domain!=='test')throw Error('Unrecognised adapter');
  async function owner({uid,digest,action,body}){
   const p=await snapshot({uid,digest});
   if(!p||p.uid!==uid||!p.id||!p.agentUid||!p.details||!/^([a-f0-9]{64})$/.test(p.contextHash))return fail(403);
   return store.transaction(p.id,async s=>{
-   if(!s.id)Object.assign(s,{id:p.id,uid,agentUid:p.agentUid,contextHash:p.contextHash,state:'card_required'});
-   if(s.uid!==uid||s.id!==p.id||s.contextHash!==p.contextHash||s.agentUid!==p.agentUid)return fail(409);
+   if(!s.id)Object.assign(s,{id:p.id,uid,agentUid:p.agentUid,contextHash:p.contextHash,state:'card_required',cardMode:cards.domain});
+   if(s.cardMode!==cards.domain||s.uid!==uid||s.id!==p.id||s.contextHash!==p.contextHash||s.agentUid!==p.agentUid)return fail(409);
    const t=now();
    if(action==='owner_trial_cancel'){
     if(!exact(body,['confirm'])||body.confirm!==true)return fail(400);
     if(['processing','paid'].includes(s.state))return fail(409);
+    if(live&&s.setup)await cards.cancel(s.setup);
     s.state='cancelled';s.cancelledAt=t;
     return ok(s);
    }
@@ -57,24 +59,29 @@ function createTrial181({store,snapshot,cards,verify,now=Date.now}){
    if(context&&!exact(body,[]))return fail(400);
    if(!context&&action!=='owner_trial_submit')return fail(403);
    if(context&&['cancelled','paid','processing','payment_failed'].includes(s.state))return ok(s);
+   if(live&&s.state==='trial'&&t>=s.endsAt)return ok({...s,state:'cancelled'});
    const a=s.setup?await cards.read(s.setup):null;
    if(cardMatches(s,a)&&a.at<=t){
     if(s.state==='card_required')s.state='documents';
    }else if(s.state!=='card_required')return fail(409);
    if(!context){
-    if(!exact(body,['termsVersion','contextHash','category','businessType','whatsapp','serviceConsent','genuine','publicationConsent','ownerAuthority'])||
+    if(!exact(body,[...(live?['premises']:[]),'termsVersion','contextHash','category','businessType','whatsapp','serviceConsent','genuine','publicationConsent','ownerAuthority'])||
        body.termsVersion!==terms||body.contextHash!==p.contextHash||
        !['spaza','retail','wholesale'].includes(body.category)||!/^[a-z_]{2,80}$/.test(body.businessType??'')||
        !['same','none'].includes(body.whatsapp)||typeof body.serviceConsent!=='boolean'||
        (body.whatsapp==='none'&&body.serviceConsent)||body.genuine!==true||
        body.publicationConsent!==true||body.ownerAuthority!==true)return fail(400);
-    if(s.state!=='documents'||!complete(p.assets))return fail(409);
+    if(live&&!require('./geo-181.cjs').validGps(body.premises,t))return fail(400);
+    if((s.state!=='documents'&&!(live&&s.state==='review'))||!complete(p.assets))return fail(409);
     s.declaration={...body};s.submittedAt=t;s.state='review';
    }
-   if(s.state==='review'){
+   if(live&&s.state==='trial'&&p.evidenceRevision!==s.evidenceRevision)return fail(409);
+   if(s.state==='review'&&(!live||!context)){
     const report=await verify(p,s.declaration);
-    if(checked(p,report,t)){
-     s.state='trial';s.approvedAt=t;s.endsAt=t+duration;s.evidenceRevision=p.evidenceRevision;
+    if(live?complete(p.assets)&&p.details.legalType==='individual'&&typeof p.evidenceRevision==='string'&&
+       report?.contextHash===p.contextHash&&report.evidenceRevision===p.evidenceRevision&&report.validUntil>now()&&
+       ['ownerAuthority','phoneVerified','proximityChecked','directoryChecked','duplicateClear'].every(k=>report[k]===true):checked(p,report,t)){
+     s.state='trial';s.approvalKind=report.kind;s.approvedAt=now();s.endsAt=s.approvedAt+duration;s.evidenceRevision=p.evidenceRevision;
     }
    }
    return ok(s,{state:'draft',contextHash:p.contextHash,details:p.details,assets:p.assets});
@@ -82,6 +89,7 @@ function createTrial181({store,snapshot,cards,verify,now=Date.now}){
  }
  // Reserve a single simulated debit. Never auto-retry an ambiguous provider result.
  async function reserve(id){
+  if(live)return null;
   return store.transaction(id,async s=>{
    const t=now();
    if(s.id!==id||s.state!=='trial'||s.cancelledAt!=null||s.terms!==terms||
@@ -96,6 +104,7 @@ function createTrial181({store,snapshot,cards,verify,now=Date.now}){
   });
  }
  async function reconcile(id){
+  if(live)return false;
   return store.transaction(id,async s=>{
    if(s.id!==id||s.state!=='processing')return false;
    const r=await cards.payment(s.reference);

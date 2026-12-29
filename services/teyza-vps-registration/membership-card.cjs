@@ -43,7 +43,8 @@ function processor({db,secret,key,api=paystack(secret)}){
  return {begin,event};
 }
 function server(options){
- const service=processor(options);
+ const regular=processor(options);
+ const pilot=options.pilotPage?require('./trial-card-181.cjs').createCardPilot(options):null;
  return http.createServer({maxHeaderSize:8192,requestTimeout:15000,headersTimeout:10000},async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
   res.setHeader('X-Content-Type-Options','nosniff');
@@ -53,20 +54,25 @@ function server(options){
   function finish(status,data={}){res.writeHead(status);res.end(JSON.stringify(data));}
   const buffers=[];let raw,body;
   try{
-   if(req.method==='GET'&&req.url===route){
+   const isPilot=pilot&&req.url.startsWith('/membership/trial-test');
+   const path=isPilot?'/membership/trial-test':route,service=isPilot?pilot:regular;
+   if(req.method==='GET'&&req.url===path){
     const nonce=crypto.randomBytes(18).toString('base64');
     res.setHeader('Content-Security-Policy',"default-src 'none'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'; connect-src 'self'; style-src 'nonce-"+nonce+"'; script-src 'nonce-"+nonce+"'");
     res.setHeader('Content-Type','text/html; charset=utf-8');
-    res.end(options.page.replaceAll('NONCE_VALUE',nonce));return;
+    res.end((isPilot?options.pilotPage:options.page).replaceAll('NONCE_VALUE',nonce));return;
    }
-   const setup=req.url===route+'/start';
-   if(req.method!=='POST'||(!setup&&req.url!==route+'/event'))return finish(404);
+   const setup=req.url===path+'/start';
+   if(req.method!=='POST'||(!setup&&req.url!==path+'/event'))return finish(404);
    const h=req.headers,len=Number(h['content-length']);
    if((setup&&h.origin!==site)||h['transfer-encoding']||!/^application\/json(?:;\s*charset=utf-8)?$/i.test(h['content-type']||'')||
     !Number.isSafeInteger(len)||len<1||len>(setup?2048:128000))return finish(400);
    for await(const chunk of req)buffers.push(chunk);
    raw=Buffer.concat(buffers);if(raw.length!==len)return finish(400);
-   if(!setup)return finish(await service.event(raw,h['x-paystack-signature'])?200:400);
+   if(!setup){
+    const verified=await service.event(raw,h['x-paystack-signature']);
+    return finish(verified||(!isPilot&&pilot&&await pilot.event(raw,h['x-paystack-signature']))?200:400);
+   }
    body=JSON.parse(raw.toString('utf8'));
    const redirect=await service.begin(body);
    return redirect?finish(200,{redirect}):finish(409);
@@ -86,7 +92,8 @@ async function main(){
  db.on('error',()=>{});
  const page=fs.readFileSync(__dirname+'/membership-card.html','utf8');
  const socket='/run/teyza-membership-card/verify.sock';
- const app=server({db,key,secret,page});
+ const pilotPage=process.env.TEYZA_181_ZERO_ONLY==='yes'?fs.readFileSync(__dirname+'/trial-card-181.html','utf8'):null;
+ const app=server({db,key,secret,page,pilotPage});
  app.on('error',()=>process.exit(1));
  app.listen(socket,()=>fs.chmodSync(socket,0o660));
 }

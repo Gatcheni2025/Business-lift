@@ -15,7 +15,7 @@ function createOwnerReviewRoute({pool,sessions,trial181=null,ready=()=>false}={}
    const s=await sessions.verify(bearer,'owner');
    if(s?.kind!=='owner'||!Number.isInteger(s.credentialVersion)||s.credentialVersion<1||s.proofId!==null)return fail(401);
    const digest=createHash('sha256').update(bearer).digest('hex');
-   if(trial181){
+   if(trial181&&(!trial181.scoped||await trial181.scoped(s.uid))){
     // Scoped, isolated pilot. Never fall back to free terms for an enrolled owner.
     return await trial181.owner({uid:s.uid,digest,action,body});
    }

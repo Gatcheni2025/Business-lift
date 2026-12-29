@@ -1,4 +1,4 @@
-name: Build 181 • Teyza 1.0.159 • VPS services and ad validation, Firebase Auth only, international browse, ZA checkout signed Android and iOS • private owner card setup
+name: Build 181 • Teyza 1.0.159 • VPS services and ad validation, Firebase Auth only, international browse, ZA checkout signed Android and iOS • owner GPS and R0 trial
 on:
   push:
     branches: [release/teyza-shopper-181]
@@ -130,7 +130,7 @@ jobs:
           git grep -l 'ssh ' -- .github/workflows | head -40 || true
           curl --proto '=https' -fsS --max-time 20 https://teyza.co.za/api/registration/v1/agent-native/readiness | python3 -c "import json,sys;r=json.load(sys.stdin);print({k:v for k,v in r.items() if type(v)==bool or k=='paymentMode'});assert r.get('ownerCommerceEnabled') is False"
           cd services/teyza-vps-registration/agent-assist
-          node --test trial-181.test.cjs native-{launch-flow,owner-review-route,owner-release-gate,manual-sms-fallback,commerce-policy,final-review-policy}.test.cjs
+          node --test ../trial-card-181.test.cjs ../membership-card.test.cjs geo-181.test.cjs trial-181.test.cjs native-{launch-flow,owner-review-route,owner-release-gate,manual-sms-fallback,commerce-policy,final-review-policy}.test.cjs
   public-shopper:
     needs: [services-lifecycle, supplier-validation, bobgo-fixture, registration]
     uses: ./.github/workflows/teyza-sign-181.yml

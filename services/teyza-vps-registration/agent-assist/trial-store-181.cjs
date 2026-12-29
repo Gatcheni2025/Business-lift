@@ -1,5 +1,5 @@
 'use strict';
-// Dedicated sandbox database only. Never reuse production membership rows.
+// Dedicated trial ledger only. Never reuse production membership rows.
 function trialStore(pool){
  return {async transaction(id,run){
   const db=await pool.connect();
@@ -10,7 +10,7 @@ function trialStore(pool){
    await db.query('INSERT INTO trial181.ledger(intake) VALUES($1) ON CONFLICT DO NOTHING',[id]);
    const {rows}=await db.query('SELECT payload FROM trial181.ledger WHERE intake=$1 FOR UPDATE',[id]);
    const state=rows[0].payload;
-   const result=await run(state);
+   const result=await run(state,db);
    if(result?.status>=400||!state.id){
     await db.query('ROLLBACK');return result;
    }
