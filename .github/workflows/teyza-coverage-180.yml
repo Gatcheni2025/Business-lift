@@ -1,0 +1,39 @@
+name: Teyza 180 public directory coverage
+on:
+  push:
+    branches: [release/teyza-shopper-180]
+    paths: ['.github/workflows/teyza-coverage-180.yml']
+permissions:
+  contents: read
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Count nearby listings at public city centres without user data
+        run: |
+          python3 - <<'PY'
+          import math,json,urllib.request,urllib.parse,time
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):return None
+          op=urllib.request.build_opener(NoRedirect)
+          for city,lat,lon in [('Durban',-29.8587,31.0218),('Gaborone',-24.6282,25.9231),('Windhoek',-22.5609,17.0658),('Lagos',6.5244,3.3792),('Harare',-17.8252,31.0335),('Francistown',-21.17,27.51),('Swakopmund',-22.6784,14.5266),('Abuja',9.0765,7.3986),('Bulawayo',-20.15,28.58)]:
+              for label,url in [('directory','https://api.teyza.co.za/v1/directory-search'),('verified','https://teyza.co.za/api/registration/v1/approved-listings')]:
+                  found=set()
+                  states=[]
+                  for kind in ['variety','spaza','wholesale']:
+                      q=urllib.parse.urlencode(dict(lat=f'{lat:.4f}',lon=f'{lon:.4f}',radius=3000,category=kind))
+                      try:
+                          with op.open(urllib.request.Request(url+'?'+q,headers={'Accept':'application/json'}),timeout=12) as r:
+                              rows=json.loads(r.read(4000000))['entries']
+                          states.append(len(rows))
+                          for x in rows:
+                              if not x.get('name') or not x.get('id'):continue
+                              if label=='verified' and (not x.get('teyzaVerified') or x.get('mapPublicationPending')):continue
+                              a,b=x['latitude'],x['longitude']
+                              h=math.sin(math.radians(a-lat)/2)**2+math.cos(math.radians(lat))*math.cos(math.radians(a))*math.sin(math.radians(b-lon)/2)**2
+                              if h<=math.sin(3/12742)**2:found.add(x['id'])
+                      except Exception as e:states.append(getattr(e,'code',type(e).__name__))
+                      time.sleep(.6)
+                  print('RESULT',city,label,states,'unique3km',len(found),flush=True)
+          PY
