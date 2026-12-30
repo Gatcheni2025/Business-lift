@@ -556,11 +556,11 @@ class SupplierShopPage extends StatefulWidget{
  final VoidCallback onLocation,onBag,onNearby;
  final int basketCount;
  final VoidCallback? onServices;
- final VoidCallback? onBorrow;
+ final Widget? localFeed; final VoidCallback? onBorrow;
  final Widget Function()? nearbyBuilder;
  final String? linkedProductId;
  final VoidCallback? onLinkedProductConsumed;
- const SupplierShopPage({super.key,required this.store,required this.location,required this.onLocation,required this.onBag,required this.onNearby,this.basketCount=0,this.onServices,this.onBorrow,this.nearbyBuilder,this.linkedProductId,this.onLinkedProductConsumed});
+ const SupplierShopPage({super.key,required this.store,required this.location,required this.onLocation,required this.onBag,required this.onNearby,this.basketCount=0,this.onServices,this.localFeed,this.onBorrow,this.nearbyBuilder,this.linkedProductId,this.onLinkedProductConsumed});
  @override State<SupplierShopPage> createState()=>_SupplierShopPageState();
 }
 class _SupplierShopPageState extends State<SupplierShopPage>{
@@ -706,13 +706,7 @@ class _SupplierShopPageState extends State<SupplierShopPage>{
    ShopModeHeader(nearby:nearby,onNationwide:selectNationwide,onNearby:selectNearby),
    if(nearby)...[
     locationRow(),
-    if(widget.onBorrow!=null)Padding(padding:const EdgeInsets.fromLTRB(14,0,14,6),
-      child:Row(children:[
-        const Expanded(child:Text('Need it for a few days?',style:TextStyle(fontWeight:FontWeight.w600))),
-        FilledButton.icon(key:const ValueKey('nearby-borrow'),onPressed:widget.onBorrow,
-          style:FilledButton.styleFrom(backgroundColor:TeyzaDesign.forest),
-          icon:const Icon(Icons.key_rounded),label:const Text('Borrow')),
-      ])),
+    if(widget.localFeed!=null)widget.localFeed!,
     Expanded(child:widget.nearbyBuilder?.call()??const SizedBox.shrink()),
    ]else Expanded(child:Stack(children:[Positioned.fill(child:RefreshIndicator(onRefresh:store.refresh,child:CustomScrollView(physics:const AlwaysScrollableScrollPhysics(),slivers:[
     SliverToBoxAdapter(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[

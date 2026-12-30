@@ -72,7 +72,7 @@ void main(){
     await tester.ensureVisible(find.byKey(const ValueKey('community-review')));
     await tester.tap(find.byKey(const ValueKey('community-review')));await tester.pumpAndSettle();
     expect(find.text('R15.00'),findsOneWidget);
-    final blocked=tester.widget<FilledButton>(find.widgetWithText(FilledButton,'Publish · not enabled'));
+    final blocked=tester.widget<FilledButton>(find.widgetWithText(FilledButton,'Publish'));
     expect(blocked.onPressed,isNull);
   });
 }

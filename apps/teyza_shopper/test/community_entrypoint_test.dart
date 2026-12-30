@@ -1,3 +1,4 @@
+import 'package:teyza_shopper/local_feed.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
@@ -28,11 +29,8 @@ void main(){
   await tap('nav-shop');
   expect(find.text('Borrow'),findsNothing);
   await tap('shop-nearby');
-  expect(find.text('Borrow'),findsOneWidget);
-  await tap('nearby-borrow');
-  expect(find.byType(CommunityBorrowPage),findsOneWidget);
-  await t.binding.handlePopRoute();await t.pumpAndSettle();
-  await tap('shop-nationwide');
+  expect(find.byType(LocalFeed),findsOneWidget);
+  await tap('shop-nationwide');expect(find.byType(LocalFeed),findsNothing);
   expect(find.text('Borrow'),findsNothing);
   await tap('nav-home');
   await t.tap(find.byKey(const ValueKey('nav-cash')));await t.pumpAndSettle();

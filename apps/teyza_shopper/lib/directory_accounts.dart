@@ -1,3 +1,4 @@
+import 'community_trust.dart' show communitySession;
 import 'markets.dart';
 import 'international_shop.dart';
 import 'local_benefits.dart' show LocalBenefits;
@@ -147,6 +148,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
   void initState(){
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    communitySession=session;
     basket=LocalCommerceBasket(session);
     if(widget.premiumShop){
       supplierStore=SupplierStore(loader:widget.supplierLoader??fetchSupplierFeed,
@@ -203,6 +205,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
     WidgetsBinding.instance.removeObserver(this);
     if(widget.session==null)session.removeListener(sessionChanged);
     invitations.dispose();
+    if(identical(communitySession,session))communitySession=null;
     basket.dispose();
     supplierStore?.dispose();
     if(widget.session==null)session.dispose();

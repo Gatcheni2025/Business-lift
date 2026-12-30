@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:math' show Random;
 import 'item_photos.dart';
 import 'community_trust.dart';
 import 'dart:typed_data';
@@ -7,8 +9,7 @@ import 'package:latlong2/latlong.dart';
 import 'shopper_design.dart';
 import 'teyza_native_map.dart';
 
-// Private QA until the VPS listing, booking, moderation and transaction
-// settlement routes exist. No user data is transmitted in this preview.
+// Publication requires both a verified server profile and an active market.
 const communityItemsQa = bool.fromEnvironment('TEYZA_COMMUNITY_ITEMS_QA');
 const communityListingFeeCents = 1500;
 const communityBookingFeeBasisPoints = 1000;
@@ -145,7 +146,37 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
   CommunityCondition condition=CommunityCondition.used;
   String? category;
   final shots=List<ItemShot?>.filled(3,null);
-  bool owns=false, review=false;
+  bool owns=false, review=false, allowed=false, sending=false;
+  final uid=communitySession?.userId;
+  String get role=>lend?'lender':'seller';
+  String result='';
+  String? request;
+  @override void initState(){super.initState();refresh();}
+  Future<void> refresh()async{
+    if(uid==null)return;
+    if(mounted)setState(()=>allowed=false);
+    try{
+      final r=await marketCall('status',{'role':role},owner:uid);
+      if(mounted)setState((){
+        allowed=r['verified']==true&&r['publishing']==true;
+        if(r['verified']==true)area.text=r['area'] as String;
+        result=allowed?'Profile verified':r['verified']==true?'Publishing is currently unavailable.':'Complete your profile before publishing.';
+      });
+    }catch(e){if(mounted)setState(()=>result=marketError(e));}
+  }
+  Future<void> publish()async{
+    if(!allowed||sending||uid==null||uid!=communitySession?.userId||!owns||shots.contains(null))return;
+    setState(()=>sending=true);
+    request??=base64UrlEncode(List.generate(24,(_)=>Random.secure().nextInt(256)));
+    try{
+      final r=await marketCall('publish',{'request':request,'role':role,'title':title.text.trim(),'description':description.text.trim(),
+        'category':category,'condition':condition.name,'confirmed':owns,'cents':communityPriceCents(price.text),
+        'photos':[for(final s in shots)base64Encode(s!.visible)]},owner:uid);
+      if(r['id'] is! String)throw const MarketProblem('Publication unconfirmed.');
+      if(mounted){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Published to Near You')));Navigator.pop(context);}
+    }catch(e){if(mounted)setState(()=>result=marketError(e));}
+    finally{if(mounted)setState(()=>sending=false);}
+  }
   bool get lend => widget.kind==CommunityListingKind.lend;
   @override void dispose(){title.dispose();description.dispose();price.dispose();area.dispose();super.dispose();}
   void next(){
@@ -157,12 +188,12 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
   }
   String? requiredText(String? value,int max)=>value==null||value.trim().isEmpty||value.trim().length>max?'Enter up to $max characters':null;
   @override Widget build(BuildContext context)=>Scaffold(backgroundColor:Colors.white,
-    appBar:AppBar(title:Text(lend?'Lend an item':'Sell one item'),leading:review?IconButton(icon:const Icon(Icons.arrow_back),onPressed:()=>setState(()=>review=false)):null),
+    appBar:AppBar(title:Text(lend?'Lend an item':'Sell one item'),leading:review?IconButton(icon:const Icon(Icons.arrow_back),onPressed:sending?null:()=>setState(()=>review=false)):null),
     body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
-      TrustEntry(lend?'lender':'seller'),
+      TrustEntry(role,refresh:refresh),
       Text(lend?'Earn from items you already own':'Give an unused item a new home',style:Theme.of(context).textTheme.headlineSmall),
       const SizedBox(height:8),
-      const Text('Preview only. Your draft stays on this screen; nothing is published or charged.'),
+      Text(result.isEmpty?'Your verified neighbourhood will appear on Near You.':result),
       const SizedBox(height:16),
       if(!review) Form(key:form,child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         ItemPhotos(shots:shots,picker:widget.pickPhoto,changed:()=>setState(()=>owns=false)),
@@ -176,7 +207,7 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
         TextFormField(controller:description,decoration:const InputDecoration(labelText:'Description and condition details'),maxLines:3,validator:(v)=>requiredText(v,500)),
         const SizedBox(height:12),
         SegmentedButton<CommunityCondition>(segments:const [ButtonSegment(value:CommunityCondition.newItem,label:Text('New')),ButtonSegment(value:CommunityCondition.used,label:Text('Used'))],selected:{condition},onSelectionChanged:(v)=>setState(()=>condition=v.first)),
-        TextFormField(controller:area,decoration:const InputDecoration(labelText:'Neighbourhood / town (not street address)'),validator:(v)=>requiredText(v,80)),
+        TextFormField(controller:area,readOnly:widget.pickPhoto==null,decoration:const InputDecoration(labelText:'Neighbourhood / town (not street address)'),validator:(v)=>widget.pickPhoto!=null?requiredText(v,80):null),
         TextFormField(controller:price,decoration:InputDecoration(labelText:lend?'Daily rental price (R)':'Selling price (R)'),keyboardType:const TextInputType.numberWithOptions(decimal:true),validator:(v)=>communityPriceCents(v??'')==null?'Enter a valid amount above R0':null),
         const SizedBox(height:8),
         CheckboxListTile(contentPadding:EdgeInsets.zero,value:owns,onChanged:(v)=>setState(()=>owns=v??false),title:const Text('All three photos show the same item. I own it or have permission to list it.')),
@@ -196,8 +227,8 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
         ListTile(contentPadding:EdgeInsets.zero,title:const Text('Once-off success fee'),trailing:Text(communityMoney(communityListingFeeCents),style:const TextStyle(fontWeight:FontWeight.bold,color:TeyzaDesign.forest))),
         const Text('No upfront payment. The fee comes from the first completed transaction. Identity and item checks apply.'),
         const SizedBox(height:12),
-        const FilledButton(onPressed:null,child:Text('Publish · not enabled')),
-        TextButton(onPressed:()=>setState(()=>review=false),child:const Text('Edit item')),
+        FilledButton(onPressed:allowed&&!sending&&uid==communitySession?.userId?publish:null,child:Text(sending?'Publishing…':'Publish')),
+        TextButton(onPressed:sending?null:()=>setState(()=>review=false),child:const Text('Edit item')),
       ]
     ])));
 }
