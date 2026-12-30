@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math' show Random;
 import 'item_photos.dart';
 import 'community_trust.dart';
+import 'shopper_delivery_profile.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
@@ -137,7 +138,8 @@ class CommunityListingPage extends StatefulWidget {
   final String initialArea;
   final Future<Uint8List?> Function()? pickPhoto;
   final Future<Data187> Function()? profileStatus;
-  const CommunityListingPage({super.key,required this.kind,this.initialArea='',this.pickPhoto,this.profileStatus});
+  final Future<ShopperDeliveryProfile?> Function(String uid)? savedAddress;
+  const CommunityListingPage({super.key,required this.kind,this.initialArea='',this.pickPhoto,this.profileStatus,this.savedAddress});
   @override State<CommunityListingPage> createState()=>_CommunityListingPageState();
 }
 class _CommunityListingPageState extends State<CommunityListingPage> {
@@ -147,26 +149,35 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
   CommunityCondition condition=CommunityCondition.used;
   String? category;
   final shots=List<ItemShot?>.filled(3,null);
-  bool owns=false, review=false, allowed=false, sending=false;
+  bool owns=false, review=false, allowed=false, sending=false, verifiedAreaReady=false;
   final uid=communitySession?.userId;
   String get role=>lend?'lender':'seller';
   String result='';
   String? request;
   @override void initState(){super.initState();refresh();}
   Future<void> refresh()async{
-    if(uid==null)return;
-    if(mounted)setState(()=>allowed=false);
+    if(uid==null||communitySession?.anonymousShopper!=false)return;
+    if(mounted)setState((){allowed=false;verifiedAreaReady=false;});
+    if(widget.pickPhoto==null){
+      try{
+        final saved=await (widget.savedAddress?.call(uid!)??ShopperDeliveryProfileStore().load(uid)).timeout(const Duration(seconds:3));
+        if(!mounted||uid!=communitySession?.userId)return;
+        final suggestion=saved==null?'':saved.area.trim().isNotEmpty?saved.area.trim():saved.city.trim();
+        setState(()=>area.text=suggestion);
+      }catch(_){}
+    }
     try{
       final r=await (widget.profileStatus?.call()??marketCall('status',{'role':role},owner:uid));
       if(mounted&&uid==communitySession?.userId)setState((){
         final verifiedArea=r['area'];
         final hasVerifiedArea=r['verified']==true&&verifiedArea is String&&verifiedArea.trim().isNotEmpty;
+        verifiedAreaReady=hasVerifiedArea;
         allowed=hasVerifiedArea&&r['publishing']==true;
         if(verifiedArea is String&&hasVerifiedArea){area.text=verifiedArea.trim();}
-        else if(widget.pickPhoto==null){area.clear();}
+
         result=allowed?'Profile verified':r['verified']==true?'Publishing is currently unavailable.':'Complete your profile before publishing.';
       });
-    }catch(e){if(mounted)setState((){if(widget.pickPhoto==null)area.clear();result='Profile verification offline. Complete your profile when verification is available.';});}
+    }catch(e){if(mounted)setState((){verifiedAreaReady=false;result='Profile verification offline. Complete your profile when verification is available.';});}
   }
   Future<void> publish()async{
     if(!allowed||sending||uid==null||uid!=communitySession?.userId||!owns||shots.contains(null))return;
@@ -211,7 +222,7 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
         TextFormField(controller:description,decoration:const InputDecoration(labelText:'Description and condition details'),maxLines:3,validator:(v)=>requiredText(v,500)),
         const SizedBox(height:12),
         SegmentedButton<CommunityCondition>(segments:const [ButtonSegment(value:CommunityCondition.newItem,label:Text('New')),ButtonSegment(value:CommunityCondition.used,label:Text('Used'))],selected:{condition},onSelectionChanged:(v)=>setState(()=>condition=v.first)),
-        TextFormField(key:const ValueKey('community-listing-area'),controller:area,readOnly:widget.pickPhoto==null,decoration:const InputDecoration(labelText:'Neighbourhood / town (not street address)',helperText:'Automatically filled from your verified profile'),validator:(v)=>widget.pickPhoto!=null?requiredText(v,80):null),
+        TextFormField(key:const ValueKey('community-listing-area'),controller:area,readOnly:widget.pickPhoto==null,decoration:InputDecoration(labelText:'Neighbourhood / town (not street address)',helperText:verifiedAreaReady?'Automatically filled from your verified profile':'Saved account area, if available. Verification required.'),validator:(v)=>widget.pickPhoto!=null?requiredText(v,80):null),
         TextFormField(controller:price,decoration:InputDecoration(labelText:lend?'Daily rental price (R)':'Selling price (R)'),keyboardType:const TextInputType.numberWithOptions(decimal:true),validator:(v)=>communityPriceCents(v??'')==null?'Enter a valid amount above R0':null),
         const SizedBox(height:8),
         CheckboxListTile(contentPadding:EdgeInsets.zero,value:owns,onChanged:(v)=>setState(()=>owns=v??false),title:const Text('All three photos show the same item. I own it or have permission to list it.')),

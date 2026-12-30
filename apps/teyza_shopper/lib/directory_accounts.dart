@@ -393,13 +393,32 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
       body:ShopOrdersPanel(session:session,api:teyzaVpsCommerceEnabled?VpsCommerceApi(session):null,onLogin:()=>unawaited(checkoutLogin())))));
   }
   bool _cashOpening=false;
+  // Cash actions always show which account will own the item.
+  Future<bool> _confirmCashAccount(String action) async {
+    final n=navigator.currentState;
+    if(n==null)return false;
+    final ok=await n.push<bool>(MaterialPageRoute(builder:(_)=>DirectoryAccountPage(
+      session:session,onSignup:signup,checkoutIntent:true,localIntent:true,cashAction:action)));
+    if(ok!=true||!mounted||!n.mounted||!referralSignedIn(session))return false;
+    final uid=session.userId;
+    try {
+      await session.freshIdToken().timeout(const Duration(seconds:15));
+      return mounted&&n.mounted&&referralSignedIn(session)&&session.userId==uid;
+    } catch (_) {
+      if(mounted&&n.mounted)await showDialog<void>(context:n.context,builder:(ctx)=>AlertDialog(
+        title:const Text('Could not confirm your account'),
+        content:const Text('Your sign-in could not be confirmed. Check your connection and sign in again before continuing.'),
+        actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('OK'))]));
+      return false;
+    }
+  }
   Future<void> _openCommunityDraft(CommunityListingKind kind) async {
     if(_cashOpening)return;
     _cashOpening=true;
     try{
       final n=navigator.currentState;
       if(n==null)return;
-      if(!referralSignedIn(session)&&!await shoppingLogin())return;
+      if(!await _confirmCashAccount(kind==CommunityListingKind.lend?'Lend items':'Sell one item'))return;
       if(!mounted||!n.mounted||!referralSignedIn(session))return;
       await n.push<void>(MaterialPageRoute(builder:(_)=>CommunityListingPage(kind:kind)));
     }finally{_cashOpening=false;}
@@ -412,17 +431,8 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
       if(!mounted)return;
       final n=navigator.currentState;
       if(n==null)return;
-      // A saved native owner stays in its own authenticated workspace.
-      if(_nativeSaved){await _openAccount(seller:true);return;}
-      if(referralSignedIn(session)){
-        final uid=session.userId;
-        DirectoryOwnerSnapshot status;
-        try{status=await (widget.ownerLookup?.call(session)??fetchDirectoryOwnerSnapshot(session));}
-        catch(_){status=const DirectoryOwnerSnapshot(DirectoryOwnerStatus.unavailable);}
-        if(!mounted||!n.mounted||session.userId!=uid||!referralSignedIn(session))return;
-        // Do not infer non-registration from an access denial or an outage.
-        if(status.status!=DirectoryOwnerStatus.notRegistered){await _openAccount(seller:true);return;}
-      }
+      // Always expose the two choices. A saved session is not evidence of
+      // an active business, and an outage must not look like ownership.
       final context=n.context;
       final choice=await showModalBottomSheet<String>(context:context,showDragHandle:true,builder:(sheet)=>SafeArea(child:Padding(
         padding:const EdgeInsets.fromLTRB(20,8,20,20),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -432,8 +442,13 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
           OutlinedButton.icon(key:const ValueKey('cash-login-business'),onPressed:()=>Navigator.pop(sheet,'login'),icon:const Icon(Icons.login),label:const Text('Log in as a business owner')),
         ]))));
       if(!mounted||!n.mounted||choice==null)return;
-      if(choice=='login') {await _openAccount(seller:true);return;}
-      if(!referralSignedIn(session)&&!await shoppingLogin())return;
+      if(choice=='login') {
+        await n.push<void>(MaterialPageRoute(builder:(_)=>DirectoryAccountPage(
+          session:session,onSignup:signup,seller:true,nativeSessionSaved:_nativeSaved,
+          snapshotLookup:widget.ownerLookup,cashBusinessLogin:true)));
+        return;
+      }
+      if(!await _confirmCashAccount('Register a business'))return;
       if(mounted&&n.mounted&&referralSignedIn(session)){
         // Re-check ownership after authentication; an existing application must not be duplicated.
         final uid=session.userId;
@@ -441,7 +456,12 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
         try{status=await (widget.ownerLookup?.call(session)??fetchDirectoryOwnerSnapshot(session));}catch(_){}
         if(!mounted||!n.mounted||session.userId!=uid||!referralSignedIn(session))return;
         if(status?.status==DirectoryOwnerStatus.notRegistered){await signup();}
-        else{await _openAccount(seller:true);}
+        else if(status==null||status.status==DirectoryOwnerStatus.unavailable||status.status==DirectoryOwnerStatus.accountReview){
+          await showDialog<void>(context:n.context,builder:(ctx)=>AlertDialog(
+            title:const Text('Business registration check unavailable'),
+            content:const Text('We could not check whether this account already owns a business. Your existing registration is safe. Try again or log in as a business owner.'),
+            actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('OK'))]));
+        }else{await _openAccount(seller:true);}
       }
     }finally{_cashOpening=false;}
   }
@@ -564,8 +584,9 @@ class DirectoryAccountPage extends StatefulWidget{
   final Future<void> Function() onSignup;
   final DirectoryOwnerStatusLookup? statusLookup;
   final Future<DirectoryOwnerSnapshot> Function(ShopperSession)? snapshotLookup;
-  final bool autoOpenBusiness,checkoutIntent,chatIntent,rewardIntent,localIntent,workIntent,nativeSessionSaved;
-  const DirectoryAccountPage({super.key,required this.session,required this.onSignup,this.provider,this.seller=false,this.statusLookup,this.snapshotLookup,this.autoOpenBusiness=false,this.checkoutIntent=false,this.chatIntent=false,this.rewardIntent=false,this.localIntent=false,this.workIntent=false,this.nativeSessionSaved=false});
+  final bool autoOpenBusiness,checkoutIntent,chatIntent,rewardIntent,localIntent,workIntent,nativeSessionSaved,cashBusinessLogin;
+  final String? cashAction;
+  const DirectoryAccountPage({super.key,required this.session,required this.onSignup,this.provider,this.seller=false,this.statusLookup,this.snapshotLookup,this.autoOpenBusiness=false,this.checkoutIntent=false,this.chatIntent=false,this.rewardIntent=false,this.localIntent=false,this.workIntent=false,this.nativeSessionSaved=false,this.cashAction,this.cashBusinessLogin=false});
   @override
   State<DirectoryAccountPage> createState()=>_DirectoryAccountPageState();
 }
@@ -848,7 +869,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
       ]));
   }
   @override
-  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(widget.localIntent?'Sign in to continue':widget.chatIntent?'Sign in to chat':widget.rewardIntent?'Sign in to Share & Earn':widget.checkoutIntent?'Sign in to checkout':'My Teyza account')),
+  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(widget.cashAction!=null?widget.cashAction!+' · Account':widget.cashBusinessLogin?'Business owner sign-in':widget.localIntent?'Sign in to continue':widget.chatIntent?'Sign in to chat':widget.rewardIntent?'Sign in to Share & Earn':widget.checkoutIntent?'Sign in to checkout':'My Teyza account')),
     body:SafeArea(child:ListenableBuilder(listenable:session,builder:(context,_){
       final busy=running||session.isBusy;
       final hint=widget.provider;
@@ -868,7 +889,8 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
           if(widget.checkoutIntent)...[
             ListTile(contentPadding:EdgeInsets.zero,leading:PersonalPicture(session,size:50),
               title:Text(session.name?.trim().isNotEmpty==true?session.name!:'Teyza account'),subtitle:Text(session.email??'Signed in')),
-            FilledButton(onPressed:busy?null:()=>Navigator.of(context).pop(true),child:Text(widget.workIntent?'Continue to Skills Centre':widget.localIntent?'Continue shopping':widget.chatIntent?'Continue to chat':widget.rewardIntent?'Continue to Share & Earn':'Continue to checkout')),
+            FilledButton(key:widget.cashAction!=null?const ValueKey('cash-confirm-account'):null,onPressed:busy?null:()=>Navigator.of(context).pop(true),child:Text(widget.cashAction!=null?'Continue as this account':widget.workIntent?'Continue to Skills Centre':widget.localIntent?'Continue shopping':widget.chatIntent?'Continue to chat':widget.rewardIntent?'Continue to Share & Earn':'Continue to checkout')),
+            if(widget.cashAction!=null)Text('You are already signed in. You can continue or choose a different account.'),
           ]else if(!roleReady||roleUid!=session.userId)...[
             const LinearProgressIndicator(),
             const Padding(padding:EdgeInsets.all(12),child:Text('Opening your account…')),
@@ -876,6 +898,12 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
             identityCard(seller:businessIntent,busy:busy),
             const SizedBox(height:16),
             if(businessIntent)...[
+              if(widget.cashBusinessLogin)...[
+                const Text('Use your original business account. You may sign in with your registered mobile number or switch to a different social account.'),
+                if(nativeAgentOwnerReady||widget.nativeSessionSaved)
+                  OutlinedButton.icon(key:const ValueKey('directory-cash-native-owner'),onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>const NativeAgentOwnerPage())),
+                   icon:const Icon(Icons.phone_android),label:const Text('Business mobile number and password')),
+              ],
               if(hint!=null&&selectedProvider!=hint)
                 const Text('To continue with your original registration account, sign out and sign in again using the requested provider.'),
               if(!checkingOwner&&ownerStatus==DirectoryOwnerStatus.approved&&checkedUid==session.userId&&ownerSnapshot!=null)

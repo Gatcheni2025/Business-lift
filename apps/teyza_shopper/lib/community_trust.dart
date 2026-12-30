@@ -6,6 +6,7 @@ import 'address188.dart';
 export 'address188.dart' show acceptableFix;
 import 'package:url_launcher/url_launcher.dart';
 import 'shopper_auth.dart';
+import 'shopper_delivery_profile.dart';
 
 ShopperSession? communitySession;
 typedef Data187=Map<String,dynamic>;
@@ -33,6 +34,8 @@ Future<Data187> marketCall(String action,Data187 payload,{String? owner})async{
  throw MarketProblem(switch(reason){
   'location'=>'Stand at the selected address with precise GPS on and try again.',
   'phone'=>'Verify your mobile number before continuing.',
+  'identity_provider_required'=>'Identity verification is not yet connected. Your address has not been verified.',
+  'address_service_unavailable'=>'The address index is unavailable. Check or type your current address.',
   'address'=>'Select your full street address again.',
   'duplicate'=>'Choose three different views.',
   'photo'=>'Use three clear photos of at least 160 pixels per side.',
@@ -53,7 +56,10 @@ class TrustPage extends StatefulWidget{
  final String role;
  final Future<List<String>> Function()? currentAddress;
  final Future<Data187> Function()? profileStatus;
- const TrustPage(this.role,{super.key,this.currentAddress,this.profileStatus});
+ final Future<ShopperDeliveryProfile?> Function(String uid)? savedAddress;
+ final Future<Data187> Function(Data187)? sandboxStart;
+ final Future<bool> Function(Uri)? captureLauncher;
+ const TrustPage(this.role,{super.key,this.currentAddress,this.profileStatus,this.savedAddress,this.sandboxStart,this.captureLauncher});
  @override State<TrustPage> createState()=>_TrustState();
 }
 class _TrustState extends State<TrustPage> with WidgetsBindingObserver{
@@ -64,20 +70,25 @@ class _TrustState extends State<TrustPage> with WidgetsBindingObserver{
  String info='';
  Timer? debounce;
  int rev=0;
- bool busy=false,consent=false,done=false,started=false;
+ bool busy=false,consent=false,done=false,started=false,reviewAddress=false;
  @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);unawaited(check());
-  if(uid!=null&&communitySession?.anonymousShopper==false)WidgetsBinding.instance.addPostFrameCallback((_){if(mounted&&!done&&address.text.isEmpty&&!busy)unawaited(locate());});
+  if(uid!=null&&communitySession?.anonymousShopper==false)WidgetsBinding.instance.addPostFrameCallback((_){if(mounted&&!done&&address.text.isEmpty&&!busy)unawaited(fillAddress());});
  }
  @override void dispose(){WidgetsBinding.instance.removeObserver(this);debounce?.cancel();address.dispose();super.dispose();}
  @override void didChangeAppLifecycleState(AppLifecycleState state){if(state==AppLifecycleState.resumed&&started&&!busy)unawaited(check());}
  Future<Data187> call(String action,[Data187? args])=>marketCall(action,{'role':widget.role,...?args},owner:uid);
- bool searching=false,offline=false;
+ bool searching=false,offline=false,identityReady=true,sandboxReady=false,sandboxPassed=false;
+ String sandboxState="not_started";
+ String? addressSource;
  String profileNote='';
  Future<void> check()async{
   if(uid==null){setState(()=>info='Sign in to Teyza first.');return;}
   if(busy)return;
   try{final r=await (widget.profileStatus?.call()??call('status'));if(mounted&&communitySession?.userId==uid)setState((){
-   offline=false;done=r['verified']==true;profileNote=done?'Verified · ${r["area"]}':started?'Finish the identity checks and refresh.':'';
+   offline=false;identityReady=r['identityReady']!=false;done=r['verified']==true;
+   sandboxReady=r['sandboxReady']==true; sandboxPassed=sandboxReady&&r['sandboxPassed']==true;
+   sandboxState=sandboxReady?(r['sandboxState'] as String? ?? 'not_started'):'not_started';
+   profileNote=done?'Verified · ${r["area"]}':sandboxPassed?'Sandbox face check passed. Your real identity and address are not verified.':sandboxState=='failed'||sandboxState=='uncertain'?'Sandbox check needs review. No automatic retry.':started?'Finish the identity checks and refresh.':'';
   });}
   catch(e){if(mounted&&communitySession?.userId==uid)setState((){offline=true;profileNote=e is MarketProblem&&e.message.contains('Sign in')?e.message:'Profile verification is offline. You can still find your address.';});}
  }
@@ -86,7 +97,7 @@ class _TrustState extends State<TrustPage> with WidgetsBindingObserver{
   FocusScope.of(context).unfocus();
   setState((){
    selected=choice;address.text=choice['label'] as String;options=[];consent=false;searching=false;
-   info=choice['key']==null?'Suggested by your phone. Check the street number and town.':'Check this address before continuing.';
+   info=choice['key']==null?'Address suggestion only. Check the street number and town.':'Check this address before continuing.';
   });
  }
  void search(String q){
@@ -100,8 +111,8 @@ class _TrustState extends State<TrustPage> with WidgetsBindingObserver{
    final local=suggestPhone(q.trim()).timeout(const Duration(seconds:10)).catchError((Object _)=><String>[]);
    final r=await server;
    if(!mounted||version!=rev)return;
-   final results=[for(final o in (r['addresses'] is List?r['addresses']:[]))if(o is Data187&&o['key'] is String&&o['label'] is String)o];
-   if(results.isNotEmpty){setState((){options=results;searching=false;});return;}
+   final results=[for(final o in (r['addresses'] is List?r['addresses']:[]))if(o is Data187&&o['label'] is String&&o['label'].toString().trim().isNotEmpty)o];
+   if(results.isNotEmpty){setState((){options=results;searching=false;addressSource=r['sourceAttribution'] is String?r['sourceAttribution']:null;});return;}
    final labels=await local;
    if(!mounted||version!=rev)return;
    setState((){
@@ -109,6 +120,27 @@ class _TrustState extends State<TrustPage> with WidgetsBindingObserver{
     if(options.isEmpty)info='No exact suggestion yet. Enter your full street number and town.';
    });
   });
+ }
+ Future<void> fillAddress() async {
+  final account=uid;
+  if(account==null||communitySession?.anonymousShopper!=false)return;
+  try{
+   final saved=await (widget.savedAddress?.call(account)??ShopperDeliveryProfileStore().load(account)).timeout(const Duration(seconds:3));
+   if(!mounted||communitySession?.userId!=account||done||address.text.isNotEmpty)return;
+   if(saved!=null&&saved.address.trim().length>=8){
+    selectAddress({'label':saved.address.trim()});
+    setState(()=>info='Saved account address. Confirm this is where you are now.');
+    return;
+   }
+  }catch(_){}
+  if(mounted&&communitySession?.userId==account&&!done&&address.text.isEmpty)await locate();
+ }
+ void nextAddress(){
+  if(busy||uid==null||communitySession?.userId!=uid)return;
+  if(address.text.trim().length<4){setState(()=>info='Enter your full street address before continuing.');return;}
+  debounce?.cancel();rev++;
+  FocusScope.of(context).unfocus();
+  setState((){reviewAddress=true;searching=false;options=[];consent=false;info='';});
  }
  Future<List<String>> _currentAddress()async{final g=await deviceFix();return phoneLabels(g.latitude,g.longitude);}
  Future<void> locate()async{
@@ -124,7 +156,9 @@ class _TrustState extends State<TrustPage> with WidgetsBindingObserver{
   finally{if(mounted)setState(()=>busy=false);}
  }
  Future<void> begin()async{
-  if(busy||!consent||address.text.trim().length<4||uid==null||communitySession?.userId!=uid)return;
+  if(busy||!reviewAddress||!consent||address.text.trim().length<4||uid==null||communitySession?.userId!=uid)return;
+  if(sandboxReady&&!offline){await beginSandbox();return;}
+  if(offline||!identityReady){setState(()=>info='Verification service is unavailable. Your address is not verified. Refresh status when Teyza restores the service.');return;}
   debounce?.cancel();rev++;
   setState((){busy=true;info='Checking the selected address…';});
   try{
@@ -133,6 +167,7 @@ class _TrustState extends State<TrustPage> with WidgetsBindingObserver{
     if(!mounted)return;
     final exact=(response['addresses'] as List).whereType<Data187>().where((o)=>o['key'] is String&&o['label'] is String&&normalAddress(o['label'])==normalAddress(address.text)).toList();
     if(exact.length!=1){
+     reviewAddress=false;
      options=(response['addresses'] as List).whereType<Data187>().where((o)=>o['key'] is String&&o['label'] is String).toList();
      selected=null;consent=false;
      throw const AddressIssue('Check your house number and town, then select an exact match.');
@@ -151,23 +186,54 @@ class _TrustState extends State<TrustPage> with WidgetsBindingObserver{
    if(!await launchUrl(url,mode:LaunchMode.externalApplication))throw const MarketProblem('Unable to open verification.');
    }catch(e){info=e is AddressIssue?e.text:e is MarketProblem&&!e.message.contains('unavailable')?e.message:'Verification is offline. Your address has not been verified.';}finally{if(mounted)setState(()=>busy=false);}
  }
+ Future<void> beginSandbox() async {
+  if(!sandboxReady||sandboxPassed||busy||!consent||uid==null||communitySession?.userId!=uid)return;
+  if(sandboxState=='failed'||sandboxState=='uncertain'){setState(()=>info='Sandbox check needs review. No automatic retry.');return;}
+  setState(()=>busy=true);
+  try {
+   final r=await (widget.sandboxStart?.call({'sandbox':true,'consent':true})??call('begin',{'sandbox':true,'consent':true}));
+   if(!mounted||communitySession?.userId!=uid)return;
+   if(r['sandboxReady']!=true||r['verified']!=false||r['identityReady']!=false||r['publishing']!=false)throw const MarketProblem('Unexpected verification response.');
+   sandboxState=r['sandboxState'] as String? ?? 'uncertain';
+   sandboxPassed=r['sandboxPassed']==true;
+   if(sandboxPassed){info='Sandbox face check passed. No real identity or address verified.';return;}
+   final url=Uri.tryParse(r['launch'] as String? ?? '');
+   if(url==null||url.scheme!='https'||url.host!='www.verifynow.co.za'||url.port!=443||url.userInfo.isNotEmpty||url.hasQuery||url.path!='/biometrics/liveness'||!RegExp(r'^lv_[A-Za-z0-9_-]{20,250}$').hasMatch(url.fragment)){
+     info=sandboxState=='pending'?'Sandbox check pending. Refresh after completing it.':'Sandbox check needs review. No automatic retry.';return;
+   }
+   started=true;info='Complete the simulated check, then return to Teyza. Do not enter real identity data.';
+   if(!await (widget.captureLauncher?.call(url)??launchUrl(url,mode:LaunchMode.externalApplication)))throw const MarketProblem('Unable to open sandbox verification.');
+  }catch(e){info=marketError(e);}finally{if(mounted)setState(()=>busy=false);}
+ }
  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text('Your ${widget.role} profile')),body:ListView(padding:const EdgeInsets.all(22),children:[
   LinearProgressIndicator(value:done?1:started ? 0.75 : selected!=null ? 0.5 : 0.25),
   const SizedBox(height:20),
   AnimatedSwitcher(duration:const Duration(milliseconds:250),child:Text(done?'Profile verified':started?'Check verification':selected==null?'Find your address':'Confirm your location',key:ValueKey((done,started,selected!=null)),style:Theme.of(context).textTheme.headlineSmall)),
-  if(!done&&uid!=null)...[
+  if(!done&&uid!=null&&!reviewAddress)...[
    const SizedBox(height:14),const Text('Use your physical South African address while you are there. Only the neighbourhood is shown publicly.'),
    const SizedBox(height:8),
    const Text('We try to fill your current address automatically when location permission is available. Check or edit it below. Verification uses a separate, fresh GPS reading after consent.'),
    TextField(controller:address,enabled:!busy,onChanged:search,maxLength:150,decoration:const InputDecoration(labelText:'Street number, street and town',prefixIcon:Icon(Icons.search))),
    if(searching)const LinearProgressIndicator(),
+   if(addressSource!=null)Text(addressSource!,style:Theme.of(context).textTheme.bodySmall),
    for(final o in options)ListTile(leading:const Icon(Icons.place_outlined),title:Text(o['label'] as String),onTap:()=>selectAddress(o as Data187)),
-   if(address.text.trim().length>=4)...[
-    const Text('Next • GPS, live face scan, ID and proof of address'),
+   FilledButton(key:const ValueKey('community-profile-next'),onPressed:busy?null:nextAddress,child:const Text('Next')),
+  ],
+  if(!done&&uid!=null&&reviewAddress)...[
+   const SizedBox(height:12),
+   Text('Review your address',style:Theme.of(context).textTheme.titleLarge),
+   ListTile(leading:const Icon(Icons.location_on_outlined),title:Text(address.text),subtitle:const Text('Not verified yet')),
+   TextButton(onPressed:busy?null:()=>setState((){reviewAddress=false;consent=false;info='';}),child:const Text('Edit address')),
+   if(sandboxReady&&!offline)...[
+    const Card(child:Padding(padding:EdgeInsets.all(16),child:Text('SANDBOX ONLY · Simulated face check. No real identity, documents, bank details, GPS or payment will be submitted. Publishing and booking remain disabled.'))),
+    if(sandboxPassed)const Text('Sandbox check completed successfully. Real profile verification is still required.'),
+   ]else...[
+    const Text('Next steps: confirm location, live face scan, ID and proof of address.'),
     if(widget.role!='borrower')const Text('A matching payout account is required.'),
-    CheckboxListTile(contentPadding:EdgeInsets.zero,value:consent,onChanged:busy?null:(v)=>setState(()=>consent=v==true),title:const Text('Use my current location and address for verification.')),
-    FilledButton(key:const ValueKey('community-profile-next'),onPressed:busy||!consent?null:begin,child:const Text('Next')),
-   ]
+   ],
+   if(offline||(!identityReady&&!sandboxReady))const Card(child:Padding(padding:EdgeInsets.all(16),child:Text('Verification is currently unavailable. You cannot publish or book items until your profile is verified. No documents or payment will be collected.'))),
+   CheckboxListTile(contentPadding:EdgeInsets.zero,value:consent,onChanged:busy?null:(v)=>setState(()=>consent=v==true),title:Text(sandboxReady?'I agree to a fictional sandbox check only.':'Use my current location and address for verification.')),
+   FilledButton(key:const ValueKey('community-start-verification'),onPressed:busy||!consent||sandboxPassed?null:begin,child:Text(sandboxReady?'Start sandbox verification':'Start verification')),
   ],
   if(busy)const LinearProgressIndicator(),
   Padding(padding:const EdgeInsets.symmetric(vertical:16),child:Text(info)),

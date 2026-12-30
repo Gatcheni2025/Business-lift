@@ -22,11 +22,13 @@ void main(){
   SharedPreferences.setMockInitialValues({});
   debugDefaultTargetPlatformOverride=TargetPlatform.android;
   addTearDown(()=>debugDefaultTargetPlatformOverride=null);
+  var ownerState=DirectoryOwnerStatus.notRegistered;
+  var nativeSaved=false;
   final session=CashSession();
   addTearDown(session.dispose);
   await t.pumpWidget(TeyzaAccountsApp(session:session,nativeMap:false,premiumShop:true,
-    nativeSessionLookup:()async=>false,initialPoint:const LatLng(-29.8587,31.0218),
-    supplierLoader:()async=>[],requestSpacing:Duration.zero,loader:(_,__,___)async=>[],ownerLookup:(_)async=>const DirectoryOwnerSnapshot(DirectoryOwnerStatus.notRegistered)));
+    nativeSessionLookup:()async=>nativeSaved,initialPoint:const LatLng(-29.8587,31.0218),
+    supplierLoader:()async=>[],requestSpacing:Duration.zero,loader:(_,__,___)async=>[],ownerLookup:(_)async=>DirectoryOwnerSnapshot(ownerState)));
   await t.pumpAndSettle();
   expect(find.byKey(const ValueKey('nearby-radius-3')),findsOneWidget);
   expect(find.text('Buy & Borrow'),findsOneWidget);
@@ -64,13 +66,22 @@ void main(){
   expect(t.widget<CommunityListingPage>(find.byType(CommunityListingPage)).kind,CommunityListingKind.lend);
   await t.binding.handlePopRoute();await t.pumpAndSettle();
   await tap('nav-cash');await t.tap(find.text('Sell Item'));await t.pumpAndSettle();
+  expect(find.text('You are already signed in. You can continue or choose a different account.'),findsOneWidget);
+  expect(find.byType(CommunityListingPage),findsNothing);
+  await tap('cash-confirm-account');
   expect(t.widget<CommunityListingPage>(find.byType(CommunityListingPage)).kind,CommunityListingKind.sell);
   await t.binding.handlePopRoute();await t.pumpAndSettle();
+  ownerState=DirectoryOwnerStatus.unavailable;
+  nativeSaved=true;
   await tap('nav-cash');await t.tap(find.text('Sell as a business'));await t.pumpAndSettle();
   expect(find.byKey(const ValueKey('cash-register-business')),findsOneWidget);
   expect(find.byKey(const ValueKey('cash-login-business')),findsOneWidget);
+  await tap('cash-register-business');
+  await tap('cash-confirm-account');
+  expect(find.text('Business registration check unavailable'),findsOneWidget);
   expect(t.takeException(),isNull);
   await t.pumpWidget(const SizedBox.shrink());
+  debugDefaultTargetPlatformOverride=null;
  },skip:!communityItemsQa);
 }
 
