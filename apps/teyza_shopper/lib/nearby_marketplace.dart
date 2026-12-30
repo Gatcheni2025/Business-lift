@@ -23,7 +23,6 @@ import 'local_benefits.dart';
 import 'local_benefits_api.dart';
 import 'profile_pictures.dart' show businessPictureChanges;
 import 'supplier_storefront.dart';
-import 'community_items.dart';
 import 'cash_actions.dart';
 part 'map_shop_panel.dart';
 
@@ -146,7 +145,7 @@ class TeyzaNearbyMarketplace extends StatefulWidget {
   final bool initiallyShop;
   final MapShopping? shopping;
   final Widget Function(VoidCallback,bool)? headerBuilder;
-  final VoidCallback? onNotifications,onAccount,onGrow,onRegister,onWork;
+  final VoidCallback? onNotifications,onAccount,onGrow,onRegister,onWork,onCommunitySell;
   final LocalCommerceAction? onCommunityLend;
   final int? requestedRadius;
   final LocalCommerceAction? onLocalProducts,onLocalCart;
@@ -170,7 +169,7 @@ class TeyzaNearbyMarketplace extends StatefulWidget {
     required this.compose, required this.onChooseLocation,
     this.externalLauncher, this.onRefreshMerchants,this.loadApprovedDirectory,
     this.locationConfirmed = true, this.originIsGps = false,this.browsingArea=false,this.onRadiusChanged, this.nativeMap = false,
-    this.onNotifications, this.onAccount, this.onWork, this.onGrow,this.onRegister,this.onCommunityLend,this.requestedRadius, this.onLocalProducts,this.onLocalCart,this.onLocalOrders,this.sponsoredLoader,this.onSponsoredBusiness,this.onVerifiedListings,this.verifiedAreas=const [],this.verifiedSearch, this.premiumDiscovery = false, this.premiumHeader,this.shopping,this.headerBuilder,this.supplierStore,this.shopBuilder,
+    this.onNotifications, this.onAccount, this.onWork, this.onGrow,this.onRegister,this.onCommunityLend,this.onCommunitySell,this.requestedRadius, this.onLocalProducts,this.onLocalCart,this.onLocalOrders,this.sponsoredLoader,this.onSponsoredBusiness,this.onVerifiedListings,this.verifiedAreas=const [],this.verifiedSearch, this.premiumDiscovery = false, this.premiumHeader,this.shopping,this.headerBuilder,this.supplierStore,this.shopBuilder,
     this.basketCount=0,this.basketLabel='',this.requestSpacing = const Duration(milliseconds: 850),this.initiallyShop=false});
   @override
   State<TeyzaNearbyMarketplace> createState() => _TeyzaNearbyMarketplaceState();
@@ -1573,10 +1572,9 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
           if (_hasFloatingBasket) Positioned(right:16,bottom:82,child:FloatingActionButton.extended(heroTag:'home-basket',key:const ValueKey('home-floating-basket'),onPressed:()=>_openLocal(widget.onLocalCart!),icon:const Icon(Icons.shopping_cart_outlined),label:Text('Basket · '+widget.basketCount.toString()+' · '+widget.basketLabel))),
           if (widget.premiumDiscovery) Positioned(left: 0, right: 0, bottom: 0,
             child: TeyzaExploreNavigation(selectedIndex: _tab,onSelect:_navigate,onGrow:widget.onGrow,marketplace:_market151,
-              onCash:widget.onCommunityLend==null||widget.onGrow==null?null:()=>showCashActions(context,
-                lend:()=>_openLocal(widget.onCommunityLend!),
-                sell:()=>Navigator.of(context).push<void>(MaterialPageRoute<void>(
-                  builder:(_)=>const CommunityListingPage(kind:CommunityListingKind.sell))),
+              onCash:widget.onCommunityLend==null||widget.onCommunitySell==null||widget.onGrow==null?null:()=>showCashActions(context,
+                lend:()=>widget.onCommunityLend!(_center,_radius,widget.locationLabel),
+                sell:widget.onCommunitySell!,
                 business:widget.onGrow!),
                onProducts:widget.shopping!=null&&_radius>20?()=>_startShopping('Prices'):widget.onLocalProducts==null?null:()=>_openLocal(widget.onLocalProducts!))),
         ]);

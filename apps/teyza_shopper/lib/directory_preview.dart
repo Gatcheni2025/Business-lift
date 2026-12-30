@@ -96,7 +96,7 @@ class TeyzaDirectoryScreen extends StatefulWidget {
   final bool nativeMap;
   final Duration requestSpacing;
   final Widget? accountHeader, accountAction;
-  final VoidCallback? onAccount,onGrow,onUpdateBusiness,onWork;
+  final VoidCallback? onAccount,onGrow,onUpdateBusiness,onWork,onCommunitySell;
   final Future<bool> Function()? onRewardSignIn;
   final VoidCallback? onOpenReferrals;
   final ValueChanged<String>? onClaimBusiness;
@@ -117,7 +117,7 @@ class TeyzaDirectoryScreen extends StatefulWidget {
   final bool initiallyShop;
   final String? initialSupplierProductId;
   const TeyzaDirectoryScreen({super.key, this.initialPoint, this.loader, required this.nativeMap,
-    required this.requestSpacing, this.accountHeader, this.accountAction, this.onAccount, this.onWork, this.onGrow, this.onUpdateBusiness,this.onClaimBusiness,this.onRewardSignIn,this.onOpenReferrals, this.onLocalProducts,this.onLocalCart,this.onBusinessServices,this.onCommunityLend,this.nearbyShopBuilder,this.shopping,this.supplierStore,this.onLocalOrders,this.sponsoredLoader,this.onVerifiedListings,
+    required this.requestSpacing, this.accountHeader, this.accountAction, this.onAccount, this.onWork, this.onGrow, this.onUpdateBusiness,this.onClaimBusiness,this.onRewardSignIn,this.onOpenReferrals, this.onLocalProducts,this.onLocalCart,this.onBusinessServices,this.onCommunityLend,this.onCommunitySell,this.nearbyShopBuilder,this.shopping,this.supplierStore,this.onLocalOrders,this.sponsoredLoader,this.onVerifiedListings,
     this.locationCapture,this.refreshLocation,this.verifiedSearch,this.showPreviewBanner=true,this.showLaunchIntro=false,this.basketCount=0,this.basketLabel='',this.merchantLookup,this.onShopProducts,
     this.initiallyShop=false,this.initialSupplierProductId});
   @override
@@ -514,7 +514,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
         originIsGps: _gps, nativeMap: widget.nativeMap,
         browsingArea:_exploring,requestedRadius:_browseKm,onRadiusChanged:(km)=>_browseKm=km,premiumDiscovery: _premium, shopping:_premium?widget.shopping:null,headerBuilder:_premium?_premiumHeader:null,
         supplierStore:widget.supplierStore,shopBuilder:widget.supplierStore==null?null:_shop151,initiallyShop:widget.initiallyShop,
-        onAccount:widget.onAccount,onWork:widget.onWork,onGrow:widget.onGrow,onCommunityLend:widget.onCommunityLend,onRegister:widget.showPreviewBanner?null:widget.onUpdateBusiness,onLocalProducts:widget.onLocalProducts,onLocalCart:widget.onLocalCart,onLocalOrders:widget.onLocalOrders,sponsoredLoader:widget.sponsoredLoader,onSponsoredBusiness:_openAdBusiness,onVerifiedListings:widget.onVerifiedListings,
+        onAccount:widget.onAccount,onWork:widget.onWork,onGrow:widget.onGrow,onCommunityLend:widget.onCommunityLend,onCommunitySell:widget.onCommunitySell,onRegister:widget.showPreviewBanner?null:widget.onUpdateBusiness,onLocalProducts:widget.onLocalProducts,onLocalCart:widget.onLocalCart,onLocalOrders:widget.onLocalOrders,sponsoredLoader:widget.sponsoredLoader,onSponsoredBusiness:_openAdBusiness,onVerifiedListings:widget.onVerifiedListings,
         verifiedAreas:_verifiedAreas,verifiedSearch:widget.verifiedSearch,basketCount:widget.basketCount,basketLabel:widget.basketLabel,
         requestSpacing: widget.requestSpacing,
         onChooseLocation: () => unawaited(_choose()),

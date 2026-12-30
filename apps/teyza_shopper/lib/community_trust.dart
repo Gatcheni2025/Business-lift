@@ -51,7 +51,9 @@ class TrustEntry extends StatelessWidget{
 }
 class TrustPage extends StatefulWidget{
  final String role;
- const TrustPage(this.role,{super.key});
+ final Future<List<String>> Function()? currentAddress;
+ final Future<Data187> Function()? profileStatus;
+ const TrustPage(this.role,{super.key,this.currentAddress,this.profileStatus});
  @override State<TrustPage> createState()=>_TrustState();
 }
 class _TrustState extends State<TrustPage> with WidgetsBindingObserver{
@@ -63,7 +65,9 @@ class _TrustState extends State<TrustPage> with WidgetsBindingObserver{
  Timer? debounce;
  int rev=0;
  bool busy=false,consent=false,done=false,started=false;
- @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);unawaited(check());}
+ @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);unawaited(check());
+  if(uid!=null&&communitySession?.anonymousShopper==false)WidgetsBinding.instance.addPostFrameCallback((_){if(mounted&&!done&&address.text.isEmpty&&!busy)unawaited(locate());});
+ }
  @override void dispose(){WidgetsBinding.instance.removeObserver(this);debounce?.cancel();address.dispose();super.dispose();}
  @override void didChangeAppLifecycleState(AppLifecycleState state){if(state==AppLifecycleState.resumed&&started&&!busy)unawaited(check());}
  Future<Data187> call(String action,[Data187? args])=>marketCall(action,{'role':widget.role,...?args},owner:uid);
@@ -72,11 +76,10 @@ class _TrustState extends State<TrustPage> with WidgetsBindingObserver{
  Future<void> check()async{
   if(uid==null){setState(()=>info='Sign in to Teyza first.');return;}
   if(busy)return;
-  final version=rev;
-  try{final r=await call('status');if(mounted&&version==rev)setState((){
+  try{final r=await (widget.profileStatus?.call()??call('status'));if(mounted&&communitySession?.userId==uid)setState((){
    offline=false;done=r['verified']==true;profileNote=done?'Verified · ${r["area"]}':started?'Finish the identity checks and refresh.':'';
   });}
-  catch(e){if(mounted&&version==rev)setState((){offline=true;profileNote=e is MarketProblem&&e.message.contains('Sign in')?e.message:'Profile verification is offline. You can still find your address.';});}
+  catch(e){if(mounted&&communitySession?.userId==uid)setState((){offline=true;profileNote=e is MarketProblem&&e.message.contains('Sign in')?e.message:'Profile verification is offline. You can still find your address.';});}
  }
  void selectAddress(Data187 choice){
   debounce?.cancel();rev++;
@@ -103,29 +106,29 @@ class _TrustState extends State<TrustPage> with WidgetsBindingObserver{
    if(!mounted||version!=rev)return;
    setState((){
     options=[for(final label in labels)<String,dynamic>{'label':label}];searching=false;
-    if(options.isEmpty)info='No exact suggestion. Add your street number and town, or use your current location.';
+    if(options.isEmpty)info='No exact suggestion yet. Enter your full street number and town.';
    });
   });
  }
+ Future<List<String>> _currentAddress()async{final g=await deviceFix();return phoneLabels(g.latitude,g.longitude);}
  Future<void> locate()async{
   if(busy)return;
   debounce?.cancel();rev++;
   setState((){busy=true;options=[];selected=null;consent=false;searching=false;info='Finding your address…';});
   try{
-   final g=await deviceFix();
-   final labels=await phoneLabels(g.latitude,g.longitude);
-   if(!mounted)return;
+   final labels=await (widget.currentAddress?.call()??_currentAddress());
+   if(!mounted||communitySession?.userId!=uid||done)return;
    if(labels.isEmpty)throw const AddressIssue('No South African street found here. Type your full address.');
    selectAddress({'label':labels.first});
   }catch(e){info=e is AddressIssue?e.text:'Could not locate your street. Type your full address or try again.';}
   finally{if(mounted)setState(()=>busy=false);}
  }
  Future<void> begin()async{
-  if(busy||selected==null||!consent)return;
-  rev++;
+  if(busy||!consent||address.text.trim().length<4||uid==null||communitySession?.userId!=uid)return;
+  debounce?.cancel();rev++;
   setState((){busy=true;info='Checking the selected address…';});
   try{
-   if(selected!['key']==null){
+   if(selected?['key']==null){
     final response=await call('addresses',{'q':address.text.trim()});
     if(!mounted)return;
     final exact=(response['addresses'] as List).whereType<Data187>().where((o)=>o['key'] is String&&o['label'] is String&&normalAddress(o['label'])==normalAddress(address.text)).toList();
@@ -155,16 +158,15 @@ class _TrustState extends State<TrustPage> with WidgetsBindingObserver{
   if(!done&&uid!=null)...[
    const SizedBox(height:14),const Text('Use your physical South African address while you are there. Only the neighbourhood is shown publicly.'),
    const SizedBox(height:8),
-   const Text('Address search uses Teyza and your phone’s map service. GPS is used only when you request it.'),
-   OutlinedButton.icon(key:const ValueKey('use-location'),onPressed:busy?null:locate,icon:const Icon(Icons.my_location),label:const Text('Use my current location')),
+   const Text('We try to fill your current address automatically when location permission is available. Check or edit it below. Verification uses a separate, fresh GPS reading after consent.'),
    TextField(controller:address,enabled:!busy,onChanged:search,maxLength:150,decoration:const InputDecoration(labelText:'Street number, street and town',prefixIcon:Icon(Icons.search))),
    if(searching)const LinearProgressIndicator(),
    for(final o in options)ListTile(leading:const Icon(Icons.place_outlined),title:Text(o['label'] as String),onTap:()=>selectAddress(o as Data187)),
-   if(selected!=null)...[
+   if(address.text.trim().length>=4)...[
     const Text('Next • GPS, live face scan, ID and proof of address'),
     if(widget.role!='borrower')const Text('A matching payout account is required.'),
     CheckboxListTile(contentPadding:EdgeInsets.zero,value:consent,onChanged:busy?null:(v)=>setState(()=>consent=v==true),title:const Text('Use my current location and address for verification.')),
-    FilledButton(onPressed:busy||!consent?null:begin,child:const Text('Check GPS and continue')),
+    FilledButton(key:const ValueKey('community-profile-next'),onPressed:busy||!consent?null:begin,child:const Text('Next')),
    ]
   ],
   if(busy)const LinearProgressIndicator(),

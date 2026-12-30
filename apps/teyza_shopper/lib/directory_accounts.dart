@@ -392,12 +392,61 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
     navigator.currentState?.push(MaterialPageRoute<void>(builder:(_)=>Scaffold(appBar:AppBar(title:const Text('My orders')),
       body:ShopOrdersPanel(session:session,api:teyzaVpsCommerceEnabled?VpsCommerceApi(session):null,onLogin:()=>unawaited(checkoutLogin())))));
   }
-  void _openCommunityDraft(CommunityListingKind kind,{String area=''}) {
-    final n=navigator.currentState;
-    if(n==null)return;
-    n.push<void>(MaterialPageRoute(builder:(_)=>CommunityListingPage(kind:kind,initialArea:area)));
+  bool _cashOpening=false;
+  Future<void> _openCommunityDraft(CommunityListingKind kind) async {
+    if(_cashOpening)return;
+    _cashOpening=true;
+    try{
+      final n=navigator.currentState;
+      if(n==null)return;
+      if(!referralSignedIn(session)&&!await shoppingLogin())return;
+      if(!mounted||!n.mounted||!referralSignedIn(session))return;
+      await n.push<void>(MaterialPageRoute(builder:(_)=>CommunityListingPage(kind:kind)));
+    }finally{_cashOpening=false;}
+  }
+  Future<void> _openBusinessCash() async {
+    if(_cashOpening)return;
+    _cashOpening=true;
+    try{
+      await _refreshNativeSaved();
+      if(!mounted)return;
+      final n=navigator.currentState;
+      if(n==null)return;
+      // A saved native owner stays in its own authenticated workspace.
+      if(_nativeSaved){await _openAccount(seller:true);return;}
+      if(referralSignedIn(session)){
+        final uid=session.userId;
+        DirectoryOwnerSnapshot status;
+        try{status=await (widget.ownerLookup?.call(session)??fetchDirectoryOwnerSnapshot(session));}
+        catch(_){status=const DirectoryOwnerSnapshot(DirectoryOwnerStatus.unavailable);}
+        if(!mounted||!n.mounted||session.userId!=uid||!referralSignedIn(session))return;
+        // Do not infer non-registration from an access denial or an outage.
+        if(status.status!=DirectoryOwnerStatus.notRegistered){await _openAccount(seller:true);return;}
+      }
+      final context=n.context;
+      final choice=await showModalBottomSheet<String>(context:context,showDragHandle:true,builder:(sheet)=>SafeArea(child:Padding(
+        padding:const EdgeInsets.fromLTRB(20,8,20,20),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          Text('Sell as a business',style:Theme.of(sheet).textTheme.headlineSmall),
+          const SizedBox(height:8),const Text('Start a new business registration or sign in to your existing Teyza business.'),const SizedBox(height:16),
+          FilledButton.icon(key:const ValueKey('cash-register-business'),onPressed:()=>Navigator.pop(sheet,'register'),icon:const Icon(Icons.storefront_outlined),label:const Text('Register a business')),
+          OutlinedButton.icon(key:const ValueKey('cash-login-business'),onPressed:()=>Navigator.pop(sheet,'login'),icon:const Icon(Icons.login),label:const Text('Log in as a business owner')),
+        ]))));
+      if(!mounted||!n.mounted||choice==null)return;
+      if(choice=='login') {await _openAccount(seller:true);return;}
+      if(!referralSignedIn(session)&&!await shoppingLogin())return;
+      if(mounted&&n.mounted&&referralSignedIn(session)){
+        // Re-check ownership after authentication; an existing application must not be duplicated.
+        final uid=session.userId;
+        DirectoryOwnerSnapshot? status;
+        try{status=await (widget.ownerLookup?.call(session)??fetchDirectoryOwnerSnapshot(session));}catch(_){}
+        if(!mounted||!n.mounted||session.userId!=uid||!referralSignedIn(session))return;
+        if(status?.status==DirectoryOwnerStatus.notRegistered){await signup();}
+        else{await _openAccount(seller:true);}
+      }
+    }finally{_cashOpening=false;}
   }
   void _openSellOptions() {
+    if(communityItemsQa){unawaited(_openBusinessCash());return;}
     unawaited(_openAccount(seller:true));
   }
   Widget directory({bool intro=false,ShopDeepLink? shopLink})=>ListenableBuilder(listenable:basket,builder:(context,_)=>TeyzaDirectoryScreen(
@@ -409,7 +458,8 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
     // The existing business-account route handles authentication and ownership.
     // Selling permission is still determined by the existing server gates.
     onGrow:supplierStore==null?null:_openSellOptions,
-    onCommunityLend:communityItemsQa?(point,radius,area)=>_openCommunityDraft(CommunityListingKind.lend):null,
+    onCommunityLend:communityItemsQa?(point,radius,area)=>unawaited(_openCommunityDraft(CommunityListingKind.lend)):null,
+    onCommunitySell:communityItemsQa?()=>unawaited(_openCommunityDraft(CommunityListingKind.sell)):null,
     onUpdateBusiness:()=>unawaited(signup()),
     shopping:MapShopping(session:session,catalogue:catalogueAt,buy:buyFromMap,signIn:shoppingLogin,
       chat:openBusinessChat,request:widget.localRequest,
@@ -865,22 +915,24 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
           const SizedBox(height:8),
           Text(businessIntent
             ? 'Use the same account you registered with. New to Teyza? Complete business registration below.'
-            : 'Sign in with Google, Apple or Facebook to use Teyza as a shopper. No business registration is required.'),
+            : (communityItemsQa&&widget.localIntent?'Create or sign in to your Teyza account using an available method below. No business registration is required.':'Sign in with Google, Apple or Facebook to use Teyza as a shopper. No business registration is required.')),
           const SizedBox(height:16),
           if(businessIntent&&nativeAgentOwnerReady&&hint==null&&!widget.checkoutIntent)
             OutlinedButton.icon(key:const ValueKey('directory-login-native-owner'),onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>const NativeAgentOwnerPage())),
-              icon:const Icon(Icons.phone_android),label:const Text('Sign in with agent-registered mobile')),
+              icon:const Icon(Icons.phone_android),label:Text(communityItemsQa?'Sign in with mobile number and password':'Sign in with agent-registered mobile')),
           if(businessIntent&&agentPhoneReady&&hint==null&&!widget.checkoutIntent)
             OutlinedButton.icon(key:const ValueKey('directory-login-business-phone'),onPressed:busy||!session.isReady?null:()async{
               setState(()=>explicitRole=true);
               await showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>AgentOwnerLogin(session:session));
-            },icon:const Icon(Icons.phone_android),label:const Text('Sign in with mobile number')),
+            },icon:const Icon(Icons.phone_android),label:Text(communityItemsQa?'Sign in with mobile number or SMS code':'Sign in with mobile number')),
           if(session.googleSignInAvailable)providerButton('google',Icons.account_circle_outlined,
             session.signInWithGoogle,session.googleSignInConfigured||session.googleRequest!=null),
           if(session.appleSignInAvailable)providerButton('apple',Icons.apple,session.signInWithApple,true),
           if(session.facebookSignInAvailable)providerButton('facebook',Icons.facebook,session.signInWithFacebook,true),
-          if(hint=='apple'&&!session.appleSignInAvailable)
+          if(hint=='apple'&&!session.appleSignInAvailable||communityItemsQa&&businessIntent&&!session.appleSignInAvailable)
             const Text('Sign in with Apple is available on iPhone. Use your original Apple account there.'),
+          if(communityItemsQa&&businessIntent&&!session.facebookSignInAvailable)const Text('Facebook sign-in is not configured for this build.'),
+          if(communityItemsQa&&businessIntent&&!nativeAgentOwnerReady&&!agentPhoneReady)const Text('Mobile sign-in is shown when the existing owner service confirms availability.'),
           const SizedBox(height:12),
           const Text('Browse nearby businesses without signing in.'),
         ],
