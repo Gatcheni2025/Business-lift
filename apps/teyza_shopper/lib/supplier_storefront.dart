@@ -460,11 +460,12 @@ String _categoryLabel(SupplierOffer p){
 
 class SupplierPhoto extends StatelessWidget{
  final SupplierOffer item;
- const SupplierPhoto(this.item,{super.key});
+ final Color background;
+ const SupplierPhoto(this.item,{super.key,this.background=Colors.white});
  @override Widget build(BuildContext context)=>ColoredBox(
-  color:Colors.white,child:Center(child:AspectRatio(aspectRatio:1,
+  color:background,child:Center(child:AspectRatio(aspectRatio:1,
    child:ProductImageFrame(image:NetworkImage(item.imageUrl),label:item.title,
-    padding:const EdgeInsets.all(3),fitProduct:true))));
+    padding:const EdgeInsets.all(3),background:background,fitProduct:true))));
 }
 class MarketplaceHeader extends StatelessWidget{
  final String location;
@@ -472,18 +473,22 @@ class MarketplaceHeader extends StatelessWidget{
  final int basketCount;
  final Widget? search,footer;
  const MarketplaceHeader({super.key,required this.location,required this.onLocation,required this.onBag,this.basketCount=0,this.search,this.footer});
- @override Widget build(BuildContext context)=>ColoredBox(color:TeyzaDesign.marketplaceBlue,child:Padding(
-  padding:const EdgeInsets.fromLTRB(12,4,8,8),child:Column(mainAxisSize:MainAxisSize.min,children:[
+ @override Widget build(BuildContext context)=>ColoredBox(key:const ValueKey('home-header-white-v2'),color:Colors.white,child:Padding(
+  padding:const EdgeInsets.fromLTRB(13,6,11,5),child:Column(mainAxisSize:MainAxisSize.min,children:[
    Row(children:[
-    const TeyzaWordmark(width:104,darkSurface:true),
-    const SizedBox(width:8),
-    Expanded(child:InkWell(key:const ValueKey('directory-header-location'),onTap:onLocation,child:Row(children:[
-     const Icon(Icons.location_on_outlined,color:Colors.white,size:18),const SizedBox(width:4),
-     Expanded(child:Text(location,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white,fontSize:14,fontWeight:FontWeight.w700))),
-     const Icon(Icons.expand_more,color:Colors.white,size:19)
+    const TeyzaWordmark(width:106),
+    const SizedBox(width:10),
+    Expanded(child:InkWell(key:const ValueKey('directory-header-location'),onTap:onLocation,
+     borderRadius:BorderRadius.circular(24),child:Row(children:[
+     Container(padding:const EdgeInsets.all(8),decoration:const BoxDecoration(color:Color(0xFFE5F5ED),shape:BoxShape.circle),
+      child:const Icon(Icons.location_on_outlined,color:TeyzaDesign.forest,size:17)),const SizedBox(width:7),
+     Expanded(child:Text(location,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(color:TeyzaDesign.ink,fontSize:14,fontWeight:FontWeight.w700,height:1.12))),
+     const Icon(Icons.expand_more,color:TeyzaDesign.muted,size:17)
     ]))),
+    const SizedBox(width:4),
     IconButton(key:const ValueKey('marketplace-bag'),tooltip:'Shopping bag',onPressed:onBag,
-     icon:Badge(isLabelVisible:basketCount>0,label:Text('$basketCount'),child:const Icon(Icons.shopping_bag_outlined,color:Colors.white)))
+     style:IconButton.styleFrom(backgroundColor:const Color(0xFFF2F7F4),foregroundColor:TeyzaDesign.forest),
+     icon:Badge(isLabelVisible:basketCount>0,label:Text('$basketCount'),child:const Icon(Icons.shopping_bag_outlined)))
    ]),
    if(search!=null)search!,
    if(footer!=null)footer!,
@@ -499,24 +504,26 @@ class SupplierShelf extends StatelessWidget{
  const SupplierShelf({super.key,required this.store,required this.onShop});
  @override Widget build(BuildContext context)=>ListenableBuilder(listenable:store,builder:(_,__) {
   final products=supplierProductCards(store.items).where((p)=>!_imageHolds.contains(p.id)).take(6).toList();
-  return DecoratedBox(decoration:const BoxDecoration(gradient:TeyzaDesign.shopBackdrop),child:Padding(padding:const EdgeInsets.fromLTRB(12,2,12,5),child:Column(
+  const pastels=[Color(0xFFE5F5ED),Color(0xFFFBF4E3),Color(0xFFECE9FA)];
+  return ColoredBox(key:const ValueKey('home-supplier-shelf-white-v2'),color:Colors.white,child:Padding(padding:const EdgeInsets.fromLTRB(12,2,12,3),child:Column(
    crossAxisAlignment:CrossAxisAlignment.start,children:[
-    Row(children:[const Expanded(child:Text('Shop nationwide',style:TextStyle(fontSize:18,fontWeight:FontWeight.w800,color:TeyzaDesign.forest),maxLines:1,overflow:TextOverflow.ellipsis)),
-     TextButton(key:const ValueKey('home-shop-nationwide'),style:TextButton.styleFrom(foregroundColor:const Color(0xFF795416),visualDensity:VisualDensity.compact),onPressed:onShop,child:const Text('View all ›'))]),
+    Row(children:[const Expanded(child:Text('Shop nationwide',style:TextStyle(fontSize:19,fontWeight:FontWeight.w800,color:TeyzaDesign.ink),maxLines:1,overflow:TextOverflow.ellipsis)),
+     TextButton(key:const ValueKey('home-shop-nationwide'),style:TextButton.styleFrom(foregroundColor:TeyzaDesign.leaf,visualDensity:VisualDensity.compact),onPressed:onShop,child:const Text('View all ›'))]),
     if(products.isEmpty)Expanded(child:InkWell(onTap:onShop,child:Row(children:[
      const Icon(Icons.shopping_bag_outlined,size:34,color:TeyzaDesign.forest),const SizedBox(width:10),
      Expanded(child:Text(store.loading?'Loading available products…':store.failed?'Catalogue temporarily unavailable. Browse Shop to retry.':'New products are being verified. Explore shopping and local offers.',maxLines:3,overflow:TextOverflow.ellipsis,style:const TextStyle(color:TeyzaDesign.muted,fontSize:12))),
      const Icon(Icons.chevron_right,color:TeyzaDesign.forest),
     ])))else Expanded(child:LayoutBuilder(builder:(_,limits)=>ListView.separated(
      scrollDirection:Axis.horizontal,itemCount:products.length,separatorBuilder:(_,__)=>const SizedBox(width:8),
-     itemBuilder:(_,i){final item=products[i];return SizedBox(width:(limits.maxWidth-16)/3,child:InkWell(
-      key:ValueKey('home-supplier-${item.id}'),onTap:()=>openSupplierOffer(context,store,item),
+     itemBuilder:(_,i){final item=products[i];final tint=pastels[i%pastels.length];return SizedBox(width:(limits.maxWidth-16)/3,child:Material(
+      color:Colors.white,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(13),side:const BorderSide(color:Color(0xFFE7EEEA))),clipBehavior:Clip.antiAlias,
+      child:InkWell(key:ValueKey('home-supplier-${item.id}'),onTap:()=>openSupplierOffer(context,store,item),child:Padding(padding:const EdgeInsets.symmetric(horizontal:4,vertical:1),
       child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-       Expanded(child:ClipRRect(borderRadius:BorderRadius.circular(16),child:SupplierPhoto(item))),
+       Expanded(child:ClipRRect(borderRadius:BorderRadius.circular(11),child:SupplierPhoto(item,background:tint))),
        Text(item.title,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11,fontWeight:FontWeight.w700)),
-       Text(item.priceLabel,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:13,fontWeight:FontWeight.w800,color:TeyzaDesign.forest)),
+       Text(item.priceLabel,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:14,fontWeight:FontWeight.w800,color:TeyzaDesign.forest)),
        if(!item.preview)Text(item.deliveryLabel,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:10,color:TeyzaDesign.muted))
-      ])));}))),
+      ]))))); }))),
    ])));
  });
 }

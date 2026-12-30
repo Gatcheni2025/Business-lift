@@ -448,7 +448,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
   Widget _premiumHeader(VoidCallback onPrices,bool comparing) => widget.supplierStore!=null?
     MarketplaceHeader(location:_point==null?'Choose location':_areaTitle,onLocation:()=>unawaited(_browse()),
       onBag:_openBag151,basketCount:widget.basketCount,
-      footer:widget.onBusinessServices==null?null:TextButton.icon(key:const ValueKey('home-business-services-158'),style:TextButton.styleFrom(foregroundColor:Colors.white,visualDensity:VisualDensity.compact),onPressed:_openServices158,icon:const Icon(Icons.home_repair_service_outlined),label:const Text('Services near you · Request a quote'))):Container(
+      footer:widget.onBusinessServices==null?null:TextButton.icon(key:const ValueKey('home-business-services-158'),style:TextButton.styleFrom(foregroundColor:TeyzaDesign.leaf,visualDensity:VisualDensity.compact),onPressed:_openServices158,icon:const Icon(Icons.home_repair_service_outlined),label:const Text('Services near you · Request a quote'))):Container(
     decoration: BoxDecoration(borderRadius: BorderRadius.circular(20),
       gradient: TeyzaDesign.brandGradient, boxShadow: TeyzaDesign.floatingShadows),
     child: Material(color: Colors.transparent, borderRadius: BorderRadius.circular(20),
@@ -493,9 +493,9 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
 
   @override
   Widget build(BuildContext context) => _launching?const ShopperLaunchScreen(showBenefits:true,message:'Finding your neighbourhood…'):AnnotatedRegion<SystemUiOverlayStyle>(
-    value:widget.supplierStore!=null?SystemUiOverlayStyle.light.copyWith(statusBarColor:TeyzaDesign.marketplaceBlue,systemNavigationBarColor:Colors.white,systemNavigationBarIconBrightness:Brightness.dark):SystemUiOverlayStyle.dark,
+    value:SystemUiOverlayStyle.dark.copyWith(statusBarColor:Colors.white,systemNavigationBarColor:Colors.white,systemNavigationBarIconBrightness:Brightness.dark),
     child:Scaffold(backgroundColor:TeyzaDesign.ivory,
-    body: DecoratedBox(decoration:BoxDecoration(gradient:widget.supplierStore==null?null:const LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[TeyzaDesign.marketplaceBlue,Colors.white],stops:[0.0,0.12])),child:SafeArea(child:ColoredBox(color:TeyzaDesign.ivory,child:Column(children: [
+    body: DecoratedBox(decoration:BoxDecoration(color:widget.supplierStore==null?TeyzaDesign.ivory:Colors.white),child:SafeArea(child:ColoredBox(color:widget.supplierStore==null?TeyzaDesign.ivory:Colors.white,child:Column(children: [
       if (!_premium && widget.accountHeader!=null) widget.accountHeader!,
       if(widget.showPreviewBanner) Container(key: const ValueKey('internal-preview-banner'),
         width: double.infinity, color: const Color(0xFFFFE9BC),

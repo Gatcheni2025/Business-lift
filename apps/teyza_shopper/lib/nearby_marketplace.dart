@@ -1,6 +1,7 @@
 import 'live_market_policy.dart';
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'listing_chat.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -263,7 +264,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   bool get _market151=>widget.supplierStore!=null&&widget.shopBuilder!=null;
   bool get _shelfVisible=>_market151&&_tab==0&&!_shopping;
   double get _shelfHeight=>_mapHeight<540?104:146;
-  double get _carouselHeight=>_market151?112+_textGrowth*85:illustratedBusinessCardHeight(context);
+  double get _carouselHeight=>_market151?(_mapHeight>=680?120:112)+_textGrowth*85:illustratedBusinessCardHeight(context);
   double get _premiumPanelHeight {
     if(_shopping)return math.min((_pricing?433.0:381.0)+_textGrowth*65,math.max(168.0,(_mapHeight-_navInset)*.58));
     if(_market151)return _carouselHeight+28;
@@ -274,7 +275,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     if(!widget.premiumDiscovery||_mapHeight<=0)return .44;
     return (_premiumPanelHeight/math.max(1.0,_mapHeight-_navInset)).clamp(.25,.72).toDouble();
   }
-  double get _topInset => _market151 ? (_shopping?196.0:152.0)+_textGrowth*22 : widget.premiumDiscovery ? (widget.premiumHeader == null && widget.headerBuilder==null ? 112.0 : 242.0 + _textGrowth * 24) : 194.0;
+  double get _topInset => _market151 ? (_shopping?196.0:(_mapHeight>=680?188.0:164.0))+_textGrowth*22 : widget.premiumDiscovery ? (widget.premiumHeader == null && widget.headerBuilder==null ? 112.0 : 242.0 + _textGrowth * 24) : 194.0;
   bool get _hasFloatingBasket=>!_market151&&widget.premiumDiscovery&&widget.basketCount>0&&widget.onLocalCart!=null;
   double get _navInset => widget.premiumDiscovery ? (_hasFloatingBasket?132.0:64.0)+(_shelfVisible?_shelfHeight:0) : 0.0;
   // The compact marketplace starts at its advertised radius so verified
@@ -682,9 +683,9 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     final km = nearbyDistanceKm(_center, item.point);
     return km < 1 ? '${(km * 1000).round()} m away' : '${km.toStringAsFixed(1)} km away';
   }
-  Widget _businessImage(NearbyMapBusiness item) {
+  Widget _businessImage(NearbyMapBusiness item,{bool minimal=false}) {
     final accent = teyzaMapCategoryColor(item.category);
-    final fallback = widget.premiumDiscovery ? ExploreCategoryArt(category: item.category, light: true)
+    final fallback = minimal ? ColoredBox(color:const Color(0xFFE2F3E9),child:Center(child:Icon(teyzaDiscoveryIcon(item.category),size:37,color:TeyzaDesign.leaf))) : widget.premiumDiscovery ? ExploreCategoryArt(category: item.category, light: true)
       : ColoredBox(color: accent.withValues(alpha: .11),
         child: Center(child: Icon(teyzaDiscoveryIcon(item.category), size: 40,
             color: accent)));
@@ -995,8 +996,8 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
 
   Widget _header151()=>Column(mainAxisSize:MainAxisSize.min,children:[
     widget.headerBuilder?.call(()=>_startShopping(_pricing?'':'Prices'),_pricing)??widget.premiumHeader??const SizedBox.shrink(),
-    ColoredBox(color:TeyzaDesign.marketplaceBlue,child:Padding(padding:const EdgeInsets.fromLTRB(12,0,12,8),child:Material(
-      color:marketplaceIvory,borderRadius:BorderRadius.circular(12),child:Row(children:[
+    ColoredBox(color:Colors.white,child:Padding(padding:const EdgeInsets.fromLTRB(12,5,12,8),child:Material(
+      key:const ValueKey('home-search-white-v2'),color:Colors.white,elevation:2,shadowColor:const Color(0x1A142F29),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(19),side:const BorderSide(color:Color(0xFFE5EBE8))),clipBehavior:Clip.antiAlias,child:Row(children:[
         if(_pricing)Expanded(child:_priceSearch())else Expanded(child:TextField(
           key:const ValueKey('nearby-business-search'),controller:_searchController,
           onChanged:(s){if(_shopping)_closeShopping();_changeFilter(_category,s);},
@@ -1005,7 +1006,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
           decoration:const InputDecoration(hintText:'Search shops & services',prefixIcon:Icon(Icons.search_rounded,color:_forest),
             filled:false,isDense:true,border:InputBorder.none,contentPadding:EdgeInsets.symmetric(vertical:10)))),
         PopupMenuButton<String>(key:const ValueKey('marketplace-quick-actions'),tooltip:'Search and quick actions',
-          icon:const Icon(Icons.tune_rounded,color:_forest),
+          icon:Container(padding:const EdgeInsets.all(8),decoration:BoxDecoration(color:const Color(0xFFE0F5E9),borderRadius:BorderRadius.circular(14)),child:const Icon(Icons.tune_rounded,color:_forest)),
           onSelected:(a){
             if(a=='shop'){_navigate(1);return;}
             if(a=='discover'){_navigate(5);return;}
@@ -1030,14 +1031,14 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
           ]),
       ])))),
   ]);
-  Widget _radius151()=>Padding(padding:const EdgeInsets.fromLTRB(10,6,10,2),child:SizedBox(height:38,child:ListView(
+  Widget _radius151()=>ColoredBox(color:Colors.white,child:Padding(padding:const EdgeInsets.fromLTRB(10,7,10,8),child:SizedBox(height:38,child:ListView(
     scrollDirection:Axis.horizontal,children:[
      for(final r in nearbyMapRadii)Padding(padding:const EdgeInsets.only(right:7),child:ChoiceChip(
        key:ValueKey('nearby-radius-$r'),label:Text('$r km',style:TextStyle(fontSize:12,fontWeight:FontWeight.w700,color:_radius==r?Colors.white:_forest)),
        showCheckmark:false,selected:_radius==r,selectedColor:_forest,backgroundColor:Colors.white,
-       side:BorderSide(color:_radius==r?marketplaceGold:TeyzaDesign.border,width:_radius==r?1.5:1),
-       visualDensity:VisualDensity.compact,materialTapTargetSize:MaterialTapTargetSize.shrinkWrap,onSelected:(_)=>_changeRadius(r))),
-    ])));
+       side:BorderSide(color:_radius==r?const Color(0xFF79C1A4):TeyzaDesign.border,width:_radius==r?1.5:1),
+       shape:const StadiumBorder(),visualDensity:VisualDensity.compact,materialTapTargetSize:MaterialTapTargetSize.shrinkWrap,onSelected:(_)=>_changeRadius(r))),
+    ]))));
   Widget _compactRow151(_DiscoveryCarouselEntry row){
     if(row.work)return Padding(padding:const EdgeInsets.symmetric(horizontal:7,vertical:3),child:Material(
       color:TeyzaDesign.shopLemon,borderRadius:BorderRadius.circular(20),child:InkWell(onTap:widget.onWork,key:const ValueKey('home-teyza-work'),
@@ -1067,27 +1068,27 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
       (mapped.verified&&mapped.id.startsWith('directory-')?ListingChat.forBusiness(context,mapped.id.substring('directory-'.length),mapped.name):mapped.onChat);
     void open(){if(mapped==null){openVerifiedBusinessProfile(context,address!);return;}_select(mapped);(mapped.onShop??mapped.onOpenDetails??mapped.onProfile)();}
     return Padding(padding:const EdgeInsets.symmetric(horizontal:7,vertical:3),child:Material(
-     color:Colors.white,elevation:2,borderRadius:BorderRadius.circular(14),clipBehavior:Clip.antiAlias,
+     color:Colors.white,elevation:2,shadowColor:const Color(0x18142F29),borderRadius:BorderRadius.circular(22),clipBehavior:Clip.antiAlias,
      child:InkWell(key:ValueKey('marketplace-compact-${mapped?.id??address!.id}'),onTap:open,child:Row(children:[
-      SizedBox(width:96,height:double.infinity,child:Padding(padding:const EdgeInsets.all(5),child:ClipRRect(borderRadius:BorderRadius.circular(10),
-       child:PublicBusinessArtwork(details:details,verified:verified,fallback:mapped==null?ExploreCategoryArt(category:group,light:true):_businessImage(mapped))))),
+      SizedBox(width:96,height:double.infinity,child:Padding(padding:const EdgeInsets.all(9),child:ClipRRect(borderRadius:BorderRadius.circular(15),
+       child:PublicBusinessArtwork(details:details,verified:verified,fallback:mapped==null?ColoredBox(color:const Color(0xFFE2F3E9),child:Center(child:Icon(teyzaDiscoveryIcon(group),size:37,color:TeyzaDesign.leaf))):_businessImage(mapped,minimal:true))))),
       Expanded(child:Padding(padding:const EdgeInsets.fromLTRB(1,5,7,5),child:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.start,children:[
-       Row(children:[Expanded(child:Text(name,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:15,fontWeight:FontWeight.w800,color:_forest))),
+       Row(children:[Expanded(child:Text(name,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:16,fontWeight:FontWeight.w800,color:TeyzaDesign.ink))),
         if(verified)const PremiumVerifiedBadge(compact:true)]),
-       Text(distance,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12,color:TeyzaDesign.muted)),
+       Text('$distance · ${teyzaDiscoveryCategoryLabel(group)}',maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12,color:TeyzaDesign.muted)),
        if(mapped!=null&&mapped.tradingHours.isNotEmpty)Text(mapped.tradingHours,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11,color:_forest)),
        Flexible(child:Row(children:[
         IconButton(tooltip:'Chat',visualDensity:VisualDensity.compact,onPressed:businessChatAction(context,verified:verified,onChat:chat),
-          icon:const Icon(Icons.chat_bubble_outline,color:_forest,size:19)),
+          style:IconButton.styleFrom(backgroundColor:const Color(0xFFF2F7F4)),icon:const Icon(Icons.chat_bubble_outline,color:_forest,size:19)),
         IconButton(tooltip:'Call',visualDensity:VisualDensity.compact,onPressed:businessCallAction(context,verified:verified,phone:details.phone),
-          icon:const Icon(Icons.call_outlined,color:_forest,size:19)),
-        Expanded(child:FilledButton(onPressed:open,style:FilledButton.styleFrom(visualDensity:VisualDensity.compact,padding:const EdgeInsets.symmetric(horizontal:4)),child:Text(mapped?.onShop!=null?'Shop':'View',maxLines:1,overflow:TextOverflow.ellipsis))),
+          style:IconButton.styleFrom(backgroundColor:const Color(0xFFF2F7F4)),icon:const Icon(Icons.call_outlined,color:_forest,size:19)),
+        Expanded(child:FilledButton(onPressed:open,style:FilledButton.styleFrom(backgroundColor:TeyzaDesign.leaf,shape:const StadiumBorder(),visualDensity:VisualDensity.compact,padding:const EdgeInsets.symmetric(horizontal:4)),child:Text(mapped?.onShop!=null?'Shop':'View',maxLines:1,overflow:TextOverflow.ellipsis))),
        ])),
       ]))),
      ]))));
   }
   Widget _compactResults151(List<_DiscoveryCarouselEntry> rows)=>Material(
-    key:const ValueKey('nearby-results-sheet'),color:Colors.transparent,child:LayoutBuilder(builder:(context,limits){
+    key:const ValueKey('nearby-results-sheet'),color:Colors.white,child:LayoutBuilder(builder:(context,limits){
      if(limits.maxHeight<50)return const SizedBox.shrink();
      return ClipRect(child:Column(children:[
       SizedBox(height:28,child:_premiumHandle()),
@@ -1497,11 +1498,14 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     final listEntries=widget.premiumDiscovery?combined:<Object>[...other,...addressRows];
     final discoveryRows=!_shopping&&widget.premiumDiscovery&&(!_waitingForFirstRows||_market151&&combined.isNotEmpty)?_discoveryRows(combined):const <_DiscoveryCarouselEntry>[];
     final content = ColoredBox(key: const ValueKey('teyza-nearby-marketplace'),
-      color: const Color(0xFFF6F9F6), child: LayoutBuilder(builder: (context, constraints) {
+      color: _market151?Colors.white:const Color(0xFFF6F9F6), child: LayoutBuilder(builder: (context, constraints) {
         _mapHeight = constraints.maxHeight; _mapWidth=constraints.maxWidth;
         return Stack(children: [
-          Positioned.fill(child: _mapView(items, selected)),
-          if(widget.premiumDiscovery) Positioned(left:0,right:0,
+          Positioned.fill(child: _market151&&!_shopping
+            ? ClipPath(key:const ValueKey('home-map-frame-white-v2'),
+                clipper:_WhiteHomeMapFrame(top:_topInset,bottom:_navInset+_premiumSheetHeight),child:_mapView(items, selected))
+            : _mapView(items, selected)),
+          if(widget.premiumDiscovery&&(!_market151||_shopping)) Positioned(left:0,right:0,
             bottom:_navInset+_premiumSheetHeight-1,
             height:math.min(96.0,math.max(0.0,_mapHeight-_navInset-_premiumSheetHeight-_topInset-32)),
             child:const IgnorePointer(child:DecoratedBox(key:ValueKey('nearby-map-gradient'),
@@ -1612,3 +1616,17 @@ class _DiscoveryCarouselEntry {
 }
 
 
+
+/// Paint-only framing of the existing map viewport. No coordinates or camera
+/// insets are changed, and the frame never crops a constrained short viewport.
+class _WhiteHomeMapFrame extends CustomClipper<ui.Path> {
+  const _WhiteHomeMapFrame({required this.top,required this.bottom});
+  final double top,bottom;
+  @override ui.Path getClip(Size size) {
+    final upper=math.max(0.0,top-6);
+    final lower=math.min(size.height,size.height-bottom+2);
+    if(lower-upper<86||size.width<80) return ui.Path()..addRect(Offset.zero&size);
+    return ui.Path()..addRRect(RRect.fromRectAndRadius(Rect.fromLTRB(9,upper,size.width-9,lower),const Radius.circular(20)));
+  }
+  @override bool shouldReclip(covariant _WhiteHomeMapFrame oldClipper)=>top!=oldClipper.top||bottom!=oldClipper.bottom;
+}

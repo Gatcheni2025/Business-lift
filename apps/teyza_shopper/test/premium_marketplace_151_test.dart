@@ -83,6 +83,17 @@ void main(){
   }
   expect(t.takeException(),isNull);
  });
+ testWidgets('V2 white header preserves location and basket actions',(t)async{
+  t.view.physicalSize=const Size(320,700);t.view.devicePixelRatio=1;
+  addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
+  var locations=0,bags=0;
+  await t.pumpWidget(MaterialApp(home:Scaffold(body:MarketplaceHeader(
+   location:'Avoca Hills, Durban',onLocation:()=>locations++,onBag:()=>bags++,basketCount:2))));
+  expect(t.widget<ColoredBox>(find.byKey(const ValueKey('home-header-white-v2'))).color,Colors.white);
+  await t.tap(find.byKey(const ValueKey('directory-header-location')));
+  await t.tap(find.byKey(const ValueKey('marketplace-bag')));
+  expect(locations,1);expect(bags,1);expect(t.takeException(),isNull);
+ });
  testWidgets('Compact map exposes radius, shelf, shop and existing orders', (t)async{
   t.view.physicalSize=const Size(390,820);
   t.view.devicePixelRatio=1;
@@ -101,6 +112,8 @@ void main(){
   await t.pumpAndSettle();
   expect(find.byKey(const ValueKey('nearby-radius-3')),findsOneWidget);
   expect(find.byKey(const ValueKey('home-shop-nationwide')),findsOneWidget);
+  expect(find.byKey(const ValueKey('home-map-frame-white-v2')),findsOneWidget);
+  expect(t.widget<ColoredBox>(find.byKey(const ValueKey('home-supplier-shelf-white-v2'))).color,Colors.white);
   await t.tap(find.byKey(const ValueKey('nav-shop')));
   await t.pumpAndSettle();
   expect(find.text('Supplier shop screen'),findsOneWidget);

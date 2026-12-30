@@ -294,7 +294,7 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
         'text-anchor': 'bottom', 'text-allow-overlap': false, 'text-ignore-placement': true,
       });
       await _layer(map, 'teyza-selection-halo', 'circle', _selected,
-        {'circle-color': '#0b5d4a', 'circle-radius': widget.namedPins ? 31 : 26, 'circle-opacity': .20});
+        {'circle-color': '#0b5d4a', 'circle-radius': widget.namedPins ? 30 : 26, 'circle-opacity': widget.namedPins ? .13 : .20});
       await _layer(map, _active, 'circle', _selected,
         {'circle-color': colors, 'circle-radius': widget.namedPins ? 20 : 17, 'circle-stroke-color': '#ffffff',
           'circle-stroke-width': 3});
