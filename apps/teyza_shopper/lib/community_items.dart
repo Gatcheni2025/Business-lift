@@ -162,7 +162,7 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
         if(r['verified']==true)area.text=r['area'] as String;
         result=allowed?'Profile verified':r['verified']==true?'Publishing is currently unavailable.':'Complete your profile before publishing.';
       });
-    }catch(e){if(mounted)setState(()=>result=marketError(e));}
+    }catch(e){if(mounted)setState(()=>result='Profile verification offline. You can still find your address.');}
   }
   Future<void> publish()async{
     if(!allowed||sending||uid==null||uid!=communitySession?.userId||!owns||shots.contains(null))return;
@@ -207,7 +207,10 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
         TextFormField(controller:description,decoration:const InputDecoration(labelText:'Description and condition details'),maxLines:3,validator:(v)=>requiredText(v,500)),
         const SizedBox(height:12),
         SegmentedButton<CommunityCondition>(segments:const [ButtonSegment(value:CommunityCondition.newItem,label:Text('New')),ButtonSegment(value:CommunityCondition.used,label:Text('Used'))],selected:{condition},onSelectionChanged:(v)=>setState(()=>condition=v.first)),
-        TextFormField(controller:area,readOnly:widget.pickPhoto==null,decoration:const InputDecoration(labelText:'Neighbourhood / town (not street address)'),validator:(v)=>widget.pickPhoto!=null?requiredText(v,80):null),
+        TextFormField(controller:area,readOnly:widget.pickPhoto==null,onTap:widget.pickPhoto!=null?null:()async{
+          await Navigator.push(context,MaterialPageRoute<void>(builder:(_)=>TrustPage(role)));
+          if(mounted)await refresh();
+        },decoration:const InputDecoration(labelText:'Neighbourhood / town (not street address)'),validator:(v)=>widget.pickPhoto!=null?requiredText(v,80):null),
         TextFormField(controller:price,decoration:InputDecoration(labelText:lend?'Daily rental price (R)':'Selling price (R)'),keyboardType:const TextInputType.numberWithOptions(decimal:true),validator:(v)=>communityPriceCents(v??'')==null?'Enter a valid amount above R0':null),
         const SizedBox(height:8),
         CheckboxListTile(contentPadding:EdgeInsets.zero,value:owns,onChanged:(v)=>setState(()=>owns=v??false),title:const Text('All three photos show the same item. I own it or have permission to list it.')),
