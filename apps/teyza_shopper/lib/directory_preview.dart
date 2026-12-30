@@ -1,3 +1,4 @@
+import 'community_items.dart';
 // Explicitly limited internal-testing entrypoint. The production main.dart
 // and all seller/account/payment authorization remain unchanged.
 import 'dart:async';
@@ -435,6 +436,12 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
   Widget _shop151()=>SupplierShopPage(store:widget.supplierStore!,location:_point==null?'Choose location':_areaTitle,
     linkedProductId:_linkedProductId,onLinkedProductConsumed:()=>_linkedProductId=null,
     onLocation:()=>unawaited(_browse()),onBag:_openBag151,basketCount:widget.basketCount,
+    onBorrow:widget.onCommunityLend==null?null:(){
+      final point=_point;
+      if(point==null){unawaited(_choose());return;}
+      Navigator.of(context).push<void>(MaterialPageRoute<void>(builder:(_)=>CommunityBorrowPage(
+        point:point,area:_areaTitle,radius:_browseKm.clamp(1,20).toInt(),nativeMap:widget.nativeMap)));
+    },
     nearbyBuilder:widget.nearbyShopBuilder==null?null:()=>_point==null?Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[
       const Icon(Icons.location_on_outlined,size:46,color:TeyzaDesign.marketplaceBlue),
       const SizedBox(height:10),const Text('Choose your location to discover shops near you.',textAlign:TextAlign.center),

@@ -1012,16 +1012,13 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
           icon:Container(padding:const EdgeInsets.all(8),decoration:BoxDecoration(color:const Color(0xFFE0F5E9),borderRadius:BorderRadius.circular(14)),child:const Icon(Icons.tune_rounded,color:_forest)),
           onSelected:(a){
             if(a=='shop'){_navigate(1);return;}
-            if(a=='discover'){_navigate(5);return;}
             if(a=='refresh'){unawaited(_refreshAll());return;}
             if(a=='sort'){setState((){_verifiedFirst=!_verifiedFirst;_selected=null;_nativeFocus=null;});_resetCarousel();return;}
-            if(a=='work'){widget.onWork?.call();return;}
             if(a=='register'){widget.onRegister?.call();return;}
             if(a=='location'){widget.onChooseLocation();return;}
             _startShopping(a);
           },itemBuilder:(_)=>[
             const PopupMenuItem(value:'shop',child:Text('Search products')),
-            const PopupMenuItem(value:'discover',child:Text('Discover services & shops')),
             const PopupMenuItem(value:'location',child:Text('Use another location')),
             const PopupMenuItem(value:'refresh',child:Text('Refresh nearby')),
             PopupMenuItem(value:'sort',child:Text(_verifiedFirst?'Sort by nearest':'Sort verified first')),
@@ -1029,7 +1026,6 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
              const PopupMenuItem(value:'Prices',child:Text('Price check')),
              for(final action in _actions)PopupMenuItem(value:action.$1,child:Text(action.$2)),
             ],
-            if(widget.onWork!=null)const PopupMenuItem(value:'work',child:Text('Teyza Work')),
             if(widget.onRegister!=null)const PopupMenuItem(value:'register',child:Text('Register a business')),
           ]),
       ])))),
@@ -1043,13 +1039,6 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
        shape:const StadiumBorder(),visualDensity:VisualDensity.compact,materialTapTargetSize:MaterialTapTargetSize.shrinkWrap,onSelected:(_)=>_changeRadius(r))),
     ]))));
   Widget _compactRow151(_DiscoveryCarouselEntry row){
-    if(row.work)return Padding(padding:const EdgeInsets.symmetric(horizontal:7,vertical:3),child:Material(
-      color:TeyzaDesign.shopLemon,borderRadius:BorderRadius.circular(20),child:InkWell(onTap:widget.onWork,key:const ValueKey('home-teyza-work'),
-        child:const Padding(padding:EdgeInsets.all(10),child:Row(children:[
-          Icon(Icons.work_outline,color:TeyzaDesign.forest,size:32),SizedBox(width:9),
-          Expanded(child:Text('Looking for work?\nAdd your profile',maxLines:3,style:TextStyle(color:TeyzaDesign.ink,fontWeight:FontWeight.w700))),
-          Icon(Icons.chevron_right,color:TeyzaDesign.forest)
-        ])))));
     if(row.ad!=null){
       final ad=row.ad!;
       final title=(ad['title']??ad['name']??'Local promotion').toString();
@@ -1339,31 +1328,16 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
       if((i+1)%3==0&&nextAd<ads.length)ordered.add(_DiscoveryCarouselEntry(ad:ads[nextAd++]));
     }
     while(nextAd<ads.length)ordered.add(_DiscoveryCarouselEntry(ad:ads[nextAd++]));
-    if(items.isNotEmpty&&homeBrowse&&_category=='all'&&widget.onWork!=null)ordered.insert(ordered.isEmpty?0:1,const _DiscoveryCarouselEntry(work:true));
     return ordered;
   }
 
   Widget _discoveryRow(_DiscoveryCarouselEntry row) {
     if(_market151)return _compactRow151(row);
-    if(row.work)return _workCard();
     if(row.ad!=null)return Padding(padding:const EdgeInsets.symmetric(horizontal:10,vertical:3),
       child:LocalSponsoredCard(ad:row.ad!,onOpenBusiness:validVpsAd(row.ad!,DateTime.now())&&row.ad!['destinationType']!='advertisement'?()=>unawaited(_openSponsoredBusiness(row.ad!)):null));
     return _unifiedCard(row.business!,compact:true);
   }
 
-  Widget _workCard()=>Padding(padding:const EdgeInsets.symmetric(horizontal:10,vertical:3),
-    child:Material(color:const Color(0xFF073F3D),borderRadius:BorderRadius.circular(20),clipBehavior:Clip.antiAlias,
-      child:InkWell(key:const ValueKey('home-teyza-work'),onTap:widget.onWork,child:Stack(fit:StackFit.expand,children:[
-        Image.asset('assets/images/teyza_work_banner.jpg',fit:BoxFit.cover,errorBuilder:(_,__,___)=>const SizedBox.shrink()),
-        const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(colors:[Color(0xF2073F3D),Color(0xB0073F3D),Color(0x16073F3D)],stops:[0,.55,1]))),
-        Padding(padding:const EdgeInsets.all(13),child:Align(alignment:Alignment.centerLeft,child:FractionallySizedBox(widthFactor:.77,child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
-          const Text('Looking for a job?',maxLines:2,overflow:TextOverflow.ellipsis,style:TextStyle(color:Colors.white,fontSize:18,fontWeight:FontWeight.w900)),
-          const SizedBox(height:3),
-          const Flexible(child:Text('Businesses in your area are looking for skills like yours.',maxLines:3,overflow:TextOverflow.ellipsis,style:TextStyle(color:Colors.white,fontSize:12,fontWeight:FontWeight.w500))),
-          const SizedBox(height:6),
-          DecoratedBox(decoration:BoxDecoration(color:const Color(0xFFCFEF9D),borderRadius:BorderRadius.circular(10)),child:const Padding(padding:EdgeInsets.symmetric(horizontal:12,vertical:5),child:Text('Add your profile',style:TextStyle(color:Color(0xFF073F3D),fontWeight:FontWeight.w800,fontSize:12)))),
-        ])))),
-      ]))));
   Widget _carousel(List<_DiscoveryCarouselEntry> ordered){
     if(ordered.isEmpty)return const SizedBox.shrink();
     return LayoutBuilder(builder:(context,size){
@@ -1594,9 +1568,8 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
           if (widget.premiumDiscovery && _tab != 0) Positioned.fill(bottom: _navInset,
             child: _tab==1&&_market151?widget.shopBuilder!():_tab == 5 ? TeyzaExploreCategories(onCategory: _openCategory,
               onFavorites: () => _openCategory('all', favorites: true))
-              : ExploreCommerceEmpty(orders: _tab == 3, onExplore: () => _navigate(5))),
-          if(_shelfVisible)Positioned(left:0,right:0,bottom:64,height:_shelfHeight,child:SupplierShelf(store:widget.supplierStore!,onShop:()=>_navigate(1),
-            onBorrow:widget.onCommunityLend==null?null:()=>_openLocal((point,radius,area)=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>CommunityBorrowPage(point:point,area:area,radius:radius,nativeMap:widget.nativeMap)))))),
+              : ExploreCommerceEmpty(orders: _tab == 3, onExplore: () => _navigate(_market151?0:5))),
+          if(_shelfVisible)Positioned(left:0,right:0,bottom:64,height:_shelfHeight,child:SupplierShelf(store:widget.supplierStore!,onShop:()=>_navigate(1))),
           if (_hasFloatingBasket) Positioned(right:16,bottom:82,child:FloatingActionButton.extended(heroTag:'home-basket',key:const ValueKey('home-floating-basket'),onPressed:()=>_openLocal(widget.onLocalCart!),icon:const Icon(Icons.shopping_cart_outlined),label:Text('Basket · '+widget.basketCount.toString()+' · '+widget.basketLabel))),
           if (widget.premiumDiscovery) Positioned(left: 0, right: 0, bottom: 0,
             child: TeyzaExploreNavigation(selectedIndex: _tab,onSelect:_navigate,onGrow:widget.onGrow,marketplace:_market151,
@@ -1620,8 +1593,7 @@ List<Object> verifiedBusinessPriority(Iterable<Object> rows){
 class _DiscoveryCarouselEntry {
  final Object? business;
  final Map<String,dynamic>? ad;
- final bool work;
- const _DiscoveryCarouselEntry({this.business,this.ad,this.work=false});
+ const _DiscoveryCarouselEntry({this.business,this.ad});
 }
 
 

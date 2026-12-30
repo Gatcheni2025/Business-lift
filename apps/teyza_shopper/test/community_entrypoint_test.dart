@@ -18,11 +18,23 @@ void main(){
     supplierLoader:()async=>[],requestSpacing:Duration.zero,loader:(_,__,___)async=>[]));
   await t.pumpAndSettle();
   expect(find.byKey(const ValueKey('nearby-radius-3')),findsOneWidget);
-  expect(find.byKey(const ValueKey('home-community-borrow')),findsOneWidget);
-  expect(find.byKey(const ValueKey('home-community-lend')),findsNothing);
-  await t.tap(find.byKey(const ValueKey('home-community-borrow')));await t.pumpAndSettle();
+  expect(find.text('Buy & Borrow'),findsOneWidget);
+  expect(find.text('Discover'),findsNothing);
+  expect(find.byKey(const ValueKey('home-teyza-work')),findsNothing);
+  expect(find.text('Borrow'),findsNothing);
+  Future<void> tap(String key)async{
+    await t.tap(find.byKey(ValueKey(key)));await t.pumpAndSettle();
+  }
+  await tap('nav-shop');
+  expect(find.text('Borrow'),findsNothing);
+  await tap('shop-nearby');
+  expect(find.text('Borrow'),findsOneWidget);
+  await tap('nearby-borrow');
   expect(find.byType(CommunityBorrowPage),findsOneWidget);
   await t.binding.handlePopRoute();await t.pumpAndSettle();
+  await tap('shop-nationwide');
+  expect(find.text('Borrow'),findsNothing);
+  await tap('nav-home');
   await t.tap(find.byKey(const ValueKey('nav-cash')));await t.pumpAndSettle();
   await t.tap(find.text('Lend items'));await t.pumpAndSettle();
   expect(t.widget<CommunityListingPage>(find.byType(CommunityListingPage)).kind,CommunityListingKind.lend);

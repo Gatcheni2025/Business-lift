@@ -1,7 +1,8 @@
+import 'item_photos.dart';
 import 'community_trust.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
+
 import 'package:latlong2/latlong.dart';
 import 'shopper_design.dart';
 import 'teyza_native_map.dart';
@@ -86,6 +87,7 @@ class _CommunityBorrowPageState extends State<CommunityBorrowPage> {
     return Scaffold(backgroundColor: Colors.white, appBar: AppBar(title: const Text('Borrow near you')),
       body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: [
         const TrustEntry('borrower'),
+        TextButton.icon(onPressed:()=>Navigator.push(context,MaterialPageRoute<void>(builder:(_)=>const HandoverPreview())),icon:const Icon(Icons.camera_alt_outlined),label:const Text('Practise handover photos')),
         Text('${widget.area} · within ${widget.radius} km',style:const TextStyle(fontWeight:FontWeight.w700)),
         const SizedBox(height:8),
         const Text('Find things to rent in your neighbourhood. The map displays approximate pickup areas only.'),
@@ -142,28 +144,14 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
   late final area = TextEditingController(text:widget.initialArea);
   CommunityCondition condition=CommunityCondition.used;
   String? category;
-  Uint8List? photo;
-  bool owns=false, review=false, picking=false;
+  final shots=List<ItemShot?>.filled(3,null);
+  bool owns=false, review=false;
   bool get lend => widget.kind==CommunityListingKind.lend;
   @override void dispose(){title.dispose();description.dispose();price.dispose();area.dispose();super.dispose();}
-  Future<void> addPhoto() async {
-    if(picking)return;
-    setState(()=>picking=true);
-    try {
-      Uint8List? bytes;
-      if(widget.pickPhoto!=null){bytes=await widget.pickPhoto!();}
-      else{
-        final file=await ImagePicker().pickImage(source:ImageSource.gallery,maxWidth:1200,maxHeight:1200,imageQuality:85);
-        if(file!=null&&await file.length()<=5*1024*1024)bytes=await file.readAsBytes();
-      }
-      if(mounted&&bytes!=null&&bytes.isNotEmpty&&bytes.length<=5*1024*1024)setState(()=>photo=bytes);
-    }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Photo could not be added. Please try another image.')));}
-    finally{if(mounted)setState(()=>picking=false);}
-  }
   void next(){
     if(!form.currentState!.validate())return;
-    if(photo==null||!owns){
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Add a photo and confirm ownership before reviewing.')));return;
+    if(shots.contains(null)||!owns){
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Add three views and confirm ownership before reviewing.')));return;
     }
     setState(()=>review=true);
   }
@@ -171,14 +159,13 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
   @override Widget build(BuildContext context)=>Scaffold(backgroundColor:Colors.white,
     appBar:AppBar(title:Text(lend?'Lend an item':'Sell one item'),leading:review?IconButton(icon:const Icon(Icons.arrow_back),onPressed:()=>setState(()=>review=false)):null),
     body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
-      if(lend)const TrustEntry('lender'),
+      TrustEntry(lend?'lender':'seller'),
       Text(lend?'Earn from items you already own':'Give an unused item a new home',style:Theme.of(context).textTheme.headlineSmall),
       const SizedBox(height:8),
       const Text('Preview only. Your draft stays on this screen; nothing is published or charged.'),
       const SizedBox(height:16),
       if(!review) Form(key:form,child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        OutlinedButton.icon(key:const ValueKey('community-photo'),onPressed:picking?null:addPhoto,icon:const Icon(Icons.add_a_photo_outlined),label:Text(photo==null?'Add product photo':'Change product photo')),
-        if(photo!=null)SizedBox(height:140,child:Image.memory(photo!,fit:BoxFit.contain,errorBuilder:(_,__,___)=>const Center(child:Icon(Icons.broken_image_outlined)))),
+        ItemPhotos(shots:shots,picker:widget.pickPhoto,changed:()=>setState(()=>owns=false)),
         const SizedBox(height:12),
         DropdownButtonFormField<String>(key:const ValueKey('community-listing-category'),initialValue:category,isExpanded:true,
           decoration:const InputDecoration(labelText:'Item category'),items:[
@@ -192,12 +179,12 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
         TextFormField(controller:area,decoration:const InputDecoration(labelText:'Neighbourhood / town (not street address)'),validator:(v)=>requiredText(v,80)),
         TextFormField(controller:price,decoration:InputDecoration(labelText:lend?'Daily rental price (R)':'Selling price (R)'),keyboardType:const TextInputType.numberWithOptions(decimal:true),validator:(v)=>communityPriceCents(v??'')==null?'Enter a valid amount above R0':null),
         const SizedBox(height:8),
-        CheckboxListTile(contentPadding:EdgeInsets.zero,value:owns,onChanged:(v)=>setState(()=>owns=v??false),title:const Text('I own the item or have permission to list it.')),
+        CheckboxListTile(contentPadding:EdgeInsets.zero,value:owns,onChanged:(v)=>setState(()=>owns=v??false),title:const Text('All three photos show the same item. I own it or have permission to list it.')),
         Text(lend?'Free to list. R15 once from your first completed rental.':'Free to list. R15 from your completed sale.'),
         const SizedBox(height:12),
         FilledButton(key:const ValueKey('community-review'),onPressed:next,child:const Text('Review item'))
       ]))else...[
-        if(photo!=null)SizedBox(height:140,child:Image.memory(photo!,fit:BoxFit.contain,errorBuilder:(_,__,___)=>const Center(child:Icon(Icons.broken_image_outlined)))),
+        ItemPhotos(shots:shots,review:true,changed:(){}),
         Text(title.text,style:Theme.of(context).textTheme.titleLarge),
         Text('${condition==CommunityCondition.newItem?'New':'Used'} · ${area.text}'),
         Text(category!),

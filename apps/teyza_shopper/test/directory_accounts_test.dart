@@ -141,20 +141,40 @@ void main(){
   expect(find.byKey(const ValueKey('business-signup-website')),findsNothing);
   await t.pumpWidget(const SizedBox.shrink());
  });
- testWidgets('A submitted business sees Waiting for Approval and can refresh without re-registering',(t)async{
+ test('Only eligible applications get known missing steps without duplicates',(){
+   final data={'schema':1,'revision':2,'businessApproved':false,'membershipActive':false,'state':'needs_correction','missingChecks':['gps','id','other','id']};
+   expect(ownerCheckHints(data),['Check your ID photo','Check your location at the business']);
+   expect(ownerCheckHints({...data,'state':'rejected'}),isEmpty);
+   expect(ownerCheckHints({...data,'businessApproved':true}),isEmpty);
+ });
+ testWidgets('Denied status is rechecked once without unlocking or starting a new registration',(t)async{
+  final session=PublicStatusSession();addTearDown(session.dispose);
+  var reads=0;
+  await t.pumpWidget(MaterialApp(home:DirectoryAccountPage(session:session,provider:'google',seller:true,onSignup:()async=>fail('Unexpected signup'),snapshotLookup:(_)async{
+    reads++;
+    return const DirectoryOwnerSnapshot(DirectoryOwnerStatus.unavailable,diagnostic:'REG-HTTP-403');
+  })));
+  await t.pumpAndSettle();
+  expect(reads,2);
+  expect(find.textContaining('REG-HTTP'),findsNothing);
+  expect(find.text('Check your business sign-in'),findsOneWidget);
+  expect(find.byKey(const ValueKey('directory-manage-business')),findsNothing);
+  expect(find.byKey(const ValueKey('business-signup-website')),findsNothing);
+ });
+ testWidgets('A submitted business sees Verification in progress and can refresh without re-registering',(t)async{
   t.view.physicalSize=const Size(440,1050);t.view.devicePixelRatio=1;
   addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
   final session=PublicStatusSession();addTearDown(session.dispose);
   var status=DirectoryOwnerStatus.pendingReview;
   await t.pumpWidget(MaterialApp(home:DirectoryAccountPage(session:session,provider:'google',onSignup:()async{},statusLookup:(_)async=>status)));
   await t.pumpAndSettle();
-  expect(find.text('Waiting for Approval'),findsOneWidget);
+  expect(find.text('Verification in progress'),findsOneWidget);
   expect(find.byKey(const ValueKey('directory-manage-business')),findsNothing);
   expect(find.byKey(const ValueKey('business-signup-website')),findsNothing);
   expect(find.byKey(const ValueKey('directory-continue-shopper')),findsOneWidget);
   status=DirectoryOwnerStatus.approved;
   await t.tap(find.byKey(const ValueKey('directory-refresh-owner-status')));await t.pumpAndSettle();
-  expect(find.text('Business approved'),findsOneWidget);expect(find.text('Waiting for Approval'),findsNothing);
+  expect(find.text('Business approved'),findsOneWidget);expect(find.text('Verification in progress'),findsNothing);
   await t.pumpWidget(const SizedBox.shrink());
  });
 
@@ -184,7 +204,7 @@ void main(){
   final signup=find.byKey(const ValueKey('business-signup-website'));
   await t.ensureVisible(signup);await t.tap(signup);await t.pumpAndSettle();
   expect(signups,1);
-  expect(find.text('Waiting for Approval'),findsNothing);
+  expect(find.text('Verification in progress'),findsNothing);
   await t.pumpWidget(const SizedBox.shrink());
  });
  testWidgets('Explicit shopper selection never loads or displays a seller account even for an approved owner',(t)async{
@@ -251,7 +271,7 @@ void main(){
   await t.ensureVisible(signup);
   await t.tap(find.byKey(const ValueKey('business-signup-website')));await t.pumpAndSettle();
   expect(opened.single.toString(),'https://teyza.co.za/business-registration-public.html');
-  expect(find.text('Waiting for Approval'),findsNothing);
+  expect(find.text('Verification in progress'),findsNothing);
   expect(t.takeException(),isNull);
   await t.pumpWidget(const SizedBox.shrink());
  });
@@ -306,7 +326,7 @@ void main(){
   await t.pumpAndSettle();
   expect(find.text('Use the same Google account you used on the registration website.'),findsOneWidget);
   expect(t.widget<OutlinedButton>(find.byKey(const ValueKey('directory-login-google'))).onPressed,isNotNull);
-  expect(find.text('Waiting for Approval'),findsNothing);
+  expect(find.text('Verification in progress'),findsNothing);
   nav.pop();await t.pumpAndSettle();
   expect(find.byKey(const ValueKey('teyza-nearby-marketplace')),findsOneWidget);
   expect(t.takeException(),isNull);
@@ -322,7 +342,7 @@ void main(){
     provider:'apple',onSignup:()async{})));
   expect(t.widget<OutlinedButton>(find.byKey(const ValueKey('directory-login-apple'))).onPressed,isNotNull);
   expect(t.widget<OutlinedButton>(find.byKey(const ValueKey('directory-login-google'))).onPressed,isNull);
-  expect(find.text('Waiting for Approval'),findsNothing);
+  expect(find.text('Verification in progress'),findsNothing);
   await t.pumpWidget(const SizedBox.shrink());
  });
 
@@ -835,4 +855,3 @@ test('Approved business profile is parsed only for confirmed approval',()async{
     await t.pumpWidget(const SizedBox.shrink());
   });
 }
-

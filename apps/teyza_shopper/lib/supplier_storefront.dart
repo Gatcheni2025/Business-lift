@@ -501,16 +501,14 @@ void openSupplierOffer(BuildContext context,SupplierStore store,SupplierOffer it
 class SupplierShelf extends StatelessWidget{
  final SupplierStore store;
  final VoidCallback onShop;
- final VoidCallback? onBorrow,onLend;
- const SupplierShelf({super.key,required this.store,required this.onShop,this.onBorrow,this.onLend});
+
+ const SupplierShelf({super.key,required this.store,required this.onShop,});
  @override Widget build(BuildContext context)=>ListenableBuilder(listenable:store,builder:(_,__) {
   final products=supplierProductCards(store.items).where((p)=>!_imageHolds.contains(p.id)).take(6).toList();
   const pastels=[Color(0xFFE5F5ED),Color(0xFFFBF4E3),Color(0xFFECE9FA)];
   return ColoredBox(key:const ValueKey('home-supplier-shelf-white-v2'),color:Colors.white,child:Padding(padding:const EdgeInsets.fromLTRB(12,2,12,3),child:Column(
    crossAxisAlignment:CrossAxisAlignment.start,children:[
     Row(children:[const Expanded(child:Text('Shop nationwide',style:TextStyle(fontSize:19,fontWeight:FontWeight.w800,color:TeyzaDesign.ink),maxLines:1,overflow:TextOverflow.ellipsis)),
-     if(onBorrow!=null)TextButton(key:const ValueKey('home-community-borrow'),onPressed:onBorrow,style:TextButton.styleFrom(foregroundColor:TeyzaDesign.forest,padding:const EdgeInsets.symmetric(horizontal:6)),child:const Text('Borrow')),
-     if(onLend!=null)TextButton(key:const ValueKey('home-community-lend'),onPressed:onLend,style:TextButton.styleFrom(foregroundColor:TeyzaDesign.forest,padding:const EdgeInsets.symmetric(horizontal:6)),child:const Text('Lend')),
      TextButton(key:const ValueKey('home-shop-nationwide'),style:TextButton.styleFrom(foregroundColor:TeyzaDesign.leaf,visualDensity:VisualDensity.compact),onPressed:onShop,child:const Text('View all ›'))]),
     if(products.isEmpty)Expanded(child:InkWell(onTap:onShop,child:Row(children:[
      const Icon(Icons.shopping_bag_outlined,size:34,color:TeyzaDesign.forest),const SizedBox(width:10),
@@ -558,10 +556,11 @@ class SupplierShopPage extends StatefulWidget{
  final VoidCallback onLocation,onBag,onNearby;
  final int basketCount;
  final VoidCallback? onServices;
+ final VoidCallback? onBorrow;
  final Widget Function()? nearbyBuilder;
  final String? linkedProductId;
  final VoidCallback? onLinkedProductConsumed;
- const SupplierShopPage({super.key,required this.store,required this.location,required this.onLocation,required this.onBag,required this.onNearby,this.basketCount=0,this.onServices,this.nearbyBuilder,this.linkedProductId,this.onLinkedProductConsumed});
+ const SupplierShopPage({super.key,required this.store,required this.location,required this.onLocation,required this.onBag,required this.onNearby,this.basketCount=0,this.onServices,this.onBorrow,this.nearbyBuilder,this.linkedProductId,this.onLinkedProductConsumed});
  @override State<SupplierShopPage> createState()=>_SupplierShopPageState();
 }
 class _SupplierShopPageState extends State<SupplierShopPage>{
@@ -707,6 +706,13 @@ class _SupplierShopPageState extends State<SupplierShopPage>{
    ShopModeHeader(nearby:nearby,onNationwide:selectNationwide,onNearby:selectNearby),
    if(nearby)...[
     locationRow(),
+    if(widget.onBorrow!=null)Padding(padding:const EdgeInsets.fromLTRB(14,0,14,6),
+      child:Row(children:[
+        const Expanded(child:Text('Need it for a few days?',style:TextStyle(fontWeight:FontWeight.w600))),
+        FilledButton.icon(key:const ValueKey('nearby-borrow'),onPressed:widget.onBorrow,
+          style:FilledButton.styleFrom(backgroundColor:TeyzaDesign.forest),
+          icon:const Icon(Icons.key_rounded),label:const Text('Borrow')),
+      ])),
     Expanded(child:widget.nearbyBuilder?.call()??const SizedBox.shrink()),
    ]else Expanded(child:Stack(children:[Positioned.fill(child:RefreshIndicator(onRefresh:store.refresh,child:CustomScrollView(physics:const AlwaysScrollableScrollPhysics(),slivers:[
     SliverToBoxAdapter(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[

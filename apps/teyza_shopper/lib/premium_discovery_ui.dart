@@ -135,8 +135,8 @@ class TeyzaExploreNavigation extends StatelessWidget {
       borderRadius: BorderRadius.circular(30),
       clipBehavior: Clip.antiAlias, child: Row(children: [
       _destination(0, 'Home', Icons.home_rounded, Icons.home_outlined),
-      _destination(5, marketplace?'Discover':'Explore', Icons.explore_rounded, marketplace?Icons.search_rounded:Icons.explore_outlined),
-      if(marketplace) _destination(1,'Buy',Icons.shopping_bag_rounded,Icons.shopping_bag_outlined,
+      if(!marketplace) _destination(5, 'Explore', Icons.explore_rounded, Icons.explore_outlined),
+      if(marketplace) _destination(1,onCash==null?'Buy':'Buy & Borrow',Icons.shopping_bag_rounded,Icons.shopping_bag_outlined,
         navigationKey:'nav-shop')
       else if(onProducts!=null||onGrow!=null) Expanded(child: Center(child: Container(
         decoration: BoxDecoration(shape: BoxShape.circle,

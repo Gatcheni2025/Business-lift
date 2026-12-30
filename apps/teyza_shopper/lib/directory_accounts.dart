@@ -19,7 +19,6 @@ import 'shopper_auth.dart';
 import 'agent_owner_login.dart';
 import 'native_agent_owner.dart';
 import 'native_agent_owner_page.dart';
-import 'teyza_work_page.dart';
 import 'profile_pictures.dart';
 import 'shopper_chat.dart' show ShopperConversation;
 import 'shopper_design.dart';
@@ -249,15 +248,6 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
       await _refreshNativeSaved();
     }finally{_accountOpening=false;}
   }
-  Future<void> _openWork() async {
-    final n=navigator.currentState;
-    if(n==null)return;
-    if(session.idToken==null||session.userId==null||session.anonymousShopper){
-      final ok=await n.push<bool>(MaterialPageRoute(builder:(_)=>DirectoryAccountPage(session:session,onSignup:signup,checkoutIntent:true,workIntent:true)));
-      if(ok!=true||!mounted||!n.mounted||session.idToken==null||session.userId==null||session.anonymousShopper)return;
-    }
-    await n.push<void>(MaterialPageRoute(builder:(_)=>TeyzaWorkPage(shopper:session,call:socialWork(session),displayName:session.name??'',openProfile:true)));
-  }
   Route<void> accountRoute({String? provider,bool seller=false,RouteSettings? settings})=>MaterialPageRoute<void>(
     settings:settings,builder:(_)=>DirectoryAccountPage(session:session,provider:provider,seller:seller,
       onSignup:signup,nativeSessionSaved:_nativeSaved,snapshotLookup:widget.ownerLookup));
@@ -269,10 +259,6 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
       // Push a normal, reversible Shop navigation over the existing route.
       // A link arriving during an account or payment screen must not discard it.
       return shopRoute(settings,shopLink);
-    }
-    final workUri=Uri.tryParse(settings.name??'');
-    if(workEnabled&&workUri!=null&&workUri.path=='/referral.html'&&workUri.queryParameters['work']=='1'&&(!workUri.hasAuthority||workUri.host=='teyza.co.za')){
-      return MaterialPageRoute<void>(settings:settings,builder:(_)=>_WorkInvitation(open:_openWork));
     }
     final invite=referralCodeFromRoute(settings.name??'');
     if (invite != null) {
@@ -421,7 +407,6 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
     // Selling permission is still determined by the existing server gates.
     onGrow:supplierStore==null?null:_openSellOptions,
     onCommunityLend:communityItemsQa?(point,radius,area)=>_openCommunityDraft(CommunityListingKind.lend):null,
-    onWork:workEnabled?()=>unawaited(_openWork()):null,
     onUpdateBusiness:()=>unawaited(signup()),
     shopping:MapShopping(session:session,catalogue:catalogueAt,buy:buyFromMap,signIn:shoppingLogin,
       chat:openBusinessChat,request:widget.localRequest,
@@ -481,23 +466,6 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
 
 // Mount the directory only when it can actually show the location prompt.
 // Once mounted, keep its map and basket alive underneath subsequent routes.
-class _WorkInvitation extends StatefulWidget{
-  final Future<void> Function() open;
-  const _WorkInvitation({required this.open});
-  @override State<_WorkInvitation> createState()=>_WorkInvitationState();
-}
-class _WorkInvitationState extends State<_WorkInvitation>{
-  @override void initState(){
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_)async{
-      if(!mounted)return;
-      await widget.open();
-      if(mounted&&ModalRoute.of(context)?.isCurrent==true)Navigator.pop(context);
-    });
-  }
-  @override Widget build(BuildContext context)=>const Scaffold(body:Center(child:CircularProgressIndicator()));
-}
-
 class _DirectoryStart extends StatefulWidget {
   final Future<bool> Function()? start;
   final Widget Function(bool intro) directory;
@@ -669,8 +637,16 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
     var snapshot = const DirectoryOwnerSnapshot(DirectoryOwnerStatus.unavailable,diagnostic:'REG-NETWORK');
     try {
       final lookup = widget.statusLookup;
-      snapshot = widget.snapshotLookup!=null?await widget.snapshotLookup!(session):lookup == null ? await fetchDirectoryOwnerSnapshot(session)
+      Future<DirectoryOwnerSnapshot> readStatus() async => widget.snapshotLookup!=null?await widget.snapshotLookup!(session):lookup == null ? await fetchDirectoryOwnerSnapshot(session)
         : DirectoryOwnerSnapshot(await lookup(session));
+      snapshot=await readStatus();
+      if(snapshot.status==DirectoryOwnerStatus.unavailable &&
+          const {'REG-HTTP-403','REG-LEGACY-403'}.contains(snapshot.diagnostic)){
+        if(widget.snapshotLookup==null)await Future<void>.delayed(const Duration(milliseconds:350));
+        if(mounted && generation==statusGeneration && signedIn && uid==session.userId && !session.isBusy){
+          snapshot=await readStatus();
+        }
+      }
     } catch (_) { /* A lookup error never means the business is unregistered. */ }
     if (!mounted || generation != statusGeneration || !signedIn || uid != session.userId) return;
     final infer=!roleReady;
@@ -688,42 +664,27 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
   bool get needsOwnerHelp => ownerStatus == DirectoryOwnerStatus.accountReview ||
       (ownerStatus == DirectoryOwnerStatus.unavailable &&
        const {'REG-HTTP-403','REG-LEGACY-403'}.contains(statusDiagnostic));
-  Future<void> requestOwnerHelp() async {
-    if (!signedIn || checkingOwner || !needsOwnerHelp) return;
-    final reference = statusDiagnostic == 'REG-LEGACY-403' ? 'REG-LEGACY-403' :
-        statusDiagnostic == 'REG-HTTP-403' ? 'REG-HTTP-403' : 'REG-REVIEW';
-    final subject = Uri.encodeComponent('Business sign-in review · $reference');
-    final body = Uri.encodeComponent('Hello Teyza, please check my business sign-in before I register again. '
-        'My business name and area are ');
-    var opened = false;
-    try {
-      opened = await launchUrl(Uri.parse('mailto:support@teyza.co.za?subject=$subject&body=$body'),
-          mode: LaunchMode.externalApplication);
-    } catch (_) { /* Show the address when no email app is available. */ }
-    if (mounted && !opened) ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Email support@teyza.co.za and mention $reference.')));
-  }
   Widget _ownerStatusCard() {
     final status = ownerStatus ?? DirectoryOwnerStatus.unavailable;
     final cardRequired=ownerSnapshot?.membership?.state=='card_required';
     final title = checkingOwner ? 'Checking business registration…' : switch (status) {
       DirectoryOwnerStatus.notRegistered => 'Your business is not registered',
       DirectoryOwnerStatus.draft => 'Complete business registration',
-      DirectoryOwnerStatus.pendingReview => cardRequired?'Complete R0 card verification':'Waiting for Approval',
+      DirectoryOwnerStatus.pendingReview => cardRequired?'Complete R0 card verification':'Verification in progress',
       DirectoryOwnerStatus.approved => 'Business approved',
       DirectoryOwnerStatus.needsCorrection => 'Registration needs correction',
       DirectoryOwnerStatus.rejected => 'Application not approved',
-      DirectoryOwnerStatus.accountReview => 'Business account requires review',
+      DirectoryOwnerStatus.accountReview => 'Confirm your business account',
       DirectoryOwnerStatus.unavailable when needsOwnerHelp => 'Check your business sign-in',
       DirectoryOwnerStatus.unavailable => 'Business registration status unavailable',
     };
     final detail = checkingOwner ? 'Checking your business registration and membership.' : switch (status) {
       DirectoryOwnerStatus.notRegistered => 'Register your business to start using the seller workspace.',
-      DirectoryOwnerStatus.pendingReview => cardRequired?'Finish secure card verification on the registration website. No membership fee is collected during registration.':'Teyza Admin is reviewing your application. We’ll notify you when a decision is made.',
+      DirectoryOwnerStatus.pendingReview => cardRequired?'Finish secure card verification on the registration website. No membership fee is collected during registration.':'Your application is saved. Teyza checks your status when you return to the app.',
       DirectoryOwnerStatus.approved => 'Your business is approved. Open your business workspace to view your profile, listing and optional growth services.',
       DirectoryOwnerStatus.draft || DirectoryOwnerStatus.needsCorrection => 'Complete business registration using the same account.',
       DirectoryOwnerStatus.accountReview || DirectoryOwnerStatus.unavailable when needsOwnerHelp =>
-        'We could not link this sign-in to a business. Use the original account or ask Teyza to check ownership. '
+        'We could not link this sign-in to a business. Sign out and sign back in with the original account, then refresh. '
         'If you deleted an account, wait for closure confirmation. Please avoid registering or paying again.',
       DirectoryOwnerStatus.rejected || DirectoryOwnerStatus.accountReview => 'Contact Teyza support or check your registration on the website.',
       DirectoryOwnerStatus.unavailable => 'We could not check your business registration. This does not mean that it was rejected or that you need to register again. Refresh your status or check the registration website using the same account.',
@@ -734,13 +695,13 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
         if(!checkingOwner&&status==DirectoryOwnerStatus.approved&&ownerSnapshot?.profile==null)
-          const Text('Business profile details have not loaded. Refresh status. (REG-PROFILE)'),
+          const Text('Business profile details have not loaded. Refresh status.'),
         const SizedBox(height: 6), Text(detail),
+        if(!checkingOwner && (status==DirectoryOwnerStatus.draft||status==DirectoryOwnerStatus.needsCorrection))
+          for(final hint in ownerSnapshot?.checkHints??const <String>[])
+            ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.radio_button_unchecked),title:Text(hint)),
         if (!checkingOwner && needsOwnerHelp) ...[
           const SizedBox(height: 10),
-          FilledButton.icon(key: const ValueKey('owner-review-email'),
-            onPressed: requestOwnerHelp, icon: const Icon(Icons.mail_outline),
-            label: const Text('Email Teyza for a review')),
           TextButton(key: const ValueKey('owner-public-directory'),
             onPressed: () => Navigator.push(context,MaterialPageRoute<void>(
               builder: (_) => const VerifiedBusinessDirectoryPage())),
@@ -751,8 +712,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
             ? 'Listing membership active' : 'Listing membership not currently active')),
         if(!checkingOwner&&status==DirectoryOwnerStatus.approved&&ownerSnapshot?.membership!=null)
           Text(ownerSnapshot!.membership!.firstPaymentCollected?'Initial R${ownerSnapshot!.membership!.firstRate} payment confirmed':'Initial R${ownerSnapshot!.membership!.firstRate} payment not confirmed'),
-        if (!checkingOwner && statusDiagnostic != null)
-          Padding(padding: const EdgeInsets.only(top:8),child:Text('Support reference: '+statusDiagnostic!)),
+
         if (checkingOwner) const LinearProgressIndicator()
         else Align(alignment: Alignment.centerLeft, child: TextButton.icon(
           key: const ValueKey('directory-refresh-owner-status'),
@@ -835,7 +795,7 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
       ]));
   }
   @override
-  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(widget.workIntent?'Teyza Work':widget.localIntent?'Sign in to continue':widget.chatIntent?'Sign in to chat':widget.rewardIntent?'Sign in to Share & Earn':widget.checkoutIntent?'Sign in to checkout':'My Teyza account')),
+  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(widget.localIntent?'Sign in to continue':widget.chatIntent?'Sign in to chat':widget.rewardIntent?'Sign in to Share & Earn':widget.checkoutIntent?'Sign in to checkout':'My Teyza account')),
     body:SafeArea(child:ListenableBuilder(listenable:session,builder:(context,_){
       final busy=running||session.isBusy;
       final hint=widget.provider;
@@ -874,9 +834,6 @@ class _DirectoryAccountPageState extends State<DirectoryAccountPage> with Widget
               OutlinedButton.icon(key:const ValueKey('directory-continue-shopper'),
                 onPressed:busy?null:()=>chooseRole(false),icon:const Icon(Icons.swap_horiz),label:const Text('Switch to shopper account')),
             ]else...[
-              if(workEnabled)ShopperWorkCard(session,key:ValueKey(session.userId)),
-              Text('Earn while you wait',style:Theme.of(context).textTheme.titleLarge),
-              if(workEnabled)QuickJobs(key:ValueKey('quick-jobs-'+(session.userId??'')),call:socialWork(session),openCV:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>TeyzaWorkPage(shopper:session,call:socialWork(session),displayName:session.name??'',openProfile:true)))),
               Card(child:ListTile(key:const ValueKey('account-view-vouchers'),leading:const Icon(Icons.confirmation_number_outlined,color:Color(0xFF0D5456)),title:const Text('View vouchers'),subtitle:const Text('Earned rewards, claims and verification status'),trailing:const Icon(Icons.chevron_right),onTap:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>ReferralChallengePage(session:session,vouchersOnly:true))))),
               OutlinedButton.icon(onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(
                 builder:(_)=>businessMessages(session))),icon:const Icon(Icons.chat_bubble_outline),label:const Text('My conversations')),

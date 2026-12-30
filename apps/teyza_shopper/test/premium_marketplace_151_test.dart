@@ -69,7 +69,7 @@ void main(){
   addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
   await t.pumpWidget(MaterialApp(home:Scaffold(body:TeyzaExploreNavigation(selectedIndex:0,marketplace:true,onSelect:(i)=>selected=i,onGrow:()=>sellerActions++))));
   expect(find.text('Home'),findsOneWidget);
-  expect(find.text('Discover'),findsOneWidget);
+  expect(find.text('Discover'),findsNothing);
   expect(find.text('Buy'),findsOneWidget);
   expect(find.text('Sell'),findsOneWidget);
   expect(find.text('Orders'),findsOneWidget);
@@ -78,7 +78,7 @@ void main(){
   expect(selected,1);
   await t.tap(find.byKey(const ValueKey('nav-sell')));
   expect(sellerActions,1);expect(selected,1);
-  for(final entry in {'nav-home':0,'nav-discover':5,'nav-orders':3,'nav-account':4}.entries){
+  for(final entry in {'nav-home':0,'nav-orders':3,'nav-account':4}.entries){
    await t.tap(find.byKey(ValueKey(entry.key)));expect(selected,entry.value);
   }
   expect(t.takeException(),isNull);

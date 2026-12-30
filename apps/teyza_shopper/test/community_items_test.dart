@@ -1,10 +1,22 @@
-import 'dart:typed_data';
+import 'package:image/image.dart' as im;
+import 'package:teyza_shopper/item_photos.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:teyza_shopper/community_items.dart';
 
 void main(){
+  test('transparent edges preserve subject and evidence remains original',(){
+    final pic=im.fill(im.Image(width:20,height:20),color:im.ColorRgb8(245,245,245));
+    for(int i=5;i<15;i++){for(int j=5;j<15;j++){pic.setPixelRgb(i,j,30,40,50);}}
+    final bytes=im.encodePng(pic);
+    final shot=prepareShot((bytes,true));
+    final edits=im.decodePng(shot.cutout!)!;
+    expect(edits.getPixel(0,0).a,0);
+    expect(edits.getPixel(9,9).a,255);
+    expect(shot.visible,same(bytes));
+    expect(prepareShot((bytes,false)).cutout,isNull);
+  });
   test('listing fee and rental quote use cents, independently',(){
     expect(communityListingFeeCents,1500);
     expect(communityBusinessMonthlyCents,9900);
@@ -36,12 +48,17 @@ void main(){
     expect(blocked.onPressed,isNull);
   });
   testWidgets('listing review requires details, ownership and photo; fee not payable', (tester)async{
-    // An actual 1x1 PNG, local test fixture only.
-    final photo=Uint8List.fromList([137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1,8,6,0,0,0,31,21,196,137,0,0,0,13,73,68,65,84,8,215,99,248,207,192,240,31,0,5,0,1,255,137,153,61,29,0,0,0,0,73,69,78,68,174,66,96,130]);
-    await tester.pumpWidget(MaterialApp(home:CommunityListingPage(kind:CommunityListingKind.lend,pickPhoto:()async=>photo)));
-    expect(find.text('Once-off success fee'),findsNothing);
-    await tester.tap(find.byKey(const ValueKey('community-photo')));
-    await tester.pumpAndSettle();
+    int call=0;
+    final colors=[50,50,100,150];
+    await tester.pumpWidget(MaterialApp(home:CommunityListingPage(kind:CommunityListingKind.lend,pickPhoto:()async=>im.encodePng(im.fill(im.Image(width:16,height:16),color:im.ColorRgb8(colors[call++],40,50))))));
+    for(final i in [0,1,1,2]){
+      final key=find.byKey(ValueKey('photo-$i'));
+      await tester.ensureVisible(key);await tester.tap(key);await tester.pumpAndSettle();
+      if(call==2)expect(find.textContaining('Already added'),findsOneWidget);
+      if(call<4)expect(find.textContaining('3/3'),findsNothing);
+    }
+    expect(find.textContaining('3/3'),findsOneWidget);
+    await tester.ensureVisible(find.byKey(const ValueKey('community-listing-category')));
     await tester.tap(find.byKey(const ValueKey('community-listing-category')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Home appliances').last);

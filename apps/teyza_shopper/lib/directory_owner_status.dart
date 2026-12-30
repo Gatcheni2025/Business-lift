@@ -101,7 +101,18 @@ class Membership {
   }
 }
 
+// Display guidance only for authenticated, incomplete applications.
+List<String> ownerCheckHints(Object? data) {
+  final status=parsePublicFinalStatus(data);
+  if(status!=DirectoryOwnerStatus.needsCorrection && status!=DirectoryOwnerStatus.draft)return const [];
+  final missing=data is Map?data['missingChecks']:null;
+  if(missing is! List)return const [];
+  const labels={'phone':'Verify your mobile number','face':'Complete a live face scan','id':'Check your ID photo','address':'Confirm your proof of address','gps':'Check your location at the business','ownership':'Confirm ownership of this business','bank':'Verify your payout account'};
+  return List<String>.unmodifiable([for(final entry in labels.entries)if(missing.contains(entry.key))entry.value]);
+}
+
 class DirectoryOwnerSnapshot {
+  final List<String> checkHints;
   final Membership? membership;
   final DirectoryOwnerStatus status;
   final bool? membershipActive;
@@ -113,7 +124,7 @@ class DirectoryOwnerSnapshot {
   final String? registrationId;
   final ApprovedBusinessProfile? profile;
   final String? diagnostic;
-  const DirectoryOwnerSnapshot(this.status,{this.membership,this.membershipActive,this.mapPublicationPending,this.registrationId,this.profile,this.diagnostic});
+  const DirectoryOwnerSnapshot(this.status,{this.membership,this.membershipActive,this.mapPublicationPending,this.registrationId,this.profile,this.diagnostic,this.checkHints=const []});
 }
 
 class ApprovedBusinessProfile {
@@ -180,7 +191,7 @@ Future<DirectoryOwnerSnapshot> fetchDirectoryOwnerSnapshot(ShopperSession sessio
       final rawMembership=data is Map?data['membership']:null;
       final membership=Membership.parse(rawMembership);
       // Never mistake a malformed paid-plan payload for a legacy entitlement.
-      return DirectoryOwnerSnapshot(status,
+      return DirectoryOwnerSnapshot(status,checkHints:ownerCheckHints(data),
         membership: status==DirectoryOwnerStatus.approved||status==DirectoryOwnerStatus.pendingReview?membership:null,
         membershipActive: rawMembership!=null&&membership==null?false:
           data is Map && data['membershipActive'] is bool?data['membershipActive'] as bool:null,
