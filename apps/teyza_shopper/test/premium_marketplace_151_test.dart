@@ -63,16 +63,25 @@ void main(){
   expect(()=>parseSupplierFeed({...feed,'publicationAllowed':false},now:now),throwsFormatException);
   expect(()=>parseSupplierFeed(envelope(now.subtract(const Duration(hours:1))),now:now),throwsFormatException);
  });
- testWidgets('Approved shop navigation replaces plus; existing destinations remain', (t)async{
-  var selected=-1;
-  await t.pumpWidget(MaterialApp(home:Scaffold(body:TeyzaExploreNavigation(selectedIndex:0,marketplace:true,onSelect:(i)=>selected=i))));
+ testWidgets('Buy opens the existing Shop; Sell uses the business-account action and all other destinations remain', (t)async{
+  var selected=-1, sellerActions=0;
+  t.view.physicalSize=const Size(320,700);t.view.devicePixelRatio=1;
+  addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
+  await t.pumpWidget(MaterialApp(home:Scaffold(body:TeyzaExploreNavigation(selectedIndex:0,marketplace:true,onSelect:(i)=>selected=i,onGrow:()=>sellerActions++))));
   expect(find.text('Home'),findsOneWidget);
   expect(find.text('Discover'),findsOneWidget);
-  expect(find.text('Shop'),findsOneWidget);
+  expect(find.text('Buy'),findsOneWidget);
+  expect(find.text('Sell'),findsOneWidget);
   expect(find.text('Orders'),findsOneWidget);
   expect(find.text('Account'),findsOneWidget);
   await t.tap(find.byKey(const ValueKey('nav-shop')));
   expect(selected,1);
+  await t.tap(find.byKey(const ValueKey('nav-sell')));
+  expect(sellerActions,1);expect(selected,1);
+  for(final entry in {'nav-home':0,'nav-discover':5,'nav-orders':3,'nav-account':4}.entries){
+   await t.tap(find.byKey(ValueKey(entry.key)));expect(selected,entry.value);
+  }
+  expect(t.takeException(),isNull);
  });
  testWidgets('Compact map exposes radius, shelf, shop and existing orders', (t)async{
   t.view.physicalSize=const Size(390,820);

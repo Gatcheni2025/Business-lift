@@ -102,14 +102,16 @@ class TeyzaExploreNavigation extends StatelessWidget {
   final VoidCallback? onGrow,onProducts;
   final bool marketplace;
   const TeyzaExploreNavigation({super.key, required this.selectedIndex, required this.onSelect,this.onGrow,this.onProducts,this.marketplace=false});
-  Widget _destination(int index, String label, IconData active, IconData idle) {
+  Widget _destination(int index, String label, IconData active, IconData idle,
+      {String? navigationKey, VoidCallback? onTap}) {
     final selected = index == selectedIndex;
     return Expanded(child: Semantics(button: true, selected: selected, label: label,
-      child: InkWell(key: ValueKey('nav-' + label.toLowerCase()), onTap: () => onSelect(index),
+      child: InkWell(key: ValueKey(navigationKey ?? 'nav-' + label.toLowerCase()),
+        onTap: onTap ?? () => onSelect(index),
         borderRadius: BorderRadius.circular(18), child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            Container(padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 4),
+            Container(padding: EdgeInsets.symmetric(horizontal: marketplace && onGrow != null ? 5 : 13, vertical: 4),
               decoration: BoxDecoration(color: selected ? TeyzaDesign.shopMint : Colors.transparent,
                 borderRadius: BorderRadius.circular(22),
                 border: Border.all(color:selected ? const Color(0xFFA9DFCC) : Colors.transparent)),
@@ -133,7 +135,8 @@ class TeyzaExploreNavigation extends StatelessWidget {
       clipBehavior: Clip.antiAlias, child: Row(children: [
       _destination(0, 'Home', Icons.home_rounded, Icons.home_outlined),
       _destination(5, marketplace?'Discover':'Explore', Icons.explore_rounded, marketplace?Icons.search_rounded:Icons.explore_outlined),
-      if(marketplace) _destination(1,'Shop',Icons.shopping_bag_rounded,Icons.shopping_bag_outlined)
+      if(marketplace) _destination(1,'Buy',Icons.shopping_bag_rounded,Icons.shopping_bag_outlined,
+        navigationKey:'nav-shop')
       else if(onProducts!=null||onGrow!=null) Expanded(child: Center(child: Container(
         decoration: BoxDecoration(shape: BoxShape.circle,
           gradient: TeyzaDesign.brandGradient, boxShadow: TeyzaDesign.cardShadows,
@@ -145,6 +148,8 @@ class TeyzaExploreNavigation extends StatelessWidget {
           style:IconButton.styleFrom(foregroundColor:Colors.white,
             minimumSize:const Size(48,48),shape:const CircleBorder()),
           icon:const Icon(Icons.add_rounded,size:28))))),
+      if(marketplace&&onGrow!=null) _destination(6,'Sell',Icons.storefront_rounded,Icons.storefront_outlined,
+        onTap:onGrow),
       _destination(3, 'Orders', Icons.receipt_long_rounded, Icons.receipt_long_outlined),
       _destination(4, 'Account', Icons.person_rounded, Icons.person_outline_rounded),
     ])))));

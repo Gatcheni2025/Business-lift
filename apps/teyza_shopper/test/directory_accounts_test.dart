@@ -255,6 +255,34 @@ void main(){
   expect(t.takeException(),isNull);
   await t.pumpWidget(const SizedBox.shrink());
  });
+ testWidgets('Signed marketplace Buy and Sell preserve the actual map and seller account gate',(t)async{
+  t.view.physicalSize=const Size(390,844);t.view.devicePixelRatio=1;
+  addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
+  SharedPreferences.setMockInitialValues({});
+  final session=ShopperSession(googleRequest:()async=>null)..isReady=true;
+  addTearDown(session.dispose);
+  await t.pumpWidget(TeyzaAccountsApp(session:session,nativeMap:false,premiumShop:true,
+    nativeSessionLookup:()async=>false,initialPoint:const LatLng(-29.8587,31.0218),
+    supplierLoader:()async=>[],requestSpacing:Duration.zero,loader:(_,__,___)async=>[]));
+  await t.pumpAndSettle();
+  expect(find.byKey(const ValueKey('nearby-radius-3')),findsOneWidget);
+  expect(find.text('Buy'),findsOneWidget);
+  await t.tap(find.byKey(const ValueKey('nav-shop')));await t.pumpAndSettle();
+  expect(find.byKey(const ValueKey('shop-nearby')),findsOneWidget);
+  await t.tap(find.byKey(const ValueKey('nav-home')));await t.pumpAndSettle();
+  expect(find.byKey(const ValueKey('nearby-radius-3')),findsOneWidget);
+  await t.tap(find.byKey(const ValueKey('nav-sell')));await t.pumpAndSettle();
+  final account=t.widget<DirectoryAccountPage>(find.byType(DirectoryAccountPage));
+  expect(account.seller,true);
+  expect(find.byKey(const ValueKey('business-signup-website')),findsOneWidget);
+  expect(session.userId,isNull);
+  expect(session.sellerWorkspace,false);
+  await t.binding.handlePopRoute();await t.pumpAndSettle();
+  expect(find.byKey(const ValueKey('nearby-radius-3')),findsOneWidget);
+  expect(find.byKey(const ValueKey('nav-account')),findsOneWidget);
+  expect(t.takeException(),isNull);
+  await t.pumpWidget(const SizedBox.shrink());
+ });
  testWidgets('Cold and warm return links open the account screen without replacing the directory',(t)async{
   debugDefaultTargetPlatformOverride=TargetPlatform.iOS;
   addTearDown(()=>debugDefaultTargetPlatformOverride=null);

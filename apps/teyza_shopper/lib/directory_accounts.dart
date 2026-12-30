@@ -408,6 +408,9 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
     requestSpacing:widget.requestSpacing,showPreviewBanner:false,showLaunchIntro:intro,supplierStore:supplierStore,
     initiallyShop:shopLink!=null,initialSupplierProductId:shopLink?.productId,
     onAccount:()=>unawaited(_openAccount()),
+    // The existing business-account route handles authentication and ownership.
+    // Selling permission is still determined by the existing server gates.
+    onGrow:supplierStore==null?null:()=>unawaited(_openAccount(seller:true)),
     onWork:workEnabled?()=>unawaited(_openWork()):null,
     onUpdateBusiness:()=>unawaited(signup()),
     shopping:MapShopping(session:session,catalogue:catalogueAt,buy:buyFromMap,signIn:shoppingLogin,
