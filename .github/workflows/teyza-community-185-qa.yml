@@ -268,6 +268,9 @@ jobs:
           grep -q 'Require current seller service before a signed store build' .github/workflows/teyza-mobile-release.yml
           grep -q 'TEYZA_MOBILE_ENDPOINT' apps/teyza_shopper/lib/teyza_mobile_api.dart
           test -f apps/teyza_shopper/lib/directory_accounts.dart
+          grep -Fq "Need some cash?" apps/teyza_shopper/lib/cash_actions.dart
+          grep -Fq "Lend items" apps/teyza_shopper/lib/cash_actions.dart
+          grep -Fq "Sell Item" apps/teyza_shopper/lib/cash_actions.dart
           echo '### Teyza Local, 50 km area search and verified Share & Earn' >> "$GITHUB_STEP_SUMMARY"
           echo 'Native account sign-in, VPS merchant catalogue, enabled eligible-seller card admission, cash orders, Courier Guy tracking display and website growth checkout links. The Local tools include appointments. Nationwide authenticated authoritative schema173 delivery and line prices. Live manual payments enabled; dynamic Pay requires an authoritative payable quote and verified server capability. Agent selling and shop tools disabled.' >> "$GITHUB_STEP_SUMMARY"
           test "$TEYZA_GOOGLE_WEB_CLIENT_ID" = "983479810697-mc6646ht8ip8e82n3gt3fq6euu2n0meq.apps.googleusercontent.com"
