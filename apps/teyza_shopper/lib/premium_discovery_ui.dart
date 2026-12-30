@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'business_categories.dart';
 import 'discover_businesses.dart';
 import 'shopper_design.dart';
+import 'cash_actions.dart';
 import 'teyza_native_map.dart';
 
 const exploreCategoryIds = ['spaza', 'food', 'beauty', 'retail', 'wholesale',
@@ -99,9 +100,9 @@ class TeyzaExploreCategories extends StatelessWidget {
 class TeyzaExploreNavigation extends StatelessWidget {
   final int selectedIndex;
   final ValueChanged<int> onSelect;
-  final VoidCallback? onGrow,onProducts;
+  final VoidCallback? onGrow,onProducts,onCash;
   final bool marketplace;
-  const TeyzaExploreNavigation({super.key, required this.selectedIndex, required this.onSelect,this.onGrow,this.onProducts,this.marketplace=false});
+  const TeyzaExploreNavigation({super.key, required this.selectedIndex, required this.onSelect,this.onGrow,this.onProducts,this.onCash,this.marketplace=false});
   Widget _destination(int index, String label, IconData active, IconData idle,
       {String? navigationKey, VoidCallback? onTap}) {
     final selected = index == selectedIndex;
@@ -148,7 +149,8 @@ class TeyzaExploreNavigation extends StatelessWidget {
           style:IconButton.styleFrom(foregroundColor:Colors.white,
             minimumSize:const Size(48,48),shape:const CircleBorder()),
           icon:const Icon(Icons.add_rounded,size:28))))),
-      if(marketplace&&onGrow!=null) _destination(6,'Sell',Icons.storefront_rounded,Icons.storefront_outlined,
+      if(marketplace&&onCash!=null) CashNavAction(onTap:onCash!)
+      else if(marketplace&&onGrow!=null) _destination(6,'Sell',Icons.storefront_rounded,Icons.storefront_outlined,
         onTap:onGrow),
       _destination(3, 'Orders', Icons.receipt_long_rounded, Icons.receipt_long_outlined),
       _destination(4, 'Account', Icons.person_rounded, Icons.person_outline_rounded),

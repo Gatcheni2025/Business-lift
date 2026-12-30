@@ -409,10 +409,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
     n.push<void>(MaterialPageRoute(builder:(_)=>CommunityListingPage(kind:kind,initialArea:area)));
   }
   void _openSellOptions() {
-    final ctx=navigator.currentContext;
-    if(!communityItemsQa||ctx==null){unawaited(_openAccount(seller:true));return;}
-    unawaited(communitySellChooser(ctx,openBusiness:()=>unawaited(_openAccount(seller:true)),
-      openIndividual:()=>_openCommunityDraft(CommunityListingKind.sell)));
+    unawaited(_openAccount(seller:true));
   }
   Widget directory({bool intro=false,ShopDeepLink? shopLink})=>ListenableBuilder(listenable:basket,builder:(context,_)=>TeyzaDirectoryScreen(
     initialPoint:widget.initialPoint,loader:widget.loader,

@@ -24,6 +24,7 @@ void main(){
     expect(find.text('Ladder'),findsNothing);
     await tester.enterText(find.byKey(const ValueKey('community-borrow-search')),'pressure');
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Pressure washer'));
     await tester.tap(find.text('Pressure washer'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const ValueKey('community-borrow-days')));
@@ -38,7 +39,7 @@ void main(){
     // An actual 1x1 PNG, local test fixture only.
     final photo=Uint8List.fromList([137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1,8,6,0,0,0,31,21,196,137,0,0,0,13,73,68,65,84,8,215,99,248,207,192,240,31,0,5,0,1,255,137,153,61,29,0,0,0,0,73,69,78,68,174,66,96,130]);
     await tester.pumpWidget(MaterialApp(home:CommunityListingPage(kind:CommunityListingKind.lend,pickPhoto:()async=>photo)));
-    expect(find.text('One-time listing fee'),findsNothing);
+    expect(find.text('Once-off success fee'),findsNothing);
     await tester.tap(find.byKey(const ValueKey('community-photo')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('community-listing-category')));
@@ -54,7 +55,7 @@ void main(){
     await tester.ensureVisible(find.byKey(const ValueKey('community-review')));
     await tester.tap(find.byKey(const ValueKey('community-review')));await tester.pumpAndSettle();
     expect(find.text('R15.00'),findsOneWidget);
-    final blocked=tester.widget<FilledButton>(find.widgetWithText(FilledButton,'Pay R15 and publish · not enabled'));
+    final blocked=tester.widget<FilledButton>(find.widgetWithText(FilledButton,'Publish · not enabled'));
     expect(blocked.onPressed,isNull);
   });
 }

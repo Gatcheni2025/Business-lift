@@ -19,18 +19,19 @@ void main(){
   await t.pumpAndSettle();
   expect(find.byKey(const ValueKey('nearby-radius-3')),findsOneWidget);
   expect(find.byKey(const ValueKey('home-community-borrow')),findsOneWidget);
-  expect(find.byKey(const ValueKey('home-community-lend')),findsOneWidget);
+  expect(find.byKey(const ValueKey('home-community-lend')),findsNothing);
   await t.tap(find.byKey(const ValueKey('home-community-borrow')));await t.pumpAndSettle();
   expect(find.byType(CommunityBorrowPage),findsOneWidget);
   await t.binding.handlePopRoute();await t.pumpAndSettle();
-  await t.tap(find.byKey(const ValueKey('home-community-lend')));await t.pumpAndSettle();
+  await t.tap(find.byKey(const ValueKey('nav-cash')));await t.pumpAndSettle();
+  await t.tap(find.text('Lend items'));await t.pumpAndSettle();
   expect(t.widget<CommunityListingPage>(find.byType(CommunityListingPage)).kind,CommunityListingKind.lend);
   await t.binding.handlePopRoute();await t.pumpAndSettle();
-  await t.tap(find.byKey(const ValueKey('nav-sell')));await t.pumpAndSettle();
-  await t.tap(find.text('Sell one item'));await t.pumpAndSettle();
+  await t.tap(find.byKey(const ValueKey('nav-cash')));await t.pumpAndSettle();
+  await t.tap(find.text('Sell Item'));await t.pumpAndSettle();
   expect(t.widget<CommunityListingPage>(find.byType(CommunityListingPage)).kind,CommunityListingKind.sell);
   await t.binding.handlePopRoute();await t.pumpAndSettle();
-  await t.tap(find.byKey(const ValueKey('nav-sell')));await t.pumpAndSettle();
+  await t.tap(find.byKey(const ValueKey('nav-cash')));await t.pumpAndSettle();
   await t.tap(find.text('Sell as a business'));await t.pumpAndSettle();
   final account=t.widget<DirectoryAccountPage>(find.byType(DirectoryAccountPage));
   expect(account.seller,true);expect(session.userId,isNull);
@@ -38,3 +39,4 @@ void main(){
   await t.pumpWidget(const SizedBox.shrink());
  },skip:!communityItemsQa);
 }
+

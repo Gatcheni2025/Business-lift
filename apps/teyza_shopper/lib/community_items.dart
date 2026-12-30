@@ -1,3 +1,4 @@
+import 'community_trust.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -5,8 +6,8 @@ import 'package:latlong2/latlong.dart';
 import 'shopper_design.dart';
 import 'teyza_native_map.dart';
 
-// Private QA until the VPS listing, booking, moderation and verified store
-// receipt routes exist. No user data is transmitted in this preview.
+// Private QA until the VPS listing, booking, moderation and transaction
+// settlement routes exist. No user data is transmitted in this preview.
 const communityItemsQa = bool.fromEnvironment('TEYZA_COMMUNITY_ITEMS_QA');
 const communityListingFeeCents = 1500;
 const communityBookingFeeBasisPoints = 1000;
@@ -84,6 +85,7 @@ class _CommunityBorrowPageState extends State<CommunityBorrowPage> {
     final quote = offer != null && days != null ? CommunityRentalQuote(offer.dailyCents, days!) : null;
     return Scaffold(backgroundColor: Colors.white, appBar: AppBar(title: const Text('Borrow near you')),
       body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: [
+        const TrustEntry('borrower'),
         Text('${widget.area} · within ${widget.radius} km',style:const TextStyle(fontWeight:FontWeight.w700)),
         const SizedBox(height:8),
         const Text('Find things to rent in your neighbourhood. The map displays approximate pickup areas only.'),
@@ -169,6 +171,7 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
   @override Widget build(BuildContext context)=>Scaffold(backgroundColor:Colors.white,
     appBar:AppBar(title:Text(lend?'Lend an item':'Sell one item'),leading:review?IconButton(icon:const Icon(Icons.arrow_back),onPressed:()=>setState(()=>review=false)):null),
     body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
+      if(lend)const TrustEntry('lender'),
       Text(lend?'Earn from items you already own':'Give an unused item a new home',style:Theme.of(context).textTheme.headlineSmall),
       const SizedBox(height:8),
       const Text('Preview only. Your draft stays on this screen; nothing is published or charged.'),
@@ -190,7 +193,7 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
         TextFormField(controller:price,decoration:InputDecoration(labelText:lend?'Daily rental price (R)':'Selling price (R)'),keyboardType:const TextInputType.numberWithOptions(decimal:true),validator:(v)=>communityPriceCents(v??'')==null?'Enter a valid amount above R0':null),
         const SizedBox(height:8),
         CheckboxListTile(contentPadding:EdgeInsets.zero,value:owns,onChanged:(v)=>setState(()=>owns=v??false),title:const Text('I own the item or have permission to list it.')),
-        const Text('One item listing: R15 once, after item details and verification. No monthly membership.'),
+        Text(lend?'Free to list. R15 once from your first completed rental.':'Free to list. R15 from your completed sale.'),
         const SizedBox(height:12),
         FilledButton(key:const ValueKey('community-review'),onPressed:next,child:const Text('Review item'))
       ]))else...[
@@ -203,10 +206,10 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
         ListTile(contentPadding:EdgeInsets.zero,title:Text(lend?'Your rental rate per day':'Your sale price'),trailing:Text(communityMoney(communityPriceCents(price.text)!))),
         if(lend)const Text('Borrowers pay your rental price plus a separate 10% Teyza booking fee.'),
         const Divider(),
-        ListTile(contentPadding:EdgeInsets.zero,title:const Text('One-time listing fee'),trailing:Text(communityMoney(communityListingFeeCents),style:const TextStyle(fontWeight:FontWeight.bold,color:TeyzaDesign.forest))),
-        const Text('Identity and ownership checks plus a verified listing-fee receipt will be required before publication. Payment is not enabled in the preview.'),
+        ListTile(contentPadding:EdgeInsets.zero,title:const Text('Once-off success fee'),trailing:Text(communityMoney(communityListingFeeCents),style:const TextStyle(fontWeight:FontWeight.bold,color:TeyzaDesign.forest))),
+        const Text('No upfront payment. The fee comes from the first completed transaction. Identity and item checks apply.'),
         const SizedBox(height:12),
-        const FilledButton(onPressed:null,child:Text('Pay R15 and publish · not enabled')),
+        const FilledButton(onPressed:null,child:Text('Publish · not enabled')),
         TextButton(onPressed:()=>setState(()=>review=false),child:const Text('Edit item')),
       ]
     ])));
@@ -215,7 +218,7 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
 Future<void> communitySellChooser(BuildContext context, {required VoidCallback openBusiness, required VoidCallback openIndividual}) async {
   final choice=await showModalBottomSheet<String>(context:context,showDragHandle:true,builder:(context)=>SafeArea(child:Padding(padding:const EdgeInsets.all(18),child:Column(mainAxisSize:MainAxisSize.min,children:[
     Text('How would you like to sell?',style:Theme.of(context).textTheme.titleLarge),
-    ListTile(leading:const Icon(Icons.sell_outlined),title:const Text('Sell one item'),subtitle:const Text('R15 once after adding your item · New or used'),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.pop(context,'individual')),
+    ListTile(leading:const Icon(Icons.sell_outlined),title:const Text('Sell one item'),subtitle:const Text('R15 on successful sale · New or used'),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.pop(context,'individual')),
     ListTile(leading:const Icon(Icons.storefront_outlined),title:const Text('Sell as a business'),subtitle:const Text('R99/month · Existing business selling membership'),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.pop(context,'business')),
   ]))));
   if(!context.mounted)return;
