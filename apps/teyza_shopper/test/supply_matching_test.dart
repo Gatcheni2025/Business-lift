@@ -54,13 +54,15 @@ void main() {
     expect(supplyTotal(2,1,-1),isNull);
   });
 
-  testWidgets('403 offers help and public browsing without owner access or duplicate signup',(t) async {
+  testWidgets('403 offers status recheck and public browsing without owner access or duplicate signup',(t) async {
     final s=FixtureOwner(); addTearDown(s.dispose);
     await t.pumpWidget(MaterialApp(home:DirectoryAccountPage(session:s, seller:true,
       onSignup:()async=>fail('unexpected signup'),
       snapshotLookup:(_)async=>const DirectoryOwnerSnapshot(DirectoryOwnerStatus.unavailable,diagnostic:'REG-HTTP-403'))));
     await t.pumpAndSettle();
-    expect(find.byKey(const ValueKey('owner-review-email')),findsOneWidget);
+    expect(find.byKey(const ValueKey('owner-review-email')),findsNothing);
+    expect(find.byKey(const ValueKey('directory-refresh-owner-status')),findsOneWidget);
+    expect(find.textContaining('REG-HTTP-403'),findsNothing);
     expect(find.byKey(const ValueKey('owner-public-directory')),findsOneWidget);
     for(final key in ['business-signup-website','directory-manage-business','owner-supplier-matching','directory-check-registration-website']){
       expect(find.byKey(ValueKey(key)),findsNothing);
