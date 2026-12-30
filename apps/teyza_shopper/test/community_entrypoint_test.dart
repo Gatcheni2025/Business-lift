@@ -1,0 +1,40 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:teyza_shopper/directory_accounts.dart';
+import 'package:teyza_shopper/shopper_auth.dart';
+import 'package:teyza_shopper/community_items.dart';
+
+void main(){
+ testWidgets('Community QA Home routes and original business seller gate',(t)async{
+  t.view.physicalSize=const Size(390,844);t.view.devicePixelRatio=1;
+  addTearDown(t.view.resetPhysicalSize);addTearDown(t.view.resetDevicePixelRatio);
+  SharedPreferences.setMockInitialValues({});
+  final session=ShopperSession(googleRequest:()async=>null)..isReady=true;
+  addTearDown(session.dispose);
+  await t.pumpWidget(TeyzaAccountsApp(session:session,nativeMap:false,premiumShop:true,
+    nativeSessionLookup:()async=>false,initialPoint:const LatLng(-29.8587,31.0218),
+    supplierLoader:()async=>[],requestSpacing:Duration.zero,loader:(_,__,___)async=>[]));
+  await t.pumpAndSettle();
+  expect(find.byKey(const ValueKey('nearby-radius-3')),findsOneWidget);
+  expect(find.byKey(const ValueKey('home-community-borrow')),findsOneWidget);
+  expect(find.byKey(const ValueKey('home-community-lend')),findsOneWidget);
+  await t.tap(find.byKey(const ValueKey('home-community-borrow')));await t.pumpAndSettle();
+  expect(find.byType(CommunityBorrowPage),findsOneWidget);
+  await t.binding.handlePopRoute();await t.pumpAndSettle();
+  await t.tap(find.byKey(const ValueKey('home-community-lend')));await t.pumpAndSettle();
+  expect(t.widget<CommunityListingPage>(find.byType(CommunityListingPage)).kind,CommunityListingKind.lend);
+  await t.binding.handlePopRoute();await t.pumpAndSettle();
+  await t.tap(find.byKey(const ValueKey('nav-sell')));await t.pumpAndSettle();
+  await t.tap(find.text('Sell one item'));await t.pumpAndSettle();
+  expect(t.widget<CommunityListingPage>(find.byType(CommunityListingPage)).kind,CommunityListingKind.sell);
+  await t.binding.handlePopRoute();await t.pumpAndSettle();
+  await t.tap(find.byKey(const ValueKey('nav-sell')));await t.pumpAndSettle();
+  await t.tap(find.text('Sell as a business'));await t.pumpAndSettle();
+  final account=t.widget<DirectoryAccountPage>(find.byType(DirectoryAccountPage));
+  expect(account.seller,true);expect(session.userId,isNull);
+  expect(t.takeException(),isNull);
+  await t.pumpWidget(const SizedBox.shrink());
+ },skip:!communityItemsQa);
+}

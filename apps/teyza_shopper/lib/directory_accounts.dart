@@ -40,6 +40,7 @@ import 'supplier_storefront.dart';
 import 'shop_deep_link.dart';
 import 'vps_supplier_checkout.dart';
 import 'vps_business_services.dart';
+import 'community_items.dart';
 
 Future<void> main()async{
   WidgetsFlutterBinding.ensureInitialized();
@@ -402,6 +403,17 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
     navigator.currentState?.push(MaterialPageRoute<void>(builder:(_)=>Scaffold(appBar:AppBar(title:const Text('My orders')),
       body:ShopOrdersPanel(session:session,api:teyzaVpsCommerceEnabled?VpsCommerceApi(session):null,onLogin:()=>unawaited(checkoutLogin())))));
   }
+  void _openCommunityDraft(CommunityListingKind kind,{String area=''}) {
+    final n=navigator.currentState;
+    if(n==null)return;
+    n.push<void>(MaterialPageRoute(builder:(_)=>CommunityListingPage(kind:kind,initialArea:area)));
+  }
+  void _openSellOptions() {
+    final ctx=navigator.currentContext;
+    if(!communityItemsQa||ctx==null){unawaited(_openAccount(seller:true));return;}
+    unawaited(communitySellChooser(ctx,openBusiness:()=>unawaited(_openAccount(seller:true)),
+      openIndividual:()=>_openCommunityDraft(CommunityListingKind.sell)));
+  }
   Widget directory({bool intro=false,ShopDeepLink? shopLink})=>ListenableBuilder(listenable:basket,builder:(context,_)=>TeyzaDirectoryScreen(
     initialPoint:widget.initialPoint,loader:widget.loader,
     nativeMap:widget.nativeMap&&teyzaMapboxEnabled,
@@ -410,7 +422,8 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
     onAccount:()=>unawaited(_openAccount()),
     // The existing business-account route handles authentication and ownership.
     // Selling permission is still determined by the existing server gates.
-    onGrow:supplierStore==null?null:()=>unawaited(_openAccount(seller:true)),
+    onGrow:supplierStore==null?null:_openSellOptions,
+    onCommunityLend:communityItemsQa?(point,radius,area)=>_openCommunityDraft(CommunityListingKind.lend):null,
     onWork:workEnabled?()=>unawaited(_openWork()):null,
     onUpdateBusiness:()=>unawaited(signup()),
     shopping:MapShopping(session:session,catalogue:catalogueAt,buy:buyFromMap,signIn:shoppingLogin,
