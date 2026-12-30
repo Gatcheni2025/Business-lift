@@ -1,4 +1,4 @@
-name: Build 186 • Teyza Community Marketplace • signed Android QA only
+name: Build 186 • Teyza Community Marketplace • photo checks • signed Android QA only
 on:
   push:
     branches: [qa/teyza-community-186]

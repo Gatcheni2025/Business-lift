@@ -112,7 +112,7 @@ class _ItemPhotosState extends State<ItemPhotos>{
           itemBuilder:(_)=>[const PopupMenuItem(value:0,child:Text('Original')),const PopupMenuItem(value:1,child:Text('Auto correct')),
             if(widget.shots[i]!.cutout!=null)const PopupMenuItem(value:2,child:Text('Transparent background'))],
           child:Padding(padding:const EdgeInsets.symmetric(vertical:10),child:Text(['Adjust','Balanced','Cutout'][widget.shots[i]!.mode],style:const TextStyle(color:Color(0xff00694e))))),
-      ]))))
+      ])))
     ]),
     if(error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
   ]);
