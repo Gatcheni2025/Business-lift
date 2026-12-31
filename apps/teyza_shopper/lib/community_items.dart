@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:math' show Random;
 import 'item_photos.dart';
 import 'community_trust.dart';
-import 'community_evidence_page.dart' show communityOwnEvidenceQa, communityReviewedDraftQa, ownEvidenceCall, privateJpeg, EvidenceProblem;
+import 'community_evidence_page.dart' show communityOwnEvidenceQa, communityReviewedDraftQa, communityOnboardingQa, ownEvidenceCall, privateJpeg, EvidenceProblem;
 import 'community_ownership_page.dart';
 import 'shopper_delivery_profile.dart';
 import 'dart:typed_data';
@@ -183,7 +183,7 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
   String result='';
   String? request, itemCaseId;
   List<Uint8List>? reviewedPhotos;
-  bool draftSaved=false, draftChecking=false;
+  bool draftSaved=false, draftChecking=false, onboardingComplete=false, privateAddressSaved=false;
   List<Data187> savedDrafts=[];
   bool get reviewedDraftMode=>communityOwnEvidenceQa&&communityReviewedDraftQa&&(widget.pickPhoto==null||widget.reviewedDraftRequest!=null);
   @override void initState(){super.initState();sessionAtOpen?.addListener(accountUpdated);refresh();if(reviewedDraftMode)loadDrafts();}
@@ -234,7 +234,7 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
   }
   Future<void> refresh()async{
     if(uid==null||communitySession?.anonymousShopper!=false)return;
-    if(mounted)setState((){allowed=false;verifiedAreaReady=false;});
+    if(mounted)setState((){allowed=false;verifiedAreaReady=false;onboardingComplete=false;privateAddressSaved=false;});
     if(widget.pickPhoto==null){
       try{
         final saved=await (widget.savedAddress?.call(uid!)??ShopperDeliveryProfileStore().load(uid)).timeout(const Duration(seconds:3));
@@ -242,6 +242,17 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
         final suggestion=saved==null?'':saved.area.trim().isNotEmpty?saved.area.trim():saved.city.trim();
         setState(()=>area.text=suggestion);
       }catch(_){}
+    }
+    if(communityOnboardingQa&&widget.pickPhoto==null&&widget.profileStatus==null){
+      try{
+        final c=await reviewedCall('contact-status',{'role':role}), e=await reviewedCall('status',{'role':role});
+        if(mounted&&uid==communitySession?.userId)setState((){
+          privateAddressSaved=c['addressSaved']==true;
+          onboardingComplete=c['phoneVerified']==true&&c['addressSaved']==true&&e['state']=='evidence_received'&&e['profileRole']==role;
+          result=onboardingComplete?'Profile evidence received. You can save an item for private review.':'Complete mobile, address and your own identity evidence before ownership review.';
+        });
+      }catch(e){if(mounted&&uid==communitySession?.userId)setState(()=>result=reviewedError(e));}
+      return;
     }
     try{
       final r=await (widget.profileStatus?.call()??marketCall('status',{'role':role},owner:uid));
@@ -272,7 +283,13 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
   bool get lend => widget.kind==CommunityListingKind.lend;
   @override void dispose(){sessionAtOpen?.removeListener(accountUpdated);reviewedPhotos=null;title.dispose();description.dispose();price.dispose();area.dispose();super.dispose();}
   Future<void> next()async{
-    if(sending||!form.currentState!.validate())return;
+    if(sending)return;
+    if(communityOnboardingQa&&widget.pickPhoto==null&&!onboardingComplete){
+      await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>TrustPage(role)));
+      if(mounted)await refresh();
+      return;
+    }
+    if(!form.currentState!.validate())return;
     if(shots.contains(null)||!owns){
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Add three views and confirm ownership before reviewing.')));return;
     }
@@ -326,13 +343,14 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
         TextFormField(controller:description,decoration:const InputDecoration(labelText:'Description and condition details'),maxLines:3,validator:(v)=>requiredText(v,500)),
         const SizedBox(height:12),
         SegmentedButton<CommunityCondition>(segments:const [ButtonSegment(value:CommunityCondition.newItem,label:Text('New')),ButtonSegment(value:CommunityCondition.used,label:Text('Used'))],selected:{condition},onSelectionChanged:(v)=>setState(()=>condition=v.first)),
-        TextFormField(key:const ValueKey('community-listing-area'),controller:area,readOnly:widget.pickPhoto==null,decoration:InputDecoration(labelText:'Neighbourhood / town (not street address)',helperText:verifiedAreaReady?'Automatically filled from your verified profile':'Saved account area, if available. Verification required.'),validator:(v)=>widget.pickPhoto!=null?requiredText(v,80):null),
+        if(communityOnboardingQa&&widget.pickPhoto==null)OutlinedButton.icon(onPressed:sending?null:()async{await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>TrustPage(role)));if(mounted)await refresh();},icon:const Icon(Icons.location_on_outlined),label:const Text('Add or update address and mobile number')),
+        if(communityOnboardingQa&&widget.pickPhoto==null&&!verifiedAreaReady)ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.lock_outline),title:Text(privateAddressSaved?'Private address saved':'Address not saved yet'),subtitle:const Text('Only the reviewed neighbourhood will be displayed publicly.'))else TextFormField(key:const ValueKey('community-listing-area'),controller:area,readOnly:widget.pickPhoto==null,decoration:InputDecoration(labelText:'Neighbourhood / town (not street address)',helperText:verifiedAreaReady?'Automatically filled from your verified profile':'Saved account area, if available. Verification required.'),validator:(v)=>widget.pickPhoto!=null?requiredText(v,80):null),
         TextFormField(controller:price,decoration:InputDecoration(labelText:lend?'Daily rental price (R)':'Selling price (R)'),keyboardType:const TextInputType.numberWithOptions(decimal:true),validator:(v)=>communityPriceCents(v??'')==null?'Enter a valid amount above R0':null),
         const SizedBox(height:8),
         CheckboxListTile(contentPadding:EdgeInsets.zero,value:owns,onChanged:(v)=>setState(()=>owns=v??false),title:const Text('All three photos show the same item. I own it or have permission to list it.')),
         Text(lend?'Free to list. R15 once from your first completed rental.':'Free to list. R15 from your completed sale.'),
         const SizedBox(height:12),
-        FilledButton(key:const ValueKey('community-review'),onPressed:sending?null:next,child:Text(sending?'Preparing photos…':'Review item'))
+        FilledButton(key:const ValueKey('community-review'),onPressed:sending?null:next,child:Text(sending?'Preparing photos…':communityOnboardingQa&&widget.pickPhoto==null&&!onboardingComplete?'Complete profile first':'Review item'))
       ]))else...[
         ItemPhotos(shots:shots,review:true,changed:(){}),
         Text(title.text,style:Theme.of(context).textTheme.titleLarge),

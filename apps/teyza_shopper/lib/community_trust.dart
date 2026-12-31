@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'shopper_auth.dart';
 import 'shopper_delivery_profile.dart';
 import 'community_evidence_page.dart';
+import 'community_onboarding_page.dart';
 
 ShopperSession? communitySession;
 typedef Data187=Map<String,dynamic>;
@@ -74,7 +75,7 @@ class _TrustState extends State<TrustPage> with WidgetsBindingObserver{
  Timer? debounce;
  int rev=0;
  bool busy=false,consent=false,done=false,started=false,reviewAddress=false;
- @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);unawaited(check());
+ @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);if(communityOnboardingQa&&communitySession!=null&&widget.currentAddress==null&&widget.profileStatus==null)return;unawaited(check());
   if(uid!=null&&communitySession?.anonymousShopper==false)WidgetsBinding.instance.addPostFrameCallback((_){if(mounted&&!done&&address.text.isEmpty&&!busy)unawaited(fillAddress());});
  }
  @override void dispose(){WidgetsBinding.instance.removeObserver(this);debounce?.cancel();address.dispose();super.dispose();}
@@ -227,7 +228,7 @@ class _TrustState extends State<TrustPage> with WidgetsBindingObserver{
    if(!await (widget.captureLauncher?.call(url)??launchUrl(url,mode:LaunchMode.externalApplication)))throw const MarketProblem('Unable to open sandbox verification.');
   }catch(e){info=marketError(e);}finally{if(mounted)setState(()=>busy=false);}
  }
- @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text('Your ${widget.role} profile')),body:ListView(padding:const EdgeInsets.all(22),children:[
+ @override Widget build(BuildContext context)=>communityOnboardingQa&&communitySession!=null&&widget.currentAddress==null&&widget.profileStatus==null?CommunityOnboardingPage(session:communitySession!,role:widget.role,addressSearch:(q)async{final r=await call('addresses',{'q':q});return [for(final o in (r['addresses'] is List?r['addresses']:[]))if(o is Data187&&o['label'] is String)o['label'] as String];}):Scaffold(appBar:AppBar(title:Text('Your ${widget.role} profile')),body:ListView(padding:const EdgeInsets.all(22),children:[
   LinearProgressIndicator(value:done?1:started ? 0.75 : selected!=null ? 0.5 : 0.25),
   const SizedBox(height:20),
   AnimatedSwitcher(duration:const Duration(milliseconds:250),child:Text(done?'Profile verified':started?'Check verification':selected==null?'Find your address':'Confirm your location',key:ValueKey((done,started,selected!=null)),style:Theme.of(context).textTheme.headlineSmall)),

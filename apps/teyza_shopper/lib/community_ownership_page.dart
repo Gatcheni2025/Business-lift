@@ -54,7 +54,7 @@ class _OwnershipState extends State<CommunityOwnershipPage>{
     if(r['verified']!=false||r['publishing']!=false||r['id'] is! String)throw StateError('Request unconfirmed.');
     if(r['state']=='owner_evidence_required'&&r['ownerInvite'] is String)setState((){invite=r['ownerInvite'];invitedCaseId=r['id'] as String;note='Give this private code only to the actual owner. They must verify their own profile and confirm permission.';});
     else {Navigator.pop(context,r['id']);}
-  }catch(_){if(current)setState(()=>note='Item evidence not confirmed. Complete your own ID and proof of address first. Do not submit someone else’s documents.');}
+  }catch(e){if(current)setState(()=>note=e is EvidenceProblem?e.message:'Item evidence not confirmed. Refresh saved drafts before trying again.');}
   finally{if(current)setState(()=>busy=false);}
  }
  @override Widget build(BuildContext context){

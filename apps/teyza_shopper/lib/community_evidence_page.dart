@@ -11,6 +11,7 @@ import 'seller_selfie_camera.dart';
 import 'community_pose.dart';
 
 const communityOwnEvidenceQa=bool.fromEnvironment('TEYZA_OWN_EVIDENCE_QA');
+const communityOnboardingQa=bool.fromEnvironment('TEYZA_COMMUNITY_ONBOARDING_QA');
 const communityReviewedDraftQa=bool.fromEnvironment('TEYZA_REVIEWED_DRAFT_QA');
 const evidenceConsentVersion='teyza-face-id-address-review-v2';
 typedef Data=Map<String,dynamic>;
@@ -22,6 +23,19 @@ class EvidenceProblem implements Exception {
 String evidenceMessage(String code)=>switch(code){
  'capture_disabled'||'pilot_not_enabled'=>'Verification capture is not enabled for this account yet.',
  'sign_in'=>'Sign in again before starting verification.',
+ 'phone_required'=>'Verify your mobile number first.',
+ 'phone_in_use'=>'This mobile number is already linked to another account.',
+ 'otp_invalid'=>'That code was not accepted. Check the SMS and retry.',
+ 'otp_expired'=>'This code request has expired. Request a new code.',
+ 'otp_unavailable'=>'SMS delivery could not be confirmed. Do not request another immediately.',
+ 'address_required'=>'Save and confirm your own address first.',
+ 'address'=>'Enter your complete street address, suburb and town.',
+ 'profile_evidence_required'=>'Complete your own ID and proof of address first.',
+ 'owner_address_and_id_required'=>'The actual item owner must complete their own profile.',
+ 'item_limit'=>'You have reached the number of private item reviews allowed.',
+ 'item_conflict'=>'These item details differ from the saved ownership review.',
+ 'item'||'invalid'=>'Check the item details and required documents.',
+
  'challenge_pending'=>'A previous selfie check is still active. Wait up to five minutes before starting another.',
  'challenge'=>'The selfie check expired or was already used. Refresh status before starting another.',
  'location'=>'A fresh, precise GPS reading is required. Turn on precise location and move somewhere with a clear signal.',
@@ -42,7 +56,7 @@ Future<void> protectEvidenceScreen(bool enabled)async{
 
 Future<Data> ownEvidenceCall(ShopperSession session,String uid,String action,Data data) async {
   if(!communityOwnEvidenceQa||session.userId!=uid||session.anonymousShopper)throw StateError('Sign in to your approved pilot account.');
-  if(!['status','begin','submit','erase','item-draft','owner-submit','owner-preview','item-status',if(communityReviewedDraftQa)...['listing-draft','my-drafts','listing-status']].contains(action))throw StateError('Invalid request.');
+  if(!['status','begin','submit','erase','item-draft','owner-submit','owner-preview','item-status',if(communityReviewedDraftQa)...['listing-draft','my-drafts','listing-status'],if(communityOnboardingQa)...['contact-status','phone-send','phone-confirm','address-save']].contains(action))throw StateError('Invalid request.');
   final token=await session.freshIdToken();
   if(session.userId!=uid)throw StateError('Account changed.');
   final req=http.Request('POST',Uri.https('teyza.co.za','/community/evidence/v1/$action'))..followRedirects=false;
@@ -172,7 +186,7 @@ class _EvidenceState extends State<CommunityEvidencePage>{
   Future<Data> _location()async{final f=await deviceFix();return {'lat':f.latitude,'lng':f.longitude,'accuracy':f.accuracy,'mock':f.isMocked,'capturedAt':f.timestamp.millisecondsSinceEpoch};}
   Future<void> refresh()async{
     if(busy||!current)return;setState(()=>busy=true);
-    try{final r=await request('status',{});if(current)setState((){received=r['state']=='evidence_received';if(received){front=null;back=null;addressDoc=null;note='Evidence received. Awaiting private review.';}});}
+    try{final r=await request('status',communityOnboardingQa?{'role':widget.role}:{});if(current)setState((){received=r['state']=='evidence_received';if(received){front=null;back=null;addressDoc=null;note='Evidence received. Awaiting private review.';}});}
     catch(_){if(current)setState(()=>note='Could not refresh verification status.');}
     finally{if(current)setState(()=>busy=false);}
   }

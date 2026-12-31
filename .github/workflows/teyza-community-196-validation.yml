@@ -1,0 +1,34 @@
+name: Teyza 196 unified onboarding validation (no signing)
+on:
+  push:
+    branches: [qa/teyza-community-196]
+    paths:
+      - '.github/workflows/teyza-community-196-validation.yml'
+permissions:
+  contents: read
+jobs:
+  unified_onboarding:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+      - name: Analyze and run the unified phone and address handoffs
+        working-directory: apps/teyza_shopper
+        run: |
+          set -euo pipefail
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-fatal-infos
+          flutter test --dart-define=TEYZA_OWN_EVIDENCE_QA=true --dart-define=TEYZA_REVIEWED_DRAFT_QA=true --dart-define=TEYZA_COMMUNITY_ONBOARDING_QA=true --dart-define=TEYZA_COMMUNITY_ITEMS_QA=true test/community_onboarding_page_test.dart test/community_reviewed_draft_test.dart --reporter expanded
+      - name: Existing camera and ownership contract regressions
+        working-directory: apps/teyza_shopper
+        run: |
+          flutter test --dart-define=TEYZA_OWN_EVIDENCE_QA=true --dart-define=TEYZA_REVIEWED_DRAFT_QA=true --dart-define=TEYZA_COMMUNITY_ITEMS_QA=true test/community_evidence_page_test.dart test/community_ownership_page_test.dart test/community_own_entrypoint_test.dart test/community_reviewed_draft_test.dart --reporter expanded
+          flutter test --dart-define=TEYZA_COMMUNITY_ITEMS_QA=true test/community_items_test.dart test/community_trust_test.dart test/community_entrypoint_test.dart --reporter expanded
