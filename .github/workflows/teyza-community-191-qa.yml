@@ -24,7 +24,6 @@ env:
   TEYZA_GOOGLE_MAPS_IOS_KEY: ''
   TEYZA_IOS_BUNDLE_ID: ${{ vars.TEYZA_IOS_BUNDLE_ID || 'za.co.teyza.shopper' }}
   SIGNING_MODE: signed
-  TEYZA_OWN_EVIDENCE_QA: '1'
   QA_SIGNING_ONLY: 'true'
   SOURCE_SHA: ${{ github.sha }}
   APP_VERSION: '1.0.169'
@@ -332,6 +331,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
+      TEYZA_OWN_EVIDENCE_QA: '1'
       TEYZA_MAPBOX_ACCESS_TOKEN: ${{ secrets.TEYZA_MAPBOX_ACCESS_TOKEN }}
       TEYZA_ANDROID_KEYSTORE_PATH: ${{ github.workspace }}/teyza-upload.jks
       TEYZA_ANDROID_KEYSTORE_BASE64: ${{ secrets.TEYZA_ANDROID_KEYSTORE_BASE64 }}
