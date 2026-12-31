@@ -5,7 +5,8 @@ import 'community_trust.dart';
 class LocalFeed extends StatefulWidget{
  final double lat,lng;
  final int km;
- const LocalFeed(this.lat,this.lng,this.km,{super.key});
+ final VoidCallback? onBorrow;
+ const LocalFeed(this.lat,this.lng,this.km,{super.key,this.onBorrow});
  @override State<LocalFeed> createState()=>_FeedState();
 }
 class _FeedState extends State<LocalFeed>{
@@ -29,7 +30,7 @@ class _FeedState extends State<LocalFeed>{
       Text(row['title'] as String,style:Theme.of(ctx).textTheme.titleLarge),
       SizedBox(height:240,child:PageView(children:[for(int j=0;j<3;j++)Picture187(id,j)])),
       Text(label),Text(row['area'] as String),Text(row['description'] as String),
-      if(!sale)const TrustEntry('borrower')
+      if(!sale&&widget.onBorrow!=null)OutlinedButton.icon(onPressed:(){Navigator.pop(ctx);widget.onBorrow!();},icon:const Icon(Icons.verified_user_outlined),label:const Text('Verify to borrow'))
     ])))),child:Column(children:[
      Expanded(child:Picture187(id,0,key:ValueKey(id))),Text(row['title'] as String,maxLines:1,overflow:TextOverflow.ellipsis),Text(label,style:const TextStyle(fontWeight:FontWeight.bold))
     ]))));
