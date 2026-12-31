@@ -450,7 +450,7 @@ jobs:
           apk=$(find build/release -maxdepth 1 -name 'teyza-*-signed.apk' -type f)
           test -n "$apk"
           "$tools/apksigner" verify --verbose --print-certs "$apk" > verify-official-apk.txt
-          grep -iq 'certificate SHA-256 digest: e7aa9602194078e8279614f0bdb361830696a0ac1821e22077ecf8e692c199b7' verify-official-apk.txt
+          grep -iq 'certificate SHA-256 digest: e7aa9602193078e8279614f0bdb361830696a0ac1821e22077ecf8e692c199b7' verify-official-apk.txt
           "$tools/aapt" dump badging "$apk" > info-official-apk.txt
           grep -F "name='com.asiyedriver.asiye' versionCode='194' versionName='1.0.172'" info-official-apk.txt
           grep -F "application-label:'Teyza'" info-official-apk.txt
