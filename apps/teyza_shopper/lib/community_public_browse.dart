@@ -49,13 +49,13 @@ class _PublicItemPictureState extends State<PublicItemPicture>{
  });
 }
 class CommunityPublicListingPage extends StatefulWidget{
- final ShopperSession session;final String itemId;
- const CommunityPublicListingPage({super.key,required this.session,required this.itemId});
+ final ShopperSession session;final String itemId;final String initialArea;
+ const CommunityPublicListingPage({super.key,required this.session,required this.itemId,this.initialArea=''});
  @override State<CommunityPublicListingPage> createState()=>_PublicListingState();
 }
 class _PublicListingState extends State<CommunityPublicListingPage>{
  late final uid=widget.session.userId;
- final area=TextEditingController();Data? preview;bool busy=false,ack=false;String message='';
+ late final area=TextEditingController(text:RegExp(r"^[A-Za-zÀ-ÿ ',-]+$").hasMatch(widget.initialArea.trim())?widget.initialArea.trim():'');Data? preview;bool busy=false,ack=false;String message='';
  bool get current=>mounted&&uid!=null&&uid==widget.session.userId&&!widget.session.anonymousShopper;
  @override void initState(){super.initState();widget.session.addListener(accountChanged);}
  void accountChanged(){if(mounted&&!current)setState((){preview=null;ack=false;area.clear();message='Account changed. Sign in again.';});}

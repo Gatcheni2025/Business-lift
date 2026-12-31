@@ -54,6 +54,10 @@ String evidenceMessage(String code)=>switch(code){
  'profile_required'=>'Your profile must be reviewed for this role before proceeding.',
  'item_approval_required'=>'Your item must be explicitly approved before public listing.',
  'publication_change_requires_review'=>'This listing already has a public review request. Withdraw or contact Teyza before changing it.',
+ 'borrower_approval_required'=>'Complete and obtain approval for your borrower profile first.',
+ 'item_unavailable'=>'This item is not currently available for checkout, or it belongs to your own account.',
+ 'payment_not_enabled'=>'Secure payment is not enabled yet.',
+ 'bank_collection_disabled'=>'Bank account verification is not enabled yet.',
  'capacity'||'rate_limited'=>'Verification is busy. Refresh status and try later.',
  _=>'Verification could not be completed. Refresh status before trying again.'
 };
@@ -65,7 +69,7 @@ Future<void> protectEvidenceScreen(bool enabled)async{
 
 Future<Data> ownEvidenceCall(ShopperSession session,String uid,String action,Data data) async {
   if(!communityOwnEvidenceQa||session.userId!=uid||session.anonymousShopper)throw StateError('Sign in to your approved pilot account.');
-  if(!['status','begin','submit','erase','item-draft','owner-submit','owner-preview','item-status',if(communityReviewedDraftQa)...['listing-draft','my-drafts','listing-status'],if(communityOnboardingQa)...['contact-status','phone-send','phone-confirm','address-save','publication-preview','publication-consent','publication-withdraw']].contains(action))throw StateError('Invalid request.');
+  if(!['status','begin','submit','erase','item-draft','owner-submit','owner-preview','item-status',if(communityReviewedDraftQa)...['listing-draft','my-drafts','listing-status'],if(const bool.fromEnvironment('TEYZA_COMMUNITY_PAYMENT_QA'))...['payout-status','payout-enroll','payout-withdraw','payment-quote','payment-start','payment-status'],if(communityOnboardingQa)...['contact-status','phone-send','phone-confirm','address-save','publication-preview','publication-consent','publication-auto-consent','publication-withdraw']].contains(action))throw StateError('Invalid request.');
   final token=await session.freshIdToken();
   if(session.userId!=uid)throw StateError('Account changed.');
   final req=http.Request('POST',Uri.https('teyza.co.za','/community/evidence/v1/$action'))..followRedirects=false;

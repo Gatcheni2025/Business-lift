@@ -438,14 +438,14 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
   void _openServices158(){if(_point==null){unawaited(_choose());return;}widget.onBusinessServices?.call(_point!,_browseKm,_label);}
   void _openCommunityMap(){
     if(_point==null){unawaited(_choose());return;}
-    Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>CommunityPublicMapPage(point:_point!,radius:_browseKm.clamp(1,20).toInt(),area:_areaTitle,nativeMap:widget.nativeMap)));
+    Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>CommunityPublicMapPage(point:_point!,radius:_browseKm.clamp(1,20).toInt(),area:_areaTitle,nativeMap:widget.nativeMap,signIn:widget.shopping?.signIn)));
   }
   Widget _shop151()=>SupplierShopPage(store:widget.supplierStore!,location:_point==null?'Choose location':_areaTitle,
     linkedProductId:_linkedProductId,onLinkedProductConsumed:()=>_linkedProductId=null,
     onLocation:()=>unawaited(_browse()),onBag:_openBag151,basketCount:widget.basketCount,
     onBorrow:widget.onCommunityBorrow,
     onCommunityMap:communityPublicBrowseQa?_openCommunityMap:null,
-    localFeed:widget.onCommunityLend==null||_point==null?null:LocalFeed(_point!.latitude,_point!.longitude,_browseKm.clamp(1,20).toInt(),onBorrow:widget.onCommunityBorrow),
+    localFeed:widget.onCommunityLend==null||_point==null?null:LocalFeed(_point!.latitude,_point!.longitude,_browseKm.clamp(1,20).toInt(),onBorrow:widget.onCommunityBorrow,onOpenItem:communityPublicBrowseQa?(id)=>Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>CommunityPublicMapPage(point:_point!,radius:_browseKm.clamp(1,20).toInt(),area:_areaTitle,nativeMap:widget.nativeMap,initialItemId:id,signIn:widget.shopping?.signIn))):null),
     nearbyBuilder:widget.nearbyShopBuilder==null?null:()=>_point==null?Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[
       const Icon(Icons.location_on_outlined,size:46,color:TeyzaDesign.marketplaceBlue),
       const SizedBox(height:10),const Text('Choose your location to discover shops near you.',textAlign:TextAlign.center),
@@ -526,6 +526,7 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
         browsingArea:_exploring,requestedRadius:_browseKm,onRadiusChanged:(km)=>_browseKm=km,premiumDiscovery: _premium, shopping:_premium?widget.shopping:null,headerBuilder:_premium?_premiumHeader:null,
         supplierStore:widget.supplierStore,shopBuilder:widget.supplierStore==null?null:_shop151,initiallyShop:widget.initiallyShop,
         onAccount:widget.onAccount,onWork:widget.onWork,onGrow:widget.onGrow,onCommunityLend:widget.onCommunityLend,onCommunitySell:widget.onCommunitySell,onRegister:widget.showPreviewBanner?null:widget.onUpdateBusiness,onLocalProducts:widget.onLocalProducts,onLocalCart:widget.onLocalCart,onLocalOrders:widget.onLocalOrders,sponsoredLoader:widget.sponsoredLoader,onSponsoredBusiness:_openAdBusiness,onVerifiedListings:widget.onVerifiedListings,
+        onCommunityItem:communityPublicBrowseQa&&!widget.showPreviewBanner?(id,point,radius)=>Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>CommunityPublicMapPage(point:point,radius:radius.clamp(1,20).toInt(),area:_areaTitle,nativeMap:widget.nativeMap,initialItemId:id,signIn:widget.shopping?.signIn))):null,
         verifiedAreas:_verifiedAreas,verifiedSearch:widget.verifiedSearch,basketCount:widget.basketCount,basketLabel:widget.basketLabel,
         requestSpacing: widget.requestSpacing,
         onChooseLocation: () => unawaited(_choose()),
