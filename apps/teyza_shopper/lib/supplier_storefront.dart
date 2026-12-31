@@ -706,6 +706,7 @@ class _SupplierShopPageState extends State<SupplierShopPage>{
    ShopModeHeader(nearby:nearby,onNationwide:selectNationwide,onNearby:selectNearby),
    if(nearby)...[
     locationRow(),
+    if(widget.onBorrow!=null)Padding(padding:const EdgeInsets.symmetric(horizontal:14,vertical:6),child:OutlinedButton.icon(key:const ValueKey('community-borrow-profile'),onPressed:widget.onBorrow,icon:const Icon(Icons.verified_user_outlined),label:const Text('Borrow items · Verify your profile'))),
     if(widget.localFeed!=null)widget.localFeed!,
     Expanded(child:widget.nearbyBuilder?.call()??const SizedBox.shrink()),
    ]else Expanded(child:Stack(children:[Positioned.fill(child:RefreshIndicator(onRefresh:store.refresh,child:CustomScrollView(physics:const AlwaysScrollableScrollPhysics(),slivers:[
