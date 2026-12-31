@@ -57,24 +57,37 @@ void main(){
  testWidgets('Address search uses device fallback, preserves typing, and never searches fictional test values',(t)async{
   final session=ShopperSession()..userId='fixture'..idToken='token';
   addTearDown(session.dispose);
-  final requests=<String>[];
+  final requests=<String>[];var addressSaves=0;
   await t.pumpWidget(MaterialApp(home:CommunityOnboardingPage(
     session:session,role:'seller',savedAddress:(_)async=>null,locate:()async=>[],
-    request:(a,p)async=>a=='contact-status'?{'phoneVerified':true,'phone':'••••5678','addressSaved':false,'address':null,'publishing':false,'booking':false,'payments':false}:{'captureReady':true,'state':'not_started'},
+    request:(a,p)async{
+      if(a=='contact-status')return {'phoneVerified':true,'phone':'••••5678','addressSaved':false,'address':null,'syntheticOnly':true,'publishing':false,'booking':false,'payments':false};
+      if(a=='address-save'){addressSaves++;expect(p['address'],'TEST 12 Fictional Street, Durban');return {'phoneVerified':true,'addressSaved':true,'address':p['address'],'publishing':false};}
+      return {'captureReady':true,'state':'not_started'};
+    },evidenceBuilder:(_,__)=>const Scaffold(body:Text('Test evidence screen')),
     addressSearch:(q)async{requests.add('server:$q');return [];},
     deviceAddressSearch:(q)async{requests.add('device:$q');return ['12 Sample Street, Durban'];},
   )));
   await t.pumpAndSettle();
   final f=find.byKey(const ValueKey('community-confirm-address'));
-  await t.enterText(f,'12 Sam');await t.pump(const Duration(milliseconds:500));await t.pumpAndSettle();
+  await t.ensureVisible(f);await t.enterText(f,'12 Sam');await t.pump(const Duration(milliseconds:500));await t.pumpAndSettle();
   expect(requests,['server:12 Sam','device:12 Sam']);
   expect(find.text('12 Sample Street, Durban'),findsOneWidget);
   await t.ensureVisible(find.text('12 Sample Street, Durban'));await t.tap(find.text('12 Sample Street, Durban'));await t.pumpAndSettle();
   expect(t.widget<TextField>(f).controller!.text,'12 Sample Street, Durban');
-  await t.enterText(f,'TEST 12 Fictional Street, Durban');await t.pump(const Duration(seconds:1));await t.pumpAndSettle();
+  final confirm=find.byType(CheckboxListTile);final next=find.byKey(const ValueKey('community-address-next'));
+  await t.ensureVisible(confirm);await t.tap(confirm);await t.pumpAndSettle();
+  await t.ensureVisible(next);await t.tap(next);await t.pumpAndSettle();
+  expect(addressSaves,0);expect(find.textContaining('This controlled test accepts a fictional TEST address only.'),findsOneWidget);
+
+  final useTest=find.byKey(const ValueKey('community-test-address'));await t.ensureVisible(useTest);await t.tap(useTest);await t.pumpAndSettle();
   expect(requests.length,2);
   expect(find.text('Fictional test address. Enter it manually.'),findsOneWidget);
   expect(t.widget<TextField>(f).controller!.text,'TEST 12 Fictional Street, Durban');
+  await t.ensureVisible(confirm);await t.tap(confirm);await t.pumpAndSettle();
+  await t.ensureVisible(next);await t.tap(next);await t.pumpAndSettle();
+  expect(addressSaves,1);expect(find.text('Test evidence screen'),findsOneWidget);
+
   await t.pumpWidget(const SizedBox.shrink());await t.pump();
  });
 }

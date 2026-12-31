@@ -24,7 +24,7 @@ class CommunityOnboardingPage extends StatefulWidget {
 class _CommunityOnboardingState extends State<CommunityOnboardingPage>{
   late final String? uid=widget.session.userId;
   final phone=TextEditingController(),code=TextEditingController(),address=TextEditingController();
-  bool loading=true,busy=false,locating=false,phoneVerified=false,smsConsent=false,addressConsent=false,captureReady=false,received=false,changed=false,edited=false;
+  bool testOnly=false,loading=true,busy=false,locating=false,phoneVerified=false,smsConsent=false,addressConsent=false,captureReady=false,received=false,changed=false,edited=false;
   String? challenge,masked;
   String note='',addressSearchNote='';bool searchingAddress=false;Timer? cooldown,debounce;int seconds=0,queryRev=0;List<String> suggestions=[];
   bool get current=>mounted&&!changed&&uid!=null&&uid==widget.session.userId&&!widget.session.anonymousShopper;
@@ -40,7 +40,7 @@ class _CommunityOnboardingState extends State<CommunityOnboardingPage>{
       final contact=await call('contact-status',{'role':widget.role});
       if(!current)return;
       if(contact['publishing']!=false||contact['booking']!=false||contact['payments']!=false)throw StateError('Unexpected contact status.');
-      setState((){phoneVerified=contact['phoneVerified']==true;masked=contact['phone'] as String?;if(!edited&&contact['address'] is String&&address.text.isEmpty)address.text=contact['address'] as String;note='';});
+      setState((){testOnly=contact['syntheticOnly']==true;phoneVerified=contact['phoneVerified']==true;masked=contact['phone'] as String?;if(!edited&&contact['address'] is String&&address.text.isEmpty)address.text=contact['address'] as String;note='';});
       if(!phoneVerified&&contact['pendingChallengeId'] is String&&contact['pendingExpiresAt'] is int&&(contact['pendingExpiresAt'] as int)>DateTime.now().millisecondsSinceEpoch){
         setState((){challenge=contact['pendingChallengeId'] as String;masked=contact['pendingPhone'] as String?;smsConsent=true;final resend=contact['resendAfter'];if(resend is int)startCooldown(((resend-DateTime.now().millisecondsSinceEpoch)/1000).ceil().clamp(0,60).toInt());});
       }
@@ -123,6 +123,7 @@ class _CommunityOnboardingState extends State<CommunityOnboardingPage>{
   Future<void> next()async{
     final text=address.text.trim();
     if(!current||busy||!phoneVerified||text.length<8||!addressConsent)return;
+    if(testOnly&&!RegExp(r'^TEST\b').hasMatch(text)){setState(()=>note='This controlled test accepts a fictional TEST address only. Tap Use fictional test address below.');return;}
     debounce?.cancel();queryRev++;setState((){busy=true;suggestions=[];searchingAddress=false;addressSearchNote='';});
     try{
       final r=await call('address-save',{'role':widget.role,'address':text,'consent':true});
@@ -162,12 +163,17 @@ class _CommunityOnboardingState extends State<CommunityOnboardingPage>{
       ]else...[
         Text('Step 2 · Confirm your address',style:Theme.of(context).textTheme.headlineSmall),
         const Text('We will suggest your saved or current address. You can always type or edit it. Your full address remains private.'),
+        if(testOnly)Card(color:const Color(0xfffff1d6),child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          const Text('Controlled test only: normal address suggestions may be checked, but only a fictional TEST address can be saved.'),
+          TextButton(key:const ValueKey('community-test-address'),onPressed:busy||loading?null:(){address.text='TEST 12 Fictional Street, Durban';addressChanged(address.text);setState(()=>note='');},child:const Text('Use fictional test address')),
+        ]))),
+
         if(locating)const Text('Finding an address suggestion. You can type now.'),
         TextField(key:const ValueKey('community-confirm-address'),controller:address,enabled:!busy&&!loading,maxLength:220,decoration:const InputDecoration(labelText:'House number, street, suburb and town'),onChanged:addressChanged),
         if(searchingAddress)const LinearProgressIndicator(),
         if(addressSearchNote.isNotEmpty)Text(addressSearchNote),
         for(final label in suggestions)ListTile(title:Text(label),leading:const Icon(Icons.place_outlined),onTap:busy?null:(){debounce?.cancel();queryRev++;setState((){address.text=label;edited=true;suggestions=[];addressConsent=false;searchingAddress=false;addressSearchNote='';});}),
-        CheckboxListTile(value:addressConsent,onChanged:busy||loading?null:(v)=>setState(()=>addressConsent=v==true),title:const Text('This is my own address. Save it privately for verification.')),
+        CheckboxListTile(value:addressConsent,onChanged:busy||loading?null:(v)=>setState(()=>addressConsent=v==true),title:Text(testOnly?'Use this fictional address for the controlled test.':'This is my own address. Save it privately for verification.')),
         FilledButton(key:const ValueKey('community-address-next'),onPressed:busy||loading||!addressConsent||address.text.trim().length<8?null:next,child:const Text('Next · Verify identity')),
         if(!captureReady)const Text('Address saving and identity approval are separate. Verification may be unavailable until the private service is ready.'),
       ],
