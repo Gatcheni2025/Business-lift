@@ -144,13 +144,13 @@ class _CommunityOnboardingState extends State<CommunityOnboardingPage>{
     const SizedBox(height:16),
     if(!phoneVerified)...[
       Text('Step 1 · Verify mobile number',style:Theme.of(context).textTheme.headlineSmall),
-      const Text('Your mobile number will be confirmed by Teyza’s SMS provider and linked to this signed-in account.'),
+      Text(testOnly?'Controlled test: use the fictional number and code from the terminal. No SMS is sent.':'Your mobile number will be confirmed by Teyza’s SMS provider and linked to this signed-in account.'),
       TextField(controller:phone,enabled:!busy&&!loading&&challenge==null,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'South African mobile number',hintText:'071 234 5678'),onChanged:(_)=>setState((){})),
-      CheckboxListTile(value:smsConsent,onChanged:busy||loading?null:(v)=>setState(()=>smsConsent=v==true),title:const Text('Send me a verification SMS via Twilio.')),
+      CheckboxListTile(value:smsConsent,onChanged:busy||loading?null:(v)=>setState(()=>smsConsent=v==true),title:Text(testOnly?'Request fictional test code (no SMS or charges).':'Send me a verification SMS via Twilio.')),
       FilledButton(key:const ValueKey('community-phone-send'),onPressed:busy||loading||seconds>0||!smsConsent||communityMobile(phone.text)==null?null:send,child:Text(seconds>0?'Resend in ${seconds}s':challenge==null?'Send SMS code':'Resend SMS code')),
       if(challenge!=null)...[
-        Text('Code sent to ${masked??"your number"}'),
-        TextField(controller:code,enabled:!busy,keyboardType:TextInputType.number,autofillHints:const [AutofillHints.oneTimeCode],inputFormatters:[FilteringTextInputFormatter.digitsOnly,LengthLimitingTextInputFormatter(6)],decoration:const InputDecoration(labelText:'Six-digit SMS code'),onChanged:(_)=>setState((){})),
+        Text(testOnly?'Fictional code is in the terminal. No SMS will arrive.':'Code sent to ${masked??"your number"}'),
+        TextField(controller:code,enabled:!busy,keyboardType:TextInputType.number,autofillHints:const [AutofillHints.oneTimeCode],inputFormatters:[FilteringTextInputFormatter.digitsOnly,LengthLimitingTextInputFormatter(6)],decoration:InputDecoration(labelText:testOnly?'Six-digit fictional test code':'Six-digit SMS code'),onChanged:(_)=>setState((){})),
         FilledButton(key:const ValueKey('community-phone-confirm'),onPressed:busy||code.text.length!=6?null:confirm,child:const Text('Verify mobile number')),
         TextButton(onPressed:busy?null:()=>setState((){challenge=null;code.clear();note='Enter the correct mobile number.';}),child:const Text('Change mobile number')),
       ],
@@ -184,3 +184,4 @@ class _CommunityOnboardingState extends State<CommunityOnboardingPage>{
     ]
   ])));
 }
+

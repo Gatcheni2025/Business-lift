@@ -36,6 +36,12 @@ String evidenceMessage(String code)=>switch(code){
  'item_limit'=>'You have reached the number of private item reviews allowed.',
  'item_conflict'=>'These item details differ from the saved ownership review.',
  'item'||'invalid'=>'Check the item details and required documents.',
+ 'test_item_title'=>'Enter a fictional item name starting with TEST.',
+ 'test_item_category'=>'Choose a low-risk controlled test item category.',
+ 'test_item_value'=>'Enter a fictional amount below R5,000.',
+ 'test_item_owner'=>'Use your own fictional item for this test.',
+ 'test_item_document'=>'Do not submit ownership documents in this controlled test.',
+ 'payload_too_large'=>'The upload exceeded the accepted size. Refresh status before retrying.',
 
  'challenge_pending'=>'A previous selfie check is still active. Wait up to five minutes before starting another.',
  'challenge'=>'The selfie check expired or was already used. Refresh status before starting another.',
@@ -71,6 +77,7 @@ Future<Data> ownEvidenceCall(ShopperSession session,String uid,String action,Dat
     try{final value=jsonDecode(response.body);if(value is Map&&value['error'] is String)code=value['error'] as String;}catch(_){}
     if(response.statusCode==403&&code=='unavailable')code='capture_disabled';
     if(response.statusCode==401)code='sign_in';
+    if(response.statusCode==413)code='payload_too_large';
     throw EvidenceProblem(code,evidenceMessage(code));
   }
   return jsonDecode(response.body) as Data;
@@ -226,3 +233,4 @@ class _EvidenceState extends State<CommunityEvidencePage>{
       if(received)TextButton(onPressed:busy?null:withdraw,child:const Text('Withdraw submitted evidence')),
     ]));
 }
+

@@ -1,0 +1,38 @@
+name: Build 198 • Teyza community item validation only
+on:
+  push:
+    branches: [qa/teyza-community-198]
+    paths: ['.github/workflows/teyza-community-198-validation.yml']
+permissions:
+  contents: read
+concurrency:
+  group: teyza-community-198-validation
+  cancel-in-progress: false
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+      - name: Check application source and lockfile
+        working-directory: apps/teyza_shopper
+        run: |
+          set -euo pipefail
+          flutter pub get
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-fatal-infos
+      - name: Verify controlled item submission, address reuse and community regressions
+        working-directory: apps/teyza_shopper
+        run: |
+          set -euo pipefail
+          flutter test --dart-define=TEYZA_OWN_EVIDENCE_QA=true --dart-define=TEYZA_REVIEWED_DRAFT_QA=true --dart-define=TEYZA_COMMUNITY_ONBOARDING_QA=true --dart-define=TEYZA_COMMUNITY_ITEMS_QA=true test/community_onboarding_page_test.dart test/community_ownership_page_test.dart test/community_reviewed_draft_test.dart test/community_evidence_page_test.dart test/community_filters_test.dart --reporter expanded
+          flutter test --dart-define=TEYZA_OWN_EVIDENCE_QA=true --dart-define=TEYZA_REVIEWED_DRAFT_QA=true --dart-define=TEYZA_COMMUNITY_ITEMS_QA=true test/community_ownership_page_test.dart test/community_reviewed_draft_test.dart test/community_items_test.dart --reporter expanded
+          flutter test --dart-define=TEYZA_AGENT_PHONE_READY=true --dart-define=TEYZA_NATIVE_AGENT_OWNER_READY=true --reporter expanded
