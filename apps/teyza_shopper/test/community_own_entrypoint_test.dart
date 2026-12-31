@@ -4,7 +4,7 @@ import 'package:teyza_shopper/community_trust.dart';
 import 'package:teyza_shopper/community_evidence_page.dart';
 import 'package:teyza_shopper/shopper_auth.dart';
 void main(){
- for(final role in ['lender','seller','owner','business_owner']){
+ for(final role in ['lender','seller','borrower','owner','business_owner']){
   testWidgets('own capture launches for '+role, (t)async{
    final session=ShopperSession()..userId='fixture'..idToken='fixture-token';
    communitySession=session;
@@ -12,7 +12,7 @@ void main(){
    await t.pumpWidget(MaterialApp(home:TrustPage(role,
      currentAddress:()async=>['12 Fictional Street, Durban'],savedAddress:(_)async=>null,
      profileStatus:()async=>{'verified':false,'identityReady':false},
-     ownEvidenceStatus:()async=>{'state':'not_started','verified':false},
+     ownEvidenceStatus:()async=>{'state':'not_started','verified':false,'captureReady':true},
      ownEvidenceBuilder:(r,a){expect(r,role);expect(a,'12 Fictional Street, Durban');return const Scaffold(body:Text('Own capture screen'));})));
    await t.pumpAndSettle();
    final next=find.byKey(const ValueKey('community-profile-next'));
