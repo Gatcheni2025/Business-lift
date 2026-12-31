@@ -103,6 +103,26 @@ void main(){
     expect(result,bytes);expect(find.text('Open camera'),findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());session.dispose();
   });
+  testWidgets('Private selfie capture and confirmation stay visible on a short screen without scrolling',(tester) async{
+    tester.view.devicePixelRatio=1;
+    tester.view.physicalSize=const Size(320,480);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final session=fixtures.Session(),bytes=await photo(),camera=TestSelfieCamera(await photo());
+    Uint8List? result;
+    await tester.pumpWidget(MaterialApp(home:Builder(builder:(context)=>Scaffold(body:TextButton(
+      onPressed:() async{result=await Navigator.push<Uint8List>(context,MaterialPageRoute(builder:(_)=>
+        SellerSelfieCameraPage(session:session,cameraFactory:()=>camera,privateEvidence:true,captureTitle:'Turn your head slightly left')));},child:const Text('Open camera'))))));
+    await tester.tap(find.text('Open camera'));await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('selfie-capture')).hitTestable(),findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('selfie-capture')));await tester.pumpAndSettle();
+    expect(camera.captures,1);expect(result,isNull);
+    expect(find.byKey(const ValueKey('selfie-confirm')).hitTestable(),findsOneWidget);
+    expect(find.text('Retake selfie').hitTestable(),findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('selfie-confirm')));await tester.pumpAndSettle();
+    expect(result,bytes);expect(find.text('Open camera'),findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());session.dispose();
+  });
   testWidgets('Selfie camera releases on backgrounding and reopens on resume',(tester) async{
     final session=fixtures.Session(),bytes=await photo(),cameras=<TestSelfieCamera>[];
     await tester.pumpWidget(MaterialApp(home:SellerSelfieCameraPage(session:session,cameraFactory:(){

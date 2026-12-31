@@ -139,9 +139,20 @@ class _SelfieCameraState extends State<SellerSelfieCameraPage> with WidgetsBindi
     WidgetsBinding.instance.removeObserver(this);widget.session.removeListener(accountChanged);
     enqueue(release);super.dispose();
   }
+  List<Widget> _cameraActions()=>[
+    if(_photo!=null)...[
+        FilledButton.icon(key:const ValueKey('selfie-confirm'),onPressed:_changed||uid!=widget.session.userId?null:(){Navigator.pop(context,_photo);},
+          icon:const Icon(Icons.check_rounded),label:Text(widget.profilePicture?'Use this picture':'Use this selfie')),
+        TextButton(onPressed:_changed?null:(){if(widget.privateEvidence&&_photo!=null)MemoryImage(_photo!).evict();setState(()=>_photo=null);open();},
+          child:Text(widget.profilePicture?'Retake picture':'Retake selfie',style:const TextStyle(color:Colors.white))),
+      ]else if(_ready)FilledButton.icon(key:const ValueKey('selfie-capture'),onPressed:_capturing||_changed?null:takePhoto,
+        icon:const Icon(Icons.camera_alt_outlined),label:Text(_capturing?'Taking photo…':widget.profilePicture?'Take picture':'Take selfie'))
+      else if(!_opening&&!_changed)FilledButton.icon(onPressed:open,icon:const Icon(Icons.refresh_rounded),label:const Text('Try camera again'))
+  ];
   @override Widget build(BuildContext context)=>Scaffold(
     backgroundColor:const Color(0xFF010F1C),
     appBar:AppBar(backgroundColor:const Color(0xFF010F1C),foregroundColor:Colors.white,title:Text(widget.captureTitle??(widget.profilePicture?'Take a picture':'Owner selfie'))),
+    bottomNavigationBar:widget.privateEvidence?SafeArea(top:false,child:Padding(padding:const EdgeInsets.fromLTRB(24,8,24,12),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:_cameraActions()))):null,
     body:LayoutBuilder(builder:(context,constraints)=>SafeArea(child:ListView(padding:const EdgeInsets.fromLTRB(24,12,24,28),children:[
       Text(widget.captureTitle??(widget.profilePicture?'Take a clear picture':'A clear photo of you'),style:const TextStyle(color:Colors.white,fontSize:28,fontWeight:FontWeight.w800)),
       const SizedBox(height:10),Text(widget.profilePicture?(_photo==null?'Frame your picture in good light.':'Check your picture before continuing.'):(_photo==null?'Face the front camera in good light. Keep your whole face inside the guide.':'Check your photo. Your face should be clear and fully visible.'),
@@ -161,14 +172,7 @@ class _SelfieCameraState extends State<SellerSelfieCameraPage> with WidgetsBindi
         ])))),
       const SizedBox(height:18),if(_error!=null)Padding(padding:const EdgeInsets.only(bottom:16),
         child:Text(_error!,style:const TextStyle(color:Color(0xFFFFD2B8),height:1.4))),
-      if(_photo!=null)...[
-        FilledButton.icon(onPressed:_changed?null:(){if(uid==widget.session.userId)Navigator.pop(context,_photo);},
-          icon:const Icon(Icons.check_rounded),label:Text(widget.profilePicture?'Use this picture':'Use this selfie')),
-        TextButton(onPressed:_changed?null:(){if(widget.privateEvidence&&_photo!=null)MemoryImage(_photo!).evict();setState(()=>_photo=null);open();},
-          child:Text(widget.profilePicture?'Retake picture':'Retake selfie',style:const TextStyle(color:Colors.white))),
-      ]else if(_ready)FilledButton.icon(onPressed:_capturing||_changed?null:takePhoto,
-        icon:const Icon(Icons.camera_alt_outlined),label:Text(_capturing?'Taking photo…':widget.profilePicture?'Take picture':'Take selfie'))
-      else if(!_opening&&!_changed)FilledButton.icon(onPressed:open,icon:const Icon(Icons.refresh_rounded),label:const Text('Try camera again')),
+      if(!widget.privateEvidence)..._cameraActions(),
       const SizedBox(height:12),Text(widget.privateEvidence?'Private verification evidence. It is not a public profile photo.':widget.profilePicture?'Your picture is not uploaded until you save it in the editor.':'You choose when to submit. Only authorised Teyza reviewers can view your submitted photo.',
         textAlign:TextAlign.center,style:const TextStyle(color:Color(0xFFADBCB5),fontSize:12,height:1.5)),
     ]))));

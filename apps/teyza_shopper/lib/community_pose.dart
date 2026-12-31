@@ -18,7 +18,7 @@ bool motionSequence(List<FacePose> frames,String prompt){
   if(frames.length!=3)return false;
   return frames[0].centered&&frames[1].follows(prompt)&&frames[2].centered&&
     frames[1].time-frames[0].time>=300&&frames[2].time-frames[1].time>=300&&
-    frames[2].time-frames[0].time<=30000;
+    frames[2].time-frames[0].time<=90000;
 }
 class LocalPoseDetector {
   static const channel=MethodChannel('za.co.teyza/community-pose');

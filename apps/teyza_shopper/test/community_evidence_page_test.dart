@@ -6,6 +6,20 @@ import 'package:teyza_shopper/community_pose.dart';
 import 'package:teyza_shopper/shopper_auth.dart';
 
 void main() {
+ test('manual selfie confirmation can fit in 90 seconds but safety pose and timing bounds remain',(){
+  FacePose frame(int t,double yaw)=>FacePose(faces:1,widthPx:120,time:t,yaw:yaw,pitch:0,roll:0);
+  const prompt='Turn your head slightly left';
+  expect(motionSequence([frame(0,0),frame(42000,25),frame(80000,0)],prompt),isTrue);
+  expect(motionSequence([frame(0,0),frame(42000,25),frame(91000,0)],prompt),isFalse);
+  expect(motionSequence([frame(0,0),frame(42000,0),frame(80000,0)],prompt),isFalse);
+  expect(motionSequence([frame(0,0),frame(100,25),frame(80000,0)],prompt),isFalse);
+ });
+ test('verification error states do not confuse policy blocks, GPS or pending challenge with a connection failure',(){
+  expect(evidenceMessage('capture_disabled'),contains('not enabled'));
+  expect(evidenceMessage('challenge_pending'),contains('five minutes'));
+  expect(evidenceMessage('location'),contains('GPS'));
+  expect(evidenceMessage('duplicate_image'),contains('different'));
+ });
  testWidgets('consent and documents required before capture, role-bound evidence never verified', (t) async {
   final session=ShopperSession()..userId='fixture'..idToken='fixture-token';
   addTearDown(session.dispose);

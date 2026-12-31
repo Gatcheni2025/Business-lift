@@ -14,6 +14,22 @@ const communityOwnEvidenceQa=bool.fromEnvironment('TEYZA_OWN_EVIDENCE_QA');
 const evidenceConsentVersion='teyza-face-id-address-review-v2';
 typedef Data=Map<String,dynamic>;
 typedef EvidenceRequest=Future<Data> Function(String,Data);
+class EvidenceProblem implements Exception {
+  final String code,message;
+  const EvidenceProblem(this.code,this.message);
+}
+String evidenceMessage(String code)=>switch(code){
+ 'capture_disabled'||'pilot_not_enabled'=>'Verification capture is not enabled for this account yet.',
+ 'sign_in'=>'Sign in again before starting verification.',
+ 'challenge_pending'=>'A previous selfie check is still active. Wait up to five minutes before starting another.',
+ 'challenge'=>'The selfie check expired or was already used. Refresh status before starting another.',
+ 'location'=>'A fresh, precise GPS reading is required. Turn on precise location and move somewhere with a clear signal.',
+ 'duplicate_image'=>'The photos must be different. Retake the document or selfie that was repeated.',
+ 'image'||'id_document'=>'A document or selfie was not accepted. Retake a clear, complete photo.',
+ 'pending_review'=>'Evidence has already been received. Refresh status instead of submitting again.',
+ 'capacity'||'rate_limited'=>'Verification is busy. Refresh status and try later.',
+ _=>'Verification could not be completed. Refresh status before trying again.'
+};
 Future<void> protectEvidenceScreen(bool enabled)async{
   try{await const MethodChannel('za.co.teyza/community-pose').invokeMethod<void>('secureScreen',enabled);}
   on MissingPluginException{/* Non-Android prototype: no device protection claim. */}
@@ -31,7 +47,13 @@ Future<Data> ownEvidenceCall(ShopperSession session,String uid,String action,Dat
   req.body=jsonEncode(data);
   final response=await req.send().then(http.Response.fromStream).timeout(const Duration(seconds:40));
   if(session.userId!=uid)throw StateError('Account changed.');
-  if(response.statusCode!=200)throw StateError(response.statusCode==403?'Capture is not enabled for this account.':'The evidence service is unavailable or the submission needs review.');
+  if(response.statusCode!=200){
+    String code='unavailable';
+    try{final value=jsonDecode(response.body);if(value is Map&&value['error'] is String)code=value['error'] as String;}catch(_){}
+    if(response.statusCode==403&&code=='unavailable')code='capture_disabled';
+    if(response.statusCode==401)code='sign_in';
+    throw EvidenceProblem(code,evidenceMessage(code));
+  }
   return jsonDecode(response.body) as Data;
 }
 Uint8List privateJpeg(Uint8List bytes) {
@@ -91,6 +113,7 @@ class _EvidenceState extends State<CommunityEvidencePage>{
   Future<void> runCapture()async {
     if(!agree||!docsReady||busy||!current)return;
     setState(()=>busy=true);
+    var phase='challenge';
     try{
       // Start after documents are ready, so the live challenge remains fresh.
       final c=await request('begin',{'role':widget.role,'consent':true,'consentVersion':evidenceConsentVersion});
@@ -99,26 +122,38 @@ class _EvidenceState extends State<CommunityEvidencePage>{
       if(nonce is! String||prompt is! String||!['Turn your head slightly left','Turn your head slightly right','Look slightly upwards'].contains(prompt))throw StateError('Challenge unavailable.');
       selfies.clear();poses.clear();
       for(final instruction in ['Look straight at the camera',prompt,'Look straight again']){
+        phase='camera';
         final photo=await snap(instruction,true);
         if(!current)return;
-        if(photo==null)throw StateError('Capture cancelled. Let the challenge expire before beginning again.');
+        if(photo==null)throw const EvidenceProblem('cancelled','Selfie confirmation was cancelled. Wait for the challenge to expire before starting again.');
+        phase='movement';
         final t=DateTime.now().millisecondsSinceEpoch;
         final pose=await (widget.poseDetector?.call(photo,t)??LocalPoseDetector().check(photo,t));
         if(!current)return;
-        if(selfies.length==1?!pose.follows(prompt):!pose.centered)throw StateError('Movement was not confirmed. Please try a new challenge after expiry.');
+        if(selfies.length==1?!pose.follows(prompt):!pose.centered)throw EvidenceProblem('movement',pose.usable
+          ? 'The photo was confirmed, but the head position was not accepted. Follow the displayed instruction. Wait for the challenge to expire before trying again.'
+          : 'The photo was confirmed, but one clear face could not be detected. Improve lighting and keep your face in the guide. Wait for the challenge to expire before retrying.');
         selfies.add(photo);poses.add(pose);
       }
-      if(!motionSequence(poses,prompt))throw StateError('The movement sequence could not be confirmed.');
+      if(!motionSequence(poses,prompt))throw const EvidenceProblem('movement_timing','The three movement photos were not completed in the allowed time. Wait for the challenge to expire before trying again.');
+      phase='location';
       final point=await (widget.location?.call()??_location());
       if(!current)return;
       // No face angles, templates, analytics or photos of unrelated people sent.
+      phase='upload';
       final response=await request('submit',{'role':widget.role,'nonce':nonce,'address':widget.address,'gps':point,
        'photos':selfies.map(base64Encode).toList(),'idType':type,'idFront':base64Encode(front!),
        'idBack':type=='smart_card'?base64Encode(back!):null,'proofOfAddress':base64Encode(addressDoc!),'consentVersion':evidenceConsentVersion});
       if(!current)return;
       if(response['state']!='evidence_received'||response['verified']!=false||response['publishing']!=false)throw StateError('Submission not confirmed.');
       setState((){received=true;note='Evidence received. Awaiting a private review.';});
-    }catch(e){if(current)setState(()=>note='Capture not confirmed. If you submitted, check status before retrying.');}
+    }catch(e){if(current)setState(()=>note=e is EvidenceProblem?e.message:e is AddressIssue?e.text:switch(phase){
+      'challenge'=>'Could not start the movement check. Refresh status before retrying.',
+      'camera'=>'Could not take or confirm the selfie. Wait for the challenge to expire and try again.',
+      'movement'=>'The phone could not check the selfie movement. Wait for the challenge to expire before retrying.',
+      'location'=>'Could not obtain a precise GPS reading. Turn on precise location and try again after the challenge expires.',
+      _=>'Evidence upload was not confirmed. Refresh status before retrying.'
+    });}
     finally{
       selfies.clear();poses.clear();
       if(current)setState((){busy=false; if(received){front=null;back=null;addressDoc=null;}});
