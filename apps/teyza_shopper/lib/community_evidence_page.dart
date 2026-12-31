@@ -11,6 +11,7 @@ import 'seller_selfie_camera.dart';
 import 'community_pose.dart';
 
 const communityOwnEvidenceQa=bool.fromEnvironment('TEYZA_OWN_EVIDENCE_QA');
+const communityReviewedDraftQa=bool.fromEnvironment('TEYZA_REVIEWED_DRAFT_QA');
 const evidenceConsentVersion='teyza-face-id-address-review-v2';
 typedef Data=Map<String,dynamic>;
 typedef EvidenceRequest=Future<Data> Function(String,Data);
@@ -27,6 +28,9 @@ String evidenceMessage(String code)=>switch(code){
  'duplicate_image'=>'The photos must be different. Retake the document or selfie that was repeated.',
  'image'||'id_document'=>'A document or selfie was not accepted. Retake a clear, complete photo.',
  'pending_review'=>'Evidence has already been received. Refresh status instead of submitting again.',
+ 'reviewed_item_changed'=>'The item photos or details changed. Start a new ownership review.',
+ 'draft_changed_requires_new_review'=>'This saved draft differs from your submission. Check your existing reviewed draft.',
+ 'profile_required'=>'Your profile must be reviewed for this role before proceeding.',
  'capacity'||'rate_limited'=>'Verification is busy. Refresh status and try later.',
  _=>'Verification could not be completed. Refresh status before trying again.'
 };
@@ -38,7 +42,7 @@ Future<void> protectEvidenceScreen(bool enabled)async{
 
 Future<Data> ownEvidenceCall(ShopperSession session,String uid,String action,Data data) async {
   if(!communityOwnEvidenceQa||session.userId!=uid||session.anonymousShopper)throw StateError('Sign in to your approved pilot account.');
-  if(!['status','begin','submit','erase','item-draft','owner-submit','owner-preview','item-status'].contains(action))throw StateError('Invalid request.');
+  if(!['status','begin','submit','erase','item-draft','owner-submit','owner-preview','item-status',if(communityReviewedDraftQa)...['listing-draft','my-drafts','listing-status']].contains(action))throw StateError('Invalid request.');
   final token=await session.freshIdToken();
   if(session.userId!=uid)throw StateError('Account changed.');
   final req=http.Request('POST',Uri.https('teyza.co.za','/community/evidence/v1/$action'))..followRedirects=false;

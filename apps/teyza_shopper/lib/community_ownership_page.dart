@@ -29,6 +29,7 @@ class _OwnershipState extends State<CommunityOwnershipPage>{
  bool ownerIsLister=true,consent=false,busy=false;
  Uint8List? proof;
  String note='',invite='';
+ String? invitedCaseId;
  bool get current=>mounted&&uid!=null&&uid==widget.session.userId&&!widget.session.anonymousShopper;
  EvidenceRequest get request=>widget.request??((a,b)=>ownEvidenceCall(widget.session,uid!,a,b));
  @override void initState(){super.initState();protectEvidenceScreen(true);}
@@ -51,7 +52,7 @@ class _OwnershipState extends State<CommunityOwnershipPage>{
       'replacementCents':cents,'ownerIsLister':ownerIsLister,'ownershipDocument':ownerIsLister&&proof!=null?base64Encode(proof!):null,'authorityDocument':null});
     if(!current)return;
     if(r['verified']!=false||r['publishing']!=false||r['id'] is! String)throw StateError('Request unconfirmed.');
-    if(r['state']=='owner_evidence_required'&&r['ownerInvite'] is String)setState((){invite=r['ownerInvite'];note='Give this private code only to the actual owner. They must verify their own profile and confirm permission.';});
+    if(r['state']=='owner_evidence_required'&&r['ownerInvite'] is String)setState((){invite=r['ownerInvite'];invitedCaseId=r['id'] as String;note='Give this private code only to the actual owner. They must verify their own profile and confirm permission.';});
     else {Navigator.pop(context,r['id']);}
   }catch(_){if(current)setState(()=>note='Item evidence not confirmed. Complete your own ID and proof of address first. Do not submit someone else’s documents.');}
   finally{if(current)setState(()=>busy=false);}
@@ -71,7 +72,8 @@ class _OwnershipState extends State<CommunityOwnershipPage>{
    ]else const Text('The actual owner must verify their own address and ID, upload proof of ownership, and confirm permission. Do not upload another person’s documents.'),
    CheckboxListTile(value:consent,onChanged:busy||invite.isNotEmpty?null:(v)=>setState(()=>consent=v==true),title:const Text('These details are correct. I consent to private ownership review.')),
    if(invite.isEmpty)FilledButton(onPressed:busy||!consent||amount==null||ownerIsLister&&required&&proof==null?null:submit,child:const Text('Submit ownership evidence')),
-   if(invite.isNotEmpty)...[SelectableText(invite),OutlinedButton(onPressed:()=>Clipboard.setData(ClipboardData(text:invite)),child:const Text('Copy private owner invitation code'))],
+   if(invite.isNotEmpty)...[SelectableText(invite),OutlinedButton(onPressed:()=>Clipboard.setData(ClipboardData(text:invite)),child:const Text('Copy private owner invitation code')),
+    if(communityReviewedDraftQa&&invitedCaseId!=null)FilledButton(onPressed:()=>Navigator.pop(context,invitedCaseId),child:const Text('Save item and continue later'))],
    if(busy)const LinearProgressIndicator(),
    if(note.isNotEmpty)Text(note),
   ]));
