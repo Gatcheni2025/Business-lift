@@ -1,3 +1,4 @@
+import 'community_public_browse.dart' show communityPublicBrowseQa;
 import 'community_trust.dart' show communitySession,TrustPage;
 import 'community_evidence_page.dart' show communityOwnEvidenceQa;
 import 'markets.dart';
@@ -330,6 +331,10 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
   }
   Widget localCommercePage(LatLng point,int radius,String area,{bool cart=false,bool preferDelivery=false,bool embedded=false,String? merchantId,String? merchantName})=>LocalCommercePage(key:embedded?ValueKey("nearby-${point.latitude}-${point.longitude}-$radius-$area"):null,embedded:embedded,point:point,radiusKm:radius,area:area,
       session:session,basket:basket,initialCart:cart,preferDelivery:preferDelivery,onSignIn:checkoutLogin,merchantId:merchantId,merchantName:merchantName,
+      onCommunityItem:communityPublicBrowseQa&&merchantId==null&&!cart?(id,center,km){
+        final n=navigator.currentState;if(n==null)return;
+        unawaited(n.push<void>(MaterialPageRoute(builder:(_)=>CommunityPublicMapPage(point:center,radius:km.clamp(1,20).toInt(),area:area,nativeMap:widget.nativeMap&&teyzaMapboxEnabled,initialItemId:id,signIn:shoppingLogin,onVerifyBorrower:()=>unawaited(_openBorrowVerification())))));
+      }:null,
       openServices:(tab,km)async{
         final n=navigator.currentState;if(n==null)return;
         if(!referralSignedIn(session)&&!await shoppingLogin())return;

@@ -1034,8 +1034,8 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
           onChanged:(s){if(_shopping)_closeShopping();_changeFilter(_category,s);},
           textInputAction:TextInputAction.search,
           onSubmitted:widget.onVerifiedListings==null?null:(s){if(s.trim().length>=2)widget.onVerifiedListings!(s.trim());},
-          decoration:const InputDecoration(hintText:'Search shops & services',prefixIcon:Icon(Icons.search_rounded,color:_forest),
-            filled:false,isDense:true,border:InputBorder.none,contentPadding:EdgeInsets.symmetric(vertical:10)))),
+          decoration:InputDecoration(hintText:widget.onCommunityItem==null?'Search shops & services':'Search shops, products & services',prefixIcon:const Icon(Icons.search_rounded,color:_forest),
+            filled:false,isDense:true,border:InputBorder.none,contentPadding:const EdgeInsets.symmetric(vertical:10)))),
         PopupMenuButton<String>(key:const ValueKey('marketplace-quick-actions'),tooltip:'Search and quick actions',
           icon:Container(padding:const EdgeInsets.all(8),decoration:BoxDecoration(color:const Color(0xFFE0F5E9),borderRadius:BorderRadius.circular(14)),child:const Icon(Icons.tune_rounded,color:_forest)),
           onSelected:(a){
@@ -1598,7 +1598,9 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
             child: _tab==1&&_market151?widget.shopBuilder!():_tab == 5 ? TeyzaExploreCategories(onCategory: _openCategory,
               onFavorites: () => _openCategory('all', favorites: true))
               : ExploreCommerceEmpty(orders: _tab == 3, onExplore: () => _navigate(_market151?0:5))),
-          if(_shelfVisible)Positioned(left:0,right:0,bottom:64,height:_shelfHeight,child:SupplierShelf(store:widget.supplierStore!,onShop:()=>_navigate(1))),
+          if(_shelfVisible)Positioned(left:0,right:0,bottom:64,height:_shelfHeight,child:SupplierShelf(store:widget.supplierStore!,onShop:()=>_navigate(1),
+            communityItems:widget.locationConfirmed&&widget.onCommunityItem!=null?publicNearbyRows(_communityRows,_center,_radius):const [],
+            onCommunityItem:widget.onCommunityItem==null?null:(id)=>widget.onCommunityItem!(id,_center,_radius))),
           if (_hasFloatingBasket) Positioned(right:16,bottom:82,child:FloatingActionButton.extended(heroTag:'home-basket',key:const ValueKey('home-floating-basket'),onPressed:()=>_openLocal(widget.onLocalCart!),icon:const Icon(Icons.shopping_cart_outlined),label:Text('Basket · '+widget.basketCount.toString()+' · '+widget.basketLabel))),
           if (widget.premiumDiscovery) Positioned(left: 0, right: 0, bottom: 0,
             child: TeyzaExploreNavigation(selectedIndex: _tab,onSelect:_navigate,onGrow:widget.onGrow,marketplace:_market151,

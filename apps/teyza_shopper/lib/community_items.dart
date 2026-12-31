@@ -7,6 +7,7 @@ import 'community_ownership_page.dart';
 import 'community_promotion.dart';
 import 'community_payment_page.dart';
 import 'community_public_browse.dart';
+import 'listing_chat.dart' show businessMessages;
 import 'shopper_delivery_profile.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -84,8 +85,9 @@ class CommunityBorrowPage extends StatefulWidget {
   final List<CommunityRentalOffer> approvedOffers;
   final String? initialItemId;
   final Future<bool> Function()? signIn;
+  final VoidCallback? onVerifyBorrower;
   const CommunityBorrowPage({super.key, required this.point, required this.area,
-    required this.radius, this.nativeMap = false, this.approvedOffers = const [],this.initialItemId,this.signIn});
+    required this.radius, this.nativeMap = false, this.approvedOffers = const [],this.initialItemId,this.signIn,this.onVerifyBorrower});
   @override State<CommunityBorrowPage> createState() => _CommunityBorrowPageState();
 }
 
@@ -176,6 +178,7 @@ class _CommunityBorrowPageState extends State<CommunityBorrowPage> {
             const Text('Illustrative quote only; dates, availability and deposit must be confirmed by the server.'),
           ],
           const SizedBox(height:8),
+          if(offer.kind==CommunityListingKind.lend&&widget.onVerifyBorrower!=null)OutlinedButton.icon(onPressed:widget.onVerifyBorrower,icon:const Icon(Icons.verified_user_outlined),label:const Text('Borrower verification')),
           FilledButton(onPressed:communityPaymentQa&&offer.publicBrowse&&(offer.kind==CommunityListingKind.sell||days!=null&&days!<=30)?()=>openPayment(offer):null,child:Text(communityPaymentQa&&offer.publicBrowse?(offer.kind==CommunityListingKind.lend?'Borrow · Review payment':'Buy · Review payment'):(offer.kind==CommunityListingKind.lend?'Request booking · not enabled':'Buy · not enabled'))),
         ]
       ])));
@@ -195,6 +198,7 @@ class CommunityListingPage extends StatefulWidget {
 }
 class _CommunityListingPageState extends State<CommunityListingPage> {
   final form = GlobalKey<FormState>();
+  final listScroll=ScrollController();
   final title = TextEditingController(), description = TextEditingController(), price = TextEditingController();
   late final area = TextEditingController(text:widget.pickPhoto!=null?widget.initialArea:'');
   CommunityCondition condition=CommunityCondition.used;
@@ -204,13 +208,87 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
   final uid=communitySession?.userId;
   final sessionAtOpen=communitySession;
   bool accountChanged=false;
-  void accountUpdated(){if(!mounted||sessionAtOpen?.userId==uid)return;setState((){accountChanged=true;allowed=false;savedDrafts=[];reviewedPhotos=null;itemCaseId=null;for(var i=0;i<shots.length;i++){shots[i]=null;}});}
+  bool get current=>mounted&&!accountChanged&&uid!=null&&communitySession?.userId==uid&&communitySession?.anonymousShopper==false;
+  void accountUpdated(){if(!mounted||sessionAtOpen?.userId==uid)return;clearPreview();setState((){accountChanged=true;allowed=false;savedDrafts=[];reviewedPhotos=null;itemCaseId=null;for(var i=0;i<shots.length;i++){shots[i]=null;}});}
   String get role=>lend?'lender':'seller';
   String result='';
   String? request, itemCaseId;
   List<Uint8List>? reviewedPhotos;
   bool draftSaved=false, draftChecking=false, onboardingComplete=false, privateAddressSaved=false, controlledTest=false, profileApproved=false;
   List<Data187> savedDrafts=[];
+  bool profileLoading=false,profileLoaded=false,profileSaved=false,draftsLoaded=false,showAddForm=false;
+  String? previewItemId;
+  List<MemoryImage> previewImages=[];
+  bool previewLoading=false;
+  String previewMessage='';
+  int previewRevision=0;
+  // Keep synthetic and legacy integration tests on their original form path.
+  bool get ownerDashboard=>reviewedDraftMode&&communityOnboardingQa&&widget.pickPhoto==null;
+  bool get showDashboard=>ownerDashboard&&!showAddForm&&!review;
+  void clearPreview(){
+    previewRevision++;
+    for(final provider in previewImages){provider.evict();}
+    previewImages=[];previewItemId=null;previewLoading=false;previewMessage='';
+  }
+  Future<void> previewItem(Data187 d)async{
+    if(!current||!profileLoaded||profileLoading||!communityPublicBrowseQa||controlledTest||
+        d['reviewState']!='approved_for_publication')return;
+    final id=d['itemCaseId'] as String;
+    if(previewItemId==id){setState(clearPreview);return;}
+    setState((){clearPreview();previewItemId=id;previewLoading=true;});
+    final revision=previewRevision;
+    try{
+      // Existing owner-authenticated, read-only preview. A preview does not
+      // create or consent to a public listing and never exposes the address.
+      final out=await reviewedCall('publication-preview',{'itemCaseId':id,'area':'Approximate pickup area'});
+      if(!current||previewRevision!=revision)return;
+      final raw=out['photos'],meta=out['preview'];
+      if(out['publishing']!=false||out['booking']!=false||out['payments']!=false||
+          meta is! Map||meta['title']!=d['title']||meta['cents']!=d['cents']||
+          raw is! List||raw.length!=3)throw const FormatException('Unconfirmed preview');
+      final images=<MemoryImage>[];
+      for(final v in raw){
+        if(v is! String||v.isEmpty||v.length>2666668)throw const FormatException('Invalid image');
+        final b=base64Decode(v);
+        if(b.length<4||b.length>2000000||b[0]!=0xff||b[1]!=0xd8)throw const FormatException('Invalid image');
+        images.add(MemoryImage(b));
+      }
+      if(current&&previewRevision==revision)setState(()=>previewImages=images);
+    }catch(_){if(current&&previewRevision==revision)setState(()=>previewMessage='Saved photo preview is unavailable. Try again later.');}
+    finally{if(current&&previewRevision==revision)setState(()=>previewLoading=false);}
+  }
+  Future<void> manageProfile()async{
+    if(!current||profileLoading)return;
+    await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>TrustPage(role)));
+    if(current){await refresh();await loadDrafts();}
+  }
+  Future<void> openAddItem()async{
+    if(!current||profileLoading)return;
+    if(!onboardingComplete){await manageProfile();if(!current||!onboardingComplete)return;}
+    setState((){clearPreview();showAddForm=true;});
+    if(listScroll.hasClients)listScroll.jumpTo(0);
+  }
+  Future<void> returnToDashboard()async{
+    if(sending||!current)return;
+    setState((){
+      showAddForm=false;review=false;draftSaved=false;itemCaseId=null;reviewedPhotos=null;
+      for(var i=0;i<shots.length;i++){shots[i]=null;}
+      title.clear();description.clear();price.clear();category=null;condition=CommunityCondition.used;
+      owns=false;publicConsent=false;request=null;result='';
+    });
+    if(listScroll.hasClients)listScroll.jumpTo(0);
+    await refresh();await loadDrafts();
+  }
+  Future<void> openMessages()async{
+    final session=communitySession;
+    if(!current||session==null)return;
+    await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>businessMessages(session)));
+  }
+  Future<void> openBanking()async{
+    final session=communitySession;
+    if(!current||session==null||!profileApproved||!communityPaymentQa)return;
+    await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>CommunityPayoutPage(session:session,role:role)));
+  }
   bool get reviewedDraftMode=>communityOwnEvidenceQa&&communityReviewedDraftQa&&(widget.pickPhoto==null||widget.reviewedDraftRequest!=null);
   @override void initState(){super.initState();sessionAtOpen?.addListener(accountUpdated);refresh();if(reviewedDraftMode)loadDrafts();}
   Future<Data187> reviewedCall(String action,Data187 body)async{
@@ -221,13 +299,13 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
   String reviewedError(Object e)=>e is EvidenceProblem?e.message:marketError(e);
   Future<void> loadDrafts()async{
     if(!reviewedDraftMode||uid==null||uid!=communitySession?.userId||draftChecking)return;
-    setState(()=>draftChecking=true);
+    setState((){draftChecking=true;clearPreview();});
     try{
       final response=await reviewedCall('my-drafts',{});
       if(response['publishing']!=false||response['booking']!=false||response['payments']!=false||response['drafts'] is! List)throw const MarketProblem('Saved drafts could not be confirmed.');
       final rows=(response['drafts'] as List).whereType<Map<String,dynamic>>().where((r)=>r['itemCaseId'] is String&&r['title'] is String&&r['cents'] is int&&r['kind']==(lend?'rent':'sale')).take(20).toList();
-      if(mounted&&uid==communitySession?.userId)setState((){savedDrafts=rows;if(itemCaseId!=null&&rows.any((r)=>r['itemCaseId']==itemCaseId)){draftSaved=true;reviewedPhotos=null;result='Saved private draft confirmed. Refresh its review status.';}});
-    }catch(_){if(mounted&&uid==communitySession?.userId)setState(()=>result='Saved review drafts are unavailable. No item has been published.');}
+      if(mounted&&uid==communitySession?.userId)setState((){savedDrafts=rows;draftsLoaded=true;if(itemCaseId!=null&&rows.any((r)=>r['itemCaseId']==itemCaseId)){draftSaved=true;reviewedPhotos=null;result='Saved private draft confirmed. Refresh its review status.';}});
+    }catch(_){if(mounted&&uid==communitySession?.userId)setState((){draftsLoaded=false;savedDrafts=[];result='Saved listings are unavailable. Refresh to check their visibility.';});}
     finally{if(mounted)setState(()=>draftChecking=false);}
   }
   Future<void> checkDraft(String id)async{
@@ -264,7 +342,7 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
   }
   Future<void> refresh()async{
     if(uid==null||communitySession?.anonymousShopper!=false)return;
-    if(mounted)setState((){allowed=false;verifiedAreaReady=false;onboardingComplete=false;privateAddressSaved=false;controlledTest=false;});
+    if(mounted)setState((){allowed=false;verifiedAreaReady=false;onboardingComplete=false;privateAddressSaved=false;controlledTest=false;profileApproved=false;profileLoading=true;profileLoaded=false;});
     if(widget.pickPhoto==null){
       try{
         final saved=await (widget.savedAddress?.call(uid!)??ShopperDeliveryProfileStore().load(uid)).timeout(const Duration(seconds:3));
@@ -278,12 +356,14 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
         final c=await reviewedCall('contact-status',{'role':role}), e=await reviewedCall('status',{'role':role});
         if(mounted&&uid==communitySession?.userId)setState((){
           privateAddressSaved=c['addressSaved']==true;profileApproved=e['profileAdmissionState']=='approved';
+          profileSaved=c['profileSaved']==true||e['profileSaved']==true||e['state']=='evidence_received'&&e['profileRole']==role;profileLoaded=true;
           controlledTest=c['syntheticOnly']==true;
           if(controlledTest&&category!=null&&!controlledItemCategories.contains(category))category=null;
           onboardingComplete=c['phoneVerified']==true&&c['addressSaved']==true&&e['state']=='evidence_received'&&e['profileRole']==role;
-          result=onboardingComplete?'Profile evidence received. You can save an item for private review.':'Complete mobile, address and your own identity evidence before ownership review.';
+          result=onboardingComplete?(profileApproved?'Profile approved. Manage your saved listings or add an item.':'Profile evidence received. You can save an item for private review.'):'Complete mobile, address and your own identity evidence before ownership review.';
         });
       }catch(e){if(mounted&&uid==communitySession?.userId)setState(()=>result=reviewedError(e));}
+      finally{if(mounted)setState(()=>profileLoading=false);}
       return;
     }
     try{
@@ -291,6 +371,7 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
       if(mounted&&uid==communitySession?.userId)setState((){
         final verifiedArea=r['area'];
         final hasVerifiedArea=r['verified']==true&&verifiedArea is String&&verifiedArea.trim().isNotEmpty;
+        profileLoaded=true;profileSaved=r['verified']==true;
         verifiedAreaReady=hasVerifiedArea;
         allowed=hasVerifiedArea&&r['publishing']==true;
         if(verifiedArea is String&&hasVerifiedArea){area.text=verifiedArea.trim();}
@@ -298,6 +379,7 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
         result=allowed?'Profile verified':r['verified']==true?'Publishing is currently unavailable.':'Complete your profile before publishing.';
       });
     }catch(e){if(mounted)setState((){verifiedAreaReady=false;result='Profile verification offline. Complete your profile when verification is available.';});}
+    finally{if(mounted)setState(()=>profileLoading=false);}
   }
   Future<void> publish()async{
     if(reviewedDraftMode||!allowed||sending||uid==null||uid!=communitySession?.userId||!owns||shots.contains(null))return;
@@ -313,7 +395,7 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
     finally{if(mounted)setState(()=>sending=false);}
   }
   bool get lend => widget.kind==CommunityListingKind.lend;
-  @override void dispose(){sessionAtOpen?.removeListener(accountUpdated);reviewedPhotos=null;title.dispose();description.dispose();price.dispose();area.dispose();super.dispose();}
+  @override void dispose(){sessionAtOpen?.removeListener(accountUpdated);clearPreview();listScroll.dispose();reviewedPhotos=null;title.dispose();description.dispose();price.dispose();area.dispose();super.dispose();}
   Future<void> next()async{
     if(sending)return;
     if(communityOnboardingQa&&widget.pickPhoto==null&&!onboardingComplete){
@@ -352,10 +434,159 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
     setState(()=>review=true);
   }
   String? requiredText(String? value,int max)=>value==null||value.trim().isEmpty||value.trim().length>max?'Enter up to $max characters':null;
+  bool isPublished(Data187 d)=>d['reviewState']=='approved_for_publication'&&d['publicState']=='published';
+  String listingVisibility(Data187 d){
+    if(d['publicState']=='withdrawn'||d['reviewState']=='revoked')return 'Withdrawn · Not public';
+    if(isPublished(d))return 'Live on map & Near You';
+    if(d['reviewState']=='needs_correction'||d['reviewState']=='manual_follow_up')return 'Needs attention · Not public';
+    if(d['reviewState']=='additional_safety_review_required')return 'Safety review required';
+    if(d['publicState']=='pending_public_review')return 'Awaiting Admin approval';
+    if(d['reviewState']=='approved_for_publication')return 'Approved · Not public';
+    return 'Awaiting private review';
+  }
+  Future<void> consentSavedItem(Data187 d)async{
+    if(!current||draftChecking)return;
+    final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:const Text('Show your previously saved item?'),
+      content:const Text('This item was saved before automatic public listing was introduced. I consent to showing its approved title, description, price, product photos and approximate pickup area on the map and Near You. My exact address, ID and bank details stay private.'),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Not now')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Confirm visibility'))]));
+    if(confirmed==true&&current){
+      try{final out=await reviewedCall('publication-auto-consent',{'itemCaseId':d['itemCaseId'],'consent':true,'consentVersion':'public-item-browse-auto-v1'});
+        if(out['state']=='pending_public_review'&&current)setState(()=>result='Visibility consent saved. Admin will approve the public item.');
+        if(current)await loadDrafts();
+      }catch(e){if(current)setState(()=>result=reviewedError(e));}
+    }
+  }
+  Future<void> withdrawPublicItem(Data187 d)async{
+    if(!current||draftChecking)return;
+    final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:const Text('Withdraw this public listing?'),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Withdraw'))]));
+    if(confirmed==true&&current){
+      try{await reviewedCall('publication-withdraw',{'itemCaseId':d['itemCaseId']});if(current)await loadDrafts();}
+      catch(e){if(current)setState(()=>result=reviewedError(e));}
+    }
+  }
+  Widget metricTile(String label,String value,IconData icon)=>Expanded(child:Container(
+    margin:const EdgeInsets.symmetric(horizontal:3),padding:const EdgeInsets.symmetric(vertical:12,horizontal:5),
+    decoration:BoxDecoration(color:const Color(0xFFF0F7F3),borderRadius:BorderRadius.circular(16)),
+    child:Column(children:[
+      Icon(icon,color:TeyzaDesign.forest,size:21),const SizedBox(height:6),
+      Text(value,style:const TextStyle(fontSize:23,fontWeight:FontWeight.bold,color:TeyzaDesign.forest)),
+      Text(label,textAlign:TextAlign.center,style:const TextStyle(fontSize:12)),
+    ])));
+  Widget dashboardItem(Data187 d){
+    final selected=previewItemId==d['itemCaseId'];
+    final live=isPublished(d);
+    final category=d['category'] is String?d['category'] as String:'Item';
+    final condition=d['condition']=='new'?'New':d['condition']=='used'?'Used':'Condition not specified';
+    final canPreview=communityPublicBrowseQa&&profileLoaded&&!profileLoading&&!controlledTest&&d['reviewState']=='approved_for_publication';
+    return Card(
+      key:ValueKey('community-owner-item-'+(d['itemCaseId'] as String)),margin:const EdgeInsets.only(bottom:12),
+      elevation:0,shape:RoundedRectangleBorder(side:const BorderSide(color:Color(0xFFE0E9E5)),borderRadius:BorderRadius.circular(18)),
+      child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          InkWell(onTap:canPreview?()=>previewItem(d):null,borderRadius:BorderRadius.circular(14),
+          child:Container(width:58,height:58,decoration:BoxDecoration(color:const Color(0xFFE8F4EF),borderRadius:BorderRadius.circular(14)),
+            child:selected&&previewImages.isNotEmpty?ClipRRect(borderRadius:BorderRadius.circular(14),child:Image(image:previewImages.first,fit:BoxFit.cover,errorBuilder:(_,__,___)=>const Icon(Icons.image_not_supported_outlined))):
+              Icon(canPreview?Icons.photo_library_outlined:lend?Icons.handyman_outlined:Icons.inventory_2_outlined,color:TeyzaDesign.forest))),
+          const SizedBox(width:12),
+          Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text(d['title'] as String,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:17)),
+            Text('$category · $condition',style:const TextStyle(color:Colors.black54)),
+            Text(communityMoney(d['cents'] as int)+(lend?'/day':''),style:const TextStyle(fontWeight:FontWeight.w700,fontSize:16)),
+            const SizedBox(height:6),
+            Container(padding:const EdgeInsets.symmetric(horizontal:9,vertical:5),decoration:BoxDecoration(color:live?const Color(0xFFE0F4E8):const Color(0xFFF4F0E7),borderRadius:BorderRadius.circular(12)),
+              child:Text(listingVisibility(d),style:TextStyle(fontWeight:FontWeight.w600,fontSize:12,color:live?TeyzaDesign.forest:const Color(0xFF795B28)))),
+          ])),
+        ]),
+        const SizedBox(height:8),
+        Wrap(spacing:8,runSpacing:4,children:[
+          OutlinedButton.icon(onPressed:draftChecking?null:()async{await checkDraft(d['itemCaseId'] as String);if(current)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(result)));},icon:const Icon(Icons.fact_check_outlined,size:18),label:const Text('Review status')),
+          if(canPreview)OutlinedButton.icon(onPressed:()=>previewItem(d),icon:const Icon(Icons.photo_library_outlined,size:18),label:Text(selected?'Hide photos':'Preview photos')),
+        ]),
+        if(selected)...[
+          if(previewLoading)const LinearProgressIndicator(),
+          if(previewMessage.isNotEmpty)Text(previewMessage),
+          if(previewImages.isNotEmpty) Row(children:[
+            for(final photo in previewImages)Expanded(child:Padding(padding:const EdgeInsets.all(3),
+              child:AspectRatio(aspectRatio:1,child:ClipRRect(borderRadius:BorderRadius.circular(10),
+                child:Image(image:photo,fit:BoxFit.cover,errorBuilder:(_,__,___)=>const Icon(Icons.image_not_supported_outlined)))))),
+          ]),
+        ]else if(!canPreview)const Text('Saved photo preview becomes available after item approval.',style:TextStyle(fontSize:12,color:Colors.black54)),
+        if(communityPublicBrowseQa&&d['publicState']=='not_submitted'&&!controlledTest)
+          OutlinedButton.icon(onPressed:draftChecking?null:()=>consentSavedItem(d),icon:const Icon(Icons.visibility_outlined),label:const Text('Confirm visibility for saved item')),
+        if(communityPublicBrowseQa&&['pending_public_review','approved_browse_locked','published'].contains(d['publicState']))
+          TextButton(onPressed:draftChecking?null:()=>withdrawPublicItem(d),child:const Text('Withdraw public listing')),
+        // A listing appears after consent and approval; charging the success
+        // fee is not part of the visibility workflow.
+        CommunityPromotionPanel(listing:d),
+      ])));
+  }
+  List<Widget> dashboard(BuildContext context){
+    final live=savedDrafts.where(isPublished).length;
+    final profileTitle=profileLoading?'Checking your saved profile…':!profileLoaded?'Profile status unavailable':
+      profileApproved&&onboardingComplete?'Profile approved':onboardingComplete?'Profile saved · Awaiting review':
+      profileSaved?'Saved profile · Needs attention':'Complete your '+role+' profile';
+    return [
+      Text(lend?'Manage your rentals':'Manage your items for sale',style:Theme.of(context).textTheme.headlineSmall),
+      const SizedBox(height:5),
+      Text(lend?'Track items, visibility and your rental activity.':'Track your listings, visibility and sales activity.'),
+      const SizedBox(height:14),
+      Card(elevation:0,color:const Color(0xFFE9F6F0),child:ListTile(
+        key:const ValueKey('community-owner-profile'),
+        leading:Icon(profileApproved&&onboardingComplete?Icons.verified_user_outlined:Icons.shield_outlined,color:TeyzaDesign.forest),
+        title:Text(profileTitle,style:const TextStyle(fontWeight:FontWeight.w700)),
+        subtitle:Text(profileLoading?'Loading saved status':!profileLoaded?'Refresh to check your account':
+          onboardingComplete?'Your mobile, private address and evidence are saved.':'Your private verification details'),
+        trailing:const Icon(Icons.chevron_right),
+        onTap:!current||profileLoading?null:!profileLoaded?refresh:manageProfile,
+      )),
+      const SizedBox(height:10),
+      Row(children:[
+        metricTile('Saved items',draftsLoaded?savedDrafts.length.toString():'—',Icons.inventory_2_outlined),
+        metricTile('Visible',draftsLoaded?live.toString():'—',Icons.public),
+        metricTile('Not public',draftsLoaded?(savedDrafts.length-live).toString():'—',Icons.lock_outline),
+      ]),
+      const SizedBox(height:14),
+      FilledButton.icon(key:const ValueKey('community-owner-add-item'),onPressed:current&&profileLoaded&&!profileLoading?openAddItem:null,
+        icon:const Icon(Icons.add),label:Text(lend?'Add item to lend':'Add item to sell')),
+      const SizedBox(height:6),
+      Card(elevation:0,shape:RoundedRectangleBorder(side:const BorderSide(color:Color(0xFFE0E9E5)),borderRadius:BorderRadius.circular(16)),
+        child:Column(children:[
+          const ListTile(leading:Icon(Icons.visibility_outlined),title:Text('Listing views'),subtitle:Text('View counts are not available yet.'),trailing:Text('—')),
+          const Divider(height:1,indent:16,endIndent:16),
+          ListTile(key:const ValueKey('community-owner-messages'),leading:const Icon(Icons.chat_bubble_outline),
+            title:const Text('Messages'),subtitle:const Text('My Teyza conversations · Item enquiries are not connected yet.'),
+            trailing:const Icon(Icons.chevron_right),onTap:current?openMessages:null),
+          const Divider(height:1,indent:16,endIndent:16),
+          ListTile(
+            key:const ValueKey('community-owner-get-paid'),leading:const Icon(Icons.account_balance_outlined),
+            title:const Text('Get paid'),subtitle:Text(!communityPaymentQa?'Banking is not enabled for this build':profileApproved?'Banking details · Manual Admin review':'Available after profile approval'),
+            trailing:const Icon(Icons.chevron_right),onTap:profileApproved&&communityPaymentQa&&current?openBanking:null),
+        ])),
+      const SizedBox(height:14),
+      Row(children:[
+        const Expanded(child:Text('My listings',style:TextStyle(fontWeight:FontWeight.w800,fontSize:18))),
+        TextButton.icon(onPressed:current&&!draftChecking&&!profileLoading?()async{await refresh();await loadDrafts();}:null,icon:const Icon(Icons.refresh,size:18),label:const Text('Refresh')),
+      ]),
+      if(draftChecking)const LinearProgressIndicator(),
+      if(!draftChecking&&!draftsLoaded)const Text('Saved listings could not be loaded. Refresh to try again.'),
+      if(draftsLoaded&&savedDrafts.isEmpty)const Card(elevation:0,child:Padding(padding:EdgeInsets.all(16),child:Text('No saved items yet. Use Add item to get started.'))),
+      if(result.isNotEmpty)Padding(padding:const EdgeInsets.only(bottom:10),child:Text(result)),
+      for(final d in savedDrafts)dashboardItem(d),
+      if(communitySession!=null)TextButton(
+        onPressed:current?()=>Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>CommunityOwnerInvitePage(session:communitySession!))):null,
+        child:const Text('Have a private owner invitation?')),
+    ];
+  }
   @override Widget build(BuildContext context)=>(accountChanged||uid!=communitySession?.userId)?Scaffold(appBar:AppBar(title:const Text('Account changed')),body:const Center(child:Text('Sign in again before opening a saved review.'))):Scaffold(backgroundColor:Colors.white,
-    appBar:AppBar(title:Text(lend?'Lend an item':'Sell one item'),leading:review?IconButton(icon:const Icon(Icons.arrow_back),onPressed:sending?null:reviewedDraftMode&&itemCaseId!=null?()=>Navigator.pop(context):()=>setState(()=>review=false)):null),
-    body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
-      TrustEntry(role,refresh:refresh),
+    appBar:AppBar(title:Text(showDashboard?(lend?'Lender dashboard':'Seller dashboard'):(lend?'Lend an item':'Sell one item')),
+      leading:ownerDashboard&&(review||showAddForm)?IconButton(icon:const Icon(Icons.arrow_back),onPressed:sending?null:returnToDashboard):
+        review?IconButton(icon:const Icon(Icons.arrow_back),onPressed:sending?null:reviewedDraftMode&&itemCaseId!=null?()=>Navigator.pop(context):()=>setState(()=>review=false)):null),
+    body:SafeArea(child:ListView(controller:listScroll,padding:const EdgeInsets.all(20),children:[
+      if(showDashboard)...dashboard(context)else...[
+      if(!ownerDashboard||!profileLoaded||!onboardingComplete)TrustEntry(role,refresh:refresh),
       if(communityPaymentQa&&communitySession!=null&&profileApproved)
         OutlinedButton.icon(onPressed:()=>Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>CommunityPayoutPage(session:communitySession!,role:role))),icon:const Icon(Icons.account_balance_outlined),label:const Text('Get paid · Banking details')),
       if(communityOwnEvidenceQa&&communitySession!=null)TextButton(onPressed:()=>Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>CommunityOwnerInvitePage(session:communitySession!))),child:const Text('Have a private owner invitation?')),
@@ -363,7 +594,7 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
       const SizedBox(height:8),
       Text(result.isEmpty?'Your verified neighbourhood will appear on Near You.':result),
       const SizedBox(height:16),
-      if(reviewedDraftMode&&!review)...[
+      if(reviewedDraftMode&&!review&&!ownerDashboard)...[
         Row(children:[const Expanded(child:Text('Your saved review drafts',style:TextStyle(fontWeight:FontWeight.w700))),TextButton(onPressed:draftChecking?null:loadDrafts,child:const Text('Refresh'))]),
         if(draftChecking)const LinearProgressIndicator(),
         for(final d in savedDrafts)...[
@@ -420,12 +651,13 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
         if(reviewedDraftMode)...[
           FilledButton(onPressed:sending||draftChecking||itemCaseId==null?null:draftSaved?()=>checkDraft(itemCaseId!):saveReviewedDraft,child:Text(sending?'Saving private draft…':draftSaved?'Check review status':'Save private draft')),
           if(!draftSaved)TextButton(onPressed:draftChecking?null:loadDrafts,child:const Text('Refresh saved drafts first')),
-          TextButton(onPressed:sending?null:()=>Navigator.pop(context),child:const Text('Continue later')),
+          TextButton(onPressed:sending?null:ownerDashboard?returnToDashboard:()=>Navigator.pop(context),child:Text(ownerDashboard?'Back to dashboard':'Continue later')),
         ]else...[
           FilledButton(onPressed:allowed&&!sending&&uid==communitySession?.userId?publish:null,child:Text(sending?'Publishing…':'Publish')),
           TextButton(onPressed:sending?null:()=>setState(()=>review=false),child:const Text('Edit item')),
         ],
       ]
+      ],
     ])));
 }
 
@@ -442,8 +674,8 @@ Future<void> communitySellChooser(BuildContext context, {required VoidCallback o
 
 
 class CommunityPublicMapPage extends StatefulWidget{
- final LatLng point;final int radius;final String area;final bool nativeMap;final String? initialItemId;final Future<bool> Function()? signIn;
- const CommunityPublicMapPage({super.key,required this.point,required this.radius,required this.area,this.nativeMap=false,this.initialItemId,this.signIn});
+ final LatLng point;final int radius;final String area;final bool nativeMap;final String? initialItemId;final Future<bool> Function()? signIn;final VoidCallback? onVerifyBorrower;
+ const CommunityPublicMapPage({super.key,required this.point,required this.radius,required this.area,this.nativeMap=false,this.initialItemId,this.signIn,this.onVerifyBorrower});
  @override State<CommunityPublicMapPage> createState()=>_CommunityPublicMapState();
 }
 class _CommunityPublicMapState extends State<CommunityPublicMapPage>{
@@ -451,6 +683,6 @@ class _CommunityPublicMapState extends State<CommunityPublicMapPage>{
  @override Widget build(BuildContext context)=>FutureBuilder<List<Data187>>(future:data,builder:(context,s){
    if(s.hasError)return Scaffold(appBar:AppBar(title:const Text('Items near you')),body:Center(child:FilledButton(onPressed:()=>setState(()=>data=publicNearby(widget.point,widget.radius)),child:const Text('Items unavailable · Retry'))));
    if(!s.hasData)return Scaffold(appBar:AppBar(title:const Text('Items near you')),body:const Center(child:CircularProgressIndicator()));
-   return CommunityBorrowPage(point:widget.point,area:widget.area,radius:widget.radius,nativeMap:widget.nativeMap,initialItemId:widget.initialItemId,signIn:widget.signIn,approvedOffers:[for(final r in s.data!)CommunityRentalOffer(id:r['id'] as String,title:r['title'] as String,area:r['area'] as String,category:r['category'] as String,dailyCents:r['cents'] as int,approximatePoint:LatLng((r['lat'] as num).toDouble(),(r['lng'] as num).toDouble()),condition:r['condition']=='new'?CommunityCondition.newItem:CommunityCondition.used,kind:r['kind']=='sell'?CommunityListingKind.sell:CommunityListingKind.lend,publicBrowse:true)]);
+   return CommunityBorrowPage(point:widget.point,area:widget.area,radius:widget.radius,nativeMap:widget.nativeMap,initialItemId:widget.initialItemId,signIn:widget.signIn,onVerifyBorrower:widget.onVerifyBorrower,approvedOffers:[for(final r in s.data!)CommunityRentalOffer(id:r['id'] as String,title:r['title'] as String,area:r['area'] as String,category:r['category'] as String,dailyCents:r['cents'] as int,approximatePoint:LatLng((r['lat'] as num).toDouble(),(r['lng'] as num).toDouble()),condition:r['condition']=='new'?CommunityCondition.newItem:CommunityCondition.used,kind:r['kind']=='sell'?CommunityListingKind.sell:CommunityListingKind.lend,publicBrowse:true)]);
  });
 }

@@ -1,4 +1,6 @@
 import 'live_market_policy.dart';
+import 'community_public_browse.dart' show publicNearby,publicNearbyRows;
+import 'local_feed.dart' show CommunityProductTile,communityProductLabel;
 import 'market_tiles.dart';
 // Shopper commerce is separate from business listing approval. Only the
 // existing server-published merchant catalogue can supply orderable stock.
@@ -54,6 +56,18 @@ List<Shop> parseVpsCatalogue(List<Map<String,dynamic>> rows){
 }
 
 typedef LocalCatalogueLoader=Future<List<Shop>> Function();
+typedef CommunityCatalogueLoader=Future<List<Map<String,dynamic>>> Function(LatLng point,int radiusKm);
+/// Community category aliases are presentation-only, mapped to the existing
+/// Near You aisles. No conversion into a merchant or orderable ShopProduct.
+String communityLocalMarketGroup(String category)=>switch(category){
+ 'Cars and vehicles'=>'Automotive',
+ 'Machinery and industrial equipment'||'Tools and garden equipment'=>'Hardware & building',
+ 'Home appliances'||'Electronics and computers'||'Photography and audio'=>'Electronics & appliances',
+ 'Furniture and household items'=>'Homeware & furniture',
+ 'Sports and outdoors'=>'Sports & outdoor',
+ 'Clothing and accessories'=>'Clothing & fashion',
+ _=>localShoppingGroup(category),
+};
 typedef LocalDirectoryLoader=Future<List<OnlineShop>> Function(LatLng point,String kind,int radiusKm,String query);
 typedef LocalCheckoutOpener=Future<bool?> Function(BuildContext context,Shop shop,List<Map<String,dynamic>> items);
 bool localMerchantWithin(Shop shop,LatLng point,int radiusKm){
@@ -155,12 +169,14 @@ class LocalCommercePage extends StatefulWidget {
  final LocalDirectoryLoader? directoryLoader;
  final Future<bool> Function() onSignIn;
  final LocalCheckoutOpener? checkoutOpener;
+ final CommunityCatalogueLoader? communityLoader;
+ final void Function(String,LatLng,int)? onCommunityItem;
  final void Function(String tab,int km)? openServices;
  const LocalCommercePage({super.key,required this.point,required this.radiusKm,required this.area,required this.session,required this.basket,
-  required this.onSignIn,this.initialCart=false,this.preferDelivery=false,this.loader,this.directoryLoader,this.checkoutOpener,this.openServices,this.merchantId,this.merchantName,this.embedded=false});
+  required this.onSignIn,this.initialCart=false,this.preferDelivery=false,this.loader,this.directoryLoader,this.checkoutOpener,this.openServices,this.merchantId,this.merchantName,this.embedded=false,this.communityLoader,this.onCommunityItem});
  @override State<LocalCommercePage> createState()=>_LocalCommercePageState();
 }
-class _LocalCommercePageState extends State<LocalCommercePage> {
+class _LocalCommercePageState extends State<LocalCommercePage> with WidgetsBindingObserver {
  late bool cart=widget.initialCart;
  late String? deliveryShop=widget.preferDelivery?widget.basket.shop?.id:null;
  bool get delivering{
@@ -177,12 +193,36 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
  int directoryGeneration=0,visibleBusinessLimit=6;
  String? error;
  List<ShopProduct> products=[];
+ List<Map<String,dynamic>> publicItems=[];
+ int publicGeneration=0;
+ bool publicLoading=false,publicFailed=false;
+ String publicKind='all',publicCondition='all';
+ bool get communityEnabled=>widget.onCommunityItem!=null&&widget.merchantId==null&&!widget.initialCart;
+ bool get merchantProductFilter=>publicKind!='lend'&&publicCondition=='all';
+ String publicCategory(Map<String,dynamic> item)=>localCatalogueCategory(item['category'] as String);
+ bool publicMarketMatches(Map<String,dynamic> item)=>marketCategory=='All'||communityLocalMarketGroup(item['category'] as String)==marketCategory;
+ bool publicTypeMatches(Map<String,dynamic> item)=>
+   (publicKind=='all'||item['kind']==publicKind)&&(publicCondition=='all'||item['condition']==publicCondition);
+ Future<void> loadPublicItems()async{
+  if(!communityEnabled)return;
+  final seq=++publicGeneration,radius=radiusKm.clamp(1,20).toInt();
+  setState((){publicLoading=true;publicFailed=false;publicItems=[];});
+  try{
+   final rows=await (widget.communityLoader??publicNearby)(widget.point,radius).timeout(const Duration(seconds:20));
+   if(!mounted||seq!=publicGeneration)return;
+   setState((){publicLoading=false;publicItems=publicNearbyRows(rows,widget.point,radius);});
+  }catch(_){if(mounted&&seq==publicGeneration)setState((){publicLoading=false;publicFailed=true;publicItems=[];});}
+ }
+ Widget publicProductRow(Map<String,dynamic> item)=>CommunityProductTile(
+   key:ValueKey('local-community-product-'+(item['id'] as String)),item:item,
+   onOpen:()=>widget.onCommunityItem!(item['id'] as String,widget.point,radiusKm));
  List<Shop> merchants=[];
  int generation=0;
  LocalCommerceBasket get basket=>widget.basket;
  bool get signedIn=>widget.session.idToken!=null&&widget.session.userId!=null&&!widget.session.anonymousShopper;
- @override void initState(){super.initState();basket.addListener(changed);unawaited(load());unawaited(loadDirectory(reset:true));}
- @override void dispose(){generation++;directoryGeneration++;searchController.dispose();basket.removeListener(changed);super.dispose();}
+ @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);basket.addListener(changed);unawaited(load());unawaited(loadDirectory(reset:true));unawaited(loadPublicItems());}
+ @override void dispose(){generation++;directoryGeneration++;publicGeneration++;WidgetsBinding.instance.removeObserver(this);searchController.dispose();basket.removeListener(changed);super.dispose();}
+ @override void didChangeAppLifecycleState(AppLifecycleState state){if(state==AppLifecycleState.resumed&&mounted&&!cart)unawaited(loadPublicItems());}
  void changed(){if(mounted)setState((){});}
  Future<bool> load()async{
   final seq=++generation;setState((){loading=true;error=null;});
@@ -240,7 +280,7 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
  }
  void expandSearch(){
   setState(()=>radiusKm=10);
-  unawaited(load());unawaited(loadDirectory(reset:true));
+  unawaited(load());unawaited(loadDirectory(reset:true));unawaited(loadPublicItems());
  }
  String? businessGroup(OnlineShop item)=>localDirectoryMarketGroup(
   services:services,shopCategory:item.shopCategory,businessType:item.businessType,types:item.types,name:item.name);
@@ -308,7 +348,10 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
  bool productMarketMatches(String value)=>marketCategory=='All'||localShoppingGroup(value)==marketCategory;
  List<String> get categories{
   if(services)return ['All',...serviceMarketCategories.map((g)=>g.label)];
-  final live=(loading||error!=null?<ShopProduct>[]:products).where((p)=>productMarketMatches(p.product.category)).map((p)=>localCatalogueCategory(p.product.category)).toSet().toList()..sort();
+  final live=<String>{
+   if(merchantProductFilter)for(final p in (loading||error!=null?<ShopProduct>[]:products).where((p)=>productMarketMatches(p.product.category)))localCatalogueCategory(p.product.category),
+   if(communityEnabled)for(final item in publicItems.where((item)=>publicMarketMatches(item)&&publicTypeMatches(item)))publicCategory(item),
+  }.toList()..sort();
   return ['All',...live];
  }
  List<LocalMarketCategory> get marketGroups=>services?serviceMarketCategories:shoppingMarketCategories;
@@ -377,7 +420,7 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
  ]);
  void clearFilters(){
   searchController.clear();
-  setState((){query='';marketCategory='All';category='All';});
+  setState((){query='';marketCategory='All';category='All';publicKind='all';publicCondition='all';});
   unawaited(loadDirectory());
  }
  Widget emptyNearby(){
@@ -389,18 +432,18 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
     padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
      const Center(child:PremiumEmptyIllustration(size:82)),
      const SizedBox(height:12),
-     Text(query.trim().isNotEmpty?'No matching ${services?'services':'products'}':marketCategory!='All'?'Explore $marketCategory':services?'Discover more local services':'No products on sale near you',
+     Text(query.trim().isNotEmpty||(!services&&(publicKind!='all'||publicCondition!='all'))?'No matching ${services?'services':'products'}':marketCategory!='All'?'Explore $marketCategory':services?'Discover more local services':'No products on sale near you',
       key:const ValueKey('local-products-empty'),textAlign:TextAlign.center,
       style:const TextStyle(fontSize:20,fontWeight:FontWeight.w700,color:TeyzaDesign.ink,height:1.2)),
      const SizedBox(height:8),
-     Text(query.trim().isNotEmpty?'Try another search or browse a different category.':marketCategory=='All'?'No live ${services?'service offers':'products'} within $radiusKm km.':
+     Text(query.trim().isNotEmpty?'Try another search or browse a different category.':!services&&(publicKind!='all'||publicCondition!='all')?'Try changing your item filters.':marketCategory=='All'?'No live ${services?'service offers':'products'} within $radiusKm km.':
       'No published ${services?'service offers':'products'} in $marketCategory within $radiusKm km.',
       textAlign:TextAlign.center,style:const TextStyle(fontSize:14,color:TeyzaDesign.muted,height:1.4)),
      const SizedBox(height:16),
      if(widget.merchantId==null&&radiusKm<10)FilledButton(
       key:const ValueKey('local-expand-10km'),onPressed:expandSearch,
       child:const Text('Expand search to 10 km')),
-     if(marketCategory!='All'||query.trim().isNotEmpty)TextButton(
+     if(marketCategory!='All'||query.trim().isNotEmpty||(!services&&(publicKind!='all'||publicCondition!='all')))TextButton(
       onPressed:clearFilters,
       child:const Text('Browse all categories')),
      if(services&&radiusKm>=10&&marketCategory=='All'&&query.trim().isEmpty)
@@ -493,8 +536,12 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
  Widget catalogue(){
   final groups=categories;
   final active=groups.contains(category)?category:'All';
-  final available=(loading||error!=null?<ShopProduct>[]:products).where((e)=>productMarketMatches(e.product.category)&&(active=='All'||localCatalogueCategory(e.product.category)==active)&&
+  final available=(!merchantProductFilter||loading||error!=null?<ShopProduct>[]:products).where((e)=>productMarketMatches(e.product.category)&&(active=='All'||localCatalogueCategory(e.product.category)==active)&&
     matches(e.product.name+' '+e.shop.name+' '+localCatalogueCategory(e.product.category)+' '+localShoppingGroup(e.product.category))).toList();
+  final localPublic=communityEnabled&&!services?publicItems.where((item)=>
+    publicMarketMatches(item)&&publicTypeMatches(item)&&(active=='All'||publicCategory(item)==active)&&
+    matches([item['title'],item['description'],item['category'],item['area'],communityProductLabel(item),communityLocalMarketGroup(item['category'] as String)].join(' '))).toList():<Map<String,dynamic>>[];
+  final noProducts=available.isEmpty&&localPublic.isEmpty;
   final offers=<(Shop,Map<String,dynamic>)>[for(final s in (loading||error!=null?<Shop>[]:merchants))for(final e in s.serviceHighlights)
     if(!marketFixture(s.name,s.businessListingIntroduction)&&!hiddenMarketRow(e)&&e['kind']!='product'&&e['name'] is String&&(e['name'] as String).trim().isNotEmpty&&
       (marketCategory=='All'||localServiceGroup((e['type']??'').toString(),name:e['name'] as String)==marketCategory)&&
@@ -503,6 +550,7 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
   Widget? categoryArtwork(String group){
    if(services)return group=='All'?const Icon(Icons.grid_view_rounded,color:TeyzaDesign.forest):const Icon(Icons.home_repair_service_outlined,color:TeyzaDesign.forest);
    for(final item in products){if(localCatalogueCategory(item.product.category)==group)return productImage(item.product);}
+   // Generic category art for public items, never a misleading private image.
    return null;
   }
   return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -535,7 +583,7 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
       textStyle:const WidgetStatePropertyAll(TextStyle(fontFamily:'PT Sans',fontSize:15,fontWeight:FontWeight.w700))),
      segments:const [ButtonSegment(value:false,label:Text('Products'),icon:Icon(Icons.shopping_bag_outlined)),
       ButtonSegment(value:true,label:Text('Services'),icon:Icon(Icons.home_repair_service_outlined))],
-     selected:{services},onSelectionChanged:(v){searchController.clear();setState((){services=v.first;query='';marketCategory='All';category='All';visibleBusinessLimit=6;});unawaited(loadDirectory());})))),
+     selected:{services},onSelectionChanged:(v){searchController.clear();setState((){services=v.first;query='';marketCategory='All';category='All';publicKind='all';publicCondition='all';visibleBusinessLimit=6;});unawaited(loadDirectory());})))),
    const SizedBox(height:16),
    if(widget.embedded&&!services)...[
     Container(padding:const EdgeInsets.all(15),decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xFFFFE4BF),Color(0xFFF7B274)]),borderRadius:BorderRadius.circular(23)),child:Row(children:[
@@ -568,9 +616,20 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
     PremiumProductCategories(categories:groups,selected:active,onSelect:(g)=>setState(()=>category=g),artwork:categoryArtwork),
    ],
    const SizedBox(height:14),
+   if(communityEnabled&&!services&&(publicItems.isNotEmpty||publicKind!='all'||publicCondition!='all'))...[
+    Wrap(spacing:6,runSpacing:2,children:[
+     for(final option in const [('all','All items'),('sell','For sale'),('lend','For rent')])
+      ChoiceChip(key:ValueKey('local-item-kind-'+option.$1),label:Text(option.$2),selected:publicKind==option.$1,onSelected:(_)=>setState(()=>publicKind=option.$1)),
+     for(final option in const [('all','Any condition'),('new','New'),('used','Used')])
+      ChoiceChip(key:ValueKey('local-item-condition-'+option.$1),label:Text(option.$2),selected:publicCondition==option.$1,onSelected:(_)=>setState(()=>publicCondition=option.$1)),
+    ]),
+    const SizedBox(height:8),
+   ],
+   if(!services&&communityEnabled&&publicLoading)const LinearProgressIndicator(),
+   if(!services&&communityEnabled&&publicFailed)Align(alignment:Alignment.centerLeft,child:TextButton(onPressed:()=>unawaited(loadPublicItems()),child:const Text('Refresh nearby items'))),
    if(widget.embedded&&!services&&widget.merchantId==null&&marketCategory=='All'&&active=='All'&&query.trim().isEmpty&&available.isNotEmpty)
     availableNearby(available),
-   if(!services&&available.isEmpty&&!loading&&error==null&&widget.merchantId==null)emptyNearby(),
+   if(!services&&noProducts&&!publicLoading&&!loading&&error==null&&widget.merchantId==null)emptyNearby(),
    if(!services&&products.isEmpty&&!loading&&error==null&&widget.merchantId!=null)const Padding(padding:EdgeInsets.symmetric(vertical:25),
     child:Text('No products on sale at this business',key:ValueKey('local-products-empty'),textAlign:TextAlign.center)),
    if(!services&&!loading&&error==null&&available.isEmpty&&products.isNotEmpty&&widget.merchantId!=null)...[
@@ -582,9 +641,10 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
     for(final offer in offers)serviceOffer(offer.$1,offer.$2),
    ],
    if(!services)for(final g in groups.where((g)=>g!='All'&&(active=='All'||active==g)))...[
-    if(available.any((e)=>localCatalogueCategory(e.product.category)==g))...[
+    if(available.any((e)=>localCatalogueCategory(e.product.category)==g)||localPublic.any((item)=>publicCategory(item)==g))...[
      Padding(padding:const EdgeInsets.fromLTRB(1,8,1,10),child:Text(g,style:const TextStyle(fontSize:19,fontWeight:FontWeight.w900))),
      PremiumProductGrid(key:ValueKey('local-grid-'+g),children:[
+      for(final item in localPublic.where((item)=>publicCategory(item)==g))publicProductRow(item),
       for(final e in available.where((e)=>localCatalogueCategory(e.product.category)==g))productRow(e),
      ]),
      const SizedBox(height:12),
@@ -599,11 +659,11 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
      for(final item in businesses.take(visibleBusinessLimit))directoryCard(item),
      if(businesses.length>visibleBusinessLimit)TextButton(onPressed:()=>setState(()=>visibleBusinessLimit+=12),child:const Text('Show more businesses')),
     ],
-    if(!directoryLoading&&businesses.isEmpty&&(services?offers.isEmpty:available.isEmpty)&&marketCategory!='All')Text('No matching businesses found within $radiusKm km.'),
+    if(!directoryLoading&&businesses.isEmpty&&(services?offers.isEmpty:noProducts)&&marketCategory!='All')Text('No matching businesses found within $radiusKm km.'),
    ],
    if(services&&offers.isEmpty&&!loading&&error==null&&!directoryLoading&&businesses.isEmpty)(widget.merchantId==null?emptyNearby():const Text('No published services match this area and category.')),
-   if(!widget.embedded&&!services&&available.isNotEmpty&&widget.merchantId==null&&widget.openServices!=null)Padding(padding:const EdgeInsets.symmetric(vertical:20),child:nationwideAction()),
-   if(widget.merchantId==null&&!loading&&error==null&&(services?offers.isEmpty:available.isEmpty))registrationPromotion(),
+   if(!widget.embedded&&!services&&!noProducts&&widget.merchantId==null&&widget.openServices!=null)Padding(padding:const EdgeInsets.symmetric(vertical:20),child:nationwideAction()),
+   if(widget.merchantId==null&&!loading&&!publicLoading&&error==null&&(services?offers.isEmpty:noProducts))registrationPromotion(),
   ]);
  }
  Widget _fulfilment(bool delivery,String title,String subtitle){
@@ -653,7 +713,7 @@ class _LocalCommercePageState extends State<LocalCommercePage> {
    flexibleSpace:const DecoratedBox(decoration:BoxDecoration(gradient:TeyzaDesign.brandGradient)),
    title:Text(cart?'Your basket':widget.merchantName??(services?'Services near you':'Products near you'),
     style:const TextStyle(fontSize:22,fontWeight:FontWeight.w700),maxLines:1,overflow:TextOverflow.ellipsis),actions:[
-   IconButton(tooltip:'Refresh products',onPressed:loading||working?null:(){unawaited(load());unawaited(loadDirectory(reset:true));},icon:const Icon(Icons.refresh)),
+   IconButton(tooltip:'Refresh products',onPressed:loading||working?null:(){unawaited(load());unawaited(loadDirectory(reset:true));unawaited(loadPublicItems());},icon:const Icon(Icons.refresh)),
   ]),
   floatingActionButton:!cart&&basket.count>0&&(widget.merchantId==null||basket.shop?.id==widget.merchantId)?FloatingActionButton.extended(
    heroTag:widget.embedded?'embedded-local-basket':'local-basket',key:const ValueKey('local-cart-open'),onPressed:working?null:()=>setState(()=>cart=true),

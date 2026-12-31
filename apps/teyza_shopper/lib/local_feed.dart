@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'shopper_design.dart';
 import 'community_trust.dart';
 import 'community_public_browse.dart';
 import 'package:latlong2/latlong.dart';
@@ -55,3 +56,46 @@ class _PictureState extends State<Picture187>{
  @override Widget build(BuildContext context)=>communityPublicBrowseQa?PublicItemPicture(widget.id,widget.slot):FutureBuilder<Data187>(future:data,builder:(context,s)=>s.hasData?Image.memory(base64Decode(s.data!['jpeg'] as String),fit:BoxFit.contain):const Icon(Icons.image_outlined));
 }
 
+
+
+// Community rows are public, sanitized, independently approved browse-only
+// projections, never merchant stock or private drafts. All product cards use
+// this presentation; the public item review route owns booking/payment gates.
+String communityProductLabel(Map<String,dynamic> row)=>
+ '${row['kind']=='lend'?'For rent':'For sale'} · ${row['condition']=='new'?'New':'Used'}';
+String communityProductPrice(Map<String,dynamic> row)=>
+ 'R${((row['cents'] as int)/100).toStringAsFixed(2)}${row['kind']=='lend'?'/day':''}';
+
+class CommunityProductTile extends StatelessWidget{
+ final Map<String,dynamic> item;
+ final VoidCallback onOpen;
+ final bool compact;
+ const CommunityProductTile({super.key,required this.item,required this.onOpen,this.compact=false});
+ @override Widget build(BuildContext context){
+  if(!publicRowValid(item))return const SizedBox.shrink();
+  final id=item['id'] as String,rental=item['kind']=='lend';
+  final action=rental?'Borrow':'Buy';
+  final name=item['title'] as String;
+  final price=communityProductPrice(item);
+  final label=communityProductLabel(item);
+  if(compact)return Material(
+   color:Colors.white,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(13),side:const BorderSide(color:Color(0xFFE7EEEA))),clipBehavior:Clip.antiAlias,
+   child:InkWell(onTap:onOpen,child:Padding(padding:const EdgeInsets.symmetric(horizontal:4,vertical:1),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Expanded(child:ClipRRect(borderRadius:BorderRadius.circular(11),child:ColoredBox(color:const Color(0xFFE5F5ED),child:Center(child:PublicItemPicture(id,0))))),
+    Text(name,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11,fontWeight:FontWeight.w700)),
+    Text(price,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:14,fontWeight:FontWeight.w800,color:TeyzaDesign.forest)),
+    Text('$label · Nearby',maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:10,color:TeyzaDesign.muted)),
+   ]))));
+  return Material(color:Colors.white,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),side:const BorderSide(color:Color(0xFFE7EEEA))),clipBehavior:Clip.antiAlias,
+   child:InkWell(onTap:onOpen,child:Padding(padding:const EdgeInsets.all(10),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    Expanded(child:ClipRRect(borderRadius:BorderRadius.circular(12),child:ColoredBox(color:const Color(0xFFE5F5ED),child:Center(child:PublicItemPicture(id,0))))),
+    const SizedBox(height:8),
+    Text(name,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(color:TeyzaDesign.ink,fontSize:15,fontWeight:FontWeight.w700,height:1.15)),
+    Text(label,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11,color:TeyzaDesign.muted)),
+    Text(price,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:TeyzaDesign.forest,fontSize:19,fontWeight:FontWeight.w800)),
+    Text('Approx. pickup area',maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:10,color:TeyzaDesign.muted)),
+    OutlinedButton(key:ValueKey('community-product-open-'+id),style:OutlinedButton.styleFrom(visualDensity:VisualDensity.compact,padding:const EdgeInsets.symmetric(horizontal:6),foregroundColor:TeyzaDesign.forest),
+     onPressed:onOpen,child:Text('$action · View details',maxLines:1,overflow:TextOverflow.ellipsis)),
+   ]))));
+ }
+}

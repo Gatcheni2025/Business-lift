@@ -1,4 +1,6 @@
 import 'markets.dart';
+import 'community_public_browse.dart';
+import 'local_feed.dart' show CommunityProductTile;
 import 'dart:typed_data' show BytesBuilder;
 import 'package:flutter/foundation.dart' show compute;
 import 'package:xml/xml.dart' as xml;
@@ -501,14 +503,23 @@ void openSupplierOffer(BuildContext context,SupplierStore store,SupplierOffer it
 class SupplierShelf extends StatelessWidget{
  final SupplierStore store;
  final VoidCallback onShop;
+ final List<Map<String,dynamic>> communityItems;
+ final ValueChanged<String>? onCommunityItem;
 
- const SupplierShelf({super.key,required this.store,required this.onShop,});
+ const SupplierShelf({super.key,required this.store,required this.onShop,this.communityItems=const [],this.onCommunityItem});
  @override Widget build(BuildContext context)=>ListenableBuilder(listenable:store,builder:(_,__) {
-  final products=supplierProductCards(store.items).where((p)=>!_imageHolds.contains(p.id)).take(6).toList();
+  final nationwide=supplierProductCards(store.items).where((p)=>!_imageHolds.contains(p.id)).take(6).toList();
+  final seen=<String>{};
+  final local=onCommunityItem==null?<Map<String,dynamic>>[]:communityItems.where((r)=>publicRowValid(r)&&seen.add(r['id'] as String)).take(6).toList();
+  // One shared shelf, not a second community banner. Interleave local
+  // listings with nationwide stock so both kinds remain discoverable.
+  final products=<Object>[for(var i=0;i<6;i++)...[
+   if(i<local.length)local[i],if(i<nationwide.length)nationwide[i],
+  ]];
   const pastels=[Color(0xFFE5F5ED),Color(0xFFFBF4E3),Color(0xFFECE9FA)];
   return ColoredBox(key:const ValueKey('home-supplier-shelf-white-v2'),color:Colors.white,child:Padding(padding:const EdgeInsets.fromLTRB(12,2,12,3),child:Column(
    crossAxisAlignment:CrossAxisAlignment.start,children:[
-    Row(children:[const Expanded(child:Text('Shop nationwide',style:TextStyle(fontSize:19,fontWeight:FontWeight.w800,color:TeyzaDesign.ink),maxLines:1,overflow:TextOverflow.ellipsis)),
+    Row(children:[Expanded(child:Text(local.isEmpty?'Shop nationwide':'Shop products',style:const TextStyle(fontSize:19,fontWeight:FontWeight.w800,color:TeyzaDesign.ink),maxLines:1,overflow:TextOverflow.ellipsis)),
      TextButton(key:const ValueKey('home-shop-nationwide'),style:TextButton.styleFrom(foregroundColor:TeyzaDesign.leaf,visualDensity:VisualDensity.compact),onPressed:onShop,child:const Text('View all ›'))]),
     if(products.isEmpty)Expanded(child:InkWell(onTap:onShop,child:Row(children:[
      const Icon(Icons.shopping_bag_outlined,size:34,color:TeyzaDesign.forest),const SizedBox(width:10),
@@ -516,7 +527,9 @@ class SupplierShelf extends StatelessWidget{
      const Icon(Icons.chevron_right,color:TeyzaDesign.forest),
     ])))else Expanded(child:LayoutBuilder(builder:(_,limits)=>ListView.separated(
      scrollDirection:Axis.horizontal,itemCount:products.length,separatorBuilder:(_,__)=>const SizedBox(width:8),
-     itemBuilder:(_,i){final item=products[i];final tint=pastels[i%pastels.length];return SizedBox(width:(limits.maxWidth-16)/3,child:Material(
+     itemBuilder:(_,i){final row=products[i];
+      if(row is Map<String,dynamic>)return SizedBox(width:(limits.maxWidth-16)/3,child:CommunityProductTile(key:ValueKey('home-community-product-'+(row['id'] as String)),item:row,compact:true,onOpen:()=>onCommunityItem!(row['id'] as String)));
+      final item=row as SupplierOffer;final tint=pastels[i%pastels.length];return SizedBox(width:(limits.maxWidth-16)/3,child:Material(
       color:Colors.white,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(13),side:const BorderSide(color:Color(0xFFE7EEEA))),clipBehavior:Clip.antiAlias,
       child:InkWell(key:ValueKey('home-supplier-${item.id}'),onTap:()=>openSupplierOffer(context,store,item),child:Padding(padding:const EdgeInsets.symmetric(horizontal:4,vertical:1),
       child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -706,9 +719,9 @@ class _SupplierShopPageState extends State<SupplierShopPage>{
    ShopModeHeader(nearby:nearby,onNationwide:selectNationwide,onNearby:selectNearby),
    if(nearby)...[
     locationRow(),
-    if(widget.onBorrow!=null)Padding(padding:const EdgeInsets.symmetric(horizontal:14,vertical:6),child:OutlinedButton.icon(key:const ValueKey('community-borrow-profile'),onPressed:widget.onBorrow,icon:const Icon(Icons.verified_user_outlined),label:const Text('Borrow items · Verify your profile'))),
-    if(widget.onCommunityMap!=null)Padding(padding:const EdgeInsets.symmetric(horizontal:14,vertical:4),child:OutlinedButton.icon(key:const ValueKey('community-nearby-map'),onPressed:widget.onCommunityMap,icon:const Icon(Icons.map_outlined),label:const Text('View sale and rental items on map'))),
-    if(widget.localFeed!=null)widget.localFeed!,
+    if(!communityPublicBrowseQa&&widget.onBorrow!=null)Padding(padding:const EdgeInsets.symmetric(horizontal:14,vertical:6),child:OutlinedButton.icon(key:const ValueKey('community-borrow-profile'),onPressed:widget.onBorrow,icon:const Icon(Icons.verified_user_outlined),label:const Text('Borrow items · Verify your profile'))),
+    if(!communityPublicBrowseQa&&widget.onCommunityMap!=null)Padding(padding:const EdgeInsets.symmetric(horizontal:14,vertical:4),child:OutlinedButton.icon(key:const ValueKey('community-nearby-map'),onPressed:widget.onCommunityMap,icon:const Icon(Icons.map_outlined),label:const Text('View sale and rental items on map'))),
+    if(!communityPublicBrowseQa&&widget.localFeed!=null)widget.localFeed!,
     Expanded(child:widget.nearbyBuilder?.call()??const SizedBox.shrink()),
    ]else Expanded(child:Stack(children:[Positioned.fill(child:RefreshIndicator(onRefresh:store.refresh,child:CustomScrollView(physics:const AlwaysScrollableScrollPhysics(),slivers:[
     SliverToBoxAdapter(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -986,4 +999,3 @@ class SupplierQuotePage extends StatelessWidget{
    const SizedBox(height:18),const FilledButton(onPressed:null,child:Text('Continue to payment')),
   ]));
 }
-
