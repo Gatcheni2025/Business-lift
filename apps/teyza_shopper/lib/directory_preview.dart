@@ -96,7 +96,7 @@ class TeyzaDirectoryScreen extends StatefulWidget {
   final bool nativeMap;
   final Duration requestSpacing;
   final Widget? accountHeader, accountAction;
-  final VoidCallback? onAccount,onGrow,onUpdateBusiness,onWork,onCommunitySell;
+  final VoidCallback? onAccount,onGrow,onUpdateBusiness,onWork,onCommunitySell,onCommunityBorrow;
   final Future<bool> Function()? onRewardSignIn;
   final VoidCallback? onOpenReferrals;
   final ValueChanged<String>? onClaimBusiness;
@@ -117,7 +117,7 @@ class TeyzaDirectoryScreen extends StatefulWidget {
   final bool initiallyShop;
   final String? initialSupplierProductId;
   const TeyzaDirectoryScreen({super.key, this.initialPoint, this.loader, required this.nativeMap,
-    required this.requestSpacing, this.accountHeader, this.accountAction, this.onAccount, this.onWork, this.onGrow, this.onUpdateBusiness,this.onClaimBusiness,this.onRewardSignIn,this.onOpenReferrals, this.onLocalProducts,this.onLocalCart,this.onBusinessServices,this.onCommunityLend,this.onCommunitySell,this.nearbyShopBuilder,this.shopping,this.supplierStore,this.onLocalOrders,this.sponsoredLoader,this.onVerifiedListings,
+    required this.requestSpacing, this.accountHeader, this.accountAction, this.onAccount, this.onWork, this.onGrow, this.onUpdateBusiness,this.onClaimBusiness,this.onRewardSignIn,this.onOpenReferrals, this.onLocalProducts,this.onLocalCart,this.onBusinessServices,this.onCommunityLend,this.onCommunitySell,this.onCommunityBorrow,this.nearbyShopBuilder,this.shopping,this.supplierStore,this.onLocalOrders,this.sponsoredLoader,this.onVerifiedListings,
     this.locationCapture,this.refreshLocation,this.verifiedSearch,this.showPreviewBanner=true,this.showLaunchIntro=false,this.basketCount=0,this.basketLabel='',this.merchantLookup,this.onShopProducts,
     this.initiallyShop=false,this.initialSupplierProductId});
   @override
@@ -437,7 +437,8 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
   Widget _shop151()=>SupplierShopPage(store:widget.supplierStore!,location:_point==null?'Choose location':_areaTitle,
     linkedProductId:_linkedProductId,onLinkedProductConsumed:()=>_linkedProductId=null,
     onLocation:()=>unawaited(_browse()),onBag:_openBag151,basketCount:widget.basketCount,
-    localFeed:widget.onCommunityLend==null||_point==null?null:LocalFeed(_point!.latitude,_point!.longitude,_browseKm.clamp(1,20).toInt()),
+    onBorrow:widget.onCommunityBorrow,
+    localFeed:widget.onCommunityLend==null||_point==null?null:LocalFeed(_point!.latitude,_point!.longitude,_browseKm.clamp(1,20).toInt(),onBorrow:widget.onCommunityBorrow),
     nearbyBuilder:widget.nearbyShopBuilder==null?null:()=>_point==null?Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[
       const Icon(Icons.location_on_outlined,size:46,color:TeyzaDesign.marketplaceBlue),
       const SizedBox(height:10),const Text('Choose your location to discover shops near you.',textAlign:TextAlign.center),
