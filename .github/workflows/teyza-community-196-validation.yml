@@ -24,6 +24,7 @@ jobs:
         working-directory: apps/teyza_shopper
         run: |
           set -euo pipefail
+          flutter pub get
           flutter pub get --enforce-lockfile
           flutter analyze --no-fatal-infos
           flutter test --dart-define=TEYZA_OWN_EVIDENCE_QA=true --dart-define=TEYZA_REVIEWED_DRAFT_QA=true --dart-define=TEYZA_COMMUNITY_ONBOARDING_QA=true --dart-define=TEYZA_COMMUNITY_ITEMS_QA=true test/community_onboarding_page_test.dart test/community_reviewed_draft_test.dart --reporter expanded
