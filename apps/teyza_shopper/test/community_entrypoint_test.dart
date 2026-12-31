@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:teyza_shopper/directory_accounts.dart';
 import 'package:teyza_shopper/shopper_auth.dart';
 import 'package:teyza_shopper/community_items.dart';
+import 'package:teyza_shopper/community_trust.dart';
 
 class CashSession extends ShopperSession {
  CashSession():super(googleRequest:()async=>null){isReady=true;}
@@ -42,6 +43,12 @@ void main(){
   expect(find.text('Borrow'),findsNothing);
   await tap('shop-nearby');
   expect(find.byType(LocalFeed),findsOneWidget);
+  expect(find.byKey(const ValueKey('community-borrow-profile')),findsOneWidget);
+  await tap('community-borrow-profile');
+  expect(find.byType(DirectoryAccountPage),findsOneWidget);
+  expect(find.byType(TrustPage),findsNothing);
+  await t.binding.handlePopRoute();await t.pumpAndSettle();
+  expect(session.userId,isNull);
   await tap('shop-nationwide');expect(find.byType(LocalFeed),findsNothing);
   expect(find.text('Borrow'),findsNothing);
   await tap('nav-home');
@@ -71,6 +78,11 @@ void main(){
   await tap('cash-confirm-account');
   expect(t.widget<CommunityListingPage>(find.byType(CommunityListingPage)).kind,CommunityListingKind.sell);
   await t.binding.handlePopRoute();await t.pumpAndSettle();
+  await tap('nav-shop');await tap('shop-nearby');
+  await tap('community-borrow-profile');await tap('cash-confirm-account');
+  expect(t.widget<TrustPage>(find.byType(TrustPage)).role,'borrower');
+  await t.binding.handlePopRoute();await t.pumpAndSettle();
+  await tap('nav-home');
   ownerState=DirectoryOwnerStatus.unavailable;
   nativeSaved=true;
   await tap('nav-cash');await t.tap(find.text('Sell as a business'));await t.pumpAndSettle();
