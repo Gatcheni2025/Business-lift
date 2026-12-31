@@ -1,0 +1,168 @@
+import 'dart:convert';
+import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show compute;
+import 'package:flutter/services.dart' show MethodChannel, MissingPluginException, PlatformException;
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:image/image.dart' as im;
+import 'shopper_auth.dart';
+import 'address188.dart';
+import 'seller_selfie_camera.dart';
+import 'community_pose.dart';
+
+const communityOwnEvidenceQa=bool.fromEnvironment('TEYZA_OWN_EVIDENCE_QA');
+const evidenceConsentVersion='teyza-face-id-address-review-v2';
+typedef Data=Map<String,dynamic>;
+typedef EvidenceRequest=Future<Data> Function(String,Data);
+Future<void> protectEvidenceScreen(bool enabled)async{
+  try{await const MethodChannel('za.co.teyza/community-pose').invokeMethod<void>('secureScreen',enabled);}
+  on MissingPluginException{/* Non-Android prototype: no device protection claim. */}
+  on PlatformException{/* Keep capture fail-closed unless native pilot validated. */}
+}
+
+Future<Data> ownEvidenceCall(ShopperSession session,String uid,String action,Data data) async {
+  if(!communityOwnEvidenceQa||session.userId!=uid||session.anonymousShopper)throw StateError('Sign in to your approved pilot account.');
+  if(!['status','begin','submit','erase','item-draft','owner-submit','owner-preview','item-status'].contains(action))throw StateError('Invalid request.');
+  final token=await session.freshIdToken();
+  if(session.userId!=uid)throw StateError('Account changed.');
+  final req=http.Request('POST',Uri.https('teyza.co.za','/community/evidence/v1/$action'))..followRedirects=false;
+  req.headers['Content-Type']='application/json';
+  req.headers['Authorization']='Bearer $token';
+  req.body=jsonEncode(data);
+  final response=await req.send().then(http.Response.fromStream).timeout(const Duration(seconds:40));
+  if(session.userId!=uid)throw StateError('Account changed.');
+  if(response.statusCode!=200)throw StateError(response.statusCode==403?'Capture is not enabled for this account.':'The evidence service is unavailable or the submission needs review.');
+  return jsonDecode(response.body) as Data;
+}
+Uint8List privateJpeg(Uint8List bytes) {
+  if(bytes.length>8*1024*1024)throw const FormatException('Photo too large.');
+  final decoder=im.findDecoderForData(bytes);
+  final info=decoder?.startDecode(bytes);
+  if(info==null||info.width*info.height>12000000||info.numFrames!=1)throw const FormatException('Invalid photo.');
+  final raw=decoder!.decodeFrame(0);
+  if(raw==null)throw const FormatException('Invalid photo.');
+  final oriented=im.bakeOrientation(raw).convert(format:im.Format.uint8,numChannels:3);
+  final clean=im.Image.fromBytes(width:oriented.width,height:oriented.height,bytes:oriented.getBytes().buffer,numChannels:3);
+  final resized=clean.width>1800||clean.height>1800?im.copyResize(clean,width:clean.width>=clean.height?1800:null,height:clean.height>clean.width?1800:null):clean;
+  final jpg=im.encodeJpg(resized,quality:88);
+  if(jpg.length>2000000)throw const FormatException('Retake a smaller photo.');
+  return jpg;
+}
+
+class CommunityEvidencePage extends StatefulWidget {
+  final ShopperSession session;
+  final String role,address;
+  final EvidenceRequest? request;
+  final Future<Uint8List?> Function(String,bool)? capture;
+  final Future<FacePose> Function(Uint8List,int)? poseDetector;
+  final Future<Data> Function()? location;
+  const CommunityEvidencePage({super.key,required this.session,required this.role,required this.address,this.request,this.capture,this.poseDetector,this.location});
+  @override State<CommunityEvidencePage> createState()=>_EvidenceState();
+}
+class _EvidenceState extends State<CommunityEvidencePage>{
+  late final String? uid=widget.session.userId;
+  bool agree=false,busy=false,received=false;
+  String type='smart_card',note='';
+  Uint8List? front,back,addressDoc;
+  final List<Uint8List> selfies=[];
+  final poses=<FacePose>[];
+  bool get current=>mounted&&uid!=null&&widget.session.userId==uid&&!widget.session.anonymousShopper;
+  EvidenceRequest get request=>widget.request??((action,data)=>ownEvidenceCall(widget.session,uid!,action,data));
+  @override void initState(){super.initState();protectEvidenceScreen(true);}
+  @override void dispose(){protectEvidenceScreen(false);front=null;back=null;addressDoc=null;selfies.clear();poses.clear();super.dispose();}
+  Future<Uint8List?> snap(String prompt,bool useFront)async {
+    if(!current)return null;
+    if(widget.capture!=null)return widget.capture!(prompt,useFront);
+    final result=await Navigator.push<Uint8List>(context,MaterialPageRoute(builder:(_)=>SellerSelfieCameraPage(
+      session:widget.session,profilePicture:!useFront,preferFront:useFront,captureTitle:prompt,privateEvidence:true)));
+    if(!current||result==null)return null;
+    return compute(privateJpeg,result);
+  }
+  Future<void> doc(String which)async {
+    if(busy||!agree)return;
+    setState(()=>busy=true);
+    try{
+      final photo=await snap(switch(which){'front'=>'Photograph your ID information page','back'=>'Photograph the back of your ID card',_=>'Photograph your proof of address'},false);
+      if(current&&photo!=null)setState((){if(which=='front'){front=photo;}else if(which=='back'){back=photo;}else{addressDoc=photo;}});
+    }catch(_){if(current)setState(()=>note='Retake a clear photo of your document.');}
+    finally{if(current)setState(()=>busy=false);}
+  }
+  bool get docsReady=>front!=null&&addressDoc!=null&&(type!='smart_card'||back!=null);
+  Future<void> runCapture()async {
+    if(!agree||!docsReady||busy||!current)return;
+    setState(()=>busy=true);
+    try{
+      // Start after documents are ready, so the live challenge remains fresh.
+      final c=await request('begin',{'role':widget.role,'consent':true,'consentVersion':evidenceConsentVersion});
+      if(!current)return;
+      final nonce=c['nonce'],prompt=c['pose'];
+      if(nonce is! String||prompt is! String||!['Turn your head slightly left','Turn your head slightly right','Look slightly upwards'].contains(prompt))throw StateError('Challenge unavailable.');
+      selfies.clear();poses.clear();
+      for(final instruction in ['Look straight at the camera',prompt,'Look straight again']){
+        final photo=await snap(instruction,true);
+        if(!current)return;
+        if(photo==null)throw StateError('Capture cancelled. Let the challenge expire before beginning again.');
+        final t=DateTime.now().millisecondsSinceEpoch;
+        final pose=await (widget.poseDetector?.call(photo,t)??LocalPoseDetector().check(photo,t));
+        if(!current)return;
+        if(selfies.length==1?!pose.follows(prompt):!pose.centered)throw StateError('Movement was not confirmed. Please try a new challenge after expiry.');
+        selfies.add(photo);poses.add(pose);
+      }
+      if(!motionSequence(poses,prompt))throw StateError('The movement sequence could not be confirmed.');
+      final point=await (widget.location?.call()??_location());
+      if(!current)return;
+      // No face angles, templates, analytics or photos of unrelated people sent.
+      final response=await request('submit',{'role':widget.role,'nonce':nonce,'address':widget.address,'gps':point,
+       'photos':selfies.map(base64Encode).toList(),'idType':type,'idFront':base64Encode(front!),
+       'idBack':type=='smart_card'?base64Encode(back!):null,'proofOfAddress':base64Encode(addressDoc!),'consentVersion':evidenceConsentVersion});
+      if(!current)return;
+      if(response['state']!='evidence_received'||response['verified']!=false||response['publishing']!=false)throw StateError('Submission not confirmed.');
+      setState((){received=true;note='Evidence received. Awaiting a private review.';});
+    }catch(e){if(current)setState(()=>note='Capture not confirmed. If you submitted, check status before retrying.');}
+    finally{
+      selfies.clear();poses.clear();
+      if(current)setState((){busy=false; if(received){front=null;back=null;addressDoc=null;}});
+    }
+  }
+  Future<Data> _location()async{final f=await deviceFix();return {'lat':f.latitude,'lng':f.longitude,'accuracy':f.accuracy,'mock':f.isMocked,'capturedAt':f.timestamp.millisecondsSinceEpoch};}
+  Future<void> refresh()async{
+    if(busy||!current)return;setState(()=>busy=true);
+    try{final r=await request('status',{});if(current)setState((){received=r['state']=='evidence_received';if(received){front=null;back=null;addressDoc=null;note='Evidence received. Awaiting private review.';}});}
+    catch(_){if(current)setState(()=>note='Could not refresh verification status.');}
+    finally{if(current)setState(()=>busy=false);}
+  }
+  Future<void> withdraw()async{
+    final confirm=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Withdraw evidence?'),content:const Text('Your pending evidence and any dependent item reviews will be deleted.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Withdraw'))]));
+    if(confirm!=true||!current)return;
+    setState(()=>busy=true);
+    try{final r=await request('erase',{});if(current&&r['state']=='deleted')setState((){received=false;agree=false;note='Submitted evidence withdrawn.';});}
+    catch(_){if(current)setState(()=>note='Withdrawal not confirmed. Contact Teyza support.');}
+    finally{if(current)setState(()=>busy=false);}
+  }
+  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Verify your Teyza profile')),
+    body:ListView(padding:const EdgeInsets.all(20),children:[
+      Text('Keep our marketplace safe',style:Theme.of(context).textTheme.headlineSmall),
+      const SizedBox(height:8),
+      const Text('Independent review of identity, proof of address and location. No per-check fee. A completed camera scan does not mean your identity has been verified.'),
+      if(received)const Card(child:ListTile(leading:Icon(Icons.pending_actions),title:Text('Evidence received'),subtitle:Text('Awaiting review. No listing or booking has been enabled.'))),
+      if(!received)...[
+        const Text('We collect photos of your own ID and address document, three front-camera captures and your current precise location. Only a separately authorised reviewer can access the encrypted evidence. Evidence is held for up to 30 days, or deleted earlier if you withdraw it. Your face and exact address are not displayed publicly. If camera movement is not accessible to you, contact support@teyza.co.za for an assisted review.'),
+        CheckboxListTile(value:agree,onChanged:busy?null:(v)=>setState(()=>agree=v==true),title:const Text('I consent to these verification checks and confirm these are my own documents.')),
+        ListTile(leading:const Icon(Icons.place_outlined),title:Text(widget.address),subtitle:const Text('Address not yet verified')),
+        DropdownButtonFormField<String>(initialValue:type,items:const [
+          DropdownMenuItem(value:'smart_card',child:Text('SA smart ID card')),
+          DropdownMenuItem(value:'green_book',child:Text('SA green ID book')),
+          DropdownMenuItem(value:'passport',child:Text('Passport'))],
+          onChanged:!agree||busy?null:(v)=>setState((){type=v!;front=null;back=null;}),decoration:const InputDecoration(labelText:'Identity document')),
+        OutlinedButton.icon(onPressed:!agree||busy?null:()=>doc('front'),icon:Icon(front==null?Icons.document_scanner_outlined:Icons.check),label:Text(front==null?'Capture ID information page':'ID captured')),
+        if(type=='smart_card')OutlinedButton.icon(onPressed:!agree||busy?null:()=>doc('back'),icon:Icon(back==null?Icons.document_scanner_outlined:Icons.check),label:Text(back==null?'Capture ID back':'ID back captured')),
+        OutlinedButton.icon(onPressed:!agree||busy?null:()=>doc('address'),icon:Icon(addressDoc==null?Icons.document_scanner_outlined:Icons.check),label:Text(addressDoc==null?'Capture proof of address':'Proof of address captured')),
+        const SizedBox(height:10),
+        FilledButton(onPressed:agree&&docsReady&&!busy?runCapture:null,child:const Text('Start selfie movement check')),
+      ],
+      if(busy)const LinearProgressIndicator(),
+      if(note.isNotEmpty)Text(note),
+      OutlinedButton(onPressed:busy?null:refresh,child:const Text('Refresh status')),
+      if(received)TextButton(onPressed:busy?null:withdraw,child:const Text('Withdraw submitted evidence')),
+    ]));
+}

@@ -1,4 +1,5 @@
-import 'community_trust.dart' show communitySession;
+import 'community_trust.dart' show communitySession,TrustPage;
+import 'community_evidence_page.dart' show communityOwnEvidenceQa;
 import 'markets.dart';
 import 'international_shop.dart';
 import 'local_benefits.dart' show LocalBenefits;
@@ -67,9 +68,10 @@ class TeyzaAccountsApp extends StatefulWidget {
   final LocalSponsoredLoader? sponsoredLoader;
   final Future<DirectoryOwnerSnapshot> Function(ShopperSession)? ownerLookup;
   final Future<bool> Function()? nativeSessionLookup;
+  final Widget Function(String role)? ownerEvidenceEntryBuilder;
   const TeyzaAccountsApp({super.key,this.session,this.initialPoint,this.loader,
     this.nativeMap=true,this.showLaunchIntro=false,this.premiumShop=const bool.fromEnvironment('TEYZA_PREMIUM_SHOP_151'),this.supplierLoader,this.requestSpacing=const Duration(milliseconds:850),
-    this.openWebsite,this.initialRoute,this.verifiedSearch,this.localCatalogueLoader,this.localRequest,this.sponsoredLoader,this.ownerLookup,this.nativeSessionLookup});
+    this.openWebsite,this.initialRoute,this.verifiedSearch,this.localCatalogueLoader,this.localRequest,this.sponsoredLoader,this.ownerLookup,this.nativeSessionLookup,this.ownerEvidenceEntryBuilder});
   @override
   State<TeyzaAccountsApp> createState()=>_TeyzaAccountsAppState();
 }
@@ -455,7 +457,11 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
         DirectoryOwnerSnapshot? status;
         try{status=await (widget.ownerLookup?.call(session)??fetchDirectoryOwnerSnapshot(session));}catch(_){}
         if(!mounted||!n.mounted||session.userId!=uid||!referralSignedIn(session))return;
-        if(status?.status==DirectoryOwnerStatus.notRegistered){await signup();}
+        if(status?.status==DirectoryOwnerStatus.notRegistered){
+          if(communityOwnEvidenceQa){
+            await n.push<void>(MaterialPageRoute<void>(builder:(_)=>widget.ownerEvidenceEntryBuilder?.call('business_owner')??const TrustPage('business_owner')));
+          }else{await signup();}
+        }
         else if(status==null||status.status==DirectoryOwnerStatus.unavailable||status.status==DirectoryOwnerStatus.accountReview){
           await showDialog<void>(context:n.context,builder:(ctx)=>AlertDialog(
             title:const Text('Business registration check unavailable'),

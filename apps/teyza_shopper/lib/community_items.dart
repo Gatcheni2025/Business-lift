@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:math' show Random;
 import 'item_photos.dart';
 import 'community_trust.dart';
+import 'community_evidence_page.dart' show communityOwnEvidenceQa;
+import 'community_ownership_page.dart';
 import 'shopper_delivery_profile.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -51,12 +53,19 @@ class CommunityRentalQuote {
 class CommunityRentalOffer {
   final String id, title, area, category;
   final int dailyCents;
+  final CommunityCondition? condition;
+  final CommunityListingKind kind;
   final LatLng approximatePoint;
   // Must be a server-published approximate neighbourhood point, not an address.
   const CommunityRentalOffer({required this.id, required this.title,
     required this.area, required this.category, required this.dailyCents,
-    required this.approximatePoint});
+    required this.approximatePoint,this.condition,this.kind=CommunityListingKind.lend});
 }
+
+String communityOfferPrice(CommunityRentalOffer offer)=>offer.kind==CommunityListingKind.lend?'${communityMoney(offer.dailyCents)}/day':communityMoney(offer.dailyCents);
+String communityOfferLabel(CommunityRentalOffer offer)=>'${offer.kind==CommunityListingKind.lend?'For rent':'For sale'} · ${offer.condition==CommunityCondition.newItem?'New':offer.condition==CommunityCondition.used?'Used':'Condition not specified'}';
+bool communityOfferMatches(CommunityRentalOffer offer,{CommunityListingKind? kind,CommunityCondition? condition})=>
+ (kind==null||offer.kind==kind)&&(condition==null||offer.condition==condition);
 
 class CommunityBorrowPage extends StatefulWidget {
   final LatLng point;
@@ -72,12 +81,14 @@ class CommunityBorrowPage extends StatefulWidget {
 class _CommunityBorrowPageState extends State<CommunityBorrowPage> {
   String query = '';
   String? category;
+  CommunityListingKind? kind=CommunityListingKind.lend;
+  CommunityCondition? condition;
   CommunityRentalOffer? selected;
   int? days = 1;
   int revision = 0;
   late LatLng center = widget.point;
   List<CommunityRentalOffer> get rows => widget.approvedOffers.where((o) =>
-    (category==null||o.category==category) && o.dailyCents > 0 && const Distance().as(LengthUnit.Kilometer,widget.point,o.approximatePoint)<=widget.radius &&
+    communityOfferMatches(o,kind:kind,condition:condition) && (category==null||o.category==category) && o.dailyCents > 0 && const Distance().as(LengthUnit.Kilometer,widget.point,o.approximatePoint)<=widget.radius &&
     ('${o.title} ${o.category} ${o.area}').toLowerCase().contains(query.trim().toLowerCase())).toList();
   void choose(CommunityRentalOffer row) => setState(() {
     selected = row; center = row.approximatePoint; revision++;
@@ -85,17 +96,26 @@ class _CommunityBorrowPageState extends State<CommunityBorrowPage> {
   @override Widget build(BuildContext context) {
     final offers = rows;
     final offer = offers.contains(selected) ? selected : null;
-    final quote = offer != null && days != null ? CommunityRentalQuote(offer.dailyCents, days!) : null;
-    return Scaffold(backgroundColor: Colors.white, appBar: AppBar(title: const Text('Borrow near you')),
+    final quote = offer != null && offer.kind==CommunityListingKind.lend && days != null ? CommunityRentalQuote(offer.dailyCents, days!) : null;
+    return Scaffold(backgroundColor: Colors.white, appBar: AppBar(title: const Text('Buy or rent near you')),
       body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: [
-        const TrustEntry('borrower'),
         TextButton.icon(onPressed:()=>Navigator.push(context,MaterialPageRoute<void>(builder:(_)=>const HandoverPreview())),icon:const Icon(Icons.camera_alt_outlined),label:const Text('Practise handover photos')),
         Text('${widget.area} · within ${widget.radius} km',style:const TextStyle(fontWeight:FontWeight.w700)),
         const SizedBox(height:8),
-        const Text('Find things to rent in your neighbourhood. The map displays approximate pickup areas only.'),
+        const Text('Find things to buy or rent in your neighbourhood. The map displays approximate pickup areas only.'),
         const SizedBox(height:12),
         TextField(key:const ValueKey('community-borrow-search'), decoration:const InputDecoration(prefixIcon:Icon(Icons.search),labelText:'Search cars, appliances, machinery and more',border:OutlineInputBorder()), onChanged:(value)=>setState((){query=value;selected=null;})),
         const SizedBox(height:8),
+        Wrap(spacing:8,children:[
+          ChoiceChip(label:const Text('All listings'),selected:kind==null,onSelected:(_)=>setState((){kind=null;selected=null;})),
+          ChoiceChip(label:const Text('For sale'),selected:kind==CommunityListingKind.sell,onSelected:(_)=>setState((){kind=CommunityListingKind.sell;selected=null;})),
+          ChoiceChip(label:const Text('For rent'),selected:kind==CommunityListingKind.lend,onSelected:(_)=>setState((){kind=CommunityListingKind.lend;selected=null;})),
+        ]),
+        Wrap(spacing:8,children:[
+          ChoiceChip(label:const Text('Any condition'),selected:condition==null,onSelected:(_)=>setState((){condition=null;selected=null;})),
+          ChoiceChip(label:const Text('New'),selected:condition==CommunityCondition.newItem,onSelected:(_)=>setState((){condition=CommunityCondition.newItem;selected=null;})),
+          ChoiceChip(label:const Text('Used'),selected:condition==CommunityCondition.used,onSelected:(_)=>setState((){condition=CommunityCondition.used;selected=null;})),
+        ]),
         DropdownButtonFormField<String>(key:const ValueKey('community-borrow-category'),initialValue:category,isExpanded:true,
           decoration:const InputDecoration(labelText:'Category'),items:[
             const DropdownMenuItem(value:'',child:Text('All categories')),
@@ -104,19 +124,20 @@ class _CommunityBorrowPageState extends State<CommunityBorrowPage> {
         const SizedBox(height:12),
         if(widget.nativeMap) SizedBox(height:240,child:ClipRRect(borderRadius:BorderRadius.circular(20), child:TeyzaNativeMap(
           center:center,origin:widget.point,radius:widget.radius,confirmed:true,
-          businesses:[for(final row in offers)TeyzaMapPoint(row.id,row.approximatePoint,'retail',false,name:row.title,price:'${communityMoney(row.dailyCents)}/day')],
+          businesses:[for(final row in offers)TeyzaMapPoint(row.id,row.approximatePoint,'retail',false,name:row.title,price:communityOfferPrice(row))],
           cameraRevision:revision,topInset:0,bottomInset:0,selected:offer?.id,focus:offer?.approximatePoint,
           onSelect:(id){for(final row in offers){if(row.id==id){choose(row);break;}}},
           onCenterChanged:(p)=>center=p,onPan:(){},namedPins:true))),
         const SizedBox(height:8),
-        if (offers.isEmpty) const Card(child:Padding(padding:EdgeInsets.all(16),child:Text('Rental marketplace preview. No active rental listings available yet; booking and payments are not enabled.'))),
+        if (offers.isEmpty) const Card(child:Padding(padding:EdgeInsets.all(16),child:Text('Community marketplace preview. No matching active listings yet; booking and payments are not enabled.'))),
         for(final row in offers) Card(child:ListTile(
-          title:Text(row.title),subtitle:Text(row.area),
-          trailing:Text('${communityMoney(row.dailyCents)}/day',style:const TextStyle(fontWeight:FontWeight.bold)),onTap:()=>choose(row))),
+          title:Text(row.title),subtitle:Text('${communityOfferLabel(row)} · ${row.area}'),
+          trailing:Text(communityOfferPrice(row),style:const TextStyle(fontWeight:FontWeight.bold)),onTap:()=>choose(row))),
         if(offer!=null)...[
           const SizedBox(height:12),
           Text(offer.title,style:Theme.of(context).textTheme.titleLarge),
-          TextFormField(initialValue:'1',key:const ValueKey('community-borrow-days'),keyboardType:TextInputType.number,
+          Text(communityOfferLabel(offer)),
+          if(offer.kind==CommunityListingKind.lend)TextFormField(initialValue:'1',key:const ValueKey('community-borrow-days'),keyboardType:TextInputType.number,
             decoration:const InputDecoration(labelText:'Number of days (1–90)'),onChanged:(value)=>setState((){
               final n=int.tryParse(value);days=n!=null&&n>=1&&n<=90?n:null;
             })),
@@ -127,7 +148,7 @@ class _CommunityBorrowPageState extends State<CommunityBorrowPage> {
             const Text('Illustrative quote only; dates, availability and deposit must be confirmed by the server.'),
           ],
           const SizedBox(height:8),
-          const FilledButton(onPressed:null,child:Text('Request booking · not enabled')),
+          FilledButton(onPressed:null,child:Text(offer.kind==CommunityListingKind.lend?'Request booking · not enabled':'Buy · not enabled')),
         ]
       ])));
   }
@@ -194,10 +215,17 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
   }
   bool get lend => widget.kind==CommunityListingKind.lend;
   @override void dispose(){title.dispose();description.dispose();price.dispose();area.dispose();super.dispose();}
-  void next(){
+  Future<void> next()async{
     if(!form.currentState!.validate())return;
     if(shots.contains(null)||!owns){
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Add three views and confirm ownership before reviewing.')));return;
+    }
+    if(communityOwnEvidenceQa&&widget.pickPhoto==null){
+      final session=communitySession;
+      if(session==null||uid==null||session.userId!=uid)return;
+      final id=await Navigator.push<String>(context,MaterialPageRoute(builder:(_)=>CommunityOwnershipPage(session:session,category:category!,condition:condition==CommunityCondition.newItem?'new':'used',transactionKind:lend?'rent':'sale',itemName:title.text.trim(),photoHashes:shots.map((s)=>s!.fingerprint).toList())));
+      if(!mounted||uid!=communitySession?.userId||id==null)return;
+      result='Item evidence received. Awaiting private review.';
     }
     setState(()=>review=true);
   }
@@ -206,6 +234,7 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
     appBar:AppBar(title:Text(lend?'Lend an item':'Sell one item'),leading:review?IconButton(icon:const Icon(Icons.arrow_back),onPressed:sending?null:()=>setState(()=>review=false)):null),
     body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
       TrustEntry(role,refresh:refresh),
+      if(communityOwnEvidenceQa&&communitySession!=null)TextButton(onPressed:()=>Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>CommunityOwnerInvitePage(session:communitySession!))),child:const Text('Have a private owner invitation?')),
       Text(lend?'Earn from items you already own':'Give an unused item a new home',style:Theme.of(context).textTheme.headlineSmall),
       const SizedBox(height:8),
       Text(result.isEmpty?'Your verified neighbourhood will appear on Near You.':result),
@@ -232,7 +261,7 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
       ]))else...[
         ItemPhotos(shots:shots,review:true,changed:(){}),
         Text(title.text,style:Theme.of(context).textTheme.titleLarge),
-        Text('${condition==CommunityCondition.newItem?'New':'Used'} · ${area.text}'),
+        Text('${condition==CommunityCondition.newItem?'New':'Used'} · ${lend?'For rent':'For sale'} · ${area.text}'),
         Text(category!),
         Text(description.text),
         if(communityNeedsExtraReview(category!))const Text('Additional checks required before publication.'),

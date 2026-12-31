@@ -7,6 +7,7 @@ export 'address188.dart' show acceptableFix;
 import 'package:url_launcher/url_launcher.dart';
 import 'shopper_auth.dart';
 import 'shopper_delivery_profile.dart';
+import 'community_evidence_page.dart';
 
 ShopperSession? communitySession;
 typedef Data187=Map<String,dynamic>;
@@ -56,10 +57,12 @@ class TrustPage extends StatefulWidget{
  final String role;
  final Future<List<String>> Function()? currentAddress;
  final Future<Data187> Function()? profileStatus;
+ final Future<Data187> Function()? ownEvidenceStatus;
+ final Widget Function(String role,String address)? ownEvidenceBuilder;
  final Future<ShopperDeliveryProfile?> Function(String uid)? savedAddress;
  final Future<Data187> Function(Data187)? sandboxStart;
  final Future<bool> Function(Uri)? captureLauncher;
- const TrustPage(this.role,{super.key,this.currentAddress,this.profileStatus,this.savedAddress,this.sandboxStart,this.captureLauncher});
+ const TrustPage(this.role,{super.key,this.currentAddress,this.profileStatus,this.ownEvidenceStatus,this.ownEvidenceBuilder,this.savedAddress,this.sandboxStart,this.captureLauncher});
  @override State<TrustPage> createState()=>_TrustState();
 }
 class _TrustState extends State<TrustPage> with WidgetsBindingObserver{
@@ -77,13 +80,23 @@ class _TrustState extends State<TrustPage> with WidgetsBindingObserver{
  @override void dispose(){WidgetsBinding.instance.removeObserver(this);debounce?.cancel();address.dispose();super.dispose();}
  @override void didChangeAppLifecycleState(AppLifecycleState state){if(state==AppLifecycleState.resumed&&started&&!busy)unawaited(check());}
  Future<Data187> call(String action,[Data187? args])=>marketCall(action,{'role':widget.role,...?args},owner:uid);
- bool searching=false,offline=false,identityReady=true,sandboxReady=false,sandboxPassed=false;
+ bool searching=false,offline=false,identityReady=true,sandboxReady=false,sandboxPassed=false,ownReady=false,ownReceived=false;
  String sandboxState="not_started";
  String? addressSource;
  String profileNote='';
  Future<void> check()async{
   if(uid==null){setState(()=>info='Sign in to Teyza first.');return;}
   if(busy)return;
+  if(communityOwnEvidenceQa&&['seller','lender','owner','business_owner'].contains(widget.role)){
+    try {
+      final session=communitySession;
+      if(session!=null&&uid!=null){
+        final evidence=await (widget.ownEvidenceStatus?.call()??ownEvidenceCall(session,uid!,'status',{}));
+        if(mounted&&communitySession?.userId==uid)setState((){ownReady=true;ownReceived=evidence['state']=='evidence_received';});
+      }
+    }catch(_){if(mounted)setState(()=>ownReady=false);}
+  }
+  if(communityOwnEvidenceQa&&widget.role=='business_owner'){if(mounted)setState((){offline=false;identityReady=false;done=false;});return;}
   try{final r=await (widget.profileStatus?.call()??call('status'));if(mounted&&communitySession?.userId==uid)setState((){
    offline=false;identityReady=r['identityReady']!=false;done=r['verified']==true;
    sandboxReady=r['sandboxReady']==true; sandboxPassed=sandboxReady&&r['sandboxPassed']==true;
@@ -157,6 +170,14 @@ class _TrustState extends State<TrustPage> with WidgetsBindingObserver{
  }
  Future<void> begin()async{
   if(busy||!reviewAddress||!consent||address.text.trim().length<4||uid==null||communitySession?.userId!=uid)return;
+  if(communityOwnEvidenceQa&&['seller','lender','owner','business_owner'].contains(widget.role)){
+    if(!ownReady){setState(()=>info='Teyza capture is not enabled for this account. No evidence has been collected.');return;}
+    final session=communitySession;
+    if(session==null)return;
+    await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>widget.ownEvidenceBuilder?.call(widget.role,address.text.trim())??CommunityEvidencePage(session:session,role:widget.role,address:address.text.trim())));
+    if(mounted)await check();
+    return;
+  }
   if(sandboxReady&&!offline){await beginSandbox();return;}
   if(offline||!identityReady){setState(()=>info='Verification service is unavailable. Your address is not verified. Refresh status when Teyza restores the service.');return;}
   debounce?.cancel();rev++;
@@ -224,16 +245,20 @@ class _TrustState extends State<TrustPage> with WidgetsBindingObserver{
    Text('Review your address',style:Theme.of(context).textTheme.titleLarge),
    ListTile(leading:const Icon(Icons.location_on_outlined),title:Text(address.text),subtitle:const Text('Not verified yet')),
    TextButton(onPressed:busy?null:()=>setState((){reviewAddress=false;consent=false;info='';}),child:const Text('Edit address')),
-   if(sandboxReady&&!offline)...[
+   if(communityOwnEvidenceQa&&['seller','lender','owner','business_owner'].contains(widget.role))...[
+    const Card(child:Padding(padding:EdgeInsets.all(16),child:Text('Teyza verification: your own ID, proof of address, front-camera movement prompts and current location. No per-check charge. Private review required.'))),
+    if(ownReceived)const Text('Evidence received — awaiting review.'),
+    if(!ownReady)const Text('This private capture pilot is not enabled for your account.'),
+   ]else if(sandboxReady&&!offline)...[
     const Card(child:Padding(padding:EdgeInsets.all(16),child:Text('SANDBOX ONLY · Simulated face check. No real identity, documents, bank details, GPS or payment will be submitted. Publishing and booking remain disabled.'))),
     if(sandboxPassed)const Text('Sandbox check completed successfully. Real profile verification is still required.'),
    ]else...[
     const Text('Next steps: confirm location, live face scan, ID and proof of address.'),
     if(widget.role!='borrower')const Text('A matching payout account is required.'),
    ],
-   if(offline||(!identityReady&&!sandboxReady))const Card(child:Padding(padding:EdgeInsets.all(16),child:Text('Verification is currently unavailable. You cannot publish or book items until your profile is verified. No documents or payment will be collected.'))),
-   CheckboxListTile(contentPadding:EdgeInsets.zero,value:consent,onChanged:busy?null:(v)=>setState(()=>consent=v==true),title:Text(sandboxReady?'I agree to a fictional sandbox check only.':'Use my current location and address for verification.')),
-   FilledButton(key:const ValueKey('community-start-verification'),onPressed:busy||!consent||sandboxPassed?null:begin,child:Text(sandboxReady?'Start sandbox verification':'Start verification')),
+   if(!communityOwnEvidenceQa&&(offline||(!identityReady&&!sandboxReady)))const Card(child:Padding(padding:EdgeInsets.all(16),child:Text('Verification is currently unavailable. You cannot publish or book items until your profile is verified. No documents or payment will be collected.'))),
+   CheckboxListTile(contentPadding:EdgeInsets.zero,value:consent,onChanged:busy?null:(v)=>setState(()=>consent=v==true),title:Text(communityOwnEvidenceQa?'Continue to Teyza’s private verification.':sandboxReady?'I agree to a fictional sandbox check only.':'Use my current location and address for verification.')),
+   FilledButton(key:const ValueKey('community-start-verification'),onPressed:busy||!consent||(!communityOwnEvidenceQa&&sandboxPassed)?null:begin,child:Text(communityOwnEvidenceQa?'Continue to verification':sandboxReady?'Start sandbox verification':'Start verification')),
   ],
   if(busy)const LinearProgressIndicator(),
   Padding(padding:const EdgeInsets.symmetric(vertical:16),child:Text(info)),

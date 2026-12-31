@@ -57,6 +57,23 @@ class NativePermissionTests(unittest.TestCase):
             before=activity_file.read_text();prepare.configure_referral_install();self.assertEqual(before,activity_file.read_text())
             values=ET.parse(prepare.ROOT/'android/app/src/main/res/values/teyza_firebase.xml').getroot()
             self.assertEqual({v.get('name'):v.text for v in values}['google_app_id'],'1:983479810697:android:aabbcc')
+    def test_community_pose_bridge_is_qa_only_and_idempotent(self):
+        template=Path(__file__).with_name('templates')/'CommunityPoseBridge.kt'
+        with tempfile.TemporaryDirectory() as folder,patch.object(prepare,'ROOT',Path(folder)):
+            root=prepare.ROOT
+            activity=root/'android/app/src/main/kotlin/za/co/teyza/teyza_shopper/MainActivity.kt'
+            activity.parent.mkdir(parents=True)
+            activity.write_text('package za.co.teyza.teyza_shopper\nimport io.flutter.embedding.android.FlutterActivity\nclass MainActivity: FlutterActivity()')
+            gradle=root/'android/app/build.gradle.kts';gradle.write_text('applicationId = "com.asiyedriver.asiye"')
+            out=root/'scripts/templates/CommunityPoseBridge.kt';out.parent.mkdir(parents=True);out.write_text(template.read_text())
+            prepare.configure_referral_install()
+            with patch.dict(os.environ,{'TEYZA_OWN_EVIDENCE_QA':'0'}):
+                prepare.configure_community_pose(); self.assertNotIn('community-pose',activity.read_text())
+            with patch.dict(os.environ,{'TEYZA_OWN_EVIDENCE_QA':'1'}):
+                prepare.configure_community_pose();prepare.configure_community_pose()
+            self.assertEqual(activity.read_text().count('za.co.teyza/community-pose'),1)
+            self.assertEqual(gradle.read_text().count('com.google.mlkit:face-detection:16.1.7'),1)
+            self.assertIn('za.co.teyza/referral-install',activity.read_text())
     def test_ios_push_and_camera_configuration_precedes_app_launch(self):
         with tempfile.TemporaryDirectory() as folder,patch.dict(os.environ,{'TEYZA_FIREBASE_IOS_APP_ID':'1:983479810697:ios:aabbcc'}):
             prepare.ROOT=Path(folder);runner=prepare.ROOT/'ios/Runner';runner.mkdir(parents=True)

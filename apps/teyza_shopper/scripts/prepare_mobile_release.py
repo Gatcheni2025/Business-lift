@@ -18,6 +18,26 @@ FIREBASE_API_KEY = "AIzaSyC0dFsNcfwuYUbdCN6K2xrG3Ycx6tPvl_U"
 NATIVE_CONFIG = ROOT / "assets/config/firebase_native.json"
 
 
+def configure_community_pose():
+    """Bundled on-device face orientation, only in explicitly opted-in QA builds."""
+    if os.environ.get("TEYZA_OWN_EVIDENCE_QA") != "1":
+        return
+    activity = ROOT / "android/app/src/main/kotlin/za/co/teyza/teyza_shopper/MainActivity.kt"
+    source = activity.read_text()
+    marker = 'za.co.teyza/community-pose'
+    referral = '.setMethodCallHandler { call, result -> bridge.handle(call, result) }'
+    if marker not in source:
+        if source.count(referral) != 1:
+            raise SystemExit("Unexpected existing MainActivity; refusing to install pose bridge.")
+        source = source.replace(referral, referral + '\n        val poseBridge = CommunityPoseBridge(this)\n        io.flutter.plugin.common.MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "za.co.teyza/community-pose")\n            .setMethodCallHandler { call, result -> poseBridge.handle(call, result) }', 1)
+        activity.write_text(source)
+    activity.with_name("CommunityPoseBridge.kt").write_text((ROOT / "scripts/templates/CommunityPoseBridge.kt").read_text())
+    gradle = ROOT / "android/app/build.gradle.kts"
+    dependency = 'implementation("com.google.mlkit:face-detection:16.1.7")'
+    g = gradle.read_text()
+    if dependency not in g:
+        gradle.write_text(g + "\n\ndependencies {\n    " + dependency + "\n}\n")
+
 def configure_referral_install():
     """Use the official Play referrer; retain codes until accepted or dismissed."""
     activity = ROOT / "android/app/src/main/kotlin/za/co/teyza/teyza_shopper/MainActivity.kt"
@@ -329,6 +349,7 @@ def android(signing):
         source += '\n\ndependencies {\n    ' + dependency + '\n}\n'
     gradle.write_text(source)
     configure_referral_install()
+    configure_community_pose()
     android_launch_screen()
     print("Android identity:", ANDROID_ID, "| signing:", signing)
 
