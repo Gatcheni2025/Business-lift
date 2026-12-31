@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:teyza_shopper/seller_phone.dart';
 import 'package:teyza_shopper/seller_selfie_camera.dart';
+import 'package:teyza_shopper/community_pose.dart';
 import 'package:teyza_shopper/shopper_auth.dart';
 import 'seller_experience_test.dart' as fixtures;
 import 'seller_onboarding_test.dart' as phoneFixtures;
@@ -33,6 +34,15 @@ class TestSelfieCamera implements SelfieCamera {
   @override Widget preview()=>const ColoredBox(key:Key('front-camera-preview'),color:Color(0xFF243D42));
   @override Future<Uint8List> capture() async{captures++;return pendingCapture==null?bytes:await pendingCapture!.future;}
   @override Future<void> dispose() async{disposed=true;}
+}
+
+class TestGuidedSelfieCamera extends TestSelfieCamera implements GuidedSelfieCamera {
+  void Function(FaceFrame?)? callback;
+  TestGuidedSelfieCamera(super.bytes);
+  @override Future<void> startGuidance(void Function(FaceFrame?) onFrame)async{callback=onFrame;}
+  @override Future<void> stopGuidance()async{callback=null;}
+  void emit(FaceFrame? frame)=>callback?.call(frame);
+  @override Future<void> dispose()async{await stopGuidance();await super.dispose();}
 }
 
 void main(){
@@ -121,6 +131,35 @@ void main(){
     expect(find.text('Retake selfie').hitTestable(),findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('selfie-confirm')));await tester.pumpAndSettle();
     expect(result,bytes);expect(find.text('Open camera'),findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());session.dispose();
+  });
+  testWidgets('Live guidance enables capture only for stable requested pose; invalid still permits retake without leaving camera',(tester) async{
+    tester.view.devicePixelRatio=1;
+    tester.view.physicalSize=const Size(360,640);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final session=fixtures.Session(),bytes=await photo(),cameras=<TestGuidedSelfieCamera>[];
+    Uint8List? result;var validations=0;
+    FaceFrame frame(double yaw)=>FaceFrame(FacePose(faces:1,widthPx:150,time:1000,yaw:yaw,pitch:0,roll:0),centerX:0.5,centerY:0.5,widthRatio:0.45,heightRatio:0.55);
+    await tester.pumpWidget(MaterialApp(home:Builder(builder:(context)=>Scaffold(body:TextButton(
+      onPressed:() async{result=await Navigator.push<Uint8List>(context,MaterialPageRoute(builder:(_)=>
+        SellerSelfieCameraPage(session:session,cameraFactory:(){final c=TestGuidedSelfieCamera(bytes);cameras.add(c);return c;},
+          privateEvidence:true,captureTitle:'Turn your head slightly left',posePrompt:'Turn your head slightly left',
+          validatePose:(_)async=>validations++==0?'Turn the other way. Retake this selfie.':null)));},child:const Text('Open camera'))))));
+    await tester.tap(find.text('Open camera'));await tester.pumpAndSettle();
+    final capture=find.byKey(const ValueKey('selfie-capture')),confirm=find.byKey(const ValueKey('selfie-confirm'));
+    expect(tester.widget<FilledButton>(capture).onPressed,isNull);
+    cameras.last.emit(frame(-25));await tester.pump();expect(find.textContaining('other way'),findsOneWidget);expect(tester.widget<FilledButton>(capture).onPressed,isNull);
+    cameras.last.emit(frame(25));await tester.pump();expect(tester.widget<FilledButton>(capture).onPressed,isNull);
+    cameras.last.emit(frame(25));await tester.pump();expect(tester.widget<FilledButton>(capture).onPressed,isNotNull);
+    await tester.tap(capture);await tester.pumpAndSettle();
+    expect(result,isNull);expect(tester.widget<FilledButton>(confirm).onPressed,isNull);expect(find.byKey(const ValueKey('face-photo-rejected')),findsOneWidget);
+    await tester.tap(find.text('Retake selfie'));await tester.pumpAndSettle();
+    expect(cameras.length,2);
+    cameras.last.emit(frame(25));cameras.last.emit(frame(25));await tester.pump();
+    await tester.tap(capture);await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(confirm).onPressed,isNotNull);
+    await tester.tap(confirm);await tester.pumpAndSettle();expect(result,bytes);
     await tester.pumpWidget(const SizedBox.shrink());session.dispose();
   });
   testWidgets('Selfie camera releases on backgrounding and reopens on resume',(tester) async{

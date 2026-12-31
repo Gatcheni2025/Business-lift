@@ -96,7 +96,13 @@ class _EvidenceState extends State<CommunityEvidencePage>{
     if(!current)return null;
     if(widget.capture!=null)return widget.capture!(prompt,useFront);
     final result=await Navigator.push<Uint8List>(context,MaterialPageRoute(builder:(_)=>SellerSelfieCameraPage(
-      session:widget.session,profilePicture:!useFront,preferFront:useFront,captureTitle:prompt,privateEvidence:true)));
+      session:widget.session,profilePicture:!useFront,preferFront:useFront,captureTitle:prompt,privateEvidence:true,
+      posePrompt:useFront?prompt:null,validatePose:useFront?(bytes)async{
+        final clean=await compute(privateJpeg,bytes);
+        final frame=await LocalPoseDetector().checkFrame(clean,DateTime.now().millisecondsSinceEpoch);
+        final guidance=guidePose(frame,prompt);
+        return guidance.ready?null:guidance.message+' Retake this selfie.';
+      }:null)));
     if(!current||result==null)return null;
     return compute(privateJpeg,result);
   }
@@ -131,7 +137,7 @@ class _EvidenceState extends State<CommunityEvidencePage>{
         final pose=await (widget.poseDetector?.call(photo,t)??LocalPoseDetector().check(photo,t));
         if(!current)return;
         if(selfies.length==1?!pose.follows(prompt):!pose.centered)throw EvidenceProblem('movement',pose.usable
-          ? 'The photo was confirmed, but the head position was not accepted. Follow the displayed instruction. Wait for the challenge to expire before trying again.'
+          ? 'The confirmed photo did not pass the final movement check. Follow the live guide and try again once the challenge expires.'
           : 'The photo was confirmed, but one clear face could not be detected. Improve lighting and keep your face in the guide. Wait for the challenge to expire before retrying.');
         selfies.add(photo);poses.add(pose);
       }

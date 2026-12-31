@@ -20,6 +20,21 @@ void main() {
   expect(evidenceMessage('location'),contains('GPS'));
   expect(evidenceMessage('duplicate_image'),contains('different'));
  });
+ test('face guidance distinguishes distance, position and wrong movement, with no identity result',(){
+  FaceFrame f({int faces=1,double yaw=0,double width=0.45,double x=0.5,double y=0.5,double height=0.55})=>FaceFrame(
+   FacePose(faces:faces,widthPx:150,time:1,yaw:yaw,pitch:0,roll:0),centerX:x,centerY:y,widthRatio:width,heightRatio:height);
+  const p='Turn your head slightly left';
+  expect(guidePose(f(faces:0),p).ready,false);
+  expect(guidePose(f(faces:2),p).message,contains('one face'));
+  expect(guidePose(f(width:0.15),p).message,contains('closer'));
+  expect(guidePose(f(width:0.9),p).message,contains('farther'));
+  expect(guidePose(f(x:0.8),p).message,contains('Centre'));
+  expect(guidePose(f(yaw:-25),p).message,contains('other way'));
+  expect(guidePose(f(yaw:8),p).ready,false);
+  expect(guidePose(f(yaw:25),p).ready,true);
+  expect(guidePose(f(yaw:25),'Look straight at the camera').ready,false);
+  expect(guidePose(f(),'Look straight at the camera').ready,true);
+ });
  testWidgets('consent and documents required before capture, role-bound evidence never verified', (t) async {
   final session=ShopperSession()..userId='fixture'..idToken='fixture-token';
   addTearDown(session.dispose);
