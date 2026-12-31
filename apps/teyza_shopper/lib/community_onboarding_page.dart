@@ -15,10 +15,10 @@ class CommunityOnboardingPage extends StatefulWidget {
   final ShopperSession session;final String role;
   final EvidenceRequest? request;
   final Future<List<String>> Function()? locate;
-  final Future<List<String>> Function(String)? addressSearch;
+  final Future<List<String>> Function(String)? addressSearch,deviceAddressSearch;
   final Future<ShopperDeliveryProfile?> Function(String)? savedAddress;
   final Widget Function(String,String)? evidenceBuilder;
-  const CommunityOnboardingPage({super.key,required this.session,required this.role,this.request,this.locate,this.addressSearch,this.savedAddress,this.evidenceBuilder});
+  const CommunityOnboardingPage({super.key,required this.session,required this.role,this.request,this.locate,this.addressSearch,this.deviceAddressSearch,this.savedAddress,this.evidenceBuilder});
   @override State<CommunityOnboardingPage> createState()=>_CommunityOnboardingState();
 }
 class _CommunityOnboardingState extends State<CommunityOnboardingPage>{
@@ -26,7 +26,7 @@ class _CommunityOnboardingState extends State<CommunityOnboardingPage>{
   final phone=TextEditingController(),code=TextEditingController(),address=TextEditingController();
   bool loading=true,busy=false,locating=false,phoneVerified=false,smsConsent=false,addressConsent=false,captureReady=false,received=false,changed=false,edited=false;
   String? challenge,masked;
-  String note='';Timer? cooldown,debounce;int seconds=0,queryRev=0;List<String> suggestions=[];
+  String note='',addressSearchNote='';bool searchingAddress=false;Timer? cooldown,debounce;int seconds=0,queryRev=0;List<String> suggestions=[];
   bool get current=>mounted&&!changed&&uid!=null&&uid==widget.session.userId&&!widget.session.anonymousShopper;
   Future<Data> call(String a,Data b)=>widget.request?.call(a,b)??ownEvidenceCall(widget.session,uid!,a,b);
   @override void initState(){super.initState();widget.session.addListener(accountChanged);unawaited(refresh());}
@@ -93,18 +93,37 @@ class _CommunityOnboardingState extends State<CommunityOnboardingPage>{
   }
   Future<List<String>> _locate()async{final f=await deviceFix();return phoneLabels(f.latitude,f.longitude);}
   void addressChanged(String value){
-    final rev=++queryRev;debounce?.cancel();setState((){edited=true;addressConsent=false;suggestions=[];});
-    if(value.trim().length<4||widget.addressSearch==null)return;
-    debounce=Timer(const Duration(milliseconds:600),()async{
-      try{final labels=await widget.addressSearch!(value.trim()).timeout(const Duration(seconds:5));
-        if(current&&rev==queryRev&&!busy)setState(()=>suggestions=labels.take(5).toList());
-      }catch(_){/* Suggestions never prevent manual entry. */}
+    final rev=++queryRev;debounce?.cancel();
+    setState((){edited=true;addressConsent=false;suggestions=[];addressSearchNote='';searchingAddress=false;});
+    final q=value.trim();
+    if(q.length<4)return;
+    // TEST addresses intentionally have no real-world map result.
+    if(RegExp(r'^TEST\b',caseSensitive:false).hasMatch(q)){
+      setState(()=>addressSearchNote='Fictional test address. Enter it manually.');return;
+    }
+    debounce=Timer(const Duration(milliseconds:450),()async{
+      if(!current||rev!=queryRev||busy)return;
+      setState(()=>searchingAddress=true);
+      // Both providers are suggestion sources only. A manually entered address
+      // remains editable and still needs independent proof and GPS review.
+      final server=widget.addressSearch==null?Future<List<String>>.value([]):
+        widget.addressSearch!(q).timeout(const Duration(seconds:7)).catchError((Object _)=><String>[]);
+      final device=(widget.deviceAddressSearch?.call(q)??suggestPhone(q)).timeout(const Duration(seconds:12)).catchError((Object _)=><String>[]);
+      final fromServer=await server;
+      if(!current||rev!=queryRev||busy)return;
+      if(fromServer.isNotEmpty){
+        setState(()=>suggestions=fromServer.where((v)=>v.trim().isNotEmpty).toSet().take(5).toList());
+      }
+      final fromDevice=await device;
+      if(!current||rev!=queryRev||busy)return;
+      final labels=[...fromServer,...fromDevice].where((v)=>v.trim().isNotEmpty).toSet().take(5).toList();
+      setState((){suggestions=labels;searchingAddress=false;addressSearchNote=labels.isEmpty?'No matching suggestion. Type the full address manually.':'';});
     });
   }
   Future<void> next()async{
     final text=address.text.trim();
     if(!current||busy||!phoneVerified||text.length<8||!addressConsent)return;
-    debounce?.cancel();queryRev++;setState((){busy=true;suggestions=[];});
+    debounce?.cancel();queryRev++;setState((){busy=true;suggestions=[];searchingAddress=false;addressSearchNote='';});
     try{
       final r=await call('address-save',{'role':widget.role,'address':text,'consent':true});
       if(!current)return;
@@ -145,7 +164,9 @@ class _CommunityOnboardingState extends State<CommunityOnboardingPage>{
         const Text('We will suggest your saved or current address. You can always type or edit it. Your full address remains private.'),
         if(locating)const Text('Finding an address suggestion. You can type now.'),
         TextField(key:const ValueKey('community-confirm-address'),controller:address,enabled:!busy&&!loading,maxLength:220,decoration:const InputDecoration(labelText:'House number, street, suburb and town'),onChanged:addressChanged),
-        for(final label in suggestions)ListTile(title:Text(label),leading:const Icon(Icons.place_outlined),onTap:busy?null:(){debounce?.cancel();queryRev++;setState((){address.text=label;edited=true;suggestions=[];addressConsent=false;});}),
+        if(searchingAddress)const LinearProgressIndicator(),
+        if(addressSearchNote.isNotEmpty)Text(addressSearchNote),
+        for(final label in suggestions)ListTile(title:Text(label),leading:const Icon(Icons.place_outlined),onTap:busy?null:(){debounce?.cancel();queryRev++;setState((){address.text=label;edited=true;suggestions=[];addressConsent=false;searchingAddress=false;addressSearchNote='';});}),
         CheckboxListTile(value:addressConsent,onChanged:busy||loading?null:(v)=>setState(()=>addressConsent=v==true),title:const Text('This is my own address. Save it privately for verification.')),
         FilledButton(key:const ValueKey('community-address-next'),onPressed:busy||loading||!addressConsent||address.text.trim().length<8?null:next,child:const Text('Next · Verify identity')),
         if(!captureReady)const Text('Address saving and identity approval are separate. Verification may be unavailable until the private service is ready.'),

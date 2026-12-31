@@ -30,7 +30,7 @@ void main(){
    }
    throw StateError(action);
   }
-  Widget page()=>MaterialApp(home:CommunityOnboardingPage(session:session,role:'seller',request:request,savedAddress:(_)async=>null,locate:()=>location.future,evidenceBuilder:(role,address){
+  Widget page()=>MaterialApp(home:CommunityOnboardingPage(session:session,role:'seller',request:request,savedAddress:(_)async=>null,locate:()=>location.future,deviceAddressSearch:(_)async=>[],evidenceBuilder:(role,address){
     expect(role,'seller');expect(address,'12 Fictional Street, Durban');
     return Scaffold(body:Builder(builder:(context)=>FilledButton(onPressed:(){received=true;Navigator.pop(context);},child:const Text('Fictional evidence received'))));
   }));
@@ -52,6 +52,29 @@ void main(){
   await see(find.text('Fictional evidence received'));
   expect(find.text('Step 3 · Private evidence received'),findsOneWidget);
   expect(sent,1);expect(saved,'12 Fictional Street, Durban');
+  await t.pumpWidget(const SizedBox.shrink());await t.pump();
+ });
+ testWidgets('Address search uses device fallback, preserves typing, and never searches fictional test values',(t)async{
+  final session=ShopperSession()..userId='fixture'..idToken='token';
+  addTearDown(session.dispose);
+  final requests=<String>[];
+  await t.pumpWidget(MaterialApp(home:CommunityOnboardingPage(
+    session:session,role:'seller',savedAddress:(_)async=>null,locate:()async=>[],
+    request:(a,p)async=>a=='contact-status'?{'phoneVerified':true,'phone':'••••5678','addressSaved':false,'address':null,'publishing':false,'booking':false,'payments':false}:{'captureReady':true,'state':'not_started'},
+    addressSearch:(q)async{requests.add('server:$q');return [];},
+    deviceAddressSearch:(q)async{requests.add('device:$q');return ['12 Sample Street, Durban'];},
+  )));
+  await t.pumpAndSettle();
+  final f=find.byKey(const ValueKey('community-confirm-address'));
+  await t.enterText(f,'12 Sam');await t.pump(const Duration(milliseconds:500));await t.pumpAndSettle();
+  expect(requests,['server:12 Sam','device:12 Sam']);
+  expect(find.text('12 Sample Street, Durban'),findsOneWidget);
+  await t.ensureVisible(find.text('12 Sample Street, Durban'));await t.tap(find.text('12 Sample Street, Durban'));await t.pumpAndSettle();
+  expect(t.widget<TextField>(f).controller!.text,'12 Sample Street, Durban');
+  await t.enterText(f,'TEST 12 Fictional Street, Durban');await t.pump(const Duration(seconds:1));await t.pumpAndSettle();
+  expect(requests.length,2);
+  expect(find.text('Fictional test address. Enter it manually.'),findsOneWidget);
+  expect(t.widget<TextField>(f).controller!.text,'TEST 12 Fictional Street, Durban');
   await t.pumpWidget(const SizedBox.shrink());await t.pump();
  });
 }
