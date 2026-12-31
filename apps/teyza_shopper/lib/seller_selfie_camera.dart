@@ -190,7 +190,7 @@ class _SelfieCameraState extends State<SellerSelfieCameraPage> with WidgetsBindi
           if(guided){
             _lastGuidance=DateTime.now();startGuideTimer(generation);
             if(camera is GuidedSelfieCamera){
-              try{await camera.startGuidance((frame)=>guideFrame(frame,generation));}
+              try{await (camera as GuidedSelfieCamera).startGuidance((frame)=>guideFrame(frame,generation));}
               catch(_){guideFrame(null,generation);}
             }else{guideFrame(null,generation);}
           }

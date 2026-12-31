@@ -480,3 +480,5 @@ jobs:
       - name: Remove signing material
         if: always()
         run: rm -f "$TEYZA_ANDROID_KEYSTORE_PATH"
+
+# QA rerun: explicit Dart guided-camera interface dispatch.
