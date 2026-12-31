@@ -414,6 +414,16 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
       return false;
     }
   }
+  Future<void> _openBorrowVerification() async {
+    if(_cashOpening)return;
+    _cashOpening=true;
+    try{
+      final n=navigator.currentState;
+      if(n==null||!await _confirmCashAccount('Borrow an item'))return;
+      if(!mounted||!n.mounted||!referralSignedIn(session))return;
+      await n.push<void>(MaterialPageRoute(builder:(_)=>const TrustPage('borrower')));
+    }finally{_cashOpening=false;}
+  }
   Future<void> _openCommunityDraft(CommunityListingKind kind) async {
     if(_cashOpening)return;
     _cashOpening=true;
@@ -486,6 +496,7 @@ class _TeyzaAccountsAppState extends State<TeyzaAccountsApp> with WidgetsBinding
     onGrow:supplierStore==null?null:_openSellOptions,
     onCommunityLend:communityItemsQa?(point,radius,area)=>unawaited(_openCommunityDraft(CommunityListingKind.lend)):null,
     onCommunitySell:communityItemsQa?()=>unawaited(_openCommunityDraft(CommunityListingKind.sell)):null,
+    onCommunityBorrow:communityItemsQa?()=>unawaited(_openBorrowVerification()):null,
     onUpdateBusiness:()=>unawaited(signup()),
     shopping:MapShopping(session:session,catalogue:catalogueAt,buy:buyFromMap,signIn:shoppingLogin,
       chat:openBusinessChat,request:widget.localRequest,
