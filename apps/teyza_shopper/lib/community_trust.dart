@@ -87,12 +87,12 @@ class _TrustState extends State<TrustPage> with WidgetsBindingObserver{
  Future<void> check()async{
   if(uid==null){setState(()=>info='Sign in to Teyza first.');return;}
   if(busy)return;
-  if(communityOwnEvidenceQa&&['seller','lender','owner','business_owner'].contains(widget.role)){
+  if(communityOwnEvidenceQa&&['seller','lender','borrower','owner','business_owner'].contains(widget.role)){
     try {
       final session=communitySession;
       if(session!=null&&uid!=null){
         final evidence=await (widget.ownEvidenceStatus?.call()??ownEvidenceCall(session,uid!,'status',{}));
-        if(mounted&&communitySession?.userId==uid)setState((){ownReady=true;ownReceived=evidence['state']=='evidence_received';});
+        if(mounted&&communitySession?.userId==uid)setState((){ownReady=evidence['captureReady']==true;ownReceived=evidence['state']=='evidence_received';});
       }
     }catch(_){if(mounted)setState(()=>ownReady=false);}
   }
@@ -170,8 +170,8 @@ class _TrustState extends State<TrustPage> with WidgetsBindingObserver{
  }
  Future<void> begin()async{
   if(busy||!reviewAddress||!consent||address.text.trim().length<4||uid==null||communitySession?.userId!=uid)return;
-  if(communityOwnEvidenceQa&&['seller','lender','owner','business_owner'].contains(widget.role)){
-    if(!ownReady){setState(()=>info='Teyza capture is not enabled for this account. No evidence has been collected.');return;}
+  if(communityOwnEvidenceQa&&['seller','lender','borrower','owner','business_owner'].contains(widget.role)){
+    if(!ownReady){setState(()=>info='Could not connect to Teyza’s private verification service. Check your sign-in and refresh status. No evidence has been collected.');return;}
     final session=communitySession;
     if(session==null)return;
     await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>widget.ownEvidenceBuilder?.call(widget.role,address.text.trim())??CommunityEvidencePage(session:session,role:widget.role,address:address.text.trim())));
@@ -245,10 +245,10 @@ class _TrustState extends State<TrustPage> with WidgetsBindingObserver{
    Text('Review your address',style:Theme.of(context).textTheme.titleLarge),
    ListTile(leading:const Icon(Icons.location_on_outlined),title:Text(address.text),subtitle:const Text('Not verified yet')),
    TextButton(onPressed:busy?null:()=>setState((){reviewAddress=false;consent=false;info='';}),child:const Text('Edit address')),
-   if(communityOwnEvidenceQa&&['seller','lender','owner','business_owner'].contains(widget.role))...[
+   if(communityOwnEvidenceQa&&['seller','lender','borrower','owner','business_owner'].contains(widget.role))...[
     const Card(child:Padding(padding:EdgeInsets.all(16),child:Text('Teyza verification: your own ID, proof of address, front-camera movement prompts and current location. No per-check charge. Private review required.'))),
     if(ownReceived)const Text('Evidence received — awaiting review.'),
-    if(!ownReady)const Text('This private capture pilot is not enabled for your account.'),
+    if(!ownReady)const Text('Private verification is unavailable. No capture can start until the service confirms readiness.'),
    ]else if(sandboxReady&&!offline)...[
     const Card(child:Padding(padding:EdgeInsets.all(16),child:Text('SANDBOX ONLY · Simulated face check. No real identity, documents, bank details, GPS or payment will be submitted. Publishing and booking remain disabled.'))),
     if(sandboxPassed)const Text('Sandbox check completed successfully. Real profile verification is still required.'),
