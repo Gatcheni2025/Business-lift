@@ -556,11 +556,11 @@ class SupplierShopPage extends StatefulWidget{
  final VoidCallback onLocation,onBag,onNearby;
  final int basketCount;
  final VoidCallback? onServices;
- final Widget? localFeed; final VoidCallback? onBorrow;
+ final Widget? localFeed; final VoidCallback? onBorrow,onCommunityMap;
  final Widget Function()? nearbyBuilder;
  final String? linkedProductId;
  final VoidCallback? onLinkedProductConsumed;
- const SupplierShopPage({super.key,required this.store,required this.location,required this.onLocation,required this.onBag,required this.onNearby,this.basketCount=0,this.onServices,this.localFeed,this.onBorrow,this.nearbyBuilder,this.linkedProductId,this.onLinkedProductConsumed});
+ const SupplierShopPage({super.key,required this.store,required this.location,required this.onLocation,required this.onBag,required this.onNearby,this.basketCount=0,this.onServices,this.localFeed,this.onBorrow,this.onCommunityMap,this.nearbyBuilder,this.linkedProductId,this.onLinkedProductConsumed});
  @override State<SupplierShopPage> createState()=>_SupplierShopPageState();
 }
 class _SupplierShopPageState extends State<SupplierShopPage>{
@@ -707,6 +707,7 @@ class _SupplierShopPageState extends State<SupplierShopPage>{
    if(nearby)...[
     locationRow(),
     if(widget.onBorrow!=null)Padding(padding:const EdgeInsets.symmetric(horizontal:14,vertical:6),child:OutlinedButton.icon(key:const ValueKey('community-borrow-profile'),onPressed:widget.onBorrow,icon:const Icon(Icons.verified_user_outlined),label:const Text('Borrow items · Verify your profile'))),
+    if(widget.onCommunityMap!=null)Padding(padding:const EdgeInsets.symmetric(horizontal:14,vertical:4),child:OutlinedButton.icon(key:const ValueKey('community-nearby-map'),onPressed:widget.onCommunityMap,icon:const Icon(Icons.map_outlined),label:const Text('View sale and rental items on map'))),
     if(widget.localFeed!=null)widget.localFeed!,
     Expanded(child:widget.nearbyBuilder?.call()??const SizedBox.shrink()),
    ]else Expanded(child:Stack(children:[Positioned.fill(child:RefreshIndicator(onRefresh:store.refresh,child:CustomScrollView(physics:const AlwaysScrollableScrollPhysics(),slivers:[
@@ -985,3 +986,4 @@ class SupplierQuotePage extends StatelessWidget{
    const SizedBox(height:18),const FilledButton(onPressed:null,child:Text('Continue to payment')),
   ]));
 }
+

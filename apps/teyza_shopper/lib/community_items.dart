@@ -4,6 +4,8 @@ import 'item_photos.dart';
 import 'community_trust.dart';
 import 'community_evidence_page.dart' show communityOwnEvidenceQa, communityReviewedDraftQa, communityOnboardingQa, ownEvidenceCall, privateJpeg, EvidenceProblem;
 import 'community_ownership_page.dart';
+import 'community_promotion.dart';
+import 'community_public_browse.dart';
 import 'shopper_delivery_profile.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -58,10 +60,14 @@ class CommunityRentalOffer {
   final CommunityCondition? condition;
   final CommunityListingKind kind;
   final LatLng approximatePoint;
+  // Only an authoritative public listing projection may supply this value.
+  final int? promotionEndsAt;
+  final bool publicBrowse;
+  bool sponsoredAt(int now)=>communityPromotionQa&&promotionEndsAt!=null&&promotionEndsAt!>now;
   // Must be a server-published approximate neighbourhood point, not an address.
   const CommunityRentalOffer({required this.id, required this.title,
     required this.area, required this.category, required this.dailyCents,
-    required this.approximatePoint,this.condition,this.kind=CommunityListingKind.lend});
+    required this.approximatePoint,this.condition,this.kind=CommunityListingKind.lend,this.promotionEndsAt,this.publicBrowse=false});
 }
 
 String communityOfferPrice(CommunityRentalOffer offer)=>offer.kind==CommunityListingKind.lend?'${communityMoney(offer.dailyCents)}/day':communityMoney(offer.dailyCents);
@@ -89,9 +95,15 @@ class _CommunityBorrowPageState extends State<CommunityBorrowPage> {
   int? days = 1;
   int revision = 0;
   late LatLng center = widget.point;
-  List<CommunityRentalOffer> get rows => widget.approvedOffers.where((o) =>
+  List<CommunityRentalOffer> get rows {
+    final matched=widget.approvedOffers.where((o) =>
     communityOfferMatches(o,kind:kind,condition:condition) && (category==null||o.category==category) && o.dailyCents > 0 && const Distance().as(LengthUnit.Kilometer,widget.point,o.approximatePoint)<=widget.radius &&
     ('${o.title} ${o.category} ${o.area}').toLowerCase().contains(query.trim().toLowerCase())).toList();
+    if(!communityPromotionQa)return matched;
+    final now=DateTime.now().millisecondsSinceEpoch;
+    final first=matched.where((o)=>o.sponsoredAt(now)).take(3).toList();
+    return [...first,...matched.where((o)=>!first.contains(o))];
+  }
   void choose(CommunityRentalOffer row) => setState(() {
     selected = row; center = row.approximatePoint; revision++;
   });
@@ -133,11 +145,13 @@ class _CommunityBorrowPageState extends State<CommunityBorrowPage> {
         const SizedBox(height:8),
         if (offers.isEmpty) const Card(child:Padding(padding:EdgeInsets.all(16),child:Text('Community marketplace preview. No matching active listings yet; booking and payments are not enabled.'))),
         for(final row in offers) Card(child:ListTile(
-          title:Text(row.title),subtitle:Text('${communityOfferLabel(row)} · ${row.area}'),
+          leading:row.publicBrowse?SizedBox(width:58,height:58,child:PublicItemPicture(row.id,0,key:ValueKey(row.id))):null,
+          title:Text(row.title),subtitle:Text((row.sponsoredAt(DateTime.now().millisecondsSinceEpoch)?'Sponsored · ':'')+'${communityOfferLabel(row)} · ${row.area}'),
           trailing:Text(communityOfferPrice(row),style:const TextStyle(fontWeight:FontWeight.bold)),onTap:()=>choose(row))),
         if(offer!=null)...[
           const SizedBox(height:12),
           Text(offer.title,style:Theme.of(context).textTheme.titleLarge),
+          if(offer.publicBrowse)SizedBox(height:200,child:PageView(children:[for(int j=0;j<3;j++)PublicItemPicture(offer.id,j)])),
           Text(communityOfferLabel(offer)),
           if(offer.kind==CommunityListingKind.lend)TextFormField(initialValue:'1',key:const ValueKey('community-borrow-days'),keyboardType:TextInputType.number,
             decoration:const InputDecoration(labelText:'Number of days (1–90)'),onChanged:(value)=>setState((){
@@ -213,6 +227,10 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
       final state=r['state'];
       if(mounted&&uid==communitySession?.userId)setState(()=>result=switch(state){
         'approved_for_preview'=>'Manual review approved for testing. Public listing is not yet enabled.',
+        'approved_for_publication'=>'Item approved. Public listing and promotion are not enabled yet.',
+        'awaiting_item_approval'=>'Item evidence reviewed. Awaiting explicit approval.',
+        'revoked'=>'Private approval withdrawn. This item cannot be published.',
+        'additional_safety_review_required'=>'Additional ownership and safety checks are required.',
         'needs_correction'=>'More information is needed. Contact Teyza before resubmitting.',
         'manual_follow_up'=>'Your item needs additional review.',
         'profile_approval_required'||'item_approval_required'=>'Profile or ownership review is still required.',
@@ -331,7 +349,16 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
       if(reviewedDraftMode&&!review)...[
         Row(children:[const Expanded(child:Text('Your saved review drafts',style:TextStyle(fontWeight:FontWeight.w700))),TextButton(onPressed:draftChecking?null:loadDrafts,child:const Text('Refresh'))]),
         if(draftChecking)const LinearProgressIndicator(),
-        for(final d in savedDrafts)ListTile(title:Text(d['title'] as String),subtitle:Text('Private draft · '+communityMoney(d['cents'] as int)),trailing:const Icon(Icons.chevron_right),onTap:draftChecking?null:()=>checkDraft(d['itemCaseId'] as String)),
+        for(final d in savedDrafts)...[
+          ListTile(title:Text(d['title'] as String),subtitle:Text((d['publicationState']=='published'?'Published item · ':d['reviewState']=='approved_for_publication'?'Approved, not public · ':'Private draft · ')+communityMoney(d['cents'] as int)),trailing:const Icon(Icons.chevron_right),onTap:draftChecking?null:()=>checkDraft(d['itemCaseId'] as String)),
+          if(communityPublicBrowseQa&&d['reviewState']=='approved_for_publication'&&d['publicState']=='not_submitted'&&communitySession!=null)
+            OutlinedButton.icon(onPressed:()async{await Navigator.push<bool>(context,MaterialPageRoute(builder:(_)=>CommunityPublicListingPage(session:communitySession!,itemId:d['itemCaseId'] as String)));if(mounted)await loadDrafts();},icon:const Icon(Icons.map_outlined),label:const Text('Prepare public listing')),
+          if(communityPublicBrowseQa&&['pending_public_review','approved_browse_locked','published'].contains(d['publicState']))...[
+            Text((d['publicState'] as String).replaceAll('_',' ')),
+            TextButton(onPressed:()async{final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Withdraw this public listing?'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Withdraw'))]));if(confirmed==true&&mounted){try{await reviewedCall('publication-withdraw',{'itemCaseId':d['itemCaseId']});if(mounted)await loadDrafts();}catch(e){if(mounted)setState(()=>result=reviewedError(e));}}},child:const Text('Withdraw public listing')),
+          ],
+          CommunityPromotionPanel(listing:d),
+        ],
       ],
       if(!review) Form(key:form,child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         ItemPhotos(shots:shots,picker:widget.pickPhoto,changed:()=>setState(()=>owns=false)),
@@ -390,3 +417,17 @@ Future<void> communitySellChooser(BuildContext context, {required VoidCallback o
   if(choice=='business')openBusiness();
 }
 
+
+class CommunityPublicMapPage extends StatefulWidget{
+ final LatLng point;final int radius;final String area;final bool nativeMap;
+ const CommunityPublicMapPage({super.key,required this.point,required this.radius,required this.area,this.nativeMap=false});
+ @override State<CommunityPublicMapPage> createState()=>_CommunityPublicMapState();
+}
+class _CommunityPublicMapState extends State<CommunityPublicMapPage>{
+ late Future<List<Data187>> data=publicNearby(widget.point,widget.radius);
+ @override Widget build(BuildContext context)=>FutureBuilder<List<Data187>>(future:data,builder:(context,s){
+   if(s.hasError)return Scaffold(appBar:AppBar(title:const Text('Items near you')),body:Center(child:FilledButton(onPressed:()=>setState(()=>data=publicNearby(widget.point,widget.radius)),child:const Text('Items unavailable · Retry'))));
+   if(!s.hasData)return Scaffold(appBar:AppBar(title:const Text('Items near you')),body:const Center(child:CircularProgressIndicator()));
+   return CommunityBorrowPage(point:widget.point,area:widget.area,radius:widget.radius,nativeMap:widget.nativeMap,approvedOffers:[for(final r in s.data!)CommunityRentalOffer(id:r['id'] as String,title:r['title'] as String,area:r['area'] as String,category:r['category'] as String,dailyCents:r['cents'] as int,approximatePoint:LatLng((r['lat'] as num).toDouble(),(r['lng'] as num).toDouble()),condition:r['condition']=='new'?CommunityCondition.newItem:CommunityCondition.used,kind:r['kind']=='sell'?CommunityListingKind.sell:CommunityListingKind.lend,publicBrowse:true)]);
+ });
+}

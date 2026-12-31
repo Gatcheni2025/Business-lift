@@ -1,4 +1,6 @@
 import 'local_feed.dart';
+import 'community_public_browse.dart';
+import 'community_items.dart' show CommunityPublicMapPage;
 
 // Explicitly limited internal-testing entrypoint. The production main.dart
 // and all seller/account/payment authorization remain unchanged.
@@ -434,10 +436,15 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
     action(_point!,_browseKm,_label);
   }
   void _openServices158(){if(_point==null){unawaited(_choose());return;}widget.onBusinessServices?.call(_point!,_browseKm,_label);}
+  void _openCommunityMap(){
+    if(_point==null){unawaited(_choose());return;}
+    Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>CommunityPublicMapPage(point:_point!,radius:_browseKm.clamp(1,20).toInt(),area:_areaTitle,nativeMap:widget.nativeMap)));
+  }
   Widget _shop151()=>SupplierShopPage(store:widget.supplierStore!,location:_point==null?'Choose location':_areaTitle,
     linkedProductId:_linkedProductId,onLinkedProductConsumed:()=>_linkedProductId=null,
     onLocation:()=>unawaited(_browse()),onBag:_openBag151,basketCount:widget.basketCount,
     onBorrow:widget.onCommunityBorrow,
+    onCommunityMap:communityPublicBrowseQa?_openCommunityMap:null,
     localFeed:widget.onCommunityLend==null||_point==null?null:LocalFeed(_point!.latitude,_point!.longitude,_browseKm.clamp(1,20).toInt(),onBorrow:widget.onCommunityBorrow),
     nearbyBuilder:widget.nearbyShopBuilder==null?null:()=>_point==null?Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[
       const Icon(Icons.location_on_outlined,size:46,color:TeyzaDesign.marketplaceBlue),
@@ -452,7 +459,10 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
   Widget _premiumHeader(VoidCallback onPrices,bool comparing) => widget.supplierStore!=null?
     MarketplaceHeader(location:_point==null?'Choose location':_areaTitle,onLocation:()=>unawaited(_browse()),
       onBag:_openBag151,basketCount:widget.basketCount,
-      footer:widget.onBusinessServices==null?null:TextButton.icon(key:const ValueKey('home-business-services-158'),style:TextButton.styleFrom(foregroundColor:TeyzaDesign.leaf,visualDensity:VisualDensity.compact),onPressed:_openServices158,icon:const Icon(Icons.home_repair_service_outlined),label:const Text('Services near you · Request a quote'))):Container(
+      footer:widget.onBusinessServices==null&&!communityPublicBrowseQa?null:Wrap(children:[
+      if(communityPublicBrowseQa)TextButton.icon(key:const ValueKey('home-community-items-map'),onPressed:_openCommunityMap,icon:const Icon(Icons.map_outlined),label:const Text('Buy / Borrow nearby')),
+      if(widget.onBusinessServices!=null)TextButton.icon(key:const ValueKey('home-business-services-158'),style:TextButton.styleFrom(foregroundColor:TeyzaDesign.leaf,visualDensity:VisualDensity.compact),onPressed:_openServices158,icon:const Icon(Icons.home_repair_service_outlined),label:const Text('Services near you · Request a quote')),
+    ])):Container(
     decoration: BoxDecoration(borderRadius: BorderRadius.circular(20),
       gradient: TeyzaDesign.brandGradient, boxShadow: TeyzaDesign.floatingShadows),
     child: Material(color: Colors.transparent, borderRadius: BorderRadius.circular(20),
@@ -529,5 +539,6 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
           directions: (item, point) => unawaited(_directions(item, point))))),
     ]))))));
 }
+
 
 

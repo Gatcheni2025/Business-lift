@@ -24,31 +24,47 @@ class CommunityOnboardingPage extends StatefulWidget {
 class _CommunityOnboardingState extends State<CommunityOnboardingPage>{
   late final String? uid=widget.session.userId;
   final phone=TextEditingController(),code=TextEditingController(),address=TextEditingController();
-  bool testOnly=false,loading=true,busy=false,locating=false,phoneVerified=false,smsConsent=false,addressConsent=false,captureReady=false,received=false,changed=false,edited=false;
-  String? challenge,masked;
+  bool testOnly=false,loading=true,busy=false,locating=false,phoneVerified=false,smsConsent=false,addressConsent=false,captureReady=false,received=false,changed=false,edited=false,contactLoaded=false,statusLoaded=false,addressSaved=false,profileSaved=false;
+  String? challenge,masked;String reviewState='',profileAdmissionState='';
   String note='',addressSearchNote='';bool searchingAddress=false;Timer? cooldown,debounce;int seconds=0,queryRev=0;List<String> suggestions=[];
   bool get current=>mounted&&!changed&&uid!=null&&uid==widget.session.userId&&!widget.session.anonymousShopper;
   Future<Data> call(String a,Data b)=>widget.request?.call(a,b)??ownEvidenceCall(widget.session,uid!,a,b);
   @override void initState(){super.initState();widget.session.addListener(accountChanged);unawaited(refresh());}
-  void accountChanged(){if(mounted&&uid!=widget.session.userId){cooldown?.cancel();debounce?.cancel();phone.clear();code.clear();address.clear();setState(()=>changed=true);}}
+  void accountChanged(){if(mounted&&(uid!=widget.session.userId||widget.session.anonymousShopper)){cooldown?.cancel();debounce?.cancel();phone.clear();code.clear();address.clear();setState(()=>changed=true);}}
   @override void dispose(){widget.session.removeListener(accountChanged);cooldown?.cancel();debounce?.cancel();phone.dispose();code.dispose();address.dispose();super.dispose();}
   String message(Object e)=>e is EvidenceProblem?e.message:'The service could not confirm this step. Refresh status before retrying.';
   Future<void> refresh()async{
     if(!current)return;
-    setState(()=>loading=true);
+    setState((){loading=true;contactLoaded=false;statusLoaded=false;note='';});
     try{
       final contact=await call('contact-status',{'role':widget.role});
       if(!current)return;
       if(contact['publishing']!=false||contact['booking']!=false||contact['payments']!=false)throw StateError('Unexpected contact status.');
-      setState((){testOnly=contact['syntheticOnly']==true;phoneVerified=contact['phoneVerified']==true;masked=contact['phone'] as String?;if(!edited&&contact['address'] is String&&address.text.isEmpty)address.text=contact['address'] as String;note='';});
+      if(contact['phoneVerified'] is! bool||contact['addressSaved'] is! bool||contact['phone']!=null&&contact['phone'] is! String||contact['addressSaved']==true&&(contact['address'] is! String||(contact['address'] as String).trim().isEmpty))throw StateError('Incomplete contact status.');
+      setState((){
+        contactLoaded=true;testOnly=contact['syntheticOnly']==true;phoneVerified=contact['phoneVerified']==true;
+        masked=contact['phone'] as String?;profileSaved=contact['profileSaved']==true;addressSaved=contact['addressSaved']==true;
+        if(addressSaved&&contact['address'] is String){address.text=contact['address'] as String;edited=false;addressConsent=false;}
+        else if(!edited&&contact['address'] is String&&address.text.isEmpty)address.text=contact['address'] as String;
+        if(phoneVerified){challenge=null;code.clear();}
+        note='';
+      });
       if(!phoneVerified&&contact['pendingChallengeId'] is String&&contact['pendingExpiresAt'] is int&&(contact['pendingExpiresAt'] as int)>DateTime.now().millisecondsSinceEpoch){
         setState((){challenge=contact['pendingChallengeId'] as String;masked=contact['pendingPhone'] as String?;smsConsent=true;final resend=contact['resendAfter'];if(resend is int)startCooldown(((resend-DateTime.now().millisecondsSinceEpoch)/1000).ceil().clamp(0,60).toInt());});
       }
       if(phoneVerified){
-        if(address.text.isEmpty&&!edited)unawaited(fillAddress());
         try{
           final status=await call('status',{'role':widget.role});
-          if(current)setState((){captureReady=status['captureReady']==true;received=status['state']=='evidence_received'&&status['profileRole']==widget.role;});
+          if(!current)return;
+          if(!['not_started','evidence_received'].contains(status['state']))throw StateError('Incomplete profile status.');
+          if(status['state']=='evidence_received'&&status['profileRole']!=widget.role)throw StateError('Unexpected profile role.');
+          setState((){
+            statusLoaded=true;captureReady=status['captureReady']==true;received=status['state']=='evidence_received';
+            profileSaved=profileSaved||status['profileSaved']==true||received;
+            reviewState=status['reviewState'] is String?status['reviewState'] as String:'';
+            profileAdmissionState=status['profileAdmissionState'] is String?status['profileAdmissionState'] as String:'';
+          });
+          if(!addressSaved&&!received&&address.text.isEmpty&&!edited)unawaited(fillAddress());
         }catch(e){if(current)setState(()=>note=message(e));}
       }
     }catch(e){if(current)setState(()=>note=message(e));}finally{if(current)setState(()=>loading=false);}
@@ -56,7 +72,7 @@ class _CommunityOnboardingState extends State<CommunityOnboardingPage>{
   void startCooldown([int remaining=60]){cooldown?.cancel();seconds=remaining;if(seconds<=0)return;cooldown=Timer.periodic(const Duration(seconds:1),(timer){if(!current){timer.cancel();return;}setState(()=>seconds--);if(seconds<=0)timer.cancel();});}
   Future<void> send()async{
     final n=communityMobile(phone.text);
-    if(!current||busy||seconds>0||!smsConsent||n==null)return;
+    if(!current||busy||loading||!contactLoaded||phoneVerified||seconds>0||!smsConsent||n==null)return;
     setState((){busy=true;note='';});
     try{
       final r=await call('phone-send',{'phone':n,'consent':true});
@@ -67,7 +83,7 @@ class _CommunityOnboardingState extends State<CommunityOnboardingPage>{
     finally{if(current)setState(()=>busy=false);}
   }
   Future<void> confirm()async{
-    if(!current||busy||challenge==null||!RegExp(r'^\d{6}$').hasMatch(code.text.trim()))return;
+    if(!current||busy||loading||!contactLoaded||phoneVerified||challenge==null||!RegExp(r'^\d{6}$').hasMatch(code.text.trim()))return;
     setState(()=>busy=true);
     try{
       final r=await call('phone-confirm',{'challengeId':challenge!,'code':code.text.trim()});
@@ -122,24 +138,46 @@ class _CommunityOnboardingState extends State<CommunityOnboardingPage>{
   }
   Future<void> next()async{
     final text=address.text.trim();
-    if(!current||busy||!phoneVerified||text.length<8||!addressConsent)return;
+    if(!current||busy||loading||!contactLoaded||!statusLoaded||!phoneVerified||received||addressSaved||text.length<8||!addressConsent)return;
     if(testOnly&&!RegExp(r'^TEST\b').hasMatch(text)){setState(()=>note='This controlled test accepts a fictional TEST address only. Tap Use fictional test address below.');return;}
     debounce?.cancel();queryRev++;setState((){busy=true;suggestions=[];searchingAddress=false;addressSearchNote='';});
     try{
       final r=await call('address-save',{'role':widget.role,'address':text,'consent':true});
       if(!current)return;
       if(r['phoneVerified']!=true||r['addressSaved']!=true||r['address']!=text||r['publishing']!=false)throw StateError('Address could not be confirmed.');
+      setState((){addressSaved=true;profileSaved=true;addressConsent=false;edited=false;statusLoaded=false;});
       final status=await call('status',{'role':widget.role});
       if(!current)return;
-      if(status['captureReady']!=true){setState(()=>note='Address saved. Private evidence collection is not enabled yet. Refresh later.');return;}
+      if(status['state']=='evidence_received'){await refresh();return;}
+      if(status['state']!='not_started')throw StateError('Incomplete profile status.');
+      setState((){statusLoaded=true;captureReady=status['captureReady']==true;});
+      if(!captureReady){setState(()=>note='Address saved. Private evidence collection is not enabled yet. Refresh later.');return;}
       if(!context.mounted)return;
-      await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>widget.evidenceBuilder?.call(widget.role,text)??CommunityEvidencePage(session:widget.session,role:widget.role,address:text)));
-      if(current)await refresh();
+      await openEvidence(text);
     }catch(e){if(current)setState(()=>note=message(e));}
     finally{if(current)setState(()=>busy=false);}
   }
-  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text('Complete your ${widget.role.replaceAll('_',' ')} profile')),body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
+  Future<void> openEvidence(String text)async{
+    if(!current||!context.mounted)return;
+    await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>widget.evidenceBuilder?.call(widget.role,text)??CommunityEvidencePage(session:widget.session,role:widget.role,address:text)));
+    if(current)await refresh();
+  }
+  Future<void> resumeEvidence()async{
+    if(!current||loading||busy||!contactLoaded||!statusLoaded||!phoneVerified||!addressSaved||received||!captureReady||address.text.trim().length<8)return;
+    setState(()=>busy=true);
+    try{await openEvidence(address.text.trim());}
+    catch(e){if(current)setState(()=>note=message(e));}
+    finally{if(current)setState(()=>busy=false);}
+  }
+  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text('Your ${widget.role.replaceAll('_',' ')} profile')),body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
     if(changed||uid==null)const Text('Your account changed. Sign in again.')else...[
+    if(loading)...[
+      const LinearProgressIndicator(),
+      const SizedBox(height:16),
+      const Text('Loading your saved profile…'),
+    ]else if(!contactLoaded)...[
+      const Text('We could not load your saved profile. Your information has not been reset.'),
+    ]else...[
     LinearProgressIndicator(value:received?1:phoneVerified ? 0.65 : 0.25),
     const SizedBox(height:16),
     if(!phoneVerified)...[
@@ -156,11 +194,22 @@ class _CommunityOnboardingState extends State<CommunityOnboardingPage>{
       ],
     ]else...[
       ListTile(leading:const Icon(Icons.check_circle,color:Colors.green),title:const Text('Mobile number confirmed'),subtitle:Text(masked??'')),
-      if(received)...[
+      if(addressSaved&&address.text.isNotEmpty)ListTile(leading:const Icon(Icons.lock_outline),title:const Text('Saved private address'),subtitle:Text(address.text)),
+      if(!statusLoaded)...[
+        const Text('Saved contact information is shown above. Refresh status to check your evidence.'),
+      ]else if(received)...[
         Text('Step 3 · Private evidence received',style:Theme.of(context).textTheme.headlineSmall),
-        const Text('Your profile is awaiting independent review. This does not mean your identity or address is approved.'),
+        const Text('Your profile is saved. Your evidence is subject to independent review, not automatic identity or address approval.'),
+        if(profileAdmissionState=='approved')const Text('Private profile role approved. This is not government identity verification.'),
+        if(profileAdmissionState=='revoked')const Text('Private role approval withdrawn. Contact Teyza for a new review.'),
+        if(reviewState.isNotEmpty)Text(reviewState=='pending_review'?'Review status: awaiting review':'Review status: ${reviewState.replaceAll('_',' ')}'),
         FilledButton(onPressed:()=>Navigator.pop(context),child:const Text('Continue to item')),
+      ]else if(addressSaved)...[
+        const Text('Your mobile number and address are saved. Complete only the remaining identity evidence step.'),
+        FilledButton(key:const ValueKey('community-resume-evidence'),onPressed:busy||!captureReady?null:resumeEvidence,child:const Text('Continue identity verification')),
+        if(!captureReady)const Text('Private evidence collection is not enabled yet. Refresh later.'),
       ]else...[
+        if(profileSaved)const Text('Your previous profile has saved progress. Confirm the address if its proof is no longer current.'),
         Text('Step 2 · Confirm your address',style:Theme.of(context).textTheme.headlineSmall),
         const Text('We will suggest your saved or current address. You can always type or edit it. Your full address remains private.'),
         if(testOnly)Card(color:const Color(0xfffff1d6),child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -178,7 +227,8 @@ class _CommunityOnboardingState extends State<CommunityOnboardingPage>{
         if(!captureReady)const Text('Address saving and identity approval are separate. Verification may be unavailable until the private service is ready.'),
       ],
     ],
-    if(loading||busy)const LinearProgressIndicator(),
+    ],
+    if(!loading&&busy)const LinearProgressIndicator(),
     if(note.isNotEmpty)Padding(padding:const EdgeInsets.all(8),child:Text(note)),
     TextButton(onPressed:busy||loading?null:refresh,child:const Text('Refresh status')),
     ]

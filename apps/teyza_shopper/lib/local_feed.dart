@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'community_trust.dart';
+import 'community_public_browse.dart';
+import 'package:latlong2/latlong.dart';
 
 class LocalFeed extends StatefulWidget{
  final double lat,lng;
@@ -10,7 +12,7 @@ class LocalFeed extends StatefulWidget{
  @override State<LocalFeed> createState()=>_FeedState();
 }
 class _FeedState extends State<LocalFeed>{
- Future<Data187> load()=>marketCall('near',{'lat':widget.lat,'lng':widget.lng,'km':widget.km});
+ Future<Data187> load()async {if(communityPublicBrowseQa)return {'items':await publicNearby(LatLng(widget.lat,widget.lng),widget.km)};return marketCall('near',{'lat':widget.lat,'lng':widget.lng,'km':widget.km});}
  late Future<Data187> data=load();
  @override void didUpdateWidget(LocalFeed old){
   super.didUpdateWidget(old);
@@ -30,6 +32,7 @@ class _FeedState extends State<LocalFeed>{
       Text(row['title'] as String,style:Theme.of(ctx).textTheme.titleLarge),
       SizedBox(height:240,child:PageView(children:[for(int j=0;j<3;j++)Picture187(id,j)])),
       Text(label),Text(row['area'] as String),Text(row['description'] as String),
+      if(communityPublicBrowseQa)const Text('Approximate pickup area. Browse only; purchase and rentals are not yet enabled.'),
       if(!sale&&widget.onBorrow!=null)OutlinedButton.icon(onPressed:(){Navigator.pop(ctx);widget.onBorrow!();},icon:const Icon(Icons.verified_user_outlined),label:const Text('Verify to borrow'))
     ])))),child:Column(children:[
      Expanded(child:Picture187(id,0,key:ValueKey(id))),Text(row['title'] as String,maxLines:1,overflow:TextOverflow.ellipsis),Text(label,style:const TextStyle(fontWeight:FontWeight.bold))
@@ -44,6 +47,7 @@ class Picture187 extends StatefulWidget{
  @override State<Picture187> createState()=>_PictureState();
 }
 class _PictureState extends State<Picture187>{
- late final data=marketCall('picture',{'id':widget.id,'slot':widget.slot});
- @override Widget build(BuildContext context)=>FutureBuilder<Data187>(future:data,builder:(context,s)=>s.hasData?Image.memory(base64Decode(s.data!['jpeg'] as String),fit:BoxFit.contain):const Icon(Icons.image_outlined));
+ late final data=communityPublicBrowseQa?Future<Data187>.value({}):marketCall('picture',{'id':widget.id,'slot':widget.slot});
+ @override Widget build(BuildContext context)=>communityPublicBrowseQa?PublicItemPicture(widget.id,widget.slot):FutureBuilder<Data187>(future:data,builder:(context,s)=>s.hasData?Image.memory(base64Decode(s.data!['jpeg'] as String),fit:BoxFit.contain):const Icon(Icons.image_outlined));
 }
+

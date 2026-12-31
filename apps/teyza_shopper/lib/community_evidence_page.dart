@@ -52,6 +52,8 @@ String evidenceMessage(String code)=>switch(code){
  'reviewed_item_changed'=>'The item photos or details changed. Start a new ownership review.',
  'draft_changed_requires_new_review'=>'This saved draft differs from your submission. Check your existing reviewed draft.',
  'profile_required'=>'Your profile must be reviewed for this role before proceeding.',
+ 'item_approval_required'=>'Your item must be explicitly approved before public listing.',
+ 'publication_change_requires_review'=>'This listing already has a public review request. Withdraw or contact Teyza before changing it.',
  'capacity'||'rate_limited'=>'Verification is busy. Refresh status and try later.',
  _=>'Verification could not be completed. Refresh status before trying again.'
 };
@@ -63,7 +65,7 @@ Future<void> protectEvidenceScreen(bool enabled)async{
 
 Future<Data> ownEvidenceCall(ShopperSession session,String uid,String action,Data data) async {
   if(!communityOwnEvidenceQa||session.userId!=uid||session.anonymousShopper)throw StateError('Sign in to your approved pilot account.');
-  if(!['status','begin','submit','erase','item-draft','owner-submit','owner-preview','item-status',if(communityReviewedDraftQa)...['listing-draft','my-drafts','listing-status'],if(communityOnboardingQa)...['contact-status','phone-send','phone-confirm','address-save']].contains(action))throw StateError('Invalid request.');
+  if(!['status','begin','submit','erase','item-draft','owner-submit','owner-preview','item-status',if(communityReviewedDraftQa)...['listing-draft','my-drafts','listing-status'],if(communityOnboardingQa)...['contact-status','phone-send','phone-confirm','address-save','publication-preview','publication-consent','publication-withdraw']].contains(action))throw StateError('Invalid request.');
   final token=await session.freshIdToken();
   if(session.userId!=uid)throw StateError('Account changed.');
   final req=http.Request('POST',Uri.https('teyza.co.za','/community/evidence/v1/$action'))..followRedirects=false;

@@ -90,4 +90,68 @@ void main(){
 
   await t.pumpWidget(const SizedBox.shrink());await t.pump();
  });
+
+ testWidgets('Returning saved lender sees read-only profile after fresh server fetch; no new SMS or address capture',(t)async{
+  final session=ShopperSession()..userId='fixture'..idToken='token';
+  addTearDown(session.dispose);
+  var requests=<String>[];
+  var contact=Completer<Data>();
+  const lock={'publishing':false,'booking':false,'payments':false};
+  Future<Data> request(String action,Data payload)async{
+   requests.add(action);
+   expect(payload,{'role':'lender'});
+   if(action=='contact-status')return contact.future;
+   if(action=='status')return {...lock,'captureReady':true,'state':'evidence_received','profileRole':'lender','reviewState':'pending_review'};
+   throw StateError('Unexpected mutation: $action');
+  }
+  Widget page()=>MaterialApp(home:CommunityOnboardingPage(session:session,role:'lender',request:request,locate:()async=>throw StateError('Should not locate')));
+  Future<void> reopen()async{
+    contact=Completer<Data>();
+    await t.pumpWidget(page());await t.pump();
+    expect(find.text('Loading your saved profile…'),findsOneWidget);
+    expect(find.byKey(const ValueKey('community-phone-send')),findsNothing);
+    contact.complete({...lock,'phoneVerified':true,'phone':'••••5678','addressSaved':true,'address':'TEST Saved Street, Durban','profileSaved':true});
+    await t.pumpAndSettle();
+    expect(find.text('Your lender profile'),findsOneWidget);
+    expect(find.text('Mobile number confirmed'),findsOneWidget);
+    expect(find.text('••••5678'),findsOneWidget);
+    expect(find.text('TEST Saved Street, Durban'),findsOneWidget);
+    expect(find.text('Step 3 · Private evidence received'),findsOneWidget);
+    expect(find.byType(TextField),findsNothing);
+    expect(find.byKey(const ValueKey('community-resume-evidence')),findsNothing);
+  }
+  await reopen();await t.pumpWidget(const SizedBox.shrink());await t.pump();
+  await reopen();
+  expect(requests,['contact-status','status','contact-status','status']);
+  await t.pumpWidget(const SizedBox.shrink());await t.pump();
+ });
+ testWidgets('Failed contact lookup shows refresh, not a new phone registration form',(t)async{
+  final session=ShopperSession()..userId='fixture'..idToken='token';
+  addTearDown(session.dispose);
+  await t.pumpWidget(MaterialApp(home:CommunityOnboardingPage(session:session,role:'seller',request:(a,b)async=>throw const EvidenceProblem('unavailable','Status unavailable'))));
+  await t.pumpAndSettle();
+  expect(find.text('Status unavailable'),findsOneWidget);
+  expect(find.text('Refresh status'),findsOneWidget);
+  expect(find.byType(TextField),findsNothing);
+ });
+ testWidgets('Previously saved address resumes only evidence, without re-saving contact or location',(t)async{
+  final session=ShopperSession()..userId='fixture'..idToken='token';
+  addTearDown(session.dispose);
+  final requests=<String>[];
+  const lock={'publishing':false,'booking':false,'payments':false};
+  await t.pumpWidget(MaterialApp(home:CommunityOnboardingPage(session:session,role:'lender',request:(a,b)async{
+   requests.add(a);
+   if(a=='contact-status')return {...lock,'phoneVerified':true,'phone':'••••5678','addressSaved':true,'address':'TEST Saved Street, Durban'};
+   if(a=='status')return {...lock,'captureReady':true,'state':'not_started'};
+   throw StateError('Unexpected mutation');
+  },locate:()async=>throw StateError('Unexpected GPS'),evidenceBuilder:(role,address){
+    expect(role,'lender');expect(address,'TEST Saved Street, Durban');return const Scaffold(body:Text('Evidence resume'));
+  })));
+  await t.pumpAndSettle();
+  expect(find.byType(TextField),findsNothing);
+  await t.tap(find.byKey(const ValueKey('community-resume-evidence')));await t.pumpAndSettle();
+  expect(find.text('Evidence resume'),findsOneWidget);
+  expect(requests,['contact-status','status']);
+  await t.pumpWidget(const SizedBox.shrink());await t.pump();
+ });
 }
