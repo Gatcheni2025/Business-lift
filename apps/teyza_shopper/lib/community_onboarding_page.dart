@@ -61,8 +61,8 @@ class _CommunityOnboardingState extends State<CommunityOnboardingPage>{
     try{
       final r=await call('phone-send',{'phone':n,'consent':true});
       if(!current)return;
-      if(r['state']!='sms_sent'||r['challengeId'] is! String||r['publishing']!=false)throw StateError('Unexpected SMS response.');
-      setState((){challenge=r['challengeId'] as String;masked=r['phone'] as String?;code.clear();startCooldown();});
+      if(!['sms_sent','sms_pending_confirmation'].contains(r['state'])||r['challengeId'] is! String||r['publishing']!=false)throw StateError('Unexpected SMS response.');
+      setState((){challenge=r['challengeId'] as String;masked=r['phone'] as String?;code.clear();startCooldown();if(r['state']=='sms_pending_confirmation')note='SMS acknowledgement was delayed. If you received a code, enter it; do not request another yet.';});
     }catch(e){if(current)setState((){note=message(e);startCooldown();});}
     finally{if(current)setState(()=>busy=false);}
   }

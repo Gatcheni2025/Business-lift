@@ -29,6 +29,7 @@ String evidenceMessage(String code)=>switch(code){
  'otp_expired'=>'This code request has expired. Request a new code.',
  'otp_unavailable'=>'SMS delivery could not be confirmed. Do not request another immediately.',
  'address_required'=>'Save and confirm your own address first.',
+ 'address_change_requires_review'=>'Your existing evidence uses a different address. Contact Teyza to arrange a new review before changing it.',
  'address'=>'Enter your complete street address, suburb and town.',
  'profile_evidence_required'=>'Complete your own ID and proof of address first.',
  'owner_address_and_id_required'=>'The actual item owner must complete their own profile.',
