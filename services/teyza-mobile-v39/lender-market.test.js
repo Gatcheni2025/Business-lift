@@ -46,9 +46,12 @@ test('quote uses the flat R15 acceptance fee and includes the lender deposit',()
   assert.equal(quote.days,3);
   assert.equal(quote.rentalCents,30000);
   assert.equal(quote.serviceFeeCents,1500);
+  assert.equal(quote.transactionFeeCents,3600);
   assert.equal(quote.depositCents,20000);
-  assert.equal(quote.totalCents,50000);
+  assert.equal(quote.totalCents,53600);
   assert.equal(quote.lenderShareCents,28500);
+  assert.equal(quote.lateFeeCentsPerDay,1500);
+  assert.equal(quoteFor({...listing,lateFeeCentsPerDay:undefined},'2027-01-10','2027-01-12').lateFeeCentsPerDay,10000);
 });
 
 test('cancellation refunds follow the listing policy and checkout splits the lender share',async()=>{
@@ -62,17 +65,30 @@ test('cancellation refunds follow the listing policy and checkout splits the len
   const checkout=await api.execute({uid:'borrower1',email:'borrower@example.test'},'lender_checkout',
     {listingId:'listing-drill-1',requestId:'request-1',startDate:'2027-01-10',endDate:'2027-01-12'});
   const init=calls.find(call=>call.url.includes('/transaction/initialize'));
-  assert.equal(init.body.amount,50000);
+  assert.equal(init.body.amount,53600);
   assert.equal(init.body.subaccount,'ACCT_lender1');
-  assert.equal(init.body.transaction_charge,21500);
+  assert.equal(init.body.transaction_charge,25100);
   const verified=await api.execute({uid:'borrower1',email:'borrower@example.test'},'lender_market_verify',{reference:checkout.reference});
   assert.equal(verified.invoice.serviceFeeCents,1500);
+  assert.equal(verified.invoice.transactionFeeCents,3600);
   assert.equal(verified.invoice.depositCents,20000);
   await rejects(api.execute({uid:'borrower2',email:'other@example.test'},'lender_checkout',
     {listingId:'listing-drill-1',requestId:'request-1',startDate:'2027-01-11',endDate:'2027-01-11'}),409);
   const cancelled=await api.execute({uid:'borrower1'},'lender_cancel',{bookingId:verified.bookingId});
-  assert.equal(cancelled.refundCents,50000);
-  assert.equal(calls.some(call=>call.url.includes('/refund')&&call.body.amount===50000),true);
+  assert.equal(cancelled.refundCents,53600);
+  assert.equal(calls.some(call=>call.url.includes('/refund')&&call.body.amount===53600),true);
+});
+
+test('a booking can be longer than 60 days and a blocked range stays unavailable',async()=>{
+  const long=quoteFor(listing,'2027-01-01','2027-04-15');
+  assert.equal(long.days,105);
+  assert.equal(long.rentalCents,105*10000);
+  const db=new FakeDB({'teyzaLenderListings/listing-drill-1':listing});
+  const{api}=market(db);
+  await api.execute({uid:'lender1'},'lender_calendar_block',{listingId:'listing-drill-1',startDate:'2027-02-01',endDate:'2027-02-03'});
+  await rejects(api.execute({uid:'borrower1'},'lender_quote',{listingId:'listing-drill-1',startDate:'2027-02-02',endDate:'2027-02-04'}),409);
+  const open=await api.execute({uid:'borrower1'},'lender_quote',{listingId:'listing-drill-1',startDate:'2027-02-04',endDate:'2027-02-06'});
+  assert.equal(open.days,3);
 });
 
 test('a successful return refunds the held deposit and records the late fee',async()=>{

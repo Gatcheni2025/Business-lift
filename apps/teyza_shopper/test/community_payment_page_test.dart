@@ -18,7 +18,7 @@ void main(){
   final items=communityHomeMapItems([row,sale,{...row,'approximate':false}],(id)=>opened=id);
   expect(items.length,2);expect(items.every((x)=>x.communityItem&&!x.verified),true);
   expect(filterNearbyMapBusinesses(items,const LatLng(-29.8,31),3).length,2);
-  expect(items.first.price,'R30.00/day');expect(items.last.price,'R30.00');
+  expect(items.first.price,'R30.00 / day');expect(items.last.price,'R30.00');
   items.first.onProfile();expect(opened,row['id']);
  });
  test('only official secure Paystack checkout may be opened',(){

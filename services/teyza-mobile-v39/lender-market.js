@@ -1,15 +1,21 @@
 'use strict';
 // Airbnb-style item rentals.
-// The only Teyza booking fee is the existing flat R15 (1500 cents), charged once
-// when the lender accepts the booking. There is no percentage service fee.
+// R15 (1500 cents) is charged once when the lender accepts the booking, deducted
+// from the lender payout. The borrower pays the rental plus the existing 12%
+// transaction fee. The fee is never applied to a refundable deposit.
 // Deposits are charged with the booking and refunded through Paystack after return,
 // unless a dispute decision withholds part of the deposit.
 const ACCEPTANCE_FEE_CENTS=1500;
+const TRANSACTION_FEE_BASIS_POINTS=1200;
+function transactionFeeCents(amountCents){
+  return Math.round((amountCents*TRANSACTION_FEE_BASIS_POINTS)/10000);
+}
 const D=require('./domain');
+const availability=require('./lender-availability');
 const actions=new Set([
   'lender_bank_list','lender_bank_resolve','lender_bank_save','lender_listing_rules',
   'lender_quote','lender_checkout','lender_market_verify','lender_booking_accept','lender_cancel',
-  'lender_calendar_block','lender_handover','lender_return','lender_review_borrower',
+  'lender_calendar_block','lender_availability','lender_file_save','lender_handover','lender_return','lender_review_borrower',
   'lender_id_submit','lender_id_status','ops_lender_id_queue','ops_lender_id_decide',
   'lender_dispute_open','ops_lender_dispute_queue','ops_lender_dispute_resolve',
   'lender_reminders_run'
@@ -21,16 +27,22 @@ const day=value=>{
   return text;
 };
 const overlaps=(a,b,c,d)=>a<=d&&c<=b;
-function quoteFor(listing,startDate,endDate){
+function quoteFor(listing,startDate,endDate,delivery=false){
   const days=Math.round((Date.parse(endDate+'T00:00:00Z')-Date.parse(startDate+'T00:00:00Z'))/86400000)+1;
-  if(!Number.isInteger(days)||days<1||days>60)D.fail(422,'Choose a rental of 1 to 60 days.');
+  if(!Number.isInteger(days)||days<1)D.fail(422,'Choose an end date on or after the start date.');
   if(!Number.isInteger(listing.dailyRateCents)||listing.dailyRateCents<1)D.fail(409,'This listing has no daily rate.');
   const rentalCents=days*listing.dailyRateCents;
+  if(!Number.isSafeInteger(rentalCents)||rentalCents>50000000)D.fail(422,'That rental total cannot be collected.');
   if(rentalCents<=ACCEPTANCE_FEE_CENTS)D.fail(409,'The rental must be more than the R15 Teyza fee.');
+  const deliveryCents=delivery===true&&Number.isInteger(listing.deliveryCents)&&listing.deliveryCents>0?listing.deliveryCents:0;
+  if(delivery===true&&deliveryCents<1)D.fail(409,'This lender has not set a delivery price.');
   const depositCents=Number.isInteger(listing.depositCents)?listing.depositCents:0;
-  return {days,rentalCents,serviceFeeCents:ACCEPTANCE_FEE_CENTS,depositCents,
-    totalCents:rentalCents+depositCents,lenderShareCents:rentalCents-ACCEPTANCE_FEE_CENTS,
-    cancellationPolicy:listing.cancellationPolicy||'flexible',lateFeeCentsPerDay:listing.lateFeeCentsPerDay||0};
+  const transactionFee=transactionFeeCents(rentalCents+deliveryCents);
+  const lateFeeCentsPerDay=Number.isInteger(listing.lateFeeCentsPerDay)?listing.lateFeeCentsPerDay:listing.dailyRateCents;
+  return {days,dailyRateCents:listing.dailyRateCents,rentalCents,deliveryCents,serviceFeeCents:ACCEPTANCE_FEE_CENTS,
+    transactionFeeCents:transactionFee,depositCents,
+    totalCents:rentalCents+deliveryCents+transactionFee+depositCents,lenderShareCents:rentalCents+deliveryCents-ACCEPTANCE_FEE_CENTS,
+    cancellationPolicy:listing.cancellationPolicy||'flexible',lateFeeCentsPerDay};
 }
 function refundFor(policy,startDate,today,rentalCents,feeCents){
   const daysBefore=Math.round((Date.parse(startDate+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000);
@@ -39,10 +51,10 @@ function refundFor(policy,startDate,today,rentalCents,feeCents){
   else if(policy==='moderate') rentalRefund=daysBefore>=5?rentalCents:daysBefore>=0?Math.round(rentalCents/2):0;
   else if(policy==='strict') rentalRefund=daysBefore>=7?Math.round(rentalCents/2):0;
   else D.fail(422,'Choose Flexible, Moderate or Strict.');
-  const feeRefund=rentalRefund===rentalCents?feeCents:0;
+  const feeRefund=rentalCents>0?Math.round(feeCents*rentalRefund/rentalCents):0;
   return {rentalRefundCents:rentalRefund,feeRefundCents:feeRefund,depositRefundCents:null,refundCents:rentalRefund+feeRefund};
 }
-function createLenderMarket({db,clock=Date.now,getSecret=()=>'',send=fetch,env=process.env}){
+function createLenderMarket({db,clock=Date.now,getSecret=()=>'',send=fetch,env=process.env,savePrivateFile=async()=>{D.fail(503,'Private rental files are stored on the Teyza VPS.');}}){
   const doc=path=>db.doc(path);
   const read=async path=>{const snap=await doc(path).get();return snap.exists?snap.data():null;};
   async function paystack(path,method='GET',body){
@@ -65,10 +77,8 @@ function createLenderMarket({db,clock=Date.now,getSecret=()=>'',send=fetch,env=p
     await doc('teyzaLenderOutboundEmail/'+id).set({recipient:to,subject,body,bookingId:bookingId||'',status:'queued',createdAt:clock()});
   }
   async function unavailable(listingId,start,end,ignoreId){
-    const listing=await read('teyzaLenderListings/'+listingId);
-    if((listing?.blockedDates||[]).some(date=>date>=start&&date<=end))return true;
-    const rows=await db.collection('teyzaLenderBookings').where('listingId','==',listingId).limit(80).get();
-    return rows.docs.map(x=>({id:x.id,...x.data()})).some(row=>row.id!==ignoreId&&paid(row.paymentStatus)&&row.status!=='cancelled'&&row.startDate&&row.endDate&&overlaps(start,end,row.startDate,row.endDate));
+    try{await availability.assertOpen(db,listingId,start,end,ignoreId);return false;}
+    catch(error){if(error.status===409)return true;throw error;}
   }
   function requireAdmin(auth){if(auth.teyzaAdmin!==true)D.fail(403,'Teyza administrator access is required.');}
   async function execute(auth,action,data={}){
@@ -92,9 +102,12 @@ function createLenderMarket({db,clock=Date.now,getSecret=()=>'',send=fetch,env=p
       if(!listing||listing.lenderUid!==uid)D.fail(403,'Only the lender can set these listing rules.');
       const policy=data.cancellationPolicy;
       if(!['flexible','moderate','strict'].includes(policy))D.fail(422,'Choose Flexible, Moderate or Strict.');
-      const deposit=data.depositCents, late=data.lateFeeCentsPerDay;
+      const deposit=data.depositCents;
+      const late=Number.isInteger(data.lateFeeCentsPerDay)?data.lateFeeCentsPerDay:listing.dailyRateCents;
       if(!Number.isInteger(deposit)||deposit<0||!Number.isInteger(late)||late<0)D.fail(422,'Enter the deposit and late fee in cents.');
-      await doc('teyzaLenderListings/'+id).set({...listing,depositCents:deposit,lateFeeCentsPerDay:late,cancellationPolicy:policy,
+      const delivery=Number.isInteger(data.deliveryCents)?data.deliveryCents:(listing.deliveryCents||0);
+      if(!Number.isInteger(delivery)||delivery<0)D.fail(422,'Enter the delivery price in cents.');
+      await doc('teyzaLenderListings/'+id).set({...listing,depositCents:deposit,lateFeeCentsPerDay:late,deliveryCents:delivery,cancellationPolicy:policy,
         itemValueCents:Number.isInteger(data.itemValueCents)?data.itemValueCents:listing.itemValueCents||0,
         blockedDates:Array.isArray(listing.blockedDates)?listing.blockedDates:[],updatedAt:clock()});
       return {saved:true};
@@ -103,18 +116,29 @@ function createLenderMarket({db,clock=Date.now,getSecret=()=>'',send=fetch,env=p
       const id=D.text(data.listingId,'listing',80);
       const listing=await read('teyzaLenderListings/'+id);
       if(!listing||listing.lenderUid!==uid)D.fail(403,'Only the lender can block dates.');
-      const date=day(data.date);
-      const blocked=new Set(listing.blockedDates||[]);
-      if(data.blocked===false)blocked.delete(date);else blocked.add(date);
-      await doc('teyzaLenderListings/'+id).update({blockedDates:[...blocked].sort(),updatedAt:clock()});
-      return {blockedDates:[...blocked].sort()};
+      const next=availability.applyBlock(listing,data);
+      await doc('teyzaLenderListings/'+id).update({...next,updatedAt:clock()});
+      return next;
+    }
+    if(action==='lender_availability'){
+      return availability.calendarFor(db,D.text(data.listingId,'listing',80));
+    }
+    if(action==='lender_file_save'){
+      const kind=data.kind==='handover'||data.kind==='id'||data.kind==='invoice'?data.kind:null;
+      if(!kind)D.fail(422,'Choose a handover photo, ID document or invoice.');
+      const raw=typeof data.bytesBase64==='string'?data.bytesBase64:'';
+      if(!/^[A-Za-z0-9+/=]+$/.test(raw)||raw.length>2800000)D.fail(422,'Upload a photo or document under 2 MB.');
+      const bytes=Buffer.from(raw,'base64');
+      if(bytes.length<32||bytes.length>2000000)D.fail(422,'Upload a photo or document under 2 MB.');
+      const saved=await savePrivateFile(uid,kind,bytes);
+      return saved;
     }
     if(action==='lender_quote'){
       const listing=await read('teyzaLenderListings/'+D.text(data.listingId,'listing',80));
       if(!listing)D.fail(404,'Listing unavailable.');
       const start=day(data.startDate), end=day(data.endDate);
       if(await unavailable(data.listingId,start,end))D.fail(409,'Those dates are not available.');
-      return quoteFor(listing,start,end);
+      return quoteFor(listing,start,end,data.delivery===true);
     }
     if(action==='lender_checkout'){
       const listingId=D.text(data.listingId,'listing',80);
@@ -124,7 +148,7 @@ function createLenderMarket({db,clock=Date.now,getSecret=()=>'',send=fetch,env=p
       if(await unavailable(listingId,start,end))D.fail(409,'Those dates are not available.');
       const requestId=D.text(data.requestId,'booking request',80);
       if(listing.acceptedRequestId!==requestId)D.fail(409,'The lender must accept this booking before payment.');
-      const quote=quoteFor(listing,start,end);
+      const quote=quoteFor(listing,start,end,data.delivery===true);
       const threshold=env.TEYZA_ID_CHECK_THRESHOLD_CENTS;
       const value=listing.itemValueCents||quote.rentalCents;
       if(threshold!==undefined&&String(threshold).trim()!==''&&value>=Number(threshold)){
@@ -137,8 +161,9 @@ function createLenderMarket({db,clock=Date.now,getSecret=()=>'',send=fetch,env=p
       const reference='TLR-'+clock().toString(36)+'-'+uid.slice(0,8);
       const checkout=await paystack('/transaction/initialize','POST',{
         email:auth.email.toLowerCase(),amount:quote.totalCents,currency:'ZAR',reference,
-        subaccount:payout.code,transaction_charge:quote.serviceFeeCents+quote.depositCents,bearer:'account',
-        channels:['card','eft']
+        subaccount:payout.code,transaction_charge:quote.serviceFeeCents+quote.transactionFeeCents+quote.depositCents,bearer:'account',
+        channels:['card','eft'],
+        callback_url:'https://teyza.co.za/order-payment-return.html'
       });
       if(typeof checkout.authorization_url!=='string'||!checkout.authorization_url.startsWith('https://checkout.paystack.com/'))
         D.fail(503,'Paystack could not start checkout.');
@@ -160,8 +185,10 @@ function createLenderMarket({db,clock=Date.now,getSecret=()=>'',send=fetch,env=p
         D.fail(409,'Paystack has not confirmed this payment.');
       if(await unavailable(booking.listingId,booking.startDate,booking.endDate,bookingId))D.fail(409,'Those dates were booked before payment completed.');
       const status=getSecret().startsWith('sk_live_')?'paid':'test_paid';
-      const invoice={number:'TZ-L-'+bookingId,kind:'booking',rentalCents:booking.rentalCents,serviceFeeCents:booking.serviceFeeCents,
-        depositCents:booking.depositCents,totalCents:booking.totalCents,lenderShareCents:booking.lenderShareCents,paymentReference:reference,paidAt:clock()};
+      const invoice={number:'TZ-L-'+bookingId,kind:'booking',days:booking.days,dailyRateCents:booking.dailyRateCents,
+        rentalCents:booking.rentalCents,deliveryCents:booking.deliveryCents||0,serviceFeeCents:booking.serviceFeeCents,
+        transactionFeeCents:booking.transactionFeeCents,depositCents:booking.depositCents,totalCents:booking.totalCents,
+        lenderShareCents:booking.lenderShareCents,paymentReference:reference,paidAt:clock()};
       await doc('teyzaLenderBookings/'+bookingId).update({paymentStatus:status,status:'active',depositStatus:'held',invoices:[invoice],updatedAt:clock()});
       await notify(booking.lenderUid,'Rental paid',(booking.listingTitle||'A rental')+' is paid and ready for handover.',bookingId);
       return {bookingId,paymentStatus:status,invoice};
@@ -181,8 +208,11 @@ function createLenderMarket({db,clock=Date.now,getSecret=()=>'',send=fetch,env=p
       if(!booking||booking.borrowerUid!==uid||!paid(booking.paymentStatus)||booking.status!=='active')D.fail(403,'Only the borrower can cancel an active paid booking.');
       const today=new Date(clock()).toISOString().slice(0,10);
       const refund=refundFor(booking.cancellationPolicy,booking.startDate,today,booking.rentalCents,0);
+      const deliveryRefund=refund.rentalRefundCents===booking.rentalCents?(booking.deliveryCents||0):0;
+      const feeBase=booking.rentalCents+(booking.deliveryCents||0);
+      const feeRefund=feeBase>0?Math.round((booking.transactionFeeCents||0)*(refund.rentalRefundCents+deliveryRefund)/feeBase):0;
       const depositRefund=booking.depositStatus==='held'?booking.depositCents:0;
-      const amount=refund.refundCents+depositRefund;
+      const amount=refund.rentalRefundCents+deliveryRefund+feeRefund+depositRefund;
       if(amount>0)await paystack('/refund','POST',{transaction:booking.paymentReference,amount});
       await doc('teyzaLenderBookings/'+bookingId).update({status:'cancelled',depositStatus:depositRefund?'refunded':booking.depositStatus,
         refundCents:amount,cancelledAt:clock(),updatedAt:clock()});
@@ -205,7 +235,8 @@ function createLenderMarket({db,clock=Date.now,getSecret=()=>'',send=fetch,env=p
         const today=new Date(clock()).toISOString().slice(0,10);
         const lateDays=Math.max(0,Math.round((Date.parse(today+'T00:00:00Z')-Date.parse(booking.endDate+'T00:00:00Z'))/86400000));
         update.lateDays=lateDays;
-        update.lateFeeCents=lateDays*(booking.lateFeeCentsPerDay||0);
+        const latePerDay=Number.isInteger(booking.lateFeeCentsPerDay)?booking.lateFeeCentsPerDay:(booking.dailyRateCents||0);
+        update.lateFeeCents=lateDays*latePerDay;
         update.status='completed';
         if(booking.depositStatus==='held'&&booking.depositCents>0){
           await paystack('/refund','POST',{transaction:booking.paymentReference,amount:booking.depositCents});
@@ -273,7 +304,7 @@ function createLenderMarket({db,clock=Date.now,getSecret=()=>'',send=fetch,env=p
       return {resolved:true,depositReleaseCents:release};
     }
     if(action==='lender_reminders_run'){
-      requireAdmin(auth);
+      if(auth?.vpsJob!==true)requireAdmin(auth);
       const today=new Date(clock()).toISOString().slice(0,10);
       const tomorrow=new Date(clock()+86400000).toISOString().slice(0,10);
       const rows=await db.collection('teyzaLenderBookings').limit(100).get();
@@ -298,4 +329,4 @@ function createLenderMarket({db,clock=Date.now,getSecret=()=>'',send=fetch,env=p
   }
   return {execute};
 }
-module.exports={actions,createLenderMarket,ACCEPTANCE_FEE_CENTS,quoteFor,refundFor};
+module.exports={actions,createLenderMarket,ACCEPTANCE_FEE_CENTS,TRANSACTION_FEE_BASIS_POINTS,quoteFor,refundFor,transactionFeeCents};

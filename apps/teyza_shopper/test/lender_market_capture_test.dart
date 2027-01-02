@@ -28,7 +28,7 @@ void main() {
           backgroundColor: TeyzaDesign.ivory,
           body: Padding(
             padding: EdgeInsets.all(16),
-            child: LenderQuoteCard(rentalCents: 30000, depositCents: 20000, days: 3),
+            child: LenderQuoteCard(rentalCents: 30000, depositCents: 20000, days: 3, dailyRateCents: 10000),
           ),
         ),
       ),
@@ -42,6 +42,7 @@ void main() {
       await File('$dir/rental-quote.png').writeAsBytes(data!.buffer.asUint8List());
     });
     expect(find.textContaining('R15.00'), findsOneWidget);
-    expect(find.textContaining('10%'), findsNothing);
+    expect(find.textContaining('12%'), findsOneWidget);
+    expect(find.textContaining('/ day'), findsOneWidget);
   });
 }

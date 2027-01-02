@@ -110,7 +110,7 @@ List<NearbyMapBusiness> communityHomeMapItems(List<Map<String,dynamic>> rows,Val
   return <NearbyMapBusiness>[for(final r in rows.where(publicRowValid)) NearbyMapBusiness(
       id:'community-'+(r['id'] as String),name:r['title'] as String,category:'retail',communityItem:true,
       description:"${r['kind']=='lend'?'For rent':'For sale'} · ${r['condition']=='new'?'New':'Used'} · ${r['area']}",
-      price:'R'+((r['cents'] as int)/100).toStringAsFixed(2)+(r['kind']=='lend'?'/day':''),
+      price:'R'+((r['cents'] as int)/100).toStringAsFixed(2)+(r['kind']=='lend'?' / day':''),
       address:r['area'] as String,point:LatLng((r['lat'] as num).toDouble(),(r['lng'] as num).toDouble()),
       onProfile:()=>open(r['id'] as String),
       onOffers:()=>open(r['id'] as String),

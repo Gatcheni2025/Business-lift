@@ -31,15 +31,18 @@ class FakeDB{
 const borrower={uid:'borrower1'},lender={uid:'lender1'},stranger={uid:'other1'};
 function api(paystackStatus='success'){
   const db=new FakeDB();
+  let extensionAmount=6720;
   const chat=createLenderChat({db,getSecret:()=> 'sk_test_fixture',send:async(url,options={})=>{
     if(String(url).includes('/transaction/initialize')){
       const body=JSON.parse(options.body);
+      extensionAmount=body.amount;
       return{ok:true,json:async()=>({status:true,data:{authorization_url:'https://checkout.paystack.com/extension',reference:body.reference}})};
     }
     const reference=decodeURIComponent(String(url).split('/').pop());
-    const amount=reference.startsWith('TLX-')?6000:9000;
+    const amount=reference.startsWith('TLX-')?extensionAmount:9000;
     return{ok:true,json:async()=>({status:true,data:{status:paystackStatus,reference,amount}})};
   }});
+  db.records.set('teyzaSellerPayouts/lender1',{code:'ACCT_lender1',enabled:true});
   return{db,chat};
 }
 async function rejects(promise,status){
@@ -93,8 +96,13 @@ test('extension updates the end date only after lender approval and verified pay
   const paid=await chat.execute({...borrower,email:'borrower@example.test'},'lender_booking_verify',{listingId:'listing-drill-1',reference:'BOOKREF1',startDate:'2027-01-02',endDate:'2027-01-04'});
   const quote=await chat.execute(borrower,'lender_extension_quote',{bookingId:paid.bookingId,newEndDate:'2027-01-06'});
   assert.equal(quote.extraDays,2);
-  assert.equal(quote.extraCents,6000);
+  assert.equal(quote.extraRentalCents,6000);
+  assert.equal(quote.transactionFeeCents,720);
+  assert.equal(quote.acceptanceFeeCents,0);
+  assert.equal(quote.extraCents,6720);
   assert.equal(quote.deliveryFeeCents,0);
+  const listing=db.records.get('teyzaLenderListings/listing-drill-1');
+  assert.equal(listing.lateFeeCentsPerDay,3000);
   const requested=await chat.execute(borrower,'lender_extension_request',{bookingId:paid.bookingId,newEndDate:'2027-01-06'});
   assert.equal(requested.extension.status,'pending');
   assert.equal([...db.records.keys()].some(key=>key.startsWith('teyzaLenderOutboundEmail/')),true);
@@ -111,6 +119,14 @@ test('extension updates the end date only after lender approval and verified pay
   const after=await chat.execute(lender,'lender_booking_list',{asLender:true});
   assert.equal(after.bookings[0].endDate,'2027-01-06');
   assert.equal(after.bookings[0].extensions[0].status,'paid');
+});
+
+test('an extension is refused when the lender marked an extra day unavailable',async()=>{
+  const{chat}=api();
+  await chat.execute(lender,'lender_listing_save',{listingId:'listing-drill-1',title:'Cordless drill',dailyRateCents:3000});
+  const paid=await chat.execute(borrower,'lender_booking_verify',{listingId:'listing-drill-1',reference:'BOOKREF1',startDate:'2027-01-02',endDate:'2027-01-04'});
+  await chat.execute(lender,'lender_calendar_block',{listingId:'listing-drill-1',date:'2027-01-05'});
+  await rejects(chat.execute(borrower,'lender_extension_quote',{bookingId:paid.bookingId,newEndDate:'2027-01-06'}),409);
 });
 
 test('an extension is refused when the new dates overlap another paid booking',async()=>{

@@ -30,7 +30,7 @@ class _FeedState extends State<LocalFeed> with WidgetsBindingObserver{
    Expanded(child:items.isEmpty?Text(s.hasError?'Local items unavailable':'No sale or rental items in range'):ListView.builder(scrollDirection:Axis.horizontal,itemCount:items.length,itemBuilder:(context,i){
     final row=items[i] as Data187;
     final sale=row['kind']=='sell';
-    final label='${sale?"Buy":"Borrow"} · R${((row["cents"] as int)/100).toStringAsFixed(2)}${sale?"":"/day"}';
+    final label='${sale?"Buy":"Borrow"} · R${((row["cents"] as int)/100).toStringAsFixed(2)}${sale?"":" / day"}';
     final id=row['id'] as String;
     return SizedBox(width:156,child:Card(child:InkWell(onTap:()=>showModalBottomSheet<void>(context:context,isScrollControlled:true,builder:(ctx)=>SafeArea(child:SingleChildScrollView(padding:const EdgeInsets.all(20),child:Column(mainAxisSize:MainAxisSize.min,children:[
       Text(row['title'] as String,style:Theme.of(ctx).textTheme.titleLarge),
@@ -64,7 +64,7 @@ class _PictureState extends State<Picture187>{
 String communityProductLabel(Map<String,dynamic> row)=>
  '${row['kind']=='lend'?'For rent':'For sale'} · ${row['condition']=='new'?'New':'Used'}';
 String communityProductPrice(Map<String,dynamic> row)=>
- 'R${((row['cents'] as int)/100).toStringAsFixed(2)}${row['kind']=='lend'?'/day':''}';
+ 'R${((row['cents'] as int)/100).toStringAsFixed(2)}${row['kind']=='lend'?' / day':''}';
 
 class CommunityProductTile extends StatelessWidget{
  final Map<String,dynamic> item;
