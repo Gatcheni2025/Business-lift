@@ -90,12 +90,26 @@ test('Borrower books, pays in Paystack test mode, seller is notified and sees th
  assert.equal(order.paymentReference,checkout.reference);
  const notes=[...db.records.entries()].filter(([path])=>path.startsWith('teyzaSellerNotifications/seller1/items/'));
  assert.equal(notes.length,1);assert.match(notes[0][1].title,/payment received/i);
- const emails=[...db.records.entries()].filter(([path])=>path.startsWith('teyzaSellerPaymentEmails/')).map(([,row])=>row);
+ const emails=[...db.records.entries()].filter(([path])=>path.startsWith('teyzaBookingOutboundEmail/')).map(([,row])=>row);
  assert.equal(emails.length,2);
- assert.deepEqual(emails.map(row=>row.kind).sort(),['borrower_confirmation','seller_payment']);
- assert(emails.every(row=>row.status==='not_configured'));
- assert(emails.some(row=>row.to==='seller@example.test'));
- assert(emails.some(row=>row.to==='amina@example.test'));
+ assert.deepEqual(emails.map(row=>row.kind).sort(),['borrower_invoice','seller_invoice']);
+ assert(emails.every(row=>row.status==='queued'));
+ assert(emails.some(row=>row.recipient==='seller@example.test'));
+ assert(emails.some(row=>row.recipient==='amina@example.test'));
+ assert.match(order.invoiceNumber,/^TZ-INV-/);
+ const invoice=(await service.execute(buyer,'order_invoice',{orderId:placed.id})).invoice;
+ assert.equal(invoice.invoiceNumber,order.invoiceNumber);
+ assert.equal(invoice.totalCents,5100);assert.equal(invoice.currency,'ZAR');
+ assert.equal(invoice.fulfilment,'Delivery');assert.equal(invoice.deliveryFeeCents,1500);
+ assert.equal(invoice.paystackReference,checkout.reference);assert.match(invoice.paidStatus,/Paid/);
+ assert.equal(invoice.lenderRegistrationNumber,'');
+ assert.equal(invoice.text.includes('Lender company registration'),false);
+ assert.equal(/VAT/i.test(invoice.text+invoice.html),false);
+ assert.equal(invoice.text.includes('Tax invoice'),false);
+ assert.equal(Buffer.from(invoice.pdfBase64,'base64').subarray(0,5).toString(),'%PDF-');
+ const lenderInvoice=(await service.execute(owner,'order_invoice',{orderId:placed.id})).invoice;
+ assert.equal(lenderInvoice.invoiceNumber,invoice.invoiceNumber);
+ await assert.rejects(service.execute({uid:'other',email_verified:true,email:'other@example.test'},'order_invoice',{orderId:placed.id}),error=>error.status===403);
  const listed=(await service.execute(owner,'order_list',{asOwner:true})).orders[0];
  assert.equal(listed.shopperName,'Amina Shopper');assert.equal(listed.shopperPhone,'0712345678');
  assert.equal(listed.items[0].name,'Bread');assert.equal(listed.neededOn,'2027-01-03');
@@ -113,12 +127,57 @@ test('Borrower books, pays in Paystack test mode, seller is notified and sees th
  assert.equal(db.records.get('teyzaMobileOrders/'+placed.id).status,'completed');
 });
 test('A Zoho email failure does not undo a verified Teyza payment',async()=>{
+ const {createBookingMailWorker}=require('./booking-mail-worker');
+ const db=new FakeDB({
+  'teyzaSellerAccounts/seller1':{uid:'seller1',ownerEmail:'seller@example.test',shopName:'Corner Shop'},
+  'teyzaMobileOrders/order-mail':{ownerUid:'seller1',shopperUid:'buyer1',shopperEmail:'amina@example.test',
+   paymentStatus:'test_paid',paymentReference:'TZO-'+'a'.repeat(26),totalCents:5100,subtotalCents:5100,
+   shopName:'Corner Shop',shopperName:'Amina',items:[{name:'Bread',quantity:1}],mode:'collection',neededOn:'2027-01-03'}
+ });
+ db.runTransaction=async fn=>{
+  const writes=[],tx={get:ref=>ref.get(),update:(ref,value)=>writes.push(()=>ref.update(value)),set:(ref,value,options)=>writes.push(()=>ref.set(value,options))};
+  const result=await fn(tx);for(const write of writes)await write();return result;
+ };
  const {createOrderPaymentNotify}=require('./order-payment-notify');
- const db=new FakeDB({'teyzaSellerAccounts/seller1':{uid:'seller1',ownerEmail:'seller@example.test'}});
- const notify=createOrderPaymentNotify({db,clock:()=>1,sendEmail:async()=>{throw Object.assign(new Error('smtp down'),{code:'ZOHO_SMTP_TIMEOUT'});}});
- const order={ownerUid:'seller1',shopperEmail:'amina@example.test',paymentStatus:'test_paid',paymentReference:'TZO-'+'a'.repeat(26),
-  totalCents:5100,shopName:'Corner Shop',shopperName:'Amina',items:[{name:'Bread',quantity:1}],mode:'collection',neededOn:'2027-01-03'};
+ const notify=createOrderPaymentNotify({db,clock:()=>1});
+ const order=db.records.get('teyzaMobileOrders/order-mail');
  const result=await notify.notify('order-mail',order);
- assert.equal(result.notified,true);assert.equal(result.email.seller_payment,'failed');
- assert.equal([...db.records.values()].filter(row=>row.status==='failed').length,2);
+ assert.equal(result.notified,true);assert.equal(result.email.seller_invoice,'queued');
+ assert.match(result.invoiceNumber,/^TZ-INV-/);
+ const worker=createBookingMailWorker({db,clock:()=>2,send:async()=>{throw Object.assign(new Error('zoho down'),{code:'zoho_token_failed'});}});
+ const job=[...db.records.entries()].find(([path])=>path.startsWith('teyzaBookingOutboundEmail/'));
+ assert.equal((await worker.process(job[0].split('/').pop())).status,'failed');
+ assert.equal(db.records.get('teyzaMobileOrders/order-mail').paymentStatus,'test_paid');
+ assert.equal(db.records.get(job[0]).status,'failed');
+});
+test('Invoice shows a business registration number and omits VAT and an unset Teyza number',()=>{
+ const {buildInvoice}=require('./booking-invoice');
+ const order={ownerUid:'seller1',shopperUid:'buyer1',shopName:'Local Trading',shopperName:'Amina',
+  paymentReference:'TZO-'+'b'.repeat(26),paymentStatus:'paid',items:[{name:'Drill',quantity:1}],
+  neededOn:'2027-01-04',mode:'collection',subtotalCents:2000,totalCents:2000};
+ const company=buildInvoice({orderId:'order-co',order,issuedAt:Date.parse('2027-01-02T00:00:00Z'),
+  lender:{shopName:'Local Trading',registrationNumber:'2026/123456/07',ownerEmail:'owner@example.test'},
+  companyRegNo:'2026/826905/07'});
+ assert.equal(company.lenderRegistrationNumber,'2026/123456/07');
+ assert.match(company.text,/Lender company registration: 2026\/123456\/07/);
+ assert.match(company.text,/Teyza company registration: 2026\/826905\/07/);
+ assert.equal(/VAT/i.test(company.text+company.html),false);
+ const individual=buildInvoice({orderId:'order-ind',order,issuedAt:Date.parse('2027-01-02T00:00:00Z'),
+  lender:{shopName:'Corner Shop',registrationNumber:''},companyRegNo:''});
+ assert.equal(individual.text.includes('Lender company registration'),false);
+ assert.equal(individual.text.includes('Teyza company registration'),false);
+ assert.equal(individual.html.includes('VAT'),false);
+});
+test('The existing Zoho sender can deliver a queued booking invoice as-is',async()=>{
+ const {zohoSender}=require('./business-communication-providers');
+ const calls=[];
+ const send=zohoSender({region:'eu',accountId:'12345',clientId:'synthetic',clientSecret:'synthetic',refreshToken:'synthetic'},{fetchImpl:async(url,opt)=>{
+  calls.push({url,body:opt.body});
+  return {ok:true,json:async()=>calls.length===1?{access_token:'synthetic-token'}:{status:{code:200},data:{messageId:'987'}}};
+ }});
+ const id=await send({recipient:'amina@example.test',subject:'Teyza invoice TZ-INV-20270102-ABCD1234',body:'TEYZA SA (PTY) LTD\nTotal: R51.00 ZAR'});
+ assert.equal(id,'987');
+ assert.equal(calls[1].url,'https://mail.zoho.eu/api/accounts/12345/messages');
+ assert.equal(JSON.parse(calls[1].body).mailFormat,'plaintext');
+ assert.equal(JSON.parse(calls[1].body).fromAddress,'support@teyza.co.za');
 });

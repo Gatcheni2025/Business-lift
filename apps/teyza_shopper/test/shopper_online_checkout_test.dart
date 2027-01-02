@@ -137,6 +137,31 @@ class PaymentApi extends TeyzaMobileApi {
         'amountCents': 6500
       };
     }
+    if (action == 'order_invoice') {
+      return {
+        'invoice': {
+          'invoiceNumber': 'TZ-INV-20270102-ABCD1234',
+          'issuedOn': '2027-01-02',
+          'paidStatus': 'Paid (Paystack test)',
+          'lenderName': 'KwaMashu Fresh Market',
+          'lenderRegistrationNumber': '2026/123456/07',
+          'teyzaCompanyRegNo': '2026/826905/07',
+          'borrowerName': 'Amina Shopper',
+          'borrowerPhone': '0712345678',
+          'borrowerEmail': 'amina@example.test',
+          'itemSummary': 'Fresh brown bread x2',
+          'rentalPeriod': '2027-01-03',
+          'fulfilment': 'Delivery',
+          'deliveryAddress': '12 Main Road, Durban',
+          'deliveryFeeCents': 1500,
+          'subtotalCents': 6500,
+          'totalCents': 8000,
+          'paystackReference': 'TZO-0123456789abcdef0123456789',
+          'pdfBase64': 'JVBERi0=',
+          'filename': 'TZ-INV-20270102-ABCD1234.pdf'
+        }
+      };
+    }
     if (action == 'order_paystack_verify') {
       if (verifyGate != null) return verifyGate!.future;
       order['paymentStatus'] = verifyStatus;
@@ -424,6 +449,38 @@ void main() {
     expect(find.textContaining('confirmed this order was paid'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     session.dispose();
+  });
+
+  testWidgets('Borrower and lender can open a paid booking invoice',
+      (tester) async {
+    final session = PaymentSession(), api = PaymentApi(PaymentSession());
+    api.order.addAll({
+      'paymentStatus': 'test_paid',
+      'paymentMethod': 'paystack',
+      'invoiceNumber': 'TZ-INV-20270102-ABCD1234',
+      'mode': 'delivery',
+      'address': '12 Main Road, Durban'
+    });
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: ShopOrdersPanel(session: session, api: api))));
+    await tester.pumpAndSettle();
+    final invoiceButton = find.text('View invoice');
+    await makeVisible(tester, invoiceButton);
+    await tester.pumpAndSettle();
+    await tester.tap(invoiceButton);
+    await tester.pumpAndSettle();
+    expect(find.text('TZ-INV-20270102-ABCD1234'), findsOneWidget);
+    expect(find.text('R80.00 ZAR'), findsOneWidget);
+    expect(find.text('2026/123456/07'), findsOneWidget);
+    expect(find.textContaining('VAT'), findsNothing);
+    await makeVisible(tester, find.text('Company registration 2026/826905/07'));
+    expect(find.text('Company registration 2026/826905/07'), findsOneWidget);
+    await makeVisible(tester, find.text('Download PDF invoice'));
+    await tester.pumpAndSettle();
+    expect(find.text('Download PDF invoice'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    session.dispose();
+    api.session.dispose();
   });
 
   testWidgets(
