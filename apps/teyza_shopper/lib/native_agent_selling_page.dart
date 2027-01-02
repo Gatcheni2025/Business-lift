@@ -176,10 +176,11 @@ class _NativeAgentSellingPageState extends State<NativeAgentSellingPage> with Wi
       case 1:return _panel(Icons.shopping_bag_outlined,'Review your selling plan','Your business listing costs R0. Activate selling if you want to publish products and receive orders.',[
         const ListTile(contentPadding:EdgeInsets.zero,leading:Icon(Icons.check_circle_outline),title:Text('Business listing'),trailing:Text('Free')),
         const Divider(),
-        const ListTile(contentPadding:EdgeInsets.zero,leading:Icon(Icons.shopping_bag_outlined),title:Text('Selling subscription'),subtitle:Text('Recurring monthly'),trailing:Text('R99')),
+        const ListTile(contentPadding:EdgeInsets.zero,leading:Icon(Icons.shopping_bag_outlined),title:Text('Selling subscription'),subtitle:Text('7-day free trial, then R99 monthly'),trailing:Text('R99')),
+        const Text('R99 from the trial end date, cancel anytime.'),
         if(s.available)...[
-          CheckboxListTile(key:const ValueKey('selling-recurring-consent'),contentPadding:EdgeInsets.zero,value:consent,onChanged:busy?null:(v)=>setState(()=>consent=v==true),title:const Text('I agree to R99 now and R99 monthly until cancelled.')),
-          FilledButton(key:const ValueKey('selling-start-checkout'),onPressed:busy||!consent?null:_checkout,child:const Text('Continue to secure payment')),
+          CheckboxListTile(key:const ValueKey('selling-recurring-consent'),contentPadding:EdgeInsets.zero,value:consent,onChanged:busy?null:(v)=>setState(()=>consent=v==true),title:const Text('I agree to the 7-day trial and R99 monthly after that, until cancelled.')),
+          FilledButton(key:const ValueKey('selling-start-checkout'),onPressed:busy||!consent?null:_checkout,child:const Text('Start 7-day trial')),
         ]else const Text('Payment setup is awaiting review. Refresh after Teyza clears your account.'),
       ]);
       case 2:
@@ -192,8 +193,10 @@ class _NativeAgentSellingPageState extends State<NativeAgentSellingPage> with Wi
           const SizedBox(height:8),OutlinedButton(key:const ValueKey('selling-check-payment'),onPressed:busy?null:()=>_refresh(verify:true),child:const Text('Check payment status')),
           if(uncertain&&p==null)const Text('If your payment does not appear, contact Teyza before attempting another payment.'),
         ]);
-      default:return _panel(Icons.verified_outlined,'You’re ready to sell!','Your selling subscription is active. Manage products and orders from your business dashboard.',[
+      default:return _panel(Icons.verified_outlined,'You’re ready to sell!','Your selling trial or subscription is active. Manage products and orders from your business dashboard.',[
+        if(payment?.trialEndsAt!=null)Text('Trial ends ${DateTime.fromMillisecondsSinceEpoch(payment!.trialEndsAt!,isUtc:true).add(const Duration(hours:2)).toString().substring(0,16)} SAST. R99 from that date, cancel anytime.'),
         FilledButton(onPressed:busy?null:()=>Navigator.of(context).pop(),child:const Text('Go to business dashboard')),
+        if(payment?.trialState=='active')OutlinedButton(key:const ValueKey('selling-cancel-trial'),onPressed:busy?null:()=>_run(()=>widget.client.cancelSellingTrial(payment!.reference)),child:const Text('Cancel trial before the first charge')),
         if(payment?.manageAvailable==true)OutlinedButton(onPressed:busy?null:()=>_run(()async=>_open(await widget.client.manageSelling(payment!.reference))),child:const Text('Manage or cancel subscription')),
       ]);
     }

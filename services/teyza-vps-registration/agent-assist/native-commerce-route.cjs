@@ -6,7 +6,7 @@ const proofShape=/^[A-Za-z0-9_-]{43}$/;
 const referenceShape=/^TZG-[a-f0-9]{32}$/;
 const email=/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 const TERMS='teyza-selling-r99-monthly-v1';
-const actions=new Set(['native_business_status','native_billing_begin','native_billing_confirm','native_billing_social_begin','native_billing_social_finish','native_selling_start','native_selling_status','native_selling_verify','native_selling_manage']);
+const actions=new Set(['native_business_status','native_billing_begin','native_billing_confirm','native_billing_social_begin','native_billing_social_finish','native_selling_start','native_selling_status','native_selling_verify','native_selling_manage','native_selling_trial_cancel']);
 const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 const digest=v=>createHash('sha256').update(v).digest('hex');
 const fail=status=>({status,result:{schema:1,message:status===409?'Complete billing verification or contact Teyza for review.':'Business selling unavailable.'}});
@@ -59,6 +59,10 @@ function createNativeCommerceRoute({db,selling,sendBillingProof,verifySocial=cre
     return ok(await selling.startNative(hash,body));
    }
    if(!exact(body,['reference'])||typeof body.reference!=='string'||!referenceShape.test(body.reference))return fail(400);
+   if(action==='native_selling_trial_cancel'){
+    if(typeof selling.cancelNative!=='function')return fail(503);
+    return ok(await selling.cancelNative(hash,body.reference));
+   }
    const method={native_selling_status:'statusNative',native_selling_verify:'verifyNative',native_selling_manage:'manageNative'}[action];
    return ok(await selling[method](hash,body.reference));
   }catch(e){return fail([400,401,403,404,409,429].includes(e?.status)?e.status:503);}

@@ -160,6 +160,11 @@ class NativeOwnerClient {
     if(!_sellingReference.hasMatch(reference))throw const NativeOwnerUnavailable(400);
     return _paymentUrl((await _commerce('native_selling_manage',{'reference':reference}))['manageUrl'],'paystack.com');
   }
+  Future<void> cancelSellingTrial(String reference) async {
+    if(!_sellingReference.hasMatch(reference))throw const NativeOwnerUnavailable(400);
+    final r=await _commerce('native_selling_trial_cancel',{'reference':reference});
+    if(r['cancelled']!=true||r['charged']!=false)throw const NativeOwnerUnavailable(409);
+  }
 
   Future<Map<String,dynamic>> _shop(String action,Map<String,dynamic> data) async {
     if(agentCommerceHeld)throw const NativeOwnerUnavailable(403);
@@ -455,7 +460,9 @@ class NativeSellingPayment{
   final String reference,state,renewalState;
   final Uri? checkout;
   final bool manageAvailable;
-  const NativeSellingPayment._(this.reference,this.state,this.renewalState,this.checkout,this.manageAvailable);
+  final String? trialState;
+  final int? trialEndsAt;
+  const NativeSellingPayment._(this.reference,this.state,this.renewalState,this.checkout,this.manageAvailable,this.trialState,this.trialEndsAt);
   static NativeSellingPayment parse(Map<String,dynamic> json){
     final ref=json['reference'],state=json['state'],renewal=json['renewalState'],url=json['authorizationUrl'],manage=json['manageAvailable'];
     if(json['schema']!=1||json['service']!='sell'||json['amountCents']!=9900||json['currency']!='ZAR'||json['termsVersion']!=nativeSellingTerms||
@@ -463,7 +470,10 @@ class NativeSellingPayment{
        renewal is! String||!const ['awaiting_payment','setup_required','creating','scheduled','action_required','non_renewing','cancelled','payment_failed','refund_review'].contains(renewal)||
        manage is! bool||(state=='pending'?(url is! String):url!=null)||state=='test_paid')throw const NativeOwnerUnavailable(503);
     final link=url==null?null:_paymentUrl(url,'checkout.paystack.com');
-    return NativeSellingPayment._(ref,state,renewal,link,manage);
+    final trialState=json['trialState'],trialEndsAt=json['trialEndsAt'];
+    if(trialState!=null&&trialState is! String)throw const NativeOwnerUnavailable(503);
+    if(trialEndsAt!=null&&trialEndsAt is! int)throw const NativeOwnerUnavailable(503);
+    return NativeSellingPayment._(ref,state,renewal,link,manage,trialState as String?,trialEndsAt as int?);
   }
 }
 
