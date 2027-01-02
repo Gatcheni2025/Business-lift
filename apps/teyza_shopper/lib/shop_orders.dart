@@ -1,5 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'shopper_auth.dart';
 import 'shopper_chat.dart';
@@ -313,6 +316,20 @@ class _OrdersState extends State<ShopOrdersPanel> with WidgetsBindingObserver {
     } finally {
       if (mounted && requestedUid == widget.session.userId)
         setState(() => working = false);
+    }
+  }
+
+  Future<void> openInvoice(Map<String, dynamic> order) async {
+    try {
+      final result = await api.call('order_invoice', {'orderId': order['id']});
+      final invoice = Map<String, dynamic>.from(result['invoice'] as Map);
+      if (!mounted) return;
+      await Navigator.push(
+          context,
+          MaterialPageRoute(
+              builder: (_) => BookingInvoicePage(invoice: invoice)));
+    } catch (e) {
+      if (mounted) setState(() => error = mobileError(e));
     }
   }
 
@@ -694,6 +711,15 @@ class _OrdersState extends State<ShopOrdersPanel> with WidgetsBindingObserver {
                                     : () => payWithPaystack(order),
                                 icon: const Icon(Icons.open_in_new, size: 17),
                                 label: const Text('Resume secure payment')),
+                          if (['paid', 'test_paid']
+                              .contains(order['paymentStatus']))
+                            TextButton.icon(
+                                key: ValueKey('view-invoice-${order['id']}'),
+                                onPressed:
+                                    working ? null : () => openInvoice(order),
+                                icon: const Icon(Icons.receipt_long_outlined,
+                                    size: 17),
+                                label: const Text('View invoice')),
                           TextButton.icon(
                               onPressed: working ? null : () => chat(order),
                               icon: const Icon(Icons.chat_bubble_outline,
@@ -708,6 +734,91 @@ class _OrdersState extends State<ShopOrdersPanel> with WidgetsBindingObserver {
                         ])
                       ]))
           ]));
+}
+
+class BookingInvoicePage extends StatelessWidget {
+  final Map<String, dynamic> invoice;
+  const BookingInvoicePage({super.key, required this.invoice});
+
+  Future<void> download(BuildContext context) async {
+    final bytes = base64Decode(invoice['pdfBase64']?.toString() ?? '');
+    final directory = await getTemporaryDirectory();
+    final file = File(
+        '${directory.path}/${invoice['filename'] ?? invoice['invoiceNumber']}.pdf');
+    await file.writeAsBytes(bytes, flush: true);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Invoice saved as ${file.path}')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    Widget line(String label, Object? value) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SizedBox(
+              width: 132,
+              child: Text(label,
+                  style: const TextStyle(
+                      color: TeyzaDesign.muted, fontWeight: FontWeight.w700))),
+          Expanded(
+              child: Text(value?.toString() ?? '',
+                  style: const TextStyle(
+                      color: TeyzaDesign.ink, fontWeight: FontWeight.w600)))
+        ]));
+    String rand(Object? cents) =>
+        'R${(((cents as num?) ?? 0) / 100).toStringAsFixed(2)}';
+    return Scaffold(
+        backgroundColor: TeyzaDesign.ivory,
+        appBar: AppBar(
+            backgroundColor: TeyzaDesign.deepTeal,
+            foregroundColor: Colors.white,
+            title: const Text('Teyza invoice')),
+        body: ListView(padding: const EdgeInsets.all(18), children: [
+          Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: TeyzaDesign.border)),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('TEYZA',
+                        style: TextStyle(
+                            fontSize: 26,
+                            fontWeight: FontWeight.w800,
+                            color: TeyzaDesign.forest)),
+                    const SizedBox(height: 8),
+                    Text(invoice['invoiceNumber']?.toString() ?? '',
+                        style: const TextStyle(
+                            fontSize: 18, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 14),
+                    line('Date', invoice['issuedOn']),
+                    line('Status', invoice['paidStatus']),
+                    line('Lender', invoice['lenderName']),
+                    line('Borrower', invoice['borrowerName']),
+                    line('Phone', invoice['borrowerPhone']),
+                    line('Email', invoice['borrowerEmail']),
+                    line('Item', invoice['itemSummary']),
+                    line('Rental period', invoice['rentalPeriod']),
+                    line('Fulfilment', invoice['fulfilment']),
+                    if (invoice['fulfilment'] == 'Delivery')
+                      line('Delivery address', invoice['deliveryAddress']),
+                    line('Delivery fee', rand(invoice['deliveryFeeCents'])),
+                    line('Subtotal', rand(invoice['subtotalCents'])),
+                    line('Total', '${rand(invoice['totalCents'])} ZAR'),
+                    line('Paystack reference', invoice['paystackReference']),
+                  ])),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+              key: const ValueKey('download-invoice'),
+              onPressed: () => download(context),
+              icon: const Icon(Icons.download_outlined),
+              label: const Text('Download PDF invoice'))
+        ]));
+  }
 }
 
 class ShopperCheckoutPage extends StatefulWidget {

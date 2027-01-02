@@ -331,7 +331,7 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
     if(operations.actions.has(action))return adminOperations.execute(auth,action,data);
     if(['shop_front_read','shop_front_submit'].includes(action))return shopFront.execute(auth,action,data);
     if(onboarding.actions.has(action))return sellerOnboarding.execute(auth,action,data);
-    const isShopperAction=['order_quote','order_request','order_list',
+    const isShopperAction=['order_quote','order_request','order_list','order_invoice',
       'chat_open','chat_list','chat_read','chat_send','chat_block','chat_report',
       'notification_list','notification_read','notification_preferences',
       'notification_device_save','notification_device_delete'].includes(action);
@@ -818,6 +818,15 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
         tx.set(ref,{ownerUid:order.ownerUid,shopperUid:order.shopperUid,members:[order.ownerUid,order.shopperUid],
           shopName:order.shopName,shopperName:order.shopperName,lastMessage:'',messageCount:0,updatedAt:clock(),ownerUnread:0,shopperUnread:0});
       });return {threadId:ref.id};
+    }
+    if(action==='order_invoice') {
+      const orderId=D.id(data.orderId);
+      const order=await read('teyzaMobileOrders/'+orderId);
+      if(!order||![order.ownerUid,order.shopperUid].includes(uid))D.fail(403,'Invoice access denied.');
+      if(!['paid','test_paid'].includes(order.paymentStatus)||!order.invoiceId)D.fail(409,'An invoice is available after Teyza verifies the payment.');
+      const saved=await read('teyzaBookingInvoices/'+order.invoiceId);
+      if(!saved||saved.orderId!==orderId||![saved.ownerUid,saved.shopperUid].includes(uid))D.fail(404,'Invoice not found.');
+      return {invoice:require('./booking-invoice').publicInvoice(saved)};
     }
     if(action==='order_list') {
       const ownerMode=data.asOwner===true;if(ownerMode)await owner(uid);

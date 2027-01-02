@@ -340,7 +340,7 @@ bool shopMatchesArea(Shop shop, Area? area,
       lng.abs() <= 180 &&
       !(lat == 0 && lng == 0))
     return km(area.lat, area.lng, lat, lng) <= radiusKm;
-  // Nearby shopping needs a verified pin so the 10 km limit can be enforced.
+  // Nearby shopping needs a verified pin so the 20 km limit can be enforced.
   return false;
 }
 
