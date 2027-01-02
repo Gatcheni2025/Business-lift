@@ -101,7 +101,7 @@ void main(){
      reason:'Legacy email is hidden by default for new shoppers');
    final signup=find.text('New to Teyza? Get started for free');
    await t.ensureVisible(signup);await t.tap(signup);await t.pumpAndSettle();
-   expect(find.text('New to Teyza'),findsOneWidget);
+   expect(find.text('Join Teyza as'),findsOneWidget);
    await t.tap(find.byKey(const ValueKey('registration-shopper')));await t.pumpAndSettle();
    expect(find.text('Continue with Google'),findsOneWidget);
    expect(find.textContaining('separate email confirmation is not required'),findsOneWidget);
