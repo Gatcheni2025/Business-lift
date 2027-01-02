@@ -320,14 +320,6 @@ class Area {
   const Area(this.label, this.city, this.lat, this.lng);
 }
 
-String _areaWords(String value) => value
-    .toLowerCase()
-    .replaceAll(
-        RegExp(r'ethekwini(?: metropolitan municipality| municipality)?'),
-        'durban')
-    .replaceAll(RegExp(r'city of tshwane|tshwane'), 'pretoria')
-    .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
-    .trim();
 bool shopMatchesArea(Shop shop, Area? area,
     {bool allRegistered = false, double radiusKm = 35}) {
   if (allRegistered || area == null) return true;
