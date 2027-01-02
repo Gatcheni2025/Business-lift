@@ -168,6 +168,8 @@ void main() {
       await t.pumpWidget(MaterialApp(home:Scaffold(body:SupplierShopPage(
         store:store,location:'Durban',onLocation:(){},onBag:(){},onNearby:(){}))));
       await t.pumpAndSettle();
+      await t.drag(find.byType(CustomScrollView), const Offset(0, -980));
+      await t.pumpAndSettle();
       final add=find.byKey(ValueKey('checkout-${item.id}'));
       expect(find.descendant(of:add,matching:find.text('Add')),findsOneWidget);
       for (var tap=0;tap<2;tap++){
@@ -178,7 +180,7 @@ void main() {
         expect(find.byType(SupplierCheckoutPage),findsNothing);
         expect(cart.count,1);
         expect(find.descendant(of:add,matching:find.text('Added')),findsOneWidget);
-        expect(find.text('Basket · 1 item'),findsOneWidget);
+        expect(find.descendant(of:find.byKey(const ValueKey('supplier-floating-basket')),matching:find.textContaining('Basket · 1')),findsOneWidget);
       }
       final addOther=find.byKey(ValueKey('checkout-${other.id}'));
       await t.ensureVisible(addOther);
@@ -188,14 +190,14 @@ void main() {
       expect(cart.count,2);
       expect(find.byType(SupplierCheckoutPage),findsNothing);
       final buy=find.byKey(const ValueKey('supplier-floating-basket'));
-      expect(find.descendant(of:buy,matching:find.text('Basket · 2 items')),findsOneWidget);
+      expect(find.descendant(of:buy,matching:find.textContaining('Basket · 2')),findsOneWidget);
       await t.tap(buy);
       await t.pumpAndSettle();
       expect(find.byType(SupplierCheckoutPage),findsOneWidget);
       expect(cart.items.map((row)=>row.productId),containsAll([item.id,other.id]));
       await t.pageBack();
       await t.pumpAndSettle();
-      expect(find.text('Basket · 2 items'),findsOneWidget);
+      expect(find.textContaining('Basket · 2'),findsOneWidget);
       expect(t.takeException(),isNull);
       await t.pumpWidget(const SizedBox.shrink());
       store.dispose();

@@ -51,14 +51,24 @@ abstract final class TeyzaDesign {
     'Bags' || 'Hardware' || 'Stationery' => shopLemon,
     _ => shopMint,
   };
+  static Color shopAisleInk(String key) => switch (key) {
+    'Tech' || 'Auto' => const Color(0xFF1767A4),
+    'Fashion' || 'Jewellery' || 'Crafts' => const Color(0xFF7045AB),
+    'Beauty' => const Color(0xFFAF347F),
+    'Home' || 'Kids' => const Color(0xFFB44D00),
+    'Bags' || 'Hardware' || 'Stationery' => const Color(0xFF9B6500),
+    'Garden' || 'Sports' => leaf,
+    'Pets' => const Color(0xFF0B6E6A),
+    _ => forest,
+  };
 
   static const cardShadows = [
-    BoxShadow(color: Color(0x080A4D3C), blurRadius: 3, offset: Offset(0, 1)),
-    BoxShadow(color: Color(0x0C0A4D3C), blurRadius: 14, offset: Offset(0, 6)),
+    BoxShadow(color: Color(0x140A4D3C), blurRadius: 6, offset: Offset(0, 2)),
+    BoxShadow(color: Color(0x1A07382D), blurRadius: 24, offset: Offset(0, 10)),
   ];
   static const floatingShadows = [
-    BoxShadow(color: Color(0x0A07382D), blurRadius: 4, offset: Offset(0, 2)),
-    BoxShadow(color: Color(0x1807382D), blurRadius: 22, offset: Offset(0, 8)),
+    BoxShadow(color: Color(0x1407382D), blurRadius: 8, offset: Offset(0, 3)),
+    BoxShadow(color: Color(0x2407382D), blurRadius: 28, offset: Offset(0, 12)),
   ];
 
   static const brandGradient = LinearGradient(
@@ -102,25 +112,35 @@ abstract final class TeyzaDesign {
         ),
         textTheme: const TextTheme(
           headlineLarge: TextStyle(
+              fontFamily: 'PT Sans',
               color: ink,
-              fontSize: 32,
+              fontSize: 34,
               fontWeight: FontWeight.w800,
-              height: 1.12),
+              height: 1.08,
+              letterSpacing: -0.4),
           headlineSmall: TextStyle(
+              fontFamily: 'PT Sans',
               color: ink,
               fontSize: 26,
-              fontWeight: FontWeight.w700,
-              height: 1.15),
+              fontWeight: FontWeight.w800,
+              height: 1.12),
           titleLarge: TextStyle(
+              fontFamily: 'PT Sans',
               color: ink,
               fontSize: 22,
-              fontWeight: FontWeight.w700,
-              height: 1.2),
-          titleMedium:
-              TextStyle(color: ink, fontSize: 17, fontWeight: FontWeight.w700),
-          bodyLarge: TextStyle(color: ink, fontSize: 16, height: 1.4),
-          bodyMedium: TextStyle(color: ink, fontSize: 14, height: 1.4),
-          bodySmall: TextStyle(color: muted, fontSize: 12, height: 1.4),
+              fontWeight: FontWeight.w800,
+              height: 1.15),
+          titleMedium: TextStyle(
+              fontFamily: 'PT Sans',
+              color: ink,
+              fontSize: 17,
+              fontWeight: FontWeight.w700),
+          bodyLarge: TextStyle(
+              fontFamily: 'PT Sans', color: ink, fontSize: 16, height: 1.4),
+          bodyMedium: TextStyle(
+              fontFamily: 'PT Sans', color: ink, fontSize: 14, height: 1.4),
+          bodySmall: TextStyle(
+              fontFamily: 'PT Sans', color: muted, fontSize: 12, height: 1.4),
         ),
         appBarTheme: const AppBarTheme(
             backgroundColor: ivory,
@@ -134,7 +154,8 @@ abstract final class TeyzaDesign {
           secondarySelectedColor: softMint,
           checkmarkColor: leaf,
           side: const BorderSide(color: border),
-          labelStyle: const TextStyle(color: ink, fontWeight: FontWeight.w700),
+          labelStyle: const TextStyle(
+              fontFamily: 'PT Sans', color: ink, fontWeight: FontWeight.w700),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         ),
         progressIndicatorTheme: const ProgressIndicatorThemeData(color: leaf),
@@ -163,20 +184,42 @@ abstract final class TeyzaDesign {
             style: FilledButton.styleFrom(
           backgroundColor: forest,
           foregroundColor: Colors.white,
+          disabledBackgroundColor: const Color(0xFFD5E0DB),
+          disabledForegroundColor: const Color(0xFF6C7F78),
           minimumSize: const Size(48, 48),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
           textStyle: const TextStyle(
               fontFamily: 'PT Sans', fontSize: 15, fontWeight: FontWeight.w700),
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        ).copyWith(
+          overlayColor: WidgetStateProperty.resolveWith((states) =>
+              states.contains(WidgetState.pressed)
+                  ? const Color(0x33FFFFFF)
+                  : states.contains(WidgetState.hovered)
+                      ? const Color(0x14FFFFFF)
+                      : null),
         )),
         outlinedButtonTheme: OutlinedButtonThemeData(
             style: OutlinedButton.styleFrom(
           foregroundColor: forest,
+          disabledForegroundColor: const Color(0xFF8AA099),
           minimumSize: const Size(48, 48),
-          side: const BorderSide(color: border),
+          side: const BorderSide(color: Color(0xFFB7CDC4)),
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        ).copyWith(
+          overlayColor: WidgetStateProperty.resolveWith((states) =>
+              states.contains(WidgetState.pressed)
+                  ? const Color(0x1A0A4D3C)
+                  : null),
+        )),
+        textButtonTheme: TextButtonThemeData(
+            style: TextButton.styleFrom(
+          foregroundColor: forest,
+          minimumSize: const Size(48, 44),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         )),
         snackBarTheme: SnackBarThemeData(
           backgroundColor: forest,

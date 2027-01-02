@@ -14,8 +14,8 @@ import 'package:teyza_shopper/shopper_discovery.dart';
 
 void main() {
   test('Radius expansion follows the exact supported sequence', () {
-    expect(nearbyMapRadii, [1, 3, 5, 10, 20, 30, 50]);
-    expect(nearbyMapRadii.map(nextNearbyRadius).toList(), [3, 5, 10, 20, 30, 50, null]);
+    expect(nearbyMapRadii, [1, 3, 5, 10, 20]);
+    expect(nearbyMapRadii.map(nextNearbyRadius).toList(), [3, 5, 10, 20, null]);
   });
   test('Native geographic fallback fits each radius with strictly decreasing zoom',(){
     const point=LatLng(-29.8587,31.0218);
@@ -86,35 +86,30 @@ void main() {
       loadDirectory: (_, _, _) async => <OnlineShop>[], compose: (_) => rows))));
     await t.pumpAndSettle();
     Finder pin(String id) => find.byKey(ValueKey('nearby-marker-' + id));
-    Finder dim(String id) => find.byKey(ValueKey('nearby-dimmed-' + id));
     Finder label(String id) => find.descendant(of: pin(id), matching: find.byType(Text));
     final carousel = find.byKey(const ValueKey('explore-business-carousel'));
-    expect(dim('a'), findsNothing);
-    expect(label('a'), findsOneWidget);
-    expect(label('b'), findsNothing);
-    expect(find.byKey(const ValueKey('nearby-compact-b')), findsOneWidget);
+    expect(pin('a'), findsOneWidget);
+    expect(pin('b'), findsOneWidget);
+    expect(pin('c'), findsOneWidget);
+    expect(find.byKey(const ValueKey('nearby-compact-b')), findsNothing);
+    expect(t.getCenter(pin('a')), isNot(t.getCenter(pin('b'))));
     final drag = await t.startGesture(t.getCenter(carousel));
     await drag.moveBy(const Offset(-40, 0)); await t.pump();
     await drag.moveBy(const Offset(-210, 0)); await t.pump();
     await t.pump();
-    expect(dim('a'), findsOneWidget);
-    expect(label('a'), findsNothing);
-    expect(dim('b'), findsNothing);
-    expect(label('b'), findsOneWidget);
-    expect(t.getCenter(pin('a')), t.getCenter(pin('b')));
+    expect(pin('a'), findsOneWidget);
+    expect(pin('b'), findsOneWidget);
     await drag.moveBy(const Offset(-90, 0)); await t.pump(const Duration(milliseconds: 450));
     await drag.up(); await t.pumpAndSettle();
-    expect(label('b'), findsOneWidget);
-    expect(dim('c'), findsOneWidget);
-    await t.tap(dim('c')); await t.pumpAndSettle();
-    expect(label('c'), findsOneWidget);
-    expect(dim('b'), findsOneWidget);
-    await t.tap(find.byTooltip('Fit search radius')); await t.pumpAndSettle();
-    expect(dim('a'), findsNothing);
-    expect(dim('b'), findsNothing);
-    expect(dim('c'), findsNothing);
-    expect(label('a'), findsOneWidget);
+    expect(pin('b'), findsOneWidget);
     expect(pin('c'), findsOneWidget);
+    await t.tap(pin('c')); await t.pumpAndSettle();
+    expect(label('c'), findsOneWidget);
+    await t.tap(find.byTooltip('Fit search radius')); await t.pumpAndSettle();
+    expect(pin('a'), findsOneWidget);
+    expect(pin('b'), findsOneWidget);
+    expect(pin('c'), findsOneWidget);
+    expect(label('a'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 
@@ -243,7 +238,7 @@ void main() {
     await t.pumpAndSettle();
     final increase = find.byKey(const ValueKey('nearby-increase-radius'));
     expect(requests, contains(3));
-    for (final radius in [10, 20, 30, 50]) {
+    for (final radius in [10, 20]) {
       await t.ensureVisible(increase);
       await t.tap(increase);
       await t.pumpAndSettle();

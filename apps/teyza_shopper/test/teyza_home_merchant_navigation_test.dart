@@ -193,13 +193,17 @@ void main() {
     await _start(tester);
     await tester.tap(find.byKey(const ValueKey('nav-account')));
     await tester.pumpAndSettle();
-    final signup = find.text('New to Teyza? Get started for free');
+    final signup = find.text('Create an account');
     await tester.ensureVisible(signup);
     await tester.pumpAndSettle();
     await tester.tap(signup);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('registration-seller')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('teyza-back')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('registration-seller')), findsNothing);
+    expect(find.text('Create an account'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Sign in to Teyza', skipOffstage: false), -180);
     await tester.pumpAndSettle();
     expect(find.text('Sign in to Teyza'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('teyza-back')));

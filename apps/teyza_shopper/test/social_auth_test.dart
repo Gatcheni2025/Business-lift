@@ -64,10 +64,10 @@ void main(){
   addTearDown(()=>debugDefaultTargetPlatformOverride=null);
   final session=FakeFacebookSession();
   await t.pumpWidget(MaterialApp(home:Scaffold(body:ShopperAccountPanel(session:session))));
-  final signup=find.text('New to Teyza? Get started for free');
+  final signup=find.text('Create an account');
   await t.ensureVisible(signup);await t.pumpAndSettle();
   await t.tap(signup);await t.pumpAndSettle();
-  expect(find.text('New to Teyza'),findsOneWidget);
+  expect(find.text('Join Teyza as'),findsOneWidget);
   expect(find.byKey(const ValueKey('registration-shopper')),findsOneWidget);
   expect(find.byKey(const ValueKey('registration-seller')),findsOneWidget);
   await t.tap(find.byKey(ValueKey(owner?'registration-seller':'registration-shopper')));

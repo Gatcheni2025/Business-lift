@@ -16,12 +16,42 @@ class ShopServiceUnavailable implements Exception {
       'Teyza’s shop service needs activation. Contact Teyza support with reference SHOP_SERVICE_UNAVAILABLE. Camera capture and private product drafts are still available.';
 }
 
+const teyzaPublicBaseUrl = String.fromEnvironment('TEYZA_PUBLIC_BASE_URL', defaultValue: 'https://admin.teyza.co.za');
+const teyzaLenderEndpoint = '$teyzaPublicBaseUrl/api/lender/v1';
+const teyzaPaymentsEndpoint = '$teyzaPublicBaseUrl/api/payments/v1';
+
 class TeyzaMobileApi {
   final ShopperSession session;
   final http.Client? client;
   const TeyzaMobileApi(this.session, {this.client});
+  Future<Map<String, dynamic>> _lenderCall(String action, Map<String, dynamic> data, [String endpoint = teyzaLenderEndpoint]) async {
+    final uid = session.userId;
+    if (uid == null || session.idToken == null) throw StateError('Sign in to continue.');
+    final token = await session.freshIdToken();
+    if (uid != session.userId) throw StateError('Your account changed. Please reopen this page.');
+    final remote = client ?? http.Client();
+    try {
+      final response = await remote.post(Uri.parse(endpoint),
+          headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
+          body: jsonEncode({'action': action, 'data': data})).timeout(const Duration(seconds: 35));
+      final result = jsonDecode(response.body);
+      if (response.statusCode != 200 || result is! Map || result['ok'] != true) {
+        throw StateError(result is Map ? (result['error']?.toString() ?? 'Lender bookings are unavailable.') : 'Lender bookings are unavailable.');
+      }
+      return Map<String, dynamic>.from(result);
+    } finally {
+      if (client == null) remote.close();
+    }
+  }
+
   Future<Map<String, dynamic>> call(String action,
       [Map<String, dynamic> data = const {}]) async {
+    if (action.startsWith('lender_') || action.startsWith('ops_lender_')) {
+      return _lenderCall(action, data);
+    }
+    if (action == 'order_paystack_checkout' || action == 'order_paystack_verify' || action.startsWith('billing_')) {
+      return _lenderCall(action, data, teyzaPaymentsEndpoint);
+    }
     if (teyzaVpsCommerceEnabled) {
       return VpsCommerceApi(session, client: client).call(action, data);
     }

@@ -67,7 +67,7 @@ String? referralCodeFromRoute(String route){
  return codes!=null&&codes.length==1&&validReferralCode(codes.single)?codes.single:null;
 }
 String referralShareMessage(String code) =>
-    'Need some cash during the festive season?\n\n'
+    'Cash for Goods this festive season?\n\n'
     'Share Teyza and earn R50 when 10 new friends sign in through your link.\n\n'
     'Download the Teyza App and discover shops, products and services near you.\n\n'
     'To get started, download Teyza using this link\n'

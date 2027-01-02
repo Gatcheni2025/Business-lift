@@ -285,12 +285,12 @@ void main(){
     nativeSessionLookup:()async=>false,initialPoint:const LatLng(-29.8587,31.0218),
     supplierLoader:()async=>[],requestSpacing:Duration.zero,loader:(_,__,___)async=>[]));
   await t.pumpAndSettle();
-  expect(find.byKey(const ValueKey('nearby-radius-3')),findsOneWidget);
+  expect(find.byKey(const ValueKey('shop-nationwide')),findsOneWidget);
   expect(find.text('Buy'),findsOneWidget);
   await t.tap(find.byKey(const ValueKey('nav-shop')));await t.pumpAndSettle();
   expect(find.byKey(const ValueKey('shop-nearby')),findsOneWidget);
   await t.tap(find.byKey(const ValueKey('nav-home')));await t.pumpAndSettle();
-  expect(find.byKey(const ValueKey('nearby-radius-3')),findsOneWidget);
+  expect(find.byKey(const ValueKey('shop-nationwide')),findsOneWidget);
   await t.tap(find.byKey(const ValueKey('nav-sell')));await t.pumpAndSettle();
   final account=t.widget<DirectoryAccountPage>(find.byType(DirectoryAccountPage));
   expect(account.seller,true);
@@ -298,7 +298,7 @@ void main(){
   expect(session.userId,isNull);
   expect(session.sellerWorkspace,false);
   await t.binding.handlePopRoute();await t.pumpAndSettle();
-  expect(find.byKey(const ValueKey('nearby-radius-3')),findsOneWidget);
+  expect(find.byKey(const ValueKey('shop-nationwide')),findsOneWidget);
   expect(find.byKey(const ValueKey('nav-account')),findsOneWidget);
   expect(t.takeException(),isNull);
   await t.pumpWidget(const SizedBox.shrink());

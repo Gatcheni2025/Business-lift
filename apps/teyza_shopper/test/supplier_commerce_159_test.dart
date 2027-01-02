@@ -42,6 +42,8 @@ void main(){
   expect(t.takeException(),isNull);
   await t.pumpWidget(MaterialApp(home:Scaffold(body:SupplierShopPage(store:store,location:'Durban',onLocation:(){},onBag:(){},onNearby:(){}))));
   await t.pumpAndSettle();
+  await t.drag(find.byType(CustomScrollView), const Offset(0, -980));
+  await t.pumpAndSettle();
   expect(find.byKey(ValueKey('supplier-product-$id')),findsOneWidget);
   expect(find.text(item.deliveryLabel),findsOneWidget);
   expect(t.takeException(),isNull);

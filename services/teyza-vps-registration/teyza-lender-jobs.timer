@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Teyza lender mail and overdue checks
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=5min
+AccuracySec=30s
+Unit=teyza-lender-jobs.service
+
+[Install]
+WantedBy=timers.target

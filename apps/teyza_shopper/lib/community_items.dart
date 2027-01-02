@@ -7,6 +7,8 @@ import 'community_ownership_page.dart';
 import 'community_promotion.dart';
 import 'community_payment_page.dart';
 import 'community_public_browse.dart';
+import 'teyza_mobile_api.dart';
+import 'lender_availability.dart';
 import 'listing_chat.dart' show businessMessages;
 import 'shopper_delivery_profile.dart';
 import 'dart:typed_data';
@@ -21,7 +23,7 @@ import 'teyza_native_map.dart';
 // Publication requires both a verified server profile and an active market.
 const communityItemsQa = bool.fromEnvironment('TEYZA_COMMUNITY_ITEMS_QA');
 const communityListingFeeCents = 1500;
-const communityBookingFeeBasisPoints = 1000;
+const communityBookingFeeBasisPoints = 1200;
 const communityBusinessMonthlyCents = 9900;
 const communityCategories = [
   'Cars and vehicles', 'Machinery and industrial equipment',
@@ -35,6 +37,12 @@ bool communityNeedsExtraReview(String category) =>
 enum CommunityListingKind { lend, sell }
 enum CommunityCondition { newItem, used }
 String communityMoney(int cents) => 'R${(cents ~/ 100)}.${(cents % 100).toString().padLeft(2, '0')}';
+String communityDailyPrice(int cents) => '${communityMoney(cents)} / day';
+int communityRentalDays(DateTime start, DateTime end) {
+  final from = DateTime.utc(start.year, start.month, start.day);
+  final to = DateTime.utc(end.year, end.month, end.day);
+  return to.difference(from).inDays + 1;
+}
 
 int? communityPriceCents(String raw) {
   final match = RegExp(r'^(\d{1,6})(?:[.,](\d{1,2}))?$').firstMatch(raw.trim());
@@ -44,21 +52,21 @@ int? communityPriceCents(String raw) {
   return cents > 0 ? cents : null;
 }
 class CommunityRentalQuote {
-  final int dailyCents, days;
-  CommunityRentalQuote(this.dailyCents, this.days) {
-    if (dailyCents <= 0 || dailyCents > 99999999 || days < 1 || days > 90) {
+  final int dailyCents, days, deliveryCents;
+  CommunityRentalQuote(this.dailyCents, this.days, {this.deliveryCents = 0}) {
+    if (dailyCents <= 0 || dailyCents > 99999999 || days < 1 || deliveryCents < 0) {
       throw ArgumentError('Invalid rental fee or duration');
     }
   }
   int get rentalCents => dailyCents * days;
   // Round the fee half-up to the nearest cent, never apply it to a deposit.
-  int get feeCents => (rentalCents * communityBookingFeeBasisPoints + 5000) ~/ 10000;
-  int get totalCents => rentalCents + feeCents;
+  int get feeCents => ((rentalCents + deliveryCents) * communityBookingFeeBasisPoints + 5000) ~/ 10000;
+  int get totalCents => rentalCents + deliveryCents + feeCents;
 }
 
 class CommunityRentalOffer {
   final String id, title, area, category;
-  final int dailyCents;
+  final int dailyCents, deliveryCents;
   final CommunityCondition? condition;
   final CommunityListingKind kind;
   final LatLng approximatePoint;
@@ -69,10 +77,10 @@ class CommunityRentalOffer {
   // Must be a server-published approximate neighbourhood point, not an address.
   const CommunityRentalOffer({required this.id, required this.title,
     required this.area, required this.category, required this.dailyCents,
-    required this.approximatePoint,this.condition,this.kind=CommunityListingKind.lend,this.promotionEndsAt,this.publicBrowse=false});
+    required this.approximatePoint,this.deliveryCents=0,this.condition,this.kind=CommunityListingKind.lend,this.promotionEndsAt,this.publicBrowse=false});
 }
 
-String communityOfferPrice(CommunityRentalOffer offer)=>offer.kind==CommunityListingKind.lend?'${communityMoney(offer.dailyCents)}/day':communityMoney(offer.dailyCents);
+String communityOfferPrice(CommunityRentalOffer offer)=>offer.kind==CommunityListingKind.lend?communityDailyPrice(offer.dailyCents):communityMoney(offer.dailyCents);
 String communityOfferLabel(CommunityRentalOffer offer)=>'${offer.kind==CommunityListingKind.lend?'For rent':'For sale'} · ${offer.condition==CommunityCondition.newItem?'New':offer.condition==CommunityCondition.used?'Used':'Condition not specified'}';
 bool communityOfferMatches(CommunityRentalOffer offer,{CommunityListingKind? kind,CommunityCondition? condition})=>
  (kind==null||offer.kind==kind)&&(condition==null||offer.condition==condition);
@@ -86,8 +94,9 @@ class CommunityBorrowPage extends StatefulWidget {
   final String? initialItemId;
   final Future<bool> Function()? signIn;
   final VoidCallback? onVerifyBorrower;
+  final TeyzaMobileApi? availabilityApi;
   const CommunityBorrowPage({super.key, required this.point, required this.area,
-    required this.radius, this.nativeMap = false, this.approvedOffers = const [],this.initialItemId,this.signIn,this.onVerifyBorrower});
+    required this.radius, this.nativeMap = false, this.approvedOffers = const [],this.initialItemId,this.signIn,this.onVerifyBorrower,this.availabilityApi});
   @override State<CommunityBorrowPage> createState() => _CommunityBorrowPageState();
 }
 
@@ -97,7 +106,13 @@ class _CommunityBorrowPageState extends State<CommunityBorrowPage> {
   CommunityListingKind? kind=communityPublicBrowseQa?null:CommunityListingKind.lend;
   CommunityCondition? condition;
   CommunityRentalOffer? selected;
-  int? days = 1;
+  DateTime? startDate, endDate;
+  bool delivery = false;
+  int? get days {
+    if (startDate == null || endDate == null) return null;
+    final count = communityRentalDays(startDate!, endDate!);
+    return count >= 1 ? count : null;
+  }
   int revision = 0;
   late LatLng center = widget.point;
   List<CommunityRentalOffer> get rows {
@@ -124,7 +139,7 @@ class _CommunityBorrowPageState extends State<CommunityBorrowPage> {
   @override Widget build(BuildContext context) {
     final offers = rows;
     final offer = offers.contains(selected) ? selected : null;
-    final quote = offer != null && offer.kind==CommunityListingKind.lend && days != null ? CommunityRentalQuote(offer.dailyCents, days!) : null;
+    final quote = offer != null && offer.kind==CommunityListingKind.lend && days != null ? CommunityRentalQuote(offer.dailyCents, days!, deliveryCents: delivery ? offer.deliveryCents : 0) : null;
     return Scaffold(backgroundColor: Colors.white, appBar: AppBar(title: const Text('Buy or rent near you')),
       body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: [
         TextButton.icon(onPressed:()=>Navigator.push(context,MaterialPageRoute<void>(builder:(_)=>const HandoverPreview())),icon:const Icon(Icons.camera_alt_outlined),label:const Text('Practise handover photos')),
@@ -167,19 +182,37 @@ class _CommunityBorrowPageState extends State<CommunityBorrowPage> {
           Text(offer.title,style:Theme.of(context).textTheme.titleLarge),
           if(offer.publicBrowse)SizedBox(height:200,child:PageView(children:[for(int j=0;j<3;j++)PublicItemPicture(offer.id,j)])),
           Text(communityOfferLabel(offer)),
-          if(offer.kind==CommunityListingKind.lend)TextFormField(initialValue:'1',key:const ValueKey('community-borrow-days'),keyboardType:TextInputType.number,
-            decoration:const InputDecoration(labelText:'Number of days (1–90)'),onChanged:(value)=>setState((){
-              final n=int.tryParse(value);days=n!=null&&n>=1&&n<=90?n:null;
-            })),
-          if(quote!=null)...[
-            ListTile(contentPadding:EdgeInsets.zero,title:const Text('Rental'),trailing:Text(communityMoney(quote.rentalCents))),
-            ListTile(contentPadding:EdgeInsets.zero,title:const Text('Teyza booking fee (10%)'),trailing:Text(communityMoney(quote.feeCents))),
-            ListTile(contentPadding:EdgeInsets.zero,title:const Text('Total before any deposit'),trailing:Text(communityMoney(quote.totalCents),style:const TextStyle(fontWeight:FontWeight.bold))),
-            const Text('Illustrative quote only; dates, availability and deposit must be confirmed by the server.'),
+          if(offer.kind==CommunityListingKind.lend)...[
+            Text(communityDailyPrice(offer.dailyCents),style:const TextStyle(fontWeight:FontWeight.w800)),
+            OutlinedButton(key:const ValueKey('community-borrow-start'),onPressed:()async{
+              final now=DateTime.now(),today=DateTime(now.year,now.month,now.day);
+              final picked=await showDatePicker(context:context,firstDate:today,lastDate:DateTime(today.year+10,today.month,today.day),initialDate:startDate??today);
+              if(picked!=null)setState((){startDate=picked;if(endDate!=null&&endDate!.isBefore(picked))endDate=picked;});
+            },child:Text(startDate==null?'Choose start date':'Start ${startDate!.toIso8601String().substring(0,10)}')),
+            OutlinedButton(key:const ValueKey('community-borrow-end'),onPressed:startDate==null?null:()async{
+              final picked=await showDatePicker(context:context,firstDate:startDate!,lastDate:DateTime(startDate!.year+10,startDate!.month,startDate!.day),initialDate:endDate??startDate!);
+              if(picked!=null)setState(()=>endDate=picked);
+            },child:Text(endDate==null?'Choose end date':'End ${endDate!.toIso8601String().substring(0,10)}')),
+            if(days!=null)Text('$days day${days==1?'':'s'} · ${communityDailyPrice(offer.dailyCents)}',key:const ValueKey('community-borrow-days')),
+            if(offer.deliveryCents>0)SwitchListTile(contentPadding:EdgeInsets.zero,title:Text('Delivery ${communityMoney(offer.deliveryCents)}'),value:delivery,onChanged:(value)=>setState(()=>delivery=value)),
+            LenderAvailabilityCalendar(listingId:offer.id,session:communitySession,api:widget.availabilityApi),
           ],
+          if(quote!=null) Container(
+            margin: const EdgeInsets.only(top: 8),
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            decoration: BoxDecoration(color: const Color(0xFFF4FAF7), borderRadius: BorderRadius.circular(20), border: Border.all(color: const Color(0xFFD5E6DC))),
+            child: Column(children: [
+            ListTile(contentPadding:EdgeInsets.zero,title:Text('${communityDailyPrice(offer.dailyCents)} · $days day${days==1?'':'s'}'),trailing:Text(communityMoney(quote.rentalCents))),
+            ListTile(contentPadding:EdgeInsets.zero,title:Text('Rental · $days day${days==1?'':'s'}'),trailing:Text(communityMoney(quote.rentalCents))),
+            if(quote.deliveryCents>0)ListTile(contentPadding:EdgeInsets.zero,title:const Text('Delivery'),trailing:Text(communityMoney(quote.deliveryCents))),
+            ListTile(contentPadding:EdgeInsets.zero,title:const Text('Teyza transaction fee (12%)'),trailing:Text(communityMoney(quote.feeCents))),
+            ListTile(contentPadding:EdgeInsets.zero,title:const Text('R15 charged once when the lender accepts, from the lender payout'),trailing:Text(communityMoney(communityListingFeeCents))),
+            ListTile(contentPadding:EdgeInsets.zero,title:const Text('Total before any deposit'),trailing:Text(communityMoney(quote.totalCents),style:const TextStyle(fontWeight:FontWeight.bold))),
+            const Text('The refundable deposit has no Teyza fee. Dates, availability and deposit are confirmed by the server.'),
+          ])),
           const SizedBox(height:8),
           if(offer.kind==CommunityListingKind.lend&&widget.onVerifyBorrower!=null)OutlinedButton.icon(onPressed:widget.onVerifyBorrower,icon:const Icon(Icons.verified_user_outlined),label:const Text('Borrower verification')),
-          FilledButton(onPressed:communityPaymentQa&&offer.publicBrowse&&(offer.kind==CommunityListingKind.sell||days!=null&&days!<=30)?()=>openPayment(offer):null,child:Text(communityPaymentQa&&offer.publicBrowse?(offer.kind==CommunityListingKind.lend?'Borrow · Review payment':'Buy · Review payment'):(offer.kind==CommunityListingKind.lend?'Request booking · not enabled':'Buy · not enabled'))),
+          FilledButton(onPressed:communityPaymentQa&&offer.publicBrowse&&(offer.kind==CommunityListingKind.sell||days!=null)?()=>openPayment(offer):null,child:Text(communityPaymentQa&&offer.publicBrowse?(offer.kind==CommunityListingKind.lend?'Borrow · Review payment':'Buy · Review payment'):(offer.kind==CommunityListingKind.lend?'Request booking · not enabled':'Buy · not enabled'))),
         ]
       ])));
   }
@@ -199,7 +232,7 @@ class CommunityListingPage extends StatefulWidget {
 class _CommunityListingPageState extends State<CommunityListingPage> {
   final form = GlobalKey<FormState>();
   final listScroll=ScrollController();
-  final title = TextEditingController(), description = TextEditingController(), price = TextEditingController();
+  final title = TextEditingController(), description = TextEditingController(), price = TextEditingController(), lateFee = TextEditingController(), deliveryPrice = TextEditingController();
   late final area = TextEditingController(text:widget.pickPhoto!=null?widget.initialArea:'');
   CommunityCondition condition=CommunityCondition.used;
   String? category;
@@ -273,7 +306,7 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
     setState((){
       showAddForm=false;review=false;draftSaved=false;itemCaseId=null;reviewedPhotos=null;
       for(var i=0;i<shots.length;i++){shots[i]=null;}
-      title.clear();description.clear();price.clear();category=null;condition=CommunityCondition.used;
+      title.clear();description.clear();price.clear();lateFee.clear();deliveryPrice.clear();category=null;condition=CommunityCondition.used;
       owns=false;publicConsent=false;request=null;result='';
     });
     if(listScroll.hasClients)listScroll.jumpTo(0);
@@ -336,6 +369,12 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
     try{
       final r=await reviewedCall('listing-draft',{'itemCaseId':id,'title':title.text.trim(),'description':description.text.trim(),'category':category,'condition':condition==CommunityCondition.newItem?'new':'used','kind':lend?'rent':'sale','cents':communityPriceCents(price.text),'photos':photos.map(base64Encode).toList(),if(communityPublicBrowseQa&&!controlledTest)...{'publicConsent':publicConsent,'publicConsentVersion':'public-item-browse-auto-v1'}});
       if(r['itemCaseId']!=id||r['state']!='draft_received'||r['publishing']!=false||r['booking']!=false||r['payments']!=false)throw const MarketProblem('Draft not confirmed. Refresh saved drafts before retrying.');
+      if(lend&&communitySession!=null){try{
+        final daily=communityPriceCents(price.text);
+        final late=lateFee.text.trim().isEmpty?daily:communityPriceCents(lateFee.text)??(lateFee.text.trim()=='0'?0:null);
+        final delivery=deliveryPrice.text.trim().isEmpty?0:communityPriceCents(deliveryPrice.text)??(deliveryPrice.text.trim()=='0'?0:null);
+        await TeyzaMobileApi(communitySession!).call('lender_listing_save',{'listingId':id,'title':title.text.trim(),'dailyRateCents':daily,if(late!=null)'lateFeeCentsPerDay':late,if(delivery!=null)'deliveryCents':delivery});
+      }catch(_){}}
       if(mounted&&uid==communitySession?.userId)setState((){draftSaved=true;reviewedPhotos=null;result=communityPublicBrowseQa&&!controlledTest?'Item saved. Approved items automatically appear on the map and Near You.':'Item and photos saved for private review. You can leave and check the status later.';});
     }catch(e){if(mounted&&uid==communitySession?.userId)setState(()=>result='Ownership reference received, but item draft was not confirmed. Refresh saved drafts before retrying. '+reviewedError(e));}
     finally{if(mounted)setState(()=>sending=false);}
@@ -395,7 +434,7 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
     finally{if(mounted)setState(()=>sending=false);}
   }
   bool get lend => widget.kind==CommunityListingKind.lend;
-  @override void dispose(){sessionAtOpen?.removeListener(accountUpdated);clearPreview();listScroll.dispose();reviewedPhotos=null;title.dispose();description.dispose();price.dispose();area.dispose();super.dispose();}
+  @override void dispose(){sessionAtOpen?.removeListener(accountUpdated);clearPreview();listScroll.dispose();reviewedPhotos=null;title.dispose();description.dispose();price.dispose();lateFee.dispose();deliveryPrice.dispose();area.dispose();super.dispose();}
   Future<void> next()async{
     if(sending)return;
     if(communityOnboardingQa&&widget.pickPhoto==null&&!onboardingComplete){
@@ -494,7 +533,7 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
           Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Text(d['title'] as String,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:17)),
             Text('$category · $condition',style:const TextStyle(color:Colors.black54)),
-            Text(communityMoney(d['cents'] as int)+(lend?'/day':''),style:const TextStyle(fontWeight:FontWeight.w700,fontSize:16)),
+            Text(lend?communityDailyPrice(d['cents'] as int):communityMoney(d['cents'] as int),style:const TextStyle(fontWeight:FontWeight.w700,fontSize:16)),
             const SizedBox(height:6),
             Container(padding:const EdgeInsets.symmetric(horizontal:9,vertical:5),decoration:BoxDecoration(color:live?const Color(0xFFE0F4E8):const Color(0xFFF4F0E7),borderRadius:BorderRadius.circular(12)),
               child:Text(listingVisibility(d),style:TextStyle(fontWeight:FontWeight.w600,fontSize:12,color:live?TeyzaDesign.forest:const Color(0xFF795B28)))),
@@ -505,6 +544,7 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
           OutlinedButton.icon(onPressed:draftChecking?null:()async{await checkDraft(d['itemCaseId'] as String);if(current)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(result)));},icon:const Icon(Icons.fact_check_outlined,size:18),label:const Text('Review status')),
           if(canPreview)OutlinedButton.icon(onPressed:()=>previewItem(d),icon:const Icon(Icons.photo_library_outlined,size:18),label:Text(selected?'Hide photos':'Preview photos')),
         ]),
+        if(lend&&communitySession!=null)LenderAvailabilityCalendar(listingId:d['itemCaseId'] as String,session:communitySession,lenderCanEdit:true),
         if(selected)...[
           if(previewLoading)const LinearProgressIndicator(),
           if(previewMessage.isNotEmpty)Text(previewMessage),
@@ -628,7 +668,9 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
         SegmentedButton<CommunityCondition>(segments:const [ButtonSegment(value:CommunityCondition.newItem,label:Text('New')),ButtonSegment(value:CommunityCondition.used,label:Text('Used'))],selected:{condition},onSelectionChanged:(v)=>setState(()=>condition=v.first)),
         if(communityOnboardingQa&&widget.pickPhoto==null&&!privateAddressSaved)OutlinedButton.icon(onPressed:sending?null:()async{await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>TrustPage(role)));if(mounted)await refresh();},icon:const Icon(Icons.location_on_outlined),label:const Text('Add or update address and mobile number')),
         if(communityOnboardingQa&&widget.pickPhoto==null&&!verifiedAreaReady)ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.lock_outline),title:Text(privateAddressSaved?'Private address saved':'Address not saved yet'),subtitle:Text(privateAddressSaved?'Automatically reused from your profile. Only the reviewed neighbourhood will be displayed publicly.':'Complete your profile to save your private address.'))else TextFormField(key:const ValueKey('community-listing-area'),controller:area,readOnly:widget.pickPhoto==null,decoration:InputDecoration(labelText:'Neighbourhood / town (not street address)',helperText:verifiedAreaReady?'Automatically filled from your verified profile':'Saved account area, if available. Verification required.'),validator:(v)=>widget.pickPhoto!=null?requiredText(v,80):null),
-        TextFormField(controller:price,decoration:InputDecoration(labelText:lend?'Daily rental price (R)':'Selling price (R)'),keyboardType:const TextInputType.numberWithOptions(decimal:true),validator:(v)=>communityPriceCents(v??'')==null?'Enter a valid amount above R0':controlledTest&&!controlledItemValue(communityPriceCents(v??''))?'Use a fictional amount below R5,000':null),
+        TextFormField(controller:price,decoration:InputDecoration(labelText:lend?'Daily rental price (R)':'Selling price (R)',helperText:lend?'Borrowers see this as R X / day. The booking is this rate times the number of days.':null),keyboardType:const TextInputType.numberWithOptions(decimal:true),validator:(v)=>communityPriceCents(v??'')==null?'Enter a valid amount above R0':controlledTest&&!controlledItemValue(communityPriceCents(v??''))?'Use a fictional amount below R5,000':null),
+        if(lend)TextFormField(controller:lateFee,decoration:const InputDecoration(labelText:'Late return fee per day (R)',helperText:'Leave blank to use the daily rental rate.'),keyboardType:const TextInputType.numberWithOptions(decimal:true),validator:(v)=>v==null||v.trim().isEmpty||v.trim()=='0'||communityPriceCents(v)!=null?null:'Enter a late fee, or leave blank'),
+        if(lend)TextFormField(controller:deliveryPrice,decoration:const InputDecoration(labelText:'Delivery price (R)',helperText:'Leave blank for collection only. Delivery is charged once, not again on an extension.'),keyboardType:const TextInputType.numberWithOptions(decimal:true),validator:(v)=>v==null||v.trim().isEmpty||v.trim()=='0'||communityPriceCents(v)!=null?null:'Enter a delivery price, or leave blank'),
         const SizedBox(height:8),
         CheckboxListTile(contentPadding:EdgeInsets.zero,value:owns,onChanged:(v)=>setState(()=>owns=v??false),title:const Text('All three photos show the same item. I own it or have permission to list it.')),
         if(communityPublicBrowseQa&&!controlledTest)CheckboxListTile(contentPadding:EdgeInsets.zero,value:publicConsent,onChanged:(v)=>setState(()=>publicConsent=v??false),title:const Text('After Admin approval, show this item, price, photos and approximate pickup area on the map and Near You.'),subtitle:const Text('Your private home address, phone, identity and banking documents will not be displayed.')),
@@ -642,8 +684,8 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
         Text(category!),
         Text(description.text),
         if(communityNeedsExtraReview(category!))const Text('Additional checks required before publication.'),
-        ListTile(contentPadding:EdgeInsets.zero,title:Text(lend?'Your rental rate per day':'Your sale price'),trailing:Text(communityMoney(communityPriceCents(price.text)!))),
-        if(lend)const Text('Borrowers pay your rental price plus a separate 10% Teyza booking fee.'),
+        ListTile(contentPadding:EdgeInsets.zero,title:Text(lend?'Your rental rate':'Your sale price'),trailing:Text(lend?communityDailyPrice(communityPriceCents(price.text)!):communityMoney(communityPriceCents(price.text)!))),
+        if(lend)Text('Listed at ${communityDailyPrice(communityPriceCents(price.text)!)}. Borrowers pay the daily rate times the number of days, plus a 12% transaction fee. The R15 acceptance fee comes from your payout once per booking.'),
         const Divider(),
         ListTile(contentPadding:EdgeInsets.zero,title:const Text('Once-off success fee'),trailing:Text(communityMoney(communityListingFeeCents),style:const TextStyle(fontWeight:FontWeight.bold,color:TeyzaDesign.forest))),
         const Text('No upfront payment. The fee comes from the first completed transaction. Identity and item checks apply.'),

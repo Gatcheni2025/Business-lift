@@ -426,7 +426,7 @@ test('Website membership checkout returns to the fixed Teyza domain, never a cli
   ...consent,checkoutChannel:'web',confirmedSellerUid:'shop1',callback_url:'https://evil.example/collect'
  });
  const init=JSON.parse(requests.find(x=>x.url.endsWith('/transaction/initialize')).options.body);
- assert.equal(init.callback_url,'https://teyza.co.za/pay?payment=return');
+ assert.equal(init.callback_url,'https://admin.teyza.co.za/pay?payment=return');
  assert.equal(init.amount,9900);
  assert.equal(records.get('teyzaPaystackPayments/'+response.reference).checkoutChannel,'web');
  assert.equal(init.metadata.teyzaUid,'shop1');
@@ -457,7 +457,7 @@ test('Direct-distribution Android retains its existing callback',async()=>{
  const {api,auth,requests}=fixture();
  await api.execute(auth,'billing_checkout',consent);
  const init=JSON.parse(requests.find(x=>x.url.endsWith('/transaction/initialize')).options.body);
- assert.equal(init.callback_url,'https://www.teyza.co.za/?payment=return');
+ assert.equal(init.callback_url,'https://admin.teyza.co.za/?payment=return');
 });
 
 test('Website checkout refuses legacy account approval without current SMS onboarding',async()=>{

@@ -252,10 +252,10 @@ class _RegistrationState extends State<SellerRegistrationPage> with WidgetsBindi
   @override Widget build(BuildContext context)=>Scaffold(backgroundColor:const Color(0xFFF7F8F5),
     appBar:AppBar(backgroundColor:const Color(0xFFF7F8F5),foregroundColor:ownerInk,title:const Text('Register your business')),
     body:SafeArea(child:ListView(controller:scroll,padding:const EdgeInsets.all(22),children:[
-      Container(padding:const EdgeInsets.all(24),decoration:BoxDecoration(color:ownerInk,borderRadius:BorderRadius.circular(26)),
+      Container(padding:const EdgeInsets.all(24),decoration:BoxDecoration(gradient:const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[Color(0xFF07382D),Color(0xFF0B5D4A)]),borderRadius:BorderRadius.circular(28),boxShadow:const [BoxShadow(color:Color(0x2407382D),blurRadius:24,offset:Offset(0,10))]),
         child:const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Text('LET’S BUILD YOUR LOCAL BUSINESS',style:TextStyle(color:Color(0xFF9DDFC0),fontSize:11,letterSpacing:1.5)),SizedBox(height:12),
-          Text('Your shop.\nA bigger neighbourhood.',style:TextStyle(color:Colors.white,fontSize:29,fontWeight:FontWeight.w800,height:1.1)),SizedBox(height:14),
+          Text('LET’S BUILD YOUR LOCAL BUSINESS',style:TextStyle(fontFamily:'PT Sans',color:Color(0xFF9DDFC0),fontSize:11,letterSpacing:1.5,fontWeight:FontWeight.w800)),SizedBox(height:12),
+          Text('Your shop.\nA bigger neighbourhood.',style:TextStyle(fontFamily:'PT Sans',color:Colors.white,fontSize:32,fontWeight:FontWeight.w800,height:1.05)),SizedBox(height:14),
           Wrap(spacing:12,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
             Text('1  Shop details',style:TextStyle(color:Color(0xFFD0E0D7),height:1.5)),
             Icon(Icons.arrow_forward_rounded,color:Color(0xFF83D9AE),size:17),
@@ -309,9 +309,18 @@ class _RegistrationState extends State<SellerRegistrationPage> with WidgetsBindi
         const SizedBox(height:8),Text(categoryExplanation,style:const TextStyle(
           color:Color(0xFF547363),fontWeight:FontWeight.w600,height:1.4)),
         const SizedBox(height:16),
-        DropdownButtonFormField<String>(initialValue:legalType,isExpanded:true,decoration:const InputDecoration(labelText:'Register as',border:OutlineInputBorder()),
-          items:const [DropdownMenuItem(value:'individual',child:Text('Individual seller')),DropdownMenuItem(value:'company',child:Text('Registered company'))],
-          onChanged:busy?null:(v){setState((){legalType=v??'individual';consent=false;});scheduleDraftSave();}),const SizedBox(height:16),
+        const Text('Register as',style:TextStyle(fontWeight:FontWeight.w800)),
+        const SizedBox(height:8),
+        Row(children:[
+          Expanded(child:legalType=='individual'
+            ?FilledButton(key:const ValueKey('register-as-individual'),onPressed:busy?null:(){setState((){legalType='individual';consent=false;});scheduleDraftSave();},child:const Text('Individual'))
+            :OutlinedButton(key:const ValueKey('register-as-individual'),onPressed:busy?null:(){setState((){legalType='individual';consent=false;});scheduleDraftSave();},child:const Text('Individual'))),
+          const SizedBox(width:8),
+          Expanded(child:legalType=='company'
+            ?FilledButton(key:const ValueKey('register-as-company'),onPressed:busy?null:(){setState((){legalType='company';consent=false;});scheduleDraftSave();},child:const Text('Business'))
+            :OutlinedButton(key:const ValueKey('register-as-company'),onPressed:busy?null:(){setState((){legalType='company';consent=false;});scheduleDraftSave();},child:const Text('Business'))),
+        ]),
+        const SizedBox(height:16),
         for(final f in [(name,'Shop name',120,true),(phone,'Contact number',25,true),
           if(legalType=='company')(company,'Registered company name',160,true),if(legalType=='company')(number,'Company registration number',50,true)])Padding(padding:const EdgeInsets.only(bottom:16),
           child:TextFormField(controller:f.$1,maxLength:f.$3,enabled:!busy,keyboardType:f.$1==phone?TextInputType.phone:TextInputType.text,

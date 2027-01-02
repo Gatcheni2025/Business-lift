@@ -203,10 +203,11 @@ extension _MapPanel on _TeyzaNearbyMarketplaceState {
     return pins.values.toList();
   }
 
-  Marker _priceMarker(NearbyMapBusiness item) {
-    final west = item.point.longitude < _center.longitude;
+  Marker _priceMarker(NearbyMapBusiness item, {LatLng? at}) {
+    final point = at ?? item.point;
+    final west = point.longitude < _center.longitude;
     return Marker(
-      point: item.point,
+      point: point,
       width: 144,
       height: 76,
       child: Stack(

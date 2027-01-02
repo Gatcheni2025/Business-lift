@@ -4,6 +4,7 @@ const crypto=require('node:crypto');
 const D=require('./domain');
 const P=require('./publication');
 const webhookSignature=require('./webhook-signature');
+const {publicUrl}=require('./public-base-url');
 const {quote:calendarQuote,PRORATED_TERMS_VERSION}=require('./billing-proration');
 const MONTHLY_CENTS=9900,PROMO_CENTS=2900,PROMO_MS=7*86400000;
 const SUBSCRIPTION_TERMS_VERSION='seller-r99-monthly-2026-11';
@@ -150,8 +151,8 @@ function createBilling({db,clock=Date.now,getSecret=()=>'',getSigningSecret=()=>
       ...(old.prorationQuoteDate?{quoteDate:old.prorationQuoteDate}:{}),
       promotionDays:isPromo?7:null,requiresReturnVerification:true,alreadyStarted:true};}
     const payload={email:auth.email,amount,currency:'ZAR',channels:['card'],reference,
-      callback_url:webCheckout?'https://teyza.co.za/pay?payment=return':
-        'https://www.teyza.co.za/?payment=return',
+      callback_url:webCheckout?publicUrl('/pay?payment=return'):
+        publicUrl('/?payment=return'),
       metadata:{teyzaUid:uid,teyzaKind:isPromo?'promotion':'membership'}};
     // Charge the strictly verified server-quoted initial amount once;
     // the regular R99 first-of-month renewal is scheduled only after

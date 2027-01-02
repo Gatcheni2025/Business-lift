@@ -837,10 +837,11 @@ class ShopperAccountPanelState extends State<ShopperAccountPanel> {
                           const SizedBox(height: 8),
                           Text(
                               registering
-                                  ? 'New to Teyza'
+                                  ? 'Join Teyza'
                                   : widget.signInReason ?? 'Sign in to Teyza',
                               style: const TextStyle(
-                                  fontSize: 26, fontWeight: FontWeight.w900)),
+                                  fontFamily: 'PT Sans',
+                                  fontSize: 30, fontWeight: FontWeight.w800, height: 1.05)),
                           const SizedBox(height: 6),
                           Text(
                               registering
@@ -1181,7 +1182,7 @@ class ShopperAccountPanelState extends State<ShopperAccountPanel> {
                                           label: Text(
                                               registering
                                                   ? 'Already on Teyza? Sign in'
-                                                  : 'New to Teyza? Get started for free',
+                                                  : 'Create an account',
                                               style: const TextStyle(
                                                   color: Color(0xFF087D5E),
                                                   fontWeight:

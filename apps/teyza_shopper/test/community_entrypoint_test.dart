@@ -31,7 +31,7 @@ void main(){
     nativeSessionLookup:()async=>nativeSaved,initialPoint:const LatLng(-29.8587,31.0218),
     supplierLoader:()async=>[],requestSpacing:Duration.zero,loader:(_,__,___)async=>[],ownerLookup:(_)async=>DirectoryOwnerSnapshot(ownerState)));
   await t.pumpAndSettle();
-  expect(find.byKey(const ValueKey('nearby-radius-3')),findsOneWidget);
+  expect(find.byKey(const ValueKey('shop-nationwide')),findsOneWidget);
   expect(find.text('Buy & Borrow'),findsOneWidget);
   expect(find.text('Discover'),findsNothing);
   expect(find.byKey(const ValueKey('home-teyza-work')),findsNothing);
@@ -42,9 +42,8 @@ void main(){
   await tap('nav-shop');
   expect(find.text('Borrow'),findsNothing);
   await tap('shop-nearby');
-  expect(find.byType(LocalFeed),findsOneWidget);
-  expect(find.byKey(const ValueKey('community-borrow-profile')),findsOneWidget);
-  await tap('community-borrow-profile');
+  expect(find.byKey(const ValueKey('home-map-frame-white-v2')),findsOneWidget);
+  await tap('nav-cash');
   expect(find.byType(DirectoryAccountPage),findsOneWidget);
   expect(find.byType(TrustPage),findsNothing);
   await t.binding.handlePopRoute();await t.pumpAndSettle();

@@ -521,6 +521,8 @@ class _DirectoryScreenState extends State<TeyzaDirectoryScreen> {
         supplierStore:widget.supplierStore,shopBuilder:widget.supplierStore==null?null:_shop151,initiallyShop:widget.initiallyShop,
         onAccount:widget.onAccount,onWork:widget.onWork,onGrow:widget.onGrow,onCommunityLend:widget.onCommunityLend,onCommunitySell:widget.onCommunitySell,onRegister:widget.showPreviewBanner?null:widget.onUpdateBusiness,onLocalProducts:widget.onLocalProducts,onLocalCart:widget.onLocalCart,onLocalOrders:widget.onLocalOrders,sponsoredLoader:widget.sponsoredLoader,onSponsoredBusiness:_openAdBusiness,onVerifiedListings:widget.onVerifiedListings,
         onCommunityItem:communityPublicBrowseQa&&!widget.showPreviewBanner?(id,point,radius)=>Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>CommunityPublicMapPage(point:point,radius:radius.clamp(1,20).toInt(),area:_areaTitle,nativeMap:widget.nativeMap,initialItemId:id,signIn:widget.shopping?.signIn,onVerifyBorrower:widget.onCommunityBorrow))):null,
+        lenderLoader:widget.showPreviewBanner?null:(point,radius)=>publicNearby(point,radius.clamp(1,20).toInt()),
+        session:widget.shopping?.session,
         verifiedAreas:_verifiedAreas,verifiedSearch:widget.verifiedSearch,basketCount:widget.basketCount,basketLabel:widget.basketLabel,
         requestSpacing: widget.requestSpacing,
         onChooseLocation: () => unawaited(_choose()),

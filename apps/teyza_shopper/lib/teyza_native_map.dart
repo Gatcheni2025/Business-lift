@@ -15,12 +15,13 @@ void configureTeyzaMapbox() {
   if (teyzaMapboxEnabled) mb.MapboxOptions.setAccessToken(_accessToken);
 }
 
-// Shared palette for Mapbox layers, filter chips and category labels.
+// Restrained, equal-weight category colours. None uses Teyza forest, so
+// the selected pin stays visually separate from the other category pins.
 const teyzaMapCategoryColors = <String, String>{
-  'spaza': '#16743a', 'retail': '#007c83', 'food': '#bc5100',
-  'beauty': '#983daf', 'wholesale': '#274eb2', 'manufacturing': '#7151b8',
-  'home': '#a36613', 'auto': '#455a64', 'professional': '#3447a4',
-  'logistics': '#1475b8', 'events': '#bb326b', 'services': '#087b68',
+  'spaza': '#3E6B58', 'retail': '#3D6D8C', 'food': '#8E5A3C',
+  'beauty': '#7A5274', 'wholesale': '#345E86', 'manufacturing': '#5A6848',
+  'home': '#B86A32', 'auto': '#4F6570', 'professional': '#4E5D86',
+  'logistics': '#5C4E7A', 'events': '#7A5164', 'services': '#9A4545',
 };
 Color teyzaMapCategoryColor(String category) => Color(int.parse(
   'FF' + (teyzaMapCategoryColors[category] ?? '#005d4c').substring(1), radix: 16));
@@ -88,18 +89,21 @@ Set<String> teyzaCompactPins(Iterable<TeyzaMapPoint> points, double zoom,
 }
 
 String teyzaMapPointsJson(Iterable<TeyzaMapPoint> points, {String? selected,
-    bool selectionOnly = false, bool focusSelection = false, double? zoom}) {
+    bool selectionOnly = false, bool focusSelection = false, double? zoom,
+    String? nearest}) {
   // Keep other shops at their true coordinates and allow price comparisons.
   final dim = focusSelection && !selectionOnly && selected != null &&
       points.any((point) => point.id == selected && point.price == null);
   final compact = zoom != null && !selectionOnly && !dim
       ? teyzaCompactPins(points, zoom) : const <String>{};
+  final labelled = selected ?? nearest;
   return jsonEncode(_collection([
     for (final p in points)
       if (selectionOnly ? p.id == selected : p.id != selected)
         _point(p.coordinate, {
           if (dim) 'muted': true,
           if (compact.contains(p.id)) 'compact': true,
+          if (p.id == labelled) 'showLabel': true,
           'businessId': p.id, 'category': p.category, 'verified': p.verified, 'name': p.name, if(p.price!=null) 'price': p.price,
         }),
   ]));
@@ -169,7 +173,6 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
   static const _selected = 'teyza-selected';
   static const _radius = 'teyza-radius';
   static const _origin = 'teyza-origin';
-  static const _clusters = 'teyza-clusters';
   static const _pins = 'teyza-pins';
   static const _active = 'teyza-active';
   mb.MapboxMap? _map;
@@ -187,16 +190,46 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
   LatLng _latLng(mb.Point point) =>
     LatLng(point.coordinates.lat.toDouble(), point.coordinates.lng.toDouble());
 
-  Map<String, String> _data() => {
-    _businesses: teyzaMapPointsJson(widget.businesses, selected: widget.selected,
+  List<TeyzaMapPoint> _spreadPoints() {
+    final placed = <String, LatLng>{};
+    final ordered = [...widget.businesses]..sort((a, b) => a.id.compareTo(b.id));
+    final metersPerPixel = 156543.03392 * math.cos(widget.center.latitude * math.pi / 180) / math.pow(2, _pinZoom);
+    final minMeters = math.max(18.0, 28 * metersPerPixel);
+    const distance = Distance();
+    for (final item in ordered) {
+      var point = item.coordinate;
+      for (var attempt = 0; attempt < 8; attempt++) {
+        final clash = placed.values.any((other) => distance.as(LengthUnit.Meter, point, other) < minMeters);
+        if (!clash) break;
+        final angle = (placed.length + attempt) * 2.2;
+        final north = math.cos(angle) * minMeters * (attempt + 1) / 111195;
+        final east = math.sin(angle) * minMeters * (attempt + 1) /
+            (111195 * math.max(.2, math.cos(item.coordinate.latitude * math.pi / 180)));
+        point = LatLng(item.coordinate.latitude + north, item.coordinate.longitude + east);
+      }
+      placed[item.id] = point;
+    }
+    return [
+      for (final item in widget.businesses)
+        TeyzaMapPoint(item.id, placed[item.id] ?? item.coordinate, item.category, item.verified,
+          name: item.name, price: item.price),
+    ];
+  }
+
+  Map<String, String> _data() {
+    final points = _spreadPoints();
+    return {
+    _businesses: teyzaMapPointsJson(points, selected: widget.selected,
         focusSelection: widget.namedPins && !widget.preview,
-        zoom: widget.namedPins && !widget.preview ? _pinZoom : null),
-    _selected: teyzaMapPointsJson(widget.businesses, selected: widget.selected, selectionOnly: true),
+        zoom: widget.namedPins && !widget.preview ? _pinZoom : null,
+        nearest: points.isEmpty ? null : points.first.id),
+    _selected: teyzaMapPointsJson(points, selected: widget.selected, selectionOnly: true),
     _radius: teyzaRadiusJson(widget.center, widget.radius, confirmed: widget.confirmed && !widget.preview && !widget.closeUserView),
     _origin: jsonEncode(_collection(widget.confirmed && !widget.preview ? [
       _point(widget.origin, {'label': widget.originIsGps ? 'You' : widget.browsingArea ? 'Search area' : 'Your area'}),
     ] : [])),
-  };
+    };
+  }
 
   @override
   void didUpdateWidget(covariant TeyzaNativeMap oldWidget) {
@@ -220,32 +253,21 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
       final data = _data();
       for (final entry in data.entries) {
         await map.addSource(mb.GeoJsonSource(id: entry.key, data: entry.value,
-          cluster: entry.key == _businesses ? !widget.namedPins : null,
-          clusterRadius: entry.key == _businesses && !widget.namedPins ? 48.0 : null,
-          clusterMaxZoom: entry.key == _businesses && !widget.namedPins ? 18.0 : null,
+          cluster: false,
           maxzoom: entry.key == _businesses ? 20.0 : null));
       }
       await _layer(map, 'teyza-radius-fill', 'fill', _radius,
         {'fill-color': '#0b5d4a', 'fill-opacity': widget.namedPins ? .035 : .13});
       await _layer(map, 'teyza-radius-edge', 'line', _radius,
         {'line-color': '#0b5d4a', 'line-opacity': widget.namedPins ? .45 : 1.0, 'line-width': 2, 'line-dasharray': [2, 2]});
-      if (!widget.namedPins) await _layer(map, _clusters, 'circle', _businesses, {
-        'circle-color': '#0a4d3c',
-        'circle-radius': ['step', ['get', 'point_count'], 17, 15, 21, 50, 25],
-        'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2.5,
-      }, filter: ['has', 'point_count']);
-      if (!widget.namedPins) await _layer(map, 'teyza-cluster-counts', 'symbol', _businesses,
-        {'text-color': '#ffffff'}, filter: ['has', 'point_count'],
-        layout: {'text-field': ['to-string', ['get', 'point_count_abbreviated']],
-          'text-size': 13, 'text-allow-overlap': true, 'text-ignore-placement': true});
-      final colors = <Object>['case',['get','verified'],'#0a4d3c',teyzaMapColorExpression()];
+      final colors = teyzaMapColorExpression();
       const muted = ['has', 'muted'];
       const compact = ['has', 'compact'];
       const small = ['any', muted, compact];
       const showLabel = ['!', small];
       await _layer(map, _pins, 'circle', _businesses, {
         'circle-color': colors,
-        'circle-radius': ['case', small, 5, ['get','verified'],widget.namedPins?17:13,widget.namedPins?14:10],
+        'circle-radius': ['case', small, 5, widget.namedPins?13:11],
         'circle-opacity': ['case', muted, .28, compact, .56, 1],
         'circle-stroke-color': '#ffffff',
         'circle-stroke-opacity': ['case', small, .5, 1],
@@ -273,14 +295,10 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
           'text-allow-overlap': true, 'text-ignore-placement': true});
       if (widget.namedPins) await _layer(map, 'teyza-business-names', 'symbol', _businesses, {
         'text-color': '#142f29', 'text-halo-color': '#ffffff', 'text-halo-width': 2.5,
-      }, filter: showLabel, layout: {'text-field': ['case',['get','verified'],'',['get','name']], 'text-size': 11,
-        'symbol-sort-key':['case',['get','verified'],0,1],
-        'text-offset': [0, 1.65], 'text-anchor': 'top', 'text-max-width': 12,
-        'text-allow-overlap': false, 'text-ignore-placement': false});
-      if(widget.namedPins) await _layer(map,'teyza-verified-labels','symbol',_businesses,{'text-color':'#0a4d3c','text-halo-color':'#ffffff','text-halo-width':2.5},filter:['all',showLabel,['==',['get','verified'],true]],layout:{
-        'text-field':['case',['has','price'],['get','price'],['get','name']],
-        'text-size':12, 'text-variable-anchor':['top','bottom','left','right'],
-        'text-radial-offset':1.65, 'text-max-width':16,'text-allow-overlap':false});
+      }, filter: ['all', showLabel, ['has', 'showLabel']], layout: {
+        'text-field': ['case', ['has', 'price'], ['get', 'price'], ['get', 'name']],
+        'text-size': 11, 'text-offset': [0, 1.55], 'text-anchor': 'top', 'text-max-width': 12,
+        'text-allow-overlap': true, 'text-ignore-placement': true});
       await _layer(map, 'teyza-location-halo', 'circle', _origin,
         {'circle-color': '#2887ef', 'circle-radius': 18, 'circle-opacity': .20});
       await _layer(map, 'teyza-location-dot', 'circle', _origin,
@@ -296,7 +314,7 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
       await _layer(map, 'teyza-selection-halo', 'circle', _selected,
         {'circle-color': '#0b5d4a', 'circle-radius': widget.namedPins ? 30 : 26, 'circle-opacity': widget.namedPins ? .13 : .20});
       await _layer(map, _active, 'circle', _selected,
-        {'circle-color': colors, 'circle-radius': widget.namedPins ? 20 : 17, 'circle-stroke-color': '#ffffff',
+        {'circle-color': colors, 'circle-radius': widget.namedPins ? 16 : 14, 'circle-stroke-color': '#ffffff',
           'circle-stroke-width': 3});
       await _layer(map, 'teyza-active-label', 'symbol', _selected, {'text-color': '#ffffff'},
         layout: {'icon-image':['image',_categorySprites],'icon-size':1.25,'icon-allow-overlap':true,'icon-ignore-placement':true,'text-field': '', 'text-size': 15, 'text-allow-overlap': true,
@@ -424,7 +442,7 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
       final features = await map.queryRenderedFeatures(
         mb.RenderedQueryGeometry.fromScreenCoordinate(pixel),
         mb.RenderedQueryOptions(layerIds: [_active, _pins, 'teyza-active-verified-seal', 'teyza-verified-seals',
-          if (widget.namedPins) ...['teyza-active-name','teyza-verified-labels','teyza-business-names'] else _clusters]));
+          if (widget.namedPins) ...['teyza-active-name','teyza-business-names']]));
       if (!mounted) return;
       // A dot underneath the highlighted shop must never steal its tap.
       if (widget.namedPins && widget.selected != null && features.any((hit) {
@@ -442,29 +460,6 @@ class _TeyzaNativeMapState extends State<TeyzaNativeMap> {
         final id = properties['businessId'];
         if (id is String && widget.businesses.any((b) => b.id == id)) {
           widget.onSelect(id);
-          return;
-        }
-        if (properties['point_count'] is num) {
-          final geometry = feature['geometry'];
-          final coords = geometry is Map ? geometry['coordinates'] : null;
-          final target = coords is List && coords.length >= 2 &&
-              coords[0] is num && coords[1] is num
-            ? LatLng((coords[1] as num).toDouble(), (coords[0] as num).toDouble())
-            : _latLng(point);
-          final state = await map.getCameraState();
-          if (state.zoom >= 18) {
-            // Coincident pins remain accessible through the list.
-            widget.onCenterChanged(target);
-            widget.onPan();
-            return;
-          }
-          final camera = mb.CameraOptions(center: _mbPoint(target),
-            zoom: math.min(18.0, state.zoom + 2.5),
-            padding: mb.MbxEdgeInsets(top: widget.topInset + 18, left: 22,
-              bottom: widget.bottomInset + 16, right: 22));
-          if (!mounted) return;
-          if (MediaQuery.disableAnimationsOf(context)) await map.setCamera(camera);
-          else await map.flyTo(camera, mb.MapAnimationOptions(duration: 400));
           return;
         }
       }

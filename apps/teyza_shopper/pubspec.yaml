@@ -3,7 +3,7 @@ description: Teyza - discover local shops, categorized businesses and verified l
 publish_to: none
 # Build 120: business and supplier matching.
 # Build 122 separates profiles and retains a visible profile-photo editor.
-version: 1.0.179+201
+version: 1.0.180+202
 
 environment:
   sdk: ">=3.12.0 <4.0.0"
@@ -61,6 +61,7 @@ flutter:
     - assets/illustrations/
     - assets/images/
     - assets/images/essentials/
+    - assets/images/preview/
   fonts:
     - family: PT Sans
       fonts:

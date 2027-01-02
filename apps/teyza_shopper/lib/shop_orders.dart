@@ -7,6 +7,7 @@ import 'teyza_mobile_api.dart';
 import 'shopper_payment_preference.dart';
 import 'shopper_design.dart';
 import 'order_tracking.dart';
+import 'lender_bookings.dart';
 import 'vps_commerce_api.dart';
 import 'directory_location.dart';
 import 'za_delivery_address.dart';
@@ -407,6 +408,11 @@ class _OrdersState extends State<ShopOrdersPanel> with WidgetsBindingObserver {
                           label: Text(
                               '${orders.where((o) => o['status'] == 'completed').length} completed')),
                   ])),
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, children: [
+              OutlinedButton(onPressed: () => Navigator.push<void>(context, MaterialPageRoute(builder: (_) => LenderBookingsPage(session: widget.session))), child: const Text('Your rentals')),
+              OutlinedButton(onPressed: () => Navigator.push<void>(context, MaterialPageRoute(builder: (_) => LenderBookingsPage(session: widget.session, asLender: true))), child: const Text('Lending bookings')),
+            ]),
             const SizedBox(height: 18),
             if (widget.session.idToken == null)
               Card(
@@ -720,6 +726,15 @@ class ShopperCheckoutPage extends StatefulWidget {
       this.paymentPreferenceStore});
   @override
   State<ShopperCheckoutPage> createState() => _CheckoutState();
+}
+
+String _checkoutPhoto(String name) {
+  final text = name.toLowerCase();
+  if (text.contains('bread')) return 'assets/images/essentials/bread.webp';
+  if (text.contains('milk')) return 'assets/images/essentials/milk.webp';
+  if (text.contains('egg')) return 'assets/images/essentials/eggs.webp';
+  if (text.contains('rice')) return 'assets/images/essentials/rice.webp';
+  return 'assets/images/essentials/soap.webp';
 }
 
 const int shopperCardMinimumCents = 10000;
@@ -1050,9 +1065,9 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
     return Scaffold(
         backgroundColor: Colors.white,
         appBar: AppBar(
-            backgroundColor: TeyzaDesign.deepTeal,
-            foregroundColor: Colors.white,
-            flexibleSpace: const DecoratedBox(decoration: BoxDecoration(gradient: TeyzaDesign.brandGradient)),
+            backgroundColor: Colors.white,
+            foregroundColor: TeyzaDesign.ink,
+            elevation: 0,
             title: Text(widget.wholesale
                 ? 'Wholesale stock request'
                 : 'Your checkout')),
@@ -1254,7 +1269,13 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
                         : mobileRows(quote!['items']))
                       ListTile(
                           contentPadding: EdgeInsets.zero,
+                          leading: ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: Image.asset(_checkoutPhoto(item['name'].toString()), width: 48, height: 48, fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFFE7F4EE), child: SizedBox(width: 48, height: 48, child: Icon(Icons.shopping_bag_outlined)))),
+                          ),
                           title: Text(item['name'].toString()),
+                          subtitle: item['priceCents'] is num ? Text('R${(((item['priceCents'] as num) / 100)).toStringAsFixed(2)}') : null,
                           trailing: Text('×' + item['quantity'].toString())),
                     if (quote != null) ...[
                       const Divider(height: 24),

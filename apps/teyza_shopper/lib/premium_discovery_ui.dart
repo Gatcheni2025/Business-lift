@@ -120,20 +120,15 @@ class TeyzaExploreNavigation extends StatelessWidget {
                 color: selected ? TeyzaDesign.forest : TeyzaDesign.muted)),
             const SizedBox(height: 2),
             Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(label,
-              style: TextStyle(fontSize: 11, fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              style: TextStyle(fontFamily: 'PT Sans', fontSize: 11, fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
                 color: selected ? TeyzaDesign.forest : TeyzaDesign.muted)))),
           ])))));
   }
   @override
-  Widget build(BuildContext context) => SizedBox(height:64,child:Padding(
-    padding:const EdgeInsets.fromLTRB(9,2,9,3),child:DecoratedBox(
-    decoration: BoxDecoration(color: Colors.white,
-      border:Border.all(color:marketplace?const Color(0xFFE7ECE9):const Color(0xFFC5E1D9)),
-      borderRadius:BorderRadius.circular(30),
-      boxShadow: TeyzaDesign.floatingShadows),
-    child: Material(color: Colors.white,
-      borderRadius: BorderRadius.circular(30),
-      clipBehavior: Clip.antiAlias, child: Row(children: [
+  Widget build(BuildContext context) => SizedBox(height:68,child:DecoratedBox(
+    decoration: const BoxDecoration(color: Colors.white,
+      border: Border(top: BorderSide(color: Color(0xFFE6ECE8)))),
+    child: Material(color: Colors.white, child: Row(children: [
       _destination(0, 'Home', Icons.home_rounded, Icons.home_outlined),
       if(!marketplace) _destination(5, 'Explore', Icons.explore_rounded, Icons.explore_outlined),
       if(marketplace) _destination(1,onCash==null?'Buy':'Buy & Borrow',Icons.shopping_bag_rounded,Icons.shopping_bag_outlined,
@@ -154,7 +149,7 @@ class TeyzaExploreNavigation extends StatelessWidget {
         onTap:onGrow),
       _destination(3, 'Orders', Icons.receipt_long_rounded, Icons.receipt_long_outlined),
       _destination(4, 'Account', Icons.person_rounded, Icons.person_outline_rounded),
-    ])))));
+    ]))));
 }
 
 class ExploreCommerceEmpty extends StatelessWidget {

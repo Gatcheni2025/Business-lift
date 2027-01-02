@@ -25,9 +25,11 @@ import 'local_benefits_api.dart';
 import 'profile_pictures.dart' show businessPictureChanges;
 import 'supplier_storefront.dart';
 import 'cash_actions.dart';
+import 'lender_nearby.dart';
+import 'shopper_auth.dart';
 part 'map_shop_panel.dart';
 
-const nearbyMapRadii = <int>[1, 3, 5, 10, 20, 30, 50];
+const nearbyMapRadii = <int>[1, 3, 5, 10, 20];
 const nearbyDefaultRadius = 3;
 
 int? nextNearbyRadius(int radius) {
@@ -88,7 +90,7 @@ class NearbyMapBusiness {
   final String? price;
   final LatLng point;
   final bool verified;
-  final bool communityItem;
+  final bool communityItem, lender;
   final PublicCardDetails publicDetails;
   final VoidCallback onProfile, onDirections;
   final VoidCallback? onChat, onShop, onOffers, onOpenDetails, onClaim;
@@ -99,7 +101,7 @@ class NearbyMapBusiness {
   const NearbyMapBusiness({required this.id, required this.name, this.price,
     required this.category, required this.description, required this.point,
     required this.onProfile, required this.onDirections, this.address = '',
-    this.photo = '', this.phone = '', this.verified = false, this.communityItem=false, this.publicDetails=const PublicCardDetails(),this.onChat,
+    this.photo = '', this.phone = '', this.verified = false, this.communityItem=false, this.lender=false, this.publicDetails=const PublicCardDetails(),this.onChat,
     this.onShop, this.onOffers, this.onOpenDetails, this.onClaim, this.resolvePhone, this.offerLabel = 'View business',
     this.hoursLabel = '', this.tradingHours = '', this.rating, this.ratingCount = 0});
 }
@@ -108,7 +110,7 @@ List<NearbyMapBusiness> communityHomeMapItems(List<Map<String,dynamic>> rows,Val
   return <NearbyMapBusiness>[for(final r in rows.where(publicRowValid)) NearbyMapBusiness(
       id:'community-'+(r['id'] as String),name:r['title'] as String,category:'retail',communityItem:true,
       description:"${r['kind']=='lend'?'For rent':'For sale'} · ${r['condition']=='new'?'New':'Used'} · ${r['area']}",
-      price:'R'+((r['cents'] as int)/100).toStringAsFixed(2)+(r['kind']=='lend'?'/day':''),
+      price:'R'+((r['cents'] as int)/100).toStringAsFixed(2)+(r['kind']=='lend'?' / day':''),
       address:r['area'] as String,point:LatLng((r['lat'] as num).toDouble(),(r['lng'] as num).toDouble()),
       onProfile:()=>open(r['id'] as String),
       onOffers:()=>open(r['id'] as String),
@@ -117,6 +119,30 @@ List<NearbyMapBusiness> communityHomeMapItems(List<Map<String,dynamic>> rows,Val
 
 /// Both marker and card layers consume this exact list. Coordinate-less
 /// records are excluded; a shared city name is not evidence of proximity.
+/// Keep every business as its own category pin. Pins that would sit on top of
+/// each other are nudged apart so both icons stay visible and tappable.
+Map<String, LatLng> spreadNearbyPinPoints(List<NearbyMapBusiness> items, double zoom, LatLng center) {
+  final placed = <String, LatLng>{};
+  final ordered = [...items]..sort((a, b) => a.id.compareTo(b.id));
+  final metersPerPixel = 156543.03392 * math.cos(center.latitude * math.pi / 180) / math.pow(2, zoom);
+  final minMeters = math.max(18.0, 28 * metersPerPixel);
+  const distance = Distance();
+  for (final item in ordered) {
+    var point = item.point;
+    for (var attempt = 0; attempt < 8; attempt++) {
+      final clash = placed.values.any((other) => distance.as(LengthUnit.Meter, point, other) < minMeters);
+      if (!clash) break;
+      final angle = (placed.length + attempt) * 2.2;
+      final north = math.cos(angle) * minMeters * (attempt + 1) / 111195;
+      final east = math.sin(angle) * minMeters * (attempt + 1) /
+          (111195 * math.max(.2, math.cos(item.point.latitude * math.pi / 180)));
+      point = LatLng(item.point.latitude + north, item.point.longitude + east);
+    }
+    placed[item.id] = point;
+  }
+  return placed;
+}
+
 List<NearbyMapBusiness> filterNearbyMapBusinesses(
     Iterable<NearbyMapBusiness> items, LatLng center, int radius,
     {String category = 'all', String query = ''}) {
@@ -155,7 +181,7 @@ class TeyzaNearbyMarketplace extends StatefulWidget {
   final Widget? premiumHeader;
   final SupplierStore? supplierStore;
   final Widget Function()? shopBuilder;
-  final bool initiallyShop;
+  final bool initiallyShop, initiallyNearby;
   final MapShopping? shopping;
   final Widget Function(VoidCallback,bool)? headerBuilder;
   final VoidCallback? onNotifications,onAccount,onGrow,onRegister,onWork,onCommunitySell;
@@ -174,6 +200,8 @@ class TeyzaNearbyMarketplace extends StatefulWidget {
   final NearbyDirectoryLoader? loadApprovedDirectory;
   final NearbyBusinessComposer compose;
   final void Function(String,LatLng,int)? onCommunityItem;
+  final Future<List<Map<String,dynamic>>> Function(LatLng point,int radiusKm)? lenderLoader;
+  final ShopperSession? session;
   final VoidCallback onChooseLocation;
   final Future<bool> Function(Uri)? externalLauncher;
   final Duration requestSpacing;
@@ -184,13 +212,16 @@ class TeyzaNearbyMarketplace extends StatefulWidget {
     this.externalLauncher, this.onRefreshMerchants,this.loadApprovedDirectory,
     this.locationConfirmed = true, this.originIsGps = false,this.browsingArea=false,this.onRadiusChanged, this.nativeMap = false,
     this.onNotifications, this.onAccount, this.onWork, this.onGrow,this.onRegister,this.onCommunityLend,this.onCommunitySell,this.requestedRadius, this.onLocalProducts,this.onLocalCart,this.onLocalOrders,this.sponsoredLoader,this.onSponsoredBusiness,this.onVerifiedListings,this.verifiedAreas=const [],this.verifiedSearch, this.premiumDiscovery = false, this.premiumHeader,this.shopping,this.headerBuilder,this.supplierStore,this.shopBuilder,
-    this.basketCount=0,this.basketLabel='',this.requestSpacing = const Duration(milliseconds: 850),this.initiallyShop=false,this.onCommunityItem});
+    this.basketCount=0,this.basketLabel='',this.requestSpacing = const Duration(milliseconds: 850),this.initiallyShop=false,this.initiallyNearby=false,this.onCommunityItem,this.lenderLoader,this.session});
   @override
   State<TeyzaNearbyMarketplace> createState() => _TeyzaNearbyMarketplaceState();
 }
 
-class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with WidgetsBindingObserver {
+class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   final _map = MapController();
+  late final AnimationController _cameraMotion = AnimationController(vsync: this, duration: const Duration(milliseconds: 420));
+  LatLng? _cameraFrom, _cameraTo;
+  double _zoomFrom = 0, _zoomTo = 0;
   final _shop = _MapPanelState();
   void _edit(VoidCallback action){if(mounted)setState(action);}
   bool get _shopping=>_shop.mode.isNotEmpty && widget.shopping!=null;
@@ -278,7 +309,9 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   // Reserve only the compact card and header space. Keep accessible text room.
   double get _textGrowth => math.max(0.0,MediaQuery.textScalerOf(context).scale(14)/14-1);
   bool get _market151=>widget.supplierStore!=null&&widget.shopBuilder!=null;
-  bool get _shelfVisible=>_market151&&_tab==0&&!_shopping;
+  late bool _nearYouMap=widget.initiallyNearby;
+  bool get _retailHome=>_market151&&!_nearYouMap&&(_tab==0||_tab==1);
+  bool get _shelfVisible=>false;
   double get _shelfHeight=>_mapHeight<540?104:146;
   double get _carouselHeight=>_market151?(_mapHeight>=680?120:112)+_textGrowth*85:illustratedBusinessCardHeight(context);
   double get _premiumPanelHeight {
@@ -291,7 +324,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     if(!widget.premiumDiscovery||_mapHeight<=0)return .44;
     return (_premiumPanelHeight/math.max(1.0,_mapHeight-_navInset)).clamp(.25,.72).toDouble();
   }
-  double get _topInset => _market151 ? (_shopping?196.0:(_mapHeight>=680?188.0:164.0))+_textGrowth*22 : widget.premiumDiscovery ? (widget.premiumHeader == null && widget.headerBuilder==null ? 112.0 : 242.0 + _textGrowth * 24) : 194.0;
+  double get _topInset => _market151 ? (_shopping?196.0:(_mapHeight>=680?284.0:260.0))+_textGrowth*22+(_shopping?0:(_legendOpen?84.0:38.0)) : widget.premiumDiscovery ? (widget.premiumHeader == null && widget.headerBuilder==null ? 112.0 : 242.0 + _textGrowth * 24) : 194.0;
   bool get _hasFloatingBasket=>!_market151&&widget.premiumDiscovery&&widget.basketCount>0&&widget.onLocalCart!=null;
   double get _navInset => widget.premiumDiscovery ? (_hasFloatingBasket?132.0:64.0)+(_shelfVisible?_shelfHeight:0) : 0.0;
   // The compact marketplace starts at its advertised radius so verified
@@ -326,9 +359,11 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   int _request = 0;
   VoidCallback? _cancelDirectoryWait;
   String _category = 'all', _query = '';
+  bool _legendOpen = false;
   String? _selected;
   List<OnlineShop> _directory = [];
   List<Map<String,dynamic>> _communityRows=[];
+  List<Map<String,dynamic>> _lenderRows=[];
   List<OnlineShop> _approvedDirectory = [];
   bool _approvedPending=false, _approvedFailed=false;
   List<VerifiedBusinessListing> _addressRows=[];
@@ -350,8 +385,18 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
       }
     }
     final community=widget.onCommunityItem==null?<NearbyMapBusiness>[]:communityHomeMapItems(_communityRows,(id)=>widget.onCommunityItem!(id,_center,_radius));
+    final lenders=_category=='all'||_category=='lender'
+      ? lenderMapItems(_lenderRows,_center,_radius,onOpen:(_){})
+      : <NearbyMapBusiness>[];
     final matches = filterNearbyMapBusinesses([...widget.compose(merged.values.toList()),...community], _center, _radius,
       category: _category, query: _query);
+    if (_category == 'all' || _category == 'lender') {
+      matches.addAll(lenders);
+      matches.sort((a, b) {
+        final promo = (b.lender && b.offerLabel == 'Sponsored' ? 1 : 0) - (a.lender && a.offerLabel == 'Sponsored' ? 1 : 0);
+        return promo;
+      });
+    }
     final result = matches.where((b) => !_favoritesOnly || _favorites.contains(b.id)).toList();
     if (_verifiedFirst) result.sort((a, b) {
       final verified = (b.verified ? 1 : 0).compareTo(a.verified ? 1 : 0);
@@ -462,6 +507,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     widget.shopping?.session.removeListener(_accountUpdated);
     _shop.dispose();
     _searchController.dispose();
+    _cameraMotion.dispose();
     _carouselScroll.dispose(); _sheet.dispose(); _map.dispose();
     super.dispose();
   }
@@ -539,6 +585,11 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
         if(mounted&&serial==_request)setState(()=>_communityRows=rows);
       }).catchError((Object _){if(mounted&&serial==_request)setState(()=>_communityRows=[]);}));
     }
+    if(widget.lenderLoader!=null){
+      unawaited(widget.lenderLoader!(point,radius.clamp(1,20).toInt()).then((rows){
+        if(mounted&&serial==_request)setState(()=>_lenderRows=rows);
+      }).catchError((Object _){if(mounted&&serial==_request)setState(()=>_lenderRows=[]);}));
+    }
     if(widget.loadApprovedDirectory!=null){
       setState((){_approvedDirectory=[];_approvedPending=true;_approvedFailed=false;});
       unawaited(_refreshApproved(serial,point,radius));
@@ -603,6 +654,34 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   EdgeInsets get _cameraPadding => EdgeInsets.fromLTRB(24, _topInset + 12, 24,
     _bottomInset + 12);
 
+  void _onCameraTick() {
+    if (!_mapReady || _cameraFrom == null || _cameraTo == null) return;
+    final t = Curves.easeInOutCubic.transform(_cameraMotion.value);
+    final from = _cameraFrom!, to = _cameraTo!;
+    _map.move(
+      LatLng(from.latitude + (to.latitude - from.latitude) * t,
+        from.longitude + (to.longitude - from.longitude) * t),
+      _zoomFrom + (_zoomTo - _zoomFrom) * t,
+    );
+  }
+
+  void _moveCamera(LatLng center, double zoom, {required bool animate}) {
+    _cameraMotion.stop();
+    _cameraMotion.removeListener(_onCameraTick);
+    if (!animate || _reduceMotion || (_map.camera.center == center && (_map.camera.zoom - zoom).abs() < .01)) {
+      _map.move(center, zoom);
+      return;
+    }
+    _cameraFrom = _map.camera.center;
+    _cameraTo = center;
+    _zoomFrom = _map.camera.zoom;
+    _zoomTo = zoom;
+    _cameraMotion
+      ..value = 0
+      ..addListener(_onCameraTick)
+      ..forward();
+  }
+
   void _fitRadius() {
     if (widget.nativeMap) {
       if (mounted) setState(() { _nativeFocus = null; _cameraRevision++; });
@@ -614,13 +693,16 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     final fitKm = street ? .12 : _radius.toDouble();
     final lat = fitKm / 111.195;
     final lon = lat / math.max(.15, math.cos(_center.latitude * math.pi / 180));
-    _map.fitCamera(CameraFit.bounds(bounds: LatLngBounds(
+    final fitted = CameraFit.bounds(bounds: LatLngBounds(
       LatLng((_center.latitude - lat).clamp(-85.0, 85.0).toDouble(),
         (_center.longitude - lon).clamp(-180.0, 180.0).toDouble()),
       LatLng((_center.latitude + lat).clamp(-85.0, 85.0).toDouble(),
         (_center.longitude + lon).clamp(-180.0, 180.0).toDouble())),
       padding: _cameraPadding, minZoom: street?teyzaShopperStreetZoom:3,
-      maxZoom: street?teyzaShopperStreetZoom:17));
+      maxZoom: street?teyzaShopperStreetZoom:17).fit(_map.camera);
+    // Keep the radius inside the visible map window. The fitted centre sits
+    // slightly off the raw coordinate when the header and sheet cover the map.
+    _moveCamera(fitted.center, fitted.zoom, animate: true);
   }
 
   void _scrollTop() {
@@ -655,7 +737,8 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
       if (changed) { _directory = []; _approvedDirectory=[];_approvedPending=false;_approvedFailed=false;_failed = [];_directoryReady=false; }
     });
     if (_sheet.isAttached) _sheet.jumpTo(_initialSheet);
-    _scrollTop(); _resetCarousel(); _fitRadius();
+    _scrollTop(); _resetCarousel();
+    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _fitRadius(); });
     if (changed) {widget.onRadiusChanged?.call(value);if(_shopping)_reloadShopping();unawaited(_refresh());}
   }
 
@@ -722,19 +805,62 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   }
   Color _categoryColor(String category) => teyzaMapCategoryColor(category);
 
-  Marker _backgroundPin(NearbyMapBusiness item, {bool dim = true}) => Marker(
-    point: item.point, width: 40, height: 40,
-    child: Semantics(button: true, label: item.name, child: GestureDetector(
-      key: ValueKey('nearby-marker-' + item.id),
-      behavior: HitTestBehavior.opaque,
-      onTap: () => _select(item),
-      child: Center(child: Container(
-        key: ValueKey((dim ? 'nearby-dimmed-' : 'nearby-compact-') + item.id),
-        width: 12, height: 12,
-        decoration: BoxDecoration(shape: BoxShape.circle,
-          color: _categoryColor(item.category).withValues(alpha: dim ? .28 : .56),
-          border: Border.all(color: const Color(0x80FFFFFF))))),
-    )),
+  Widget _categoryBadge(String category) {
+    final accent = _categoryColor(category);
+    return Container(
+      key: ValueKey('nearby-category-badge-$category'),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: .12),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(teyzaDiscoveryIcon(category), size: 12, color: accent),
+        const SizedBox(width: 3),
+        Flexible(child: Text(teyzaDiscoveryCategoryLabel(category),
+          maxLines: 1, overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: accent))),
+      ]),
+    );
+  }
+
+  Widget _businessNearbyBar() => Padding(
+    padding: const EdgeInsets.fromLTRB(12, 2, 12, 6),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Align(alignment: Alignment.centerLeft, child: Material(
+        color: Colors.white, elevation: 1, shadowColor: const Color(0x2207382D),
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          key: const ValueKey('nearby-legend-toggle'),
+          borderRadius: BorderRadius.circular(18),
+          onTap: () => setState(() => _legendOpen = !_legendOpen),
+          child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.storefront_rounded, size: 14, color: TeyzaDesign.forest),
+              const SizedBox(width: 4),
+              const Flexible(child: Text('Business nearby', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: 'PT Sans', fontSize: 12, fontWeight: FontWeight.w800, color: TeyzaDesign.forest))),
+              const SizedBox(width: 8),
+              Container(width: 8, height: 8, decoration: BoxDecoration(color: lenderPinColor, borderRadius: BorderRadius.circular(3))),
+              const SizedBox(width: 4),
+              const Text('Lender nearby', style: TextStyle(fontFamily: 'PT Sans', fontSize: 12, fontWeight: FontWeight.w800, color: TeyzaDesign.forest)),
+              const SizedBox(width: 4),
+              Icon(_legendOpen ? Icons.expand_less : Icons.expand_more, size: 16, color: TeyzaDesign.forest),
+            ])),
+        ),
+      )),
+      Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: SizedBox(height: 36, child: ListView(scrollDirection: Axis.horizontal, children: [
+          _filterChip('all', 'All', Icons.apps_rounded),
+          for (final id in const ['spaza', 'retail', 'wholesale', 'home', 'services', 'logistics',
+            'food', 'beauty', 'auto', 'professional', 'manufacturing', 'events'])
+            _filterChip(id, id == 'home' ? 'Repairs' : id == 'services' ? 'Health' :
+              id == 'logistics' ? 'Courier' : id == 'wholesale' ? 'Wholesale' :
+              id == 'retail' ? 'Shops' : id == 'spaza' ? 'Spaza' :
+              teyzaDiscoveryCategoryLabel(id), teyzaDiscoveryIcon(id)),
+        ])),
+      ),
+    ]),
   );
 
   void _clearMapSelection() {
@@ -745,42 +871,46 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     setState(() { _selected = null; _nativeFocus = null; });
   }
 
-  Marker _marker(NearbyMapBusiness item, bool selected) => item.price!=null&&!selected ? _priceMarker(item) : widget.premiumDiscovery ? Marker(
-    point: item.point, width: selected ? 186 : 154,
-    height: selected ? 118 : 82,
+  Marker _marker(NearbyMapBusiness item, bool selected, {bool labelled = false, LatLng? at}) => item.lender
+    ? Marker(point: at ?? item.point, width: labelled || selected ? 148 : 34, height: labelled || selected ? 62 : 34,
+        child: GestureDetector(key: ValueKey('nearby-marker-' + item.id), onTap: () => _select(item),
+          child: Column(children: [
+            Container(width: selected ? 32 : 28, height: selected ? 32 : 28,
+              decoration: BoxDecoration(color: lenderPinColor, borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.white, width: selected ? 2.5 : 1.5)),
+              child: const Icon(Icons.key_rounded, color: Colors.white, size: 15)),
+            if (labelled || selected) Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+          ])))
+    : item.price!=null&&!selected ? _priceMarker(item, at: at) : widget.premiumDiscovery ? Marker(
+    point: at ?? item.point, width: labelled || selected ? 148 : 36,
+    height: labelled || selected ? 62 : 36,
     child: Semantics(button: true,
       label: item.verified ? '${item.name}, Teyza verified' : item.name, selected: selected,
       child: GestureDetector(key: ValueKey('nearby-marker-' + item.id), onTap: () => _select(item),
-        child: Stack(alignment: Alignment.center, children: [
-          AnimatedContainer(duration: _reduceMotion ? Duration.zero : const Duration(milliseconds: 220),
-            curve: Curves.easeOutCubic, width: selected ? 64 : 40, height: selected ? 64 : 40,
+        child: Stack(alignment: Alignment.topCenter, children: [
+          AnimatedContainer(duration: _reduceMotion ? Duration.zero : const Duration(milliseconds: 180),
+            width: selected ? 34 : 28, height: selected ? 34 : 28,
             decoration: BoxDecoration(shape: BoxShape.circle,
-              color: selected ? TeyzaDesign.forest.withValues(alpha: .13) : Colors.transparent)),
-          AnimatedScale(scale: selected ? 1.12 : 1,
-            duration: _reduceMotion ? Duration.zero : const Duration(milliseconds: 200),
-            curve: Curves.easeOutBack,
-            child: SizedBox(width: 44, height: 44, child: Stack(clipBehavior: Clip.none, children: [
-              Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(shape: BoxShape.circle,
-                color: item.verified ? TeyzaDesign.forest : _categoryColor(item.category),
-                border: Border.all(color: Colors.white, width: 2.5),
-                boxShadow: const [BoxShadow(color: Color(0x220A4D3C), blurRadius: 10, offset: Offset(0, 3))]),
-                child: Icon(teyzaDiscoveryIcon(item.category), color: Colors.white, size: 20))),
-              if (item.verified) Positioned(right: -2, top: -2,
-                child: Container(key: ValueKey('nearby-verified-pin-' + item.id), width: 17, height: 17,
-                  decoration: BoxDecoration(color: _gold, shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white, width: 1.5)),
-                  child: const Icon(Icons.check_rounded, size: 12, color: _forest))),
-            ]))),
-          Positioned(left: 0, right: 0, bottom: 0,
-            child: Center(child: Material(color: Colors.white.withValues(alpha: .97),
-              borderRadius: BorderRadius.circular(8), elevation: 1,
-              child: Padding(padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                child: Text(item.name, maxLines: selected ? 2 : 1,
+              color: _categoryColor(item.category),
+              border: Border.all(color: Colors.white, width: selected ? 2.5 : 1.5),
+              boxShadow: [BoxShadow(color: selected ? const Color(0x330A4D3C) : const Color(0x22000000), blurRadius: selected ? 8 : 4, offset: const Offset(0, 1))]),
+            child: Icon(teyzaDiscoveryIcon(item.category), color: Colors.white, size: selected ? 16 : 14)),
+          if (item.verified) Positioned(right: labelled || selected ? 54 : 0, top: 0,
+            child: Container(key: ValueKey('nearby-verified-pin-' + item.id), width: 11, height: 11,
+              decoration: BoxDecoration(color: _gold, shape: BoxShape.circle,
+                border: Border.all(color: Colors.white, width: 1)),
+              child: const Icon(Icons.check_rounded, size: 8, color: _forest))),
+          if (labelled || selected) Positioned(left: 0, right: 0, bottom: 0,
+            child: Center(child: Material(color: Colors.white.withValues(alpha: .96),
+              borderRadius: BorderRadius.circular(7),
+              child: Padding(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                child: Text(item.name, maxLines: 1,
                   textAlign: TextAlign.center, overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: selected ? 12 : 11, color: TeyzaDesign.ink,
+                  style: const TextStyle(fontSize: 11, color: TeyzaDesign.ink,
                     fontWeight: FontWeight.w700)))))),
         ])))) : Marker(
-    point: item.point, width: selected ? 50 : 36, height: selected ? 50 : 36,
+    point: at ?? item.point, width: selected ? 50 : 36, height: selected ? 50 : 36,
     child: Semantics(button: true, label: item.name, selected: selected,
       child: GestureDetector(key: ValueKey('nearby-marker-' + item.id),
         onTap: () => _select(item),
@@ -832,8 +962,24 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
         }),
       children: [
         if (_tiles) TileLayer(urlTemplate: _tileTemplate,
-          userAgentPackageName: 'com.asiyedriver.asiye', maxNativeZoom: 18),
-        if (widget.locationConfirmed&&!(widget.premiumDiscovery&&_closeUserView)) CircleLayer(circles: [CircleMarker(point: _center,
+          userAgentPackageName: 'com.asiyedriver.asiye', maxNativeZoom: 18)
+        else OverlayImageLayer(overlayImages: [
+          OverlayImage(
+            bounds: LatLngBounds(
+              const LatLng(-30.145127183376108, 30.673828125),
+              const LatLng(-29.535229562948455, 31.376953125)),
+            imageProvider: const AssetImage('assets/images/durban-radius-map.jpg'),
+            filterQuality: FilterQuality.medium),
+          OverlayImage(
+            bounds: LatLngBounds(
+              const LatLng(-29.850173125689896, 30.95947265625),
+              const LatLng(-29.764377375163114, 31.058349609375)),
+            imageProvider: const AssetImage('assets/images/avoca-neighbourhood-map.jpg'),
+            filterQuality: FilterQuality.medium),
+        ]),
+        if (widget.locationConfirmed&&!(widget.premiumDiscovery&&_closeUserView)) CircleLayer(
+          key: ValueKey('nearby-radius-circle-$_radius'),
+          circles: [CircleMarker(point: _center,
           radius: _radius * 1000.0, useRadiusInMeter: true,
           color: const Color(0x26008063), borderColor: const Color(0xAA008063), borderStrokeWidth: 2)]),
         if (widget.locationConfirmed) MarkerLayer(markers: [Marker(point: widget.origin,
@@ -853,26 +999,19 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
               ),
             ]))]),
         Builder(builder: (context) {
-          final dim = widget.premiumDiscovery && selected != null && selected.price == null;
-          final compact = widget.premiumDiscovery && selected == null && !_pricing
-              ? teyzaCompactPins(items.map((item) => TeyzaMapPoint(item.id, item.point,
-                  item.category, item.verified, price: item.price)),
-                  MapCamera.of(context).zoom, flutterMap: true)
-              : const <String>{};
+          final zoom = MapCamera.of(context).zoom;
+          final nearestId = items.isEmpty ? null : items.first.id;
+          final spread = spreadNearbyPinPoints(items, zoom, _center);
           return MarkerLayer(markers: [
-            for (final item in items)
-              if (item.id != selected?.id && (dim || compact.contains(item.id)))
-                _backgroundPin(item, dim: dim),
-            if (!dim)
-              for (final item in items)
-                if (item.id != selected?.id && !compact.contains(item.id)) _marker(item, false),
-            if (selected != null) _marker(selected, true),
+            for (final item in items.where((item) => item.id != selected?.id))
+              _marker(item, false, labelled: selected == null && item.id == nearestId, at: spread[item.id]),
+            if (selected != null) _marker(selected, true, labelled: true, at: spread[selected.id]),
           ]);
         }),      ])),
     if (!widget.nativeMap) Positioned(top: _topInset + 8, left: 12, right: 64, child: Align(alignment: Alignment.topLeft,
       child: Material(color: Colors.white, borderRadius: BorderRadius.circular(13),
         child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-          child: Text(_tiles ? _tileCredit : 'Coordinate-only test view',
+          child: Text(_tiles ? _tileCredit : '© OpenStreetMap contributors',
             maxLines: 2, overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 10, color: Color(0xFF365D50))))))),
     if (selected != null && !widget.premiumDiscovery) Positioned(top: _topInset + 42, left: 12, right: 64,
@@ -1061,7 +1200,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   Widget _radius151()=>ColoredBox(color:Colors.white,child:Padding(padding:const EdgeInsets.fromLTRB(10,7,10,8),child:SizedBox(height:38,child:ListView(
     scrollDirection:Axis.horizontal,children:[
      for(final r in nearbyMapRadii)Padding(padding:const EdgeInsets.only(right:7),child:ChoiceChip(
-       key:ValueKey('nearby-radius-$r'),label:Text('$r km',style:TextStyle(fontSize:12,fontWeight:FontWeight.w700,color:_radius==r?Colors.white:_forest)),
+       key:ValueKey('nearby-radius-$r'),label:Text('$r km',style:TextStyle(fontFamily:'PT Sans',fontSize:12,fontWeight:FontWeight.w700,color:_radius==r?Colors.white:_forest)),
        showCheckmark:false,selected:_radius==r,selectedColor:_forest,backgroundColor:Colors.white,
        side:BorderSide(color:_radius==r?const Color(0xFF79C1A4):TeyzaDesign.border,width:_radius==r?1.5:1),
        shape:const StadiumBorder(),visualDensity:VisualDensity.compact,materialTapTargetSize:MaterialTapTargetSize.shrinkWrap,onSelected:(_)=>_changeRadius(r))),
@@ -1077,6 +1216,22 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     }
     final entry=row.business!;
     final mapped=entry is NearbyMapBusiness?entry:null;
+    if(mapped?.lender==true){
+      final lenderItems=_lenderRows.where((row)=>row['kind']=='lend'&&(row['lenderId']==mapped!.id.substring(7)||row['id']==mapped.id.substring(7))).toList();
+      final featured=lenderItems.isEmpty?null:lenderItems.first;
+      final photo=lenderPreviewPhoto(featured==null?mapped!.description:'${featured['title']}');
+      return Padding(padding:const EdgeInsets.symmetric(horizontal:7,vertical:3),child:Material(
+        color:Colors.white,elevation:2,shadowColor:const Color(0x18142F29),borderRadius:BorderRadius.circular(22),clipBehavior:Clip.antiAlias,
+        child:InkWell(key:ValueKey('marketplace-compact-${mapped!.id}'),onTap:()=>_select(mapped),child:Row(children:[
+          SizedBox(width:96,height:double.infinity,child:Padding(padding:const EdgeInsets.all(9),child:ClipRRect(borderRadius:BorderRadius.circular(15),
+            child:Image.asset(photo,fit:BoxFit.cover)))),
+          Expanded(child:Padding(padding:const EdgeInsets.fromLTRB(1,5,7,5),child:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text(mapped.name,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:16,fontWeight:FontWeight.w800,color:TeyzaDesign.ink)),
+            Text('${lenderDistanceLabel(_center, mapped.point)} · Lender nearby',maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12,color:TeyzaDesign.muted)),
+            Align(alignment:Alignment.centerLeft,child:FilledButton(onPressed:()=>_select(mapped),style:FilledButton.styleFrom(backgroundColor:lenderPinColor,shape:const StadiumBorder(),visualDensity:VisualDensity.compact,padding:const EdgeInsets.symmetric(horizontal:12)),child:const Text('View'))),
+          ]))),
+        ]))));
+    }
     if(mapped?.communityItem==true)return _communityCard(mapped!);
     final address=entry is VerifiedBusinessListing?entry:null;
     final name=mapped?.name??address!.name;
@@ -1096,7 +1251,11 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
       Expanded(child:Padding(padding:const EdgeInsets.fromLTRB(1,5,7,5),child:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.start,children:[
        Row(children:[Expanded(child:Text(name,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:16,fontWeight:FontWeight.w800,color:TeyzaDesign.ink))),
         if(verified)const PremiumVerifiedBadge(compact:true)]),
-       Text('$distance · ${teyzaDiscoveryCategoryLabel(group)}',maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12,color:TeyzaDesign.muted)),
+       Row(children:[
+        Flexible(child:Text(distance,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12,color:TeyzaDesign.muted))),
+        const SizedBox(width:6),
+        Flexible(child:_categoryBadge(group)),
+       ]),
        if(mapped!=null&&mapped.tradingHours.isNotEmpty)Text(mapped.tradingHours,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11,color:_forest)),
        Flexible(child:Row(children:[
         IconButton(tooltip:'Chat',visualDensity:VisualDensity.compact,onPressed:businessChatAction(context,verified:verified,onChat:chat),
@@ -1126,7 +1285,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     }));
 
   Widget _floatingControls() => Column(mainAxisSize: MainAxisSize.min, children: [
-    if(_market151) _header151()
+    if(_market151&&!_nearYouMap) _header151()
     else if(widget.premiumDiscovery && (widget.headerBuilder!=null||widget.premiumHeader!=null))
       Padding(padding:const EdgeInsets.fromLTRB(8,4,8,0),
         child:widget.headerBuilder?.call(()=>_startShopping(_pricing?'':'Prices'),_pricing)??widget.premiumHeader!),
@@ -1146,9 +1305,10 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
             tooltip: 'Account', onPressed: widget.onAccount,
             icon: const Icon(Icons.person_outline_rounded, color: _forest))),
       ])),
-    if (_market151) _radius151()
+    if (_market151) _radius151(),
+    if (_market151 && !_shopping) _businessNearbyBar()
     else if (widget.premiumDiscovery) Padding(padding:const EdgeInsets.fromLTRB(12,9,12,5),
-      child:Container(height:52,decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(18),
+      child:Container(height:52,decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(28),
         border:Border.all(color:TeyzaDesign.border),
         boxShadow:const [BoxShadow(color:Color(0x090A4D3C),blurRadius:3,offset:Offset(0,1)),BoxShadow(color:Color(0x100A4D3C),blurRadius:18,offset:Offset(0,6))]),
         child:Row(children:[
@@ -1284,7 +1444,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
           icon: const Icon(Icons.zoom_out_map, size: 17),
           label: Text('Increase radius to $next km'))
         else ...[
-          const Text('Maximum search radius: 50 km.', style: TextStyle(fontSize: 11)),
+          const Text('Maximum search radius: 20 km.', style: TextStyle(fontSize: 11)),
           if (hasFilters) OutlinedButton(
             key: const ValueKey('nearby-clear-filters'),
             onPressed: () { _searchController.clear(); _changeFilter('all', '', favorites: false); },
@@ -1473,7 +1633,8 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   void _navigate(int index) {
     if (index == 4) { widget.onAccount?.call(); return; }
     if(_shopping&&(index==0||index==5))_closeShopping();
-    if(index==1&&_market151){if(_shopping)_closeShopping();FocusScope.of(context).unfocus();setState(()=>_tab=1);return;}
+    if(index==1&&_market151){if(_shopping)_closeShopping();FocusScope.of(context).unfocus();setState((){_tab=1;_nearYouMap=false;});return;}
+    if(index==0&&_market151){FocusScope.of(context).unfocus();setState((){_tab=0;_nearYouMap=false;});return;}
     if(index==1&&widget.onLocalCart!=null){_openLocal(widget.onLocalCart!);return;}
     if(index==3&&widget.onLocalOrders!=null){widget.onLocalOrders!();return;}
     FocusScope.of(context).unfocus();
@@ -1507,7 +1668,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
       color: _market151?Colors.white:const Color(0xFFF6F9F6), child: LayoutBuilder(builder: (context, constraints) {
         _mapHeight = constraints.maxHeight; _mapWidth=constraints.maxWidth;
         return Stack(children: [
-          Positioned.fill(child: _market151&&!_shopping
+          if(!_retailHome)Positioned.fill(child: _market151&&!_shopping
             ? ClipPath(key:const ValueKey('home-map-frame-white-v2'),
                 clipper:_WhiteHomeMapFrame(top:_topInset,bottom:_navInset+_premiumSheetHeight),child:_mapView(items, selected))
             : _mapView(items, selected)),
@@ -1517,8 +1678,14 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
             child:const IgnorePointer(child:DecoratedBox(key:ValueKey('nearby-map-gradient'),
               decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,
                 colors:[Color(0x00F8F9FA),Color(0xE6F8F9FA)]))))),
-          Positioned(top: 0, left: 0, right: 0, child: _floatingControls()),
-          if(widget.premiumDiscovery)...[
+          if(_nearYouMap&&_market151)Positioned(top:0,left:0,right:0,child:ShopModeHeader(nearby:true,onNationwide:()=>setState(()=>_nearYouMap=false),onNearby:(){})),
+          if(!_retailHome)Positioned(top: _nearYouMap&&_market151?52:0, left: 0, right: 0, child: _floatingControls()),
+          if(selected?.lender==true) Positioned(
+            left:12,right:12,bottom:_navInset+(widget.premiumDiscovery?_premiumSheetHeight:12)+8,
+            child: LenderNearbyCard(
+              lender:selected!,center:_center,session:widget.session,
+              items:_lenderRows.where((row)=>row['kind']=='lend'&&(row['lenderId']==selected.id.substring(7)||row['id']==selected.id.substring(7))).toList())),
+          if(widget.premiumDiscovery&&!_retailHome)...[
             if(widget.verifiedSearch!=null&&widget.onVerifiedListings!=null)
               Positioned(left:0,top:0,width:0,height:0,child:VerifiedBusinessResultsPanel(
                 key:ValueKey('verified-load-$_addressRefresh'),query:_query,areas:_verifiedAreas,
@@ -1594,14 +1761,15 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
                       style: TextStyle(fontSize: 11, color: Color(0xFF53675D))))),
                 ]));
             })),
-          if (widget.premiumDiscovery && _tab != 0) Positioned.fill(bottom: _navInset,
+          if (_retailHome) Positioned.fill(bottom: _navInset, child: widget.shopBuilder!())
+          else if (widget.premiumDiscovery && _tab != 0) Positioned.fill(bottom: _navInset,
             child: _tab==1&&_market151?widget.shopBuilder!():_tab == 5 ? TeyzaExploreCategories(onCategory: _openCategory,
               onFavorites: () => _openCategory('all', favorites: true))
               : ExploreCommerceEmpty(orders: _tab == 3, onExplore: () => _navigate(_market151?0:5))),
           if(_shelfVisible)Positioned(left:0,right:0,bottom:64,height:_shelfHeight,child:SupplierShelf(store:widget.supplierStore!,onShop:()=>_navigate(1),
             communityItems:widget.locationConfirmed&&widget.onCommunityItem!=null?publicNearbyRows(_communityRows,_center,_radius):const [],
             onCommunityItem:widget.onCommunityItem==null?null:(id)=>widget.onCommunityItem!(id,_center,_radius))),
-          if (_hasFloatingBasket) Positioned(right:16,bottom:82,child:FloatingActionButton.extended(heroTag:'home-basket',key:const ValueKey('home-floating-basket'),onPressed:()=>_openLocal(widget.onLocalCart!),icon:const Icon(Icons.shopping_cart_outlined),label:Text('Basket · '+widget.basketCount.toString()+' · '+widget.basketLabel))),
+          if (_hasFloatingBasket) Positioned(left:0,right:0,bottom:18,child:Center(child:FloatingActionButton.extended(heroTag:'home-basket',key:const ValueKey('home-floating-basket'),backgroundColor:TeyzaDesign.forest,foregroundColor:Colors.white,onPressed:()=>_openLocal(widget.onLocalCart!),icon:Badge(label:Text('${widget.basketCount}'),child:const Icon(Icons.shopping_cart_outlined)),label:Text(widget.basketLabel.isEmpty?'Basket · ${widget.basketCount}':'${widget.basketCount}  ·  ${widget.basketLabel}')))),
           if (widget.premiumDiscovery) Positioned(left: 0, right: 0, bottom: 0,
             child: TeyzaExploreNavigation(selectedIndex: _tab,onSelect:_navigate,onGrow:widget.onGrow,marketplace:_market151,
               onCash:widget.onCommunityLend==null||widget.onCommunitySell==null||widget.onGrow==null?null:()=>showCashActions(context,
@@ -1611,7 +1779,9 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
                onProducts:widget.shopping!=null&&_radius>20?()=>_startShopping('Prices'):widget.onLocalProducts==null?null:()=>_openLocal(widget.onLocalProducts!))),
         ]);
       }));
-    return PopScope(canPop:!_shopping,onPopInvokedWithResult:(popped,_){if(!popped)_closeShopping();},child:content);
+    return NotificationListener<TeyzaNearYouMapNotification>(
+      onNotification:(notification){setState(()=>_nearYouMap=notification.open);return true;},
+      child:PopScope(canPop:!_shopping,onPopInvokedWithResult:(popped,_){if(!popped)_closeShopping();},child:content));
   }
 }
 
@@ -1634,7 +1804,7 @@ class _WhiteHomeMapFrame extends CustomClipper<ui.Path> {
   const _WhiteHomeMapFrame({required this.top,required this.bottom});
   final double top,bottom;
   @override ui.Path getClip(Size size) {
-    final upper=math.max(0.0,top-6);
+    final upper=math.max(0.0,top);
     final lower=math.min(size.height,size.height-bottom+2);
     if(lower-upper<86||size.width<80) return ui.Path()..addRect(Offset.zero&size);
     return ui.Path()..addRRect(RRect.fromRectAndRadius(Rect.fromLTRB(9,upper,size.width-9,lower),const Radius.circular(20)));

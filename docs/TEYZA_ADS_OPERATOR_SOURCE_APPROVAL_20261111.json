@@ -8,8 +8,8 @@
   "approvedFiles": [
     {
       "file": "web/app-first/public/ads/index.html",
-      "sha256": "c75135506ed813f699840c4d3994ccbd70f5fbc5485c3abb0b4540c7119c2b7c",
-      "windowsCrLfSha256": "e9edc472c48f58d31f25a90cccb4dd70a968a80691cd525dc5e64b61679b8314"
+      "sha256": "d68ea93d39433f2b1c2f719d712a461449565f76b608f28e8b55a62fccb5330b",
+      "windowsCrLfSha256": "e1d79f3b7b8a67b6d6191ba065a710d8d01efa9f830d77fed37c7302bd06acd4"
     },
     {
       "file": "web/app-first/public/js/ads-web-billing.mjs",
