@@ -1,7 +1,7 @@
 'use strict';
 // Nearby shopping and fulfilment share one hard limit. Sellers may choose a
 // smaller delivery area, but never a larger one.
-const MARKETPLACE_RADIUS_KM=10;
+const MARKETPLACE_RADIUS_KM=20;
 function distanceKm(lat1,lon1,lat2,lon2){
  if(![lat1,lon1,lat2,lon2].every(Number.isFinite))return Infinity;
  const toRad=value=>value*Math.PI/180;

@@ -1425,22 +1425,33 @@ test('Manufacturer product offerings publish validated category, enquiry price a
  await rejects(f.service.execute(owner,'business_service_save',{
   kind:'product',type:'Fashion & accessories',name:'Uniforms',fulfilmentTypes:['remote']}),422);
 });
-test('Retail orders and nearby search stay inside the 10 km marketplace radius',async()=>{
+test('Retail orders and nearby search stay inside the 20 km marketplace radius',async()=>{
  const {service,db}=fixture({'teyzaShopSettings/seller1':services});
  const request={shopId:'seller1',mode:'collection',paymentMethod:'cash',items:[{id:'bread1',quantity:1}]};
  const quote=(await service.execute(buyer,'order_quote',request)).quote;
- assert.equal(quote.marketplaceRadiusKm,10);assert(quote.distanceKm<1);
- db.records.set('teyzaShopperProfiles/buyer1',shopperProfile('buyer1',{latitude:-26.2041,longitude:28.0473,area:'Johannesburg',city:'Johannesburg'}));
+ assert.equal(quote.marketplaceRadiusKm,20);assert(quote.distanceKm<1);
+ // A shop about 15 km away is bookable; about 25 km away is not.
+ db.records.set('teyzaShopperProfiles/buyer1',shopperProfile('buyer1',{latitude:-29.7402+15/111.32,longitude:30.992,area:'Durban North',city:'Durban'}));
+ const within=(await service.execute(buyer,'order_quote',request)).quote;
+ assert(within.distanceKm>10&&within.distanceKm<=20);
+ db.records.set('teyzaShopperProfiles/buyer1',shopperProfile('buyer1',{latitude:-29.7402+25/111.32,longitude:30.992,area:'Ballito',city:'Ballito'}));
  await rejects(service.execute(buyer,'order_quote',request),409);
  await rejects(service.execute(buyer,'order_request',{...request,requestId:'too-far',phone:'0712345678'}),409);
+ db.records.set('teyzaShopperProfiles/buyer1',shopperProfile('buyer1',{latitude:-26.2041,longitude:28.0473,area:'Johannesburg',city:'Johannesburg'}));
+ await rejects(service.execute(buyer,'order_quote',request),409);
  db.records.delete('teyzaShopperProfiles/buyer1');
  await rejects(service.execute(buyer,'order_quote',request),403);
  db.records.set('teyzaShopperProfiles/buyer1',shopperProfile('buyer1'));
  const nearby=await service.publicDirectory('',false,{latitude:-29.7402,longitude:30.992});
- assert.equal(nearby.marketplaceRadiusKm,10);assert.equal(nearby.entries[0].id,'seller1');
+ assert.equal(nearby.marketplaceRadiusKm,20);assert.equal(nearby.entries[0].id,'seller1');
+ const mid=await service.publicDirectory('',false,{latitude:-29.7402+15/111.32,longitude:30.992});
+ assert.equal(mid.entries[0].id,'seller1');
+ const beyond=await service.publicDirectory('',false,{latitude:-29.7402+25/111.32,longitude:30.992});
+ assert.equal(beyond.entries.length,0);
  const far=await service.publicDirectory('',false,{latitude:-26.2041,longitude:28.0473});
  assert.equal(far.entries.length,0);
- await rejects(service.execute(owner,'update_services',{deliveryEnabled:true,deliveryFeeCents:1500,deliveryRadiusKm:11}),422);
+ await service.execute(owner,'update_services',{deliveryEnabled:true,deliveryFeeCents:1500,deliveryRadiusKm:11});
+ await rejects(service.execute(owner,'update_services',{deliveryEnabled:true,deliveryFeeCents:1500,deliveryRadiusKm:21}),422);
 });
 test('Delivery quotes include the seller fee and collection stays free',async()=>{
  const {service}=fixture({'teyzaShopSettings/seller1':{...services,deliveryFeeCents:1800}});

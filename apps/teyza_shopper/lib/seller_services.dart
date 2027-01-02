@@ -146,7 +146,7 @@ class _ServiceControlsState extends State<SellerServiceControls> {
             distance < 1 ||
             distance > marketplaceRadiusKm)) {
       setState(() => error =
-          'Enter a delivery fee from R0 to R1,000 and a radius from 1 to 10 km.');
+          'Enter a delivery fee from R0 to R1,000 and a radius from 1 to ${marketplaceRadiusKm.round()} km.');
       return;
     }
     setState(() {
@@ -323,10 +323,10 @@ class _ServiceControlsState extends State<SellerServiceControls> {
                 enabled: enabled,
                 onChanged: (_) => edit(() {}),
                 keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                     labelText: 'Delivery radius (km)',
-                    helperText: 'Maximum 10 km from your shop.',
-                    border: OutlineInputBorder())),
+                    helperText: 'Maximum ${marketplaceRadiusKm.round()} km from your shop.',
+                    border: const OutlineInputBorder())),
             const SizedBox(height: 18),
             TextField(
                 key: const ValueKey('seller-delivery-notes'),

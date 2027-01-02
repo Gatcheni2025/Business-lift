@@ -74,7 +74,7 @@ void main(){
   });
   test('Store types, wider radius and best duplicate photo remain available',() async {
     final client=MockClient((request) async {
-      expect(request.url.queryParameters['radius'],'10000');
+      expect(request.url.queryParameters['radius'],'20000');
       return http.Response(jsonEncode({'ok':true,'entries':[
         {'id':'google-generic','name':'Village Corner Spaza','origin':'google_places',
           'primaryType':'convenience_store','latitude':-29.74,'longitude':30.99},
@@ -98,7 +98,7 @@ void main(){
         return http.Response('Missing endpoint',404);
       }
       expect(req.url.host,'overpass-api.de');
-      expect(req.bodyFields['data'],contains('around:12000'));
+      expect(req.bodyFields['data'],contains('around:20000'));
       return http.Response(jsonEncode({'elements':[{
         'type':'node','id':12345,'lat':-29.80,'lon':30.97,
         'tags':{'name':'Observed Tuckshop','shop':'convenience'}
