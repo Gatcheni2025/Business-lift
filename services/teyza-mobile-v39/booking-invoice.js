@@ -13,14 +13,18 @@ function invoiceNumber(orderId,reference,issuedAt){
 function escapeHtml(value){
  return clean(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
+function teyzaCompanyRegNo(env=process.env){
+ return clean(env.TEYZA_COMPANY_REG_NO);
+}
 function invoiceLines(invoice){
  return [
   'TEYZA SA (PTY) LTD',
-  'Tax invoice '+invoice.invoiceNumber,
+  'Invoice '+invoice.invoiceNumber,
   'Date: '+invoice.issuedOn,
   'Status: '+invoice.paidStatus,
   '',
   'Lender / business: '+invoice.lenderName,
+  invoice.lenderRegistrationNumber?'Lender company registration: '+invoice.lenderRegistrationNumber:'',
   invoice.lenderEmail?'Lender email: '+invoice.lenderEmail:'',
   'Borrower: '+invoice.borrowerName,
   invoice.borrowerPhone?'Borrower phone: '+invoice.borrowerPhone:'',
@@ -34,7 +38,11 @@ function invoiceLines(invoice){
   'Subtotal: '+zar(invoice.subtotalCents),
   'Total: '+zar(invoice.totalCents)+' ZAR',
   'Paystack reference: '+invoice.paystackReference,
-  invoice.testPayment?'Paystack test payment. No real funds were collected.':''
+  invoice.testPayment?'Paystack test payment. No real funds were collected.':'',
+  '',
+  'TEYZA SA (PTY) LTD',
+  invoice.teyzaCompanyRegNo?'Teyza company registration: '+invoice.teyzaCompanyRegNo:'',
+  'support@teyza.co.za · 031 566 1165'
  ].filter(line=>line!=='');
 }
 function invoiceText(invoice){return invoiceLines(invoice).join('\n');}
@@ -43,15 +51,14 @@ function invoiceHtml(invoice){
  return '<!doctype html><html><body style="font-family:Arial,sans-serif;color:#10333A;background:#F7F8F5">'+
   '<div style="max-width:640px;margin:auto;background:white;padding:28px;border-radius:16px">'+
   '<div style="background:#003A46;color:white;padding:18px 22px;border-radius:12px"><b style="font-size:26px;letter-spacing:1px">TEYZA</b>'+
-  '<div style="margin-top:6px">Tax invoice '+escapeHtml(invoice.invoiceNumber)+'</div></div>'+
+  '<div style="margin-top:6px">Invoice '+escapeHtml(invoice.invoiceNumber)+'</div></div>'+
   '<p>Date: '+escapeHtml(invoice.issuedOn)+'<br>Status: <b>'+escapeHtml(invoice.paidStatus)+'</b></p>'+
   rows+
-  '<p style="color:#536D70;font-size:12px">TEYZA SA (PTY) LTD · support@teyza.co.za · 031 566 1165</p>'+
   '</div></body></html>';
 }
 function pdfEscape(value){return clean(value).replace(/\\/g,'\\\\').replace(/\(/g,'\\(').replace(/\)/g,'\\)');}
 function invoicePdf(invoice){
- const lines=['TEYZA','Tax invoice '+invoice.invoiceNumber,'Date '+invoice.issuedOn,'Status '+invoice.paidStatus,'',...invoiceLines(invoice).slice(4)];
+ const lines=['TEYZA','Invoice '+invoice.invoiceNumber,'Date '+invoice.issuedOn,'Status '+invoice.paidStatus,'',...invoiceLines(invoice).slice(4)];
  const content=['BT','/F1 16 Tf','50 780 Td','(TEYZA) Tj','/F1 11 Tf','0 -22 Td'];
  for(const line of lines.slice(1))content.push('('+pdfEscape(line).slice(0,110)+') Tj','0 -16 Td');
  content.push('ET');
@@ -70,7 +77,7 @@ function invoicePdf(invoice){
  pdf+='trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n';
  return Buffer.from(pdf);
 }
-function buildInvoice({orderId,order,lender,issuedAt}){
+function buildInvoice({orderId,order,lender,issuedAt,companyRegNo=teyzaCompanyRegNo()}){
  const reference=clean(order.paymentReference);
  const items=Array.isArray(order.items)?order.items:[];
  const invoice={
@@ -78,7 +85,9 @@ function buildInvoice({orderId,order,lender,issuedAt}){
   invoiceNumber:invoiceNumber(orderId,reference,issuedAt),
   issuedAt,issuedOn:new Date(issuedAt).toISOString().slice(0,10),
   lenderName:clean(order.shopName||lender?.shopName||'Teyza business'),
+  lenderRegistrationNumber:clean(lender?.registrationNumber),
   lenderEmail:clean(lender?.ownerEmail||lender?.email),
+  teyzaCompanyRegNo:clean(companyRegNo),
   borrowerName:clean(order.shopperName||'Borrower'),
   borrowerPhone:clean(order.shopperPhone||order.phone),
   borrowerEmail:clean(order.shopperEmail),
@@ -108,7 +117,7 @@ async function ensureInvoice({db,orderId,order,clock=Date.now}){
   if(saved.exists)return saved.data();
  }
  const lenderSnap=await db.doc('teyzaSellerAccounts/'+order.ownerUid).get();
- const invoice=buildInvoice({orderId,order,lender:lenderSnap.exists?lenderSnap.data():null,issuedAt:clock()});
+ const invoice=buildInvoice({orderId,order,lender:lenderSnap.exists?lenderSnap.data():null,issuedAt:clock(),companyRegNo:teyzaCompanyRegNo()});
  const invoiceId=crypto.createHash('sha256').update('invoice:'+orderId+':'+order.paymentReference).digest('hex');
  const ref=db.doc('teyzaBookingInvoices/'+invoiceId);
  const prior=await ref.get();
@@ -126,4 +135,4 @@ function publicInvoice(invoice){
  const {pdfBase64,html,text,...rest}=invoice;
  return {...rest,html,text,pdfBase64,filename:invoice.invoiceNumber+'.pdf'};
 }
-module.exports={ensureInvoice,buildInvoice,invoiceText,invoiceHtml,invoicePdf,publicInvoice,invoiceNumber};
+module.exports={ensureInvoice,buildInvoice,invoiceText,invoiceHtml,invoicePdf,publicInvoice,invoiceNumber,teyzaCompanyRegNo};

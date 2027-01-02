@@ -798,6 +798,12 @@ class BookingInvoicePage extends StatelessWidget {
                     line('Date', invoice['issuedOn']),
                     line('Status', invoice['paidStatus']),
                     line('Lender', invoice['lenderName']),
+                    if ((invoice['lenderRegistrationNumber'] ?? '')
+                        .toString()
+                        .trim()
+                        .isNotEmpty)
+                      line('Company registration',
+                          invoice['lenderRegistrationNumber']),
                     line('Borrower', invoice['borrowerName']),
                     line('Phone', invoice['borrowerPhone']),
                     line('Email', invoice['borrowerEmail']),
@@ -810,6 +816,20 @@ class BookingInvoicePage extends StatelessWidget {
                     line('Subtotal', rand(invoice['subtotalCents'])),
                     line('Total', '${rand(invoice['totalCents'])} ZAR'),
                     line('Paystack reference', invoice['paystackReference']),
+                    const SizedBox(height: 8),
+                    const Text('TEYZA SA (PTY) LTD',
+                        style: TextStyle(
+                            color: TeyzaDesign.muted,
+                            fontWeight: FontWeight.w700)),
+                    if ((invoice['teyzaCompanyRegNo'] ?? '')
+                        .toString()
+                        .trim()
+                        .isNotEmpty)
+                      Text(
+                          'Company registration ${invoice['teyzaCompanyRegNo']}',
+                          style: const TextStyle(color: TeyzaDesign.muted)),
+                    const Text('support@teyza.co.za · 031 566 1165',
+                        style: TextStyle(color: TeyzaDesign.muted)),
                   ])),
           const SizedBox(height: 16),
           FilledButton.icon(

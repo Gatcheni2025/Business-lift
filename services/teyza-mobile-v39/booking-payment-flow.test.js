@@ -102,6 +102,10 @@ test('Borrower books, pays in Paystack test mode, seller is notified and sees th
  assert.equal(invoice.totalCents,5100);assert.equal(invoice.currency,'ZAR');
  assert.equal(invoice.fulfilment,'Delivery');assert.equal(invoice.deliveryFeeCents,1500);
  assert.equal(invoice.paystackReference,checkout.reference);assert.match(invoice.paidStatus,/Paid/);
+ assert.equal(invoice.lenderRegistrationNumber,'');
+ assert.equal(invoice.text.includes('Lender company registration'),false);
+ assert.equal(/VAT/i.test(invoice.text+invoice.html),false);
+ assert.equal(invoice.text.includes('Tax invoice'),false);
  assert.equal(Buffer.from(invoice.pdfBase64,'base64').subarray(0,5).toString(),'%PDF-');
  const lenderInvoice=(await service.execute(owner,'order_invoice',{orderId:placed.id})).invoice;
  assert.equal(lenderInvoice.invoiceNumber,invoice.invoiceNumber);
@@ -145,6 +149,24 @@ test('A Zoho email failure does not undo a verified Teyza payment',async()=>{
  assert.equal((await worker.process(job[0].split('/').pop())).status,'failed');
  assert.equal(db.records.get('teyzaMobileOrders/order-mail').paymentStatus,'test_paid');
  assert.equal(db.records.get(job[0]).status,'failed');
+});
+test('Invoice shows a business registration number and omits VAT and an unset Teyza number',()=>{
+ const {buildInvoice}=require('./booking-invoice');
+ const order={ownerUid:'seller1',shopperUid:'buyer1',shopName:'Local Trading',shopperName:'Amina',
+  paymentReference:'TZO-'+'b'.repeat(26),paymentStatus:'paid',items:[{name:'Drill',quantity:1}],
+  neededOn:'2027-01-04',mode:'collection',subtotalCents:2000,totalCents:2000};
+ const company=buildInvoice({orderId:'order-co',order,issuedAt:Date.parse('2027-01-02T00:00:00Z'),
+  lender:{shopName:'Local Trading',registrationNumber:'2026/123456/07',ownerEmail:'owner@example.test'},
+  companyRegNo:'2026/826905/07'});
+ assert.equal(company.lenderRegistrationNumber,'2026/123456/07');
+ assert.match(company.text,/Lender company registration: 2026\/123456\/07/);
+ assert.match(company.text,/Teyza company registration: 2026\/826905\/07/);
+ assert.equal(/VAT/i.test(company.text+company.html),false);
+ const individual=buildInvoice({orderId:'order-ind',order,issuedAt:Date.parse('2027-01-02T00:00:00Z'),
+  lender:{shopName:'Corner Shop',registrationNumber:''},companyRegNo:''});
+ assert.equal(individual.text.includes('Lender company registration'),false);
+ assert.equal(individual.text.includes('Teyza company registration'),false);
+ assert.equal(individual.html.includes('VAT'),false);
 });
 test('The existing Zoho sender can deliver a queued booking invoice as-is',async()=>{
  const {zohoSender}=require('./business-communication-providers');

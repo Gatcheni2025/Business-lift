@@ -144,6 +144,8 @@ class PaymentApi extends TeyzaMobileApi {
           'issuedOn': '2027-01-02',
           'paidStatus': 'Paid (Paystack test)',
           'lenderName': 'KwaMashu Fresh Market',
+          'lenderRegistrationNumber': '2026/123456/07',
+          'teyzaCompanyRegNo': '2026/826905/07',
           'borrowerName': 'Amina Shopper',
           'borrowerPhone': '0712345678',
           'borrowerEmail': 'amina@example.test',
@@ -469,6 +471,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('TZ-INV-20270102-ABCD1234'), findsOneWidget);
     expect(find.text('R80.00 ZAR'), findsOneWidget);
+    expect(find.text('2026/123456/07'), findsOneWidget);
+    expect(find.textContaining('VAT'), findsNothing);
+    await makeVisible(tester, find.text('Company registration 2026/826905/07'));
+    expect(find.text('Company registration 2026/826905/07'), findsOneWidget);
     await makeVisible(tester, find.text('Download PDF invoice'));
     await tester.pumpAndSettle();
     expect(find.text('Download PDF invoice'), findsOneWidget);
