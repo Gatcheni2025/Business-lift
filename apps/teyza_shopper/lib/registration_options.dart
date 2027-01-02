@@ -25,6 +25,18 @@ class _RegistrationOptionsState extends State<TeyzaRegistrationOptions> {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
+      if (!seller) Container(
+        margin: const EdgeInsets.only(bottom: 16),
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(gradient: TeyzaDesign.brandGradient, borderRadius: BorderRadius.circular(22)),
+        child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('WELCOME', style: TextStyle(color: Color(0xFFC6E49B), fontSize: 11, letterSpacing: 1.4, fontWeight: FontWeight.w800)),
+          SizedBox(height: 6),
+          Text('Shop, lend and borrow nearby.', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800, height: 1.15)),
+          SizedBox(height: 6),
+          Text('Step 1 of 2 · Choose how you want to join.', style: TextStyle(color: Color(0xFFD0E0D7))),
+        ]),
+      ),
       Text(seller ? 'Choose your business type' : 'Join Teyza as',
         style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
       const SizedBox(height: 16),

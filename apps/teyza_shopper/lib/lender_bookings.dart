@@ -1,0 +1,162 @@
+import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'lender_nearby.dart';
+import 'shopper_auth.dart';
+import 'shopper_design.dart';
+import 'teyza_mobile_api.dart';
+
+class LenderBookingsPage extends StatefulWidget {
+  final ShopperSession session;
+  final bool asLender;
+  const LenderBookingsPage({super.key, required this.session, this.asLender = false});
+  @override
+  State<LenderBookingsPage> createState() => _LenderBookingsPageState();
+}
+
+class _LenderBookingsPageState extends State<LenderBookingsPage> {
+  List<Map<String, dynamic>> bookings = [];
+  String? error;
+  bool loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() { loading = true; error = null; });
+    try {
+      final result = await TeyzaMobileApi(widget.session).call('lender_booking_list', {'asLender': widget.asLender});
+      if (mounted) setState(() => bookings = (result['bookings'] as List).cast<Map<String, dynamic>>());
+    } catch (e) {
+      if (mounted) setState(() => error = 'Bookings could not be loaded.');
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(widget.asLender ? 'Lending bookings' : 'Your rentals')),
+        body: loading
+            ? const Center(child: CircularProgressIndicator())
+            : ListView(padding: const EdgeInsets.all(16), children: [
+                if (error != null) Text(error!),
+                if (bookings.isEmpty) const Text('No rental bookings yet.'),
+                for (final booking in bookings) _BookingCard(
+                  session: widget.session,
+                  booking: booking,
+                  asLender: widget.asLender,
+                  onChanged: _load,
+                ),
+              ]),
+      );
+}
+
+class _BookingCard extends StatelessWidget {
+  final ShopperSession session;
+  final Map<String, dynamic> booking;
+  final bool asLender;
+  final VoidCallback onChanged;
+  const _BookingCard({required this.session, required this.booking, required this.asLender, required this.onChanged});
+
+  List<Map<String, dynamic>> get extensions =>
+      (booking['extensions'] as List?)?.whereType<Map>().map((row) => Map<String, dynamic>.from(row)).toList() ?? const [];
+
+  @override
+  Widget build(BuildContext context) {
+    final active = booking['status'] != 'completed' && booking['status'] != 'cancelled';
+    final pending = extensions.where((row) => row['status'] == 'pending').toList();
+    final approved = extensions.where((row) => row['status'] == 'approved').toList();
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${booking['listingTitle'] ?? 'Rental'}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+          Text('${booking['startDate'] ?? ''} → ${booking['endDate'] ?? ''} · ${booking['status'] ?? ''}'),
+          const SizedBox(height: 6),
+          const Text('Extension history', style: TextStyle(fontWeight: FontWeight.w800)),
+          if (extensions.isEmpty) const Text('No extensions yet.', style: TextStyle(color: TeyzaDesign.muted)),
+          for (final row in extensions)
+            Text('${row['newEndDate']} · ${row['status']} · R${(((row['extraCents'] as num?) ?? 0) / 100).toStringAsFixed(2)}'),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            if (!asLender && active)
+              FilledButton(
+                key: ValueKey('extend-booking-${booking['id']}'),
+                onPressed: () => _extend(context),
+                child: const Text('Extend booking'),
+              ),
+            if (asLender && pending.isNotEmpty) ...[
+              FilledButton(onPressed: () => _decide(pending.first['id'] as String, 'approve'), child: const Text('Approve extension')),
+              OutlinedButton(onPressed: () => _decide(pending.first['id'] as String, 'decline'), child: const Text('Decline')),
+            ],
+            if (!asLender && approved.isNotEmpty)
+              FilledButton(onPressed: () => _pay(approved.first['id'] as String), child: const Text('Pay extension')),
+            if (booking['paymentStatus'] == 'paid' || booking['paymentStatus'] == 'test_paid')
+              OutlinedButton(
+                onPressed: () => Navigator.push<void>(context, MaterialPageRoute(builder: (_) => LenderChatPage(
+                  session: session, bookingId: booking['id'] as String, title: '${booking['listingTitle'] ?? 'Rental'}'))),
+                child: const Text('Chat'),
+              ),
+          ]),
+        ]),
+      ),
+    );
+  }
+
+  Future<void> _extend(BuildContext context) async {
+    final current = DateTime.tryParse('${booking['endDate']}T00:00:00') ?? DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      firstDate: current.add(const Duration(days: 1)),
+      lastDate: current.add(const Duration(days: 60)),
+      initialDate: current.add(const Duration(days: 1)),
+    );
+    if (picked == null || !context.mounted) return;
+    final newEnd = picked.toIso8601String().substring(0, 10);
+    try {
+      final quote = await TeyzaMobileApi(session).call('lender_extension_quote', {
+        'bookingId': booking['id'],
+        'newEndDate': newEnd,
+      });
+      if (!context.mounted) return;
+      final send = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+        title: const Text('Extend booking'),
+        content: Text('New end date $newEnd\nExtra ${quote['extraDays']} day(s) at the same rate.\n'
+            'Extra cost R${(((quote['extraCents'] as num?) ?? 0) / 100).toStringAsFixed(2)}\n'
+            'Delivery is not charged again.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Send to lender')),
+        ],
+      ));
+      if (send == true) {
+        await TeyzaMobileApi(session).call('lender_extension_request', {'bookingId': booking['id'], 'newEndDate': newEnd});
+        onChanged();
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      }
+    }
+  }
+
+  Future<void> _decide(String extensionId, String decision) async {
+    await TeyzaMobileApi(session).call('lender_extension_decide', {
+      'bookingId': booking['id'], 'extensionId': extensionId, 'decision': decision,
+    });
+    onChanged();
+  }
+
+  Future<void> _pay(String extensionId) async {
+    final api = TeyzaMobileApi(session);
+    final checkout = await api.call('lender_extension_checkout', {'bookingId': booking['id'], 'extensionId': extensionId});
+    final url = Uri.tryParse('${checkout['checkoutUrl']}');
+    if (url != null) await launchUrl(url, mode: LaunchMode.externalApplication);
+    await api.call('lender_extension_verify', {'bookingId': booking['id'], 'extensionId': extensionId});
+    onChanged();
+  }
+}

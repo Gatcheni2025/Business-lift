@@ -7,6 +7,7 @@ import 'community_ownership_page.dart';
 import 'community_promotion.dart';
 import 'community_payment_page.dart';
 import 'community_public_browse.dart';
+import 'teyza_mobile_api.dart';
 import 'listing_chat.dart' show businessMessages;
 import 'shopper_delivery_profile.dart';
 import 'dart:typed_data';
@@ -336,6 +337,7 @@ class _CommunityListingPageState extends State<CommunityListingPage> {
     try{
       final r=await reviewedCall('listing-draft',{'itemCaseId':id,'title':title.text.trim(),'description':description.text.trim(),'category':category,'condition':condition==CommunityCondition.newItem?'new':'used','kind':lend?'rent':'sale','cents':communityPriceCents(price.text),'photos':photos.map(base64Encode).toList(),if(communityPublicBrowseQa&&!controlledTest)...{'publicConsent':publicConsent,'publicConsentVersion':'public-item-browse-auto-v1'}});
       if(r['itemCaseId']!=id||r['state']!='draft_received'||r['publishing']!=false||r['booking']!=false||r['payments']!=false)throw const MarketProblem('Draft not confirmed. Refresh saved drafts before retrying.');
+      if(lend&&communitySession!=null){try{await TeyzaMobileApi(communitySession!).call('lender_listing_save',{'listingId':id,'title':title.text.trim(),'dailyRateCents':communityPriceCents(price.text)});}catch(_){}}
       if(mounted&&uid==communitySession?.userId)setState((){draftSaved=true;reviewedPhotos=null;result=communityPublicBrowseQa&&!controlledTest?'Item saved. Approved items automatically appear on the map and Near You.':'Item and photos saved for private review. You can leave and check the status later.';});
     }catch(e){if(mounted&&uid==communitySession?.userId)setState(()=>result='Ownership reference received, but item draft was not confirmed. Refresh saved drafts before retrying. '+reviewedError(e));}
     finally{if(mounted)setState(()=>sending=false);}

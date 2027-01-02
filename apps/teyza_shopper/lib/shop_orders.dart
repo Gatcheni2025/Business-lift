@@ -7,6 +7,7 @@ import 'teyza_mobile_api.dart';
 import 'shopper_payment_preference.dart';
 import 'shopper_design.dart';
 import 'order_tracking.dart';
+import 'lender_bookings.dart';
 import 'vps_commerce_api.dart';
 import 'directory_location.dart';
 import 'za_delivery_address.dart';
@@ -407,6 +408,11 @@ class _OrdersState extends State<ShopOrdersPanel> with WidgetsBindingObserver {
                           label: Text(
                               '${orders.where((o) => o['status'] == 'completed').length} completed')),
                   ])),
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, children: [
+              OutlinedButton(onPressed: () => Navigator.push<void>(context, MaterialPageRoute(builder: (_) => LenderBookingsPage(session: widget.session))), child: const Text('Your rentals')),
+              OutlinedButton(onPressed: () => Navigator.push<void>(context, MaterialPageRoute(builder: (_) => LenderBookingsPage(session: widget.session, asLender: true))), child: const Text('Lending bookings')),
+            ]),
             const SizedBox(height: 18),
             if (widget.session.idToken == null)
               Card(

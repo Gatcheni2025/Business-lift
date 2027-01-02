@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'community_evidence_page.dart';
 import 'shopper_auth.dart';
+import 'teyza_mobile_api.dart';
 
 const communityPaymentQa=bool.fromEnvironment('TEYZA_COMMUNITY_PAYMENT_QA');
 String paymentMoney(int cents)=>'R${(cents~/100)}.${(cents%100).toString().padLeft(2,'0')}';
@@ -131,7 +132,14 @@ class _CommunityPaymentState extends State<CommunityPaymentPage>{
  Future<void> refreshStatus()async{
   if(!current||busy||reference==null)return;setState(()=>busy=true);
   try{final r=await call('payment-status',{'reference':reference});
-   if(current&&r['reference']==reference&&r['amountCents']==quote?['totalCents']&&r['currency']=='ZAR'&&r['syntheticOnly']==false)setState(()=>message=r['paymentState']=='paid'?'Payment confirmed by Paystack.':'Payment not yet confirmed.');
+   if(current&&r['reference']==reference&&r['amountCents']==quote?['totalCents']&&r['currency']=='ZAR'&&r['syntheticOnly']==false){
+    if(r['paymentState']=='paid'&&widget.purpose=='rent'&&day!=null){
+     final start=DateTime.parse(day!);
+     final end=start.add(Duration(days:widget.days-1)).toIso8601String().substring(0,10);
+     try{await TeyzaMobileApi(widget.session).call('lender_booking_verify',{'listingId':widget.itemId,'reference':reference,'startDate':day,'endDate':end});}catch(_){}
+    }
+    setState(()=>message=r['paymentState']=='paid'?'Payment confirmed by Paystack.':'Payment not yet confirmed.');
+   }
   }catch(_){if(current)setState(()=>message='Unable to confirm payment. Do not pay again.');}
   finally{if(current)setState(()=>busy=false);}
  }

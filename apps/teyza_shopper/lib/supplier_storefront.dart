@@ -705,16 +705,16 @@ class _SupplierShopPageState extends State<SupplierShopPage>{
   }
   final recent=store.recent;
   return DecoratedBox(decoration:BoxDecoration(gradient:nearby?TeyzaDesign.nearbyBackdrop:TeyzaDesign.shopBackdrop),child:Column(children:[
-   Material(color:TeyzaDesign.marketplaceBlue,child:Padding(padding:const EdgeInsets.fromLTRB(15,3,9,0),child:Row(children:[
-    const TeyzaWordmark(width:112,darkSurface:true),
+   Material(color:Colors.white,child:Padding(padding:const EdgeInsets.fromLTRB(15,3,9,0),child:Row(children:[
+    const TeyzaWordmark(width:112),
     if(marketRunning)const MarketButton(),
     const Spacer(),
     if(nearby)IconButton(key:const ValueKey('marketplace-bag'),tooltip:'Local shopping bag',onPressed:widget.onBag,
-     icon:Badge(isLabelVisible:widget.basketCount>0,label:Text('${widget.basketCount}'),child:const Icon(Icons.shopping_bag_outlined,color:Colors.white)))
+     icon:Badge(isLabelVisible:widget.basketCount>0,label:Text('${widget.basketCount}'),child:const Icon(Icons.shopping_bag_outlined,color:TeyzaDesign.forest)))
     else if(store.checkoutAvailable&&store.supplierCart!=null)ListenableBuilder(listenable:store.supplierCart!,builder:(_,__)=>IconButton(
      key:const ValueKey('supplier-bag-160'),tooltip:'Nationwide shopping bag',onPressed:()=>store.openSupplierCart(context),
-     icon:Badge(isLabelVisible:store.supplierCart!.count>0,label:Text('${store.supplierCart!.count}'),child:const Icon(Icons.shopping_bag_outlined,color:Colors.white))))
-    else const Padding(padding:EdgeInsets.symmetric(vertical:12,horizontal:10),child:Icon(Icons.shopping_bag_outlined,color:Colors.white54)),
+     icon:Badge(isLabelVisible:store.supplierCart!.count>0,label:Text('${store.supplierCart!.count}'),child:const Icon(Icons.shopping_bag_outlined,color:TeyzaDesign.forest))))
+    else const Padding(padding:EdgeInsets.symmetric(vertical:12,horizontal:10),child:Icon(Icons.shopping_bag_outlined,color:TeyzaDesign.muted)),
    ]))),
    ShopModeHeader(nearby:nearby,onNationwide:selectNationwide,onNearby:selectNearby),
    if(nearby)...[

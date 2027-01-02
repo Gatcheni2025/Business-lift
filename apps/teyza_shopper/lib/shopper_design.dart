@@ -163,20 +163,42 @@ abstract final class TeyzaDesign {
             style: FilledButton.styleFrom(
           backgroundColor: forest,
           foregroundColor: Colors.white,
+          disabledBackgroundColor: const Color(0xFFD5E0DB),
+          disabledForegroundColor: const Color(0xFF6C7F78),
           minimumSize: const Size(48, 48),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
           textStyle: const TextStyle(
               fontFamily: 'PT Sans', fontSize: 15, fontWeight: FontWeight.w700),
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        ).copyWith(
+          overlayColor: WidgetStateProperty.resolveWith((states) =>
+              states.contains(WidgetState.pressed)
+                  ? const Color(0x33FFFFFF)
+                  : states.contains(WidgetState.hovered)
+                      ? const Color(0x14FFFFFF)
+                      : null),
         )),
         outlinedButtonTheme: OutlinedButtonThemeData(
             style: OutlinedButton.styleFrom(
           foregroundColor: forest,
+          disabledForegroundColor: const Color(0xFF8AA099),
           minimumSize: const Size(48, 48),
-          side: const BorderSide(color: border),
+          side: const BorderSide(color: Color(0xFFB7CDC4)),
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        ).copyWith(
+          overlayColor: WidgetStateProperty.resolveWith((states) =>
+              states.contains(WidgetState.pressed)
+                  ? const Color(0x1A0A4D3C)
+                  : null),
+        )),
+        textButtonTheme: TextButtonThemeData(
+            style: TextButton.styleFrom(
+          foregroundColor: forest,
+          minimumSize: const Size(48, 44),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         )),
         snackBarTheme: SnackBarThemeData(
           backgroundColor: forest,

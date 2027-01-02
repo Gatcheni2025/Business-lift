@@ -46,7 +46,7 @@ void main(){
   expect(referralCodeFromInput('https://play.google.com/store/apps/details?id=other.app&referrer=teyza_invite%3D$code'),isNull);
   expect(referralCodeFromInput('https://play.google.com/store/apps/details?id=com.asiyedriver.asiye&referrer=teyza_invite%3D$code&referrer=teyza_invite%3D$code'),isNull);
   final message=referralShareMessage(code);
-  expect(message, 'Need some cash during the festive season?\n\n'
+  expect(message, 'Cash for Goods this festive season?\n\n'
     'Share Teyza and earn R50 when 10 new friends sign in through your link.\n\n'
     'Download the Teyza App and discover shops, products and services near you.\n\n'
     'To get started, download Teyza using this link\n'

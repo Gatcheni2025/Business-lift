@@ -309,9 +309,18 @@ class _RegistrationState extends State<SellerRegistrationPage> with WidgetsBindi
         const SizedBox(height:8),Text(categoryExplanation,style:const TextStyle(
           color:Color(0xFF547363),fontWeight:FontWeight.w600,height:1.4)),
         const SizedBox(height:16),
-        DropdownButtonFormField<String>(initialValue:legalType,isExpanded:true,decoration:const InputDecoration(labelText:'Register as',border:OutlineInputBorder()),
-          items:const [DropdownMenuItem(value:'individual',child:Text('Individual seller')),DropdownMenuItem(value:'company',child:Text('Registered company'))],
-          onChanged:busy?null:(v){setState((){legalType=v??'individual';consent=false;});scheduleDraftSave();}),const SizedBox(height:16),
+        const Text('Register as',style:TextStyle(fontWeight:FontWeight.w800)),
+        const SizedBox(height:8),
+        Row(children:[
+          Expanded(child:legalType=='individual'
+            ?FilledButton(key:const ValueKey('register-as-individual'),onPressed:busy?null:(){setState((){legalType='individual';consent=false;});scheduleDraftSave();},child:const Text('Individual'))
+            :OutlinedButton(key:const ValueKey('register-as-individual'),onPressed:busy?null:(){setState((){legalType='individual';consent=false;});scheduleDraftSave();},child:const Text('Individual'))),
+          const SizedBox(width:8),
+          Expanded(child:legalType=='company'
+            ?FilledButton(key:const ValueKey('register-as-company'),onPressed:busy?null:(){setState((){legalType='company';consent=false;});scheduleDraftSave();},child:const Text('Business'))
+            :OutlinedButton(key:const ValueKey('register-as-company'),onPressed:busy?null:(){setState((){legalType='company';consent=false;});scheduleDraftSave();},child:const Text('Business'))),
+        ]),
+        const SizedBox(height:16),
         for(final f in [(name,'Shop name',120,true),(phone,'Contact number',25,true),
           if(legalType=='company')(company,'Registered company name',160,true),if(legalType=='company')(number,'Company registration number',50,true)])Padding(padding:const EdgeInsets.only(bottom:16),
           child:TextFormField(controller:f.$1,maxLength:f.$3,enabled:!busy,keyboardType:f.$1==phone?TextInputType.phone:TextInputType.text,

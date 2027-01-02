@@ -32,7 +32,7 @@ Future<void> showCashActions(BuildContext context, {
         padding: const EdgeInsets.fromLTRB(22, 0, 22, 12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
-            const Expanded(child: Text('Need some cash?', style: TextStyle(
+            const Expanded(child: Text('Cash for Goods', style: TextStyle(
               color: green, fontWeight: FontWeight.w800, fontSize: 24))),
             IconButton(tooltip: 'Close', onPressed: () => Navigator.pop(sheet),
               icon: const Icon(Icons.close)),
@@ -68,9 +68,9 @@ class CashNavAction extends StatelessWidget {
       child: Material(color: const Color(0xff00553e), borderRadius: BorderRadius.circular(17),
         child: InkWell(key: const ValueKey('nav-cash'), onTap: onTap,
           borderRadius: BorderRadius.circular(17),
-          child: Semantics(button: true, label: 'Need some cash?', excludeSemantics: true,
+          child: Semantics(button: true, label: 'Cash for Goods', excludeSemantics: true,
             child: const Padding(padding: EdgeInsets.symmetric(horizontal: 5,vertical: 4),
               child: FittedBox(fit: BoxFit.scaleDown,
-                child: Text('Need some\ncash?',textAlign: TextAlign.center,
+                child: Text('Cash for\nGoods',textAlign: TextAlign.center,
                   style: TextStyle(color: Colors.white,fontSize: 13,height: 1.13,fontWeight: FontWeight.w800)))))))));
 }
