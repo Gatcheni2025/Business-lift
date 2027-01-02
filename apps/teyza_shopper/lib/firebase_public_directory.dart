@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'teyza_mobile_api.dart' show teyzaMobileEndpoint;
 
 
 // Public app directory, separate from identity evidence and private seller drafts.
@@ -88,8 +89,8 @@ Future<List<Map<String,dynamic>>> fetchTeyzaPublicDirectory({http.Client? client
       }
     };
     while(true){
-      final url=Uri.https('us-central1-business-lift-3c19c.cloudfunctions.net','/teyzaMobile',
-        {'publicShops':'1',if(cursor!=null)'after':cursor,...nearby});
+      final endpoint=Uri.parse(teyzaMobileEndpoint);
+      final url=endpoint.replace(queryParameters:{'publicShops':'1',if(cursor!=null)'after':cursor,...nearby});
       // The public function endpoint has intermittently returned connection
       // closes/5xx. Retry the SAME server-validated GET on its Firebase Cloud
       // Run service URL. Never fall back to direct Firestore or unreviewed data.
@@ -97,7 +98,8 @@ Future<List<Map<String,dynamic>>> fetchTeyzaPublicDirectory({http.Client? client
       final runUrl=Uri.https('teyzamobile-7u4jhfs4ya-uc.a.run.app','/',
         {'publicShops':'1',if(cursor!=null)'after':cursor,...nearby});
       http.Response? response;
-      for(final candidate in [url,runUrl]){
+      final candidates=endpoint.host=='us-central1-business-lift-3c19c.cloudfunctions.net'?[url,runUrl]:[url];
+      for(final candidate in candidates){
         try{response=await remote.get(candidate).timeout(const Duration(seconds:18));}
         catch(_){response=null;continue;}
         if(response.statusCode==200)break;

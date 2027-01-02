@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'shopper_auth.dart';
 
+// Cutover builds pass TEYZA_MOBILE_ENDPOINT=https://admin.teyza.co.za/api/mobile/v1.
+// The Cloud Function default stays until that VPS health check has passed.
 const teyzaMobileEndpoint = String.fromEnvironment('TEYZA_MOBILE_ENDPOINT',
     defaultValue:
         'https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaMobile');

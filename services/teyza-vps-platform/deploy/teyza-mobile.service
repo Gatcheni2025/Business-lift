@@ -1,0 +1,19 @@
+[Unit]
+Description=Teyza mobile API on the VPS
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=teyza
+Group=teyza
+WorkingDirectory=/opt/teyza-commerce/current/services/teyza-vps-platform
+EnvironmentFile=/etc/teyza-mobile/runtime.env
+ExecStart=/usr/bin/node server.js
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,12 @@
+[Unit]
+Description=Teyza VPS document jobs and scheduled sweeps
+After=teyza-mobile.service
+
+[Service]
+Type=oneshot
+User=teyza
+Group=teyza
+WorkingDirectory=/opt/teyza-commerce/current/services/teyza-vps-platform
+EnvironmentFile=/etc/teyza-mobile/runtime.env
+Environment=TEYZA_RUN_SCHEDULES=1
+ExecStart=/usr/bin/node jobs-runner.js
