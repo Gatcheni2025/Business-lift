@@ -87,7 +87,7 @@ jobs:
     with:
       private_qa_only: true
       live_acceptance: false
-      build_android: false
+      build_android: true
       build_ios: true
       upload_to_testflight: true
       expected_source_sha: ${{ github.sha }}
