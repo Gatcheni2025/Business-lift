@@ -1,4 +1,10 @@
 $ErrorActionPreference = 'Stop'
+# Google Cloud function deploy is the rollback path. After the owner accepts the
+# VPS cutover, use tools/vps-migration/Deploy-Teyza-Vps.ps1 and build the app with
+# TEYZA_MOBILE_ENDPOINT=https://admin.teyza.co.za/api/mobile/v1.
+if ($env:TEYZA_DEPLOY_TARGET -eq 'vps') {
+  throw 'Use tools/vps-migration/Deploy-Teyza-Vps.ps1 for the VPS. This script still deploys the Cloud Function rollback.'
+}
 Set-Location $PSScriptRoot
 firebase functions:secrets:get TEYZA_GOOGLE_PLACES_KEY --project business-lift-3c19c | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'The existing Google Places server key is not available. Check TEYZA_GOOGLE_PLACES_KEY in this Firebase project before deploying. Keep the existing verification encryption key.' }
