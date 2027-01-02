@@ -34,7 +34,7 @@ function commerce(saved,shop={}, {uid=shop?.sellerUid,publication={},category=sh
   !settings.pickupEnabled&&!settings.deliveryEnabled?'fulfilment_unavailable':'ready';
  const settlementVerified=validPayout(uid,payout,environment);
  const paymentReason=orderReason!=='ready'?orderReason:!settings.onlinePaymentsEnabled?'online_payments_disabled':
-  environment==='unconfigured'?'provider_not_configured':environment!=='live'?'test_mode':
+  environment==='unconfigured'?'provider_not_configured':!['live','test'].includes(environment)?'test_mode':
   !settlementVerified?'settlement_pending':'ready';
  return {onlineOrdersEnabled:settings.onlineOrdersEnabled,onlinePaymentsEnabled:settings.onlinePaymentsEnabled,
   onlineOrdersReady:orderReason==='ready',onlinePaymentsReady:paymentReason==='ready',

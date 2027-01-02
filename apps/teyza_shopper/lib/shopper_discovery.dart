@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:http/http.dart' as http;
+import 'marketplace_radius.dart';
 
 // Firebase-only Google Places: 2nd-gen HTTPS Cloud Function with managed TLS.
 // The Google Places API key stays in Firebase Secret Manager, never in APKs.
@@ -151,7 +152,7 @@ Future<List<OnlineShop>> _osmFallback({
     ?r'^(wholesale|warehouse|supermarket)$':category=='variety'
     ?r'^(variety_store|department_store|mall|general)$'
     :r'^(convenience|grocery|kiosk|general)$';
-  final radius=category=='wholesale'?30000:category=='variety'?15000:12000;
+  final radius=category=='wholesale'?30000:(marketplaceRadiusKm*1000).round();
   final query='[out:json][timeout:16];(nwr(around:$radius,$lat,$lon)["shop"~"$types"]["name"];);out center 70;';
   final res=await client.post(Uri.https('overpass-api.de','/api/interpreter'),
     body:{'data':query},headers:const{'Accept':'application/json'})
@@ -197,7 +198,7 @@ Future<List<OnlineShop>> findOnlineShops({String area='',double? latitude,
     if(area.isNotEmpty)'area':area,'category':kind,
     if(latitude!=null && longitude!=null)...{
       'lat':latitude.toStringAsFixed(4),'lon':longitude.toStringAsFixed(4),
-      'radius':((radiusKm??(kind=='wholesale'?50:kind=='variety'?40:22)).clamp(1,50)*1000).toString(),
+      'radius':((radiusKm??(kind=='wholesale'?50:marketplaceRadiusKm.round())).clamp(1,kind=='wholesale'?50:marketplaceRadiusKm.round())*1000).toString(),
     },
   });
   final httpClient=client??http.Client();

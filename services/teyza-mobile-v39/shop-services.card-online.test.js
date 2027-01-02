@@ -41,12 +41,13 @@ test('Commerce readiness distinguishes seller intent, approval, access, currency
  const payout={ownerUid:'seller1',code:'ACCT_seller12345',enabled:true,verifiedWithPaystack:true,mode:'live'};
  const opts={publication:state,payout,environment:'live'};
  assert.equal(commerce(config,store,opts).onlinePaymentsReady,true);
+ assert.equal(commerce(config,store,{...opts,environment:'test',payout:{...payout,mode:'test'}}).onlinePaymentsReady,true);
  const cases=[
   [{...opts,publication:{...state,approved:false}},'seller_approval_pending'],
   [{...opts,publication:{...state,ready:false}},'shop_setup_incomplete'],
   [{...opts,publication:{...state,canSell:false}},'selling_access_inactive'],
   [{...opts,environment:'unconfigured'},'provider_not_configured'],
-  [{...opts,environment:'test'},'test_mode'],
+  [{...opts,environment:'sandbox'},'test_mode'],
   [{...opts,payout:null},'settlement_pending'],
   [{...opts,payout:{...payout,ownerUid:'other'}},'settlement_pending'],
   [{...opts,category:'retail'},'category_not_supported']

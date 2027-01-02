@@ -78,19 +78,24 @@ List<Map<String,dynamic>> parseTeyzaPublicDirectory(dynamic response) {
   return output;
 }
 
-Future<List<Map<String,dynamic>>> fetchTeyzaPublicDirectory({http.Client? client}) async {
+Future<List<Map<String,dynamic>>> fetchTeyzaPublicDirectory({http.Client? client,double? latitude,double? longitude}) async {
   final remote=client??http.Client();
   try {
     final shops=<Map<String,dynamic>>[];String? cursor;
+    final nearby=<String,String>{
+      if(latitude!=null&&longitude!=null)...{
+        'latitude':latitude.toString(),'longitude':longitude.toString()
+      }
+    };
     while(true){
       final url=Uri.https('us-central1-business-lift-3c19c.cloudfunctions.net','/teyzaMobile',
-        {'publicShops':'1',if(cursor!=null)'after':cursor});
+        {'publicShops':'1',if(cursor!=null)'after':cursor,...nearby});
       // The public function endpoint has intermittently returned connection
       // closes/5xx. Retry the SAME server-validated GET on its Firebase Cloud
       // Run service URL. Never fall back to direct Firestore or unreviewed data.
       // This is a public, read-only endpoint: no authentication or bank data.
       final runUrl=Uri.https('teyzamobile-7u4jhfs4ya-uc.a.run.app','/',
-        {'publicShops':'1',if(cursor!=null)'after':cursor});
+        {'publicShops':'1',if(cursor!=null)'after':cursor,...nearby});
       http.Response? response;
       for(final candidate in [url,runUrl]){
         try{response=await remote.get(candidate).timeout(const Duration(seconds:18));}

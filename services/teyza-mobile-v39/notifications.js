@@ -5,6 +5,12 @@ function notificationFor(kind,before,after,reference){
  if(kind==='listing'&&after?.status==='active'&&after.approvalStatus==='approved'&&after.identityVerified===true&&(!before||before.status!=='active'||before.approvalStatus!=='approved'||!before.identityVerified))return {
   ownerUid:after.sellerUid,category:'reviews',target:'verification',reference,title:after.identityVerified?'Your verified shop is live':'Your shop is live',
   body:'Shoppers can now find your shop on Teyza. Keep your shop photo, services and stock up to date.'};
+ if(kind==='order'&&after&&before&&before.paymentStatus!==after.paymentStatus&&['paid','test_paid'].includes(after.paymentStatus))return {
+  ownerUid:after.ownerUid,category:'orders',target:'orders',reference,
+  title:after.paymentStatus==='test_paid'?'Teyza test payment received':'Teyza payment received',
+  body:after.paymentStatus==='test_paid'
+   ?'A shopper completed a Paystack test payment. Open Orders to see the booking details.'
+   :'A shopper payment was verified by Paystack. Open Orders to see the booking details.'};
  if(kind==='order'&&after&&(!before||before.status!==after.status))return {ownerUid:after.ownerUid,category:'orders',target:'orders',reference,
   title:before?'Order updated':'New order request',body:before?'An order status changed. Open your orders to see the latest details.':'A shopper has sent an order request. Open your orders to respond.'};
  if(kind==='message'&&after&&['shopper','owner'].includes(after.sender))return {
@@ -47,7 +53,7 @@ function createNotifications({db,messaging,clock=Date.now}){
   const devices=result.docs.filter(d=>d.data().token&&d.data().expiresAt>clock());
   if(!devices.length){await ref.update({pushStatus:'no_device'});return;}
   // Lock-screen text deliberately excludes shop names, messages, selfie results and customer details.
-  const title=n.category==='orders'?(n.title==='New order request'?'New Teyza order':'Teyza order update'):n.category==='messages'?'New Teyza message':'Teyza update';
+  const title=n.category==='orders'?(n.title==='New order request'?'New Teyza order':String(n.title||'').includes('payment')?'Teyza payment received':'Teyza order update'):n.category==='messages'?'New Teyza message':'Teyza update';
   const response=await messaging.sendEachForMulticast({tokens:devices.map(d=>d.data().token),notification:{title,body:n.category==='orders'?'Open Teyza to view and respond to your order.':'Open Teyza to read the new message or update.'},
    data:{target:n.target,ownerUid:n.ownerUid,notificationId:ref.id},android:{priority:'high',notification:{tag:ref.id,sound:'default',defaultVibrateTimings:true}},
    apns:{headers:{'apns-collapse-id':ref.id},payload:{aps:{sound:'default'}}}});

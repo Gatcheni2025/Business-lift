@@ -101,6 +101,7 @@ test('A confirmed physical order initializes an exact-value Paystack seller spli
  assert.equal(f.lastInit.subaccount,f.sub);
  assert.equal(f.lastInit.email,'buyer@example.com');
  assert.equal(f.lastInit.callback_url,'https://teyza.co.za/order-payment-return.html');
+ assert.equal(JSON.parse(f.lastInit.metadata).merchant,'Teyza');
  assert.equal(f.db.records.get('teyzaMobileOrders/order1').paymentStatus,'checkout_pending');
  const retry=await f.api.execute(f.buyer,'order_paystack_checkout',{orderId:'order1'});
  assert.equal(retry.reference,p.reference);assert.equal(retry.alreadyStarted,true);
@@ -184,14 +185,24 @@ test('A mismatched amount, currency, environment, email or reference never confi
   assert.equal(f.db.records.get('teyzaMobileOrders/order1').paymentStatus,'checkout_pending');
  }
 });
-test('Sandbox payments are blocked for shoppers and all production-project checkouts',async()=>{
+test('Teyza sandbox checkout is available to verified shoppers and stays marked as test',async()=>{
  const shopper=fixture({live:false});
- await rejects(shopper.api.execute(shopper.buyer,'order_paystack_checkout',{orderId:'order1'}),409);
- for(const projectId of ['', 'business-lift-3c19c']){
-  const f=fixture({live:false,projectId});
-  await rejects(f.api.execute({...f.buyer,teyzaAdmin:true},'order_paystack_checkout',{orderId:'order1'}),409);
-  assert.equal(f.initCount,0);
- }
+ const started=await shopper.api.execute(shopper.buyer,'order_paystack_checkout',{orderId:'order1'});
+ assert.equal(started.paymentEnvironment,'test');
+ assert.equal(started.amountCents,2500);
+ assert.equal(JSON.parse(shopper.lastInit.metadata).merchant,'Teyza');
+ const verified=await shopper.api.execute(shopper.buyer,'order_paystack_verify',{reference:started.reference});
+ assert.equal(verified.status,'test_paid');assert.equal(verified.verified,false);
+});
+test('A requested order can start Teyza Paystack checkout before the shop confirms stock',async()=>{
+ const f=fixture({status:'requested'});
+ f.db.records.get('teyzaMobileOrders/order1').deliveryFeeCents=1500;
+ f.db.records.get('teyzaMobileOrders/order1').totalCents=4000;
+ f.db.records.get('teyzaMobileOrders/order1').mode='delivery';
+ const started=await f.api.execute(f.buyer,'order_paystack_checkout',{orderId:'order1'});
+ assert.equal(started.amountCents,4000);
+ assert.equal(f.lastInit.amount,4000);
+ assert.equal(JSON.parse(f.lastInit.metadata).deliveryFeeCents,1500);
 });
 test('A provider redirect outside Paystack or for a different reference is never opened',async()=>{
  for(const wrong of [{authorization_url:'https://example.com/pay'}, {reference:'other-reference'},
@@ -216,8 +227,8 @@ test('Wrong seller settlement reference is not marked paid',async()=>{
  await rejects(f.api.execute(f.buyer,'order_paystack_verify',{reference:p.reference}),409);
  assert.notEqual(f.db.records.get('teyzaMobileOrders/order1').paymentStatus,'paid');
 });
-test('No payment before confirmation, after cancellation, with cash discount or without seller payout',async()=>{
- for(const opts of [{status:'requested'},{status:'cancelled'},{discount:200}]){
+test('No payment after cancellation, with cash discount or without seller payout',async()=>{
+ for(const opts of [{status:'cancelled'},{discount:200}]){
   const f=fixture(opts);
   await rejects(f.api.execute(f.buyer,'order_paystack_checkout',{orderId:'order1'}),409);
  }

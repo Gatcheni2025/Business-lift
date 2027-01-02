@@ -190,6 +190,7 @@ Widget checkout(PaymentSession session, PaymentApi api,
             onlinePaymentsEnabled: true,
             // The current server quote, not a stale listing, decides readiness.
             onlinePaymentsReady: false,
+            openCheckout: (_) async => true,
             savedPhone: '0712345678',
             savedDeliveryAddress: '12 Main Road, KwaMashu, Durban',
             paymentPreferenceStore: preferences ??
@@ -224,8 +225,9 @@ void main() {
     expect(api.calls.last.data['paymentMethod'], 'card_online');
     expect(
         api.calls.any((c) => c.action == 'order_paystack_checkout'), isFalse);
-    await visibleTap(tester, find.text('Send order request'));
+    await visibleTap(tester, find.text('Pay with Paystack'));
     expect(api.submitted!['paymentMethod'], 'card_online');
+    expect(api.calls.any((c) => c.action == 'order_paystack_checkout'), isTrue);
     expect(api.submitted!['items'], [
       {'id': 'bread', 'quantity': 2},
       {'id': 'milk', 'quantity': 1}

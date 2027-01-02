@@ -50,7 +50,7 @@ class SellerCommerceStatus {
   String get paymentDetail => !known
       ? 'Live payment readiness has not been verified. Saving a preference does not activate payments.'
       : onlinePaymentsReady
-          ? 'Shoppers can pay through secure checkout after you confirm their order.'
+          ? 'Shoppers can pay the quoted total, including delivery, through Teyza Paystack checkout.'
           : describe(commerce['onlinePaymentsReason']?.toString(),
               payments: true);
 
@@ -75,7 +75,7 @@ class SellerCommerceStatus {
         'provider_not_configured' =>
           'Teyza needs to finish the payment provider setup before live checkout is available.',
         'test_mode' =>
-          'Payments are in test mode. Live shopper payments are not available.',
+          'Teyza Paystack checkout is not ready for this shop yet.',
         'settlement_pending' =>
           'Teyza must verify your payout beneficiary before you can receive online payments.',
         'ready' => payments

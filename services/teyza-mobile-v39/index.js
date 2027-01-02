@@ -73,7 +73,9 @@ const service=createService({db,bucket,getAuthUser:uid=>admin.auth().getUser(uid
    updateAuthUser:(uid,values)=>admin.auth().updateUser(uid,values),
    sendPasswordResetEmail:sendSetupEmail,
   getPlacesKey:()=>placesKey.value(),getAddressSigningKey:()=>verificationKey.value(),
-   getPaystackSecret:()=>paystackKey.value(),getPaystackWebhookSigningSecret:()=>paystackSigningKey.value(),getPaystackPlanCode:()=>process.env.TEYZA_PAYSTACK_MONTHLY_PLAN_CODE||'',
+   getPaystackSecret:()=>paystackKey.value()||process.env.TEYZA_PAYSTACK_SECRET_KEY||process.env.PAYSTACK_SECRET_KEY||'',
+   getPaystackWebhookSigningSecret:()=>paystackSigningKey.value()||process.env.TEYZA_PAYSTACK_WEBHOOK_SIGNING_SECRET||process.env.PAYSTACK_WEBHOOK_SIGNING_SECRET||'',
+   getPaystackPlanCode:()=>process.env.TEYZA_PAYSTACK_MONTHLY_PLAN_CODE||'',
   createPhoneToken:uid=>admin.auth().createCustomToken(uid,{teyzaPhoneBootstrap:true}),
   encryptSelfie:bytes=>selfieCrypto.encrypt(bytes,verificationKey.value()),
   decryptSelfie:bytes=>selfieCrypto.decrypt(bytes,verificationKey.value()),
@@ -125,7 +127,11 @@ exports.teyzaMobile=onRequest({region:'us-central1',invoker:'public',secrets:[ve
   }
   if(req.method==='GET'){
     if(req.query.publicShops!==undefined){
-      try{res.json({ok:true,...await service.publicDirectory(req.query.after||'')});}
+      try{
+        const latitude=Number(req.query.latitude),longitude=Number(req.query.longitude);
+        const origin=Number.isFinite(latitude)&&Number.isFinite(longitude)?{latitude,longitude}:null;
+        res.json({ok:true,...await service.publicDirectory(req.query.after||'',false,origin)});
+      }
       catch(error){res.status(error.status||503).json({error:'The approved shop directory is temporarily unavailable.'});}return;
     }
     if(req.query.featuredAds!==undefined){

@@ -16,7 +16,13 @@ Only actual published merchant stock is offered for product checkout. Map-direct
 
 Seller settings distinguish online order requests, online payments, card acceptance at the shop, collection and delivery. A preference does not establish that the shop is approved or its payout connection is ready. The dashboard displays the current server readiness and the next useful action.
 
-Online payment is available for eligible physical-goods orders after the seller confirms stock. The backend initializes Paystack with the authoritative order amount and verified settlement connection; the shopper supplies card/bank details on Paystack. Teyza verifies provider results and signed webhooks before showing a payment as paid. Returning from checkout is not proof of payment. Digital seller membership and promotion billing are separate from shopper purchases.
+Online payment uses Teyza's own Paystack merchant account. After checkout the shopper can pay the quoted total, including the seller's delivery fee. Collection is free. The backend initializes Paystack with the authoritative order amount and verified settlement connection; the shopper supplies card/bank details on Paystack. Teyza verifies provider results through the verify endpoint and signed webhooks before showing a payment as paid or test-paid. Returning from checkout is not proof of payment. Digital seller membership and promotion billing are separate from shopper purchases.
+
+Nearby retail shopping and lend/borrow booking are limited to 20 km from the shopper's saved map pin. The same `MARKETPLACE_RADIUS_KM` constant is enforced in search and again when a quote or order is created. Sellers set their own delivery fee and may choose a delivery radius of 1 to 20 km. Nothing beyond 20 km is bookable.
+
+Paystack secrets stay in environment variables or Firebase secrets: `TEYZA_PAYSTACK_SECRET_KEY` (or `PAYSTACK_SECRET_KEY`), optional `PAYSTACK_PUBLIC_KEY` for client display only, and `TEYZA_PAYSTACK_WEBHOOK_SIGNING_SECRET`. Use `sk_test_` / `pk_test_` keys in development. The owner sets live keys in production. See `services/teyza-mobile-v39/.env.example`.
+
+Payment confirmation writes an in-app seller notification and queues Zoho Mail SMTP messages to the seller and the borrower. Teyza uses Zoho SMTP rather than ZeptoMail because the business already sends mail through Zoho, and SMTP host, port, user, password and `MAIL_FROM` can stay in environment variables. A Zoho failure is recorded and retried later; it does not reverse a verified payment.
 
 Google and Apple verification can be linked to the same shopper account where supported. Existing email/password users retain sign-in and email verification; new-account choices use the configured provider flows. Native authentication still requires the existing Firebase/OAuth configuration and matching signing identity.
 
