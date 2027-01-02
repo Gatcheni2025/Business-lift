@@ -243,12 +243,13 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pump(const Duration(milliseconds: 600));
-    tester.view.physicalSize = const Size(780, 3000);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
     await _shot(tester, homeKey, 'home-nationwide');
-    tester.view.physicalSize = const Size(780, 1688);
-    await tester.pump();
+    final homeScroll = find.descendant(of: find.byType(SupplierShopPage), matching: find.byType(CustomScrollView));
+    await tester.drag(homeScroll, const Offset(0, -460));
+    await tester.pumpAndSettle();
+    await _shot(tester, homeKey, 'home-best-sellers');
+    await tester.drag(homeScroll, const Offset(0, 520));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey('nav-cash')));
     await tester.pumpAndSettle();

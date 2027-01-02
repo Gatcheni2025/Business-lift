@@ -662,7 +662,7 @@ class _SupplierShopPageState extends State<SupplierShopPage>{
   return Padding(padding:const EdgeInsets.only(right:10),child:Semantics(button:true,selected:selected,child:InkWell(
    key:ValueKey('supplier-category-${group.id}'),onTap:()=>chooseAisle(group.id),borderRadius:BorderRadius.circular(22),
    child:SizedBox(width:92,child:Column(children:[
-    Container(width:84,height:84,padding:const EdgeInsets.all(8),
+    Container(width:76,height:76,padding:const EdgeInsets.all(7),
      decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(24),
        border:Border.all(color:selected?TeyzaDesign.forest:const Color(0xFFE6ECE8),width:selected?2:1),
        boxShadow:TeyzaDesign.cardShadows),
@@ -756,12 +756,12 @@ class _SupplierShopPageState extends State<SupplierShopPage>{
      if(active=='All'&&term.isEmpty&&!onlySaved&&recent.isNotEmpty)
        Padding(padding:const EdgeInsets.symmetric(horizontal:14),child:_DiscoveryStrip('Recently viewed',recent,store)),
      if(active=='All'&&term.isEmpty&&!onlySaved)Padding(padding:const EdgeInsets.symmetric(horizontal:14),child:_ShopHero(store:store,items:hero)),
-     if(active=='All'&&term.isEmpty&&!onlySaved)Padding(padding:const EdgeInsets.fromLTRB(16,14,16,4),child:Row(children:[
+     if(active=='All'&&term.isEmpty&&!onlySaved)Padding(padding:const EdgeInsets.fromLTRB(16,8,16,2),child:Row(children:[
       Expanded(child:_ActionCard(title:'Cash for Goods',subtitle:'Lend or sell nearby',icon:Icons.payments_outlined,tint:const Color(0xFFFFE8D5),ink:const Color(0xFFB44D00),onTap:widget.onBorrow??selectNearby)),
       const SizedBox(width:12),
       Expanded(child:_ActionCard(title:'Lend & Earn',subtitle:'Daily rates nearby',icon:Icons.key_rounded,tint:const Color(0xFFE5F5ED),ink:TeyzaDesign.forest,onTap:widget.onBorrow??selectNearby)),
      ])),
-     Padding(padding:const EdgeInsets.fromLTRB(14,11,14,6),child:Row(children:[
+     Padding(padding:const EdgeInsets.fromLTRB(14,8,14,4),child:Row(children:[
       const Expanded(child:Text('Shop your favourite aisles',style:TextStyle(fontSize:19,fontWeight:FontWeight.w800,color:TeyzaDesign.ink))),
       TextButton(onPressed:()=>showModalBottomSheet<void>(context:context,useSafeArea:true,showDragHandle:true,builder:(ctx)=>ListView(children:[
        const Padding(padding:EdgeInsets.all(14),child:Text('All shopping categories',style:TextStyle(fontSize:21,fontWeight:FontWeight.w800))),
@@ -770,14 +770,14 @@ class _SupplierShopPageState extends State<SupplierShopPage>{
         onTap:(){Navigator.pop(ctx);chooseAisle(g.id);}),
       ])),child:const Text('See all')),
      ])),
-     Padding(padding:const EdgeInsets.only(left:16),child:SizedBox(height:128,child:ListView(scrollDirection:Axis.horizontal,children:[for(final group in categoryCards)aisle(group,examples[group.id],active)]))),
-     if(active=='All'&&term.isEmpty&&!onlySaved&&products.isNotEmpty)Padding(padding:const EdgeInsets.fromLTRB(16,12,0,4),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+     Padding(padding:const EdgeInsets.only(left:16),child:SizedBox(height:118,child:ListView(scrollDirection:Axis.horizontal,children:[for(final group in categoryCards)aisle(group,examples[group.id],active)]))),
+     if(active=='All'&&term.isEmpty&&!onlySaved&&products.isNotEmpty)Padding(padding:const EdgeInsets.fromLTRB(16,6,0,2),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Padding(padding:const EdgeInsets.only(right:16),child:Row(children:[
        const Expanded(child:Text('Best Sellers',style:TextStyle(fontFamily:'PT Sans',fontSize:20,fontWeight:FontWeight.w800,color:TeyzaDesign.ink))),
        TextButton(onPressed:()=>chooseAisle('All'),child:const Text('View all')),
       ])),
       const SizedBox(height:4),
-      SizedBox(height:188,child:ListView.separated(scrollDirection:Axis.horizontal,itemCount:products.take(8).length,separatorBuilder:(_,__)=>const SizedBox(width:10),itemBuilder:(_,i){
+      SizedBox(height:168,child:ListView.separated(scrollDirection:Axis.horizontal,itemCount:products.take(8).length,separatorBuilder:(_,__)=>const SizedBox(width:10),itemBuilder:(_,i){
        final item=products[i];
        return SizedBox(width:138,child:Material(color:Colors.white,borderRadius:BorderRadius.circular(20),clipBehavior:Clip.antiAlias,child:InkWell(onTap:()=>openSupplierOffer(context,store,item),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Expanded(child:Stack(children:[
@@ -858,9 +858,9 @@ class _ActionCard extends StatelessWidget {
  const _ActionCard({required this.title,required this.subtitle,required this.icon,required this.tint,required this.ink,required this.onTap});
   @override Widget build(BuildContext context)=>Material(color:Colors.white,elevation:0,borderRadius:BorderRadius.circular(22),child:InkWell(onTap:onTap,borderRadius:BorderRadius.circular(22),child:Ink(
    decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(22),border:Border.all(color:const Color(0xFFE6ECE8)),boxShadow:TeyzaDesign.cardShadows),
-   child:Padding(padding:const EdgeInsets.fromLTRB(14,16,14,16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    Container(width:48,height:48,decoration:BoxDecoration(color:tint,shape:BoxShape.circle),child:Icon(icon,color:ink,size:26)),
-    const SizedBox(height:12),
+   child:Padding(padding:const EdgeInsets.fromLTRB(14,12,14,12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Container(width:42,height:42,decoration:BoxDecoration(color:tint,shape:BoxShape.circle),child:Icon(icon,color:ink,size:22)),
+    const SizedBox(height:8),
     Text(title,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontFamily:'PT Sans',fontWeight:FontWeight.w800,fontSize:16,color:TeyzaDesign.ink)),
     const SizedBox(height:2),
     Text(subtitle,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontFamily:'PT Sans',fontSize:13,height:1.25,color:TeyzaDesign.muted)),
@@ -876,7 +876,7 @@ class _ShopHeroState extends State<_ShopHero>{
  @override Widget build(BuildContext context){
   final count=widget.items.isEmpty?1:widget.items.length;
   return Column(children:[
-   SizedBox(height:176,child:PageView.builder(key:const ValueKey('shop-featured-banner'),itemCount:count,onPageChanged:(i)=>setState(()=>active=i),itemBuilder:(_,index){
+   SizedBox(height:148,child:PageView.builder(key:const ValueKey('shop-featured-banner'),itemCount:count,onPageChanged:(i)=>setState(()=>active=i),itemBuilder:(_,index){
     final item=widget.items.isEmpty?null:widget.items[index];
     return Padding(padding:const EdgeInsets.fromLTRB(16,10,16,0),child:Material(color:Colors.transparent,borderRadius:BorderRadius.circular(24),clipBehavior:Clip.antiAlias,child:InkWell(
      onTap:item==null?()=>unawaited(widget.store.refresh()):()=>openSupplierOffer(context,widget.store,item),
