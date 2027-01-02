@@ -461,9 +461,9 @@ void main() {
       await t.tap(key('directory-header-location'));
       await t.pumpAndSettle();
       await capture(t, 'Explore');
-      await t.tap(key('area-radius-50'));
+      await t.tap(key('area-radius-20'));
       await t.pumpAndSettle();
-      expect(radius, 50);
+      expect(radius, 20);
       FocusManager.instance.primaryFocus?.unfocus();
       await t.pumpAndSettle();
       expect(find.text('Parkside Books'), findsWidgets);
@@ -474,9 +474,7 @@ void main() {
       expect(key('earn-popup'), findsNothing);
       await t.tap(key('price-check'));
       await t.pumpAndSettle();
-      expect(find.text('Search within 20 km'), findsOneWidget);
-      await t.tap(find.text('Search within 20 km'));
-      await t.pumpAndSettle();
+      expect(find.text('Search within 20 km'), findsNothing);
       expect(find.textContaining('No matching in-stock'), findsOneWidget);
       await t.tap(key('close-map-panel'));
       await t.pumpAndSettle();

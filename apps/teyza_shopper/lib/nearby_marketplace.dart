@@ -181,7 +181,7 @@ class TeyzaNearbyMarketplace extends StatefulWidget {
   final Widget? premiumHeader;
   final SupplierStore? supplierStore;
   final Widget Function()? shopBuilder;
-  final bool initiallyShop;
+  final bool initiallyShop, initiallyNearby;
   final MapShopping? shopping;
   final Widget Function(VoidCallback,bool)? headerBuilder;
   final VoidCallback? onNotifications,onAccount,onGrow,onRegister,onWork,onCommunitySell;
@@ -212,7 +212,7 @@ class TeyzaNearbyMarketplace extends StatefulWidget {
     this.externalLauncher, this.onRefreshMerchants,this.loadApprovedDirectory,
     this.locationConfirmed = true, this.originIsGps = false,this.browsingArea=false,this.onRadiusChanged, this.nativeMap = false,
     this.onNotifications, this.onAccount, this.onWork, this.onGrow,this.onRegister,this.onCommunityLend,this.onCommunitySell,this.requestedRadius, this.onLocalProducts,this.onLocalCart,this.onLocalOrders,this.sponsoredLoader,this.onSponsoredBusiness,this.onVerifiedListings,this.verifiedAreas=const [],this.verifiedSearch, this.premiumDiscovery = false, this.premiumHeader,this.shopping,this.headerBuilder,this.supplierStore,this.shopBuilder,
-    this.basketCount=0,this.basketLabel='',this.requestSpacing = const Duration(milliseconds: 850),this.initiallyShop=false,this.onCommunityItem,this.lenderLoader,this.session});
+    this.basketCount=0,this.basketLabel='',this.requestSpacing = const Duration(milliseconds: 850),this.initiallyShop=false,this.initiallyNearby=false,this.onCommunityItem,this.lenderLoader,this.session});
   @override
   State<TeyzaNearbyMarketplace> createState() => _TeyzaNearbyMarketplaceState();
 }
@@ -309,7 +309,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   // Reserve only the compact card and header space. Keep accessible text room.
   double get _textGrowth => math.max(0.0,MediaQuery.textScalerOf(context).scale(14)/14-1);
   bool get _market151=>widget.supplierStore!=null&&widget.shopBuilder!=null;
-  bool _nearYouMap=false;
+  late bool _nearYouMap=widget.initiallyNearby;
   bool get _retailHome=>_market151&&!_nearYouMap&&(_tab==0||_tab==1);
   bool get _shelfVisible=>false;
   double get _shelfHeight=>_mapHeight<540?104:146;
@@ -324,7 +324,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     if(!widget.premiumDiscovery||_mapHeight<=0)return .44;
     return (_premiumPanelHeight/math.max(1.0,_mapHeight-_navInset)).clamp(.25,.72).toDouble();
   }
-  double get _topInset => _market151 ? (_shopping?196.0:(_mapHeight>=680?188.0:164.0))+_textGrowth*22+(_shopping?0:(_legendOpen?84.0:38.0)) : widget.premiumDiscovery ? (widget.premiumHeader == null && widget.headerBuilder==null ? 112.0 : 242.0 + _textGrowth * 24) : 194.0;
+  double get _topInset => _market151 ? (_shopping?196.0:(_mapHeight>=680?272.0:248.0))+_textGrowth*22+(_shopping?0:(_legendOpen?84.0:38.0)) : widget.premiumDiscovery ? (widget.premiumHeader == null && widget.headerBuilder==null ? 112.0 : 242.0 + _textGrowth * 24) : 194.0;
   bool get _hasFloatingBasket=>!_market151&&widget.premiumDiscovery&&widget.basketCount>0&&widget.onLocalCart!=null;
   double get _navInset => widget.premiumDiscovery ? (_hasFloatingBasket?132.0:64.0)+(_shelfVisible?_shelfHeight:0) : 0.0;
   // The compact marketplace starts at its advertised radius so verified
@@ -700,7 +700,9 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
         (_center.longitude + lon).clamp(-180.0, 180.0).toDouble())),
       padding: _cameraPadding, minZoom: street?teyzaShopperStreetZoom:3,
       maxZoom: street?teyzaShopperStreetZoom:17).fit(_map.camera);
-    _moveCamera(_center, fitted.zoom, animate: true);
+    // Keep the radius inside the visible map window. The fitted centre sits
+    // slightly off the raw coordinate when the header and sheet cover the map.
+    _moveCamera(fitted.center, fitted.zoom, animate: true);
   }
 
   void _scrollTop() {
@@ -1802,7 +1804,7 @@ class _WhiteHomeMapFrame extends CustomClipper<ui.Path> {
   const _WhiteHomeMapFrame({required this.top,required this.bottom});
   final double top,bottom;
   @override ui.Path getClip(Size size) {
-    final upper=math.max(0.0,top-6);
+    final upper=math.max(0.0,top);
     final lower=math.min(size.height,size.height-bottom+2);
     if(lower-upper<86||size.width<80) return ui.Path()..addRect(Offset.zero&size);
     return ui.Path()..addRRect(RRect.fromRectAndRadius(Rect.fromLTRB(9,upper,size.width-9,lower),const Radius.circular(20)));

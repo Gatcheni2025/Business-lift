@@ -55,7 +55,7 @@ void main(){
       'https://teyza.co.za','teyza_verified','',-29.75,31.02,
       shopCategory:'variety',verifiedListing:true,categorizationVerified:true);
     await t.pumpWidget(MaterialApp(home:Scaffold(body:TeyzaNearbyMarketplace(
-      origin:point,locationLabel:'Durban',premiumDiscovery:true,
+      origin:point,locationLabel:'Durban',premiumDiscovery:true,initiallyNearby:true,
       supplierStore:store,shopBuilder:()=>const SizedBox.shrink(),
       requestSpacing:Duration.zero,onChooseLocation:(){},
       loadDirectory:(_,__,___)=>ordinary.future,

@@ -27,9 +27,8 @@ void _expectRadiusFit(WidgetTester tester, MapController controller, LatLng orig
   expect(circle.radius, radiusKm * 1000);
   expect(circle.point.latitude, closeTo(origin.latitude, 0.0001));
   expect(circle.point.longitude, closeTo(origin.longitude, 0.0001));
-  expect(controller.camera.center.latitude, closeTo(origin.latitude, 0.02));
-  expect(controller.camera.center.longitude, closeTo(origin.longitude, 0.02));
   final visible = controller.camera.visibleBounds;
+  expect(visible.contains(origin), isTrue);
   final dLat = radiusKm / 111.195;
   final dLon = dLat / math.max(.2, math.cos(origin.latitude * math.pi / 180));
   expect(visible.north, greaterThanOrEqualTo(origin.latitude + dLat - 0.002));
