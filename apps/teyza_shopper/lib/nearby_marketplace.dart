@@ -324,7 +324,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     if(!widget.premiumDiscovery||_mapHeight<=0)return .44;
     return (_premiumPanelHeight/math.max(1.0,_mapHeight-_navInset)).clamp(.25,.72).toDouble();
   }
-  double get _topInset => _market151 ? (_shopping?196.0:(_mapHeight>=680?272.0:248.0))+_textGrowth*22+(_shopping?0:(_legendOpen?84.0:38.0)) : widget.premiumDiscovery ? (widget.premiumHeader == null && widget.headerBuilder==null ? 112.0 : 242.0 + _textGrowth * 24) : 194.0;
+  double get _topInset => _market151 ? (_shopping?196.0:(_mapHeight>=680?284.0:260.0))+_textGrowth*22+(_shopping?0:(_legendOpen?84.0:38.0)) : widget.premiumDiscovery ? (widget.premiumHeader == null && widget.headerBuilder==null ? 112.0 : 242.0 + _textGrowth * 24) : 194.0;
   bool get _hasFloatingBasket=>!_market151&&widget.premiumDiscovery&&widget.basketCount>0&&widget.onLocalCart!=null;
   double get _navInset => widget.premiumDiscovery ? (_hasFloatingBasket?132.0:64.0)+(_shelfVisible?_shelfHeight:0) : 0.0;
   // The compact marketplace starts at its advertised radius so verified
