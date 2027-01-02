@@ -78,7 +78,9 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     SharedPreferences.setMockInitialValues({});
-    await _fonts();
+    await tester.runAsync(_fonts);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
 
     final businesses = [
       _biz('siyaz', 'Siyaz electrical solutions', 'home', 0.0012, 0.0004),
@@ -263,6 +265,8 @@ void main() {
     ));
     await tester.pumpAndSettle();
     await _shot(tester, cashKey, 'cash-nav');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
     final sheetKey = GlobalKey();
     await tester.pumpWidget(RepaintBoundary(
       key: sheetKey,
@@ -279,6 +283,9 @@ void main() {
     await tester.tap(find.text('Open cash'));
     await tester.pumpAndSettle();
     await _shot(tester, sheetKey, 'cash-sheet-after');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
     expect(tester.takeException(), isNull);
   });
 }

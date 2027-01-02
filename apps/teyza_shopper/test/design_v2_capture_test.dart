@@ -227,6 +227,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     await _shot(tester, homeKey, 'after-home-map');
 
+    await tester.tap(find.byKey(const ValueKey('shop-nearby')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump(const Duration(milliseconds: 600));
+
     final lenderPin = find.byKey(const ValueKey('nearby-marker-lender-amina'));
     for (var i = 0; i < 8 && lenderPin.evaluate().isEmpty; i++) {
       await tester.pump(const Duration(milliseconds: 200));
