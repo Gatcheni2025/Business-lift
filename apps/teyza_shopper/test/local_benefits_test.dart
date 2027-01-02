@@ -52,9 +52,8 @@ void main() {
       };
       expect(tradingNow(shop, DateTime.utc(2026, 12, 14, 22, 30)), isTrue);
       expect(tradingNow(shop, DateTime.utc(2026, 12, 15, 0)), isFalse);
-      expect(nextNearbyRadius(20), 30);
-      expect(nextNearbyRadius(30), 50);
-      expect(nextNearbyRadius(50), isNull);
+      expect(nextNearbyRadius(10), 20);
+      expect(nextNearbyRadius(20), isNull);
     },
   );
   testWidgets('area suggestions return a township without setting GPS', (

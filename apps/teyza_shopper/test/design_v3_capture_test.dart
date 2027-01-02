@@ -227,6 +227,7 @@ void main() {
       final context = tester.element(find.byType(MaterialApp));
       for (final asset in const [
         'assets/images/avoca-neighbourhood-map.jpg',
+        'assets/images/durban-radius-map.jpg',
         'assets/images/preview/drill.jpg',
         'assets/images/preview/bag.jpg',
         'assets/images/preview/chair.jpg',
@@ -262,6 +263,21 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pump(const Duration(milliseconds: 600));
     await _shot(tester, homeKey, 'near-you-map');
+
+    final oneKm = find.byKey(const ValueKey('nearby-radius-1'), skipOffstage: false);
+    await tester.ensureVisible(oneKm);
+    await tester.tap(oneKm);
+    await tester.pumpAndSettle();
+    await _shot(tester, homeKey, 'near-you-1km');
+    final twentyKm = find.byKey(const ValueKey('nearby-radius-20'), skipOffstage: false);
+    await tester.ensureVisible(twentyKm);
+    await tester.tap(twentyKm);
+    await tester.pumpAndSettle();
+    await _shot(tester, homeKey, 'near-you-20km');
+    final threeKm = find.byKey(const ValueKey('nearby-radius-3'), skipOffstage: false);
+    await tester.ensureVisible(threeKm);
+    await tester.tap(threeKm);
+    await tester.pumpAndSettle();
 
     final lenderPin = find.byKey(const ValueKey('nearby-marker-lender-amina'));
     for (var i = 0; i < 8 && lenderPin.evaluate().isEmpty; i++) {
