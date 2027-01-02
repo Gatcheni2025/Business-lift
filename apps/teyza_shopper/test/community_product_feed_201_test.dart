@@ -30,7 +30,7 @@ void phone(WidgetTester t, {double height=1400,double width=430}){
 void main(){
  test('marketplace cards keep condition and rental daily price distinct, with existing aisle aliases',(){
   expect(communityProductLabel(rental()),'For rent · Used');
-  expect(communityProductPrice(rental()),'R100.00/day');
+  expect(communityProductPrice(rental()),'R100.00 / day');
   expect(communityProductLabel(sale()),'For sale · New');
   expect(communityProductPrice(sale()),'R250.00');
   expect(communityLocalMarketGroup('Home appliances'),'Electronics & appliances');

@@ -54,6 +54,19 @@ class _LenderBookingsPageState extends State<LenderBookingsPage> {
       );
 }
 
+String _invoiceLine(Map<String, dynamic> invoice) {
+  String money(Object? cents) => 'R${(((cents as num?) ?? 0) / 100).toStringAsFixed(2)}';
+  if (invoice['kind'] == 'extension') {
+    return 'Invoice ${invoice['number']}: extension ${money(invoice['extraRentalCents'] ?? invoice['amountCents'])}'
+        ' + 12% ${money(invoice['transactionFeeCents'])} · R15 not charged again';
+  }
+  return 'Invoice ${invoice['number']}: rental ${money(invoice['rentalCents'] ?? invoice['amountCents'])}'
+      '${(invoice['deliveryCents'] as num? ?? 0) > 0 ? ' + delivery ${money(invoice['deliveryCents'])}' : ''}'
+      ' + 12% ${money(invoice['transactionFeeCents'])}'
+      ' · R15 from lender payout ${money(invoice['serviceFeeCents'] ?? 1500)}'
+      ' · deposit ${money(invoice['depositCents'])}';
+}
+
 class _BookingCard extends StatelessWidget {
   final ShopperSession session;
   final Map<String, dynamic> booking;
@@ -76,6 +89,11 @@ class _BookingCard extends StatelessWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('${booking['listingTitle'] ?? 'Rental'}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
           Text('${booking['startDate'] ?? ''} → ${booking['endDate'] ?? ''} · ${booking['status'] ?? ''}'),
+          if (booking['dailyRateCents'] is num)
+            Text('R${(((booking['dailyRateCents'] as num) / 100)).toStringAsFixed(2)} / day${booking['days'] is num ? ' · ${booking['days']} days' : ''}'),
+          if (booking['invoices'] is List)
+            for (final invoice in (booking['invoices'] as List).whereType<Map>())
+              Text(_invoiceLine(Map<String, dynamic>.from(invoice))),
           const SizedBox(height: 6),
           const Text('Extension history', style: TextStyle(fontWeight: FontWeight.w800)),
           if (extensions.isEmpty) const Text('No extensions yet.', style: TextStyle(color: TeyzaDesign.muted)),
@@ -112,7 +130,7 @@ class _BookingCard extends StatelessWidget {
     final picked = await showDatePicker(
       context: context,
       firstDate: current.add(const Duration(days: 1)),
-      lastDate: current.add(const Duration(days: 60)),
+      lastDate: DateTime(current.year + 10, current.month, current.day),
       initialDate: current.add(const Duration(days: 1)),
     );
     if (picked == null || !context.mounted) return;
@@ -125,9 +143,12 @@ class _BookingCard extends StatelessWidget {
       if (!context.mounted) return;
       final send = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
         title: const Text('Extend booking'),
-        content: Text('New end date $newEnd\nExtra ${quote['extraDays']} day(s) at the same rate.\n'
-            'Extra cost R${(((quote['extraCents'] as num?) ?? 0) / 100).toStringAsFixed(2)}\n'
-            'Delivery is not charged again.'),
+        content: Text('New end date $newEnd\n'
+            'Extra ${quote['extraDays']} day(s) at R${(((quote['dailyRateCents'] as num?) ?? 0) / 100).toStringAsFixed(2)} / day.\n'
+            'Extra rental R${(((quote['extraRentalCents'] as num?) ?? quote['extraCents'] ?? 0) / 100).toStringAsFixed(2)}\n'
+            '12% transaction fee R${(((quote['transactionFeeCents'] as num?) ?? 0) / 100).toStringAsFixed(2)}\n'
+            'Total R${(((quote['extraCents'] as num?) ?? 0) / 100).toStringAsFixed(2)}\n'
+            'The R15 fee and delivery are not charged again.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Send to lender')),

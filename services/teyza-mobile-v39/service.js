@@ -24,6 +24,7 @@ const billingCheckout=require('./billing-paystack'),EnhancedListing=require('./e
 const paystackRollout=require('./paystack-rollout');
 const orderPaystack=require('./order-paystack');
 const lenderChat=require('./lender-chat');
+const lenderMarket=require('./lender-market');
 const businessServices=require('./business-services');
 const supplyConnect=require('./supply-connect');
 // A consultant's personal application is a separate, explicitly requested
@@ -242,6 +243,7 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
   const sellerBilling=billingCheckout.createBilling({db,clock,getSecret:getPaystackSecret,
     getPlanCode:getPaystackPlanCode,getSigningSecret:getPaystackWebhookSigningSecret,send:paystackFetch,refresh:synchronizeCatalogue});
   const lenderChats=lenderChat.createLenderChat({db,clock,rate,getSecret:getPaystackSecret,send:paystackFetch});
+  const lenderMarkets=lenderMarket.createLenderMarket({db,clock,getSecret:getPaystackSecret,send:paystackFetch});
   const shopperOrderPayments=orderPaystack.createOrderPaystack({db,clock,getSecret:getPaystackSecret,
     getSigningSecret:getPaystackWebhookSigningSecret,send:paystackFetch,rate});
   const sellerOnboarding=onboarding.createOnboarding({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getAuthUser,createPhoneToken,clock,rate});
@@ -409,6 +411,7 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
     if(billingCheckout.actions.has(action))return sellerBilling.execute(auth,action,data);
     if(orderPaystack.actions.has(action))return shopperOrderPayments.execute(auth,action,data);
     if(lenderChat.actions.has(action))return lenderChats.execute(auth,action,data);
+    if(lenderMarket.actions.has(action))return lenderMarkets.execute(auth,action,data);
     // Netcash cannot collect the subscription. Preserve historic requests and
     // owner withdrawal, but reject new mandates and administrative provider
     // acceptance/extension so a retired payment rail cannot grant fresh access.

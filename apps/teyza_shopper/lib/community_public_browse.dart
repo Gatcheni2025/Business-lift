@@ -87,7 +87,7 @@ class _PublicListingState extends State<CommunityPublicListingPage>{
    if(p!=null&&d!=null)...[
     Text(p['title'] as String,style:Theme.of(context).textTheme.titleLarge),
     Text(p['description'] as String),
-    Text('R'+((p['cents'] as int)/100).toStringAsFixed(2)+(p['kind']=='lend'?'/day':'')),
+    Text('R'+((p['cents'] as int)/100).toStringAsFixed(2)+(p['kind']=='lend'?' / day':'')),
     Text('Approximate pickup area: '+(p['area'] as String)),
     SizedBox(height:200,child:PageView(children:[for(final img in (d['photos'] as List).whereType<String>())Image.memory(base64Decode(img),fit:BoxFit.contain)])),
     CheckboxListTile(value:ack,onChanged:busy?null:(v)=>setState(()=>ack=v==true),title:const Text('I consent to the item title, description, price, photos and approximate area being published. My photos do not show private documents or identifying information.')),

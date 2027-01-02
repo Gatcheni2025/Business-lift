@@ -2,12 +2,18 @@
 // Borrower–lender chat opens only after a Paystack-verified booking.
 // Each thread is tied to that booking. Client claims of payment are ignored.
 const D=require('./domain');
+const availability=require('./lender-availability');
+const TRANSACTION_FEE_BASIS_POINTS=1200;
+function transactionFeeCents(amountCents){
+  return Math.round((amountCents*TRANSACTION_FEE_BASIS_POINTS)/10000);
+}
 const actions=new Set([
   'lender_listing_save','lender_booking_verify','lender_chat_access',
   'lender_chat_open','lender_chat_read','lender_chat_send',
   'lender_booking_complete','lender_rate','lender_booking_list',
   'lender_extension_quote','lender_extension_request','lender_extension_decide',
-  'lender_extension_checkout','lender_extension_verify'
+  'lender_extension_checkout','lender_extension_verify',
+  'lender_calendar_block','lender_availability'
 ]);
 const day=value=>{
   const text=D.text(value,'date',10);
@@ -16,7 +22,7 @@ const day=value=>{
 };
 const dayCount=(from,to)=>{
   const days=Math.round((Date.parse(to+'T00:00:00Z')-Date.parse(from+'T00:00:00Z'))/86400000);
-  if(!Number.isInteger(days)||days<1||days>60)D.fail(422,'Choose an end date after the current booking, within 60 days.');
+  if(!Number.isInteger(days)||days<1)D.fail(422,'Choose an end date after the current booking.');
   return days;
 };
 const overlaps=(start,end,otherStart,otherEnd)=>start<=otherEnd&&otherStart<=end;
@@ -47,14 +53,15 @@ function createLenderChat({db,clock=Date.now,rate=async()=>{},getSecret=()=>'',s
     if(!booking.endDate||!booking.dailyRateCents)D.fail(409,'This booking has no rental dates to extend.');
     if(newEndDate<=booking.endDate)D.fail(422,'Choose a new end date after the current booking.');
     const extraDays=dayCount(booking.endDate,newEndDate);
-    return {extraDays,extraCents:extraDays*booking.dailyRateCents,extensionStart:addDays(booking.endDate,1)};
+    const extraRentalCents=extraDays*booking.dailyRateCents;
+    const feeCents=transactionFeeCents(extraRentalCents);
+    return {extraDays,extraRentalCents,transactionFeeCents:feeCents,acceptanceFeeCents:0,
+      extraCents:extraRentalCents+feeCents,lenderShareCents:extraRentalCents,extensionStart:addDays(booking.endDate,1)};
   }
   async function assertAvailable(booking,newEndDate){
     const quote=extensionOpen(booking,newEndDate);
     const others=await listingBookings(booking.listingId);
-    const clash=others.some(row=>row.id!==booking.id&&paid(row.paymentStatus)&&row.status!=='cancelled'&&row.startDate&&row.endDate&&
-      overlaps(quote.extensionStart,newEndDate,row.startDate,row.endDate));
-    if(clash)D.fail(409,'Those dates overlap another booking for this item.');
+    await availability.assertOpen(db,booking.listingId,quote.extensionStart,newEndDate,booking.id);
     return quote;
   }
   const doc=path=>db.doc(path);
@@ -86,12 +93,30 @@ function createLenderChat({db,clock=Date.now,rate=async()=>{},getSecret=()=>'',s
       const existing=await read('teyzaLenderListings/'+id);
       if(existing&&existing.lenderUid!==uid)D.fail(403,'Only the lender can update this listing.');
       const dailyRateCents=Number.isInteger(data.dailyRateCents)&&data.dailyRateCents>0?data.dailyRateCents:(existing?.dailyRateCents||null);
+      const lateFeeCentsPerDay=Number.isInteger(data.lateFeeCentsPerDay)&&data.lateFeeCentsPerDay>=0
+        ?data.lateFeeCentsPerDay
+        :(Number.isInteger(existing?.lateFeeCentsPerDay)?existing.lateFeeCentsPerDay:dailyRateCents);
+      const deliveryCents=Number.isInteger(data.deliveryCents)&&data.deliveryCents>=0
+        ?data.deliveryCents
+        :(Number.isInteger(existing?.deliveryCents)?existing.deliveryCents:0);
       await doc('teyzaLenderListings/'+id).set({
+        ...(existing||{}),
         lenderUid:uid,title,kind:'lend',updatedAt:clock(),
-        dailyRateCents,lenderEmail:typeof auth.email==='string'?auth.email:'',
+        dailyRateCents,lateFeeCentsPerDay,deliveryCents,lenderEmail:typeof auth.email==='string'?auth.email:'',
         rating:existing?.rating??null,ratingCount:existing?.ratingCount??0,ratingTotal:existing?.ratingTotal??0
       });
-      return {saved:true,listingId:id};
+      return {saved:true,listingId:id,dailyRateCents,lateFeeCentsPerDay,deliveryCents};
+    }
+    if(action==='lender_calendar_block'){
+      const id=listingId(data.listingId);
+      const listing=await read('teyzaLenderListings/'+id);
+      if(!listing||listing.lenderUid!==uid)D.fail(403,'Only the lender can block dates.');
+      const next=availability.applyBlock(listing,data);
+      await doc('teyzaLenderListings/'+id).update({...next,updatedAt:clock()});
+      return next;
+    }
+    if(action==='lender_availability'){
+      return availability.calendarFor(db,listingId(data.listingId));
     }
     if(action==='lender_booking_verify'){
       await rate(uid,'lender-booking-verify',20,3600000);
@@ -104,6 +129,7 @@ function createLenderChat({db,clock=Date.now,rate=async()=>{},getSecret=()=>'',s
       const verified=await paystack(reference);
       if(verified.data.status!=='success'||verified.data.reference!==reference)
         D.fail(409,'Paystack has not confirmed this payment.');
+      if(data.startDate&&data.endDate)await availability.assertOpen(db,id,day(data.startDate),day(data.endDate));
       const bookingId=('LB'+reference.replace(/[^A-Za-z0-9]/g,'')).slice(0,80);
       const status=verified.environment==='test'?'test_paid':'paid';
       const ref=doc('teyzaLenderBookings/'+bookingId);
@@ -118,11 +144,14 @@ function createLenderChat({db,clock=Date.now,rate=async()=>{},getSecret=()=>'',s
         const startDate=data.startDate?day(data.startDate):null;
         const endDate=data.endDate?day(data.endDate):null;
         const dailyRateCents=Number.isInteger(listing.dailyRateCents)?listing.dailyRateCents:null;
+        const days=startDate&&endDate?Math.round((Date.parse(endDate+'T00:00:00Z')-Date.parse(startDate+'T00:00:00Z'))/86400000)+1:null;
+        const rentalCents=days&&dailyRateCents?days*dailyRateCents:null;
+        const lateFeeCentsPerDay=Number.isInteger(listing.lateFeeCentsPerDay)?listing.lateFeeCentsPerDay:dailyRateCents;
         tx.set(ref,{
           borrowerUid:uid,lenderUid:listing.lenderUid,listingId:id,listingTitle:listing.title||'Rental',
           borrowerEmail:typeof auth.email==='string'?auth.email:'',lenderEmail:listing.lenderEmail||'',
           paymentReference:reference,paymentStatus:status,status:'active',
-          startDate,endDate,dailyRateCents,deliveryFeeCents:0,
+          startDate,endDate,days,dailyRateCents,rentalCents,lateFeeCentsPerDay,deliveryFeeCents:0,
           amountCents:Number.isInteger(verified.data.amount)?verified.data.amount:null,
           extensions:[],invoices:[{
             number:'TZ-L-'+bookingId,kind:'booking',amountCents:Number.isInteger(verified.data.amount)?verified.data.amount:null,
@@ -230,8 +259,9 @@ function createLenderChat({db,clock=Date.now,rate=async()=>{},getSecret=()=>'',s
       const quote=await assertAvailable({...booking,id:bookingId},newEndDate);
       const extensions=Array.isArray(booking.extensions)?booking.extensions:[];
       if(extensions.some(row=>['pending','approved'].includes(row.status)))D.fail(409,'An extension is already waiting.');
-      const extension={id:'EX'+clock().toString(36),newEndDate,extraDays:quote.extraDays,extraCents:quote.extraCents,
-        deliveryFeeCents:0,status:'pending',requestedAt:clock()};
+      const extension={id:'EX'+clock().toString(36),newEndDate,extraDays:quote.extraDays,extraRentalCents:quote.extraRentalCents,
+        transactionFeeCents:quote.transactionFeeCents,acceptanceFeeCents:0,extraCents:quote.extraCents,
+        lenderShareCents:quote.lenderShareCents,deliveryFeeCents:0,status:'pending',requestedAt:clock()};
       await doc('teyzaLenderBookings/'+bookingId).update({extensions:[...extensions,extension],updatedAt:clock()});
       await notify(booking.lenderUid,'Extension requested',(booking.listingTitle||'A rental')+' · new end date '+newEndDate,bookingId);
       await queueMail(booking.lenderEmail,'Teyza extension request',
@@ -268,11 +298,15 @@ function createLenderChat({db,clock=Date.now,rate=async()=>{},getSecret=()=>'',s
       if(typeof auth.email!=='string'||!auth.email.includes('@'))D.fail(422,'Verify an email before paying.');
       const key=getSecret();
       if(!/^sk_(test|live)_/.test(key||''))D.fail(503,'Paystack is not configured for lender bookings.');
+      const payout=await read('teyzaSellerPayouts/'+booking.lenderUid);
+      if(!payout?.code||payout.enabled!==true)D.fail(409,'The lender payout account must be linked before this extension can be paid.');
       const reference='TLX-'+bookingId.slice(0,12)+'-'+extension.id;
       let response;
       try{
         response=await send('https://api.paystack.co/transaction/initialize',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
-          body:JSON.stringify({email:auth.email.toLowerCase(),amount:extension.extraCents,currency:'ZAR',reference,channels:['card','eft']}),
+          body:JSON.stringify({email:auth.email.toLowerCase(),amount:extension.extraCents,currency:'ZAR',reference,
+            subaccount:payout.code,transaction_charge:extension.transactionFeeCents||0,bearer:'account',channels:['card','eft'],
+            callback_url:'https://teyza.co.za/order-payment-return.html'}),
           signal:AbortSignal.timeout(15000)});
       }catch(_){D.fail(503,'Paystack is temporarily unavailable. Try again.');}
       const payload=await response.json().catch(()=>null);
@@ -294,7 +328,9 @@ function createLenderChat({db,clock=Date.now,rate=async()=>{},getSecret=()=>'',s
         D.fail(409,'Paystack has not confirmed the extension payment.');
       await assertAvailable({...booking,id:bookingId},extension.newEndDate);
       const extensions=booking.extensions.map(row=>row.id===extension.id?{...row,status:'paid',paidAt:clock()}:row);
-      const invoice={number:'TZ-LX-'+extension.id,kind:'extension',amountCents:extension.extraCents,endDate:extension.newEndDate,
+      const invoice={number:'TZ-LX-'+extension.id,kind:'extension',amountCents:extension.extraCents,
+        extraRentalCents:extension.extraRentalCents,transactionFeeCents:extension.transactionFeeCents||0,acceptanceFeeCents:0,
+        lenderShareCents:extension.lenderShareCents,endDate:extension.newEndDate,
         paymentReference:extension.paymentReference,paidAt:clock(),deliveryFeeCents:0};
       await doc('teyzaLenderBookings/'+bookingId).update({
         extensions,endDate:extension.newEndDate,invoices:[...(booking.invoices||[]),invoice],updatedAt:clock()

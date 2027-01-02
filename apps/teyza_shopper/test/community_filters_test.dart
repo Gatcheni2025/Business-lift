@@ -11,7 +11,7 @@ void main(){
   expect(communityOfferMatches(newSale,kind:CommunityListingKind.sell,condition:CommunityCondition.newItem),true);
   expect(communityOfferMatches(unknown,condition:CommunityCondition.used),false);
   expect(communityOfferLabel(unknown),contains('Condition not specified'));
-  expect(communityOfferPrice(usedRent),contains('/day'));
-  expect(communityOfferPrice(newSale),isNot(contains('/day')));
+  expect(communityOfferPrice(usedRent),contains(' / day'));
+  expect(communityOfferPrice(newSale),isNot(contains(' / day')));
  });
 }

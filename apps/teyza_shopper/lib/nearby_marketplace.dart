@@ -110,7 +110,7 @@ List<NearbyMapBusiness> communityHomeMapItems(List<Map<String,dynamic>> rows,Val
   return <NearbyMapBusiness>[for(final r in rows.where(publicRowValid)) NearbyMapBusiness(
       id:'community-'+(r['id'] as String),name:r['title'] as String,category:'retail',communityItem:true,
       description:"${r['kind']=='lend'?'For rent':'For sale'} · ${r['condition']=='new'?'New':'Used'} · ${r['area']}",
-      price:'R'+((r['cents'] as int)/100).toStringAsFixed(2)+(r['kind']=='lend'?'/day':''),
+      price:'R'+((r['cents'] as int)/100).toStringAsFixed(2)+(r['kind']=='lend'?' / day':''),
       address:r['area'] as String,point:LatLng((r['lat'] as num).toDouble(),(r['lng'] as num).toDouble()),
       onProfile:()=>open(r['id'] as String),
       onOffers:()=>open(r['id'] as String),
@@ -388,7 +388,13 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
       : <NearbyMapBusiness>[];
     final matches = filterNearbyMapBusinesses([...widget.compose(merged.values.toList()),...community], _center, _radius,
       category: _category, query: _query);
-    if (_category == 'all' || _category == 'lender') matches.addAll(lenders);
+    if (_category == 'all' || _category == 'lender') {
+      matches.addAll(lenders);
+      matches.sort((a, b) {
+        final promo = (b.lender && b.offerLabel == 'Sponsored' ? 1 : 0) - (a.lender && a.offerLabel == 'Sponsored' ? 1 : 0);
+        return promo;
+      });
+    }
     final result = matches.where((b) => !_favoritesOnly || _favorites.contains(b.id)).toList();
     if (_verifiedFirst) result.sort((a, b) {
       final verified = (b.verified ? 1 : 0).compareTo(a.verified ? 1 : 0);

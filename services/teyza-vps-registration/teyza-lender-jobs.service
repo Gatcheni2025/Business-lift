@@ -1,0 +1,17 @@
+[Unit]
+Description=Teyza lender mail and reminder jobs
+After=postgresql.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=teyza_lender_api
+Group=teyza_lender_api
+WorkingDirectory=/opt/teyza-commerce/current/services/teyza-mobile-v39
+EnvironmentFile=/etc/teyza-lender/runtime.env
+ExecStart=/usr/bin/node /opt/teyza-commerce/current/services/teyza-mobile-v39/lender-vps-jobs.js
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+UMask=0077
