@@ -123,7 +123,8 @@ jobs:
           "$tools/apksigner" verify --verbose --print-certs "$apk" | tee verify-official-apk.txt
           grep -iq 'certificate SHA-256 digest: e7aa9602193078e8279614f0bdb361830696a0ac1821e22077ecf8e692c199b7' verify-official-apk.txt
           "$tools/aapt" dump badging "$apk" | tee info-official-apk.txt
-          grep -F "name='com.asiyedriver.asiye' versionCode='202' versionName='1.0.180'" info-official-apk.txt
+          # Flutter split-per-abi stores the arm64 APK as 2000 + the pubspec build number.
+          grep -F "name='com.asiyedriver.asiye' versionCode='2202' versionName='1.0.180'" info-official-apk.txt
           grep -F "native-code: 'arm64-v8a'" info-official-apk.txt
           if grep -E "armeabi-v7a|x86_64" info-official-apk.txt; then exit 1; fi
           mkdir -p build/release
