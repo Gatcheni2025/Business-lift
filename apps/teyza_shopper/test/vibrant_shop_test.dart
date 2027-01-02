@@ -43,6 +43,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('supplier-sort-Price: low to high')));
     await tester.pumpAndSettle();
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -980));
+    await tester.pumpAndSettle();
     final first = find.byKey(ValueKey('supplier-product-$cheapId'));
     final second = find.byKey(ValueKey('supplier-product-$id'));
     await tester.ensureVisible(first);

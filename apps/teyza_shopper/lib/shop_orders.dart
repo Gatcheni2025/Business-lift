@@ -1065,9 +1065,9 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
     return Scaffold(
         backgroundColor: Colors.white,
         appBar: AppBar(
-            backgroundColor: TeyzaDesign.deepTeal,
-            foregroundColor: Colors.white,
-            flexibleSpace: const DecoratedBox(decoration: BoxDecoration(gradient: TeyzaDesign.brandGradient)),
+            backgroundColor: Colors.white,
+            foregroundColor: TeyzaDesign.ink,
+            elevation: 0,
             title: Text(widget.wholesale
                 ? 'Wholesale stock request'
                 : 'Your checkout')),

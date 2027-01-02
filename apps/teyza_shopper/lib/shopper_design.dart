@@ -51,6 +51,16 @@ abstract final class TeyzaDesign {
     'Bags' || 'Hardware' || 'Stationery' => shopLemon,
     _ => shopMint,
   };
+  static Color shopAisleInk(String key) => switch (key) {
+    'Tech' || 'Auto' => const Color(0xFF1767A4),
+    'Fashion' || 'Jewellery' || 'Crafts' => const Color(0xFF7045AB),
+    'Beauty' => const Color(0xFFAF347F),
+    'Home' || 'Kids' => const Color(0xFFB44D00),
+    'Bags' || 'Hardware' || 'Stationery' => const Color(0xFF9B6500),
+    'Garden' || 'Sports' => leaf,
+    'Pets' => const Color(0xFF0B6E6A),
+    _ => forest,
+  };
 
   static const cardShadows = [
     BoxShadow(color: Color(0x140A4D3C), blurRadius: 6, offset: Offset(0, 2)),

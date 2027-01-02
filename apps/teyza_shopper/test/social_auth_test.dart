@@ -64,7 +64,7 @@ void main(){
   addTearDown(()=>debugDefaultTargetPlatformOverride=null);
   final session=FakeFacebookSession();
   await t.pumpWidget(MaterialApp(home:Scaffold(body:ShopperAccountPanel(session:session))));
-  final signup=find.text('New to Teyza? Get started for free');
+  final signup=find.text('Create an account');
   await t.ensureVisible(signup);await t.pumpAndSettle();
   await t.tap(signup);await t.pumpAndSettle();
   expect(find.text('Join Teyza as'),findsOneWidget);

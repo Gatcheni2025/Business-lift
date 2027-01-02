@@ -39,7 +39,12 @@ class _LenderBookingsPageState extends State<LenderBookingsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(widget.asLender ? 'Lending bookings' : 'Your rentals')),
+        appBar: AppBar(
+          backgroundColor: Colors.white,
+          foregroundColor: TeyzaDesign.ink,
+          elevation: 0,
+          title: Text(widget.asLender ? 'Lending bookings' : 'Your rentals'),
+        ),
         body: loading
             ? const Center(child: CircularProgressIndicator())
             : ListView(padding: const EdgeInsets.all(16), children: [

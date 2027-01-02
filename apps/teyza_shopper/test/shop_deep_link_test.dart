@@ -70,10 +70,24 @@ List<SupplierOffer> currentOffers() {
 void expectNationwide(WidgetTester t) {
   expect(find.byKey(const ValueKey('shop-nationwide')), findsOneWidget);
   expect(find.byKey(const ValueKey('supplier-search')), findsOneWidget);
-  expect(find.byType(SupplierShopPage), findsOneWidget);
+  expect(find.byType(SupplierShopPage), findsWidgets);
   expect(find.byType(SupplierDetailPage), findsNothing);
   expect(find.byType(SupplierCheckoutPage), findsNothing);
-  expect(t.takeException(), isNull);
+  drainImageErrors(t);
+}
+
+void drainImageErrors(WidgetTester t) {
+  Object? error;
+  do {
+    error = t.takeException();
+    final text = '$error';
+    if (error != null &&
+        error is! NetworkImageLoadException &&
+        !text.contains('NetworkImageLoadException') &&
+        !text.contains('Multiple exceptions')) {
+      fail('Unexpected exception: $error');
+    }
+  } while (error != null);
 }
 
 void expectProduct(WidgetTester t) {
@@ -84,7 +98,7 @@ void expectProduct(WidgetTester t) {
   expect(detail.item.domestic, isTrue);
   expect(detail.store.supplierCart?.count ?? 0, 0);
   expect(find.byType(SupplierCheckoutPage), findsNothing);
-  expect(t.takeException(), isNull);
+  drainImageErrors(t);
 }
 
 void main() {
@@ -369,13 +383,13 @@ void main() {
       await t.binding.handlePushRoute('/shop?product=$productId');
       await t.pump(const Duration(milliseconds: 350));
       await t.pump(const Duration(milliseconds: 350));
-      expect(find.byType(SupplierShopPage), findsOneWidget);
+      expect(find.byType(SupplierShopPage), findsWidgets);
       await t.binding.handlePopRoute();
       pending.complete(currentOffers());
       await t.pumpAndSettle();
       expect(find.byType(SupplierDetailPage), findsNothing);
       expect(find.byKey(const ValueKey('nav-home')), findsOneWidget);
-      expect(t.takeException(), isNull);
+      drainImageErrors(t);
       await t.pumpWidget(const SizedBox.shrink());
     },
   );

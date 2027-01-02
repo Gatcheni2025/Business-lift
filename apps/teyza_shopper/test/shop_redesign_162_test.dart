@@ -46,6 +46,8 @@ void main() {
     expect(find.text('Nationwide'), findsOneWidget);
     expect(find.text('Near You'), findsOneWidget);
     expect(find.byKey(const ValueKey('supplier-search')), findsOneWidget);
+    await t.drag(find.byType(CustomScrollView),const Offset(0,-700));
+    await t.pumpAndSettle();
     expect(find.byKey(ValueKey('supplier-product-$id')),findsOneWidget);
     await t.tap(find.byKey(const ValueKey('shop-nearby')));
     await t.pumpAndSettle();
@@ -63,6 +65,8 @@ void main() {
     expect(find.text('Products near you'),findsNothing);
     expect(find.byKey(const ValueKey('local-product-merchant-headphones')),findsOneWidget);
     await t.tap(find.byKey(const ValueKey('shop-nationwide')));
+    await t.pumpAndSettle();
+    await t.drag(find.byType(CustomScrollView),const Offset(0,-700));
     await t.pumpAndSettle();
     expect(find.byKey(ValueKey('supplier-product-$id')),findsOneWidget);
     expect(find.byKey(const ValueKey('local-product-merchant-headphones')),findsNothing);

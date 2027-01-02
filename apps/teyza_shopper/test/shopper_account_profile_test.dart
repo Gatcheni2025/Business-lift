@@ -99,7 +99,7 @@ void main(){
    expect(find.byKey(const ValueKey('teyza-existing-email-toggle')),findsOneWidget);
    expect(find.byType(TextFormField),findsNothing,
      reason:'Legacy email is hidden by default for new shoppers');
-   final signup=find.text('New to Teyza? Get started for free');
+   final signup=find.text('Create an account');
    await t.ensureVisible(signup);await t.tap(signup);await t.pumpAndSettle();
    expect(find.text('Join Teyza as'),findsOneWidget);
    await t.tap(find.byKey(const ValueKey('registration-shopper')));await t.pumpAndSettle();

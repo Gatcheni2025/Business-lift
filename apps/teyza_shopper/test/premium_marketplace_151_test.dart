@@ -110,10 +110,8 @@ void main(){
    onLocalOrders:()=>orders++,
   ))));
   await t.pumpAndSettle();
-  expect(find.byKey(const ValueKey('nearby-radius-3')),findsOneWidget);
-  expect(find.byKey(const ValueKey('home-shop-nationwide')),findsOneWidget);
-  expect(find.byKey(const ValueKey('home-map-frame-white-v2')),findsOneWidget);
-  expect(t.widget<ColoredBox>(find.byKey(const ValueKey('home-supplier-shelf-white-v2'))).color,Colors.white);
+  expect(find.text('Supplier shop screen'),findsOneWidget);
+  expect(find.byKey(const ValueKey('home-map-frame-white-v2')),findsNothing);
   await t.tap(find.byKey(const ValueKey('nav-shop')));
   await t.pumpAndSettle();
   expect(find.text('Supplier shop screen'),findsOneWidget);
@@ -144,12 +142,15 @@ void main(){
   final store=SupplierStore(loader:()async=>[offer]);
   await t.pumpWidget(MaterialApp(home:Scaffold(body:SupplierShopPage(store:store,location:'Durban',onLocation:(){},onBag:(){},onNearby:(){}))));
   await t.pumpAndSettle();
-  await t.drag(find.byType(CustomScrollView), const Offset(0, -520));
+  await t.drag(find.byType(CustomScrollView), const Offset(0, -980));
   await t.pumpAndSettle();
   expect(find.byKey(ValueKey('supplier-product-$id')),findsOneWidget);
   expect(find.descendant(of:find.byKey(ValueKey('supplier-product-$id')),matching:find.text('Est. R129.00')),findsOneWidget);
   expect(find.byKey(const ValueKey('supplier-category-Home')),findsNothing);
+  await t.drag(find.byType(CustomScrollView), const Offset(0, 980));
+  await t.pumpAndSettle();
   await t.ensureVisible(find.byKey(const ValueKey('supplier-category-Tech')));
+  await t.pumpAndSettle();
   await t.tap(find.byKey(const ValueKey('supplier-category-Tech')));
   await t.enterText(find.byKey(const ValueKey('supplier-search')), 'no matching model');
   await t.pumpAndSettle();

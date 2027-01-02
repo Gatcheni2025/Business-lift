@@ -309,7 +309,9 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   // Reserve only the compact card and header space. Keep accessible text room.
   double get _textGrowth => math.max(0.0,MediaQuery.textScalerOf(context).scale(14)/14-1);
   bool get _market151=>widget.supplierStore!=null&&widget.shopBuilder!=null;
-  bool get _shelfVisible=>_market151&&_tab==0&&!_shopping;
+  bool _nearYouMap=false;
+  bool get _retailHome=>_market151&&!_nearYouMap&&(_tab==0||_tab==1);
+  bool get _shelfVisible=>false;
   double get _shelfHeight=>_mapHeight<540?104:146;
   double get _carouselHeight=>_market151?(_mapHeight>=680?120:112)+_textGrowth*85:illustratedBusinessCardHeight(context);
   double get _premiumPanelHeight {
@@ -1257,7 +1259,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
     }));
 
   Widget _floatingControls() => Column(mainAxisSize: MainAxisSize.min, children: [
-    if(_market151) _header151()
+    if(_market151&&!_nearYouMap) _header151()
     else if(widget.premiumDiscovery && (widget.headerBuilder!=null||widget.premiumHeader!=null))
       Padding(padding:const EdgeInsets.fromLTRB(8,4,8,0),
         child:widget.headerBuilder?.call(()=>_startShopping(_pricing?'':'Prices'),_pricing)??widget.premiumHeader!),
@@ -1605,7 +1607,8 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
   void _navigate(int index) {
     if (index == 4) { widget.onAccount?.call(); return; }
     if(_shopping&&(index==0||index==5))_closeShopping();
-    if(index==1&&_market151){if(_shopping)_closeShopping();FocusScope.of(context).unfocus();setState(()=>_tab=1);return;}
+    if(index==1&&_market151){if(_shopping)_closeShopping();FocusScope.of(context).unfocus();setState((){_tab=1;_nearYouMap=false;});return;}
+    if(index==0&&_market151){FocusScope.of(context).unfocus();setState((){_tab=0;_nearYouMap=false;});return;}
     if(index==1&&widget.onLocalCart!=null){_openLocal(widget.onLocalCart!);return;}
     if(index==3&&widget.onLocalOrders!=null){widget.onLocalOrders!();return;}
     FocusScope.of(context).unfocus();
@@ -1639,7 +1642,7 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
       color: _market151?Colors.white:const Color(0xFFF6F9F6), child: LayoutBuilder(builder: (context, constraints) {
         _mapHeight = constraints.maxHeight; _mapWidth=constraints.maxWidth;
         return Stack(children: [
-          Positioned.fill(child: _market151&&!_shopping
+          if(!_retailHome)Positioned.fill(child: _market151&&!_shopping
             ? ClipPath(key:const ValueKey('home-map-frame-white-v2'),
                 clipper:_WhiteHomeMapFrame(top:_topInset,bottom:_navInset+_premiumSheetHeight),child:_mapView(items, selected))
             : _mapView(items, selected)),
@@ -1649,13 +1652,14 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
             child:const IgnorePointer(child:DecoratedBox(key:ValueKey('nearby-map-gradient'),
               decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,
                 colors:[Color(0x00F8F9FA),Color(0xE6F8F9FA)]))))),
-          Positioned(top: 0, left: 0, right: 0, child: _floatingControls()),
+          if(_nearYouMap&&_market151)Positioned(top:0,left:0,right:0,child:ShopModeHeader(nearby:true,onNationwide:()=>setState(()=>_nearYouMap=false),onNearby:(){})),
+          if(!_retailHome)Positioned(top: _nearYouMap&&_market151?52:0, left: 0, right: 0, child: _floatingControls()),
           if(selected?.lender==true) Positioned(
             left:12,right:12,bottom:_navInset+(widget.premiumDiscovery?_premiumSheetHeight:12)+8,
             child: LenderNearbyCard(
               lender:selected!,center:_center,session:widget.session,
               items:_lenderRows.where((row)=>row['kind']=='lend'&&(row['lenderId']==selected.id.substring(7)||row['id']==selected.id.substring(7))).toList())),
-          if(widget.premiumDiscovery)...[
+          if(widget.premiumDiscovery&&!_retailHome)...[
             if(widget.verifiedSearch!=null&&widget.onVerifiedListings!=null)
               Positioned(left:0,top:0,width:0,height:0,child:VerifiedBusinessResultsPanel(
                 key:ValueKey('verified-load-$_addressRefresh'),query:_query,areas:_verifiedAreas,
@@ -1731,7 +1735,8 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
                       style: TextStyle(fontSize: 11, color: Color(0xFF53675D))))),
                 ]));
             })),
-          if (widget.premiumDiscovery && _tab != 0) Positioned.fill(bottom: _navInset,
+          if (_retailHome) Positioned.fill(bottom: _navInset, child: widget.shopBuilder!())
+          else if (widget.premiumDiscovery && _tab != 0) Positioned.fill(bottom: _navInset,
             child: _tab==1&&_market151?widget.shopBuilder!():_tab == 5 ? TeyzaExploreCategories(onCategory: _openCategory,
               onFavorites: () => _openCategory('all', favorites: true))
               : ExploreCommerceEmpty(orders: _tab == 3, onExplore: () => _navigate(_market151?0:5))),
@@ -1748,7 +1753,9 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
                onProducts:widget.shopping!=null&&_radius>20?()=>_startShopping('Prices'):widget.onLocalProducts==null?null:()=>_openLocal(widget.onLocalProducts!))),
         ]);
       }));
-    return PopScope(canPop:!_shopping,onPopInvokedWithResult:(popped,_){if(!popped)_closeShopping();},child:content);
+    return NotificationListener<TeyzaNearYouMapNotification>(
+      onNotification:(notification){setState(()=>_nearYouMap=notification.open);return true;},
+      child:PopScope(canPop:!_shopping,onPopInvokedWithResult:(popped,_){if(!popped)_closeShopping();},child:content));
   }
 }
 
