@@ -3,6 +3,7 @@
 // Each thread is tied to that booking. Client claims of payment are ignored.
 const D=require('./domain');
 const availability=require('./lender-availability');
+const {publicUrl}=require('./public-base-url');
 const TRANSACTION_FEE_BASIS_POINTS=1200;
 function transactionFeeCents(amountCents){
   return Math.round((amountCents*TRANSACTION_FEE_BASIS_POINTS)/10000);
@@ -306,7 +307,7 @@ function createLenderChat({db,clock=Date.now,rate=async()=>{},getSecret=()=>'',s
         response=await send('https://api.paystack.co/transaction/initialize',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
           body:JSON.stringify({email:auth.email.toLowerCase(),amount:extension.extraCents,currency:'ZAR',reference,
             subaccount:payout.code,transaction_charge:extension.transactionFeeCents||0,bearer:'account',channels:['card','eft'],
-            callback_url:'https://teyza.co.za/order-payment-return.html'}),
+            callback_url:publicUrl('/order-payment-return.html')}),
           signal:AbortSignal.timeout(15000)});
       }catch(_){D.fail(503,'Paystack is temporarily unavailable. Try again.');}
       const payload=await response.json().catch(()=>null);
@@ -339,6 +340,22 @@ function createLenderChat({db,clock=Date.now,rate=async()=>{},getSecret=()=>'',s
     }
     D.fail(404,'Unknown lender chat action.');
   }
-  return {execute};
+  async function confirmWebhook(reference){
+    const rows=await db.collection('teyzaLenderBookings').limit(200).get();
+    for(const snap of rows.docs){
+      const booking=snap.data();
+      const extension=(booking.extensions||[]).find(row=>row.paymentReference===reference&&row.status==='approved');
+      if(!extension)continue;
+      const verified=await paystack(reference);
+      if(verified.data.status!=='success'||verified.data.reference!==reference||verified.data.amount!==extension.extraCents)
+        return {accepted:true,pendingReview:true};
+      await assertAvailable({...booking,id:snap.id},extension.newEndDate);
+      const extensions=booking.extensions.map(row=>row.id===extension.id?{...row,status:'paid',paidAt:clock()}:row);
+      await doc('teyzaLenderBookings/'+snap.id).update({extensions,endDate:extension.newEndDate,updatedAt:clock()});
+      return {accepted:true,paid:true};
+    }
+    return {accepted:true};
+  }
+  return {execute,confirmWebhook};
 }
 module.exports={actions,createLenderChat,paid};

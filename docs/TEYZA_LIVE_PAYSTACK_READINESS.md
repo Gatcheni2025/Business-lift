@@ -105,11 +105,16 @@ its own seller-subaccount and settlement prerequisites.
    Firebase Functions according to Firebase's secret management procedure.
    If the CLI offers to redeploy immediately, choose No until the rules,
    payment tests, provider webhook and deployment are ready together.
-8. Configure the live Paystack webhook at:
-   `https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaMobile/paystack-webhook`
-   and enable `charge.success`, `invoice.update`, `invoice.payment_failed`,
+8. Configure the live Paystack webhook on the VPS. Set `TEYZA_PUBLIC_BASE_URL`
+   (the example file uses `https://admin.teyza.co.za`) and use:
+   `https://admin.teyza.co.za/api/payments/v1/paystack-webhook`
+   Enable `charge.success`, `invoice.update`, `invoice.payment_failed`,
    `subscription.not_renew` and `subscription.disable`. Verify the provider
-   signatures and delivery in the dashboard.
+   signatures and delivery in the dashboard. The older Cloud Function URL
+   `https://us-central1-business-lift-3c19c.cloudfunctions.net/teyzaMobile/paystack-webhook`
+   remains in the repository and should stay available until the VPS webhook
+   has been confirmed. Do not send the same live event to both endpoints
+   without checking duplicate handling. See `docs/TEYZA_VPS_PAYMENTS.md`.
 9. Deploy the reviewed backend, admin overlay and Firestore changes together.
    The scoped operations helper in this candidate includes
    `teyzaPaystackCancellationCreated` and `teyzaPaystackCancellationRetry`.
