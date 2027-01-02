@@ -128,6 +128,10 @@ function createPaymentRuntime({db,verify,growth,selling,shopperCards=null,seller
     if(!exact(data,['reference'])||!ref(data.reference)||data.reference!==own.sellReference)return deny(400);
     return ok({registrationId:business,...await selling.manage(v,data.reference)});
    }
+   if(action==='selling_trial_cancel'){
+    if(!exact(data,['reference'])||!ref(data.reference)||data.reference!==own.sellReference)return deny(400);
+    return ok({registrationId:business,...await selling.cancelTrial(v,data.reference)});
+   }
    return deny(404);
   }catch(e){return deny([400,401,403,404,409,429,503].includes(e?.status)?e.status:503);}
   finally{if(reserved)inflight--;}

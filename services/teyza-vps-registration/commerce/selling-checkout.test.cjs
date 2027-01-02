@@ -26,6 +26,8 @@ function setup({planPatch={},already=false,ambiguous=false,environment='test',li
   if(sql.includes('finish_setup')){row.renewalState=args[2]?'scheduled':'action_required';row.subscriptionCode=args[2];row.nextBillingAt=args[3]?Date.parse(args[3]):null;return out(true);}
   if(sql.includes('selling_renew')){renewals++;row.nextBillingAt=Date.parse(args[6]);row.paidUntil=row.nextBillingAt;return out(snapshot());}
   if(sql.includes('selling_status')){row.renewalState=args[2];return out(true);}
+  if(sql.includes('trial_eligible'))return out(false);
+  if(sql.includes('trial_read'))return out({status:404});
   throw Error('Unexpected SQL');
  }};
  const wrap=(data,other={})=>({ok:true,json:async()=>({status:true,data,...other})});

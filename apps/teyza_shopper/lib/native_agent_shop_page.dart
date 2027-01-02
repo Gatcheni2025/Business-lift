@@ -59,8 +59,8 @@ class _NativeAgentShopPageState extends State<NativeAgentShopPage>{
       if(c!=null)...[
         Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text(c.sellingActive?'Selling active':'Free business listing',style:Theme.of(context).textTheme.titleLarge),
-          Text(c.sellingActive?'Manage products, stock and orders.':'Your listing remains free. Activate selling for R99 per month to add and publish products.'),
-          if(!c.sellingActive)FilledButton(onPressed:busy?null:_selling,child:const Text('Sell on Teyza — R99/month')),
+          Text(c.sellingActive?'Manage products, stock and orders. R99 from the trial end date, cancel anytime.':'Your listing remains free. Start a 7-day selling trial to add and publish products. R99 from the trial end date, cancel anytime.'),
+          if(!c.sellingActive)FilledButton(onPressed:busy?null:_selling,child:const Text('Start 7-day selling trial')),
         ]))),
         const SizedBox(height:12),
         SegmentedButton<bool>(segments:const [ButtonSegment(value:false,label:Text('Products'),icon:Icon(Icons.inventory_2_outlined)),ButtonSegment(value:true,label:Text('Orders'),icon:Icon(Icons.receipt_long_outlined))],selected:{showOrders},onSelectionChanged:(v)=>setState(()=>showOrders=v.first)),

@@ -214,7 +214,7 @@ class _NativeAgentOwnerPageState extends State<NativeAgentOwnerPage> with Widget
         _tile(Icons.work_outline,'Staffing & recruitment','Free vacancies and local talent',busy?null:()=>_open(TeyzaWorkPage(call:client.workCall,employer:true))),
       ]),
       if(!agentCommerceHeld)_section('Selling & payments',[
-        _tile(Icons.shopping_bag_outlined,selling?.sellingActive==true?'Manage selling subscription':'Sell on Teyza',selling?.sellingActive==true?'Selling subscription active':'Optional R99/month · listing stays free',busy?null:()=>_open(NativeAgentSellingPage(client:client))),
+        _tile(Icons.shopping_bag_outlined,selling?.sellingActive==true?'Manage selling subscription':'Sell on Teyza',selling?.sellingActive==true?'Selling is active. R99 from the trial end date, cancel anytime.':'7-day free trial, then R99/month · listing stays free',busy?null:()=>_open(NativeAgentSellingPage(client:client))),
         const SellingBenefits(),
         if(!commerceReady)_tile(Icons.info_outline,'Selling status unavailable','Open selling to check current availability.',null),
       ]),
