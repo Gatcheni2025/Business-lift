@@ -126,10 +126,12 @@ void main(){
     await tester.pumpWidget(MaterialApp(home:ShopperCheckoutPage(session:session,shopId:'shop1',shopName:'Corner Shop',
       items:const [{'id':'bread','name':'Bread','quantity':2,'priceCents':1800}],delivery:true,collection:true,api:api)));
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Contact number'),180,scrollable:find.byType(Scrollable).first);
     await tester.enterText(find.byType(TextField).first,'0712345678');
     tester.testTextInput.hide();await tester.pumpAndSettle();
     final send=find.text('Send order request');
     await tester.scrollUntilVisible(send,180,scrollable:find.byType(Scrollable).first);
+    await tester.ensureVisible(send);await tester.pumpAndSettle();
     await tester.tap(send);await tester.pumpAndSettle();
     final data=api.calls.last['data'] as Map;expect(data['mode'],'collection');
     expect(data['items'],[{'id':'bread','quantity':2}]);expect(data.containsKey('totalCents'),isFalse);

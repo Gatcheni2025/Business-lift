@@ -6,8 +6,9 @@ const {recentAdmin}=require('./seller-experience');
 const offers=require('./shop-services');
 const {validCheckoutUrl:paystackCheckoutUrl}=require('./billing-paystack');
 const {verifyWebhook}=require('./webhook-signature');
+const {createOrderPaymentNotify}=require('./order-payment-notify');
 const actions=new Set(['ops_order_subaccount','order_paystack_checkout','order_paystack_verify']);
-const allowedStatuses=new Set(['confirmed','preparing','ready','out_for_delivery']);
+const allowedStatuses=new Set(['requested','confirmed','preparing','ready','out_for_delivery']);
 const refPattern=/^TZO-[a-f0-9]{26}$/;
 const subPattern=/^ACCT_[A-Za-z0-9]{6,48}$/;
 const mode=offers.paymentEnvironment;
@@ -18,8 +19,9 @@ function validCheckoutUrl(value){
  const url=new URL(value);return !url.username&&!url.password&&(!url.port||url.port==='443');
 }
 function createOrderPaystack({db,clock=Date.now,getSecret=()=>'',getSigningSecret=()=>'',send=fetch,rate=async()=>{},
- getProjectId=()=>process.env.GCLOUD_PROJECT||process.env.GCP_PROJECT||''}){
+ getProjectId=()=>process.env.GCLOUD_PROJECT||process.env.GCP_PROJECT||'',notifyPayment=null}){
  const doc=p=>db.doc(p);
+ const paymentNotify=notifyPayment||createOrderPaymentNotify({db,clock}).notify;
  const read=async p=>{const snap=await doc(p).get();return snap.exists?snap.data():null;};
  async function paystack(path,method='GET',body,expectedEnvironment=null){
   const key=getSecret();
@@ -113,7 +115,7 @@ function createOrderPaystack({db,clock=Date.now,getSecret=()=>'',getSigningSecre
  function assertOrder(order,auth){
   if(!order||order.shopperUid!==auth.uid)D.fail(403,'Order access denied.');
   if(order.orderType==='wholesale_stock'||order.paymentMethod!=='card_online')D.fail(409,'Online payment must be selected for a participating shop.');
-  if(!allowedStatuses.has(order.status))D.fail(409,'Wait for the shop to confirm the order before paying online.');
+  if(!allowedStatuses.has(order.status))D.fail(409,'This order can no longer be paid online.');
   if(['paid','test_paid','refund_review'].includes(order.paymentStatus))D.fail(409,'This order already has a payment or needs payment review.');
   if(!Number.isSafeInteger(order.totalCents)||order.totalCents<100||order.totalCents>5000000||
     (order.currency!==undefined&&order.currency!=='ZAR'))D.fail(422,'The order amount or currency cannot be collected online.');
@@ -129,8 +131,10 @@ function createOrderPaystack({db,clock=Date.now,getSecret=()=>'',getSigningSecre
   assertOrder(order,auth);
   const environment=mode(getSecret());
   if(environment==='unconfigured')D.fail(503,'Online payments are not configured.');
-  if(environment==='test'&&(auth.teyzaAdmin!==true||!getProjectId()||getProjectId()==='business-lift-3c19c'))
-   D.fail(409,'Online payments are still in test mode. No shopper payment can be taken yet.');
+  // Test keys stay on Teyza's Paystack merchant account. Sandbox charges are
+  // verified server-side and recorded as test_paid, never as a live settlement.
+  if(!['live','test'].includes(environment))
+   D.fail(409,'Online payments are not configured for Teyza checkout.');
   const payout=await checkoutSeller(order);
   if(order.paymentReference){
    return db.runTransaction(async tx=>{
@@ -177,7 +181,8 @@ function createOrderPaystack({db,clock=Date.now,getSecret=()=>'',getSigningSecre
     email:auth.email.toLowerCase(),amount:order.totalCents,currency:'ZAR',
     reference,subaccount:payout.code,channels:['card','eft'],
     callback_url:'https://teyza.co.za/order-payment-return.html',
-    metadata:JSON.stringify({source:'teyza_physical_goods',orderId,sellerUid:order.ownerUid})
+    metadata:JSON.stringify({source:'teyza_physical_goods',merchant:'Teyza',orderId,sellerUid:order.ownerUid,
+     fulfilment:order.mode||'',deliveryFeeCents:order.deliveryFeeCents||0})
    },environment);
    if(checkout.reference!==reference||!validCheckoutUrl(checkout.authorization_url))
     D.fail(503,'Paystack returned an unsafe checkout destination.');
@@ -205,8 +210,16 @@ function createOrderPaystack({db,clock=Date.now,getSecret=()=>'',getSigningSecre
   const stored=await read('teyzaOrderPayments/'+reference);
   if(!stored)D.fail(404,'Unknown Teyza order-payment reference.');
   if(expectedUid&&stored.shopperUid!==expectedUid)D.fail(403,'This payment belongs to another shopper.');
-  if(['paid','test_paid','refund_review'].includes(stored.status))
+  if(['paid','test_paid','refund_review'].includes(stored.status)){
+   if(['paid','test_paid'].includes(stored.status)){
+    const paid=await read('teyzaMobileOrders/'+stored.orderId);
+    if(paid){
+     try{await paymentNotify(stored.orderId,paid);}
+     catch(error){console.error('TEYZA_ORDER_NOTIFY_FAILED',stored.orderId,error.code||error.message);}
+    }
+   }
    return {verified:stored.status==='paid',status:stored.status,alreadyConfirmed:true};
+  }
   if(stored.status!=='pending')D.fail(409,'This Paystack payment is not pending.');
   const verified=await paystack('/transaction/verify/'+encodeURIComponent(reference),'GET',undefined,stored.environment);
   if(verified.reference!==reference||verified.currency!=='ZAR'||
@@ -239,7 +252,7 @@ function createOrderPaystack({db,clock=Date.now,getSecret=()=>'',getSigningSecre
   if(receivedSubaccount!==stored.subaccountCode)
    D.fail(409,'Paystack settlement account does not match this shop. Contact Teyza support before treating this as paid.');
   const stamp=clock();
-  return db.runTransaction(async tx=>{
+  const result=await db.runTransaction(async tx=>{
    const payRef=doc('teyzaOrderPayments/'+reference),orderRef=doc('teyzaMobileOrders/'+stored.orderId);
    const [p,o]=await Promise.all([tx.get(payRef),tx.get(orderRef)]);
    const row=p.exists?p.data():null,order=o.exists?o.data():null;
@@ -255,11 +268,20 @@ function createOrderPaystack({db,clock=Date.now,getSecret=()=>'',getSigningSecre
    const status=order.status==='cancelled'?'refund_review':row.environment==='test'?'test_paid':'paid';
    tx.update(payRef,{status,providerStatus:'success',paystackTransactionId:verified.id||null,verifiedAt:stamp});
    tx.update(orderRef,{paymentStatus:status,paymentReference:reference,
+     bookingStatus:status==='refund_review'?'refund_review':'paid',
      paymentMethod:status==='refund_review'?order.paymentMethod:'paystack',paymentVerifiedAt:stamp,
      paymentProviderStatus:'success',updatedAt:stamp});
    return {verified:status==='paid',status,environment:row.environment,
-     refundReviewRequired:status==='refund_review'};
+     refundReviewRequired:status==='refund_review',orderId:stored.orderId};
   });
+  if(['paid','test_paid'].includes(result.status)){
+   const paid=await read('teyzaMobileOrders/'+result.orderId);
+   if(paid){
+    try{await paymentNotify(result.orderId,paid);}
+    catch(error){console.error('TEYZA_ORDER_NOTIFY_FAILED',result.orderId,error.code||error.message);}
+   }
+  }
+  return result;
  }
  async function execute(auth,action,data={}){
   if(action==='ops_order_subaccount')return connectSubaccount(auth,data);

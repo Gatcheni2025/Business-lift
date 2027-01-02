@@ -197,7 +197,7 @@ Future<List<OnlineShop>> findOnlineShops({String area='',double? latitude,
     if(area.isNotEmpty)'area':area,'category':kind,
     if(latitude!=null && longitude!=null)...{
       'lat':latitude.toStringAsFixed(4),'lon':longitude.toStringAsFixed(4),
-      'radius':((radiusKm??(kind=='wholesale'?50:kind=='variety'?40:22)).clamp(1,50)*1000).toString(),
+      'radius':((radiusKm??(kind=='wholesale'?50:10)).clamp(1,kind=='wholesale'?50:10)*1000).toString(),
     },
   });
   final httpClient=client??http.Client();

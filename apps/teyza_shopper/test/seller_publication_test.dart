@@ -46,14 +46,14 @@ void main(){
   final save=find.widgetWithText(FilledButton,'Save shop location');await tester.scrollUntilVisible(save,180,scrollable:find.byType(Scrollable).first);await tester.ensureVisible(save);expect(tester.widget<FilledButton>(save).onPressed,isNull);
   expect(api.saved,isNull);await tester.pumpWidget(const SizedBox.shrink());session.dispose();api.session.dispose();
  });
- test('Nearby shops use their saved pin or structured area without confusing Durbanville with Durban',(){
+ test('Nearby shops use their saved pin and stay inside the marketplace radius',(){
   const durban=Area('Durban','eThekwini',-29.8587,31.0218);
   final pinned=Shop.fromJson({'id':'local','name':'Local','latitude':-29.85,'longitude':31.02});
   final named=Shop.fromJson({'id':'named','name':'Shop','area':'KwaMashu','city':'Durban'});
   final other=Shop.fromJson({'id':'other','name':'Durban Shop','area':'Durbanville','city':'Cape Town'});
   final distant=Shop.fromJson({'id':'far','name':'Shop','area':'Durban','latitude':-26.2,'longitude':28.04});
-  expect(shopMatchesArea(pinned,durban),isTrue);expect(shopMatchesArea(named,durban),isTrue);
-  expect(shopMatchesArea(Shop.fromJson({'id':'unset','name':'Shop','area':'Durban','latitude':0,'longitude':0}),durban),isTrue);
+  expect(shopMatchesArea(pinned,durban),isTrue);expect(shopMatchesArea(named,durban),isFalse);
+  expect(shopMatchesArea(Shop.fromJson({'id':'unset','name':'Shop','area':'Durban','latitude':0,'longitude':0}),durban),isFalse);
   expect(shopMatchesArea(Shop.fromJson({'id':'street','name':'Shop','address':'12 Durban Road','city':'Cape Town'}),durban),isFalse);
   expect(shopMatchesArea(other,durban),isFalse);expect(shopMatchesArea(distant,durban),isFalse);
   expect(shopMatchesArea(distant,durban,allRegistered:true),isTrue);

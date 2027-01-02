@@ -3,6 +3,7 @@ const D = require('./domain');
 const {saveUpload}=require('./upload-storage');
 const {createShopFront,valid:validShopFront}=require('./shop-front');
 const offers=require('./shop-services');
+const radius=require('./marketplace-radius');
 const crypto = require('node:crypto');
 const experience=require('./seller-experience');
 const catalogue=require('./catalogue');
@@ -43,6 +44,32 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
     const eligible=orderPaystack.validShopperEmail(auth);
     return {...commerce,shopperPaymentEligible:eligible,
       shopperPaymentReason:eligible?'ready':'shopper_email_required'};
+  }
+  async function nearbyRetailOrder({uid,sellerUid,shop,mode,settings,tx=null}){
+    if(shop?.shopCategory==='wholesale')return null;
+    const get=async path=>{
+      if(!tx)return read(path);
+      const snap=await tx.get(doc(path));
+      return snap.exists?snap.data():null;
+    };
+    const [profile,account,location]=await Promise.all([
+      get('teyzaShopperProfiles/'+uid),get('teyzaSellerAccounts/'+sellerUid),get('teyzaShopLocations/'+sellerUid)]);
+    if(profile?.ownerUid!==uid||!P.coordinates(profile.latitude,profile.longitude))
+      D.fail(403,'Save your map location before ordering. Teyza shopping is limited to '+radius.MARKETPLACE_RADIUS_KM+' km.');
+    const pin=P.locationFor(sellerUid,account,location,shop,clock());
+    if(!pin)D.fail(409,'This shop has no verified map location, so nearby ordering is unavailable.');
+    const distance=radius.distanceKm(profile.latitude,profile.longitude,pin.latitude,pin.longitude);
+    if(distance>radius.MARKETPLACE_RADIUS_KM)
+      D.fail(409,'This shop is more than '+radius.MARKETPLACE_RADIUS_KM+' km away. Nearby shopping is limited to '+radius.MARKETPLACE_RADIUS_KM+' km.');
+    if(mode==='delivery'){
+      const limit=radius.deliveryLimitKm(offers.effective(settings,shop).deliveryRadiusKm);
+      if(distance>limit)D.fail(409,'This address is outside the shop delivery area.');
+    }
+    return {distanceKm:Math.round(distance*100)/100,marketplaceRadiusKm:radius.MARKETPLACE_RADIUS_KM};
+  }
+  function orderPaymentSettled(order){
+    return order.paymentStatus==='paid'||
+      (order.paymentStatus==='test_paid'&&order.paymentEnvironment==='test');
   }
   // Never start a trial during login, approval or product browsing.
   const trialAccount=async (_uid,account)=>account;
@@ -815,7 +842,8 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
         const offered=supplierOffer(shop,settings,link);
         return {quote:offers.quote(offered.shop,offered.settings,data,commerce)};
       }
-      return {quote:offers.quote(shop,settings,data,commerce)};
+      const nearby=await nearbyRetailOrder({uid,sellerUid,shop,mode:data.mode,settings});
+      return {quote:{...offers.quote(shop,settings,data,commerce),...nearby}};
     }
     if(action==='order_request') {
       const sellerUid=D.id(data.shopId),requestId=D.id(data.requestId);
@@ -823,7 +851,14 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
       if(!['collection','delivery'].includes(data.mode))D.fail(422,'Choose delivery or collection.');
       const address=data.mode==='delivery'?D.text(data.address,'delivery address',300):'';
       const phone=D.text(data.phone,'contact number',25);
-      if(shopperProfile){
+      const requireSavedContact=Boolean(shopperProfile);
+      if(!shopperProfile){
+        const saved=await read('teyzaShopperProfiles/'+uid);
+        if(saved?.ownerUid===uid)shopperProfile=saved;
+      }
+      const neededOn=typeof data.neededOn==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(data.neededOn)
+        ?data.neededOn:new Date(clock()+2*3600000).toISOString().slice(0,10);
+      if(requireSavedContact&&shopperProfile){
         if(phone!==shopperProfile.phone||(data.mode==='delivery'&&address!==shopperProfile.address))
           D.fail(403,'Use your saved contact and delivery details, or update them in your profile first.');
       }
@@ -849,12 +884,17 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
         }
         const estimate=offers.quote(offeredShop,offeredSettings,data,commerce);
         if(data.expectedQuoteId!==undefined&&data.expectedQuoteId!==estimate.quoteId)D.fail(409,'Prices or shop services changed. Refresh the order total before sending this request.');
+        const nearby=shop.shopCategory==='wholesale'?null:await nearbyRetailOrder({uid,sellerUid,shop,mode:data.mode,settings:offeredSettings,tx});
         const {items,subtotalCents,deliveryFeeCents,totalCents,paymentMethod,cashDiscountCents,cashDiscountPercent,cardFeeCents}=estimate;
         tx.set(ref,{ownerUid:sellerUid,shopperUid:uid,shopName:shop.name||shop.shopName||'Shop',
           shopperName:shopperProfile?.displayName||auth.name||auth.email||'Shopper',
+          shopperPhone:phone,shopperEmail:shopperProfile?.contactEmail||shopperProfile?.email||auth.email||'',
+          neededOn,period:neededOn,
           mode:data.mode,address,phone,items,subtotalCents,deliveryFeeCents,totalCents,paymentMethod,cashDiscountCents,cashDiscountPercent,cardFeeCents,
           orderType:shop.shopCategory==='wholesale'?'wholesale_stock':'retail',
-          status:'requested',paymentStatus:'arrange_with_shop',commerceVersion:2,currency:'ZAR',createdAt:clock(),updatedAt:clock(),reserved:false});
+          ...(nearby||{}),
+          status:'requested',bookingStatus:paymentMethod==='card_online'?'unpaid':'requested',
+          paymentStatus:paymentMethod==='card_online'?'unpaid':'arrange_with_shop',commerceVersion:2,currency:'ZAR',createdAt:clock(),updatedAt:clock(),reserved:false});
         tx.set(doc('teyzaMobileOrderIndex/'+uid+'/shopperOrders/'+ref.id),{createdAt:clock()});
         tx.set(doc('teyzaMobileOrderIndex/'+sellerUid+'/ownerOrders/'+ref.id),{createdAt:clock()});
         return {id:ref.id,status:'requested',totalCents};
@@ -872,8 +912,8 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
         const paymentRef=paidCancellation&&order.paymentReference?doc('teyzaOrderPayments/'+order.paymentReference):null;
         const payment=paymentRef?await tx.get(paymentRef):null;
         if(['card_online','paystack'].includes(order.paymentMethod)&&
-           ['preparing','ready','out_for_delivery','completed'].includes(next)&&order.paymentStatus!=='paid')
-          D.fail(409,'Wait for a verified live online payment before preparing or handing over this order.');
+           ['preparing','ready','out_for_delivery','completed'].includes(next)&&!orderPaymentSettled(order))
+          D.fail(409,'Wait for a verified Teyza Paystack payment before preparing or handing over this order.');
         if(next==='confirmed'||(next==='cancelled'&&order.reserved)) {
           const ref=doc('teyzaPublicShops/'+order.ownerUid),shopSnap=await tx.get(ref);
           const shop=shopSnap.exists?shopSnap.data():null;
@@ -904,7 +944,7 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
     }
     D.fail(404,'This shop service is not available.');
   }
-  async function publicDirectory(after='',wholesaleOnly=false){
+  async function publicDirectory(after='',wholesaleOnly=false,origin=null){
     // A full 100-shop page required up to 800 private validation reads per request.
     // Bound the page to keep the public directory responsive under load, while
     // preserving every seller/identity/entitlement check and cursor pagination.
@@ -931,6 +971,11 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
         projected.commerce=offers.commerce(c,shop,{uid,category:a.category,
           publication:P.state(uid,a,o||{},v,shop,b,clock()),payout,environment:offers.paymentEnvironment(getPaystackSecret())});
         delete projected.latitude;delete projected.longitude;if(pin)Object.assign(projected,pin);
+        if(origin&&P.coordinates(origin.latitude,origin.longitude)){
+          if(!pin||!radius.withinMarketplaceRadius(origin.latitude,origin.longitude,pin.latitude,pin.longitude))return null;
+          projected.distanceKm=Math.round(radius.distanceKm(origin.latitude,origin.longitude,pin.latitude,pin.longitude)*100)/100;
+        }
+        projected.marketplaceRadiusKm=radius.MARKETPLACE_RADIUS_KM;
         if(f?.ownerUid===uid&&f.photoId)projected.photoUrl=require('./shop-front').publicUrl(uid,f.photoId);
         // Never leak previously stored products through a stale public listing.
         if(!P.eligible(uid,a,b,clock())){
@@ -942,7 +987,8 @@ function createService({db,bucket,sanitizeImage,encryptSelfie,decryptSelfie,getA
         return publicItem;
       }));entries.push(...batch.filter(Boolean));
     }
-    return {entries,next:result.docs.length===pageSize?result.docs.at(-1).id:null,wholesaleOnly};
+    return {entries,next:result.docs.length===pageSize?result.docs.at(-1).id:null,wholesaleOnly,
+      marketplaceRadiusKm:radius.MARKETPLACE_RADIUS_KM};
   }
   async function reconcilePublicationBatch(){
     // Rerun once after changing Free-plan publication eligibility. The

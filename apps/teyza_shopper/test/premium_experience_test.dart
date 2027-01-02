@@ -639,9 +639,9 @@ void main() {
       Shop.fromJson({
         'id': 'shop-2',
         'name': 'Highway Shop',
-        'area': 'Pinetown',
-        'latitude': -29.8145,
-        'longitude': 30.8597,
+        'area': 'Durban',
+        'latitude': -29.8500,
+        'longitude': 31.0100,
         'products': [
           {
             'id': 'soap-2',
@@ -856,7 +856,7 @@ void main() {
   });
 
   test(
-      'Approved nearby shop with matching city stays discoverable without map coordinates',
+      'Approved nearby shop without map coordinates stays hidden from nearby search',
       () {
     final merchant = Shop.fromJson({
       'id': 'approved-shop',
@@ -865,13 +865,7 @@ void main() {
       'city': 'Durban',
       'identityVerified': true
     });
-    expect(shopMatchesArea(merchant, areas.first), true);
-    expect(
-        mergeNearbyListings([merchant], [], area: areas.first)
-            .single
-            .merchant
-            ?.id,
-        'approved-shop');
+    expect(shopMatchesArea(merchant, areas.first), false);
   });
   testWidgets(
       'Buy selects only that shop; Back opens home to select another shop',
@@ -883,6 +877,8 @@ void main() {
         'id': 's1',
         'name': 'One Spaza',
         'area': 'Durban',
+        'latitude': -29.8587,
+        'longitude': 31.0218,
         'identityVerified': true,
         'products': [
           {'id': 'a', 'name': 'Bread Buns', 'priceCents': 1200, 'stock': 4}
@@ -892,6 +888,8 @@ void main() {
         'id': 's2',
         'name': 'Second Spaza',
         'area': 'Durban',
+        'latitude': -29.8587,
+        'longitude': 31.0218,
         'identityVerified': true,
         'products': [
           {'id': 'b', 'name': 'Fresh Eggs', 'priceCents': 3000, 'stock': 4}

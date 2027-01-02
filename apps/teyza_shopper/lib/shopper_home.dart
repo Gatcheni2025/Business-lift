@@ -35,6 +35,7 @@ import 'seller_notifications.dart';
 import 'seller_firestore.dart';
 import 'shop_directions.dart';
 import 'sponsored_ad_rotation.dart';
+import 'marketplace_radius.dart';
 
 const ink = TeyzaDesign.ink;
 const deep = TeyzaDesign.forest;
@@ -244,10 +245,12 @@ List<ShopProduct> discoverShopProducts(Iterable<Shop> shops,
   return result;
 }
 
-Future<List<Shop>> fetchCatalogue({http.Client? client}) async {
+Future<List<Shop>> fetchCatalogue(
+    {http.Client? client, double? latitude, double? longitude}) async {
   // Only administrator-published, approved and activated public shops.
   // Firebase Hosting does not execute the legacy PHP catalogue endpoint.
-  final rows = await fetchTeyzaPublicDirectory(client: client);
+  final rows = await fetchTeyzaPublicDirectory(
+      client: client, latitude: latitude, longitude: longitude);
   return rows.map(Shop.fromJson).toList();
 }
 
@@ -337,18 +340,8 @@ bool shopMatchesArea(Shop shop, Area? area,
       lng.abs() <= 180 &&
       !(lat == 0 && lng == 0))
     return km(area.lat, area.lng, lat, lng) <= radiusKm;
-  final city = _areaWords(shop.city).replaceFirst(RegExp(r'^city of '), '');
-  final targetCity =
-      _areaWords(area.city).replaceFirst(RegExp(r'^city of '), '');
-  if (city.isNotEmpty &&
-      targetCity.isNotEmpty &&
-      city != targetCity &&
-      city != _areaWords(area.label)) return false;
-  final words = ' ${_areaWords('${shop.area} ${shop.city} ${shop.address}')} ';
-  return [area.label, area.city]
-          .where((s) => s.trim().isNotEmpty)
-          .any((s) => words.contains(' ${_areaWords(s)} ')) ||
-      (city.isNotEmpty && targetCity.isNotEmpty && city == targetCity);
+  // Nearby shopping needs a verified pin so the 10 km limit can be enforced.
+  return false;
 }
 
 const areas = <Area>[
@@ -501,9 +494,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
   bool widerSearch = false;
   int get searchRadiusKm => discoveryType == 'wholesale'
       ? (widerSearch ? 50 : 40)
-      : discoveryType == 'variety'
-          ? (widerSearch ? 50 : 40)
-          : (widerSearch ? 40 : 22);
+      : marketplaceRadiusKm.round();
   int _onlineRequestSerial = 0;
   int unreadChats = 0;
   Timer? chatWatch;
@@ -1233,7 +1224,9 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
       unique[id] = place;
     }
     final merchants = live.where((shop) => shopMatchesArea(shop, area,
-      radiusKm: _merchantGroup(shop) == 'spaza' ? 22.0 : 40.0)).toList();
+      radiusKm: _merchantGroup(shop) == 'wholesale'
+          ? 40.0
+          : marketplaceRadiusKm)).toList();
     return mergeNearbyListings(merchants, unique.values.toList(), area: area);
   }
 
@@ -1292,14 +1285,15 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
     });
     try {
       final businesses = widget.directoryLoader != null
-          ? await widget.directoryLoader!(currentArea, 'variety', 40)
+          ? await widget.directoryLoader!(
+              currentArea, 'variety', marketplaceRadiusKm.round())
               .timeout(const Duration(seconds: 15))
           : await findOnlineShops(
                   area: currentArea.label,
                   latitude: currentArea.lat,
                   longitude: currentArea.lng,
                   category: 'variety',
-                  radiusKm: 40)
+                  radiusKm: marketplaceRadiusKm.round())
               .timeout(const Duration(seconds: 15));
       if (!mounted || serial != _otherBusinessRequestSerial) return;
       setState(() {
@@ -1389,7 +1383,8 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
     try {
       final next = await (widget.catalogueLoader != null
               ? widget.catalogueLoader!()
-              : fetchCatalogue())
+              : fetchCatalogue(
+                  latitude: area?.lat, longitude: area?.lng))
           .timeout(const Duration(seconds: 15));
       if (!mounted || request != _catalogueRequest) return;
       var basketChanged = false;
@@ -1762,6 +1757,7 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
       double d(OnlineShop p) => p.lat == null || p.lng == null
           ? double.infinity
           : km(area!.lat, area!.lng, p.lat!, p.lng!);
+      places.removeWhere((p) => d(p) > searchRadiusKm);
       places.sort((a, b) => d(a).compareTo(d(b)));
     }
     return places;
@@ -3066,8 +3062,10 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                             'No matching products',
                             area == null
                                 ? 'Set your delivery address to discover Teyza shops and products.'
-                                : 'No matching published products within $searchRadiusKm km of ${area!.label}. Check your delivery address or try a wider search.'),
-                        if (area != null && !widerSearch)
+                                : 'No matching published products within $searchRadiusKm km of ${area!.label}. Check your delivery address.'),
+                        if (area != null &&
+                            !widerSearch &&
+                            discoveryType == 'wholesale')
                           Center(
                               child: TextButton.icon(
                                   onPressed: () {
@@ -4694,16 +4692,17 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                           child: Text('Around ' + locationName,
                               style:
                                   const TextStyle(color: muted, fontSize: 12))),
-                      TextButton.icon(
-                          onPressed: loadingOnline || area == null
-                              ? null
-                              : () async {
-                                  setState(() => widerSearch = !widerSearch);
-                                  await reloadOnline();
-                                },
-                          icon: const Icon(Icons.radar_rounded, size: 17),
-                          label: Text(
-                              widerSearch ? 'Search closer' : 'Search wider'))
+                      if (discoveryType == 'wholesale')
+                        TextButton.icon(
+                            onPressed: loadingOnline || area == null
+                                ? null
+                                : () async {
+                                    setState(() => widerSearch = !widerSearch);
+                                    await reloadOnline();
+                                  },
+                            icon: const Icon(Icons.radar_rounded, size: 17),
+                            label: Text(
+                                widerSearch ? 'Search closer' : 'Search wider'))
                     ]),
                     if (loadingOnline)
                       const Padding(
@@ -5845,8 +5844,8 @@ class _ShopperHomeState extends State<ShopperHome> with WidgetsBindingObserver {
                     style: TextStyle(color: muted, fontSize: 12))),
           const SizedBox(height: 13),
           const Text(
-              'Prices and stock must be confirmed by the shop. '
-              'No payment is taken inside Teyza Shopper.',
+              'Prices and stock are confirmed by the shop. '
+              'You can pay Teyza with Paystack after checkout, including any delivery fee.',
               textAlign: TextAlign.center,
               style: TextStyle(color: muted, fontSize: 12, height: 1.4))
         ]

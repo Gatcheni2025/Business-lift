@@ -1,5 +1,6 @@
 'use strict';
 const crypto = require('node:crypto');
+const {MARKETPLACE_RADIUS_KM}=require('./marketplace-radius');
 class MobileError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
@@ -40,8 +41,8 @@ function settings(input) {
     if(input[key]!==undefined&&typeof input[key]!=='boolean')fail(422,'Choose your online shopping settings.');
     out[key]=input[key]??fallback;
   }
-  for (const [key,max] of [['deliveryFeeCents',100000],['deliveryRadiusKm',100]]) {
-    if (!Number.isInteger(input[key]) || input[key] < 0 || input[key] > max) fail(422, 'Enter valid delivery details.');
+  for (const [key,max] of [['deliveryFeeCents',100000],['deliveryRadiusKm',MARKETPLACE_RADIUS_KM]]) {
+    if (!Number.isInteger(input[key]) || input[key] < 0 || input[key] > max) fail(422, key==='deliveryRadiusKm'?'Delivery cannot go beyond '+MARKETPLACE_RADIUS_KM+' km.':'Enter valid delivery details.');
     out[key] = input[key];
   }
   if (out.deliveryEnabled && out.deliveryRadiusKm < 1) fail(422, 'Set your delivery area in kilometres.');

@@ -46,10 +46,14 @@ class FakeDB {
 const seller={uid:'seller1',category:'spaza',shopName:'Corner Shop',approvalStatus:'approved',
   listingStatus:'active',listingPlan:'basic'};
 const shop={sellerUid:'seller1',status:'active',name:'Corner Shop',pickupEnabled:true,deliveryEnabled:true,deliveryFeeCents:1500,
-  catalogueEnabled:true,products:[{id:'bread1',name:'Bread',priceCents:1800,stock:5}]};
+  catalogueEnabled:true,latitude:-29.7402,longitude:30.992,products:[{id:'bread1',name:'Bread',priceCents:1800,stock:5}]};
 const buyer={uid:'buyer1',email_verified:true,email:'buyer@example.test',name:'Buyer'};
 const owner={uid:'seller1',email_verified:true,email:'owner@example.test'};
+const nearbyPin={latitude:-29.7402,longitude:30.992,area:'KwaMashu',city:'Durban'};
+function shopperProfile(uid,coords=nearbyPin){return {ownerUid:uid,displayName:'Buyer',phone:'0712345678',
+  address:'12 Main Road, Durban',contactEmail:'',email:'',emailVerified:true,...coords};}
 function fixture(extra={},options={}){const db=new FakeDB({'teyzaSellerAccounts/seller1':seller,'teyzaPublicShops/seller1':shop,
+  'teyzaShopperProfiles/buyer1':shopperProfile('buyer1'),
   'teyzaBilling/seller1':{ownerUid:'seller1',status:'paid',paymentProvider:'paystack',paymentEnvironment:'live',monthlyCents:9900,paidUntil:1000000+31*DAY,latestPeriod:P.period(1000000)},...extra});
  const files=new Map(),secret=Buffer.alloc(32,7).toString('base64');
  const bucket={name:'test-bucket',file:path=>({save:async bytes=>files.set(path,bytes),download:async()=>[files.get(path)]})};
@@ -113,7 +117,7 @@ test('Seller online choices are explicit, preserved by old clients and reported 
   expectedQuoteId:quote.quoteId,phone:'0712345678',amountCents:1,paymentStatus:'paid'});
  const order=db.records.get('teyzaMobileOrders/'+placed.id);
  assert.equal(order.totalCents,1800);assert.equal(order.currency,'ZAR');assert.equal(order.commerceVersion,2);
- assert.equal(order.paymentStatus,'arrange_with_shop');
+ assert.equal(order.paymentStatus,'unpaid');
 });
 test('Unverified email shoppers see an online-payment requirement before placing an unpaid online order',async()=>{
  const {service}=fixture({'teyzaShopSettings/seller1':{onlinePaymentsEnabled:true},
@@ -301,7 +305,7 @@ test('Resubmission invalidates prior review; request-new-photo needs a note and 
 test('Seller inbox, read actions, preferences and device tokens stay scoped to the authenticated owner',async()=>{
  const {service,db}=fixture({'teyzaSellerNotifications/seller1/items/n1':{title:'One',createdAt:10,read:false},
   'teyzaSellerNotifications/other/items/n2':{title:'Private',createdAt:20,read:false}});
- await rejects(service.execute(buyer,'notification_list'),403);
+ assert.deepEqual((await service.execute(buyer,'notification_list')).notifications.map(r=>r.id),[]);
  assert.deepEqual((await service.execute(owner,'notification_list')).notifications.map(r=>r.id),['n1']);
  await service.execute(owner,'notification_read',{ids:['n1','n2'],ownerUid:'other'});
  assert.equal(db.records.get('teyzaSellerNotifications/seller1/items/n1').read,true);
@@ -795,6 +799,7 @@ test('Pausing for a new owner review preserves approved product photos and the r
  const {service,db}=onboardFixture();await ready(service);await paidForTest(service,db);
  await service.execute(newOwner,'seller_onboarding_complete');await approve(service,db);
  await service.execute(newOwner,'catalogue_add',{products:[{templateId:'milk-2-l',priceCents:3000,stockQty:4}]});
+ db.records.set('teyzaShopperProfiles/customer2',shopperProfile('customer2'));
  const order=await service.execute({...buyer,uid:'customer2'},'order_request',{shopId:'buyer1',requestId:'reserved',mode:'collection',phone:'0712345678',items:[{id:'catalog_milk-2-l',quantity:1}]});
  await service.execute({...newOwner,email_verified:true},'order_update',{orderId:order.id,status:'confirmed'});
  const ref='teyzaPublicShops/buyer1',published=db.records.get(ref),url='https://example.test/approved-product.jpg';
@@ -1419,4 +1424,28 @@ test('Manufacturer product offerings publish validated category, enquiry price a
   kind:'product',type:'Plumbing',name:'Uniforms'}),422);
  await rejects(f.service.execute(owner,'business_service_save',{
   kind:'product',type:'Fashion & accessories',name:'Uniforms',fulfilmentTypes:['remote']}),422);
+});
+test('Retail orders and nearby search stay inside the 10 km marketplace radius',async()=>{
+ const {service,db}=fixture({'teyzaShopSettings/seller1':services});
+ const request={shopId:'seller1',mode:'collection',paymentMethod:'cash',items:[{id:'bread1',quantity:1}]};
+ const quote=(await service.execute(buyer,'order_quote',request)).quote;
+ assert.equal(quote.marketplaceRadiusKm,10);assert(quote.distanceKm<1);
+ db.records.set('teyzaShopperProfiles/buyer1',shopperProfile('buyer1',{latitude:-26.2041,longitude:28.0473,area:'Johannesburg',city:'Johannesburg'}));
+ await rejects(service.execute(buyer,'order_quote',request),409);
+ await rejects(service.execute(buyer,'order_request',{...request,requestId:'too-far',phone:'0712345678'}),409);
+ db.records.delete('teyzaShopperProfiles/buyer1');
+ await rejects(service.execute(buyer,'order_quote',request),403);
+ db.records.set('teyzaShopperProfiles/buyer1',shopperProfile('buyer1'));
+ const nearby=await service.publicDirectory('',false,{latitude:-29.7402,longitude:30.992});
+ assert.equal(nearby.marketplaceRadiusKm,10);assert.equal(nearby.entries[0].id,'seller1');
+ const far=await service.publicDirectory('',false,{latitude:-26.2041,longitude:28.0473});
+ assert.equal(far.entries.length,0);
+ await rejects(service.execute(owner,'update_services',{deliveryEnabled:true,deliveryFeeCents:1500,deliveryRadiusKm:11}),422);
+});
+test('Delivery quotes include the seller fee and collection stays free',async()=>{
+ const {service}=fixture({'teyzaShopSettings/seller1':{...services,deliveryFeeCents:1800}});
+ const delivery=(await service.execute(buyer,'order_quote',{shopId:'seller1',mode:'delivery',paymentMethod:'cash',items:[{id:'bread1',quantity:1}]})).quote;
+ const collection=(await service.execute(buyer,'order_quote',{shopId:'seller1',mode:'collection',paymentMethod:'cash',items:[{id:'bread1',quantity:1}]})).quote;
+ assert.equal(delivery.deliveryFeeCents,1800);assert.equal(delivery.totalCents,3600);
+ assert.equal(collection.deliveryFeeCents,0);assert.equal(collection.totalCents,1800);
 });

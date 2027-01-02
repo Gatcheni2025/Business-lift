@@ -28,7 +28,7 @@ String shopperOnlinePaymentMessage(String reason) => switch (reason) {
         'Online payment will be available after the shop’s payment setup is verified.',
       'provider_not_configured' ||
       'test_mode' =>
-        'Online payment is not live yet. Choose cash or an available shop payment option.',
+        'Teyza Paystack checkout is not ready for this shop yet. Choose cash or another available option.',
       'seller_approval_pending' ||
       'shop_setup_incomplete' ||
       'shop_not_active' ||
@@ -503,9 +503,24 @@ class _OrdersState extends State<ShopOrdersPanel> with WidgetsBindingObserver {
                                 const TextStyle(fontWeight: FontWeight.w700)),
                         if (order['mode'] == 'delivery')
                           Text(order['address']?.toString() ?? ''),
-                        if (widget.asOwner)
-                          Text(
-                              'Contact: ' + (order['phone']?.toString() ?? '')),
+                        if (widget.asOwner) ...[
+                          Text('Borrower: ' +
+                              (order['shopperName']?.toString() ?? 'Shopper')),
+                          Text('Contact: ' +
+                              (order['shopperPhone'] ?? order['phone'] ?? '')
+                                  .toString()),
+                          if ((order['shopperEmail'] ?? '')
+                              .toString()
+                              .isNotEmpty)
+                            Text('Email: ' + order['shopperEmail'].toString()),
+                          Text('Needed on: ' +
+                            (order['neededOn'] ?? order['period'] ?? '')
+                                .toString()),
+                          if (order['distanceKm'] is num)
+                            Text('Distance: ' +
+                                (order['distanceKm'] as num).toStringAsFixed(2) +
+                                ' km'),
+                        ],
                         const Divider(height: 24),
                         for (final item in mobileRows(order['items']))
                           Padding(
@@ -523,16 +538,28 @@ class _OrdersState extends State<ShopOrdersPanel> with WidgetsBindingObserver {
                         Text('Items: ' +
                             money(
                                 (order['subtotalCents'] as num? ?? 0).toInt())),
-                        if (order['mode'] == 'delivery')
-                          Text('Delivery: ' +
+                        if (order['mode'] == 'delivery') ...[
+                          Text('Delivery address: ' +
+                              (order['address']?.toString() ?? '')),
+                          Text('Delivery fee: ' +
                               money((order['deliveryFeeCents'] as num? ?? 0)
                                   .toInt())),
+                        ],
+                        if ((order['paymentReference'] ?? '')
+                            .toString()
+                            .isNotEmpty)
+                          Text('Paystack reference: ' +
+                              order['paymentReference'].toString()),
+                        Text('Payment status: ' +
+                            (order['paymentStatus'] ?? 'unpaid').toString()),
+                        Text('Amount: ' +
+                            money((order['totalCents'] as num? ?? 0).toInt())),
                         if ((order['cashDiscountCents'] as num? ?? 0) > 0)
                           Text('Cash discount: −' +
                               money(
                                   (order['cashDiscountCents'] as num).toInt())),
                         Text(order['paymentMethod'] == 'card_online'
-                            ? 'Pay online · after shop confirmation'
+                            ? 'Pay online · Teyza Paystack'
                             : order['paymentMethod'] == 'paystack'
                                 ? (order['paymentStatus'] == 'test_paid'
                                     ? 'Test payment only'
@@ -582,7 +609,7 @@ class _OrdersState extends State<ShopOrdersPanel> with WidgetsBindingObserver {
                                       ? (order['status'] == 'cancelled'
                                           ? 'Order cancelled. Any payment already started must still be checked.'
                                           : order['status'] == 'requested'
-                                              ? 'The shop confirms availability first. No online payment has been taken.'
+                                              ? 'Pay securely with Teyza Paystack below. The shop still confirms stock before fulfilment.'
                                               : 'Your order is confirmed. Pay securely below before the shop prepares it.')
                                       : 'No online payment has been taken. Pay using the method agreed with the shop.'
                                 },
@@ -592,7 +619,7 @@ class _OrdersState extends State<ShopOrdersPanel> with WidgetsBindingObserver {
                                     height: 1.5))),
                         if (widget.asOwner &&
                             order['paymentMethod'] == 'card_online' &&
-                            order['paymentStatus'] != 'paid')
+                            !['paid', 'test_paid'].contains(order['paymentStatus']))
                           const Padding(
                               padding: EdgeInsets.only(top: 9),
                               child: Text(
@@ -618,6 +645,7 @@ class _OrdersState extends State<ShopOrdersPanel> with WidgetsBindingObserver {
                               order['paymentMethod'] == 'card_online' &&
                               order['orderType'] != 'wholesale_stock' &&
                               [
+                                'requested',
                                 'confirmed',
                                 'preparing',
                                 'ready',
@@ -654,6 +682,7 @@ class _OrdersState extends State<ShopOrdersPanel> with WidgetsBindingObserver {
                                   .contains(order['paymentStatus']) &&
                               order['paymentCheckoutReady'] != false &&
                               [
+                                'requested',
                                 'confirmed',
                                 'preparing',
                                 'ready',
@@ -693,6 +722,7 @@ class ShopperCheckoutPage extends StatefulWidget {
   final bool onlineOrdersEnabled, onlinePaymentsEnabled, onlinePaymentsReady;
   final String onlinePaymentsReason;
   final ShopperPaymentPreferenceStore? paymentPreferenceStore;
+  final Future<bool> Function(Uri)? openCheckout;
   const ShopperCheckoutPage(
       {super.key,
       required this.session,
@@ -712,7 +742,8 @@ class ShopperCheckoutPage extends StatefulWidget {
       this.onlinePaymentsEnabled = false,
       this.onlinePaymentsReady = false,
       this.onlinePaymentsReason = '',
-      this.paymentPreferenceStore});
+      this.paymentPreferenceStore,
+      this.openCheckout});
   @override
   State<ShopperCheckoutPage> createState() => _CheckoutState();
 }
@@ -723,6 +754,7 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
   late String mode = widget.collection ? 'collection' : 'delivery';
   late String paymentMethod = widget.wholesale ? 'arrange_with_shop' : 'cash';
   final address = TextEditingController(), phone = TextEditingController();
+  late String neededOn = DateTime.now().toIso8601String().substring(0, 10);
   final requestId = 'r' + DateTime.now().microsecondsSinceEpoch.toString();
   bool working = false, checking = false, paymentTouched = false;
   String? error;
@@ -852,6 +884,7 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
         'shopId': widget.shopId,
         'mode': mode,
         'paymentMethod': paymentMethod,
+        'neededOn': neededOn,
         'items': widget.items
             .map((x) => {'id': x['id'], 'quantity': x['quantity']})
             .toList()
@@ -927,13 +960,17 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
       error = null;
     });
     try {
-      await api.call('order_request', {
+      final placed = await api.call('order_request', {
         ...request,
         'requestId': requestId,
         'phone': phone.text.trim(),
         'address': address.text.trim(),
         'expectedQuoteId': quote!['quoteId']
       });
+      if (paymentMethod == 'card_online') {
+        await payPlacedOrder(placed['id']?.toString() ?? '',
+            (quote!['totalCents'] as num?)?.toInt() ?? 0);
+      }
       if (mounted && uid == widget.session.userId) Navigator.pop(context, true);
     } catch (e) {
       if (mounted && uid == widget.session.userId)
@@ -943,6 +980,36 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
         });
     } finally {
       if (mounted) setState(() => working = false);
+    }
+  }
+
+  Future<void> payPlacedOrder(String orderId, int totalCents) async {
+    if (orderId.isEmpty) {
+      throw StateError('The order was saved, but payment could not start.');
+    }
+    final reply =
+        await api.call('order_paystack_checkout', {'orderId': orderId});
+    final reference = reply['reference']?.toString() ?? '';
+    if (!RegExp(r'^TZO-[a-f0-9]{26}$').hasMatch(reference) ||
+        !['live', 'test'].contains(reply['paymentEnvironment']) ||
+        reply['amountCents'] != totalCents) {
+      throw StateError(
+          'The payment details changed. Open Orders to check this Teyza payment.');
+    }
+    final raw = reply['checkoutUrl']?.toString() ?? '';
+    final link = Uri.tryParse(raw);
+    if (link == null ||
+        link.scheme != 'https' ||
+        link.host != 'checkout.paystack.com' ||
+        link.userInfo.isNotEmpty ||
+        (link.hasPort && link.port != 443)) {
+      throw StateError('Paystack checkout returned an invalid address.');
+    }
+    final opened = await (widget.openCheckout?.call(link) ??
+        launchUrl(link, mode: LaunchMode.externalApplication));
+    if (!opened) {
+      throw StateError(
+          'Unable to open the Paystack payment page. Open Orders to try again.');
     }
   }
 
@@ -1006,7 +1073,7 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
                           color: TeyzaDesign.ink)),
                   const SizedBox(height: 7),
                   const Text(
-                      'Review your basket and choose how to receive it. The shop confirms availability before payment.',
+                      'Review your basket, choose collection or delivery, then pay Teyza with Paystack when online payment is available.',
                       style: TextStyle(color: TeyzaDesign.muted, height: 1.5)),
                   const SizedBox(height: 24),
                   section('01', 'Collection or delivery', [
@@ -1104,7 +1171,7 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
                           const Padding(
                               padding: EdgeInsets.only(top: 12),
                               child: Text(
-                                  'After the shop confirms, open Orders to pay securely with Paystack. Teyza never stores your card details.',
+                                  'Pay securely with Teyza Paystack checkout. The total includes any delivery fee. Teyza never stores your card details.',
                                   style: TextStyle(
                                       color: TeyzaDesign.muted, height: 1.5))),
                         if (!widget.wholesale && !canPayOnline) ...[
@@ -1169,6 +1236,29 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
                               labelText: 'Full delivery address',
                               prefixIcon: Icon(Icons.location_on_outlined))),
                     ],
+                    const SizedBox(height: 16),
+                    Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                            onPressed: !editable
+                                ? null
+                                : () async {
+                                    final picked = await showDatePicker(
+                                        context: context,
+                                        initialDate:
+                                            DateTime.tryParse(neededOn) ??
+                                                DateTime.now(),
+                                        firstDate: DateTime.now(),
+                                        lastDate: DateTime.now()
+                                            .add(const Duration(days: 30)));
+                                    if (picked != null && mounted) {
+                                      setState(() => neededOn = picked
+                                          .toIso8601String()
+                                          .substring(0, 10));
+                                    }
+                                  },
+                            icon: const Icon(Icons.event_outlined),
+                            label: Text('Needed on $neededOn'))),
                   ]),
                   section('04', 'Review your basket', [
                     if (checking) const LinearProgressIndicator(),
@@ -1205,7 +1295,7 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
                   Text(widget.wholesale
                       ? 'The wholesaler confirms stock and delivery. This is a wholesale request, not a payment. After receipt, add stock and set retail prices in My Products.'
                       : paymentMethod == 'card_online'
-                          ? 'The shop must confirm your order before the Paystack card-payment link becomes available.'
+                          ? 'Teyza will open Paystack checkout for this order total, including delivery when selected.'
                           : 'The shop will confirm stock and delivery availability. Payment is arranged directly with the shop.'),
                   if (error != null)
                     Semantics(
@@ -1233,10 +1323,16 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
                           : submit,
                       child: Padding(
                           padding: const EdgeInsets.symmetric(vertical: 4),
-                          child: Text(
-                              working ? 'Sending…' : 'Send order request'))),
+                          child: Text(working
+                              ? 'Sending…'
+                              : paymentMethod == 'card_online'
+                                  ? 'Pay with Paystack'
+                                  : 'Send order request'))),
                   const SizedBox(height: 10),
-                  const Text('Sending this request does not take a payment.',
+                  Text(
+                      paymentMethod == 'card_online'
+                          ? 'Paystack collects the quoted Teyza total. Returning from checkout is not proof of payment.'
+                          : 'Sending this request does not take a payment.',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: TeyzaDesign.muted, fontSize: 12)),
                 ])));
