@@ -94,8 +94,9 @@ class CommunityBorrowPage extends StatefulWidget {
   final String? initialItemId;
   final Future<bool> Function()? signIn;
   final VoidCallback? onVerifyBorrower;
+  final TeyzaMobileApi? availabilityApi;
   const CommunityBorrowPage({super.key, required this.point, required this.area,
-    required this.radius, this.nativeMap = false, this.approvedOffers = const [],this.initialItemId,this.signIn,this.onVerifyBorrower});
+    required this.radius, this.nativeMap = false, this.approvedOffers = const [],this.initialItemId,this.signIn,this.onVerifyBorrower,this.availabilityApi});
   @override State<CommunityBorrowPage> createState() => _CommunityBorrowPageState();
 }
 
@@ -194,16 +195,21 @@ class _CommunityBorrowPageState extends State<CommunityBorrowPage> {
             },child:Text(endDate==null?'Choose end date':'End ${endDate!.toIso8601String().substring(0,10)}')),
             if(days!=null)Text('$days day${days==1?'':'s'} · ${communityDailyPrice(offer.dailyCents)}',key:const ValueKey('community-borrow-days')),
             if(offer.deliveryCents>0)SwitchListTile(contentPadding:EdgeInsets.zero,title:Text('Delivery ${communityMoney(offer.deliveryCents)}'),value:delivery,onChanged:(value)=>setState(()=>delivery=value)),
-            LenderAvailabilityCalendar(listingId:offer.id,session:communitySession),
+            LenderAvailabilityCalendar(listingId:offer.id,session:communitySession,api:widget.availabilityApi),
           ],
-          if(quote!=null)...[
+          if(quote!=null) Container(
+            margin: const EdgeInsets.only(top: 8),
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            decoration: BoxDecoration(color: const Color(0xFFF4FAF7), borderRadius: BorderRadius.circular(20), border: Border.all(color: const Color(0xFFD5E6DC))),
+            child: Column(children: [
+            ListTile(contentPadding:EdgeInsets.zero,title:Text('${communityDailyPrice(offer.dailyCents)} · $days day${days==1?'':'s'}'),trailing:Text(communityMoney(quote.rentalCents))),
             ListTile(contentPadding:EdgeInsets.zero,title:Text('Rental · $days day${days==1?'':'s'}'),trailing:Text(communityMoney(quote.rentalCents))),
             if(quote.deliveryCents>0)ListTile(contentPadding:EdgeInsets.zero,title:const Text('Delivery'),trailing:Text(communityMoney(quote.deliveryCents))),
             ListTile(contentPadding:EdgeInsets.zero,title:const Text('Teyza transaction fee (12%)'),trailing:Text(communityMoney(quote.feeCents))),
             ListTile(contentPadding:EdgeInsets.zero,title:const Text('R15 charged once when the lender accepts, from the lender payout'),trailing:Text(communityMoney(communityListingFeeCents))),
             ListTile(contentPadding:EdgeInsets.zero,title:const Text('Total before any deposit'),trailing:Text(communityMoney(quote.totalCents),style:const TextStyle(fontWeight:FontWeight.bold))),
             const Text('The refundable deposit has no Teyza fee. Dates, availability and deposit are confirmed by the server.'),
-          ],
+          ])),
           const SizedBox(height:8),
           if(offer.kind==CommunityListingKind.lend&&widget.onVerifyBorrower!=null)OutlinedButton.icon(onPressed:widget.onVerifyBorrower,icon:const Icon(Icons.verified_user_outlined),label:const Text('Borrower verification')),
           FilledButton(onPressed:communityPaymentQa&&offer.publicBrowse&&(offer.kind==CommunityListingKind.sell||days!=null)?()=>openPayment(offer):null,child:Text(communityPaymentQa&&offer.publicBrowse?(offer.kind==CommunityListingKind.lend?'Borrow · Review payment':'Buy · Review payment'):(offer.kind==CommunityListingKind.lend?'Request booking · not enabled':'Buy · not enabled'))),

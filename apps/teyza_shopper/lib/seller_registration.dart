@@ -252,10 +252,10 @@ class _RegistrationState extends State<SellerRegistrationPage> with WidgetsBindi
   @override Widget build(BuildContext context)=>Scaffold(backgroundColor:const Color(0xFFF7F8F5),
     appBar:AppBar(backgroundColor:const Color(0xFFF7F8F5),foregroundColor:ownerInk,title:const Text('Register your business')),
     body:SafeArea(child:ListView(controller:scroll,padding:const EdgeInsets.all(22),children:[
-      Container(padding:const EdgeInsets.all(24),decoration:BoxDecoration(color:ownerInk,borderRadius:BorderRadius.circular(26)),
+      Container(padding:const EdgeInsets.all(24),decoration:BoxDecoration(gradient:const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[Color(0xFF07382D),Color(0xFF0B5D4A)]),borderRadius:BorderRadius.circular(28),boxShadow:const [BoxShadow(color:Color(0x2407382D),blurRadius:24,offset:Offset(0,10))]),
         child:const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Text('LET’S BUILD YOUR LOCAL BUSINESS',style:TextStyle(color:Color(0xFF9DDFC0),fontSize:11,letterSpacing:1.5)),SizedBox(height:12),
-          Text('Your shop.\nA bigger neighbourhood.',style:TextStyle(color:Colors.white,fontSize:29,fontWeight:FontWeight.w800,height:1.1)),SizedBox(height:14),
+          Text('LET’S BUILD YOUR LOCAL BUSINESS',style:TextStyle(fontFamily:'PT Sans',color:Color(0xFF9DDFC0),fontSize:11,letterSpacing:1.5,fontWeight:FontWeight.w800)),SizedBox(height:12),
+          Text('Your shop.\nA bigger neighbourhood.',style:TextStyle(fontFamily:'PT Sans',color:Colors.white,fontSize:32,fontWeight:FontWeight.w800,height:1.05)),SizedBox(height:14),
           Wrap(spacing:12,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
             Text('1  Shop details',style:TextStyle(color:Color(0xFFD0E0D7),height:1.5)),
             Icon(Icons.arrow_forward_rounded,color:Color(0xFF83D9AE),size:17),

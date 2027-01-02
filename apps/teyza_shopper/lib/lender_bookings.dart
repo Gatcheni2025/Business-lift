@@ -8,7 +8,8 @@ import 'teyza_mobile_api.dart';
 class LenderBookingsPage extends StatefulWidget {
   final ShopperSession session;
   final bool asLender;
-  const LenderBookingsPage({super.key, required this.session, this.asLender = false});
+  final TeyzaMobileApi? api;
+  const LenderBookingsPage({super.key, required this.session, this.asLender = false, this.api});
   @override
   State<LenderBookingsPage> createState() => _LenderBookingsPageState();
 }
@@ -27,7 +28,7 @@ class _LenderBookingsPageState extends State<LenderBookingsPage> {
   Future<void> _load() async {
     setState(() { loading = true; error = null; });
     try {
-      final result = await TeyzaMobileApi(widget.session).call('lender_booking_list', {'asLender': widget.asLender});
+      final result = await (widget.api ?? TeyzaMobileApi(widget.session)).call('lender_booking_list', {'asLender': widget.asLender});
       if (mounted) setState(() => bookings = (result['bookings'] as List).cast<Map<String, dynamic>>());
     } catch (e) {
       if (mounted) setState(() => error = 'Bookings could not be loaded.');
@@ -46,6 +47,7 @@ class _LenderBookingsPageState extends State<LenderBookingsPage> {
                 if (bookings.isEmpty) const Text('No rental bookings yet.'),
                 for (final booking in bookings) _BookingCard(
                   session: widget.session,
+                  api: widget.api,
                   booking: booking,
                   asLender: widget.asLender,
                   onChanged: _load,
@@ -69,10 +71,11 @@ String _invoiceLine(Map<String, dynamic> invoice) {
 
 class _BookingCard extends StatelessWidget {
   final ShopperSession session;
+  final TeyzaMobileApi? api;
   final Map<String, dynamic> booking;
   final bool asLender;
   final VoidCallback onChanged;
-  const _BookingCard({required this.session, required this.booking, required this.asLender, required this.onChanged});
+  const _BookingCard({required this.session, this.api, required this.booking, required this.asLender, required this.onChanged});
 
   List<Map<String, dynamic>> get extensions =>
       (booking['extensions'] as List?)?.whereType<Map>().map((row) => Map<String, dynamic>.from(row)).toList() ?? const [];
@@ -82,21 +85,30 @@ class _BookingCard extends StatelessWidget {
     final active = booking['status'] != 'completed' && booking['status'] != 'cancelled';
     final pending = extensions.where((row) => row['status'] == 'pending').toList();
     final approved = extensions.where((row) => row['status'] == 'approved').toList();
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('${booking['listingTitle'] ?? 'Rental'}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-          Text('${booking['startDate'] ?? ''} → ${booking['endDate'] ?? ''} · ${booking['status'] ?? ''}'),
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(24), boxShadow: TeyzaDesign.cardShadows),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            ClipRRect(borderRadius: BorderRadius.circular(16), child: Image.asset('assets/images/preview/drill.jpg', width: 64, height: 64, fit: BoxFit.cover)),
+            const SizedBox(width: 12),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${booking['listingTitle'] ?? 'Rental'}', style: const TextStyle(fontFamily: 'PT Sans', fontSize: 20, fontWeight: FontWeight.w800)),
+              Text('${booking['startDate'] ?? ''} → ${booking['endDate'] ?? ''}', style: const TextStyle(fontFamily: 'PT Sans', color: TeyzaDesign.muted)),
+              Text('${booking['status'] ?? ''}', style: const TextStyle(fontFamily: 'PT Sans', color: TeyzaDesign.forest, fontWeight: FontWeight.w700)),
+            ])),
+          ]),
+          const SizedBox(height: 10),
           if (booking['dailyRateCents'] is num)
-            Text('R${(((booking['dailyRateCents'] as num) / 100)).toStringAsFixed(2)} / day${booking['days'] is num ? ' · ${booking['days']} days' : ''}'),
+            Text('R${(((booking['dailyRateCents'] as num) / 100)).toStringAsFixed(2)} / day${booking['days'] is num ? ' · ${booking['days']} days' : ''}',
+              style: const TextStyle(fontFamily: 'PT Sans', fontWeight: FontWeight.w800, fontSize: 16)),
           if (booking['invoices'] is List)
             for (final invoice in (booking['invoices'] as List).whereType<Map>())
-              Text(_invoiceLine(Map<String, dynamic>.from(invoice))),
-          const SizedBox(height: 6),
-          const Text('Extension history', style: TextStyle(fontWeight: FontWeight.w800)),
-          if (extensions.isEmpty) const Text('No extensions yet.', style: TextStyle(color: TeyzaDesign.muted)),
+              Padding(padding: const EdgeInsets.only(top: 4), child: Text(_invoiceLine(Map<String, dynamic>.from(invoice)), style: const TextStyle(fontFamily: 'PT Sans', height: 1.35))),
+          const SizedBox(height: 8),
+          const Text('Extension history', style: TextStyle(fontFamily: 'PT Sans', fontWeight: FontWeight.w800)),
+          if (extensions.isEmpty) const Text('No extensions yet.', style: TextStyle(fontFamily: 'PT Sans', color: TeyzaDesign.muted)),
           for (final row in extensions)
             Text('${row['newEndDate']} · ${row['status']} · R${(((row['extraCents'] as num?) ?? 0) / 100).toStringAsFixed(2)}'),
           const SizedBox(height: 8),
@@ -121,7 +133,6 @@ class _BookingCard extends StatelessWidget {
               ),
           ]),
         ]),
-      ),
     );
   }
 
@@ -136,7 +147,7 @@ class _BookingCard extends StatelessWidget {
     if (picked == null || !context.mounted) return;
     final newEnd = picked.toIso8601String().substring(0, 10);
     try {
-      final quote = await TeyzaMobileApi(session).call('lender_extension_quote', {
+      final quote = await (api ?? TeyzaMobileApi(session)).call('lender_extension_quote', {
         'bookingId': booking['id'],
         'newEndDate': newEnd,
       });
@@ -155,7 +166,7 @@ class _BookingCard extends StatelessWidget {
         ],
       ));
       if (send == true) {
-        await TeyzaMobileApi(session).call('lender_extension_request', {'bookingId': booking['id'], 'newEndDate': newEnd});
+        await (api ?? TeyzaMobileApi(session)).call('lender_extension_request', {'bookingId': booking['id'], 'newEndDate': newEnd});
         onChanged();
       }
     } catch (e) {
@@ -166,18 +177,18 @@ class _BookingCard extends StatelessWidget {
   }
 
   Future<void> _decide(String extensionId, String decision) async {
-    await TeyzaMobileApi(session).call('lender_extension_decide', {
+    await (api ?? TeyzaMobileApi(session)).call('lender_extension_decide', {
       'bookingId': booking['id'], 'extensionId': extensionId, 'decision': decision,
     });
     onChanged();
   }
 
   Future<void> _pay(String extensionId) async {
-    final api = TeyzaMobileApi(session);
-    final checkout = await api.call('lender_extension_checkout', {'bookingId': booking['id'], 'extensionId': extensionId});
+    final client = api ?? TeyzaMobileApi(session);
+    final checkout = await client.call('lender_extension_checkout', {'bookingId': booking['id'], 'extensionId': extensionId});
     final url = Uri.tryParse('${checkout['checkoutUrl']}');
     if (url != null) await launchUrl(url, mode: LaunchMode.externalApplication);
-    await api.call('lender_extension_verify', {'bookingId': booking['id'], 'extensionId': extensionId});
+    await client.call('lender_extension_verify', {'bookingId': booking['id'], 'extensionId': extensionId});
     onChanged();
   }
 }

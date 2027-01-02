@@ -61,6 +61,7 @@ flutter:
     - assets/illustrations/
     - assets/images/
     - assets/images/essentials/
+    - assets/images/preview/
   fonts:
     - family: PT Sans
       fonts:

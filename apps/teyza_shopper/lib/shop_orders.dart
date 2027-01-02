@@ -728,6 +728,15 @@ class ShopperCheckoutPage extends StatefulWidget {
   State<ShopperCheckoutPage> createState() => _CheckoutState();
 }
 
+String _checkoutPhoto(String name) {
+  final text = name.toLowerCase();
+  if (text.contains('bread')) return 'assets/images/essentials/bread.webp';
+  if (text.contains('milk')) return 'assets/images/essentials/milk.webp';
+  if (text.contains('egg')) return 'assets/images/essentials/eggs.webp';
+  if (text.contains('rice')) return 'assets/images/essentials/rice.webp';
+  return 'assets/images/essentials/soap.webp';
+}
+
 const int shopperCardMinimumCents = 10000;
 bool shopperCardMinimumMet(num? totalCents) =>
     totalCents != null && totalCents.isFinite &&
@@ -1260,7 +1269,13 @@ class _CheckoutState extends State<ShopperCheckoutPage> {
                         : mobileRows(quote!['items']))
                       ListTile(
                           contentPadding: EdgeInsets.zero,
+                          leading: ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: Image.asset(_checkoutPhoto(item['name'].toString()), width: 48, height: 48, fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFFE7F4EE), child: SizedBox(width: 48, height: 48, child: Icon(Icons.shopping_bag_outlined)))),
+                          ),
                           title: Text(item['name'].toString()),
+                          subtitle: item['priceCents'] is num ? Text('R${(((item['priceCents'] as num) / 100)).toStringAsFixed(2)}') : null,
                           trailing: Text('×' + item['quantity'].toString())),
                     if (quote != null) ...[
                       const Divider(height: 24),

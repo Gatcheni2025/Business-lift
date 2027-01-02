@@ -26,19 +26,23 @@ class _RegistrationOptionsState extends State<TeyzaRegistrationOptions> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       if (!seller) Container(
-        margin: const EdgeInsets.only(bottom: 16),
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(gradient: TeyzaDesign.brandGradient, borderRadius: BorderRadius.circular(22)),
+        margin: const EdgeInsets.only(bottom: 18),
+        padding: const EdgeInsets.fromLTRB(20, 22, 20, 20),
+        decoration: BoxDecoration(
+          gradient: TeyzaDesign.brandGradient,
+          borderRadius: BorderRadius.circular(28),
+          boxShadow: TeyzaDesign.floatingShadows,
+        ),
         child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('WELCOME', style: TextStyle(color: Color(0xFFC6E49B), fontSize: 11, letterSpacing: 1.4, fontWeight: FontWeight.w800)),
-          SizedBox(height: 6),
-          Text('Shop, lend and borrow nearby.', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800, height: 1.15)),
-          SizedBox(height: 6),
-          Text('Step 1 of 2 · Choose how you want to join.', style: TextStyle(color: Color(0xFFD0E0D7))),
+          Text('START HERE', style: TextStyle(fontFamily: 'PT Sans', color: Color(0xFFC6E49B), fontSize: 12, letterSpacing: 1.6, fontWeight: FontWeight.w800)),
+          SizedBox(height: 8),
+          Text('Your neighbourhood,\nin your pocket.', style: TextStyle(fontFamily: 'PT Sans', color: Colors.white, fontSize: 30, fontWeight: FontWeight.w800, height: 1.05)),
+          SizedBox(height: 8),
+          Text('Shop local, borrow what you need, or open your business. Step 1 of 2.', style: TextStyle(fontFamily: 'PT Sans', color: Color(0xFFD0E0D7), height: 1.35)),
         ]),
       ),
       Text(seller ? 'Choose your business type' : 'Join Teyza as',
-        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+        style: const TextStyle(fontFamily: 'PT Sans', fontSize: 22, fontWeight: FontWeight.w800)),
       const SizedBox(height: 16),
       if (!seller) ...[
         option('shopper', Icons.shopping_basket_outlined, 'Shopper',
@@ -89,17 +93,19 @@ class _RegistrationOptionsState extends State<TeyzaRegistrationOptions> {
   Widget option(String id, IconData icon, String title, String description,
     VoidCallback onTap) => Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: Material(color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
+      child: DecoratedBox(
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(24), boxShadow: TeyzaDesign.cardShadows),
+        child: Material(color: Colors.white,
+        borderRadius: BorderRadius.circular(24),
         child: ListTile(key: ValueKey('registration-$id'),
-          contentPadding: const EdgeInsets.all(16),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          leading: CircleAvatar(backgroundColor: id == 'wholesale' || id == 'seller'
+          contentPadding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          leading: CircleAvatar(radius: 24, backgroundColor: id == 'wholesale' || id == 'seller'
             ? TeyzaDesign.softOrange : TeyzaDesign.softMint,
             child: Icon(icon, color: id == 'wholesale' || id == 'seller'
               ? const Color(0xFFB44D00) : TeyzaDesign.leaf)),
-          title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
-          subtitle: Text(description),
-          trailing: const Icon(Icons.chevron_right, color: Color(0xFF3BB77E)),
-          onTap: onTap)));
+          title: Text(title, style: const TextStyle(fontFamily: 'PT Sans', fontWeight: FontWeight.w800, fontSize: 18)),
+          subtitle: Text(description, style: const TextStyle(fontFamily: 'PT Sans', height: 1.3)),
+          trailing: const Icon(Icons.arrow_forward_rounded, color: TeyzaDesign.forest),
+          onTap: onTap))));
 }

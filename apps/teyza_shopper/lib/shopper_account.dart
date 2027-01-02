@@ -840,7 +840,8 @@ class ShopperAccountPanelState extends State<ShopperAccountPanel> {
                                   ? 'New to Teyza'
                                   : widget.signInReason ?? 'Sign in to Teyza',
                               style: const TextStyle(
-                                  fontSize: 26, fontWeight: FontWeight.w900)),
+                                  fontFamily: 'PT Sans',
+                                  fontSize: 30, fontWeight: FontWeight.w800, height: 1.05)),
                           const SizedBox(height: 6),
                           Text(
                               registering

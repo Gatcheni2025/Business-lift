@@ -144,9 +144,12 @@ void main(){
   final store=SupplierStore(loader:()async=>[offer]);
   await t.pumpWidget(MaterialApp(home:Scaffold(body:SupplierShopPage(store:store,location:'Durban',onLocation:(){},onBag:(){},onNearby:(){}))));
   await t.pumpAndSettle();
+  await t.drag(find.byType(CustomScrollView), const Offset(0, -520));
+  await t.pumpAndSettle();
   expect(find.byKey(ValueKey('supplier-product-$id')),findsOneWidget);
-  expect(find.text('Est. R129.00'),findsOneWidget);
+  expect(find.descendant(of:find.byKey(ValueKey('supplier-product-$id')),matching:find.text('Est. R129.00')),findsOneWidget);
   expect(find.byKey(const ValueKey('supplier-category-Home')),findsNothing);
+  await t.ensureVisible(find.byKey(const ValueKey('supplier-category-Tech')));
   await t.tap(find.byKey(const ValueKey('supplier-category-Tech')));
   await t.enterText(find.byKey(const ValueKey('supplier-search')), 'no matching model');
   await t.pumpAndSettle();

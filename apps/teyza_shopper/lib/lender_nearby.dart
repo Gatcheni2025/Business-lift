@@ -14,7 +14,18 @@ String lenderDistanceLabel(LatLng from, LatLng to) {
 }
 
 String lenderRatingLabel(double? rating, int count) =>
-    rating == null || count <= 0 ? 'New' : '${rating.toStringAsFixed(1)} ★ ($count)';
+    rating == null || count <= 0 ? 'New' : '${rating.toStringAsFixed(1)} ($count)';
+
+String lenderPreviewPhoto(String title) {
+  final text = title.toLowerCase();
+  if (text.contains('drill')) return 'assets/images/preview/drill.jpg';
+  if (text.contains('bag') || text.contains('handbag')) return 'assets/images/preview/bag.jpg';
+  if (text.contains('chair') || text.contains('sofa')) return 'assets/images/preview/chair.jpg';
+  if (text.contains('camera') || text.contains('headphone')) return 'assets/images/preview/headphones.jpg';
+  if (text.contains('shoe')) return 'assets/images/preview/shoes.jpg';
+  if (text.contains('ladder') || text.contains('plumb')) return 'assets/images/preview/plumber.jpg';
+  return 'assets/images/preview/drill.jpg';
+}
 
 /// Public lend rows become lender pins. Sale rows stay off the lender layer.
 /// Distance is limited to the 20 km lending maximum.
@@ -104,44 +115,64 @@ class _LenderNearbyCardState extends State<LenderNearbyCard> {
   @override
   Widget build(BuildContext context) {
     final lender = widget.lender;
+    final featured = widget.items.isEmpty ? null : widget.items.first;
     return Material(
       key: ValueKey('lender-card-${lender.id}'),
       color: Colors.white,
-      elevation: 2,
-      borderRadius: BorderRadius.circular(18),
+      elevation: 8,
+      shadowColor: const Color(0x3307382D),
+      borderRadius: BorderRadius.circular(26),
       child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Container(
-              width: 36, height: 36,
-              decoration: BoxDecoration(color: lenderPinColor, borderRadius: BorderRadius.circular(10)),
-              child: const Icon(Icons.key_rounded, color: Colors.white, size: 18),
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          Center(child: Container(width: 42, height: 4, decoration: BoxDecoration(color: const Color(0xFFD5E0DB), borderRadius: BorderRadius.circular(8)))),
+          const SizedBox(height: 10),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(18),
+              child: Image.asset(
+                lenderPreviewPhoto(featured == null ? lender.description : '${featured['title']}'),
+                width: 72, height: 72, fit: BoxFit.cover),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 12),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(lender.offerLabel == 'Sponsored' ? 'Sponsored' : 'Lender nearby',
+                  style: const TextStyle(fontFamily: 'PT Sans', color: lenderPinColor, fontWeight: FontWeight.w800, fontSize: 11, letterSpacing: 0.3)),
               Text(lender.name, maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-              Text('${lenderDistanceLabel(widget.center, lender.point)} · ${lenderRatingLabel(lender.rating, lender.ratingCount)}',
-                  style: const TextStyle(color: TeyzaDesign.muted, fontSize: 12)),
+                  style: const TextStyle(fontFamily: 'PT Sans', fontWeight: FontWeight.w800, fontSize: 20)),
+              const SizedBox(height: 2),
+              Row(children: [
+                Flexible(child: Text(lenderDistanceLabel(widget.center, lender.point),
+                    style: const TextStyle(fontFamily: 'PT Sans', color: TeyzaDesign.muted, fontSize: 13))),
+                const SizedBox(width: 6),
+                if (lender.rating != null && lender.ratingCount > 0) ...[
+                  const Icon(Icons.star_rounded, size: 15, color: Color(0xFFC48A12)),
+                  const SizedBox(width: 2),
+                ],
+                Text(lenderRatingLabel(lender.rating, lender.ratingCount),
+                    style: const TextStyle(fontFamily: 'PT Sans', color: TeyzaDesign.muted, fontSize: 13)),
+              ]),
+              if (featured != null) Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text('R${((featured['cents'] as int) / 100).toStringAsFixed(2)} / day',
+                    style: const TextStyle(fontFamily: 'PT Sans', fontWeight: FontWeight.w800, fontSize: 18, color: TeyzaDesign.forest)),
+              ),
             ])),
-            Text(lender.offerLabel == 'Sponsored' ? 'Sponsored' : 'Lender nearby',
-                style: const TextStyle(color: lenderPinColor, fontWeight: FontWeight.w800, fontSize: 11)),
           ]),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           for (final item in widget.items.take(3))
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: Row(children: [
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: SizedBox(width: 42, height: 42, child: PublicItemPicture(item['id'] as String, 0)),
+                  borderRadius: BorderRadius.circular(10),
+                  child: Image.asset(lenderPreviewPhoto('${item['title']}'), width: 36, height: 36, fit: BoxFit.cover),
                 ),
                 const SizedBox(width: 8),
                 Expanded(child: Text(item['title'] as String, maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.w700))),
+                    style: const TextStyle(fontFamily: 'PT Sans', fontWeight: FontWeight.w700))),
                 Text('R${((item['cents'] as int) / 100).toStringAsFixed(2)} / day',
-                    style: const TextStyle(fontWeight: FontWeight.w800, color: TeyzaDesign.forest)),
+                    style: const TextStyle(fontFamily: 'PT Sans', fontWeight: FontWeight.w800, color: TeyzaDesign.forest)),
               ]),
             ),
           const SizedBox(height: 4),
@@ -154,15 +185,10 @@ class _LenderNearbyCardState extends State<LenderNearbyCard> {
                         session: widget.session!, bookingId: bookingId!, title: lender.name)))
                   : null,
               icon: Icon(unlocked ? Icons.chat_bubble_outline : Icons.lock_outline),
-              label: Text(unlocked ? 'Chat' : 'Chat opens after booking & payment'),
+              label: Text(unlocked ? 'Chat' : 'Chat opens after booking & payment',
+                  style: const TextStyle(fontFamily: 'PT Sans', fontWeight: FontWeight.w700)),
             ),
           ),
-          if (!unlocked)
-            const Padding(
-              padding: EdgeInsets.only(top: 4),
-              child: Text('Chat opens after booking & payment',
-                  style: TextStyle(fontSize: 12, color: TeyzaDesign.muted)),
-            ),
         ]),
       ),
     );
