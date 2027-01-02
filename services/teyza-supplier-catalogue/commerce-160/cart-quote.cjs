@@ -12,6 +12,10 @@ const date=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinit
 const provinces=new Set(['Eastern Cape','Free State','Gauteng','KwaZulu-Natal','Limpopo','Mpumalanga','Northern Cape','North West','Western Cape']);
 function address(raw){
  const k=['recipient','phone','line1','line2','city','province','postalCode','country'];
+ if(raw&&Object.hasOwn(raw,'suburb')){
+  k.push('suburb','addressType');
+  if(!text(raw.suburb,2,100)||!['business','residential'].includes(raw.addressType))throw Error('Invalid suburb or address type');
+ }
  if(!exact(raw,k)||!text(raw.recipient,2,100)||!/^\+27\d{9}$/.test(raw.phone||'')||
  !text(raw.line1,3,150)||!text(raw.line2,0,150)||!text(raw.city,2,80)||!provinces.has(raw.province)||
  !/^\d{4}$/.test(raw.postalCode||'')||raw.country!=='ZA')throw Error('Valid South African delivery address required');
