@@ -101,7 +101,7 @@ test('A confirmed physical order initializes an exact-value Paystack seller spli
  assert.equal(f.lastInit.amount,2500);
  assert.equal(f.lastInit.subaccount,f.sub);
  assert.equal(f.lastInit.email,'buyer@example.com');
- assert.equal(f.lastInit.callback_url,'https://teyza.co.za/order-payment-return.html');
+ assert.equal(f.lastInit.callback_url,'https://admin.teyza.co.za/order-payment-return.html');
  assert.equal(f.db.records.get('teyzaMobileOrders/order1').paymentStatus,'checkout_pending');
  const retry=await f.api.execute(f.buyer,'order_paystack_checkout',{orderId:'order1'});
  assert.equal(retry.reference,p.reference);assert.equal(retry.alreadyStarted,true);

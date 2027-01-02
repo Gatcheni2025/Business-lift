@@ -6,6 +6,7 @@ const {recentAdmin}=require('./seller-experience');
 const offers=require('./shop-services');
 const {validCheckoutUrl:paystackCheckoutUrl}=require('./billing-paystack');
 const {verifyWebhook}=require('./webhook-signature');
+const {publicUrl}=require('./public-base-url');
 const actions=new Set(['ops_order_subaccount','order_paystack_checkout','order_paystack_verify']);
 const allowedStatuses=new Set(['confirmed','preparing','ready','out_for_delivery']);
 const refPattern=/^TZO-[a-f0-9]{26}$/;
@@ -176,7 +177,7 @@ function createOrderPaystack({db,clock=Date.now,getSecret=()=>'',getSigningSecre
    checkout=await paystack('/transaction/initialize','POST',{
     email:auth.email.toLowerCase(),amount:order.totalCents,currency:'ZAR',
     reference,subaccount:payout.code,channels:['card','eft'],
-    callback_url:'https://teyza.co.za/order-payment-return.html',
+    callback_url:publicUrl('/order-payment-return.html'),
     metadata:JSON.stringify({source:'teyza_physical_goods',orderId,sellerUid:order.ownerUid})
    },environment);
    if(checkout.reference!==reference||!validCheckoutUrl(checkout.authorization_url))

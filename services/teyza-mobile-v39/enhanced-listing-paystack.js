@@ -5,7 +5,7 @@
 const crypto=require('node:crypto'),D=require('./domain'),L=require('./listing-payment-policy'),C=require('./listing-credit'),Sign=require('./webhook-signature');
 const ROOT='teyzaEnhancedListingBilling',REFS='teyzaEnhancedListingReferences',CONTROL='teyzaEnhancedListingControl/rollout';
 const actions=new Set(['enhanced_listing_status','enhanced_listing_checkout','enhanced_listing_refresh','enhanced_listing_cancel']);
-const PROD='business-lift-3c19c',MAX_PILOT=20,NATIONAL='national_v1',MINUTE=60000,SWEEP_BATCH=24,SWEEP_MAX=120,SWEEP_BUDGET_MS=330000,RETURN_URL='https://teyza.co.za/business-listing-pay.html?payment=return';
+const PROD='business-lift-3c19c',MAX_PILOT=20,NATIONAL='national_v1',MINUTE=60000,SWEEP_BATCH=24,SWEEP_MAX=120,SWEEP_BUDGET_MS=330000,RETURN_URL=require('./public-base-url').publicUrl('/business-listing-pay.html?payment=return');
 const sha=s=>crypto.createHash('sha256').update(s).digest('hex');
 const identity=a=>sha(JSON.stringify([a?.uid,a?.shopName,a?.address,a?.category].map(v=>String(v||'').normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' '))));
 const ms=v=>v instanceof Date?v.getTime():typeof v?.toMillis==='function'?v.toMillis():v;

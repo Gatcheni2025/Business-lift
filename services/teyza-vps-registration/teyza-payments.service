@@ -1,0 +1,23 @@
+[Unit]
+Description=Teyza VPS booking and payment runtime
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=teyza_lender_api
+Group=teyza_lender_api
+WorkingDirectory=/opt/teyza-commerce/current/services/teyza-mobile-v39
+EnvironmentFile=/etc/teyza-payments/runtime.env
+ExecStart=/usr/bin/node /opt/teyza-commerce/current/services/teyza-mobile-v39/payment-vps-runtime.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/teyza-lender
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

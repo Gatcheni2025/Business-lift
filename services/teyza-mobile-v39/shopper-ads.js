@@ -157,7 +157,7 @@ function createShopperAds({db,bucket,sanitizeImage,clock=Date.now,rate=async()=>
   try{
    const result=await paystack('/transaction/initialize','POST',{
     email:auth.email.toLowerCase(),amount:prepared.amount,currency:'ZAR',reference,
-    callback_url:'https://teyza.co.za/ads/?payment=return',
+    callback_url:require('./public-base-url').publicUrl('/ads/?payment=return'),
     metadata:{teyzaUid:uid,teyzaKind:'shopper_ad',teyzaAdId:id,radiusKm:ad.radiusKm,days:DAYS}});
    url=result.authorization_url;
    if(typeof url!=='string'||!/^https:\/\/checkout\.paystack\.com\/[A-Za-z0-9_-]+(?:\?.*)?$/.test(url))

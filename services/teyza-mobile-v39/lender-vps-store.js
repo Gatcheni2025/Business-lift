@@ -2,7 +2,7 @@
 // Document store for the VPS. Keeps the existing doc()/collection()/transaction
 // calls and saves each document as JSON in PostgreSQL.
 function createLenderStore(pool){
-  const snap=(path,row)=>({exists:!!row,id:path.split('/').pop(),data:()=>row?structuredClone(row.data):undefined});
+  const snap=(path,row)=>({exists:!!row,id:path.split('/').pop(),ref:doc(path),data:()=>row?structuredClone(row.data):undefined});
   async function read(path,client=pool){
     const result=await client.query('SELECT data FROM teyza_lender.documents WHERE path=$1',[path]);
     return result.rows[0]||null;
@@ -19,6 +19,14 @@ function createLenderStore(pool){
         }
         await pool.query(`INSERT INTO teyza_lender.documents(path,data,updated_at) VALUES($1,$2::jsonb,now())
           ON CONFLICT(path) DO UPDATE SET data=EXCLUDED.data,updated_at=now()`,[path,JSON.stringify(value)]);
+      },
+      async create(value){
+        try{
+          await pool.query('INSERT INTO teyza_lender.documents(path,data,updated_at) VALUES($1,$2::jsonb,now())',[path,JSON.stringify(value)]);
+        }catch(error){
+          if(error.code==='23505')throw Object.assign(new Error('Document already exists.'),{status:409});
+          throw error;
+        }
       },
       async update(value){
         const result=await pool.query('UPDATE teyza_lender.documents SET data=data||$2::jsonb,updated_at=now() WHERE path=$1',[path,JSON.stringify(value)]);
@@ -59,6 +67,9 @@ function createLenderStore(pool){
         },
         update(ref,value){
           return client.query('UPDATE teyza_lender.documents SET data=data||$2::jsonb,updated_at=now() WHERE path=$1',[ref.path,JSON.stringify(value)]);
+        },
+        create(ref,value){
+          return client.query('INSERT INTO teyza_lender.documents(path,data,updated_at) VALUES($1,$2::jsonb,now())',[ref.path,JSON.stringify(value)]);
         }
       };
       const result=await fn(tx);
