@@ -3,10 +3,10 @@ import 'package:teyza_shopper/nearby_marketplace.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:teyza_shopper/community_payment_page.dart';
 void main(){
- test('server quote binds item, purpose, days, exact ZAR cents and ten percent',(){
-  final q=<String,dynamic>{'purpose':'rent','itemId':'fixture','days':2,'currency':'ZAR','subtotalCents':30000,'teyzaFeeCents':3000,'totalCents':33000,'ownerReceivableCents':30000};
+ test('server quote binds item, purpose, days, exact ZAR cents and the flat R15 fee',(){
+  final q=<String,dynamic>{'purpose':'rent','itemId':'fixture','days':2,'currency':'ZAR','subtotalCents':30000,'teyzaFeeCents':1500,'totalCents':30000,'ownerReceivableCents':28500};
   expect(validCommunityQuote(q,purpose:'rent',id:'fixture',days:2),true);
-  for(final bad in [{'currency':'USD'},{'totalCents':1},{'teyzaFeeCents':5000},{'ownerReceivableCents':1},{'itemId':'other'},{'days':1}]){
+  for(final bad in [{'currency':'USD'},{'totalCents':1},{'teyzaFeeCents':3000},{'ownerReceivableCents':1},{'itemId':'other'},{'days':1}]){
    expect(validCommunityQuote({...q,...bad},purpose:'rent',id:'fixture',days:2),false);
   }
   expect(validCommunityQuote({...q,'purpose':'listing','days':1,'subtotalCents':1500,'teyzaFeeCents':0,'totalCents':1500,'ownerReceivableCents':0},purpose:'listing',id:'fixture',days:1),true);

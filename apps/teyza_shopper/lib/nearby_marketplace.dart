@@ -388,7 +388,13 @@ class _TeyzaNearbyMarketplaceState extends State<TeyzaNearbyMarketplace> with Wi
       : <NearbyMapBusiness>[];
     final matches = filterNearbyMapBusinesses([...widget.compose(merged.values.toList()),...community], _center, _radius,
       category: _category, query: _query);
-    if (_category == 'all' || _category == 'lender') matches.addAll(lenders);
+    if (_category == 'all' || _category == 'lender') {
+      matches.addAll(lenders);
+      matches.sort((a, b) {
+        final promo = (b.lender && b.offerLabel == 'Sponsored' ? 1 : 0) - (a.lender && a.offerLabel == 'Sponsored' ? 1 : 0);
+        return promo;
+      });
+    }
     final result = matches.where((b) => !_favoritesOnly || _favorites.contains(b.id)).toList();
     if (_verifiedFirst) result.sort((a, b) {
       final verified = (b.verified ? 1 : 0).compareTo(a.verified ? 1 : 0);

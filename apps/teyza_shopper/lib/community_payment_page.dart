@@ -13,8 +13,10 @@ String paymentMoney(int cents)=>'R${(cents~/100)}.${(cents%100).toString().padLe
 bool validCommunityQuote(Data q,{required String purpose,required String id,required int days}){
  if(q['purpose']!=purpose||q['itemId']!=id||q['currency']!='ZAR'||q['days']!=days)return false;
  final subtotal=q['subtotalCents'],fee=q['teyzaFeeCents'],total=q['totalCents'],owner=q['ownerReceivableCents'];
- if(subtotal is! int||fee is! int||total is! int||owner is! int||subtotal<=0||fee<0||total!=subtotal+fee)return false;
- return purpose=='listing'?subtotal==1500&&fee==0&&owner==0:owner==subtotal&&(purpose=='rent'?fee==(subtotal+5)~/10:fee==0);
+ if(subtotal is! int||fee is! int||total is! int||owner is! int||subtotal<=0||fee<0)return false;
+ if(purpose=='listing')return subtotal==1500&&fee==0&&owner==0&&total==1500;
+ if(purpose=='rent')return fee==1500&&owner==subtotal-1500&&total==subtotal;
+ return owner==subtotal&&fee==0&&total==subtotal;
 }
 Uri? safePaystackCheckout(Object? raw){
  if(raw is! String)return null;
@@ -159,7 +161,7 @@ class _CommunityPaymentState extends State<CommunityPaymentPage>{
    if(busy)const LinearProgressIndicator(),
    if(q!=null)...[
     ListTile(title:Text(widget.purpose=='listing'?'Listing registration fee':'Item total'),trailing:Text(paymentMoney(q['subtotalCents'] as int))),
-    if(widget.purpose=='rent')ListTile(title:const Text('Teyza rental service fee (10%)'),trailing:Text(paymentMoney(q['teyzaFeeCents'] as int))),
+    if(widget.purpose=='rent')ListTile(title:const Text('Teyza fee, charged when the lender accepts'),trailing:Text(paymentMoney(q['teyzaFeeCents'] as int))),
     ListTile(title:const Text('Total'),trailing:Text(paymentMoney(q['totalCents'] as int),style:const TextStyle(fontWeight:FontWeight.bold))),
     if(!enabled)const Text('Payment is not open yet. No payment, confirmed booking or transfer will be made.'),
     if(enabled)CheckboxListTile(value:ack,onChanged:busy||reference!=null?null:(v)=>setState(()=>ack=v==true),title:const Text('I agree to the total shown and want to continue to Paystack.')),
