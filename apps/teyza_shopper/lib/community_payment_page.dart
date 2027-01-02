@@ -13,8 +13,10 @@ String paymentMoney(int cents)=>'R${(cents~/100)}.${(cents%100).toString().padLe
 bool validCommunityQuote(Data q,{required String purpose,required String id,required int days}){
  if(q['purpose']!=purpose||q['itemId']!=id||q['currency']!='ZAR'||q['days']!=days)return false;
  final subtotal=q['subtotalCents'],fee=q['teyzaFeeCents'],total=q['totalCents'],owner=q['ownerReceivableCents'];
- if(subtotal is! int||fee is! int||total is! int||owner is! int||subtotal<=0||fee<0||total!=subtotal+fee)return false;
- return purpose=='listing'?subtotal==1500&&fee==0&&owner==0:owner==subtotal&&(purpose=='rent'?fee==(subtotal+5)~/10:fee==0);
+ if(subtotal is! int||fee is! int||total is! int||owner is! int||subtotal<=0||fee<0)return false;
+ if(purpose=='listing')return subtotal==1500&&fee==0&&owner==0&&total==1500;
+ if(purpose=='rent')return fee==1500&&owner==subtotal-1500&&total==subtotal;
+ return owner==subtotal&&fee==0&&total==subtotal;
 }
 Uri? safePaystackCheckout(Object? raw){
  if(raw is! String)return null;
@@ -100,7 +102,12 @@ class CommunityPaymentPage extends StatefulWidget{
  @override State<CommunityPaymentPage> createState()=>_CommunityPaymentState();
 }
 class _CommunityPaymentState extends State<CommunityPaymentPage>{
- late final uid=widget.session.userId;Data? quote;String? reference;DateTime? date;bool busy=false,ack=false;String message='';
+ late final uid=widget.session.userId;Data? quote;String? reference;DateTime? date,endDate;bool busy=false,ack=false;String message='';
+ int get rentalDays{
+  if(date==null||endDate==null)return widget.days;
+  final count=endDate!.difference(DateTime(date!.year,date!.month,date!.day)).inDays+1;
+  return count>=1?count:widget.days;
+ }
  bool get current=>mounted&&uid!=null&&widget.session.userId==uid&&!widget.session.anonymousShopper;
  Future<Data> call(String action,Data data)=>widget.request?.call(action,data)??ownEvidenceCall(widget.session,uid!,action,data);
  @override void initState(){super.initState();widget.session.addListener(changedAccount);if(widget.purpose!='rent')load();}
@@ -108,10 +115,10 @@ class _CommunityPaymentState extends State<CommunityPaymentPage>{
  void changedAccount(){if(mounted&&!current)setState((){quote=null;ack=false;reference=null;message='Account changed. Sign in again.';});}
  String? get day=>date==null?null:'${date!.year.toString().padLeft(4,'0')}-${date!.month.toString().padLeft(2,'0')}-${date!.day.toString().padLeft(2,'0')}';
  Future<void> load()async{
-  if(!current||busy||reference!=null||widget.purpose=='rent'&&date==null)return;
+  if(!current||busy||reference!=null||widget.purpose=='rent'&&(date==null||endDate==null))return;
   setState((){busy=true;quote=null;ack=false;message='';});
-  try{final q=await call('payment-quote',{'purpose':widget.purpose,'itemId':widget.itemId,'days':widget.days,'startDate':widget.purpose=='rent'?day:null});
-   if(!validCommunityQuote(q,purpose:widget.purpose,id:widget.itemId,days:widget.days))throw StateError('Quote mismatch');
+  try{final q=await call('payment-quote',{'purpose':widget.purpose,'itemId':widget.itemId,'days':rentalDays,'startDate':widget.purpose=='rent'?day:null});
+   if(!validCommunityQuote(q,purpose:widget.purpose,id:widget.itemId,days:rentalDays))throw StateError('Quote mismatch');
    if(current)setState(()=>quote=q);
   }catch(e){if(current)setState(()=>message=e is EvidenceProblem?e.message:'Payment quote unavailable. No money has been collected.');}
   finally{if(current)setState(()=>busy=false);}
@@ -135,7 +142,7 @@ class _CommunityPaymentState extends State<CommunityPaymentPage>{
    if(current&&r['reference']==reference&&r['amountCents']==quote?['totalCents']&&r['currency']=='ZAR'&&r['syntheticOnly']==false){
     if(r['paymentState']=='paid'&&widget.purpose=='rent'&&day!=null){
      final start=DateTime.parse(day!);
-     final end=start.add(Duration(days:widget.days-1)).toIso8601String().substring(0,10);
+     final end=(endDate??start.add(Duration(days:rentalDays-1))).toIso8601String().substring(0,10);
      try{await TeyzaMobileApi(widget.session).call('lender_booking_verify',{'listingId':widget.itemId,'reference':reference,'startDate':day,'endDate':end});}catch(_){}
     }
     setState(()=>message=r['paymentState']=='paid'?'Payment confirmed by Paystack.':'Payment not yet confirmed.');
@@ -149,17 +156,23 @@ class _CommunityPaymentState extends State<CommunityPaymentPage>{
    Text(widget.title,style:Theme.of(context).textTheme.headlineSmall),
    if(!current)const Text('Sign in to Teyza to continue.'),
    if(widget.purpose=='rent')...[
-    Text('${widget.days} day(s)'),
+    Text('$rentalDays day(s)'),
     OutlinedButton(onPressed:busy||reference!=null||!current?null:()async{
       final now=DateTime.now(),today=DateTime(now.year,now.month,now.day);
-      final selected=await showDatePicker(context:context,firstDate:today,lastDate:today.add(const Duration(days:90)),initialDate:date??today);
-      if(selected!=null&&current){setState(()=>date=selected);await load();}
+      final selected=await showDatePicker(context:context,firstDate:today,lastDate:DateTime(today.year+10,today.month,today.day),initialDate:date??today);
+      if(selected!=null&&current){setState((){date=selected;endDate??=selected.add(Duration(days:widget.days-1));});await load();}
     },child:Text(day??'Choose rental start date')),
+    OutlinedButton(onPressed:busy||reference!=null||!current||date==null?null:()async{
+      final selected=await showDatePicker(context:context,firstDate:date!,lastDate:DateTime(date!.year+10,date!.month,date!.day),initialDate:endDate??date!);
+      if(selected!=null&&current){setState(()=>endDate=selected);await load();}
+    },child:Text(endDate==null?'Choose rental end date':'End ${endDate!.year.toString().padLeft(4,'0')}-${endDate!.month.toString().padLeft(2,'0')}-${endDate!.day.toString().padLeft(2,'0')}')),
    ],
    if(busy)const LinearProgressIndicator(),
    if(q!=null)...[
-    ListTile(title:Text(widget.purpose=='listing'?'Listing registration fee':'Item total'),trailing:Text(paymentMoney(q['subtotalCents'] as int))),
-    if(widget.purpose=='rent')ListTile(title:const Text('Teyza rental service fee (10%)'),trailing:Text(paymentMoney(q['teyzaFeeCents'] as int))),
+    ListTile(title:Text(widget.purpose=='listing'?'Listing registration fee':widget.purpose=='rent'?'Rental · $rentalDays day(s)':'Item total'),trailing:Text(paymentMoney(q['subtotalCents'] as int))),
+    if(widget.purpose=='rent'&&rentalDays>0)Text('${paymentMoney(((q['subtotalCents'] as int)/rentalDays).round())} / day'),
+    if(widget.purpose=='rent')ListTile(title:const Text('R15 acceptance fee, once, from the lender payout'),trailing:Text(paymentMoney(q['teyzaFeeCents'] as int))),
+    if(widget.purpose=='rent')const Text('A refundable deposit has no fee. An extension adds the daily rate times the extra days plus 12%, with no second R15 and no delivery fee.'),
     ListTile(title:const Text('Total'),trailing:Text(paymentMoney(q['totalCents'] as int),style:const TextStyle(fontWeight:FontWeight.bold))),
     if(!enabled)const Text('Payment is not open yet. No payment, confirmed booking or transfer will be made.'),
     if(enabled)CheckboxListTile(value:ack,onChanged:busy||reference!=null?null:(v)=>setState(()=>ack=v==true),title:const Text('I agree to the total shown and want to continue to Paystack.')),

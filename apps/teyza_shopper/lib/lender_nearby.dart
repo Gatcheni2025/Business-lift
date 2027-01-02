@@ -33,9 +33,12 @@ List<NearbyMapBusiness> lenderMapItems(
         : row['id'] as String;
     grouped.putIfAbsent(key, () => []).add(row);
   }
-  return [
-    for (final entry in grouped.entries)
-      NearbyMapBusiness(
+  final lenders = <NearbyMapBusiness>[];
+  final now = DateTime.now().millisecondsSinceEpoch;
+  for (final entry in grouped.entries) {
+    final ends = entry.value.first['promotionEndsAt'];
+    final sponsored = ends is num && ends > now;
+    lenders.add(NearbyMapBusiness(
         id: 'lender-${entry.key}',
         name: (entry.value.first['lenderName'] as String?)?.trim().isNotEmpty == true
             ? entry.value.first['lenderName'] as String
@@ -43,16 +46,21 @@ List<NearbyMapBusiness> lenderMapItems(
         category: 'lender',
         lender: true,
         description: entry.value.map((row) => row['title']).join(', '),
-        price: 'R${((entry.value.first['cents'] as int) / 100).toStringAsFixed(2)}/day',
+        price: 'R${((entry.value.first['cents'] as int) / 100).toStringAsFixed(2)} / day',
         address: entry.value.first['area'] as String,
         point: LatLng((entry.value.first['lat'] as num).toDouble(), (entry.value.first['lng'] as num).toDouble()),
         rating: entry.value.first['rating'] is num ? (entry.value.first['rating'] as num).toDouble() : null,
         ratingCount: entry.value.first['reviewCount'] is int ? entry.value.first['reviewCount'] as int : 0,
         onProfile: () {},
         onDirections: () {},
-        offerLabel: 'View lender',
-      ),
-  ];
+        offerLabel: sponsored ? 'Sponsored' : 'View lender',
+      ));
+  }
+  lenders.sort((a, b) {
+    final sponsored = (b.offerLabel == 'Sponsored' ? 1 : 0) - (a.offerLabel == 'Sponsored' ? 1 : 0);
+    return sponsored != 0 ? sponsored : a.name.compareTo(b.name);
+  });
+  return lenders;
 }
 
 class LenderNearbyCard extends StatefulWidget {
@@ -117,7 +125,8 @@ class _LenderNearbyCardState extends State<LenderNearbyCard> {
               Text('${lenderDistanceLabel(widget.center, lender.point)} · ${lenderRatingLabel(lender.rating, lender.ratingCount)}',
                   style: const TextStyle(color: TeyzaDesign.muted, fontSize: 12)),
             ])),
-            const Text('Lender nearby', style: TextStyle(color: lenderPinColor, fontWeight: FontWeight.w800, fontSize: 11)),
+            Text(lender.offerLabel == 'Sponsored' ? 'Sponsored' : 'Lender nearby',
+                style: const TextStyle(color: lenderPinColor, fontWeight: FontWeight.w800, fontSize: 11)),
           ]),
           const SizedBox(height: 8),
           for (final item in widget.items.take(3))
@@ -131,7 +140,7 @@ class _LenderNearbyCardState extends State<LenderNearbyCard> {
                 const SizedBox(width: 8),
                 Expanded(child: Text(item['title'] as String, maxLines: 1, overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.w700))),
-                Text('R${((item['cents'] as int) / 100).toStringAsFixed(2)}/day',
+                Text('R${((item['cents'] as int) / 100).toStringAsFixed(2)} / day',
                     style: const TextStyle(fontWeight: FontWeight.w800, color: TeyzaDesign.forest)),
               ]),
             ),
