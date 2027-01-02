@@ -12,6 +12,7 @@ function transactionFeeCents(amountCents){
 }
 const D=require('./domain');
 const availability=require('./lender-availability');
+const {publicUrl}=require('./public-base-url');
 const actions=new Set([
   'lender_bank_list','lender_bank_resolve','lender_bank_save','lender_listing_rules',
   'lender_quote','lender_checkout','lender_market_verify','lender_booking_accept','lender_cancel',
@@ -163,7 +164,7 @@ function createLenderMarket({db,clock=Date.now,getSecret=()=>'',send=fetch,env=p
         email:auth.email.toLowerCase(),amount:quote.totalCents,currency:'ZAR',reference,
         subaccount:payout.code,transaction_charge:quote.serviceFeeCents+quote.transactionFeeCents+quote.depositCents,bearer:'account',
         channels:['card','eft'],
-        callback_url:'https://teyza.co.za/order-payment-return.html'
+        callback_url:publicUrl('/order-payment-return.html')
       });
       if(typeof checkout.authorization_url!=='string'||!checkout.authorization_url.startsWith('https://checkout.paystack.com/'))
         D.fail(503,'Paystack could not start checkout.');
